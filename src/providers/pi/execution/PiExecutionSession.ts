@@ -170,7 +170,10 @@ interface ActiveRun {
   endedAtAnswer: boolean;
   /** This run launched the current process, which therefore holds no earlier work. */
   launchedKernel: boolean;
-  /** Pi queued the prompt behind other work and has not delivered it yet. */
+  /**
+   * Pi queued the prompt behind other work and has not delivered it yet. Independent of `runStarted`:
+   * a run of that other work, with no background turn open, reaches this request while the prompt waits.
+   */
   promptQueued: boolean;
   nativeCheckpointId?: string;
   terminalSignal: Deferred<void>;
@@ -1143,6 +1146,10 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         getString(event.error) ?? 'Pi runtime error.',
       ));
       return;
+    }
+    // With no background turn open, Pi delivers the queued prompt here, at its user boundary.
+    if (active.promptQueued && event.type === 'message_start' && getRecord(event.message).role === 'user') {
+      active.promptQueued = false;
     }
 
     for (const chunk of settlePiUnrunStreamedTools(event, this.normalizationState)) {

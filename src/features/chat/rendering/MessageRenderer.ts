@@ -6,6 +6,7 @@ import { DEFAULT_CHAT_PROVIDER_ID, type ProviderCapabilities, type ProviderSubag
 import type { ChatMessage, ImageAttachment, SubagentInfo, ToolCallInfo } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { renderCitationGroup } from '@/features/chat/rendering/CitationRenderer';
+import { expandEnclosingDisclosures } from '@/features/chat/rendering/collapsible';
 import { MarkdownContentRenderer, type RenderContentOptions } from '@/features/chat/rendering/markdown/MarkdownContentRenderer';
 import { getImagePreview } from '@/features/chat/rendering/markdown/previewableImages';
 import { type MessageActionCallbacks, MessageActions } from '@/features/chat/rendering/MessageActions';
@@ -323,36 +324,18 @@ export class MessageRenderer {
     if (earlier) this.#revealFrom(all ? 0 : findWindowStart(earlier.messages, earlier.start - RENDER_WINDOW));
   }
 
-  /**
-   * Makes a tool or subagent card present and visible without scrolling: renders the earlier
-   * messages holding it and opens folded work around it. Null when this transcript has no card.
-   */
-  openToolCall(toolCallId: string): HTMLElement | null {
-    let toolEl = this.#findToolEl(toolCallId);
-    if (!toolEl) {
-      const holder = this.#earlier?.messages.find(message => message.toolCalls?.some(tool => tool.id === toolCallId));
-      if (!holder) return null;
-      this.#revealThrough(holder.id);
-      toolEl = this.#findToolEl(toolCallId);
-      if (!toolEl) return null;
-    }
-    for (let el = toolEl.parentElement; el && el !== this.messagesEl; el = el.parentElement) {
-      if (el.hidden && el.id) {
-        const id = el.id;
-        Array.from(this.messagesEl.querySelectorAll<HTMLButtonElement>('button[aria-controls]'))
-          .find(button => button.getAttribute('aria-controls') === id)?.click();
-      } else if (el.hasClass('claudian-hidden')) {
-        const header = el.previousElementSibling;
-        if (header instanceof HTMLElement && header.getAttribute('aria-expanded') === 'false') header.click();
-      }
-    }
-    return toolEl;
-  }
-
   /** Brings a tool or subagent card into view and flashes it once; false when this transcript has no card. */
   revealToolCall(toolCallId: string): boolean {
-    const located = this.openToolCall(toolCallId);
-    if (!located) return false;
+    let located = this.#findToolEl(toolCallId);
+    if (!located) {
+      // Renders the earlier messages that hold it.
+      const holder = this.#earlier?.messages.find(message => message.toolCalls?.some(tool => tool.id === toolCallId));
+      if (!holder) return false;
+      this.#revealThrough(holder.id);
+      located = this.#findToolEl(toolCallId);
+      if (!located) return false;
+    }
+    expandEnclosingDisclosures(located, this.messagesEl);
     this.follow.revealElement(located);
     located.removeClass('claudian-tool-located');
     void located.offsetWidth;

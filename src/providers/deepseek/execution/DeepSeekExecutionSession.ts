@@ -978,25 +978,28 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     const options = (): { signal: AbortSignal } => ({ signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000) });
     const killed = new Set<string>();
     // A child Stop interrupted tells its parent with a notice that starts the parent's next turn, up to ~20 ms after
-    // the child ends: Stop waits to see it queued or running, then removes or cancels it like other work.
-    const notices = new Map<string, string>();
+    // the child ends: Stop waits to see that notice queued, or spliced in and the parent running, then removes or
+    // cancels it like other work. Another wake can start the parent first.
+    const notices = new Map<string, { parent: string; seen: number }>();
     let noticeDeadline = 0;
     while (observer.hasWork() || notices.size > 0) {
       if (roster.disposed) throw new Error('DeepSeek process ended before background Stop settled.');
       if (remaining() <= 0) throw new Error('DeepSeek background Stop did not settle. Reopen the conversation to recover its native state.');
       const agents = [...observer.activeAgents()].reverse();
-      for (const [child, parent] of notices) {
-        const delivered = observer.queuedItems(parent).some(item => item.source?.senderSessionId === child)
-          || agents.some(agent => agent.id === parent && agent.running);
+      for (const [child, { parent, seen }] of notices) {
+        const delivered = observer.queuedItems(parent).some(item => item.source?.kind === 'subagent-settled' && item.source.senderSessionId === child)
+          || (observer.settledNoticeCount(child) > seen && agents.some(agent => agent.id === parent && agent.running));
         if (delivered || Date.now() >= noticeDeadline) notices.delete(child);
       }
       for (const agent of agents) {
-        if (agent.running && (!agent.parent || agent.mode === 'continuable')) await this.lease!.client.call(agent.parent ? 'subagents/interruptByUser' : 'session/cancel', agent.parent
-          ? { childSessionId: agent.id }
-          : { request: { sessionId: agent.id } }, options());
         if (agent.running && agent.parent && agent.mode === 'continuable') {
-          notices.set(agent.id, agent.parent);
+          // Counted before the interrupt: the notice can arrive before the call returns.
+          const seen = observer.settledNoticeCount(agent.id);
+          await this.lease!.client.call('subagents/interruptByUser', { childSessionId: agent.id }, options());
+          notices.set(agent.id, { parent: agent.parent, seen });
           noticeDeadline = Date.now() + STOP_NOTICE_GRACE_MS;
+        } else if (agent.running && !agent.parent) {
+          await this.lease!.client.call('session/cancel', { request: { sessionId: agent.id } }, options());
         }
         for (const item of observer.queuedItems(agent.id)) {
           const steer = agent.id === this.nativeId && item.source?.rpcId ? this.steers.get(item.source.rpcId) : undefined;

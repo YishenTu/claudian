@@ -3318,6 +3318,26 @@ describe('PiExecutionBackend', () => {
       await harness.session.dispose();
     });
 
+    it('stops a queued prompt in place once Pi delivers it with no background turn open', async () => {
+      const harness = (await createHarness());
+      const { kernel } = await startIdleSession(harness);
+      harness.responses.set('prompt', { disposition: 'queued' });
+      const run = harness.session.execute(createRequest({ input: [{ text: 'Follow up', type: 'text' }] }));
+      const requestedPromise = collect(run.events);
+      await waitFor(() => kernel.requests.filter(request => request.type === 'prompt').length === 2);
+      // Pi delivers the queued prompt at its user boundary, straight to the requested run.
+      kernel.emit({ type: 'agent_start' });
+      kernel.emit({ message: { content: 'Follow up', role: 'user' }, type: 'message_start' });
+      kernel.emit({ assistantMessageEvent: { delta: 'Requested answer', type: 'text_delta' }, type: 'message_update' });
+
+      run.cancel();
+
+      expect((await requestedPromise).at(-1)?.type).toBe('cancelled');
+      await waitFor(() => kernel.requests.some(request => request.type === 'abort'));
+      expect(kernel.shutdown).not.toHaveBeenCalled();
+      await harness.session.dispose();
+    });
+
     it('aborts a background turn on Stop and completes it as interrupted when Pi settles without restarting Pi', async () => {
       const harness = (await createHarness());
       const { events, kernel } = await startIdleSession(harness);

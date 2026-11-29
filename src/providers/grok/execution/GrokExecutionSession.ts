@@ -71,6 +71,7 @@ import {
 } from '../models';
 import { mapGrokNativePaths } from '../normalization/grokNativePaths';
 import { getGrokStopHookFeedback } from '../normalization/grokStopHook';
+import { settleGrokSubagent } from '../normalization/grokSubagentNormalization';
 import {
   buildGrokToolProviderPayload,
   normalizeGrokToolInput,
@@ -124,17 +125,22 @@ interface ApprovalPolicy {
   readonly toolPolicy: ProviderExecutionRequest['toolPolicy'];
 }
 
+/** A prompt Grok received: `settled` once it answers, with the answer once accepted. */
+interface SentPrompt {
+  readonly settled: Promise<void>;
+  response?: ACPPromptResponse;
+}
+
 interface ActiveExecution {
   readonly abortController: AbortController;
   /** Sent as the prompt's `_meta.promptId`; Grok tags the prompt's updates and `turn_completed` with it. */
   readonly promptId: string;
-  /** Settles once Grok answers the prompt, from when it was sent. */
-  promptSettled?: Promise<void>;
+  /** Set once the prompt is sent. */
+  sent?: SentPrompt;
   readonly request: ProviderExecutionRequest;
   readonly run: RequestedRunChannel;
   readonly turn: ACPRequestedTurn;
   promptUsage: ACPUsage | null;
-  promptResponse?: ACPPromptResponse;
   readonly interjections: Map<string, PendingInterjection>;
   observedTurnCompletions: number;
   requiredTurnCompletions: number;
@@ -153,7 +159,7 @@ interface GrokNativeOwner {
   readonly claimedPromptIds: Set<string>;
   /**
    * This process tagged a prompt's output with the id Claudian sent, so an id it did not send is
-   * Grok's own turn. Until then (a Grok that ignores client ids) such output belongs to the run.
+   * Grok's own turn. Until then (older Grok tags turns with ids of its own) such output belongs to the run.
    */
   echoesPromptIds: boolean;
   closeUnsubscribe: () => void;
@@ -193,9 +199,7 @@ RewindableExecutionSession {
   private forkCreationFlight: Promise<string> | null = null;
   private readonly nativeSlot = new ACPNativeOwnerSlot<GrokNativeOwner>((owner, wasCurrent) => {
     if (wasCurrent) {
-      this.#closeWake('interrupted');
-      // Grok's work ends with its process.
-      if (owner.backgroundWork.tasks.length > 0) this.state.emit({ type: 'background_tasks_changed' });
+      this.#endProcessWork(owner);
       owner.closeUnsubscribe();
       owner.notificationUnsubscribe();
       owner.modeUnsubscribe();
@@ -316,9 +320,10 @@ RewindableExecutionSession {
     const owner = this.nativeSlot.current;
     const sessionId = this.providerSessionId;
     if (!owner || !sessionId) return;
-    const kind = owner.backgroundWork.kindOf(taskId);
-    if (kind === 'task') await owner.native.stopTask?.(sessionId, taskId);
-    else if (kind === 'subagent') await owner.native.cancelSubagent?.(sessionId, taskId);
+    // Shells and monitors are Grok tasks; subagents are not.
+    const kind = owner.backgroundWork.tasks.find(task => task.id === taskId)?.kind;
+    if (kind === 'agent') await owner.native.cancelSubagent?.(sessionId, taskId);
+    else if (kind) await owner.native.stopTask?.(sessionId, taskId);
   }
 
   /** Releasing the idle session ends Grok's process, and the work earlier turns left running in it. */
@@ -437,11 +442,12 @@ RewindableExecutionSession {
           : buildPromptBlocks(active.request, !this.nativeConversationContextEstablished),
         sessionId,
       });
-      active.promptSettled = prompt.then(() => {}, () => {});
+      const sent: SentPrompt = { settled: prompt.then(() => {}, () => {}) };
+      active.sent = sent;
       const response = await Promise.race([closed, prompt]);
       if (this.#isCancellationRequested(active)) return;
       active.turn.accept(response.userMessageId);
-      active.promptResponse = response;
+      sent.response = response;
       active.promptUsage = parseGrokPromptUsage(response) ?? active.promptUsage;
       this.#finishCompletedIfReady(active);
       await Promise.race([closed, active.run.terminated]);
@@ -501,39 +507,7 @@ RewindableExecutionSession {
     const native = this.options.nativeFactory.create({
       ...launch,
       cwd: launch.spawnCwd,
-      requestPermission: (request, signal) => {
-        const wake = this.wake;
-        if (wake) return this.#decideWakePermission(request, wake);
-        const active = this.active;
-        const sessionTool = normalizeGrokToolName(
-          request.toolCall.title ?? '', request.toolCall.rawInput, request.toolCall.rawOutput,
-        );
-        if (isSessionTool(sessionTool)) {
-          return Promise.resolve(
-            !active || !this.config.sessionTools || signal?.aborted || this.#isCancellationRequested(active)
-              ? CANCELLED_ACP_PERMISSION_RESPONSE
-              : allowACPPermission(request.options),
-          );
-        }
-        const policy = this.active?.request.toolPolicy.kind;
-        if (policy === 'passive' || policy === 'read-only') {
-          return Promise.resolve(CANCELLED_ACP_PERMISSION_RESPONSE);
-        }
-        if (active && shouldAutoApproveGrokPermission(
-          active.request.configuration.permissionMode,
-          request.toolCall.kind,
-        )) {
-          return Promise.resolve(
-            signal?.aborted || this.#isCancellationRequested(active)
-              ? CANCELLED_ACP_PERMISSION_RESPONSE
-              : allowACPPermission(request.options),
-          );
-        }
-        return this.interactionController.requestPermission(
-          request,
-          signal ?? this.active?.abortController.signal,
-        );
-      },
+      requestPermission: (request, signal) => this.#decidePermission(request, signal),
       requestExtension: (method, params, signal) => this.interactionRouter.handle(
         method,
         params,
@@ -558,22 +532,18 @@ RewindableExecutionSession {
         onChange: () => {
           if (this.#isCurrentNativeOwner(owner)) this.state.emit({ type: 'background_tasks_changed' });
         },
-        onSubagentSettled: ({ subagentId, toolCallId, status, result }) => {
+        onSubagentSettled: ({ description, toolCallId, subagentId, ...finish }) => {
           if (!this.#isCurrentNativeOwner(owner)) return;
-          this.state.emit({
-            originatingTurnId: toolCallId ?? subagentId,
-            providerSessionId: this.providerSessionId,
-            ...(result !== undefined ? { result } : {}),
-            status,
-            subagentId,
-            ...(toolCallId ? { toolCallId } : {}),
-            type: 'async_subagent_completed',
-          });
+          // Omits the prompt: the card keeps the one its spawn call carries.
+          this.state.emit({ type: 'subagent_updated', subagent: settleGrokSubagent({
+            agentId: subagentId, description, id: toolCallId, isExpanded: false, mode: 'async',
+            status: 'running', toolCalls: [],
+          }, { subagentId, ...finish }) });
         },
       }),
       claimedPromptIds: new Set(),
-      closeUnsubscribe: () => {},
       echoesPromptIds: false,
+      closeUnsubscribe: () => {},
       native,
       notificationUnsubscribe: () => {},
       shutdownFlight: null,
@@ -588,9 +558,7 @@ RewindableExecutionSession {
         this.handleNotification(notification, source);
       });
       owner.closeUnsubscribe = native.onClose?.(() => {
-        if (!this.#isCurrentNativeOwner(owner)) return;
-        this.#closeWake('interrupted');
-        if (owner.backgroundWork.tasks.length > 0) this.state.emit({ type: 'background_tasks_changed' });
+        if (this.#isCurrentNativeOwner(owner)) this.#endProcessWork(owner);
       }) ?? (() => {});
       owner.interjectionUnsubscribe = native.onInterjection?.(notification => {
         if (this.#isCurrentNativeOwner(owner)) this.#handleInterjection(notification);
@@ -760,15 +728,12 @@ RewindableExecutionSession {
     this.sessionToolRoute ??= this.host.sessionToolEndpoint.registerMCPRoute(call => {
       // Capture ownership before dispatch: a pending call must never adopt a later run. A call
       // Grok makes in its own turn belongs to that turn, under the latest prompt's policy.
-      const wake = this.wake;
-      const active = this.active;
-      const owner = wake
-        ? this.wakePolicy && { signal: wake.signal, toolPolicy: this.wakePolicy.toolPolicy }
-        : active && { signal: active.abortController.signal, toolPolicy: active.request.toolPolicy };
+      const turn = this.#currentTurn();
+      const toolPolicy = turn?.policy?.toolPolicy;
       return invokeSessionTool(call.name, call.args, {
         port: this.config.sessionTools,
-        toolPolicy: owner?.toolPolicy,
-        signal: owner ? AbortSignal.any([owner.signal, call.signal]) : AbortSignal.abort(),
+        toolPolicy,
+        signal: turn && toolPolicy ? AbortSignal.any([turn.signal, call.signal]) : AbortSignal.abort(),
       });
     }).then(route => {
       if (this.disposed) {
@@ -948,17 +913,12 @@ RewindableExecutionSession {
     }
     if (this.wake?.promptId === promptId) return { kind: 'wake', turn: this.wake };
     if (owner?.claimedPromptIds.has(promptId)) return null;
-    // A steer Grok takes after the run's prompt completes runs as a turn of its own id.
-    if (active && (!owner?.echoesPromptIds || this.#owesSteeredTurns(active))) return { active, kind: 'run' };
-    if (!owner?.echoesPromptIds) return null;
+    // Until this process echoes a client id, an unknown id may be an older Grok's own id for the run.
+    if (!owner?.echoesPromptIds) return active ? { active, kind: 'run' } : null;
     // A new id means Grok's previous turn has ended.
     this.#closeWake('completed');
     const turn = this.#openWake(promptId);
     return turn ? { kind: 'wake', turn } : null;
-  }
-
-  #owesSteeredTurns(active: ActiveExecution): boolean {
-    return active.interjections.size > 0 || active.observedTurnCompletions < active.requiredTurnCompletions;
   }
 
   #openWake(promptId: string): GrokWakeTurn | null {
@@ -983,7 +943,18 @@ RewindableExecutionSession {
     this.nativeSlot.current?.claimedPromptIds.add(wake.promptId);
     wake.close(reason);
     if (this.active || this.disposed) return;
-    this.#updateSnapshot('idle');
+    this.#publishSettled();
+  }
+
+  /** Grok's own turn and the work earlier turns left running end with its process. */
+  #endProcessWork(owner: GrokNativeOwner): void {
+    this.#closeWake('interrupted');
+    if (owner.backgroundWork.clear()) this.state.emit({ type: 'background_tasks_changed' });
+  }
+
+  /** The session once the run settled: executing while Grok runs its own turn, else idle. */
+  #publishSettled(): void {
+    this.#updateSnapshot(this.wake ? 'executing' : 'idle');
     this.#emitCurrentSnapshot();
   }
 
@@ -992,17 +963,38 @@ RewindableExecutionSession {
     return this.wake?.turnId ?? this.active?.run.turnId ?? null;
   }
 
-  #decideWakePermission(request: ACPRequestPermissionRequest, wake: GrokWakeTurn): Promise<ACPRequestPermissionResponse> {
-    const policy = this.wakePolicy;
-    if (!policy || wake.signal.aborted) return Promise.resolve(CANCELLED_ACP_PERMISSION_RESPONSE);
+  /**
+   * The turn Grok is running and the approvals it runs under: its own turn first (Grok runs one at
+   * a time, so a prompt sent during it waits), under the latest prompt's; null policy denies.
+   */
+  #currentTurn(): { readonly policy: ApprovalPolicy | null; readonly run?: ActiveExecution; readonly signal: AbortSignal } | null {
+    if (this.wake) return { policy: this.wakePolicy, signal: this.wake.signal };
+    const run = this.active;
+    return run && {
+      policy: { permissionMode: run.request.configuration.permissionMode, toolPolicy: run.request.toolPolicy },
+      run,
+      signal: run.abortController.signal,
+    };
+  }
+
+  #decidePermission(request: ACPRequestPermissionRequest, signal?: AbortSignal): Promise<ACPRequestPermissionResponse> {
+    const turn = this.#currentTurn();
+    const policy = turn?.policy;
+    if (!turn || !policy || turn.signal.aborted || signal?.aborted || (turn.run && this.#isCancellationRequested(turn.run))) {
+      return Promise.resolve(CANCELLED_ACP_PERMISSION_RESPONSE);
+    }
+    // Session tools enforce the turn's tool policy themselves.
     const sessionTool = normalizeGrokToolName(request.toolCall.title ?? '', request.toolCall.rawInput, request.toolCall.rawOutput);
     if (isSessionTool(sessionTool)) {
       return Promise.resolve(this.config.sessionTools ? allowACPPermission(request.options) : CANCELLED_ACP_PERMISSION_RESPONSE);
     }
+    if (policy.toolPolicy.kind === 'passive' || policy.toolPolicy.kind === 'read-only') {
+      return Promise.resolve(CANCELLED_ACP_PERMISSION_RESPONSE);
+    }
     if (shouldAutoApproveGrokPermission(policy.permissionMode, request.toolCall.kind)) {
       return Promise.resolve(allowACPPermission(request.options));
     }
-    return this.interactionController.requestPermission(request, wake.signal);
+    return this.interactionController.requestPermission(request, signal ?? turn.signal);
   }
 
   /** Grok's update as Claudian normalizes it, or null for xAI extension updates it does not show. */
@@ -1040,10 +1032,10 @@ RewindableExecutionSession {
 
   #finishCompletedIfReady(active: ActiveExecution): void {
     if (this.#isCancellationRequested(active)
-      || !active.promptResponse
+      || !active.sent?.response
       || active.interjections.size > 0
       || active.observedTurnCompletions < active.requiredTurnCompletions) return;
-    const response = active.promptResponse;
+    const response = active.sent.response;
     if (active.promptUsage) {
       const model = active.request.configuration.model ?? '';
       const advertisedWindow = findGrokModel(
@@ -1057,8 +1049,7 @@ RewindableExecutionSession {
       });
       if (usage) active.run.emit({ type: 'usage_updated', usage });
     }
-    this.#updateSnapshot(this.wake ? 'executing' : 'idle');
-    this.#emitCurrentSnapshot();
+    this.#publishSettled();
     active.abortController.abort();
     this.#endRun(active, {
       providerPayload: response,
@@ -1090,7 +1081,7 @@ RewindableExecutionSession {
       if (native && sessionId) {
         // Grok's cancel stops only its running turn: a prompt queued behind Grok's own turn (which
         // may not have streamed yet) would run next. Removing a running prompt does nothing.
-        if (active.promptSettled) native.removeQueuedPrompt?.(sessionId, active.promptId);
+        if (active.sent) native.removeQueuedPrompt?.(sessionId, active.promptId);
         native.cancel(sessionId);
       }
       try {
@@ -1098,8 +1089,8 @@ RewindableExecutionSession {
           native?.flush ? { flush: () => native.flush!() } : undefined,
         );
         // Disposal ends the process regardless.
-        quarantined = this.disposed || !active.promptSettled
-          || !await settlesWithin(active.promptSettled, CANCEL_SETTLE_MS);
+        quarantined = this.disposed || !active.sent
+          || !await settlesWithin(active.sent.settled, CANCEL_SETTLE_MS);
         if (quarantined) await this.#shutdownNative();
       } catch {
         // Teardown failure cannot replace the already-requested cancellation terminal.
@@ -1114,8 +1105,7 @@ RewindableExecutionSession {
           });
           this.#emitCurrentSnapshot();
         } else {
-          this.#updateSnapshot('idle');
-          this.#emitCurrentSnapshot();
+          this.#publishSettled();
         }
         this.#endRun(active, {
           reason,

@@ -241,8 +241,7 @@ export class ChatSessionRuntime {
     return cancelled;
   }
 
-  /** User Stop for published main background work; a settling foreground turn keeps its response. */
-  /** Live background tasks of every source this session answers for; changes publish `'tasks'`. */
+  /** Live background tasks the bound provider session reports; changes publish `'tasks'`. */
   get backgroundTasks(): readonly ChatBackgroundTask[] {
     return projectProviderBackgroundTasks(this.coordinator.getBackgroundTasks());
   }
@@ -252,6 +251,7 @@ export class ChatSessionRuntime {
     return this.coordinator.stopBackgroundTask(task.origin.taskId);
   }
 
+  /** User Stop for published main background work; a settling foreground turn keeps its response. */
   stopMainBackgroundWork(): void {
     if (this.hasMainBackgroundWork) this.coordinator.cancelBackgroundWork();
   }

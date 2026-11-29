@@ -1489,7 +1489,8 @@ describe('GrokExecutionBackend', () => {
         await expect(steering).resolves.toBe(true);
         if (order === 'after') {
           emitSteeredResponse();
-          native.emit({ sessionUpdate: 'turn_completed', prompt_id: 'steered' }, 'extension');
+          // Grok 1.0.92 runs a steer under the prompt it interrupts.
+          native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) }, 'extension');
         }
         const events = await eventsPromise;
         expect(events).toContainEqual(expect.objectContaining({ type: 'text_delta', text: 'Steered response' }));
@@ -1527,7 +1528,7 @@ describe('GrokExecutionBackend', () => {
           sessionUpdate: 'agent_message_chunk', messageId: `assistant-${index}`,
           content: { type: 'text', text },
         });
-        native.emit({ sessionUpdate: 'turn_completed', prompt_id: `steered-${index}` });
+        native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) });
         await new Promise(resolve => setImmediate(resolve));
       }
       const events = await eventsPromise;

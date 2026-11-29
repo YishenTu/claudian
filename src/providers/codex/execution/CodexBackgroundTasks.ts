@@ -91,7 +91,8 @@ export class CodexBackgroundTasks {
     }
     const itemEdge = (method === 'item/started' || method === 'item/completed')
       && (data.item?.type === 'commandExecution' || data.item?.type === 'subAgentActivity');
-    if (itemEdge || THREAD_TRIGGERS.has(method)) this.schedule();
+    // Thread state changes reach `schedule` through the scope's work signal.
+    if (itemEdge) this.schedule();
   }
 
   /**
@@ -179,7 +180,7 @@ export class CodexBackgroundTasks {
         id: `${AGENT_PREFIX}${thread.id}`,
         kind: 'agent',
         description: agent?.description ?? thread.id,
-        ...(parentAgent(thread, byId) ? { parentId: `${AGENT_PREFIX}${thread.parentId}` } : {}),
+        ...(thread.parentId !== null && byId.get(thread.parentId)?.parentId != null ? { parentId: `${AGENT_PREFIX}${thread.parentId}` } : {}),
         ...(agent ? { toolCallId: agent.cardId } : {}),
         since: agent?.since ?? this.#seen(`${AGENT_PREFIX}${thread.id}`),
       });
@@ -199,7 +200,7 @@ export class CodexBackgroundTasks {
           id,
           kind: 'shell',
           description: started?.description ?? terminal.command,
-          ...(thread.parentId !== null && thread.activeTurnId !== null ? { parentId: `${AGENT_PREFIX}${threadId}` } : {}),
+          ...(thread.parentId !== null ? { parentId: `${AGENT_PREFIX}${threadId}` } : {}),
           ...(cardId ? { toolCallId: cardId } : {}),
           since: started?.startedAt ?? this.#seen(id),
         });
@@ -223,14 +224,6 @@ export class CodexBackgroundTasks {
     }
     return since;
   }
-}
-
-/** Thread changes that can add or remove a terminal or a running agent. */
-const THREAD_TRIGGERS = new Set(['turn/started', 'turn/completed', 'thread/status/changed', 'thread/closed', 'thread/started']);
-
-function parentAgent(thread: CodexOwnedThread, byId: ReadonlyMap<string, CodexOwnedThread>): boolean {
-  const parent = thread.parentId ? byId.get(thread.parentId) : undefined;
-  return !!parent && parent.parentId !== null && parent.activeTurnId !== null;
 }
 
 function parseTerminalId(taskId: string): { threadId: string; processId: string } | null {

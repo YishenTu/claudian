@@ -133,7 +133,6 @@ it('lists running agents, and an idle agent\'s shell on its own with the card th
   expect(session.getBackgroundTasks?.()).toEqual([
     expect.objectContaining({ id: 'terminal:child:9', kind: 'shell', description: 'npm test', toolCallId: 'exec-child' }),
   ]);
-  expect(session.getBackgroundTasks?.()[0]).not.toHaveProperty('parentId');
 });
 
 it('stops a shell or an agent natively, and follows a shell that ends after the user stopped the turn', async () => {

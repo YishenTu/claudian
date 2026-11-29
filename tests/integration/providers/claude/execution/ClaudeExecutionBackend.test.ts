@@ -4030,7 +4030,6 @@ it('projects Claude Code live background tasks for presentation and stops one th
     await session.stopBackgroundTask('agent');
     expect(query.stopTask).toHaveBeenCalledExactlyOnceWith('agent');
 
-
     // A new CLI process starts with no background tasks.
     const before = changes;
     session.handleNativeQueryOpened(createIdlePersistentQuery() as unknown as sdkModule.Query);

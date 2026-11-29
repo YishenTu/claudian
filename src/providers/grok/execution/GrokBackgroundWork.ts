@@ -1,14 +1,11 @@
 import type { ProviderBackgroundTask } from '@/core/execution';
 
-/** How Grok stops a row: shells and monitors are tasks, subagents are not. */
-export type GrokBackgroundWorkKind = 'task' | 'subagent';
+import { type GrokSubagentFinish, readGrokSubagentFinish } from '../normalization/grokSubagentNormalization';
 
 /** A subagent's end, which settles its launching card. */
-export interface GrokSubagentSettlement {
-  readonly result?: string;
-  readonly status: 'completed' | 'error';
-  readonly subagentId: string;
-  readonly toolCallId?: string;
+export interface GrokSubagentSettlement extends GrokSubagentFinish {
+  readonly description: string;
+  readonly toolCallId: string;
 }
 
 export interface GrokBackgroundWorkOptions {
@@ -44,10 +41,6 @@ export class GrokBackgroundWork {
     return this.#projection;
   }
 
-  kindOf(id: string): GrokBackgroundWorkKind | undefined {
-    return this.#tasks.has(id) ? 'task' : this.#subagents.has(id) ? 'subagent' : undefined;
-  }
-
   /** A native update of the owning session. */
   observe(update: unknown): void {
     const data = update as Record<string, unknown>;
@@ -81,20 +74,26 @@ export class GrokBackgroundWork {
       });
     } else if (data.sessionUpdate === 'subagent_finished') {
       const toolCallId = this.#cards.get(data.subagent_id);
+      const description = this.#subagents.get(data.subagent_id)?.description ?? data.subagent_id;
       this.#subagents.delete(data.subagent_id);
       this.#cards.delete(data.subagent_id);
       // Grok reads a result in a later turn, if ever: a stopped subagent wakes no turn.
-      const result = data.status === 'completed' ? readText(data.output) : undefined;
-      this.options.onSubagentSettled({
-        ...(result ? { result } : {}),
-        status: data.status === 'completed' ? 'completed' : 'error',
-        subagentId: data.subagent_id,
-        ...(toolCallId ? { toolCallId } : {}),
-      });
+      const finish = readGrokSubagentFinish(data);
+      if (finish && toolCallId) this.options.onSubagentSettled({ ...finish, description, toolCallId });
     } else {
       return;
     }
     this.#publish();
+  }
+
+  /** The process ended, and its work with it; true when rows were listed. */
+  clear(): boolean {
+    const listed = this.#projection.length > 0;
+    this.#tasks = new Map();
+    this.#subagents.clear();
+    this.#cards.clear();
+    this.#projection = [];
+    return listed;
   }
 
   async whileReplaying<T>(load: Promise<T>): Promise<T> {

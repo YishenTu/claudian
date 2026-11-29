@@ -316,6 +316,27 @@ describe('ChatExecutionCoordinator', () => {
       await harness.registry.dispose();
     });
 
+    it('restarts the idle period when the session reports its background tasks changed', async () => {
+      const harness = createHarness({ idleReleaseMs: IDLE_MS });
+      await harness.coordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'codex' });
+      await harness.coordinator.prepare();
+      const session = harness.backends.get('codex')!.sessions[0];
+      const working = vi.fn(() => true);
+      Object.assign(session, { blocksIdleRelease: working });
+      await vi.advanceTimersByTimeAsync(IDLE_MS);
+
+      // The last task ends just before the deadline; the provider's own follow-up may still be on its way.
+      await vi.advanceTimersByTimeAsync(IDLE_MS - 1_000);
+      working.mockReturnValue(false);
+      session.emit({ type: 'background_tasks_changed', scope: { kind: 'session', sessionInstanceId: session.sessionInstanceId, sequence: 1 } });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(session.disposeCalls).toBe(0);
+      await vi.advanceTimersByTimeAsync(IDLE_MS);
+      expect(session.disposeCalls).toBe(1);
+      await harness.coordinator.dispose();
+      await harness.registry.dispose();
+    });
+
     it('keeps a session alive while its owner is busy and reports the eventual release', async () => {
       let ownerIdle = false;
       const onIdleRelease = vi.fn();

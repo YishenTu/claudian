@@ -32,10 +32,10 @@ interface OwnedThread {
   stopping?: Promise<void>;
 }
 
-/** Native ownership outlives the attached chat, within one process generation. */
 /** Notifications that change an owned thread's state or membership. */
 const THREAD_STATE_METHODS = new Set(['turn/started', 'turn/completed', 'thread/status/changed', 'thread/closed']);
 
+/** Native ownership outlives the attached chat, within one process generation. */
 export class CodexThreadScope implements CodexThreadClient {
   private readonly threads = new Map<string, OwnedThread>();
   private observer: CodexThreadObserver | null;

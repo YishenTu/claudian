@@ -312,7 +312,6 @@ ClaudeExecutionStrategySink {
     await query.stopTask(taskId);
   }
 
-
   getSnapshot(): ProviderSessionSnapshot {
     return this.state.getSnapshot();
   }

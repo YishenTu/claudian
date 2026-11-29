@@ -33,6 +33,9 @@ export class GrokNativeProcess {
   loadImplementation = async (request: ACPLoadSessionRequest): Promise<unknown> => ({ sessionId: request.sessionId });
   modelImplementation = async (): Promise<unknown> => ({});
   promptImplementation = async (): Promise<Record<string, unknown>> => ({ stopReason: 'end_turn' });
+  readonly interjectRequests: Record<string, unknown>[] = [];
+  /** Grok answers `_x.ai/interject` once it has queued the steer. */
+  interjectImplementation = async (): Promise<unknown> => ({ result: { status: 'queued' } });
   rewindImplementation = async (params: Record<string, unknown>): Promise<Record<string, unknown>> => ({
     success: true, targetPromptIndex: params.targetPromptIndex, mode: params.mode,
     cleanFiles: ['note.md'], conflicts: [], error: null, revertedFiles: [],
@@ -69,6 +72,9 @@ export class GrokNativeProcess {
         case '_x.ai/session/fork':
           this.forkCalls.push(params);
           return { newCwd: params.newCwd, newSessionId: 'session-forked', parentSessionId: params.sourceSessionId };
+        case '_x.ai/interject':
+          this.interjectRequests.push(params);
+          return this.interjectImplementation();
         case '_x.ai/task/kill':
           this.stopRequests.push({ method, params });
           return { outcome: 'killed' };

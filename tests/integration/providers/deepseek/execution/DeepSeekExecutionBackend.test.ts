@@ -1902,7 +1902,7 @@ it.each(['continuable', 'one-shot'] as const)('stops a running %s child through 
   expect(session.getStatus()).toBe('idle');
 });
 
-it('stops the turn an interrupted child\'s notice starts in its parent after the child ends', async () => {
+it.each([false, true])('stops the turn an interrupted child\'s notice starts in its parent after the child ends (child message queued: %s)', async messageQueued => {
   let childFollow: ((value: unknown) => void) | undefined;
   const ordinaryOpen = peer.onOpen;
   peer.onOpen = (endpoint, args, send) => {
@@ -1913,11 +1913,17 @@ it('stops the turn an interrupted child\'s notice starts in its parent after the
   peer.onCall = (method, args) => {
     if (method === 'subagents/interruptByUser') {
       childFollow!({ type: 'event', event: { type: 'turn/end', seq: 1, time, data: { turn: 0, reason: { kind: 'aborted', reason: { kind: 'user' } } } } });
+      // A message the child sent its parent while Stop waits names the same sender as its notice.
+      if (messageQueued) setTimeout(() => {
+        inbox = [{ id: 'message', content: [{ type: 'text', text: 'Progress so far.' }], source: { kind: 'agent-message', senderSessionId: 'child' } }];
+        peer.send('session/control', { type: 'projection', sessionId: 'root', seq: ++seq, changes: [{ key: 'inbox', val: { 'next-turn': inbox } }] });
+      }, 5);
       // dsh 0.13: the parent's notice and the turn it starts follow the child's end by ~17 ms.
       setTimeout(() => {
         inbox = [{ id: 'notice', content: [{ type: 'text', text: 'Background subagent agent-1 was stopped before it finished.' }],
           source: { kind: 'subagent-settled', senderSessionId: 'child' } }];
         peer.send('session/control', { type: 'projection', sessionId: 'root', seq: ++seq, changes: [{ key: 'inbox', val: { 'next-turn': inbox } }] });
+        event('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: inbox });
         inbox = [];
         begin(undefined, 'subagent-settled');
         peer.send('session/control', { type: 'projection', sessionId: 'root', seq: ++seq, changes: [{ key: 'inbox', val: { 'next-turn': inbox } }] });
@@ -1937,6 +1943,48 @@ it('stops the turn an interrupted child\'s notice starts in its parent after the
 
   // The parent's turn started after Stop interrupted the child; Stop cancels it rather than letting it run tools.
   expect(peer.calls.filter(c => c.method === 'session/cancel')).toHaveLength(1);
+});
+
+it('waits for the interrupted child\'s own notice when another wake starts its parent first', async () => {
+  let childFollow: ((value: unknown) => void) | undefined;
+  const ordinaryOpen = peer.onOpen;
+  peer.onOpen = (endpoint, args, send) => {
+    if (endpoint === 'session/follow' && nativeRequest(args).address!.childSessionId === 'child') { childFollow = send; return; }
+    ordinaryOpen(endpoint, args, send);
+  };
+  const ordinary = peer.onCall;
+  let cancels = 0;
+  peer.onCall = (method, args) => {
+    if (method === 'subagents/interruptByUser') {
+      childFollow!({ type: 'event', event: { type: 'turn/end', seq: 1, time, data: { turn: 0, reason: { kind: 'aborted', reason: { kind: 'user' } } } } });
+      // A shell's completion wakes the parent before the child's notice does.
+      begin(undefined, 'tool-jobs');
+      return {};
+    }
+    if (method === 'session/cancel' && ++cancels === 1) {
+      const result = ordinary(method, args);
+      // dsh 0.13: the child's notice and the turn it starts follow its end by ~17 ms.
+      setTimeout(() => {
+        event('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [{ id: 'notice', role: 'user',
+          content: [{ type: 'text', text: 'Background subagent agent-1 was stopped before it finished.' }],
+          source: { kind: 'subagent-settled', senderSessionId: 'child' } }] });
+        begin(undefined, 'subagent-settled');
+      }, 17);
+      return result;
+    }
+    return ordinary(method, args);
+  };
+  create(); await completeRequest();
+  announceChild('continuable', true);
+  await until(() => !!childFollow);
+  childFollow!({ type: 'snapshot', cursor: 0, records: [{ type: 'event', event: { type: 'turn/start', seq: 0, time, data: { turn: 0 } } }] });
+
+  session.cancel();
+  await until(() => cancels === 2);
+  await until(() => session.getStatus() === 'idle' && !session.hasBackgroundWork?.());
+
+  // Stop cancels both the independent wake and the turn the child's notice starts.
+  expect(cancels).toBe(2);
 });
 
 it('fails the session recoverably when background Stop does not settle before its deadline', async () => {

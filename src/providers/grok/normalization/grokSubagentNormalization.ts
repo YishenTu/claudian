@@ -207,10 +207,37 @@ function matchesSpawn(lifecycleToolCall: ToolCallInfo, taskId: string | undefine
   return getLifecycleTargetIds(lifecycleToolCall).includes(taskId);
 }
 
+/** A subagent's end as Grok's `subagent_finished` reports it, live and in saved history. */
+export interface GrokSubagentFinish {
+  readonly result?: string;
+  readonly status: 'completed' | 'error';
+  readonly subagentId: string;
+}
+
+export function readGrokSubagentFinish(update: unknown): GrokSubagentFinish | null {
+  if (!isRecord(update) || update.sessionUpdate !== 'subagent_finished') return null;
+  if (typeof update.subagent_id !== 'string' || !update.subagent_id) return null;
+  const status = update.status === 'completed' ? 'completed' : 'error';
+  const result = firstString(update, [status === 'completed' ? 'output' : 'error']);
+  return { ...(result ? { result } : {}), status, subagentId: update.subagent_id };
+}
+
+/** The card a spawn's `subagent_finished` settles; later wait or kill results leave it as is. */
+export function settleGrokSubagent(info: SubagentInfo, finish: GrokSubagentFinish): SubagentInfo {
+  return {
+    ...info,
+    asyncStatus: finish.status,
+    lifecycleSource: 'session',
+    status: finish.status,
+    ...(finish.result ? { result: finish.result } : {}),
+  };
+}
+
 export function buildGrokSubagentInfo(
   spawnToolCall: ToolCallInfo,
   siblingToolCalls: ToolCallInfo[] = [],
 ): SubagentInfo {
+  if (spawnToolCall.subagent?.lifecycleSource === 'session') return spawnToolCall.subagent;
   const mode = isBackgroundSpawn(spawnToolCall) ? 'async' : 'sync';
   const launch = extractGrokSpawnResult(spawnToolCall.result, spawnToolCall);
   const base: SubagentInfo = {

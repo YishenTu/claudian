@@ -313,8 +313,9 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
           onNativeWorkChanged: () => {
             if (isCurrentKernel()) this.#releaseRetiredKernel();
           },
+          // Also a replaced kernel's: disposing it clears its list, which the session no longer reads.
           onBackgroundTasksChanged: () => {
-            if (isCurrentKernel()) this.state.emit({ type: 'background_tasks_changed' });
+            if (!this.disposed) this.state.emit({ type: 'background_tasks_changed' });
           },
           onSuperseded: () => {
             if (isCurrentKernel()) epoch.metadata.abort();
@@ -684,7 +685,6 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     this.kernelEpoch = createKernelEpoch();
     this.kernelSlot = NO_KERNEL;
     if (!kernel) return;
-    if (kernel.backgroundTasks.length > 0) this.state.emit({ type: 'background_tasks_changed' });
 
     const pending = (async () => {
       try {

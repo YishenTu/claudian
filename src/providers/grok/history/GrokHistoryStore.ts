@@ -20,6 +20,14 @@ import type {
 import { mapGrokNativePaths } from '../normalization/grokNativePaths';
 import { getGrokStopHookFeedback } from '../normalization/grokStopHook';
 import {
+  buildGrokSubagentInfo,
+  extractGrokSpawnResult,
+  type GrokSubagentFinish,
+  grokSubagentLifecycleAdapter,
+  readGrokSubagentFinish,
+  settleGrokSubagent,
+} from '../normalization/grokSubagentNormalization';
+import {
   buildGrokToolProviderPayload,
   type GrokRawToolNameResolution,
   normalizeGrokToolCall,
@@ -90,6 +98,8 @@ interface PendingTurn {
 }
 
 interface CompletedTurn {
+  /** Position in the saved stream of the record that completed it. */
+  endedAt: number;
   messages: ChatMessage[];
   promptId?: string;
   promptIndex: number;
@@ -112,6 +122,10 @@ export function createGrokHistoryParser(
   let activePromptIndex: number | null = null;
   let nextFallbackPromptIndex = 0;
   let turnIndex = 0;
+  /** Records read so far; positions survive rewinds, which drop completed turns. */
+  let position = 0;
+  /** Background subagents' ends by subagent id, at their stream positions; Grok saves them after the launching turn. */
+  const subagentFinishes = new Map<string, { at: number; finish: GrokSubagentFinish }>();
 
   const commitPending = (
     turn: PendingTurn,
@@ -121,6 +135,7 @@ export function createGrokHistoryParser(
     const messages = finalizeTurn(turn, sessionId, promptId);
     if (messages.length === 0 || turn.timelinePromptIndex === null) return false;
     completedTurns.push({
+      endedAt: position,
       messages,
       promptId,
       promptIndex: turn.timelinePromptIndex,
@@ -141,6 +156,7 @@ export function createGrokHistoryParser(
   };
 
   const pushLine = (line: string): void => {
+    position += 1;
     const record = parseRecord(line);
     if (!record || !HISTORY_METHODS.has(record.method)) {
       return;
@@ -154,6 +170,11 @@ export function createGrokHistoryParser(
     }
 
     const updateType = readString(update.sessionUpdate) ?? readString(update.type);
+    const subagentFinish = readGrokSubagentFinish(update);
+    if (subagentFinish) {
+      subagentFinishes.set(subagentFinish.subagentId, { at: position, finish: subagentFinish });
+      return;
+    }
     if (updateType === 'auto_compact_completed') {
       if (pending) {
         pending.blocks.push({ type: 'context_compacted' });
@@ -162,6 +183,7 @@ export function createGrokHistoryParser(
         // rewind boundary without consuming that prompt index or creating a checkpoint.
         const eventId = readString(readRecord(record.params._meta)?.eventId);
         completedTurns.push({
+          endedAt: position,
           messages: [{
             id: eventId ?? `grok-${sanitizeId(sessionId)}-compact-${turnIndex}`,
             role: 'assistant', content: '', timestamp: normalizeTimestamp(record.timestamp),
@@ -329,6 +351,7 @@ export function createGrokHistoryParser(
   };
 
   const finish = (): ParsedGrokHistory => {
+    let cutoff = Infinity;
     if (resumeAt !== undefined) {
       // Live checkpoints use prompt IDs, while stored messages retain their native IDs.
       const checkpointIndex = completedTurns.findIndex(turn => (
@@ -337,10 +360,18 @@ export function createGrokHistoryParser(
           message.role === 'assistant' && message.assistantMessageId === resumeAt
         ))
       ));
+      // A finish saved after the checkpoint turn completed is past the fork point.
+      cutoff = completedTurns[checkpointIndex]?.endedAt ?? 0;
       completedTurns = completedTurns.slice(0, checkpointIndex + 1);
     }
 
     const messages = completedTurns.flatMap(turn => turn.messages);
+    for (const tool of messages.flatMap(message => message.toolCalls ?? [])) {
+      if (!grokSubagentLifecycleAdapter.isSpawnTool(tool.name)) continue;
+      const agentId = extractGrokSpawnResult(tool.result, tool).agentId;
+      const saved = agentId ? subagentFinishes.get(agentId) : undefined;
+      if (saved && saved.at < cutoff) tool.subagent = settleGrokSubagent(buildGrokSubagentInfo(tool), saved.finish);
+    }
     let lastUsage: GrokHistoryUsage | undefined;
     for (let index = completedTurns.length - 1; index >= 0; index -= 1) {
       if (completedTurns[index].usage) {

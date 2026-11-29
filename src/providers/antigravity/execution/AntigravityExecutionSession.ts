@@ -176,15 +176,6 @@ function trackDaemon(daemons: Set<string>, update: ACPSessionNotification['updat
   else if ((update.rawInput as { IsDaemon?: unknown } | null | undefined)?.IsDaemon === true) daemons.add(update.toolCallId);
 }
 
-async function closeWithin(native: AntigravityNativeConnection, sessionId: string, timeoutMs: number): Promise<void> {
-  let timer: number | undefined;
-  await Promise.race([
-    native.closeSession(sessionId).catch(() => undefined),
-    new Promise<void>(resolve => { timer = window.setTimeout(resolve, timeoutMs); }),
-  ]);
-  window.clearTimeout(timer);
-}
-
 const PASSIVE_TOOL_INSTRUCTION = [
   'Do not use any tools for this request.',
   'Answer only from information supplied directly in the prompt.',
@@ -210,7 +201,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     }
     // agy's process exit leaves its daemon commands running, orphaned; closing the session stops them.
     const sessionId = owner.loaded?.sessionId;
-    if (owner.initialized && sessionId && owner.native.isAlive()) await closeWithin(owner.native, sessionId, CLOSE_TIMEOUT_MS);
+    if (owner.initialized && sessionId && owner.native.isAlive()) await settleWithin(owner.native.closeSession(sessionId), CLOSE_TIMEOUT_MS);
     await owner.native.shutdown();
   });
   private providerSessionId: string | undefined;
@@ -313,7 +304,9 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
 
   /** Releasing the idle session would end agy's process, and the work it is still doing with it. */
   blocksIdleRelease(): boolean {
-    return this.lateWork.phase === 'replying' || (this.nativeSlot.current?.daemons.size ?? 0) > 0;
+    const owner = this.nativeSlot.current;
+    // A dead process's daemons are orphaned; release cannot end them.
+    return this.lateWork.phase === 'replying' || (!!owner?.native.isAlive() && owner.daemons.size > 0);
   }
 
   getStatus(): ProviderSessionStatus {

@@ -45,6 +45,16 @@ it('cancels a job and drops it from the list', async () => {
   } finally { await f.dispose(); }
 });
 
+it('locates a shell a background child\'s own subagent left running on the card the transcript shows', async () => {
+  const f = await createFixture();
+  try {
+    for await (const event of f.session.execute(request('background-job-grandchild')).events) { void event; }
+    const tasks = await tasksWhere(f.session, list => list.length === 2);
+    // The child's own calls are not rendered on its running background card.
+    expect(tasks.find(task => task.id === 'sh_tail')).toMatchObject({ toolCallId: 'tool_child' });
+  } finally { await f.dispose(); }
+});
+
 it('nests a child session\'s shell under its running subagent, both on the spawn card', async () => {
   const f = await createFixture();
   try {

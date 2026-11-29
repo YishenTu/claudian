@@ -4,7 +4,7 @@ import type { DeepSeekRoster } from '../runtime/DeepSeekRoster';
 export interface DeepSeekQueueItem {
   readonly id: string;
   readonly content: readonly unknown[];
-  /** `senderSessionId` names the child whose `subagent-settled` notice this is. */
+  /** `senderSessionId` names the sending child, of an `agent-message` or its `subagent-settled` notice. */
   readonly source?: { readonly kind?: string; readonly rpcId?: string; readonly senderSessionId?: string };
 }
 export interface DeepSeekJob { readonly id: string; readonly owner: string; readonly status: string }
@@ -26,6 +26,8 @@ interface Followed {
 export class DeepSeekSessionObserver {
   private readonly followed = new Map<string, Followed>();
   private readonly interactions = new Map<string, string>();
+  /** `subagent-settled` notices native queued, by sending child; a continuable child settles once per round. */
+  private readonly settledNotices = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
   private readonly offRoster: Array<() => void> = [];
   private failure?: Error;
@@ -80,6 +82,8 @@ export class DeepSeekSessionObserver {
       ...(id !== this.rootId ? { parent: this.roster.row(id)?.parent } : {}),
     }));
   }
+
+  settledNoticeCount(child: string): number { return this.settledNotices.get(child) ?? 0; }
 
   queuedItems(id: string): DeepSeekQueueItem[] {
     if (!this.owns(id)) return [];
@@ -219,6 +223,12 @@ export class DeepSeekSessionObserver {
           state.running = false; state.tools.clear();
           // job/list coalesces pushes; reacquire its immediate anchor before publishing quiescence.
           state.offJobs?.(); state.jobs = undefined; state.offJobs = followJobs();
+        }
+        if (event.type === 'agent/inbox/spliced' && Array.isArray(data.inserted)) {
+          for (const item of data.inserted) {
+            const sender = isRecord(item) && isRecord(item.source) && item.source.kind === 'subagent-settled' ? item.source.senderSessionId : undefined;
+            if (typeof sender === 'string') this.settledNotices.set(sender, this.settledNoticeCount(sender) + 1);
+          }
         }
         if (event.type === 'tool/call' && typeof data.callId === 'string') state.tools.add(data.callId);
         if (event.type === 'tool/result' && isRecord(data.message) && typeof data.message.toolCallId === 'string') state.tools.delete(data.message.toolCallId);

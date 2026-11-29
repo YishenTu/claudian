@@ -33,11 +33,6 @@ export function createChatSessionRuntime(plugin: ChatFeatureHost, identity: Sess
     },
     onSessionEvent: async (event, context) => {
       if (runtime.isDisposed || !coordinator.isEventContextCurrent(context)) return;
-      // Display-only: presentation reads the live set from the coordinator, so no model is needed.
-      if (event.type === 'background_tasks_changed') {
-        runtime.publish('tasks');
-        return;
-      }
       const current = runtime.peekModel;
       if (current?.hydrationState === 'ready') {
         if (event.type === 'commands_changed') current.publish('commands');

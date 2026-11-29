@@ -8,6 +8,7 @@ import spawn from 'cross-spawn';
 
 import type { ProviderExecutionEvent, ProviderExecutionRequest, ProviderExecutionSession,
   ProviderInteractionPort, ProviderSessionConfig, ProviderSessionEvent } from '@/core/execution';
+import { isSteerableExecutionSession } from '@/core/execution';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
 import { GrokExecutionBackend } from '@/providers/grok/execution/GrokExecutionBackend';
 
@@ -189,6 +190,39 @@ it('keeps the turn Grok is replying in out of a prompt it queues behind that tur
   expect(events.at(-1)).toMatchObject({ type: 'turn_completed' });
 });
 
+it('keeps the turn Grok starts on its own out of a queued prompt while a steer of that prompt is pending', async () => {
+  const native = new GrokNativeProcess();
+  const session = await createSession(native);
+  if (!isSteerableExecutionSession(session)) throw new Error('Missing steering');
+  await launchBackgroundWork(native, session);
+  const background = backgroundEvents(session);
+  let releasePrompt!: () => void;
+  native.promptImplementation = () => new Promise(resolve => { releasePrompt = () => resolve({ stopReason: 'end_turn' }); });
+  let rejectSteer!: () => void;
+  const steerSent = new Promise<void>(sent => {
+    native.interjectImplementation = () => new Promise(resolve => { rejectSteer = () => resolve({}); sent(); });
+  });
+  const run = collect(session.execute(request('Next')).events);
+  await native.whenPrompted(2);
+  const steering = session.steer(request('Redirect'));
+  await steerSent;
+
+  // Grok wakes for the completed work while the prompt waits behind that turn.
+  replay(native, completions);
+  replay(native, wakeTurn);
+  rejectSteer();
+  await expect(steering).rejects.toThrow();
+  const promptId = sentPromptId(native);
+  native.emit({ content: { text: 'Queued reply.', type: 'text' }, sessionUpdate: 'agent_message_chunk' }, 'standard', { promptId });
+  native.emit({ prompt_id: promptId, sessionUpdate: 'turn_completed' }, 'notification');
+  releasePrompt();
+  const events = await run;
+
+  expect(textOf(events)).toBe('Queued reply.');
+  await background.completed;
+  expect(textOf(background.events)).toContain('Probe test finished.');
+});
+
 it('stops only the turn and keeps the work earlier turns left running', async () => {
   const native = new GrokNativeProcess();
   const session = await createSession(native);
@@ -210,6 +244,32 @@ it('stops only the turn and keeps the work earlier turns left running', async ()
   native.promptImplementation = async () => ({ stopReason: 'end_turn' });
   expect((await collect(session.execute(request('Again')).events)).at(-1)).toMatchObject({ type: 'turn_completed' });
   expect(spawn).toHaveBeenCalledTimes(1);
+});
+
+it('stays executing when Grok starts its own turn while a Stop of the prompt settles', async () => {
+  const native = new GrokNativeProcess();
+  const session = await createSession(native);
+  await launchBackgroundWork(native, session);
+  const background = backgroundEvents(session);
+  let answerCancelled!: () => void;
+  native.promptImplementation = () => new Promise(resolve => { answerCancelled = () => resolve({ stopReason: 'cancelled' }); });
+  const firstReply = wakeTurn.findIndex(frame => frame.params.update.sessionUpdate === 'agent_message_chunk');
+  native.onCancel = () => {
+    // Background work completes and Grok starts replying before it answers the cancelled prompt.
+    replay(native, completions);
+    replay(native, wakeTurn.slice(0, firstReply + 1));
+    answerCancelled();
+  };
+  const run = session.execute(request('Next'));
+  await native.whenPrompted(2);
+  run.cancel();
+  await collect(run.events);
+  await background.reached('text_delta');
+
+  expect(session.getStatus()).toBe('executing');
+  replay(native, wakeTurn.slice(firstReply + 1));
+  await background.completed;
+  expect(session.getStatus()).toBe('idle');
 });
 
 it('stops the turn Grok runs on its own and keeps its late output out of a new one', async () => {
@@ -408,21 +468,23 @@ describe('background tasks', () => {
 
   it.each([
     ['completes', 'completed', { result: 'ok', status: 'completed' }],
-    ['is stopped', 'cancelled', { status: 'error' }],
+    ['is stopped', 'cancelled', { result: 'Subagent was cancelled', status: 'error' }],
   ] as const)('settles a subagent\'s card when it %s, as no later turn may', async (_label, status, settlement) => {
     const native = new GrokNativeProcess();
     const session = await createSession(native);
     await launchBackgroundWork(native, session);
-    const completed = new Promise<ProviderSessionEvent>(resolve => {
-      session.onEvent(event => { if (event.type === 'async_subagent_completed') resolve(event); });
+    const updated = new Promise<ProviderSessionEvent>(resolve => {
+      session.onEvent(event => { if (event.type === 'subagent_updated') resolve(event); });
     });
     const finished = backgroundWork.afterTurn.find(frame => frame.params.update.sessionUpdate === 'subagent_finished')!;
 
-    // Grok 1.0.92 reports a cancelled subagent with `status: cancelled` and `will_wake: false`.
-    replay(native, [{ method: finished.method, params: { ...finished.params,
-      update: { ...finished.params.update, status, ...(status === 'cancelled' ? { output: undefined, will_wake: false } : {}) } } }]);
+    // Grok 1.0.92 reports a cancelled subagent with `status: cancelled`, its `error`, and `will_wake: false`.
+    replay(native, [{ method: finished.method, params: { ...finished.params, update: { ...finished.params.update, status,
+      ...(status === 'cancelled' ? { error: 'Subagent was cancelled', output: undefined, will_wake: false } : {}) } } }]);
 
-    expect(await completed).toMatchObject({ subagentId: 'session-child', toolCallId: launchCard(2), ...settlement });
+    expect(await updated).toMatchObject({ subagent: {
+      id: launchCard(2), agentId: 'session-child', lifecycleSource: 'session', asyncStatus: settlement.status, ...settlement,
+    } });
   });
 
   it('clears the list when Grok\'s process exits, ending its work', async () => {

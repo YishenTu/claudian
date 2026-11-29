@@ -47,7 +47,7 @@ export class OpencodeBackgroundJobs {
     if (type === 'experimental.job.updated') this.schedule();
   }
 
-  /** A tool card of this session runs a shell; it stays that shell's card after the call returns. */
+  /** A tool card of the root session runs a shell; it stays that shell's card after the call returns. */
   noteShellCard(shellId: string, cardId: string): void {
     if (this.#shellCards.get(shellId) === cardId) return;
     this.#shellCards.set(shellId, cardId);
@@ -99,7 +99,6 @@ export class OpencodeBackgroundJobs {
   }
 
   #publish(jobs: readonly NativeJob[]): void {
-    const ids = new Set(jobs.map(job => job.id));
     const childJobs = new Map(jobs.flatMap(job => job.childSessionID ? [[job.childSessionID, job.id] as const] : []));
     const live = new Set(jobs.flatMap(job => job.shellID ? [job.shellID] : []));
     for (const shellId of this.#shellCards.keys()) if (!live.has(shellId)) this.#shellCards.delete(shellId);
@@ -114,7 +113,7 @@ export class OpencodeBackgroundJobs {
         kind: jobKind(job.kind),
         description: job.description || job.command || job.title || job.kind,
         ...(job.agent ? { agentType: job.agent } : {}),
-        ...(parentId && parentId !== job.id && ids.has(parentId) ? { parentId } : {}),
+        ...(parentId ? { parentId } : {}),
         ...(cardId ? { toolCallId: cardId } : {}),
         since: job.time?.started ?? Date.now(),
       };

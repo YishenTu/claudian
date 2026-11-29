@@ -144,7 +144,7 @@ export interface ChatExecutionCoordinatorDeps {
   readonly onBackgroundWorkChanged?: (isWorking: boolean) => void;
   /** A released binding delivers no more session events, so its unfinished background turns never complete. */
   readonly onBindingReleased?: (bindingId: string) => void;
-  /** The bound session's live background tasks may differ: a session with tasks was bound or released. */
+  /** The bound session's live background tasks may differ: it reported a change, or a session with tasks was bound or released. */
   readonly onBackgroundTasksChanged?: () => void;
   readonly onError?: (error: unknown) => void;
   /** Releases an idle provider session after this long; omitted keeps it until disposal. */
@@ -308,7 +308,6 @@ export class ChatExecutionCoordinator {
     }
     await binding.session.stopBackgroundTask(taskId);
   }
-
 
   get hasBackgroundWork(): boolean {
     return (this.#sessionBinding?.events.hasBackgroundWork ?? false)
@@ -1026,6 +1025,13 @@ export class ChatExecutionCoordinator {
     const admitted = binding.events.accept(event, binding.model);
     if (!admitted) return;
     this.#publishBackgroundWork();
+    // Display-only: presentation reads the live set through the binding. The idle period restarts,
+    // as for any session event: a provider may follow ended work with a turn of its own.
+    if (admitted.type === 'background_tasks_changed') {
+      this.deps.onBackgroundTasksChanged?.();
+      this.#restartIdleTimer();
+      return;
+    }
     const eventWork: Promise<unknown>[] = [];
     if (event.type === 'session_state_changed' || event.type === 'permission_mode_changed') {
       eventWork.push(this.#persistSnapshot(binding, event.snapshot));

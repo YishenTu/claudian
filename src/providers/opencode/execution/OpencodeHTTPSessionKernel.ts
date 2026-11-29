@@ -55,7 +55,8 @@ interface NativeModelSelection { providerID: string; id: string; variant?: strin
  * Its spawns' lifecycle belongs to the child's ledger; the runtime retires when the child's run ends
  * with no background spawn waiting, or when a terminal report settles the last one.
  */
-interface NativeChild { sessionTools?: SessionToolInvocation; autoApprove: boolean; toolController: AbortController; outputSessionId: string; toolCallId: string; turnId: string; interactionTurnId: string; progress: { startedAt: number; toolUses: number; totalTokens: number; lastToolName?: string } }
+/** `cardId`: the root session's card that shows the child, its own spawn card or its outermost ancestor's. */
+interface NativeChild { sessionTools?: SessionToolInvocation; autoApprove: boolean; toolController: AbortController; outputSessionId: string; toolCallId: string; cardId: string; turnId: string; interactionTurnId: string; progress: { startedAt: number; toolUses: number; totalTokens: number; lastToolName?: string } }
 interface NativeTool { name: string; input: Record<string, unknown>; sessionId: string; output: string | null; shell?: OpencodeShellOutput }
 
 interface NativeLaunch { target: ExecutionTarget; cliPath: string; environment: NodeJS.ProcessEnv }
@@ -105,7 +106,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   private readonly backgroundJobs = new OpencodeBackgroundJobs({
     client: () => this.client,
     rootSessionId: () => this.sessionId,
-    spawnCardId: childSessionId => this.children.get(childSessionId)?.toolCallId,
+    spawnCardId: childSessionId => this.children.get(childSessionId)?.cardId,
     changed: () => this.options.onBackgroundTasksChanged?.(),
   });
   constructor(private readonly options: OpencodeSessionKernelOptions, private readonly serverService: OpencodeServerService, private readonly persistence: OpencodeSessionPersistence) {
@@ -527,12 +528,13 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
             const owner = child ?? this.pending;
             const toolController = new AbortController();
             const sessionTools = owner?.sessionTools ? { ...owner.sessionTools, signal: AbortSignal.any([owner.sessionTools.signal, toolController.signal]) } : undefined;
-            this.children.set(metadata.sessionID, { sessionTools, autoApprove: this.autoApproveFor(child), toolController, outputSessionId: child?.outputSessionId ?? metadata.sessionID, toolCallId: identity.toolCallId, turnId, interactionTurnId: child?.interactionTurnId ?? turnId, progress: { startedAt: Date.now(), toolUses: 0, totalTokens: 0 } });
+            this.children.set(metadata.sessionID, { sessionTools, autoApprove: this.autoApproveFor(child), toolController, outputSessionId: child?.outputSessionId ?? metadata.sessionID, toolCallId: identity.toolCallId, cardId: child?.cardId ?? identity.toolCallId, turnId, interactionTurnId: child?.interactionTurnId ?? turnId, progress: { startedAt: Date.now(), toolUses: 0, totalTokens: 0 } });
           }
           this.spawnChildren.set(key, metadata.sessionID);
           this.childLedger(metadata.sessionID).spawn(key, identity.toolCallId, opencodeTaskResultInterpreter.describeTask(tool.input).prompt);
         }
-        if (typeof metadata.shellID === 'string') this.backgroundJobs.noteShellCard(metadata.shellID, identity.toolCallId);
+        // A child's shell shows on the card the root session renders for that child.
+        if (typeof metadata.shellID === 'string') this.backgroundJobs.noteShellCard(metadata.shellID, child?.cardId ?? identity.toolCallId);
         if (tool && !this.previewStops.has(nativeSessionId) && tool.output !== null && typeof metadata.shellID === 'string') {
           tool.shell ??= new OpencodeShellOutput(this.requireClient(), metadata.shellID, content => {
             if (!this.disposed && this.tools.get(key) === tool) {
@@ -554,7 +556,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       case 'session.tool.success': case 'session.tool.failed': {
         const tool = this.tools.get(key);
         tool?.shell?.stop();
-        if (isRecord(data.metadata) && typeof data.metadata.shellID === 'string') this.backgroundJobs.noteShellCard(data.metadata.shellID, identity.toolCallId);
+        if (isRecord(data.metadata) && typeof data.metadata.shellID === 'string') this.backgroundJobs.noteShellCard(data.metadata.shellID, child?.cardId ?? identity.toolCallId);
         const content = Array.isArray(data.content) ? data.content.filter(isRecord).flatMap(item => typeof item.text === 'string' ? [item.text] : []).join('\n') : '';
         if (tool?.name === 'subagent') this.launchSpawn(tool, event.type === 'session.tool.failed', content, data.metadata, key);
         const result = normalizeOpencodeToolResult(tool?.name, content || (data.error ? errorText(data.error) : ''), { metadata: data.metadata });

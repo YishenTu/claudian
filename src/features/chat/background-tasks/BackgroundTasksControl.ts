@@ -5,7 +5,7 @@ import { type ChatBackgroundTask, countBackgroundTasks } from '@/features/chat/b
 import { t } from '@/i18n/i18n';
 
 export interface BackgroundTasksControlSource {
-  /** The session's live list; read on every refresh, never copied into state. */
+  /** The session's live list; each refresh reads it anew. */
   getTasks(): readonly ChatBackgroundTask[];
   stop(task: ChatBackgroundTask): Promise<void>;
   /** Brings the launching tool card into view; false when this transcript cannot show it. */
@@ -24,6 +24,8 @@ const KIND_ICONS: Record<ProviderBackgroundTaskKind, string> = {
 
 let nextPanelId = 0;
 
+interface Timer { readonly view: Window; readonly id: number }
+
 /**
  * The composer's view of a session's background work: a pill beside the side-chat chip that
  * counts live tasks, and a panel that opens upward above it listing each task, nested under
@@ -38,26 +40,27 @@ export class BackgroundTasksControl {
   readonly #headingEl: HTMLElement;
   #chipHost: HTMLElement | null = null;
   #panelHost: HTMLElement | null = null;
-  #open = false;
-  #destroyed = false;
+  /** The panel's stage; an open panel ticks running times while its window lives. */
+  #panel: { readonly phase: 'closed' } | { readonly phase: 'open'; readonly timer: Timer | null } | { readonly phase: 'destroyed' } = { phase: 'closed' };
+  /** The list as the last refresh read it. */
   #tasks: readonly ChatBackgroundTask[] = [];
+  #count = 0;
   /** Stop requests in flight; a key leaves once its task does or the request fails. */
   readonly #stopping = new Set<string>();
   /** What the list last showed; unrelated session changes must not rebuild rows under the pointer. */
   #rendered: string | null = null;
-  #timer: { readonly view: Window; readonly id: number } | null = null;
 
   constructor(private readonly defaultHostEl: HTMLElement, private readonly source: BackgroundTasksControlSource) {
     const panelId = `claudian-background-tasks-panel-${++nextPanelId}`;
     this.#pillEl = defaultHostEl.createEl('button', {
-      cls: 'claudian-background-tasks-pill claudian-hidden',
+      cls: 'claudian-background-tasks-pill',
       attr: { type: 'button', 'aria-expanded': 'false', 'aria-controls': panelId },
     });
     const spinnerEl = this.#pillEl.createSpan({ cls: 'claudian-background-tasks-pill-icon', attr: { 'aria-hidden': 'true' } });
     setIcon(spinnerEl, 'loader-circle');
     this.#pillTextEl = this.#pillEl.createSpan({ cls: 'claudian-background-tasks-pill-text' });
     this.#pillChevronEl = this.#pillEl.createSpan({ cls: 'claudian-background-tasks-pill-chevron', attr: { 'aria-hidden': 'true' } });
-    this.#pillEl.addEventListener('click', () => this.#setOpen(!this.#open));
+    this.#pillEl.addEventListener('click', () => this.#setOpen(this.#panel.phase !== 'open'));
 
     this.#panelEl = defaultHostEl.createDiv({
       cls: 'claudian-background-tasks-panel',
@@ -94,27 +97,26 @@ export class BackgroundTasksControl {
   }
 
   refresh(): void {
-    if (this.#destroyed) return;
+    if (this.#panel.phase === 'destroyed') return;
     const hadFocus = this.#containsFocus();
     this.#tasks = this.source.getTasks();
     const live = new Set(keys(this.#tasks));
     for (const key of this.#stopping) if (!live.has(key)) this.#stopping.delete(key);
-    const count = countBackgroundTasks(this.#tasks);
-    if (count === 0) this.#open = false;
-    this.#pillEl.toggleClass('claudian-hidden', count === 0);
+    const count = this.#count = countBackgroundTasks(this.#tasks);
+    if (count === 0) this.#transition(false);
+    const open = this.#panel.phase === 'open';
     this.#place();
-    this.#panelEl.hidden = !this.#open;
-    this.#pillEl.setAttribute('aria-expanded', String(this.#open));
-    setIcon(this.#pillChevronEl, this.#open ? 'chevron-down' : 'chevron-up');
+    this.#panelEl.hidden = !open;
+    this.#pillEl.setAttribute('aria-expanded', String(open));
+    setIcon(this.#pillChevronEl, open ? 'chevron-down' : 'chevron-up');
     const label = t('chat.backgroundTasks.running', { count: String(count) });
     this.#pillTextEl.setText(label);
     this.#headingEl.setText(`${t('chat.backgroundTasks.title')} · ${label}`);
-    const rendered = JSON.stringify([this.#open, [...this.#stopping], this.#tasks]);
+    const rendered = JSON.stringify([open, [...this.#stopping], this.#tasks]);
     if (rendered !== this.#rendered) {
       this.#rendered = rendered;
       this.#renderList();
     }
-    this.#syncTimer();
     if (hadFocus && !this.#containsFocus()) {
       if (count > 0) this.#pillEl.focus({ preventScroll: true });
       else this.source.returnFocus();
@@ -122,22 +124,22 @@ export class BackgroundTasksControl {
   }
 
   destroy(): void {
-    this.#destroyed = true;
-    this.#stopTimer();
+    this.#transition(false);
+    this.#panel = { phase: 'destroyed' };
     this.#pillEl.remove();
     this.#panelEl.remove();
   }
 
   #setOpen(open: boolean, focusPill = false): void {
-    this.#open = open;
+    this.#transition(open);
     this.refresh();
     if (focusPill) this.#pillEl.focus({ preventScroll: true });
   }
 
   /** Hidden, the control leaves the DOM, so a lent chip slot still collapses while empty. */
   #place(): void {
-    if (this.#destroyed) return;
-    if (this.#pillEl.hasClass('claudian-hidden')) {
+    if (this.#panel.phase === 'destroyed') return;
+    if (this.#count === 0) {
       this.#pillEl.remove();
       this.#panelEl.remove();
       return;
@@ -163,7 +165,7 @@ export class BackgroundTasksControl {
       ? { key: active.closest<HTMLElement>('[data-task-key]')?.dataset.taskKey, action: active.dataset.taskAction }
       : null;
     this.#listEl.empty();
-    if (!this.#open) return;
+    if (this.#panel.phase !== 'open') return;
     const now = Date.now();
     for (const task of this.#tasks) this.#renderTask(this.#listEl, task, now);
     if (!focused) return;
@@ -225,26 +227,23 @@ export class BackgroundTasksControl {
       this.#stopping.delete(task.key);
       this.refresh();
       // A task that ended while Stop was on its way needs no report.
-      if (!this.#destroyed && keys(this.#tasks).includes(task.key)) {
+      if (this.#panel.phase !== 'destroyed' && keys(this.#tasks).includes(task.key)) {
         new Notice(t('chat.backgroundTasks.stopFailed', { description: task.description }));
       }
     }
   }
 
-  /** Ticks running times only while the panel shows them. */
-  #syncTimer(): void {
-    const view = this.#panelEl.ownerDocument.defaultView;
-    if (this.#destroyed || !this.#open || !view) {
-      this.#stopTimer();
+  /** Opens or closes a live panel; running times tick only while it shows them. */
+  #transition(open: boolean): void {
+    const panel = this.#panel;
+    if (panel.phase === 'destroyed' || (panel.phase === 'open') === open) return;
+    if (panel.phase === 'open') {
+      if (panel.timer) panel.timer.view.clearInterval(panel.timer.id);
+      this.#panel = { phase: 'closed' };
       return;
     }
-    this.#timer ??= { view, id: view.setInterval(() => this.#tick(), 1000) };
-  }
-
-  #stopTimer(): void {
-    if (!this.#timer) return;
-    this.#timer.view.clearInterval(this.#timer.id);
-    this.#timer = null;
+    const view = this.#panelEl.ownerDocument.defaultView;
+    this.#panel = { phase: 'open', timer: view && { view, id: view.setInterval(() => this.#tick(), 1000) } };
   }
 
   #tick(): void {
