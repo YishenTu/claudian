@@ -14,6 +14,29 @@ import { extractUserDisplayContent } from '@/core/prompt/promptContext';
 import { encodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 
 describe('GrokHistoryStore', () => {
+  it('restores a turn Grok started on its own as its reply alone, as it rendered live', () => {
+    const synthetic = { hideFromScrollback: true, promptIndex: 0, syntheticPrompt: true };
+    const updates = [
+      { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Start the work' }, _meta: { promptIndex: 0 } },
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'started' } },
+      { sessionUpdate: 'turn_completed', prompt_id: 'prompt-1' },
+      { sessionUpdate: 'user_message_chunk', _meta: synthetic,
+        content: { type: 'text', text: '<system-reminder>\nBackground task "task-1" completed (exit code: 0).\n</system-reminder>' } },
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'The work finished.' } },
+      { sessionUpdate: 'turn_completed', prompt_id: 'task-completed-task-1' },
+      { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Next' }, _meta: { promptIndex: 1 } },
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'beta' } },
+      { sessionUpdate: 'turn_completed', prompt_id: 'prompt-2' },
+    ];
+    const content = updates.map(update => JSON.stringify({ timestamp: testDate().getTime(), method: 'session/update', params: { sessionId: 'session', update } })).join('\n');
+
+    expect(parseGrokHistoryContent(content, 'session').messages.map(message => [message.role, message.content])).toEqual([
+      ['user', 'Start the work'], ['assistant', 'started'],
+      ['assistant', 'The work finished.'],
+      ['user', 'Next'], ['assistant', 'beta'],
+    ]);
+  });
+
   it('hydrates session sender metadata and neutral MCP tool names from replay', () => {
     const envelope = encodeSessionMessage({ from: 'Sender & reviewer', sessionId: 'sender-id', text: 'Please review.' });
     const updates = [

@@ -17,6 +17,9 @@ export class GrokNativeProcess {
   readonly forkCalls: Record<string, unknown>[] = [];
   readonly rewindCalls: Record<string, unknown>[] = [];
   shutdownCalls = 0;
+  readonly cancelNotifications: Record<string, unknown>[] = [];
+  /** Called on `session/cancel`, as Grok answers the cancelled prompt. */
+  onCancel: () => void = () => {};
   readonly commandRequests: Record<string, unknown>[] = [];
   commandsImplementation: () => unknown | Promise<unknown> = () => { throw new Error('Unexpected command discovery'); };
   newImplementation = async (_request: ACPNewSessionRequest): Promise<ACPNewSessionResponse> => ({ sessionId: 'session-new' });
@@ -63,10 +66,19 @@ export class GrokNativeProcess {
           return this.rewindImplementation(params);
         default: throw new Error('Unexpected native method: ' + method);
       }
+    }, (method, params) => {
+      if (method !== 'session/cancel') return;
+      this.cancelNotifications.push(params);
+      this.onCancel();
     });
     this.child = peer.child;
     this.request = (method, params) => peer.request(method, params);
     this.child.on('exit', () => { this.shutdownCalls += 1; });
+  }
+
+  /** Publishes a captured notification frame as Grok sent it. */
+  notify(method: string, params: unknown): void {
+    this.child.stdout.push(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
   }
 
   /**

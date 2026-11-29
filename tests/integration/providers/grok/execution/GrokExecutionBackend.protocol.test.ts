@@ -251,8 +251,13 @@ class FakeNativeConnection implements GrokExecutionNativeConnection {
   });
   shutdownImplementation: () => Promise<void> = async () => {};
 
+  /** Grok answers the cancelled prompt at once; a held cancel models a Grok that never does. */
+  cancelHeld = false;
+  private answerCancelled: (() => void) | null = null;
+
   cancel(): void {
     this.cancelCalls += 1;
+    if (!this.cancelHeld) this.answerCancelled?.();
   }
 
   async initialize(): Promise<void> {
@@ -317,7 +322,10 @@ class FakeNativeConnection implements GrokExecutionNativeConnection {
   async prompt(request: ACPPromptRequest): Promise<{ stopReason: string }> {
     this.promptRequests.push(request);
     this.calls.emit('prompt');
-    return this.promptImplementation();
+    const cancelled = new Promise<{ stopReason: string }>(resolve => {
+      this.answerCancelled = () => resolve({ stopReason: 'cancelled' });
+    });
+    return Promise.race([this.promptImplementation(), cancelled]);
   }
 
   async rewind(request: unknown): Promise<{
@@ -776,6 +784,7 @@ describe('GrokExecutionBackend', () => {
 
   it('persists live model updates and fences notifications from a quarantined native', async () => {
     const native = new FakeNativeConnection();
+    native.cancelHeld = true;
     native.promptImplementation = () => new Promise(() => {});
     const host = await createGrok45Host();
     const runtime = host.getRuntimeHost('grok');
@@ -1137,8 +1146,9 @@ describe('GrokExecutionBackend', () => {
     ]);
   });
 
-  it('quarantines cancellation and replaces the native process before the next turn', async () => {
+  it('quarantines a cancellation Grok does not answer and replaces the native process before the next turn', async () => {
     const first = new FakeNativeConnection();
+    first.cancelHeld = true;
     const second = new FakeNativeConnection();
     first.promptImplementation = () => new Promise(() => {});
     const nativeFactory: GrokExecutionNativeFactory = {
@@ -1219,6 +1229,7 @@ describe('GrokExecutionBackend', () => {
 
   it('emits only cancelled when quarantine shutdown rejects the pending native prompt', async () => {
     const native = new FakeNativeConnection();
+    native.cancelHeld = true;
     let rejectPrompt: ((reason: Error) => void) | undefined;
     native.promptImplementation = () => new Promise((_resolve, reject) => {
       rejectPrompt = reject;

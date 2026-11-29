@@ -77,6 +77,8 @@ interface PendingTurn {
   blocks: ContentBlock[];
   images: ImageAttachment[];
   isInterjection: boolean;
+  /** Grok started this turn on its own, under a prompt it hides from scrollback; only its reply shows. */
+  isWake?: boolean;
   promptIndex: number | null;
   timelinePromptIndex: number | null;
   startedAt: number;
@@ -189,6 +191,16 @@ export function createGrokHistoryParser(
         activePromptIndex = completedTurns.at(-1)?.promptIndex ?? null;
         nextFallbackPromptIndex = targetPromptIndex;
         turnIndex = completedTurns.length;
+      }
+      return;
+    }
+    if (updateType === 'user_message_chunk' && isSyntheticPrompt(update)) {
+      if (pending && !pending.isWake) commitPending(pending);
+      if (!pending?.isWake) {
+        // It belongs to the prompt before it, for rewind as for the timeline.
+        pending = createPendingTurn(turnIndex, record.timestamp);
+        pending.isWake = true;
+        pending.timelinePromptIndex = activePromptIndex ?? readPromptIndex(update) ?? nextFallbackPromptIndex;
       }
       return;
     }
@@ -538,7 +550,7 @@ function finalizeTurn(
   sessionId: string,
   promptId?: string,
 ): ChatMessage[] {
-  if (!turn.userContent && turn.images.length === 0) {
+  if (!turn.isWake && !turn.userContent && turn.images.length === 0) {
     return [];
   }
   const scope = sanitizeId(sessionId);
@@ -558,6 +570,7 @@ function finalizeTurn(
   };
 
   if (!turn.assistantContent && turn.blocks.length === 0 && turn.tools.size === 0) {
+    if (turn.isWake) return [];
     // A turn stopped before any output keeps a bare marker, as the live Stop renders it.
     return turn.interrupted
       ? [user, { id: assistantId, role: 'assistant', content: '', timestamp: turn.startedAt, isInterrupt: true, turnId: promptId ?? assistantId }]
@@ -611,7 +624,11 @@ function finalizeTurn(
     timestamp: turn.startedAt,
     ...(toolCalls.length > 0 ? { toolCalls } : {}),
   };
-  return [user, assistant];
+  return turn.isWake ? [assistant] : [user, assistant];
+}
+
+function isSyntheticPrompt(update: Record<string, unknown>): boolean {
+  return readRecord(update._meta)?.syntheticPrompt === true;
 }
 
 function appendContentBlock(
