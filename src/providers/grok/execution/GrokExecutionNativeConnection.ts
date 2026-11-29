@@ -117,6 +117,10 @@ implements GrokExecutionNativeConnection {
     this.connection.cancel({ sessionId });
   }
 
+  removeQueuedPrompt(sessionId: string, promptId: string): void {
+    this.transport.notify('_x.ai/queue/remove', { id: promptId, sessionId });
+  }
+
   private get connection(): ACPClientConnection {
     return this.native.client;
   }

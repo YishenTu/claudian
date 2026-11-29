@@ -197,10 +197,13 @@ export function createGrokHistoryParser(
     if (updateType === 'user_message_chunk' && isSyntheticPrompt(update)) {
       if (pending && !pending.isWake) commitPending(pending);
       if (!pending?.isWake) {
-        // It belongs to the prompt before it, for rewind as for the timeline.
         pending = createPendingTurn(turnIndex, record.timestamp);
         pending.isWake = true;
-        pending.timelinePromptIndex = activePromptIndex ?? readPromptIndex(update) ?? nextFallbackPromptIndex;
+        // Grok numbers it as a prompt of its own.
+        const promptIndex = readPromptIndex(update) ?? nextFallbackPromptIndex;
+        pending.timelinePromptIndex = promptIndex;
+        activePromptIndex = promptIndex;
+        nextFallbackPromptIndex = Math.max(nextFallbackPromptIndex, promptIndex + 1);
       }
       return;
     }

@@ -15,26 +15,19 @@ import { encodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelop
 
 describe('GrokHistoryStore', () => {
   it('restores a turn Grok started on its own as its reply alone, as it rendered live', () => {
-    const synthetic = { hideFromScrollback: true, promptIndex: 0, syntheticPrompt: true };
-    const updates = [
-      { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Start the work' }, _meta: { promptIndex: 0 } },
-      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'started' } },
-      { sessionUpdate: 'turn_completed', prompt_id: 'prompt-1' },
-      { sessionUpdate: 'user_message_chunk', _meta: synthetic,
-        content: { type: 'text', text: '<system-reminder>\nBackground task "task-1" completed (exit code: 0).\n</system-reminder>' } },
-      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'The work finished.' } },
-      { sessionUpdate: 'turn_completed', prompt_id: 'task-completed-task-1' },
-      { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Next' }, _meta: { promptIndex: 1 } },
-      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'beta' } },
-      { sessionUpdate: 'turn_completed', prompt_id: 'prompt-2' },
-    ];
-    const content = updates.map(update => JSON.stringify({ timestamp: testDate().getTime(), method: 'session/update', params: { sessionId: 'session', update } })).join('\n');
+    // Grok 1.0.92: a background shell's completion woke Grok into a turn of its own between two prompts.
+    const content = fs.readFileSync(path.join(
+      process.cwd(),
+      'tests/fixtures/providers/grok/history/wake-turn-updates.jsonl',
+    ), 'utf8');
 
-    expect(parseGrokHistoryContent(content, 'session').messages.map(message => [message.role, message.content])).toEqual([
-      ['user', 'Start the work'], ['assistant', 'started'],
-      ['assistant', 'The work finished.'],
-      ['user', 'Next'], ['assistant', 'beta'],
+    expect(parseGrokHistoryContent(content, 'session-fixture').messages.map(message => [message.role, message.content])).toEqual([
+      ['user', expect.stringContaining('in the background')], ['assistant', 'started'],
+      ['assistant', 'The background command completed successfully.'],
+      ['user', 'Reply with only the word beta.'], ['assistant', 'beta'],
     ]);
+    // Grok numbers its own turn as a prompt of its own.
+    expect(resolveGrokPromptIndexAfterAssistant(content, 'session-fixture', 'task-completed-7f85d58f-d4fc-4a73-a04d-b0698cdd806b')).toBe(2);
   });
 
   it('hydrates session sender metadata and neutral MCP tool names from replay', () => {

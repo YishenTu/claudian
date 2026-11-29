@@ -92,17 +92,23 @@ async function launchBackgroundWork(native: GrokNativeProcess, session: Provider
   expect(events.at(-1)).toMatchObject({ type: 'turn_completed' });
 }
 
-/** Background-scoped events the session publishes, until a turn completes. */
+/** Background-scoped events the session publishes. `reached` resolves once `count` events of `type` arrived. */
 function backgroundEvents(session: ProviderExecutionSession) {
   const events: ProviderSessionEvent[] = [];
-  let resolveCompleted!: () => void;
-  const completed = new Promise<void>(resolve => { resolveCompleted = resolve; });
+  const waiters: Array<{ count: number; resolve: () => void; type: ProviderSessionEvent['type'] }> = [];
+  const countOf = (type: ProviderSessionEvent['type']) => events.filter(event => event.type === type).length;
   session.onEvent(event => {
     if (event.scope.kind !== 'background') return;
     events.push(event);
-    if (event.type === 'background_turn_completed') resolveCompleted();
+    for (const waiter of waiters.filter(entry => countOf(entry.type) >= entry.count)) {
+      waiters.splice(waiters.indexOf(waiter), 1);
+      waiter.resolve();
+    }
   });
-  return { completed, events };
+  const reached = (type: ProviderSessionEvent['type'], count = 1) => (countOf(type) >= count
+    ? Promise.resolve()
+    : new Promise<void>(resolve => { waiters.push({ count, resolve, type }); }));
+  return { completed: reached('background_turn_completed'), countOf, events, reached };
 }
 
 function textOf(events: readonly (ProviderExecutionEvent | ProviderSessionEvent)[]): string {
@@ -124,10 +130,12 @@ it('holds idle release while work a turn left running is alive', async () => {
   await launchBackgroundWork(native, session);
   // Idle release ends Grok's process, and its shells, monitors and subagents with it.
   expect(session.blocksIdleRelease?.()).toBe(true);
+  const background = backgroundEvents(session);
 
   replay(native, completions);
   replay(native, wakeTurn);
-  await vi.waitFor(() => expect(session.blocksIdleRelease?.()).toBe(false));
+  await background.completed;
+  expect(session.blocksIdleRelease?.()).toBe(false);
 });
 
 it('renders the turn Grok starts on its own once background work completes', async () => {
@@ -139,7 +147,7 @@ it('renders the turn Grok starts on its own once background work completes', asy
   // Late output on the launch turn's cards carries no prompt id and opens no turn.
   replay(native, completions);
   replay(native, wakeTurn.slice(0, 3));
-  await vi.waitFor(() => expect(background.events.some(event => event.type === 'tool_started')).toBe(true));
+  await background.reached('tool_started');
   expect(session.getStatus()).toBe('executing');
   expect(session.blocksIdleRelease?.()).toBe(true);
   replay(native, wakeTurn.slice(3));
@@ -162,7 +170,7 @@ it('keeps the turn Grok is replying in out of a prompt it queues behind that tur
   replay(native, completions);
   const firstReply = wakeTurn.findIndex(frame => frame.params.update.sessionUpdate === 'agent_message_chunk');
   replay(native, wakeTurn.slice(0, firstReply + 1));
-  await vi.waitFor(() => expect(background.events.some(event => event.type === 'text_delta')).toBe(true));
+  await background.reached('text_delta');
 
   // Grok queues the prompt and starts it after the turn it is replying in completes.
   native.promptImplementation = async () => {
@@ -189,7 +197,7 @@ it('stops only the turn and keeps the work earlier turns left running', async ()
   native.promptImplementation = () => new Promise(resolve => { answerCancelled = () => resolve({ stopReason: 'cancelled' }); });
   native.onCancel = () => answerCancelled();
   const run = session.execute(request('Next'));
-  await vi.waitFor(() => expect(native.promptRequests).toHaveLength(2));
+  await native.whenPrompted(2);
   run.cancel();
   const events = await collect(run.events);
 
@@ -211,18 +219,19 @@ it('stops the turn Grok runs on its own and keeps its late output out of a new o
   const background = backgroundEvents(session);
   replay(native, completions);
   replay(native, wakeTurn.slice(0, 3));
-  await vi.waitFor(() => expect(background.events.some(event => event.type === 'tool_started')).toBe(true));
+  await background.reached('tool_started');
 
   session.cancel();
   await background.completed;
   expect(background.events.at(-1)).toMatchObject({ reason: 'interrupted', type: 'background_turn_completed' });
-  await vi.waitFor(() => expect(native.cancelNotifications).toEqual([{ sessionId: 'session-existing' }]));
+  await native.whenNotified('session/cancel');
+  expect(native.cancelNotifications).toEqual([{ sessionId: 'session-existing' }]);
   expect(session.getStatus()).toBe('idle');
 
   const count = background.events.length;
   replay(native, wakeTurn.slice(3));
   native.emit({ content: { text: 'flush', type: 'text' }, sessionUpdate: 'agent_message_chunk' }, 'standard', { promptId: 'task-completed-next' });
-  await vi.waitFor(() => expect(background.events.length).toBeGreaterThan(count));
+  await background.reached('text_delta', background.countOf('text_delta') + 1);
   expect(textOf(background.events.slice(count))).toBe('flush');
 });
 
@@ -233,8 +242,13 @@ it('asks approvals Grok needs in its own turn under the latest prompt\'s mode, i
   const background = backgroundEvents(session);
   replay(native, completions);
   replay(native, wakeTurn.slice(0, 1));
-  await vi.waitFor(() => expect(background.events[0]?.type).toBe('background_turn_started'));
-  vi.mocked(interactionPort.requestApproval).mockImplementationOnce(async approval => ({ interactionId: approval.interactionId, value: 'allow' }));
+  await background.reached('background_turn_started');
+  let asked!: (turnId: string) => void;
+  const askedIn = new Promise<string>(resolve => { asked = resolve; });
+  vi.mocked(interactionPort.requestApproval).mockImplementationOnce(async approval => {
+    asked(approval.turnId);
+    return { interactionId: approval.interactionId, value: 'allow' };
+  });
 
   const response = native.request('session/request_permission', {
     options: [{ kind: 'allow_once', name: 'Allow', optionId: 'allow' }, { kind: 'reject_once', name: 'Reject', optionId: 'reject' }],
@@ -242,8 +256,7 @@ it('asks approvals Grok needs in its own turn under the latest prompt\'s mode, i
     toolCall: { kind: 'edit', rawInput: { path: '/vault/note.md' }, title: 'Edit note.md', toolCallId: 'call-edit' },
   });
 
-  await vi.waitFor(() => expect(interactionPort.requestApproval).toHaveBeenCalledTimes(1));
-  expect(vi.mocked(interactionPort.requestApproval).mock.calls[0][0]).toMatchObject({ turnId: (background.events[0].scope as { turnId: string }).turnId });
+  expect(await askedIn).toBe((background.events[0].scope as { turnId: string }).turnId);
   await expect(response).resolves.toMatchObject({ outcome: { optionId: 'allow', outcome: 'selected' } });
 });
 
@@ -254,7 +267,7 @@ it('approves in Grok\'s own turn what the latest prompt\'s mode approves', async
   const background = backgroundEvents(session);
   replay(native, completions);
   replay(native, wakeTurn.slice(0, 1));
-  await vi.waitFor(() => expect(background.events[0]?.type).toBe('background_turn_started'));
+  await background.reached('background_turn_started');
 
   await expect(native.request('session/request_permission', {
     options: [{ kind: 'allow_once', name: 'Allow', optionId: 'allow' }, { kind: 'reject_once', name: 'Reject', optionId: 'reject' }],
@@ -262,4 +275,83 @@ it('approves in Grok\'s own turn what the latest prompt\'s mode approves', async
     toolCall: { kind: 'edit', rawInput: { path: '/vault/note.md' }, title: 'Edit note.md', toolCallId: 'call-edit' },
   })).resolves.toMatchObject({ outcome: { optionId: 'allow', outcome: 'selected' } });
   expect(interactionPort.requestApproval).not.toHaveBeenCalled();
+});
+
+it('keeps a turn Grok started before a prompt it queues out of that prompt, even before the turn streams', async () => {
+  const native = new GrokNativeProcess();
+  const session = await createSession(native);
+  await launchBackgroundWork(native, session);
+  const background = backgroundEvents(session);
+  replay(native, completions);
+
+  // Grok has started its own turn but streamed nothing yet when the prompt arrives and waits behind it.
+  native.promptImplementation = async () => {
+    replay(native, wakeTurn);
+    const promptId = sentPromptId(native);
+    native.emit({ content: { text: 'Queued reply.', type: 'text' }, sessionUpdate: 'agent_message_chunk' }, 'standard', { promptId });
+    native.emit({ prompt_id: promptId, sessionUpdate: 'turn_completed' }, 'notification');
+    return { stopReason: 'end_turn' };
+  };
+  const events = await collect(session.execute(request('Next')).events);
+  await background.completed;
+
+  expect(textOf(events)).toBe('Queued reply.');
+  expect(textOf(background.events)).toContain('Probe test finished.');
+});
+
+it('stops a prompt Grok queued behind its own turn, and that turn', async () => {
+  const native = new GrokNativeProcess();
+  const session = await createSession(native);
+  await launchBackgroundWork(native, session);
+  const background = backgroundEvents(session);
+  replay(native, completions);
+  replay(native, wakeTurn.slice(0, 3));
+  await background.reached('tool_started');
+  let answer!: (stopReason: string) => void;
+  native.promptImplementation = () => new Promise(resolve => { answer = stopReason => resolve({ stopReason }); });
+  // Grok 1.0.92: the cancel stops only its running turn; the queued prompt would then run.
+  native.onQueueRemove = () => answer('cancelled');
+  const run = session.execute(request('Next'));
+  await native.whenPrompted(2);
+  run.cancel();
+  const events = await collect(run.events);
+  await background.completed;
+
+  expect(native.queueRemovals).toEqual([{ id: sentPromptId(native), sessionId: 'session-existing' }]);
+  expect(native.cancelNotifications).toEqual([{ sessionId: 'session-existing' }]);
+  expect(events.at(-1)).toMatchObject({ type: 'cancelled' });
+  expect(background.events.at(-1)).toMatchObject({ reason: 'interrupted', type: 'background_turn_completed' });
+  expect(native.shutdownCalls).toBe(0);
+});
+
+it('ends the turn Grok runs on its own when its process exits', async () => {
+  const native = new GrokNativeProcess();
+  const session = await createSession(native);
+  await launchBackgroundWork(native, session);
+  const background = backgroundEvents(session);
+  replay(native, completions);
+  replay(native, wakeTurn.slice(0, 3));
+  await background.reached('tool_started');
+
+  native.child.kill();
+  await background.completed;
+
+  expect(background.events.at(-1)).toMatchObject({ reason: 'interrupted', type: 'background_turn_completed' });
+  expect(session.getStatus()).not.toBe('executing');
+  // Nothing outlives Grok's process.
+  expect(session.blocksIdleRelease?.()).toBe(false);
+});
+
+it('does not hold idle release for subagents a loaded session replays', async () => {
+  const native = new GrokNativeProcess();
+  const session = await createSession(native);
+  const spawned = backgroundWork.launch.find(frame => frame.params.update.sessionUpdate === 'subagent_spawned')!;
+  // A process that ended mid-subagent recorded its spawn and no finish; Grok replays the history on load.
+  native.loadImplementation = async loadRequest => {
+    replay(native, [{ method: '_x.ai/session/update', params: spawned.params }]);
+    return { sessionId: loadRequest.sessionId };
+  };
+
+  expect((await collect(session.execute(request()).events)).at(-1)).toMatchObject({ type: 'turn_completed' });
+  expect(session.blocksIdleRelease?.()).toBe(false);
 });

@@ -65,6 +65,8 @@ export interface GrokExecutionNativeConnection {
   onClose?(listener: (error?: Error) => void): () => void;
   onModelsChanged?(listener: (models: ACPSessionModelState) => void): () => void;
   prompt(request: ACPPromptRequest): Promise<ACPPromptResponse>;
+  /** Drops a prompt Grok has queued and not started; Grok answers it as cancelled. */
+  removeQueuedPrompt?(sessionId: string, promptId: string): void;
   rewind?(request: {
     force: boolean;
     mode: 'all' | 'conversation_only' | 'files_only';

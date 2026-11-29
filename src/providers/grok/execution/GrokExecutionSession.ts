@@ -150,6 +150,12 @@ interface GrokNativeOwner {
   readonly backgroundWork: GrokBackgroundWork;
   /** Prompts Claudian sent this process and turns it closed: their late output opens no turn. */
   readonly claimedPromptIds: Set<string>;
+  /**
+   * This process tagged a prompt's output with the id Claudian sent, so an id it did not send is
+   * Grok's own turn. Until then (a Grok that ignores client ids) such output belongs to the run.
+   */
+  echoesPromptIds: boolean;
+  closeUnsubscribe: () => void;
   readonly historyContext: GrokHistoryEnvironment;
   initialized: boolean;
   loadedSessionConfigurationKey: string | null;
@@ -187,6 +193,7 @@ RewindableExecutionSession {
   private readonly nativeSlot = new ACPNativeOwnerSlot<GrokNativeOwner>((owner, wasCurrent) => {
     if (wasCurrent) {
       this.#closeWake('interrupted');
+      owner.closeUnsubscribe();
       owner.notificationUnsubscribe();
       owner.modeUnsubscribe();
       owner.interjectionUnsubscribe();
@@ -299,7 +306,9 @@ RewindableExecutionSession {
 
   /** Releasing the idle session ends Grok's process, and the work earlier turns left running in it. */
   blocksIdleRelease(): boolean {
-    return this.wake !== null || (this.nativeSlot.current?.backgroundWork.alive ?? false);
+    const owner = this.nativeSlot.current;
+    return this.wake !== null
+      || (!!owner && owner.native.isAlive?.() !== false && owner.backgroundWork.alive);
   }
 
   dispose(): Promise<void> {
@@ -532,6 +541,8 @@ RewindableExecutionSession {
       modelsUnsubscribe: () => {},
       backgroundWork: new GrokBackgroundWork(),
       claimedPromptIds: new Set(),
+      closeUnsubscribe: () => {},
+      echoesPromptIds: false,
       native,
       notificationUnsubscribe: () => {},
       shutdownFlight: null,
@@ -545,6 +556,9 @@ RewindableExecutionSession {
         if (notification.sessionId === this.providerSessionId) owner.backgroundWork.observe(notification.update);
         this.handleNotification(notification, source);
       });
+      owner.closeUnsubscribe = native.onClose?.(() => {
+        if (this.#isCurrentNativeOwner(owner)) this.#closeWake('interrupted');
+      }) ?? (() => {});
       owner.interjectionUnsubscribe = native.onInterjection?.(notification => {
         if (this.#isCurrentNativeOwner(owner)) this.#handleInterjection(notification);
       }) ?? (() => {});
@@ -685,12 +699,12 @@ RewindableExecutionSession {
     const owner = this.#getNativeOwner(native);
     const mcpServers = await this.#getMCPServers();
     this.#throwIfCancellationRequested(active);
-    const response = await native.loadSession({
+    const response = await owner.backgroundWork.whileReplaying(native.loadSession({
       _meta: buildSessionMeta(request),
       cwd: owner.launch.targetCwd,
       mcpServers,
       sessionId: targetSessionId,
-    });
+    }));
     this.#throwIfCancellationRequested(active);
     const loadedSessionId = response.sessionId ?? targetSessionId;
     this.#captureProviderSession(
@@ -894,12 +908,14 @@ RewindableExecutionSession {
       }
       return active ? { active, kind: 'run' } : null;
     }
-    if (active?.promptId === promptId) return { active, kind: 'run' };
+    const owner = this.nativeSlot.current;
+    if (active?.promptId === promptId) {
+      if (owner) owner.echoesPromptIds = true;
+      return { active, kind: 'run' };
+    }
     if (this.wake?.promptId === promptId) return { kind: 'wake', turn: this.wake };
-    if (this.nativeSlot.current?.claimedPromptIds.has(promptId)) return null;
-    // Grok runs one turn at a time, and starts a prompt sent during its own turn after that turn.
-    // A Grok that ignores the client's id tags the prompt's turn with its own.
-    if (active && !this.wake) return { active, kind: 'run' };
+    if (owner?.claimedPromptIds.has(promptId)) return null;
+    if (!owner?.echoesPromptIds) return active ? { active, kind: 'run' } : null;
     // A new id means Grok's previous turn has ended.
     this.#closeWake('completed');
     const turn = this.#openWake(promptId);
@@ -1024,7 +1040,9 @@ RewindableExecutionSession {
     this.#emitCurrentSnapshot();
     this.quarantineGeneration += 1;
     active.abortController.abort();
-    // Grok's cancel stops the turn it is running, which may be its own one this prompt waits behind.
+    // Grok runs one turn at a time: while its own turn is open, this prompt waits behind it. Grok's
+    // cancel stops only the running turn, so the queued prompt is removed first.
+    const queued = this.wake !== null;
     this.#closeWake('interrupted');
     this.interactionController.dismissAll('cancelled');
     this.interactionRouter.dismissAll('cancelled');
@@ -1033,7 +1051,10 @@ RewindableExecutionSession {
       let quarantined = true;
       await this.#joinForkCreation();
       const sessionId = this.providerSessionId;
-      if (native && sessionId) native.cancel(sessionId);
+      if (native && sessionId) {
+        if (queued) native.removeQueuedPrompt?.(sessionId, active.promptId);
+        native.cancel(sessionId);
+      }
       try {
         await waitForGrokCancelDelivery(
           native?.flush ? { flush: () => native.flush!() } : undefined,
