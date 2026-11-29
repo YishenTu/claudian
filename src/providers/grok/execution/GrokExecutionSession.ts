@@ -554,8 +554,22 @@ RewindableExecutionSession {
         launch.target,
       ),
       modelsUnsubscribe: () => {},
-      backgroundWork: new GrokBackgroundWork(() => {
-        if (this.#isCurrentNativeOwner(owner)) this.state.emit({ type: 'background_tasks_changed' });
+      backgroundWork: new GrokBackgroundWork({
+        onChange: () => {
+          if (this.#isCurrentNativeOwner(owner)) this.state.emit({ type: 'background_tasks_changed' });
+        },
+        onSubagentSettled: ({ subagentId, toolCallId, status, result }) => {
+          if (!this.#isCurrentNativeOwner(owner)) return;
+          this.state.emit({
+            originatingTurnId: toolCallId ?? subagentId,
+            providerSessionId: this.providerSessionId,
+            ...(result !== undefined ? { result } : {}),
+            status,
+            subagentId,
+            ...(toolCallId ? { toolCallId } : {}),
+            type: 'async_subagent_completed',
+          });
+        },
       }),
       claimedPromptIds: new Set(),
       closeUnsubscribe: () => {},
@@ -934,11 +948,17 @@ RewindableExecutionSession {
     }
     if (this.wake?.promptId === promptId) return { kind: 'wake', turn: this.wake };
     if (owner?.claimedPromptIds.has(promptId)) return null;
-    if (!owner?.echoesPromptIds) return active ? { active, kind: 'run' } : null;
+    // A steer Grok takes after the run's prompt completes runs as a turn of its own id.
+    if (active && (!owner?.echoesPromptIds || this.#owesSteeredTurns(active))) return { active, kind: 'run' };
+    if (!owner?.echoesPromptIds) return null;
     // A new id means Grok's previous turn has ended.
     this.#closeWake('completed');
     const turn = this.#openWake(promptId);
     return turn ? { kind: 'wake', turn } : null;
+  }
+
+  #owesSteeredTurns(active: ActiveExecution): boolean {
+    return active.interjections.size > 0 || active.observedTurnCompletions < active.requiredTurnCompletions;
   }
 
   #openWake(promptId: string): GrokWakeTurn | null {
@@ -1059,9 +1079,6 @@ RewindableExecutionSession {
     this.#emitCurrentSnapshot();
     this.quarantineGeneration += 1;
     active.abortController.abort();
-    // Grok runs one turn at a time: while its own turn is open, this prompt waits behind it. Grok's
-    // cancel stops only the running turn, so the queued prompt is removed first.
-    const queued = this.wake !== null;
     this.#closeWake('interrupted');
     this.interactionController.dismissAll('cancelled');
     this.interactionRouter.dismissAll('cancelled');
@@ -1071,7 +1088,9 @@ RewindableExecutionSession {
       await this.#joinForkCreation();
       const sessionId = this.providerSessionId;
       if (native && sessionId) {
-        if (queued) native.removeQueuedPrompt?.(sessionId, active.promptId);
+        // Grok's cancel stops only its running turn: a prompt queued behind Grok's own turn (which
+        // may not have streamed yet) would run next. Removing a running prompt does nothing.
+        if (active.promptSettled) native.removeQueuedPrompt?.(sessionId, active.promptId);
         native.cancel(sessionId);
       }
       try {

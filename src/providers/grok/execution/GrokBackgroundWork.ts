@@ -3,6 +3,19 @@ import type { ProviderBackgroundTask } from '@/core/execution';
 /** How Grok stops a row: shells and monitors are tasks, subagents are not. */
 export type GrokBackgroundWorkKind = 'task' | 'subagent';
 
+/** A subagent's end, which settles its launching card. */
+export interface GrokSubagentSettlement {
+  readonly result?: string;
+  readonly status: 'completed' | 'error';
+  readonly subagentId: string;
+  readonly toolCallId?: string;
+}
+
+export interface GrokBackgroundWorkOptions {
+  readonly onChange: () => void;
+  readonly onSubagentSettled: (settlement: GrokSubagentSettlement) => void;
+}
+
 interface WorkRow {
   readonly description: string;
   readonly kind: ProviderBackgroundTask['kind'];
@@ -25,7 +38,7 @@ export class GrokBackgroundWork {
   #replaying = 0;
   #projection: readonly ProviderBackgroundTask[] = [];
 
-  constructor(private readonly onChange: () => void) {}
+  constructor(private readonly options: GrokBackgroundWorkOptions) {}
 
   get tasks(): readonly ProviderBackgroundTask[] {
     return this.#projection;
@@ -67,8 +80,17 @@ export class GrokBackgroundWork {
         since: Date.now(),
       });
     } else if (data.sessionUpdate === 'subagent_finished') {
+      const toolCallId = this.#cards.get(data.subagent_id);
       this.#subagents.delete(data.subagent_id);
       this.#cards.delete(data.subagent_id);
+      // Grok reads a result in a later turn, if ever: a stopped subagent wakes no turn.
+      const result = data.status === 'completed' ? readText(data.output) : undefined;
+      this.options.onSubagentSettled({
+        ...(result ? { result } : {}),
+        status: data.status === 'completed' ? 'completed' : 'error',
+        subagentId: data.subagent_id,
+        ...(toolCallId ? { toolCallId } : {}),
+      });
     } else {
       return;
     }
@@ -91,7 +113,7 @@ export class GrokBackgroundWork {
     });
     if (JSON.stringify(next) === JSON.stringify(this.#projection)) return;
     this.#projection = next;
-    this.onChange();
+    this.options.onChange();
   }
 }
 

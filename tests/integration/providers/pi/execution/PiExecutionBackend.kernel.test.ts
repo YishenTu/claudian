@@ -3297,6 +3297,27 @@ describe('PiExecutionBackend', () => {
       await harness.session.dispose();
     });
 
+    it('stops a prompt Pi queued behind a background turn in place once Pi delivers it', async () => {
+      const harness = (await createHarness());
+      const { events, kernel } = await startIdleSession(harness);
+      emitWake(kernel);
+      harness.responses.set('prompt', { disposition: 'queued' });
+      const run = harness.session.execute(createRequest({ input: [{ text: 'Follow up', type: 'text' }] }));
+      const requestedPromise = collect(run.events);
+      await waitFor(() => kernel.requests.filter(request => request.type === 'prompt').length === 2);
+      kernel.emit({ message: { content: 'Follow up', role: 'user' }, type: 'message_start' });
+      await waitFor(() => events.some(event => event.type === 'background_turn_completed'));
+      kernel.emit({ assistantMessageEvent: { delta: 'Requested answer', type: 'text_delta' }, type: 'message_update' });
+
+      run.cancel();
+
+      expect((await requestedPromise).at(-1)?.type).toBe('cancelled');
+      // Delivered, the prompt is Pi's running turn: abort stops it and keeps extension work such as Peeps children.
+      await waitFor(() => kernel.requests.some(request => request.type === 'abort'));
+      expect(kernel.shutdown).not.toHaveBeenCalled();
+      await harness.session.dispose();
+    });
+
     it('aborts a background turn on Stop and completes it as interrupted when Pi settles without restarting Pi', async () => {
       const harness = (await createHarness());
       const { events, kernel } = await startIdleSession(harness);

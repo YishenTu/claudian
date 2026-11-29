@@ -4,7 +4,8 @@ import type { DeepSeekRoster } from '../runtime/DeepSeekRoster';
 export interface DeepSeekQueueItem {
   readonly id: string;
   readonly content: readonly unknown[];
-  readonly source?: { readonly kind?: string; readonly rpcId?: string };
+  /** `senderSessionId` names the child whose `subagent-settled` notice this is. */
+  readonly source?: { readonly kind?: string; readonly rpcId?: string; readonly senderSessionId?: string };
 }
 export interface DeepSeekJob { readonly id: string; readonly owner: string; readonly status: string }
 export interface DeepSeekActiveAgent { readonly id: string; readonly parent?: string; readonly mode?: 'one-shot' | 'continuable'; readonly running: boolean }

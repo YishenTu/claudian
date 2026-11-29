@@ -33,6 +33,9 @@ interface OwnedThread {
 }
 
 /** Native ownership outlives the attached chat, within one process generation. */
+/** Notifications that change an owned thread's state or membership. */
+const THREAD_STATE_METHODS = new Set(['turn/started', 'turn/completed', 'thread/status/changed', 'thread/closed']);
+
 export class CodexThreadScope implements CodexThreadClient {
   private readonly threads = new Map<string, OwnedThread>();
   private observer: CodexThreadObserver | null;
@@ -254,7 +257,10 @@ export class CodexThreadScope implements CodexThreadClient {
     if (!thread.abandoned) this.observer?.nativeActivity?.(method, params);
     const turnId = data.turn?.id ?? data.turnId;
     if (method === 'turn/started' && thread.parentId === null && !thread.abandoned) this.observer?.rootTurnStarted(thread.id);
+    // Streamed output leaves the owned work as it was; only these change it.
+    let workChanged = THREAD_STATE_METHODS.has(method);
     if (method === 'item/completed' && data.item?.type === 'subAgentActivity' && data.item.agentThreadId) {
+      workChanged = true;
       const child = this.#adopt(data.item.agentThreadId, thread.id);
       child.abandoned ||= thread.abandoned;
       if (this.stopped || child.abandoned) void this.#stopThread(child);
@@ -285,7 +291,7 @@ export class CodexThreadScope implements CodexThreadClient {
     }
     if ((this.stopped || thread.abandoned) && thread.state === 'active') void this.#stopThread(thread);
     if (!thread.abandoned && !(this.stopped && thread.parentId === null && turnId)) this.observer?.notification(method, params);
-    this.observer?.workChanged();
+    if (workChanged) this.observer?.workChanged();
   }
 
   closed(): void {

@@ -102,6 +102,9 @@ type DeepSeekHostLink =
   | { readonly phase: 'bound'; readonly lease: DeepSeekHostLease; readonly observer: DeepSeekSessionObserver }
   | { readonly phase: 'retained'; readonly lease: DeepSeekHostLease; readonly observer?: DeepSeekSessionObserver };
 
+/** How long Stop waits for the notice an interrupted child sends its parent; native sends it within ~20 ms. */
+const STOP_NOTICE_GRACE_MS = 1_000;
+
 export class DeepSeekExecutionSession implements ProviderExecutionSession {
   readonly providerId = 'deepseek';
   readonly sessionInstanceId = randomUUID();
@@ -974,14 +977,27 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     const remaining = observer.connectedBudget(10_000);
     const options = (): { signal: AbortSignal } => ({ signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000) });
     const killed = new Set<string>();
-    while (observer.hasWork()) {
+    // A child Stop interrupted tells its parent with a notice that starts the parent's next turn, up to ~20 ms after
+    // the child ends: Stop waits to see it queued or running, then removes or cancels it like other work.
+    const notices = new Map<string, string>();
+    let noticeDeadline = 0;
+    while (observer.hasWork() || notices.size > 0) {
       if (roster.disposed) throw new Error('DeepSeek process ended before background Stop settled.');
       if (remaining() <= 0) throw new Error('DeepSeek background Stop did not settle. Reopen the conversation to recover its native state.');
       const agents = [...observer.activeAgents()].reverse();
+      for (const [child, parent] of notices) {
+        const delivered = observer.queuedItems(parent).some(item => item.source?.senderSessionId === child)
+          || agents.some(agent => agent.id === parent && agent.running);
+        if (delivered || Date.now() >= noticeDeadline) notices.delete(child);
+      }
       for (const agent of agents) {
         if (agent.running && (!agent.parent || agent.mode === 'continuable')) await this.lease!.client.call(agent.parent ? 'subagents/interruptByUser' : 'session/cancel', agent.parent
           ? { childSessionId: agent.id }
           : { request: { sessionId: agent.id } }, options());
+        if (agent.running && agent.parent && agent.mode === 'continuable') {
+          notices.set(agent.id, agent.parent);
+          noticeDeadline = Date.now() + STOP_NOTICE_GRACE_MS;
+        }
         for (const item of observer.queuedItems(agent.id)) {
           const steer = agent.id === this.nativeId && item.source?.rpcId ? this.steers.get(item.source.rpcId) : undefined;
           if (steer) { await this.withdrawSteer(steer); continue; }
@@ -993,7 +1009,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
         if (killed.has(key)) continue;
         await this.lease!.client.call('job/kill', { request: { sessionId: job.owner, jobId: job.id } }, options()); killed.add(key);
       }
-      if (!observer.hasWork()) break;
+      if (!observer.hasWork() && notices.size === 0) break;
       // Yield until authoritative native updates arrive; the deadline bounds stalled producers.
       await new Promise<void>(resolve => {
         const finish = (): void => { window.clearTimeout(timer); off(); resolve(); };

@@ -406,6 +406,25 @@ describe('background tasks', () => {
     ]);
   });
 
+  it.each([
+    ['completes', 'completed', { result: 'ok', status: 'completed' }],
+    ['is stopped', 'cancelled', { status: 'error' }],
+  ] as const)('settles a subagent\'s card when it %s, as no later turn may', async (_label, status, settlement) => {
+    const native = new GrokNativeProcess();
+    const session = await createSession(native);
+    await launchBackgroundWork(native, session);
+    const completed = new Promise<ProviderSessionEvent>(resolve => {
+      session.onEvent(event => { if (event.type === 'async_subagent_completed') resolve(event); });
+    });
+    const finished = backgroundWork.afterTurn.find(frame => frame.params.update.sessionUpdate === 'subagent_finished')!;
+
+    // Grok 1.0.92 reports a cancelled subagent with `status: cancelled` and `will_wake: false`.
+    replay(native, [{ method: finished.method, params: { ...finished.params,
+      update: { ...finished.params.update, status, ...(status === 'cancelled' ? { output: undefined, will_wake: false } : {}) } } }]);
+
+    expect(await completed).toMatchObject({ subagentId: 'session-child', toolCallId: launchCard(2), ...settlement });
+  });
+
   it('clears the list when Grok\'s process exits, ending its work', async () => {
     const native = new GrokNativeProcess();
     const session = await createSession(native);
@@ -419,4 +438,23 @@ describe('background tasks', () => {
 
     expect(session.getBackgroundTasks?.()).toEqual([]);
   });
+});
+
+it('removes a prompt Grok queued behind its own turn when stopped before that turn streams', async () => {
+  const native = new GrokNativeProcess();
+  const session = await createSession(native);
+  await launchBackgroundWork(native, session);
+  // The completions start Grok's own turn natively; it has streamed nothing yet.
+  replay(native, completions);
+  let answer!: () => void;
+  native.promptImplementation = () => new Promise(resolve => { answer = () => resolve({ stopReason: 'cancelled' }); });
+  native.onQueueRemove = () => answer();
+  const run = session.execute(request('Next'));
+  await native.whenPrompted(2);
+  run.cancel();
+
+  expect((await collect(run.events)).at(-1)).toMatchObject({ type: 'cancelled' });
+  // Grok's cancel stops only its running turn; the prompt queued behind it would then run.
+  expect(native.queueRemovals).toEqual([{ id: sentPromptId(native), sessionId: 'session-existing' }]);
+  expect(native.shutdownCalls).toBe(0);
 });

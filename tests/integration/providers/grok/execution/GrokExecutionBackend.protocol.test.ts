@@ -187,6 +187,11 @@ async function nextTask(): Promise<void> {
   await new Promise<void>(resolve => setImmediate(resolve));
 }
 
+/** The id Claudian sent with its first prompt; Grok tags that prompt's turn with it. */
+function sentPromptId(native: FakeNativeConnection): string {
+  return (native.promptRequests[0]?._meta as { promptId: string }).promptId;
+}
+
 class FakeNativeConnection implements GrokExecutionNativeConnection {
   private readonly calls = new EventEmitter();
   async waitForCall(kind: 'prompt' | 'fork' | 'initialize' | 'shutdown' | 'interject', count = 1): Promise<void> {
@@ -1475,7 +1480,7 @@ describe('GrokExecutionBackend', () => {
           native.emitInterjection();
           emitSteeredResponse();
         }
-        native.emit({ sessionUpdate: 'turn_completed', prompt_id: 'original' }, 'extension');
+        native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) }, 'extension');
         prompt.resolve({ stopReason: 'end_turn' });
         await new Promise(resolve => setImmediate(resolve));
         expect(finished).toBe(false);
@@ -1512,7 +1517,7 @@ describe('GrokExecutionBackend', () => {
       if (!isSteerableExecutionSession(session)) throw new Error('Missing steering');
       await session.steer(executionRequest('first redirect'));
       await session.steer(executionRequest('second redirect'));
-      native.emit({ sessionUpdate: 'turn_completed', prompt_id: 'original' });
+      native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) });
       prompt.resolve({ stopReason: 'end_turn' });
       await new Promise(resolve => setImmediate(resolve));
       for (const [index, text] of ['First redirect reply', 'Second redirect reply'].entries()) {
@@ -1574,7 +1579,7 @@ describe('GrokExecutionBackend', () => {
       await native.waitForCall('prompt');
       if (!isSteerableExecutionSession(session)) throw new Error('Missing steering');
       await session.steer(executionRequest('redirect'));
-      native.emit({ sessionUpdate: 'turn_completed', prompt_id: 'original' });
+      native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) });
       prompt.resolve({ stopReason: 'end_turn' });
       await new Promise(resolve => setImmediate(resolve));
       controller.abort();

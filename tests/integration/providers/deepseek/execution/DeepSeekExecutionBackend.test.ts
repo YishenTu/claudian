@@ -34,7 +34,7 @@ let lifecycle: NativePeerLifecycle;
 let session: ProviderExecutionSession;
 let sessionEvents: ProviderSessionEvent[];
 let permission: string;
-let inbox: Array<{ id: string; source: { kind: string; rpcId: string }; content: Array<{ type: string; text: string }> }>;
+let inbox: Array<{ id: string; source: { kind: string; rpcId?: string; senderSessionId?: string }; content: Array<{ type: string; text: string }> }>;
 let seq: number;
 let nativeTurn: number;
 /** The native root whose follow stream receives `event` frames. */
@@ -1900,6 +1900,43 @@ it.each(['continuable', 'one-shot'] as const)('stops a running %s child through 
     ? [{ method: 'subagents/interruptByUser', args: { childSessionId: 'child' } }] : []);
   expect(peer.calls.filter(c => c.method === 'session/cancel')).toHaveLength(mode === 'one-shot' ? 1 : 0);
   expect(session.getStatus()).toBe('idle');
+});
+
+it('stops the turn an interrupted child\'s notice starts in its parent after the child ends', async () => {
+  let childFollow: ((value: unknown) => void) | undefined;
+  const ordinaryOpen = peer.onOpen;
+  peer.onOpen = (endpoint, args, send) => {
+    if (endpoint === 'session/follow' && nativeRequest(args).address!.childSessionId === 'child') { childFollow = send; return; }
+    ordinaryOpen(endpoint, args, send);
+  };
+  const ordinary = peer.onCall;
+  peer.onCall = (method, args) => {
+    if (method === 'subagents/interruptByUser') {
+      childFollow!({ type: 'event', event: { type: 'turn/end', seq: 1, time, data: { turn: 0, reason: { kind: 'aborted', reason: { kind: 'user' } } } } });
+      // dsh 0.13: the parent's notice and the turn it starts follow the child's end by ~17 ms.
+      setTimeout(() => {
+        inbox = [{ id: 'notice', content: [{ type: 'text', text: 'Background subagent agent-1 was stopped before it finished.' }],
+          source: { kind: 'subagent-settled', senderSessionId: 'child' } }];
+        peer.send('session/control', { type: 'projection', sessionId: 'root', seq: ++seq, changes: [{ key: 'inbox', val: { 'next-turn': inbox } }] });
+        inbox = [];
+        begin(undefined, 'subagent-settled');
+        peer.send('session/control', { type: 'projection', sessionId: 'root', seq: ++seq, changes: [{ key: 'inbox', val: { 'next-turn': inbox } }] });
+      }, 17);
+      return {};
+    }
+    return ordinary(method, args);
+  };
+  create(); await completeRequest();
+  announceChild('continuable', true);
+  await until(() => !!childFollow);
+  childFollow!({ type: 'snapshot', cursor: 0, records: [{ type: 'event', event: { type: 'turn/start', seq: 0, time, data: { turn: 0 } } }] });
+
+  session.cancel();
+  await until(() => peer.calls.some(c => c.method === 'subagents/interruptByUser'));
+  await until(() => session.getStatus() === 'idle' && !session.hasBackgroundWork?.());
+
+  // The parent's turn started after Stop interrupted the child; Stop cancels it rather than letting it run tools.
+  expect(peer.calls.filter(c => c.method === 'session/cancel')).toHaveLength(1);
 });
 
 it('fails the session recoverably when background Stop does not settle before its deadline', async () => {

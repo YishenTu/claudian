@@ -174,3 +174,25 @@ it('interrupts only a running agent\'s turn to stop it', async () => {
   expect(process.requests.filter(rpc => rpc.method === 'turn/interrupt').map(rpc => rpc.params)).toEqual([{ threadId: 'child', turnId: 'child-turn' }]);
   await tasksSettle(session, () => session.getBackgroundTasks?.().length === 0);
 });
+
+it('re-lists terminals on lifecycle and command edges, not on every streamed delta', async () => {
+  const session = createSession();
+  const output = collect(session.execute(request).events);
+  await mockNative.waitForRequest('turn/start');
+  const process = mockNative.processes[0];
+  const turnId = process.turns.get('thread-1')!.id;
+  const lists = () => process.requests.filter(entry => entry.method === 'thread/backgroundTerminals/list').length;
+  const before = lists();
+
+  for (let index = 0; index < 5; index += 1) {
+    process.notify('item/agentMessage/delta', { threadId: 'thread-1', turnId, itemId: 'reply', delta: `part ${index} ` });
+    // Each delta in its own event-loop turn, as Codex streams them.
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  process.notify('thread/status/changed', { threadId: 'thread-1', status: { type: 'active', activeFlags: [] } });
+  await mockNative.waitForRequest('thread/backgroundTerminals/list', 0, before + 1);
+
+  expect(lists()).toBe(before + 1);
+  process.notify('turn/completed', { threadId: 'thread-1', turn: { ...process.turns.get('thread-1'), status: 'completed' } });
+  await output;
+});

@@ -170,7 +170,7 @@ interface ActiveRun {
   endedAtAnswer: boolean;
   /** This run launched the current process, which therefore holds no earlier work. */
   launchedKernel: boolean;
-  /** Pi queued the prompt behind other work instead of starting a run for it. */
+  /** Pi queued the prompt behind other work and has not delivered it yet. */
   promptQueued: boolean;
   nativeCheckpointId?: string;
   terminalSignal: Deferred<void>;
@@ -1211,6 +1211,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       // Pi delivers queued input at a message boundary; the requested turn owns what follows.
       this.#settleBackgroundTurn(background);
       active.runStarted = true;
+      active.promptQueued = false;
       this.#ensureAccepted(active);
       return;
     }
