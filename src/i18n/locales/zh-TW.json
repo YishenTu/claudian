@@ -571,7 +571,8 @@
       "retrying": "Pi 正在重試本輪（第 {attempt} 次，共 {maxAttempts} 次）。",
       "retryingUnknownAttempt": "Pi 正在重試本輪。",
       "retryFinished": "Pi 重試已完成。",
-      "compacting": "Pi 正在壓縮對話上下文。"
+      "compacting": "Pi 正在壓縮對話上下文。",
+      "peepsEnded": "Pi 在此子代理完成前已結束。"
     },
     "sessionMessage": {
       "undelivered": "無法傳遞來自 {senders} 的訊息。",

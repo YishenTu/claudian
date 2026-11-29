@@ -54,9 +54,27 @@ export class PiPeepsSubagents {
   readonly #cards = new Map<string, SubagentInfo>();
   readonly #labels = new Map<string, string>();
   readonly #appliedReports = new Set<string>();
+  /** Live run states from this process's `peeps/run` entries; a run can go idle without a result. */
+  readonly #runStates = new Map<string, string>();
 
   get(toolCallId: string): SubagentInfo | undefined {
     return this.#cards.get(toolCallId);
+  }
+
+  /** A child of this process is starting or working. */
+  get hasWorkingRun(): boolean {
+    for (const status of this.#runStates.values()) if (status === 'starting' || status === 'working') return true;
+    return false;
+  }
+
+  /** Pi's process ended, and its children with it: nothing will answer their pending work. */
+  abandonRunning(result: string): SubagentInfo[] {
+    this.#runStates.clear();
+    const updates: SubagentInfo[] = [];
+    for (const card of this.#cards.values()) {
+      if (card.status === 'running') updates.push(this.#update(card, { status: 'error', result }));
+    }
+    return updates;
   }
 
   /** Live RPC events; returns the cards they changed. */
@@ -72,6 +90,14 @@ export class PiPeepsSubagents {
         isError: event.isError === true,
         text: extractPiToolTextContent(result ?? event.result),
       });
+    }
+    const entry = getRecord(event.entry);
+    if (event.type === 'entry_appended' && entry?.customType === PI_PEEPS_RUN_ENTRY_TYPE) {
+      const run = getRecord(getRecord(entry.data)?.run);
+      const runId = getString(run?.id);
+      const status = getString(run?.status);
+      if (runId && status) this.#runStates.set(runId, status);
+      return [];
     }
     const message = getRecord(event.message);
     if (event.type === 'message_end' && message?.role === 'custom') {

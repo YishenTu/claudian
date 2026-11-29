@@ -571,7 +571,8 @@
       "retrying": "Pi повторяет ход (попытка {attempt} из {maxAttempts}).",
       "retryingUnknownAttempt": "Pi повторяет ход.",
       "retryFinished": "Pi завершил повтор.",
-      "compacting": "Pi сжимает контекст разговора."
+      "compacting": "Pi сжимает контекст разговора.",
+      "peepsEnded": "Pi завершил работу до того, как этот субагент закончил."
     },
     "sessionMessage": {
       "undelivered": "Не удалось доставить сообщения от {senders}.",

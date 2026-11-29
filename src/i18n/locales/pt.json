@@ -571,7 +571,8 @@
       "retrying": "O Pi está repetindo o turno (tentativa {attempt} de {maxAttempts}).",
       "retryingUnknownAttempt": "O Pi está repetindo o turno.",
       "retryFinished": "O Pi concluiu a nova tentativa.",
-      "compacting": "O Pi está compactando o contexto da conversa."
+      "compacting": "O Pi está compactando o contexto da conversa.",
+      "peepsEnded": "O Pi foi encerrado antes de este subagente terminar."
     },
     "sessionMessage": {
       "undelivered": "Não foi possível entregar as mensagens de {senders}.",

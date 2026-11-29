@@ -571,7 +571,8 @@
       "retrying": "Pi relance le tour (tentative {attempt} sur {maxAttempts}).",
       "retryingUnknownAttempt": "Pi relance le tour.",
       "retryFinished": "Pi a terminé la relance.",
-      "compacting": "Pi compacte le contexte de la conversation."
+      "compacting": "Pi compacte le contexte de la conversation.",
+      "peepsEnded": "Pi s’est arrêté avant la fin de ce sous-agent."
     },
     "sessionMessage": {
       "undelivered": "Les messages de {senders} n’ont pas pu être remis.",

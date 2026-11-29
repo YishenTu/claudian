@@ -571,7 +571,8 @@
       "retrying": "Pi がターンを再試行しています（{maxAttempts} 回中 {attempt} 回目）。",
       "retryingUnknownAttempt": "Pi がターンを再試行しています。",
       "retryFinished": "Pi の再試行が完了しました。",
-      "compacting": "Pi が会話コンテキストを圧縮しています。"
+      "compacting": "Pi が会話コンテキストを圧縮しています。",
+      "peepsEnded": "このサブエージェントが完了する前に Pi が終了しました。"
     },
     "sessionMessage": {
       "undelivered": "{senders} からのメッセージを配信できませんでした。",

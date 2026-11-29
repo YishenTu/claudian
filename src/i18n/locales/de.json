@@ -571,7 +571,8 @@
       "retrying": "Pi wiederholt die Runde (Versuch {attempt} von {maxAttempts}).",
       "retryingUnknownAttempt": "Pi wiederholt die Runde.",
       "retryFinished": "Pi-Wiederholung abgeschlossen.",
-      "compacting": "Pi komprimiert den Gesprächskontext."
+      "compacting": "Pi komprimiert den Gesprächskontext.",
+      "peepsEnded": "Pi wurde beendet, bevor dieser Subagent fertig war."
     },
     "sessionMessage": {
       "undelivered": "Nachrichten von {senders} konnten nicht zugestellt werden.",
