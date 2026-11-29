@@ -59,12 +59,8 @@ export function createChatTabCommands(deps: ChatTabCommandsDeps): Command[] {
       id: 'close-current-tab',
       name: t('chat.tabNavigation.commandClose'),
       checkCallback: (checking: boolean) => {
-        const tabManager = getCompactTabManager();
-        if (!tabManager) return false;
-        if (!checking) {
-          const activeTabId = tabManager.getActiveTabId();
-          if (activeTabId) void tabManager.closeTab(activeTabId);
-        }
+        if (!getCompactTabManager()) return false;
+        if (!checking) views.getView()?.closeActiveTab();
         return true;
       },
     },
@@ -75,6 +71,16 @@ export function createChatTabCommands(deps: ChatTabCommandsDeps): Command[] {
         const view = views.getView();
         if (!view?.isTabBarVisible()) return false;
         if (!checking) view.renameActiveTab();
+        return true;
+      },
+    },
+    {
+      id: 'reopen-closed-tab',
+      name: t('chat.tabNavigation.commandReopen'),
+      checkCallback: (checking: boolean) => {
+        const view = views.getView();
+        if (!view?.canReopenClosedTab()) return false;
+        if (!checking) view.reopenClosedTab();
         return true;
       },
     },

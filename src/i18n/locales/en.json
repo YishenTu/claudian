@@ -643,6 +643,8 @@
       "moveLeft": "Move left",
       "moveRight": "Move right",
       "closeTab": "Close tab",
+      "undoClose": "Undo",
+      "undoCloseName": "Undo closing {title}",
       "active": "active",
       "needsInput": "needs your input",
       "working": "working",
@@ -664,7 +666,8 @@
       "commandNew": "New",
       "commandReplace": "Replace current conversation",
       "commandClose": "Close current tab",
-      "commandRename": "Rename current tab"
+      "commandRename": "Rename current tab",
+      "commandReopen": "Reopen closed tab"
     },
     "projects": {
       "header": "Projects",

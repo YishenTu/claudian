@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { axe } from '@test/helpers/accessibility';
 import { createHarness as createExecutionHarness, deferred } from '@test/helpers/ChatExecutionHarness';
 import { holdResponse } from '@test/helpers/ConversationPorts';
 import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
@@ -22,6 +23,7 @@ import { TabManager } from '@/features/chat/tabs/TabManager';
 import type { TabLayoutPolicy } from '@/features/chat/tabs/types';
 import { ViewerSlot } from '@/features/chat/tabs/ViewerSlot';
 import { createChatTabCommands } from '@/features/chat/workspace/ChatTabCommands';
+import { SUPPORTED_LOCALES } from '@/i18n/constants';
 import { setLocale, t } from '@/i18n/i18n';
 
 beforeEach(() => {
@@ -87,6 +89,15 @@ async function openView(options: Parameters<typeof createView>[0] = {}, state: u
 
 function workspaceState(ids = ['restored-1', 'restored-2']) {
   return { tabWorkspace: { version: 1, activeTabId: ids.at(-1), openTabs: ids.map(tabId => ({ tabId, conversationId: null })) } };
+}
+
+/** Bounds a queued reopen that must not happen: it would start within this task's microtasks. */
+const nextTask = () => new Promise<void>(resolve => { setTimeout(resolve, 0); });
+
+/** Reopens queue behind earlier ones, so their navigation starts after the click or command returns. */
+async function settledCall(spy: { mock: { results: { value: unknown }[] } }, index: number) {
+  await waitFor(() => expect(spy.mock.results.length).toBeGreaterThan(index));
+  await spy.mock.results[index].value;
 }
 
 afterEach(async () => {
@@ -410,6 +421,7 @@ describe('ClaudianView tab controls and layout', () => {
       t('chat.tabNavigation.commandReplace'),
       t('chat.tabNavigation.commandClose'),
       t('chat.tabNavigation.commandRename'),
+      t('chat.tabNavigation.commandReopen'),
     ];
     setLocale(locale);
     const inputName = t('chat.tabNavigation.tabName');
@@ -418,6 +430,7 @@ describe('ClaudianView tab controls and layout', () => {
       t('chat.tabNavigation.commandReplace'),
       t('chat.tabNavigation.commandClose'),
       t('chat.tabNavigation.commandRename'),
+      t('chat.tabNavigation.commandReopen'),
     ];
     expect(commandNames.some((commandName, index) => commandName !== englishCommandNames[index])).toBe(locale !== 'en');
     const { view, manager, contentEl, records } = await openView({ host: { settings: { locale } } }, workspaceState());
@@ -430,11 +443,11 @@ describe('ClaudianView tab controls and layout', () => {
       workspace: { getLeavesOfType: () => [] },
       views: { getView: () => view, activateView: vi.fn() },
     });
-    const [create, replace, close, rename] = commands();
-    expect([create.id, replace.id, close.id, rename.id]).toEqual([
-      'new-tab', 'new-session', 'close-current-tab', 'rename-current-tab',
+    const [create, replace, close, rename, reopen] = commands();
+    expect([create.id, replace.id, close.id, rename.id, reopen.id]).toEqual([
+      'new-tab', 'new-session', 'close-current-tab', 'rename-current-tab', 'reopen-closed-tab',
     ]);
-    expect([create.name, replace.name, close.name, rename.name]).toEqual(commandNames);
+    expect([create.name, replace.name, close.name, rename.name, reopen.name]).toEqual(commandNames);
     const before = structuredClone(view.getState());
     const start = vi.spyOn(view, 'startNewConversation');
     const replacement = vi.spyOn(manager, 'createNewConversation');
@@ -514,7 +527,7 @@ describe('ClaudianView tab controls and layout', () => {
     });
     expect(create.name).toBe(name);
     expect(create.checkCallback!(true)).toBe(true);
-    expect(otherCommands.map(command => command.checkCallback!(true))).toEqual(width === 640 ? [false, false, false] : [true, true, false]);
+    expect(otherCommands.map(command => command.checkCallback!(true))).toEqual(width === 640 ? [false, false, false, false] : [true, true, false, false]);
     expect(start).not.toHaveBeenCalled();
     expect(create.checkCallback!(false)).toBe(true);
     await start.mock.results[0].value;
@@ -525,6 +538,309 @@ describe('ClaudianView tab controls and layout', () => {
     expect(contentEl.contains(active.dom.inputEl)).toBe(true);
     expect(view.getCompactTabManager()).toBe(width === 640 ? null : manager);
     expect(compactIds()).toEqual(width === 640 ? before : [...before, active.id]);
+  });
+
+  it.each(SUPPORTED_LOCALES.map(locale => locale.code))('names the %s Undo control with its visible text', locale => {
+    setLocale(locale);
+    expect(t('chat.tabNavigation.undoCloseName', { title: 'Spec' })).toContain(t('chat.tabNavigation.undoClose'));
+  });
+
+  it('offers Undo only for user-closed saved tabs and reveals a reopened conversation instead of duplicating it', async () => {
+    const { view, manager, contentEl } = await openView();
+    await manager.openConversation('one');
+    await manager.openConversation('two', { preferNewTab: true });
+    const blank = await view.createNewTab();
+    const [first, second] = manager.getTabIdentities();
+    manager.setTabLabel(second.id, 'Spec');
+    const controls = within(contentEl);
+    const undoName = t('chat.tabNavigation.undoCloseName', { title: 'Spec' });
+    const middleClick = (name: RegExp) => fireEvent(controls.getByRole('button', { name }), new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    const closed = vi.spyOn(manager, 'closeTab');
+
+    // A blank draft has nothing to reopen.
+    await controls.findByRole('button', { name: /^New Chat/ });
+    middleClick(/^New Chat/);
+    await closed.mock.results[0].value;
+    expect(manager.getTab(blank!.id)).toBeNull();
+    const anyUndo = (name: string) => name.startsWith(t('chat.tabNavigation.undoCloseName', { title: '' }));
+    expect(controls.queryByRole('button', { name: anyUndo })).toBeNull();
+
+    await controls.findByRole('button', { name: /^Spec \(two\)/ });
+    middleClick(/^Spec \(two\)/);
+    await closed.mock.results[1].value;
+    expect(manager.getTabIdentities().map(tab => tab.id)).toEqual([first.id]);
+    const undo = controls.getByRole('button', { name: undoName });
+    expect(controls.getByRole('button', { name: anyUndo })).toBe(undo);
+    expect(undo.getAttribute('type')).toBe('button');
+    expect(undo.textContent).toBe(t('chat.tabNavigation.undoClose'));
+    expect(await axe(undo)).toHaveNoViolations();
+
+    await manager.openConversation('two', { preferNewTab: true });
+    await manager.openConversation('one');
+    const opened = vi.spyOn(manager, 'openConversation');
+    await manager.createTab(null, undefined, { activate: true });
+    fireEvent.click(undo);
+    await settledCall(opened, 0);
+    await waitFor(() => expect(controls.queryByRole('button', { name: undoName })).toBeNull());
+    // The conversation reopened elsewhere is revealed, not duplicated.
+    expect(manager.getTabIdentities().filter(tab => tab.conversationId === 'two')).toHaveLength(1);
+    expect(manager.getActiveTab()?.conversationId).toBe('two');
+  });
+
+  it('reopens a closed tab at its old index, restores its label, and reuses the blank replacement of a last tab', async () => {
+    const { view, manager, contentEl } = await openView();
+    await manager.openConversation('one');
+    await manager.openConversation('two', { preferNewTab: true });
+    await view.createNewTab();
+    const [first, second, third] = manager.getTabIdentities();
+    manager.setTabLabel(second.id, 'Spec');
+    await manager.switchToTab(second.id);
+    const controls = within(contentEl);
+    const undoName = t('chat.tabNavigation.undoCloseName', { title: 'Spec' });
+    const [, , close] = createChatTabCommands({
+      workspace: { getLeavesOfType: () => [] },
+      views: { getView: () => view, activateView: vi.fn() },
+    });
+    const closed = vi.spyOn(manager, 'closeTab');
+    expect(close.checkCallback!(false)).toBe(true);
+    await closed.mock.results[0].value;
+    expect(manager.getTabIdentities().map(tab => tab.id)).toEqual([first.id, third.id]);
+
+    const opened = vi.spyOn(manager, 'openConversation');
+    fireEvent.click(await controls.findByRole('button', { name: undoName }));
+    await settledCall(opened, 0);
+    await waitFor(() => expect(controls.queryByRole('button', { name: undoName })).toBeNull());
+    const identities = manager.getTabIdentities();
+    expect(identities.map(tab => tab.conversationId)).toEqual(['one', 'two', null]);
+    expect(identities[1]).toMatchObject({ label: 'Spec' });
+    expect(manager.getActiveTab()?.conversationId).toBe('two');
+
+    // Programmatic closes offer nothing, and a blank tab the user already had is kept, not filled.
+    const anyUndo = (name: string) => name.startsWith(t('chat.tabNavigation.undoCloseName', { title: '' }));
+    await manager.closeTab(identities[0].id);
+    expect(manager.getTabIdentities().map(tab => tab.conversationId)).toEqual(['two', null]);
+    expect(controls.queryByRole('button', { name: anyUndo })).toBeNull();
+    await manager.switchToTab(identities[1].id);
+    closed.mockClear();
+    expect(close.checkCallback!(false)).toBe(true);
+    await closed.mock.results[0].value;
+    expect(manager.getTabIdentities().map(tab => tab.conversationId)).toEqual([null]);
+    opened.mockClear();
+    fireEvent.click(await controls.findByRole('button', { name: undoName }));
+    await settledCall(opened, 0);
+    expect(manager.getTabIdentities()).toEqual([
+      expect.objectContaining({ conversationId: 'two', label: 'Spec' }),
+      expect.objectContaining({ id: identities[2].id, conversationId: null }),
+    ]);
+
+    // Closing the last saved tab leaves a blank draft; Undo fills it instead of adding a second tab.
+    await manager.closeTab(manager.getTabIdentities()[1].id);
+    expect(manager.getTabIdentities().map(tab => tab.conversationId)).toEqual(['two']);
+    closed.mockClear();
+    expect(close.checkCallback!(false)).toBe(true);
+    await closed.mock.results[0].value;
+    expect(manager.getTabIdentities().map(tab => tab.conversationId)).toEqual([null]);
+    opened.mockClear();
+    fireEvent.click(await controls.findByRole('button', { name: undoName }));
+    await settledCall(opened, 0);
+    expect(manager.getTabIdentities()).toEqual([expect.objectContaining({ conversationId: 'two', label: 'Spec' })]);
+
+    // A replacement the user has typed in keeps its draft; Undo adds the tab beside it.
+    closed.mockClear();
+    expect(close.checkCallback!(false)).toBe(true);
+    await closed.mock.results[0].value;
+    const typed = manager.getActiveTab()!;
+    fireEvent.input(typed.dom.inputEl);
+    opened.mockClear();
+    fireEvent.click(await controls.findByRole('button', { name: undoName }));
+    await settledCall(opened, 0);
+    expect(manager.getTabIdentities()).toEqual([
+      expect.objectContaining({ conversationId: 'two', label: 'Spec' }),
+      expect.objectContaining({ id: typed.id, conversationId: null }),
+    ]);
+  });
+
+  it('reopens recent closes newest first from the command, sharing the history with the pill', async () => {
+    const { view, manager, contentEl, records } = await openView();
+    await manager.openConversation('one');
+    await manager.openConversation('two', { preferNewTab: true });
+    await view.createNewTab();
+    const controls = within(contentEl);
+    const reopen = createChatTabCommands({
+      workspace: { getLeavesOfType: () => [] },
+      views: { getView: () => view, activateView: vi.fn() },
+    }).find(command => command.id === 'reopen-closed-tab')!;
+    expect(reopen.name).toBe(t('chat.tabNavigation.commandReopen'));
+    expect(reopen.checkCallback!(true)).toBe(false);
+
+    const closed = vi.spyOn(manager, 'closeTab');
+    const closeByBadge = async (title: string) => {
+      closed.mockClear();
+      fireEvent(await controls.findByRole('button', { name: new RegExp(`^${title},`) }), new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+      await closed.mock.results[0].value;
+    };
+    await closeByBadge('two');
+    await closeByBadge('one');
+    expect(manager.getTabIdentities().map(tab => tab.conversationId)).toEqual([null]);
+    const undoOne = t('chat.tabNavigation.undoCloseName', { title: 'one' });
+    expect(controls.getByRole('button', { name: undoOne })).toBeTruthy();
+
+    const opened = vi.spyOn(manager, 'openConversation');
+    expect(reopen.checkCallback!(true)).toBe(true);
+    expect(reopen.checkCallback!(false)).toBe(true);
+    await settledCall(opened, 0);
+    // Reopening the pill's close through the command retires the pill.
+    expect(controls.queryByRole('button', { name: undoOne })).toBeNull();
+    expect(manager.getTabIdentities().map(tab => tab.conversationId)).toEqual(['one', null]);
+    expect(reopen.checkCallback!(false)).toBe(true);
+    await settledCall(opened, 1);
+    expect(manager.getTabIdentities().map(tab => tab.conversationId)).toEqual(['one', 'two', null]);
+    expect(reopen.checkCallback!(true)).toBe(false);
+
+    // The pill consumes its close too; a deleted conversation is skipped and leaves nothing to reopen.
+    await closeByBadge('two');
+    await closeByBadge('one');
+    fireEvent.click(controls.getByRole('button', { name: undoOne }));
+    await settledCall(opened, 2);
+    expect(manager.getTabIdentities().map(tab => tab.conversationId)).toEqual(['one', null]);
+    records.splice(records.findIndex(record => record.id === 'two'), 1);
+    expect(reopen.checkCallback!(true)).toBe(false);
+
+    // Undo for a conversation deleted meanwhile does nothing rather than reopening an older close.
+    records.push(conversationRecord('two'));
+    await closeByBadge('one');
+    records.splice(records.findIndex(record => record.id === 'one'), 1);
+    opened.mockClear();
+    fireEvent.click(controls.getByRole('button', { name: undoOne }));
+    expect(controls.queryByRole('button', { name: undoOne })).toBeNull();
+    await nextTask();
+    expect(opened).not.toHaveBeenCalled();
+    expect(manager.getTabIdentities().map(tab => tab.conversationId)).toEqual([null]);
+    expect(reopen.checkCallback!(true)).toBe(true);
+
+    // An archived conversation needs restoring from History first; neither control reopens it.
+    const two = records.find(record => record.id === 'two')!;
+    two.isArchived = true;
+    expect(reopen.checkCallback!(true)).toBe(false);
+    two.isArchived = false;
+    await manager.openConversation('two', { preferNewTab: true });
+    await closeByBadge('two');
+    two.isArchived = true;
+    opened.mockClear();
+    fireEvent.click(controls.getByRole('button', { name: t('chat.tabNavigation.undoCloseName', { title: 'two' }) }));
+    await nextTask();
+    expect(opened).not.toHaveBeenCalled();
+    expect(manager.getTabIdentities().map(tab => tab.conversationId)).toEqual([null]);
+  });
+
+  it('reopens every close when the command runs again while the previous reopen still loads', async () => {
+    let gate: ReturnType<typeof deferred<void>> | null = null;
+    const loads: string[] = [];
+    const { view, manager, contentEl, records } = await openView({ host: {
+      getConversationById: async id => {
+        loads.push(id);
+        if (id === 'two' && gate) await gate.promise;
+        return records.find(record => record.id === id) ?? null;
+      },
+    } });
+    await manager.openConversation('one');
+    await manager.openConversation('two', { preferNewTab: true });
+    await view.createNewTab();
+    const controls = within(contentEl);
+    const reopen = createChatTabCommands({
+      workspace: { getLeavesOfType: () => [] },
+      views: { getView: () => view, activateView: vi.fn() },
+    }).find(command => command.id === 'reopen-closed-tab')!;
+    const closed = vi.spyOn(manager, 'closeTab');
+    for (const title of ['one', 'two']) {
+      closed.mockClear();
+      fireEvent(await controls.findByRole('button', { name: new RegExp(`^${title},`) }), new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+      await closed.mock.results[0].value;
+    }
+    expect(manager.getTabIdentities().map(tab => tab.conversationId)).toEqual([null]);
+
+    gate = deferred<void>();
+    loads.length = 0;
+    const opened = vi.spyOn(manager, 'openConversation');
+    expect(reopen.checkCallback!(false)).toBe(true);
+    await waitFor(() => expect(loads).toContain('two'));
+    expect(reopen.checkCallback!(false)).toBe(true);
+    gate.resolve();
+    await waitFor(() => expect(opened).toHaveBeenCalledTimes(2));
+    await Promise.all(opened.mock.results.map(result => result.value));
+    expect(manager.getTabIdentities().map(tab => tab.conversationId)).toEqual(['one', 'two', null]);
+    expect(reopen.checkCallback!(true)).toBe(false);
+  });
+
+  it('restores the reopened tab when the user switches tabs while it loads', async () => {
+    let gate: ReturnType<typeof deferred<void>> | null = null;
+    const loads: string[] = [];
+    const { view, manager, contentEl, records } = await openView({ host: {
+      getConversationById: async id => {
+        loads.push(id);
+        if (id === 'two' && gate) await gate.promise;
+        return records.find(record => record.id === id) ?? null;
+      },
+    } });
+    await manager.openConversation('one');
+    await manager.openConversation('two', { preferNewTab: true });
+    await view.createNewTab();
+    const [first, second] = manager.getTabIdentities();
+    manager.setTabLabel(second.id, 'Spec');
+    await manager.switchToTab(second.id);
+    const controls = within(contentEl);
+    const [, , close] = createChatTabCommands({
+      workspace: { getLeavesOfType: () => [] },
+      views: { getView: () => view, activateView: vi.fn() },
+    });
+    const closed = vi.spyOn(manager, 'closeTab');
+    expect(close.checkCallback!(false)).toBe(true);
+    await closed.mock.results[0].value;
+
+    gate = deferred<void>();
+    loads.length = 0;
+    const opened = vi.spyOn(manager, 'openConversation');
+    fireEvent.click(controls.getByRole('button', { name: t('chat.tabNavigation.undoCloseName', { title: 'Spec' }) }));
+    await waitFor(() => expect(loads).toContain('two'));
+    const switched = manager.switchToTab(first.id);
+    gate.resolve();
+    await switched;
+    await settledCall(opened, 0);
+    const identities = manager.getTabIdentities();
+    expect(identities.map(tab => tab.conversationId)).toEqual(['one', 'two', null]);
+    expect(identities[1]).toMatchObject({ label: 'Spec' });
+    expect(manager.getActiveTabId()).toBe(first.id);
+  });
+
+  it('hides Undo after its timeout, pausing while the pointer or focus is on it', async () => {
+    const { view, manager, contentEl } = await openView();
+    await manager.openConversation('one');
+    await manager.openConversation('two', { preferNewTab: true });
+    const controls = within(contentEl);
+    const undoName = t('chat.tabNavigation.undoCloseName', { title: 'two' });
+    const [, , close] = createChatTabCommands({
+      workspace: { getLeavesOfType: () => [] },
+      views: { getView: () => view, activateView: vi.fn() },
+    });
+    const closed = vi.spyOn(manager, 'closeTab');
+    expect(close.checkCallback!(false)).toBe(true);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    await closed.mock.results[0].value;
+    const undo = controls.getByRole('button', { name: undoName });
+    vi.advanceTimersByTime(5_000);
+    fireEvent.pointerEnter(undo);
+    vi.advanceTimersByTime(20_000);
+    expect(controls.getByRole('button', { name: undoName })).toBe(undo);
+    fireEvent.pointerLeave(undo);
+    fireEvent.focusIn(undo);
+    vi.advanceTimersByTime(20_000);
+    expect(controls.getByRole('button', { name: undoName })).toBe(undo);
+    fireEvent.focusOut(undo);
+    vi.advanceTimersByTime(2_999);
+    expect(controls.getByRole('button', { name: undoName })).toBe(undo);
+    vi.advanceTimersByTime(1);
+    expect(controls.queryByRole('button', { name: undoName })).toBeNull();
   });
 
   it('reports the localized switch failure and keeps the previous tab when its restored peer cannot be loaded', async () => {

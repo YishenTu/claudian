@@ -5,6 +5,8 @@
   gap: 4px;
   min-width: 0;
   max-width: 100%;
+  /* Separates the tabs from the action group (Undo, New tab, New, History) when they fill the row. */
+  margin-inline-end: 16px;
 }
 
 .claudian-tab-badges {
@@ -158,4 +160,89 @@ button.claudian-tab-badge-action-required {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+/* Undo for an accidental close: borderless and badge-sized; its fill is the countdown and drains left over a faint track. */
+button.claudian-tab-undo-close {
+  --claudian-tab-undo-fill: var(--background-modifier-border);
+
+  appearance: none;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  height: 24px;
+  min-height: 24px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: calc(12 * var(--claudian-font-px));
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--text-muted);
+  background: var(--background-modifier-hover);
+  box-shadow: none;
+  overflow: hidden;
+  transition: color 0.15s ease;
+}
+
+button.claudian-tab-undo-close:hover,
+button.claudian-tab-undo-close:active {
+  --claudian-tab-undo-fill: var(--background-modifier-border-hover);
+
+  border: 0;
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+  box-shadow: none;
+}
+
+button.claudian-tab-undo-close:focus-visible {
+  border: 0;
+  background: var(--background-modifier-hover);
+  box-shadow: none;
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.claudian-tab-undo-close::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--claudian-tab-undo-fill);
+  transform-origin: left center;
+  transition: background 0.15s ease;
+  animation: claudian-tab-undo-countdown var(--claudian-tab-undo-duration, 8s) linear forwards;
+}
+
+.claudian-tab-undo-close.is-paused::before {
+  animation-play-state: paused;
+}
+
+@keyframes claudian-tab-undo-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+.claudian-tab-undo-close-icon {
+  display: flex;
+}
+
+.claudian-tab-undo-close-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Without motion the fill stays whole; the pill still leaves on time. */
+@media (prefers-reduced-motion: reduce) {
+  .claudian-tab-undo-close::before {
+    animation: none;
+  }
 }

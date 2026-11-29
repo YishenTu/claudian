@@ -73,6 +73,12 @@ export interface ChatViewHost extends ChatViewRefreshHost, TabManagerViewHost {
   focusActiveInput(): void;
   /** Whether the compact tab bar is shown, counting restored tabs that are not assembled yet. */
   isTabBarVisible(): boolean;
+  /** Closes the active compact tab as the tab bar does, offering Undo for a saved conversation. */
+  closeActiveTab(): void;
+  /** Whether a remembered user-closed tab can be reopened. */
+  canReopenClosedTab(): boolean;
+  /** Reopens the most recently closed tab that still has its conversation. */
+  reopenClosedTab(): void;
   /** Starts inline renaming of the active tab's badge; false when no badge is shown for it. */
   renameActiveTab(): boolean;
 }

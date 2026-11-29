@@ -643,6 +643,8 @@
       "moveLeft": "Nach links verschieben",
       "moveRight": "Nach rechts verschieben",
       "closeTab": "Tab schließen",
+      "undoClose": "Rückgängig",
+      "undoCloseName": "Rückgängig: {title} wieder öffnen",
       "active": "aktiv",
       "needsInput": "deine Eingabe ist erforderlich",
       "working": "in Arbeit",
@@ -664,7 +666,8 @@
       "commandNew": "Neu",
       "commandReplace": "Aktuelle Unterhaltung ersetzen",
       "commandClose": "Aktuellen Tab schließen",
-      "commandRename": "Aktuellen Tab umbenennen"
+      "commandRename": "Aktuellen Tab umbenennen",
+      "commandReopen": "Geschlossenen Tab wieder öffnen"
     },
     "projects": {
       "header": "Projekte",

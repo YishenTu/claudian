@@ -643,6 +643,8 @@
       "moveLeft": "Mover para a esquerda",
       "moveRight": "Mover para a direita",
       "closeTab": "Fechar aba",
+      "undoClose": "Desfazer",
+      "undoCloseName": "Desfazer fechamento de {title}",
       "active": "ativa",
       "needsInput": "precisa da sua resposta",
       "working": "em andamento",
@@ -664,7 +666,8 @@
       "commandNew": "Nova",
       "commandReplace": "Substituir conversa atual",
       "commandClose": "Fechar aba atual",
-      "commandRename": "Renomear aba atual"
+      "commandRename": "Renomear aba atual",
+      "commandReopen": "Reabrir aba fechada"
     },
     "projects": {
       "header": "Projetos",

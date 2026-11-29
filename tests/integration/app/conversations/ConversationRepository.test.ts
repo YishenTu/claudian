@@ -146,6 +146,8 @@ test('queued archive and pin decisions use the committed result of the preceding
   await Promise.all([archive, pin]);
   expect(repository.getSync(conversation.id)).toMatchObject({ isArchived: true, isPinned: false });
   expect(persistence.saveMetadata).toHaveBeenCalledTimes(1);
+  // Controls reading the detached summary see the archive too.
+  expect(repository.getSummary(conversation.id)).toMatchObject({ isArchived: true, isPinned: false });
 });
 
 test('execution claims reject competitors and stale handoffs until explicitly released', async () => {
