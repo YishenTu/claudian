@@ -572,7 +572,9 @@
       "retryingUnknownAttempt": "Pi повторяет ход.",
       "retryFinished": "Pi завершил повтор.",
       "compacting": "Pi сжимает контекст разговора.",
-      "peepsEnded": "Pi завершил работу до того, как этот субагент закончил."
+      "peepsEnded": "Pi завершил работу до того, как этот субагент закончил.",
+      "peepsInterruptFailed": "Peeps не прервал этого субагента.",
+      "peepsStillStarting": "Этот субагент ещё запускается. Повторите попытку чуть позже."
     },
     "sessionMessage": {
       "undelivered": "Не удалось доставить сообщения от {senders}.",

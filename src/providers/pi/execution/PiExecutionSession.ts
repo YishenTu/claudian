@@ -19,6 +19,7 @@ import {
   type ConversationBranchState,
   type ProviderBackgroundEventScope,
   type ProviderBackgroundOutputEvent,
+  type ProviderBackgroundTask,
   type ProviderBackgroundTurnCompletionReason,
   type ProviderExecutionErrorCategory,
   type ProviderExecutionRequest,
@@ -201,6 +202,7 @@ type TurnTarget = ActiveRun | BackgroundTurn;
 type PiSettlementSignal = 'agent_settled' | 'agent_end';
 
 const BACKGROUND_ABORT_GRACE_MS = 10_000;
+const BACKGROUND_TASK_STOP_TIMEOUT_MS = 10_000;
 
 interface Deferred<T> {
   readonly promise: Promise<T>;
@@ -232,6 +234,8 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   readonly #settlingBackgroundTurns = new Set<BackgroundTurn>();
   /** Peeps child answers arrive as later custom messages, outside the turn that started the work. */
   readonly #peeps = new PiPeepsSubagents();
+  /** The Peeps background-task list as last published. */
+  #tasks: { readonly list: readonly ProviderBackgroundTask[]; readonly key: string } = { list: [], key: '[]' };
   /** Pi before 1.0 answers prompts without a disposition and never sends agent_settled. */
   #kernelSettlement: PiSettlementSignal | null = null;
   #kernelModel: string | null = null;
@@ -626,6 +630,22 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   /** Idle release ends Pi's process, and with it any Peeps child still working. */
   blocksIdleRelease(): boolean {
     return this.#peeps.hasWorkingRun;
+  }
+
+  getBackgroundTasks(): readonly ProviderBackgroundTask[] {
+    return this.#tasks.list;
+  }
+
+  /** Peeps's own command; it interrupts the child's current work and leaves the child open. */
+  async stopBackgroundTask(taskId: string): Promise<void> {
+    const kernel = this.kernel;
+    if (this.disposed || !kernel || !this.#tasks.list.some(task => task.id === taskId)) return;
+    if (!this.#peeps.canInterrupt(taskId)) throw new Error(t('chat.pi.peepsStillStarting'));
+    const response = await kernel.request<{ disposition?: string } | undefined>('prompt', {
+      message: `/peeps interrupt ${taskId}`,
+    }, BACKGROUND_TASK_STOP_TIMEOUT_MS);
+    // The run's interrupted entry settles its cards.
+    if (response?.disposition !== 'handled') throw new Error(t('chat.pi.peepsInterruptFailed'));
   }
 
   getStatus(): ProviderSessionStatus {
@@ -1096,6 +1116,15 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     for (const subagent of this.#peeps.rpcEvent(event)) {
       this.#emitSession({ type: 'subagent_updated', subagent });
     }
+    this.#publishTasks();
+  }
+
+  #publishTasks(): void {
+    const list = this.#peeps.backgroundTasks();
+    const key = JSON.stringify(list.map(({ since: _since, ...task }) => task));
+    if (key === this.#tasks.key) return;
+    this.#tasks = { list, key };
+    this.#emitSession({ type: 'background_tasks_changed' });
   }
 
   #trackAnswer(target: TurnTarget, event: PiRPCRecord): void {
@@ -1514,6 +1543,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     for (const subagent of this.#peeps.abandonRunning(t('chat.pi.peepsEnded'))) {
       this.#emitSession({ type: 'subagent_updated', subagent });
     }
+    this.#publishTasks();
   }
 
   #hasBackgroundWork(): boolean {

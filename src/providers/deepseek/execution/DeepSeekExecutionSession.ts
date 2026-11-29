@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
   PendingInteractionLedger,
   type ProviderApprovalChoice,
+  type ProviderBackgroundTask,
   type ProviderExecutionRequest,
   type ProviderExecutionRun,
   type ProviderExecutionSession,
@@ -143,7 +144,13 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
   private readonly inboxPlaces = new Map<string, { readonly target: unknown; index: number }>();
   /** Native generation holding this session's in-memory identity; unset for sessions native stores. */
   private ephemeralGeneration?: number;
-  private readonly subagents = new DeepSeekSubagents(subagent => this.snapshots.emit({ type: 'subagent_updated', subagent }), path => toDeepSeekHostPath(path, this.lease?.execution));
+  private readonly subagents = new DeepSeekSubagents(subagent => {
+    this.snapshots.emit({ type: 'subagent_updated', subagent });
+    // A child's card can become known after its row.
+    this.publishTasks();
+  }, path => toDeepSeekHostPath(path, this.lease?.execution));
+  /** The background-task list as last published, with each row's owner; kept while the observer re-anchors after a turn. */
+  private tasks: { readonly list: readonly ProviderBackgroundTask[]; readonly owners: ReadonlyMap<string, string>; readonly key: string } = { list: [], owners: new Map(), key: '[]' };
 
   constructor(
     private readonly host: ProviderRuntimeHost,
@@ -165,6 +172,19 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
   getStatus() { return this.snapshots.status; }
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void { return this.snapshots.onEvent(listener); }
   hasBackgroundWork(): boolean { return !!this.stopTask || !!this.detaching || (this.observer?.hasWork() ?? false); }
+
+  getBackgroundTasks(): readonly ProviderBackgroundTask[] { return this.tasks.list; }
+
+  /** Stops one row; native then wakes its owner into a new turn, as on completion. */
+  async stopBackgroundTask(taskId: string): Promise<void> {
+    const client = this.lease?.client;
+    const task = this.tasks.list.find(candidate => candidate.id === taskId);
+    const owner = this.tasks.owners.get(taskId);
+    if (!client || !task || !owner) return;
+    const signal = AbortSignal.timeout(10_000);
+    if (task.kind === 'agent') await client.call('subagents/interruptByUser', { childSessionId: taskId }, { signal });
+    else await client.call('job/kill', { request: { sessionId: owner, jobId: taskId } }, { signal });
+  }
 
   execute(input: ProviderExecutionRequest): ProviderExecutionRun {
     if (this.lifetime.signal.aborted) throw new Error('DeepSeek session is unavailable.');
@@ -439,7 +459,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
         }).catch(error => { if (generation === this.generation) return this.fail(error, 'transport'); });
       }, error => { if (generation === this.generation) void this.fail(error, 'transport'); });
       this.#link = link.phase === 'retained' ? { ...link, observer } : { lease, observer, phase: 'bound' };
-      this.offLease.push(observer.onChange(() => { this.publish(); this.drainInteractions(); }));
+      this.offLease.push(observer.onChange(() => { this.publish(); this.publishTasks(); this.drainInteractions(); }));
       await observer.start(signal);
       await this.followQueue;
       this.commands = await readDeepSeekCommands(lease.client, this.nativeId);
@@ -1098,6 +1118,22 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     link?.lease.release();
     if (this.commands) { this.commands = undefined; this.snapshots.emit({ type: 'commands_changed' }); }
     this.publish();
+    this.publishTasks();
+  }
+
+  /** Publishes the observer's rows when they changed; a re-anchoring observer keeps the last ones. */
+  private publishTasks(): void {
+    const observer = this.observer;
+    if (observer && !observer.failed && !observer.isReady()) return;
+    const rows = observer && !observer.failed ? observer.backgroundTasks(child => this.subagents.cardFor(child)) : [];
+    // A row native has not timed yet keeps the time it was first seen until native's arrives.
+    // A row native has not timed yet keeps the time it was first seen until native's arrives.
+    const seen = new Map(this.tasks.list.map(task => [task.id, task.since]));
+    const list = rows.map(({ task }) => ({ ...task, since: task.since ?? seen.get(task.id) ?? Date.now() }));
+    const key = JSON.stringify(list);
+    if (key === this.tasks.key) return;
+    this.tasks = { list, owners: new Map(rows.map(row => [row.task.id, row.owner])), key };
+    this.snapshots.emit({ type: 'background_tasks_changed' });
   }
 
   /** Ends this conversation's view of the binding; the observer keeps tracking native work while it is retained. */

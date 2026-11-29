@@ -572,7 +572,9 @@
       "retryingUnknownAttempt": "Pi is retrying the turn.",
       "retryFinished": "Pi retry finished.",
       "compacting": "Pi is compacting the conversation context.",
-      "peepsEnded": "Pi exited before this subagent finished."
+      "peepsEnded": "Pi exited before this subagent finished.",
+      "peepsInterruptFailed": "Peeps did not interrupt this subagent.",
+      "peepsStillStarting": "This subagent is still starting. Try again in a moment."
     },
     "sessionMessage": {
       "undelivered": "Messages from {senders} could not be delivered.",

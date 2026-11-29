@@ -1,3 +1,4 @@
+import type { ProviderBackgroundTask } from '../../../core/execution';
 import type { ProviderSubagentLifecycleAdapter } from '../../../core/providers/types';
 import type { SubagentInfo, ToolCallInfo } from '../../../core/types';
 import { extractPiToolTextContent, getPiToolId, getPiToolName } from './piToolNormalization';
@@ -14,12 +15,20 @@ const PEEPS_CLOSE = 'peeps_close';
 const PEEPS_RESULT_TYPE = 'peeps-result';
 export const PI_PEEPS_RUN_ENTRY_TYPE = 'peeps/run';
 const DEFAULT_DESCRIPTION = 'Peeps subagent';
+const PEEPS_INTERRUPTED_ACTIVITY = 'Idle · interrupted';
 
 export interface PiPeepsResult {
   runId: string;
   seq?: number;
   status: string;
   text: string;
+}
+
+interface PeepsRun {
+  status: string;
+  label?: string;
+  /** When the run last started working; an idle child resumes on `peeps_send`. */
+  since: number;
 }
 
 interface PeepsCall {
@@ -37,7 +46,8 @@ export function parsePiPeepsResults(message: Record<string, unknown>): PiPeepsRe
   return headers.map((header, index) => {
     const end = index + 1 < headers.length ? headers[index + 1].index : content.length;
     const text = content.slice(header.index + header[0].length, end);
-    const item = items.find(candidate => candidate.runId === header[1]);
+    // Peeps lists details in header order (delivery.ts flush); one batch can carry several reports of a run.
+    const item = items[index]?.runId === header[1] ? items[index] : items.find(candidate => candidate.runId === header[1]);
     return {
       runId: header[1],
       status: header[2],
@@ -54,8 +64,13 @@ export class PiPeepsSubagents {
   readonly #cards = new Map<string, SubagentInfo>();
   readonly #labels = new Map<string, string>();
   readonly #appliedReports = new Set<string>();
-  /** Live run states from this process's `peeps/run` entries; a run can go idle without a result. */
-  readonly #runStates = new Map<string, string>();
+  /** Live runs from this process's `peeps/run` entries; a run can go idle without a result. */
+  readonly #runs = new Map<string, PeepsRun>();
+  /**
+   * Each run's current stretch of work: the cards admitted since it last stopped, which an interrupt ends.
+   * Earlier cards can still await a report Peeps buffered. `ended`: the run stopped after its last card.
+   */
+  readonly #work = new Map<string, { readonly cards: string[]; ended: boolean }>();
 
   get(toolCallId: string): SubagentInfo | undefined {
     return this.#cards.get(toolCallId);
@@ -63,13 +78,35 @@ export class PiPeepsSubagents {
 
   /** A child of this process is starting or working. */
   get hasWorkingRun(): boolean {
-    for (const status of this.#runStates.values()) if (status === 'starting' || status === 'working') return true;
+    for (const run of this.#runs.values()) if (isWorking(run)) return true;
     return false;
+  }
+
+  /** Working children, each on the card of the work it is doing; `peeps_send` gives a run a new card. */
+  backgroundTasks(): ProviderBackgroundTask[] {
+    const tasks: ProviderBackgroundTask[] = [];
+    for (const [id, run] of this.#runs) {
+      if (!isWorking(run)) continue;
+      // The latest admitted work, even when an earlier round's report already settled its card.
+      const card = this.#work.get(id)?.cards.at(-1);
+      tasks.push({
+        id, kind: 'agent',
+        description: run.label ?? this.#labels.get(id) ?? DEFAULT_DESCRIPTION,
+        ...(card ? { toolCallId: card } : {}),
+        since: run.since,
+      });
+    }
+    return tasks;
+  }
+
+  /** Peeps interrupts only a child that is working; one still starting ignores it. */
+  canInterrupt(runId: string): boolean {
+    return this.#runs.get(runId)?.status === 'working';
   }
 
   /** Pi's process ended, and its children with it: nothing will answer their pending work. */
   abandonRunning(result: string): SubagentInfo[] {
-    this.#runStates.clear();
+    this.#runs.clear();
     const updates: SubagentInfo[] = [];
     for (const card of this.#cards.values()) {
       if (card.status === 'running') updates.push(this.#update(card, { status: 'error', result }));
@@ -96,8 +133,18 @@ export class PiPeepsSubagents {
       const run = getRecord(getRecord(entry.data)?.run);
       const runId = getString(run?.id);
       const status = getString(run?.status);
-      if (runId && status) this.#runStates.set(runId, status);
-      return [];
+      if (runId && status) {
+        const label = getString(run?.label);
+        const previous = this.#runs.get(runId);
+        const recordedAt = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : NaN;
+        this.#runs.set(runId, {
+          status,
+          ...(label ? { label } : {}),
+          since: previous && isWorking(previous) ? previous.since : Number.isNaN(recordedAt) ? Date.now() : recordedAt,
+        });
+      }
+      // Live closures settle through their tool calls; an interrupt by command has none.
+      return this.runEntry(entry.data, true);
     }
     const message = getRecord(event.message);
     if (event.type === 'message_end' && message?.role === 'custom') {
@@ -131,6 +178,9 @@ export class PiPeepsSubagents {
     if (!call) return [];
     if (call.name === PEEPS_INTERRUPT || call.name === PEEPS_CLOSE) {
       if (result.isError) return [];
+      // An interrupt of a child that is not working yet does nothing (`interrupted: false`).
+      const receipt = getRecord(result.details) ?? parseJSONObject(result.text);
+      if (call.name === PEEPS_INTERRUPT && receipt?.interrupted === false) return [];
       // Neither reports back, so work they stop would otherwise stay running.
       const target = getString(call.input.id);
       const message = call.name === PEEPS_INTERRUPT ? 'Interrupted' : 'Closed';
@@ -147,6 +197,8 @@ export class PiPeepsSubagents {
     const label = getString(launched?.label);
     if (label && card.description === DEFAULT_DESCRIPTION) card.description = label;
     this.#labels.set(runId, label ?? card.description);
+    // Pi announces a call before Peeps accepts it; only an accepted one joins the child's work.
+    this.#admit(runId, card.id);
     return [this.#update(card, { agentId: runId })];
   }
 
@@ -167,19 +219,38 @@ export class PiPeepsSubagents {
     return updates;
   }
 
-  /** History records run state; a closed or failed child no longer answers its pending work. */
-  runEntry(data: unknown): SubagentInfo[] {
+  /**
+   * A run's state change. An interrupt reports nothing back, and Peeps marks it only in the run's activity; it
+   * ends the current work. In history, a closed or failed child no longer answers its pending work; live, close
+   * settles through its tool call and failure through its report.
+   */
+  runEntry(data: unknown, live = false): SubagentInfo[] {
     const run = getRecord(getRecord(data)?.run);
     const runId = getString(run?.id);
     if (!run || !runId) return [];
     const label = getString(run.label);
     if (label) this.#labels.set(runId, label);
-    if (run.status !== 'closed' && run.status !== 'failed') return [];
+    const working = run.status === 'starting' || run.status === 'working';
+    // Returning to work starts new work even before its receipt: history saves a parallel batch's results last.
+    if (working && this.#work.get(runId)?.ended) this.#work.set(runId, { cards: [], ended: false });
+    const work = this.#work.get(runId);
+    if (work && !working) work.ended = true;
+    if (run.status === 'idle' && run.activity === PEEPS_INTERRUPTED_ACTIVITY) {
+      return this.#finishRunning(card => !!work?.cards.includes(card.id), 'error', 'Interrupted');
+    }
+    if (live || (run.status !== 'closed' && run.status !== 'failed')) return [];
     return this.#finishRunning(
       card => card.agentId === runId,
       'error',
       getString(run.error) ?? (run.status === 'closed' ? 'Closed' : 'Failed'),
     );
+  }
+
+  /** A card joins its run's current work, or starts new work once the run stopped. */
+  #admit(runId: string, cardId: string): void {
+    const work = this.#work.get(runId);
+    if (work && !work.ended) work.cards.push(cardId);
+    else this.#work.set(runId, { cards: [cardId], ended: false });
   }
 
   #finishRunning(
@@ -203,6 +274,10 @@ export class PiPeepsSubagents {
     this.#cards.set(card.id, next);
     return next;
   }
+}
+
+function isWorking(run: PeepsRun): boolean {
+  return run.status === 'starting' || run.status === 'working';
 }
 
 function isPeepsTool(name: string): boolean {

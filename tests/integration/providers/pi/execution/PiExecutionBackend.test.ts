@@ -362,8 +362,9 @@ async function spawnWorkingPeep(harness: Awaited<ReturnType<typeof createHarness
 }
 
 /** Peeps records each run state change as a session entry, also while the parent is idle. */
-function peepsRun(status: string): Record<string, unknown> {
-  return { type: 'entry_appended', entry: { type: 'custom', customType: 'peeps/run', data: { version: 1, run: { id: 'run-1', label: 'probe', status } } } };
+function peepsRun(status: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return { type: 'entry_appended', entry: { type: 'custom', customType: 'peeps/run',
+    data: { version: 1, run: { id: 'run-1', label: 'probe', status, ...extra } } } };
 }
 
 it('holds idle release while a Peeps child works, until it goes idle', async () => {
@@ -375,6 +376,72 @@ it('holds idle release while a Peeps child works, until it goes idle', async () 
     // `/peeps interrupt` idles the child without a result message.
     native.emit(peepsRun('idle'));
     await vi.waitFor(() => expect(harness.session.blocksIdleRelease?.()).toBe(false));
+  } finally {
+    await harness.session.dispose();
+  }
+});
+
+it('lists a working Peeps child on its card and stops it with Peeps\'s interrupt command', async () => {
+  const harness = await createHarness();
+  const updates: SubagentInfo[] = [];
+  let changes = 0;
+  harness.session.onEvent(event => {
+    if (event.type === 'subagent_updated') updates.push(event.subagent);
+    if (event.type === 'background_tasks_changed') changes++;
+  });
+  try {
+    const native = await spawnWorkingPeep(harness);
+    expect(harness.session.getBackgroundTasks?.()).toEqual([{ id: 'run-1', kind: 'agent', description: 'probe', toolCallId: 'spawn-1', since: expect.any(Number) }]);
+    expect(changes).toBeGreaterThan(0);
+    // Pi 0.71 + Peeps: the extension command is handled even while the parent streams, and reports nothing back.
+    harness.responses.set('prompt', { disposition: 'handled' });
+    await harness.session.stopBackgroundTask?.('run-1');
+    expect(native.requests.at(-1)).toEqual({ type: 'prompt', payload: { message: '/peeps interrupt run-1' } });
+    // interrupt-mid.jsonl: Peeps then records the run idle, marked interrupted only in its activity.
+    native.emit(peepsRun('idle', { activity: 'Idle · interrupted' }));
+    await vi.waitFor(() => expect(harness.session.getBackgroundTasks?.()).toEqual([]));
+    expect(updates.at(-1)).toMatchObject({ id: 'spawn-1', status: 'error', result: 'Interrupted' });
+  } finally {
+    await harness.session.dispose();
+  }
+});
+
+it('times a resumed Peeps child from the entry that resumed it', async () => {
+  const harness = await createHarness();
+  try {
+    const native = await spawnWorkingPeep(harness);
+    native.emit(peepsRun('idle', { activity: 'Idle' }));
+    await vi.waitFor(() => expect(harness.session.getBackgroundTasks?.()).toEqual([]));
+    // A later `peeps_send` resumes the child; its row counts from then, not from creation.
+    const resumedAt = testTime({ hours: 1 });
+    native.emit({ ...peepsRun('working'), entry: { ...(peepsRun('working').entry as Record<string, unknown>), timestamp: resumedAt } });
+    await vi.waitFor(() => expect(harness.session.getBackgroundTasks?.()).toMatchObject([{ id: 'run-1', since: Date.parse(resumedAt) }]));
+  } finally {
+    await harness.session.dispose();
+  }
+});
+
+it('refuses to stop a Peeps child that is still starting, which Peeps would ignore', async () => {
+  const harness = await createHarness();
+  try {
+    const native = await spawnWorkingPeep(harness);
+    native.emit(peepsRun('starting'));
+    await vi.waitFor(() => expect(harness.session.getBackgroundTasks?.()).toHaveLength(1));
+    const prompts = native.requests.filter(request => request.type === 'prompt').length;
+    await expect(harness.session.stopBackgroundTask?.('run-1')).rejects.toThrow();
+    expect(native.requests.filter(request => request.type === 'prompt')).toHaveLength(prompts);
+  } finally {
+    await harness.session.dispose();
+  }
+});
+
+it('reports a Peeps interrupt that Pi did not handle', async () => {
+  const harness = await createHarness();
+  try {
+    await spawnWorkingPeep(harness);
+    harness.responses.set('prompt', { disposition: 'started' });
+    await expect(harness.session.stopBackgroundTask?.('run-1')).rejects.toThrow();
+    expect(harness.session.getBackgroundTasks?.()).toHaveLength(1);
   } finally {
     await harness.session.dispose();
   }

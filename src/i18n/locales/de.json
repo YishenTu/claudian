@@ -572,7 +572,9 @@
       "retryingUnknownAttempt": "Pi wiederholt die Runde.",
       "retryFinished": "Pi-Wiederholung abgeschlossen.",
       "compacting": "Pi komprimiert den Gesprächskontext.",
-      "peepsEnded": "Pi wurde beendet, bevor dieser Subagent fertig war."
+      "peepsEnded": "Pi wurde beendet, bevor dieser Subagent fertig war.",
+      "peepsInterruptFailed": "Peeps hat diesen Subagenten nicht unterbrochen.",
+      "peepsStillStarting": "Dieser Subagent startet noch. Versuche es gleich noch einmal."
     },
     "sessionMessage": {
       "undelivered": "Nachrichten von {senders} konnten nicht zugestellt werden.",

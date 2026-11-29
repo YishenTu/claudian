@@ -2096,3 +2096,88 @@ it('projects live Linux tool paths and subagent tool paths to host paths before 
   const updates = sessionEvents.flatMap(e => e.type === 'subagent_updated' ? e.subagent.toolCalls : []);
   expect(updates.at(-1)).toMatchObject({ input: { file_path: '\\\\wsl$\\Ubuntu\\home\\alice\\notes.md' } });
 });
+
+describe('background tasks', () => {
+  function serveJobs(): { set(jobs: unknown[]): void } {
+    let jobs: unknown[] = [];
+    const ordinaryOpen = peer.onOpen;
+    peer.onOpen = (endpoint, args, send) => endpoint === 'job/list' ? send({ type: 'rows', jobs }) : ordinaryOpen(endpoint, args, send);
+    return { set(next) { jobs = next; peer.send('job/list', { type: 'rows', jobs }, jobsOf('root')); } };
+  }
+  const shellJob = { id: 'bash-1', owner: 'root', kind: 'bash', label: 'sleep 6; echo bg-done', status: 'running', startedAt: time };
+
+  it.each([
+    ['direct', { callId: 'bg', rootCallId: 'bg' }],
+    ['code-mode', { callId: 'bg:ptc:1', rootCallId: 'bg' }],
+  ] as const)('lists a %s background job on its launching card once that call returns, and stops it', async (_label, toolCall) => {
+    const jobs = serveJobs();
+    const ordinaryCall = peer.onCall;
+    peer.onCall = (method, args) => {
+      if (method === 'job/kill') { jobs.set([{ ...shellJob, status: 'killed' }]); return { status: 'requested' }; }
+      return ordinaryCall(method, args);
+    };
+    create(); const run = session.execute(request()); const events: ProviderExecutionEvent[] = [];
+    const done = collect(run.events, events);
+    await until(() => peer.calls.some(c => c.method === 'session/prompt'));
+    begin(run.executionId);
+    const sub = toolCall.callId !== 'bg';
+    event('tool/call', { turn: nativeTurn, step: 1, callId: 'bg', name: sub ? 'run_code' : 'bash', arguments: '{}' });
+    if (sub) event('tool/ptc-dispatch-start', { rootCallId: 'bg', parentCallId: 'bg', subCallId: toolCall.callId, name: 'bash' });
+    event('job/registered', { jobId: 'bash-1', owner: 'root', kind: 'bash', label: shellJob.label, startedAt: time, toolCall });
+    jobs.set([shellJob]);
+    await until(() => session.hasBackgroundWork?.() === true);
+    // The launching call still waits on it: this turn's work, not a background task.
+    expect(session.getBackgroundTasks?.()).toEqual([]);
+    if (sub) event('tool/ptc-dispatch', { rootCallId: 'bg', parentCallId: 'bg', subCallId: toolCall.callId, name: 'bash', content: [] });
+    event('tool/result', { message: { toolCallId: 'bg', content: [{ type: 'text', text: 'started' }] } });
+    answer('job started'); await done;
+    await until(() => (session.getBackgroundTasks?.().length ?? 0) > 0);
+    expect(session.getBackgroundTasks?.()).toEqual([{ id: 'bash-1', kind: 'shell', description: 'sleep 6; echo bg-done', toolCallId: 'bg', since: time }]);
+    expect(sessionEvents.some(e => e.type === 'background_tasks_changed')).toBe(true);
+    await session.stopBackgroundTask?.('bash-1');
+    expect(peer.calls.filter(c => c.method === 'job/kill')).toEqual([{ method: 'job/kill', args: { request: { sessionId: 'root', jobId: 'bash-1' } } }]);
+    await until(() => session.getBackgroundTasks?.().length === 0);
+  });
+
+  it.each([false, true])('lists a running continuable child on its spawn card and stops only that child (result before catalog: %s)', async resultFirst => {
+    let childFollow: ((value: unknown) => void) | undefined;
+    const ordinaryOpen = peer.onOpen;
+    peer.onOpen = (endpoint, args, send) => {
+      if (endpoint === 'session/follow' && nativeRequest(args).address?.childSessionId === 'child') { childFollow = send; return; }
+      ordinaryOpen(endpoint, args, send);
+    };
+    const ordinaryCall = peer.onCall;
+    peer.onCall = (method, args) => {
+      if (method === 'subagents/interruptByUser') {
+        childFollow!({ type: 'event', event: { type: 'turn/end', seq: 1, time, data: { turn: 0, reason: { kind: 'aborted', reason: { kind: 'user' } } } } });
+        return {};
+      }
+      return ordinaryCall(method, args);
+    };
+    create();
+    const run = session.execute(request('delegate')); const events: ProviderExecutionEvent[] = [];
+    const done = collect(run.events, events);
+    await until(() => peer.calls.some(c => c.method === 'session/prompt' && nativeRequest(c.args).requestId === run.executionId));
+    begin(run.executionId);
+    // Two spawns share a description, so only the result's name (sub2.jsonl: `agent-1`) tells them apart.
+    for (const id of ['spawn', 'other']) event('tool/call', { callId: id, name: 'subagent', arguments: { description: 'child task', prompt: 'review', mode: 'continuable' } });
+    const catalog = (): void => event('subagent/catalog', { version: 3, childId: 'child', childCreatedAt: time, mode: 'continuable', label: 'child task', name: 'agent-1' });
+    if (!resultFirst) catalog();
+    event('tool/result', { message: { toolCallId: 'spawn', content: [{ type: 'text', text: 'started subagent agent-1' }] } });
+    if (resultFirst) catalog();
+    event('tool/result', { message: { toolCallId: 'other', content: [{ type: 'text', text: 'started subagent agent-2' }] } });
+    answer('delegated'); await done;
+    announceChild('continuable', true);
+    await until(() => !!childFollow);
+    childFollow!({ type: 'snapshot', cursor: 0, records: [{ type: 'event', event: { type: 'turn/start', seq: 0, time, data: { turn: 0 } } }] });
+    await until(() => (session.getBackgroundTasks?.().length ?? 0) > 0);
+    expect(session.getBackgroundTasks?.()).toEqual([expect.objectContaining({ id: 'child', kind: 'agent', description: 'child task', toolCallId: 'spawn' })]);
+    // A continuable child's timer counts its current round, which native can report after the row appears.
+    peer.send('session/control', { type: 'projection', sessionId: 'child', changes: [{ key: 'subagentTiming', val: { settledMs: 0, active: { since: time + 60_000, through: time + 60_000 } } }] });
+    await until(() => session.getBackgroundTasks?.()[0]?.since === time + 60_000);
+    await session.stopBackgroundTask?.('child');
+    expect(peer.calls.filter(c => c.method === 'subagents/interruptByUser')).toEqual([{ method: 'subagents/interruptByUser', args: { childSessionId: 'child' } }]);
+    expect(peer.calls.filter(c => c.method === 'session/cancel')).toHaveLength(0);
+    await until(() => session.getBackgroundTasks?.().length === 0);
+  });
+});

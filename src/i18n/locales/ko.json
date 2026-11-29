@@ -572,7 +572,9 @@
       "retryingUnknownAttempt": "Pi가 턴을 다시 시도하고 있습니다.",
       "retryFinished": "Pi 재시도가 완료되었습니다.",
       "compacting": "Pi가 대화 컨텍스트를 압축하고 있습니다.",
-      "peepsEnded": "이 서브에이전트가 끝나기 전에 Pi가 종료되었습니다."
+      "peepsEnded": "이 서브에이전트가 끝나기 전에 Pi가 종료되었습니다.",
+      "peepsInterruptFailed": "Peeps가 이 서브에이전트를 중단하지 않았습니다.",
+      "peepsStillStarting": "이 서브에이전트는 아직 시작 중입니다. 잠시 후 다시 시도하세요."
     },
     "sessionMessage": {
       "undelivered": "{senders}의 메시지를 전달하지 못했습니다.",
