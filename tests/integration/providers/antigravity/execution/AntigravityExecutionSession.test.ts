@@ -482,6 +482,46 @@ describe('AntigravityExecutionSession', () => {
     expect(session.getSnapshot().providerSessionId).toBe('session-new');
   });
 
+  it('holds idle release while a daemon command agy left running is alive', async () => {
+    const session = await createSession();
+    const run = session.execute(request('Start the dev server'));
+    const peer = await firstPeer();
+    await peer.waitForPrompts(1);
+    // agy answers a daemon launch at once and ends the turn while the command keeps running.
+    peer.emit({ kind: 'execute', rawInput: { CommandLine: 'npm run dev', IsDaemon: true }, sessionUpdate: 'tool_call', status: 'pending', title: 'run_command', toolCallId: 'daemon-1' }, 'session-new');
+    peer.emit({ sessionUpdate: 'tool_call_update', status: 'in_progress', toolCallId: 'daemon-1' }, 'session-new');
+    peer.finishPrompt();
+    await collect(run.events);
+    // Idle release would end agy's process, and the command with it.
+    expect(session.blocksIdleRelease?.()).toBe(true);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const background = backgroundTurn(session);
+    // Its exit wakes agy for a reply, which holds the session until it closes.
+    peer.emit({ rawOutput: { exit_code: 0, output: 'Command exited with code 0' }, sessionUpdate: 'tool_call_update', status: 'completed', toolCallId: 'daemon-1' }, 'session-new');
+    peer.emit({ content: { text: 'The server stopped.', type: 'text' }, sessionUpdate: 'agent_message_chunk' }, 'session-new');
+    peer.emit({ sessionUpdate: 'usage_update', size: 1_048_576, used: 9_000 }, 'session-new');
+    await background.reached('usage_updated');
+    await vi.advanceTimersByTimeAsync(1_000);
+    await background.completed;
+    expect(session.blocksIdleRelease?.()).toBe(false);
+  });
+
+  it('closes the native session before ending agy\'s process, so its daemon commands end with it', async () => {
+    const session = await createSession();
+    const run = session.execute(request('Start the dev server'));
+    const peer = await firstPeer();
+    await peer.waitForPrompts(1);
+    peer.finishPrompt();
+    await collect(run.events);
+    expect(peer.closeRequests).toEqual([]);
+
+    // agy leaves daemon commands running when its process exits; only session/close stops them.
+    await session.dispose();
+
+    expect(peer.closeRequests).toEqual(['session-new']);
+  });
+
   it('hides the context meter when agy reports no context usage', async () => {
     const session = await createSession();
     const run = session.execute(request('hello'));

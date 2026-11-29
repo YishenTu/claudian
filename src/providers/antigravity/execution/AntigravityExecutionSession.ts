@@ -159,10 +159,31 @@ interface NativeOwner {
   readonly native: AntigravityNativeConnection;
   /** The store this process writes, as a host path; null where it cannot be located. */
   readonly store: AntigravityNativeStore | null;
+  /** Daemon commands (`run_command` with `IsDaemon`) still running in this process, by tool call id. */
+  readonly daemons: Set<string>;
   unsubscribe: () => void;
 }
 
 const CANCEL_SETTLE_TIMEOUT_MS = 2_000;
+/** Bounds `session/close` before a shutdown, which also runs after agy failed to settle a cancel. */
+const CLOSE_TIMEOUT_MS = 2_000;
+
+/** A daemon command runs from its launch until agy reports it completed or failed, on exit or Stop. */
+function trackDaemon(daemons: Set<string>, update: ACPSessionNotification['update']): void {
+  if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') return;
+  const ended = update.status === 'completed' || update.status === 'failed';
+  if (ended) daemons.delete(update.toolCallId);
+  else if ((update.rawInput as { IsDaemon?: unknown } | null | undefined)?.IsDaemon === true) daemons.add(update.toolCallId);
+}
+
+async function closeWithin(native: AntigravityNativeConnection, sessionId: string, timeoutMs: number): Promise<void> {
+  let timer: number | undefined;
+  await Promise.race([
+    native.closeSession(sessionId).catch(() => undefined),
+    new Promise<void>(resolve => { timer = window.setTimeout(resolve, timeoutMs); }),
+  ]);
+  window.clearTimeout(timer);
+}
 
 const PASSIVE_TOOL_INSTRUCTION = [
   'Do not use any tools for this request.',
@@ -187,6 +208,9 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       owner.unsubscribe();
       this.#closeBackground('interrupted');
     }
+    // agy's process exit leaves its daemon commands running, orphaned; closing the session stops them.
+    const sessionId = owner.loaded?.sessionId;
+    if (owner.initialized && sessionId && owner.native.isAlive()) await closeWithin(owner.native, sessionId, CLOSE_TIMEOUT_MS);
     await owner.native.shutdown();
   });
   private providerSessionId: string | undefined;
@@ -289,7 +313,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
 
   /** Releasing the idle session would end agy's process, and the work it is still doing with it. */
   blocksIdleRelease(): boolean {
-    return this.lateWork.phase === 'replying';
+    return this.lateWork.phase === 'replying' || (this.nativeSlot.current?.daemons.size ?? 0) > 0;
   }
 
   getStatus(): ProviderSessionStatus {
@@ -495,6 +519,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     const owner: NativeOwner = {
       commandsBySession: new Map(),
       configOptions: [],
+      daemons: new Set(),
       initialized: false,
       loaded: null,
       creationAgentName,
@@ -746,6 +771,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     }
     if (notification.sessionId !== this.providerSessionId) return;
     const reported = notification.update;
+    trackDaemon(owner.daemons, reported);
     const update = (reported.sessionUpdate === 'tool_call' || reported.sessionUpdate === 'tool_call_update'
       ? mapAntigravityToolCallPaths(reported, owner.store?.pathMapper)
       : reported) as ACPSessionNotification['update'] & { name?: unknown };
