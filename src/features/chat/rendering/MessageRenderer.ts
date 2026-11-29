@@ -323,6 +323,50 @@ export class MessageRenderer {
     if (earlier) this.#revealFrom(all ? 0 : findWindowStart(earlier.messages, earlier.start - RENDER_WINDOW));
   }
 
+  /**
+   * Makes a tool or subagent card present and visible without scrolling: renders the earlier
+   * messages holding it and opens folded work around it. Null when this transcript has no card.
+   */
+  openToolCall(toolCallId: string): HTMLElement | null {
+    let toolEl = this.#findToolEl(toolCallId);
+    if (!toolEl) {
+      const holder = this.#earlier?.messages.find(message => message.toolCalls?.some(tool => tool.id === toolCallId));
+      if (!holder) return null;
+      this.#revealThrough(holder.id);
+      toolEl = this.#findToolEl(toolCallId);
+      if (!toolEl) return null;
+    }
+    for (let el = toolEl.parentElement; el && el !== this.messagesEl; el = el.parentElement) {
+      if (el.hidden && el.id) {
+        const id = el.id;
+        Array.from(this.messagesEl.querySelectorAll<HTMLButtonElement>('button[aria-controls]'))
+          .find(button => button.getAttribute('aria-controls') === id)?.click();
+      } else if (el.hasClass('claudian-hidden')) {
+        const header = el.previousElementSibling;
+        if (header instanceof HTMLElement && header.getAttribute('aria-expanded') === 'false') header.click();
+      }
+    }
+    return toolEl;
+  }
+
+  /** Brings a tool or subagent card into view and flashes it once; false when this transcript has no card. */
+  revealToolCall(toolCallId: string): boolean {
+    const located = this.openToolCall(toolCallId);
+    if (!located) return false;
+    this.follow.revealElement(located);
+    located.removeClass('claudian-tool-located');
+    void located.offsetWidth;
+    located.addClass('claudian-tool-located');
+    located.addEventListener('animationend', () => located.removeClass('claudian-tool-located'), { once: true });
+    return true;
+  }
+
+  #findToolEl(toolCallId: string): HTMLElement | null {
+    // Subagent cards carry their launching call as a subagent id instead of a tool id.
+    return Array.from(this.messagesEl.querySelectorAll<HTMLElement>('[data-tool-id], [data-subagent-id], [data-async-subagent-id]'))
+      .find(element => (element.dataset.toolId ?? element.dataset.subagentId ?? element.dataset.asyncSubagentId) === toolCallId) ?? null;
+  }
+
   /** Lists the transcript's prompts without materializing the earlier message bodies. */
   getDirectoryEntries(): ConversationDirectoryEntry[] {
     const entries: ConversationDirectoryEntry[] = [];

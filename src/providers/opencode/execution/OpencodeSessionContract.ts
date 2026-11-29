@@ -1,4 +1,4 @@
-import type { ProviderAsyncSubagentCompletedEvent, ProviderBackgroundOutputEvent, ProviderExecutionRequest,ProviderSessionConfig } from '@/core/execution';
+import type { ProviderAsyncSubagentCompletedEvent, ProviderBackgroundOutputEvent, ProviderBackgroundTask, ProviderExecutionRequest,ProviderSessionConfig } from '@/core/execution';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import type { ForkSource, SubagentProgress, TurnStats } from '@/core/types';
 
@@ -36,6 +36,8 @@ export interface OpencodeSessionKernelOptions {
   /** The kernel's launch is no longer the default, so its metadata cannot be published. */
   readonly onSuperseded?: () => void;
   readonly onNativeWorkChanged?: () => void;
+  /** The kernel's live background jobs changed; read them through `backgroundTasks`. */
+  readonly onBackgroundTasksChanged?: () => void;
   readonly openNativeInteraction?: () => { turnId: string; close(): void } | undefined;
   readonly onNativeTaskStarted?: (sessionId: string, originatingTurnId: string) => string | undefined;
   /** `childEnded` marks the last completion of a child with no background spawn left. */
@@ -62,6 +64,9 @@ export interface OpencodePromptRun extends Pick<ProviderExecutionRequest, 'toolP
 
 export interface OpencodeSessionKernel {
   readonly hasNativeWork: boolean;
+  /** Live subagents and shells of this session's tree, including ones earlier runs left running. */
+  readonly backgroundTasks: readonly ProviderBackgroundTask[];
+  stopBackgroundTask(taskId: string): Promise<void>;
   whenIdle(): Promise<void>;
   connect(options: OpencodeKernelConnectOptions): Promise<void>;
   openSession(resumeSessionId?: string): Promise<OpencodeNativeSessionInfo>;

@@ -93,7 +93,7 @@ export const fileNamingRule = {
 const CHAT_LAYERS = [
   ['utilities', ['utils']],
   ['renderers', ['rendering', 'interactions', 'navigation']],
-  ['presentation', ['state', 'composer', 'linked-content', 'zen']],
+  ['presentation', ['state', 'composer', 'linked-content', 'zen', 'background-tasks']],
   ['session', ['execution', 'turns', 'conversation', 'side-chat', 'input', 'sessions', 'session-messaging']],
   ['shell', ['projects', 'tabs', 'session-manager', 'workspace', 'view', 'ClaudianView']],
 ];

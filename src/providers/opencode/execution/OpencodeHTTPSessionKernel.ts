@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
-import { PendingInteractionLedger, type ProviderApprovalChoice, resolveApprovalChoice } from '@/core/execution';
+import { PendingInteractionLedger, type ProviderApprovalChoice, type ProviderBackgroundTask, resolveApprovalChoice } from '@/core/execution';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import type { SessionToolInvocation } from '@/core/session-tools/invokeSessionTool';
 import { isSessionTool } from '@/core/tools/toolNames';
@@ -24,6 +24,7 @@ import { AUX_AGENT_IDS, OPENCODE_BUILD_AGENT_ID } from '../runtime/OpencodeExecu
 import { resolveOpencodeTarget } from '../runtime/OpencodeExecutionTarget';
 import { opencodeTaskResultInterpreter } from '../runtime/OpencodeTaskResultInterpreter';
 import { classifyOpencodeLaunch, OpencodeChildLedger } from '../subagents/OpencodeChildLedger';
+import { OpencodeBackgroundJobs } from './OpencodeBackgroundJobs';
 import {
   type OpencodeKernelConnectOptions,
   type OpencodeNativeOutput,
@@ -101,6 +102,12 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
 
   private agents: Record<string, string> = {};
   private connecting: Promise<void> | null = null;
+  private readonly backgroundJobs = new OpencodeBackgroundJobs({
+    client: () => this.client,
+    rootSessionId: () => this.sessionId,
+    spawnCardId: childSessionId => this.children.get(childSessionId)?.toolCallId,
+    changed: () => this.options.onBackgroundTasksChanged?.(),
+  });
   constructor(private readonly options: OpencodeSessionKernelOptions, private readonly serverService: OpencodeServerService, private readonly persistence: OpencodeSessionPersistence) {
     this.interactions = new PendingInteractionLedger(options.config.interactionPort);
   }
@@ -112,6 +119,10 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   private get launch(): NativeLaunch | null {
     return this.connection.phase === 'acquiring' || this.connection.phase === 'connected' ? this.connection.launch : null;
   }
+
+  get backgroundTasks(): readonly ProviderBackgroundTask[] { return this.backgroundJobs.tasks; }
+
+  stopBackgroundTask(taskId: string): Promise<void> { return this.backgroundJobs.stop(taskId); }
 
   get hasNativeWork(): boolean {
     return !this.disposed && (!!this.pending || this.children.size > 0 || this.interactions.size > 0
@@ -193,6 +204,8 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       throw error;
     }
     this.sessionId = sessionId;
+    // Jobs an earlier run left running are listed now; later changes are announced.
+    this.backgroundJobs.schedule();
     await this.requireClient().refreshGlobalForms();
     return { sessionId, databasePath: this.databasePath, models: this.models };
   }
@@ -362,6 +375,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
     // Interrupts leave undelivered inputs queued in the persistent native inbox.
     const recalls = client?.isReusable() ? this.recallInboxInputs() : undefined;
     this.connection = { phase: 'disposed', client };
+    this.backgroundJobs.reset();
     this.workChanged();
     this.stopTools();
     this.previewStops.clear();
@@ -380,6 +394,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   private handleEvent(event: OpencodeHTTPEvent): void {
     if (this.disposed) return;
     const data = event.data;
+    this.backgroundJobs.observe(event.type);
     const form = isRecord(data.form) ? data.form : undefined;
     const nativeSessionId = String(form?.sessionID ?? data.sessionID);
     const child = this.children.get(nativeSessionId);
@@ -517,6 +532,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
           this.spawnChildren.set(key, metadata.sessionID);
           this.childLedger(metadata.sessionID).spawn(key, identity.toolCallId, opencodeTaskResultInterpreter.describeTask(tool.input).prompt);
         }
+        if (typeof metadata.shellID === 'string') this.backgroundJobs.noteShellCard(metadata.shellID, identity.toolCallId);
         if (tool && !this.previewStops.has(nativeSessionId) && tool.output !== null && typeof metadata.shellID === 'string') {
           tool.shell ??= new OpencodeShellOutput(this.requireClient(), metadata.shellID, content => {
             if (!this.disposed && this.tools.get(key) === tool) {
@@ -538,6 +554,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       case 'session.tool.success': case 'session.tool.failed': {
         const tool = this.tools.get(key);
         tool?.shell?.stop();
+        if (isRecord(data.metadata) && typeof data.metadata.shellID === 'string') this.backgroundJobs.noteShellCard(data.metadata.shellID, identity.toolCallId);
         const content = Array.isArray(data.content) ? data.content.filter(isRecord).flatMap(item => typeof item.text === 'string' ? [item.text] : []).join('\n') : '';
         if (tool?.name === 'subagent') this.launchSpawn(tool, event.type === 'session.tool.failed', content, data.metadata, key);
         const result = normalizeOpencodeToolResult(tool?.name, content || (data.error ? errorText(data.error) : ''), { metadata: data.metadata });

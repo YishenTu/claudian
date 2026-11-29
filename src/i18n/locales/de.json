@@ -71,6 +71,16 @@
       "diagramAlt": "Mermaid-Diagramm",
       "showSource": "Diagrammquelltext anzeigen"
     },
+    "backgroundTasks": {
+      "title": "Hintergrundaufgaben",
+      "running": "{count} aktiv",
+      "collapse": "Einklappen",
+      "locate": "Werkzeugaufruf für {description} anzeigen",
+      "stop": "{description} stoppen",
+      "stopping": "{description} wird gestoppt",
+      "stopFailed": "{description} konnte nicht gestoppt werden.",
+      "notInView": "Der Werkzeugaufruf dieser Aufgabe ist nicht in dieser Unterhaltung."
+    },
     "sideChat": {
       "title": "Nebenchat",
       "collapse": "Einklappen",

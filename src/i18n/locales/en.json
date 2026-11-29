@@ -71,6 +71,16 @@
       "diagramAlt": "Mermaid diagram",
       "showSource": "Show diagram source"
     },
+    "backgroundTasks": {
+      "title": "Background tasks",
+      "running": "{count} running",
+      "collapse": "Collapse",
+      "locate": "Show the tool call for {description}",
+      "stop": "Stop {description}",
+      "stopping": "Stopping {description}",
+      "stopFailed": "Could not stop {description}.",
+      "notInView": "That task's tool call is not in this conversation."
+    },
     "sideChat": {
       "title": "Side chat",
       "collapse": "Collapse",

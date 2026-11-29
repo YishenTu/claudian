@@ -5,6 +5,11 @@ import type { CodexThreadClient, CodexThreadRelinquishResult } from './CodexThre
 
 export interface CodexThreadObserver {
   notification(method: string, params: unknown): void;
+  /**
+   * Every notification on an owned thread, ahead of the turn fences that withhold a completed or
+   * stopped turn's output: background work outlives its turn and still changes.
+   */
+  nativeActivity?(method: string, params: unknown): void;
   /** Codex started a turn on an owned root thread, even after this scope stopped delivering it. */
   rootTurnStarted(threadId: string): void;
   serverRequest(id: string | number, method: string, params: unknown): Promise<unknown>;
@@ -49,6 +54,23 @@ export class CodexThreadScope implements CodexThreadClient {
 
   get hasBackgroundWork(): boolean {
     return [...this.threads.values()].some(thread => thread.parentId !== null && thread.state !== 'idle');
+  }
+
+  /** Owned threads with their parent and the turn each is running, if any. */
+  get ownedThreads(): readonly { id: string; parentId: string | null; activeTurnId: string | null }[] {
+    return [...this.threads.values()].map(thread => ({
+      id: thread.id,
+      parentId: thread.parentId,
+      activeTurnId: thread.state === 'active' || thread.state === 'starting' ? thread.turnId ?? '' : null,
+    }));
+  }
+
+  /** Interrupts an owned child's running turn, leaving its subscription and terminals alone. */
+  async interruptChild(threadId: string): Promise<void> {
+    const thread = this.threads.get(threadId);
+    if (!thread || thread.parentId === null) throw new Error('Unknown Codex agent thread.');
+    if (thread.state !== 'active' && thread.state !== 'starting') return;
+    await this.connection.transport.request('turn/interrupt', { threadId, turnId: thread.turnId ?? '' });
   }
 
   claim(threadId: string): void { this.#adopt(threadId, null); }
@@ -229,6 +251,7 @@ export class CodexThreadScope implements CodexThreadClient {
     const id = data.threadId ?? data.thread?.id;
     const thread = id ? this.threads.get(id) : undefined;
     if (!thread) return;
+    if (!thread.abandoned) this.observer?.nativeActivity?.(method, params);
     const turnId = data.turn?.id ?? data.turnId;
     if (method === 'turn/started' && thread.parentId === null && !thread.abandoned) this.observer?.rootTurnStarted(thread.id);
     if (method === 'item/completed' && data.item?.type === 'subAgentActivity' && data.item.agentThreadId) {

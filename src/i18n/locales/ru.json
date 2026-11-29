@@ -71,6 +71,16 @@
       "diagramAlt": "Диаграмма Mermaid",
       "showSource": "Показать исходный код диаграммы"
     },
+    "backgroundTasks": {
+      "title": "Фоновые задачи",
+      "running": "Выполняется: {count}",
+      "collapse": "Свернуть",
+      "locate": "Показать вызов инструмента для {description}",
+      "stop": "Остановить {description}",
+      "stopping": "Остановка {description}",
+      "stopFailed": "Не удалось остановить {description}.",
+      "notInView": "Вызова инструмента этой задачи нет в этом диалоге."
+    },
     "sideChat": {
       "title": "Дополнительный чат",
       "collapse": "Свернуть",

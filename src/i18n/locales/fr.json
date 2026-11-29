@@ -71,6 +71,16 @@
       "diagramAlt": "Diagramme Mermaid",
       "showSource": "Afficher le code source du diagramme"
     },
+    "backgroundTasks": {
+      "title": "Tâches en arrière-plan",
+      "running": "{count} en cours",
+      "collapse": "Réduire",
+      "locate": "Afficher l'appel d'outil de {description}",
+      "stop": "Arrêter {description}",
+      "stopping": "Arrêt de {description}",
+      "stopFailed": "Impossible d'arrêter {description}.",
+      "notInView": "L'appel d'outil de cette tâche n'est pas dans cette conversation."
+    },
     "sideChat": {
       "title": "Conversation annexe",
       "collapse": "Réduire",

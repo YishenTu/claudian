@@ -71,6 +71,16 @@
       "diagramAlt": "Diagrama Mermaid",
       "showSource": "Mostrar código-fonte do diagrama"
     },
+    "backgroundTasks": {
+      "title": "Tarefas em segundo plano",
+      "running": "{count} em execução",
+      "collapse": "Recolher",
+      "locate": "Mostrar a chamada de ferramenta de {description}",
+      "stop": "Parar {description}",
+      "stopping": "Parando {description}",
+      "stopFailed": "Não foi possível parar {description}.",
+      "notInView": "A chamada de ferramenta desta tarefa não está nesta conversa."
+    },
     "sideChat": {
       "title": "Conversa lateral",
       "collapse": "Recolher",

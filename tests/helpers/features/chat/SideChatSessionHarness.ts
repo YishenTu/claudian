@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type {
   ProviderBackgroundEventScope,
+  ProviderBackgroundTask,
   ProviderExecutionBackend,
   ProviderExecutionEvent,
   ProviderExecutionRequest,
@@ -25,6 +26,11 @@ export class FakeSideSession implements ProviderExecutionSession {
   cancelCalls = 0;
   /** A native task that outlives its turn (Claude background shell), which the provider keeps the process for. */
   liveNativeTask = false;
+  /** The live background tasks the session reports; announce changes with `background_tasks_changed`. */
+  backgroundTasks: ProviderBackgroundTask[] = [];
+  /** Stop requests in order; each settles through `stopResults` when one is queued. */
+  readonly stoppedTasks: string[] = [];
+  readonly stopResults: Array<Promise<void>> = [];
   private active: FakeRun | null = null;
   private lastBackgroundScope?: ProviderBackgroundEventScope;
   private latestRun: FakeRun | null = null;
@@ -42,6 +48,13 @@ export class FakeSideSession implements ProviderExecutionSession {
   ) {}
 
   blocksIdleRelease(): boolean { return this.liveNativeTask; }
+
+  getBackgroundTasks(): readonly ProviderBackgroundTask[] { return this.backgroundTasks; }
+
+  stopBackgroundTask(taskId: string): Promise<void> {
+    this.stoppedTasks.push(taskId);
+    return this.stopResults.shift() ?? Promise.resolve();
+  }
 
   execute(request: ProviderExecutionRequest): ProviderExecutionRun {
     if (this.active) throw new Error('A side execution is already active');

@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import {
+  type ProviderBackgroundTask,
   type ProviderExecutionErrorCategory,
   type ProviderExecutionRequest,
   type ProviderExecutionRun,
@@ -51,6 +52,7 @@ import {
 } from '@/providers/codex/types';
 
 import type { CodexActiveRun } from './CodexActiveRun';
+import { CodexBackgroundTasks } from './CodexBackgroundTasks';
 import { CodexCompletionRecovery } from './CodexCompletionRecovery';
 import { adaptCodexStreamChunk } from './CodexExecutionEventNormalizer';
 import { CodexExecutionServerRequestRouter } from './CodexExecutionServerRequestRouter';
@@ -117,7 +119,29 @@ export class CodexExecutionSession
     () => this.connection.targetWorkingDirectory(),
   );
 
+  private readonly backgroundTasks = new CodexBackgroundTasks({
+    transport: () => this.connection.transport,
+    threads: () => this.connection.scope?.ownedThreads ?? [],
+    describeAgent: threadId => this.subagents.describe(threadId),
+    commandCardId: (threadId, itemId) => threadId === this.threadId
+      ? this.turn.commandCardId(itemId)
+      : this.subagents.commandCardId(threadId, itemId),
+    interruptThread: async (threadId) => {
+      const scope = this.connection.scope;
+      if (!scope) throw new Error('Codex is not running.');
+      await scope.interruptChild(threadId);
+    },
+    changed: () => { this.state.emit({ type: 'background_tasks_changed' }); },
+  });
+
   hasBackgroundWork(): boolean { return this.connection.hasBackgroundWork; }
+
+  /** Releasing would unsubscribe the thread, and Codex then unloads it and kills its terminals. */
+  blocksIdleRelease(): boolean { return this.backgroundTasks.hasLiveTerminal; }
+
+  getBackgroundTasks(): readonly ProviderBackgroundTask[] { return this.backgroundTasks.tasks; }
+
+  stopBackgroundTask(taskId: string): Promise<void> { return this.backgroundTasks.stop(taskId); }
 
   private threadId: string | null;
   private sessionFilePath: string | null;
@@ -148,16 +172,21 @@ export class CodexExecutionSession
       workingDirectory: config.workingDirectory,
       observer: {
         notification: (method, params) => this.handleNotification(method, params),
+        nativeActivity: (method, params) => this.backgroundTasks.observe(method, params),
         rootTurnStarted: threadId => this.#acceptStartedThread(threadId),
         serverRequest: (id, method, params) => this.serverRequestRouter.handleServerRequest(id, method, params),
         stop: () => this.dispose(),
-        workChanged: () => this.#releaseRetiredConnection(),
+        workChanged: () => {
+          this.backgroundTasks.schedule();
+          this.#releaseRetiredConnection();
+        },
       },
       onExit: () => this.#handleConnectionExit(),
       onRetired: () => this.#releaseRetiredConnection(),
       onRelease: () => {
         this.serverRequestRouter.abortAll('session-disposed');
         this.subagents.clear();
+        this.backgroundTasks.reset();
         this.recentDenials = [];
         this.threads.unload();
         this.serverRequestRouter.setDynamicToolRegistry(null);
@@ -822,6 +851,8 @@ export class CodexExecutionSession
     }
     active.cancellation.abort();
     this.completionRecovery.cancel();
+    // The router forgets the turn's cards on release; shells the turn left running keep theirs.
+    this.backgroundTasks.captureCards();
     this.turn.release();
     this.serverRequestRouter.abortAll(
       active.run.isCancellationRequested ? 'cancelled' : 'resolved',

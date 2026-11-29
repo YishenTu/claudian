@@ -71,6 +71,16 @@
       "diagramAlt": "Mermaid 다이어그램",
       "showSource": "다이어그램 소스 보기"
     },
+    "backgroundTasks": {
+      "title": "백그라운드 작업",
+      "running": "{count}개 실행 중",
+      "collapse": "접기",
+      "locate": "{description}의 도구 호출 보기",
+      "stop": "{description} 중지",
+      "stopping": "{description} 중지 중",
+      "stopFailed": "{description}을(를) 중지할 수 없습니다.",
+      "notInView": "이 작업의 도구 호출이 이 대화에 없습니다."
+    },
     "sideChat": {
       "title": "사이드 채팅",
       "collapse": "접기",

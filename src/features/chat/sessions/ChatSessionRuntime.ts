@@ -1,4 +1,5 @@
 import type { ProviderId } from '@/core/providers/types';
+import { type ChatBackgroundTask, projectProviderBackgroundTasks } from '@/features/chat/background-tasks/ChatBackgroundTask';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { SessionMailbox } from '@/features/chat/sessions/SessionMailbox';
 import type { SessionChange, SessionModel } from '@/features/chat/sessions/SessionModel';
@@ -241,6 +242,16 @@ export class ChatSessionRuntime {
   }
 
   /** User Stop for published main background work; a settling foreground turn keeps its response. */
+  /** Live background tasks of every source this session answers for; changes publish `'tasks'`. */
+  get backgroundTasks(): readonly ChatBackgroundTask[] {
+    return projectProviderBackgroundTasks(this.coordinator.getBackgroundTasks());
+  }
+
+  /** Stops one task through the source that reported it; it leaves the list when that source reports it ended. */
+  stopBackgroundTask(task: ChatBackgroundTask): Promise<void> {
+    return this.coordinator.stopBackgroundTask(task.origin.taskId);
+  }
+
   stopMainBackgroundWork(): void {
     if (this.hasMainBackgroundWork) this.coordinator.cancelBackgroundWork();
   }
