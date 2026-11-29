@@ -68,6 +68,11 @@ const HIDDEN_RESULT_PATTERNS: Readonly<Record<string, RegExp>> = {
   invoke_subagent: /^Created the following subagent:/,
   send_message: /^Message sent to "[^"]*"\.\s*$/,
 };
+/**
+ * agy prefixes every transcript result, and a foreground command's live result, with these lines. Other live results
+ * (MCP text) are passed through verbatim, so only commands strip them live.
+ */
+const RESULT_HEADER_PATTERN = /^(?:(?:Created|Completed) At: [^\n]*\r?\n)+/;
 const SUBAGENT_LIST_PATTERN = /^You have \d+ active subagent\(s\):\s*(\[[\s\S]*\])\s*$/;
 
 const COMMAND_OUTPUT_PATTERN = /^Command exited with code (-?\d+)\.\s*(?:Command output:\n?|No output from the command\.\s*$)?([\s\S]*)$/;
@@ -135,9 +140,13 @@ export function normalizeAntigravityToolInput(rawName: string, input: Record<str
   }
 }
 
+export function stripAntigravityResultHeader(text: string): string {
+  return text.replace(RESULT_HEADER_PATTERN, '');
+}
+
 /**
  * agy reports command outcomes as text (`Command exited with code N.`), so a nonzero exit is the
- * failure signal. Results agy never streams (file reads, MCP calls) stay empty instead of showing
+ * failure signal. Results agy never streams (web search, `manage_task`) stay empty instead of showing
  * a generic completion placeholder.
  */
 export function normalizeAntigravityToolResult(
@@ -146,7 +155,7 @@ export function normalizeAntigravityToolResult(
   rawOutput: unknown,
 ): { content: string; isError: boolean } {
   if (rawName.trim() === 'run_command') {
-    const text = isRecord(rawOutput) && typeof rawOutput.output === 'string' ? rawOutput.output : content;
+    const text = stripAntigravityResultHeader(isRecord(rawOutput) && typeof rawOutput.output === 'string' ? rawOutput.output : content);
     const match = text.replace(/\r\n/g, '\n').match(COMMAND_OUTPUT_PATTERN);
     if (match) {
       const exitCode = Number(match[1]);

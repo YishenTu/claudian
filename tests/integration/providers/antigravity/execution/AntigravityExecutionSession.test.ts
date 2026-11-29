@@ -510,7 +510,9 @@ describe('AntigravityExecutionSession', () => {
     peer.emit({ content: [{ content: { text: 'Tool completed', type: 'text' }, type: 'content' }],
       sessionUpdate: 'tool_call_update', status: 'completed', toolCallId: 'read-1' }, 'session-new');
     peer.emit(tool('bash-1', 'run_command', { CommandLine: 'false', toolSummary: 'Fail' }, 'execute', 'false'), 'session-new');
-    peer.emit({ rawOutput: { exit_code: 1, output: 'Command exited with code 1.\n\nCommand output:\nboom\n' },
+    // agy 1.5.20 prefixes a foreground command's result with timestamp lines; a backgrounded one's has none.
+    const failedOutput = 'Created At: 2026-01-01T00:00:00+00:00\nCompleted At: 2026-01-01T00:00:01+00:00\nCommand exited with code 1.\n\nCommand output:\nboom\r\n';
+    peer.emit({ content: [{ content: { text: failedOutput, type: 'text' }, type: 'content' }], rawOutput: { exit_code: 1, output: failedOutput },
       sessionUpdate: 'tool_call_update', status: 'completed', toolCallId: 'bash-1' }, 'session-new');
     peer.emit(tool('bash-2', 'run_command', { CommandLine: 'echo ok' }, 'execute', 'echo ok'), 'session-new');
     peer.emit({ rawOutput: { exit_code: 0, output: 'Command exited with code 0.\n\nCommand output:\nok\n' },
@@ -538,8 +540,10 @@ describe('AntigravityExecutionSession', () => {
     const inherited = tool('mcp-1', 'call_mcp_tool', { Arguments: { nonce: 'n-1' }, ServerName: 'notes_server', ToolName: 'search_notes' },
       'execute', 'MCP Tool search_notes');
     peer.emit(inherited, 'session-new');
-    peer.emit({ ...inherited, content: [{ content: { text: '{"hits":1}', type: 'text' }, type: 'content' }],
-      rawOutput: '{"hits":1}', sessionUpdate: 'tool_call_update', status: 'completed' }, 'session-new');
+    // agy passes MCP text through verbatim, so a line shaped like its result header is the server's own.
+    const mcpText = 'Created At: 2026-01-01\n{"hits":1}';
+    peer.emit({ ...inherited, content: [{ content: { text: mcpText, type: 'text' }, type: 'content' }],
+      rawOutput: mcpText, sessionUpdate: 'tool_call_update', status: 'completed' }, 'session-new');
     peer.finishPrompt();
     const events = await collect(run.events);
 
@@ -579,7 +583,7 @@ describe('AntigravityExecutionSession', () => {
       ['sub-3', '', false],
       ['sub-4', '', false],
       ['wf-1', '', false],
-      ['mcp-1', '{"hits":1}', false],
+      ['mcp-1', 'Created At: 2026-01-01\n{"hits":1}', false],
     ]);
   });
 
