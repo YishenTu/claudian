@@ -643,6 +643,8 @@
       "moveLeft": "Переместить влево",
       "moveRight": "Переместить вправо",
       "closeTab": "Закрыть вкладку",
+      "undoClose": "Отменить",
+      "undoCloseName": "Отменить закрытие {title}",
       "active": "активна",
       "needsInput": "требуется ваш ввод",
       "working": "в работе",
@@ -664,7 +666,8 @@
       "commandNew": "Создать",
       "commandReplace": "Заменить текущий разговор",
       "commandClose": "Закрыть текущую вкладку",
-      "commandRename": "Переименовать текущую вкладку"
+      "commandRename": "Переименовать текущую вкладку",
+      "commandReopen": "Снова открыть закрытую вкладку"
     },
     "projects": {
       "header": "Проекты",

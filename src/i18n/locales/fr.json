@@ -643,6 +643,8 @@
       "moveLeft": "Déplacer vers la gauche",
       "moveRight": "Déplacer vers la droite",
       "closeTab": "Fermer l’onglet",
+      "undoClose": "Annuler",
+      "undoCloseName": "Annuler la fermeture de {title}",
       "active": "actif",
       "needsInput": "nécessite votre intervention",
       "working": "en cours",
@@ -664,7 +666,8 @@
       "commandNew": "Nouveau",
       "commandReplace": "Remplacer la conversation actuelle",
       "commandClose": "Fermer l’onglet actuel",
-      "commandRename": "Renommer l’onglet actuel"
+      "commandRename": "Renommer l’onglet actuel",
+      "commandReopen": "Rouvrir l’onglet fermé"
     },
     "projects": {
       "header": "Projets",

@@ -643,6 +643,8 @@
       "moveLeft": "왼쪽으로 이동",
       "moveRight": "오른쪽으로 이동",
       "closeTab": "탭 닫기",
+      "undoClose": "실행 취소",
+      "undoCloseName": "{title} 닫기 실행 취소",
       "active": "활성",
       "needsInput": "사용자 입력 필요",
       "working": "작업 중",
@@ -664,7 +666,8 @@
       "commandNew": "새로 만들기",
       "commandReplace": "현재 대화 바꾸기",
       "commandClose": "현재 탭 닫기",
-      "commandRename": "현재 탭 이름 바꾸기"
+      "commandRename": "현재 탭 이름 바꾸기",
+      "commandReopen": "닫은 탭 다시 열기"
     },
     "projects": {
       "header": "프로젝트",

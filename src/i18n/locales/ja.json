@@ -643,6 +643,8 @@
       "moveLeft": "左へ移動",
       "moveRight": "右へ移動",
       "closeTab": "タブを閉じる",
+      "undoClose": "元に戻す",
+      "undoCloseName": "{title} を閉じたのを元に戻す",
       "active": "アクティブ",
       "needsInput": "入力が必要",
       "working": "作業中",
@@ -664,7 +666,8 @@
       "commandNew": "新規",
       "commandReplace": "現在の会話を置き換える",
       "commandClose": "現在のタブを閉じる",
-      "commandRename": "現在のタブ名を変更"
+      "commandRename": "現在のタブ名を変更",
+      "commandReopen": "閉じたタブを再度開く"
     },
     "projects": {
       "header": "プロジェクト",

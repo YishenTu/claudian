@@ -2261,12 +2261,12 @@ describe('ClaudianPlugin', () => {
         const manager = {
           getActiveTab: () => ({ state: { isStreaming: false } }),
           getActiveTabId: () => id,
-          closeTab: vi.fn().mockResolvedValue(undefined),
           createNewConversation: vi.fn().mockResolvedValue(undefined),
         };
         return {
           getTabManager: () => manager,
           getCompactTabManager: () => manager,
+          closeActiveTab: vi.fn(),
           prepareForPluginUnload: async () => undefined,
           manager,
         };
@@ -2277,9 +2277,9 @@ describe('ClaudianPlugin', () => {
       mockApp.workspace.getActiveViewOfType.mockReturnValue(focused.view);
       expect(getRegisteredCommand('close-current-tab').checkCallback(false)).toBe(true);
       expect(getRegisteredCommand('new-session').checkCallback(false)).toBe(true);
-      expect(focused.view.manager.closeTab).toHaveBeenCalledWith('focused-tab');
+      expect(focused.view.closeActiveTab).toHaveBeenCalledTimes(1);
       expect(focused.view.manager.createNewConversation).toHaveBeenCalledTimes(1);
-      expect(first.view.manager.closeTab).not.toHaveBeenCalled();
+      expect(first.view.closeActiveTab).not.toHaveBeenCalled();
       expect(first.view.manager.createNewConversation).not.toHaveBeenCalled();
       mockApp.workspace.getActiveViewOfType.mockReturnValue(null);
       expect(chatHostOf(plugin).getView()).toBe(first.view);

@@ -643,6 +643,8 @@
       "moveLeft": "Mover a la izquierda",
       "moveRight": "Mover a la derecha",
       "closeTab": "Cerrar pestaña",
+      "undoClose": "Deshacer",
+      "undoCloseName": "Deshacer cierre de {title}",
       "active": "activa",
       "needsInput": "requiere tu intervención",
       "working": "en curso",
@@ -664,7 +666,8 @@
       "commandNew": "Nueva",
       "commandReplace": "Reemplazar conversación actual",
       "commandClose": "Cerrar pestaña actual",
-      "commandRename": "Cambiar nombre de la pestaña actual"
+      "commandRename": "Cambiar nombre de la pestaña actual",
+      "commandReopen": "Reabrir pestaña cerrada"
     },
     "projects": {
       "header": "Proyectos",

@@ -643,6 +643,8 @@
       "moveLeft": "向左移动",
       "moveRight": "向右移动",
       "closeTab": "关闭标签页",
+      "undoClose": "撤销",
+      "undoCloseName": "撤销关闭 {title}",
       "active": "当前",
       "needsInput": "需要你输入",
       "working": "处理中",
@@ -664,7 +666,8 @@
       "commandNew": "新建",
       "commandReplace": "替换当前对话",
       "commandClose": "关闭当前标签页",
-      "commandRename": "重命名当前标签页"
+      "commandRename": "重命名当前标签页",
+      "commandReopen": "重新打开已关闭的标签页"
     },
     "projects": {
       "header": "项目",

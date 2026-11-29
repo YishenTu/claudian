@@ -643,6 +643,8 @@
       "moveLeft": "向左移動",
       "moveRight": "向右移動",
       "closeTab": "關閉分頁",
+      "undoClose": "復原",
+      "undoCloseName": "復原關閉 {title}",
       "active": "目前",
       "needsInput": "需要你輸入",
       "working": "處理中",
@@ -664,7 +666,8 @@
       "commandNew": "新增",
       "commandReplace": "取代目前的對話",
       "commandClose": "關閉目前的分頁",
-      "commandRename": "重新命名目前的分頁"
+      "commandRename": "重新命名目前的分頁",
+      "commandReopen": "重新開啟已關閉的分頁"
     },
     "projects": {
       "header": "專案",

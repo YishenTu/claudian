@@ -13,6 +13,7 @@ import type { ChatTab } from '@/features/chat/tabs/ChatTab';
 import { inheritedDraftSeed } from '@/features/chat/tabs/draftSeed';
 import { TabWorkspaceLifecycle } from '@/features/chat/tabs/persistence/TabWorkspaceLifecycle';
 import { TabBar } from '@/features/chat/tabs/TabBar';
+import { TabCloseUndo } from '@/features/chat/tabs/TabCloseUndo';
 import {
   cancelSelectedDestinationTurn,
   handleComposerMenuKeydown,
@@ -45,6 +46,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   private tabBarContainerEl: HTMLElement | null = null;
   private tabContentEl: HTMLElement | null = null;
   private newTabButtonEl: HTMLElement | null = null;
+  private tabCloseUndo: TabCloseUndo | null = null;
   private viewContainerEl: HTMLElement | null = null;
   private readonly mentionDataProvider: VaultMentionDataProvider;
   private releaseMentionCacheEvents: (() => void) | null = null;
@@ -106,6 +108,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     this.layout = new DualPaneLayout({
       getSettings: () => this.plugin.settings,
       onWideChanged: () => {
+        this.tabCloseUndo?.hide();
         this.presentation.updateChip();
         this.updateTabBarVisibility();
       },
@@ -381,6 +384,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     // Supersedes any pending compact transition before shutdown awaits.
     this.layout.dispose();
     this.sessions.dispose();
+    this.tabCloseUndo?.hide();
     if (this.pendingTabBarUpdate !== null) {
       cancelScheduledAnimationFrame(this.pendingTabBarUpdate);
       this.pendingTabBarUpdate = null;
@@ -450,6 +454,10 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     });
 
     const navActionsEl = wrapper.createDiv({ cls: 'claudian-input-nav-actions' });
+    this.tabCloseUndo = new TabCloseUndo(navActionsEl, {
+      plugin: this.plugin,
+      getTabs: () => this.getCompactTabManager(),
+    });
 
     this.newTabButtonEl = navActionsEl.createEl('button', {
       cls: 'claudian-input-nav-btn claudian-new-tab-btn',
@@ -564,9 +572,24 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     }
   }
 
+  /** Closes the active compact tab the way the tab bar does, offering Undo. */
+  closeActiveTab(): void {
+    const activeTabId = this.getCompactTabManager()?.getActiveTabId();
+    if (activeTabId) void this.handleTabClose(activeTabId);
+  }
+
+  canReopenClosedTab(): boolean {
+    return this.tabCloseUndo?.canReopen() ?? false;
+  }
+
+  reopenClosedTab(): void {
+    this.tabCloseUndo?.reopenLatest();
+  }
+
+  /** User-initiated close; programmatic closes (archive, previews) never offer Undo. */
   private async handleTabClose(tabId: TabId): Promise<void> {
     try {
-      await this.tabManager?.closeTab(tabId);
+      await this.tabCloseUndo?.close(tabId);
       this.updateTabBarVisibility();
     } catch {
       new Notice(t('chat.tabNavigation.closeFailed'));
