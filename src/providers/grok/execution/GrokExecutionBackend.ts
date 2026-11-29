@@ -28,6 +28,8 @@ import { GrokExecutionSession } from './GrokExecutionSession';
 
 export interface GrokExecutionNativeConnection {
   cancel(sessionId: string): void;
+  /** Cancels a running subagent; Grok reports `subagent_finished` as cancelled. */
+  cancelSubagent?(sessionId: string, subagentId: string): Promise<void>;
   flush?(): Promise<void>;
   fork?(request: {
     newCwd: string;
@@ -65,6 +67,8 @@ export interface GrokExecutionNativeConnection {
   onClose?(listener: (error?: Error) => void): () => void;
   onModelsChanged?(listener: (models: ACPSessionModelState) => void): () => void;
   prompt(request: ACPPromptRequest): Promise<ACPPromptResponse>;
+  /** Kills a background shell or monitor; Grok wakes into its own turn to report it. */
+  stopTask?(sessionId: string, taskId: string): Promise<void>;
   /** Drops a prompt Grok has queued and not started; Grok answers it as cancelled. */
   removeQueuedPrompt?(sessionId: string, promptId: string): void;
   rewind?(request: {

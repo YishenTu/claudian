@@ -37,6 +37,7 @@ import {
   type ChatRewindMode,
   type ChatRewindPreview,
   type ChatRewindResult,
+  type ProviderBackgroundTask,
   type ProviderExecutionRequest,
   type ProviderExecutionRun,
   type ProviderExecutionSession,
@@ -193,6 +194,8 @@ RewindableExecutionSession {
   private readonly nativeSlot = new ACPNativeOwnerSlot<GrokNativeOwner>((owner, wasCurrent) => {
     if (wasCurrent) {
       this.#closeWake('interrupted');
+      // Grok's work ends with its process.
+      if (owner.backgroundWork.tasks.length > 0) this.state.emit({ type: 'background_tasks_changed' });
       owner.closeUnsubscribe();
       owner.notificationUnsubscribe();
       owner.modeUnsubscribe();
@@ -304,11 +307,23 @@ RewindableExecutionSession {
     return this.state.onEvent(listener);
   }
 
+  getBackgroundTasks(): readonly ProviderBackgroundTask[] {
+    const owner = this.nativeSlot.current;
+    return owner && owner.native.isAlive?.() !== false ? owner.backgroundWork.tasks : [];
+  }
+
+  async stopBackgroundTask(taskId: string): Promise<void> {
+    const owner = this.nativeSlot.current;
+    const sessionId = this.providerSessionId;
+    if (!owner || !sessionId) return;
+    const kind = owner.backgroundWork.kindOf(taskId);
+    if (kind === 'task') await owner.native.stopTask?.(sessionId, taskId);
+    else if (kind === 'subagent') await owner.native.cancelSubagent?.(sessionId, taskId);
+  }
+
   /** Releasing the idle session ends Grok's process, and the work earlier turns left running in it. */
   blocksIdleRelease(): boolean {
-    const owner = this.nativeSlot.current;
-    return this.wake !== null
-      || (!!owner && owner.native.isAlive?.() !== false && owner.backgroundWork.alive);
+    return this.wake !== null || this.getBackgroundTasks().length > 0;
   }
 
   dispose(): Promise<void> {
@@ -539,7 +554,9 @@ RewindableExecutionSession {
         launch.target,
       ),
       modelsUnsubscribe: () => {},
-      backgroundWork: new GrokBackgroundWork(),
+      backgroundWork: new GrokBackgroundWork(() => {
+        if (this.#isCurrentNativeOwner(owner)) this.state.emit({ type: 'background_tasks_changed' });
+      }),
       claimedPromptIds: new Set(),
       closeUnsubscribe: () => {},
       echoesPromptIds: false,
@@ -557,7 +574,9 @@ RewindableExecutionSession {
         this.handleNotification(notification, source);
       });
       owner.closeUnsubscribe = native.onClose?.(() => {
-        if (this.#isCurrentNativeOwner(owner)) this.#closeWake('interrupted');
+        if (!this.#isCurrentNativeOwner(owner)) return;
+        this.#closeWake('interrupted');
+        if (owner.backgroundWork.tasks.length > 0) this.state.emit({ type: 'background_tasks_changed' });
       }) ?? (() => {});
       owner.interjectionUnsubscribe = native.onInterjection?.(notification => {
         if (this.#isCurrentNativeOwner(owner)) this.#handleInterjection(notification);

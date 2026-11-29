@@ -117,6 +117,14 @@ implements GrokExecutionNativeConnection {
     this.connection.cancel({ sessionId });
   }
 
+  async stopTask(sessionId: string, taskId: string): Promise<void> {
+    await this.transport.request('_x.ai/task/kill', { sessionId, taskId });
+  }
+
+  async cancelSubagent(sessionId: string, subagentId: string): Promise<void> {
+    await this.transport.request('_x.ai/subagent/cancel', { sessionId, subagentId });
+  }
+
   removeQueuedPrompt(sessionId: string, promptId: string): void {
     this.transport.notify('_x.ai/queue/remove', { id: promptId, sessionId });
   }

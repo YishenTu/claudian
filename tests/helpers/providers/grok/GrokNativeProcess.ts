@@ -20,6 +20,8 @@ export class GrokNativeProcess {
   shutdownCalls = 0;
   readonly cancelNotifications: Record<string, unknown>[] = [];
   readonly queueRemovals: Record<string, unknown>[] = [];
+  /** `_x.ai/task/kill` and `_x.ai/subagent/cancel` requests, in order. */
+  readonly stopRequests: Array<{ method: string; params: Record<string, unknown> }> = [];
   readonly #received = new EventEmitter();
   /** Called on `session/cancel`, as Grok answers the cancelled prompt. */
   onCancel: () => void = () => {};
@@ -67,6 +69,12 @@ export class GrokNativeProcess {
         case '_x.ai/session/fork':
           this.forkCalls.push(params);
           return { newCwd: params.newCwd, newSessionId: 'session-forked', parentSessionId: params.sourceSessionId };
+        case '_x.ai/task/kill':
+          this.stopRequests.push({ method, params });
+          return { outcome: 'killed' };
+        case '_x.ai/subagent/cancel':
+          this.stopRequests.push({ method, params });
+          return { cancelled: true };
         case '_x.ai/rewind/execute':
           this.rewindCalls.push(params);
           return this.rewindImplementation(params);

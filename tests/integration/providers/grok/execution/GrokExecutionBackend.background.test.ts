@@ -355,3 +355,68 @@ it('does not hold idle release for subagents a loaded session replays', async ()
   expect((await collect(session.execute(request()).events)).at(-1)).toMatchObject({ type: 'turn_completed' });
   expect(session.blocksIdleRelease?.()).toBe(false);
 });
+
+describe('background tasks', () => {
+  const shell = '39979681-af17-46f2-a255-7554e0a8bb58';
+  const monitor = '053e8a09-59ad-4c65-bc17-0a6a3cde3ae0';
+  const launchCard = (index: number) => `call-3ca9d0fe-f771-42cb-8093-12597b0e0b13-${index}`;
+
+  function changes(session: ProviderExecutionSession): { count: number } {
+    const seen = { count: 0 };
+    session.onEvent(event => { if (event.type === 'background_tasks_changed') seen.count += 1; });
+    return seen;
+  }
+
+  it('lists the shells, monitors and subagents a turn left running, on their launching cards', async () => {
+    const native = new GrokNativeProcess();
+    const session = await createSession(native);
+    const changed = changes(session);
+    await launchBackgroundWork(native, session);
+
+    expect(session.getBackgroundTasks?.()).toEqual(expect.arrayContaining([
+      { description: 'Start background shell probe that sleeps then echoes probe-shell-done', id: shell, kind: 'shell',
+        since: Date.UTC(2026, 10, 29, 11, 22, 43, 641), toolCallId: launchCard(0) },
+      { description: 'probe monitor', id: monitor, kind: 'monitor', since: Date.UTC(2026, 10, 29, 11, 22, 43, 645), toolCallId: launchCard(1) },
+      { agentType: 'general-purpose', description: 'probe sleeper', id: 'session-child', kind: 'agent', since: expect.any(Number),
+        toolCallId: launchCard(2) },
+    ]));
+    expect(session.getBackgroundTasks?.()).toHaveLength(3);
+    expect(changed.count).toBeGreaterThan(0);
+
+    const background = backgroundEvents(session);
+    const before = changed.count;
+    replay(native, completions);
+    replay(native, wakeTurn);
+    await background.completed;
+    expect(session.getBackgroundTasks?.()).toEqual([]);
+    expect(changed.count).toBeGreaterThan(before);
+  });
+
+  it('stops a shell or monitor with Grok\'s task kill and a subagent with its cancel', async () => {
+    const native = new GrokNativeProcess();
+    const session = await createSession(native);
+    await launchBackgroundWork(native, session);
+
+    await session.stopBackgroundTask?.(shell);
+    await session.stopBackgroundTask?.('session-child');
+
+    expect(native.stopRequests).toEqual([
+      { method: '_x.ai/task/kill', params: { sessionId: 'session-existing', taskId: shell } },
+      { method: '_x.ai/subagent/cancel', params: { sessionId: 'session-existing', subagentId: 'session-child' } },
+    ]);
+  });
+
+  it('clears the list when Grok\'s process exits, ending its work', async () => {
+    const native = new GrokNativeProcess();
+    const session = await createSession(native);
+    await launchBackgroundWork(native, session);
+    const changed = new Promise<void>(resolve => {
+      session.onEvent(event => { if (event.type === 'background_tasks_changed') resolve(); });
+    });
+
+    native.child.kill();
+    await changed;
+
+    expect(session.getBackgroundTasks?.()).toEqual([]);
+  });
+});
