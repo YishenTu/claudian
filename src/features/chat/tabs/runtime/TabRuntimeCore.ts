@@ -56,6 +56,8 @@ function buildTabDOM(contentEl: HTMLElement, options: TabRuntimeConstructionCont
   const inputContainerEl = inputComposerEl.createDiv({ cls: 'claudian-input-container' });
   const navRowEl = inputContainerEl.createDiv({ cls: 'claudian-input-nav-row' });
   const inputWrapper = inputContainerEl.createDiv({ cls: 'claudian-input-wrapper' });
+  // Background work the session is running caps the box, above anything queued to send from it.
+  const tasksStripEl = inputWrapper.createDiv({ cls: 'claudian-tasks-strip claudian-hidden' });
   // A queued follow-up is attached to the top of the box it will be sent from.
   const queueIndicatorEl = inputWrapper.createDiv({ cls: 'claudian-input-queue-strip claudian-hidden' });
   const contextRowEl = inputWrapper.createDiv({ cls: 'claudian-context-row' });
@@ -81,6 +83,7 @@ function buildTabDOM(contentEl: HTMLElement, options: TabRuntimeConstructionCont
     welcomeEl,
     inputComposerEl,
     inputContainerEl,
+    tasksStripEl,
     queueIndicatorEl,
     inputWrapper,
     inputEl,

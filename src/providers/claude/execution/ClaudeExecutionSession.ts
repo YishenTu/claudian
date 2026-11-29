@@ -4,7 +4,7 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'crypto';
 
-import type { ProviderToolPolicy } from '@/core/execution';
+import type { ProviderBackgroundTask, ProviderBackgroundTaskOutput, ProviderToolPolicy } from '@/core/execution';
 import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
 import type { SessionToolCallHandler } from '@/core/session-tools/sessionToolSpecs';
 
@@ -66,6 +66,14 @@ import { type ClaudeSteerDelivery, type ClaudeTurnInputs, getReplayedUserMessage
 export interface ClaudeExecutionSessionOptions {
   /** Receives the catalog each native query reports at init; persistence stays with the catalog owner. */
   readonly publishSessionCatalog?: (catalog: ClaudeRuntimeCatalog) => Promise<void> | void;
+}
+
+/**
+ * The SDK's Query answers the `get_task_output` control request (the tail its terminal `/tasks`
+ * view reads) but does not declare the method yet; feature-detect it rather than assume it.
+ */
+interface ClaudeTaskOutputReader {
+  getTaskOutput?(taskId: string): Promise<{ output: string; total_bytes: number; truncated: boolean }>;
 }
 
 interface ActiveRequestedRun {
@@ -302,6 +310,27 @@ ClaudeExecutionStrategySink {
 
   blocksIdleRelease(): boolean { return this.taskNotifications.hasLiveBackgroundTask(); }
 
+  getBackgroundTasks(): readonly ProviderBackgroundTask[] {
+    return this.taskNotifications.getLiveBackgroundTasks();
+  }
+
+  async stopBackgroundTask(taskId: string): Promise<void> {
+    const query = this.nativeQuery;
+    if (this.disposed || !query) throw new Error('Claude Code is not running.');
+    await query.stopTask(taskId);
+  }
+
+  async readBackgroundTaskOutput(taskId: string): Promise<ProviderBackgroundTaskOutput | null> {
+    const query: (Query & ClaudeTaskOutputReader) | null = this.nativeQuery;
+    const task = this.taskNotifications.getLiveBackgroundTasks().find(live => live.id === taskId);
+    // The SDK answers `get_task_output` for shell and Monitor tasks only, and once more after one ends.
+    if (this.disposed || !query?.getTaskOutput || (task && task.kind !== 'shell' && task.kind !== 'monitor')) return null;
+    const result: unknown = await query.getTaskOutput(taskId);
+    if (!result || typeof result !== 'object') return null;
+    const { output, truncated } = result as Partial<Record<'output' | 'truncated', unknown>>;
+    return typeof output === 'string' ? { output, truncated: truncated === true } : null;
+  }
+
   getSnapshot(): ProviderSessionSnapshot {
     return this.state.getSnapshot();
   }
@@ -460,7 +489,7 @@ ClaudeExecutionStrategySink {
     }
     if (message.type === 'system' && message.subtype === 'background_tasks_changed') {
       // Task membership belongs to the process, which outlives a cancelled turn's suppressed output.
-      this.taskNotifications.observe(message);
+      if (this.taskNotifications.observe(message)) this.#emitSession({ type: 'background_tasks_changed' });
       return;
     }
     if (this.backgroundCancellation?.queryToken === queryToken) {
@@ -473,7 +502,7 @@ ClaudeExecutionStrategySink {
     }
 
     this.nativeQueryToken = queryToken;
-    this.taskNotifications.observe(message);
+    if (this.taskNotifications.observe(message)) this.#emitSession({ type: 'background_tasks_changed' });
     const active = this.activeRun;
     if (message.type === 'system' && message.subtype === 'session_state_changed') {
       // Going idle settles a run whose queued steer Claude never ran.
@@ -845,7 +874,7 @@ ClaudeExecutionStrategySink {
     this.suggestionTurnId = null;
     this.nativeQuery = query;
     this.responseOwnership.clear();
-    this.taskNotifications.reset();
+    if (this.taskNotifications.reset()) this.#emitSession({ type: 'background_tasks_changed' });
     this.commandSnapshot = undefined;
     this.skillNames = [];
     this.knownContextWindow = null;
@@ -857,7 +886,7 @@ ClaudeExecutionStrategySink {
     this.nativeQuery = null;
     // The open turn consumed what its init selected, whichever handler ends it.
     if (this.backgroundTurn) this.#publishTurnNotifications();
-    this.taskNotifications.reset();
+    if (this.taskNotifications.reset()) this.#emitSession({ type: 'background_tasks_changed' });
     this.commandSnapshot = undefined;
     this.skillNames = [];
     this.#emitSession({ type: 'commands_changed' });

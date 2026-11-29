@@ -379,12 +379,18 @@ export type ProviderCommandsChangedEvent = ProviderEventBase<
   'commands_changed', ProviderSessionEventScope
 >;
 
+/** The live background task set changed; read it through `getBackgroundTasks()`. */
+export type ProviderBackgroundTasksChangedEvent = ProviderEventBase<
+  'background_tasks_changed', ProviderSessionEventScope
+>;
+
 export type ProviderSessionEvent =
   | (ProviderEventBase<'prompt_suggestion', ProviderSessionEventScope> & {
       readonly originatingTurnId: string;
       readonly suggestion: string;
     })
   | ProviderCommandsChangedEvent
+  | ProviderBackgroundTasksChangedEvent
   | (ProviderTaskNotificationEvent & { readonly scope: ProviderSessionEventScope })
   | ProviderBackgroundTurnStartedEvent
   | ProviderBackgroundOutputEvent

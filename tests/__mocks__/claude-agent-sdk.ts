@@ -428,6 +428,9 @@ export type ScriptedQuery = AsyncGenerator<unknown> & {
   applyFlagSettings: Mock<Query['applyFlagSettings']>;
   supportedCommands: Mock<Query['supportedCommands']>;
   rewindFiles: Mock<Query['rewindFiles']>;
+  stopTask: Mock<Query['stopTask']>;
+  /** Present on the SDK's runtime Query although its declaration omits it. */
+  getTaskOutput: Mock<(taskId: string) => Promise<{ output: string; total_bytes: number; truncated: boolean }>>;
   finished: Promise<void>;
 };
 
@@ -443,6 +446,9 @@ function attachQueryMethods(
     applyFlagSettings: vi.fn<Query['applyFlagSettings']>().mockResolvedValue(undefined),
     supportedCommands: vi.fn<Query['supportedCommands']>().mockResolvedValue([]),
     rewindFiles: vi.fn<Query['rewindFiles']>().mockResolvedValue({ canRewind: true, filesChanged: [] }),
+    stopTask: vi.fn<Query['stopTask']>().mockResolvedValue(undefined),
+    getTaskOutput: vi.fn<(taskId: string) => Promise<{ output: string; total_bytes: number; truncated: boolean }>>()
+      .mockResolvedValue({ output: '', total_bytes: 0, truncated: false }),
     finished,
   });
 }

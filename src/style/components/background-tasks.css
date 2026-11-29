@@ -1,0 +1,444 @@
+/*
+ * Background tasks strip: caps the input box while the session runs agents, shells or
+ * monitors in the background. A one-line summary opens the list of what runs where.
+ */
+.claudian-tasks-strip {
+  --claudian-tasks-indent: 16px;
+
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-width: 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+  border-radius: calc(var(--claudian-input-wrapper-radius) - 1px) calc(var(--claudian-input-wrapper-radius) - 1px) 0 0;
+  background-color: rgb(var(--claudian-brand-rgb), 0.04);
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
+}
+
+/* A queued message below a shown strip keeps its own strip but no longer caps the box. */
+.claudian-tasks-strip:not(.claudian-hidden) + .claudian-input-queue-strip {
+  border-radius: 0;
+}
+
+.claudian-tasks-strip button.claudian-tasks-strip-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  padding: 5px 8px 5px 10px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.claudian-tasks-strip button.claudian-tasks-strip-summary:is(:hover, :focus-visible, :active) {
+  border: 0;
+  background: var(--background-modifier-hover);
+  box-shadow: none;
+}
+
+.claudian-tasks-strip button.claudian-tasks-strip-summary:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.claudian-tasks-strip--open button.claudian-tasks-strip-summary {
+  border-radius: calc(var(--claudian-input-wrapper-radius) - 1px) calc(var(--claudian-input-wrapper-radius) - 1px) 0 0;
+}
+
+/* A live dot: the work is happening now, somewhere other than this transcript's end. */
+.claudian-tasks-strip-pulse {
+  position: relative;
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--claudian-brand);
+}
+
+.claudian-tasks-strip-pulse::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--claudian-brand);
+  animation: claudian-tasks-pulse 1.8s ease-out infinite;
+}
+
+@keyframes claudian-tasks-pulse {
+  0% { transform: scale(1); opacity: 0.6; }
+  80%, 100% { transform: scale(2.6); opacity: 0; }
+}
+
+.claudian-tasks-strip-title {
+  flex: 0 0 auto;
+  color: var(--claudian-brand);
+  font-weight: 500;
+}
+
+.claudian-tasks-strip-counts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.claudian-tasks-strip-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-normal);
+}
+
+.claudian-tasks-strip-count-icon,
+.claudian-tasks-strip-item-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.claudian-tasks-strip-count-icon svg,
+.claudian-tasks-strip-item-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* One hue per kind, shared by the summary and the list. */
+.claudian-tasks-strip-count--agent .claudian-tasks-strip-count-icon,
+.claudian-tasks-strip-item--agent .claudian-tasks-strip-item-icon {
+  color: var(--claudian-brand);
+}
+
+.claudian-tasks-strip-count--shell .claudian-tasks-strip-count-icon,
+.claudian-tasks-strip-item--shell .claudian-tasks-strip-item-icon {
+  color: var(--color-green);
+}
+
+.claudian-tasks-strip-count--monitor .claudian-tasks-strip-count-icon,
+.claudian-tasks-strip-item--monitor .claudian-tasks-strip-item-icon {
+  color: var(--color-blue);
+}
+
+.claudian-tasks-strip-count--workflow .claudian-tasks-strip-count-icon,
+.claudian-tasks-strip-item--workflow .claudian-tasks-strip-item-icon {
+  color: var(--color-purple);
+}
+
+.claudian-tasks-strip-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  color: var(--text-faint);
+  transition: transform 120ms ease;
+}
+
+.claudian-tasks-strip-chevron svg {
+  width: 14px;
+  height: 14px;
+}
+
+.claudian-tasks-strip--open .claudian-tasks-strip-chevron {
+  transform: rotate(180deg);
+}
+
+.claudian-tasks-strip-list {
+  display: none;
+  max-height: calc(6.5 * 26px);
+  margin: 0;
+  padding: 2px 4px 5px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.claudian-tasks-strip--open .claudian-tasks-strip-list {
+  display: block;
+}
+
+.claudian-tasks-strip-item {
+  margin: 0;
+  list-style: none;
+}
+
+.claudian-tasks-strip-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 26px;
+  padding-inline: 6px 2px;
+  border-radius: 5px;
+}
+
+.claudian-tasks-strip-row:hover,
+.claudian-tasks-strip-row:focus-within {
+  background: var(--background-modifier-hover);
+}
+
+/* Tasks an agent launched are its nested list, so the list reads as where each one runs. */
+.claudian-tasks-strip-children {
+  margin: 0;
+  padding: 0 0 0 var(--claudian-tasks-indent);
+  list-style: none;
+}
+
+.claudian-tasks-strip-children > .claudian-tasks-strip-item > .claudian-tasks-strip-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 7px;
+  height: 13px;
+  border-bottom: 1px solid var(--background-modifier-border-hover);
+  border-left: 1px solid var(--background-modifier-border-hover);
+  border-bottom-left-radius: 4px;
+}
+
+/* The task's name opens it on its own in the transcript. */
+.claudian-tasks-strip-row button.claudian-tasks-strip-item-label {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.claudian-tasks-strip-row button.claudian-tasks-strip-item-label:is(:hover, :focus-visible, :active) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.claudian-tasks-strip-row button.claudian-tasks-strip-item-label:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.claudian-tasks-strip-item-tag {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  padding: 0 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--background-modifier-hover);
+  color: var(--text-muted);
+  font-size: calc(11 * var(--claudian-font-px));
+  line-height: 1.6;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.claudian-tasks-strip-item-time {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.claudian-tasks-strip-item-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 1px;
+}
+
+.claudian-tasks-strip-item-actions button.claudian-tasks-strip-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.claudian-tasks-strip-item-actions button.claudian-tasks-strip-action:is(:hover, :focus-visible, :active) {
+  border: 0;
+  background: var(--background-modifier-hover);
+  box-shadow: none;
+  color: var(--text-normal);
+}
+
+.claudian-tasks-strip-item-actions button.claudian-tasks-strip-action[data-task-action="stop"]:is(:hover, :focus-visible) {
+  color: var(--text-error);
+}
+
+.claudian-tasks-strip-item-actions button.claudian-tasks-strip-action:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.claudian-tasks-strip-item-actions button.claudian-tasks-strip-action[aria-disabled="true"] {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.claudian-tasks-strip-item-actions button.claudian-tasks-strip-action svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* A filled square reads as a media Stop, not as a checkbox. */
+.claudian-tasks-strip-item-actions button.claudian-tasks-strip-action[data-task-action="stop"]:not(.claudian-tasks-strip-action--busy) svg {
+  width: 10px;
+  height: 10px;
+  fill: currentcolor;
+}
+
+.claudian-tasks-strip-action--busy svg {
+  animation: claudian-tasks-spin 1s linear infinite;
+}
+
+@keyframes claudian-tasks-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .claudian-tasks-strip-pulse::after,
+  .claudian-tasks-strip-action--busy svg {
+    animation: none;
+  }
+
+  .claudian-tasks-strip-chevron {
+    transition: none;
+  }
+}
+
+/*
+ * Task focus: the transcript shows one background task on its own. Everything off the path
+ * from the transcript to the task's card hides; the card and its output tail stay.
+ */
+.claudian-messages.claudian-transcript--task-focus > :not(.claudian-task-focus-path, .claudian-task-focus-target),
+.claudian-transcript--task-focus .claudian-task-focus-path > :not(.claudian-task-focus-path, .claudian-task-focus-target) {
+  display: none;
+}
+
+.claudian-task-focus-bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  background-color: rgb(var(--claudian-brand-rgb), 0.04);
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
+}
+
+.claudian-task-focus-bar button.claudian-task-focus-back {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--claudian-brand);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.claudian-task-focus-bar button.claudian-task-focus-back:is(:hover, :focus-visible, :active) {
+  border: 0;
+  background: var(--background-modifier-hover);
+  box-shadow: none;
+  color: var(--claudian-brand);
+}
+
+.claudian-task-focus-bar button.claudian-task-focus-back:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.claudian-task-focus-back-icon {
+  display: inline-flex;
+}
+
+.claudian-task-focus-back-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.claudian-task-focus-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-normal);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.claudian-task-focus-output {
+  margin-top: 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--background-secondary);
+}
+
+.claudian-task-focus-output-title {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
+  font-weight: 500;
+}
+
+.claudian-task-focus-output-note:empty {
+  display: none;
+}
+
+.claudian-task-focus-output-note {
+  padding: 4px 10px 0;
+  color: var(--text-faint);
+  font-size: calc(11 * var(--claudian-font-px));
+}
+
+.claudian-task-focus-output pre.claudian-task-focus-output-text {
+  max-height: 60vh;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  background: transparent;
+  color: var(--text-normal);
+  font-family: var(--font-monospace);
+  font-size: calc(12 * var(--claudian-font-px));
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+

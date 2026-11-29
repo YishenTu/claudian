@@ -144,3 +144,27 @@ it.each([
   expect(geometry.bottom()).toBe(landed + 300);
   expect(messagesEl.scrollTop).toBe(landed);
 });
+
+it.each([
+  { target: 'already in view', top: 250, follows: true },
+  { target: 'above the viewport', top: -500, follows: false },
+])('reveals a requested element $target by scrolling only the transcript', async ({ top, follows }) => {
+  const { messagesEl, renderer, geometry, growLastReply } = await openTranscript(true);
+  const scrollTo = vi.fn((options: ScrollToOptions) => {
+    messagesEl.scrollTop = options.top ?? messagesEl.scrollTop;
+    fireEvent.scroll(messagesEl);
+  });
+  messagesEl.scrollTo = scrollTo as typeof messagesEl.scrollTo;
+  messagesEl.getBoundingClientRect = () => new DOMRect(0, 0, 800, 400);
+  const target = messagesEl.querySelector<HTMLElement>('[data-message-id="u2"]')!;
+  target.getBoundingClientRect = () => new DOMRect(0, top, 800, 100);
+  const bottom = messagesEl.scrollTop;
+
+  renderer.follow.revealElement(target);
+  // Centered: half the leftover viewport above the element.
+  expect(messagesEl.scrollTop).toBe(follows ? bottom : bottom + top - 150);
+
+  const before = messagesEl.scrollTop;
+  growLastReply();
+  expect(messagesEl.scrollTop).toBe(follows ? geometry.bottom() : before);
+});

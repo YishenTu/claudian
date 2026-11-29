@@ -1,5 +1,6 @@
 import type { Component } from 'obsidian';
 
+import { BackgroundTasksStrip } from '@/features/chat/composer/BackgroundTasksStrip';
 import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { PromptHistoryNavigation } from '@/features/chat/composer/PromptHistoryNavigation';
 import { BrowserSelectionController } from '@/features/chat/input/BrowserSelectionController';
@@ -9,6 +10,7 @@ import { ComposerSelections } from '@/features/chat/input/ComposerSelections';
 import { appendQuoteToComposer, formatSelectionQuote, MessageQuoteController } from '@/features/chat/input/MessageQuoteController';
 import { SelectionController } from '@/features/chat/input/SelectionController';
 import { NavigationController } from '@/features/chat/navigation/NavigationController';
+import { BackgroundTaskNavigation } from '@/features/chat/rendering/BackgroundTaskNavigation';
 import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
 import type { SessionChange } from '@/features/chat/sessions/SessionModel';
@@ -49,6 +51,24 @@ export function buildTabRuntimeControllers(
       isBusy: () => !core.session.canNavigateConversation },
     async id => { if (isRuntimeLive(runtimeRef.requirePublished())) await openConversation(id); });
   options.registerCleanup('tab message renderer', () => renderer.dispose());
+  const coordinator = core.executionCoordinator;
+  const navigation: BackgroundTaskNavigation = new BackgroundTaskNavigation({
+    renderer,
+    getMessages: () => state.messages,
+    messagesEl: dom.messagesEl,
+    barParentEl: dom.messagesWrapperEl,
+    getTasks: () => coordinator.getBackgroundTasks(),
+    readOutput: taskId => coordinator.readBackgroundTaskOutput(taskId),
+    returnFocus: (taskId) => { if (!tasksStrip.focusTask(taskId)) dom.inputEl.focus(); },
+  });
+  const tasksStrip: BackgroundTasksStrip = new BackgroundTasksStrip(dom.tasksStripEl, {
+    getTasks: () => core.executionCoordinator.getBackgroundTasks(),
+    stop: taskId => core.executionCoordinator.stopBackgroundTask(taskId),
+    reveal: toolCallId => navigation.reveal(toolCallId),
+    enter: task => navigation.enter(task),
+  });
+  options.registerCleanup('tab background tasks strip', () => tasksStrip.destroy());
+  options.registerCleanup('tab background task view', () => navigation.exit());
   const messageQuoteController = new MessageQuoteController({
     messagesEl: dom.messagesEl,
     label: t('chat.quote.buttonLabel'),
@@ -142,6 +162,7 @@ export function buildTabRuntimeControllers(
   const onChanged = (change: SessionChange): void => {
     const tab = runtimeRef.current();
     if (!tab) return;
+    navigation.noteSessionChange(change, state.isStreaming);
     switch (change) {
       case 'streaming':
         renderer.refreshBranchButtonState();
@@ -163,6 +184,7 @@ export function buildTabRuntimeControllers(
         renderer.refreshBranchButtonState();
         options.onWorkChanged?.(tab);
         break;
+      case 'tasks': tasksStrip.refresh(); break;
       case 'commands':
         invalidateTabProviderCommands(tab, core.providerCatalogResolver);
         options.onCommandContextChanged?.(tab);

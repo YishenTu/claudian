@@ -6,6 +6,8 @@ import type {
   ConversationBranchRequest,
   ConversationBranchResult,
   ConversationBranchState,
+  ProviderBackgroundTask,
+  ProviderBackgroundTaskOutput,
   ProviderExecutionBackend,
   ProviderExecutionConfiguration,
   ProviderExecutionEvent,
@@ -143,6 +145,8 @@ export interface ChatExecutionCoordinatorDeps {
   readonly onBackgroundWorkChanged?: (isWorking: boolean) => void;
   /** A released binding delivers no more session events, so its unfinished background turns never complete. */
   readonly onBindingReleased?: (bindingId: string) => void;
+  /** The bound session's live background tasks may differ: a session with tasks was bound or released. */
+  readonly onBackgroundTasksChanged?: () => void;
   readonly onError?: (error: unknown) => void;
   /** Releases an idle provider session after this long; omitted keeps it until disposal. */
   readonly idleReleaseMs?: number;
@@ -290,6 +294,29 @@ export class ChatExecutionCoordinator {
     return binding.session.getCommandSnapshot?.();
   }
 
+  /** Live native background tasks of the current binding's session; empty without one. */
+  getBackgroundTasks(): readonly ProviderBackgroundTask[] {
+    const binding = this.#sessionBinding;
+    if (!binding || !this.#isBindingCurrent(binding)) return [];
+    return binding.session.getBackgroundTasks?.() ?? [];
+  }
+
+  /** Stops one live background task through the session that reported it. */
+  async stopBackgroundTask(taskId: string): Promise<void> {
+    const binding = this.#sessionBinding;
+    if (!binding || !this.#isBindingCurrent(binding) || !binding.session.stopBackgroundTask) {
+      throw new Error('This session cannot stop background tasks.');
+    }
+    await binding.session.stopBackgroundTask(taskId);
+  }
+
+  /** The end of a live background task's output through the session that reported it; null when unreadable. */
+  async readBackgroundTaskOutput(taskId: string): Promise<ProviderBackgroundTaskOutput | null> {
+    const binding = this.#sessionBinding;
+    if (!binding || !this.#isBindingCurrent(binding)) return null;
+    return await binding.session.readBackgroundTaskOutput?.(taskId) ?? null;
+  }
+
   get hasBackgroundWork(): boolean {
     return (this.#sessionBinding?.events.hasBackgroundWork ?? false)
       || (this.#sessionBinding?.session.hasBackgroundWork?.() ?? false);
@@ -297,6 +324,11 @@ export class ChatExecutionCoordinator {
 
   /** The same transition-published projection used by the working indicator. */
   get publishedBackgroundWork(): boolean { return this.#publishedBackgroundWork; }
+
+  /** Presentation reads tasks through the current binding, so binding a session with tasks or releasing one changes them. */
+  #publishBackgroundTasks(binding: SessionBinding): void {
+    if (binding.session.getBackgroundTasks?.().length) this.deps.onBackgroundTasksChanged?.();
+  }
 
   /** Work observers recompute from current state, so only transitions are published. */
   #publishBackgroundWork(): void {
@@ -408,6 +440,7 @@ export class ChatExecutionCoordinator {
     };
     this.#sessionBinding = binding;
     this.#stale = false;
+    this.#publishBackgroundTasks(binding);
     try {
       this.deps.persistence.registerExecutionBinding(
         conversation.conversationId,
@@ -1078,6 +1111,7 @@ export class ChatExecutionCoordinator {
     binding.sessionTools?.dispose();
     this.#publishBackgroundWork();
     this.#reportBindingReleased(binding);
+    this.#publishBackgroundTasks(binding);
     this.#stale = true;
     this.#pendingSteerAttempts.clear();
     this.#invalidateActiveExecution('invalidated', 'provider-transition');
@@ -1102,6 +1136,7 @@ export class ChatExecutionCoordinator {
     this.#clearIdleTimer();
     this.#publishBackgroundWork();
     if (binding) this.#reportBindingReleased(binding);
+    if (binding) this.#publishBackgroundTasks(binding);
     const settle = binding ? this.#holdReleasedBinding(binding) : null;
     const release = this.#supervisor.release();
     await (settle ? this.#trackBindingRelease(settle(release)) : release);

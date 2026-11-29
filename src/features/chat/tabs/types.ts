@@ -128,6 +128,8 @@ export interface TabDOMElements {
   /** Per-tab composer root. Inline prompts render here as siblings of the input container. */
   readonly inputComposerEl: HTMLElement;
   readonly inputContainerEl: HTMLElement;
+  /** Live background tasks strip at the very top of the input wrapper. */
+  readonly tasksStripEl: HTMLElement;
   /** Queued-message strip at the top of the input wrapper. */
   readonly queueIndicatorEl: HTMLElement;
   readonly inputWrapper: HTMLElement;

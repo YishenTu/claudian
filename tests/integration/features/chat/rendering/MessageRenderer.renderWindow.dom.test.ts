@@ -242,3 +242,91 @@ it('keeps a message removed while unrendered out of the revealed transcript', as
   const ids = Array.from(messagesEl.querySelectorAll('[data-message-id]'), el => el.getAttribute('data-message-id'));
   expect(ids).toEqual(messages.map(message => message.id).filter(id => id !== 'a3'));
 });
+
+it('brings a background task launch into view from an unrendered, folded turn', async () => {
+  const { renderer, messagesEl } = (await setup());
+  const messages = Array.from({ length: 60 }, (_, index) => turn(index)).flat();
+  const launch = messages[11];
+  launch.toolCalls = [{
+    id: 'tool-shell', name: 'Bash', input: { command: 'npm run dev', run_in_background: true },
+    status: 'completed', result: 'Command running in background with ID: shell',
+  }];
+  launch.contentBlocks = [{ type: 'tool_use', toolId: 'tool-shell' }, { type: 'text', content: 'Answer 5' }];
+  renderer.renderMessages(messages, () => 'Hello');
+  messagesEl.scrollTo = vi.fn();
+  const reveal = vi.spyOn(renderer.follow, 'revealElement');
+  expect(messagesEl.querySelector('[data-tool-id="tool-shell"]')).toBeNull();
+
+  expect(renderer.revealToolCall('tool-shell')).toBe(true);
+  const card = messagesEl.querySelector<HTMLElement>('[data-tool-id="tool-shell"]')!;
+  // The completed turn folded its work; revealing opens the fold around the card.
+  const fold = within(messagesEl.querySelector<HTMLElement>('[data-message-id="a5"]')!).getByRole('button', { name: /Worked/ });
+  expect(fold.getAttribute('aria-expanded')).toBe('true');
+  for (let el: HTMLElement | null = card; el && el !== messagesEl; el = el.parentElement) expect(el.hidden).toBe(false);
+  expect(reveal.mock.calls).toEqual([[card]]);
+  expect(card.hasClass('claudian-tool-located')).toBe(true);
+
+  expect(renderer.revealToolCall('missing')).toBe(false);
+  expect(reveal).toHaveBeenCalledTimes(1);
+});
+
+it('brings a background agent launch into view by its subagent card', async () => {
+  const { renderer, messagesEl } = (await setup());
+  const messages = Array.from({ length: 3 }, (_, index) => turn(index)).flat();
+  const launch = messages[3];
+  launch.toolCalls = [{
+    id: 'tool-agent', name: 'Agent', input: { description: 'Survey the tests', prompt: 'Survey', run_in_background: true },
+    status: 'completed',
+    subagent: {
+      id: 'tool-agent', description: 'Survey the tests', prompt: 'Survey', mode: 'async', asyncStatus: 'running',
+      isExpanded: false, status: 'running', toolCalls: [],
+    },
+  }];
+  launch.contentBlocks = [{ type: 'tool_use', toolId: 'tool-agent' }, { type: 'text', content: 'Answer 1' }];
+  renderer.renderMessages(messages, () => 'Hello');
+  messagesEl.scrollTo = vi.fn();
+  const reveal = vi.spyOn(renderer.follow, 'revealElement');
+
+  expect(renderer.revealToolCall('tool-agent')).toBe(true);
+  const card = reveal.mock.calls[0]![0];
+  expect(messagesEl.contains(card)).toBe(true);
+  expect(card.textContent).toContain('Survey the tests');
+  expect(card.hasClass('claudian-tool-located')).toBe(true);
+});
+
+it('puts a reader back at the message they were reading after a launch from an earlier turn renders above it', async () => {
+  const { renderer, messagesEl } = (await setup());
+  const messages = Array.from({ length: 60 }, (_, index) => turn(index)).flat();
+  messages[11].toolCalls = [{
+    id: 'tool-shell', name: 'Bash', input: { command: 'npm run dev', run_in_background: true },
+    status: 'completed', result: 'Command running in background with ID: shell',
+  }];
+  messages[11].contentBlocks = [{ type: 'tool_use', toolId: 'tool-shell' }, { type: 'text', content: 'Answer 5' }];
+  renderer.renderMessages(messages, () => 'Hello');
+  fireEvent.wheel(messagesEl, { deltaY: -100 });
+  messagesEl.scrollTop = 1050;
+  fireEvent.scroll(messagesEl);
+  const readingId = renderer.captureReadingAnchor()!.messageId;
+
+  const restore = renderer.captureReadingPosition();
+  expect(renderer.openToolCall('tool-shell')).not.toBeNull();
+  // Whatever shows the card moves the reader away from where they were.
+  messagesEl.scrollTop = 0;
+  restore();
+
+  expect(renderer.captureReadingAnchor()).toEqual({ messageId: readingId, offset: -50 });
+});
+
+it('puts a reader back at their scroll position when the transcript is hidden as they return', async () => {
+  const { renderer, messagesEl } = (await setup());
+  renderer.renderMessages(Array.from({ length: 10 }, (_, index) => turn(index)).flat(), () => 'Hello');
+  fireEvent.wheel(messagesEl, { deltaY: -100 });
+  messagesEl.scrollTop = 700;
+  fireEvent.scroll(messagesEl);
+  const restore = renderer.captureReadingPosition();
+  messagesEl.scrollTop = 0;
+  // A hidden tab has no layout, so no message can be anchored on screen.
+  Object.defineProperty(messagesEl, 'clientHeight', { configurable: true, get: () => 0 });
+  restore();
+  expect(messagesEl.scrollTop).toBe(700);
+});

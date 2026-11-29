@@ -12,6 +12,11 @@ export {
   PendingInteractionLedger,
 } from './PendingInteractionLedger';
 export {
+  type ProviderBackgroundTask,
+  type ProviderBackgroundTaskKind,
+  type ProviderBackgroundTaskOutput,
+} from './ProviderBackgroundTask';
+export {
   type ProviderExecutionBackend,
   type ProviderNativePersistence,
   type ProviderNativeResumeSeed,
@@ -23,6 +28,7 @@ export {
   type ProviderAsyncSubagentCompletedEvent,
   type ProviderBackgroundEventScope,
   type ProviderBackgroundOutputEvent,
+  type ProviderBackgroundTasksChangedEvent,
   type ProviderBackgroundTurnCompletedEvent,
   type ProviderBackgroundTurnCompletionReason,
   type ProviderBackgroundTurnStartedEvent,

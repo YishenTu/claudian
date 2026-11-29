@@ -115,6 +115,28 @@ export class TranscriptFollow {
     };
   }
 
+  /**
+   * Shows an element the reader asked for, centered in the transcript. An element already in view
+   * moves nothing, so a following reader keeps following.
+   */
+  revealElement(element: HTMLElement): void {
+    const view = this.messagesEl.getBoundingClientRect();
+    const target = element.getBoundingClientRect();
+    if (target.top >= view.top && target.bottom <= view.bottom) return;
+    this.#setPhase('navigating-away');
+    const reduceMotion = this.messagesEl.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    this.messagesEl.scrollTo({
+      top: Math.max(0, this.messagesEl.scrollTop + target.top - view.top - (view.height - target.height) / 2),
+      behavior: reduceMotion ? 'auto' : 'smooth',
+    });
+  }
+
+  /** Shows the transcript from its start, as a reader who moved there. */
+  showStart(): void {
+    this.#setPhase('navigating-away');
+    this.messagesEl.scrollTop = 0;
+  }
+
   setNavigationIntent(intent: NavigationScrollIntent): void {
     this.#setPhase(intent === 'bottom' ? 'navigating-bottom' : 'navigating-away');
   }

@@ -117,7 +117,10 @@ it('attaches localized queued follow-ups above the input and preserves composer 
 
     const strip = tab.dom.queueIndicatorEl;
     expect(strip.parentElement).toBe(tab.dom.inputWrapper);
-    expect(tab.dom.inputWrapper.firstElementChild).toBe(strip);
+    // Only the background tasks strip, hidden while nothing runs, may sit above it.
+    expect(tab.dom.inputWrapper.firstElementChild).toBe(tab.dom.tasksStripEl);
+    expect(tab.dom.tasksStripEl.classList.contains('claudian-hidden')).toBe(true);
+    expect(tab.dom.tasksStripEl.nextElementSibling).toBe(strip);
     expect(tab.dom.navRowEl.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(strip.classList.contains('claudian-hidden')).toBe(false);
     expect(within(strip).getByText('Queued')).toBeDefined();

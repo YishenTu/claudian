@@ -367,7 +367,8 @@
   flex-basis: 100%;
 }
 
-/* A queued follow-up caps the pill on its own row, edge to edge over the wrapper's inline padding. */
+/* Running background tasks and a queued follow-up cap the pill on their own rows, edge to edge over the wrapper's inline padding. */
+.claudian-zen-composer .claudian-input-wrapper > .claudian-tasks-strip,
 .claudian-zen-composer .claudian-input-wrapper > .claudian-input-queue-strip {
   flex-basis: calc(100% + 2 * var(--claudian-zen-composer-inset));
   flex-grow: 0;

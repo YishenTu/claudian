@@ -3981,6 +3981,94 @@ it('blocks idle release while Claude Code reports a live background task', async
   } finally { await session.dispose(); }
 });
 
+it('projects Claude Code live background tasks for presentation and stops one through the native query', async () => {
+  const session = new ClaudeExecutionSession((await createHost()).host.getRuntimeHost('claude'), createConfig());
+  let changes = 0;
+  session.onEvent(event => { if (event.type === 'background_tasks_changed') changes += 1; });
+  /** How many background_tasks_changed events the given native messages produce. */
+  const announced = async (...messages: Parameters<typeof buildSDKMessage>[0][]) => {
+    const before = changes;
+    for (const message of messages) await session.handleNativeMessage(buildSDKMessage(message), 1);
+    return changes - before;
+  };
+  const level = (tasks: sdkModule.SDKBackgroundTasksChangedMessage['tasks']) => ({ type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1', tasks }) as const;
+  const started = (taskId: string, toolUseId: string, backgrounded?: boolean) => ({
+    type: 'system', subtype: 'task_started', task_id: taskId, tool_use_id: toolUseId, description: taskId,
+    ...(backgrounded === undefined ? {} : { is_backgrounded: backgrounded }),
+  }) as const;
+  const agent = { task_id: 'agent', task_type: 'local_agent', subagent_type: 'Explore', description: 'Survey the tests' };
+  const shell = { task_id: 'shell', task_type: 'local_bash', description: 'npm run build', parent_task_id: 'agent' };
+  const query = createIdlePersistentQuery();
+  try {
+    session.handleNativeQueryOpened(query as unknown as sdkModule.Query);
+    // The launching tool call can arrive before the task joins the level; ambient tasks never show.
+    expect(await announced(started('agent', 'tool-agent', true),
+      level([agent, { task_id: 'watch', task_type: 'monitor', description: 'Watch', ambient: true }]))).toBe(1);
+    expect(session.getBackgroundTasks()).toEqual([
+      expect.objectContaining({ id: 'agent', kind: 'agent', agentType: 'Explore', description: 'Survey the tests', toolCallId: 'tool-agent' }),
+    ]);
+    const agentSince = session.getBackgroundTasks()[0]!.since;
+
+    // ... or after it, which changes the projection again.
+    expect(await announced(level([agent, shell]))).toBe(1);
+    expect(await announced(started('shell', 'tool-shell', true))).toBe(1);
+    expect(session.getBackgroundTasks()).toEqual([
+      expect.objectContaining({ id: 'agent', since: agentSince }),
+      expect.objectContaining({ id: 'shell', kind: 'shell', parentId: 'agent', toolCallId: 'tool-shell' }),
+    ]);
+    // An unchanged level is not a change.
+    expect(await announced(level([agent, shell]))).toBe(0);
+
+    // A task with no background mode can start before it joins the level, with other changes between.
+    expect(await announced(started('watch-log', 'tool-watch'), level([agent]),
+      level([agent, { task_id: 'watch-log', task_type: 'monitor', description: 'Watch the log' }]))).toBe(2);
+    expect(session.getBackgroundTasks()).toEqual([
+      expect.objectContaining({ id: 'agent' }),
+      expect.objectContaining({ id: 'watch-log', kind: 'monitor', toolCallId: 'tool-watch' }),
+    ]);
+
+    await session.stopBackgroundTask('agent');
+    expect(query.stopTask).toHaveBeenCalledExactlyOnceWith('agent');
+
+    // Output is read for live shells and monitors only; an agent has none to read.
+    query.getTaskOutput.mockResolvedValueOnce({ output: 'no errors yet', total_bytes: 20_000, truncated: true });
+    await expect(session.readBackgroundTaskOutput('watch-log')).resolves.toEqual({ output: 'no errors yet', truncated: true });
+    await expect(session.readBackgroundTaskOutput('agent')).resolves.toBeNull();
+    expect(query.getTaskOutput).toHaveBeenCalledExactlyOnceWith('watch-log');
+    // A shell that just ended can be read once more; a malformed answer reads as nothing.
+    query.getTaskOutput.mockResolvedValueOnce({ output: 'exited 0', total_bytes: 8, truncated: false });
+    await expect(session.readBackgroundTaskOutput('ended-shell')).resolves.toEqual({ output: 'exited 0', truncated: false });
+    query.getTaskOutput.mockResolvedValueOnce({ total_bytes: 0 } as never);
+    await expect(session.readBackgroundTaskOutput('ended-shell')).resolves.toBeNull();
+
+    // A new CLI process starts with no background tasks.
+    const before = changes;
+    session.handleNativeQueryOpened(createIdlePersistentQuery() as unknown as sdkModule.Query);
+    expect(changes - before).toBe(1);
+    expect(session.getBackgroundTasks()).toEqual([]);
+  } finally { await session.dispose(); }
+});
+
+it('keeps a foreground task completion out of the transcript after the level listed and dropped it', async () => {
+  const session = new ClaudeExecutionSession((await createHost()).host.getRuntimeHost('claude'), createConfig());
+  const events: ProviderSessionEvent[] = [];
+  session.onEvent(event => events.push(event));
+  try {
+    for (const message of ([
+      { type: 'system', subtype: 'task_started', task_id: 'review', tool_use_id: 'tool-review', description: 'Review', is_backgrounded: false },
+      { type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1', tasks: [{ task_id: 'review', task_type: 'local_agent', description: 'Review' }] },
+      { type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1', tasks: [] },
+      { type: 'system', subtype: 'task_notification', session_id: 'session-1', task_id: 'review', status: 'completed', summary: 'Foreground result' },
+      { type: 'system', subtype: 'init', session_id: 'session-1' },
+      { type: 'assistant', message: { id: 'after', content: [{ type: 'text', text: 'Automatic output' }] } },
+    ] satisfies Parameters<typeof buildSDKMessage>[0][]).map(buildSDKMessage)) {
+      await session.handleNativeMessage(message, 1);
+    }
+    expect(events.filter(event => event.type === 'task_notification')).toEqual([]);
+    expect(session.getBackgroundTasks()).toEqual([]);
+  } finally { await session.dispose(); }
+});
+
 it('keeps task notification state across requested turns of one persistent query', async () => {
   let sends = 0;
   vi.spyOn(await import('@/providers/claude/loadClaudeAgentSDK'), 'loadClaudeAgentQuery')
