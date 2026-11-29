@@ -1103,7 +1103,7 @@ it('keeps background work when a request cancelled before sending still holds it
   // The failed conversation retains its binding, so the work it keeps stays visible and stoppable.
   await until(() => session.getStatus() === 'invalidated' && !!session.hasBackgroundWork?.());
   expect(peer.calls.some(c => c.method === '$events/result')).toBe(true);
-  expect(peer.calls.some(c => c.method === 'session/cancel' || c.method === 'subagents/interruptByParent' || c.method === 'job/kill')).toBe(false);
+  expect(peer.calls.some(c => c.method === 'session/cancel' || c.method === 'subagents/interruptByUser' || c.method === 'job/kill')).toBe(false);
   expect(peer.calls.filter(c => c.method === 'session/prompt')).toHaveLength(1);
   acknowledge!();
 });
@@ -1578,7 +1578,7 @@ async function holdChildSnapshot(): Promise<{ childSnapshot: () => void; rootJob
       peer.send('job/list', { type: 'rows', jobs: rootJobs }, jobsOf('root'));
       return {};
     }
-    if (method === 'subagents/interruptByParent') {
+    if (method === 'subagents/interruptByUser') {
       childFollow!({ type: 'event', event: { type: 'turn/end', seq: 1, time, data: { turn: 0, reason: { kind: 'cancelled' } } } });
       return {};
     }
@@ -1600,7 +1600,7 @@ it('fails promptly without stopping owned work when a follow failure races a pen
   childSnapshot();
   // No Stop is in progress, so the failure releases the binding and the live process keeps the root job and child.
   await until(() => session.getStatus() === 'invalidated' && !!session.hasBackgroundWork?.());
-  expect(peer.calls.some(c => c.method === 'job/kill' || c.method === 'subagents/interruptByParent' || c.method === 'session/cancel')).toBe(false);
+  expect(peer.calls.some(c => c.method === 'job/kill' || c.method === 'subagents/interruptByUser' || c.method === 'session/cancel')).toBe(false);
   expect(rootJobs).toHaveLength(1);
 });
 
@@ -1612,7 +1612,7 @@ it('stops owned work promptly when closing races a pending child snapshot', asyn
   await until(() => peer.calls.some(c => c.method === 'job/kill'));
   await closed;
   expect(peer.calls.filter(c => c.method === 'job/kill')).toMatchObject([{ args: { request: { sessionId: 'root', jobId: 'job' } } }]);
-  expect(peer.calls.filter(c => c.method === 'subagents/interruptByParent')).toMatchObject([{ args: { childSessionId: 'child', parentSessionId: 'root', mode: 'continuable' } }]);
+  expect(peer.calls.filter(c => c.method === 'subagents/interruptByUser')).toMatchObject([{ args: { childSessionId: 'child' } }]);
 });
 
 it('completes normalized reasoning and permits the next send on the same session', async () => {
@@ -1880,7 +1880,7 @@ it.each(['continuable', 'one-shot'] as const)('stops a running %s child through 
   const endChild = (): void => childFollow!({ type: 'event', event: { type: 'turn/end', seq: 1, time, data: { turn: 0, reason: { kind: 'cancelled' } } } });
   const ordinary = peer.onCall;
   peer.onCall = (method, args) => {
-    if (method === 'subagents/interruptByParent') { endChild(); return {}; }
+    if (method === 'subagents/interruptByUser') { endChild(); return {}; }
     // Cancelling the parent turn also ends the one-shot children it is waiting on.
     if (method === 'session/cancel') endChild();
     return ordinary(method, args);
@@ -1896,8 +1896,8 @@ it.each(['continuable', 'one-shot'] as const)('stops a running %s child through 
   childFollow!({ type: 'snapshot', cursor: 0, records: [{ type: 'event', event: { type: 'turn/start', seq: 0, time, data: { turn: 0 } } }] });
   session.cancel();
   await until(() => !session.hasBackgroundWork?.());
-  expect(peer.calls.filter(c => c.method === 'subagents/interruptByParent')).toEqual(mode === 'continuable'
-    ? [{ method: 'subagents/interruptByParent', args: { childSessionId: 'child', parentSessionId: 'root', mode: 'continuable' } }] : []);
+  expect(peer.calls.filter(c => c.method === 'subagents/interruptByUser')).toEqual(mode === 'continuable'
+    ? [{ method: 'subagents/interruptByUser', args: { childSessionId: 'child' } }] : []);
   expect(peer.calls.filter(c => c.method === 'session/cancel')).toHaveLength(mode === 'one-shot' ? 1 : 0);
   expect(session.getStatus()).toBe('idle');
 });

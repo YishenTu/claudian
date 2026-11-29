@@ -979,8 +979,8 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
       if (remaining() <= 0) throw new Error('DeepSeek background Stop did not settle. Reopen the conversation to recover its native state.');
       const agents = [...observer.activeAgents()].reverse();
       for (const agent of agents) {
-        if (agent.running && (!agent.parent || agent.mode === 'continuable')) await this.lease!.client.call(agent.parent ? 'subagents/interruptByParent' : 'session/cancel', agent.parent
-          ? { childSessionId: agent.id, parentSessionId: agent.parent, mode: 'continuable' }
+        if (agent.running && (!agent.parent || agent.mode === 'continuable')) await this.lease!.client.call(agent.parent ? 'subagents/interruptByUser' : 'session/cancel', agent.parent
+          ? { childSessionId: agent.id }
           : { request: { sessionId: agent.id } }, options());
         for (const item of observer.queuedItems(agent.id)) {
           const steer = agent.id === this.nativeId && item.source?.rpcId ? this.steers.get(item.source.rpcId) : undefined;
