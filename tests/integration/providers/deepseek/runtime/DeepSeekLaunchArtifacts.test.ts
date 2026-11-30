@@ -171,13 +171,13 @@ it('switches each chat agent between direct tools and code mode at its next turn
       }
       process.stdout.write(JSON.stringify({ log: native.log, mounted: native.mounted, presentation: native.presentation }));
     `;
-    for (const version of ['0.2.1', '0.2.2']) {
+    for (const version of ['0.2.1', '0.2.2', '0.2.3-alpha.3']) {
       const drive = async (steps: unknown[], row = compatibility): Promise<{ log: string[]; mounted: string[]; presentation: { direct: string; code: string } }> =>
         JSON.parse((await promisify(execFile)(process.execPath,
           ['--input-type=module', '-e', script, row.name, JSON.stringify(row.config), JSON.stringify(steps), version, NATIVE_PLUGIN_HOST], { cwd: root })).stdout);
       const run = async (steps: unknown[]): Promise<string[]> => (await drive(steps)).log;
       const { mounted, presentation: { direct, code } } = await drive([]);
-      // The chat preset mounts 0.2.1's separate list_agents entry; 0.2.2 registers it with subagent control.
+      // The chat preset mounts 0.2.1's separate list_agents entry; later versions register it with subagent control.
       expect(mounted).toEqual(version === '0.2.1' ? ['list-agents'] : []);
       // Auxiliary agents always reach their fixed allow list directly, whatever the code-mode preference.
       await artifacts.writeCodeMode(true);
