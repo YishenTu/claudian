@@ -1,10 +1,11 @@
 /* Background tasks: a pill in the chip row and a panel that opens upward above it */
 
+/* The side-chat chip and the pill share one row. */
 .claudian-side-chat-chip-slot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 0 4px;
   min-width: 0;
 }
 
@@ -18,13 +19,13 @@ button.claudian-background-tasks-pill:is(:hover, :focus, :focus-visible, :active
   flex: 0 0 auto;
   align-items: center;
   align-self: flex-start;
-  gap: 5px;
-  height: 22px;
+  gap: 4px;
+  height: 24px;
   margin: 0 0 4px;
-  padding: 0 8px 0 6px;
-  border: 1px solid var(--background-modifier-border-hover);
-  border-radius: 999px;
-  background-color: var(--background-secondary);
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   box-shadow: none;
   color: var(--text-muted);
   font: inherit;
@@ -33,8 +34,12 @@ button.claudian-background-tasks-pill:is(:hover, :focus, :focus-visible, :active
 }
 
 button.claudian-background-tasks-pill:is(:hover, :focus-visible, [aria-expanded="true"]) {
-  border-color: rgb(var(--claudian-brand-rgb));
   color: var(--text-normal);
+}
+
+button.claudian-background-tasks-pill:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: 1px;
 }
 
 .claudian-input-nav-content .claudian-background-tasks-pill {
@@ -46,8 +51,9 @@ button.claudian-background-tasks-pill:is(:hover, :focus-visible, [aria-expanded=
   display: inline-flex;
 }
 
+/* Obsidian's own accent, the same for every provider. */
 .claudian-background-tasks-pill-icon {
-  color: rgb(var(--claudian-brand-rgb));
+  color: var(--interactive-accent);
 }
 
 .claudian-background-tasks-pill-chevron {
@@ -59,12 +65,20 @@ button.claudian-background-tasks-pill:is(:hover, :focus-visible, [aria-expanded=
   height: 13px;
 }
 
+/* Matches the side-chat chip's icon. */
+.claudian-background-tasks-pill-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
 .claudian-background-tasks-pill-icon svg {
   animation: claudian-spin 1.2s linear infinite;
 }
 
+/* The panel falls back into the chip row (zen, wide), above both chips. */
 .claudian-background-tasks-panel {
   flex: 1 0 100%;
+  order: -1;
   box-sizing: border-box;
   margin: 0 0 6px;
   padding: 2px 4px 4px;

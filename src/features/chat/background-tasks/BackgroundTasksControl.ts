@@ -145,8 +145,8 @@ export class BackgroundTasksControl {
       return;
     }
     const chipParent = this.#chipHost ?? this.defaultHostEl;
-    // The pill leads the chip row, ahead of the side-chat chip.
-    if (this.#pillEl.parentElement !== chipParent) chipParent.insertBefore(this.#pillEl, chipParent.firstChild);
+    // The pill follows the side-chat chip, which puts itself first in the row.
+    if (this.#pillEl.parentElement !== chipParent) chipParent.appendChild(this.#pillEl);
     if (this.#panelHost) {
       if (this.#panelEl.parentElement !== this.#panelHost) this.#panelHost.appendChild(this.#panelEl);
     } else if (this.#panelEl.nextElementSibling !== this.#pillEl) {

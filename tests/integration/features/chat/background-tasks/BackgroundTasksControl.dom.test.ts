@@ -9,6 +9,9 @@ import { MarkdownRenderer, Notice } from 'obsidian';
 import type { ProviderBackgroundTask } from '@/core/execution';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { ChatMessage, ToolCallInfo } from '@/core/types';
+import { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
+import type { ChatBackgroundTask } from '@/features/chat/background-tasks/ChatBackgroundTask';
+import { SideChatPanel } from '@/features/chat/side-chat/SideChatPanel';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 
 registerProviderModules([claudeProviderRegistration]);
@@ -53,7 +56,7 @@ function report(tasks: ProviderBackgroundTask[]): void {
 }
 
 const composer = () => harness.tab.dom.inputComposerEl;
-const pill = () => within(composer()).queryByRole('button', { name: /running/ });
+const pill = () => within(composer()).queryByRole('button', { name: /running/i });
 const panel = () => within(composer()).queryByRole('region', { name: 'Background tasks' });
 
 beforeEach(async () => {
@@ -81,7 +84,7 @@ it('shows a pill only while the session reports live tasks, counting nested ones
   expect(composer().querySelector('.claudian-background-tasks-pill')).toBeNull();
 
   report([agentTask, shellTask, innerTask]);
-  expect(pill()?.textContent).toBe('3 running');
+  expect(pill()?.textContent).toBe('3 Running');
   expect(pill()?.getAttribute('aria-expanded')).toBe('false');
   expect(panel()).toBeNull();
 
@@ -170,4 +173,20 @@ it('returns focus to the composer when the last task ends under it', () => {
   report([]);
   expect(panel()).toBeNull();
   expect(harness.tab.dom.inputEl.contains(document.activeElement)).toBe(true);
+});
+
+it.each(['before', 'after'])('keeps the pill after a side-chat chip that collapses into the row %s it', order => {
+  const chipRow = document.body.createDiv({ cls: 'claudian-side-chat-chip-slot' });
+  const sideChat = new SideChatPanel(document.body.createDiv(), { onExpand: vi.fn(), onCollapse: vi.fn(), onDiscard: vi.fn() });
+  sideChat.setCollapsedHost(chipRow);
+  const tasks: ChatBackgroundTask[] = [{ key: 'shell', origin: { kind: 'provider', taskId: 'shell' }, kind: 'shell', description: 'npm run dev', since: start, toolCallId: null, children: [] }];
+  const control = new BackgroundTasksControl(document.body.createDiv(), { getTasks: () => tasks, stop: vi.fn(), locate: () => true, returnFocus: vi.fn() });
+  const collapse = (): void => sideChat.setExpanded(false);
+  if (order === 'before') collapse();
+  control.setPanelHost(document.body.createDiv());
+  control.setChipHost(chipRow);
+  control.refresh();
+  if (order === 'after') collapse();
+  expect([...chipRow.children].map(child => child.className)).toEqual([expect.stringContaining('claudian-side-chat'), 'claudian-background-tasks-pill']);
+  control.destroy();
 });

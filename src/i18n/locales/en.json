@@ -73,7 +73,7 @@
     },
     "backgroundTasks": {
       "title": "Background tasks",
-      "running": "{count} running",
+      "running": "{count} Running",
       "collapse": "Collapse",
       "locate": "Show the tool call for {description}",
       "stop": "Stop {description}",
