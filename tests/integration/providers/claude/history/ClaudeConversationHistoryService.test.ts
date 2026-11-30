@@ -297,6 +297,26 @@ it('revises native history only for appends to the live session transcript', asy
     const appended = await read();
     expect(appended).not.toBeNull();
     expect(appended).not.toBe(initial);
+    // The CLI's own queue bookkeeping for a task notification lands before the automatic turn opens, and its
+    // session metadata at shutdown; neither, nor a subagent's sidechain, adds main transcript entries.
+    const metadata = [
+      { type: 'queue-operation', operation: 'enqueue', timestamp: testTime(), content: '<task-notification><task-id>t1</task-id><status>completed</status></task-notification>' },
+      { type: 'queue-operation', operation: 'dequeue', timestamp: testTime() },
+      { type: 'assistant', uuid: 'agent-1', isSidechain: true, timestamp: testTime(), message: { content: 'Subagent step' } },
+      { type: 'last-prompt', lastPrompt: 'l2', sessionId: 'live' },
+      { type: 'cost-state', sessionId: 'live' },
+    ].map(record => '\n' + JSON.stringify(record)).join('');
+    await fs.appendFile(path.join(sessionDir, 'live.jsonl'), metadata);
+    await expect(read()).resolves.toBe(appended);
+    // An entry larger than one read window still revises, and metadata after it still does not.
+    await fs.appendFile(path.join(sessionDir, 'live.jsonl'), '\n' + JSON.stringify({
+      type: 'assistant', uuid: 'l3', timestamp: testTime(), message: { content: 'x'.repeat(200_000) },
+    }));
+    const large = await read();
+    expect(large).not.toBeNull();
+    expect(large).not.toBe(appended);
+    await fs.appendFile(path.join(sessionDir, 'live.jsonl'), metadata);
+    await expect(read()).resolves.toBe(large);
 
     await expect(read(createConversation({ sessionId: 'missing' }))).resolves.toBeNull();
     await expect(read(createConversation({
