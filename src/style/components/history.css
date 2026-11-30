@@ -339,9 +339,22 @@
 .claudian-session-sidebar .claudian-history-section--sessions,
 .claudian-session-sidebar .claudian-history-section--archived {
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
+}
+
+/*
+ * Projects and the session list split the height left under Pinned with no fixed share:
+ * each starts from an equal share and stops at its content, so space one does not need
+ * goes to the other, and each scrolls only when both overflow.
+ */
+.claudian-session-sidebar :is(
+  .claudian-history-section--projects,
+  .claudian-history-section--sessions,
+  .claudian-history-section--archived
+) {
+  flex: 1 1 0;
+  max-height: max-content;
 }
 
 .claudian-session-sidebar .claudian-session-list-items {

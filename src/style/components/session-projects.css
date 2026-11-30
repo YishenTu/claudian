@@ -1,13 +1,10 @@
 /*
- * The projects section above the sessions in the session sidebar. Like the pinned
- * section it takes only the height it needs, up to a cap, and scrolls its own rows,
- * so the session list below always keeps room.
+ * The projects section above the sessions in the session sidebar scrolls its own rows.
+ * Its height is shared with the session list in history.css.
  */
 .claudian-session-sidebar .claudian-history-section--projects {
   display: flex;
-  flex: 0 0 auto;
   flex-direction: column;
-  max-height: 40%;
   min-height: 0;
 }
 
