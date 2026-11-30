@@ -62,12 +62,13 @@ async function mountListAgents(ctx) {
 }
 
 // Each agent reaches tools directly ('native') or only through run_code programs ('both'). dsh 0.2.1 declares that with
-// tools.presentAs(); 0.2.2 mounts the matching executor plugin in the agent's scope. Auxiliary agents stay direct with
+// tools.presentAs(); 0.2.2 mounts a scoped executor plugin, and 0.2.3-alpha.3 uses a registry plugin. Auxiliary agents stay direct with
 // their fixed allow list; chat agents follow Claudian's live code-mode preference, read only between turns.
 async function presentTools(ctx, config) {
   let executors;
   if (typeof ctx.tools.presentAs !== 'function') {
-    const [native, ptc] = await Promise.all(['native', 'ptc'].map(name => ctx.loader.import('@deepseek-ai/dsh-tool-executor-' + name)));
+    const pluginKind = typeof ctx.tools.setRoot === 'function' ? 'registry' : 'executor';
+    const [native, ptc] = await Promise.all(['native', 'ptc'].map(name => ctx.loader.import('@deepseek-ai/dsh-tool-' + pluginKind + '-' + name)));
     executors = { native, both: ptc };
   }
   const declared = new WeakMap();
