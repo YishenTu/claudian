@@ -7,17 +7,23 @@
  *   projections and ships `list_agents` as the `/list-agents` subpath entry.
  * - 0.2.2 selects presentation by mounting an executor plugin in the agent's scope, reads turn boundaries through the
  *   Agent service and registers `list_agents` with the subagent control plugin.
+ * - 0.2.3-alpha.3 mounts a registry plugin in place of the executor plugin.
  */
-const VERSIONS = new Set(['0.2.1', '0.2.2']);
 const MODULES = {
   '0.2.1': { '@deepseek-ai/dsh-tool-subagent-control/list-agents': 'list-agents' },
   '0.2.2': { '@deepseek-ai/dsh-tool-executor-native': 'native-tool-executor', '@deepseek-ai/dsh-tool-executor-ptc': 'ptc-tool-executor' },
+  '0.2.3-alpha.3': { '@deepseek-ai/dsh-tool-registry-native': 'native-tool-registry', '@deepseek-ai/dsh-tool-registry-ptc': 'ptc-tool-registry' },
+};
+const PRESENTATIONS = {
+  '0.2.1': { direct: 'native', code: 'both' },
+  '0.2.2': { direct: 'native-tool-executor', code: 'ptc-tool-executor' },
+  '0.2.3-alpha.3': { direct: 'native-tool-registry', code: 'ptc-tool-registry' },
 };
 
 const unmodeled = name => () => { throw new Error(`Native fixture does not model ${name}.`); };
 
 export function createNativePluginHost(version) {
-  if (!VERSIONS.has(version)) throw new Error(`Unsupported native fixture version ${version}.`);
+  if (!Object.hasOwn(MODULES, version)) throw new Error(`Unsupported native fixture version ${version}.`);
   const scoped = version === '0.2.1';
   const listeners = {};
   const sections = [];
@@ -33,7 +39,8 @@ export function createNativePluginHost(version) {
     systemPrompt: { section: section => { sections.push(section); return () => {}; }, getSectionOrder: name => name },
     sessionProjections: { stateOf: scoped ? (session, key) => key === 'turnBoundary' ? turnBoundary(session) : undefined : unmodeled('deprecated stateOf') },
     agents: scoped ? {} : { turnBoundaryOf: turnBoundary },
-    tools: scoped ? { presentAs: unmodeled('preset-scope presentAs') } : {},
+    tools: scoped ? { presentAs: unmodeled('preset-scope presentAs') }
+      : version === '0.2.3-alpha.3' ? { setRoot: unmodeled('preset-scope setRoot') } : {},
     loader: {
       import: async specifier => {
         const name = MODULES[version][specifier];
@@ -63,6 +70,6 @@ export function createNativePluginHost(version) {
     emit: (name, payload) => { for (const listener of listeners[name] ?? []) listener(payload); },
     setTurn: (sessionId, turn) => { turns.set(sessionId, turn); },
     /** Presentation labels this version records for direct tools and for code mode. */
-    presentation: scoped ? { direct: 'native', code: 'both' } : { direct: 'native-tool-executor', code: 'ptc-tool-executor' },
+    presentation: PRESENTATIONS[version],
   };
 }
