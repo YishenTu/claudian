@@ -98,7 +98,9 @@ function createImageHTML(
   const alt = escapeHTML(altText && !DIMENSIONS_PATTERN.test(altText) ? altText : file.basename);
   const style = buildStyleAttribute(altText);
 
-  return `<span class="claudian-embedded-image"><img src="${escapeHTML(src)}" alt="${alt}" loading="lazy"${style}></span>`;
+  // Not lazy: Obsidian's render waits for every incomplete image, and a lazy image that is hidden,
+  // detached or far offscreen can stay deferred indefinitely and block the reply's render.
+  return `<span class="claudian-embedded-image"><img src="${escapeHTML(src)}" alt="${alt}"${style}></span>`;
 }
 
 function createFallbackHTML(wikilink: string): string {
