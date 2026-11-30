@@ -140,6 +140,7 @@ export interface ChatExecutionCoordinatorDeps {
   ) => void | Promise<void>;
   /** When a write starts, false means native history changed outside Claudian since the session last matched it. */
   readonly onNativeHistoryWriteChanged?: (writing: boolean) => void | boolean | Promise<void | boolean>;
+  readonly awaitNativeHistoryBaseline?: () => Promise<boolean>;
   readonly onBackgroundWorkChanged?: (isWorking: boolean) => void;
   /** A released binding delivers no more session events, so its unfinished background turns never complete. */
   readonly onBindingReleased?: (bindingId: string) => void;
@@ -470,6 +471,11 @@ export class ChatExecutionCoordinator {
         throw new Error('Chat execution binding changed before provider handoff');
       }
       throwIfAborted(requestController.signal, 'Turn cancelled before provider handoff');
+      await this.deps.awaitNativeHistoryBaseline?.();
+      throwIfAborted(requestController.signal, 'Turn cancelled before provider handoff');
+      if (!sameConversationBinding(conversation, this.#conversation)) {
+        throw new Error('Chat execution binding changed before provider handoff');
+      }
       binding = this.#requireCurrentSessionBinding();
       submission.assertBeforeHandoff?.();
       binding.model = submission.configuration.model;

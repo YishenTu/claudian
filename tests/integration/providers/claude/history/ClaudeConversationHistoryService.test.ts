@@ -307,3 +307,82 @@ it('revises native history only for appends to the live session transcript', asy
     await fs.rm(configDir, { recursive: true, force: true });
   }
 });
+
+it('ignores trailing queue operations and unanswered automatic wakeups until turn output lands', async () => {
+  const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'claudian-automatic-revision-'));
+  const vaultPath = path.join(configDir, 'vault');
+  const pathContext = { environment: { CLAUDE_CONFIG_DIR: configDir }, vaultPath };
+  const sessionDir = path.join(historyStore.getSDKProjectsPath(pathContext), historyStore.encodeVaultPathForSDK(vaultPath));
+  const sessionFile = path.join(sessionDir, 'live.jsonl');
+  const append = (record: Record<string, unknown>) => fs.appendFile(sessionFile, `\n${JSON.stringify(record)}`);
+  await fs.mkdir(sessionDir, { recursive: true });
+  await fs.writeFile(sessionFile, [
+    { type: 'user', uuid: 'u1', timestamp: testTime(), message: { role: 'user', content: 'Start listener' } },
+    { type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: testTime(), message: { role: 'assistant', content: [{ type: 'text', text: 'Listening.' }] } },
+    { type: 'system', subtype: 'stop_hook_summary', uuid: 's1', parentUuid: 'a1', timestamp: testTime() },
+  ].map(entry => JSON.stringify(entry)).join('\n'));
+  const service = new ClaudeConversationHistoryService();
+  const conversation = createConversation({ sessionId: 'live', providerState: { providerSessionId: 'live' } });
+  const read = () => service.readNativeHistoryRevision(conversation, vaultPath, pathContext);
+
+  try {
+    const settled = await read();
+    expect(settled).not.toBeNull();
+
+    // Claude Code appends queue bookkeeping and the synthetic wakeup before emitting init/message_start.
+    await append({ type: 'queue-operation', operation: 'enqueue', timestamp: testTime(), content: '<task-notification><task-id>bdgf2thk7</task-id><status>completed</status><summary>Listener finished</summary></task-notification>' });
+    await append({ type: 'queue-operation', operation: 'remove', reason: 'absorbed_mid_turn', timestamp: testTime() });
+    await append({ type: 'queue-operation', operation: 'dequeue', timestamp: testTime() });
+    await append({
+      type: 'user', uuid: 'n1', parentUuid: 's1', timestamp: testTime(),
+      origin: { kind: 'task-notification' },
+      message: { role: 'user', content: '<task-notification><task-id>bdgf2thk7</task-id><status>completed</status><summary>Listener finished</summary></task-notification>' },
+    });
+    await append({
+      type: 'user', uuid: 'n2', parentUuid: 'n1', isMeta: true, timestamp: testTime(),
+      message: { role: 'user', content: '<task-notification><summary>Async hook finished</summary></task-notification>' },
+    });
+    await append({ type: 'progress', uuid: 'p1', parentUuid: 'n2', timestamp: testTime() });
+    await expect(read()).resolves.toBe(settled);
+
+    await append({ type: 'assistant', uuid: 'a2', parentUuid: 'n2', timestamp: testTime(), message: { role: 'assistant', content: [{ type: 'text', text: 'Re-armed listener.' }] } });
+    const afterAssistant = await read();
+    expect(afterAssistant).not.toBe(settled);
+
+    await append({ type: 'system', subtype: 'stop_hook_summary', uuid: 's2', parentUuid: 'a2', timestamp: testTime() });
+    const afterStopHook = await read();
+    expect(afterStopHook).not.toBe(afterAssistant);
+
+    // An external prompt or interrupt at the tail is not an automatic prelude and advances immediately.
+    await append({ type: 'user', uuid: 'u-interrupt', parentUuid: 's2', timestamp: testTime(), message: { role: 'user', content: '[Request interrupted by user]' } });
+    const afterInterrupt = await read();
+    expect(afterInterrupt).not.toBe(afterStopHook);
+
+    // Meaningful records: enqueued subagent results, Stop-hook feedback, and human prompts starting with the tag.
+    await append({ type: 'queue-operation', operation: 'enqueue', timestamp: testTime(), content: '<task-notification><task-id>agent-1</task-id><status>completed</status><result>Full subagent report</result></task-notification>' });
+    const afterSubagentResult = await read();
+    expect(afterSubagentResult).not.toBe(afterInterrupt);
+
+    await append({ type: 'user', uuid: 'u-stop-hook', parentUuid: 'u-interrupt', isMeta: true, timestamp: testTime(), message: { role: 'user', content: 'Stop hook feedback:\nPlease run tests before finishing.' } });
+    const afterStopFeedback = await read();
+    expect(afterStopFeedback).not.toBe(afterSubagentResult);
+
+    await append({ type: 'user', uuid: 'u-human-tag', parentUuid: 'u-stop-hook', timestamp: testTime(), message: { role: 'user', content: '<task-notification> explain how this tag works' } });
+    const afterHumanTag = await read();
+    expect(afterHumanTag).not.toBe(afterStopFeedback);
+
+    // An unterminated partial JSON fragment at EOF is ignored, while complete JSON without trailing newline settles.
+    await fs.appendFile(sessionFile, '\n{"type":"assistant","uuid":"partial"');
+    await expect(read()).resolves.toBe(afterHumanTag);
+    await fs.appendFile(sessionFile, ',"message":{"role":"assistant","content":[{"type":"text","text":"Complete"}]}}');
+    const afterCompletedLine = await read();
+    expect(afterCompletedLine).not.toBe(afterHumanTag);
+
+    // Excessive trailing prelude lines hit the bounded scan cap instead of scanning unboundedly.
+    const manyProgress = Array.from({ length: 520 }, (_, i) => JSON.stringify({ type: 'progress', uuid: `p-${i}`, timestamp: testTime() })).join('\n');
+    await fs.appendFile(sessionFile, `\n${manyProgress}`);
+    await expect(read()).resolves.toBeNull();
+  } finally {
+    await fs.rm(configDir, { recursive: true, force: true });
+  }
+});

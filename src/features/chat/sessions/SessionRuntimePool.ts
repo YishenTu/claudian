@@ -59,8 +59,11 @@ interface SessionRecord {
   /** When a presentation last detached it; 0 if none ever has. Orders retention of viewed sessions. */
   viewedAt: number;
   freshness: NativeHistoryFreshness;
-  /** The latest baseline read while it is in flight; only it may set the baseline, and checks join it. */
+  /** The latest baseline read while it is in flight; checks join it before comparing. */
   revisionRead: Promise<void> | null;
+  /** Monotonic sequence for baseline reads so an older slow read never overwrites a newer one. */
+  revisionToken: number;
+  publishedRevisionToken: number;
   /** The check started with the session's own main work, which the read after it waits for. */
   ownWorkCheck: Promise<void> | null;
   /** Every opener joins the complete check, eviction and provider release. */
@@ -216,7 +219,10 @@ export class SessionRuntimePool {
     });
     await record.eviction;
     // Nothing cached remains to be stale; the next presentation hydrates afresh and reads a new baseline.
-    if (!record.runtime.peekModel) record.freshness = { state: 'unknown' };
+    if (!record.runtime.peekModel) {
+      record.publishedRevisionToken = ++record.revisionToken;
+      record.freshness = { state: 'unknown' };
+    }
   }
 
   /** Drops the cached history under its presentation; true when it did, so the model loads it again. */
@@ -244,10 +250,12 @@ export class SessionRuntimePool {
     const id = record.runtime.conversationId;
     if (!id || !this.deps.readNativeHistoryRevision || record.freshness.state === 'stale') return;
     const isStale = () => record.freshness.state === 'stale';
+    const token = ++record.revisionToken;
     const read: Promise<void> = Promise.resolve(before)
       .then(() => isStale() ? null : this.readNativeRevision(id))
       .then(revision => {
-        if (record.revisionRead !== read || isStale() || !this.#isCurrent(record)) return;
+        if (token <= record.publishedRevisionToken || isStale() || !this.#isCurrent(record)) return;
+        record.publishedRevisionToken = token;
         // A read that cannot answer keeps a known baseline; the next check compares against it.
         if (revision) record.freshness = { state: 'current', revision };
       })
@@ -263,17 +271,22 @@ export class SessionRuntimePool {
    */
   private checkBeforeOwnWork(record: SessionRecord): void {
     const id = record.runtime.conversationId;
-    const baseline = record.freshness;
-    if (!id || baseline.state !== 'current') return;
+    if (!id || record.freshness.state === 'stale') return;
+    if (record.freshness.state === 'unknown' && !record.revisionRead) return;
     // Work the provider started itself (a task notification) has already written its native history when it
     // is observed, so a read now would count those writes as an outside change; the read after it absorbs them.
     if (!record.runtime.hasActiveTurn && record.runtime.hasMainBackgroundWork) return;
-    record.ownWorkCheck = this.readNativeRevision(id).then(revision => {
+    const priorRead = record.revisionRead;
+    record.ownWorkCheck = (async () => {
+      if (priorRead) await priorRead;
+      const baseline = record.freshness;
+      if (!this.#isCurrent(record) || baseline.state !== 'current' || record.runtime.hasMainBackgroundWork) return;
+      const revision = await this.readNativeRevision(id);
       // As in any check, a revision that cannot be read after one was known counts as changed.
       if (record.freshness === baseline && revision !== baseline.revision) {
         record.freshness = { state: 'stale', reloadRevision: null };
       }
-    });
+    })();
   }
 
   private async observeHydratedRevision(record: SessionRecord): Promise<void> {
@@ -282,6 +295,7 @@ export class SessionRuntimePool {
       if (!freshness.reloadRevision) return;
       const revision = await freshness.reloadRevision;
       if (record.freshness !== freshness || !this.#isCurrent(record)) return;
+      record.publishedRevisionToken = ++record.revisionToken;
       record.freshness = revision ? { state: 'current', revision } : { state: 'unknown' };
       if (revision) return;
     }
@@ -315,7 +329,8 @@ export class SessionRuntimePool {
     const record: SessionRecord = {
       runtime, status: readStatus(runtime),
       attachment: null, eviction: null, retired: false, holds: 0, settledWaiters: [], viewedAt: 0,
-      freshness: { state: 'unknown' }, revisionRead: null, ownWorkCheck: null, revalidation: null,
+      freshness: { state: 'unknown' }, revisionRead: null, revisionToken: 0, publishedRevisionToken: 0,
+      ownWorkCheck: null, revalidation: null,
       unsubscribe: () => undefined,
     };
     this.records.set(runtime, record);

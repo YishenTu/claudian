@@ -1,6 +1,5 @@
 import { copyProviderHistoryState } from '@/core/providers/providerHistory';
 import { mapWithConcurrency } from '@/utils/concurrency';
-import { readFileRevision } from '@/utils/fileRevision';
 
 import { encodeProviderModelSelectionId } from '../../../core/providers/modelSelection';
 import type {
@@ -44,6 +43,7 @@ import {
   locateSDKSessions,
   readSubagentToolUseIndex,
 } from './ClaudeHistoryStore';
+import { readSDKSessionRevision } from './sdkSessionRevision';
 
 function chooseRicherResult(sdkResult?: string, cachedResult?: string): string | undefined {
   const sdkText = typeof sdkResult === 'string' ? sdkResult.trim() : '';
@@ -806,7 +806,7 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
     try {
       const context = await resolveClaudeHistoryContext(pathContext, vaultPath);
       const { sessionPath } = await locateSDKSession(vaultPath, sessionId, context);
-      return sessionPath ? await readFileRevision(sessionPath) : null;
+      return sessionPath ? await readSDKSessionRevision(sessionPath) : null;
     } catch {
       return null;
     }

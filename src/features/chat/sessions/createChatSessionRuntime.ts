@@ -49,6 +49,7 @@ export function createChatSessionRuntime(plugin: ChatFeatureHost, identity: Sess
       runtime.publish('work');
       if (writing) return plugin.sessionRuntimes.awaitNativeHistoryBaseline(runtime);
     },
+    awaitNativeHistoryBaseline: () => plugin.sessionRuntimes.awaitNativeHistoryBaseline(runtime),
     onBackgroundWorkChanged: () => runtime.publish('work'),
     // An evicted model took its automatic turns with it; a held one must not keep waiting on them.
     onBindingReleased: bindingId => runtime.peekModel?.events.discardBinding(bindingId),

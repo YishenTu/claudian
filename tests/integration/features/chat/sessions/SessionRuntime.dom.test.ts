@@ -685,6 +685,118 @@ it('leaves a check that a provider-started background turn overtakes to that tur
   await destroyTab(second);
 });
 
+it('keeps sends accepted during a live background task when a send starts before the prior settlement revision read finishes', async () => {
+  let revision = 'before';
+  const settlementStarted = deferred<void>();
+  const finishSettlement = deferred<void>();
+  let holdSettlement = false;
+  const s = await setupRevisionedSession({ readNativeHistoryRevision: async () => {
+    const current = revision;
+    if (holdSettlement) {
+      holdSettlement = false;
+      settlementStarted.resolve();
+      await finishSettlement.promise;
+    }
+    return current;
+  } });
+  s.provider.liveNativeTask = true;
+  s.first.controllers.drafts.restore('main', { content: 'First send' });
+  const firstSend = s.first.controllers.inputController.sendMessage();
+  await waitFor(() => expect(s.provider.requests).toHaveLength(1));
+  revision = 'after first send';
+  holdSettlement = true;
+  s.provider.complete();
+  await firstSend;
+  await settlementStarted.promise;
+
+  // A follow-up starts while the first turn's settlement read is still landing its baseline.
+  // Handoff waits for the baseline check so the second turn's own write cannot look external.
+  const execute = s.provider.execute.bind(s.provider);
+  vi.spyOn(s.provider, 'execute').mockImplementation(request => {
+    revision = 'second send writing';
+    return execute(request);
+  });
+  s.first.controllers.drafts.restore('main', { content: 'Second send' });
+  const secondSend = s.first.controllers.inputController.sendMessage();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(s.provider.requests).toHaveLength(1);
+  finishSettlement.resolve();
+  await waitFor(() => expect(s.provider.requests).toHaveLength(2));
+  revision = 'after second send';
+  s.provider.complete();
+  await secondSend;
+  expect(await s.h.pool.whenSettled('conversation')).toBe(true);
+
+  await s.detach();
+  const reopened = await s.h.attach();
+  reopened.controllers.drafts.restore('main', { content: 'Send after notification turns' });
+  const thirdSend = reopened.controllers.inputController.sendMessage();
+  await waitFor(() => expect(s.provider.requests).toHaveLength(3));
+  expect(s.h.backend.sessions).toHaveLength(1);
+  s.provider.complete();
+  await thirdSend;
+  await destroyTab(reopened);
+});
+
+it('still detects an external write when a background turn starts while the own-work check is reading', async () => {
+  const native = { revision: 'before' };
+  const gate = holdableRead(native);
+  const s = await setupRevisionedSession({ readNativeHistoryRevision: gate.read });
+  s.provider.liveNativeTask = true;
+  s.continueElsewhere();
+  native.revision = 'after external turn';
+  const finishCheck = gate.holdNext();
+  s.first.controllers.drafts.restore('main', { content: 'Send after external turn' });
+  const sending = s.first.controllers.inputController.sendMessage();
+  await gate.held;
+  s.provider.emitBackgroundEvent({ type: 'background_turn_started' });
+  finishCheck.resolve();
+  await waitFor(() => expect(s.provider.requests).toHaveLength(1));
+  native.revision = 'after own turn';
+  s.provider.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'provider-ended' });
+  s.provider.complete();
+  await sending;
+  expect(await s.h.pool.whenSettled('conversation')).toBe(true);
+
+  await s.detach();
+  const reopened = await s.h.attach();
+  expect(reopened.dom.messagesEl.textContent).toContain('Reply from the CLI');
+  reopened.controllers.drafts.restore('main', { content: 'Blocked while live task runs' });
+  await reopened.controllers.inputController.sendMessage();
+  expect(s.provider.requests).toHaveLength(1);
+  expect(Notice).toHaveBeenLastCalledWith(t('chat.changedOutsideWithBackgroundTask'));
+  await destroyTab(reopened);
+});
+
+it('accepts an idle send on the original tab after two automatic background turns with an intervening revalidation', async () => {
+  const s = await setupRevisionedSession();
+  s.provider.liveNativeTask = true;
+
+  // First automatic background turn settles with a new revision.
+  s.provider.emitBackgroundEvent({ type: 'background_turn_started' });
+  s.native.revision = 'after first background turn';
+  s.provider.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'completed', nativeAssistantId: 'bg-1' });
+  expect(await s.h.pool.whenSettled('conversation')).toBe(true);
+
+  // Revalidation completes between the second turn's JSONL prelude (unchanged revision) and its start event.
+  await s.h.pool.revalidate('conversation', s.h.pool.getAttachment('conversation')!);
+
+  // Second automatic background turn runs and settles while the native background task stays alive.
+  s.provider.emitBackgroundEvent({ type: 'background_turn_started' });
+  s.native.revision = 'after second background turn';
+  s.provider.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'completed', nativeAssistantId: 'bg-2' });
+  expect(await s.h.pool.whenSettled('conversation')).toBe(true);
+
+  // Sending on the original tab while the background task is still live reaches the original provider.
+  s.first.controllers.drafts.restore('main', { content: 'Follow-up after two background turns' });
+  const sending = s.first.controllers.inputController.sendMessage();
+  await waitFor(() => expect(s.provider.requests).toHaveLength(1));
+  expect(s.h.backend.sessions).toHaveLength(1);
+  s.provider.complete();
+  await sending;
+  await s.detach();
+});
+
 it('replaces the provider session on reopen when a busy session skipped its release during the check', async () => {
   const native = { revision: 'before' };
   const gate = holdableRead(native);
