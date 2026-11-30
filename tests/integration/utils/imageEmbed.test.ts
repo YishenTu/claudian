@@ -64,7 +64,7 @@ describe('replaceImageEmbedsWithHTML', () => {
       );
 
       expect(result).toBe(
-        'Visible <span class="claudian-embedded-image"><img src="app://local/visible.png" alt="visible" loading="lazy"></span> and `literal ![[literal.png]]`'
+        'Visible <span class="claudian-embedded-image"><img src="app://local/visible.png" alt="visible"></span> and `literal ![[literal.png]]`'
       );
     });
   });
@@ -80,7 +80,7 @@ describe('replaceImageEmbedsWithHTML', () => {
       const prefix = '\\'.repeat(count);
       const markdown = `${prefix}![[image.png]]`;
       const active = resolved
-        ? '<span class="claudian-embedded-image"><img src="app://local/image.png" alt="image" loading="lazy"></span>'
+        ? '<span class="claudian-embedded-image"><img src="app://local/image.png" alt="image"></span>'
         : '<span class="claudian-embedded-image-fallback">![[image.png]]</span>';
 
       expect(replaceImageEmbedsWithHTML(markdown, app)).toBe(escaped ? markdown : prefix + active);
@@ -93,7 +93,7 @@ describe('replaceImageEmbedsWithHTML', () => {
     const markdown = `${escaped} beside ![[image.png]]`;
 
     expect(replaceImageEmbedsWithHTML(markdown, app)).toBe(
-      `${escaped} beside <span class="claudian-embedded-image"><img src="app://local/image.png" alt="image" loading="lazy"></span>`
+      `${escaped} beside <span class="claudian-embedded-image"><img src="app://local/image.png" alt="image"></span>`
     );
   });
 

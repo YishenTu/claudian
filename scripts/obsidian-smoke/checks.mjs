@@ -240,6 +240,11 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     for (const [contract, passed] of Object.entries(results)) assert.equal(passed, true, contract);
     return results;
   });
+  await check('embedded-image-render', async () => {
+    const result = await evaluate('__claudianSmokeProbe.embeddedImageRender()');
+    assert.deepEqual(result, { loaded: true, settled: true }, 'A hidden vault image embed must not stall the Markdown render');
+    return result;
+  });
   await check('view-close-reopen', async () => {
     await evaluate(`window.__claudianSmokeOldView=app.workspace.getLeavesOfType('claudian-view')[0].view;app.workspace.getLeavesOfType('claudian-view')[0].detach();`);
     await until(async () => !await cdp.locate('textbox', 'Message', false), 'view closes', signal);
