@@ -1,7 +1,7 @@
 import type { App, Component } from 'obsidian';
 import { MarkdownRenderer } from 'obsidian';
 
-import { processFileLinks } from '@/utils/fileLink';
+import { escapeTableWikilinkPipes, processFileLinks } from '@/utils/fileLink';
 import { replaceImageEmbedsWithHTML } from '@/utils/imageEmbed';
 import { normalizeLatexMathDelimiters } from '@/utils/markdownMath';
 
@@ -30,10 +30,12 @@ export async function renderInlineEditMarkdownPreview({
 
   try {
     const normalizedMarkdown = normalizeLatexMathDelimiters(markdown);
-    const processedMarkdown = replaceImageEmbedsWithHTML(normalizedMarkdown, app, {
-      mediaFolder,
-      sourcePath,
-    });
+    const processedMarkdown = escapeTableWikilinkPipes(
+      replaceImageEmbedsWithHTML(normalizedMarkdown, app, {
+        mediaFolder,
+        sourcePath,
+      }),
+    );
     await MarkdownRenderer.render(app, processedMarkdown, container, sourcePath, component);
 
     if (processedMarkdown.includes('[[') && app.metadataCache) {

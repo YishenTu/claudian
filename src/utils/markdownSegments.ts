@@ -74,6 +74,7 @@ export interface MarkdownFenceOpening {
 
 export interface MarkdownWikilink {
   embedded: boolean;
+  inTable: boolean;
 }
 
 interface InlineContinuation {
@@ -242,12 +243,146 @@ function appendWikilinkSegment(
   segments: MarkdownSegment[],
   text: string,
   embedded: boolean,
+  inTable: boolean,
 ): void {
   segments.push({
     text,
     transformable: false,
-    wikilink: { embedded },
+    wikilink: { embedded, inTable },
   });
+}
+
+const TABLE_DELIMITER_ROW_PATTERN = /^[ \t]*\|?[ \t]*:?-{1,}:?[ \t]*(?:\|[ \t]*:?-{1,}:?[ \t]*)*(?:\|[ \t]*)?$/;
+
+function hasUnescapedPipe(text: string): boolean {
+  for (let index = 0; index < text.length; index += 1) {
+    if (text[index] === '|' && !isBackslashEscaped(text, index)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveLineListContext(
+  blockQuote: { depth: number; content: string },
+  activeListContext: ActiveListContext | null,
+): {
+  blockContent: string;
+  listIndents: number[];
+  nextActiveListContext: ActiveListContext | null;
+  startsList: boolean;
+} {
+  const listPrefix = parseListPrefix(blockQuote.content);
+  let blockContent = listPrefix.content;
+  let listIndents = listPrefix.indents;
+  let nextActiveListContext = activeListContext;
+  const startsList = listPrefix.indents.length > 0;
+
+  if (startsList) {
+    nextActiveListContext = {
+      blockquoteDepth: blockQuote.depth,
+      listIndents,
+    };
+  } else if (activeListContext?.blockquoteDepth === blockQuote.depth) {
+    const continuation = consumeListContinuation(
+      blockQuote.content,
+      activeListContext.listIndents,
+    );
+    if (continuation !== null) {
+      blockContent = continuation;
+      listIndents = activeListContext.listIndents;
+    } else if (!/^[ \t]*$/.test(blockQuote.content)) {
+      nextActiveListContext = null;
+    }
+  } else if (!/^[ \t]*$/.test(blockQuote.content)) {
+    nextActiveListContext = null;
+  }
+
+  return { blockContent, listIndents, nextActiveListContext, startsList };
+}
+
+/** Identifies GFM table line-start offsets outside parser-protected blocks. */
+function findTableLineStarts(
+  markdown: string,
+  codeBlocks: ReadonlyMap<number, ProtectedBlock>,
+): Set<number> {
+  const tableLineStarts = new Set<number>();
+  if (!markdown.includes('[[') || !markdown.includes('|')) {
+    return tableLineStarts;
+  }
+
+  const lines: Array<{
+    start: number;
+    end: number;
+    scopeKey: string;
+    startsList: boolean;
+    content: string;
+  }> = [];
+  let activeListContext: ActiveListContext | null = null;
+  let lineStart = 0;
+  while (lineStart < markdown.length) {
+    const codeBlock = codeBlocks.get(lineStart);
+    if (codeBlock) {
+      activeListContext = null;
+      lineStart = codeBlock.end;
+      continue;
+    }
+    const newlineIndex = markdown.indexOf('\n', lineStart);
+    const lineEnd = newlineIndex === -1 ? markdown.length : newlineIndex + 1;
+    const rawLine = markdown.slice(lineStart, lineEnd).replace(/\r?\n$/, '');
+    const blockQuote = parseBlockQuotePrefix(rawLine);
+    const resolved = resolveLineListContext(blockQuote, activeListContext);
+    activeListContext = resolved.nextActiveListContext;
+    lines.push({
+      start: lineStart,
+      end: lineEnd,
+      scopeKey: `${blockQuote.depth}:${resolved.listIndents.join(',')}`,
+      startsList: resolved.startsList,
+      content: resolved.blockContent,
+    });
+    lineStart = lineEnd;
+  }
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const header = lines[index];
+    const delimiter = lines[index + 1];
+    if (
+      !delimiter
+      || delimiter.start !== header.end
+      || delimiter.scopeKey !== header.scopeKey
+      || delimiter.startsList
+      || startsNonParagraphBlock(header.content)
+      || startsInterruptingHTMLBlock(header.content)
+      || !hasUnescapedPipe(header.content)
+      || !delimiter.content.includes('|')
+      || !TABLE_DELIMITER_ROW_PATTERN.test(delimiter.content)
+    ) {
+      continue;
+    }
+
+    tableLineStarts.add(header.start);
+    tableLineStarts.add(delimiter.start);
+    let bodyIndex = index + 2;
+    while (bodyIndex < lines.length) {
+      const row = lines[bodyIndex];
+      const prev = lines[bodyIndex - 1];
+      if (
+        row.start !== prev.end
+        || row.scopeKey !== header.scopeKey
+        || row.startsList
+        || /^[ \t]*$/.test(row.content)
+        || startsNonParagraphBlock(row.content)
+        || startsInterruptingHTMLBlock(row.content)
+      ) {
+        break;
+      }
+      tableLineStarts.add(row.start);
+      bodyIndex += 1;
+    }
+    index = bodyIndex - 1;
+  }
+
+  return tableLineStarts;
 }
 
 function sealLastSegment(segments: MarkdownSegment[]): void {
@@ -520,6 +655,7 @@ function splitInlineMarkdown(
   segments: MarkdownSegment[],
   scan: InlineScan,
   preserveLiterals: boolean,
+  inTable: boolean,
 ): InlineContinuation {
   let segmentStart = 0;
   let bracketDepth = 0;
@@ -590,6 +726,7 @@ function splitInlineMarkdown(
           segments,
           line.slice(index, wikilinkEnd + 1),
           embeddedWikilink,
+          inTable,
         );
         segmentStart = wikilinkEnd + 1;
         index = wikilinkEnd;
@@ -642,9 +779,15 @@ function splitInlineMarkdown(
   return {};
 }
 
-function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to: number }>, preserveLiterals: boolean): MarkdownSegment[] {
+function splitMarkdown(
+  markdown: string,
+  literalLinks: Array<{ from: number; to: number }>,
+  preserveLiterals: boolean,
+  trackTables: boolean,
+): MarkdownSegment[] {
   const segments: MarkdownSegment[] = [];
   const codeBlocks = getProtectedBlocks(markdown, literalLinks, preserveLiterals);
+  const tableLineStarts = trackTables ? findTableLineStarts(markdown, codeBlocks) : new Set<number>();
   const scan: InlineScan = { codeBlocks, paragraphEnds: new Map() };
   let rawHtmlTag: string | null = null;
   let inlineCodeRunLength: number | null = null;
@@ -681,6 +824,7 @@ function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to:
           segments,
           scan,
           preserveLiterals,
+          tableLineStarts.has(lineStart),
         );
         inlineCodeRunLength = continuation.codeRunLength ?? null;
         inlineHtmlEnd = continuation.htmlEnd ?? null;
@@ -705,6 +849,7 @@ function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to:
           segments,
           scan,
           preserveLiterals,
+          tableLineStarts.has(lineStart),
         );
         inlineCodeRunLength = continuation.codeRunLength ?? null;
         inlineHtmlEnd = continuation.htmlEnd ?? null;
@@ -729,6 +874,7 @@ function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to:
           segments,
           scan,
           preserveLiterals,
+          tableLineStarts.has(lineStart),
         );
         inlineCodeRunLength = continuation.codeRunLength ?? null;
         inlineHtmlEnd = continuation.htmlEnd ?? null;
@@ -749,34 +895,14 @@ function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to:
     }
 
     const blockQuote = parseBlockQuotePrefix(lineWithoutNewline);
-    const listPrefix = parseListPrefix(blockQuote.content);
-    let blockContent = listPrefix.content;
-    let listIndents = listPrefix.indents;
-
-    if (listIndents.length > 0) {
-      activeListContext = {
-        blockquoteDepth: blockQuote.depth,
-        listIndents,
-      };
-    } else if (activeListContext?.blockquoteDepth === blockQuote.depth) {
-      const continuation = consumeListContinuation(
-        blockQuote.content,
-        activeListContext.listIndents,
-      );
-      if (continuation !== null) {
-        blockContent = continuation;
-        listIndents = activeListContext.listIndents;
-      } else if (!/^[ \t]*$/.test(blockQuote.content)) {
-        activeListContext = null;
-      }
-    } else if (!/^[ \t]*$/.test(blockQuote.content)) {
-      activeListContext = null;
-    }
+    const resolvedList = resolveLineListContext(blockQuote, activeListContext);
+    const { blockContent, listIndents, startsList } = resolvedList;
+    activeListContext = resolvedList.nextActiveListContext;
 
     const currentContext: ParagraphContext = {
       blockquoteDepth: blockQuote.depth,
       listIndents,
-      containers: listIndents.length > 0 && listPrefix.indents.length === 0
+      containers: listIndents.length > 0 && !startsList
         ? [
           ...Array.from(
             { length: blockQuote.depth },
@@ -832,6 +958,7 @@ function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to:
       segments,
       scan,
       preserveLiterals,
+      tableLineStarts.has(lineStart),
     );
     inlineCodeRunLength = continuation.codeRunLength ?? null;
     inlineHtmlEnd = continuation.htmlEnd ?? null;
@@ -863,7 +990,7 @@ export function transformMarkdownSegments(
   const literalLinks: Array<{ from: number; to: number }> = [];
   let offset = 0;
   let nextLink = 0;
-  return splitMarkdown(markdown, literalLinks, transforms.preserveLiterals === true)
+  return splitMarkdown(markdown, literalLinks, transforms.preserveLiterals === true, Boolean(transforms.wikilink))
     .map(segment => {
       const start = offset;
       offset += segment.text.length;

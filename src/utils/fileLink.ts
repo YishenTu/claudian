@@ -8,6 +8,7 @@
 import type { App, PaneType, WorkspaceLeaf } from 'obsidian';
 import { Keymap, Notice } from 'obsidian';
 
+import { isBackslashEscaped, transformMarkdownSegments } from './markdownSegments';
 import { getVaultFileByPath } from './obsidianCompat';
 
 /**
@@ -313,4 +314,31 @@ export function processFileLinks(app: App, container: HTMLElement, sourcePath = 
   for (const textNode of textNodes) {
     processTextNode(app, textNode, sourcePath);
   }
+}
+
+function escapePipesInWikilink(wikilink: string): string {
+  if (!wikilink.includes('|')) {
+    return wikilink;
+  }
+
+  let escaped = '';
+  for (let index = 0; index < wikilink.length; index += 1) {
+    const char = wikilink[index];
+    escaped += char === '|' && !isBackslashEscaped(wikilink, index) ? '\\|' : char;
+  }
+  return escaped;
+}
+
+/**
+ * Escapes unescaped `|` inside wikilinks on Markdown table rows before
+ * Obsidian's MarkdownRenderer parses table cells.
+ */
+export function escapeTableWikilinkPipes(markdown: string): string {
+  if (!markdown.includes('[[') || !markdown.includes('|')) {
+    return markdown;
+  }
+
+  return transformMarkdownSegments(markdown, {
+    wikilink: (wikilink, { inTable }) => (inTable ? escapePipesInWikilink(wikilink) : wikilink),
+  });
 }

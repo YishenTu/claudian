@@ -216,6 +216,56 @@ it('escapes authored HTML before injecting trusted images and then activates rem
   expect(within(host).getByRole('link', { name: 'Note' }).getAttribute('data-href')).toBe('note.md');
 });
 
+it('escapes wikilink pipes inside Markdown tables while keeping embedded images intact', async () => {
+  // Simulates Obsidian's GFM table cell parser: splits rows on unescaped `|`,
+  // drops cells beyond the header column count, and unescapes `\|` to `|`.
+  vi.spyOn(MarkdownRenderer, 'render').mockImplementationOnce(async (_app, markdown, el) => {
+    const lines = markdown.split('\n');
+    const splitRow = (line: string): string[] => {
+      const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+      const cells: string[] = [];
+      let current = '';
+      let escaped = false;
+      for (const ch of trimmed) {
+        if (escaped) {
+          current += ch === '|' ? '|' : `\\${ch}`;
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '|') {
+          cells.push(current.trim());
+          current = '';
+        } else {
+          current += ch;
+        }
+      }
+      cells.push(current.trim());
+      return cells;
+    };
+    const headerCells = splitRow(lines[0]);
+    const bodyCells = splitRow(lines[2]).slice(0, headerCells.length);
+    const table = el.createEl('table');
+    const tbody = table.createEl('tbody');
+    const tr = tbody.createEl('tr');
+    for (const cell of bodyCells) {
+      const td = tr.createEl('td');
+      td.innerHTML = cell;
+    }
+  });
+  settings.mediaFolder = 'Media';
+
+  await renderer.renderContent(host, [
+    '| Image | Note |',
+    '|---|---|',
+    '| ![[photo.png|300]] | [[note.md|Alias Note]] |',
+  ].join('\n'));
+
+  expect(within(host).getByRole('img', { name: 'photo' }).getAttribute('src')).toBe('app://local/Media/photo.png');
+  const link = within(host).getByRole('link', { name: 'Alias Note' });
+  expect(link.getAttribute('data-href')).toBe('note.md');
+  expect(host.textContent).not.toContain('[[note.md');
+});
+
 it('opens an image embedded in a reply in the zoomable preview from a native button', async () => {
   vi.spyOn(MarkdownRenderer, 'render').mockImplementationOnce(renderObsidianHTML);
   settings.mediaFolder = 'Media';

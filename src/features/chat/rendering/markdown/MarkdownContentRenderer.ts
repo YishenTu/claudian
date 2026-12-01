@@ -12,7 +12,7 @@ import { makeImagesPreviewable } from '@/features/chat/rendering/markdown/previe
 import { t } from '@/i18n/i18n';
 import { enhanceRenderedCodeFence } from '@/shared/components/CopyableCodeFence';
 import { MarkdownRenderScope } from '@/shared/components/MarkdownRenderScope';
-import { processFileLinks } from '@/utils/fileLink';
+import { escapeTableWikilinkPipes, processFileLinks } from '@/utils/fileLink';
 import { replaceImageEmbedsWithHTML } from '@/utils/imageEmbed';
 import {
   escapeMathDelimitersForStreaming,
@@ -86,10 +86,12 @@ export class MarkdownContentRenderer {
         visibleMarkdown,
         options?.deferDiagrams ? undefined : getPluginFenceLanguageSet(this.getPluginFenceLanguages()),
       );
-      const processedMarkdown = replaceImageEmbedsWithHTML(
-        displayOnlyCodeFences.markdown,
-        this.app,
-        { mediaFolder: this.getMediaFolder() }
+      const processedMarkdown = escapeTableWikilinkPipes(
+        replaceImageEmbedsWithHTML(
+          displayOnlyCodeFences.markdown,
+          this.app,
+          { mediaFolder: this.getMediaFolder() }
+        ),
       );
       await MarkdownRenderer.render(
         this.app,

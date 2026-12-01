@@ -1,4 +1,4 @@
-import { parseWikilinks } from '@/utils/fileLink';
+import { escapeTableWikilinkPipes, parseWikilinks } from '@/utils/fileLink';
 
 describe('parseWikilinks', () => {
   describe('basic wikilinks', () => {
@@ -202,5 +202,142 @@ describe('parseWikilinks', () => {
     it('drops display text while preserving anchors', () => {
       expect(parseWikilinks('[[note#section|Alias]]')[0].linkTarget).toBe('note#section');
     });
+  });
+});
+
+describe('escapeTableWikilinkPipes', () => {
+  it('escapes unescaped pipes inside wikilinks on Markdown table rows', () => {
+    const markdown = [
+      '| Operation | Note |',
+      '|---|---|',
+      '| Dot Product | [[References/Dot Product.md|Dot Product]] |',
+      '| Cross Product | [[References/Cross Product.md#Formula|Cross]] |',
+      '| Block | [[note.md^blk|Block Ref]] |',
+    ].join('\n');
+
+    expect(escapeTableWikilinkPipes(markdown)).toBe([
+      '| Operation | Note |',
+      '|---|---|',
+      '| Dot Product | [[References/Dot Product.md\\|Dot Product]] |',
+      '| Cross Product | [[References/Cross Product.md#Formula\\|Cross]] |',
+      '| Block | [[note.md^blk\\|Block Ref]] |',
+    ].join('\n'));
+  });
+
+  it('escapes header wikilinks, multi-link cells, and non-image embeds in tables', () => {
+    const markdown = [
+      '| [[header.md|Header]] | Embeds |',
+      '|:---|---:|',
+      '| [[a.md|A]] and [[b.md|B]] | ![[note.md|Embedded Note]] |',
+    ].join('\n');
+
+    expect(escapeTableWikilinkPipes(markdown)).toBe([
+      '| [[header.md\\|Header]] | Embeds |',
+      '|:---|---:|',
+      '| [[a.md\\|A]] and [[b.md\\|B]] | ![[note.md\\|Embedded Note]] |',
+    ].join('\n'));
+  });
+
+  it('does not double-escape already escaped wikilink pipes or alter alias-free links', () => {
+    const markdown = [
+      '| A | B |',
+      '|---|---|',
+      '| [[note.md\\|Already Escaped]] | [[plain.md]] |',
+    ].join('\n');
+
+    expect(escapeTableWikilinkPipes(markdown)).toBe(markdown);
+  });
+
+  it('supports single-column, pipe-less outer border, and blockquoted tables', () => {
+    const singleColumn = '| Col |\n| --- |\n| [[note.md|Alias]] |';
+    expect(escapeTableWikilinkPipes(singleColumn)).toBe('| Col |\n| --- |\n| [[note.md\\|Alias]] |');
+
+    const noOuterPipes = 'Col1 | Col2\n--- | ---\n[[note.md|Alias]] | Value';
+    expect(escapeTableWikilinkPipes(noOuterPipes)).toBe('Col1 | Col2\n--- | ---\n[[note.md\\|Alias]] | Value');
+
+    const blockquoted = '> | Col1 | Col2 |\n> |---|---|\n> | 1 | [[note.md|Alias]] |';
+    expect(escapeTableWikilinkPipes(blockquoted)).toBe('> | Col1 | Col2 |\n> |---|---|\n> | 1 | [[note.md\\|Alias]] |');
+
+    const trailingSpaces = '  | Col1 | Col2 |   \n  |---|---|   \n  | 1 | [[note.md|Alias]] |   ';
+    expect(escapeTableWikilinkPipes(trailingSpaces)).toBe(
+      '  | Col1 | Col2 |   \n  |---|---|   \n  | 1 | [[note.md\\|Alias]] |   '
+    );
+
+    const listNested = '- Item\n\n  | Col1 | Col2 |\n  |---|---|\n  | 1 | [[note.md|Alias]] |';
+    expect(escapeTableWikilinkPipes(listNested)).toBe(
+      '- Item\n\n  | Col1 | Col2 |\n  |---|---|\n  | 1 | [[note.md\\|Alias]] |'
+    );
+  });
+
+  it('ignores non-table heading/list interruptions and invalid delimiter rows', () => {
+    const markdown = [
+      '# [[heading.md|Heading]] | Pipe',
+      '|---|---|',
+      '| A | B |',
+      '|---|---|',
+      '| 1 | [[row.md|Row]] |',
+      '- [[list.md|Interrupted]] | Item',
+      '| Invalid | Delimiter |',
+      '| -- -- | --- |',
+      '| 1 | [[not-table.md|Not Table]] |',
+      '| Long | Dash |',
+      `| ${'-'.repeat(40)}x`,
+      '| 1 | [[also-not-table.md|Also Not Table]] |',
+    ].join('\n');
+
+    expect(escapeTableWikilinkPipes(markdown)).toBe([
+      '# [[heading.md|Heading]] | Pipe',
+      '|---|---|',
+      '| A | B |',
+      '|---|---|',
+      '| 1 | [[row.md\\|Row]] |',
+      '- [[list.md|Interrupted]] | Item',
+      '| Invalid | Delimiter |',
+      '| -- -- | --- |',
+      '| 1 | [[not-table.md|Not Table]] |',
+      '| Long | Dash |',
+      `| ${'-'.repeat(40)}x`,
+      '| 1 | [[also-not-table.md|Also Not Table]] |',
+    ].join('\n'));
+  });
+
+  it('leaves wikilinks outside tables, in inline code, in fenced code, and in math untouched', () => {
+    const markdown = [
+      '- [[note.md|List Alias]]',
+      'Compare a | b with [[note.md|Prose Alias]].',
+      '',
+      '| Kind | Example |',
+      '|---|---|',
+      '| Code | `[[note.md|Inline Code]]` and [[real.md|Real]] |',
+      '| Math | $|x| + y$ and [[real.md|After Math]] |',
+      '```markdown',
+      '| Col | Link |',
+      '|---|---|',
+      '| 1 | [[note.md|Code Block]] |',
+      '```',
+      '',
+      '| After | Fence |',
+      '|---|---|',
+      '| 2 | [[after.md|After]] |',
+    ].join('\n');
+
+    expect(escapeTableWikilinkPipes(markdown)).toBe([
+      '- [[note.md|List Alias]]',
+      'Compare a | b with [[note.md|Prose Alias]].',
+      '',
+      '| Kind | Example |',
+      '|---|---|',
+      '| Code | `[[note.md|Inline Code]]` and [[real.md\\|Real]] |',
+      '| Math | $|x| + y$ and [[real.md\\|After Math]] |',
+      '```markdown',
+      '| Col | Link |',
+      '|---|---|',
+      '| 1 | [[note.md|Code Block]] |',
+      '```',
+      '',
+      '| After | Fence |',
+      '|---|---|',
+      '| 2 | [[after.md\\|After]] |',
+    ].join('\n'));
   });
 });
