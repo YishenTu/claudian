@@ -112,14 +112,6 @@ export class CodexNotificationRouter {
     this.#raw = new CodexRawToolCallTracker(sink, this.#ledger, this.#commands, this.#deferred);
   }
 
-  /**
-   * The transcript card a command item is shown as in this turn: its paired raw call's card,
-   * or the item's own card. Undefined until this turn has shown it, and after the turn resets.
-   */
-  commandCardId(itemId: string): string | undefined {
-    return this.#commands.pairedCardId(itemId) ?? (this.#ledger.canonicalStartedIds.has(itemId) ? itemId : undefined);
-  }
-
   beginTurn(): void {
     this.#resetTurn();
   }

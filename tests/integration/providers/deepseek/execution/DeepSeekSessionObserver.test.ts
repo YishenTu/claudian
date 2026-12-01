@@ -161,7 +161,7 @@ describe('background tasks', () => {
     expect(observer.backgroundTasks(() => undefined)).toEqual([]);
   });
 
-  it('lists a code-mode job once its sub-call returns, on the root call\'s card', async () => {
+  it('lists a code-mode job once its sub-call returns', async () => {
     observer = await observeRoot([]);
     peer.send('session/follow', record(1, 'tool/call', { callId: 'code', name: 'run_code' }), rootFollow('root'));
     peer.send('session/follow', record(2, 'tool/ptc-dispatch-start', { rootCallId: 'code', subCallId: 'code:ptc:1', name: 'bash' }), rootFollow('root'));
@@ -171,7 +171,7 @@ describe('background tasks', () => {
     // code.jsonl: the shell's sub-call returns while `run_code` keeps running.
     peer.send('session/follow', record(4, 'tool/ptc-dispatch', { rootCallId: 'code', subCallId: 'code:ptc:1', name: 'bash' }), rootFollow('root'));
     await streamBarrier();
-    expect(observer.backgroundTasks(() => undefined)).toEqual([{ id: 'job', kind: 'shell', description: 'sleep 6', toolCallId: 'code', since: time }]);
+    expect(observer.backgroundTasks(() => undefined)).toEqual([{ id: 'job', kind: 'shell', description: 'sleep 6', since: time }]);
   });
 });
 

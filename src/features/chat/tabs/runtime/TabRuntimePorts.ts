@@ -34,7 +34,8 @@ export function buildTabRuntimePorts(
         controllers.backgroundTasks.setChipHost(hostEl);
       },
       setBackgroundTasksPanelHost: hostEl => controllers.backgroundTasks.setPanelHost(hostEl),
-      setSideChatFullHeightHost: hostEl => controllers.sideChatController.setFullHeightHost(hostEl),
+      setBackgroundTasksPresented: presented => controllers.backgroundTasks.setPresented(presented),
+      setFullHeightHost: hostEl => controllers.fullHeight.setHost(hostEl),
     }),
     refreshProviderControls: () => {
       refreshTabContextUsage(getRuntime());
@@ -97,7 +98,7 @@ export function createTabComposerPort(
 /** Placement over a tab's own composer and transcript nodes; nothing is rebuilt or cloned. */
 export function createTabPlacementPort(
   dom: Pick<TabDOMElements, 'contentEl' | 'inputComposerEl' | 'messagesWrapperEl' | 'inputEl'>,
-  hosts: Pick<TabPlacementPort, 'setChipHost' | 'setBackgroundTasksPanelHost' | 'setSideChatFullHeightHost'>,
+  hosts: Pick<TabPlacementPort, 'setChipHost' | 'setBackgroundTasksPanelHost' | 'setBackgroundTasksPresented' | 'setFullHeightHost'>,
 ): TabPlacementPort {
   const { contentEl, inputComposerEl: composerEl, messagesWrapperEl: transcriptEl } = dom;
   return {

@@ -395,13 +395,13 @@ describe('OpencodeConversationHistoryService', () => {
           user('c-1', 2, 'Survey the vault'), { ...idle('c-idle-1', 6), outcome: 'failed' },
           user('c-2', 8, 'Check again'), answer('c-check', 9, 'Checked again.'), idle('c-idle-2', 10),
         ],
-        cards: [card('first', 'error', 'Subagent cancelled'), card('second', 'completed', 'Checked again.')],
+        cards: [card('first', 'cancelled', 'Subagent cancelled'), card('second', 'completed', 'Checked again.')],
       },
       {
         name: 'a child cancelled before it took its prompt',
         parent: [spawn('first', 0, 'Survey the vault'), report('cancelled', 3, 'Subagent cancelled')],
         child: [{ ...idle('c-idle', 2), outcome: 'failed' }],
-        cards: [card('first', 'error', 'Subagent cancelled')],
+        cards: [card('first', 'cancelled', 'Subagent cancelled')],
       },
       {
         name: 'a child that ended without final text after progress',

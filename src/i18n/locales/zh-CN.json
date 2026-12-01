@@ -74,12 +74,15 @@
     "backgroundTasks": {
       "title": "后台任务",
       "running": "{count} 个运行中",
+      "agents": "代理 ({count})",
+      "clearFinished": "清除已完成",
       "collapse": "收起",
-      "locate": "显示 {description} 的工具调用",
+      "open": "打开 {description}",
+      "backToList": "返回任务列表",
+      "backTo": "返回 {description}",
       "stop": "停止 {description}",
       "stopping": "正在停止 {description}",
-      "stopFailed": "无法停止 {description}。",
-      "notInView": "该任务的工具调用不在此对话中。"
+      "stopFailed": "无法停止 {description}。"
     },
     "sideChat": {
       "title": "侧边对话",
@@ -287,16 +290,13 @@
       "agentCountPlural": "{count} 个 Agent"
     },
     "subagentUI": {
-      "prompt": "提示词",
-      "result": "结果",
-      "taskLabel": "Subagent 任务：{description} - {status}",
-      "backgroundTaskLabel": "后台任务：{description} - {status}",
-      "statusLabel": "状态：{status}",
-      "initializing": "初始化中",
+      "taskCompleted": "后台任务已完成。",
+      "taskStopped": "后台任务已停止。",
+      "taskFailed": "后台任务失败。",
       "error": "错误",
+      "cancelled": "已取消",
       "orphaned": "未完成",
       "completed": "已完成",
-      "runningInBackground": "后台运行中",
       "running": "运行中",
       "orphanedResult": "对话在任务完成前已结束",
       "lastTool": "最近工具：{name}",
@@ -304,8 +304,7 @@
       "toolUses": "{count} 次工具调用",
       "tokens": "{value} 个 token",
       "compactTokens": "{value}k 个 token",
-      "previousRuns": "历史运行（{count}）",
-      "runLabel": "第 {number} 次运行 · {status}"
+      "openInPanel": "在任务面板中打开 {description}"
     },
     "citations": {
       "memoryUsed": "引用的记忆",

@@ -74,12 +74,15 @@
     "backgroundTasks": {
       "title": "バックグラウンドタスク",
       "running": "{count} 件実行中",
+      "agents": "エージェント ({count})",
+      "clearFinished": "完了済みを消去",
       "collapse": "折りたたむ",
-      "locate": "{description} のツール呼び出しを表示",
+      "open": "{description} を開く",
+      "backToList": "タスク一覧に戻る",
+      "backTo": "{description} に戻る",
       "stop": "{description} を停止",
       "stopping": "{description} を停止中",
-      "stopFailed": "{description} を停止できませんでした。",
-      "notInView": "このタスクのツール呼び出しはこの会話にありません。"
+      "stopFailed": "{description} を停止できませんでした。"
     },
     "sideChat": {
       "title": "サイドチャット",
@@ -287,16 +290,13 @@
       "agentCountPlural": "Agent {count} 件"
     },
     "subagentUI": {
-      "prompt": "プロンプト",
-      "result": "結果",
-      "taskLabel": "Subagent タスク：{description} - {status}",
-      "backgroundTaskLabel": "バックグラウンドタスク：{description} - {status}",
-      "statusLabel": "状態：{status}",
-      "initializing": "初期化中",
+      "taskCompleted": "バックグラウンドタスクが完了しました。",
+      "taskStopped": "バックグラウンドタスクを停止しました。",
+      "taskFailed": "バックグラウンドタスクが失敗しました。",
       "error": "エラー",
+      "cancelled": "キャンセル済み",
       "orphaned": "未完了",
       "completed": "完了",
-      "runningInBackground": "バックグラウンドで実行中",
       "running": "実行中",
       "orphanedResult": "タスクの完了前に会話が終了しました",
       "lastTool": "最後のツール：{name}",
@@ -304,8 +304,7 @@
       "toolUses": "ツール使用 {count} 回",
       "tokens": "{value} トークン",
       "compactTokens": "{value}k トークン",
-      "previousRuns": "過去の実行（{count}）",
-      "runLabel": "実行 {number} · {status}"
+      "openInPanel": "{description} をタスクパネルで開く"
     },
     "citations": {
       "memoryUsed": "使用したメモリ",

@@ -74,12 +74,15 @@
     "backgroundTasks": {
       "title": "백그라운드 작업",
       "running": "{count}개 실행 중",
+      "agents": "에이전트 ({count})",
+      "clearFinished": "완료된 항목 지우기",
       "collapse": "접기",
-      "locate": "{description}의 도구 호출 보기",
+      "open": "{description} 열기",
+      "backToList": "작업 목록으로 돌아가기",
+      "backTo": "{description}(으)로 돌아가기",
       "stop": "{description} 중지",
       "stopping": "{description} 중지 중",
-      "stopFailed": "{description}을(를) 중지할 수 없습니다.",
-      "notInView": "이 작업의 도구 호출이 이 대화에 없습니다."
+      "stopFailed": "{description}을(를) 중지할 수 없습니다."
     },
     "sideChat": {
       "title": "사이드 채팅",
@@ -287,16 +290,13 @@
       "agentCountPlural": "Agent {count}개"
     },
     "subagentUI": {
-      "prompt": "프롬프트",
-      "result": "결과",
-      "taskLabel": "Subagent 작업: {description} - {status}",
-      "backgroundTaskLabel": "백그라운드 작업: {description} - {status}",
-      "statusLabel": "상태: {status}",
-      "initializing": "초기화 중",
+      "taskCompleted": "백그라운드 작업이 완료되었습니다.",
+      "taskStopped": "백그라운드 작업이 중지되었습니다.",
+      "taskFailed": "백그라운드 작업이 실패했습니다.",
       "error": "오류",
+      "cancelled": "취소됨",
       "orphaned": "미완료",
       "completed": "완료",
-      "runningInBackground": "백그라운드에서 실행 중",
       "running": "실행 중",
       "orphanedResult": "작업이 완료되기 전에 대화가 종료되었습니다",
       "lastTool": "마지막 도구: {name}",
@@ -304,8 +304,7 @@
       "toolUses": "도구 사용 {count}회",
       "tokens": "{value} 토큰",
       "compactTokens": "{value}k 토큰",
-      "previousRuns": "이전 실행 ({count})",
-      "runLabel": "실행 {number} · {status}"
+      "openInPanel": "작업 패널에서 {description} 열기"
     },
     "citations": {
       "memoryUsed": "사용된 메모리",

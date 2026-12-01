@@ -1,7 +1,6 @@
 import type { Component } from 'obsidian';
 
 import { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
-import { locateBackgroundTask } from '@/features/chat/background-tasks/locateBackgroundTask';
 import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { PromptHistoryNavigation } from '@/features/chat/composer/PromptHistoryNavigation';
 import { BrowserSelectionController } from '@/features/chat/input/BrowserSelectionController';
@@ -12,9 +11,11 @@ import { appendQuoteToComposer, formatSelectionQuote, MessageQuoteController } f
 import { SelectionController } from '@/features/chat/input/SelectionController';
 import { NavigationController } from '@/features/chat/navigation/NavigationController';
 import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
+import { runKey } from '@/features/chat/rendering/subagents/transcriptAgents';
 import { handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
 import type { SessionChange } from '@/features/chat/sessions/SessionModel';
 import { getSessionCapabilities } from '@/features/chat/sessions/sessionSettings';
+import { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import type { TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
 import type { PublishedTabRuntimeRef, TabRuntimeConstructionContext, TabRuntimeControllerBundle, TabRuntimeCore } from '@/features/chat/tabs/runtime/TabRuntimeConstruction';
 import { hasCancellableSelectedWork } from '@/features/chat/tabs/TabInputEvents';
@@ -52,13 +53,35 @@ export function buildTabRuntimeControllers(
     async id => { if (isRuntimeLive(runtimeRef.requirePublished())) await openConversation(id); });
   options.registerCleanup('tab message renderer', () => renderer.dispose());
   const sessionRuntime = core.session.runtime;
+  const fullHeight = new FullHeightLease();
   const backgroundTasks = new BackgroundTasksControl(dom.inputComposerEl, {
-    getTasks: () => sessionRuntime.backgroundTasks,
-    stop: task => sessionRuntime.stopBackgroundTask(task),
-    locate: toolCallId => locateBackgroundTask(renderer, state.messages, toolCallId),
+    getTasks: () => model.backgroundTasks,
+    stop: task => task.origin.kind === 'provider'
+      ? sessionRuntime.stopBackgroundTask(task.origin.taskId)
+      : Promise.reject(new Error('Only provider tasks can be stopped.')),
+    getAgent: identity => model.transcriptAgent(identity),
+    getNestedAgent: (parent, toolCallId) => model.nestedAgent(parent, toolCallId),
+    resolveAgentCall: (toolCall, siblings) => model.resolveAgentCall(toolCall, siblings),
+    attachContent: rootEl => renderer.createContentSurface(rootEl),
+    getProgress: toolCallId => model.subagentManager.getProgress(toolCallId),
+    clearFinished: () => model.clearFinished(),
+    restoreAgent: identity => model.restoreAgent(identity),
     returnFocus: () => dom.inputEl.focus(),
-  });
+  }, fullHeight, dom.inputContainerEl);
   options.registerCleanup('tab background tasks', () => backgroundTasks.destroy());
+  // An agent card's action opens that agent's history in the task panel.
+  const openAgentFromCard = (event: MouseEvent): void => {
+    // A pop-out window has its own Element constructor.
+    const ElementConstructor = dom.messagesEl.ownerDocument.defaultView?.Element ?? Element;
+    const target = event.target instanceof ElementConstructor ? event.target.closest<HTMLElement>('[data-agent-open]') : null;
+    const callId = target?.dataset.agentOpen;
+    if (!callId) return;
+    // Call ids can repeat across messages; the card's message names its run.
+    const messageId = target.closest<HTMLElement>('[data-message-id]')?.dataset.messageId;
+    backgroundTasks.openAgent(messageId ? runKey(messageId, callId) : callId);
+  };
+  dom.messagesEl.addEventListener('click', openAgentFromCard);
+  options.registerCleanup('tab agent card actions', () => dom.messagesEl.removeEventListener('click', openAgentFromCard));
   const messageQuoteController = new MessageQuoteController({
     messagesEl: dom.messagesEl,
     label: t('chat.quote.buttonLabel'),
@@ -184,6 +207,7 @@ export function buildTabRuntimeControllers(
         break;
       case 'project': ui.projectChip.refresh(); break;
       case 'tasks': backgroundTasks.refresh(); break;
+      case 'agentActivity': backgroundTasks.refreshActivity(); break;
       case 'destination':
         promptHistoryNavigation.reset();
         ui.composerDropdown.setBuiltInsEnabled(sideChatController.destination === 'main');
@@ -204,13 +228,13 @@ export function buildTabRuntimeControllers(
   return {
     renderer,
     controllers: { drafts, composerSelections, inlinePrompts, conversationController, streamController,
-      inputController, builtInCommandController, navigationController, promptHistoryNavigation, sideChatController, backgroundTasks },
+      inputController, builtInCommandController, navigationController, promptHistoryNavigation, sideChatController, backgroundTasks, fullHeight },
     presentation: {
       renderer, messagesEl: dom.messagesEl, queueIndicatorEl: dom.queueIndicatorEl,
       drafts, selections: composerSelections, builtInCommands: builtInCommandController,
       suggestions: ui.promptSuggestion,
       vaultIndex: ui.fileContextManager,
-      side: { component, composerEl: dom.inputComposerEl, inputWrapperEl: dom.inputWrapper, getInputEl: () => dom.inputEl },
+      side: { component, composerEl: dom.inputComposerEl, inputWrapperEl: dom.inputWrapper, getInputEl: () => dom.inputEl, fullHeight },
       getInputEl: () => dom.inputEl,
       getWelcomeEl: () => dom.welcomeEl,
       setWelcomeEl: element => {

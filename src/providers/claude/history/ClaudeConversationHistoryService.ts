@@ -9,6 +9,7 @@ import type {
   ProviderHistoryState,
   ProviderHistoryUpdate,
 } from '../../../core/providers/types';
+import { subagentToolStatus } from '../../../core/tools/subagentToolStatus';
 import { TOOL_SUBAGENT } from '../../../core/tools/toolNames';
 import { omitToolResultImageData } from '../../../core/tools/toolResultContent';
 import type {
@@ -80,7 +81,7 @@ function normalizeAsyncStatus(
 }
 
 function isTerminalAsyncStatus(status: AsyncSubagentStatus | undefined): boolean {
-  return status === 'completed' || status === 'error' || status === 'orphaned';
+  return status === 'completed' || status === 'error' || status === 'cancelled' || status === 'orphaned';
 }
 
 function mergeSubagentInfo(
@@ -159,7 +160,7 @@ function ensureTaskToolCall(
         prompt: subagent.prompt || '',
         ...(subagent.mode === 'async' ? { run_in_background: true } : {}),
       },
-      status: subagent.status,
+      status: subagentToolStatus(subagent.status),
       result: subagent.result,
       isExpanded: false,
       subagent,
@@ -180,7 +181,7 @@ function ensureTaskToolCall(
     taskToolCall.input.run_in_background = true;
   }
   const mergedSubagent = mergeSubagentInfo(taskToolCall, subagent);
-  taskToolCall.status = mergedSubagent.status;
+  taskToolCall.status = subagentToolStatus(mergedSubagent.status);
   if (mergedSubagent.mode === 'async') {
     taskToolCall.input.run_in_background = true;
   }
@@ -547,8 +548,8 @@ function buildPersistedSubagent(
   if (!agentId) return stripSubagentImageData(subagent);
   if (subagent.mode !== 'async') return null;
   const { id, mode, status, asyncStatus, result } = subagent;
-  // A failure explanation arrives only in the completion notice, which the transcript may lack.
-  const failed = status === 'error' || asyncStatus === 'error' || asyncStatus === 'orphaned';
+  // A failure or stop explanation arrives only in the completion notice, which the transcript may lack.
+  const failed = status === 'error' || status === 'cancelled' || asyncStatus === 'error' || asyncStatus === 'orphaned';
   return {
     id, mode, agentId, status,
     ...(asyncStatus ? { asyncStatus } : {}),

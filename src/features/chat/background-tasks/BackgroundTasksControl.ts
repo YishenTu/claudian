@@ -1,15 +1,35 @@
 import { Notice, setIcon } from 'obsidian';
 
 import type { ProviderBackgroundTaskKind } from '@/core/execution';
-import { type ChatBackgroundTask, countBackgroundTasks } from '@/features/chat/background-tasks/ChatBackgroundTask';
+import type { SubagentInfo, SubagentProgress, ToolCallInfo } from '@/core/types';
+import { AgentDetailView } from '@/features/chat/background-tasks/AgentDetailView';
+import {
+  type BackgroundTaskList, type ChatBackgroundTask, EMPTY_BACKGROUND_TASK_LIST,
+} from '@/features/chat/background-tasks/ChatBackgroundTask';
+import type { ContentSurface } from '@/features/chat/rendering/MessageRenderer';
+import type { TranscriptAgent } from '@/features/chat/rendering/subagents/transcriptAgents';
+import { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import { t } from '@/i18n/i18n';
 
 export interface BackgroundTasksControlSource {
-  /** The session's live list; each refresh reads it anew. */
-  getTasks(): readonly ChatBackgroundTask[];
+  /** The session's running work and finished agents; each refresh reads it anew. */
+  getTasks(): BackgroundTaskList;
+  /** Stops a running provider task. */
   stop(task: ChatBackgroundTask): Promise<void>;
-  /** Brings the launching tool card into view; false when this transcript cannot show it. */
-  locate(toolCallId: string): boolean;
+  /** The transcript's record of an agent, by its identity or any of its calls; null once it is gone. */
+  getAgent(idOrCall: string): TranscriptAgent | null;
+  /** An agent that `parent` started, by the call that started it; null when no run of it holds the call. */
+  getNestedAgent(parent: TranscriptAgent, toolCallId: string): TranscriptAgent | null;
+  /** The agent a call an agent made started, or null when the call is not an agent's. */
+  resolveAgentCall(toolCall: ToolCallInfo, siblings: readonly ToolCallInfo[]): SubagentInfo | null;
+  /** Renders content in a surface outside the transcript as the transcript does. */
+  attachContent(rootEl: HTMLElement): ContentSurface;
+  /** The latest progress a run reported while it works. */
+  getProgress(toolCallId: string): SubagentProgress | null;
+  /** Leaves the finished agents out of the list until one runs again or is opened. */
+  clearFinished(): void;
+  /** Lists a cleared agent again. */
+  restoreAgent(identity: string): void;
   /** Gives keyboard focus a home when the control it was in disappears. */
   returnFocus(): void;
 }
@@ -27,60 +47,102 @@ let nextPanelId = 0;
 interface Timer { readonly view: Window; readonly id: number }
 
 /**
+ * The history the panel shows: a listed agent by identity and, when the user opened agents it
+ * started, the calls that lead from it to the one in view, outermost first.
+ */
+interface OpenDetail { readonly identity: string; readonly path: readonly string[]; readonly view: AgentDetailView }
+
+/**
  * The composer's view of a session's background work: a pill beside the side-chat chip that
- * counts live tasks, and a panel that opens upward above it listing each task, nested under
- * the task that launched it, with its running time, a way to find its tool card, and Stop.
+ * counts live tasks, and a panel that opens upward above it listing each task with its running
+ * time, a way to find its tool card, and Stop.
  */
 export class BackgroundTasksControl {
   readonly #pillEl: HTMLButtonElement;
+  readonly #pillIconEl: HTMLElement;
   readonly #pillTextEl: HTMLElement;
-  readonly #pillChevronEl: HTMLElement;
   readonly #panelEl: HTMLElement;
+  /** The header and both lists; an open agent's view takes their place. */
+  readonly #menuEl: HTMLElement;
+  /** One list: running work first, oldest first, then the ended agents, newest first. */
   readonly #listEl: HTMLElement;
+  readonly #clearEl: HTMLButtonElement;
   readonly #headingEl: HTMLElement;
   #chipHost: HTMLElement | null = null;
+  /** Whether the layout shows the control at all; zen leaves it out. */
+  #presented = true;
   #panelHost: HTMLElement | null = null;
-  /** The panel's stage; an open panel ticks running times while its window lives. */
-  #panel: { readonly phase: 'closed' } | { readonly phase: 'open'; readonly timer: Timer | null } | { readonly phase: 'destroyed' } = { phase: 'closed' };
+  /**
+   * The panel's stage. An open panel ticks running times while its window lives, and may show one
+   * agent's history below its lists.
+   */
+  #panel:
+    | { readonly phase: 'closed' }
+    | { readonly phase: 'open'; readonly timer: Timer | null; readonly detail: OpenDetail | null }
+    | { readonly phase: 'destroyed' } = { phase: 'closed' };
   /** The list as the last refresh read it. */
-  #tasks: readonly ChatBackgroundTask[] = [];
+  #tasks: BackgroundTaskList = EMPTY_BACKGROUND_TASK_LIST;
+  /** Running tasks. */
   #count = 0;
   /** Stop requests in flight; a key leaves once its task does or the request fails. */
   readonly #stopping = new Set<string>();
   /** What the list last showed; unrelated session changes must not rebuild rows under the pointer. */
   #rendered: string | null = null;
 
-  constructor(private readonly defaultHostEl: HTMLElement, private readonly source: BackgroundTasksControlSource) {
+  readonly #unregister: () => void;
+
+  /**
+   * `lease` is the tab's; without one the agent history stays at its default height. In the default
+   * host the pill and panel sit right above `inputEl`, the composer's input, when one is given.
+   */
+  constructor(
+    private readonly defaultHostEl: HTMLElement,
+    private readonly source: BackgroundTasksControlSource,
+    private readonly lease: FullHeightLease = new FullHeightLease(),
+    private readonly inputEl: HTMLElement | null = null,
+  ) {
     const panelId = `claudian-background-tasks-panel-${++nextPanelId}`;
     this.#pillEl = defaultHostEl.createEl('button', {
       cls: 'claudian-background-tasks-pill',
       attr: { type: 'button', 'aria-expanded': 'false', 'aria-controls': panelId },
     });
-    const spinnerEl = this.#pillEl.createSpan({ cls: 'claudian-background-tasks-pill-icon', attr: { 'aria-hidden': 'true' } });
-    setIcon(spinnerEl, 'loader-circle');
+    this.#pillIconEl = this.#pillEl.createSpan({ cls: 'claudian-background-tasks-pill-icon', attr: { 'aria-hidden': 'true' } });
     this.#pillTextEl = this.#pillEl.createSpan({ cls: 'claudian-background-tasks-pill-text' });
-    this.#pillChevronEl = this.#pillEl.createSpan({ cls: 'claudian-background-tasks-pill-chevron', attr: { 'aria-hidden': 'true' } });
     this.#pillEl.addEventListener('click', () => this.#setOpen(this.#panel.phase !== 'open'));
 
     this.#panelEl = defaultHostEl.createDiv({
       cls: 'claudian-background-tasks-panel',
-      attr: { id: panelId, role: 'region', 'aria-label': t('chat.backgroundTasks.title'), hidden: '' },
+      // Named by its heading: Obsidian shows an aria-label as a hover tooltip.
+      attr: { id: panelId, role: 'region', 'aria-labelledby': `${panelId}-title`, hidden: '' },
     });
-    const headerEl = this.#panelEl.createDiv({ cls: 'claudian-background-tasks-header' });
-    this.#headingEl = headerEl.createDiv({ cls: 'claudian-background-tasks-heading' });
+    this.#menuEl = this.#panelEl.createDiv({ cls: 'claudian-background-tasks-menu' });
+    const headerEl = this.#menuEl.createDiv({ cls: 'claudian-background-tasks-header' });
+    const headingEl = headerEl.createDiv({ cls: 'claudian-background-tasks-heading' });
+    headingEl.createSpan({ text: t('chat.backgroundTasks.title'), attr: { id: `${panelId}-title` } });
+    this.#headingEl = headingEl.createSpan();
     const collapseEl = headerEl.createEl('button', {
       cls: 'claudian-background-tasks-action',
       attr: { type: 'button', 'aria-label': t('chat.backgroundTasks.collapse'), 'aria-controls': panelId, 'aria-expanded': 'true' },
     });
     setIcon(collapseEl, 'minimize-2');
     collapseEl.addEventListener('click', () => this.#setOpen(false, true));
-    this.#listEl = this.#panelEl.createEl('ul', { cls: 'claudian-background-tasks-list' });
+    this.#clearEl = headerEl.createEl('button', {
+      cls: 'claudian-background-tasks-action',
+      attr: { type: 'button', 'aria-label': t('chat.backgroundTasks.clearFinished') },
+    });
+    setIcon(this.#clearEl, 'archive');
+    this.#clearEl.addEventListener('click', () => this.source.clearFinished());
+    // Clearing sits before collapsing, which stays at the corner.
+    headerEl.insertBefore(this.#clearEl, collapseEl);
+    this.#listEl = this.#menuEl.createEl('ul', { cls: 'claudian-background-tasks-list' });
+    // Without a host keymap that routes Escape here first, the panel takes it itself.
     this.#panelEl.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented || !this.#escape(true)) return;
       event.preventDefault();
       event.stopPropagation();
-      this.#setOpen(false, true);
     });
+    // Another lower surface opening closes the agent's history.
+    this.#unregister = lease.register('agent-detail', { yield: () => this.#closeDetail(false), changed: () => this.#renderFullHeight() });
     this.refresh();
   }
 
@@ -90,51 +152,99 @@ export class BackgroundTasksControl {
     this.#place();
   }
 
+  /** Off, the control leaves the layout as if nothing ran, closing an open panel or agent. */
+  setPresented(presented: boolean): void {
+    if (this.#presented === presented) return;
+    this.#presented = presented;
+    this.refresh();
+  }
+
   /** The full-width slot above the chip row; null puts the panel right above the pill. */
   setPanelHost(hostEl: HTMLElement | null): void {
     this.#panelHost = hostEl;
     this.#place();
   }
 
-  /** Escape from the focused list puts the panel away; the view's keymap sees Escape before the panel does. */
+  /**
+   * Backs out one level for Escape: a nested agent to the one that started it, an agent to the list,
+   * then a focused list to the pill. An open agent takes Escape wherever focus is, since it stands in
+   * for the composer. Returns whether Escape was used.
+   */
   handleEscape(): boolean {
-    if (this.#panel.phase !== 'open' || !this.#containsFocus()) return false;
+    return this.#escape(this.#containsFocus());
+  }
+
+  #escape(inPanel: boolean): boolean {
+    if (this.#panel.phase !== 'open') return false;
+    if (this.#panel.detail) {
+      this.#back();
+      return true;
+    }
+    if (!inPanel) return false;
     this.#setOpen(false, true);
     return true;
+  }
+
+  /** An agent's work changed without changing any row; only its open history can show it. */
+  refreshActivity(): void {
+    this.#refreshDetail();
   }
 
   refresh(): void {
     if (this.#panel.phase === 'destroyed') return;
     const hadFocus = this.#containsFocus();
     this.#tasks = this.source.getTasks();
-    const live = new Set(keys(this.#tasks));
+    const live = new Set(keys(this.#tasks.running));
     for (const key of this.#stopping) if (!live.has(key)) this.#stopping.delete(key);
-    const count = this.#count = countBackgroundTasks(this.#tasks);
-    if (count === 0) this.#transition(false);
+    const count = this.#count = this.#tasks.running.length;
+    const finished = this.#tasks.finished.length;
+    if (!this.#shown) this.#transition(false);
+    // Settle the open agent first: one that left the transcript must not keep the lower part covered.
+    this.#refreshDetail();
     const open = this.#panel.phase === 'open';
     this.#place();
     this.#panelEl.hidden = !open;
     this.#pillEl.setAttribute('aria-expanded', String(open));
-    setIcon(this.#pillChevronEl, open ? 'chevron-down' : 'chevron-up');
-    const label = t('chat.backgroundTasks.running', { count: String(count) });
-    this.#pillTextEl.setText(label);
-    this.#headingEl.setText(`${t('chat.backgroundTasks.title')} · ${label}`);
-    const rendered = JSON.stringify([open, [...this.#stopping], this.#tasks]);
+    const label = this.#renderPill(count);
+    this.#headingEl.setText(` · ${label}`);
+    // An open agent's view covers the lower part: the list, the pill, and the composer give way to it.
+    const agentView = open && this.#panel.phase === 'open' && this.#panel.detail !== null;
+    this.#menuEl.hidden = agentView;
+    this.#pillEl.hidden = agentView;
+    this.defaultHostEl.toggleClass('claudian-input-composer--agent-view', agentView);
+    this.#clearEl.hidden = finished === 0;
+    const detail = this.#panel.phase === 'open' ? this.#panel.detail?.identity ?? null : null;
+    const rendered = JSON.stringify([open, detail, [...this.#stopping], this.#tasks]);
     if (rendered !== this.#rendered) {
       this.#rendered = rendered;
       this.#renderList();
     }
     if (hadFocus && !this.#containsFocus()) {
-      if (count > 0) this.#pillEl.focus({ preventScroll: true });
+      if (this.#shown) this.#pillEl.focus({ preventScroll: true });
       else this.source.returnFocus();
     }
   }
 
+  /** The pill counts running work; with none, it names the finished agents it lists. */
+  #renderPill(count: number): string {
+    const [kind, icon, label] = count > 0
+      ? ['running', 'loader-circle', t('chat.backgroundTasks.running', { count: String(count) })]
+      : ['idle', 'bot', t('chat.backgroundTasks.agents', { count: String(this.#tasks.finished.length) })];
+    if (this.#pillTextEl.textContent !== label) {
+      this.#pillEl.dataset.state = kind;
+      setIcon(this.#pillIconEl, icon);
+      this.#pillTextEl.setText(label);
+    }
+    return label;
+  }
+
   destroy(): void {
     this.#transition(false);
+    this.#unregister();
     this.#panel = { phase: 'destroyed' };
     this.#pillEl.remove();
     this.#panelEl.remove();
+    this.defaultHostEl.removeClass('claudian-input-composer--agent-view');
   }
 
   #setOpen(open: boolean, focusPill = false): void {
@@ -143,17 +253,30 @@ export class BackgroundTasksControl {
     if (focusPill) this.#pillEl.focus({ preventScroll: true });
   }
 
+  /** Whether the pill shows: the layout presents it, and something runs or the conversation has finished agents. */
+  get #shown(): boolean {
+    return this.#presented && (this.#count > 0 || this.#tasks.finished.length > 0);
+  }
+
   /** Hidden, the control leaves the DOM, so a lent chip slot still collapses while empty. */
   #place(): void {
     if (this.#panel.phase === 'destroyed') return;
-    if (this.#count === 0) {
+    if (!this.#shown) {
       this.#pillEl.remove();
       this.#panelEl.remove();
       return;
     }
     const chipParent = this.#chipHost ?? this.defaultHostEl;
-    // The pill follows the side-chat chip, which puts itself first in the row.
-    if (this.#pillEl.parentElement !== chipParent) chipParent.appendChild(this.#pillEl);
+    if (!this.#chipHost) {
+      // The composer holds the pill above its input, below a side chat that puts itself first.
+      const before = this.inputEl?.parentElement === chipParent ? this.inputEl : null;
+      if (this.#pillEl.parentElement !== chipParent || this.#pillEl.nextElementSibling !== before) {
+        chipParent.insertBefore(this.#pillEl, before);
+      }
+    } else if (this.#pillEl.parentElement !== chipParent) {
+      // The pill follows the side-chat chip, which puts itself first in the row.
+      chipParent.appendChild(this.#pillEl);
+    }
     if (this.#panelHost) {
       if (this.#panelEl.parentElement !== this.#panelHost) this.#panelHost.appendChild(this.#panelEl);
     } else if (this.#panelEl.nextElementSibling !== this.#pillEl) {
@@ -175,9 +298,9 @@ export class BackgroundTasksControl {
     this.#listEl.empty();
     if (this.#panel.phase !== 'open') return;
     const now = Date.now();
-    for (const task of this.#tasks) this.#renderTask(this.#listEl, task, now);
+    for (const task of [...this.#tasks.running, ...this.#tasks.finished]) this.#renderTask(this.#listEl, task, now);
     if (!focused) return;
-    const restored = Array.from(this.#listEl.querySelectorAll<HTMLElement>('[data-task-action]'))
+    const restored = Array.from(this.#panelEl.querySelectorAll<HTMLElement>('[data-task-action]'))
       .find(el => el.dataset.taskAction === focused.action && el.closest<HTMLElement>('[data-task-key]')?.dataset.taskKey === focused.key);
     restored?.focus({ preventScroll: true });
   }
@@ -186,26 +309,29 @@ export class BackgroundTasksControl {
     const itemEl = parentEl.createEl('li', { cls: 'claudian-background-task' });
     itemEl.dataset.taskKey = task.key;
     itemEl.dataset.taskKind = task.kind;
+    if (task.agent !== null) itemEl.dataset.taskAgent = task.agent;
     const rowEl = itemEl.createDiv({ cls: 'claudian-background-task-row' });
-    const toolCallId = task.toolCallId;
-    const mainEl = toolCallId
-      ? rowEl.createEl('button', {
-        cls: 'claudian-background-task-main',
-        attr: { type: 'button', title: t('chat.backgroundTasks.locate', { description: task.description }) },
-      })
-      : rowEl.createDiv({ cls: 'claudian-background-task-main' });
-    if (toolCallId) {
-      mainEl.dataset.taskAction = 'locate';
-      mainEl.addEventListener('click', () => {
-        if (!this.source.locate(toolCallId)) new Notice(t('chat.backgroundTasks.notInView'));
-      });
+    const mainEl = this.#renderMain(rowEl, task);
+    const state = task.state;
+    // Every row keeps a gutter at its start, so icons align; running work shows a spinner there.
+    const gutterEl = mainEl.createSpan({ cls: 'claudian-background-task-gutter', attr: { 'aria-hidden': 'true' } });
+    if (state.phase === 'running') {
+      gutterEl.addClass('claudian-background-task-spinner');
+      setIcon(gutterEl, 'loader-circle');
     }
     const iconEl = mainEl.createSpan({ cls: 'claudian-background-task-icon', attr: { 'aria-hidden': 'true' } });
     setIcon(iconEl, KIND_ICONS[task.kind]);
-    mainEl.createSpan({ cls: 'claudian-background-task-label', text: task.description });
-    if (task.agentType) mainEl.createSpan({ cls: 'claudian-background-task-meta', text: task.agentType });
-    const timeEl = mainEl.createSpan({ cls: 'claudian-background-task-time', text: formatElapsed(now - task.since) });
-    timeEl.dataset.since = String(task.since);
+    // The task names the row; the facts sit below it so neither truncates the other.
+    const textEl = mainEl.createSpan({ cls: 'claudian-background-task-text' });
+    textEl.createSpan({ cls: 'claudian-background-task-label', text: task.description });
+    if (task.facts.length > 0) textEl.createSpan({ cls: 'claudian-background-task-facts', text: task.facts.join(' · ') });
+    if (state.phase === 'finished') {
+      mainEl.createSpan({ cls: 'claudian-background-task-status', text: t(`chat.subagentUI.${state.status}`) });
+    } else if (state.since !== null) {
+      const timeEl = mainEl.createSpan({ cls: 'claudian-background-task-time', text: formatElapsed(now - state.since) });
+      timeEl.dataset.since = String(state.since);
+    }
+    if (state.phase !== 'running' || task.origin.kind !== 'provider') return;
     const stopping = this.#stopping.has(task.key);
     const stopEl = rowEl.createEl('button', {
       cls: 'claudian-background-tasks-action claudian-background-task-stop',
@@ -219,10 +345,141 @@ export class BackgroundTasksControl {
     // aria-disabled keeps the pressed control focusable while the request is in flight.
     if (stopping) stopEl.setAttribute('aria-disabled', 'true');
     stopEl.addEventListener('click', () => { void this.#stop(task); });
-    if (task.children.length > 0) {
-      const childrenEl = itemEl.createEl('ul', { cls: 'claudian-background-task-children' });
-      for (const child of task.children) this.#renderTask(childrenEl, child, now);
+  }
+
+  /** An agent row opens its history; other rows only show their work. */
+  #renderMain(rowEl: HTMLElement, task: ChatBackgroundTask): HTMLElement {
+    const identity = task.agent;
+    const description = task.description;
+    if (identity !== null) {
+      const mainEl = rowEl.createEl('button', {
+        cls: 'claudian-background-task-main',
+        attr: { type: 'button', title: t('chat.backgroundTasks.open', { description }) },
+      });
+      mainEl.dataset.taskAction = 'open';
+      mainEl.addEventListener('click', () => this.openAgent(identity));
+      return mainEl;
     }
+    // Other work shows its state here; the panel does not send the reader back to the transcript.
+    return rowEl.createDiv({ cls: 'claudian-background-task-main' });
+  }
+
+  /** Opens the panel on the history of the agent that made a call, or has an identity, and focuses it; an open one stays. */
+  openAgent(idOrCall: string): void {
+    const identity = this.#panel.phase === 'destroyed' || !this.#presented ? undefined : this.source.getAgent(idOrCall)?.identity;
+    if (!identity) return;
+    // An agent opened from its card after the list was cleared shows in the list again.
+    this.source.restoreAgent(identity);
+    if (this.#panel.phase === 'closed') this.#transition(true);
+    const panel = this.#panel;
+    if (panel.phase !== 'open') return;
+    if (panel.detail?.identity === identity && panel.detail.path.length === 0) {
+      this.refresh();
+      panel.detail.view.el.focus({ preventScroll: true });
+      return;
+    }
+    panel.detail?.view.destroy();
+    const view = new AgentDetailView(this.#panelEl, {
+      toggleFullHeight: () => this.lease.setFullHeight('agent-detail', !this.lease.isFullHeight('agent-detail')),
+      back: () => this.#back(),
+      openNested: toolCallId => {
+        const detail = this.#panel.phase === 'open' ? this.#panel.detail : null;
+        if (detail) this.#setPath([...detail.path, toolCallId], true);
+      },
+      attachContent: rootEl => this.source.attachContent(rootEl),
+      resolveAgentCall: (toolCall, siblings) => this.source.resolveAgentCall(toolCall, siblings),
+    });
+    view.el.id = `${this.#panelEl.id}-agent`;
+    view.fullHeightEl.setAttribute('aria-controls', view.el.id);
+    this.#panel = { ...panel, detail: { identity, path: [], view } };
+    this.lease.setOpen('agent-detail', true);
+    this.refresh();
+    this.#renderFullHeight();
+    // The view stands in for the composer, so it takes focus; Escape then goes back from it.
+    if (this.#panel.phase === 'open') this.#panel.detail?.view.el.focus({ preventScroll: true });
+  }
+
+  /** Goes back one level: a nested agent to the one that started it, a listed agent to the list. */
+  #back(): void {
+    const detail = this.#panel.phase === 'open' ? this.#panel.detail : null;
+    if (detail?.path.length) this.#setPath(detail.path.slice(0, -1), true);
+    else this.#closeDetail(true);
+  }
+
+  /** Closes the agent's view for the list; focus goes to the agent's row when asked or when the view held it. */
+  #closeDetail(focusRow: boolean): void {
+    const panel = this.#panel;
+    if (panel.phase !== 'open' || !panel.detail) return;
+    const { identity, view } = panel.detail;
+    const hadFocus = focusRow || view.el.contains(view.el.ownerDocument.activeElement);
+    view.destroy();
+    this.#panel = { ...panel, detail: null };
+    this.lease.setOpen('agent-detail', false);
+    this.refresh();
+    this.#renderFullHeight();
+    if (!hadFocus) return;
+    const row = Array.from(this.#panelEl.querySelectorAll<HTMLElement>('[data-task-action="open"]'))
+      .find(el => el.closest<HTMLElement>('[data-task-agent]')?.dataset.taskAgent === identity);
+    (row ?? this.#pillEl).focus({ preventScroll: true });
+  }
+
+  /** Shows another agent along the open history's path; focus moves to the history's heading when asked. */
+  #setPath(path: readonly string[], focus = false): void {
+    const panel = this.#panel;
+    if (panel.phase !== 'open' || !panel.detail) return;
+    this.#panel = { ...panel, detail: { ...panel.detail, path } };
+    this.#refreshDetail();
+    if (focus && this.#panel.phase === 'open') this.#panel.detail?.view.el.focus({ preventScroll: true });
+  }
+
+  /**
+   * Shows the open agent's latest record. An agent the transcript no longer has closes its history;
+   * a nested agent its parent no longer holds gives way to the deepest one still held.
+   */
+  #refreshDetail(): void {
+    const panel = this.#panel;
+    if (panel.phase !== 'open' || !panel.detail) return;
+    const root = this.source.getAgent(panel.detail.identity);
+    if (!root) {
+      panel.detail.view.destroy();
+      this.#panel = { ...panel, detail: null };
+      this.lease.setOpen('agent-detail', false);
+      this.#renderFullHeight();
+      return;
+    }
+    const rootRunning = agents(this.#tasks.running).includes(root.identity);
+    const trail: string[] = [];
+    let agent = root;
+    let depth = 0;
+    for (const toolCallId of panel.detail.path) {
+      const nested = this.source.getNestedAgent(agent, toolCallId);
+      if (!nested) break;
+      trail.push(agent.runs[agent.runs.length - 1].info.description);
+      agent = nested;
+      depth++;
+    }
+    if (depth < panel.detail.path.length) this.#panel = { ...panel, detail: { ...panel.detail, path: panel.detail.path.slice(0, depth) } };
+    const latest = agent.runs[agent.runs.length - 1];
+    // A nested agent works while the agent that started it does and its own record says so.
+    const running = rootRunning && (agent === root || latest.info.status === 'running');
+    panel.detail.view.update({
+      agent, running, trail,
+      progress: running && agent === root ? this.source.getProgress(latest.toolCallId) : null,
+    });
+  }
+
+  /** The history's full-height toggle shows only where the view can lend the transcript's space. */
+  #renderFullHeight(): void {
+    const applied = this.lease.isApplied('agent-detail');
+    this.#panelEl.toggleClass('claudian-background-tasks-panel--full-height', applied);
+    const panel = this.#panel;
+    if (panel.phase !== 'open' || !panel.detail) return;
+    const { fullHeightEl } = panel.detail.view;
+    const fullHeight = this.lease.isFullHeight('agent-detail');
+    fullHeightEl.hidden = !this.lease.hasHost;
+    if (fullHeightEl.getAttribute('aria-pressed') === String(fullHeight) && fullHeightEl.firstChild) return;
+    fullHeightEl.setAttribute('aria-pressed', String(fullHeight));
+    setIcon(fullHeightEl, fullHeight ? 'fold-vertical' : 'unfold-vertical');
   }
 
   async #stop(task: ChatBackgroundTask): Promise<void> {
@@ -235,7 +492,7 @@ export class BackgroundTasksControl {
       this.#stopping.delete(task.key);
       this.refresh();
       // A task that ended while Stop was on its way needs no report.
-      if (this.#panel.phase !== 'destroyed' && keys(this.#tasks).includes(task.key)) {
+      if (this.#panel.phase !== 'destroyed' && keys(this.#tasks.running).includes(task.key)) {
         new Notice(t('chat.backgroundTasks.stopFailed', { description: task.description }));
       }
     }
@@ -247,11 +504,16 @@ export class BackgroundTasksControl {
     if (panel.phase === 'destroyed' || (panel.phase === 'open') === open) return;
     if (panel.phase === 'open') {
       if (panel.timer) panel.timer.view.clearInterval(panel.timer.id);
+      panel.detail?.view.destroy();
       this.#panel = { phase: 'closed' };
+      if (panel.detail) {
+        this.lease.setOpen('agent-detail', false);
+        this.#renderFullHeight();
+      }
       return;
     }
     const view = this.#panelEl.ownerDocument.defaultView;
-    this.#panel = { phase: 'open', timer: view && { view, id: view.setInterval(() => this.#tick(), 1000) } };
+    this.#panel = { phase: 'open', timer: view && { view, id: view.setInterval(() => this.#tick(), 1000) }, detail: null };
   }
 
   #tick(): void {
@@ -263,7 +525,11 @@ export class BackgroundTasksControl {
 }
 
 function keys(tasks: readonly ChatBackgroundTask[]): string[] {
-  return tasks.flatMap(task => [task.key, ...keys(task.children)]);
+  return tasks.map(task => task.key);
+}
+
+function agents(tasks: readonly ChatBackgroundTask[]): string[] {
+  return tasks.flatMap(task => task.agent !== null ? [task.agent] : []);
 }
 
 function formatElapsed(ms: number): string {

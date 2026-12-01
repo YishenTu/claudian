@@ -1,5 +1,5 @@
 import type { SubagentInfo } from '@/core/types';
-import { CodexSubagentTracker } from '@/providers/codex/execution/CodexSubagentTracker';
+import { CodexSubagentTracker, getCodexChildTurnOutcome } from '@/providers/codex/execution/CodexSubagentTracker';
 import type { SubAgentActivityItem, Thread } from '@/providers/codex/runtime/codexAppServerTypes';
 
 const started: SubAgentActivityItem = { type: 'subAgentActivity', id: 'spawn', kind: 'started', agentThreadId: 'child', agentPath: '/root/helper' };
@@ -150,4 +150,9 @@ it.each([
   } as Thread['turns'][number]);
   expect(updates.at(-1)).toMatchObject({ status: expectedStatus });
   expect(updates.at(-1)?.result).toBe(expectedResult);
+});
+
+it('settles a child turn a stop interrupted as cancelled, and a failed one as an error', () => {
+  expect(getCodexChildTurnOutcome({ id: 't', items: [], status: 'interrupted', error: null }).status).toBe('cancelled');
+  expect(getCodexChildTurnOutcome({ id: 't', items: [], status: 'failed', error: { message: 'boom' } } as never).status).toBe('error');
 });

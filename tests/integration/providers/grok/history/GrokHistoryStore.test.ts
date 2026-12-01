@@ -44,7 +44,7 @@ describe('GrokHistoryStore', () => {
 
     const spawn = (resumeAt?: string) => parseGrokHistoryContent(content, 'session-fixture', resumeAt).messages
       .flatMap(message => message.toolCalls ?? []).find(tool => tool.id.endsWith('-2'));
-    expect(spawn()?.subagent).toMatchObject({ lifecycleSource: 'session', status: 'error', result: 'Subagent was cancelled' });
+    expect(spawn()?.subagent).toMatchObject({ lifecycleSource: 'session', status: 'cancelled', result: 'Subagent was cancelled' });
     // A fork at the launching turn keeps its history to that turn, before the subagent finished.
     const forked = spawn('114a5e86-bd68-42d3-a6f6-a60d059b5143');
     expect(forked).toBeDefined();
@@ -71,7 +71,7 @@ describe('GrokHistoryStore', () => {
 
     const spawn = parseGrokHistoryContent(content, 'session-fixture', 'prompt-replacement').messages
       .flatMap(message => message.toolCalls ?? []).find(tool => tool.id.endsWith('-2'));
-    expect(spawn?.subagent).toMatchObject({ lifecycleSource: 'session', status: 'error' });
+    expect(spawn?.subagent).toMatchObject({ lifecycleSource: 'session', status: 'cancelled' });
   });
 
   it('hydrates session sender metadata and neutral MCP tool names from replay', () => {

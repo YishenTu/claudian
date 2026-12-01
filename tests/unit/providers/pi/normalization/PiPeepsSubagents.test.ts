@@ -46,7 +46,7 @@ describe('an earlier round whose report Peeps buffered', () => {
       apply({ type: 'tool_execution_end', toolCallId: 'stop', toolName: 'peeps_interrupt', isError: false,
         result: { content: [], details: { id: 'run-1', status: 'idle', interrupted: true, discarded: [] } } });
     }
-    expect(cards.get('b')).toMatchObject({ status: 'error', result: 'Interrupted' });
+    expect(cards.get('b')).toMatchObject({ status: 'cancelled', result: 'Interrupted' });
     expect(cards.get('a')?.status).toBe('running');
     apply(reportA);
     expect(cards.get('a')).toMatchObject({ status: 'completed', result: 'A done' });
@@ -77,7 +77,7 @@ it('joins a send to the child\'s work only once Peeps accepts it', () => {
   apply({ type: 'entry_appended', entry: { type: 'custom', customType: 'peeps/run', data: { version: 1, run: { id: 'run-1', status: 'idle', activity: 'Idle · interrupted' } } } });
   apply({ type: 'tool_execution_end', toolCallId: 'b', toolName: 'peeps_send', isError: false, result: { content: [], details: { id: 'run-1', status: 'working' } } });
   apply(working);
-  expect(cards.get('a')).toMatchObject({ status: 'error', result: 'Interrupted' });
+  expect(cards.get('a')).toMatchObject({ status: 'cancelled', result: 'Interrupted' });
   expect(cards.get('b')?.status).toBe('running');
   expect(peeps.backgroundTasks()).toMatchObject([{ id: 'run-1', toolCallId: 'b' }]);
 });
@@ -98,4 +98,14 @@ it('keeps an interrupt of resumed work off earlier work when the resuming receip
   record(run('idle', 'Idle · interrupted'));
   record(peeps.toolEnded('b', { text: '{}', details: { id: 'run-1', status: 'working' }, isError: false }));
   expect(cards.get('a')?.status).toBe('running');
+});
+
+it.each<[string, SubagentInfo['status'], string]>([
+  ['closed', 'cancelled', 'Closed'],
+  ['failed', 'error', 'Failed'],
+])('replays a run Peeps saved %s as %s', (status, expected, result) => {
+  const peeps = new PiPeepsSubagents();
+  peeps.rpcEvent({ type: 'tool_execution_start', toolCallId: 'a', toolName: 'peeps_spawn', args: { label: 'probe', task: 'A' } });
+  peeps.rpcEvent({ type: 'tool_execution_end', toolCallId: 'a', toolName: 'peeps_spawn', isError: false, result: { content: [], details: { id: 'run-1' } } });
+  expect(peeps.runEntry({ version: 1, run: { id: 'run-1', status } })).toMatchObject([{ id: 'a', status: expected, result }]);
 });

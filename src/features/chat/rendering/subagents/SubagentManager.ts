@@ -2,12 +2,14 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderSubagentLifecycleAdapter, ProviderTaskResultInterpreter } from '@/core/providers/types';
 import { TOOL_SUBAGENT } from '@/core/tools/toolNames';
 import type {
+  ChatMessage,
   SubagentInfo,
   SubagentProgress,
   ToolCallInfo,
 } from '@/core/types';
 import type { ToolProviderPayload } from '@/core/types/tools';
 import { SubagentCardView } from '@/features/chat/rendering/subagents/SubagentCardView';
+import { t } from '@/i18n/i18n';
 
 export type SubagentStateChangeCallback = (subagent: SubagentInfo) => void;
 
@@ -16,7 +18,7 @@ export interface AsyncSubagentCompletion {
   providerSessionId: string;
   taskId: string;
   toolUseId?: string;
-  status: 'completed' | 'error';
+  status: 'completed' | 'error' | 'cancelled';
   result?: string;
 }
 
@@ -68,6 +70,42 @@ export class SubagentManager {
     this.taskResultInterpreter = taskResultInterpreter;
   }
 
+  /** Where cards read the call each task's card shows: the transcript's top-level tool calls. */
+  public readToolCallsFrom(getMessages: () => readonly ChatMessage[]): void {
+    this.cards.toolCallOf = id => {
+      for (const message of getMessages()) {
+        const toolCall = message.toolCalls?.find(tool => tool.id === id);
+        if (toolCall) return toolCall;
+      }
+      return undefined;
+    };
+  }
+
+  /**
+   * Called after a task's card shows a change. `list` when the change can alter what the task list
+   * shows; `activity` when only an agent's history can differ, as with its child tools and progress.
+   */
+  public onRecordsChanged(listener: (scope: SubagentRecordChange) => void): void {
+    this.#changed = listener;
+  }
+
+  #changed: (scope: SubagentRecordChange) => void = () => undefined;
+  /** What each record last told the task list, so a change the list cannot show stays activity. */
+  readonly #listed = new Map<string, string>();
+
+  #render(info: SubagentInfo, parentEl?: HTMLElement | null, previousEl?: HTMLElement): void {
+    this.cards.render(info, parentEl, previousEl);
+    const listed = listedFacts(info, this.cards.toolCallOf(info.id));
+    const scope = this.#listed.get(info.id) === listed ? 'activity' : 'list';
+    this.#listed.set(info.id, listed);
+    this.#changed(scope);
+  }
+
+  /** Progress shows in the task panel's agent history, which reads it on the change. */
+  #progress(_progress: SubagentProgress): void {
+    this.#changed('activity');
+  }
+
   public setTaskResultInterpreter(interpreter: ProviderTaskResultInterpreter): void {
     this.taskResultInterpreter = interpreter;
   }
@@ -90,7 +128,7 @@ export class SubagentManager {
     const existingSyncState = this.#sync(taskToolId);
     if (existingSyncState) {
       this.#updateSubagentLabel(existingSyncState, taskInput);
-      this.cards.render(existingSyncState, currentContentEl);
+      this.#render(existingSyncState, currentContentEl);
       return { action: 'label_updated' };
     }
 
@@ -99,7 +137,7 @@ export class SubagentManager {
     if (existingAsyncState) {
       const canonical = this.getByTaskId(taskToolId)!;
       this.#updateSubagentLabel(canonical, taskInput);
-      this.cards.render(canonical, currentContentEl);
+      this.#render(canonical, currentContentEl);
       return { action: 'label_updated' };
     }
 
@@ -134,6 +172,8 @@ export class SubagentManager {
         isExpanded: false,
       };
       this.tasks.set(taskToolId, { phase: 'pending', toolCall });
+      // A pending agent is already tracked, so the task list shows it running.
+      this.#changed('list');
       return { action: 'buffered' };
     }
 
@@ -219,7 +259,7 @@ export class SubagentManager {
         isExpanded: toolCall.isExpanded ?? previous.isExpanded,
       };
     }
-    this.cards.render(subagentState);
+    this.#render(subagentState);
   }
 
   public updateSyncToolResult(
@@ -232,7 +272,7 @@ export class SubagentManager {
     const index = subagentState.toolCalls.findIndex(tool => tool.id === toolId);
     if (index < 0) return;
     subagentState.toolCalls[index] = toolCall;
-    this.cards.render(subagentState);
+    this.#render(subagentState);
   }
 
   /** A sync task whose own result is a native background launch continues as the same card in async mode. */
@@ -248,7 +288,7 @@ export class SubagentManager {
     const info: SubagentInfo = { ...sync, mode: 'async', asyncStatus: 'pending' };
     const record: AsyncSubagentRecord = { info };
     this.tasks.set(toolId, { phase: 'async', record });
-    this.cards.render(info);
+    this.#render(info);
     const deferred = this.#takeDeferredAsyncCompletion(toolId);
     if (deferred) this.#applyAsyncSubagentCompletion(record, deferred);
     return info;
@@ -269,8 +309,9 @@ export class SubagentManager {
     info.result = outcome.result;
     // A reusable native agent identity links this run to its later follow-ups.
     info.agentId ??= this.taskResultInterpreter.interpretLaunch(result, isError, providerPayload).agentId ?? undefined;
-    this.cards.render(info);
+    // Settle before rendering: the change it reports must no longer count the task as running.
     this.#deleteTask(toolId, 'sync');
+    this.#render(info);
     return info;
   }
 
@@ -411,7 +452,7 @@ export class SubagentManager {
     if (record.nativeCompletion) return undefined;
 
     const result = completion.result?.trim()
-      || (completion.status === 'error' ? 'Background task failed.' : 'Background task completed.');
+      || t(COMPLETION_FALLBACK_KEYS[completion.status]);
     record.nativeCompletion = {
       taskId: completion.taskId,
       status: completion.status,
@@ -438,8 +479,9 @@ export class SubagentManager {
       ?? this.#sync(progress.toolCallId)
       ?? this.#async(progress.toolCallId)?.info;
     if (!info || info.status !== 'running') return;
-    this.progress.set(progress.toolCallId, { ...progress });
-    this.cards.progress(progress);
+    // Fields an update omits keep their last values, so a summary survives between refreshes.
+    this.progress.set(progress.toolCallId, { ...this.progress.get(progress.toolCallId), ...progress });
+    this.#progress(progress);
   }
 
   public isPendingAsyncTask(taskToolId: string): boolean {
@@ -459,8 +501,7 @@ export class SubagentManager {
    * hydrating tool calls from SDK sidecar files) without changing lifecycle state.
    */
   public refreshAsyncSubagent(subagent: SubagentInfo): void {
-    this.#updateAsyncDomState(subagent);
-    this.onStateChange(subagent);
+    this.#publishAsyncState(subagent);
   }
 
   // ============================================
@@ -485,9 +526,12 @@ export class SubagentManager {
     for (const id of toolIds ?? [...this.tasks.keys()]) {
       if (this.tasks.get(id)?.phase !== 'async') this.tasks.delete(id);
     }
+    this.#changed('list');
   }
 
   public resetLifecycleState(preserveSessionOwned = false): void {
+    // Dropping a running record ends its tracking, which the task list shows.
+    const tracked = [...this.lifecycleSubagents.values()].some(record => record.status === 'running');
     if (preserveSessionOwned) {
       for (const [id, record] of this.lifecycleSubagents) {
         if (record.lifecycleSource !== 'session') this.lifecycleSubagents.delete(id);
@@ -495,14 +539,20 @@ export class SubagentManager {
       for (const [alias, id] of this.lifecycleAgentIds) {
         if (!this.lifecycleSubagents.has(id) && !this.sessionSubagentUpdates.has(id)) this.lifecycleAgentIds.delete(alias);
       }
-      return;
+    } else {
+      this.lifecycleSubagents.clear();
+      this.lifecycleAgentIds.clear();
+      this.sessionSubagentUpdates.clear();
     }
-    this.lifecycleSubagents.clear();
-    this.lifecycleAgentIds.clear();
-    this.sessionSubagentUpdates.clear();
+    if (tracked) this.#changed('list');
   }
 
   public detachView(): void { this.cards.clear(); }
+
+  /** The latest progress a running task reported; display-only and never persisted. */
+  public getProgress(toolId: string): SubagentProgress | null {
+    return this.progress.get(toolId) ?? null;
+  }
 
   /** Whether provider events can still change this task after its response settles. */
   public isTracking(toolId: string): boolean {
@@ -521,9 +571,9 @@ export class SubagentManager {
   }
 
   public attachTaskView(info: SubagentInfo, parent: HTMLElement): void {
-    this.cards.render(info, parent);
+    this.#render(info, parent);
     const progress = this.progress.get(info.id);
-    if (progress && info.status === 'running') this.cards.progress(progress);
+    if (progress && info.status === 'running') this.#progress(progress);
   }
 
   public clear(): void {
@@ -534,6 +584,8 @@ export class SubagentManager {
     this.outputToolToTaskToolUseId.clear();
     this.cards.clear();
     this.progress.clear();
+    this.#listed.clear();
+    this.#changed('list');
   }
 
   #pending(toolId: string): ToolCallInfo | undefined {
@@ -622,9 +674,10 @@ export class SubagentManager {
     return completion;
   }
 
+  /** The transcript record goes first: the card's change tells the task list, which reads that record. */
   #publishAsyncState(subagent: SubagentInfo): void {
-    this.#updateAsyncDomState(subagent);
     this.onStateChange(subagent);
+    this.#updateAsyncDomState(subagent);
   }
 
   // ============================================
@@ -642,7 +695,7 @@ export class SubagentManager {
       mode: 'sync', status: 'running', toolCalls: [], isExpanded: false,
     };
     this.tasks.set(taskToolId, { info, phase: 'sync' });
-    this.cards.render(info, parentEl);
+    this.#render(info, parentEl);
     return { action: 'created_sync', info };
   }
 
@@ -669,7 +722,7 @@ export class SubagentManager {
     const record: AsyncSubagentRecord = { info };
     this.tasks.set(taskToolId, { phase: 'async', record });
 
-    this.cards.render(info, parentEl);
+    this.#render(info, parentEl);
 
     const deferred = this.#takeDeferredAsyncCompletion(taskToolId);
     if (deferred) {
@@ -690,7 +743,7 @@ export class SubagentManager {
   }
 
   #updateAsyncDomState(subagent: SubagentInfo): void {
-    this.cards.render(subagent);
+    this.#render(subagent);
   }
 
   /** The controller supplies placement; this owner resolves provider lifecycle and card state. */
@@ -742,7 +795,9 @@ export class SubagentManager {
     if (adapter.isSpawnTool(toolCall.name) || toolCall.subagent?.lifecycleSource === 'session') {
       Object.assign(toolCall, resolved);
       const info = adapter.buildSubagentInfo(toolCall, toolCalls);
-      const agentId = adapter.extractSpawnResult(content, toolCall).agentId ?? info.agentId;
+      // A provider's session record names the agent natively; a spawn result may only name it by label.
+      const agentId = this.sessionSubagentUpdates.get(toolCall.id)?.agentId
+        ?? adapter.extractSpawnResult(content, toolCall).agentId ?? info.agentId;
       toolCall.subagent = { ...info, ...(agentId ? { agentId } : {}) };
       this.#renderLifecycleState(toolCall.subagent);
       this.#applyLifecycleProgress(toolCall, toolCalls, adapter);
@@ -794,9 +849,23 @@ export class SubagentManager {
 
   #renderLifecycleState(info: SubagentInfo, parentEl?: HTMLElement | null, previousEl?: HTMLElement): void {
     this.lifecycleSubagents.set(info.id, info);
-    this.cards.render(info, parentEl, previousEl);
+    this.#render(info, parentEl, previousEl);
     const progress = this.progress.get(info.id);
-    if (progress && info.status === 'running') this.cards.progress(progress);
+    if (progress && info.status === 'running') this.#progress(progress);
   }
 
+}
+
+export type SubagentRecordChange = 'list' | 'activity';
+
+/** Words an ended background task's outcome when its provider reported no result. */
+const COMPLETION_FALLBACK_KEYS = {
+  completed: 'chat.subagentUI.taskCompleted',
+  cancelled: 'chat.subagentUI.taskStopped',
+  error: 'chat.subagentUI.taskFailed',
+} as const;
+
+/** What a task-list row or its tracking can read: the record's state and the call's input, which states its facts. */
+function listedFacts(info: SubagentInfo, toolCall: ToolCallInfo | undefined): string {
+  return JSON.stringify([info.status, info.asyncStatus, info.agentId, info.description, info.result !== undefined, info.startedAt, toolCall?.input]);
 }

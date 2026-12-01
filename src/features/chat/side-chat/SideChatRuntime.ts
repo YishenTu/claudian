@@ -118,6 +118,7 @@ export class SideChatRuntime {
       onStreamingStateChanged: () => this.#refreshStatus(),
     }, undefined, this.#turns);
     this.#subagents = new SubagentManager(() => undefined);
+    this.#subagents.readToolCallsFrom(() => this.state.messages);
     this.#prompts = new SessionInteractions({
       getPromptParentEl: () => this.#presentation?.getPromptParentEl() ?? null,
       onBeforeShow: () => this.#stream.hideWaitingIndicators(),

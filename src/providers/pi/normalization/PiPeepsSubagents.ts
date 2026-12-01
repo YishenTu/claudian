@@ -90,7 +90,7 @@ export class PiPeepsSubagents {
       // The latest admitted work, even when an earlier round's report already settled its card.
       const card = this.#work.get(id)?.cards.at(-1);
       tasks.push({
-        id, kind: 'agent',
+        id, kind: 'agent', agentId: id,
         description: run.label ?? this.#labels.get(id) ?? DEFAULT_DESCRIPTION,
         ...(card ? { toolCallId: card } : {}),
         since: run.since,
@@ -182,7 +182,7 @@ export class PiPeepsSubagents {
       if (result.isError) return [];
       // A closed child no longer reports back, so its work would otherwise stay running.
       const target = getString(call.input.id);
-      return this.#finishRunning(card => target === 'all' || card.agentId === target, 'error', 'Closed');
+      return this.#finishRunning(card => target === 'all' || card.agentId === target, 'cancelled', 'Closed');
     }
     const card = this.#cards.get(id);
     if (!card || card.status !== 'running') return [];
@@ -234,12 +234,13 @@ export class PiPeepsSubagents {
     const work = this.#work.get(runId);
     if (work && !working) work.ended = true;
     if (run.status === 'idle' && run.activity === PEEPS_INTERRUPTED_ACTIVITY) {
-      return this.#finishRunning(card => !!work?.cards.includes(card.id), 'error', 'Interrupted');
+      return this.#finishRunning(card => !!work?.cards.includes(card.id), 'cancelled', 'Interrupted');
     }
     if (live || (run.status !== 'closed' && run.status !== 'failed')) return [];
+    // Closing stops the run; only a failure is an error.
     return this.#finishRunning(
       card => card.agentId === runId,
-      'error',
+      run.status === 'closed' ? 'cancelled' : 'error',
       getString(run.error) ?? (run.status === 'closed' ? 'Closed' : 'Failed'),
     );
   }
@@ -253,7 +254,7 @@ export class PiPeepsSubagents {
 
   #finishRunning(
     matches: (card: SubagentInfo) => boolean,
-    status: 'completed' | 'error',
+    status: 'completed' | 'error' | 'cancelled',
     result: string,
     completedAt?: number,
   ): SubagentInfo[] {
@@ -290,6 +291,12 @@ function launchedRunId(toolCall: ToolCallInfo, raw = toolCall.result): string | 
 export const piPeepsSubagentAdapter: ProviderSubagentLifecycleAdapter = {
   protocol: 'lifecycle',
   isSpawnTool: name => name === PEEPS_SPAWN || name === PEEPS_SEND,
+  // A spawn may pick its child's model as `{ provider, id }`.
+  describeSpawn: toolCall => {
+    const model = toolCall.input.model;
+    const id = model && typeof model === 'object' ? getString((model as Record<string, unknown>).id) : undefined;
+    return id ? [id] : [];
+  },
   // Status tools stay ordinary tool cards; their effects reach cards through session updates.
   isWaitTool: () => false,
   isCloseTool: () => false,

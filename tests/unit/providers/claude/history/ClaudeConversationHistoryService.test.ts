@@ -487,6 +487,34 @@ describe('ClaudeConversationHistoryService', () => {
       loadSpy.mockRestore();
     });
 
+    it('keeps a stopped background agent cancelled when its transcript never saw the stop', async () => {
+      const service = new ClaudeConversationHistoryService();
+      const stopped = {
+        id: 'task-1', description: 'Index', mode: 'async' as const, status: 'cancelled' as const,
+        asyncStatus: 'cancelled' as const, agentId: 'agent-1', isExpanded: false, toolCalls: [], result: 'Background task stopped.',
+      };
+      const conversation = createConversation({ providerState: { providerSessionId: 'session-1', subagentData: { 'task-1': stopped } } });
+      const locationSpy = vi.spyOn(historyStore, 'locateSDKSessions')
+        .mockResolvedValue(new Map([['session-1', { availability: 'available', sessionPath: '/vault/session-1.jsonl' }]]));
+      // The transcript holds the launch only, so its own record still says running.
+      const loadSpy = vi.spyOn(historyStore, 'loadSDKSessionMessages').mockResolvedValue({
+        messages: [{ id: 'a', role: 'assistant', content: '', timestamp: 1, toolCalls: [{
+          id: 'task-1', name: 'Agent', input: { description: 'Index', run_in_background: true }, status: 'completed', result: 'Async agent launched',
+          subagent: { ...stopped, status: 'running', asyncStatus: 'running', result: undefined },
+        }] }],
+        skippedLines: 0,
+      });
+      const sidecarSpy = vi.spyOn(historyStore, 'loadSubagentToolCalls').mockResolvedValue([]);
+      try {
+        Object.assign(conversation, await service.hydrateConversationHistory(conversation, '/vault'));
+        expect(conversation.messages[0].toolCalls?.[0].subagent).toMatchObject({ status: 'cancelled', asyncStatus: 'cancelled', result: 'Background task stopped.' });
+      } finally {
+        locationSpy.mockRestore();
+        loadSpy.mockRestore();
+        sidecarSpy.mockRestore();
+      }
+    });
+
     it('retries hydration after an all-missing result', async () => {
       const service = new ClaudeConversationHistoryService();
       const conversation = createConversation();

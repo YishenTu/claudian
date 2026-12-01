@@ -4005,16 +4005,16 @@ it('projects Claude Code live background tasks for presentation and stops one th
     expect(await announced(started('agent', 'tool-agent', true),
       level([agent, { task_id: 'watch', task_type: 'monitor', description: 'Watch', ambient: true }]))).toBe(1);
     expect(session.getBackgroundTasks()).toEqual([
-      expect.objectContaining({ id: 'agent', kind: 'agent', agentType: 'Explore', description: 'Survey the tests', toolCallId: 'tool-agent' }),
+      expect.objectContaining({ id: 'agent', kind: 'agent', agentId: 'agent', agentType: 'Explore', description: 'Survey the tests', toolCallId: 'tool-agent' }),
     ]);
     const agentSince = session.getBackgroundTasks()[0]!.since;
 
-    // ... or after it, which changes the projection again.
+    // Only an agent row carries its card, so a shell's launching call changes nothing.
     expect(await announced(level([agent, shell]))).toBe(1);
-    expect(await announced(started('shell', 'tool-shell', true))).toBe(1);
+    expect(await announced(started('shell', 'tool-shell', true))).toBe(0);
     expect(session.getBackgroundTasks()).toEqual([
       expect.objectContaining({ id: 'agent', since: agentSince }),
-      expect.objectContaining({ id: 'shell', kind: 'shell', parentId: 'agent', toolCallId: 'tool-shell' }),
+      { id: 'shell', kind: 'shell', description: 'npm run build', parentId: 'agent', since: expect.any(Number) },
     ]);
     // An unchanged level is not a change.
     expect(await announced(level([agent, shell]))).toBe(0);
@@ -4024,7 +4024,7 @@ it('projects Claude Code live background tasks for presentation and stops one th
       level([agent, { task_id: 'watch-log', task_type: 'monitor', description: 'Watch the log' }]))).toBe(2);
     expect(session.getBackgroundTasks()).toEqual([
       expect.objectContaining({ id: 'agent' }),
-      expect.objectContaining({ id: 'watch-log', kind: 'monitor', toolCallId: 'tool-watch' }),
+      { id: 'watch-log', kind: 'monitor', description: 'Watch the log', since: expect.any(Number) },
     ]);
 
     await session.stopBackgroundTask('agent');

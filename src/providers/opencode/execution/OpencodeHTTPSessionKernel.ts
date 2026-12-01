@@ -533,8 +533,6 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
           this.spawnChildren.set(key, metadata.sessionID);
           this.childLedger(metadata.sessionID).spawn(key, identity.toolCallId, opencodeTaskResultInterpreter.describeTask(tool.input).prompt);
         }
-        // A child's shell shows on the card the root session renders for that child.
-        if (typeof metadata.shellID === 'string') this.backgroundJobs.noteShellCard(metadata.shellID, child?.cardId ?? identity.toolCallId);
         if (tool && !this.previewStops.has(nativeSessionId) && tool.output !== null && typeof metadata.shellID === 'string') {
           tool.shell ??= new OpencodeShellOutput(this.requireClient(), metadata.shellID, content => {
             if (!this.disposed && this.tools.get(key) === tool) {
@@ -556,7 +554,6 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       case 'session.tool.success': case 'session.tool.failed': {
         const tool = this.tools.get(key);
         tool?.shell?.stop();
-        if (isRecord(data.metadata) && typeof data.metadata.shellID === 'string') this.backgroundJobs.noteShellCard(data.metadata.shellID, child?.cardId ?? identity.toolCallId);
         const content = Array.isArray(data.content) ? data.content.filter(isRecord).flatMap(item => typeof item.text === 'string' ? [item.text] : []).join('\n') : '';
         if (tool?.name === 'subagent') this.launchSpawn(tool, event.type === 'session.tool.failed', content, data.metadata, key);
         const result = normalizeOpencodeToolResult(tool?.name, content || (data.error ? errorText(data.error) : ''), { metadata: data.metadata });

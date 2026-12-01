@@ -59,15 +59,16 @@ function emitToolResult(parentToolUseId: string | null, fields: ToolResultFields
 }
 
 function transformTaskNotification(message: SDKTaskNotificationMessage): ClaudeAsyncSubagentCompletionEvent {
-  // The UI has no distinct "stopped" state: failed and stopped tasks both settle as errors.
-  const status = message.status === 'completed' ? 'completed' : 'error';
+  // A stop, including one after a worker restart, did not fail the task.
+  const status = message.status === 'completed' ? 'completed' : message.status === 'stopped' ? 'cancelled' : 'error';
   const summary = message.summary.trim();
   return {
     type: 'async_subagent_completion',
     providerSessionId: message.session_id,
     taskId: message.task_id,
     status,
-    result: summary || (status === 'completed' ? 'Background task completed.' : 'Background task failed.'),
+    // Without a summary, the chat words the outcome in the UI's language.
+    ...(summary ? { result: summary } : {}),
     ...(message.tool_use_id ? { toolUseId: message.tool_use_id } : {}),
   };
 }

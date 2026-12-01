@@ -12,9 +12,17 @@ export interface ProviderBackgroundTask {
   readonly description: string;
   /** Agent type of an agent task, such as `general-purpose`. */
   readonly agentType?: string;
-  /** Task that launched this one; absent when the main thread did. Not in the set: shown top level. */
+  /**
+   * Task that launched this one; absent when the main thread did. Kept after that task stops
+   * running and leaves the set, so the task stays hidden under it rather than shown top level.
+   */
   readonly parentId?: string;
-  /** Id of the transcript tool card that launched the task, once the provider can name it. */
+  /**
+   * Native identity of an agent task: the value the transcript stores as `SubagentInfo.agentId`
+   * for the agent's spawn and continuation calls. Absent when the provider cannot name it yet.
+   */
+  readonly agentId?: string;
+  /** Id of the transcript tool card that launched an agent task, once the provider can name it. */
   readonly toolCallId?: string;
   /** Epoch milliseconds when the task started, or when the session first saw it running. */
   readonly since: number;

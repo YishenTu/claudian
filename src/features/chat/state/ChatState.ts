@@ -91,6 +91,7 @@ export class ChatState {
   set messages(value: ChatMessage[]) {
     this.state.messages = value;
     this.#resetActivity();
+    this._callbacks.onMessagesReplaced?.();
   }
 
   get lastMessage(): ChatMessage | null {
@@ -107,6 +108,7 @@ export class ChatState {
   clearMessages(): void {
     this.state.messages = [];
     this.#resetActivity();
+    this._callbacks.onMessagesReplaced?.();
   }
 
   truncateAt(messageId: string): number {
@@ -115,6 +117,7 @@ export class ChatState {
     const removed = this.state.messages.length - idx;
     this.state.messages = this.state.messages.slice(0, idx);
     this.#resetActivity();
+    this._callbacks.onMessagesReplaced?.();
     return removed;
   }
 

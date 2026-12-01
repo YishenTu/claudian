@@ -205,14 +205,13 @@ it('coalesces Codex child progress saves between immediate lifecycle saves and k
     // The spawn card is already running, so attaching the child and streaming its output is progress.
     startChild(view);
     await view.settle();
-    fireEvent.click(within(view.messagesEl).getByRole('button', { name: /Subagent.*helper/ }));
-    fireEvent.click(within(view.messagesEl).getByRole('button', { name: /Bash/ }));
     const lines = Array.from({ length: 20 }, (_, index) => `line ${index}\n`);
     streamOutput(view, lines);
     await view.settle();
-    // Live rendering sees every chunk while persistence waits for the progress window.
+    // The live record sees every chunk while persistence waits for the progress window; the task
+    // panel shows it, and the transcript keeps one ordinary card for the spawn.
     expect(view.childTool()?.result).toBe(lines.join(''));
-    expect(view.messagesEl.textContent).toContain('line 19');
+    expect(view.messagesEl.querySelectorAll('.claudian-agent-tool-call')).toHaveLength(1);
     expect(view.saves).toHaveLength(0);
     expect(view.workChanges).toEqual([true]);
 

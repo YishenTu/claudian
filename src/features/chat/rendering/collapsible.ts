@@ -121,19 +121,3 @@ export function setupDisclosureButton(
     button.setAttribute('aria-expanded', String(!body.hidden));
   });
 }
-
-/** Opens every folded section between `el` and `boundaryEl`, through their own toggles. */
-export function expandEnclosingDisclosures(el: HTMLElement, boundaryEl: HTMLElement): void {
-  for (let parent = el.parentElement; parent && parent !== boundaryEl; parent = parent.parentElement) {
-    if (parent.hidden && parent.id) {
-      // A disclosure button names its body through aria-controls.
-      const id = parent.id;
-      Array.from(boundaryEl.querySelectorAll<HTMLButtonElement>('button[aria-controls]'))
-        .find(button => button.getAttribute('aria-controls') === id)?.click();
-    } else if (parent.hasClass('claudian-hidden')) {
-      // A collapsible's header sits right before its content.
-      const header = parent.previousElementSibling;
-      if (header instanceof HTMLElement && header.getAttribute('aria-expanded') === 'false') header.click();
-    }
-  }
-}

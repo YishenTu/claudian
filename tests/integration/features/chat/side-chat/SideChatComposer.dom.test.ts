@@ -5,6 +5,7 @@ import { axe } from '@test/helpers/accessibility';
 import {
   createHarness,
   releaseSideChatHarnesses,
+  type SideChatDOMHarness,
   startSideChat,
 } from '@test/helpers/features/chat/SideChatDOMHarness';
 import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
@@ -242,10 +243,10 @@ it('updates the collapsed chip as queued prompts begin and finish', async () => 
 
 it('places the collapsed active chip before navigation in single pane and restores it in dual pane', async () => {
   const harness = await createHarness();
-  let activeController = harness.controller;
+  let active = harness;
   let isWide = false;
   const { placement, footer, navHost } = mountChipPlacement({
-    getActiveTab: () => chipTabFor(activeController),
+    getActiveTab: () => chipTabFor(active),
     isWide: () => isWide,
     getTabCount: () => 1,
   });
@@ -262,11 +263,11 @@ it('places the collapsed active chip before navigation in single pane and restor
   const chip = screen.getByRole('button', { name: 'Side chat' });
   expect(host.contains(chip)).toBe(true);
   expect(chip.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  activeController = (await createHarness()).controller;
+  active = await createHarness();
   placement.updateChip();
   expect(host.childElementCount).toBe(0);
   expect(harness.composerEl.contains(chip)).toBe(true);
-  activeController = harness.controller;
+  active = harness;
   placement.updateChip();
   expect(host.contains(chip)).toBe(true);
   chip.focus();
@@ -289,7 +290,7 @@ it('uses the navigation row for a single-tab chip and moves it above navigation 
   const harness = await createHarness();
   let tabCount = 1;
   const { placement, footer, navHost } = mountChipPlacement({
-    getActiveTab: () => chipTabFor(harness.controller),
+    getActiveTab: () => chipTabFor(harness),
     isWide: () => false,
     getTabCount: () => tabCount,
   });
@@ -326,9 +327,9 @@ it('uses the navigation row for a single-tab chip and moves it above navigation 
 
 it('applies full height to the view only for the active tab expanded in the footer', async () => {
   const harness = await createHarness();
-  let activeController = harness.controller;
+  let active = harness;
   const { placement, chatPanelEl } = mountChipPlacement({
-    getActiveTab: () => chipTabFor(activeController),
+    getActiveTab: () => chipTabFor(active),
     isWide: () => false,
     getTabCount: () => 2,
   });
@@ -343,10 +344,10 @@ it('applies full height to the view only for the active tab expanded in the foot
   fireEvent.click(screen.getByRole('button', { name: 'Full height' }));
   expect(isFullHeight()).toBe(true);
 
-  activeController = (await createHarness()).controller;
+  active = await createHarness();
   placement.updateChip();
   expect(isFullHeight()).toBe(false);
-  activeController = harness.controller;
+  active = harness;
   placement.updateChip();
   expect(isFullHeight()).toBe(true);
 
@@ -379,19 +380,17 @@ function mountChipPlacement(context: {
 
 const chipTabs = new WeakMap<object, { placement: ReturnType<typeof createTabPlacementPort> }>();
 
-/** A stable tab per side chat controller whose placement routes the chip like an assembled tab. */
-function chipTabFor(controller: {
-  setCollapsedHost(host: HTMLElement | null): void;
-  setFullHeightHost(host: HTMLElement | null): void;
-}) {
-  let tab = chipTabs.get(controller);
+/** A stable tab per side chat harness whose placement routes the chip and full height like an assembled tab. */
+function chipTabFor(harness: Pick<SideChatDOMHarness, 'controller' | 'fullHeight'>) {
+  let tab = chipTabs.get(harness);
   if (!tab) {
     tab = { placement: createTabPlacementPort({} as never, {
-      setChipHost: host => controller.setCollapsedHost(host),
+      setChipHost: host => harness.controller.setCollapsedHost(host),
       setBackgroundTasksPanelHost: () => undefined,
-      setSideChatFullHeightHost: host => controller.setFullHeightHost(host),
+      setBackgroundTasksPresented: () => undefined,
+      setFullHeightHost: host => harness.fullHeight.setHost(host),
     }) };
-    chipTabs.set(controller, tab);
+    chipTabs.set(harness, tab);
   }
   return tab;
 }

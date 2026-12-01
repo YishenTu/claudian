@@ -455,3 +455,13 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* Zen has no background tasks panel, so an agent card has nowhere to open. */
+.claudian-zen-history .claudian-agent-tool-call > .claudian-tool-header {
+  padding-inline-end: 0;
+}
+
+.claudian-zen-history .claudian-agent-tool-call > button.claudian-agent-tool-open,
+.claudian-zen-history .claudian-agent-tool-call > button.claudian-agent-tool-open:is(:hover, :focus, :focus-visible, :active) {
+  display: none;
+}

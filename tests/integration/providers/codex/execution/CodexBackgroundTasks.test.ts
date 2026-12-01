@@ -89,7 +89,7 @@ it('keeps the session from idle release while a shell it started still runs afte
   expect(session.blocksIdleRelease?.()).toBe(false);
 });
 
-it('lists a command only once the turn waiting on it ends, and names the card that launched it', async () => {
+it('lists a command only once the turn waiting on it ends', async () => {
   const session = createSession();
   const output = collect(session.execute(request).events);
   await mockNative.waitForRequest('turn/start');
@@ -103,11 +103,11 @@ it('lists a command only once the turn waiting on it ends, and names the card th
   await output;
   await tasksSettle(session, () => session.getBackgroundTasks?.().length === 1);
   expect(session.getBackgroundTasks?.()).toEqual([{
-    id: 'terminal:thread-1:7', kind: 'shell', description: 'npm run build', toolCallId: 'exec-build', since: 5_000,
+    id: 'terminal:thread-1:7', kind: 'shell', description: 'npm run build', since: 5_000,
   }]);
 });
 
-it('lists running agents, and an idle agent\'s shell on its own with the card the agent showed it in', async () => {
+it('lists running agents, and keeps an idle agent\'s shell under that agent', async () => {
   const session = createSession();
   const output = collect(session.execute(request).events);
   await mockNative.waitForRequest('turn/start');
@@ -123,15 +123,15 @@ it('lists running agents, and an idle agent\'s shell on its own with the card th
   await tasksSettle(session, () => session.getBackgroundTasks?.().length === 1);
   // The child's own turn still waits on its shell; only the agent is background work.
   expect(session.getBackgroundTasks?.()).toEqual([
-    expect.objectContaining({ id: 'agent:child', kind: 'agent', description: '/root/explore', toolCallId: 'call-spawn' }),
+    expect.objectContaining({ id: 'agent:child', kind: 'agent', agentId: 'child', description: '/root/explore', toolCallId: 'call-spawn' }),
   ]);
 
-  // The agent ends its turn and leaves the shell running: the shell stays, with no live parent.
+  // The agent ends its turn and leaves the shell running: the shell stays keyed to its finished agent, hidden under it.
   process.notify('turn/completed', { threadId: 'child', turn: { id: 'child-turn', status: 'completed', items: [] } });
   process.notify('thread/status/changed', { threadId: 'child', status: { type: 'idle' } });
   await tasksSettle(session, () => session.getBackgroundTasks?.()[0]?.kind === 'shell');
   expect(session.getBackgroundTasks?.()).toEqual([
-    expect.objectContaining({ id: 'terminal:child:9', kind: 'shell', description: 'npm test', toolCallId: 'exec-child' }),
+    expect.objectContaining({ id: 'terminal:child:9', kind: 'shell', description: 'npm test', parentId: 'agent:child' }),
   ]);
 });
 

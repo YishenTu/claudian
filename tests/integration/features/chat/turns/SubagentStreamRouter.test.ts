@@ -87,6 +87,19 @@ describe('SubagentStreamRouter', () => {
       expect(taskTool.subagent?.result).toBe('done');
     });
 
+    it('settles the call of an async subagent a stop ended, rather than leaving it running', () => {
+      harness.state.messages = [{
+        id: 'a1', role: 'assistant', content: '', timestamp: Date.now(),
+        toolCalls: [{ id: 'task-1', name: TOOL_SUBAGENT, input: { description: 'test' }, status: 'running' }],
+      }];
+      harness.router.onAsyncSubagentStateChange({
+        id: 'task-1', description: 'test', status: 'cancelled', asyncStatus: 'cancelled', isExpanded: false, toolCalls: [], result: 'Stopped',
+      });
+      const taskTool = harness.state.messages[0].toolCalls![0];
+      expect(taskTool.status).toBe('error');
+      expect(taskTool.subagent?.status).toBe('cancelled');
+    });
+
     it('should not crash when subagent not found in messages', () => {
       const subagent: SubagentInfo = { id: 'unknown', description: 'test', status: 'completed', isExpanded: false, toolCalls: [] };
       harness.state.messages = [{
@@ -162,6 +175,23 @@ describe('SubagentStreamRouter', () => {
       });
       expect(harness.subagentManager.refreshAsyncSubagent).toHaveBeenCalledWith(completedSubagent);
       expect(harness.indicator.show).toHaveBeenCalled();
+    });
+
+    it('recovers the tools a stopped async subagent ran', async () => {
+      const stopped: SubagentInfo = {
+        agentId: 'agent-1', asyncStatus: 'cancelled', id: 'task-1', description: 'Background task',
+        mode: 'async', status: 'cancelled', isExpanded: false, toolCalls: [],
+      };
+      harness.subagentManager.handleAsyncSubagentCompletion.mockReturnValueOnce(stopped);
+      harness.subagentManager.getByTaskId.mockReturnValue(stopped);
+      vi.mocked(harness.historyRecovery.loadSubagentToolCalls).mockResolvedValueOnce([
+        { id: 'nested-tool', input: { path: 'README.md' }, isExpanded: false, name: 'Read', status: 'completed' },
+      ]);
+      vi.mocked(harness.historyRecovery.loadSubagentFinalResult).mockResolvedValueOnce('Stopped early');
+      await harness.router.handleAsyncSubagentCompletion({
+        type: 'async_subagent_completion', providerSessionId: 'session-1', taskId: 'agent-1', toolUseId: 'task-1', status: 'cancelled',
+      });
+      expect(stopped.toolCalls.map(tool => tool.id)).toEqual(['nested-tool']);
     });
 
     it('bounds final-result retries and fences a replaced provider session', async () => {

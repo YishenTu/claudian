@@ -3,6 +3,7 @@ import type {
   ProviderSubagentAdapter,
   ProviderSubagentLifecycleAdapter,
 } from '@/core/providers/types';
+import { subagentToolStatus } from '@/core/tools/subagentToolStatus';
 import { resolveToolDiffData } from '@/core/tools/toolDiff';
 import { TOOL_SUBAGENT } from '@/core/tools/toolNames';
 import { extractToolResultContent } from '@/core/tools/toolResultContent';
@@ -15,7 +16,6 @@ import type {
 } from '@/core/types';
 import type { AsyncSubagentHistoryRecovery } from '@/features/chat/rendering/subagents/AsyncSubagentHistoryRecovery';
 import { resolveSubagentAdapter } from '@/features/chat/rendering/subagents/subagentAdapterResolution';
-import { renderSubagentHistory } from '@/features/chat/rendering/subagents/SubagentHistoryRenderer';
 import type { AsyncSubagentCompletion, SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
 import type { ChatState } from '@/features/chat/state/ChatState';
 import type { ThinkingIndicator } from '@/features/chat/turns/ThinkingIndicator';
@@ -326,22 +326,9 @@ export class SubagentStreamRouter {
     taskToolCall.status = isError ? 'error' : 'completed';
     taskToolCall.result = finalized?.result ?? extractToolResultContent(chunk.content, { fallbackIndent: 2 });
 
-    if (finalized) {
-      applySubagentToTaskToolCall(taskToolCall, finalized);
-      this.#renderManagedSubagentHistory(msg, finalized);
-    }
+    if (finalized) applySubagentToTaskToolCall(taskToolCall, finalized);
 
     this.deps.indicator.show();
-  }
-
-  /** Managed cards learn their native agent identity from the task result, then show earlier runs of it. */
-  #renderManagedSubagentHistory(msg: ChatMessage, info: SubagentInfo | undefined): void {
-    const content = this.#getMessageContentEl(msg);
-    if (!info?.agentId || !content) return;
-    const card = [...content.querySelectorAll<HTMLElement>('[data-subagent-id], [data-async-subagent-id]')]
-      .find(element => (element.dataset.subagentId ?? element.dataset.asyncSubagentId) === info.id);
-    const { messages } = this.deps.state;
-    if (card) renderSubagentHistory(card, info, messages.includes(msg) ? messages : [...messages, msg]);
   }
 
   async #handleAsyncTaskResult(chunk: ToolResultChunk, msg: ChatMessage): Promise<boolean> {
@@ -355,7 +342,6 @@ export class SubagentStreamRouter {
 
     subagentManager.handleTaskToolResult(chunk.id, chunk.content, chunk.isError, chunk.providerPayload);
     await this.deps.asyncSubagentHistoryRecovery?.recover(subagentManager.getByTaskId(chunk.id));
-    this.#renderManagedSubagentHistory(msg, subagentManager.getByTaskId(chunk.id));
     return true;
   }
 
@@ -438,8 +424,8 @@ export class SubagentStreamRouter {
     const { state, subagentManager, tools } = this.deps;
     const id = toolCall.id;
     const content = this.#getMessageContentEl(msg, inCurrentReply);
-    const restored = content ? [...content.querySelectorAll<HTMLElement>('[data-subagent-id]')]
-      .find(element => element.dataset.subagentId === id) : undefined;
+    const restored = content ? [...content.querySelectorAll<HTMLElement>('.claudian-agent-tool-call[data-tool-id]')]
+      .find(element => element.dataset.toolId === id) : undefined;
     const previous = restored ?? subagentManager.getLifecycleElement(id) ?? state.toolCallElements.get(id);
     const pending = state.pendingTools.get(id);
     const parent = previous?.parentElement ?? pending?.parentEl ?? content;
@@ -451,10 +437,6 @@ export class SubagentStreamRouter {
     tools.detach(id);
     for (const hiddenId of subagentManager.updateLifecycleSpawn(toolCall, msg.toolCalls ?? [], adapter, parent, previous)) {
       tools.remove(hiddenId);
-    }
-    const card = subagentManager.getLifecycleElement(id);
-    if (card && toolCall.subagent) {
-      renderSubagentHistory(card, toolCall.subagent, state.messages);
     }
   }
 
@@ -503,9 +485,7 @@ export class SubagentStreamRouter {
 
 function applySubagentToTaskToolCall(taskToolCall: ToolCallInfo, subagent: SubagentInfo): void {
   taskToolCall.subagent = subagent;
-  if (subagent.status === 'completed') taskToolCall.status = 'completed';
-  else if (subagent.status === 'error') taskToolCall.status = 'error';
-  else taskToolCall.status = 'running';
+  taskToolCall.status = subagentToolStatus(subagent.status);
   if (subagent.result !== undefined) {
     taskToolCall.result = subagent.result;
   }

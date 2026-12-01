@@ -6,7 +6,6 @@ import { DEFAULT_CHAT_PROVIDER_ID, type ProviderCapabilities, type ProviderSubag
 import type { ChatMessage, ImageAttachment, SubagentInfo, ToolCallInfo } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { renderCitationGroup } from '@/features/chat/rendering/CitationRenderer';
-import { expandEnclosingDisclosures } from '@/features/chat/rendering/collapsible';
 import { MarkdownContentRenderer, type RenderContentOptions } from '@/features/chat/rendering/markdown/MarkdownContentRenderer';
 import { getImagePreview } from '@/features/chat/rendering/markdown/previewableImages';
 import { type MessageActionCallbacks, MessageActions } from '@/features/chat/rendering/MessageActions';
@@ -23,10 +22,9 @@ import {
   renderStopHook,
 } from '@/features/chat/rendering/ResponseLayout';
 import { createSessionLink, registerSessionLinkHandler } from '@/features/chat/rendering/sessionLinks';
+import { renderAgentToolCard } from '@/features/chat/rendering/subagents/AgentToolCard';
 import { resolveStoredTaskSubagent } from '@/features/chat/rendering/subagents/storedTaskSubagent';
 import { resolveSubagentAdapter } from '@/features/chat/rendering/subagents/subagentAdapterResolution';
-import { renderSubagentHistory } from '@/features/chat/rendering/subagents/SubagentHistoryRenderer';
-import { renderStoredAsyncSubagent, renderStoredSubagent } from '@/features/chat/rendering/subagents/SubagentRenderer';
 import { renderStoredThinkingBlock } from '@/features/chat/rendering/ThinkingBlockRenderer';
 import { updateToolCallResult } from '@/features/chat/rendering/tools/ToolCallRenderer';
 import { isSilentWriteStdinTool, renderToolCard } from '@/features/chat/rendering/tools/toolCardDispatch';
@@ -88,6 +86,14 @@ function findWindowStart(messages: ChatMessage[], index: number): number {
  * response finalization each belong to their own collaborator; this class keeps
  * the message-id index and forwards removed DOM to those owners.
  */
+/** Transcript rendering lent to a surface outside the transcript. */
+export interface ContentSurface {
+  renderMarkdown(el: HTMLElement, markdown: string): void;
+  /** Releases renders at or inside `el` before it is emptied or removed. */
+  release(el: HTMLElement): void;
+  dispose(): void;
+}
+
 export class MessageRenderer {
   private readonly app: ChatFeatureHost['app'];
   private readonly plugin: ChatFeatureHost;
@@ -98,6 +104,7 @@ export class MessageRenderer {
   private removeSessionLinkHandler: () => void;
   readonly #openConversation: ((conversationId: string) => Promise<void>) | undefined;
   private readonly imagePreviewModal = new ImagePreviewModal();
+  readonly #component: Component;
   private readonly contentObserver?: MutationObserver;
   /** Whether this presentation follows its latest content; main and side chat share it. */
   readonly follow: TranscriptFollow;
@@ -126,6 +133,7 @@ export class MessageRenderer {
     openConversation?: (conversationId: string) => Promise<void>,
   ) {
     this.app = plugin.app;
+    this.#component = component;
     this.#openConversation = openConversation;
     this.plugin = plugin;
     this.messagesEl = messagesEl;
@@ -324,32 +332,6 @@ export class MessageRenderer {
     if (earlier) this.#revealFrom(all ? 0 : findWindowStart(earlier.messages, earlier.start - RENDER_WINDOW));
   }
 
-  /** Brings a tool or subagent card into view and flashes it once; false when this transcript has no card. */
-  revealToolCall(toolCallId: string): boolean {
-    let located = this.#findToolEl(toolCallId);
-    if (!located) {
-      // Renders the earlier messages that hold it.
-      const holder = this.#earlier?.messages.find(message => message.toolCalls?.some(tool => tool.id === toolCallId));
-      if (!holder) return false;
-      this.#revealThrough(holder.id);
-      located = this.#findToolEl(toolCallId);
-      if (!located) return false;
-    }
-    expandEnclosingDisclosures(located, this.messagesEl);
-    this.follow.revealElement(located);
-    located.removeClass('claudian-tool-located');
-    void located.offsetWidth;
-    located.addClass('claudian-tool-located');
-    located.addEventListener('animationend', () => located.removeClass('claudian-tool-located'), { once: true });
-    return true;
-  }
-
-  #findToolEl(toolCallId: string): HTMLElement | null {
-    // Subagent cards carry their launching call as a subagent id instead of a tool id.
-    return Array.from(this.messagesEl.querySelectorAll<HTMLElement>('[data-tool-id], [data-subagent-id], [data-async-subagent-id]'))
-      .find(element => (element.dataset.toolId ?? element.dataset.subagentId ?? element.dataset.asyncSubagentId) === toolCallId) ?? null;
-  }
-
   /** Lists the transcript's prompts without materializing the earlier message bodies. */
   getDirectoryEntries(): ConversationDirectoryEntry[] {
     const entries: ConversationDirectoryEntry[] = [];
@@ -490,11 +472,6 @@ export class MessageRenderer {
     const { msgEl, contentEl } = this.#createMessageEl(msg);
     if (msg.role === 'assistant') {
       this.#renderAssistantContent(msg, contentEl, live);
-      for (const card of contentEl.querySelectorAll<HTMLElement>('[data-subagent-id], [data-async-subagent-id]')) {
-        const id = card.dataset.subagentId ?? card.dataset.asyncSubagentId;
-        const info = msg.toolCalls?.find(tool => tool.id === id)?.subagent;
-        if (info) renderSubagentHistory(card, info, allMessages ?? [msg]);
-      }
       if (msg.isInterrupt || interrupted) {
         this.appendInterruptIndicator(contentEl);
       }
@@ -746,12 +723,7 @@ export class MessageRenderer {
       }
       if (live.options.reservePendingSubagent(contentEl, toolCall.id)) return;
     }
-    const subagentInfo = resolveStoredTaskSubagent(toolCall, modeHint);
-    if (subagentInfo.mode === 'async') {
-      renderStoredAsyncSubagent(contentEl, subagentInfo);
-      return;
-    }
-    renderStoredSubagent(contentEl, subagentInfo);
+    renderAgentToolCard(contentEl, resolveStoredTaskSubagent(toolCall, modeHint), 'stored', toolCall);
   }
 
   /**
@@ -774,15 +746,7 @@ export class MessageRenderer {
       return;
     }
 
-    const subagentInfo = subagentAdapter.buildSubagentInfo(
-      spawnToolCall,
-      msg.toolCalls ?? [],
-    );
-    if (subagentInfo.mode === 'async') {
-      renderStoredAsyncSubagent(contentEl, subagentInfo);
-      return;
-    }
-    renderStoredSubagent(contentEl, subagentInfo);
+    renderAgentToolCard(contentEl, subagentAdapter.buildSubagentInfo(spawnToolCall, msg.toolCalls ?? []), 'stored', spawnToolCall);
   }
 
   // ============================================
@@ -827,6 +791,34 @@ export class MessageRenderer {
     const preview = getImagePreview(event.target as HTMLElement);
     if (preview) this.#openImagePreview(preview);
   };
+
+  /**
+   * Lends transcript rendering to a surface outside the transcript, such as the task panel's agent
+   * view: Markdown renders owned by `rootEl`, and the image, file and session links in it open as the
+   * transcript's do. The surface's owner disposes it when the surface leaves.
+   */
+  createContentSurface(rootEl: HTMLElement): ContentSurface {
+    const markdown = new MarkdownContentRenderer(
+      this.app, this.#component, rootEl, () => this.plugin.settings.mediaFolder,
+      () => this.plugin.settings.pluginRenderedFenceLanguages,
+    );
+    rootEl.addEventListener('click', this.#onEmbeddedImageClick);
+    const removeFileLinks = registerFileLinkHandler(this.app, rootEl);
+    const removeSessionLinks = registerSessionLinkHandler(rootEl, id => { void this.#openSession(id); }, id => {
+      const summary = this.plugin.getConversationSummary(id);
+      return summary ? { title: summary.title || undefined, providerId: summary.providerId } : null;
+    });
+    return {
+      renderMarkdown: (el, text) => { void markdown.render(el, text); },
+      release: el => markdown.release(el),
+      dispose: () => {
+        markdown.dispose();
+        rootEl.removeEventListener('click', this.#onEmbeddedImageClick);
+        removeFileLinks();
+        removeSessionLinks();
+      },
+    };
+  }
 
   /** Renders markdown content with code block enhancements. */
   renderContent(

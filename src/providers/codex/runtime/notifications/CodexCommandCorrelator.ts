@@ -135,11 +135,6 @@ export class CodexCommandCorrelator {
     return this.#rawCommandByCanonicalId.get(item.id) ?? this.claimPendingRawCommand(item);
   }
 
-  /** The card a canonical command item is shown as once it is paired with its raw call. */
-  pairedCardId(itemId: string): string | undefined {
-    return this.#rawCommandByCanonicalId.get(itemId)?.visibleId;
-  }
-
   /** The row a raw call is shown as: its paired canonical item when the canonical started first. */
   visibleId(callId: string): string {
     for (const projection of this.#rawCommandByCanonicalId.values()) {

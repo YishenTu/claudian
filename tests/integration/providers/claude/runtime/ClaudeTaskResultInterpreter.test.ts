@@ -43,6 +43,9 @@ describe('ClaudeTaskResultInterpreter', () => {
       .toMatchObject({ status: 'running' });
     expect(interpreter.interpretResult('Unreliable error flag', true, { mode: 'async', agentId: 'agent-1' }, { rawOutput: { status: 'completed', task: { result: 'Native answer' } } }))
       .toEqual({ status: 'completed', result: 'Native answer' });
+    // A TaskOutput-era result that names a stop settles the agent as cancelled, as its notification does.
+    expect(interpreter.interpretResult('Stopped', true, { mode: 'async', agentId: 'agent-1' }, { rawOutput: { retrieval_status: 'stopped' } }).status)
+      .toBe('cancelled');
   });
 
   it('recovers a truncated native output file through the provider', () => {

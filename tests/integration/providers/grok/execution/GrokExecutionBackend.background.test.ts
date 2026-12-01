@@ -439,7 +439,7 @@ describe('background tasks', () => {
     return seen;
   }
 
-  it('lists the shells, monitors and subagents a turn left running, on their launching cards', async () => {
+  it('lists the shells, monitors and subagents a turn left running, subagents on their spawn cards', async () => {
     const native = new GrokNativeProcess();
     const session = await createSession(native);
     const changed = changes(session);
@@ -447,9 +447,9 @@ describe('background tasks', () => {
 
     expect(session.getBackgroundTasks?.()).toEqual(expect.arrayContaining([
       { description: 'Start background shell probe that sleeps then echoes probe-shell-done', id: shell, kind: 'shell',
-        since: Date.UTC(2026, 10, 29, 11, 22, 43, 641), toolCallId: launchCard(0) },
-      { description: 'probe monitor', id: monitor, kind: 'monitor', since: Date.UTC(2026, 10, 29, 11, 22, 43, 645), toolCallId: launchCard(1) },
-      { agentType: 'general-purpose', description: 'probe sleeper', id: 'session-child', kind: 'agent', since: expect.any(Number),
+        since: Date.UTC(2026, 10, 29, 11, 22, 43, 641) },
+      { description: 'probe monitor', id: monitor, kind: 'monitor', since: Date.UTC(2026, 10, 29, 11, 22, 43, 645) },
+      { agentType: 'general-purpose', description: 'probe sleeper', id: 'session-child', kind: 'agent', agentId: 'session-child', since: expect.any(Number),
         toolCallId: launchCard(2) },
     ]));
     expect(session.getBackgroundTasks?.()).toHaveLength(3);
@@ -480,7 +480,7 @@ describe('background tasks', () => {
 
   it.each([
     ['completes', 'completed', { result: 'ok', status: 'completed' }],
-    ['is stopped', 'cancelled', { result: 'Subagent was cancelled', status: 'error' }],
+    ['is stopped', 'cancelled', { result: 'Subagent was cancelled', status: 'cancelled' }],
   ] as const)('settles a subagent\'s card when it %s, as no later turn may', async (_label, status, settlement) => {
     const native = new GrokNativeProcess();
     const session = await createSession(native);

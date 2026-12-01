@@ -77,7 +77,9 @@ export class DeepSeekSubagents {
         child.output = new DeepSeekOutput(output => this.output(id, child, output), this.hostPath);
       } else if (event.type === 'turn/end') {
         const reason = isRecord(event.data.reason) ? event.data.reason.kind : undefined;
-        child.info = { ...child.info, status: reason === 'completed' ? 'completed' : 'error', completedAt: typeof event.time === 'number' ? event.time : undefined };
+        // An abort, whatever caused it, or an interrupt stopped the child; it did not fail.
+        const status = reason === 'completed' ? 'completed' : reason === 'aborted' || reason === 'interrupted' ? 'cancelled' : 'error';
+        child.info = { ...child.info, status, completedAt: typeof event.time === 'number' ? event.time : undefined };
       } else if (event.type !== 'assistant/attempt') child.output?.record(event);
       this.parent(event);
     }

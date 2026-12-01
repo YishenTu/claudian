@@ -48,12 +48,15 @@ describe('Zen mode styles', () => {
   const css = [
     'src/style/base/container.css',
     'src/style/components/input.css',
+    'src/style/components/toolcalls.css',
     'src/style/components/composer-editor.css',
     'src/style/components/context-tray.css',
     'src/style/components/context-footer.css',
     'src/style/components/composer-info-row.css',
     'src/style/toolbar/model-selector.css',
     'src/style/toolbar/thinking-selector.css',
+    // Before side chat here: its plain chip-slot display would otherwise beat side chat's `:empty` rule.
+    'src/style/components/background-tasks.css',
     'src/style/components/side-chat.css',
     'src/style/components/zen-mode.css',
     'src/style/base/visibility.css',
@@ -314,6 +317,17 @@ describe('Zen mode styles', () => {
     expect(placeholder.display).toBe('inline-block');
     expect({ whiteSpace: placeholder.whiteSpace, textOverflow: placeholder.textOverflow })
       .toEqual({ whiteSpace: 'nowrap', textOverflow: 'ellipsis' });
+  });
+
+  it('drops the agent card\'s open-in-panel button, since zen has no background tasks panel', () => {
+    const messages = renderPanel().querySelector<HTMLElement>('.claudian-messages')!;
+    messages.innerHTML = `
+      <div class="claudian-tool-call claudian-agent-tool-call">
+        <div class="claudian-tool-header"></div>
+        <button type="button" class="claudian-agent-tool-open" aria-label="Open in the task panel"></button>
+      </div>`;
+    expect(window.getComputedStyle(messages.querySelector('.claudian-agent-tool-open')!).display).toBe('none');
+    expect(window.getComputedStyle(messages.querySelector('.claudian-tool-header')!).paddingInlineEnd).toBe('0');
   });
 
   it('hides the side chip slot when it becomes empty', () => {

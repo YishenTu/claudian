@@ -2150,7 +2150,7 @@ describe('background tasks', () => {
   it.each([
     ['direct', { callId: 'bg', rootCallId: 'bg' }],
     ['code-mode', { callId: 'bg:ptc:1', rootCallId: 'bg' }],
-  ] as const)('lists a %s background job on its launching card once that call returns, and stops it', async (_label, toolCall) => {
+  ] as const)('lists a %s background job once its launching call returns, and stops it', async (_label, toolCall) => {
     const jobs = serveJobs();
     const ordinaryCall = peer.onCall;
     peer.onCall = (method, args) => {
@@ -2173,7 +2173,7 @@ describe('background tasks', () => {
     event('tool/result', { message: { toolCallId: 'bg', content: [{ type: 'text', text: 'started' }] } });
     answer('job started'); await done;
     await until(() => (session.getBackgroundTasks?.().length ?? 0) > 0);
-    expect(session.getBackgroundTasks?.()).toEqual([{ id: 'bash-1', kind: 'shell', description: 'sleep 6; echo bg-done', toolCallId: 'bg', since: time }]);
+    expect(session.getBackgroundTasks?.()).toEqual([{ id: 'bash-1', kind: 'shell', description: 'sleep 6; echo bg-done', since: time }]);
     expect(sessionEvents.some(e => e.type === 'background_tasks_changed')).toBe(true);
     await session.stopBackgroundTask?.('bash-1');
     expect(peer.calls.filter(c => c.method === 'job/kill')).toEqual([{ method: 'job/kill', args: { request: { sessionId: 'root', jobId: 'bash-1' } } }]);
@@ -2212,7 +2212,7 @@ describe('background tasks', () => {
     await until(() => !!childFollow);
     childFollow!({ type: 'snapshot', cursor: 0, records: [{ type: 'event', event: { type: 'turn/start', seq: 0, time, data: { turn: 0 } } }] });
     await until(() => (session.getBackgroundTasks?.().length ?? 0) > 0);
-    expect(session.getBackgroundTasks?.()).toEqual([expect.objectContaining({ id: 'child', kind: 'agent', description: 'child task', toolCallId: 'spawn' })]);
+    expect(session.getBackgroundTasks?.()).toEqual([expect.objectContaining({ id: 'child', kind: 'agent', agentId: 'child', description: 'child task', toolCallId: 'spawn' })]);
     // A continuable child's timer counts its current round, which native can report after the row appears.
     peer.send('session/control', { type: 'projection', sessionId: 'child', changes: [{ key: 'subagentTiming', val: { settledMs: 0, active: { since: time + 60_000, through: time + 60_000 } } }] });
     await until(() => session.getBackgroundTasks?.()[0]?.since === time + 60_000);

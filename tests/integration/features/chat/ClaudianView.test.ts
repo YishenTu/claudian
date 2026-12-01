@@ -995,22 +995,25 @@ describe('ClaudianView composer and scoped keys', () => {
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 
-  it('gives Escape in a focused task list to the panel, through the host keymap, before it can cancel the turn', async () => {
+  it('gives Escape to an open agent view as Back, through the host keymap, before it can cancel the turn', async () => {
     const { view, manager } = await openView();
     const tab = manager.getActiveTab()!;
     const release = holdResponse(tab.session.runtime.turns);
-    vi.spyOn(tab.session.runtime, 'backgroundTasks', 'get').mockReturnValue([{
-      key: 'provider:shell', origin: { kind: 'provider', taskId: 'shell' }, kind: 'shell',
-      description: 'npm run dev', since: 0, toolCallId: null, children: [],
-    }]);
+    tab.state.messages = [...tab.state.messages, {
+      id: 'a-agent', role: 'assistant', content: '', timestamp: 0,
+      toolCalls: [{ id: 'tool-agent', name: 'Agent', input: { description: 'Survey the tests', prompt: 'Look' }, status: 'completed', result: 'Done' }],
+    }];
     const control = tab.controllers.backgroundTasks;
-    control.refresh();
-    fireEvent.click(document.querySelector<HTMLElement>('.claudian-background-tasks-pill')!);
-    const stop = document.querySelector<HTMLElement>('.claudian-background-tasks-panel [data-task-action]')!;
-    stop.focus();
+    control.openAgent('tool-agent');
+    const detail = (): HTMLElement | null => document.querySelector('.claudian-agent-detail');
+    expect(document.activeElement).toBe(detail());
     view.app.keymap.pushScope(view.scope!);
     try {
-      fireEvent.keyDown(stop, { key: 'Escape' });
+      fireEvent.keyDown(detail()!, { key: 'Escape' });
+      expect(detail()).toBeNull();
+      expect(tab.session.turns.cancelRequested).toBe(false);
+      // From the list, Escape puts the panel away; only then does it reach the turn.
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
       expect(document.querySelector('.claudian-background-tasks-panel:not([hidden])')).toBeNull();
       expect(tab.session.turns.cancelRequested).toBe(false);
     } finally {

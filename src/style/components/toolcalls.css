@@ -387,12 +387,49 @@
   color: var(--text-normal);
 }
 
-/* A card located from the background tasks panel flashes once so the eye lands on it. */
-.claudian-tool-located {
-  animation: claudian-tool-located 1.6s ease-out;
+/* An agent call's card: its action sits at the end of the header row, beside the status. */
+.claudian-agent-tool-call {
+  position: relative;
 }
 
-@keyframes claudian-tool-located {
-  0%, 30% { box-shadow: 0 0 0 2px rgb(var(--claudian-brand-rgb), 0.55); }
-  100% { box-shadow: 0 0 0 2px rgb(var(--claudian-brand-rgb), 0); }
+.claudian-agent-tool-call > .claudian-tool-header {
+  padding-inline-end: 28px;
+}
+
+.claudian-agent-tool-call > button.claudian-agent-tool-open,
+.claudian-agent-tool-call > button.claudian-agent-tool-open:is(:hover, :focus, :focus-visible, :active) {
+  position: absolute;
+  top: 4px;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.claudian-agent-tool-call > button.claudian-agent-tool-open:hover {
+  color: var(--text-normal);
+}
+
+.claudian-agent-tool-call > button.claudian-agent-tool-open:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: -2px;
+}
+
+.claudian-agent-tool-call > button.claudian-agent-tool-open svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* A side chat has no task panel of its own; this must outrank the button's own display above. */
+.claudian-side-chat .claudian-agent-tool-call > button.claudian-agent-tool-open {
+  display: none;
 }

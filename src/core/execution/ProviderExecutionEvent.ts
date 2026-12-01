@@ -319,7 +319,7 @@ export type ProviderAsyncSubagentCompletedEvent = ProviderEventBase<
     readonly subagentId: string;
     /** The spawning tool call this completion ends, when several spawns can share one subagent. */
     readonly toolCallId?: string;
-    readonly status: 'completed' | 'error';
+    readonly status: 'completed' | 'error' | 'cancelled';
     readonly result?: string;
     readonly providerSessionId?: string;
     readonly snapshotRevision?: number;

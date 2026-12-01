@@ -74,12 +74,15 @@
     "backgroundTasks": {
       "title": "Tarefas em segundo plano",
       "running": "{count} em execução",
+      "agents": "Agentes ({count})",
+      "clearFinished": "Limpar concluídos",
       "collapse": "Recolher",
-      "locate": "Mostrar a chamada de ferramenta de {description}",
+      "open": "Abrir {description}",
+      "backToList": "Voltar às tarefas",
+      "backTo": "Voltar para {description}",
       "stop": "Parar {description}",
       "stopping": "Parando {description}",
-      "stopFailed": "Não foi possível parar {description}.",
-      "notInView": "A chamada de ferramenta desta tarefa não está nesta conversa."
+      "stopFailed": "Não foi possível parar {description}."
     },
     "sideChat": {
       "title": "Conversa lateral",
@@ -287,16 +290,13 @@
       "agentCountPlural": "{count} Agents"
     },
     "subagentUI": {
-      "prompt": "Instrução",
-      "result": "Resultado",
-      "taskLabel": "Tarefa do Subagent: {description} - {status}",
-      "backgroundTaskLabel": "Tarefa em segundo plano: {description} - {status}",
-      "statusLabel": "Status: {status}",
-      "initializing": "Inicializando",
+      "taskCompleted": "Tarefa em segundo plano concluída.",
+      "taskStopped": "Tarefa em segundo plano interrompida.",
+      "taskFailed": "A tarefa em segundo plano falhou.",
       "error": "Erro",
+      "cancelled": "Cancelado",
       "orphaned": "Incompleto",
       "completed": "Concluído",
-      "runningInBackground": "Em execução em segundo plano",
       "running": "Em execução",
       "orphanedResult": "A conversa terminou antes da conclusão da tarefa",
       "lastTool": "Última ferramenta: {name}",
@@ -304,8 +304,7 @@
       "toolUses": "{count} usos de ferramentas",
       "tokens": "{value} tokens",
       "compactTokens": "{value}k tokens",
-      "previousRuns": "Execuções anteriores ({count})",
-      "runLabel": "Execução {number} · {status}"
+      "openInPanel": "Abrir {description} no painel de tarefas"
     },
     "citations": {
       "memoryUsed": "Memória utilizada",

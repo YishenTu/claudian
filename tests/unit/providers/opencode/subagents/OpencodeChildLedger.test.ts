@@ -111,7 +111,7 @@ describe('OpencodeChildLedger', () => {
     ledger.record({ kind: 'prompt', id: 'p1', text: 'A' });
     ledger.spawn('b', 'b', 'B');
     ledger.launch('b', 'background');
-    expect(ledger.report({ state: 'cancelled', body: 'Subagent cancelled' })).toEqual([{ toolCallId: 'a', settlement: { status: 'error', result: 'Subagent cancelled' } }]);
+    expect(ledger.report({ state: 'cancelled', body: 'Subagent cancelled' })).toEqual([{ toolCallId: 'a', settlement: { status: 'cancelled', result: 'Subagent cancelled' } }]);
     expect(ledger.state('b')).toEqual({ phase: 'background', interim: false });
     ledger.record({ kind: 'prompt', id: 'p2', text: 'B' });
     ledger.record({ kind: 'text', messageId: 'm1', text: 'B answer' });

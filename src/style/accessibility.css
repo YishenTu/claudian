@@ -4,7 +4,6 @@
 .claudian-tool-header:focus-visible,
 .claudian-thinking-header:focus-visible,
 .claudian-citations-header:focus-visible,
-.claudian-subagent-header:focus-visible,
 .claudian-input-nav-btn:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;

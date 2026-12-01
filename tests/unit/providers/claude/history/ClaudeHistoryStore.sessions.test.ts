@@ -1908,10 +1908,10 @@ describe('sdkSession', () => {
       expect(resolveToolUseResultStatus({ status: 'unknown' }, 'orphaned')).toBe('orphaned');
     });
 
-    it('maps task notification failure statuses to error', () => {
+    it('maps a failed task to error and a stopped or killed one to cancelled', () => {
       expect(resolveToolUseResultStatus({ status: 'failed' }, 'completed')).toBe('error');
-      expect(resolveToolUseResultStatus({ status: 'stopped' }, 'completed')).toBe('error');
-      expect(resolveToolUseResultStatus({ status: 'killed' }, 'completed')).toBe('error');
+      expect(resolveToolUseResultStatus({ status: 'stopped' }, 'completed')).toBe('cancelled');
+      expect(resolveToolUseResultStatus({ status: 'killed' }, 'completed')).toBe('cancelled');
     });
   });
 
