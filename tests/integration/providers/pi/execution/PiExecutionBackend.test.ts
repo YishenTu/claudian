@@ -391,7 +391,7 @@ it('lists a working Peeps child on its card and stops it with Peeps\'s interrupt
   });
   try {
     const native = await spawnWorkingPeep(harness);
-    expect(harness.session.getBackgroundTasks?.()).toEqual([{ id: 'run-1', kind: 'agent', description: 'probe', toolCallId: 'spawn-1', since: expect.any(Number) }]);
+    expect(harness.session.getBackgroundTasks?.()).toEqual([{ id: 'run-1', kind: 'agent', agentId: 'run-1', description: 'probe', toolCallId: 'spawn-1', since: expect.any(Number) }]);
     expect(changes).toBeGreaterThan(0);
     // Pi 0.71 + Peeps: the extension command is handled even while the parent streams, and reports nothing back.
     harness.responses.set('prompt', { disposition: 'handled' });
@@ -400,7 +400,7 @@ it('lists a working Peeps child on its card and stops it with Peeps\'s interrupt
     // interrupt-mid.jsonl: Peeps then records the run idle, marked interrupted only in its activity.
     native.emit(peepsRun('idle', { activity: 'Idle · interrupted' }));
     await vi.waitFor(() => expect(harness.session.getBackgroundTasks?.()).toEqual([]));
-    expect(updates.at(-1)).toMatchObject({ id: 'spawn-1', status: 'error', result: 'Interrupted' });
+    expect(updates.at(-1)).toMatchObject({ id: 'spawn-1', status: 'cancelled', result: 'Interrupted' });
   } finally {
     await harness.session.dispose();
   }

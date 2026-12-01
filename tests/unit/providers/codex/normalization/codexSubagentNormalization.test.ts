@@ -12,6 +12,7 @@ describe('codexSubagentNormalization', () => {
     ['completed', 'Reviewed successfully.', 'completed', 'Reviewed successfully.'],
     ['completed', '', 'completed', 'DONE'],
     ['errored', 'Could not start.', 'error', 'Could not start.'],
+    ['interrupted', null, 'cancelled', 'interrupted'],
     ['shutdown', null, 'error', 'Agent shut down'],
     ['notFound', null, 'error', 'Agent not found'],
     ['pendingInit', null, 'running', undefined],
@@ -60,6 +61,19 @@ describe('codexSubagentNormalization', () => {
       const running = { ...list, id: 'running', name, result: '{"status":{"agent":{"status":"running","message":"Checking follow-up."}}}' };
       expect(buildCodexSubagentInfo(spawn, [spawn, wait, close, running, list])).toMatchObject({ status: 'error' });
     }
+  });
+
+  it.each([
+    [{ errored: 'out of memory' }, 'error', 'out of memory'],
+    ['interrupted', 'cancelled', 'interrupted'],
+    ['running', 'cancelled', 'Agent interrupted'],
+  ])('keeps the outcome close_agent reports the agent already had (%j)', (previousStatus, status, result) => {
+    const spawn: ToolCallInfo = { id: 'spawn', name: TOOL_SPAWN_AGENT, input: {}, status: 'completed', result: '{"agent_id":"agent"}' };
+    const close: ToolCallInfo = {
+      id: 'close', name: 'close_agent', input: { id: 'agent' }, status: 'completed',
+      result: JSON.stringify({ previous_status: previousStatus }),
+    };
+    expect(buildCodexSubagentInfo(spawn, [spawn, close])).toMatchObject({ status, result });
   });
 
   it('extracts agent id and nickname from spawn result', () => {
@@ -241,5 +255,18 @@ describe('codexSubagentNormalization', () => {
       executionCellWait,
       agentIdToSpawnId,
     )).toBe(false);
+  });
+
+  it('cancels an agent that an interrupt stopped, by status object or by an interrupt call', () => {
+    const spawn: ToolCallInfo = {
+      id: 'spawn', name: TOOL_SPAWN_AGENT, input: {}, status: 'completed', result: '{"agent_id":"agent"}',
+    };
+    const wait: ToolCallInfo = {
+      id: 'wait', name: TOOL_WAIT, input: { ids: ['agent'] }, status: 'completed',
+      result: '{"status":{"agent":{"interrupted":"Stopped by the user"}}}',
+    };
+    expect(buildCodexSubagentInfo(spawn, [spawn, wait])).toMatchObject({ status: 'cancelled', result: 'Stopped by the user' });
+    const interrupt: ToolCallInfo = { id: 'interrupt', name: 'interrupt_agent', input: { id: 'agent' }, status: 'completed', result: '{}' };
+    expect(buildCodexSubagentInfo(spawn, [spawn, interrupt])).toMatchObject({ status: 'cancelled', result: 'Agent interrupted' });
   });
 });

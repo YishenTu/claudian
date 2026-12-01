@@ -344,7 +344,7 @@ describe('PiHistoryStore', () => {
       t1: { agentId: 'run-1', description: 'reader', prompt: 'Read notes', result: 'Notes read', status: 'completed' },
       t2: { agentId: 'run-2', description: 'counter', prompt: 'Count files', result: 'Child exited', status: 'error' },
       t3: undefined,
-      t4: { agentId: 'run-1', description: 'reader', prompt: 'Summarize them', result: 'Interrupted', status: 'error' },
+      t4: { agentId: 'run-1', description: 'reader', prompt: 'Summarize them', result: 'Interrupted', status: 'cancelled' },
     });
   });
 

@@ -111,7 +111,7 @@ export class DeepSeekSessionObserver {
       const active = isRecord(timing) && isRecord(timing.active) ? timing.active.since : undefined;
       const card = cardOf(this.outermostChild(id));
       tasks.push({
-        id, kind: 'agent',
+        id, kind: 'agent', agentId: id,
         description: isRecord(entry) && typeof entry.label === 'string' && entry.label ? entry.label : id,
         ...(parent && parent !== this.rootId ? { parentId: parent } : {}),
         ...(card ? { toolCallId: card } : {}),

@@ -123,7 +123,7 @@ it('lists running agents, and an idle agent\'s shell on its own with the card th
   await tasksSettle(session, () => session.getBackgroundTasks?.().length === 1);
   // The child's own turn still waits on its shell; only the agent is background work.
   expect(session.getBackgroundTasks?.()).toEqual([
-    expect.objectContaining({ id: 'agent:child', kind: 'agent', description: '/root/explore', toolCallId: 'call-spawn' }),
+    expect.objectContaining({ id: 'agent:child', kind: 'agent', agentId: 'child', description: '/root/explore', toolCallId: 'call-spawn' }),
   ]);
 
   // The agent ends its turn and leaves the shell running: the shell stays, with no live parent.

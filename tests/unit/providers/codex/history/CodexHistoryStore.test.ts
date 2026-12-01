@@ -65,7 +65,7 @@ describe('CodexHistoryStore', () => {
       .flatMap(message => message.toolCalls ?? []);
     expect(tools).toHaveLength(3);
     expect(tools[0].subagent).toMatchObject({ id: 'spawn', agentId: 'child', lifecycleSource: 'session', status: 'completed', prompt: '', completedAt: testDate({ seconds: 5 }).getTime() });
-    expect(tools[1].subagent).toMatchObject({ id: 'followup', agentId: 'child', lifecycleSource: 'session', status: 'error', startedAt: testDate({ seconds: 7 }).getTime(), completedAt: testDate({ seconds: 9 }).getTime() });
+    expect(tools[1].subagent).toMatchObject({ id: 'followup', agentId: 'child', lifecycleSource: 'session', status: 'cancelled', startedAt: testDate({ seconds: 7 }).getTime(), completedAt: testDate({ seconds: 9 }).getTime() });
     expect(tools[2].subagent).toMatchObject({ id: 'raw-followup', description: tools[0].subagent?.description, status: 'completed', startedAt: testDate({ seconds: 12 }).getTime(), completedAt: testDate({ seconds: 14 }).getTime() });
     const runningTools = parseCodexSessionContent(allRecords.slice(0, 13).map(record => JSON.stringify(record)).join('\n'))
       .flatMap(message => message.toolCalls ?? []);

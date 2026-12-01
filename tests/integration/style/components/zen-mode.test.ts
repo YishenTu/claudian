@@ -54,6 +54,8 @@ describe('Zen mode styles', () => {
     'src/style/components/composer-info-row.css',
     'src/style/toolbar/model-selector.css',
     'src/style/toolbar/thinking-selector.css',
+    // Before side chat here: its plain chip-slot display would otherwise beat side chat's `:empty` rule.
+    'src/style/components/background-tasks.css',
     'src/style/components/side-chat.css',
     'src/style/components/zen-mode.css',
     'src/style/base/visibility.css',
@@ -112,6 +114,8 @@ describe('Zen mode styles', () => {
             <div class="claudian-side-chat"><div class="claudian-side-chat-status">
               <button type="button" class="claudian-side-chat-status-toggle">Side chat</button>
             </div></div>
+            <div class="claudian-background-tasks-panel" role="region" aria-label="Background tasks"></div>
+            <button type="button" class="claudian-background-tasks-pill">1 Running</button>
           </div>
           <button type="button" class="claudian-zen-grip" aria-label="Move chat panel"></button>
         </div>
@@ -349,6 +353,8 @@ describe('Zen mode styles', () => {
       '.claudian-input-composer',
       '.claudian-composer-editor',
       '.claudian-side-chat-status',
+      '.claudian-background-tasks-pill',
+      '.claudian-background-tasks-panel',
       '.claudian-zen-grip',
     ]) {
       expect([selector, pointerEvents(panel.querySelector(selector)!)]).toEqual([selector, 'auto']);
@@ -377,6 +383,8 @@ describe('Zen mode styles', () => {
       '.claudian-zen-drawer',
       '.claudian-zen-composer > .claudian-input-composer',
       '.claudian-zen-side-chat-chip-slot .claudian-side-chat-status',
+      '.claudian-zen-side-chat-chip-slot .claudian-background-tasks-pill',
+      '.claudian-zen-side-chat-chip-slot .claudian-background-tasks-panel',
     ]) {
       expect(window.getComputedStyle(panel.querySelector(selector)!).backgroundColor)
         .toBe('var(--background-secondary)');

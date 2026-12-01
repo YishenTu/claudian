@@ -4005,7 +4005,7 @@ it('projects Claude Code live background tasks for presentation and stops one th
     expect(await announced(started('agent', 'tool-agent', true),
       level([agent, { task_id: 'watch', task_type: 'monitor', description: 'Watch', ambient: true }]))).toBe(1);
     expect(session.getBackgroundTasks()).toEqual([
-      expect.objectContaining({ id: 'agent', kind: 'agent', agentType: 'Explore', description: 'Survey the tests', toolCallId: 'tool-agent' }),
+      expect.objectContaining({ id: 'agent', kind: 'agent', agentId: 'agent', agentType: 'Explore', description: 'Survey the tests', toolCallId: 'tool-agent' }),
     ]);
     const agentSince = session.getBackgroundTasks()[0]!.since;
 

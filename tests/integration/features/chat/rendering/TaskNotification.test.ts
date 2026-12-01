@@ -251,7 +251,7 @@ it.each([false, true])('flushes an automatic tool card before stream disposal wi
   }
 });
 
-it.each([false, true])('keeps automatic Agent results across requested settlement with pending=%s', async pendingAgent => {
+it.each([false, true])('keeps an automatic Agent card and its result across requested settlement with pending=%s', async pendingAgent => {
   const messagesEl = document.body.createDiv();
   const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
   const renderer = new MessageRenderer(plugin,
@@ -283,10 +283,15 @@ it.each([false, true])('keeps automatic Agent results across requested settlemen
     await pending;
     const worked = within(messagesEl).queryByRole('button', { name: /^Worked/ });
     if (worked) fireEvent.click(worked);
-    fireEvent.click(within(messagesEl).getByRole('button', { name: /Automatic helper/ }));
-    const tool = within(messagesEl).getByRole('button', { name: /Read.*output.txt/ });
-    fireEvent.click(tool);
-    expect(within(messagesEl).getByText('Child output')).toBeDefined();
+    const cards = messagesEl.querySelectorAll<HTMLElement>('.claudian-agent-tool-call');
+    expect(Array.from(cards, card => card.dataset.toolId)).toEqual(['agent']);
+    const card = cards[0];
+    fireEvent.click(within(card).getByRole('button', { name: 'Agent: Automatic helper - click to expand' }));
+    expect(within(card).getByLabelText('Status: completed')).toBeTruthy();
+    expect(within(card).getByText('Helper done')).toBeTruthy();
+    // The agent's own tools belong to its task-panel history, not the main transcript.
+    expect(within(messagesEl).getByRole('button', { name: /Read.*main\.txt/ })).toBeTruthy();
+    expect(within(messagesEl).queryByRole('button', { name: /Read.*output\.txt/ })).toBeNull();
     expect(state.messages[0].toolCalls?.find(tool => tool.id === 'agent')?.subagent).toEqual(expect.objectContaining({
       status: 'completed', result: 'Helper done',
       toolCalls: [expect.objectContaining({ id: 'child', status: 'completed', result: 'Child output' })],

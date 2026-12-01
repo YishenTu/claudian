@@ -539,7 +539,8 @@ export type ProviderConversationSessionAvailability =
   | 'missing'
   | 'unknown';
 
-export type ProviderTaskTerminalStatus = Extract<ToolCallInfo['status'], 'completed' | 'error'>;
+/** How a task ended; `cancelled` when a stop ended it. */
+export type ProviderTaskTerminalStatus = 'completed' | 'error' | 'cancelled';
 
 export interface ProviderTaskDescription {
   mode: 'sync' | 'async' | null;
@@ -602,10 +603,20 @@ export interface ProviderManagedSubagentAdapter {
   protocol: 'managed-agent';
   isOutputTool(name: string): boolean;
   isSpawnTool(name: string): boolean;
+  /**
+   * Short facts about the agent a spawn call started, such as its type or model, worded for display.
+   * The app shows them as given and never parses them; omit facts the description already states.
+   */
+  describeSpawn?(spawnToolCall: ToolCallInfo): string[];
 }
 
 export interface ProviderSubagentLifecycleAdapter {
   protocol: 'lifecycle';
+  /**
+   * Short facts about the agent a spawn call started, such as its type or model, worded for display.
+   * The app shows them as given and never parses them; omit facts the description already states.
+   */
+  describeSpawn?(spawnToolCall: ToolCallInfo): string[];
   isHiddenTool(name: string): boolean;
   isToolCallFullyOwned(
     toolCall: ToolCallInfo,

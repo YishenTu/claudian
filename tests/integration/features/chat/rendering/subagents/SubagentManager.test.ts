@@ -7,6 +7,9 @@ import { join } from 'path';
 
 import type { SubagentInfo, ToolCallInfo } from '@/core/types';
 import { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
+import { setLocale } from '@/i18n/i18n';
+import { codexSubagentLifecycleAdapter } from '@/providers/codex/normalization/codexSubagentNormalization';
+import { deepseekSubagentAdapter } from '@/providers/deepseek/normalization/DeepSeekSubagents';
 
 const createManager = () => {
   const updates: SubagentInfo[] = [];
@@ -1545,5 +1548,118 @@ Only this is the final result.
       expect(manager.isPendingAsyncTask('task-async')).toBe(false);
     });
 
+  });
+});
+
+it('keeps the session record\'s agent id over a spawn result\'s catalog name', () => {
+  const { manager } = createManager();
+  const spawn: ToolCallInfo = { id: 'spawn', name: 'spawn_agent', input: { description: 'Review' }, status: 'running' };
+  const tools = [spawn];
+  // DeepSeek publishes the child session before the spawn result, which names the catalog entry.
+  manager.applySessionUpdate({
+    id: 'spawn', agentId: 'child-session', lifecycleSource: 'session', description: 'Review',
+    mode: 'async', status: 'running', isExpanded: false, toolCalls: [],
+  });
+  manager.handleLifecycleResult(spawn, 'started subagent agent-1', false, tools, deepseekSubagentAdapter);
+  expect(spawn.subagent?.agentId).toBe('child-session');
+});
+
+describe('what each record change means for the task list', () => {
+  const watch = () => {
+    const { manager } = createManager();
+    const changes: string[] = [];
+    manager.onRecordsChanged(scope => changes.push(scope));
+    return { manager, changes, take: () => changes.splice(0) };
+  };
+  const childTool = (status: ToolCallInfo['status'], result?: string): ToolCallInfo => ({
+    id: 'child-read', name: 'Read', input: { file_path: 'a.md' }, status, ...(result ? { result } : {}),
+  });
+
+  it('lists a new agent, a rename and its end, and keeps its child tools and progress to its history', () => {
+    const { manager, take } = watch();
+    manager.handleTaskToolUse('task', { description: 'Survey', run_in_background: false }, createParent());
+    expect(take()).toContain('list');
+    manager.handleTaskToolUse('task', { description: 'Survey docs' }, null);
+    expect(take()).toContain('list');
+
+    manager.addSyncToolCall('task', childTool('running'));
+    manager.updateSyncToolResult('task', 'child-read', childTool('completed', 'chunk 1'));
+    manager.updateSyncToolResult('task', 'child-read', childTool('completed', 'chunk 1 chunk 2'));
+    manager.applyProgress({ toolCallId: 'task', summary: 'Reading', toolUses: 1 });
+    expect(take()).toEqual(['activity', 'activity', 'activity', 'activity']);
+
+    manager.finalizeSyncSubagent('task', 'Done', false);
+    expect(take()).toContain('list');
+  });
+
+  it('lists an agent whose mode is still unknown, since it already runs', () => {
+    const { manager, take } = watch();
+    manager.handleTaskToolUse('task', { description: 'Survey' }, createParent());
+    expect(manager.isTracking('task')).toBe(true);
+    expect(take()).toContain('list');
+  });
+
+  it('lists a background agent once its native id arrives and when its completion lands', () => {
+    const { manager, take } = watch();
+    manager.handleTaskToolUse('task', { description: 'Background', run_in_background: true }, createParent());
+    take();
+    manager.handleAsyncSubagentCompletion({
+      type: 'async_subagent_completion', providerSessionId: 's', taskId: 'native', toolUseId: 'task', status: 'completed', result: 'Done',
+    });
+    expect(take()).toContain('list');
+  });
+
+  it('lists an input update that can change the facts its row shows', () => {
+    const { manager, take } = watch();
+    const call: ToolCallInfo = { id: 'task', name: 'Agent', input: { description: 'Survey', run_in_background: false }, status: 'running' };
+    manager.readToolCallsFrom(() => [{ id: 'a', role: 'assistant', content: '', timestamp: 0, toolCalls: [call] }]);
+    manager.handleTaskToolUse('task', call.input, createParent());
+    take();
+    call.input = { ...call.input, subagent_type: 'Explore' };
+    manager.handleTaskToolUse('task', call.input, null);
+    expect(take()).toContain('list');
+  });
+
+  it('says a background agent stopped when its stop reports no result', () => {
+    const { manager } = watch();
+    manager.handleTaskToolUse('task', { description: 'Background', run_in_background: true }, createParent());
+    const info = manager.handleAsyncSubagentCompletion({ type: 'async_subagent_completion', providerSessionId: 's', taskId: 'n', toolUseId: 'task', status: 'cancelled' });
+    expect(info).toMatchObject({ status: 'cancelled', result: 'Background task stopped.' });
+  });
+
+  it('words the result an ended background agent did not report in the UI\'s language', () => {
+    setLocale('de');
+    try {
+      const { manager } = watch();
+      manager.handleTaskToolUse('task', { description: 'Background', run_in_background: true }, createParent());
+      const info = manager.handleAsyncSubagentCompletion({ type: 'async_subagent_completion', providerSessionId: 's', taskId: 'n', toolUseId: 'task', status: 'cancelled' });
+      expect(info?.result).toBe('Hintergrundaufgabe gestoppt.');
+    } finally {
+      setLocale('en');
+    }
+  });
+
+  it('lists the change when a reset stops tracking a running lifecycle agent', () => {
+    const { manager, take } = watch();
+    const spawn: ToolCallInfo = { id: 'spawn', name: 'spawn_agent', input: { message: 'Explore' }, status: 'running' };
+    manager.updateLifecycleSpawn(spawn, [spawn], codexSubagentLifecycleAdapter, createParent());
+    expect(manager.isTracking('spawn')).toBe(true);
+    take();
+    manager.resetLifecycleState();
+    expect(manager.isTracking('spawn')).toBe(false);
+    expect(take()).toContain('list');
+  });
+
+  it('lists a Codex spawn settled by a later wait', () => {
+    const { manager, take } = watch();
+    const spawn: ToolCallInfo = { id: 'spawn', name: 'spawn_agent', input: { message: 'Explore' }, status: 'running' };
+    const wait: ToolCallInfo = { id: 'wait', name: 'wait_agent', input: { targets: ['thread-1'] }, status: 'running' };
+    const tools = [spawn, wait];
+    manager.updateLifecycleSpawn(spawn, tools, codexSubagentLifecycleAdapter, createParent());
+    manager.handleLifecycleResult(spawn, '{"agent_id":"thread-1"}', false, tools, codexSubagentLifecycleAdapter);
+    expect(take()).toContain('list');
+    manager.handleLifecycleResult(wait, '{"status":{"thread-1":{"completed":"Found it"}}}', false, tools, codexSubagentLifecycleAdapter);
+    expect(take()).toContain('list');
+    expect(spawn.subagent?.status).toBe('completed');
   });
 });

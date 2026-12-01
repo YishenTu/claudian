@@ -5,7 +5,7 @@ import { axe } from '@test/helpers/accessibility';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { parseCodexSessionContent } from '@test/helpers/providers/codex/parseCodexSessionContent';
 import { testDate, testTime } from '@test/helpers/testClock';
-import { fireEvent, screen, within } from '@testing-library/dom';
+import { fireEvent, within } from '@testing-library/dom';
 import fs from 'fs';
 import { Component } from 'obsidian';
 import { tmpdir } from 'os';
@@ -18,7 +18,6 @@ import { TOOL_SUBAGENT } from '@/core/tools/toolNames';
 import type { ChatMessage, SubagentInfo, ToolCallInfo } from '@/core/types';
 import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
-import { createAsyncSubagentBlock, createSubagentBlock, updateAsyncSubagentBlock, updateSubagentBlock } from '@/features/chat/rendering/subagents/SubagentRenderer';
 import { ChatState } from '@/features/chat/state/ChatState';
 import { StreamController } from '@/features/chat/turns/StreamController';
 import { setLocale, t } from '@/i18n/i18n';
@@ -28,10 +27,6 @@ import { codexSubagentLifecycleAdapter } from '@/providers/codex/normalization/c
 import type { Thread } from '@/providers/codex/runtime/codexAppServerTypes';
 import { CodexNotificationRouter } from '@/providers/codex/runtime/CodexNotificationRouter';
 
-
-
-
-
 const cleanups: Array<() => void> = [];
 afterEach(() => {
   cleanups.splice(0).forEach(cleanup => cleanup());
@@ -39,9 +34,25 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function expandButton(parent: HTMLElement, name: RegExp): void {
-  const button = within(parent).getByRole('button', { name });
-  if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
+/** The one transcript card for an agent call. */
+function agentCard(root: HTMLElement, toolId: string): HTMLElement {
+  const cards = root.querySelectorAll<HTMLElement>(`.claudian-agent-tool-call[data-tool-id="${toolId}"]`);
+  expect(cards).toHaveLength(1);
+  return cards[0];
+}
+
+function cardHeader(card: HTMLElement): HTMLElement {
+  return card.querySelector<HTMLElement>(':scope > .claudian-tool-header')!;
+}
+
+function cardStatus(card: HTMLElement): string | null {
+  return cardHeader(card).querySelector('.claudian-tool-status')!.getAttribute('aria-label');
+}
+
+/** Expands the card when needed and returns what its body shows. */
+function cardContent(card: HTMLElement): string {
+  if (cardHeader(card).getAttribute('aria-expanded') !== 'true') fireEvent.click(cardHeader(card));
+  return card.querySelector(':scope > .claudian-tool-content')!.textContent ?? '';
 }
 
 async function createCodexLifecycleView() {
@@ -59,6 +70,7 @@ async function createCodexLifecycleView() {
     id: 'response', role: 'assistant', timestamp: testDate().getTime(), content: '', contentBlocks: [], toolCalls: tools,
   };
   state.addMessage(message);
+  manager.readToolCallsFrom(() => state.messages);
   state.currentContentEl = renderer.addMessage(message).querySelector('.claudian-message-content');
   let pending = Promise.resolve();
   const router = new CodexNotificationRouter(chunk => {
@@ -68,8 +80,8 @@ async function createCodexLifecycleView() {
   return { parent, manager, tools, router, renderer, message, stream, state, flush: () => pending };
 }
 
-it.each(['native', 'raw-first', 'canonical-first'])('renders %s Codex identity, progress, and final output without losing the answer on close', async source => {
-  const { parent, tools, router, flush } = await createCodexLifecycleView();
+it.each(['native', 'raw-first', 'canonical-first'])('keeps %s Codex identity, progress, and the final answer through close and a follow-up', async source => {
+  const { parent, manager, tools, router, flush } = await createCodexLifecycleView();
   const notify = (id: string, tool: string, status: string, message: string | null) => {
     router.handleNotification('item/completed', {
       threadId: 'main', turnId: 'turn', item: {
@@ -102,36 +114,42 @@ it.each(['native', 'raw-first', 'canonical-first'])('renders %s Codex identity, 
   expect(tools[0].subagent).toMatchObject({ agentId: 'child', prompt: 'Review the storage code.' });
   expect(tools[0].input.agent_type).toBe(source === 'native' ? undefined : 'explorer');
   expect(tools[0].input.task_name).toBe(source === 'native' ? undefined : 'reviewer');
-  const header = within(parent).getByRole('button', { name: /Subagent task:.*test-model.*high/ });
-  fireEvent.click(header);
-  fireEvent.click(within(parent).getByRole('button', { name: /^Prompt/ }));
-  expect(within(parent).getByText('Review the storage code.')).toBeDefined();
+  const card = agentCard(parent, 'spawn');
+  // The card names the agent as its record does, including identity the raw call adds later.
+  const identity = source === 'native' ? 'Codex subagent (test-model, high)' : 'reviewer (explorer, test-model, high)';
+  expect(tools[0].subagent?.description).toBe(identity);
+  expect(within(card).getByRole('button', { name: t('chat.subagentUI.openInPanel', { description: identity }) })).toBeDefined();
 
   notify('list', 'listAgents', 'running', 'Checking storage invariants.');
   await flush();
-  expect(within(parent).getByText('Checking storage invariants.')).toBeDefined();
+  expect(manager.getProgress('spawn')).toMatchObject({ summary: 'Checking storage invariants.' });
   expect(tools[0].subagent?.result).toBeUndefined();
   expect(tools[0].subagent).not.toHaveProperty('progress');
+  expect(cardStatus(card)).toBe(t('chat.tools.status.running'));
 
   notify('wait', 'wait', 'completed', 'Storage invariants hold.');
   await flush();
-  expect(within(parent).queryByText('Checking storage invariants.')).toBeNull();
-  const result = within(parent).getByRole('button', { name: /^Result/ });
-  fireEvent.click(result);
-  result.focus();
+  expect(cardContent(card)).toContain('Storage invariants hold.');
+  const header = cardHeader(card);
+  header.focus();
   notify('close', 'closeAgent', 'shutdown', null);
   await flush();
   expect(tools[0].subagent).toMatchObject({ status: 'completed', result: 'Storage invariants hold.' });
-  expect(within(parent).getByText('Storage invariants hold.')).toBeDefined();
-  expect(document.activeElement).toBe(result);
+  expect(agentCard(parent, 'spawn')).toBe(card);
+  expect(cardStatus(card)).toBe(t('chat.tools.status.completed'));
+  expect(cardContent(card)).toContain('Storage invariants hold.');
+  expect(document.activeElement).toBe(header);
   notify('followup', 'followupTask', 'running', 'Checking the follow-up.');
   await flush();
   expect(tools[0].subagent).toMatchObject({ status: 'running', result: undefined });
-  expect(within(parent).getByText('Checking the follow-up.')).toBeDefined();
+  expect(manager.getProgress('spawn')).toMatchObject({ summary: 'Checking the follow-up.' });
+  expect(cardStatus(card)).toBe(t('chat.tools.status.running'));
+  expect(cardContent(card)).not.toContain('Storage invariants hold.');
   notify('cancel-followup', 'closeAgent', 'shutdown', null);
   await flush();
   expect(tools[0].subagent).toMatchObject({ status: 'error', result: 'Agent shut down' });
-  expect(within(parent).queryByText('Checking the follow-up.')).toBeNull();
+  expect(cardStatus(card)).toBe(t('chat.tools.status.error'));
+  expect(cardContent(card)).toContain('Agent shut down');
   expect(await axe(parent)).toHaveNoViolations();
 });
 
@@ -167,10 +185,11 @@ it.each(['native', 'raw'])('matches %s lifecycle updates to an agent with a task
   parent.replaceChildren();
   const retained = { ...message, contentBlocks: tools.map(tool => ({ type: 'tool_use' as const, toolId: tool.id })) };
   renderer.renderStoredMessage(retained, [retained], 0);
-  expect(within(parent).queryByRole('button', { name: /^wait(?:_agent)? - click to expand$/i, hidden: true })).toBeNull();
-  fireEvent.click(within(parent).getByRole('button', { name: /Subagent task: reviewer/ }));
-  fireEvent.click(within(parent).getByRole('button', { name: /^Result/ }));
-  expect(within(parent).getByText('Review complete')).toBeDefined();
+  const card = agentCard(parent, 'spawn');
+  expect(within(card).getByRole('button', { name: t('chat.subagentUI.openInPanel', { description: 'reviewer' }) })).toBeDefined();
+  expect(parent.querySelector('[data-tool-id="wait"]')).toBeNull();
+  expect(cardStatus(card)).toBe(t('chat.tools.status.completed'));
+  expect(cardContent(card)).toContain('Review complete');
 });
 
 it.each(['live', 'history'] as const)('keeps raw Codex identity and completion details in %s cards', async mode => {
@@ -212,11 +231,12 @@ it.each(['live', 'history'] as const)('keeps raw Codex identity and completion d
     agentId: 'child', description: 'Ada (explorer, test-model-with-a-long-name, high)', prompt: 'Review storage.',
     result: 'Storage is correct.', status: 'completed',
   });
-  const header = within(parent).getByRole('button', { name: /Subagent task: Ada.*test-model-with-a-long-name, high/ });
-  expect(header.title).toBe('Ada (explorer, test-model-with-a-long-name, high)');
-  fireEvent.click(header);
-  fireEvent.click(within(parent).getByRole('button', { name: /^Result/ }));
-  expect(within(parent).getByText('Storage is correct.')).toBeDefined();
+  const card = agentCard(parent, 'spawn');
+  expect(within(card).getByRole('button', {
+    name: t('chat.subagentUI.openInPanel', { description: 'Ada (explorer, test-model-with-a-long-name, high)' }),
+  })).toBeDefined();
+  expect(cardStatus(card)).toBe(t('chat.tools.status.completed'));
+  expect(cardContent(card)).toContain('Storage is correct.');
 });
 
 it.each((['live', 'history'] as const).flatMap(mode => [
@@ -252,17 +272,16 @@ it.each((['live', 'history'] as const).flatMap(mode => [
     manager.updateLifecycleSpawn(tools[0], tools, codexSubagentLifecycleAdapter, parent);
   }
   expect(tools[0].subagent).toMatchObject({ status, result });
-  const header = within(parent).getByRole('button', { name: new RegExp(`Subagent task:.*Status: ${status}`) });
-  fireEvent.click(header);
-  fireEvent.click(within(parent).getByRole('button', { name: /^Result/ }));
-  expect(within(parent).getByText(result)).toBeDefined();
-  expect(within(parent).queryByRole('button', { name: /^wait - click to expand$/i, hidden: true })).toBeNull();
+  const card = agentCard(parent, 'spawn-native');
+  expect(cardStatus(card)).toBe(t(`chat.tools.status.${status as ToolCallInfo['status']}`));
+  expect(cardContent(card)).toContain(result);
+  expect(parent.querySelector('[data-tool-id="wait-native"]')).toBeNull();
   expect(await axe(parent)).toHaveNoViolations();
 });
 
 it.each(['raw-output', 'item-result', 'text-output'])(
   'combines %s acknowledgements with native follow-up state', async source => {
-    const { parent, tools, router, flush } = await createCodexLifecycleView();
+    const { parent, manager, tools, router, flush } = await createCodexLifecycleView();
     const complete = (id: string, tool: string, status: string, message: string | null, result?: unknown) => {
       router.handleNotification('item/completed', {
         threadId: 'main', turnId: 'turn', item: {
@@ -286,13 +305,17 @@ it.each(['raw-output', 'item-result', 'text-output'])(
     complete('followup', 'sendInput', 'running', 'Checking the follow-up', source === 'item-result' ? acknowledgement : undefined);
     await flush();
     expect(tools[0].subagent).toMatchObject({ status: 'running', result: undefined });
-    expect(within(parent).queryByText('First answer')).toBeNull();
-    expect(within(parent).getByText('Checking the follow-up')).toBeDefined();
+    const card = agentCard(parent, 'spawn');
+    expect(cardStatus(card)).toBe(t('chat.tools.status.running'));
+    expect(cardContent(card)).not.toContain('First answer');
+    expect(manager.getProgress('spawn')).toMatchObject({ summary: 'Checking the follow-up' });
     expect(tools.find(tool => tool.id === 'followup')?.result).toContain(source === 'text-output' ? 'Queued follow-up' : 'submission');
     complete('wait-again', 'wait', 'completed', 'Second answer');
     await flush();
     expect(tools[0].subagent).toMatchObject({ status: 'completed', result: 'Second answer' });
-    expect(within(parent).queryByText('Checking the follow-up')).toBeNull();
+    expect(agentCard(parent, 'spawn')).toBe(card);
+    expect(cardStatus(card)).toBe(t('chat.tools.status.completed'));
+    expect(cardContent(card)).toContain('Second answer');
   },
 );
 
@@ -320,12 +343,15 @@ it('honors provider lifecycle state and ignores late progress after completion',
     getProgress: () => ({ toolCallId: 'spawn', summary: 'Provider activity' }),
   };
   manager.updateLifecycleSpawn(spawn, tools, adapter, parent);
-  expect(within(parent).getByText('Provider activity')).toBeDefined();
+  expect(manager.getProgress('spawn')).toMatchObject({ summary: 'Provider activity' });
+  const card = agentCard(parent, 'spawn');
+  expect(cardStatus(card)).toBe(t('chat.tools.status.running'));
   manager.handleLifecycleResult(close, 'Closed', false, tools, adapter);
   manager.applyProgress({ toolCallId: 'spawn', summary: 'Late activity' });
-  expect(within(parent).queryByText('Provider activity')).toBeNull();
-  expect(within(parent).queryByText('Late activity')).toBeNull();
+  expect(manager.getProgress('spawn')?.summary).not.toBe('Late activity');
   expect(spawn.subagent).toMatchObject({ status: 'completed', result: 'Provider answer' });
+  expect(cardStatus(card)).toBe(t('chat.tools.status.completed'));
+  expect(cardContent(card)).toContain('Provider answer');
 });
 
 it('normalizes a completed synchronous answer containing not-ready prose', () => {
@@ -341,8 +367,6 @@ it('normalizes a completed synchronous answer containing not-ready prose', () =>
   expect(manager.getSyncSubagent('sync')?.toolCalls).toEqual([
     expect.objectContaining({ input: { file_path: 'note.md', limit: 10 }, status: 'completed', result: 'The note.' }),
   ]);
-  expandButton(parent, /Subagent task: Deployment check/);
-  expect(parent.querySelectorAll('.claudian-subagent-tool-item')).toHaveLength(1);
   const answer = 'Deployment is not ready.';
   const metadata = 'agentId: agent-sync\n<usage>total_tokens: 500</usage>';
 
@@ -350,9 +374,10 @@ it('normalizes a completed synchronous answer containing not-ready prose', () =>
     status: 'completed', agentId: 'agent-sync',
     content: [{ type: 'text', text: answer }],
   } })).toMatchObject({ status: 'completed', result: answer });
-  fireEvent.click(screen.getByRole('button', { name: /Subagent task: Deployment check - Status: completed/ }));
-  fireEvent.click(screen.getByRole('button', { name: /^Result/ }));
-  expect(screen.getByText(answer)).toBeDefined();
+  const card = agentCard(parent, 'sync');
+  expect(cardStatus(card)).toBe(t('chat.tools.status.completed'));
+  expect(cardContent(card)).toContain(answer);
+  expect(cardContent(card)).not.toContain('total_tokens');
 });
 
 it.each(['unrelated', 'running'] as const)('defers output-file recovery for %s results until an owned task completes', (state) => {
@@ -380,8 +405,9 @@ it.each(['unrelated', 'running'] as const)('defers output-file recovery for %s r
     manager.handleAgentOutputToolUse({ id: 'completed-output', name: 'TaskOutput', input: { task_id: 'native-job' }, status: 'running' });
     expect(manager.handleAgentOutputToolResult('completed-output', output, false))
       .toMatchObject({ asyncStatus: 'completed', result: 'Recovered task answer' });
-    fireEvent.click(screen.getByRole('button', { name: /Background task: Recovery job - Completed/ }));
-    expect(screen.getByText('Recovered task answer')).toBeDefined();
+    const card = agentCard(parent, 'spawn');
+    expect(cardStatus(card)).toBe(t('chat.tools.status.completed'));
+    expect(cardContent(card)).toContain('Recovered task answer');
   } finally {
     read.mockRestore();
     fs.rmSync(directory, { recursive: true, force: true });
@@ -407,105 +433,34 @@ it('renders and settles a managed task using provider-normalized mode, identity,
   manager.handleAgentOutputToolResult('output', { opaqueOutput: true }, false);
 
   expect(updates.at(-1)).toMatchObject({ id: 'spawn', agentId: 'native-job', description: 'Provider job', result: 'Provider answer', asyncStatus: 'completed' });
-  fireEvent.click(screen.getByRole('button', { name: /Background task: Provider job - Completed/ }));
-  expect(screen.getByText('Provider answer')).toBeDefined();
+  const card = agentCard(parent, 'spawn');
+  expect(within(card).getByRole('button', { name: t('chat.subagentUI.openInPanel', { description: 'Provider job' }) })).toBeDefined();
+  expect(cardStatus(card)).toBe(t('chat.tools.status.completed'));
+  expect(cardContent(card)).toContain('Provider answer');
   expect(await axe(parent)).toHaveNoViolations();
 });
 
 
-it.each(['sync', 'async'] as const)('renders %s snapshots without changing their model or expansion state', async mode => {
-  const initial: SubagentInfo = {
-    id: 'snapshot', description: 'Snapshot task', mode, status: 'running', asyncStatus: 'running',
-    isExpanded: false, toolCalls: [{ id: 'read', name: 'Read', input: {}, status: 'running', isExpanded: false }],
-  };
-  Object.freeze(initial.toolCalls[0]);
-  Object.freeze(initial.toolCalls);
-  Object.freeze(initial);
-  const parent = document.body.createDiv();
-  const view = mode === 'sync' ? createSubagentBlock(parent, initial) : createAsyncSubagentBlock(parent, initial);
-  expect(view.toolsContainerEl.childElementCount).toBe(0);
-  const updated = Object.freeze({ ...initial, toolCalls: [Object.freeze({ ...initial.toolCalls[0], status: 'completed' as const, result: 'First child result' })] });
-  if ('statusTextEl' in view) updateAsyncSubagentBlock(view as ReturnType<typeof createAsyncSubagentBlock>, updated);
-  else updateSubagentBlock(view, updated);
-  expect(view.toolsContainerEl.childElementCount).toBe(0);
-  fireEvent.click(within(parent).getByRole('button', { name: /Snapshot task/ }));
-  expect(within(parent).queryByText('First child result')).toBeNull();
-  const childHeader = within(parent).getByRole('button', { name: /^Read/ });
-  fireEvent.click(childHeader);
-  expect(within(parent).getByText('First child result')).toBeDefined();
-  fireEvent.click(childHeader);
-  const latest = Object.freeze({ ...updated, toolCalls: [Object.freeze({ ...updated.toolCalls[0], result: 'Latest child result' })] });
-  if ('statusTextEl' in view) updateAsyncSubagentBlock(view as ReturnType<typeof createAsyncSubagentBlock>, latest);
-  else updateSubagentBlock(view, latest);
-  expect(within(parent).queryByText('Latest child result')).toBeNull();
-  fireEvent.click(childHeader);
-  expect(within(parent).getByText('Latest child result')).toBeDefined();
-  const completed = Object.freeze({ ...initial, status: 'completed' as const, asyncStatus: 'completed' as const, result: 'Snapshot result' });
-  if ('statusTextEl' in view) updateAsyncSubagentBlock(view as ReturnType<typeof createAsyncSubagentBlock>, completed);
-  else updateSubagentBlock(view, completed);
-  expect(within(parent).getByText('Snapshot result')).toBeDefined();
-  expect(initial.status).toBe('running');
-  expect(initial.isExpanded).toBe(false);
-  expect(initial.toolCalls[0].isExpanded).toBe(false);
-  expect(completed.isExpanded).toBe(false);
-  expect(await axe(parent)).toHaveNoViolations();
-});
-
-it('reconciles a large expanded child list with linear identity lookups and removes retired tools', () => {
-  let identityReads = 0;
-  const tools: ToolCallInfo[] = Array.from({ length: 100 }, (_, index) => ({
-    get id() { identityReads += 1; return `child-${index}`; },
-    name: 'Read', input: { file_path: `note-${index}.md` }, status: 'completed', result: 'contents',
-  }));
-  const info: SubagentInfo = { id: 'many-tools', description: 'Many tools', status: 'running', isExpanded: false, toolCalls: tools };
-  const parent = document.body.createDiv();
-  const view = createSubagentBlock(parent, info);
-  fireEvent.click(within(parent).getByRole('button', { name: /Subagent task: Many tools/ }));
-  expect(parent.querySelectorAll('.claudian-subagent-tool-item')).toHaveLength(100);
-  identityReads = 0;
-  updateSubagentBlock(view, { ...info, toolCalls: tools.slice(1) });
-  expect(parent.querySelectorAll('.claudian-subagent-tool-item')).toHaveLength(99);
-  expect(parent.querySelector('[data-tool-id="child-0"]')).toBeNull();
-  expect(parent.querySelector('[data-tool-id="child-99"]')).not.toBeNull();
-  expect(identityReads).toBeLessThanOrEqual(400);
-});
-
-it('preserves focus in a completed child result when a sibling tool updates', () => {
-  const manager = new SubagentManager(() => {}, new ClaudeTaskResultInterpreter());
-  const parent = document.body.createDiv();
-  manager.handleTaskToolUse('sync', { run_in_background: false, description: 'Search task' }, parent);
-  manager.addSyncToolCall('sync', { id: 'search', name: 'WebSearch', input: { query: 'Docs' }, status: 'completed',
-    result: 'Links: [{"title":"Docs","url":"https://example.com"}]' });
-  fireEvent.click(within(parent).getByRole('button', { name: /Subagent task: Search task/ }));
-  fireEvent.click(within(parent).getByRole('button', { name: /^WebSearch/ }));
-  const link = within(parent).getByRole('link', { name: 'Docs' });
-  link.focus();
-  manager.addSyncToolCall('sync', { id: 'read', name: 'Read', input: { file_path: 'note.md' }, status: 'running' });
-  expect(document.activeElement).toBe(link);
-  expect(within(parent).getByRole('link', { name: 'Docs' })).toBe(link);
-});
-
-it('preserves async prompt expansion and focus on repeated tool snapshots', () => {
+it('keeps a background card, its expansion, and focus on repeated tool snapshots', () => {
   const parent = document.body.createDiv();
   const manager = new SubagentManager(() => {}, new ClaudeTaskResultInterpreter());
-  const input = {run_in_background: true, description: 'Research', prompt: 'Find details'};
+  const input = { run_in_background: true, description: 'Research', prompt: 'Find details' };
   try {
     manager.handleTaskToolUse('async', input, parent);
-    fireEvent.click(within(parent).getByRole('button', {name: /Background task: Research/}));
-    const prompt = within(parent).getByRole('button', {name: /^Prompt/});
-    fireEvent.click(prompt); prompt.focus();
-    expect(prompt.getAttribute('aria-expanded')).toBe('true');
-    expect(document.activeElement).toBe(prompt);
+    const card = agentCard(parent, 'async');
+    const header = cardHeader(card);
+    fireEvent.click(header);
+    header.focus();
+    expect(header.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(header);
     manager.handleTaskToolUse('async', input, parent);
-    const updated = within(parent).getByRole('button', {name: /^Prompt/});
-    expect(updated).toBe(prompt);
-    expect(document.activeElement).toBe(prompt);
-    expect(updated.getAttribute('aria-expanded')).toBe('true');
+    expect(agentCard(parent, 'async')).toBe(card);
+    expect(document.activeElement).toBe(header);
+    expect(header.getAttribute('aria-expanded')).toBe('true');
   } finally { manager.clear(); }
 });
 
-
-it.each(['before spawn', 'after spawn', 'native only'])('keeps the native Codex card updated with session events %s, parent settlement, and a follow-up', async timing => {
+it.each(['before spawn', 'after spawn', 'native only'])('keeps native Codex session agent cards and records current with events %s, parent settlement, and follow-ups', async timing => {
   const view = await createCodexLifecycleView();
   let tracker = new CodexSubagentTracker(info => view.stream.subagents.handleSubagentUpdate(info), async () => {
     throw new Error('Child read unavailable');
@@ -521,9 +476,10 @@ it.each(['before spawn', 'after spawn', 'native only'])('keeps the native Codex 
   if (timing !== 'before spawn') tracker.activity(started, 'parent-turn');
   view.router.handleNotification('item/completed', { threadId: 'parent', turnId: 'parent-turn', item: started });
   await view.flush();
-  expect(view.parent.querySelectorAll('.claudian-subagent-list')).toHaveLength(1);
+  expect(view.parent.querySelectorAll('.claudian-agent-tool-call')).toHaveLength(1);
+  agentCard(view.parent, 'spawn');
   expect(view.parent.textContent).not.toContain('gAAAAA');
-  expect(within(view.parent).queryByRole('button', { name: /^Prompt/ })).toBeNull();
+  expect(view.tools[0].subagent?.prompt).not.toContain('gAAAAA');
   expect(view.parent.textContent).not.toContain('No prompt provided');
   expect(view.tools).toHaveLength(1);
   view.stream.resetStreamingState();
@@ -537,12 +493,8 @@ it.each(['before spawn', 'after spawn', 'native only'])('keeps the native Codex 
     { type: 'agentMessage', id: 'answer', text: 'Ready.', phase: 'final_answer', memoryCitation: null },
   ] });
   expect(view.tools[0].subagent).toMatchObject({ status: 'completed', result: 'Ready.' });
-  expect(view.parent.textContent).toContain('Ready.');
-  expandButton(view.parent, /^Subagent task:/);
-  expandButton(view.parent, /^clock__curr_time/);
-  expect(view.parent.querySelectorAll('.claudian-subagent-tool-item')).toHaveLength(1);
-  expect(view.parent.textContent).toContain('clock__curr_time');
-  expect(view.parent.textContent).toContain('Clock result');
+  expect(view.tools[0].subagent?.toolCalls).toEqual([expect.objectContaining({ name: 'clock__curr_time', result: 'Clock result' })]);
+  expect(cardContent(agentCard(view.parent, 'spawn'))).toContain('Ready.');
   // A reopened conversation already has raw-only child tools from history.
   tracker = new CodexSubagentTracker(info => view.stream.subagents.handleSubagentUpdate(info), async () => ({
     id: 'child', turns: [{ id: 'child-turn', status: 'completed', error: null, items: [
@@ -554,8 +506,9 @@ it.each(['before spawn', 'after spawn', 'native only'])('keeps the native Codex 
   }] } as Thread);
   tracker.activity({ ...started, id: 'idle-message', kind: 'interacted' }, 'later-parent-turn');
   await Promise.resolve();
-  expect(view.parent.querySelectorAll('.claudian-subagent-tool-item')).toHaveLength(1);
-  expect(view.parent.textContent).toContain('Ready.');
+  expect(view.tools[0].subagent?.toolCalls).toEqual([expect.objectContaining({ name: 'clock__curr_time', result: 'Clock result' })]);
+  expect(view.tools[0].subagent).toMatchObject({ status: 'completed', result: 'Ready.' });
+  expect(cardContent(agentCard(view.parent, 'spawn'))).toContain('Ready.');
   const laterMessage: ChatMessage = { id: 'later', role: 'assistant', content: '', timestamp: testDate().getTime(), toolCalls: [] };
   view.state.addMessage(laterMessage);
   view.state.currentContentEl = view.renderer.addMessage(laterMessage).querySelector('.claudian-message-content');
@@ -586,9 +539,8 @@ it.each(['before spawn', 'after spawn', 'native only'])('keeps the native Codex 
   await followupWork;
   await view.stream.handleStreamChunk({ type: 'done' }, laterMessage);
   expect(view.state.currentContentEl!.querySelector('[data-tool-id="native-wait"]')).toBeNull();
-  expandButton(view.state.currentContentEl!, /^Subagent task:/);
-  const liveHistory = within(view.state.currentContentEl!).getByRole('button', { name: 'Previous runs (1)' });
-  liveHistory.focus();
+  const followupHeader = cardHeader(agentCard(view.state.currentContentEl!, 'followup'));
+  followupHeader.focus();
   const dateItems = timing === 'native only' ? [
     { type: 'commandExecution', id: 'date-call', command: "bash -lc 'date'", cwd: '/workspace',
       commandActions: [{ type: 'unknown', command: "bash -lc 'date'" }], status: 'completed',
@@ -600,13 +552,12 @@ it.each(['before spawn', 'after spawn', 'native only'])('keeps the native Codex 
   for (const item of dateItems) tracker.handleNotification('child', 'child-turn-2',
     item.type === 'commandExecution' ? 'item/completed' : 'rawResponseItem/completed',
     { threadId: 'child', turnId: 'child-turn-2', item });
-  expandButton(view.state.currentContentEl!, /^Bash/);
-  liveHistory.focus();
-  expect(view.state.currentContentEl!.textContent).toContain('Date result');
+  expect(laterMessage.toolCalls![0].subagent?.toolCalls).toEqual([expect.objectContaining({ name: 'Bash', result: 'Date result' })]);
   tracker.turnCompleted('child', { id: 'child-turn-2', status: 'completed', error: null, items: [
     { type: 'agentMessage', id: 'answer-2', text: 'Two.', phase: 'final_answer', memoryCitation: null },
   ] });
-  expect(document.activeElement).toBe(liveHistory);
+  expect(laterMessage.toolCalls![0].subagent).toMatchObject({ status: 'completed', result: 'Two.' });
+  expect(document.activeElement).toBe(followupHeader);
   await view.stream.handleStreamChunk({ type: 'tool_result', id: 'followup', content: '' }, laterMessage);
   await view.stream.handleStreamChunk({ type: 'tool_use', id: 'wait', name: 'wait_agent', input: { targets: ['helper'] } }, laterMessage);
   await view.stream.handleStreamChunk({ type: 'tool_result', id: 'wait', content: 'aborted by user', isError: true }, laterMessage);
@@ -619,100 +570,29 @@ it.each(['before spawn', 'after spawn', 'native only'])('keeps the native Codex 
   tracker.turnCompleted('child', { id: 'child-turn-3', status: 'completed', error: null, items: [
     { type: 'agentMessage', id: 'answer-3', text: 'Three.', phase: 'final_answer', memoryCitation: null },
   ] });
+  // Each run keeps its own record: the original holds the clock call, the follow-up the date call.
+  expect(view.tools[0].subagent?.toolCalls.map(tool => tool.result)).toEqual(['Clock result']);
+  expect(laterMessage.toolCalls![0].subagent?.toolCalls.map(tool => tool.result)).toEqual(['Date result']);
+  expect(laterMessage.toolCalls![0].subagent?.prompt === 'Run bash date').toBe(timing !== 'native only');
+  expect(finalMessage.toolCalls![0].subagent).toMatchObject({ status: 'completed', result: 'Three.' });
   const savedMessages = JSON.stringify(view.state.messages);
   for (const reload of [false, true]) {
     if (reload) view.renderer.renderMessages(view.state.messages, () => 'Hello');
-    const original = view.parent.querySelector('[data-message-id="response"]')! as HTMLElement;
-    const later = view.parent.querySelector('[data-message-id="later"]')! as HTMLElement;
-    expandButton(original, /^Subagent task:/);
-    expandButton(original, /^clock__curr_time/);
-    expandButton(later, /^Subagent task:/);
-    expandButton(later, /^Bash/);
-    expect(original.querySelectorAll('.claudian-subagent-list')).toHaveLength(1);
-    expect(original.textContent).toContain('Ready.');
-    expect(original.textContent).toContain('Clock result');
-    expect(original.textContent).not.toContain('Date result');
-    expect(later.querySelectorAll('.claudian-subagent-list')).toHaveLength(1);
-    expect(later.textContent).toContain('Two.');
-    expect(later.textContent).toContain('Date result');
-    expect(later.textContent).not.toContain('Clock result');
+    const original = view.parent.querySelector<HTMLElement>('[data-message-id="response"]')!;
+    const later = view.parent.querySelector<HTMLElement>('[data-message-id="later"]')!;
+    const final = view.parent.querySelector<HTMLElement>('[data-message-id="final-run"]')!;
+    expect(view.parent.querySelectorAll('.claudian-agent-tool-call')).toHaveLength(3);
+    for (const [message, id, answer] of [[original, 'spawn', 'Ready.'], [later, 'followup', 'Two.'], [final, 'followup-2', 'Three.']] as const) {
+      const card = agentCard(message, id);
+      expect(cardStatus(card)).toBe(t('chat.tools.status.completed'));
+      expect(cardContent(card)).toContain(answer);
+    }
+    expect(cardContent(agentCard(later, 'followup'))).not.toContain('Ready.');
+    expect(cardContent(agentCard(final, 'followup-2'))).not.toContain('Two.');
     expect(view.parent.textContent).not.toContain('aborted by user');
-    expect(within(original).queryByRole('button', { name: /^Previous runs/ })).toBeNull();
-    const history = within(later).getByRole('button', { name: 'Previous runs (1)' });
-    expect(history.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(history);
-    const run = within(later).getByRole('button', { name: 'Run 1 · Completed' });
-    expect(run.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(run);
-    const runBody = document.getElementById(run.getAttribute('aria-controls')!)!;
-    expandButton(runBody, /^clock__curr_time/);
-    expect(within(runBody).getByRole('button', { name: /^Result/ }).getAttribute('aria-expanded')).toBe('true');
-    expect(later.textContent).toContain('Clock result');
-    expect(later.textContent).toContain('Ready.');
-    expect(later.textContent).not.toContain('Three.');
-    expect(later.querySelectorAll('[data-subagent-id="spawn"]')).toHaveLength(0);
-    expect(within(later).queryByRole('button', { name: 'Go to original turn' })).toBeNull();
-    const final = view.parent.querySelector('[data-message-id="final-run"]')! as HTMLElement;
-    expandButton(final, /^Subagent task:/);
-    fireEvent.click(within(final).getByRole('button', { name: 'Previous runs (2)' }));
-    expect(within(final).getAllByRole('button', { name: /^Run \d/ }).map(button => button.textContent))
-      .toEqual(['Run 1 · Completed', 'Run 2 · Completed']);
-    const secondRun = within(final).getByRole('button', { name: 'Run 2 · Completed' });
-    fireEvent.click(secondRun);
-    expandButton(document.getElementById(secondRun.getAttribute('aria-controls')!)!, /^Bash/);
-    expect(final.textContent!.includes('Run bash date')).toBe(timing !== 'native only');
-    expect(final.textContent).toContain('Date result');
-    expect(final.textContent).toContain('Two.');
-    expect(final.textContent).not.toContain('Clock result');
     expect(JSON.stringify(view.state.messages)).toBe(savedMessages);
     expect(await axe(view.parent)).toHaveNoViolations();
   }
-});
-
-
-it('shows previous runs after completed-turn regrouping without navigation or other agents', async () => {
-  const view = await createCodexLifecycleView();
-  const tool = (id: string, agentId: string): ToolCallInfo => ({
-    id, name: 'spawn_agent', input: {}, status: 'completed',
-    subagent: { id, agentId, lifecycleSource: 'session', description: 'Helper', status: 'completed',
-      prompt: `${id} prompt`, result: `${id} result`, isExpanded: false, toolCalls: [] },
-  });
-  const messages: ChatMessage[] = [
-    { id: 'intro', role: 'assistant', content: 'Starting', timestamp: testDate().getTime() },
-    { id: 'original', role: 'assistant', content: 'First answer', timestamp: testDate().getTime(), durationSeconds: 1,
-      responseContinuationOf: 'intro', toolCalls: [tool('other', 'other-child'), tool('first', 'child')],
-      contentBlocks: [{ type: 'tool_use', toolId: 'other' }, { type: 'tool_use', toolId: 'first' }, { type: 'text', content: 'First answer' }] },
-    { id: 'request', role: 'user', content: 'Continue', timestamp: testDate().getTime() },
-    { id: 'next', role: 'assistant', content: 'Next answer', timestamp: testDate().getTime(), durationSeconds: 2,
-      toolCalls: [tool('second', 'child')], contentBlocks: [{ type: 'tool_use', toolId: 'second' }, { type: 'text', content: 'Next answer' }] },
-  ];
-  view.renderer.renderMessages(messages, () => 'Hello');
-  const previousWork = within(view.parent).getByRole('button', { name: 'Worked for 00:01' });
-  expect(previousWork.getAttribute('aria-expanded')).toBe('false');
-  fireEvent.click(within(view.parent).getByRole('button', { name: 'Worked for 00:02' }));
-  fireEvent.click(within(view.parent).getByRole('button', { name: 'Previous runs (1)' }));
-  fireEvent.click(within(view.parent).getByRole('button', { name: 'Run 1 · Completed' }));
-  const history = view.parent.querySelector<HTMLElement>('.claudian-subagent-history')!;
-  expect(history.textContent).toContain('first prompt');
-  expect(history.textContent).toContain('first result');
-  expect(history.textContent).not.toContain('other result');
-  expect(within(history).queryByRole('button', { name: 'Go to original turn' })).toBeNull();
-  expect(previousWork.getAttribute('aria-expanded')).toBe('false');
-  expect(await axe(view.parent)).toHaveNoViolations();
-});
-
-
-it.each([undefined, '', '   '])('hides an unavailable prompt (%s) and reveals a later readable prompt', prompt => {
-  const parent = document.body.createDiv();
-  const info: SubagentInfo = { id: 'empty-prompt', description: 'Helper', prompt, status: 'running', isExpanded: true, toolCalls: [] };
-  const state = createSubagentBlock(parent, info);
-  fireEvent.click(within(parent).getByRole('button', { name: /Subagent task: Helper/ }));
-  expect(within(parent).queryByRole('button', { name: /^Prompt/ })).toBeNull();
-  updateSubagentBlock(state, { ...info, prompt: 'Read this file.' });
-  expect(within(parent).getByRole('button', { name: /^Prompt/ })).toBeTruthy();
-  expect(parent.textContent).toContain('Read this file.');
-  updateSubagentBlock(state, { ...info, prompt: undefined });
-  expect(within(parent).queryByRole('button', { name: /^Prompt/ })).toBeNull();
 });
 
 async function createOpencodeView() {
@@ -725,6 +605,7 @@ async function createOpencodeView() {
   const state = new ChatState();
   const stream = new StreamController({ plugin, state, renderer, subagentManager: manager,
     getMessagesEl: () => parent, getProviderId: () => 'opencode', updateQueueIndicator: () => {} });
+  manager.readToolCallsFrom(() => state.messages);
   const addMessage = (id: string): ChatMessage => {
     const message: ChatMessage = { id, role: 'assistant', timestamp: testDate().getTime(), content: '', contentBlocks: [], toolCalls: [] };
     state.addMessage(message);
@@ -747,18 +628,23 @@ it('runs OpenCode 2.3 spawns as background cards that each settle on their own c
     await view.stream.handleStreamChunk({ type: 'tool_result', id, content: 'The subagent is working in the background (sessionID: ses_child). You will receive a <subagent> message when it goes idle.' }, message);
   }
   await view.stream.handleStreamChunk({ type: 'done' }, message);
-  expect(screen.getByRole('button', { name: /Survey.*Running/i })).toBeDefined();
-  expect(screen.getByRole('button', { name: /Follow up.*Running/i })).toBeDefined();
+  const survey = agentCard(view.parent, 'spawn');
+  const followUp = agentCard(view.parent, 'follow-up');
+  expect(message.toolCalls!.map(tool => tool.subagent?.mode)).toEqual(['async', 'async']);
+  expect(cardStatus(survey)).toBe(t('chat.tools.status.running'));
+  expect(cardStatus(followUp)).toBe(t('chat.tools.status.running'));
   await view.stream.subagents.handleAsyncSubagentCompletion({
     type: 'async_subagent_completion', providerSessionId: 'ses_parent', taskId: 'ses_child', toolUseId: 'follow-up', status: 'completed', result: 'Tags checked',
   });
-  expect(screen.getByRole('button', { name: /Follow up.*Completed/i })).toBeDefined();
-  expect(screen.getByRole('button', { name: /Survey.*Running/i })).toBeDefined();
+  expect(cardStatus(followUp)).toBe(t('chat.tools.status.completed'));
+  expect(cardContent(followUp)).toContain('Tags checked');
+  expect(cardStatus(survey)).toBe(t('chat.tools.status.running'));
   await view.stream.subagents.handleAsyncSubagentCompletion({
     type: 'async_subagent_completion', providerSessionId: 'ses_parent', taskId: 'ses_child', toolUseId: 'spawn', status: 'completed', result: 'Vault surveyed',
   });
-  expect(screen.getByRole('button', { name: /Survey.*Completed/i })).toBeDefined();
-  expect(screen.getByText('Vault surveyed')).toBeDefined();
+  expect(cardStatus(survey)).toBe(t('chat.tools.status.completed'));
+  expect(cardContent(survey)).toContain('Vault surveyed');
+  expect(cardContent(followUp)).not.toContain('Vault surveyed');
 });
 
 it('continues a foreground OpenCode spawn that native detaches as a background card', async () => {
@@ -769,20 +655,22 @@ it('continues a foreground OpenCode spawn that native detaches as a background c
   await view.stream.handleStreamChunk({ type: 'subagent_tool_use', subagentId: 'spawn', id: 'child-read', name: 'Read', input: { file_path: 'notes.md' } }, message);
   await view.stream.handleStreamChunk({ type: 'tool_result', id: 'spawn', content: 'The subagent is working in the background (sessionID: ses_child). You will be notified automatically when it finishes.' }, message);
   await view.stream.handleStreamChunk({ type: 'done' }, message);
-  expect(screen.getByRole('button', { name: /Survey.*Running/i })).toBeDefined();
+  const card = agentCard(view.parent, 'spawn');
+  expect(cardStatus(card)).toBe(t('chat.tools.status.running'));
   expect(message.contentBlocks).toContainEqual({ type: 'subagent', subagentId: 'spawn', mode: 'async' });
   await view.stream.subagents.handleAsyncSubagentCompletion({
     type: 'async_subagent_completion', providerSessionId: 'ses_parent', taskId: 'ses_child', toolUseId: 'spawn', status: 'completed', result: 'Vault surveyed',
   });
-  expect(screen.getByRole('button', { name: /Survey.*Completed/i })).toBeDefined();
-  expect(screen.getByText('Vault surveyed')).toBeDefined();
+  expect(agentCard(view.parent, 'spawn')).toBe(card);
+  expect(cardStatus(card)).toBe(t('chat.tools.status.completed'));
+  expect(cardContent(card)).toContain('Vault surveyed');
 });
 
-it('shows previous runs of reused OpenCode subagents live and after reload', async () => {
+it('keeps each run of reused OpenCode subagents on its own card live and after reload', async () => {
   const view = await createOpencodeView();
   const runs = [
-    { message: 'first', sync: 'Answer A', background: 'Survey A' },
-    { message: 'second', sync: 'Answer B', background: 'Survey B' },
+    { message: 'first', sync: 'Answer A' },
+    { message: 'second', sync: 'Answer B' },
   ];
   for (const [index, run] of runs.entries()) {
     const message = view.addMessage(run.message);
@@ -792,22 +680,21 @@ it('shows previous runs of reused OpenCode subagents live and after reload', asy
     await view.stream.handleStreamChunk({ type: 'tool_result', id: `bg-${index}`, content: 'The subagent is working in the background (sessionID: ses_background)' }, message);
     await view.stream.handleStreamChunk({ type: 'done' }, message);
   }
+  const runCalls = view.state.messages.flatMap(message => message.toolCalls ?? []);
+  expect(runCalls.map(tool => [tool.id, tool.subagent?.agentId])).toEqual([
+    ['sync-0', 'ses_worker'], ['bg-0', 'ses_background'], ['sync-1', 'ses_worker'], ['bg-1', 'ses_background'],
+  ]);
   for (const reload of [false, true]) {
     if (reload) view.renderer.renderMessages(view.state.messages, () => 'Hello');
-    const first = view.parent.querySelector<HTMLElement>('[data-message-id="first"]')!;
-    const second = view.parent.querySelector<HTMLElement>('[data-message-id="second"]')!;
-    expect(within(first).queryByRole('button', { name: /^Previous runs/ })).toBeNull();
-    const [syncHistory, backgroundHistory] = within(second).getAllByRole('button', { name: 'Previous runs (1)' });
-    fireEvent.click(syncHistory);
-    fireEvent.click(backgroundHistory);
-    const [syncRun, backgroundRun] = within(second).getAllByRole('button', { name: /^Run 1 · / });
-    fireEvent.click(syncRun);
-    fireEvent.click(backgroundRun);
-    const histories = second.querySelectorAll<HTMLElement>('.claudian-subagent-history');
-    expect(histories[0].textContent).toContain('Answer A');
-    expect(histories[0].textContent).not.toContain('Answer B');
-    expect(histories[1].textContent).toContain('Survey 0');
-    expect(histories[1].textContent).not.toContain('Answer A');
+    expect(view.parent.querySelectorAll('.claudian-agent-tool-call')).toHaveLength(4);
+    for (const [index, run] of runs.entries()) {
+      const messageEl = view.parent.querySelector<HTMLElement>(`[data-message-id="${run.message}"]`)!;
+      const sync = agentCard(messageEl, `sync-${index}`);
+      expect(cardStatus(sync)).toBe(t('chat.tools.status.completed'));
+      expect(cardContent(sync)).toContain(run.sync);
+      expect(cardContent(sync)).not.toContain(runs[1 - index].sync);
+      expect(cardStatus(agentCard(messageEl, `bg-${index}`))).toBe(t('chat.tools.status.running'));
+    }
     expect(await axe(view.parent)).toHaveNoViolations();
   }
 });
@@ -849,27 +736,29 @@ it.each(['sync', 'async', 'partial-sync'] as const)('records a %s task and its r
   expect(message.contentBlocks).toEqual([{ type: 'subagent', subagentId: 'task', ...(mode === 'async' ? { mode: 'async' } : {}) }]);
   const model = JSON.stringify(message);
   manager.attachTaskView(message.toolCalls![0].subagent!, parent);
-  expect(within(parent).getByRole('button', { name: /(?:Background|Subagent) task:.*Research|Subagent task: Subagent task/ })).toBeTruthy();
-  expect(parent.textContent).toContain('Research complete.');
+  const card = agentCard(parent, 'task');
+  const description = mode === 'partial-sync' ? 'Subagent task' : 'Research';
+  expect(within(card).getByRole('button', { name: t('chat.subagentUI.openInPanel', { description }) })).toBeDefined();
+  expect(cardStatus(card)).toBe(t('chat.tools.status.completed'));
+  expect(cardContent(card)).toContain('Research complete.');
   expect(JSON.stringify(message)).toBe(model);
 });
 
 
-it('renders a managed sync task through child-tool completion and the full SDK result', async () => {
+it('settles a managed sync task through child-tool completion with the full SDK result', async () => {
   const parent = document.body.createDiv();
   const manager = new SubagentManager(() => undefined, new ClaudeTaskResultInterpreter());
   cleanups.push(() => manager.clear());
-  const ui = within(parent);
   expect(manager.handleTaskToolUse('task-sdk', { run_in_background: false, description: 'Read report' }, parent).action)
     .toBe('created_sync');
-  fireEvent.click(ui.getByRole('button', { name: /Subagent task: Read report/ }));
+  const card = agentCard(parent, 'task-sdk');
+  expect(cardStatus(card)).toBe(t('chat.tools.status.running'));
   const tool: ToolCallInfo = { id: 'read-1', name: 'Read', input: { file_path: 'test.md' }, status: 'running', isExpanded: false };
   manager.addSyncToolCall('task-sdk', tool);
-  const read = ui.getByRole('button', { name: /^Read.*test.md/ });
-  expect(read).toBeDefined();
   manager.updateSyncToolResult('task-sdk', 'read-1', { ...tool, status: 'completed', result: 'file content' });
-  fireEvent.click(read);
-  expect(ui.getByText('file content')).toBeDefined();
+  expect(manager.getSyncSubagent('task-sdk')?.toolCalls).toEqual([
+    expect.objectContaining({ id: 'read-1', input: { file_path: 'test.md' }, status: 'completed', result: 'file content' }),
+  ]);
 
   const result = 'Full sync subagent result with multiple lines.\n\nSecond paragraph.';
   const info = manager.finalizeSyncSubagent('task-sdk', 'truncated', false, {
@@ -877,20 +766,23 @@ it('renders a managed sync task through child-tool completion and the full SDK r
   });
   expect(info).toMatchObject({ id: 'task-sdk', status: 'completed', result });
   expect(manager.getSyncSubagent('task-sdk')).toBeUndefined();
-  fireEvent.click(ui.getByRole('button', { name: /^Result/ }));
-  expect(ui.getByText(/Full sync subagent result with multiple lines/).textContent).toContain(result);
+  expect(agentCard(parent, 'task-sdk')).toBe(card);
+  expect(cardStatus(card)).toBe(t('chat.tools.status.completed'));
+  expect(cardContent(card)).toContain('Second paragraph.');
+  expect(cardContent(card)).toContain('Full sync subagent result with multiple lines.');
+  expect(cardContent(card)).not.toContain('truncated');
   expect(await axe(parent)).toHaveNoViolations();
 });
 
 
-it.each(['sync', 'async'] as const)('opens and closes managed %s task details by mouse and keyboard', async mode => {
+it.each(['sync', 'async'] as const)('opens and closes managed %s task cards by mouse and keyboard', async mode => {
   const parent = document.body.createDiv();
   const manager = new SubagentManager(() => undefined, new ClaudeTaskResultInterpreter());
   cleanups.push(() => manager.clear());
   manager.handleTaskToolUse('task', { description: 'Test task', run_in_background: mode === 'async' }, parent);
-  const header = within(parent).getByRole('button', { name: /(?:Subagent|Background) task: Test task/ });
-  const wrapper = header.parentElement!;
-  const content = wrapper.querySelector<HTMLElement>('.claudian-subagent-content')!;
+  const wrapper = agentCard(parent, 'task');
+  const header = within(wrapper).getByRole('button', { name: /Test task - click to expand$/ });
+  const content = wrapper.querySelector<HTMLElement>(':scope > .claudian-tool-content')!;
   expect(header.getAttribute('tabindex')).toBe('0');
   expect(header.getAttribute('aria-label')).toContain('click to expand');
   const expectExpanded = (expanded: boolean) => {
@@ -911,138 +803,57 @@ it.each(['sync', 'async'] as const)('opens and closes managed %s task details by
 });
 
 
-it('localizes managed task controls and progress while preserving native content', async () => {
-  const englishTask = t('chat.subagentUI.taskLabel', { description: 'Native task', status: t('chat.tools.status.running') });
+it('localizes managed task card controls while preserving native content and progress', async () => {
+  const englishOpen = t('chat.subagentUI.openInPanel', { description: 'Native task' });
+  const englishRunning = t('chat.tools.status.running');
   setLocale('zh-CN');
-  const runningTask = t('chat.subagentUI.taskLabel', { description: 'Native task', status: t('chat.tools.status.running') });
-  const completedTask = t('chat.subagentUI.taskLabel', { description: 'Native task', status: t('chat.tools.status.completed') });
-  expect(runningTask).not.toBe(englishTask);
+  expect(t('chat.subagentUI.openInPanel', { description: 'Native task' })).not.toBe(englishOpen);
+  expect(t('chat.tools.status.running')).not.toBe(englishRunning);
   const parent = document.body.createDiv();
   const manager = new SubagentManager(() => undefined, new ClaudeTaskResultInterpreter());
   cleanups.push(() => manager.clear());
   manager.handleTaskToolUse('localized', { description: 'Native task', prompt: 'Native prompt', run_in_background: false }, parent);
-  const ui = within(parent);
-  const header = ui.getByRole('button', { name: t('chat.disclosure.expand', { label: runningTask }) });
-  fireEvent.click(header);
-  fireEvent.keyDown(ui.getByRole('button', { name: t('chat.disclosure.expand', { label: t('chat.subagentUI.prompt') }) }), { key: 'Enter' });
-  expect(ui.getByText('Native prompt')).toBeDefined();
+  const card = agentCard(parent, 'localized');
+  expect(within(card).getByRole('button', { name: t('chat.subagentUI.openInPanel', { description: 'Native task' }) })).toBeDefined();
+  expect(cardStatus(card)).toBe(t('chat.tools.status.running'));
   const child: ToolCallInfo = { id: 'native-read', name: 'Read', input: { file_path: 'native.md' }, status: 'running' };
   manager.addSyncToolCall('localized', child);
-  const read = ui.getByRole('button', { name: /^Read.*native.md/ });
-  fireEvent.click(read);
-  expect(ui.getByText(t('chat.tools.running'))).toBeDefined();
   manager.updateSyncToolResult('localized', child.id, { ...child, status: 'completed', result: 'Native child output' });
-  expect(ui.getByText('Native child output')).toBeDefined();
+  expect(manager.getSyncSubagent('localized')?.toolCalls).toEqual([expect.objectContaining({ result: 'Native child output' })]);
+  // Fields an update omits keep their last values; progress stays native data for the task panel to format.
   manager.applyProgress({ toolCallId: 'localized', lastToolName: 'Read', toolUses: 1, totalTokens: 999, durationMs: 1500 });
-  expect(ui.getByText(t('chat.subagentUI.lastTool', { name: 'Read' }))).toBeDefined();
-  expect(ui.getByText(`${t('chat.subagentUI.toolUse', { count: 1 })} · ${t('chat.subagentUI.tokens', { value: 999 })} · 2s`)).toBeDefined();
   manager.applyProgress({ toolCallId: 'localized', toolUses: 2, totalTokens: 1000 });
-  expect(ui.getByText(`${t('chat.subagentUI.toolUses', { count: 2 })} · ${t('chat.subagentUI.compactTokens', { value: 1 })} · 2s`)).toBeDefined();
   manager.applyProgress({ toolCallId: 'localized', totalTokens: 100000, summary: 'Native summary' });
-  expect(ui.getByText('Native summary')).toBeDefined();
-  expect(ui.getByText(`${t('chat.subagentUI.toolUses', { count: 2 })} · ${t('chat.subagentUI.compactTokens', { value: 100 })} · 2s`)).toBeDefined();
+  expect(manager.getProgress('localized')).toEqual({
+    toolCallId: 'localized', lastToolName: 'Read', toolUses: 2, totalTokens: 100000, durationMs: 1500, summary: 'Native summary',
+  });
   const info = manager.finalizeSyncSubagent('localized', 'Native result', false);
   expect(info).toMatchObject({ description: 'Native task', prompt: 'Native prompt', result: 'Native result' });
-  expect(header.getAttribute('aria-label')).toBe(t('chat.disclosure.collapse', { label: completedTask }));
-  fireEvent.keyDown(ui.getByRole('button', { name: t('chat.disclosure.expand', { label: t('chat.subagentUI.result') }) }), { key: ' ' });
-  expect(ui.getByText('Native result')).toBeDefined();
+  expect(cardStatus(card)).toBe(t('chat.tools.status.completed'));
+  fireEvent.keyDown(cardHeader(card), { key: ' ' });
+  expect(cardHeader(card).getAttribute('aria-expanded')).toBe('true');
+  expect(cardContent(card)).toContain('Native result');
   expect(await axe(parent)).toHaveNoViolations();
 });
 
 it.each([
-  ['completed', undefined, 'chat.tools.done'], ['completed', 'DONE', undefined],
-  ['error', undefined, 'chat.tools.errorResult'], ['error', 'ERROR', undefined],
-] as const)('localizes only absent sync %s results (%s)', async (status, result, expectedKey) => {
-  const englishStatus = t(`chat.tools.status.${status}`);
+  { label: 'orphaned without a result', info: { status: 'error', asyncStatus: 'orphaned' }, status: 'error', expected: () => t('chat.subagentUI.orphanedResult') },
+  { label: 'orphaned with a native result', info: { status: 'error', asyncStatus: 'orphaned', result: 'Conversation ended early' }, status: 'error', expected: () => 'Conversation ended early' },
+  { label: 'completed without a result', info: { status: 'completed' }, status: 'completed', expected: () => t('chat.tools.noResult') },
+  { label: 'completed with a native result', info: { status: 'completed', result: 'DONE' }, status: 'completed', expected: () => 'DONE' },
+  { label: 'errored without a result', info: { status: 'error' }, status: 'error', expected: () => t('chat.tools.noResult') },
+  { label: 'errored with a native result', info: { status: 'error', result: 'ERROR' }, status: 'error', expected: () => 'ERROR' },
+] as const)('settles a background card $label with localized fallbacks only', async ({ info, status, expected }) => {
   setLocale('zh-CN');
-  expect(t(`chat.tools.status.${status}`)).not.toBe(englishStatus);
   const parent = document.body.createDiv();
-  const info: SubagentInfo = { id: 'localized-sync', description: 'Native task', status, result, isExpanded: false, toolCalls: [] };
-  createSubagentBlock(parent, info);
-  const taskLabel = t('chat.subagentUI.taskLabel', { description: 'Native task', status: t(`chat.tools.status.${status}`) });
-  fireEvent.click(within(parent).getByRole('button', { name: t('chat.disclosure.expand', { label: taskLabel }) }));
-  fireEvent.click(within(parent).getByRole('button', { name: t('chat.disclosure.expand', { label: t('chat.subagentUI.result') }) }));
-  expect(within(parent).getByText(expectedKey ? t(expectedKey) : result!)).toBeDefined();
-  expect(info.result).toBe(result);
+  const manager = new SubagentManager(() => undefined, new ClaudeTaskResultInterpreter());
+  cleanups.push(() => manager.clear());
+  const record: SubagentInfo = { id: 'settled', description: 'Native task', mode: 'async', isExpanded: false, toolCalls: [], ...info };
+  const saved = JSON.stringify(record);
+  manager.attachTaskView(record, parent);
+  const card = agentCard(parent, 'settled');
+  expect(cardStatus(card)).toBe(t(`chat.tools.status.${status}`));
+  expect(cardContent(card)).toContain(expected());
+  expect(JSON.stringify(record)).toBe(saved);
   expect(await axe(parent)).toHaveNoViolations();
-});
-
-it('localizes background status updates and keeps supplied results as native data', async () => {
-  const englishInit = t('chat.subagentUI.initializing');
-  setLocale('zh-CN');
-  expect(t('chat.subagentUI.initializing')).not.toBe(englishInit);
-  const parent = document.body.createDiv();
-  const info: SubagentInfo = { id: 'localized-async', description: 'Native task', mode: 'async',
-    status: 'running', asyncStatus: 'pending', isExpanded: false, toolCalls: [] };
-  const state = createAsyncSubagentBlock(parent, info);
-  const ui = within(parent);
-  const bgLabel = (statusText: string) => t('chat.subagentUI.backgroundTaskLabel', { description: 'Native task', status: statusText });
-  const initText = t('chat.subagentUI.initializing');
-  fireEvent.click(ui.getByRole('button', { name: t('chat.disclosure.expand', { label: bgLabel(initText) }) }));
-  expect(state.statusTextEl.textContent).toBe(initText);
-  expect(state.statusEl.getAttribute('aria-label')).toBe(t('chat.subagentUI.statusLabel', { status: initText }));
-  for (const [asyncStatus, labelKey] of [['running', 'chat.subagentUI.runningInBackground'], ['completed', 'chat.subagentUI.completed']] as const) {
-    const label = t(labelKey);
-    updateAsyncSubagentBlock(state, { ...info, asyncStatus, status: asyncStatus });
-    expect(state.statusTextEl.textContent).toBe('');
-    expect(ui.getByRole('button', { name: t('chat.disclosure.collapse', { label: bgLabel(label) }) })).toBeDefined();
-    expect(state.statusEl.getAttribute('aria-label')).toBe(t('chat.subagentUI.statusLabel', { status: label }));
-  }
-  expect(state.resultBodyEl!.textContent).toBe(t('chat.tools.done'));
-  const errorText = t('chat.subagentUI.error');
-  updateAsyncSubagentBlock(state, { ...info, asyncStatus: 'error', status: 'error' });
-  expect(ui.getByRole('button', { name: t('chat.disclosure.collapse', { label: bgLabel(errorText) }) })).toBeDefined();
-  expect(state.statusTextEl.textContent).toBe(errorText);
-  expect(state.statusEl.getAttribute('aria-label')).toBe(t('chat.subagentUI.statusLabel', { status: errorText }));
-  fireEvent.click(ui.getByRole('button', { name: t('chat.disclosure.expand', { label: t('chat.subagentUI.result') }) }));
-  expect(within(state.resultBodyEl!).getByText(t('chat.tools.errorResult'))).toBeDefined();
-  const orphanedText = t('chat.subagentUI.orphaned');
-  for (const result of [undefined, 'Conversation ended before task completed', '   ']) {
-    updateAsyncSubagentBlock(state, { ...info, asyncStatus: 'orphaned', status: 'error', result });
-    expect(ui.getByRole('button', { name: t('chat.disclosure.collapse', { label: bgLabel(orphanedText) }) })).toBeDefined();
-    expect(state.statusTextEl.textContent).toBe(orphanedText);
-    expect(state.statusEl.getAttribute('aria-label')).toBe(t('chat.subagentUI.statusLabel', { status: orphanedText }));
-    expect(state.resultBodyEl!.textContent).toBe(result || t('chat.subagentUI.orphanedResult'));
-  }
-  for (const [asyncStatus, result] of [['completed', 'DONE'], ['error', 'ERROR']] as const) {
-    updateAsyncSubagentBlock(state, { ...info, asyncStatus, status: asyncStatus, result });
-    expect(state.resultBodyEl!.textContent).toBe(result);
-  }
-  expect(await axe(parent)).toHaveNoViolations();
-});
-
-it('localizes lazy previous runs without copying current or unrelated results', async () => {
-  const englishPreviousRuns = t('chat.subagentUI.previousRuns', { count: 1 });
-  setLocale('zh-CN');
-  expect(t('chat.subagentUI.previousRuns', { count: 1 })).not.toBe(englishPreviousRuns);
-  const view = await createCodexLifecycleView();
-  const tool = (id: string, agentId: string): ToolCallInfo => ({
-    id, name: 'spawn_agent', input: {}, status: 'completed',
-    subagent: { id, agentId, lifecycleSource: 'session', description: 'Native task', status: 'completed',
-      prompt: `${id} prompt`, result: `${id} result`, isExpanded: false, toolCalls: [] },
-  });
-  const messages: ChatMessage[] = [
-    { id: 'original', role: 'assistant', content: '', timestamp: testDate().getTime(), toolCalls: [tool('other', 'other-child'), tool('first', 'child')] },
-    { id: 'rebuilt', role: 'assistant', content: '', timestamp: testDate().getTime(), isRebuiltContext: true, toolCalls: [tool('rebuilt', 'child')] },
-    { id: 'current', role: 'assistant', content: '', timestamp: testDate().getTime(), toolCalls: [tool('second', 'child')] },
-  ];
-  const saved = JSON.stringify(messages);
-  view.renderer.renderMessages(messages, () => 'Hello');
-  const current = view.parent.querySelector<HTMLElement>('[data-message-id="current"]')!;
-  const taskPrefix = t('chat.subagentUI.taskLabel', { description: 'Native task', status: t('chat.tools.status.completed') });
-  expandButton(current, new RegExp(`^${taskPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
-  const history = within(current).getByRole('button', { name: t('chat.subagentUI.previousRuns', { count: 1 }) });
-  expect(within(current).queryByText('first result')).toBeNull();
-  fireEvent.click(history);
-  const run = within(current).getByRole('button', { name: t('chat.subagentUI.runLabel', { number: 1, status: t('chat.subagentUI.completed') }) });
-  expect(within(current).queryByText('first result')).toBeNull();
-  fireEvent.click(run);
-  const body = document.getElementById(run.getAttribute('aria-controls')!)!;
-  expect(within(body).getByText('first prompt')).toBeDefined();
-  expect(within(body).getByText('first result')).toBeDefined();
-  expect(body.textContent).not.toContain('second result');
-  expect(body.textContent).not.toContain('other result');
-  expect(body.textContent).not.toContain('rebuilt result');
-  expect(JSON.stringify(messages)).toBe(saved);
-  expect(await axe(view.parent)).toHaveNoViolations();
 });

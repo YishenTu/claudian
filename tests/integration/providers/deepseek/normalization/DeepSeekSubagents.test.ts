@@ -24,3 +24,17 @@ it.each(['direct', 'subagent', 'subagent_fork'])('joins %s child output to its p
   tracker.child('child', snapshot);
   expect(updates.at(-1)).toMatchObject({ status: 'completed', result: 'Found one issue' });
 });
+
+it.each<[string, Record<string, unknown>, SubagentInfo['status']]>([
+  ['a stop', { kind: 'aborted', reason: { kind: 'user' } }, 'cancelled'],
+  ['an interrupt', { kind: 'interrupted' }, 'cancelled'],
+  ['an error', { kind: 'error', error: { message: 'boom' } }, 'error'],
+])('ends a child turn that %s ended as %s', (_name, reason, status) => {
+  const updates: SubagentInfo[] = [];
+  const tracker = new DeepSeekSubagents(info => updates.push(info));
+  tracker.parent({ type: 'tool/call', seq: 1, time, data: { callId: 'spawn', name: 'subagent', arguments: { description: 'Review', prompt: 'check' } } });
+  tracker.parent({ type: 'tool/result', seq: 2, time, data: { message: { toolCallId: 'spawn', content: [{ type: 'text', text: 'started subagent child' }] } } });
+  tracker.child('child', { type: 'event', event: { type: 'turn/start', seq: 0, time, data: { turn: 1 } } });
+  tracker.child('child', { type: 'event', event: { type: 'turn/end', seq: 1, time, data: { turn: 1, reason } } });
+  expect(updates.at(-1)?.status).toBe(status);
+});

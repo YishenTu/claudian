@@ -81,7 +81,8 @@ export class SessionEvents {
         ...(event.result !== undefined ? { result: event.result } : {}),
       });
       if (applied && isCurrent()) {
-        const reportReviewableSettlement = host.captureReviewableSettlement?.(event.status);
+        // A stopped agent did not fail, so it settles for review as one that ended.
+        const reportReviewableSettlement = host.captureReviewableSettlement?.(event.status === 'error' ? 'error' : 'completed');
         try {
           await host.persistence.save(true);
         } finally {

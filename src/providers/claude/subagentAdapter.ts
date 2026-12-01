@@ -1,3 +1,4 @@
+import { spawnInputFacts } from '../../core/providers/spawnInputFacts';
 import type { ProviderManagedSubagentAdapter } from '../../core/providers/types';
 import { TOOL_AGENT_OUTPUT } from '../../core/tools/toolNames';
 import { isClaudeSubagentToolName } from './subagentToolNames';
@@ -11,5 +12,8 @@ export const claudeSubagentAdapter: ProviderManagedSubagentAdapter = {
   },
   isSpawnTool(name) {
     return isClaudeSubagentToolName(name);
+  },
+  describeSpawn(toolCall) {
+    return spawnInputFacts(toolCall.input, ['subagent_type', 'model']);
   },
 };

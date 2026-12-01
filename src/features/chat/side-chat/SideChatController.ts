@@ -19,6 +19,7 @@ import {
   type SideChatSettingsProjection,
   type SideChatSource,
 } from '@/features/chat/side-chat/SideChatTypes';
+import type { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import { t } from '@/i18n/i18n';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 import { getVaultPath } from '@/utils/path';
@@ -37,6 +38,8 @@ export interface SideChatControllerPresentation {
   readonly composerEl: HTMLElement;
   readonly inputWrapperEl: HTMLElement;
   readonly getInputEl: () => ComposerInputElement;
+  /** The tab's lower surfaces: one open at a time, one at full height. */
+  readonly fullHeight: FullHeightLease;
 }
 
 /**
@@ -50,7 +53,6 @@ export class SideChatController {
   #panel: SideChatPanel | null = null;
   #runtime: SideChatRuntime | null = null;
   #collapsedHost: HTMLElement | null = null;
-  #fullHeightHost: HTMLElement | null = null;
   #mainPlaceholder: string | null = null;
   #startSequence = 0;
   /** The start that owns the side chat until it settles; discard or shutdown supersede it at once. */
@@ -79,7 +81,6 @@ export class SideChatController {
       this.#applyDestinationPresentation('main');
     });
     this.#collapsedHost = null;
-    this.#fullHeightHost = null;
     this.#mainPlaceholder = null;
     this.#presentation = null;
   }
@@ -106,11 +107,6 @@ export class SideChatController {
   setCollapsedHost(host: HTMLElement | null): void {
     this.#collapsedHost = host;
     this.#panel?.setCollapsedHost(host);
-  }
-
-  setFullHeightHost(host: HTMLElement | null): void {
-    this.#fullHeightHost = host;
-    this.#panel?.setFullHeightHost(host);
   }
 
   /** Draft-only colour preview; it never captures a source or starts work. */
@@ -324,11 +320,10 @@ export class SideChatController {
       onCollapse: () => this.collapse(),
       onDiscard: () => { void this.discard(); },
       onExpand: () => this.expand(),
-    });
+    }, presentation.fullHeight);
     presentation.composerEl.insertBefore(panel.rootEl, presentation.composerEl.firstChild);
     this.#panel = panel;
     panel.setCollapsedHost(this.#collapsedHost);
-    panel.setFullHeightHost(this.#fullHeightHost);
     runtime.attachPresentation({ component: presentation.component, messagesEl: panel.messagesEl, getPromptParentEl: () => panel.promptsEl });
     this.#applyDestinationPresentation('side');
     this.#refreshPanel();

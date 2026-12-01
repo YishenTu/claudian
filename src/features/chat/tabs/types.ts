@@ -28,6 +28,7 @@ import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer'
 import type { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
 import type { ChatState } from '@/features/chat/state/ChatState';
+import type { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import type { TabAttention, TabReviewOutcome } from '@/features/chat/state/types';
 import type { ChatTab, TabHydrationState } from '@/features/chat/tabs/ChatTab';
 import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';
@@ -87,6 +88,8 @@ export interface TabControllers {
   readonly sideChatController: SideChatController;
   /** The pill and panel showing the session's live background tasks. */
   readonly backgroundTasks: BackgroundTasksControl;
+  /** Which lower surface is open and which holds full height. */
+  readonly fullHeight: FullHeightLease;
 }
 
 /**

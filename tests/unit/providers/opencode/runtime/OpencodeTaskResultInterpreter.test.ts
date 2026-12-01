@@ -22,6 +22,8 @@ it('unwraps the native v2 subagent envelope into the card result', () => {
     .toEqual({ status: 'completed', result: answer });
   expect(interpreter.interpretResult([{ type: 'text', text: `<subagent sessionID="ses_child" state="failed">\nModel unavailable\n</subagent>` }], false, { mode: 'sync' }))
     .toEqual({ status: 'error', result: 'Model unavailable' });
+  expect(interpreter.interpretResult(`<subagent sessionID="ses_child" state="cancelled">\nSubagent cancelled\n</subagent>`, false, { mode: 'sync' }))
+    .toEqual({ status: 'cancelled', result: 'Subagent cancelled' });
 });
 
 it('binds a native v2 background launch to the child session used by completion events', () => {
@@ -34,4 +36,12 @@ it('binds a native v2 background launch to the child session used by completion 
     .toEqual({ mode: 'async', agentId: 'ses_child', result: reworded });
   expect(interpreter.interpretLaunch('Child answer', false, { rawOutput: { metadata: { sessionID: 'ses_child', status: 'completed' } } }))
     .toEqual({ mode: 'sync', agentId: 'ses_child', result: 'Child answer' });
+});
+
+it('names the child of a foreground run stored without metadata, whatever state its envelope reports', () => {
+  const interpreter = ProviderRegistry.getTaskResultInterpreter('opencode');
+  for (const state of ['completed', 'cancelled', 'failed']) {
+    const result = `<subagent sessionID="ses_child" state="${state}">\nStopped\n</subagent>`;
+    expect(interpreter.interpretLaunch(result, false)).toMatchObject({ mode: 'sync', agentId: 'ses_child' });
+  }
 });

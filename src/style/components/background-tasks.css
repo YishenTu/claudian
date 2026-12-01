@@ -41,27 +41,14 @@ button.claudian-background-tasks-pill:is(:hover, :focus-visible, [aria-expanded=
   color: var(--text-normal);
 }
 
-button.claudian-background-tasks-pill:focus-visible {
-  outline: 2px solid var(--background-modifier-border-focus);
-  outline-offset: 1px;
-}
-
 .claudian-input-nav-content .claudian-background-tasks-pill {
   margin-bottom: 0;
 }
 
-.claudian-background-tasks-pill-icon,
-.claudian-background-tasks-pill-chevron {
-  display: inline-flex;
-}
-
 /* Obsidian's own accent, the same for every provider. */
 .claudian-background-tasks-pill-icon {
+  display: inline-flex;
   color: var(--interactive-accent);
-}
-
-.claudian-background-tasks-pill-chevron {
-  opacity: 0.7;
 }
 
 .claudian-background-tasks-pill svg {
@@ -75,7 +62,7 @@ button.claudian-background-tasks-pill:focus-visible {
   height: 14px;
 }
 
-.claudian-background-tasks-pill-icon svg {
+.claudian-background-tasks-pill[data-state="running"] .claudian-background-tasks-pill-icon svg {
   animation: claudian-spin 1.2s linear infinite;
 }
 
@@ -100,11 +87,13 @@ button.claudian-background-tasks-pill:focus-visible {
 .claudian-background-tasks-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 2px;
 }
 
+/* The heading takes the free space, so the header's actions sit together at the end. */
 .claudian-background-tasks-heading {
+  flex: 1 1 auto;
+  min-width: 0;
   padding: 6px 4px 3px;
   color: var(--text-faint);
   font-size: calc(10 * var(--claudian-font-px));
@@ -113,20 +102,12 @@ button.claudian-background-tasks-pill:focus-visible {
   text-transform: uppercase;
 }
 
-.claudian-background-tasks-list,
-.claudian-background-task-children {
+.claudian-background-tasks-list {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.claudian-background-tasks-list {
-  max-height: min(240px, 30vh);
+  max-height: min(320px, 40vh);
   overflow-y: auto;
-}
-
-.claudian-background-task-children {
-  padding-inline-start: 18px;
 }
 
 .claudian-background-task-row {
@@ -148,8 +129,9 @@ button.claudian-background-task-main:is(:hover, :focus, :focus-visible, :active)
   align-items: center;
   gap: 6px;
   min-width: 0;
-  height: 28px;
-  padding: 0 6px;
+  height: auto;
+  min-height: 28px;
+  padding: 2px 6px;
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -163,7 +145,13 @@ button.claudian-background-task-main {
   cursor: pointer;
 }
 
-button.claudian-background-task-main:focus-visible,
+/* Escape hands focus back to the pill and the rows, so they mark it with a fill rather than a ring. */
+button.claudian-background-tasks-pill:focus-visible,
+button.claudian-background-task-main:focus-visible {
+  outline: none;
+  background-color: var(--background-modifier-hover);
+}
+
 button.claudian-background-tasks-action:focus-visible {
   outline: 2px solid var(--background-modifier-border-focus);
   outline-offset: -2px;
@@ -180,8 +168,23 @@ button.claudian-background-tasks-action:focus-visible {
   height: 14px;
 }
 
-.claudian-background-task-label {
+/* The task over its facts, so a long name keeps the row's width and neither line cuts the other. */
+.claudian-background-task-text {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.claudian-background-task-facts {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: calc(11 * var(--claudian-font-px));
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.claudian-background-task-label {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -193,7 +196,6 @@ button.claudian-background-tasks-action:focus-visible {
   font-family: var(--font-monospace);
 }
 
-.claudian-background-task-meta,
 .claudian-background-task-time {
   flex: 0 0 auto;
   color: var(--text-faint);
@@ -202,6 +204,25 @@ button.claudian-background-tasks-action:focus-visible {
 
 .claudian-background-task-time {
   font-variant-numeric: tabular-nums;
+}
+
+/* Every row's leading gutter; running work shows its spinner here. */
+.claudian-background-task-gutter {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+}
+
+.claudian-background-task-spinner {
+  color: var(--interactive-accent);
+}
+
+.claudian-background-task-spinner svg {
+  width: 12px;
+  height: 12px;
+  animation: claudian-spin 1.2s linear infinite;
 }
 
 button.claudian-background-tasks-action,
@@ -249,8 +270,163 @@ button.claudian-background-task-stop[aria-disabled="true"] svg {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .claudian-background-tasks-pill-icon svg,
+  .claudian-background-tasks-pill[data-state="running"] .claudian-background-tasks-pill-icon svg,
+  .claudian-background-task-spinner svg,
   button.claudian-background-task-stop[aria-disabled="true"] svg {
     animation: none;
   }
+}
+
+button.claudian-background-tasks-action[hidden] {
+  display: none;
+}
+
+.claudian-background-task-status {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: calc(11 * var(--claudian-font-px));
+}
+
+/* One agent's history; it replaces the list, so the panel's border is its only frame. */
+.claudian-agent-detail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.claudian-agent-detail-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+}
+
+.claudian-agent-detail-titles {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.claudian-agent-detail-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-normal);
+  font-size: calc(13 * var(--claudian-font-px));
+  font-weight: var(--font-semibold);
+}
+
+.claudian-agent-detail-status,
+.claudian-agent-detail-progress {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: calc(11 * var(--claudian-font-px));
+}
+
+.claudian-agent-detail-progress {
+  padding: 0 4px 4px;
+}
+
+.claudian-agent-detail-progress[hidden],
+.claudian-agent-detail-prompt[hidden] {
+  display: none;
+}
+
+.claudian-agent-detail-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+}
+
+.claudian-agent-detail-body {
+  display: flex;
+  flex-direction: column;
+  /* Spaced as the main transcript spaces its messages. */
+  gap: 12px;
+  /* The view stands in for the list and the composer's input, so it takes their room. */
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+/* A continued agent's runs follow one another as the chat's turns do. */
+.claudian-agent-detail-run {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.claudian-agent-detail-prompt .claudian-message-content {
+  white-space: pre-wrap;
+}
+
+.claudian-agent-detail:focus {
+  outline: none;
+}
+
+/* Full height: the agent's history takes the main transcript's space; navigation stays. */
+.claudian-chat-panel--agent-detail-full-height > .claudian-tab-content-container {
+  display: none;
+}
+
+.claudian-chat-panel--agent-detail-full-height > .claudian-input-footer {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Compact: the panel's own slot above the chip row grows; wide leaves it empty, and it must not. */
+.claudian-chat-panel--agent-detail-full-height > .claudian-input-footer > .claudian-background-tasks-panel-slot:not(:empty) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Wide: the panel sits inside the composer, so the composer grows around it. */
+.claudian-wide-session-layout .claudian-chat-panel--agent-detail-full-height > .claudian-input-footer > .claudian-active-input-slot,
+.claudian-wide-session-layout .claudian-chat-panel--agent-detail-full-height .claudian-active-input-slot > .claudian-input-composer {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.claudian-background-tasks-panel--full-height {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.claudian-background-tasks-panel--full-height > .claudian-agent-detail {
+  flex: 1 1 auto;
+}
+
+.claudian-background-tasks-panel--full-height .claudian-agent-detail-body {
+  flex: 1 1 auto;
+  max-height: none;
+}
+
+button.claudian-agent-detail-full-height[hidden] {
+  display: none;
+}
+
+/*
+ * An open agent's view covers the lower part. Compact: the nav row beside the panel's slot goes.
+ * Wide: the panel sits in the composer, so everything else in the composer goes.
+ */
+.claudian-chat-panel--agent-detail-open > .claudian-input-footer > .claudian-input-nav-row,
+.claudian-chat-panel--agent-detail-open > .claudian-input-footer > .claudian-side-chat-chip-slot,
+.claudian-input-composer--agent-view > :not(.claudian-background-tasks-panel) {
+  display: none;
+}
+
+button.claudian-background-tasks-pill[hidden] {
+  display: none;
 }

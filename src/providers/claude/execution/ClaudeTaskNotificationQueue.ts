@@ -14,7 +14,7 @@ interface ClaudeTaskRecord {
   /** From task_started/task_updated; decides whether a completion belongs to the transcript. */
   backgrounded?: boolean;
   toolCallId?: string;
-  live?: Omit<ProviderBackgroundTask, 'id' | 'toolCallId'>;
+  live?: Omit<ProviderBackgroundTask, 'id' | 'toolCallId' | 'agentId'>;
 }
 
 /** Bridges completion edges to transcript boundaries, including SDK turns without user echoes. */
@@ -74,7 +74,10 @@ export class ClaudeTaskNotificationQueue {
   getLiveBackgroundTasks(): readonly ProviderBackgroundTask[] {
     const live: ProviderBackgroundTask[] = [];
     for (const [id, record] of this.tasks) {
-      if (record.live) live.push({ id, ...record.live, ...(record.toolCallId ? { toolCallId: record.toolCallId } : {}) });
+      if (!record.live) continue;
+      // An agent's task id is the agent id its spawn result reports.
+      live.push({ id, ...record.live, ...(record.live.kind === 'agent' ? { agentId: id } : {}),
+        ...(record.toolCallId ? { toolCallId: record.toolCallId } : {}) });
     }
     return live;
   }

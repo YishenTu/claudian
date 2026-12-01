@@ -42,7 +42,9 @@
  */
 .claudian-zen-drawer,
 .claudian-zen-composer > .claudian-input-composer,
-.claudian-zen-side-chat-chip-slot .claudian-side-chat-status {
+.claudian-zen-side-chat-chip-slot .claudian-side-chat-status,
+.claudian-zen-side-chat-chip-slot button.claudian-background-tasks-pill,
+.claudian-zen-side-chat-chip-slot .claudian-background-tasks-panel {
   pointer-events: auto;
   background-color: var(--background-secondary);
   background-image: linear-gradient(var(--background-primary), var(--background-primary));

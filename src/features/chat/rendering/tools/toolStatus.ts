@@ -3,16 +3,20 @@ import { setIcon } from 'obsidian';
 import type { ToolCallInfo } from '@/core/types';
 import { t } from '@/i18n/i18n';
 
-const STATUS_ICONS: Partial<Record<ToolCallInfo['status'], string>> = {
+/** A tool call's status, or `cancelled` for a call whose agent a stop ended. */
+export type ToolStatusShown = ToolCallInfo['status'] | 'cancelled';
+
+const STATUS_ICONS: Partial<Record<ToolStatusShown, string>> = {
   completed: 'check',
   error: 'x',
   blocked: 'shield-off',
+  cancelled: 'ban',
 };
 
 /** Replaces a tool status indicator's class, label and icon; running shows no icon. */
 export function setToolStatus(
   statusEl: HTMLElement,
-  status: ToolCallInfo['status'],
+  status: ToolStatusShown,
   baseClass: string,
   ariaLabel = t(`chat.tools.status.${status}`),
 ): void {

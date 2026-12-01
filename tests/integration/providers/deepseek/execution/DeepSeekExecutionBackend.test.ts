@@ -2212,7 +2212,7 @@ describe('background tasks', () => {
     await until(() => !!childFollow);
     childFollow!({ type: 'snapshot', cursor: 0, records: [{ type: 'event', event: { type: 'turn/start', seq: 0, time, data: { turn: 0 } } }] });
     await until(() => (session.getBackgroundTasks?.().length ?? 0) > 0);
-    expect(session.getBackgroundTasks?.()).toEqual([expect.objectContaining({ id: 'child', kind: 'agent', description: 'child task', toolCallId: 'spawn' })]);
+    expect(session.getBackgroundTasks?.()).toEqual([expect.objectContaining({ id: 'child', kind: 'agent', agentId: 'child', description: 'child task', toolCallId: 'spawn' })]);
     // A continuable child's timer counts its current round, which native can report after the row appears.
     peer.send('session/control', { type: 'projection', sessionId: 'child', changes: [{ key: 'subagentTiming', val: { settledMs: 0, active: { since: time + 60_000, through: time + 60_000 } } }] });
     await until(() => session.getBackgroundTasks?.()[0]?.since === time + 60_000);

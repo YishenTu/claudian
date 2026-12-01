@@ -3,7 +3,8 @@ import { Notice } from 'obsidian';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { TitleGenerationService } from '@/core/providers/types';
-import type { ChatMessage } from '@/core/types';
+import type { ChatMessage, SubagentInfo, ToolCallInfo } from '@/core/types';
+import { type BackgroundTaskList, projectBackgroundTasks } from '@/features/chat/background-tasks/ChatBackgroundTask';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ComposerPromptSuggestion } from '@/features/chat/composer/ComposerPromptSuggestion';
@@ -17,6 +18,7 @@ import { LinkedContentController, type LinkedContentControllerOptions } from '@/
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { AsyncSubagentHistoryRecovery } from '@/features/chat/rendering/subagents/AsyncSubagentHistoryRecovery';
 import { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
+import { collectTranscriptAgents, nestedTranscriptAgent, refreshTranscriptAgent, resolveTranscriptSubagent, type TranscriptAgent } from '@/features/chat/rendering/subagents/transcriptAgents';
 import { pickWelcomeGreeting } from '@/features/chat/rendering/WelcomeRenderer';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { SessionEvents } from '@/features/chat/sessions/SessionEvents';
@@ -32,7 +34,7 @@ import { StreamController } from '@/features/chat/turns/StreamController';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 import { getVaultPath } from '@/utils/path';
 
-export type SessionChange = 'streaming' | 'rewinding' | 'attention' | 'conversation' | 'identity' | 'usage' | 'work' | 'commands' | 'tasks' | 'settings' | 'destination' | 'project';
+export type SessionChange = 'streaming' | 'rewinding' | 'attention' | 'conversation' | 'identity' | 'usage' | 'work' | 'commands' | 'tasks' | 'agentActivity' | 'settings' | 'destination' | 'project';
 
 /** The current view only. No execution dependency may retain an earlier instance. */
 export interface SessionPresentation {
@@ -86,11 +88,15 @@ export class SessionModel {
       onAttentionChanged: () => this.publish('attention'),
       onConversationChanged: () => this.publish('conversation'),
       onUsageChanged: () => this.publish('usage'),
+      // The background-task panel lists the agents the transcript records.
+      onMessagesReplaced: () => this.publish('tasks'),
     }, { get: () => session.conversationId, set: id => session.setConversationId(id) }, session.turns, session.attention);
     this.subagentManager = new SubagentManager(info => {
       this.streamController.subagents.onAsyncSubagentStateChange(info);
       this.publish('work');
     });
+    this.subagentManager.onRecordsChanged(scope => this.publish(scope === 'list' ? 'tasks' : 'agentActivity'));
+    this.subagentManager.readToolCallsFrom(() => this.state.messages);
     this.syncProvider();
     const titles = ProviderRegistry.createTitleGenerationService(plugin.providerHost);
     this.titleGenerationService = {
@@ -233,6 +239,65 @@ export class SessionModel {
     return requested === null ? null : Math.min(requested, this.events.settledTranscriptEnd(messages));
   }
 
+  /** The provider's live work merged with the agents this transcript records. */
+  get backgroundTasks(): BackgroundTaskList {
+    const list = projectBackgroundTasks(this.session.providerBackgroundTasks, this.#transcriptAgents(), id => this.subagentManager.isTracking(id));
+    if (this.#cleared.size === 0) return list;
+    return { ...list, finished: list.finished.filter(task => task.agent === null || this.#cleared.get(task.agent) !== task.run) };
+  }
+
+  /**
+   * Finished agents the user cleared from the list, by identity, with the run each had then. A later
+   * run lists the agent again. Kept for this session only: the transcript stays the record.
+   */
+  readonly #cleared = new Map<string, string | null>();
+
+  clearFinished(): void {
+    for (const task of this.backgroundTasks.finished) if (task.agent !== null) this.#cleared.set(task.agent, task.run);
+    this.publish('tasks');
+  }
+
+  restoreAgent(identity: string): void {
+    if (this.#cleared.delete(identity)) this.publish('tasks');
+  }
+
+  /**
+   * One agent the transcript records, by its identity or the id of any call that ran it, with each
+   * run's current record. Finding it reads the agent list, which only list changes rebuild.
+   */
+  transcriptAgent(idOrCall: string): TranscriptAgent | null {
+    const agent = this.#transcriptAgents().find(candidate => candidate.runs.some(run => run.toolCallId === idOrCall));
+    const providerId = this.session.providerId;
+    if (!agent || !providerId) return null;
+    return refreshTranscriptAgent(providerId, this.state.messages, agent, id => this.subagentManager.isTracking(id));
+  }
+
+  nestedAgent(parent: TranscriptAgent, toolCallId: string): TranscriptAgent | null {
+    const providerId = this.session.providerId;
+    return providerId ? nestedTranscriptAgent(providerId, parent, toolCallId) : null;
+  }
+
+  /** The agent a call made inside an agent started, under this conversation's provider. */
+  resolveAgentCall(toolCall: ToolCallInfo, siblings: readonly ToolCallInfo[]): SubagentInfo | null {
+    const providerId = this.session.providerId;
+    return providerId ? resolveTranscriptSubagent(providerId, toolCall, siblings) : null;
+  }
+
+  /**
+   * Walking the transcript builds every agent's record, so the list is kept until a change could
+   * alter it. Activity within an agent changes no row; `transcriptAgent` reads that fresh.
+   */
+  #agents: { readonly providerId: string; readonly agents: TranscriptAgent[] } | null = null;
+
+  #transcriptAgents(): TranscriptAgent[] {
+    const providerId = this.session.providerId;
+    if (!providerId) return [];
+    if (this.#agents?.providerId !== providerId) {
+      this.#agents = { providerId, agents: collectTranscriptAgents(providerId, this.state.messages, id => this.subagentManager.isTracking(id)) };
+    }
+    return this.#agents.agents;
+  }
+
   /** Admitted input and async subagents keep the session working without a foreground turn. */
   get hasPendingWork(): boolean {
     return this.subagentManager.hasActiveAsyncSubagents() || this.inputController.hasUnsettledMainWork || !!this.state.queuedMessage;
@@ -305,6 +370,7 @@ export class SessionModel {
   }
 
   publish(change: SessionChange): void {
+    if (change === 'tasks') this.#agents = null;
     this.presentation?.onChanged(change);
     this.session.notifyChanged();
   }

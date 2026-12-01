@@ -179,6 +179,7 @@ export class CodexBackgroundTasks {
       agentTasks.push({
         id: `${AGENT_PREFIX}${thread.id}`,
         kind: 'agent',
+        agentId: thread.id,
         description: agent?.description ?? thread.id,
         ...(thread.parentId !== null && byId.get(thread.parentId)?.parentId != null ? { parentId: `${AGENT_PREFIX}${thread.parentId}` } : {}),
         ...(agent ? { toolCallId: agent.cardId } : {}),

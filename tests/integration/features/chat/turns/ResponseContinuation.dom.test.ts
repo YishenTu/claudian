@@ -226,7 +226,10 @@ it.each(['between', 'during-second', 'after-second'])('groups an older task noti
     const notice = within(messagesEl).getByRole('button', { name: 'Task notification', hidden: true });
     expect(histories[0].contains(notice)).toBe(false);
     expect(histories[1].contains(notice)).toBe(position === 'during-second');
-    const originalTask = within(messagesEl).getByRole('button', { name: /Background task: First turn research/, hidden: true });
+    const tasks = messagesEl.querySelectorAll<HTMLElement>('.claudian-tool-call[data-tool-id="old-task"]');
+    expect(tasks).toHaveLength(1);
+    const [originalTask] = tasks;
+    expect(within(originalTask).getByRole('button', { name: /^Agent: First turn research/, hidden: true })).toBeTruthy();
     expect(histories[0].contains(originalTask)).toBe(true);
     expect(histories[1].contains(originalTask)).toBe(false);
     const firstAnswer = within(messagesEl).getByText('First answer.');
@@ -321,7 +324,10 @@ it.each(['child', 'result', 'snapshot'] as const)('keeps a pending Agent before 
     await stream.finalizeCurrentTextBlock(continuation);
     expect(original.toolCalls).toEqual([expect.objectContaining({ id: 'agent', subagent: expect.objectContaining({ description: 'Research' }) })]);
     expect(continuation.toolCalls).toEqual([]);
-    const card = within(messagesEl).getByRole('button', { name: /Subagent task: Research/ });
+    const cards = messagesEl.querySelectorAll<HTMLElement>('.claudian-tool-call[data-tool-id="agent"]');
+    expect(cards).toHaveLength(1);
+    const [card] = cards;
+    expect(within(card).getByRole('button', { name: /^Agent: Research/ })).toBeTruthy();
     const notification = within(messagesEl).getByRole('button', { name: 'Task notification' });
     expect(card.compareDocumentPosition(notification) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(continuation.contentBlocks).toEqual([{ type: 'text', content: 'Continuation.' }]);

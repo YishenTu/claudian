@@ -3,7 +3,7 @@
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createProjectsFake } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
-import { waitFor, within } from '@testing-library/dom';
+import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { App, Component, MarkdownRenderer } from 'obsidian';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -192,6 +192,14 @@ function responseElements(view: PiView): HTMLElement[] {
     .filter(element => !element.hidden);
 }
 
+/** The spawn's one transcript card: an ordinary card for the real call, with the agent's status. */
+function spawnCard(view: PiView): HTMLElement {
+  const cards = view.tab.dom.messagesEl.querySelectorAll<HTMLElement>('.claudian-tool-call[data-tool-id="spawn-1"]');
+  expect(cards).toHaveLength(1);
+  expect(cards[0].classList.contains('claudian-agent-tool-call')).toBe(true);
+  return cards[0];
+}
+
 function disclosures(element: HTMLElement): string[] {
   return within(element).queryAllByRole('button', { hidden: true })
     .filter(button => button.classList.contains('claudian-work-header'))
@@ -291,7 +299,7 @@ describe('Pi extension-initiated turns in the chat view', () => {
   });
 
   // Pi streams each call inside the assistant message (start, then complete arguments) before running it.
-  it.each([false, true])('renders a Peeps child as a subagent card that its later result completes (calls streamed: %s)', async streamed => {
+  it.each([false, true])('renders a Peeps spawn as one agent card that its later result completes (calls streamed: %s)', async streamed => {
     const view = await createPiView();
     try {
       await sendPrompt(view, 'Delegate the probe', async (kernel) => {
@@ -319,10 +327,8 @@ describe('Pi extension-initiated turns in the chat view', () => {
         kernel.emit({ type: 'agent_settled' });
       });
       // Work before the answer collapses into its disclosure.
-      await waitFor(() => within(view.tab.dom.messagesEl)
-        .getByRole('button', { hidden: true, name: /^Subagent task: vault probe - Status: running/ }));
-      // The card replaces the spawn's generic tool card; status tools keep theirs.
-      expect(within(view.tab.dom.messagesEl).queryByText('peeps_spawn')).toBeNull();
+      await waitFor(() => expect(within(spawnCard(view)).getByLabelText('Status: running')).toBeTruthy());
+      // The spawn's one card is its agent card; status tools keep their ordinary cards.
       expect(within(view.tab.dom.messagesEl).getByText('peeps_inspect')).toBeTruthy();
 
       const kernel = view.kernels[0];
@@ -336,14 +342,15 @@ describe('Pi extension-initiated turns in the chat view', () => {
       await waitFor(() => expect(view.tab.executionCoordinator.hasBackgroundWork).toBe(false));
       await view.tab.session.runtime.awaitBackgroundWork();
 
-      const completed = within(view.tab.dom.messagesEl)
-        .getByRole('button', { hidden: true, name: /^Subagent task: vault probe - Status: completed/ });
+      const completed = spawnCard(view);
+      expect(within(completed).getByLabelText('Status: completed')).toBeTruthy();
       const [prompted] = responseElements(view);
       expect(prompted.contains(completed)).toBe(true);
-      const content = completed.closest<HTMLElement>('[data-subagent-id]')!;
-      expect(within(content).getByText('List the vault root.')).toBeTruthy();
-      expect(within(content).getByText('Inbox, Work, Template.')).toBeTruthy();
-      expect(view.tab.dom.messagesEl.querySelectorAll('[data-subagent-id="spawn-1"]')).toHaveLength(1);
+      // The prompt is the agent's record (shown in the task panel); the card shows its result.
+      expect(view.tab.state.messages.flatMap(message => message.toolCalls ?? []).find(call => call.id === 'spawn-1')?.subagent)
+        .toMatchObject({ prompt: 'List the vault root.', result: 'Inbox, Work, Template.' });
+      fireEvent.click(within(completed).getByRole('button', { hidden: true, name: /^peeps_spawn - click to expand/ }));
+      expect(within(completed).getByText('Inbox, Work, Template.')).toBeTruthy();
     } finally {
       await view.dispose();
     }
@@ -369,7 +376,7 @@ describe('Pi extension-initiated turns in the chat view', () => {
   });
 
   // Pi never runs a spawn streamed in a reply that failed, so no child starts and the retry answers without it.
-  it('fails the subagent card of a streamed spawn whose reply failed', async () => {
+  it('fails the agent card of a streamed spawn whose reply failed', async () => {
     const view = await createPiView();
     try {
       await sendPrompt(view, 'Delegate the probe', async (kernel) => {
@@ -388,8 +395,8 @@ describe('Pi extension-initiated turns in the chat view', () => {
         kernel.emit({ messages: [], type: 'agent_end' });
         kernel.emit({ type: 'agent_settled' });
       });
-      expect(within(view.tab.dom.messagesEl).getAllByRole('button', { hidden: true, name: /^Subagent task: vault probe - Status:/ })
-        .map(button => button.getAttribute('aria-label'))).toEqual([expect.stringMatching(/^Subagent task: vault probe - Status: error/)]);
+      expect(within(spawnCard(view)).getByLabelText('Status: error')).toBeTruthy();
+      expect(view.tab.dom.messagesEl.querySelectorAll('.claudian-tool-status.status-running')).toHaveLength(0);
     } finally {
       await view.dispose();
     }

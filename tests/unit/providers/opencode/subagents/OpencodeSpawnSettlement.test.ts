@@ -116,11 +116,11 @@ describe('settleOpencodeSpawns', () => {
       settled: [{ status: 'error', result: 'First answer.' }, { status: 'error', result: 'Follow-up failed' }],
     },
     {
-      name: 'a cancelled child as an error with its cause',
+      name: 'a cancelled child as cancelled, with its cause',
       promptIds: ['p1'],
       entries: [prompt('p1', 'A'), text('m1', 'Still indexing')],
       report: { state: 'cancelled', body: 'Subagent cancelled' },
-      settled: [{ status: 'error', result: 'Subagent cancelled' }],
+      settled: [{ status: 'cancelled', result: 'Subagent cancelled' }],
     },
     {
       name: 'a spawn whose prompt was never found with the report body',

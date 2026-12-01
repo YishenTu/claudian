@@ -182,7 +182,7 @@ it('keeps a child working on a queued follow-up after a cancelled run settles th
     }
     await background;
     expect(events.filter(event => event.type === 'async_subagent_completed')).toEqual([
-      expect.objectContaining({ subagentId: 'ses_child', toolCallId: 'tool_child', result: 'Subagent cancelled', status: 'error' }),
+      expect.objectContaining({ subagentId: 'ses_child', toolCallId: 'tool_child', result: 'Subagent cancelled', status: 'cancelled' }),
       expect.objectContaining({ subagentId: 'ses_child', toolCallId: 'tool_followup', result: 'Follow-up result', status: 'completed' }),
     ]);
     // The follow-up's work stays in the child's background turn, which ends only with the child.

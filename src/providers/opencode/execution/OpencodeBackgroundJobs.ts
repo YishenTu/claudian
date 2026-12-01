@@ -111,6 +111,7 @@ export class OpencodeBackgroundJobs {
       return {
         id: job.id,
         kind: jobKind(job.kind),
+        ...(job.childSessionID ? { agentId: job.childSessionID } : {}),
         description: job.description || job.command || job.title || job.kind,
         ...(job.agent ? { agentType: job.agent } : {}),
         ...(parentId ? { parentId } : {}),

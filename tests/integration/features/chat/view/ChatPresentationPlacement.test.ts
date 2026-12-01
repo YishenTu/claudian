@@ -12,15 +12,15 @@ function createPlacedTab(id: string) {
   const inputComposerEl = contentEl.createDiv({ cls: 'composer' });
   const setChipHost = vi.fn();
   const setBackgroundTasksPanelHost = vi.fn();
-  const setSideChatFullHeightHost = vi.fn();
+  const setFullHeightHost = vi.fn();
   const dom = {
     contentEl,
     inputComposerEl,
     messagesWrapperEl,
     inputEl: inputComposerEl.createEl('textarea'),
   };
-  const tab = { id, dom, placement: createTabPlacementPort(dom, { setChipHost, setBackgroundTasksPanelHost, setSideChatFullHeightHost }) };
-  return { dom, setChipHost, setBackgroundTasksPanelHost, setSideChatFullHeightHost, tab: tab as unknown as ChatTab };
+  const tab = { id, dom, placement: createTabPlacementPort(dom, { setChipHost, setBackgroundTasksPanelHost, setFullHeightHost }) };
+  return { dom, setChipHost, setBackgroundTasksPanelHost, setFullHeightHost, tab: tab as unknown as ChatTab };
 }
 
 function createPlacement(tabs: ReturnType<typeof createPlacedTab>[]) {
@@ -164,7 +164,7 @@ describe('ChatPresentationPlacement', () => {
     expect(entry.dom.messagesWrapperEl.parentElement).toBe(slots.historyEl);
     expect(entry.setChipHost).toHaveBeenLastCalledWith(slots.sideChatChipEl);
     expect(entry.setBackgroundTasksPanelHost).toHaveBeenLastCalledWith(null);
-    expect(entry.setSideChatFullHeightHost).toHaveBeenLastCalledWith(null);
+    expect(entry.setFullHeightHost).toHaveBeenLastCalledWith(null);
 
     // A stale release from an earlier attachment must not undo a newer one.
     const newerSlots = createZenSlots();
@@ -174,7 +174,7 @@ describe('ChatPresentationPlacement', () => {
     expect(entry.dom.messagesWrapperEl.parentElement).toBe(newerSlots.historyEl);
 
     releaseNewer();
-    expect(entry.setSideChatFullHeightHost).toHaveBeenLastCalledWith(harness.chatPanelEl);
+    expect(entry.setFullHeightHost).toHaveBeenLastCalledWith(harness.chatPanelEl);
     expect(entry.dom.inputComposerEl.parentElement).toBe(harness.slotEl);
     expect(entry.dom.messagesWrapperEl.parentElement).toBe(entry.dom.contentEl);
     expect(entry.dom.contentEl.firstElementChild).toBe(entry.dom.messagesWrapperEl);

@@ -19,6 +19,7 @@ import {
 } from '@/features/chat/sessions/SessionForkSource';
 import { getSessionSelectedModel } from '@/features/chat/sessions/sessionSettings';
 import { SideChatController } from '@/features/chat/side-chat/SideChatController';
+import { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import { destroyTab } from '@/features/chat/tabs/TabLifecycle';
 import { createTabRuntime } from '@/features/chat/tabs/TabRuntimeFactory';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
@@ -133,7 +134,8 @@ export async function createHarness(options: {
     onDestinationChanged: () => { destinationChanges.push(controller.destination); options.onDestinationChanged?.(); },
     plugin,
   });
-  controller.attachPresentation({ component: new Component(), composerEl, inputWrapperEl, getInputEl: () => inputEl });
+  const fullHeight = new FullHeightLease();
+  controller.attachPresentation({ component: new Component(), composerEl, inputWrapperEl, getInputEl: () => inputEl, fullHeight });
   cleanups.push(async () => {
     await controller.dispose();
     imageContextManager.destroy();
@@ -145,7 +147,7 @@ export async function createHarness(options: {
     ProviderRegistry.register('claude', claudeProviderRegistration);
   });
   return {
-    backend, composerEl, controller, drafts, destinationChanges, imageContextManager,
+    backend, composerEl, controller, drafts, destinationChanges, fullHeight, imageContextManager,
     inputContainerEl, inputEl, inputWrapperEl, lifecycleRegistry, plugin, tab,
   };
 }

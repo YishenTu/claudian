@@ -26,6 +26,7 @@ import {
   TOOL_SEND_MESSAGE,
   TOOL_SKILL,
   TOOL_SPAWN_AGENT,
+  TOOL_SUBAGENT,
   TOOL_TODO_WRITE,
   TOOL_TOOL_SEARCH,
   TOOL_WAIT,
@@ -198,6 +199,8 @@ const TOOL_PRESENTATIONS: ReadonlyMap<string, ToolPresentation> = new Map<string
     },
   }],
   [TOOL_GENERATE_IMAGE, { summary: promptSummary }],
+  // Every provider's agent call shows as this neutral card; the agent itself lives in the task panel.
+  [TOOL_SUBAGENT, { summary: input => truncateText(getInputText(input, 'description'), 60) }],
   [TOOL_EDIT_IMAGE, { summary: promptSummary }],
   [TOOL_GENERATE_VIDEO, { summary: promptSummary }],
   [TOOL_GLOB, {

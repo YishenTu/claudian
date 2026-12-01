@@ -61,7 +61,7 @@ it('nests a child session\'s shell under its running subagent, both on the spawn
     for await (const event of f.session.execute(request('background-job-child')).events) { void event; }
     const tasks = await tasksWhere(f.session, list => list.length === 2);
     expect(tasks).toEqual([
-      expect.objectContaining({ id: 'ses_child', kind: 'agent', agentType: 'worker', description: 'Watch the build', toolCallId: 'tool_child' }),
+      expect.objectContaining({ id: 'ses_child', kind: 'agent', agentId: 'ses_child', agentType: 'worker', description: 'Watch the build', toolCallId: 'tool_child' }),
       expect.objectContaining({ id: 'sh_watch', kind: 'shell', parentId: 'ses_child', toolCallId: 'tool_child' }),
     ]);
     expect(tasks[0]).not.toHaveProperty('parentId');
