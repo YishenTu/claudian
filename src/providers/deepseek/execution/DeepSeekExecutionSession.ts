@@ -149,8 +149,8 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     // A child's card can become known after its row.
     this.publishTasks();
   }, path => toDeepSeekHostPath(path, this.lease?.execution));
-  /** The background-task list as last published, with each row's owner; kept while the observer re-anchors after a turn. */
-  private tasks: { readonly list: readonly ProviderBackgroundTask[]; readonly owners: ReadonlyMap<string, string>; readonly key: string } = { list: [], owners: new Map(), key: '[]' };
+  /** The background-task list as last published; kept while the observer re-anchors after a turn. */
+  private tasks: { readonly list: readonly ProviderBackgroundTask[]; readonly key: string } = { list: [], key: '[]' };
 
   constructor(
     private readonly host: ProviderRuntimeHost,
@@ -179,11 +179,11 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
   async stopBackgroundTask(taskId: string): Promise<void> {
     const client = this.lease?.client;
     const task = this.tasks.list.find(candidate => candidate.id === taskId);
-    const owner = this.tasks.owners.get(taskId);
-    if (!client || !task || !owner) return;
+    if (!client || !task) return;
     const signal = AbortSignal.timeout(10_000);
     if (task.kind === 'agent') await client.call('subagents/interruptByUser', { childSessionId: taskId }, { signal });
-    else await client.call('job/kill', { request: { sessionId: owner, jobId: taskId } }, { signal });
+    // A job row names its owner as its parent, or none when the root owns it.
+    else await client.call('job/kill', { request: { sessionId: task.parentId ?? this.nativeId, jobId: taskId } }, { signal });
   }
 
   execute(input: ProviderExecutionRequest): ProviderExecutionRun {
@@ -1127,12 +1127,11 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     if (observer && !observer.failed && !observer.isReady()) return;
     const rows = observer && !observer.failed ? observer.backgroundTasks(child => this.subagents.cardFor(child)) : [];
     // A row native has not timed yet keeps the time it was first seen until native's arrives.
-    // A row native has not timed yet keeps the time it was first seen until native's arrives.
     const seen = new Map(this.tasks.list.map(task => [task.id, task.since]));
-    const list = rows.map(({ task }) => ({ ...task, since: task.since ?? seen.get(task.id) ?? Date.now() }));
+    const list = rows.map(task => ({ ...task, since: task.since ?? seen.get(task.id) ?? Date.now() }));
     const key = JSON.stringify(list);
     if (key === this.tasks.key) return;
-    this.tasks = { list, owners: new Map(rows.map(row => [row.task.id, row.owner])), key };
+    this.tasks = { list, key };
     this.snapshots.emit({ type: 'background_tasks_changed' });
   }
 

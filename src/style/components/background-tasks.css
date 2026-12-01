@@ -13,8 +13,7 @@
   display: none;
 }
 
-button.claudian-background-tasks-pill,
-button.claudian-background-tasks-pill:is(:hover, :focus, :focus-visible, :active) {
+button.claudian-background-tasks-pill {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -23,14 +22,19 @@ button.claudian-background-tasks-pill:is(:hover, :focus, :focus-visible, :active
   height: 24px;
   margin: 0 0 4px;
   padding: 2px 6px;
-  border: 0;
   border-radius: 4px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-muted);
   font: inherit;
   font-size: calc(12 * var(--claudian-font-px));
   cursor: pointer;
+}
+
+/* Only Obsidian's button chrome is reset per state; layout stays on the base rule so placement overrides hold. */
+button.claudian-background-tasks-pill,
+button.claudian-background-tasks-pill:is(:hover, :focus, :focus-visible, :active) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
 }
 
 button.claudian-background-tasks-pill:is(:hover, :focus-visible, [aria-expanded="true"]) {

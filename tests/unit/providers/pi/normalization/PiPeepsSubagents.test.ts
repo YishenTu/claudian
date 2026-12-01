@@ -14,19 +14,6 @@ it('pairs each report of a batch with its own detail item, also for one run\'s c
   ]);
 });
 
-it('keeps a card running when peeps_interrupt reached a child that was not working yet', () => {
-  const peeps = new PiPeepsSubagents();
-  const cards = new Map<string, SubagentInfo>();
-  const apply = (event: Record<string, unknown>): void => { for (const card of peeps.rpcEvent(event)) cards.set(card.id, card); };
-  apply({ type: 'tool_execution_start', toolCallId: 'spawn', toolName: 'peeps_spawn', args: { label: 'probe', task: 'Work' } });
-  apply({ type: 'tool_execution_end', toolCallId: 'spawn', toolName: 'peeps_spawn', isError: false, result: { content: [], details: { id: 'run-1' } } });
-  apply({ type: 'tool_execution_start', toolCallId: 'stop', toolName: 'peeps_interrupt', args: { id: 'run-1' } });
-  // Peeps interrupts only working children (run-manager interrupt) and says so in its receipt.
-  apply({ type: 'tool_execution_end', toolCallId: 'stop', toolName: 'peeps_interrupt', isError: false,
-    result: { content: [], details: { id: 'run-1', status: 'starting', interrupted: false, discarded: [] } } });
-  expect(cards.get('spawn')?.status).toBe('running');
-});
-
 describe('an earlier round whose report Peeps buffered', () => {
   // Peeps buffers a report while the parent is busy (delivery.ts offer); the parent can re-task the child first.
   function retasked(): { peeps: PiPeepsSubagents; cards: Map<string, SubagentInfo>; apply(event: Record<string, unknown>): void } {
@@ -48,11 +35,19 @@ describe('an earlier round whose report Peeps buffered', () => {
   const reportA = { type: 'message_end', message: { role: 'custom', customType: 'peeps-result', display: true,
     content: '[Peeps automated result — run-1 — answer]\nA done', details: { runId: 'run-1', seq: 1, status: 'answer' } } };
 
-  it('keeps its card out of an interrupt of the newer work', () => {
+  // Peeps marks an interrupt in the run's entry alike whether the model called peeps_interrupt or a row Stop sent
+  // the command; the tool's receipt does not say which work it ended.
+  it.each(['command', 'tool'])('keeps its card out of an interrupt of the newer work by %s', path => {
     const { cards, apply } = retasked();
+    if (path === 'tool') apply({ type: 'tool_execution_start', toolCallId: 'stop', toolName: 'peeps_interrupt', args: { id: 'run-1' } });
     apply({ type: 'entry_appended', entry: { type: 'custom', customType: 'peeps/run',
       data: { version: 1, run: { id: 'run-1', label: 'probe', status: 'idle', activity: 'Idle · interrupted' } } } });
+    if (path === 'tool') {
+      apply({ type: 'tool_execution_end', toolCallId: 'stop', toolName: 'peeps_interrupt', isError: false,
+        result: { content: [], details: { id: 'run-1', status: 'idle', interrupted: true, discarded: [] } } });
+    }
     expect(cards.get('b')).toMatchObject({ status: 'error', result: 'Interrupted' });
+    expect(cards.get('a')?.status).toBe('running');
     apply(reportA);
     expect(cards.get('a')).toMatchObject({ status: 'completed', result: 'A done' });
   });
@@ -102,5 +97,5 @@ it('keeps an interrupt of resumed work off earlier work when the resuming receip
   record(run('working'));
   record(run('idle', 'Idle · interrupted'));
   record(peeps.toolEnded('b', { text: '{}', details: { id: 'run-1', status: 'working' }, isError: false }));
-  expect(cards.get('a')?.status).not.toBe('error');
+  expect(cards.get('a')?.status).toBe('running');
 });

@@ -165,6 +165,20 @@ it('stops one task through the session, shows it stopping until it leaves, and r
   expect(within(panel()!).queryByText('Survey the tests')).toBeNull();
 });
 
+it('keeps focus on a row action across a list refresh in a pop-out window', () => {
+  report([shellTask]);
+  fireEvent.click(pill()!);
+  within(panel()!).getByRole('button', { name: 'Stop npm run dev' }).focus();
+  // A pop-out's elements come from another window, so this window's HTMLElement does not match them.
+  vi.stubGlobal('HTMLElement', class PopOutRealm {});
+  try {
+    report([shellTask, unlocatedTask]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(document.activeElement).toBe(within(panel()!).getByRole('button', { name: 'Stop npm run dev' }));
+});
+
 it('returns focus to the composer when the last task ends under it', () => {
   report([shellTask]);
   fireEvent.click(pill()!);

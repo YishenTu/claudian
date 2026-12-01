@@ -995,6 +995,30 @@ describe('ClaudianView composer and scoped keys', () => {
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 
+  it('gives Escape in a focused task list to the panel, through the host keymap, before it can cancel the turn', async () => {
+    const { view, manager } = await openView();
+    const tab = manager.getActiveTab()!;
+    const release = holdResponse(tab.session.runtime.turns);
+    vi.spyOn(tab.session.runtime, 'backgroundTasks', 'get').mockReturnValue([{
+      key: 'provider:shell', origin: { kind: 'provider', taskId: 'shell' }, kind: 'shell',
+      description: 'npm run dev', since: 0, toolCallId: null, children: [],
+    }]);
+    const control = tab.controllers.backgroundTasks;
+    control.refresh();
+    fireEvent.click(document.querySelector<HTMLElement>('.claudian-background-tasks-pill')!);
+    const stop = document.querySelector<HTMLElement>('.claudian-background-tasks-panel [data-task-action]')!;
+    stop.focus();
+    view.app.keymap.pushScope(view.scope!);
+    try {
+      fireEvent.keyDown(stop, { key: 'Escape' });
+      expect(document.querySelector('.claudian-background-tasks-panel:not([hidden])')).toBeNull();
+      expect(tab.session.turns.cancelRequested).toBe(false);
+    } finally {
+      view.app.keymap.popScope(view.scope!);
+    }
+    await release();
+  });
+
   it('lets session search and IME consume Escape before cancelling the active turn', async () => {
     const { view, manager, contentEl } = await openView({ width: 640 });
     const tab = manager.getActiveTab()!;

@@ -96,6 +96,13 @@ export class BackgroundTasksControl {
     this.#place();
   }
 
+  /** Escape from the focused list puts the panel away; the view's keymap sees Escape before the panel does. */
+  handleEscape(): boolean {
+    if (this.#panel.phase !== 'open' || !this.#containsFocus()) return false;
+    this.#setOpen(false, true);
+    return true;
+  }
+
   refresh(): void {
     if (this.#panel.phase === 'destroyed') return;
     const hadFocus = this.#containsFocus();
@@ -161,8 +168,9 @@ export class BackgroundTasksControl {
 
   #renderList(): void {
     const active = this.#pillEl.ownerDocument.activeElement;
-    const focused = active instanceof HTMLElement && this.#listEl.contains(active)
-      ? { key: active.closest<HTMLElement>('[data-task-key]')?.dataset.taskKey, action: active.dataset.taskAction }
+    // `contains` is enough: an `instanceof HTMLElement` check fails for a pop-out window's elements.
+    const focused = active && this.#listEl.contains(active)
+      ? { key: active.closest('[data-task-key]')?.getAttribute('data-task-key'), action: active.getAttribute('data-task-action') }
       : null;
     this.#listEl.empty();
     if (this.#panel.phase !== 'open') return;

@@ -230,6 +230,7 @@ it('stops only the turn and keeps the work earlier turns left running', async ()
   let answerCancelled!: () => void;
   native.promptImplementation = () => new Promise(resolve => { answerCancelled = () => resolve({ stopReason: 'cancelled' }); });
   native.onCancel = () => answerCancelled();
+  const background = backgroundEvents(session);
   const run = session.execute(request('Next'));
   await native.whenPrompted(2);
   run.cancel();
@@ -241,8 +242,19 @@ it('stops only the turn and keeps the work earlier turns left running', async ()
   expect(native.shutdownCalls).toBe(0);
   expect(session.getStatus()).toBe('idle');
   expect(session.blocksIdleRelease?.()).toBe(true);
-  native.promptImplementation = async () => ({ stopReason: 'end_turn' });
-  expect((await collect(session.execute(request('Again')).events)).at(-1)).toMatchObject({ type: 'turn_completed' });
+  // Grok may complete a turn of its own the Stop cancelled before it streamed anything.
+  native.emit({ prompt_id: 'task-completed-cancelled', sessionUpdate: 'turn_completed', stop_reason: 'cancelled' }, 'notification');
+  native.promptImplementation = async () => {
+    // The work the first turn left running completes on that turn's cards, untagged.
+    replay(native, completions);
+    native.emit({ content: { text: 'Again.', type: 'text' }, sessionUpdate: 'agent_message_chunk' }, 'standard', { promptId: sentPromptId(native) });
+    return { stopReason: 'end_turn' };
+  };
+  const again = await collect(session.execute(request('Again')).events);
+  expect(again.map(event => event.type).filter(type => type.startsWith('tool_'))).toEqual([]);
+  expect(textOf(again)).toBe('Again.');
+  expect(again.at(-1)).toMatchObject({ type: 'turn_completed' });
+  expect(background.events).toEqual([]);
   expect(spawn).toHaveBeenCalledTimes(1);
 });
 

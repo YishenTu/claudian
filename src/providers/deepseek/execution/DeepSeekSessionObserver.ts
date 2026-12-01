@@ -13,10 +13,6 @@ export interface DeepSeekJob {
   readonly id: string; readonly owner: string; readonly status: string;
   readonly kind?: string; readonly label?: string; readonly startedAt?: number;
 }
-export interface DeepSeekBackgroundRow {
-  readonly task: Omit<ProviderBackgroundTask, 'since'> & { readonly since?: number };
-  readonly owner: string;
-}
 export interface DeepSeekActiveAgent { readonly id: string; readonly parent?: string; readonly mode?: 'one-shot' | 'continuable'; readonly running: boolean }
 
 interface Followed {
@@ -102,10 +98,10 @@ export class DeepSeekSessionObserver {
   /**
    * Work that outlives its turn: live jobs whose launching call returned, and running continuable children.
    * A child's rows show on the root session's card for its outermost owned ancestor, as `cardOf` names it.
-   * `owner` is the session that stops the row; `since` is absent until native reports it.
+   * A job's owner is its `parentId`, else the root; `since` is absent until native reports it.
    */
-  backgroundTasks(cardOf: (childId: string) => string | undefined): DeepSeekBackgroundRow[] {
-    const tasks: DeepSeekBackgroundRow[] = [];
+  backgroundTasks(cardOf: (childId: string) => string | undefined): Array<Omit<ProviderBackgroundTask, 'since'> & { readonly since?: number }> {
+    const tasks: ReturnType<DeepSeekSessionObserver['backgroundTasks']> = [];
     for (const id of this.ownedIds()) {
       if (id === this.rootId || this.followed.get(id)?.mode !== 'continuable' || !this.running(id)) continue;
       const parent = this.roster.row(id)?.parent;
@@ -114,14 +110,14 @@ export class DeepSeekSessionObserver {
       const timing = this.roster.projection(id)?.subagentTiming;
       const active = isRecord(timing) && isRecord(timing.active) ? timing.active.since : undefined;
       const card = cardOf(this.outermostChild(id));
-      tasks.push({ owner: id, task: {
+      tasks.push({
         id, kind: 'agent',
         description: isRecord(entry) && typeof entry.label === 'string' && entry.label ? entry.label : id,
         ...(parent && parent !== this.rootId ? { parentId: parent } : {}),
         ...(card ? { toolCallId: card } : {}),
         // A continuable child idles between rounds; its timer counts the current round.
         ...(typeof active === 'number' ? { since: active } : {}),
-      } });
+      });
     }
     for (const id of this.ownedIds()) {
       const state = this.followed.get(id);
@@ -130,14 +126,14 @@ export class DeepSeekSessionObserver {
         // A job its launching call still waits on is that turn's work.
         if (!isLiveJob(job.status) || known?.phase === 'settled' || (known && state?.tools.has(known.call))) continue;
         const card = id === this.rootId ? known?.card : cardOf(this.outermostChild(id));
-        tasks.push({ owner: id, task: {
+        tasks.push({
           id: job.id, kind: jobKind(job.kind),
           description: job.label || job.id,
           // The projector shows a job top level when its owner is not a listed task.
           ...(id !== this.rootId ? { parentId: id } : {}),
           ...(card ? { toolCallId: card } : {}),
           ...(job.startedAt !== undefined ? { since: job.startedAt } : {}),
-        } });
+        });
       }
     }
     return tasks;

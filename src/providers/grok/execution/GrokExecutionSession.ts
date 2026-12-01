@@ -144,6 +144,8 @@ interface ActiveExecution {
   readonly interjections: Map<string, PendingInterjection>;
   observedTurnCompletions: number;
   requiredTurnCompletions: number;
+  /** Calls this run streamed; Grok omits the prompt id on a call's first progress update. */
+  readonly toolCallIds: Set<string>;
 }
 
 interface GrokNativeSession {
@@ -267,6 +269,7 @@ RewindableExecutionSession {
       observedTurnCompletions: 0,
       requiredTurnCompletions: 0,
       request,
+      toolCallIds: new Set(),
       run,
       turn: new ACPRequestedTurn({
         onAccept: () => {
@@ -879,6 +882,7 @@ RewindableExecutionSession {
       }
       return;
     }
+    if (notification.update.sessionUpdate === 'tool_call') active.toolCallIds.add(notification.update.toolCallId);
     const update = this.#presentUpdate(notification, source);
     if (!update) return;
     // ACP session modes do not describe Grok's Safe/YOLO permissions, so
@@ -900,11 +904,10 @@ RewindableExecutionSession {
     const active = this.active && !this.#isCancellationRequested(this.active) ? this.active : null;
     const promptId = readGrokPromptId(notification);
     if (promptId === undefined) {
-      const toolCallId = (notification.update as { toolCallId?: unknown }).toolCallId;
-      if (this.wake && typeof toolCallId === 'string' && this.wake.ownsToolCall(toolCallId)) {
-        return { kind: 'wake', turn: this.wake };
-      }
-      return active ? { active, kind: 'run' } : null;
+      const { update } = notification;
+      if (update.sessionUpdate !== 'tool_call_update') return active ? { active, kind: 'run' } : null;
+      if (this.wake?.ownsToolCall(update.toolCallId)) return { kind: 'wake', turn: this.wake };
+      return active?.toolCallIds.has(update.toolCallId) ? { active, kind: 'run' } : null;
     }
     const owner = this.nativeSlot.current;
     if (active?.promptId === promptId) {
@@ -917,6 +920,11 @@ RewindableExecutionSession {
     if (!owner?.echoesPromptIds) return active ? { active, kind: 'run' } : null;
     // A new id means Grok's previous turn has ended.
     this.#closeWake('completed');
+    // A turn Stop cancelled before it streamed anything: nothing to open.
+    if (isTurnCompleted(notification.update)) {
+      owner.claimedPromptIds.add(promptId);
+      return null;
+    }
     const turn = this.#openWake(promptId);
     return turn ? { kind: 'wake', turn } : null;
   }

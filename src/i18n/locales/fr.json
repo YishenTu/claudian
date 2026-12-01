@@ -572,9 +572,7 @@
       "retryingUnknownAttempt": "Pi relance le tour.",
       "retryFinished": "Pi a terminé la relance.",
       "compacting": "Pi compacte le contexte de la conversation.",
-      "peepsEnded": "Pi s’est arrêté avant la fin de ce sous-agent.",
-      "peepsInterruptFailed": "Peeps n’a pas interrompu ce sous-agent.",
-      "peepsStillStarting": "Ce sous-agent démarre encore. Réessayez dans un instant."
+      "peepsEnded": "Pi s’est arrêté avant la fin de ce sous-agent."
     },
     "sessionMessage": {
       "undelivered": "Les messages de {senders} n’ont pas pu être remis.",

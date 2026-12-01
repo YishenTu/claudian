@@ -143,7 +143,7 @@ export class PiPeepsSubagents {
           since: previous && isWorking(previous) ? previous.since : Number.isNaN(recordedAt) ? Date.now() : recordedAt,
         });
       }
-      // Live closures settle through their tool calls; an interrupt by command has none.
+      // Live closures settle through their tool calls; interrupts, by tool or command, through this entry.
       return this.runEntry(entry.data, true);
     }
     const message = getRecord(event.message);
@@ -176,15 +176,13 @@ export class PiPeepsSubagents {
   toolEnded(id: string, result: { text: string; details?: unknown; isError: boolean }): SubagentInfo[] {
     const call = this.#calls.get(id);
     if (!call) return [];
-    if (call.name === PEEPS_INTERRUPT || call.name === PEEPS_CLOSE) {
+    // An interrupt settles through the run's entry, which marks only the current work.
+    if (call.name === PEEPS_INTERRUPT) return [];
+    if (call.name === PEEPS_CLOSE) {
       if (result.isError) return [];
-      // An interrupt of a child that is not working yet does nothing (`interrupted: false`).
-      const receipt = getRecord(result.details) ?? parseJSONObject(result.text);
-      if (call.name === PEEPS_INTERRUPT && receipt?.interrupted === false) return [];
-      // Neither reports back, so work they stop would otherwise stay running.
+      // A closed child no longer reports back, so its work would otherwise stay running.
       const target = getString(call.input.id);
-      const message = call.name === PEEPS_INTERRUPT ? 'Interrupted' : 'Closed';
-      return this.#finishRunning(card => target === 'all' || card.agentId === target, 'error', message);
+      return this.#finishRunning(card => target === 'all' || card.agentId === target, 'error', 'Closed');
     }
     const card = this.#cards.get(id);
     if (!card || card.status !== 'running') return [];

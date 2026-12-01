@@ -572,9 +572,7 @@
       "retryingUnknownAttempt": "Pi 正在重试本轮。",
       "retryFinished": "Pi 重试已完成。",
       "compacting": "Pi 正在压缩对话上下文。",
-      "peepsEnded": "Pi 在此子代理完成前已退出。",
-      "peepsInterruptFailed": "Peeps 未中断此子代理。",
-      "peepsStillStarting": "此子代理仍在启动，请稍后重试。"
+      "peepsEnded": "Pi 在此子代理完成前已退出。"
     },
     "sessionMessage": {
       "undelivered": "无法投递来自 {senders} 的消息。",

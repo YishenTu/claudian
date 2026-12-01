@@ -640,12 +640,12 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   async stopBackgroundTask(taskId: string): Promise<void> {
     const kernel = this.kernel;
     if (this.disposed || !kernel || !this.#tasks.list.some(task => task.id === taskId)) return;
-    if (!this.#peeps.canInterrupt(taskId)) throw new Error(t('chat.pi.peepsStillStarting'));
+    if (!this.#peeps.canInterrupt(taskId)) throw new Error('Peeps run is still starting');
     const response = await kernel.request<{ disposition?: string } | undefined>('prompt', {
       message: `/peeps interrupt ${taskId}`,
     }, BACKGROUND_TASK_STOP_TIMEOUT_MS);
     // The run's interrupted entry settles its cards.
-    if (response?.disposition !== 'handled') throw new Error(t('chat.pi.peepsInterruptFailed'));
+    if (response?.disposition !== 'handled') throw new Error(`Peeps did not handle the interrupt (${response?.disposition ?? 'no disposition'})`);
   }
 
   getStatus(): ProviderSessionStatus {

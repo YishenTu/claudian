@@ -176,7 +176,7 @@ it('interrupts only a running agent\'s turn to stop it', async () => {
 
 it('re-lists terminals on lifecycle and command edges, not on every streamed delta', async () => {
   const session = createSession();
-  const output = collect(session.execute(request).events);
+  const events = session.execute(request).events[Symbol.asyncIterator]();
   await mockNative.waitForRequest('turn/start');
   const process = mockNative.processes[0];
   const turnId = process.turns.get('thread-1')!.id;
@@ -185,13 +185,16 @@ it('re-lists terminals on lifecycle and command edges, not on every streamed del
 
   for (let index = 0; index < 5; index += 1) {
     process.notify('item/agentMessage/delta', { threadId: 'thread-1', turnId, itemId: 'reply', delta: `part ${index} ` });
-    // Each delta in its own event-loop turn, as Codex streams them.
-    await new Promise(resolve => setTimeout(resolve, 0));
+    // As Codex streams them, the client handles each delta before the next arrives, so a re-list a delta scheduled
+    // could not coalesce with the next delta's.
+    for (let next = await events.next(); !(next.value?.type === 'text_delta' && next.value.text === `part ${index} `); next = await events.next()) {
+      if (next.done) throw new Error('The run ended before streaming the delta.');
+    }
   }
   process.notify('thread/status/changed', { threadId: 'thread-1', status: { type: 'active', activeFlags: [] } });
   await mockNative.waitForRequest('thread/backgroundTerminals/list', 0, before + 1);
 
   expect(lists()).toBe(before + 1);
   process.notify('turn/completed', { threadId: 'thread-1', turn: { ...process.turns.get('thread-1'), status: 'completed' } });
-  await output;
+  await collect({ [Symbol.asyncIterator]: () => events });
 });

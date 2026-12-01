@@ -572,9 +572,7 @@
       "retryingUnknownAttempt": "Pi 正在重試本輪。",
       "retryFinished": "Pi 重試已完成。",
       "compacting": "Pi 正在壓縮對話上下文。",
-      "peepsEnded": "Pi 在此子代理完成前已結束。",
-      "peepsInterruptFailed": "Peeps 未中斷此子代理。",
-      "peepsStillStarting": "此子代理仍在啟動，請稍後再試。"
+      "peepsEnded": "Pi 在此子代理完成前已結束。"
     },
     "sessionMessage": {
       "undelivered": "無法傳遞來自 {senders} 的訊息。",
