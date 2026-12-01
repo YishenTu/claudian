@@ -1,5 +1,7 @@
 import type { Component } from 'obsidian';
 
+import { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
+import { locateBackgroundTask } from '@/features/chat/background-tasks/locateBackgroundTask';
 import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { PromptHistoryNavigation } from '@/features/chat/composer/PromptHistoryNavigation';
 import { BrowserSelectionController } from '@/features/chat/input/BrowserSelectionController';
@@ -49,6 +51,14 @@ export function buildTabRuntimeControllers(
       isBusy: () => !core.session.canNavigateConversation },
     async id => { if (isRuntimeLive(runtimeRef.requirePublished())) await openConversation(id); });
   options.registerCleanup('tab message renderer', () => renderer.dispose());
+  const sessionRuntime = core.session.runtime;
+  const backgroundTasks = new BackgroundTasksControl(dom.inputComposerEl, {
+    getTasks: () => sessionRuntime.backgroundTasks,
+    stop: task => sessionRuntime.stopBackgroundTask(task),
+    locate: toolCallId => locateBackgroundTask(renderer, state.messages, toolCallId),
+    returnFocus: () => dom.inputEl.focus(),
+  });
+  options.registerCleanup('tab background tasks', () => backgroundTasks.destroy());
   const messageQuoteController = new MessageQuoteController({
     messagesEl: dom.messagesEl,
     label: t('chat.quote.buttonLabel'),
@@ -173,6 +183,7 @@ export function buildTabRuntimeControllers(
         syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
         break;
       case 'project': ui.projectChip.refresh(); break;
+      case 'tasks': backgroundTasks.refresh(); break;
       case 'destination':
         promptHistoryNavigation.reset();
         ui.composerDropdown.setBuiltInsEnabled(sideChatController.destination === 'main');
@@ -193,7 +204,7 @@ export function buildTabRuntimeControllers(
   return {
     renderer,
     controllers: { drafts, composerSelections, inlinePrompts, conversationController, streamController,
-      inputController, builtInCommandController, navigationController, promptHistoryNavigation, sideChatController },
+      inputController, builtInCommandController, navigationController, promptHistoryNavigation, sideChatController, backgroundTasks },
     presentation: {
       renderer, messagesEl: dom.messagesEl, queueIndicatorEl: dom.queueIndicatorEl,
       drafts, selections: composerSelections, builtInCommands: builtInCommandController,

@@ -71,7 +71,7 @@ it('refreshes destination settings when the side panel collapses, expands, and i
     const ui = within(tab.dom.inputComposerEl);
     side.updateSideSettings({ permissionMode: 'yolo', reasoning: 'low' });
     side.collapse();
-    fireEvent.click(ui.getByRole('button', { name: 'Explore settings' }));
+    fireEvent.click(ui.getByRole('button', { name: 'Side chat' }));
     expect(ui.queryByRole('button', { name: 'Permission mode: YOLO' })).not.toBeNull();
     expect(ui.getByText('Low', { selector: '.claudian-thinking-current' })).toBeDefined();
     expect(ui.queryByRole('button', { name: 'Permission mode: Manual' })).toBeNull();
@@ -81,7 +81,7 @@ it('refreshes destination settings when the side panel collapses, expands, and i
     expect(ui.getByText('High', { selector: '.claudian-thinking-current' })).toBeDefined();
     expect(ui.queryByRole('button', { name: 'Permission mode: YOLO' })).toBeNull();
 
-    fireEvent.click(ui.getByRole('button', { name: 'Explore settings' }));
+    fireEvent.click(ui.getByRole('button', { name: 'Side chat' }));
     expect(ui.queryByRole('button', { name: 'Permission mode: YOLO' })).not.toBeNull();
     expect(ui.getByText('Low', { selector: '.claudian-thinking-current' })).toBeDefined();
     expect(ui.queryByRole('button', { name: 'Permission mode: Manual' })).toBeNull();

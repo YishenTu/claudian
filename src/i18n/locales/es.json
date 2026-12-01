@@ -71,6 +71,16 @@
       "diagramAlt": "Diagrama Mermaid",
       "showSource": "Mostrar el código fuente del diagrama"
     },
+    "backgroundTasks": {
+      "title": "Tareas en segundo plano",
+      "running": "{count} en curso",
+      "collapse": "Contraer",
+      "locate": "Mostrar la llamada a herramienta de {description}",
+      "stop": "Detener {description}",
+      "stopping": "Deteniendo {description}",
+      "stopFailed": "No se pudo detener {description}.",
+      "notInView": "La llamada a herramienta de esta tarea no está en esta conversación."
+    },
     "sideChat": {
       "title": "Chat lateral",
       "collapse": "Contraer",
@@ -561,7 +571,8 @@
       "retrying": "Pi está reintentando el turno (intento {attempt} de {maxAttempts}).",
       "retryingUnknownAttempt": "Pi está reintentando el turno.",
       "retryFinished": "Pi terminó el reintento.",
-      "compacting": "Pi está compactando el contexto de la conversación."
+      "compacting": "Pi está compactando el contexto de la conversación.",
+      "peepsEnded": "Pi se cerró antes de que este subagente terminara."
     },
     "sessionMessage": {
       "undelivered": "No se pudieron entregar los mensajes de {senders}.",

@@ -71,6 +71,16 @@
       "diagramAlt": "Mermaid 図",
       "showSource": "図のソースを表示"
     },
+    "backgroundTasks": {
+      "title": "バックグラウンドタスク",
+      "running": "{count} 件実行中",
+      "collapse": "折りたたむ",
+      "locate": "{description} のツール呼び出しを表示",
+      "stop": "{description} を停止",
+      "stopping": "{description} を停止中",
+      "stopFailed": "{description} を停止できませんでした。",
+      "notInView": "このタスクのツール呼び出しはこの会話にありません。"
+    },
     "sideChat": {
       "title": "サイドチャット",
       "collapse": "折りたたむ",
@@ -561,7 +571,8 @@
       "retrying": "Pi がターンを再試行しています（{maxAttempts} 回中 {attempt} 回目）。",
       "retryingUnknownAttempt": "Pi がターンを再試行しています。",
       "retryFinished": "Pi の再試行が完了しました。",
-      "compacting": "Pi が会話コンテキストを圧縮しています。"
+      "compacting": "Pi が会話コンテキストを圧縮しています。",
+      "peepsEnded": "このサブエージェントが完了する前に Pi が終了しました。"
     },
     "sessionMessage": {
       "undelivered": "{senders} からのメッセージを配信できませんでした。",

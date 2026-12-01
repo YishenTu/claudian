@@ -4,7 +4,7 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'crypto';
 
-import type { ProviderToolPolicy } from '@/core/execution';
+import type { ProviderBackgroundTask, ProviderToolPolicy } from '@/core/execution';
 import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
 import type { SessionToolCallHandler } from '@/core/session-tools/sessionToolSpecs';
 
@@ -302,6 +302,16 @@ ClaudeExecutionStrategySink {
 
   blocksIdleRelease(): boolean { return this.taskNotifications.hasLiveBackgroundTask(); }
 
+  getBackgroundTasks(): readonly ProviderBackgroundTask[] {
+    return this.taskNotifications.getLiveBackgroundTasks();
+  }
+
+  async stopBackgroundTask(taskId: string): Promise<void> {
+    const query = this.nativeQuery;
+    if (this.disposed || !query) throw new Error('Claude Code is not running.');
+    await query.stopTask(taskId);
+  }
+
   getSnapshot(): ProviderSessionSnapshot {
     return this.state.getSnapshot();
   }
@@ -460,7 +470,7 @@ ClaudeExecutionStrategySink {
     }
     if (message.type === 'system' && message.subtype === 'background_tasks_changed') {
       // Task membership belongs to the process, which outlives a cancelled turn's suppressed output.
-      this.taskNotifications.observe(message);
+      if (this.taskNotifications.observe(message)) this.#emitSession({ type: 'background_tasks_changed' });
       return;
     }
     if (this.backgroundCancellation?.queryToken === queryToken) {
@@ -473,7 +483,7 @@ ClaudeExecutionStrategySink {
     }
 
     this.nativeQueryToken = queryToken;
-    this.taskNotifications.observe(message);
+    if (this.taskNotifications.observe(message)) this.#emitSession({ type: 'background_tasks_changed' });
     const active = this.activeRun;
     if (message.type === 'system' && message.subtype === 'session_state_changed') {
       // Going idle settles a run whose queued steer Claude never ran.
@@ -845,7 +855,7 @@ ClaudeExecutionStrategySink {
     this.suggestionTurnId = null;
     this.nativeQuery = query;
     this.responseOwnership.clear();
-    this.taskNotifications.reset();
+    if (this.taskNotifications.reset()) this.#emitSession({ type: 'background_tasks_changed' });
     this.commandSnapshot = undefined;
     this.skillNames = [];
     this.knownContextWindow = null;
@@ -857,7 +867,7 @@ ClaudeExecutionStrategySink {
     this.nativeQuery = null;
     // The open turn consumed what its init selected, whichever handler ends it.
     if (this.backgroundTurn) this.#publishTurnNotifications();
-    this.taskNotifications.reset();
+    if (this.taskNotifications.reset()) this.#emitSession({ type: 'background_tasks_changed' });
     this.commandSnapshot = undefined;
     this.skillNames = [];
     this.#emitSession({ type: 'commands_changed' });

@@ -339,6 +339,8 @@ export class OpencodeServerLease {
   get target(): ExecutionTarget { return this.server.client.target; }
   get workingDirectory(): string { return this.server.client.cwd; }
   get databasePath(): string | null { return this.server.databasePath; }
+  /** When this generation's process started; native records older than it belong to an earlier process. */
+  get serverStartedAt(): number | null { return this.server.client.startedAt; }
   signal(signal?: AbortSignal): AbortSignal { return this.server.client.signal(AbortSignal.any([this.controller.signal, ...(signal ? [signal] : [])])); }
   isReusable(): boolean { return !this.controller.signal.aborted && this.server.client.isReusable(); }
   request<T = unknown>(route: string, options: Parameters<OpencodeHTTPClient['request']>[1] = {}): Promise<T> {

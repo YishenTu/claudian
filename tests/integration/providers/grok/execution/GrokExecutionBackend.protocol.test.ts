@@ -187,6 +187,11 @@ async function nextTask(): Promise<void> {
   await new Promise<void>(resolve => setImmediate(resolve));
 }
 
+/** The id Claudian sent with its first prompt; Grok tags that prompt's turn with it. */
+function sentPromptId(native: FakeNativeConnection): string {
+  return (native.promptRequests[0]?._meta as { promptId: string }).promptId;
+}
+
 class FakeNativeConnection implements GrokExecutionNativeConnection {
   private readonly calls = new EventEmitter();
   async waitForCall(kind: 'prompt' | 'fork' | 'initialize' | 'shutdown' | 'interject', count = 1): Promise<void> {
@@ -251,8 +256,13 @@ class FakeNativeConnection implements GrokExecutionNativeConnection {
   });
   shutdownImplementation: () => Promise<void> = async () => {};
 
+  /** Grok answers the cancelled prompt at once; a held cancel models a Grok that never does. */
+  cancelHeld = false;
+  private answerCancelled: (() => void) | null = null;
+
   cancel(): void {
     this.cancelCalls += 1;
+    if (!this.cancelHeld) this.answerCancelled?.();
   }
 
   async initialize(): Promise<void> {
@@ -317,7 +327,10 @@ class FakeNativeConnection implements GrokExecutionNativeConnection {
   async prompt(request: ACPPromptRequest): Promise<{ stopReason: string }> {
     this.promptRequests.push(request);
     this.calls.emit('prompt');
-    return this.promptImplementation();
+    const cancelled = new Promise<{ stopReason: string }>(resolve => {
+      this.answerCancelled = () => resolve({ stopReason: 'cancelled' });
+    });
+    return Promise.race([this.promptImplementation(), cancelled]);
   }
 
   async rewind(request: unknown): Promise<{
@@ -776,6 +789,7 @@ describe('GrokExecutionBackend', () => {
 
   it('persists live model updates and fences notifications from a quarantined native', async () => {
     const native = new FakeNativeConnection();
+    native.cancelHeld = true;
     native.promptImplementation = () => new Promise(() => {});
     const host = await createGrok45Host();
     const runtime = host.getRuntimeHost('grok');
@@ -1137,8 +1151,9 @@ describe('GrokExecutionBackend', () => {
     ]);
   });
 
-  it('quarantines cancellation and replaces the native process before the next turn', async () => {
+  it('quarantines a cancellation Grok does not answer and replaces the native process before the next turn', async () => {
     const first = new FakeNativeConnection();
+    first.cancelHeld = true;
     const second = new FakeNativeConnection();
     first.promptImplementation = () => new Promise(() => {});
     const nativeFactory: GrokExecutionNativeFactory = {
@@ -1219,6 +1234,7 @@ describe('GrokExecutionBackend', () => {
 
   it('emits only cancelled when quarantine shutdown rejects the pending native prompt', async () => {
     const native = new FakeNativeConnection();
+    native.cancelHeld = true;
     let rejectPrompt: ((reason: Error) => void) | undefined;
     native.promptImplementation = () => new Promise((_resolve, reject) => {
       rejectPrompt = reject;
@@ -1464,7 +1480,7 @@ describe('GrokExecutionBackend', () => {
           native.emitInterjection();
           emitSteeredResponse();
         }
-        native.emit({ sessionUpdate: 'turn_completed', prompt_id: 'original' }, 'extension');
+        native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) }, 'extension');
         prompt.resolve({ stopReason: 'end_turn' });
         await new Promise(resolve => setImmediate(resolve));
         expect(finished).toBe(false);
@@ -1473,7 +1489,8 @@ describe('GrokExecutionBackend', () => {
         await expect(steering).resolves.toBe(true);
         if (order === 'after') {
           emitSteeredResponse();
-          native.emit({ sessionUpdate: 'turn_completed', prompt_id: 'steered' }, 'extension');
+          // Grok 1.0.92 runs a steer under the prompt it interrupts.
+          native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) }, 'extension');
         }
         const events = await eventsPromise;
         expect(events).toContainEqual(expect.objectContaining({ type: 'text_delta', text: 'Steered response' }));
@@ -1501,7 +1518,7 @@ describe('GrokExecutionBackend', () => {
       if (!isSteerableExecutionSession(session)) throw new Error('Missing steering');
       await session.steer(executionRequest('first redirect'));
       await session.steer(executionRequest('second redirect'));
-      native.emit({ sessionUpdate: 'turn_completed', prompt_id: 'original' });
+      native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) });
       prompt.resolve({ stopReason: 'end_turn' });
       await new Promise(resolve => setImmediate(resolve));
       for (const [index, text] of ['First redirect reply', 'Second redirect reply'].entries()) {
@@ -1511,7 +1528,7 @@ describe('GrokExecutionBackend', () => {
           sessionUpdate: 'agent_message_chunk', messageId: `assistant-${index}`,
           content: { type: 'text', text },
         });
-        native.emit({ sessionUpdate: 'turn_completed', prompt_id: `steered-${index}` });
+        native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) });
         await new Promise(resolve => setImmediate(resolve));
       }
       const events = await eventsPromise;
@@ -1563,7 +1580,7 @@ describe('GrokExecutionBackend', () => {
       await native.waitForCall('prompt');
       if (!isSteerableExecutionSession(session)) throw new Error('Missing steering');
       await session.steer(executionRequest('redirect'));
-      native.emit({ sessionUpdate: 'turn_completed', prompt_id: 'original' });
+      native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) });
       prompt.resolve({ stopReason: 'end_turn' });
       await new Promise(resolve => setImmediate(resolve));
       controller.abort();

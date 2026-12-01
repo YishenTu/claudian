@@ -20,6 +20,14 @@ import type {
 import { mapGrokNativePaths } from '../normalization/grokNativePaths';
 import { getGrokStopHookFeedback } from '../normalization/grokStopHook';
 import {
+  buildGrokSubagentInfo,
+  extractGrokSpawnResult,
+  type GrokSubagentFinish,
+  grokSubagentLifecycleAdapter,
+  readGrokSubagentFinish,
+  settleGrokSubagent,
+} from '../normalization/grokSubagentNormalization';
+import {
   buildGrokToolProviderPayload,
   type GrokRawToolNameResolution,
   normalizeGrokToolCall,
@@ -77,6 +85,8 @@ interface PendingTurn {
   blocks: ContentBlock[];
   images: ImageAttachment[];
   isInterjection: boolean;
+  /** Grok started this turn on its own, under a prompt it hides from scrollback; only its reply shows. */
+  isWake?: boolean;
   promptIndex: number | null;
   timelinePromptIndex: number | null;
   startedAt: number;
@@ -88,6 +98,8 @@ interface PendingTurn {
 }
 
 interface CompletedTurn {
+  /** Position in the saved stream of the record that completed it. */
+  endedAt: number;
   messages: ChatMessage[];
   promptId?: string;
   promptIndex: number;
@@ -110,6 +122,10 @@ export function createGrokHistoryParser(
   let activePromptIndex: number | null = null;
   let nextFallbackPromptIndex = 0;
   let turnIndex = 0;
+  /** Records read so far; positions survive rewinds, which drop completed turns. */
+  let position = 0;
+  /** Background subagents' ends by subagent id, at their stream positions; Grok saves them after the launching turn. */
+  const subagentFinishes = new Map<string, { at: number; finish: GrokSubagentFinish }>();
 
   const commitPending = (
     turn: PendingTurn,
@@ -119,6 +135,7 @@ export function createGrokHistoryParser(
     const messages = finalizeTurn(turn, sessionId, promptId);
     if (messages.length === 0 || turn.timelinePromptIndex === null) return false;
     completedTurns.push({
+      endedAt: position,
       messages,
       promptId,
       promptIndex: turn.timelinePromptIndex,
@@ -139,6 +156,7 @@ export function createGrokHistoryParser(
   };
 
   const pushLine = (line: string): void => {
+    position += 1;
     const record = parseRecord(line);
     if (!record || !HISTORY_METHODS.has(record.method)) {
       return;
@@ -152,6 +170,11 @@ export function createGrokHistoryParser(
     }
 
     const updateType = readString(update.sessionUpdate) ?? readString(update.type);
+    const subagentFinish = readGrokSubagentFinish(update);
+    if (subagentFinish) {
+      subagentFinishes.set(subagentFinish.subagentId, { at: position, finish: subagentFinish });
+      return;
+    }
     if (updateType === 'auto_compact_completed') {
       if (pending) {
         pending.blocks.push({ type: 'context_compacted' });
@@ -160,6 +183,7 @@ export function createGrokHistoryParser(
         // rewind boundary without consuming that prompt index or creating a checkpoint.
         const eventId = readString(readRecord(record.params._meta)?.eventId);
         completedTurns.push({
+          endedAt: position,
           messages: [{
             id: eventId ?? `grok-${sanitizeId(sessionId)}-compact-${turnIndex}`,
             role: 'assistant', content: '', timestamp: normalizeTimestamp(record.timestamp),
@@ -189,6 +213,19 @@ export function createGrokHistoryParser(
         activePromptIndex = completedTurns.at(-1)?.promptIndex ?? null;
         nextFallbackPromptIndex = targetPromptIndex;
         turnIndex = completedTurns.length;
+      }
+      return;
+    }
+    if (updateType === 'user_message_chunk' && isSyntheticPrompt(update)) {
+      if (pending && !pending.isWake) commitPending(pending);
+      if (!pending?.isWake) {
+        pending = createPendingTurn(turnIndex, record.timestamp);
+        pending.isWake = true;
+        // Grok numbers it as a prompt of its own.
+        const promptIndex = readPromptIndex(update) ?? nextFallbackPromptIndex;
+        pending.timelinePromptIndex = promptIndex;
+        activePromptIndex = promptIndex;
+        nextFallbackPromptIndex = Math.max(nextFallbackPromptIndex, promptIndex + 1);
       }
       return;
     }
@@ -314,6 +351,7 @@ export function createGrokHistoryParser(
   };
 
   const finish = (): ParsedGrokHistory => {
+    let cutoff = Infinity;
     if (resumeAt !== undefined) {
       // Live checkpoints use prompt IDs, while stored messages retain their native IDs.
       const checkpointIndex = completedTurns.findIndex(turn => (
@@ -322,10 +360,18 @@ export function createGrokHistoryParser(
           message.role === 'assistant' && message.assistantMessageId === resumeAt
         ))
       ));
+      // A finish saved after the checkpoint turn completed is past the fork point.
+      cutoff = completedTurns[checkpointIndex]?.endedAt ?? 0;
       completedTurns = completedTurns.slice(0, checkpointIndex + 1);
     }
 
     const messages = completedTurns.flatMap(turn => turn.messages);
+    for (const tool of messages.flatMap(message => message.toolCalls ?? [])) {
+      if (!grokSubagentLifecycleAdapter.isSpawnTool(tool.name)) continue;
+      const agentId = extractGrokSpawnResult(tool.result, tool).agentId;
+      const saved = agentId ? subagentFinishes.get(agentId) : undefined;
+      if (saved && saved.at < cutoff) tool.subagent = settleGrokSubagent(buildGrokSubagentInfo(tool), saved.finish);
+    }
     let lastUsage: GrokHistoryUsage | undefined;
     for (let index = completedTurns.length - 1; index >= 0; index -= 1) {
       if (completedTurns[index].usage) {
@@ -538,7 +584,7 @@ function finalizeTurn(
   sessionId: string,
   promptId?: string,
 ): ChatMessage[] {
-  if (!turn.userContent && turn.images.length === 0) {
+  if (!turn.isWake && !turn.userContent && turn.images.length === 0) {
     return [];
   }
   const scope = sanitizeId(sessionId);
@@ -558,6 +604,7 @@ function finalizeTurn(
   };
 
   if (!turn.assistantContent && turn.blocks.length === 0 && turn.tools.size === 0) {
+    if (turn.isWake) return [];
     // A turn stopped before any output keeps a bare marker, as the live Stop renders it.
     return turn.interrupted
       ? [user, { id: assistantId, role: 'assistant', content: '', timestamp: turn.startedAt, isInterrupt: true, turnId: promptId ?? assistantId }]
@@ -611,7 +658,11 @@ function finalizeTurn(
     timestamp: turn.startedAt,
     ...(toolCalls.length > 0 ? { toolCalls } : {}),
   };
-  return [user, assistant];
+  return turn.isWake ? [assistant] : [user, assistant];
+}
+
+function isSyntheticPrompt(update: Record<string, unknown>): boolean {
+  return readRecord(update._meta)?.syntheticPrompt === true;
 }
 
 function appendContentBlock(

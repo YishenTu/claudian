@@ -386,3 +386,13 @@
   overflow-wrap: anywhere;
   color: var(--text-normal);
 }
+
+/* A card located from the background tasks panel flashes once so the eye lands on it. */
+.claudian-tool-located {
+  animation: claudian-tool-located 1.6s ease-out;
+}
+
+@keyframes claudian-tool-located {
+  0%, 30% { box-shadow: 0 0 0 2px rgb(var(--claudian-brand-rgb), 0.55); }
+  100% { box-shadow: 0 0 0 2px rgb(var(--claudian-brand-rgb), 0); }
+}

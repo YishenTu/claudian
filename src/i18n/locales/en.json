@@ -71,6 +71,16 @@
       "diagramAlt": "Mermaid diagram",
       "showSource": "Show diagram source"
     },
+    "backgroundTasks": {
+      "title": "Background tasks",
+      "running": "{count} Running",
+      "collapse": "Collapse",
+      "locate": "Show the tool call for {description}",
+      "stop": "Stop {description}",
+      "stopping": "Stopping {description}",
+      "stopFailed": "Could not stop {description}.",
+      "notInView": "That task's tool call is not in this conversation."
+    },
     "sideChat": {
       "title": "Side chat",
       "collapse": "Collapse",
@@ -561,7 +571,8 @@
       "retrying": "Pi is retrying the turn (attempt {attempt} of {maxAttempts}).",
       "retryingUnknownAttempt": "Pi is retrying the turn.",
       "retryFinished": "Pi retry finished.",
-      "compacting": "Pi is compacting the conversation context."
+      "compacting": "Pi is compacting the conversation context.",
+      "peepsEnded": "Pi exited before this subagent finished."
     },
     "sessionMessage": {
       "undelivered": "Messages from {senders} could not be delivered.",

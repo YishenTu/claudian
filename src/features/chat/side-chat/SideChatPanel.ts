@@ -25,7 +25,6 @@ export class SideChatPanel {
   readonly #panelEl: HTMLElement;
   readonly #statusEl: HTMLElement;
   readonly #statusToggleEl: HTMLButtonElement;
-  readonly #statusTextEl: HTMLElement;
   readonly #statusIconEl: HTMLElement;
   readonly #titleEl: HTMLElement;
   readonly #collapseEl: HTMLButtonElement;
@@ -52,7 +51,8 @@ export class SideChatPanel {
     this.#statusIconEl = this.#statusToggleEl.createSpan({ cls: 'claudian-side-chat-status-icon' });
     this.#statusIconEl.setAttribute('aria-hidden', 'true');
     setIcon(this.#statusIconEl, 'chevron-right');
-    this.#statusTextEl = this.#statusToggleEl.createSpan({ cls: 'claudian-side-chat-status-text' });
+    // The collapsed chip stays short; its tooltip carries the title.
+    this.#statusToggleEl.createSpan({ cls: 'claudian-side-chat-status-text', text: t('chat.sideChat.title') });
     this.#statusToggleEl.addEventListener('click', () => this.callbacks.onExpand());
 
     this.#panelEl = this.rootEl.createDiv({
@@ -139,7 +139,6 @@ export class SideChatPanel {
     const title = options.title ?? t('chat.sideChat.title');
     this.#titleEl.setText(title);
     this.#titleEl.setAttribute('title', title);
-    this.#statusTextEl.setText(title);
     this.#statusToggleEl.setAttribute('title', label ? `${title} · ${label}` : title);
     if (this.rootEl.getAttribute('data-side-chat-status') !== status) {
       setIcon(this.#statusIconEl, status === 'working' || status === 'preparing'

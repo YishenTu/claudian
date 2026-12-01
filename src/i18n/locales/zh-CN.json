@@ -71,6 +71,16 @@
       "diagramAlt": "Mermaid 图表",
       "showSource": "显示图表源码"
     },
+    "backgroundTasks": {
+      "title": "后台任务",
+      "running": "{count} 个运行中",
+      "collapse": "收起",
+      "locate": "显示 {description} 的工具调用",
+      "stop": "停止 {description}",
+      "stopping": "正在停止 {description}",
+      "stopFailed": "无法停止 {description}。",
+      "notInView": "该任务的工具调用不在此对话中。"
+    },
     "sideChat": {
       "title": "侧边对话",
       "collapse": "收起",
@@ -561,7 +571,8 @@
       "retrying": "Pi 正在重试本轮（第 {attempt} 次，共 {maxAttempts} 次）。",
       "retryingUnknownAttempt": "Pi 正在重试本轮。",
       "retryFinished": "Pi 重试已完成。",
-      "compacting": "Pi 正在压缩对话上下文。"
+      "compacting": "Pi 正在压缩对话上下文。",
+      "peepsEnded": "Pi 在此子代理完成前已退出。"
     },
     "sessionMessage": {
       "undelivered": "无法投递来自 {senders} 的消息。",

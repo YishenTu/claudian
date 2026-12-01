@@ -29,6 +29,8 @@ export class OpencodeHTTPClient {
   private readonly password = randomBytes(32).toString('base64url');
   private readonly process: ManagedStdioProcess;
   private endpoint: Promise<string> | null = null;
+  /** Epoch milliseconds just before the server process was spawned; null until a request starts it. */
+  startedAt: number | null = null;
 
   readonly cwd: string;
 
@@ -127,6 +129,7 @@ export class OpencodeHTTPClient {
   }): Promise<IncomingMessage> {
     const signal = this.signal(options.signal);
     signal.throwIfAborted();
+    if (!this.endpoint) this.startedAt = Date.now();
     this.endpoint ??= this.start().catch(async error => {
       this.controller.abort(error);
       await this.dispose();

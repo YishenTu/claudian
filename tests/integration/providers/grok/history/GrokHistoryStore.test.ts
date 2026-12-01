@@ -2,6 +2,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
+import backgroundWork from '@test/fixtures/providers/grok/runtime/background-work.json';
 import compactCompleted from '@test/fixtures/providers/grok/runtime/compaction-completed.json';
 import stopHookBlocked from '@test/fixtures/providers/grok/runtime/stop-hook-blocked.json';
 import {
@@ -14,6 +15,65 @@ import { extractUserDisplayContent } from '@/core/prompt/promptContext';
 import { encodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 
 describe('GrokHistoryStore', () => {
+  it('restores a turn Grok started on its own as its reply alone, as it rendered live', () => {
+    // Grok 1.0.92: a background shell's completion woke Grok into a turn of its own between two prompts.
+    const content = fs.readFileSync(path.join(
+      process.cwd(),
+      'tests/fixtures/providers/grok/history/wake-turn-updates.jsonl',
+    ), 'utf8');
+
+    expect(parseGrokHistoryContent(content, 'session-fixture').messages.map(message => [message.role, message.content])).toEqual([
+      ['user', expect.stringContaining('in the background')], ['assistant', 'started'],
+      ['assistant', 'The background command completed successfully.'],
+      ['user', 'Reply with only the word beta.'], ['assistant', 'beta'],
+    ]);
+    // Grok numbers its own turn as a prompt of its own.
+    expect(resolveGrokPromptIndexAfterAssistant(content, 'session-fixture', 'task-completed-7f85d58f-d4fc-4a73-a04d-b0698cdd806b')).toBe(2);
+  });
+
+  it('restores the outcome Grok reported for a background subagent after its turn', () => {
+    // Grok 1.0.92 saves the launching turn's calls, then `subagent_finished` once the turn has ended.
+    const finished = backgroundWork.afterTurn.find(frame => frame.params.update.sessionUpdate === 'subagent_finished')!;
+    const updates = [
+      { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Start the work' } },
+      ...backgroundWork.launch.map(frame => frame.params.update as Record<string, unknown>),
+      { ...finished.params.update, status: 'cancelled', error: 'Subagent was cancelled', output: undefined, will_wake: false },
+    ];
+    const content = updates.map(update => JSON.stringify({ timestamp: testDate().getTime(), method: '_x.ai/session/update',
+      params: { sessionId: 'session-fixture', update } })).join('\n');
+
+    const spawn = (resumeAt?: string) => parseGrokHistoryContent(content, 'session-fixture', resumeAt).messages
+      .flatMap(message => message.toolCalls ?? []).find(tool => tool.id.endsWith('-2'));
+    expect(spawn()?.subagent).toMatchObject({ lifecycleSource: 'session', status: 'error', result: 'Subagent was cancelled' });
+    // A fork at the launching turn keeps its history to that turn, before the subagent finished.
+    const forked = spawn('114a5e86-bd68-42d3-a6f6-a60d059b5143');
+    expect(forked).toBeDefined();
+    expect(forked?.subagent).toBeUndefined();
+  });
+
+  it('keeps a subagent outcome saved before a rewind in a fork of the replacement turn', () => {
+    const finished = backgroundWork.afterTurn.find(frame => frame.params.update.sessionUpdate === 'subagent_finished')!;
+    const turn = (promptIndex: number, text: string, promptId: string) => [
+      { sessionUpdate: 'user_message_chunk', _meta: { promptIndex }, content: { type: 'text', text } },
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `${text} done` } },
+      { sessionUpdate: 'turn_completed', prompt_id: promptId },
+    ];
+    const updates = [
+      { sessionUpdate: 'user_message_chunk', _meta: { promptIndex: 0 }, content: { type: 'text', text: 'Start the work' } },
+      ...backgroundWork.launch.map(frame => frame.params.update as Record<string, unknown>),
+      ...turn(1, 'Abandoned', 'prompt-abandoned'),
+      { ...finished.params.update, status: 'cancelled', error: 'Subagent was cancelled', output: undefined, will_wake: false },
+      { sessionUpdate: 'rewind_marker', target_prompt_index: 1 },
+      ...turn(1, 'Replacement', 'prompt-replacement'),
+    ];
+    const content = updates.map(update => JSON.stringify({ timestamp: testDate().getTime(), method: '_x.ai/session/update',
+      params: { sessionId: 'session-fixture', update } })).join('\n');
+
+    const spawn = parseGrokHistoryContent(content, 'session-fixture', 'prompt-replacement').messages
+      .flatMap(message => message.toolCalls ?? []).find(tool => tool.id.endsWith('-2'));
+    expect(spawn?.subagent).toMatchObject({ lifecycleSource: 'session', status: 'error' });
+  });
+
   it('hydrates session sender metadata and neutral MCP tool names from replay', () => {
     const envelope = encodeSessionMessage({ from: 'Sender & reviewer', sessionId: 'sender-id', text: 'Please review.' });
     const updates = [

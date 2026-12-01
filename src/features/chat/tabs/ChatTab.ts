@@ -85,8 +85,8 @@ export interface TabTranscriptPlacement {
 }
 
 /**
- * Moves a tab's existing composer, transcript, and collapsed side-chat chip between host
- * slots. The host view remains the placement authority; nothing is rebuilt or cloned.
+ * Moves a tab's existing composer, transcript, chip row (collapsed side-chat chip and background
+ * tasks pill), and background tasks panel between host slots. The host view remains the placement authority; nothing is rebuilt or cloned.
  */
 export interface TabPlacementPort {
   /** Moves the composer into `slotEl`, restoring focus when the composer already held it. */
@@ -96,7 +96,10 @@ export interface TabPlacementPort {
   restoreComposer(): void;
   /** Moves the transcript into `hostEl`, leaving an anchor that the returned handle restores. */
   placeTranscript(hostEl: HTMLElement): TabTranscriptPlacement;
-  setSideChatChipHost(hostEl: HTMLElement | null): void;
+  /** Lends the chip row; null keeps the chips on top of the tab's composer. */
+  setChipHost(hostEl: HTMLElement | null): void;
+  /** Lends the full-width slot above the chip row; null opens the panel right above its pill. */
+  setBackgroundTasksPanelHost(hostEl: HTMLElement | null): void;
   /** Lends the view element that a full height side chat takes over; null outside the view footer. */
   setSideChatFullHeightHost(hostEl: HTMLElement | null): void;
 }

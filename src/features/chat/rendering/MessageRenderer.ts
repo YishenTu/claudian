@@ -6,6 +6,7 @@ import { DEFAULT_CHAT_PROVIDER_ID, type ProviderCapabilities, type ProviderSubag
 import type { ChatMessage, ImageAttachment, SubagentInfo, ToolCallInfo } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { renderCitationGroup } from '@/features/chat/rendering/CitationRenderer';
+import { expandEnclosingDisclosures } from '@/features/chat/rendering/collapsible';
 import { MarkdownContentRenderer, type RenderContentOptions } from '@/features/chat/rendering/markdown/MarkdownContentRenderer';
 import { getImagePreview } from '@/features/chat/rendering/markdown/previewableImages';
 import { type MessageActionCallbacks, MessageActions } from '@/features/chat/rendering/MessageActions';
@@ -321,6 +322,32 @@ export class MessageRenderer {
   revealEarlierMessages(all = false): void {
     const earlier = this.#earlier;
     if (earlier) this.#revealFrom(all ? 0 : findWindowStart(earlier.messages, earlier.start - RENDER_WINDOW));
+  }
+
+  /** Brings a tool or subagent card into view and flashes it once; false when this transcript has no card. */
+  revealToolCall(toolCallId: string): boolean {
+    let located = this.#findToolEl(toolCallId);
+    if (!located) {
+      // Renders the earlier messages that hold it.
+      const holder = this.#earlier?.messages.find(message => message.toolCalls?.some(tool => tool.id === toolCallId));
+      if (!holder) return false;
+      this.#revealThrough(holder.id);
+      located = this.#findToolEl(toolCallId);
+      if (!located) return false;
+    }
+    expandEnclosingDisclosures(located, this.messagesEl);
+    this.follow.revealElement(located);
+    located.removeClass('claudian-tool-located');
+    void located.offsetWidth;
+    located.addClass('claudian-tool-located');
+    located.addEventListener('animationend', () => located.removeClass('claudian-tool-located'), { once: true });
+    return true;
+  }
+
+  #findToolEl(toolCallId: string): HTMLElement | null {
+    // Subagent cards carry their launching call as a subagent id instead of a tool id.
+    return Array.from(this.messagesEl.querySelectorAll<HTMLElement>('[data-tool-id], [data-subagent-id], [data-async-subagent-id]'))
+      .find(element => (element.dataset.toolId ?? element.dataset.subagentId ?? element.dataset.asyncSubagentId) === toolCallId) ?? null;
   }
 
   /** Lists the transcript's prompts without materializing the earlier message bodies. */

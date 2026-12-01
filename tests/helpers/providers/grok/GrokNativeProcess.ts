@@ -1,4 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 
 import { createNativeRPCPeer } from '@test/helpers/providers/NativeRPCTestProcess';
 
@@ -17,12 +18,24 @@ export class GrokNativeProcess {
   readonly forkCalls: Record<string, unknown>[] = [];
   readonly rewindCalls: Record<string, unknown>[] = [];
   shutdownCalls = 0;
+  readonly cancelNotifications: Record<string, unknown>[] = [];
+  readonly queueRemovals: Record<string, unknown>[] = [];
+  /** `_x.ai/task/kill` and `_x.ai/subagent/cancel` requests, in order. */
+  readonly stopRequests: Array<{ method: string; params: Record<string, unknown> }> = [];
+  readonly #received = new EventEmitter();
+  /** Called on `session/cancel`, as Grok answers the cancelled prompt. */
+  onCancel: () => void = () => {};
+  /** Called on `_x.ai/queue/remove`, as Grok answers the removed prompt. */
+  onQueueRemove: () => void = () => {};
   readonly commandRequests: Record<string, unknown>[] = [];
   commandsImplementation: () => unknown | Promise<unknown> = () => { throw new Error('Unexpected command discovery'); };
   newImplementation = async (_request: ACPNewSessionRequest): Promise<ACPNewSessionResponse> => ({ sessionId: 'session-new' });
   loadImplementation = async (request: ACPLoadSessionRequest): Promise<unknown> => ({ sessionId: request.sessionId });
   modelImplementation = async (): Promise<unknown> => ({});
   promptImplementation = async (): Promise<Record<string, unknown>> => ({ stopReason: 'end_turn' });
+  readonly interjectRequests: Record<string, unknown>[] = [];
+  /** Grok answers `_x.ai/interject` once it has queued the steer. */
+  interjectImplementation = async (): Promise<unknown> => ({ result: { status: 'queued' } });
   rewindImplementation = async (params: Record<string, unknown>): Promise<Record<string, unknown>> => ({
     success: true, targetPromptIndex: params.targetPromptIndex, mode: params.mode,
     cleanFiles: ['note.md'], conflicts: [], error: null, revertedFiles: [],
@@ -54,19 +67,54 @@ export class GrokNativeProcess {
           return {};
         case 'session/prompt':
           this.promptRequests.push(params as unknown as ACPPromptRequest);
+          this.#received.emit('session/prompt');
           return this.promptImplementation();
         case '_x.ai/session/fork':
           this.forkCalls.push(params);
           return { newCwd: params.newCwd, newSessionId: 'session-forked', parentSessionId: params.sourceSessionId };
+        case '_x.ai/interject':
+          this.interjectRequests.push(params);
+          return this.interjectImplementation();
+        case '_x.ai/task/kill':
+          this.stopRequests.push({ method, params });
+          return { outcome: 'killed' };
+        case '_x.ai/subagent/cancel':
+          this.stopRequests.push({ method, params });
+          return { cancelled: true };
         case '_x.ai/rewind/execute':
           this.rewindCalls.push(params);
           return this.rewindImplementation(params);
         default: throw new Error('Unexpected native method: ' + method);
       }
+    }, (method, params) => {
+      if (method === 'session/cancel') {
+        this.cancelNotifications.push(params);
+        this.onCancel();
+      } else if (method === '_x.ai/queue/remove') {
+        this.queueRemovals.push(params);
+        this.onQueueRemove();
+      }
+      this.#received.emit(method);
     });
     this.child = peer.child;
     this.request = (method, params) => peer.request(method, params);
     this.child.on('exit', () => { this.shutdownCalls += 1; });
+  }
+
+  /** Resolves once Grok has received `count` prompts. */
+  async whenPrompted(count: number): Promise<void> {
+    while (this.promptRequests.length < count) await once(this.#received, 'session/prompt');
+  }
+
+  /** Resolves once Grok has received `count` notifications of `method`. */
+  async whenNotified(method: 'session/cancel' | '_x.ai/queue/remove', count = 1): Promise<void> {
+    const received = method === 'session/cancel' ? this.cancelNotifications : this.queueRemovals;
+    while (received.length < count) await once(this.#received, method);
+  }
+
+  /** Publishes a captured notification frame as Grok sent it. */
+  notify(method: string, params: unknown): void {
+    this.child.stdout.push(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
   }
 
   /**

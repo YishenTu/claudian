@@ -127,6 +127,54 @@ it('projects restored queues and makes disconnect unknown until all baselines re
   expect(observer.hasWork()).toBe(true);
 });
 
+describe('background tasks', () => {
+  const time = testDate().getTime();
+  const record = (seq: number, type: string, data: unknown) => ({ type: 'event', event: { type, seq, time, data } });
+  const job = (call: Record<string, string>) => ({ jobId: 'job', owner: 'root', kind: 'bash', label: 'sleep 6', startedAt: time, toolCall: call });
+
+  async function observeRoot(records: unknown[]): Promise<DeepSeekSessionObserver> {
+    peer.onCall = () => ({ items: [row('root')] });
+    peer.onOpen = (endpoint, _args, send) => {
+      if (endpoint === 'session/control') send({ type: 'baseline', value: { projections: {} } });
+      if (endpoint === 'session/follow') send({ type: 'snapshot', cursor: records.length, records });
+      if (endpoint === 'job/list') send({ type: 'rows', jobs: [{ id: 'job', owner: 'root', kind: 'bash', label: 'sleep 6', status: 'running', startedAt: time }] });
+    };
+    await roster.start();
+    const observing = observe('root');
+    await observing.start();
+    return observing;
+  }
+
+  it('keeps a foreground job a re-follow finds still running out of the list', async () => {
+    observer = await observeRoot([record(0, 'turn/start', { turn: 1 }), record(1, 'tool/call', { callId: 'fg', name: 'bash' }), record(2, 'job/registered', job({ callId: 'fg', rootCallId: 'fg' }))]);
+    expect(observer.backgroundTasks(() => undefined)).toEqual([]);
+  });
+
+  it('drops a settled job that the coalesced job list still names running', async () => {
+    observer = await observeRoot([]);
+    // fg.jsonl: the list reports the settlement ~100 ms after `tool/result`.
+    peer.send('session/follow', record(1, 'tool/call', { callId: 'fg', name: 'bash' }), rootFollow('root'));
+    peer.send('session/follow', record(2, 'job/registered', job({ callId: 'fg', rootCallId: 'fg' })), rootFollow('root'));
+    peer.send('session/follow', record(3, 'job/settled', { jobId: 'job', owner: 'root' }), rootFollow('root'));
+    peer.send('session/follow', record(4, 'tool/result', { message: { toolCallId: 'fg', content: [] } }), rootFollow('root'));
+    await streamBarrier();
+    expect(observer.backgroundTasks(() => undefined)).toEqual([]);
+  });
+
+  it('lists a code-mode job once its sub-call returns, on the root call\'s card', async () => {
+    observer = await observeRoot([]);
+    peer.send('session/follow', record(1, 'tool/call', { callId: 'code', name: 'run_code' }), rootFollow('root'));
+    peer.send('session/follow', record(2, 'tool/ptc-dispatch-start', { rootCallId: 'code', subCallId: 'code:ptc:1', name: 'bash' }), rootFollow('root'));
+    peer.send('session/follow', record(3, 'job/registered', job({ callId: 'code:ptc:1', rootCallId: 'code' })), rootFollow('root'));
+    await streamBarrier();
+    expect(observer.backgroundTasks(() => undefined)).toEqual([]);
+    // code.jsonl: the shell's sub-call returns while `run_code` keeps running.
+    peer.send('session/follow', record(4, 'tool/ptc-dispatch', { rootCallId: 'code', subCallId: 'code:ptc:1', name: 'bash' }), rootFollow('root'));
+    await streamBarrier();
+    expect(observer.backgroundTasks(() => undefined)).toEqual([{ id: 'job', kind: 'shell', description: 'sleep 6', toolCallId: 'code', since: time }]);
+  });
+});
+
 /** Resolves once the peer handled every stream the client opened before it, and the client received their replies. */
 async function streamBarrier(): Promise<void> {
   let replied = false;

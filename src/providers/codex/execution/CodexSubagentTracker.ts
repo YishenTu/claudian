@@ -38,6 +38,17 @@ export class CodexSubagentTracker {
 
   clear(): void { this.agents.clear(); }
 
+  /** The spawn card and label of a child thread's agent, once its activity has been seen. */
+  describe(threadId: string): { cardId: string; description: string; since?: number } | undefined {
+    const info = this.agents.get(threadId)?.info;
+    return info ? { cardId: info.id, description: info.description, ...(info.startedAt ? { since: info.startedAt } : {}) } : undefined;
+  }
+
+  /** The card a child's command item is shown as inside its agent's card. */
+  commandCardId(threadId: string, itemId: string): string | undefined {
+    return this.agents.get(threadId)?.router?.commandCardId(itemId);
+  }
+
   seed(thread: Thread): void {
     for (const turn of thread.turns) {
       for (const item of turn.items) {

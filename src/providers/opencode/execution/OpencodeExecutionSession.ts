@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import {
+  type ProviderBackgroundTask,
   type ProviderBackgroundTurnCompletedEvent,
   type ProviderBackgroundTurnStartedEvent,
   type ProviderExecutionRequest,
@@ -224,6 +225,21 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     return this.state.getSnapshot();
   }
 
+  getBackgroundTasks(): readonly ProviderBackgroundTask[] {
+    return this.#currentKernel()?.backgroundTasks ?? [];
+  }
+
+  stopBackgroundTask(taskId: string): Promise<void> {
+    const kernel = this.#currentKernel();
+    if (!kernel) return Promise.reject(new Error('OpenCode is not running.'));
+    return kernel.stopBackgroundTask(taskId);
+  }
+
+  /** Releasing disposes the kernel, which interrupts its child sessions and forgets the jobs. */
+  blocksIdleRelease(): boolean {
+    return this.getBackgroundTasks().length > 0;
+  }
+
   getStatus(): ProviderSessionStatus {
     return this.state.status;
   }
@@ -296,6 +312,10 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
         kernel = this.createKernel({
           onNativeWorkChanged: () => {
             if (isCurrentKernel()) this.#releaseRetiredKernel();
+          },
+          // Also a replaced kernel's: disposing it clears its list, which the session no longer reads.
+          onBackgroundTasksChanged: () => {
+            if (!this.disposed) this.state.emit({ type: 'background_tasks_changed' });
           },
           onSuperseded: () => {
             if (isCurrentKernel()) epoch.metadata.abort();

@@ -28,11 +28,14 @@ export function buildTabRuntimePorts(
     zenPresentation: createTabZenPresentation(() => getRuntime().state, dom.messagesEl, renderer.follow),
     composer: createTabComposerPort(dom.inputEl, ui),
     linkedContent: ui.linkedContentController,
-    placement: createTabPlacementPort(
-      dom,
-      hostEl => controllers.sideChatController.setCollapsedHost(hostEl),
-      hostEl => controllers.sideChatController.setFullHeightHost(hostEl),
-    ),
+    placement: createTabPlacementPort(dom, {
+      setChipHost: (hostEl) => {
+        controllers.sideChatController.setCollapsedHost(hostEl);
+        controllers.backgroundTasks.setChipHost(hostEl);
+      },
+      setBackgroundTasksPanelHost: hostEl => controllers.backgroundTasks.setPanelHost(hostEl),
+      setSideChatFullHeightHost: hostEl => controllers.sideChatController.setFullHeightHost(hostEl),
+    }),
     refreshProviderControls: () => {
       refreshTabContextUsage(getRuntime());
       ui.modelSelector.updateDisplay();
@@ -94,8 +97,7 @@ export function createTabComposerPort(
 /** Placement over a tab's own composer and transcript nodes; nothing is rebuilt or cloned. */
 export function createTabPlacementPort(
   dom: Pick<TabDOMElements, 'contentEl' | 'inputComposerEl' | 'messagesWrapperEl' | 'inputEl'>,
-  setSideChatChipHost: (hostEl: HTMLElement | null) => void,
-  setSideChatFullHeightHost: (hostEl: HTMLElement | null) => void,
+  hosts: Pick<TabPlacementPort, 'setChipHost' | 'setBackgroundTasksPanelHost' | 'setSideChatFullHeightHost'>,
 ): TabPlacementPort {
   const { contentEl, inputComposerEl: composerEl, messagesWrapperEl: transcriptEl } = dom;
   return {
@@ -119,8 +121,7 @@ export function createTabPlacementPort(
         restore: () => anchorEl.replaceWith(transcriptEl),
       };
     },
-    setSideChatChipHost,
-    setSideChatFullHeightHost,
+    ...hosts,
   };
 }
 

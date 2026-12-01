@@ -2009,6 +2009,30 @@ describe('StreamController - Text Content', () => {
       deps.getProviderId = () => 'grok';
     });
 
+    it('keeps the outcome Grok reports for a background subagent over a later wait', async () => {
+      deps.state.currentContentEl = document.body.createDiv();
+      const msg = createTestMessage();
+      deps.state.addMessage(msg);
+      await controller.handleStreamChunk({ type: 'tool_use', id: 'spawn', name: 'spawn_subagent',
+        input: { description: 'Sleeper', prompt: 'Sleep.', run_in_background: true } }, msg);
+      await controller.handleStreamChunk({ type: 'tool_result', id: 'spawn',
+        content: 'Subagent started in background.\nsubagent_id: task-stopped' }, msg);
+      await controller.handleStreamChunk({ type: 'done' }, msg);
+      deps.state.addMessage({ id: 'later', role: 'user', content: 'Next', timestamp: msg.timestamp });
+
+      // Grok's `subagent_finished` after Stop, which arrives once the launching turn has ended.
+      controller.subagents.handleSubagentUpdate({ id: 'spawn', agentId: 'task-stopped', description: 'Sleeper',
+        mode: 'async', isExpanded: false, toolCalls: [], lifecycleSource: 'session',
+        status: 'error', asyncStatus: 'error', result: 'Subagent was cancelled' });
+      await controller.handleStreamChunk({ type: 'tool_use', id: 'wait', name: 'get_command_or_subagent_output',
+        input: { task_ids: ['task-stopped'] } }, msg);
+      await controller.handleStreamChunk({ type: 'tool_result', id: 'wait', content: 'Timed out; still running.',
+        providerPayload: { rawName: 'get_command_or_subagent_output', rawOutput: { timed_out: true } } }, msg);
+
+      expect(msg.toolCalls?.find(tool => tool.id === 'spawn')?.subagent).toMatchObject({ status: 'error', asyncStatus: 'error' });
+      renderedSubagent(deps.state.currentContentEl, 'spawn', 'async', /Sleeper/, 'Subagent was cancelled');
+    });
+
     it('converts a pending generic tool into one background subagent block', async () => {
       const {
         createAsyncSubagentBlock,

@@ -37,7 +37,9 @@ it('generates a side title from its initial prompt without blocking chat or chan
   harness.controller.collapse();
   titles.sessions[0].emitText('Alternative design');
   titles.sessions[0].complete();
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Alternative design' })).toBeTruthy());
+  // The collapsed chip keeps its short label; the generated title shows in its tooltip.
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Side chat' }).getAttribute('title')).toContain('Alternative design'));
+  expect(screen.queryByRole('button', { name: 'Alternative design' })).toBeNull();
   expect(harness.controller.destination).toBe('main');
   harness.backend.latest.establishChild('child-session');
   harness.backend.latest.complete();

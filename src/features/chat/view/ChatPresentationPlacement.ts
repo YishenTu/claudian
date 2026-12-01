@@ -15,6 +15,7 @@ export class ChatPresentationPlacement {
   private chatPanelEl: HTMLElement | null = null;
   private inputFooterEl: HTMLElement | null = null;
   private sideChatChipHostEl: HTMLElement | null = null;
+  private backgroundTasksPanelHostEl: HTMLElement | null = null;
   private inputNavRowHostEl: HTMLElement | null = null;
   private activeInputSlotEl: HTMLElement | null = null;
   private navRowContentEl: HTMLElement | null = null;
@@ -30,10 +31,12 @@ export class ChatPresentationPlacement {
 
   constructor(private readonly context: ChatPresentationContext) {}
 
-  /** Builds the view-owned footer: chip slot, navigation row host, and composer slot. */
+  /** Builds the view-owned footer: background tasks panel slot, chip slot, navigation row host, and composer slot. */
   mount(chatPanelEl: HTMLElement): void {
     this.chatPanelEl = chatPanelEl;
     this.inputFooterEl = chatPanelEl.createDiv({ cls: 'claudian-input-footer' });
+    // Full width above the chip row, wherever the chip row sits.
+    this.backgroundTasksPanelHostEl = this.inputFooterEl.createDiv({ cls: 'claudian-background-tasks-panel-slot' });
     this.sideChatChipHostEl = this.inputFooterEl.createDiv({ cls: 'claudian-side-chat-chip-slot' });
     this.inputNavRowHostEl = this.inputFooterEl.createDiv({
       cls: 'claudian-input-nav-row claudian-view-input-nav-row',
@@ -100,14 +103,13 @@ export class ChatPresentationPlacement {
     }
     const chipTab = this.context.getActiveTab();
     if (this.sideChatChipTab !== chipTab) {
-      this.sideChatChipTab?.placement.setSideChatChipHost(null);
-      this.sideChatChipTab?.placement.setSideChatFullHeightHost(null);
+      this.#releaseHosts(this.sideChatChipTab);
     }
     this.sideChatChipTab = chipTab;
-    // Zen provides its own chip slot; the wide layout keeps the chip inside the composer.
-    chipTab?.placement.setSideChatChipHost(
-      this.zenSlots?.sideChatChipEl ?? (isWide ? null : hostEl),
-    );
+    // Zen provides its own chip slot; the wide layout keeps the chip inside the composer. Outside
+    // the footer, the background tasks panel opens right above its pill.
+    chipTab?.placement.setChipHost(this.zenSlots?.sideChatChipEl ?? (isWide ? null : hostEl));
+    chipTab?.placement.setBackgroundTasksPanelHost(this.zenSlots || isWide ? null : this.backgroundTasksPanelHostEl);
     // The floating zen composer has no transcript of its own to give up.
     chipTab?.placement.setSideChatFullHeightHost(this.zenSlots ? null : this.chatPanelEl);
   }
@@ -123,16 +125,21 @@ export class ChatPresentationPlacement {
     };
   }
 
-  /** Returns the chip and the active composer to their tab-owned locations. */
+  /** Returns the chip row, panel, and the active composer to their tab-owned locations. */
   restoreAll(): void {
-    this.sideChatChipTab?.placement.setSideChatChipHost(null);
-    this.sideChatChipTab?.placement.setSideChatFullHeightHost(null);
+    this.#releaseHosts(this.sideChatChipTab);
     this.sideChatChipTab = null;
     if (!this.activeInputTab) return;
 
     this.activeInputTab.placement.restoreComposer();
     this.activeInputSlotEl?.empty();
     this.activeInputTab = null;
+  }
+
+  #releaseHosts(tab: ChatTab | null): void {
+    tab?.placement.setChipHost(null);
+    tab?.placement.setBackgroundTasksPanelHost(null);
+    tab?.placement.setSideChatFullHeightHost(null);
   }
 
   /** Moves the active transcript into zen history, restoring any other placement first. */

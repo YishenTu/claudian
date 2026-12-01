@@ -1,7 +1,7 @@
 import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOptions';
 import type { Mocked } from 'vitest';
 
-import { type BranchableExecutionSession, type ConversationBranchState, type ProviderExecutionBackend, type ProviderExecutionEvent, ProviderExecutionLifecycleRegistry, type ProviderExecutionRequest, type ProviderExecutionRun, type ProviderExecutionSession, type ProviderInteractionPort, type ProviderSessionConfig, type ProviderSessionEvent, type ProviderSessionSnapshot, type ProviderSessionStatus, type RewindableExecutionSession, type SteerableExecutionSession } from '@/core/execution';
+import { type BranchableExecutionSession, type ConversationBranchState, type ProviderBackgroundTask, type ProviderExecutionBackend, type ProviderExecutionEvent, ProviderExecutionLifecycleRegistry, type ProviderExecutionRequest, type ProviderExecutionRun, type ProviderExecutionSession, type ProviderInteractionPort, type ProviderSessionConfig, type ProviderSessionEvent, type ProviderSessionSnapshot, type ProviderSessionStatus, type RewindableExecutionSession, type SteerableExecutionSession } from '@/core/execution';
 import type { ProviderId, SlashCommand } from '@/core/types';
 import { ChatExecutionCoordinator, type ChatExecutionCoordinatorDeps, type ChatExecutionEventContext, type ChatExecutionPersistence, type ChatTurnSubmission } from '@/features/chat/execution/ChatExecutionCoordinator';
 
@@ -115,6 +115,10 @@ export class FakeSession implements ProviderExecutionSession,
   }
   commands: SlashCommand[] | undefined;
   getCommandSnapshot() { return this.commands; }
+  backgroundTasks: ProviderBackgroundTask[] = [];
+  readonly stoppedTasks: string[] = [];
+  getBackgroundTasks() { return this.backgroundTasks; }
+  async stopBackgroundTask(taskId: string) { this.stoppedTasks.push(taskId); }
   cancelCalls = 0;
   disposeCalls = 0;
   status: ProviderSessionStatus = 'idle';
@@ -222,6 +226,8 @@ export class FakeBranchSession extends FakeSession implements BranchableExecutio
 class FakeBackend implements ProviderExecutionBackend {
   readonly configs: ProviderSessionConfig[] = [];
   readonly sessions: FakeSession[] = [];
+  /** Live tasks a new session's process already runs, as a reused native process can. */
+  runningTasks: ProviderBackgroundTask[] = [];
 
   constructor(readonly providerId: ProviderId) {}
 
@@ -231,6 +237,7 @@ class FakeBackend implements ProviderExecutionBackend {
       this.providerId,
       `${this.providerId}-session-${this.sessions.length + 1}`,
     );
+    session.backgroundTasks = [...this.runningTasks];
     this.sessions.push(session);
     return session;
   }
@@ -284,6 +291,7 @@ export function createHarness(options: {
   workingDirectory?: string;
   resolveBackend?: ChatExecutionCoordinatorDeps['resolveBackend'];
   onBackgroundWorkChanged?: (isWorking: boolean) => void;
+  onBackgroundTasksChanged?: () => void;
   onError?: (error: unknown) => void;
   onRequestedEvent?: (
     event: ProviderExecutionEvent,
@@ -351,6 +359,7 @@ export function createHarness(options: {
       return options.onSessionEvent?.(event, context);
     },
     onBackgroundWorkChanged: options.onBackgroundWorkChanged,
+    onBackgroundTasksChanged: options.onBackgroundTasksChanged,
     onError: options.onError,
     idleReleaseMs: options.idleReleaseMs,
     isOwnerIdle: options.isOwnerIdle,

@@ -1752,10 +1752,7 @@ describe('PiExecutionBackend', () => {
     }
   });
 
-  it.each([
-    ['cancellation', 'cancel'],
-    ['kernel close', 'close'],
-  ] as const)('replays history after accepted no-state %s', async (_label, teardown) => {
+  it('keeps an accepted no-state conversation in the process a Stop leaves running', async () => {
     const harness = (await createHarness());
     harness.responses.set('get_state', {});
     const conversationHistory = createConversationHistory('restart prior');
@@ -1763,11 +1760,32 @@ describe('PiExecutionBackend', () => {
     const firstEvents = collect(firstRun.events);
     await waitFor(() => harness.kernels.length === 1);
     harness.kernels[0].emit({ type: 'agent_start' });
-    if (teardown === 'cancel') {
-      firstRun.cancel();
-    } else {
-      harness.kernels[0].close(new Error('kernel lost after acceptance'));
-    }
+    firstRun.cancel();
+    await firstEvents;
+
+    const retry = harness.session.execute(createRequest({
+      conversationHistory,
+      input: [{ text: 'Retry after Stop', type: 'text' }],
+    }));
+    const retryEvents = collect(retry.events);
+    await waitFor(() => getPromptMessages(harness.kernels[0]).length === 2);
+    completeTurn(harness.kernels[0]);
+    await retryEvents;
+
+    // The process still holds the conversation, so replaying it would repeat the history.
+    expect(harness.kernels).toHaveLength(1);
+    expect(getPromptMessages(harness.kernels[0])[1]).toBe('Retry after Stop');
+  });
+
+  it('replays history after an accepted no-state kernel closes', async () => {
+    const harness = (await createHarness());
+    harness.responses.set('get_state', {});
+    const conversationHistory = createConversationHistory('restart prior');
+    const firstRun = harness.session.execute(createRequest({ conversationHistory }));
+    const firstEvents = collect(firstRun.events);
+    await waitFor(() => harness.kernels.length === 1);
+    harness.kernels[0].emit({ type: 'agent_start' });
+    harness.kernels[0].close(new Error('kernel lost after acceptance'));
     await firstEvents;
 
     const retry = harness.session.execute(createRequest({
@@ -2244,7 +2262,7 @@ describe('PiExecutionBackend', () => {
     await eventsPromise;
   });
 
-  it('cancels once, shuts down the process, and fences late events', async () => {
+  it('cancels once, aborts Pi in place, and fences late events', async () => {
     const harness = (await createHarness());
     const run = harness.session.execute(createRequest());
     const eventsPromise = collect(run.events);
@@ -2264,8 +2282,9 @@ describe('PiExecutionBackend', () => {
       text: 'late',
       type: 'text_delta',
     }));
-    expect(harness.kernels[0].sent).toContainEqual({ type: 'abort' });
-    expect(harness.kernels[0].shutdown).toHaveBeenCalledTimes(1);
+    expect(harness.kernels[0].requests).toContainEqual({ type: 'abort', payload: {} });
+    // Stop ends the turn, not the process and the extension work it holds.
+    expect(harness.kernels[0].shutdown).not.toHaveBeenCalled();
   });
 
   it('does not launch a replacement kernel after cancellation during restart shutdown', async () => {
@@ -2374,8 +2393,8 @@ describe('PiExecutionBackend', () => {
     await iterator.return?.();
     await flush();
 
-    expect(harness.kernels[0].sent).toContainEqual({ type: 'abort' });
-    expect(harness.kernels[0].shutdown).toHaveBeenCalledTimes(1);
+    expect(harness.kernels[0].requests).toContainEqual({ type: 'abort', payload: {} });
+    expect(harness.kernels[0].shutdown).not.toHaveBeenCalled();
   });
 
   it('terminates with process-exited and invalidates on subprocess death', async () => {
@@ -3275,6 +3294,47 @@ describe('PiExecutionBackend', () => {
       expect(requestedText).toEqual(['Requested answer']);
       expect(requested.at(-1)?.type).toBe('turn_completed');
       expect(harness.session.getStatus()).toBe('idle');
+      await harness.session.dispose();
+    });
+
+    it('stops a prompt Pi queued behind a background turn in place once Pi delivers it', async () => {
+      const harness = (await createHarness());
+      const { events, kernel } = await startIdleSession(harness);
+      emitWake(kernel);
+      harness.responses.set('prompt', { disposition: 'queued' });
+      const run = harness.session.execute(createRequest({ input: [{ text: 'Follow up', type: 'text' }] }));
+      const requestedPromise = collect(run.events);
+      await waitFor(() => kernel.requests.filter(request => request.type === 'prompt').length === 2);
+      kernel.emit({ message: { content: 'Follow up', role: 'user' }, type: 'message_start' });
+      await waitFor(() => events.some(event => event.type === 'background_turn_completed'));
+      kernel.emit({ assistantMessageEvent: { delta: 'Requested answer', type: 'text_delta' }, type: 'message_update' });
+
+      run.cancel();
+
+      expect((await requestedPromise).at(-1)?.type).toBe('cancelled');
+      // Delivered, the prompt is Pi's running turn: abort stops it and keeps extension work such as Peeps children.
+      await waitFor(() => kernel.requests.some(request => request.type === 'abort'));
+      expect(kernel.shutdown).not.toHaveBeenCalled();
+      await harness.session.dispose();
+    });
+
+    it('stops a queued prompt in place once Pi delivers it with no background turn open', async () => {
+      const harness = (await createHarness());
+      const { kernel } = await startIdleSession(harness);
+      harness.responses.set('prompt', { disposition: 'queued' });
+      const run = harness.session.execute(createRequest({ input: [{ text: 'Follow up', type: 'text' }] }));
+      const requestedPromise = collect(run.events);
+      await waitFor(() => kernel.requests.filter(request => request.type === 'prompt').length === 2);
+      // Pi delivers the queued prompt at its user boundary, straight to the requested run.
+      kernel.emit({ type: 'agent_start' });
+      kernel.emit({ message: { content: 'Follow up', role: 'user' }, type: 'message_start' });
+      kernel.emit({ assistantMessageEvent: { delta: 'Requested answer', type: 'text_delta' }, type: 'message_update' });
+
+      run.cancel();
+
+      expect((await requestedPromise).at(-1)?.type).toBe('cancelled');
+      await waitFor(() => kernel.requests.some(request => request.type === 'abort'));
+      expect(kernel.shutdown).not.toHaveBeenCalled();
       await harness.session.dispose();
     });
 

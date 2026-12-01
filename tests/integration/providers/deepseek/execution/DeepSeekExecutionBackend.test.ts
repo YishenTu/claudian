@@ -34,7 +34,7 @@ let lifecycle: NativePeerLifecycle;
 let session: ProviderExecutionSession;
 let sessionEvents: ProviderSessionEvent[];
 let permission: string;
-let inbox: Array<{ id: string; source: { kind: string; rpcId: string }; content: Array<{ type: string; text: string }> }>;
+let inbox: Array<{ id: string; source: { kind: string; rpcId?: string; senderSessionId?: string }; content: Array<{ type: string; text: string }> }>;
 let seq: number;
 let nativeTurn: number;
 /** The native root whose follow stream receives `event` frames. */
@@ -1103,7 +1103,7 @@ it('keeps background work when a request cancelled before sending still holds it
   // The failed conversation retains its binding, so the work it keeps stays visible and stoppable.
   await until(() => session.getStatus() === 'invalidated' && !!session.hasBackgroundWork?.());
   expect(peer.calls.some(c => c.method === '$events/result')).toBe(true);
-  expect(peer.calls.some(c => c.method === 'session/cancel' || c.method === 'subagents/interruptByParent' || c.method === 'job/kill')).toBe(false);
+  expect(peer.calls.some(c => c.method === 'session/cancel' || c.method === 'subagents/interruptByUser' || c.method === 'job/kill')).toBe(false);
   expect(peer.calls.filter(c => c.method === 'session/prompt')).toHaveLength(1);
   acknowledge!();
 });
@@ -1578,7 +1578,7 @@ async function holdChildSnapshot(): Promise<{ childSnapshot: () => void; rootJob
       peer.send('job/list', { type: 'rows', jobs: rootJobs }, jobsOf('root'));
       return {};
     }
-    if (method === 'subagents/interruptByParent') {
+    if (method === 'subagents/interruptByUser') {
       childFollow!({ type: 'event', event: { type: 'turn/end', seq: 1, time, data: { turn: 0, reason: { kind: 'cancelled' } } } });
       return {};
     }
@@ -1600,7 +1600,7 @@ it('fails promptly without stopping owned work when a follow failure races a pen
   childSnapshot();
   // No Stop is in progress, so the failure releases the binding and the live process keeps the root job and child.
   await until(() => session.getStatus() === 'invalidated' && !!session.hasBackgroundWork?.());
-  expect(peer.calls.some(c => c.method === 'job/kill' || c.method === 'subagents/interruptByParent' || c.method === 'session/cancel')).toBe(false);
+  expect(peer.calls.some(c => c.method === 'job/kill' || c.method === 'subagents/interruptByUser' || c.method === 'session/cancel')).toBe(false);
   expect(rootJobs).toHaveLength(1);
 });
 
@@ -1612,7 +1612,7 @@ it('stops owned work promptly when closing races a pending child snapshot', asyn
   await until(() => peer.calls.some(c => c.method === 'job/kill'));
   await closed;
   expect(peer.calls.filter(c => c.method === 'job/kill')).toMatchObject([{ args: { request: { sessionId: 'root', jobId: 'job' } } }]);
-  expect(peer.calls.filter(c => c.method === 'subagents/interruptByParent')).toMatchObject([{ args: { childSessionId: 'child', parentSessionId: 'root', mode: 'continuable' } }]);
+  expect(peer.calls.filter(c => c.method === 'subagents/interruptByUser')).toMatchObject([{ args: { childSessionId: 'child' } }]);
 });
 
 it('completes normalized reasoning and permits the next send on the same session', async () => {
@@ -1880,7 +1880,7 @@ it.each(['continuable', 'one-shot'] as const)('stops a running %s child through 
   const endChild = (): void => childFollow!({ type: 'event', event: { type: 'turn/end', seq: 1, time, data: { turn: 0, reason: { kind: 'cancelled' } } } });
   const ordinary = peer.onCall;
   peer.onCall = (method, args) => {
-    if (method === 'subagents/interruptByParent') { endChild(); return {}; }
+    if (method === 'subagents/interruptByUser') { endChild(); return {}; }
     // Cancelling the parent turn also ends the one-shot children it is waiting on.
     if (method === 'session/cancel') endChild();
     return ordinary(method, args);
@@ -1896,10 +1896,136 @@ it.each(['continuable', 'one-shot'] as const)('stops a running %s child through 
   childFollow!({ type: 'snapshot', cursor: 0, records: [{ type: 'event', event: { type: 'turn/start', seq: 0, time, data: { turn: 0 } } }] });
   session.cancel();
   await until(() => !session.hasBackgroundWork?.());
-  expect(peer.calls.filter(c => c.method === 'subagents/interruptByParent')).toEqual(mode === 'continuable'
-    ? [{ method: 'subagents/interruptByParent', args: { childSessionId: 'child', parentSessionId: 'root', mode: 'continuable' } }] : []);
+  expect(peer.calls.filter(c => c.method === 'subagents/interruptByUser')).toEqual(mode === 'continuable'
+    ? [{ method: 'subagents/interruptByUser', args: { childSessionId: 'child' } }] : []);
   expect(peer.calls.filter(c => c.method === 'session/cancel')).toHaveLength(mode === 'one-shot' ? 1 : 0);
   expect(session.getStatus()).toBe('idle');
+});
+
+/**
+ * Observes the shared Host client's steps. `answered` resolves once the client received native's answer to its
+ * `count`th `method` call; `reanchored` once it applied the first jobs frame of a `job/list` subscription for
+ * `sessionId` opened after `mark()`, which the observer re-opens when that session's turn ends and needs before Stop can
+ * see no work. Each then yields a macrotask, giving a Stop that wrongly finished there a real chance to settle.
+ */
+async function clientSteps() {
+  const lease = await deepseek.attach();
+  onTestFinished(() => lease.release());
+  const calls = vi.spyOn(lease.client, 'call');
+  onTestFinished(() => calls.mockRestore());
+  const subscribe = lease.client.subscribe.bind(lease.client);
+  const jobs: Array<{ sessionId: string; applied: boolean }> = [];
+  const applied = new EventTarget();
+  const subscriptions = vi.spyOn(lease.client, 'subscribe').mockImplementation((endpoint, args, value, error) => {
+    if (endpoint !== 'job/list') return subscribe(endpoint, args, value, error);
+    const entry = { sessionId: nativeRequest(args).sessionId!, applied: false };
+    jobs.push(entry);
+    return subscribe(endpoint, args, frame => { value(frame); entry.applied = true; applied.dispatchEvent(new Event('applied')); }, error);
+  });
+  onTestFinished(() => subscriptions.mockRestore());
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  return {
+    mark: () => jobs.length,
+    async answered(method: string, count = 1): Promise<void> {
+      await peer.waitForCall(method, count);
+      const index = calls.mock.calls.flatMap(([name], i) => name === method ? [i] : [])[count - 1];
+      await calls.mock.results[index].value;
+      await settle();
+    },
+    async reanchored(sessionId: string, mark: number): Promise<void> {
+      const done = () => jobs.slice(mark).some(entry => entry.sessionId === sessionId && entry.applied);
+      if (!done()) await observed(listener => { applied.addEventListener('applied', listener); return () => applied.removeEventListener('applied', listener); }, done);
+      await settle();
+    },
+  };
+}
+
+it.each([false, true])('stops the turn an interrupted child\'s notice starts in its parent after the child ends (child message queued: %s)', async messageQueued => {
+  let childFollow: ((value: unknown) => void) | undefined;
+  const ordinaryOpen = peer.onOpen;
+  peer.onOpen = (endpoint, args, send) => {
+    if (endpoint === 'session/follow' && nativeRequest(args).address!.childSessionId === 'child') { childFollow = send; return; }
+    ordinaryOpen(endpoint, args, send);
+  };
+  const ordinary = peer.onCall;
+  peer.onCall = (method, args) => {
+    if (method === 'subagents/interruptByUser') {
+      childFollow!({ type: 'event', event: { type: 'turn/end', seq: 1, time, data: { turn: 0, reason: { kind: 'aborted', reason: { kind: 'user' } } } } });
+      return {};
+    }
+    return ordinary(method, args);
+  };
+  create(); await completeRequest();
+  announceChild('continuable', true);
+  await until(() => !!childFollow);
+  childFollow!({ type: 'snapshot', cursor: 0, records: [{ type: 'event', event: { type: 'turn/start', seq: 0, time, data: { turn: 0 } } }] });
+  const client = await clientSteps();
+  const mark = client.mark();
+
+  session.cancel();
+  await client.answered('subagents/interruptByUser');
+  await client.reanchored('child', mark);
+  if (messageQueued) {
+    // A message the child sent its parent while Stop waits names the same sender as its notice.
+    inbox = [{ id: 'message', content: [{ type: 'text', text: 'Progress so far.' }], source: { kind: 'agent-message', senderSessionId: 'child' } }];
+    peer.send('session/control', { type: 'projection', sessionId: 'root', seq: ++seq, changes: [{ key: 'inbox', val: { 'next-turn': inbox } }] });
+    await client.answered('session/updateQueue');
+  }
+  // The child has ended, but Stop still waits for the notice native queues for its parent (dsh 0.13: ~17 ms later).
+  expect(session.getStatus()).toBe('cancelling');
+  inbox = [{ id: 'notice', content: [{ type: 'text', text: 'Background subagent agent-1 was stopped before it finished.' }],
+    source: { kind: 'subagent-settled', senderSessionId: 'child' } }];
+  peer.send('session/control', { type: 'projection', sessionId: 'root', seq: ++seq, changes: [{ key: 'inbox', val: { 'next-turn': inbox } }] });
+  event('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: inbox });
+  inbox = [];
+  begin(undefined, 'subagent-settled');
+  peer.send('session/control', { type: 'projection', sessionId: 'root', seq: ++seq, changes: [{ key: 'inbox', val: { 'next-turn': inbox } }] });
+  await until(() => session.getStatus() === 'idle' && !session.hasBackgroundWork?.());
+
+  // The parent's turn started after Stop interrupted the child; Stop cancels it rather than letting it run tools.
+  expect(peer.calls.filter(c => c.method === 'session/cancel')).toHaveLength(1);
+});
+
+it('waits for the interrupted child\'s own notice when another wake starts its parent first', async () => {
+  let childFollow: ((value: unknown) => void) | undefined;
+  const ordinaryOpen = peer.onOpen;
+  peer.onOpen = (endpoint, args, send) => {
+    if (endpoint === 'session/follow' && nativeRequest(args).address!.childSessionId === 'child') { childFollow = send; return; }
+    ordinaryOpen(endpoint, args, send);
+  };
+  const ordinary = peer.onCall;
+  let cancels = 0;
+  peer.onCall = (method, args) => {
+    if (method === 'subagents/interruptByUser') {
+      childFollow!({ type: 'event', event: { type: 'turn/end', seq: 1, time, data: { turn: 0, reason: { kind: 'aborted', reason: { kind: 'user' } } } } });
+      // A shell's completion wakes the parent before the child's notice does.
+      begin(undefined, 'tool-jobs');
+      return {};
+    }
+    if (method === 'session/cancel') cancels++;
+    return ordinary(method, args);
+  };
+  create(); await completeRequest();
+  announceChild('continuable', true);
+  await until(() => !!childFollow);
+  childFollow!({ type: 'snapshot', cursor: 0, records: [{ type: 'event', event: { type: 'turn/start', seq: 0, time, data: { turn: 0 } } }] });
+  const client = await clientSteps();
+  const mark = client.mark();
+
+  session.cancel();
+  await client.answered('session/cancel');
+  await client.reanchored('root', mark);
+  // Stop cancelled the wake but still waits for the child's own notice (dsh 0.13: ~17 ms after its end).
+  expect(session.getStatus()).toBe('cancelling');
+  event('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [{ id: 'notice', role: 'user',
+    content: [{ type: 'text', text: 'Background subagent agent-1 was stopped before it finished.' }],
+    source: { kind: 'subagent-settled', senderSessionId: 'child' } }] });
+  begin(undefined, 'subagent-settled');
+  await client.answered('session/cancel', 2);
+  await until(() => session.getStatus() === 'idle' && !session.hasBackgroundWork?.());
+
+  // Stop cancels both the independent wake and the turn the child's notice starts.
+  expect(cancels).toBe(2);
 });
 
 it('fails the session recoverably when background Stop does not settle before its deadline', async () => {
@@ -2010,4 +2136,89 @@ it('projects live Linux tool paths and subagent tool paths to host paths before 
   await until(() => sessionEvents.some(e => e.type === 'subagent_updated' && e.subagent.toolCalls.length > 0));
   const updates = sessionEvents.flatMap(e => e.type === 'subagent_updated' ? e.subagent.toolCalls : []);
   expect(updates.at(-1)).toMatchObject({ input: { file_path: '\\\\wsl$\\Ubuntu\\home\\alice\\notes.md' } });
+});
+
+describe('background tasks', () => {
+  function serveJobs(): { set(jobs: unknown[]): void } {
+    let jobs: unknown[] = [];
+    const ordinaryOpen = peer.onOpen;
+    peer.onOpen = (endpoint, args, send) => endpoint === 'job/list' ? send({ type: 'rows', jobs }) : ordinaryOpen(endpoint, args, send);
+    return { set(next) { jobs = next; peer.send('job/list', { type: 'rows', jobs }, jobsOf('root')); } };
+  }
+  const shellJob = { id: 'bash-1', owner: 'root', kind: 'bash', label: 'sleep 6; echo bg-done', status: 'running', startedAt: time };
+
+  it.each([
+    ['direct', { callId: 'bg', rootCallId: 'bg' }],
+    ['code-mode', { callId: 'bg:ptc:1', rootCallId: 'bg' }],
+  ] as const)('lists a %s background job on its launching card once that call returns, and stops it', async (_label, toolCall) => {
+    const jobs = serveJobs();
+    const ordinaryCall = peer.onCall;
+    peer.onCall = (method, args) => {
+      if (method === 'job/kill') { jobs.set([{ ...shellJob, status: 'killed' }]); return { status: 'requested' }; }
+      return ordinaryCall(method, args);
+    };
+    create(); const run = session.execute(request()); const events: ProviderExecutionEvent[] = [];
+    const done = collect(run.events, events);
+    await until(() => peer.calls.some(c => c.method === 'session/prompt'));
+    begin(run.executionId);
+    const sub = toolCall.callId !== 'bg';
+    event('tool/call', { turn: nativeTurn, step: 1, callId: 'bg', name: sub ? 'run_code' : 'bash', arguments: '{}' });
+    if (sub) event('tool/ptc-dispatch-start', { rootCallId: 'bg', parentCallId: 'bg', subCallId: toolCall.callId, name: 'bash' });
+    event('job/registered', { jobId: 'bash-1', owner: 'root', kind: 'bash', label: shellJob.label, startedAt: time, toolCall });
+    jobs.set([shellJob]);
+    await until(() => session.hasBackgroundWork?.() === true);
+    // The launching call still waits on it: this turn's work, not a background task.
+    expect(session.getBackgroundTasks?.()).toEqual([]);
+    if (sub) event('tool/ptc-dispatch', { rootCallId: 'bg', parentCallId: 'bg', subCallId: toolCall.callId, name: 'bash', content: [] });
+    event('tool/result', { message: { toolCallId: 'bg', content: [{ type: 'text', text: 'started' }] } });
+    answer('job started'); await done;
+    await until(() => (session.getBackgroundTasks?.().length ?? 0) > 0);
+    expect(session.getBackgroundTasks?.()).toEqual([{ id: 'bash-1', kind: 'shell', description: 'sleep 6; echo bg-done', toolCallId: 'bg', since: time }]);
+    expect(sessionEvents.some(e => e.type === 'background_tasks_changed')).toBe(true);
+    await session.stopBackgroundTask?.('bash-1');
+    expect(peer.calls.filter(c => c.method === 'job/kill')).toEqual([{ method: 'job/kill', args: { request: { sessionId: 'root', jobId: 'bash-1' } } }]);
+    await until(() => session.getBackgroundTasks?.().length === 0);
+  });
+
+  it.each([false, true])('lists a running continuable child on its spawn card and stops only that child (result before catalog: %s)', async resultFirst => {
+    let childFollow: ((value: unknown) => void) | undefined;
+    const ordinaryOpen = peer.onOpen;
+    peer.onOpen = (endpoint, args, send) => {
+      if (endpoint === 'session/follow' && nativeRequest(args).address?.childSessionId === 'child') { childFollow = send; return; }
+      ordinaryOpen(endpoint, args, send);
+    };
+    const ordinaryCall = peer.onCall;
+    peer.onCall = (method, args) => {
+      if (method === 'subagents/interruptByUser') {
+        childFollow!({ type: 'event', event: { type: 'turn/end', seq: 1, time, data: { turn: 0, reason: { kind: 'aborted', reason: { kind: 'user' } } } } });
+        return {};
+      }
+      return ordinaryCall(method, args);
+    };
+    create();
+    const run = session.execute(request('delegate')); const events: ProviderExecutionEvent[] = [];
+    const done = collect(run.events, events);
+    await until(() => peer.calls.some(c => c.method === 'session/prompt' && nativeRequest(c.args).requestId === run.executionId));
+    begin(run.executionId);
+    // Two spawns share a description, so only the result's name (sub2.jsonl: `agent-1`) tells them apart.
+    for (const id of ['spawn', 'other']) event('tool/call', { callId: id, name: 'subagent', arguments: { description: 'child task', prompt: 'review', mode: 'continuable' } });
+    const catalog = (): void => event('subagent/catalog', { version: 3, childId: 'child', childCreatedAt: time, mode: 'continuable', label: 'child task', name: 'agent-1' });
+    if (!resultFirst) catalog();
+    event('tool/result', { message: { toolCallId: 'spawn', content: [{ type: 'text', text: 'started subagent agent-1' }] } });
+    if (resultFirst) catalog();
+    event('tool/result', { message: { toolCallId: 'other', content: [{ type: 'text', text: 'started subagent agent-2' }] } });
+    answer('delegated'); await done;
+    announceChild('continuable', true);
+    await until(() => !!childFollow);
+    childFollow!({ type: 'snapshot', cursor: 0, records: [{ type: 'event', event: { type: 'turn/start', seq: 0, time, data: { turn: 0 } } }] });
+    await until(() => (session.getBackgroundTasks?.().length ?? 0) > 0);
+    expect(session.getBackgroundTasks?.()).toEqual([expect.objectContaining({ id: 'child', kind: 'agent', description: 'child task', toolCallId: 'spawn' })]);
+    // A continuable child's timer counts its current round, which native can report after the row appears.
+    peer.send('session/control', { type: 'projection', sessionId: 'child', changes: [{ key: 'subagentTiming', val: { settledMs: 0, active: { since: time + 60_000, through: time + 60_000 } } }] });
+    await until(() => session.getBackgroundTasks?.()[0]?.since === time + 60_000);
+    await session.stopBackgroundTask?.('child');
+    expect(peer.calls.filter(c => c.method === 'subagents/interruptByUser')).toEqual([{ method: 'subagents/interruptByUser', args: { childSessionId: 'child' } }]);
+    expect(peer.calls.filter(c => c.method === 'session/cancel')).toHaveLength(0);
+    await until(() => session.getBackgroundTasks?.().length === 0);
+  });
 });

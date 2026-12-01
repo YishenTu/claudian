@@ -386,11 +386,11 @@ function chipTabFor(controller: {
 }) {
   let tab = chipTabs.get(controller);
   if (!tab) {
-    tab = { placement: createTabPlacementPort(
-      {} as never,
-      host => controller.setCollapsedHost(host),
-      host => controller.setFullHeightHost(host),
-    ) };
+    tab = { placement: createTabPlacementPort({} as never, {
+      setChipHost: host => controller.setCollapsedHost(host),
+      setBackgroundTasksPanelHost: () => undefined,
+      setSideChatFullHeightHost: host => controller.setFullHeightHost(host),
+    }) };
     chipTabs.set(controller, tab);
   }
   return tab;

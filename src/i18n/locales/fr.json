@@ -71,6 +71,16 @@
       "diagramAlt": "Diagramme Mermaid",
       "showSource": "Afficher le code source du diagramme"
     },
+    "backgroundTasks": {
+      "title": "Tâches en arrière-plan",
+      "running": "{count} en cours",
+      "collapse": "Réduire",
+      "locate": "Afficher l'appel d'outil de {description}",
+      "stop": "Arrêter {description}",
+      "stopping": "Arrêt de {description}",
+      "stopFailed": "Impossible d'arrêter {description}.",
+      "notInView": "L'appel d'outil de cette tâche n'est pas dans cette conversation."
+    },
     "sideChat": {
       "title": "Conversation annexe",
       "collapse": "Réduire",
@@ -561,7 +571,8 @@
       "retrying": "Pi relance le tour (tentative {attempt} sur {maxAttempts}).",
       "retryingUnknownAttempt": "Pi relance le tour.",
       "retryFinished": "Pi a terminé la relance.",
-      "compacting": "Pi compacte le contexte de la conversation."
+      "compacting": "Pi compacte le contexte de la conversation.",
+      "peepsEnded": "Pi s’est arrêté avant la fin de ce sous-agent."
     },
     "sessionMessage": {
       "undelivered": "Les messages de {senders} n’ont pas pu être remis.",

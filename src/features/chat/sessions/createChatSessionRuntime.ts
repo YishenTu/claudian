@@ -52,6 +52,7 @@ export function createChatSessionRuntime(plugin: ChatFeatureHost, identity: Sess
     onBackgroundWorkChanged: () => runtime.publish('work'),
     // An evicted model took its automatic turns with it; a held one must not keep waiting on them.
     onBindingReleased: bindingId => runtime.peekModel?.events.discardBinding(bindingId),
+    onBackgroundTasksChanged: () => runtime.publish('tasks'),
     onError: error => { new Notice(error instanceof Error ? error.message : 'Provider execution failed.'); },
     idleReleaseMs: 30 * 60_000,
     isOwnerIdle: () => runtime.isIdle,
