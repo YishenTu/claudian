@@ -123,9 +123,6 @@ export class CodexExecutionSession
     transport: () => this.connection.transport,
     threads: () => this.connection.scope?.ownedThreads ?? [],
     describeAgent: threadId => this.subagents.describe(threadId),
-    commandCardId: (threadId, itemId) => threadId === this.threadId
-      ? this.turn.commandCardId(itemId)
-      : this.subagents.commandCardId(threadId, itemId),
     interruptThread: async (threadId) => {
       const scope = this.connection.scope;
       if (!scope) throw new Error('Codex is not running.');
@@ -851,8 +848,6 @@ export class CodexExecutionSession
     }
     active.cancellation.abort();
     this.completionRecovery.cancel();
-    // The router forgets the turn's cards on release; shells the turn left running keep theirs.
-    this.backgroundTasks.captureCards();
     this.turn.release();
     this.serverRequestRouter.abortAll(
       active.run.isCancellationRequested ? 'cancelled' : 'resolved',

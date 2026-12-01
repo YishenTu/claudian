@@ -23,8 +23,6 @@ export interface CodexBackgroundTasksHost {
   readonly transport: () => CodexRPCTransport | null;
   readonly threads: () => readonly CodexOwnedThread[];
   readonly describeAgent: (threadId: string) => CodexAgentDescription | undefined;
-  /** The transcript card a command item is shown as, while the turn that showed it is current. */
-  readonly commandCardId: (threadId: string, itemId: string) => string | undefined;
   readonly interruptThread: (threadId: string) => Promise<void>;
   readonly changed: () => void;
 }
@@ -37,11 +35,9 @@ interface ListedTerminal {
 
 /** What the start of a unified-exec session told us; the terminal list carries none of it. */
 interface StartedTerminal {
-  readonly threadId: string;
   readonly turnId: string;
   readonly description: string;
   readonly startedAt: number;
-  cardId?: string;
 }
 
 const TERMINAL_PREFIX = 'terminal:';
@@ -82,7 +78,6 @@ export class CodexBackgroundTasks {
       const item = data.item as CommandExecutionItem & { startedAtMs?: number | null };
       if (item.processId) {
         this.#started.set(item.id, {
-          threadId: data.threadId,
           turnId: data.turnId,
           description: readCanonicalCommand(item),
           startedAt: item.startedAtMs ?? Date.now(),
@@ -95,21 +90,11 @@ export class CodexBackgroundTasks {
     if (itemEdge) this.schedule();
   }
 
-  /**
-   * Names the cards of commands the session has shown. Call before a turn's router resets: a turn
-   * often ends right after it leaves a shell running, before any re-list has named its card.
-   */
-  captureCards(): void {
-    for (const [itemId, started] of this.#started) {
-      started.cardId ??= this.host.commandCardId(started.threadId, itemId);
-    }
-  }
-
   /** Thread membership or state changed. */
   schedule(): void {
     if (this.#scheduled) return;
     this.#scheduled = true;
-    // Coalesces a burst of notifications, and lets the session's routers show the card first.
+    // Coalesces a burst of notifications, and lets the session's routers record a spawn first.
     queueMicrotask(() => {
       this.#scheduled = false;
       void this.#refresh();
@@ -192,17 +177,14 @@ export class CodexBackgroundTasks {
       if (!thread) continue;
       for (const terminal of terminals) {
         const started = this.#started.get(terminal.itemId);
-        if (started) started.cardId ??= this.host.commandCardId(threadId, terminal.itemId);
         // A command the running turn is still waiting on is that turn's work, not background work.
         if (started && thread.activeTurnId === started.turnId) continue;
-        const cardId = started?.cardId ?? (thread.parentId !== null ? this.host.describeAgent(threadId)?.cardId : undefined);
         const id = `${TERMINAL_PREFIX}${threadId}:${terminal.processId}`;
         terminalTasks.push({
           id,
           kind: 'shell',
           description: started?.description ?? terminal.command,
           ...(thread.parentId !== null ? { parentId: `${AGENT_PREFIX}${threadId}` } : {}),
-          ...(cardId ? { toolCallId: cardId } : {}),
           since: started?.startedAt ?? this.#seen(id),
         });
       }

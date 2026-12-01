@@ -102,3 +102,28 @@ it('orders all running work by when it started, whichever source lists it', () =
     [startedAt], id => id === 'spawn-fg');
   expect(running.map(task => task.key)).toEqual(['agent:spawn-fg', 'provider:shell']);
 });
+
+it('lists an agent history restored as orphaned as orphaned, not as an error', () => {
+  const restored = agent('spawn-async', [['spawn-async', 'error']]);
+  const run = restored.runs[0];
+  const orphaned = { ...restored, runs: [{ ...run, info: { ...run.info, asyncStatus: 'orphaned' as const } }] };
+  const { finished } = projectBackgroundTasks([], [orphaned], untracked);
+  expect(finished.map(task => task.state)).toEqual([{ phase: 'finished', status: 'orphaned' }]);
+});
+
+it('describes a live agent by its transcript record, which the provider refines after launch', () => {
+  const survey = agent('native-survey', [['spawn-survey', 'running']], 'native-survey');
+  const live: ProviderBackgroundTask = {
+    id: 'task-1', kind: 'agent', agentId: 'native-survey', description: '/root/explore', toolCallId: 'spawn-survey', since: 5,
+  };
+  const { running } = projectBackgroundTasks([live], [survey], untracked);
+  expect(running.map(task => task.description)).toEqual(['Task native-survey']);
+});
+
+it('counts one running agent when a finished agent shares its call id with a live one in another message', () => {
+  const done = agent('a/call', [['call', 'completed']]);
+  const live = agent('b/call', [['call', 'running']]);
+  const { running, finished } = projectBackgroundTasks([], [done, live], id => id === 'call');
+  expect(running.map(task => task.key)).toEqual(['agent:b/call']);
+  expect(finished.map(task => task.key)).toEqual(['agent:a/call']);
+});

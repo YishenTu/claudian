@@ -232,7 +232,7 @@ it.each(['before', 'after'])('keeps the pill after a side-chat chip that collaps
     key: 'shell', origin: { kind: 'provider', taskId: 'shell' }, kind: 'shell', description: 'npm run dev', facts: [],
     state: { phase: 'running', since: start }, run: null, agent: null,
   }], finished: [] };
-  const control = new BackgroundTasksControl(document.body.createDiv(), { getTasks: () => tasks, stop: vi.fn(), returnFocus: vi.fn(), getAgent: () => null, getProgress: () => null, clearFinished: vi.fn(), restoreAgent: vi.fn(), getNestedAgent: () => null, resolveAgentCall: () => null, attachContent: () => ({ renderMarkdown: vi.fn(), dispose: vi.fn() }) });
+  const control = new BackgroundTasksControl(document.body.createDiv(), { getTasks: () => tasks, stop: vi.fn(), returnFocus: vi.fn(), getAgent: () => null, getProgress: () => null, clearFinished: vi.fn(), restoreAgent: vi.fn(), getNestedAgent: () => null, resolveAgentCall: () => null, attachContent: () => ({ renderMarkdown: vi.fn(), release: vi.fn(), dispose: vi.fn() }) });
   const collapse = (): void => sideChat.setExpanded(false);
   if (order === 'before') collapse();
   control.setPanelHost(document.body.createDiv());
@@ -346,6 +346,24 @@ it('backs out with Escape from the history to its row, then from the panel to th
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
   expect(panel()).toBeNull();
   expect(document.activeElement).toBe(pill());
+});
+
+it('leaves the composer while the layout does not present it, closing an open agent and keeping out of Escape', () => {
+  report([]);
+  fireEvent.click(pill()!);
+  fireEvent.click(within(panel()!).getByTitle('Open Survey the tests'));
+  const control = harness.tab.controllers.backgroundTasks;
+
+  control.setPresented(false);
+  expect([pill(), panel(), detail()]).toEqual([null, null, null]);
+  expect(composer().classList.contains('claudian-input-composer--agent-view')).toBe(false);
+  expect(control.handleEscape()).toBe(false);
+  control.openAgent('tool-agent');
+  expect(detail()).toBeNull();
+
+  control.setPresented(true);
+  expect(pill()!.hidden).toBe(false);
+  expect(panel()).toBeNull();
 });
 
 it('takes focus when an agent opens, so Escape goes back from wherever it was opened', () => {

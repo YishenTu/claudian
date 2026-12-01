@@ -38,11 +38,6 @@ export class CodexTurnBinding {
     this.#pendingNotifications = [];
   }
 
-  /** The card a command item is shown as, while the turn that showed it is the bound one. */
-  commandCardId(itemId: string): string | undefined {
-    return this.#router?.commandCardId(itemId);
-  }
-
   release(): void {
     this.#router?.endTurn();
     this.#router = null;

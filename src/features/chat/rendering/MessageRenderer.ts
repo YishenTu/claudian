@@ -89,6 +89,8 @@ function findWindowStart(messages: ChatMessage[], index: number): number {
 /** Transcript rendering lent to a surface outside the transcript. */
 export interface ContentSurface {
   renderMarkdown(el: HTMLElement, markdown: string): void;
+  /** Releases renders at or inside `el` before it is emptied or removed. */
+  release(el: HTMLElement): void;
   dispose(): void;
 }
 
@@ -808,6 +810,7 @@ export class MessageRenderer {
     });
     return {
       renderMarkdown: (el, text) => { void markdown.render(el, text); },
+      release: el => markdown.release(el),
       dispose: () => {
         markdown.dispose();
         rootEl.removeEventListener('click', this.#onEmbeddedImageClick);

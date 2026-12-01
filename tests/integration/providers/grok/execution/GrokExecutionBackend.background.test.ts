@@ -439,7 +439,7 @@ describe('background tasks', () => {
     return seen;
   }
 
-  it('lists the shells, monitors and subagents a turn left running, on their launching cards', async () => {
+  it('lists the shells, monitors and subagents a turn left running, subagents on their spawn cards', async () => {
     const native = new GrokNativeProcess();
     const session = await createSession(native);
     const changed = changes(session);
@@ -447,8 +447,8 @@ describe('background tasks', () => {
 
     expect(session.getBackgroundTasks?.()).toEqual(expect.arrayContaining([
       { description: 'Start background shell probe that sleeps then echoes probe-shell-done', id: shell, kind: 'shell',
-        since: Date.UTC(2026, 10, 29, 11, 22, 43, 641), toolCallId: launchCard(0) },
-      { description: 'probe monitor', id: monitor, kind: 'monitor', since: Date.UTC(2026, 10, 29, 11, 22, 43, 645), toolCallId: launchCard(1) },
+        since: Date.UTC(2026, 10, 29, 11, 22, 43, 641) },
+      { description: 'probe monitor', id: monitor, kind: 'monitor', since: Date.UTC(2026, 10, 29, 11, 22, 43, 645) },
       { agentType: 'general-purpose', description: 'probe sleeper', id: 'session-child', kind: 'agent', agentId: 'session-child', since: expect.any(Number),
         toolCallId: launchCard(2) },
     ]));

@@ -441,6 +441,29 @@ it('renders and settles a managed task using provider-normalized mode, identity,
 });
 
 
+it('mirrors an async agent into the transcript before telling the task list it changed', () => {
+  const interpreter = {
+    ...NOOP_TASK_RESULT_INTERPRETER,
+    describeTask: () => ({ mode: 'async' as const, description: 'Provider job', prompt: 'Find details' }),
+    interpretLaunch: () => ({ mode: 'async' as const, agentId: 'native-job', result: 'Started' }),
+    getOutputTaskId: () => 'native-job',
+    interpretResult: () => ({ status: 'completed' as const, result: 'Provider answer' }),
+  };
+  // The transcript record the task list reads, as the stream router mirrors it.
+  let transcript: SubagentInfo | undefined;
+  const manager = new SubagentManager(info => { transcript = { ...info }; }, interpreter);
+  const seen: Array<SubagentInfo['asyncStatus']> = [];
+  manager.onRecordsChanged(scope => { if (scope === 'list') seen.push(transcript?.asyncStatus); });
+  const parent = document.body.createDiv();
+
+  manager.handleTaskToolUse('spawn', { opaqueLaunch: true }, parent);
+  manager.handleTaskToolResult('spawn', { opaqueResult: true });
+  manager.handleAgentOutputToolUse({ id: 'output', name: 'ProviderOutput', input: { opaqueIdentity: true }, status: 'running' });
+  manager.handleAgentOutputToolResult('output', { opaqueOutput: true }, false);
+
+  expect(seen.at(-1)).toBe('completed');
+});
+
 it('keeps a background card, its expansion, and focus on repeated tool snapshots', () => {
   const parent = document.body.createDiv();
   const manager = new SubagentManager(() => {}, new ClaudeTaskResultInterpreter());

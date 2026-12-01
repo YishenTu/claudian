@@ -32,10 +32,10 @@ export class DeepSeekSessionObserver {
   private readonly followed = new Map<string, Followed>();
   private readonly interactions = new Map<string, string>();
   /**
-   * Jobs by id from `job/*` events: the call that launched one (a code-mode sub-call) and the card that shows it
-   * (that call's root). `job/list` coalesces, so it can still list a job `job/settled` already ended.
+   * Jobs by id from `job/*` events: the call that launched one (a code-mode sub-call).
+   * `job/list` coalesces, so it can still list a job `job/settled` already ended.
    */
-  private readonly jobCalls = new Map<string, { readonly phase: 'live'; readonly call: string; readonly card: string } | { readonly phase: 'settled' }>();
+  private readonly jobCalls = new Map<string, { readonly phase: 'live'; readonly call: string } | { readonly phase: 'settled' }>();
   /** `subagent-settled` notices native queued, by sending child; a continuable child settles once per round. */
   private readonly settledNotices = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
@@ -97,7 +97,7 @@ export class DeepSeekSessionObserver {
 
   /**
    * Work that outlives its turn: live jobs whose launching call returned, and running continuable children.
-   * A child's rows show on the root session's card for its outermost owned ancestor, as `cardOf` names it.
+   * A child shows on the root session's card for its outermost owned ancestor, as `cardOf` names it.
    * A job's owner is its `parentId`, else the root; `since` is absent until native reports it.
    */
   backgroundTasks(cardOf: (childId: string) => string | undefined): Array<Omit<ProviderBackgroundTask, 'since'> & { readonly since?: number }> {
@@ -125,13 +125,11 @@ export class DeepSeekSessionObserver {
         const known = this.jobCalls.get(job.id);
         // A job its launching call still waits on is that turn's work.
         if (!isLiveJob(job.status) || known?.phase === 'settled' || (known && state?.tools.has(known.call))) continue;
-        const card = id === this.rootId ? known?.card : cardOf(this.outermostChild(id));
         tasks.push({
           id: job.id, kind: jobKind(job.kind),
           description: job.label || job.id,
-          // The projector shows a job top level when its owner is not a listed task.
+          // A child's job stays its own work, hidden under that child even once it stops running.
           ...(id !== this.rootId ? { parentId: id } : {}),
-          ...(card ? { toolCallId: card } : {}),
           ...(job.startedAt !== undefined ? { since: job.startedAt } : {}),
         });
       }
@@ -226,10 +224,7 @@ export class DeepSeekSessionObserver {
     if (event.type === 'tool/ptc-dispatch' && typeof data.subCallId === 'string') state.tools.delete(data.subCallId);
     if (typeof data.jobId !== 'string') return;
     const call = isRecord(data.toolCall) ? data.toolCall.callId : undefined;
-    if (event.type === 'job/registered' && typeof call === 'string') {
-      const root = isRecord(data.toolCall) && typeof data.toolCall.rootCallId === 'string' ? data.toolCall.rootCallId : call;
-      this.jobCalls.set(data.jobId, { phase: 'live', call, card: root });
-    }
+    if (event.type === 'job/registered' && typeof call === 'string') this.jobCalls.set(data.jobId, { phase: 'live', call });
     if (event.type === 'job/settled') this.jobCalls.set(data.jobId, { phase: 'settled' });
   }
 

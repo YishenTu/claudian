@@ -1,4 +1,5 @@
 import type { ProviderBackgroundTask, ProviderBackgroundTaskKind } from '@/core/execution';
+import type { SubagentInfo } from '@/core/types';
 import type { TranscriptAgent } from '@/features/chat/rendering/subagents/transcriptAgents';
 
 /**
@@ -67,7 +68,8 @@ export function projectBackgroundTasks(
       key: agent ? agentKey(agent) : `provider:${task.id}`,
       origin: { kind: 'provider', taskId: task.id },
       kind: task.kind,
-      description: task.description,
+      // The transcript record carries what the provider learns after launch (Codex names its agents late).
+      description: agent ? agent.runs[agent.runs.length - 1].info.description : task.description,
       facts: agent?.facts.length ? agent.facts : task.agentType ? [task.agentType] : [],
       state: { phase: 'running', since: task.since },
       run: agent ? agent.runs[agent.runs.length - 1].key : null,
@@ -79,7 +81,8 @@ export function projectBackgroundTasks(
   for (const agent of agents) {
     if (listed.has(agent.identity)) continue;
     const latest = agent.runs[agent.runs.length - 1];
-    const tracked = agent.runs.some(run => isTracking(run.toolCallId));
+    // Tracking goes by call id, which another agent may reuse; only a run still going counts.
+    const tracked = agent.runs.some(run => run.info.status === 'running' && isTracking(run.toolCallId));
     const row = {
       key: agentKey(agent),
       origin: { kind: 'transcript' } as const,
@@ -92,8 +95,7 @@ export function projectBackgroundTasks(
     if (tracked) {
       running.push({ ...row, state: { phase: 'running', since: latest.info.startedAt ?? null } });
     } else {
-      const status = latest.info.status === 'running' ? 'orphaned' : latest.info.status;
-      finished.push({ row: { ...row, state: { phase: 'finished', status } }, position: latest.position });
+      finished.push({ row: { ...row, state: { phase: 'finished', status: finishedAgentStatus(latest.info) } }, position: latest.position });
     }
   }
   // Oldest first across both sources; work with no known start keeps its order after the rest.
@@ -102,6 +104,11 @@ export function projectBackgroundTasks(
     running: running.sort((a, b) => started(a) === started(b) ? 0 : started(a) - started(b)),
     finished: finished.sort((a, b) => b.position - a.position).map(entry => entry.row),
   };
+}
+
+/** An agent nothing tracks: a record still saying running, or one history restored as orphaned, ended without a result. */
+export function finishedAgentStatus(info: SubagentInfo): FinishedAgentStatus {
+  return info.status === 'running' || info.asyncStatus === 'orphaned' ? 'orphaned' : info.status;
 }
 
 function agentKey(agent: TranscriptAgent): string {

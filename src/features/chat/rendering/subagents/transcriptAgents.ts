@@ -19,8 +19,9 @@ export interface TranscriptAgentRun {
 /** An agent as the main transcript records it: every call that ran it, oldest first. */
 export interface TranscriptAgent {
   /**
-   * The first call's id. It never changes, even when the provider names the agent only later, so
-   * rows, open histories and cards keep pointing at the same agent.
+   * The first run's key (its message and call id; call ids can repeat across messages). It never
+   * changes, even when the provider names the agent only later, so rows, open histories and cards
+   * keep pointing at the same agent.
    */
   readonly identity: string;
   readonly agentId?: string;
@@ -64,14 +65,15 @@ export function collectTranscriptAgents(
     for (const toolCall of toolCalls) {
       const info = resolveTranscriptSubagent(providerId, toolCall, toolCalls, isTracking(toolCall.id));
       if (!info) continue;
-      const group = info.agentId ?? toolCall.id;
+      // Call ids can repeat across messages (OpenCode reuses them), so an unnamed agent goes by its message too.
+      const group = info.agentId ?? runKey(message.id, toolCall.id);
       const agent = agents.get(group) ?? { ...(info.agentId ? { agentId: info.agentId } : {}), facts: [], runs: [] };
       agent.runs.push({ toolCallId: toolCall.id, key: runKey(message.id, toolCall.id), info, position: position++ });
       if (agent.facts.length === 0) agent.facts = resolveSubagentAdapter(providerId, toolCall.name)?.describeSpawn?.(toolCall) ?? [];
       agents.set(group, agent);
     }
   }
-  return [...agents.values()].map(agent => ({ identity: agent.runs[0].toolCallId, ...agent }));
+  return [...agents.values()].map(agent => ({ identity: agent.runs[0].key, ...agent }));
 }
 
 /** The agent with each run's current record, as the transcript holds it now. */
@@ -102,6 +104,6 @@ export function nestedTranscriptAgent(providerId: ProviderId, parent: Transcript
   return null;
 }
 
-function runKey(holderId: string, toolCallId: string): string {
+export function runKey(holderId: string, toolCallId: string): string {
   return `${holderId}/${toolCallId}`;
 }

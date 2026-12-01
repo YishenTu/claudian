@@ -69,6 +69,8 @@ export class BackgroundTasksControl {
   readonly #clearEl: HTMLButtonElement;
   readonly #headingEl: HTMLElement;
   #chipHost: HTMLElement | null = null;
+  /** Whether the layout shows the control at all; zen leaves it out. */
+  #presented = true;
   #panelHost: HTMLElement | null = null;
   /**
    * The panel's stage. An open panel ticks running times while its window lives, and may show one
@@ -148,6 +150,13 @@ export class BackgroundTasksControl {
   setChipHost(hostEl: HTMLElement | null): void {
     this.#chipHost = hostEl;
     this.#place();
+  }
+
+  /** Off, the control leaves the layout as if nothing ran, closing an open panel or agent. */
+  setPresented(presented: boolean): void {
+    if (this.#presented === presented) return;
+    this.#presented = presented;
+    this.refresh();
   }
 
   /** The full-width slot above the chip row; null puts the panel right above the pill. */
@@ -244,9 +253,9 @@ export class BackgroundTasksControl {
     if (focusPill) this.#pillEl.focus({ preventScroll: true });
   }
 
-  /** Whether the pill shows: something runs, or the conversation has finished agents. */
+  /** Whether the pill shows: the layout presents it, and something runs or the conversation has finished agents. */
   get #shown(): boolean {
-    return this.#count > 0 || this.#tasks.finished.length > 0;
+    return this.#presented && (this.#count > 0 || this.#tasks.finished.length > 0);
   }
 
   /** Hidden, the control leaves the DOM, so a lent chip slot still collapses while empty. */
@@ -357,7 +366,7 @@ export class BackgroundTasksControl {
 
   /** Opens the panel on the history of the agent that made a call, or has an identity, and focuses it; an open one stays. */
   openAgent(idOrCall: string): void {
-    const identity = this.#panel.phase === 'destroyed' ? undefined : this.source.getAgent(idOrCall)?.identity;
+    const identity = this.#panel.phase === 'destroyed' || !this.#presented ? undefined : this.source.getAgent(idOrCall)?.identity;
     if (!identity) return;
     // An agent opened from its card after the list was cleared shows in the list again.
     this.source.restoreAgent(identity);

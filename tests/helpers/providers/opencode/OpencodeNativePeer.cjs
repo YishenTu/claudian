@@ -400,12 +400,6 @@ const handle = async (req, res, url, body, route) => {
       if (body.text === 'background-job-child') {
         // A running subagent whose child session left a shell running.
         backgroundSpawn('ses_test', 'tool_child', 'ses_child', { agent: 'worker', prompt: 'Watch the build' }, assistantMessageID);
-        // As captured, the child's own shell call names the shell before its job row exists.
-        const childCall = { sessionID: 'ses_child', assistantMessageID: 'msg_child', id: 'call_childbg' };
-        emit('session.tool.input.started', { ...childCall, name: 'shell' });
-        emit('session.tool.called', { ...childCall, input: { command: 'npm run watch', background: true } });
-        emit('session.tool.progress', { ...childCall, metadata: { shellID: 'sh_watch' } });
-        emit('session.tool.success', { ...childCall, content: [{ type: 'text', text: 'Command moved to the background (shell ID: sh_watch).' }], metadata: { status: 'running', shellID: 'sh_watch' } });
         const now = Date.now();
         for (const job of [
           { id: 'ses_child', kind: 'subagent', sessionID: 'ses_test', title: 'Watch the build', description: 'Watch the build', agent: 'worker', childSessionID: 'ses_child', status: 'running', time: { started: now } },
@@ -419,9 +413,6 @@ const handle = async (req, res, url, body, route) => {
         // A shell that keeps running after the turn, as OpenCode lists it in its job table.
         emit('session.tool.input.started', { assistantMessageID, id: 'tool_dev', name: 'shell' });
         emit('session.tool.called', { assistantMessageID, id: 'tool_dev', input: { command: 'npm run dev', background: true } });
-        // As in OpenCode, the call's progress names the shell before its job row exists.
-        emit('session.tool.progress', { assistantMessageID, id: 'tool_dev', metadata: { shellID: 'sh_dev' } });
-        await new Promise(resolve => setTimeout(resolve, 20));
         const job = { id: 'sh_dev', kind: 'shell', sessionID: 'ses_test', title: 'npm run dev', command: 'npm run dev', shellID: 'sh_dev', status: 'running', time: { started: Date.now() } };
         jobs.push(job);
         context.emit('experimental.job.updated', { info: job });

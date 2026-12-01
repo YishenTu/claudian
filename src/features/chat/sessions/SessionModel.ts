@@ -262,11 +262,11 @@ export class SessionModel {
   }
 
   /**
-   * One agent the transcript records, by its identity or the id of any call that ran it, with each
+   * One agent the transcript records, by its identity, a run's key, or the id of any call that ran it, with each
    * run's current record. Finding it reads the agent list, which only list changes rebuild.
    */
   transcriptAgent(idOrCall: string): TranscriptAgent | null {
-    const agent = this.#transcriptAgents().find(candidate => candidate.runs.some(run => run.toolCallId === idOrCall));
+    const agent = this.#transcriptAgents().find(candidate => candidate.runs.some(run => run.key === idOrCall || run.toolCallId === idOrCall));
     const providerId = this.session.providerId;
     if (!agent || !providerId) return null;
     return refreshTranscriptAgent(providerId, this.state.messages, agent, id => this.subagentManager.isTracking(id));

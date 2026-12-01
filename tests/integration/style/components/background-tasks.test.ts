@@ -39,6 +39,7 @@ describe('Agent history full height styles', () => {
             <div class="claudian-active-input-slot">
               <div class="claudian-input-composer${agentView ? ' claudian-input-composer--agent-view' : ''}">
                 <div class="claudian-side-chat-chip-slot claudian-wide-chips"></div>
+                <div class="claudian-ask-question-inline"></div>
                 <div class="claudian-input-container"></div>
               </div>
             </div>
@@ -119,12 +120,14 @@ describe('Agent history full height styles', () => {
     expect(get('.claudian-input-container').display).not.toBe('none');
   });
 
-  it('leaves the lower part to an agent\'s view: no nav row, chips, or input', () => {
+  it('leaves the lower part to an agent\'s view: no nav row, chips, or input, but any pending prompt', () => {
     const { get } = renderView(false, true);
     expect(get('.claudian-input-nav-row').display).toBe('none');
     // Wide: the chips and the input sit in the composer beside the panel.
     expect(get('.claudian-wide-chips').display).toBe('none');
     expect(get('.claudian-input-container').display).toBe('none');
     expect(get('.claudian-background-tasks-panel-slot').display).not.toBe('none');
+    // An approval or question the turn waits on stays answerable.
+    expect(get('.claudian-ask-question-inline').display).not.toBe('none');
   });
 });

@@ -110,6 +110,8 @@ export class ChatPresentationPlacement {
     // the footer, the background tasks panel opens right above its pill.
     chipTab?.placement.setChipHost(this.zenSlots?.sideChatChipEl ?? (isWide ? null : hostEl));
     chipTab?.placement.setBackgroundTasksPanelHost(this.zenSlots || isWide ? null : this.backgroundTasksPanelHostEl);
+    // Zen keeps only the chat: no background tasks pill or panel.
+    chipTab?.placement.setBackgroundTasksPresented(!this.zenSlots);
     // The floating zen composer has no transcript of its own to give up.
     chipTab?.placement.setFullHeightHost(this.zenSlots ? null : this.chatPanelEl);
   }
@@ -139,6 +141,7 @@ export class ChatPresentationPlacement {
   #releaseHosts(tab: ChatTab | null): void {
     tab?.placement.setChipHost(null);
     tab?.placement.setBackgroundTasksPanelHost(null);
+    tab?.placement.setBackgroundTasksPresented(true);
     tab?.placement.setFullHeightHost(null);
   }
 

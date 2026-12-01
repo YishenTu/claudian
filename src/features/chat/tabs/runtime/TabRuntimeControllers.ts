@@ -11,6 +11,7 @@ import { appendQuoteToComposer, formatSelectionQuote, MessageQuoteController } f
 import { SelectionController } from '@/features/chat/input/SelectionController';
 import { NavigationController } from '@/features/chat/navigation/NavigationController';
 import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
+import { runKey } from '@/features/chat/rendering/subagents/transcriptAgents';
 import { handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
 import type { SessionChange } from '@/features/chat/sessions/SessionModel';
 import { getSessionCapabilities } from '@/features/chat/sessions/sessionSettings';
@@ -73,7 +74,11 @@ export function buildTabRuntimeControllers(
     // A pop-out window has its own Element constructor.
     const ElementConstructor = dom.messagesEl.ownerDocument.defaultView?.Element ?? Element;
     const target = event.target instanceof ElementConstructor ? event.target.closest<HTMLElement>('[data-agent-open]') : null;
-    if (target?.dataset.agentOpen) backgroundTasks.openAgent(target.dataset.agentOpen);
+    const callId = target?.dataset.agentOpen;
+    if (!callId) return;
+    // Call ids can repeat across messages; the card's message names its run.
+    const messageId = target.closest<HTMLElement>('[data-message-id]')?.dataset.messageId;
+    backgroundTasks.openAgent(messageId ? runKey(messageId, callId) : callId);
   };
   dom.messagesEl.addEventListener('click', openAgentFromCard);
   options.registerCleanup('tab agent card actions', () => dom.messagesEl.removeEventListener('click', openAgentFromCard));

@@ -31,8 +31,6 @@ interface NativeJob {
  * running, so rows that started before the current process are dropped.
  */
 export class OpencodeBackgroundJobs {
-  /** Shell cards by shell id; a background shell's tool call completes long before the shell does. */
-  readonly #shellCards = new Map<string, string>();
   #generation = 0;
   #scheduled = false;
   #projection: readonly ProviderBackgroundTask[] = [];
@@ -45,13 +43,6 @@ export class OpencodeBackgroundJobs {
   /** Native events reach every subscriber of the server; job changes carry no session to filter by. */
   observe(type: string): void {
     if (type === 'experimental.job.updated') this.schedule();
-  }
-
-  /** A tool card of the root session runs a shell; it stays that shell's card after the call returns. */
-  noteShellCard(shellId: string, cardId: string): void {
-    if (this.#shellCards.get(shellId) === cardId) return;
-    this.#shellCards.set(shellId, cardId);
-    this.schedule();
   }
 
   schedule(): void {
@@ -72,8 +63,7 @@ export class OpencodeBackgroundJobs {
 
   reset(): void {
     this.#generation++;
-    this.#shellCards.clear();
-    this.#publish([]);
+    this.#publish([], null);
   }
 
   async #refresh(): Promise<void> {
@@ -81,7 +71,7 @@ export class OpencodeBackgroundJobs {
     const client = this.host.client();
     const root = this.host.rootSessionId();
     if (!client || !root) {
-      this.#publish([]);
+      this.#publish([], null);
       return;
     }
     let jobs: NativeJob[];
@@ -95,19 +85,15 @@ export class OpencodeBackgroundJobs {
     }
     if (generation !== this.#generation) return;
     const startedAt = client.serverStartedAt;
-    this.#publish(jobs.filter(job => startedAt === null || (job.time?.started ?? startedAt) >= startedAt));
+    this.#publish(jobs.filter(job => startedAt === null || (job.time?.started ?? startedAt) >= startedAt), root);
   }
 
-  #publish(jobs: readonly NativeJob[]): void {
-    const childJobs = new Map(jobs.flatMap(job => job.childSessionID ? [[job.childSessionID, job.id] as const] : []));
-    const live = new Set(jobs.flatMap(job => job.shellID ? [job.shellID] : []));
-    for (const shellId of this.#shellCards.keys()) if (!live.has(shellId)) this.#shellCards.delete(shellId);
+  #publish(jobs: readonly NativeJob[], root: string | null): void {
     this.#projection = jobs.map(job => {
-      const parentId = childJobs.get(job.sessionID);
-      // A child session's shell has no card of this session's own; its subagent's card shows it.
-      const cardId = job.childSessionID
-        ? this.host.spawnCardId(job.childSessionID)
-        : (job.shellID ? this.#shellCards.get(job.shellID) : undefined) ?? this.host.spawnCardId(job.sessionID);
+      // OpenCode ids a subagent job by its child session, so a child session's job keeps its owner
+      // as parent even after that subagent's own job has finished and left the list.
+      const parentId = job.sessionID !== root ? job.sessionID : undefined;
+      const cardId = job.childSessionID ? this.host.spawnCardId(job.childSessionID) : undefined;
       return {
         id: job.id,
         kind: jobKind(job.kind),

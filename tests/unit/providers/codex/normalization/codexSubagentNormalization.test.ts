@@ -74,6 +74,12 @@ describe('codexSubagentNormalization', () => {
       result: JSON.stringify({ previous_status: previousStatus }),
     };
     expect(buildCodexSubagentInfo(spawn, [spawn, close])).toMatchObject({ status, result });
+    // A later lookup finds the disposed agent gone; that does not rewrite how it ended.
+    const list: ToolCallInfo = {
+      id: 'list', name: 'list_agents', input: {}, status: 'completed',
+      result: JSON.stringify({ status: { agent: { status: 'shutdown', message: null } } }),
+    };
+    expect(buildCodexSubagentInfo(spawn, [spawn, close, list])).toMatchObject({ status, result });
   });
 
   it('extracts agent id and nickname from spawn result', () => {

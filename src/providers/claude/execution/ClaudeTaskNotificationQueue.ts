@@ -76,8 +76,9 @@ export class ClaudeTaskNotificationQueue {
     for (const [id, record] of this.tasks) {
       if (!record.live) continue;
       // An agent's task id is the agent id its spawn result reports.
-      live.push({ id, ...record.live, ...(record.live.kind === 'agent' ? { agentId: id } : {}),
-        ...(record.toolCallId ? { toolCallId: record.toolCallId } : {}) });
+      // Only an agent row joins its transcript card, so only it carries the card's id.
+      live.push({ id, ...record.live,
+        ...(record.live.kind === 'agent' ? { agentId: id, ...(record.toolCallId ? { toolCallId: record.toolCallId } : {}) } : {}) });
     }
     return live;
   }

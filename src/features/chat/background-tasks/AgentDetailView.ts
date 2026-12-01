@@ -1,6 +1,7 @@
 import { setIcon } from 'obsidian';
 
 import type { SubagentInfo, SubagentProgress, ToolCallInfo } from '@/core/types';
+import { finishedAgentStatus } from '@/features/chat/background-tasks/ChatBackgroundTask';
 import type { ContentSurface } from '@/features/chat/rendering/MessageRenderer';
 import { renderAgentToolCard, updateAgentToolCard } from '@/features/chat/rendering/subagents/AgentToolCard';
 import type { TranscriptAgent } from '@/features/chat/rendering/subagents/transcriptAgents';
@@ -108,7 +109,7 @@ export class AgentDetailView {
       ? t('chat.backgroundTasks.backToList')
       : t('chat.backgroundTasks.backTo', { description: parent }));
     this.#titleEl.setText(description);
-    this.#statusEl.setText([t(`chat.subagentUI.${statusOf(latest.info, running)}`), ...agent.facts].join(' · '));
+    this.#statusEl.setText([t(`chat.subagentUI.${running ? 'running' : finishedAgentStatus(latest.info)}`), ...agent.facts].join(' · '));
     const activity = running && progress
       ? [progress.summary ?? (progress.lastToolName ? t('chat.subagentUI.lastTool', { name: progress.lastToolName }) : ''),
         formatProgressMeta(progress)].filter(Boolean).join(' · ')
@@ -118,6 +119,7 @@ export class AgentDetailView {
     agent.runs.forEach((run, index) => this.#updateRun(run.key, run.info, index, running && run === latest));
     for (const [id, view] of this.#runs) {
       if (agent.runs.some(run => run.key === id)) continue;
+      this.#content.release(view.el);
       view.el.remove();
       this.#runs.delete(id);
     }
@@ -153,6 +155,7 @@ export class AgentDetailView {
     const result = !live && info.result ? info.result : null;
     if (result === view.result) return;
     view.result = result;
+    this.#content.release(view.resultEl);
     view.resultEl.empty();
     if (result) {
       const textEl = view.resultEl.createDiv({ cls: 'claudian-text-block markdown-rendered' });
@@ -168,10 +171,11 @@ export class AgentDetailView {
       view.tools.delete(id);
     }
     toolCalls.forEach((toolCall, position) => {
+      // Resolved with its siblings: a provider may settle an agent through a later call (a Codex wait).
+      const agent = this.actions.resolveAgentCall(toolCall, toolCalls);
       const card = view.tools.get(toolCall.id);
-      const shown = snapshotOf(toolCall);
-      if (card && card.shown !== shown) this.#updateCard(view, card, toolCall, this.actions.resolveAgentCall(toolCall, toolCalls));
-      else if (!card) view.tools.set(toolCall.id, this.#createCard(view.toolsEl, toolCall, this.actions.resolveAgentCall(toolCall, toolCalls)));
+      if (card && card.shown !== snapshotOf(toolCall, agent)) this.#updateCard(view, card, toolCall, agent);
+      else if (!card) view.tools.set(toolCall.id, this.#createCard(view.toolsEl, toolCall, agent));
       placeAt(view.toolsEl, view.tools.get(toolCall.id)!.el, position);
     });
   }
@@ -181,7 +185,7 @@ export class AgentDetailView {
     const el = agent
       ? renderAgentToolCard(parentEl, agent, 'stored', toolCall)
       : renderToolCard(parentEl, toolCall, { mode: 'stored', expandFileEditsByDefault: false }).element;
-    return { el, shown: snapshotOf(toolCall), agent };
+    return { el, shown: snapshotOf(toolCall, agent), agent };
   }
 
   #updateCard(view: RunView, card: ToolCard, toolCall: ToolCallInfo, agent: SubagentInfo | null): void {
@@ -192,7 +196,7 @@ export class AgentDetailView {
       Object.assign(card, next);
       return;
     }
-    card.shown = snapshotOf(toolCall);
+    card.shown = snapshotOf(toolCall, agent);
     card.agent = agent;
     if (agent) updateAgentToolCard(card.el, agent, toolCall);
     else updateToolCallResult(card.el, toolCall);
@@ -204,15 +208,9 @@ export class AgentDetailView {
  * search hits, images) is followed too. A started agent counts by its outcome, not its own steps;
  * expansion is the card's own state here.
  */
-function snapshotOf(toolCall: ToolCallInfo): string {
-  const { subagent, isExpanded: _expanded, ...presented } = toolCall;
-  return JSON.stringify([presented, subagent && [subagent.status, subagent.result, subagent.description]]);
-}
-
-/** A record that still says running after nothing tracks it ended without a result. */
-function statusOf(info: SubagentInfo, live: boolean): 'running' | SubagentInfo['status'] | 'orphaned' {
-  if (live) return 'running';
-  return info.status === 'running' ? 'orphaned' : info.status;
+function snapshotOf(toolCall: ToolCallInfo, agent: SubagentInfo | null): string {
+  const { subagent: _record, isExpanded: _expanded, ...presented } = toolCall;
+  return JSON.stringify([presented, agent && [agent.status, agent.result, agent.description]]);
 }
 
 function formatTokenCount(tokens: number): string {

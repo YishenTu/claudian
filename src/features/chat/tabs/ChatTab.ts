@@ -100,6 +100,8 @@ export interface TabPlacementPort {
   setChipHost(hostEl: HTMLElement | null): void;
   /** Lends the full-width slot above the chip row; null opens the panel right above its pill. */
   setBackgroundTasksPanelHost(hostEl: HTMLElement | null): void;
+  /** Whether the layout shows the background tasks pill and panel; zen does not. */
+  setBackgroundTasksPresented(presented: boolean): void;
   /** Lends the view element that a full-height lower surface takes over; null outside the view footer. */
   setFullHeightHost(hostEl: HTMLElement | null): void;
 }

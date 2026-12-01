@@ -44,11 +44,6 @@ export class CodexSubagentTracker {
     return info ? { cardId: info.id, description: info.description, ...(info.startedAt ? { since: info.startedAt } : {}) } : undefined;
   }
 
-  /** The card a child's command item is shown as inside its agent's card. */
-  commandCardId(threadId: string, itemId: string): string | undefined {
-    return this.agents.get(threadId)?.router?.commandCardId(itemId);
-  }
-
   seed(thread: Thread): void {
     for (const turn of thread.turns) {
       for (const item of turn.items) {

@@ -48,8 +48,8 @@ it.each<[ProviderId, ToolCallInfo[], Array<[agentId: string | null, runs: string
 ])('%s: groups the agent calls the main thread made by native agent id', (providerId, toolCalls, expected) => {
   const agents = collectTranscriptAgents(providerId, [reply('a', toolCalls)]);
   expect(agents.map(agent => [agent.agentId ?? null, agent.runs.map(run => run.toolCallId)])).toEqual(expected);
-  // An agent keeps its first call's id as its identity, whether or not the provider names it.
-  expect(agents.map(agent => agent.identity)).toEqual(expected.map(([, runs]) => runs[0]));
+  // An agent keeps its first run's key as its identity, whether or not the provider names it.
+  expect(agents.map(agent => agent.identity)).toEqual(expected.map(([, runs]) => `a/${runs[0]}`));
 });
 
 it('joins a Codex follow-up to the agent its spawn started, in a later reply', () => {
@@ -60,7 +60,7 @@ it('joins a Codex follow-up to the agent its spawn started, in a later reply', (
       subagent: record('send', { agentId: 'thread-1', lifecycleSource: 'session' }) }]),
   ]);
   expect(agents.map(agent => [agent.identity, agent.agentId, agent.runs.map(run => [run.toolCallId, run.position])])).toEqual([
-    ['spawn', 'thread-1', [['spawn', 0], ['send', 1]]],
+    ['a/spawn', 'thread-1', [['spawn', 0], ['send', 1]]],
   ]);
 });
 
@@ -71,7 +71,7 @@ it('leaves out agents that rebuilt context repeats and agents a subagent spawned
     reply('a', [{ id: 'outer', name: 'Agent', input: { description: 'Outer' }, status: 'completed',
       subagent: record('outer', { toolCalls: [nested] }) }]),
   ]);
-  expect(agents.map(agent => agent.identity)).toEqual(['outer']);
+  expect(agents.map(agent => agent.identity)).toEqual(['a/outer']);
 });
 
 it('keeps the outcome Grok reports for a background agent over a later wait, as its card does', () => {
@@ -112,4 +112,15 @@ it('keeps each run of an OpenCode follow-up that reuses the spawn\'s call id, by
   expect(new Set(agent.runs.map(entry => entry.key)).size).toBe(2);
   const refreshed = refreshTranscriptAgent('opencode', messages, agent, () => false);
   expect(refreshed.runs.map(entry => entry.info.result)).toEqual(['Vault surveyed.', 'Checked again.']);
+});
+
+it('tells apart agents whose calls reuse one id in different messages, named or not', () => {
+  const named = (agentId: string): ToolCallInfo => ({ id: 'call', name: 'Agent', input: { description: agentId }, status: 'completed',
+    subagent: record('call', { agentId }) });
+  const opencode = collectTranscriptAgents('opencode', [reply('a', [named('ses_a')]), reply('b', [named('ses_b')])]);
+  expect(opencode.map(agent => [agent.agentId, agent.identity])).toEqual([['ses_a', 'a/call'], ['ses_b', 'b/call']]);
+
+  const unnamed: ToolCallInfo = { id: 'call', name: 'Agent', input: { description: 'Survey', prompt: 'Survey' }, status: 'completed', result: 'Done' };
+  const claude = collectTranscriptAgents('claude', [reply('a', [unnamed]), reply('b', [unnamed])]);
+  expect(claude.map(agent => agent.identity)).toEqual(['a/call', 'b/call']);
 });

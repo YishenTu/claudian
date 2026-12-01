@@ -387,6 +387,7 @@ function chipTabFor(harness: Pick<SideChatDOMHarness, 'controller' | 'fullHeight
     tab = { placement: createTabPlacementPort({} as never, {
       setChipHost: host => harness.controller.setCollapsedHost(host),
       setBackgroundTasksPanelHost: () => undefined,
+      setBackgroundTasksPresented: () => undefined,
       setFullHeightHost: host => harness.fullHeight.setHost(host),
     }) };
     chipTabs.set(harness, tab);

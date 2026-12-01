@@ -31,7 +31,7 @@ export class GrokBackgroundWork {
   /** Running shell and monitor tasks; each snapshot replaces the whole set. */
   #tasks = new Map<string, WorkRow>();
   readonly #subagents = new Map<string, WorkRow>();
-  /** Launching tool calls by task or subagent id; Grok can report a call's result before the row. */
+  /** Background subagents' spawn calls by subagent id; Grok can report a call's result before the row. */
   readonly #cards = new Map<string, string>();
   /** Spawn calls still running, by call id, with their description. */
   readonly #runningSpawns = new Map<string, string>();
@@ -62,7 +62,7 @@ export class GrokBackgroundWork {
       }
     } else if (data.sessionUpdate === 'tool_call_update' && typeof data.toolCallId === 'string') {
       if (data.status === 'completed' || data.status === 'failed') this.#runningSpawns.delete(data.toolCallId);
-      const id = readLaunchedId(data.rawOutput);
+      const id = readSpawnedSubagentId(data.rawOutput);
       if (!id) return;
       this.#cards.set(id, data.toolCallId);
     } else if (data.sessionUpdate === 'background_tasks' && Array.isArray(data.tasks)) {
@@ -78,7 +78,6 @@ export class GrokBackgroundWork {
           since: Number.isFinite(started) ? started : previous.get(row.task_id)?.since ?? Date.now(),
         } satisfies WorkRow]];
       }));
-      for (const id of previous.keys()) if (!this.#tasks.has(id)) this.#cards.delete(id);
     } else if (this.#replaying > 0 || typeof data.subagent_id !== 'string') {
       return;
     } else if (data.sessionUpdate === 'subagent_spawned') {
@@ -133,22 +132,23 @@ export class GrokBackgroundWork {
   }
 
   #publish(): void {
-    const next = [...this.#tasks, ...this.#subagents].map(([id, row]): ProviderBackgroundTask => {
-      const toolCallId = this.#cards.get(id) ?? this.#spawnCards.get(id);
-      return { ...row, id, ...(toolCallId ? { toolCallId } : {}) };
-    });
+    const next = [
+      ...[...this.#tasks].map(([id, row]): ProviderBackgroundTask => ({ ...row, id })),
+      ...[...this.#subagents].map(([id, row]): ProviderBackgroundTask => {
+        const toolCallId = this.#cards.get(id) ?? this.#spawnCards.get(id);
+        return { ...row, id, ...(toolCallId ? { toolCallId } : {}) };
+      }),
+    ];
     if (JSON.stringify(next) === JSON.stringify(this.#projection)) return;
     this.#projection = next;
     this.options.onChange();
   }
 }
 
-/** The task or subagent id a launching call's result names. */
-function readLaunchedId(rawOutput: unknown): string | undefined {
+/** The background subagent id a spawn call's result names. */
+function readSpawnedSubagentId(rawOutput: unknown): string | undefined {
   if (!rawOutput || typeof rawOutput !== 'object') return undefined;
   const output = rawOutput as Record<string, unknown>;
-  if (output.type === 'BackgroundTaskStarted') return readText(output.task_id);
-  if (output.type === 'Monitor') return readText(output.taskId);
   // `spawn_subagent` answers in text: "Subagent started in background.\nsubagent_id: <id>".
   if (output.type !== 'Text' || typeof output.text !== 'string') return undefined;
   return /^Subagent started in background\.$/m.test(output.text) ? /^subagent_id: (\S+)$/m.exec(output.text)?.[1] : undefined;

@@ -244,9 +244,9 @@ function resolveCodexWaitCompletion(
       && getCodexLifecycleTargetIds(toolCall).some(id => id === spawnResult.agentId || spawnResult.aliases?.includes(id))) {
       snapshot = normalizeCodexAgentStatus(parsed?.status) ?? undefined;
     }
-    // Disposing a finished agent does not invalidate its answer. A subsequent
+    // Disposing a finished agent does not change how it ended. A subsequent
     // running snapshot still starts a new cycle and can settle independently.
-    if (snapshot && !(completion.status === 'completed' && snapshot.unavailable)) completion = snapshot;
+    if (snapshot && !(completion.status !== 'running' && snapshot.unavailable)) completion = snapshot;
   }
 
   return completion;

@@ -48,6 +48,7 @@ describe('Zen mode styles', () => {
   const css = [
     'src/style/base/container.css',
     'src/style/components/input.css',
+    'src/style/components/toolcalls.css',
     'src/style/components/composer-editor.css',
     'src/style/components/context-tray.css',
     'src/style/components/context-footer.css',
@@ -114,8 +115,6 @@ describe('Zen mode styles', () => {
             <div class="claudian-side-chat"><div class="claudian-side-chat-status">
               <button type="button" class="claudian-side-chat-status-toggle">Side chat</button>
             </div></div>
-            <div class="claudian-background-tasks-panel" role="region" aria-label="Background tasks"></div>
-            <button type="button" class="claudian-background-tasks-pill">1 Running</button>
           </div>
           <button type="button" class="claudian-zen-grip" aria-label="Move chat panel"></button>
         </div>
@@ -320,6 +319,17 @@ describe('Zen mode styles', () => {
       .toEqual({ whiteSpace: 'nowrap', textOverflow: 'ellipsis' });
   });
 
+  it('drops the agent card\'s open-in-panel button, since zen has no background tasks panel', () => {
+    const messages = renderPanel().querySelector<HTMLElement>('.claudian-messages')!;
+    messages.innerHTML = `
+      <div class="claudian-tool-call claudian-agent-tool-call">
+        <div class="claudian-tool-header"></div>
+        <button type="button" class="claudian-agent-tool-open" aria-label="Open in the task panel"></button>
+      </div>`;
+    expect(window.getComputedStyle(messages.querySelector('.claudian-agent-tool-open')!).display).toBe('none');
+    expect(window.getComputedStyle(messages.querySelector('.claudian-tool-header')!).paddingInlineEnd).toBe('0');
+  });
+
   it('hides the side chip slot when it becomes empty', () => {
     const slot = renderPanel().querySelector<HTMLElement>('.claudian-zen-side-chat-chip-slot')!;
     expect(window.getComputedStyle(slot).display).not.toBe('none');
@@ -353,8 +363,6 @@ describe('Zen mode styles', () => {
       '.claudian-input-composer',
       '.claudian-composer-editor',
       '.claudian-side-chat-status',
-      '.claudian-background-tasks-pill',
-      '.claudian-background-tasks-panel',
       '.claudian-zen-grip',
     ]) {
       expect([selector, pointerEvents(panel.querySelector(selector)!)]).toEqual([selector, 'auto']);
@@ -383,8 +391,6 @@ describe('Zen mode styles', () => {
       '.claudian-zen-drawer',
       '.claudian-zen-composer > .claudian-input-composer',
       '.claudian-zen-side-chat-chip-slot .claudian-side-chat-status',
-      '.claudian-zen-side-chat-chip-slot .claudian-background-tasks-pill',
-      '.claudian-zen-side-chat-chip-slot .claudian-background-tasks-panel',
     ]) {
       expect(window.getComputedStyle(panel.querySelector(selector)!).backgroundColor)
         .toBe('var(--background-secondary)');

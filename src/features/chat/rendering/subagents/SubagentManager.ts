@@ -501,8 +501,7 @@ export class SubagentManager {
    * hydrating tool calls from SDK sidecar files) without changing lifecycle state.
    */
   public refreshAsyncSubagent(subagent: SubagentInfo): void {
-    this.#updateAsyncDomState(subagent);
-    this.onStateChange(subagent);
+    this.#publishAsyncState(subagent);
   }
 
   // ============================================
@@ -675,9 +674,10 @@ export class SubagentManager {
     return completion;
   }
 
+  /** The transcript record goes first: the card's change tells the task list, which reads that record. */
   #publishAsyncState(subagent: SubagentInfo): void {
-    this.#updateAsyncDomState(subagent);
     this.onStateChange(subagent);
+    this.#updateAsyncDomState(subagent);
   }
 
   // ============================================

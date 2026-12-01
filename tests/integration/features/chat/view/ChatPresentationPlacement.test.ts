@@ -13,14 +13,15 @@ function createPlacedTab(id: string) {
   const setChipHost = vi.fn();
   const setBackgroundTasksPanelHost = vi.fn();
   const setFullHeightHost = vi.fn();
+  const setBackgroundTasksPresented = vi.fn();
   const dom = {
     contentEl,
     inputComposerEl,
     messagesWrapperEl,
     inputEl: inputComposerEl.createEl('textarea'),
   };
-  const tab = { id, dom, placement: createTabPlacementPort(dom, { setChipHost, setBackgroundTasksPanelHost, setFullHeightHost }) };
-  return { dom, setChipHost, setBackgroundTasksPanelHost, setFullHeightHost, tab: tab as unknown as ChatTab };
+  const tab = { id, dom, placement: createTabPlacementPort(dom, { setChipHost, setBackgroundTasksPanelHost, setBackgroundTasksPresented, setFullHeightHost }) };
+  return { dom, setChipHost, setBackgroundTasksPanelHost, setBackgroundTasksPresented, setFullHeightHost, tab: tab as unknown as ChatTab };
 }
 
 function createPlacement(tabs: ReturnType<typeof createPlacedTab>[]) {
@@ -165,6 +166,8 @@ describe('ChatPresentationPlacement', () => {
     expect(entry.setChipHost).toHaveBeenLastCalledWith(slots.sideChatChipEl);
     expect(entry.setBackgroundTasksPanelHost).toHaveBeenLastCalledWith(null);
     expect(entry.setFullHeightHost).toHaveBeenLastCalledWith(null);
+    // Zen has no background tasks pill or panel.
+    expect(entry.setBackgroundTasksPresented).toHaveBeenLastCalledWith(false);
 
     // A stale release from an earlier attachment must not undo a newer one.
     const newerSlots = createZenSlots();
@@ -175,6 +178,7 @@ describe('ChatPresentationPlacement', () => {
 
     releaseNewer();
     expect(entry.setFullHeightHost).toHaveBeenLastCalledWith(harness.chatPanelEl);
+    expect(entry.setBackgroundTasksPresented).toHaveBeenLastCalledWith(true);
     expect(entry.dom.inputComposerEl.parentElement).toBe(harness.slotEl);
     expect(entry.dom.messagesWrapperEl.parentElement).toBe(entry.dom.contentEl);
     expect(entry.dom.contentEl.firstElementChild).toBe(entry.dom.messagesWrapperEl);

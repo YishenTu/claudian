@@ -42,9 +42,7 @@
  */
 .claudian-zen-drawer,
 .claudian-zen-composer > .claudian-input-composer,
-.claudian-zen-side-chat-chip-slot .claudian-side-chat-status,
-.claudian-zen-side-chat-chip-slot button.claudian-background-tasks-pill,
-.claudian-zen-side-chat-chip-slot .claudian-background-tasks-panel {
+.claudian-zen-side-chat-chip-slot .claudian-side-chat-status {
   pointer-events: auto;
   background-color: var(--background-secondary);
   background-image: linear-gradient(var(--background-primary), var(--background-primary));
@@ -456,4 +454,14 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* Zen has no background tasks panel, so an agent card has nowhere to open. */
+.claudian-zen-history .claudian-agent-tool-call > .claudian-tool-header {
+  padding-inline-end: 0;
+}
+
+.claudian-zen-history .claudian-agent-tool-call > button.claudian-agent-tool-open,
+.claudian-zen-history .claudian-agent-tool-call > button.claudian-agent-tool-open:is(:hover, :focus, :focus-visible, :active) {
+  display: none;
 }

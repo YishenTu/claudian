@@ -51,11 +51,6 @@ button.claudian-background-tasks-pill:is(:hover, :focus-visible, [aria-expanded=
   color: var(--interactive-accent);
 }
 
-.claudian-background-tasks-pill svg {
-  width: 13px;
-  height: 13px;
-}
-
 /* Matches the side-chat chip's icon. */
 .claudian-background-tasks-pill-icon svg {
   width: 14px;
@@ -413,17 +408,14 @@ button.claudian-background-tasks-action[hidden] {
   max-height: none;
 }
 
-button.claudian-agent-detail-full-height[hidden] {
-  display: none;
-}
-
 /*
  * An open agent's view covers the lower part. Compact: the nav row beside the panel's slot goes.
- * Wide: the panel sits in the composer, so everything else in the composer goes.
+ * Wide: the panel sits in the composer, so everything else in the composer goes, except an
+ * approval or question the turn is waiting on.
  */
 .claudian-chat-panel--agent-detail-open > .claudian-input-footer > .claudian-input-nav-row,
 .claudian-chat-panel--agent-detail-open > .claudian-input-footer > .claudian-side-chat-chip-slot,
-.claudian-input-composer--agent-view > :not(.claudian-background-tasks-panel) {
+.claudian-input-composer--agent-view > :not(.claudian-background-tasks-panel, .claudian-ask-question-inline) {
   display: none;
 }
 

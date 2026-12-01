@@ -2150,7 +2150,7 @@ describe('background tasks', () => {
   it.each([
     ['direct', { callId: 'bg', rootCallId: 'bg' }],
     ['code-mode', { callId: 'bg:ptc:1', rootCallId: 'bg' }],
-  ] as const)('lists a %s background job on its launching card once that call returns, and stops it', async (_label, toolCall) => {
+  ] as const)('lists a %s background job once its launching call returns, and stops it', async (_label, toolCall) => {
     const jobs = serveJobs();
     const ordinaryCall = peer.onCall;
     peer.onCall = (method, args) => {
@@ -2173,7 +2173,7 @@ describe('background tasks', () => {
     event('tool/result', { message: { toolCallId: 'bg', content: [{ type: 'text', text: 'started' }] } });
     answer('job started'); await done;
     await until(() => (session.getBackgroundTasks?.().length ?? 0) > 0);
-    expect(session.getBackgroundTasks?.()).toEqual([{ id: 'bash-1', kind: 'shell', description: 'sleep 6; echo bg-done', toolCallId: 'bg', since: time }]);
+    expect(session.getBackgroundTasks?.()).toEqual([{ id: 'bash-1', kind: 'shell', description: 'sleep 6; echo bg-done', since: time }]);
     expect(sessionEvents.some(e => e.type === 'background_tasks_changed')).toBe(true);
     await session.stopBackgroundTask?.('bash-1');
     expect(peer.calls.filter(c => c.method === 'job/kill')).toEqual([{ method: 'job/kill', args: { request: { sessionId: 'root', jobId: 'bash-1' } } }]);
