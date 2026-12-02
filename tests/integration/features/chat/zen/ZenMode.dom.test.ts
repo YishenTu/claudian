@@ -814,6 +814,12 @@ it('moves the panel by its grip, docks it magnetically, and remembers where it w
     panel.style.getPropertyValue('--claudian-zen-offset-y'),
   ];
   const savedPosition = () => settingsCoordinator.getCommittedSettings().zenModePosition;
+  // A dropped position becomes visible only after the settings write behind it commits, so drain
+  // that queue instead of racing a poll deadline against a slow disk.
+  const committedPosition = async () => {
+    await settingsCoordinator.persistCurrent();
+    return savedPosition();
+  };
   const drag = (grip: HTMLElement, from: [number, number], to: [number, number]) => {
     fireEvent.pointerDown(grip, { button: 0, pointerId: 1, clientX: from[0], clientY: from[1] });
     fireEvent.pointerMove(document, { pointerId: 1, clientX: to[0], clientY: to[1] });
@@ -831,14 +837,14 @@ it('moves the panel by its grip, docks it magnetically, and remembers where it w
   // Dragging left beyond the edge stops at the workspace's side; upward is a positive bottom offset.
   drag(grip, [500, 700], [100, 400]);
   expect(offset(panel)).toEqual(['-200px', '300px']);
-  await waitFor(() => expect(savedPosition()).toEqual({ x: -0.2, y: 0.375 }));
+  expect(await committedPosition()).toEqual({ x: -0.2, y: 0.375 });
   expect(panel.classList.contains('claudian-zen--opens-below')).toBe(false);
 
   // Near the top, composer menus open downward instead of past the workspace edge.
   drag(grip, [0, 0], [0, -500]);
   expect(offset(panel)).toEqual(['-200px', '700px']);
   expect(panel.classList.contains('claudian-zen--opens-below')).toBe(true);
-  await waitFor(() => expect(savedPosition()).toEqual({ x: -0.2, y: 0.875 }));
+  expect(await committedPosition()).toEqual({ x: -0.2, y: 0.875 });
 
   // A taller panel slides down to stay inside the workspace, then returns to the remembered spot.
   panelHeight = 300;
@@ -879,17 +885,17 @@ it('moves the panel by its grip, docks it magnetically, and remembers where it w
   expect(hint()).toBeNull();
   expect(panel.classList.contains('claudian-zen--snapped')).toBe(false);
   expect(offset(panel)).toEqual(['0px', '0px']);
-  await waitFor(() => expect(savedPosition()).toBeNull());
+  expect(await committedPosition()).toBeNull();
 
   // The grip also moves by keyboard, and Home docks it again.
   reopenedGrip.focus();
   fireEvent.keyDown(reopenedGrip, { key: 'ArrowUp' });
   fireEvent.keyDown(reopenedGrip, { key: 'ArrowRight', shiftKey: true });
   expect(offset(panel)).toEqual(['64px', '16px']);
-  await waitFor(() => expect(savedPosition()).toEqual({ x: 0.064, y: 0.02 }));
+  expect(await committedPosition()).toEqual({ x: 0.064, y: 0.02 });
   fireEvent.keyDown(reopenedGrip, { key: 'Home' });
   expect(offset(panel)).toEqual(['0px', '0px']);
-  await waitFor(() => expect(savedPosition()).toBeNull());
+  expect(await committedPosition()).toBeNull();
 
   // Tall history lifts the panel's middle, but the composer stays low, so its menus keep opening upward.
   panelHeight = 400;
@@ -908,7 +914,7 @@ it('moves the panel by its grip, docks it magnetically, and remembers where it w
   expect(hint()!.style.height).toBe('300px');
   fireEvent.pointerUp(document, { pointerId: 1, clientX: 0, clientY: -500 });
   expect(offset(panel)).toEqual(['0px', '500px']);
-  await waitFor(() => expect(savedPosition()).toEqual({ x: 0, y: 0.625 }));
+  expect(await committedPosition()).toEqual({ x: 0, y: 0.625 });
 
   // With a drawer above the composer, the hint takes the panel's stepped outline.
   panelHeight = 100;
@@ -939,7 +945,7 @@ it('moves the panel by its grip, docks it magnetically, and remembers where it w
   fireEvent.keyDown(reopenedGrip, { key: 'Home' });
   expect(offset(panel)).toEqual(['0px', '30px']);
   expect(panel.style.getPropertyValue('--claudian-zen-bottom-clearance')).toBe('30px');
-  await waitFor(() => expect(savedPosition()).toBeNull());
+  expect(await committedPosition()).toBeNull();
   fireEvent.keyDown(reopenedGrip, { key: 'ArrowDown', shiftKey: true });
   expect(offset(panel)).toEqual(['0px', '30px']);
   fireEvent.keyDown(reopenedGrip, { key: 'ArrowUp', shiftKey: true });
@@ -953,7 +959,7 @@ it('moves the panel by its grip, docks it magnetically, and remembers where it w
   expect(offset(panel)).toEqual(['0px', '30px']);
   expect(hint()!.classList.contains('claudian-zen-dock-hint--active')).toBe(true);
   fireEvent.pointerUp(document, { pointerId: 2 });
-  await waitFor(() => expect(savedPosition()).toBeNull());
+  expect(await committedPosition()).toBeNull();
 
   statusHeight = 45;
   resize(statusBar);
@@ -962,7 +968,7 @@ it('moves the panel by its grip, docks it magnetically, and remembers where it w
   for (let index = 0; index < 4; index++) fireEvent.keyDown(reopenedGrip, { key: 'ArrowLeft', shiftKey: true });
   fireEvent.keyDown(reopenedGrip, { key: 'ArrowDown', shiftKey: true });
   expect(offset(panel)).toEqual(['-200px', '0px']);
-  await waitFor(() => expect(savedPosition()).toEqual({ x: -0.2, y: 0 }));
+  expect(await committedPosition()).toEqual({ x: -0.2, y: 0 });
   statusLeft = 550;
   resize(statusBar);
   expect(offset(panel)).toEqual(['-200px', '45px']);
@@ -994,7 +1000,8 @@ it('moves the panel by its grip, docks it magnetically, and remembers where it w
   expect(offset(panel)).toEqual(['-200px', '0px']);
   expect(savedPosition()).toEqual({ x: -0.2, y: 0 });
   expect(unobserve).toHaveBeenCalledWith(statusBar);
-});
+  // Every drop round-trips a real settings write, so a loaded runner can outlast the 5s default.
+}, 20_000);
 
 it('keeps the preview line on the main chat while a side chat is selected', async () => {
   const { tab, sessions, rightSplit, setCollapsed, sideChatChipHostEl } = await createChatWorkspaceFixture();
@@ -1045,7 +1052,8 @@ it('keeps the preview line on the main chat while a side chat is selected', asyn
 
   setCollapsed(rightSplit, false);
   expect(chip.parentElement).toBe(sideChatChipHostEl);
-});
+  // Three rendered-state waits plus a frame wait add up under a starved runner; bound them.
+}, 15_000);
 
 it('keeps the reader scroll intent through geometry-only scrolls after relocation', async () => {
   const { tab, rightSplit, setCollapsed } = await createChatWorkspaceFixture();
