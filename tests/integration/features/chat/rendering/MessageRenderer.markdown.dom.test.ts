@@ -216,6 +216,16 @@ it('escapes authored HTML before injecting trusted images and then activates rem
   expect(within(host).getByRole('link', { name: 'Note' }).getAttribute('data-href')).toBe('note.md');
 });
 
+it('escapes wikilink pipes in table cells after injecting trusted images', async () => {
+  settings.mediaFolder = 'Media';
+  vi.mocked(MarkdownRenderer.render).mockImplementationOnce(renderObsidianHTML);
+  await renderer.renderContent(host, '| Image | Note |\n| --- | --- |\n| ![[photo.png|300]] | [[note.md|Note]] |');
+
+  expect(within(host).getByRole('img', { name: 'photo' }).getAttribute('src')).toBe('app://local/Media/photo.png');
+  expect(within(host).getByRole('img', { name: 'photo' }).style.width).toBe('300px');
+  expect(host.textContent).toContain('[[note.md\\|Note]]');
+});
+
 it('opens an image embedded in a reply in the zoomable preview from a native button', async () => {
   vi.spyOn(MarkdownRenderer, 'render').mockImplementationOnce(renderObsidianHTML);
   settings.mediaFolder = 'Media';

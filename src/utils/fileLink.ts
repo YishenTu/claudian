@@ -8,6 +8,7 @@
 import type { App, PaneType, WorkspaceLeaf } from 'obsidian';
 import { Keymap, Notice } from 'obsidian';
 
+import { isBackslashEscaped, transformMarkdownSegments } from './markdownSegments';
 import { getVaultFileByPath } from './obsidianCompat';
 
 /**
@@ -313,4 +314,31 @@ export function processFileLinks(app: App, container: HTMLElement, sourcePath = 
   for (const textNode of textNodes) {
     processTextNode(app, textNode, sourcePath);
   }
+}
+
+/**
+ * A GFM table delimiter row containing a pipe, optionally inside blockquotes or list indentation.
+ * Each whitespace run has one owner so a near-miss line backtracks linearly.
+ */
+const TABLE_DELIMITER_ROW = /^(?=[^\n]*\|)[ \t>]*(?:\|[ \t]*)?:?-+:?(?:[ \t]*\|[ \t]*:?-+:?)*(?:[ \t]*\|)?[ \t]*$/m;
+
+/** Escapes only the alias separator; Obsidian would show later escaped pipes in a prose alias. */
+function escapeAliasPipe(wikilink: string): string {
+  const pipeIndex = wikilink.indexOf('|');
+  if (pipeIndex < 0 || isBackslashEscaped(wikilink, pipeIndex)) return wikilink;
+  return `${wikilink.slice(0, pipeIndex)}\\${wikilink.slice(pipeIndex)}`;
+}
+
+/**
+ * Call before MarkdownRenderer.render(), after image embeds become HTML.
+ * Obsidian splits table cells on a wikilink's alias pipe; `\|` keeps the link intact.
+ * Outside tables Obsidian renders `[[a\|b]]` like `[[a|b]]`, so links are escaped
+ * message-wide and the table check only skips messages that cannot need it.
+ */
+export function escapeWikilinkPipesForTables(markdown: string): string {
+  if (!markdown.includes('[[') || !TABLE_DELIMITER_ROW.test(markdown)) {
+    return markdown;
+  }
+
+  return transformMarkdownSegments(markdown, { wikilink: escapeAliasPipe });
 }

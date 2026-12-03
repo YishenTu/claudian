@@ -133,6 +133,26 @@ describe('renderInlineEditMarkdownPreview', () => {
     expect(rendered).not.toContain('app://local/media/image.png');
   });
 
+  it('escapes wikilink pipes in table cells before rendering', async () => {
+    const component = new Component();
+    const container = document.createElement('div');
+
+    await renderInlineEditMarkdownPreview({
+      app: new App(),
+      component,
+      container,
+      markdown: '| Note |\n| --- |\n| [[note.md|Note]] |',
+      sourcePath: 'note.md',
+    });
+
+    expect(MarkdownRenderer.renderMarkdown).toHaveBeenCalledWith(
+      '| Note |\n| --- |\n| [[note.md\\|Note]] |',
+      container,
+      'note.md',
+      component
+    );
+  });
+
   it('falls back to raw markdown when Obsidian rendering fails', async () => {
     (MarkdownRenderer.renderMarkdown as Mock).mockRejectedValueOnce(new Error('render failed'));
 
