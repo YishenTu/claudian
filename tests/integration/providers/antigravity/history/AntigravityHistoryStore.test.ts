@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { testClock } from '@test/helpers/testClock';
 
 import type { ChatMessage } from '@/core/types';
-import { isInterruptedResponse } from '@/features/chat/rendering/ResponseLayout';
+import { isInterruptedResponse, isInterruptMarker } from '@/features/chat/rendering/ResponseLayout';
 import { loadAntigravityHistory } from '@/providers/antigravity/history/AntigravityHistoryStore';
 
 const FIXTURES = path.resolve('tests/fixtures/providers/antigravity/history');
@@ -300,6 +300,20 @@ describe('loadAntigravityHistory', () => {
     expect(messages[1].toolCalls?.map(tool => [tool.status, tool.result]))
       .toEqual(stopped.type === 'GENERIC' ? [['error', 'Step was canceled']] : undefined);
     expect(isInterruptedResponse(messages[3], messages)).toBe(false);
+  });
+
+  it('keeps a reply stopped before any output as its interruption marker', async () => {
+    const clock = testClock();
+    const request = userStep(0, 'Go.', { created_at: clock().toISOString() });
+    clock.advance({ seconds: 1 });
+    const stopped = { content: '', created_at: clock().toISOString(), source: 'MODEL', status: 'CANCELED', step_index: 1, type: 'PLANNER_RESPONSE' };
+    clock.advance({ seconds: 60 });
+    await installSteps([request, stopped, userStep(2, 'Reply OK.', { created_at: clock().toISOString() })]);
+
+    const messages = await loadAntigravityHistory(storeRoot, SESSION_ID);
+
+    expect(messages.map(message => message.role)).toEqual(['user', 'assistant', 'user']);
+    expect(isInterruptMarker(messages[1])).toBe(true);
   });
 
   it('marks a trailing planner with pending tools interrupted, then clears it when the final reply arrives', async () => {

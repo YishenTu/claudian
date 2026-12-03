@@ -164,7 +164,8 @@ export function parseAntigravityTranscript(
       assistant.completedAt = lastStepAt;
       assistant.durationSeconds = Math.floor((lastStepAt - requestedAt) / 1_000);
     }
-    if (assistant.content || blocks.length > 0 || toolCalls.length > 0) {
+    // A reply stopped before any output still shows its interruption.
+    if (assistant.content || blocks.length > 0 || toolCalls.length > 0 || stopped) {
       if (blocks.length > 0) assistant.contentBlocks = blocks;
       if (toolCalls.length > 0) assistant.toolCalls = toolCalls;
       messages.push(assistant);

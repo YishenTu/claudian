@@ -98,7 +98,7 @@ export class MessageActions {
     msgEl: HTMLElement,
     contentEl: HTMLElement,
     msg: ChatMessage,
-    messages: readonly ChatMessage[],
+    isLatest: boolean,
     answer: string | null,
   ): void {
     const toolbar = this.#getOrCreateToolbar(msgEl);
@@ -109,10 +109,9 @@ export class MessageActions {
       }
     }
     if (answer?.trim()) this.addTextCopyButton(toolbar, answer);
-    // A full-session fork copies the whole native session, so it needs the latest finished reply rather than a native
-    // id. Background segments finalize with local context, so the rendered transcript decides which reply is latest.
+    // A full-session fork copies the whole native session, so it needs the latest finished reply rather than a native id.
     const forkable = this.getCapabilities().forkMode === 'full-session'
-      ? isFullSessionForkReply(msg) && messages.at(-1)?.id === msg.id && this.#isLastRenderedMessage(msgEl)
+      ? isLatest && isFullSessionForkReply(msg)
       : !!msg.assistantMessageId;
     if (answer !== null && this.callbacks.fork && forkable) {
       this.#addForkButton(msgEl, msg.id);
@@ -348,11 +347,6 @@ export class MessageActions {
           });
         });
     });
-  }
-
-  #isLastRenderedMessage(msgEl: HTMLElement): boolean {
-    const rendered = this.messagesEl.querySelectorAll('[data-message-id]');
-    return rendered[rendered.length - 1] === msgEl;
   }
 
   #addForkButton(msgEl: HTMLElement, messageId: string): void {

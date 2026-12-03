@@ -312,8 +312,8 @@ it('keeps a bare interrupt marker visible when its turn produced no output', () 
   renderer.dispose();
 });
 
-it('offers fork on the final live response of a multi-message turn', async () => {
-  const { renderer, messagesEl, fork } = setup();
+it.each(['claude', 'antigravity'] as const)('offers %s fork on the final live response of a multi-message turn', async providerId => {
+  const { renderer, messagesEl, fork } = setup(providerId);
   for (const message of messages) {
     const el = renderer.addMessage(message);
     if (message.role === 'assistant') {

@@ -536,7 +536,10 @@ export class MessageRenderer {
     if (!msgEl || !contentEl) return;
     const finalized = this.#finalizer.finalize(msgEl, contentEl, msg, messages, collapse, index);
     if (finalized === null) return;
-    this.#actions.decorateResponse(msgEl, contentEl, msg, messages, finalized.answer);
+    // Background segments finalize with local context, and folded work can reorder message elements,
+    // so the latest reply is the transcript's last message and the last one rendered.
+    const isLatest = messages.at(-1)?.id === msg.id && [...this.messageEls.keys()].at(-1) === msg.id;
+    this.#actions.decorateResponse(msgEl, contentEl, msg, isLatest, finalized.answer);
   }
 
   #hasVisibleContent(msg: ChatMessage): boolean {
