@@ -29,6 +29,7 @@ describe('ThinkingIndicator', () => {
       state,
       getMessagesEl: () => messagesEl,
       updateQueueIndicator,
+      getFlavorTextsEnabled: () => true,
     });
   });
 

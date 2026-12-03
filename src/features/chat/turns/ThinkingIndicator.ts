@@ -7,6 +7,8 @@ export interface ThinkingIndicatorDeps {
   state: ChatState;
   getMessagesEl: () => HTMLElement | null;
   updateQueueIndicator: () => void;
+  /** False pins the plain thinking status instead of a random flavor text; read at each show. */
+  getFlavorTextsEnabled: () => boolean;
 }
 
 /** Debounce delay before showing the indicator (ms). */
@@ -101,6 +103,12 @@ export class ThinkingIndicator {
     this.endExplicit();
   }
 
+  /** Each show picks a random flavor text unless the user pinned the plain thinking status. */
+  #flavorText(): string {
+    if (!this.deps.getFlavorTextsEnabled()) return t('chat.busyIndicator.flavors.thinking');
+    return t(FLAVOR_TEXT_KEYS[Math.floor(Math.random() * FLAVOR_TEXT_KEYS.length)]);
+  }
+
   #cancelShow(): void {
     const timer = this.#showTimer;
     this.#showTimer = null;
@@ -169,7 +177,7 @@ export class ThinkingIndicator {
       : 'claudian-thinking';
     const el = target.createDiv({ cls });
     this.#el = el;
-    const text = overrideText || t(FLAVOR_TEXT_KEYS[Math.floor(Math.random() * FLAVOR_TEXT_KEYS.length)]);
+    const text = overrideText || this.#flavorText();
     el.createSpan({ text });
     state.waitingStatus = text;
 
