@@ -912,7 +912,7 @@
       "desc": "Automatisch nach unten scrollen, während Claude Antworten streamt. Deaktivieren, um oben zu bleiben und von Anfang an zu lesen."
     },
     "enableFlavorTexts": {
-      "name": "Rotierende Statusmeldungen",
+      "name": "Verspielte Wartemeldungen",
       "desc": "Zeigt spielerische Wartemeldungen (z. B. „Mit dem Äther sprechen…“) an, während auf eine Antwort gewartet wird. Deaktivieren, um immer den schlichten Status „Nachdenken…“ anzuzeigen."
     },
     "deferMathRenderingDuringStreaming": {

@@ -912,7 +912,7 @@
       "desc": "Desplazarse automáticamente hacia abajo mientras Claude transmite respuestas. Desactívalo para quedarte arriba y leer desde el principio."
     },
     "enableFlavorTexts": {
-      "name": "Mensajes de estado rotativos",
+      "name": "Mensajes de espera divertidos",
       "desc": "Muestra mensajes de espera divertidos (p. ej., «Comunicándome con el éter…») mientras se espera la respuesta. Desactívalo para mostrar siempre el estado sencillo «Pensando…»."
     },
     "deferMathRenderingDuringStreaming": {

@@ -912,7 +912,7 @@
       "desc": "在 Claude 流式传输响应时自动滚动到底部。禁用后将停留在顶部，从头开始阅读。"
     },
     "enableFlavorTexts": {
-      "name": "轮换等待文案",
+      "name": "趣味等待文案",
       "desc": "等待回复时显示趣味文案（如「与以太通灵中…」）。关闭后始终显示朴素的「思考中…」状态。"
     },
     "deferMathRenderingDuringStreaming": {

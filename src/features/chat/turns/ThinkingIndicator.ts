@@ -7,8 +7,8 @@ export interface ThinkingIndicatorDeps {
   state: ChatState;
   getMessagesEl: () => HTMLElement | null;
   updateQueueIndicator: () => void;
-  /** Absent keeps the rotating flavor texts; false pins the plain thinking status. */
-  getFlavorTextsEnabled?: () => boolean;
+  /** False pins the plain thinking status instead of a random flavor text; read at each show. */
+  getFlavorTextsEnabled: () => boolean;
 }
 
 /** Debounce delay before showing the indicator (ms). */
@@ -103,9 +103,9 @@ export class ThinkingIndicator {
     this.endExplicit();
   }
 
-  /** Flavor texts rotate while waiting; the user can pin the plain thinking status instead. */
+  /** Each show picks a random flavor text unless the user pinned the plain thinking status. */
   #flavorText(): string {
-    if (this.deps.getFlavorTextsEnabled?.() === false) return t('chat.busyIndicator.flavors.thinking');
+    if (!this.deps.getFlavorTextsEnabled()) return t('chat.busyIndicator.flavors.thinking');
     return t(FLAVOR_TEXT_KEYS[Math.floor(Math.random() * FLAVOR_TEXT_KEYS.length)]);
   }
 

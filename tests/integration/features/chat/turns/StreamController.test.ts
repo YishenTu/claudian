@@ -29,8 +29,10 @@ import {
 } from '@/features/chat/rendering/subagents/AsyncSubagentHistoryRecovery';
 import { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
 import { ChatState } from '@/features/chat/state/ChatState';
+import { FLAVOR_TEXT_KEYS } from '@/features/chat/turns/flavorTexts';
 import { StreamController, type StreamControllerDeps } from '@/features/chat/turns/StreamController';
 import { TurnCoordinator } from '@/features/chat/turns/TurnCoordinator';
+import { t } from '@/i18n/i18n';
 import * as markdownMath from '@/utils/markdownMath';
 
 
@@ -909,6 +911,24 @@ describe('StreamController - Text Content', () => {
 
       expect(deps.state.waitingStatus).not.toBeNull();
       expect(deps.state.waitingStatus).not.toBe('Compacting...');
+    });
+
+    it('follows the live flavor text preference when the indicator appears', () => {
+      // The last flavor is a pick the plain status (index 0) cannot produce.
+      vi.spyOn(Math, 'random').mockReturnValue(0.999);
+      const plain = t('chat.busyIndicator.flavors.thinking');
+
+      Object.assign(deps.plugin.settings, { enableFlavorTexts: false });
+      controller.thinkingIndicator.show();
+      vi.advanceTimersByTime(500);
+      expect(deps.state.waitingStatus).toBe(plain);
+      expect(deps.state.currentContentEl?.querySelector('.claudian-thinking')?.firstChild?.textContent).toBe(plain);
+
+      controller.thinkingIndicator.hide();
+      Object.assign(deps.plugin.settings, { enableFlavorTexts: true });
+      controller.thinkingIndicator.show();
+      vi.advanceTimersByTime(500);
+      expect(deps.state.waitingStatus).toBe(t(FLAVOR_TEXT_KEYS[FLAVOR_TEXT_KEYS.length - 1]));
     });
 
     it('cancels a pending or visible indicator on dispose', () => {
