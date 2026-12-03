@@ -1,6 +1,7 @@
 import { setIcon } from 'obsidian';
 
 import type { SideChatStatus } from '@/features/chat/side-chat/SideChatTypes';
+import { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import { t } from '@/i18n/i18n';
 
 export interface SideChatPanelCallbacks {
@@ -8,8 +9,6 @@ export interface SideChatPanelCallbacks {
   onCollapse(): void;
   onDiscard(): void;
 }
-
-const FULL_HEIGHT_HOST_CLASS = 'claudian-chat-panel--side-chat-full-height';
 
 let panelSequence = 0;
 
@@ -25,19 +24,19 @@ export class SideChatPanel {
   readonly #panelEl: HTMLElement;
   readonly #statusEl: HTMLElement;
   readonly #statusToggleEl: HTMLButtonElement;
-  readonly #statusTextEl: HTMLElement;
   readonly #statusIconEl: HTMLElement;
   readonly #titleEl: HTMLElement;
   readonly #collapseEl: HTMLButtonElement;
   readonly #fullHeightEl: HTMLButtonElement;
   #collapsedHost: HTMLElement | null = null;
-  #fullHeightHost: HTMLElement | null = null;
   #expanded = true;
-  #fullHeight = false;
+  readonly #unregister: () => void;
 
+  /** `lease` is the tab's; without one the panel keeps its full-height choice to itself. */
   constructor(
     private readonly hostEl: HTMLElement,
     private readonly callbacks: SideChatPanelCallbacks,
+    private readonly lease: FullHeightLease = new FullHeightLease(),
   ) {
     panelSequence += 1;
     const panelId = `claudian-side-chat-panel-${panelSequence}`;
@@ -52,7 +51,8 @@ export class SideChatPanel {
     this.#statusIconEl = this.#statusToggleEl.createSpan({ cls: 'claudian-side-chat-status-icon' });
     this.#statusIconEl.setAttribute('aria-hidden', 'true');
     setIcon(this.#statusIconEl, 'chevron-right');
-    this.#statusTextEl = this.#statusToggleEl.createSpan({ cls: 'claudian-side-chat-status-text' });
+    // The collapsed chip stays short; its tooltip carries the title.
+    this.#statusToggleEl.createSpan({ cls: 'claudian-side-chat-status-text', text: t('chat.sideChat.title') });
     this.#statusToggleEl.addEventListener('click', () => this.callbacks.onExpand());
 
     this.#panelEl = this.rootEl.createDiv({
@@ -73,7 +73,9 @@ export class SideChatPanel {
       },
       cls: 'claudian-side-chat-icon-button claudian-side-chat-full-height',
     });
-    this.#fullHeightEl.addEventListener('click', () => this.#setFullHeight(!this.#fullHeight));
+    this.#fullHeightEl.addEventListener('click', () => {
+      this.lease.setFullHeight('side-chat', !this.lease.isFullHeight('side-chat'));
+    });
 
     this.#collapseEl = actionsEl.createEl('button', {
       attr: {
@@ -97,7 +99,9 @@ export class SideChatPanel {
     this.messagesEl = this.#panelEl.createDiv({ cls: 'claudian-side-chat-messages' });
     this.promptsEl = this.#panelEl.createDiv({ cls: 'claudian-side-chat-prompts' });
 
-    setIcon(this.#fullHeightEl, 'unfold-vertical');
+    // Another lower surface opening collapses this one.
+    this.#unregister = lease.register('side-chat', { yield: () => this.callbacks.onCollapse(), changed: () => this.#renderFullHeight() });
+    this.#renderFullHeight();
     this.setExpanded(true);
   }
 
@@ -111,14 +115,6 @@ export class SideChatPanel {
     this.#updateLocation();
   }
 
-  /** The view lends its chat panel while this composer is its active footer composer. */
-  setFullHeightHost(host: HTMLElement | null): void {
-    if (host === this.#fullHeightHost) return;
-    this.#fullHeightHost?.removeClass(FULL_HEIGHT_HOST_CLASS);
-    this.#fullHeightHost = host;
-    this.#setFullHeight(this.#fullHeight);
-  }
-
   setExpanded(expanded: boolean): void {
     const hadFocus = this.rootEl.contains(this.rootEl.ownerDocument.activeElement);
     this.#expanded = expanded;
@@ -127,7 +123,8 @@ export class SideChatPanel {
     this.#statusEl.toggleClass('claudian-hidden', expanded);
     this.#statusToggleEl.setAttribute('aria-expanded', expanded ? 'true' : 'false');
     this.#collapseEl.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-    this.#setFullHeight(this.#fullHeight);
+    this.lease.setOpen('side-chat', expanded);
+    this.#renderFullHeight();
     this.#updateLocation();
     if (hadFocus) this.focusToggle();
   }
@@ -139,7 +136,6 @@ export class SideChatPanel {
     const title = options.title ?? t('chat.sideChat.title');
     this.#titleEl.setText(title);
     this.#titleEl.setAttribute('title', title);
-    this.#statusTextEl.setText(title);
     this.#statusToggleEl.setAttribute('title', label ? `${title} · ${label}` : title);
     if (this.rootEl.getAttribute('data-side-chat-status') !== status) {
       setIcon(this.#statusIconEl, status === 'working' || status === 'preparing'
@@ -156,23 +152,22 @@ export class SideChatPanel {
   }
 
   destroy(): void {
-    this.setFullHeightHost(null);
+    this.lease.setOpen('side-chat', false);
+    this.#unregister();
     this.rootEl.remove();
   }
 
   /**
    * Full height gives the main transcript's space to the expanded panel; the destination is unchanged.
-   * The choice survives collapse, but only an expanded panel applies it.
+   * The tab's lease keeps the choice across collapse and applies it only while the panel is expanded.
    */
-  #setFullHeight(fullHeight: boolean): void {
-    if (fullHeight !== this.#fullHeight) {
-      this.#fullHeight = fullHeight;
-      this.#fullHeightEl.setAttribute('aria-pressed', fullHeight ? 'true' : 'false');
+  #renderFullHeight(): void {
+    const fullHeight = this.lease.isFullHeight('side-chat');
+    if (this.#fullHeightEl.getAttribute('aria-pressed') !== String(fullHeight) || !this.#fullHeightEl.firstChild) {
+      this.#fullHeightEl.setAttribute('aria-pressed', String(fullHeight));
       setIcon(this.#fullHeightEl, fullHeight ? 'fold-vertical' : 'unfold-vertical');
     }
-    const applied = fullHeight && this.#expanded;
-    this.rootEl.toggleClass('claudian-side-chat--full-height', applied);
-    this.#fullHeightHost?.toggleClass(FULL_HEIGHT_HOST_CLASS, applied);
+    this.rootEl.toggleClass('claudian-side-chat--full-height', this.lease.isApplied('side-chat'));
   }
 
   #updateLocation(): void {

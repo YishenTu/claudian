@@ -22,7 +22,9 @@ export function applyCodexSubagentActivity(
     id: item.id, description: item.agentPath, mode: 'sync', isExpanded: false, toolCalls: [],
     ...previous,
     agentId: item.agentThreadId, lifecycleSource: 'session',
-    status: running ? 'running' : item.kind === 'interrupted' || previous?.status === 'error' ? 'error' : 'completed',
+    // A later completion report keeps an outcome the run already settled on.
+    status: running ? 'running' : item.kind === 'interrupted' ? 'cancelled'
+      : previous?.status === 'error' || previous?.status === 'cancelled' ? previous.status : 'completed',
     ...(running ? { result: undefined, startedAt: timestamp, completedAt: undefined } : { completedAt: timestamp }),
   };
 }

@@ -274,6 +274,7 @@ export type ACPContentBlock =
   | ACPEmbeddedResource;
 
 export interface ACPPromptRequest {
+  _meta?: ACPMetadata | null;
   messageId?: string | null;
   prompt: ACPContentBlock[];
   sessionId: ACPSessionId;

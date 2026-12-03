@@ -147,7 +147,7 @@ export class AsyncSubagentHistoryRecovery {
   ): subagent is SubagentInfo & { agentId: string } {
     if (!subagent || subagent.mode !== 'async' || !subagent.agentId) return false;
     const status = subagent.asyncStatus ?? subagent.status;
-    return status === 'completed' || status === 'error';
+    return status === 'completed' || status === 'error' || status === 'cancelled';
   }
 
   #owns(

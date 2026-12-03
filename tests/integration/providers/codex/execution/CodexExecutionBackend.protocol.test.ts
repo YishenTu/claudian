@@ -91,7 +91,8 @@ function nativeImagePath(input: CodexNativeRequest['params']['input']): string {
 }
 
 function latestSubagentUpdate(updates: ProviderSessionEvent[]) {
-  const update = updates.at(-1);
+  // Background task changes interleave with subagent updates; only the latter carry the card.
+  const update = updates.filter(event => event.type !== 'background_tasks_changed').at(-1);
   if (update?.type !== 'subagent_updated') throw new Error('Expected a subagent update');
   return update;
 }
@@ -1078,7 +1079,7 @@ describe('CodexExecutionBackend', () => {
       } });
       emitNotification('turn/completed', { threadId: 'child', turn: { id: 'child-turn', status: 'completed', items: [], error: null } });
       await nativeRoundTrip();
-      expect(updates.at(-1)).toEqual(expect.objectContaining({ subagent: expect.objectContaining({
+      expect(latestSubagentUpdate(updates)).toEqual(expect.objectContaining({ subagent: expect.objectContaining({
         toolCalls: expect.arrayContaining([
           expect.objectContaining({ id: 'clock-call', status: 'completed', result: expect.stringContaining('Clock result') }),
           expect.objectContaining({ id: 'command-call', status: 'completed', result: 'child' }),
@@ -2667,7 +2668,8 @@ describe('CodexExecutionBackend', () => {
 
     const forkEvents = await collectEvents(session.execute(createRequest()).events);
 
-    expect(nativeRequest.mock.calls.map(call => call[0])).toEqual([
+    // Background terminal reads follow thread activity and do not order the fork.
+    expect(nativeRequest.mock.calls.map(call => call[0]).filter(method => method !== 'thread/backgroundTerminals/list')).toEqual([
       'initialize',
       'thread/fork',
       'thread/resume',

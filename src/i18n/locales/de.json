@@ -71,6 +71,19 @@
       "diagramAlt": "Mermaid-Diagramm",
       "showSource": "Diagrammquelltext anzeigen"
     },
+    "backgroundTasks": {
+      "title": "Hintergrundaufgaben",
+      "running": "{count} aktiv",
+      "agents": "Agenten ({count})",
+      "clearFinished": "Abgeschlossene entfernen",
+      "collapse": "Einklappen",
+      "open": "{description} öffnen",
+      "backToList": "Zurück zu den Aufgaben",
+      "backTo": "Zurück zu {description}",
+      "stop": "{description} stoppen",
+      "stopping": "{description} wird gestoppt",
+      "stopFailed": "{description} konnte nicht gestoppt werden."
+    },
     "sideChat": {
       "title": "Nebenchat",
       "collapse": "Einklappen",
@@ -277,16 +290,13 @@
       "agentCountPlural": "{count} Agents"
     },
     "subagentUI": {
-      "prompt": "Prompt",
-      "result": "Ergebnis",
-      "taskLabel": "Subagent-Aufgabe: {description} - {status}",
-      "backgroundTaskLabel": "Hintergrundaufgabe: {description} - {status}",
-      "statusLabel": "Status: {status}",
-      "initializing": "Wird initialisiert",
+      "taskCompleted": "Hintergrundaufgabe abgeschlossen.",
+      "taskStopped": "Hintergrundaufgabe gestoppt.",
+      "taskFailed": "Hintergrundaufgabe fehlgeschlagen.",
       "error": "Fehler",
+      "cancelled": "Abgebrochen",
       "orphaned": "Unvollständig",
       "completed": "Abgeschlossen",
-      "runningInBackground": "Läuft im Hintergrund",
       "running": "Läuft",
       "orphanedResult": "Die Unterhaltung endete vor Abschluss der Aufgabe",
       "lastTool": "Letztes Werkzeug: {name}",
@@ -294,8 +304,7 @@
       "toolUses": "{count} Werkzeugaufrufe",
       "tokens": "{value} Tokens",
       "compactTokens": "{value}k Tokens",
-      "previousRuns": "Vorherige Durchläufe ({count})",
-      "runLabel": "Durchlauf {number} · {status}"
+      "openInPanel": "{description} im Aufgabenbereich öffnen"
     },
     "citations": {
       "memoryUsed": "Gedächtnis verwendet",
@@ -561,7 +570,8 @@
       "retrying": "Pi wiederholt die Runde (Versuch {attempt} von {maxAttempts}).",
       "retryingUnknownAttempt": "Pi wiederholt die Runde.",
       "retryFinished": "Pi-Wiederholung abgeschlossen.",
-      "compacting": "Pi komprimiert den Gesprächskontext."
+      "compacting": "Pi komprimiert den Gesprächskontext.",
+      "peepsEnded": "Pi wurde beendet, bevor dieser Subagent fertig war."
     },
     "sessionMessage": {
       "undelivered": "Nachrichten von {senders} konnten nicht zugestellt werden.",

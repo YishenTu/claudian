@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
-import { PendingInteractionLedger, type ProviderApprovalChoice, resolveApprovalChoice } from '@/core/execution';
+import { PendingInteractionLedger, type ProviderApprovalChoice, type ProviderBackgroundTask, resolveApprovalChoice } from '@/core/execution';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import type { SessionToolInvocation } from '@/core/session-tools/invokeSessionTool';
 import { isSessionTool } from '@/core/tools/toolNames';
@@ -24,6 +24,7 @@ import { AUX_AGENT_IDS, OPENCODE_BUILD_AGENT_ID } from '../runtime/OpencodeExecu
 import { resolveOpencodeTarget } from '../runtime/OpencodeExecutionTarget';
 import { opencodeTaskResultInterpreter } from '../runtime/OpencodeTaskResultInterpreter';
 import { classifyOpencodeLaunch, OpencodeChildLedger } from '../subagents/OpencodeChildLedger';
+import { OpencodeBackgroundJobs } from './OpencodeBackgroundJobs';
 import {
   type OpencodeKernelConnectOptions,
   type OpencodeNativeOutput,
@@ -54,7 +55,8 @@ interface NativeModelSelection { providerID: string; id: string; variant?: strin
  * Its spawns' lifecycle belongs to the child's ledger; the runtime retires when the child's run ends
  * with no background spawn waiting, or when a terminal report settles the last one.
  */
-interface NativeChild { sessionTools?: SessionToolInvocation; autoApprove: boolean; toolController: AbortController; outputSessionId: string; toolCallId: string; turnId: string; interactionTurnId: string; progress: { startedAt: number; toolUses: number; totalTokens: number; lastToolName?: string } }
+/** `cardId`: the root session's card that shows the child, its own spawn card or its outermost ancestor's. */
+interface NativeChild { sessionTools?: SessionToolInvocation; autoApprove: boolean; toolController: AbortController; outputSessionId: string; toolCallId: string; cardId: string; turnId: string; interactionTurnId: string; progress: { startedAt: number; toolUses: number; totalTokens: number; lastToolName?: string } }
 interface NativeTool { name: string; input: Record<string, unknown>; sessionId: string; output: string | null; shell?: OpencodeShellOutput }
 
 interface NativeLaunch { target: ExecutionTarget; cliPath: string; environment: NodeJS.ProcessEnv }
@@ -101,6 +103,12 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
 
   private agents: Record<string, string> = {};
   private connecting: Promise<void> | null = null;
+  private readonly backgroundJobs = new OpencodeBackgroundJobs({
+    client: () => this.client,
+    rootSessionId: () => this.sessionId,
+    spawnCardId: childSessionId => this.children.get(childSessionId)?.cardId,
+    changed: () => this.options.onBackgroundTasksChanged?.(),
+  });
   constructor(private readonly options: OpencodeSessionKernelOptions, private readonly serverService: OpencodeServerService, private readonly persistence: OpencodeSessionPersistence) {
     this.interactions = new PendingInteractionLedger(options.config.interactionPort);
   }
@@ -112,6 +120,10 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   private get launch(): NativeLaunch | null {
     return this.connection.phase === 'acquiring' || this.connection.phase === 'connected' ? this.connection.launch : null;
   }
+
+  get backgroundTasks(): readonly ProviderBackgroundTask[] { return this.backgroundJobs.tasks; }
+
+  stopBackgroundTask(taskId: string): Promise<void> { return this.backgroundJobs.stop(taskId); }
 
   get hasNativeWork(): boolean {
     return !this.disposed && (!!this.pending || this.children.size > 0 || this.interactions.size > 0
@@ -193,6 +205,8 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       throw error;
     }
     this.sessionId = sessionId;
+    // Jobs an earlier run left running are listed now; later changes are announced.
+    this.backgroundJobs.schedule();
     await this.requireClient().refreshGlobalForms();
     return { sessionId, databasePath: this.databasePath, models: this.models };
   }
@@ -362,6 +376,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
     // Interrupts leave undelivered inputs queued in the persistent native inbox.
     const recalls = client?.isReusable() ? this.recallInboxInputs() : undefined;
     this.connection = { phase: 'disposed', client };
+    this.backgroundJobs.reset();
     this.workChanged();
     this.stopTools();
     this.previewStops.clear();
@@ -380,6 +395,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   private handleEvent(event: OpencodeHTTPEvent): void {
     if (this.disposed) return;
     const data = event.data;
+    this.backgroundJobs.observe(event.type);
     const form = isRecord(data.form) ? data.form : undefined;
     const nativeSessionId = String(form?.sessionID ?? data.sessionID);
     const child = this.children.get(nativeSessionId);
@@ -512,7 +528,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
             const owner = child ?? this.pending;
             const toolController = new AbortController();
             const sessionTools = owner?.sessionTools ? { ...owner.sessionTools, signal: AbortSignal.any([owner.sessionTools.signal, toolController.signal]) } : undefined;
-            this.children.set(metadata.sessionID, { sessionTools, autoApprove: this.autoApproveFor(child), toolController, outputSessionId: child?.outputSessionId ?? metadata.sessionID, toolCallId: identity.toolCallId, turnId, interactionTurnId: child?.interactionTurnId ?? turnId, progress: { startedAt: Date.now(), toolUses: 0, totalTokens: 0 } });
+            this.children.set(metadata.sessionID, { sessionTools, autoApprove: this.autoApproveFor(child), toolController, outputSessionId: child?.outputSessionId ?? metadata.sessionID, toolCallId: identity.toolCallId, cardId: child?.cardId ?? identity.toolCallId, turnId, interactionTurnId: child?.interactionTurnId ?? turnId, progress: { startedAt: Date.now(), toolUses: 0, totalTokens: 0 } });
           }
           this.spawnChildren.set(key, metadata.sessionID);
           this.childLedger(metadata.sessionID).spawn(key, identity.toolCallId, opencodeTaskResultInterpreter.describeTask(tool.input).prompt);

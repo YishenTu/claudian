@@ -192,7 +192,7 @@ it.each([
         sessionReferences: [{ id: 'ref', title: 'Review', providerId: 'grok', updatedAt: 'updated' }],
       },
     }).events);
-    expect(native.promptRequests).toEqual([{ sessionId: 'session-existing', prompt: [{ type: 'text', text: command }] }]);
+    expect(native.promptRequests).toEqual([{ _meta: { promptId: expect.any(String) }, sessionId: 'session-existing', prompt: [{ type: 'text', text: command }] }]);
     expect(events.at(-1)?.type).toBe('turn_completed');
   } finally { await session.dispose(); }
 });

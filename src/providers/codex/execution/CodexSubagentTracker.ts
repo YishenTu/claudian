@@ -38,6 +38,12 @@ export class CodexSubagentTracker {
 
   clear(): void { this.agents.clear(); }
 
+  /** The spawn card and label of a child thread's agent, once its activity has been seen. */
+  describe(threadId: string): { cardId: string; description: string; since?: number } | undefined {
+    const info = this.agents.get(threadId)?.info;
+    return info ? { cardId: info.id, description: info.description, ...(info.startedAt ? { since: info.startedAt } : {}) } : undefined;
+  }
+
   seed(thread: Thread): void {
     for (const turn of thread.turns) {
       for (const item of turn.items) {
@@ -235,7 +241,8 @@ export function getCodexChildTurnOutcome(turn: Turn): Pick<SubagentInfo, 'status
     : undefined;
   const result = finalText || (unphased?.type === 'agentMessage' ? unphased.text : undefined);
   return {
-    status: turn.status === 'inProgress' ? 'running' : turn.status === 'completed' ? 'completed' : 'error',
+    // Codex reports a child turn any stop ended as interrupted: the agent's own Stop or the main Stop.
+    status: turn.status === 'inProgress' ? 'running' : turn.status === 'completed' ? 'completed' : turn.status === 'interrupted' ? 'cancelled' : 'error',
     result: result || turn.error?.message || undefined,
   };
 }

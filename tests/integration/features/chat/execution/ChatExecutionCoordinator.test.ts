@@ -316,6 +316,27 @@ describe('ChatExecutionCoordinator', () => {
       await harness.registry.dispose();
     });
 
+    it('restarts the idle period when the session reports its background tasks changed', async () => {
+      const harness = createHarness({ idleReleaseMs: IDLE_MS });
+      await harness.coordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'codex' });
+      await harness.coordinator.prepare();
+      const session = harness.backends.get('codex')!.sessions[0];
+      const working = vi.fn(() => true);
+      Object.assign(session, { blocksIdleRelease: working });
+      await vi.advanceTimersByTimeAsync(IDLE_MS);
+
+      // The last task ends just before the deadline; the provider's own follow-up may still be on its way.
+      await vi.advanceTimersByTimeAsync(IDLE_MS - 1_000);
+      working.mockReturnValue(false);
+      session.emit({ type: 'background_tasks_changed', scope: { kind: 'session', sessionInstanceId: session.sessionInstanceId, sequence: 1 } });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(session.disposeCalls).toBe(0);
+      await vi.advanceTimersByTimeAsync(IDLE_MS);
+      expect(session.disposeCalls).toBe(1);
+      await harness.coordinator.dispose();
+      await harness.registry.dispose();
+    });
+
     it('keeps a session alive while its owner is busy and reports the eventual release', async () => {
       let ownerIdle = false;
       const onIdleRelease = vi.fn();
@@ -369,6 +390,36 @@ describe('ChatExecutionCoordinator', () => {
     expect(harness.coordinator.getCommandSnapshot('one', 'codex')).toBeUndefined();
     await harness.coordinator.bindConversation({ conversationId: 'two', providerId: 'claude' });
     expect(harness.coordinator.getCommandSnapshot('two', 'claude')).toBeUndefined();
+    await harness.coordinator.dispose();
+  });
+
+  it('exposes background tasks only through the current binding and announces binding changes that alter them', async () => {
+    const changed = vi.fn();
+    const harness = createHarness({ onBackgroundTasksChanged: changed });
+    await harness.coordinator.bindConversation({ conversationId: 'one', providerId: 'claude' });
+    await harness.coordinator.prepare();
+    const session = harness.backends.get('claude')!.sessions[0];
+    // Binding a session that runs nothing changes nothing presented.
+    expect(changed).not.toHaveBeenCalled();
+    const task = { id: 'shell', kind: 'shell' as const, description: 'npm run dev', since: testDate().getTime() };
+    session.backgroundTasks = [task];
+    expect(harness.coordinator.getBackgroundTasks()).toEqual([task]);
+    await harness.coordinator.stopBackgroundTask('shell');
+    expect(session.stoppedTasks).toEqual(['shell']);
+
+    // A new chat in the same tab releases the session while its task still runs.
+    await harness.coordinator.bindConversation(null);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(harness.coordinator.getBackgroundTasks()).toEqual([]);
+    await expect(harness.coordinator.stopBackgroundTask('shell')).rejects.toThrow();
+    expect(session.stoppedTasks).toEqual(['shell']);
+
+    // Binding a session whose process already runs tasks shows them without waiting for a change.
+    harness.backends.get('claude')!.runningTasks = [task];
+    await harness.coordinator.bindConversation({ conversationId: 'two', providerId: 'claude' });
+    await harness.coordinator.prepare();
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(harness.coordinator.getBackgroundTasks()).toEqual([task]);
     await harness.coordinator.dispose();
   });
 

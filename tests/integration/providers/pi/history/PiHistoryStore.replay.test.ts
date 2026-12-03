@@ -327,6 +327,8 @@ describe('PiHistoryStore', () => {
       { type: 'custom_message', id: 'c2', parentId: 'a4', customType: 'peeps-result', display: true,
         content: '[Peeps automated result — run-1 — answer]\nNotes read',
         details: { owner: 'parent', results: [{ runId: 'run-1', seq: 1, status: 'answer' }] } },
+      // Peeps 0.9 marks an interrupt only in the run's activity; no report follows.
+      { type: 'custom', id: 'm2', parentId: 'c2', customType: 'peeps/run', data: { run: { id: 'run-1', status: 'idle', activity: 'Idle · interrupted' } } },
     ].map(entry => JSON.stringify(entry)).join('\n');
 
     const subagents = Object.fromEntries(parsePiSessionContent(content)
@@ -342,7 +344,7 @@ describe('PiHistoryStore', () => {
       t1: { agentId: 'run-1', description: 'reader', prompt: 'Read notes', result: 'Notes read', status: 'completed' },
       t2: { agentId: 'run-2', description: 'counter', prompt: 'Count files', result: 'Child exited', status: 'error' },
       t3: undefined,
-      t4: { agentId: 'run-1', description: 'reader', prompt: 'Summarize them', result: undefined, status: 'running' },
+      t4: { agentId: 'run-1', description: 'reader', prompt: 'Summarize them', result: 'Interrupted', status: 'cancelled' },
     });
   });
 

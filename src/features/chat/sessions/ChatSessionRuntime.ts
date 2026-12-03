@@ -1,3 +1,4 @@
+import type { ProviderBackgroundTask } from '@/core/execution';
 import type { ProviderId } from '@/core/providers/types';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { SessionMailbox } from '@/features/chat/sessions/SessionMailbox';
@@ -238,6 +239,16 @@ export class ChatSessionRuntime {
       if (cancelled) this.coordinator.cancel();
     }
     return cancelled;
+  }
+
+  /** Live background tasks the bound provider session reports; changes publish `'tasks'`. */
+  get providerBackgroundTasks(): readonly ProviderBackgroundTask[] {
+    return this.coordinator.getBackgroundTasks();
+  }
+
+  /** Stops one provider task; it leaves the list when the provider reports it ended. */
+  stopBackgroundTask(taskId: string): Promise<void> {
+    return this.coordinator.stopBackgroundTask(taskId);
   }
 
   /** User Stop for published main background work; a settling foreground turn keeps its response. */

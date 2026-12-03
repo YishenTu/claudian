@@ -142,6 +142,8 @@ export interface ChatStateCallbacks {
   onRewindingStateChanged?: (isRewinding: boolean) => void;
   onConversationChanged?: (id: string | null) => void;
   onUsageChanged?: (usage: UsageInfo | null) => void;
+  /** The transcript was replaced, cleared or truncated, rather than appended to. */
+  onMessagesReplaced?: () => void;
   onAttentionChanged?: (attention: TabAttention) => void;
 }
 

@@ -19,6 +19,7 @@ import {
   type ConversationBranchState,
   type ProviderBackgroundEventScope,
   type ProviderBackgroundOutputEvent,
+  type ProviderBackgroundTask,
   type ProviderBackgroundTurnCompletionReason,
   type ProviderExecutionErrorCategory,
   type ProviderExecutionRequest,
@@ -168,6 +169,13 @@ interface ActiveRun {
   answerTimestamp?: unknown;
   /** The turn ended at its answer while the native run continued in the background. */
   endedAtAnswer: boolean;
+  /** This run launched the current process, which therefore holds no earlier work. */
+  launchedKernel: boolean;
+  /**
+   * Pi queued the prompt behind other work and has not delivered it yet. Independent of `runStarted`:
+   * a run of that other work, with no background turn open, reaches this request while the prompt waits.
+   */
+  promptQueued: boolean;
   nativeCheckpointId?: string;
   terminalSignal: Deferred<void>;
 }
@@ -194,6 +202,7 @@ type TurnTarget = ActiveRun | BackgroundTurn;
 type PiSettlementSignal = 'agent_settled' | 'agent_end';
 
 const BACKGROUND_ABORT_GRACE_MS = 10_000;
+const BACKGROUND_TASK_STOP_TIMEOUT_MS = 10_000;
 
 interface Deferred<T> {
   readonly promise: Promise<T>;
@@ -225,6 +234,8 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   readonly #settlingBackgroundTurns = new Set<BackgroundTurn>();
   /** Peeps child answers arrive as later custom messages, outside the turn that started the work. */
   readonly #peeps = new PiPeepsSubagents();
+  /** The Peeps background-task list as last published. */
+  #tasks: { readonly list: readonly ProviderBackgroundTask[]; readonly key: string } = { list: [], key: '[]' };
   /** Pi before 1.0 answers prompts without a disposition and never sends agent_settled. */
   #kernelSettlement: PiSettlementSignal | null = null;
   #kernelModel: string | null = null;
@@ -248,6 +259,9 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   private resumeSeedNeedsValidation: boolean;
   private readonly runFlights = new Set<Promise<void>>();
   private shutdownPromise: Promise<void> | null = null;
+  /** A stopped run's native abort, until Pi settles it or the process is fenced. Separate from
+   * `shutdownPromise`: an abort in place keeps the process. */
+  private stopPromise: Promise<void> | null = null;
 
   constructor(
     private readonly host: ProviderRuntimeHost,
@@ -316,7 +330,8 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   }
 
   async getConversationBranches(messages: readonly ChatMessage[] = []): Promise<ConversationBranchState> {
-    // Cancellation closes its event stream before the native writer has exited.
+    // Cancellation closes its event stream before Pi has settled the stopped turn.
+    await this.stopPromise;
     await this.shutdownPromise;
     const state = getPiState(this.state.providerState);
     if (!state.sessionFile) return { branches: {}, userMessageIds: {} };
@@ -515,34 +530,54 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     this.#emitRequestedState(active);
     active.abortController.abort();
     active.terminalSignal.reject(new Error('Pi turn cancelled'));
-    this.kernel?.send({ type: 'abort' });
+    // Pi holds the prompt once it answered it or started its run; before that, its fate is unknown. A
+    // prompt Pi queued behind other work survives an abort and would join the next prompt.
+    const inPlace = (active.admission.kind === 'accepted' || active.runStarted) && !active.promptQueued;
+    const dispatched = active.phase !== 'preflight';
     this.state.setStatus('idle');
     this.#emitRequestedState(active);
     this.#finishRequested(active, {
       reason: 'Cancelled',
       type: 'cancelled',
     });
-    this.#shutdownAfterStop(active.phase !== 'preflight');
+    if (dispatched) this.#stopNativeRun(inPlace);
+    // A process this run started is still unproven and holds no other work; nothing else needs stopping.
+    else if (active.launchedKernel) void this.#shutdownKernel().catch(() => undefined);
   }
 
   /**
-   * Pi keeps a stopped turn's prompt and partial reply. Once its writer exits, resume and reload follow
-   * them as on completion; later starts and branch reads wait on this shutdown. A tree cursor already
-   * follows native appends on reload, and an undispatched prompt appended nothing.
+   * Stop ends only the turn. Pi aborts it in place, keeping the process and its extension work, such as
+   * running Peeps subagents, and answers `abort` once idle, with the stopped prompt and partial reply
+   * saved. Resume and reload then follow them as on completion; later starts, branch reads and disposal
+   * wait on this. When the abort cannot stay in place, a Pi before 1.0 (no settlement to prove it) or an
+   * abort Pi does not settle in time, the process is fenced instead. A tree cursor already follows native
+   * appends on reload.
    */
-  #shutdownAfterStop(dispatched: boolean): void {
-    const shutdown = this.#shutdownKernel();
-    if (!dispatched || getPiState(this.state.providerState).treeCursor) {
-      void shutdown.catch(() => undefined);
-      return;
-    }
-    const followed: Promise<void> = shutdown
-      .catch(() => undefined)
-      .then(() => this.#followStoppedTurn())
+  #stopNativeRun(canStayInPlace: boolean): void {
+    const kernel = this.kernel;
+    if (!kernel) return;
+    const generation = this.kernelGeneration;
+    const inPlace = canStayInPlace && this.#kernelSettlement === 'agent_settled';
+    const stopped: Promise<void> = (inPlace ? this.#abortNative(kernel, generation) : this.#fenceAfterAbort(kernel))
+      .then(() => getPiState(this.state.providerState).treeCursor ? undefined : this.#followStoppedTurn())
       .finally(() => {
-        if (this.shutdownPromise === followed) this.shutdownPromise = null;
+        if (this.stopPromise === stopped) this.stopPromise = null;
       });
-    this.shutdownPromise = followed;
+    this.stopPromise = stopped;
+  }
+
+  /** Aborts Pi's current work in place; a Pi that does not settle it in time is shut down. */
+  async #abortNative(kernel: PiExecutionKernel, generation: number): Promise<void> {
+    try {
+      await kernel.request('abort', {}, BACKGROUND_ABORT_GRACE_MS);
+    } catch {
+      if (this.#isCurrentKernel(kernel, generation)) await this.#shutdownKernel().catch(() => undefined);
+    }
+  }
+
+  async #fenceAfterAbort(kernel: PiExecutionKernel): Promise<void> {
+    kernel.send({ type: 'abort' });
+    await this.#shutdownKernel().catch(() => undefined);
   }
 
   async #followStoppedTurn(): Promise<void> {
@@ -592,6 +627,27 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     return this.state.getSnapshot();
   }
 
+  /** Idle release ends Pi's process, and with it any Peeps child still working. */
+  blocksIdleRelease(): boolean {
+    return this.#peeps.hasWorkingRun;
+  }
+
+  getBackgroundTasks(): readonly ProviderBackgroundTask[] {
+    return this.#tasks.list;
+  }
+
+  /** Peeps's own command; it interrupts the child's current work and leaves the child open. */
+  async stopBackgroundTask(taskId: string): Promise<void> {
+    const kernel = this.kernel;
+    if (this.disposed || !kernel || !this.#tasks.list.some(task => task.id === taskId)) return;
+    if (!this.#peeps.canInterrupt(taskId)) throw new Error('Peeps run is still starting');
+    const response = await kernel.request<{ disposition?: string } | undefined>('prompt', {
+      message: `/peeps interrupt ${taskId}`,
+    }, BACKGROUND_TASK_STOP_TIMEOUT_MS);
+    // The run's interrupted entry settles its cards.
+    if (response?.disposition !== 'handled') throw new Error(`Peeps did not handle the interrupt (${response?.disposition ?? 'no disposition'})`);
+  }
+
   getStatus(): ProviderSessionStatus {
     return this.state.status;
   }
@@ -609,6 +665,8 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       let lifecycleError = this.lifecycleError;
       const runResults = await Promise.allSettled([...this.runFlights]);
       lifecycleError ??= getFirstRejectedError(runResults);
+      // A stopped turn is saved and announced before the session ends.
+      await this.stopPromise;
       try {
         await this.#shutdownKernel();
       } catch (error) {
@@ -645,6 +703,8 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       runStarted: false,
       answered: false,
       endedAtAnswer: false,
+      launchedKernel: false,
+      promptQueued: false,
       terminalSignal: createDeferred<void>(),
     };
     return active;
@@ -706,6 +766,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         this.#ensureAccepted(active);
         // Extension commands and input handlers can consume input without starting a run.
         promptHandled = response?.disposition === 'handled';
+        active.promptQueued = response?.disposition === 'queued';
         if (typeof response?.disposition !== 'string') {
           this.#kernelSettlement = 'agent_end';
           if (hasRunEnded(active)) this.#settleRun(active);
@@ -894,6 +955,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     launchSpec: PiLaunchSpec,
     active: ActiveRun,
   ): Promise<void> {
+    await this.stopPromise;
     await this.shutdownPromise;
     if (!this.isActive(active) || active.abortController.signal.aborted) {
       return;
@@ -941,6 +1003,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         : null,
     );
     this.kernel = kernel;
+    active.launchedKernel = true;
     this.#kernelSettlement = null;
     this.#kernelModel = null;
     this.kernelResumeValidationTarget = launchSpec.sessionTarget;
@@ -1053,6 +1116,15 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     for (const subagent of this.#peeps.rpcEvent(event)) {
       this.#emitSession({ type: 'subagent_updated', subagent });
     }
+    this.#publishTasks();
+  }
+
+  #publishTasks(): void {
+    const list = this.#peeps.backgroundTasks();
+    const key = JSON.stringify(list.map(({ since: _since, ...task }) => task));
+    if (key === this.#tasks.key) return;
+    this.#tasks = { list, key };
+    this.#emitSession({ type: 'background_tasks_changed' });
   }
 
   #trackAnswer(target: TurnTarget, event: PiRPCRecord): void {
@@ -1103,6 +1175,10 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         getString(event.error) ?? 'Pi runtime error.',
       ));
       return;
+    }
+    // With no background turn open, Pi delivers the queued prompt here, at its user boundary.
+    if (active.promptQueued && event.type === 'message_start' && getRecord(event.message).role === 'user') {
+      active.promptQueued = false;
     }
 
     for (const chunk of settlePiUnrunStreamedTools(event, this.normalizationState)) {
@@ -1171,6 +1247,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       // Pi delivers queued input at a message boundary; the requested turn owns what follows.
       this.#settleBackgroundTurn(background);
       active.runStarted = true;
+      active.promptQueued = false;
       this.#ensureAccepted(active);
       return;
     }
@@ -1461,6 +1538,14 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     });
   }
 
+  /** Pi's children end with its process. */
+  #abandonPeeps(): void {
+    for (const subagent of this.#peeps.abandonRunning(t('chat.pi.peepsEnded'))) {
+      this.#emitSession({ type: 'subagent_updated', subagent });
+    }
+    this.#publishTasks();
+  }
+
   #hasBackgroundWork(): boolean {
     return this.#backgroundTurn !== null || this.#settlingBackgroundTurns.size > 0;
   }
@@ -1472,6 +1557,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   ): void {
     if (!this.#isCurrentKernel(kernel, generation) || this.disposed) return;
     this.#abandonBackgroundTurn();
+    this.#abandonPeeps();
     const nativeSessionMissing = getPiMissingSessionTarget(
       kernel.launchSpec,
       kernel.getStderrSnapshot(),
@@ -1852,6 +1938,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
 
   #shutdownKernel(): Promise<void> {
     this.#abandonBackgroundTurn();
+    this.#abandonPeeps();
     if (this.shutdownPromise) return this.shutdownPromise;
     const kernel = this.kernel;
     this.kernel = null;

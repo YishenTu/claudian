@@ -3,7 +3,7 @@ import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
 import { createHarness, releaseSideChatHarnesses, startSideChat } from '@test/helpers/features/chat/SideChatDOMHarness';
-import { screen, waitFor } from '@testing-library/dom';
+import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
 import { MarkdownRenderer } from 'obsidian';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -18,6 +18,14 @@ beforeEach(() => {
   });
 });
 afterEach(async () => { await releaseSideChatHarnesses(); vi.restoreAllMocks(); });
+
+/** The side chat's one card for an agent call; status and result follow the agent's record. */
+function agentCard(toolCallId: string): HTMLElement {
+  const cards = document.querySelectorAll<HTMLElement>(`.claudian-tool-call[data-tool-id="${toolCallId}"]`);
+  expect(cards).toHaveLength(1);
+  expect(cards[0].classList.contains('claudian-agent-tool-call')).toBe(true);
+  return cards[0];
+}
 
 async function finishedSide() {
   const harness = await createHarness();
@@ -142,13 +150,15 @@ it('settles an async subagent from a session notification after the requested tu
   });
   native.complete();
   await started;
-  expect(screen.getByRole('button', { name: /Background research.*Running/i })).toBeDefined();
+  expect(within(agentCard('task-1')).getByLabelText('Status: running')).toBeDefined();
   native.emitSessionEvent({
     type: 'async_subagent_completed', originatingTurnId: 'task-1', subagentId: 'agent-1',
     providerSessionId: 'side-session', status: 'completed', result: 'Background finding',
   });
-  await waitFor(() => expect(screen.getByRole('button', { name: /Background research.*Completed/i })).toBeDefined());
-  expect(screen.getByText('Background finding')).toBeDefined();
+  await waitFor(() => expect(within(agentCard('task-1')).getByLabelText('Status: completed')).toBeDefined());
+  const card = agentCard('task-1');
+  fireEvent.click(within(card).getByRole('button', { name: /^Agent: Background research/ }));
+  expect(within(card).getByText('Background finding')).toBeDefined();
 });
 
 it('settles only the spawn a notification names when several spawns share one subagent', async () => {
@@ -172,11 +182,11 @@ it('settles only the spawn a notification names when several spawns share one su
     type: 'async_subagent_completed', originatingTurnId: 'task-1', subagentId: 'agent-1', toolCallId: 'task-2',
     providerSessionId: 'side-session', status: 'completed', result: 'Follow-up finding',
   });
-  await waitFor(() => expect(screen.getByRole('button', { name: /Follow-up research.*Completed/i })).toBeDefined());
-  expect(screen.getByRole('button', { name: /Background research.*Running/i })).toBeDefined();
+  await waitFor(() => expect(within(agentCard('task-2')).getByLabelText('Status: completed')).toBeDefined());
+  expect(within(agentCard('task-1')).getByLabelText('Status: running')).toBeDefined();
 });
 
-it('shows live progress on a foreground subagent card until its result arrives', async () => {
+it('completes a foreground subagent card from its result', async () => {
   const harness = await createHarness({ subagentAdapter, taskResultInterpreter });
   const { started } = await startSideChat(harness);
   const native = harness.backend.latest;
@@ -185,57 +195,16 @@ it('shows live progress on a foreground subagent card until its result arrives',
     type: 'tool_started', toolCallId: 'task-1', toolScope: { kind: 'main' }, name: 'Agent',
     input: { description: 'Audit auth', prompt: 'Review auth', run_in_background: false },
   });
-  await waitFor(() => expect(screen.getByRole('button', { name: /Subagent task: Audit auth/ })).toBeDefined());
-  native.emitSessionEvent({ type: 'subagent_progress', progress: { toolCallId: 'task-1', lastToolName: 'Grep', toolUses: 1 } });
-  await waitFor(() => expect(screen.getByText('Last tool: Grep')).toBeDefined());
-  expect(screen.getByText('1 tool use')).toBeDefined();
-  native.emitSessionEvent({
-    type: 'subagent_progress',
-    progress: { toolCallId: 'task-1', summary: 'Reading the auth module', toolUses: 3, totalTokens: 12_300, durationMs: 64_000 },
-  });
-  await waitFor(() => expect(screen.getByText('Reading the auth module')).toBeDefined());
-  expect(screen.queryByText('Last tool: Grep')).toBeNull();
-  expect(screen.getByText('3 tool uses · 12.3k tokens · 1m 4s')).toBeDefined();
-  const card = screen.getByRole('button', { name: /Subagent task: Audit auth/ }).closest('.claudian-subagent-list')!;
-  expect(await axe(card)).toHaveNoViolations();
-  native.emitSessionEvent({ type: 'subagent_progress', progress: { toolCallId: 'task-1', lastToolName: 'Read', toolUses: 4 } });
-  await waitFor(() => expect(screen.getByText('4 tool uses · 12.3k tokens · 1m 4s')).toBeDefined());
-  expect(screen.getByText('Reading the auth module')).toBeDefined();
+  await waitFor(() => expect(within(agentCard('task-1')).getByLabelText('Status: running')).toBeDefined());
+  expect(await axe(agentCard('task-1'))).toHaveNoViolations();
 
   native.emitOutput({ type: 'tool_completed', toolCallId: 'task-1', toolScope: { kind: 'main' }, content: 'Auth looks fine' });
   native.complete();
   await started;
-  expect(screen.queryByText('Reading the auth module')).toBeNull();
-  native.emitSessionEvent({ type: 'subagent_progress', progress: { toolCallId: 'task-1', summary: 'Late summary' } });
-  await Promise.resolve();
-  expect(screen.queryByText('Late summary')).toBeNull();
-});
-
-it('shows live progress on a background subagent card after the requested turn', async () => {
-  const harness = await createHarness({ subagentAdapter, taskResultInterpreter });
-  const { started } = await startSideChat(harness);
-  const native = harness.backend.latest;
-  native.establishChild('side-session');
-  native.emitOutput({
-    type: 'tool_started', toolCallId: 'task-1', toolScope: { kind: 'main' }, name: 'Agent',
-    input: { description: 'Background research', prompt: 'Find details', run_in_background: true },
-  });
-  native.emitOutput({
-    type: 'tool_completed', toolCallId: 'task-1', toolScope: { kind: 'main' }, content: 'Launched',
-    providerPayload: { rawOutput: { isAsync: true, status: 'async_launched', agentId: 'agent-1' } },
-  });
-  native.complete();
-  await started;
-  native.emitSessionEvent({
-    type: 'subagent_progress', progress: { toolCallId: 'task-1', summary: 'Searching release notes' },
-  });
-  await waitFor(() => expect(screen.getByText('Searching release notes')).toBeDefined());
-  native.emitSessionEvent({
-    type: 'async_subagent_completed', originatingTurnId: 'task-1', subagentId: 'agent-1',
-    providerSessionId: 'side-session', status: 'completed', result: 'Background finding',
-  });
-  await waitFor(() => expect(screen.getByRole('button', { name: /Background research.*Completed/i })).toBeDefined());
-  expect(screen.queryByText('Searching release notes')).toBeNull();
+  const card = agentCard('task-1');
+  expect(within(card).getByLabelText('Status: completed')).toBeDefined();
+  fireEvent.click(within(card).getByRole('button', { name: /^Agent: Audit auth/ }));
+  expect(within(card).getByText('Auth looks fine')).toBeDefined();
 });
 
 it('leaves the working state and drops queued input when background execution fails', async () => {

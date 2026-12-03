@@ -46,6 +46,11 @@ function expandStoredTool(messagesEl: HTMLElement, id: string, name: RegExp): HT
   return card;
 }
 
+/** Every agent call renders as one ordinary tool card; the agent's own steps live in the task panel. */
+function agentCardIds(messagesEl: HTMLElement): (string | undefined)[] {
+  return Array.from(messagesEl.querySelectorAll<HTMLElement>('.claudian-agent-tool-call'), card => card.dataset.toolId);
+}
+
 function createMockComponent() {
   const component = new Component();
   components.push(component);
@@ -507,8 +512,10 @@ describe('MessageRenderer', () => {
     expect(within(edit).getByText('DONE')).toBeDefined();
     const read = expandStoredTool(messagesEl, 'read', /^Read: notes\/read.md/);
     expect(within(read).getByText('Stored note contents')).toBeDefined();
-    expect(within(messagesEl).getByRole('button', { name: /^Background task: Async subagent - Running in background/ })).toBeDefined();
-    expect(within(messagesEl).getByRole('button', { name: /^Subagent task: Sync subagent - Status: running/ })).toBeDefined();
+    expect(agentCardIds(messagesEl)).toEqual(['sub-1', 'sub-2']);
+    for (const [id, name] of [['sub-1', /^Agent: Async subagent/], ['sub-2', /^Agent: Sync subagent/]] as const) {
+      expect(within(storedToolCard(messagesEl, id, name)).getByLabelText('Status: running')).toBeDefined();
+    }
 });
 
   it('skips empty or whitespace-only text blocks', async () => {
@@ -658,7 +665,7 @@ describe('MessageRenderer', () => {
     storedToolCard(messagesEl, 'read-1', /^Read: a.md/);
 });
 
-  it('renders Task tool calls as subagents for backward compatibility', async () => {
+  it('renders a stored Task call without an agent record as one agent card', async () => {
     const messagesEl = document.body.createDiv();
     const { renderer } = createRenderer(messagesEl);
 
@@ -685,12 +692,14 @@ describe('MessageRenderer', () => {
     renderer.renderStoredMessage(msg);
 
     await Promise.all(contentRenders);
-    const card = messagesEl.querySelector<HTMLElement>('[data-subagent-id="task-1"]')!;
-    expect(within(card).getByRole('button', { name: /^Subagent task: Run tests - Status: completed/ })).toBeDefined();
+    expect(agentCardIds(messagesEl)).toEqual(['task-1']);
+    const card = expandStoredTool(messagesEl, 'task-1', /^Agent: Run tests/);
+    expect(within(card).getByLabelText('Status: completed')).toBeDefined();
     expect(within(card).getByText('All passed')).toBeDefined();
+    expect(within(card).getByRole('button', { name: 'Open Run tests in the task panel' })).toBeDefined();
 });
 
-  it('renders Task tool as async subagent when linked subagent mode is async', async () => {
+  it('shows a background Task card as its agent record\'s status, not its launch result', async () => {
     const messagesEl = document.body.createDiv();
     const { renderer } = createRenderer(messagesEl);
 
@@ -725,11 +734,13 @@ describe('MessageRenderer', () => {
     renderer.renderStoredMessage(msg);
 
     await Promise.all(contentRenders);
-    expect(messagesEl.textContent).toContain("Background task");
-    expect(within(messagesEl).getByRole('button', { name: /Background task: .*Running in background/ })).toBeDefined();
+    expect(agentCardIds(messagesEl)).toEqual(['task-async-1']);
+    const card = expandStoredTool(messagesEl, 'task-async-1', /^Agent: Background task/);
+    expect(within(card).getByLabelText('Status: running')).toBeDefined();
+    expect(within(card).queryByText('Task running')).toBeNull();
 });
 
-  it('uses subagent block mode hint when linked subagent mode is missing', async () => {
+  it('renders a stored subagent content block as its call\'s agent card', async () => {
     const messagesEl = document.body.createDiv();
     const { renderer } = createRenderer(messagesEl);
 
@@ -761,8 +772,9 @@ describe('MessageRenderer', () => {
     renderer.renderStoredMessage(msg);
 
     await Promise.all(contentRenders);
-    expect(messagesEl.textContent).toContain("Background task from block hint");
-    expect(within(messagesEl).getByRole('button', { name: /Background task: .*Running in background/ })).toBeDefined();
+    expect(agentCardIds(messagesEl)).toEqual(['task-hint-1']);
+    const card = storedToolCard(messagesEl, 'task-hint-1', /^Agent: Background task from block hint/);
+    expect(within(card).getByLabelText('Status: running')).toBeDefined();
 });
 
   // ============================================
@@ -986,7 +998,7 @@ describe('MessageRenderer', () => {
   // ============================================
 
   describe('Agent tool rendering - error and running status', () => {
-    it('renders Codex spawn_agent with the same prompt and result recovered on reload', async () => {
+    it('renders a stored Codex spawn_agent as one card with the result its wait recovered', async () => {
       const messagesEl = document.body.createDiv();
       const { renderer } = createRenderer(messagesEl, 'codex');
 
@@ -1023,12 +1035,15 @@ describe('MessageRenderer', () => {
       renderer.renderStoredMessage(msg);
 
     await Promise.all(contentRenders);
-    expect(within(messagesEl).getByRole('button', { name: /^Subagent task: Zeno \(gpt-5.4-mini\) - Status: completed/ })).toBeDefined();
-    expect(messagesEl.textContent).toContain("Inspect utils.ts and return the final patch summary.");
-    expect(messagesEl.textContent).toContain("Patched utils.ts and verified imports.");
+    expect(agentCardIds(messagesEl)).toEqual(['spawn-1']);
+    const card = expandStoredTool(messagesEl, 'spawn-1', /^Start agent: Inspect utils.ts/);
+    expect(within(card).getByLabelText('Status: completed')).toBeDefined();
+    expect(within(card).getByText('Prompt: Inspect utils.ts and return the final patch summary.')).toBeDefined();
+    expect(within(card).getByText('Patched utils.ts and verified imports.')).toBeDefined();
+    expect(within(card).getByRole('button', { name: 'Open Zeno (gpt-5.4-mini) in the task panel' })).toBeDefined();
 });
 
-    it('renders a stored Grok background task with the async subagent renderer', async () => {
+    it('renders a stored Grok background spawn_subagent as one card with its output result', async () => {
       const messagesEl = document.body.createDiv();
       const { renderer } = createRenderer(messagesEl, 'grok');
 
@@ -1071,9 +1086,11 @@ describe('MessageRenderer', () => {
       renderer.renderStoredMessage(msg);
 
     await Promise.all(contentRenders);
-    expect(messagesEl.textContent).toContain("Inspect tools");
-    expect(messagesEl.textContent).toContain("All mappings verified.");
-    expect(within(messagesEl).getByRole('button', { name: /Background task: .*Completed/ })).toBeDefined();
+    expect(agentCardIds(messagesEl)).toEqual(['spawn-1']);
+    const card = expandStoredTool(messagesEl, 'spawn-1', /^spawn_subagent/);
+    expect(within(card).getByLabelText('Status: completed')).toBeDefined();
+    expect(within(card).getByText('All mappings verified.')).toBeDefined();
+    expect(within(card).getByRole('button', { name: 'Open Inspect tools in the task panel' })).toBeDefined();
 });
 
     it('renders Grok output calls that target background commands', async () => {
@@ -1140,7 +1157,8 @@ describe('MessageRenderer', () => {
       renderer.renderStoredMessage(msg);
 
     await Promise.all(contentRenders);
-    expect(within(messagesEl).getByRole('button', { name: /^Background task: Inspect tools/ })).toBeDefined();
+    expect(agentCardIds(messagesEl)).toEqual(['spawn-1']);
+    storedToolCard(messagesEl, 'spawn-1', /^spawn_subagent/);
     const card = expandStoredTool(messagesEl, 'output-mixed', /get_command_or_subagent_output/);
     expect(within(card).getByText('Subagent and command finished.')).toBeDefined();
 });

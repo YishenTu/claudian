@@ -1,5 +1,6 @@
 import type { SlashCommand } from '../types';
 import type { ProviderId } from '../types/provider';
+import type { ProviderBackgroundTask } from './ProviderBackgroundTask';
 import type {
   ProviderExecutionEvent,
   ProviderSessionEvent,
@@ -53,6 +54,13 @@ export interface ProviderExecutionSession {
    * Reading never starts provider work. Implementations emit commands_changed when it changes or clears.
    */
   getCommandSnapshot?(): readonly SlashCommand[] | undefined;
+  /**
+   * Live native background tasks (agents, shells, monitors, workflows) of this session's process.
+   * Reading never starts provider work. Implementations emit background_tasks_changed when it changes or clears.
+   */
+  getBackgroundTasks?(): readonly ProviderBackgroundTask[];
+  /** Asks the provider to stop one live background task; the task leaves the live set when the provider reports it ended. */
+  stopBackgroundTask?(taskId: string): Promise<void>;
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void;
   dispose(): Promise<void>;
 }

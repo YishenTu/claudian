@@ -232,6 +232,8 @@ const childIdle = (owner, child, state, body) => {
   } } });
 };
 let reports = 0;
+/** @type {WireObject[]} */
+const jobs = env.STALE_JOB === '1' ? [{ id: 'sh_old', kind: 'shell', sessionID: 'ses_test', title: 'old server', command: 'old server', shellID: 'sh_old', status: 'running', time: { started: Date.now() - 3600000 } }] : [];
 /** @type {'source' | 'background-result'} */
 let reportEnvelope = 'source';
 /**
@@ -249,6 +251,22 @@ const handle = async (req, res, url, body, route) => {
     const release = promptEventReleases.get(body.id);
     if (!release) { res.writeHead(409).end(); return; }
     promptEventReleases.delete(body.id); release(); res.writeHead(204).end(); return;
+  }
+  // OpenCode's experimental job list. Rows outlive the server that ran them, still marked running.
+  if (route === '/api/experimental/job') {
+    // `descendants` widens a session to the child sessions its subagent jobs run.
+    const sessions = new Set(url.searchParams.has('sessionID') ? [url.searchParams.get('sessionID')] : jobs.map(job => job.sessionID));
+    if (url.searchParams.get('descendants') === 'true') for (const job of jobs) if (job.childSessionID && sessions.has(job.sessionID)) sessions.add(job.childSessionID);
+    const status = url.searchParams.get('status');
+    res.end(JSON.stringify({ data: jobs.filter(job => sessions.has(job.sessionID) && (!status || job.status === status)) })); return;
+  }
+  if (route.startsWith('/api/experimental/job/') && route.endsWith('/cancel')) {
+    const job = jobs.find(candidate => candidate.id === decodeURIComponent(route.split('/')[4]));
+    if (job?.status === 'running') {
+      job.status = 'cancelled'; job.time.completed = Date.now();
+      context.emit('experimental.job.updated', { info: job });
+    }
+    res.writeHead(204).end(); return;
   }
   if (route === '/api/agent') { res.end(JSON.stringify({ data: readAgents() })); return; }
   if (route === '/api/integration' || route === '/api/model') {
@@ -362,6 +380,44 @@ const handle = async (req, res, url, body, route) => {
       if (body.text === 'retry') {
         emit('session.retry.scheduled', { assistantMessageID, attempt: 2, at: Date.now() + 1000, error: { type: 'provider.rate-limit', message: 'Rate limited', status: 429, retryAfterMs: 1000 } });
         emit('session.text.ended', { assistantMessageID, ordinal: 0, text: 'Recovered' });
+        emit('session.execution.succeeded', {}); becomeIdle();
+        return;
+      }
+      if (body.text === 'background-job-grandchild') {
+        // A background child's own subagent finished its round while the shell it started keeps running.
+        backgroundSpawn('ses_test', 'tool_child', 'ses_child', { agent: 'worker', prompt: 'Watch the build' }, assistantMessageID);
+        backgroundSpawn('ses_child', 'tool_nested', 'ses_grand', { agent: 'worker', prompt: 'Tail the log' }, 'msg_child');
+        const now = Date.now();
+        for (const job of [
+          { id: 'ses_child', kind: 'subagent', sessionID: 'ses_test', title: 'Watch the build', description: 'Watch the build', agent: 'worker', childSessionID: 'ses_child', status: 'running', time: { started: now } },
+          { id: 'ses_grand', kind: 'subagent', sessionID: 'ses_child', title: 'Tail the log', description: 'Tail the log', agent: 'worker', childSessionID: 'ses_grand', status: 'completed', time: { started: now, completed: now + 2 } },
+          { id: 'sh_tail', kind: 'shell', sessionID: 'ses_grand', title: 'tail -f build.log', command: 'tail -f build.log', shellID: 'sh_tail', status: 'running', time: { started: now + 1 } },
+        ]) { jobs.push(job); context.emit('experimental.job.updated', { info: job }); }
+        emit('session.text.ended', { assistantMessageID, ordinal: 0, text: 'Launched' });
+        emit('session.execution.succeeded', {}); becomeIdle();
+        return;
+      }
+      if (body.text === 'background-job-child') {
+        // A running subagent whose child session left a shell running.
+        backgroundSpawn('ses_test', 'tool_child', 'ses_child', { agent: 'worker', prompt: 'Watch the build' }, assistantMessageID);
+        const now = Date.now();
+        for (const job of [
+          { id: 'ses_child', kind: 'subagent', sessionID: 'ses_test', title: 'Watch the build', description: 'Watch the build', agent: 'worker', childSessionID: 'ses_child', status: 'running', time: { started: now } },
+          { id: 'sh_watch', kind: 'shell', sessionID: 'ses_child', title: 'npm run watch', command: 'npm run watch', shellID: 'sh_watch', status: 'running', time: { started: now + 1 } },
+        ]) { jobs.push(job); context.emit('experimental.job.updated', { info: job }); }
+        emit('session.text.ended', { assistantMessageID, ordinal: 0, text: 'Launched' });
+        emit('session.execution.succeeded', {}); becomeIdle();
+        return;
+      }
+      if (body.text === 'background-job') {
+        // A shell that keeps running after the turn, as OpenCode lists it in its job table.
+        emit('session.tool.input.started', { assistantMessageID, id: 'tool_dev', name: 'shell' });
+        emit('session.tool.called', { assistantMessageID, id: 'tool_dev', input: { command: 'npm run dev', background: true } });
+        const job = { id: 'sh_dev', kind: 'shell', sessionID: 'ses_test', title: 'npm run dev', command: 'npm run dev', shellID: 'sh_dev', status: 'running', time: { started: Date.now() } };
+        jobs.push(job);
+        context.emit('experimental.job.updated', { info: job });
+        emit('session.tool.success', { assistantMessageID, id: 'tool_dev', content: [{ type: 'text', text: 'Command moved to the background (shell ID: sh_dev).' }], metadata: { status: 'running', shellID: 'sh_dev' } });
+        emit('session.text.ended', { assistantMessageID, ordinal: 0, text: 'Launched' });
         emit('session.execution.succeeded', {}); becomeIdle();
         return;
       }

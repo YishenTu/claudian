@@ -4,6 +4,7 @@ import {
   extractGrokSpawnResult,
   extractGrokWaitResult,
   grokSubagentLifecycleAdapter,
+  readGrokSubagentFinish,
 } from '@/providers/grok/normalization/grokSubagentNormalization';
 
 function toolCall(overrides: Partial<ToolCallInfo>): ToolCallInfo {
@@ -211,7 +212,7 @@ describe('grokSubagentNormalization', () => {
     )).toEqual(['spawn-2']);
   });
 
-  it('marks a killed background subagent as an error with the provider result', () => {
+  it('marks a killed background subagent as cancelled with the provider result', () => {
     const spawn = toolCall({
       id: 'spawn-1',
       name: 'task',
@@ -232,10 +233,17 @@ describe('grokSubagentNormalization', () => {
     });
 
     expect(buildGrokSubagentInfo(spawn, [spawn, kill])).toEqual(expect.objectContaining({
-      asyncStatus: 'error',
+      asyncStatus: 'cancelled',
       result: 'Task task-9 cancelled',
-      status: 'error',
+      status: 'cancelled',
     }));
+  });
+
+  it('reads a cancelled subagent_finished as cancelled and a failed one as an error', () => {
+    expect(readGrokSubagentFinish({ sessionUpdate: 'subagent_finished', subagent_id: 'sub-1', status: 'cancelled', error: 'Subagent was cancelled' }))
+      .toEqual({ status: 'cancelled', result: 'Subagent was cancelled', subagentId: 'sub-1' });
+    expect(readGrokSubagentFinish({ sessionUpdate: 'subagent_finished', subagent_id: 'sub-1', status: 'failed', error: 'Boom' }))
+      .toEqual({ status: 'error', result: 'Boom', subagentId: 'sub-1' });
   });
 
   it('does not complete a background task when output polling times out', () => {

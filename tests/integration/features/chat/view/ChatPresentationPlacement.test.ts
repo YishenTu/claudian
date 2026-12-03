@@ -10,16 +10,18 @@ function createPlacedTab(id: string) {
   const contentEl = document.body.createDiv();
   const messagesWrapperEl = contentEl.createDiv({ cls: 'messages' });
   const inputComposerEl = contentEl.createDiv({ cls: 'composer' });
-  const setSideChatChipHost = vi.fn();
-  const setSideChatFullHeightHost = vi.fn();
+  const setChipHost = vi.fn();
+  const setBackgroundTasksPanelHost = vi.fn();
+  const setFullHeightHost = vi.fn();
+  const setBackgroundTasksPresented = vi.fn();
   const dom = {
     contentEl,
     inputComposerEl,
     messagesWrapperEl,
     inputEl: inputComposerEl.createEl('textarea'),
   };
-  const tab = { id, dom, placement: createTabPlacementPort(dom, setSideChatChipHost, setSideChatFullHeightHost) };
-  return { dom, setSideChatChipHost, setSideChatFullHeightHost, tab: tab as unknown as ChatTab };
+  const tab = { id, dom, placement: createTabPlacementPort(dom, { setChipHost, setBackgroundTasksPanelHost, setBackgroundTasksPresented, setFullHeightHost }) };
+  return { dom, setChipHost, setBackgroundTasksPanelHost, setBackgroundTasksPresented, setFullHeightHost, tab: tab as unknown as ChatTab };
 }
 
 function createPlacement(tabs: ReturnType<typeof createPlacedTab>[]) {
@@ -36,6 +38,7 @@ function createPlacement(tabs: ReturnType<typeof createPlacedTab>[]) {
   return {
     chatPanelEl,
     chipHostEl: footerEl.querySelector<HTMLElement>('.claudian-side-chat-chip-slot')!,
+    panelHostEl: footerEl.querySelector<HTMLElement>('.claudian-background-tasks-panel-slot')!,
     footerEl,
     navHostEl: footerEl.querySelector<HTMLElement>('.claudian-view-input-nav-row')!,
     placement,
@@ -134,16 +137,20 @@ describe('ChatPresentationPlacement', () => {
     expect(entry.dom.inputComposerEl.parentElement).toBe(harness.slotEl);
   });
 
-  it('places the chip in the footer for compact views and inside the composer when wide', () => {
+  it('places the chip row and the panel above it in the footer for compact views and inside the composer when wide', () => {
     const entry = createPlacedTab('tab-1');
     const harness = createPlacement([entry, createPlacedTab('tab-2')]);
 
     harness.placement.updateChip();
-    expect(entry.setSideChatChipHost).toHaveBeenLastCalledWith(harness.chipHostEl);
+    expect(entry.setChipHost).toHaveBeenLastCalledWith(harness.chipHostEl);
+    expect(entry.setBackgroundTasksPanelHost).toHaveBeenLastCalledWith(harness.panelHostEl);
+    // The panel opens upward: its slot leads the footer, ahead of the chip row and navigation.
+    expect(harness.panelHostEl.parentElement?.firstElementChild).toBe(harness.panelHostEl);
 
     harness.setWide(true);
     harness.placement.updateChip();
-    expect(entry.setSideChatChipHost).toHaveBeenLastCalledWith(null);
+    expect(entry.setChipHost).toHaveBeenLastCalledWith(null);
+    expect(entry.setBackgroundTasksPanelHost).toHaveBeenLastCalledWith(null);
   });
 
   it('lends the composer, transcript, and chip to zen slots and restores them on release', () => {
@@ -156,8 +163,11 @@ describe('ChatPresentationPlacement', () => {
 
     expect(entry.dom.inputComposerEl.parentElement).toBe(slots.composerEl);
     expect(entry.dom.messagesWrapperEl.parentElement).toBe(slots.historyEl);
-    expect(entry.setSideChatChipHost).toHaveBeenLastCalledWith(slots.sideChatChipEl);
-    expect(entry.setSideChatFullHeightHost).toHaveBeenLastCalledWith(null);
+    expect(entry.setChipHost).toHaveBeenLastCalledWith(slots.sideChatChipEl);
+    expect(entry.setBackgroundTasksPanelHost).toHaveBeenLastCalledWith(null);
+    expect(entry.setFullHeightHost).toHaveBeenLastCalledWith(null);
+    // Zen has no background tasks pill or panel.
+    expect(entry.setBackgroundTasksPresented).toHaveBeenLastCalledWith(false);
 
     // A stale release from an earlier attachment must not undo a newer one.
     const newerSlots = createZenSlots();
@@ -167,7 +177,8 @@ describe('ChatPresentationPlacement', () => {
     expect(entry.dom.messagesWrapperEl.parentElement).toBe(newerSlots.historyEl);
 
     releaseNewer();
-    expect(entry.setSideChatFullHeightHost).toHaveBeenLastCalledWith(harness.chatPanelEl);
+    expect(entry.setFullHeightHost).toHaveBeenLastCalledWith(harness.chatPanelEl);
+    expect(entry.setBackgroundTasksPresented).toHaveBeenLastCalledWith(true);
     expect(entry.dom.inputComposerEl.parentElement).toBe(harness.slotEl);
     expect(entry.dom.messagesWrapperEl.parentElement).toBe(entry.dom.contentEl);
     expect(entry.dom.contentEl.firstElementChild).toBe(entry.dom.messagesWrapperEl);
@@ -187,7 +198,8 @@ describe('ChatPresentationPlacement', () => {
     expect(first.dom.inputComposerEl.parentElement).toBe(first.dom.contentEl);
     expect(second.dom.messagesWrapperEl.parentElement).toBe(slots.historyEl);
     expect(second.dom.inputComposerEl.parentElement).toBe(slots.composerEl);
-    expect(first.setSideChatChipHost).toHaveBeenLastCalledWith(null);
+    expect(first.setChipHost).toHaveBeenLastCalledWith(null);
+    expect(first.setBackgroundTasksPanelHost).toHaveBeenLastCalledWith(null);
   });
 
   it('returns the chip and composer to the tab on restoreAll', () => {
@@ -198,7 +210,8 @@ describe('ChatPresentationPlacement', () => {
     harness.placement.restoreAll();
 
     expect(entry.dom.inputComposerEl.parentElement).toBe(entry.dom.contentEl);
-    expect(entry.setSideChatChipHost).toHaveBeenLastCalledWith(null);
+    expect(entry.setChipHost).toHaveBeenLastCalledWith(null);
+    expect(entry.setBackgroundTasksPanelHost).toHaveBeenLastCalledWith(null);
     expect(harness.slotEl.childElementCount).toBe(0);
   });
 

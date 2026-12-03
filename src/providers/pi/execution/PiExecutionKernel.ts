@@ -148,7 +148,7 @@ export class PiRPCSessionKernel implements PiExecutionKernel {
     timeoutMs?: number,
     signal?: AbortSignal,
   ): Promise<T> {
-    if (type === 'abort') this.#clearSessionTools();
+    if (type === 'abort') this.#abandonInteractions();
     if (type === 'claudian_tree') {
       return requestPiTree(this.#requireTransport(), payload, signal) as Promise<T>;
     }
@@ -156,8 +156,14 @@ export class PiRPCSessionKernel implements PiExecutionKernel {
   }
 
   send(record: PiRPCRecord): void {
-    if (record.type === 'abort') this.#clearSessionTools();
+    if (record.type === 'abort') this.#abandonInteractions();
     this.#requireTransport().send(record);
+  }
+
+  /** An abort keeps the process, and Pi reports no dialog aborts: close what the stopped work asked. */
+  #abandonInteractions(): void {
+    this.#clearSessionTools();
+    this.extensionBridge?.cleanup();
   }
 
   shutdown(): Promise<void> {

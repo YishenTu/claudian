@@ -2,7 +2,6 @@
 const mockedTools = vi.mocked(await import('@/features/chat/rendering/tools/ToolCallRenderer'));
 const mockedEdits = vi.mocked(await import('@/features/chat/rendering/tools/WriteEditRenderer'));
 const mockedThinking = vi.mocked(await import('@/features/chat/rendering/ThinkingBlockRenderer'));
-const mockedSubagents = vi.mocked(await import('@/features/chat/rendering/subagents/SubagentRenderer'));
 import '@/providers';
 
 import { TEST_CODEX_MODEL } from '@test/helpers/codexModels';
@@ -40,7 +39,6 @@ function observeRendering() {
   for (const name of ['renderToolCall', 'updateToolCallResult', 'refreshToolCallHeader'] as const) vi.spyOn(mockedTools, name);
   for (const name of ['createWriteEditBlock', 'finalizeWriteEditBlock', 'updateWriteEditWithDiff'] as const) vi.spyOn(mockedEdits, name);
   for (const name of ['createThinkingBlock', 'finalizeThinkingBlock', 'cleanupThinkingBlock'] as const) vi.spyOn(mockedThinking, name);
-  for (const name of ['createSubagentBlock', 'updateSubagentBlock', 'createAsyncSubagentBlock', 'updateAsyncSubagentBlock'] as const) vi.spyOn(mockedSubagents, name);
 
 }
 
@@ -51,14 +49,36 @@ function renderedTool(parent: HTMLElement, id: string, name: RegExp, expanded = 
   return cards[0];
 }
 
-function renderedSubagent(parent: HTMLElement, id: string, mode: 'sync' | 'async', label: RegExp, result?: string): HTMLElement {
-  const attribute = mode === 'async' ? 'data-async-subagent-id' : 'data-subagent-id';
-  const cards = parent.querySelectorAll<HTMLElement>(`[${attribute}="${id}"]`);
+/**
+ * The one ordinary card an agent call shows in the transcript, with the status and result its agent's
+ * record holds and the action that opens the agent in the task panel.
+ */
+function renderedAgentCard(
+  parent: HTMLElement,
+  id: string,
+  name: RegExp,
+  description: string,
+  outcome?: { status: ToolCallInfo['status'] | 'cancelled'; result?: string },
+): HTMLElement {
+  const cards = parent.querySelectorAll<HTMLElement>(`[data-tool-id="${id}"]`);
   expect(cards).toHaveLength(1);
-  expect(within(cards[0]).getByRole('button', { name: label })).toBeDefined();
-  if (result !== undefined) expect(within(cards[0]).getByText(result)).toBeDefined();
-  return cards[0];
+  const card = cards[0];
+  const header = within(card).getByRole('button', { name, expanded: false });
+  expect(within(card).getByRole('button', { name: `Open ${description} in the task panel` })).toBeDefined();
+  if (outcome) {
+    expect(card.querySelector('.claudian-tool-status')?.getAttribute('aria-label')).toBe(`Status: ${outcome.status}`);
+    if (outcome.result !== undefined) {
+      fireEvent.click(header);
+      expect(within(card).getByText(outcome.result)).toBeDefined();
+    }
+  }
+  return card;
 }
+
+/** Header names of the calls as each provider made them. */
+const SPAWN_CARD = /^Start agent: /;
+const GROK_SPAWN_CARD = /^spawn_subagent - click to expand$/;
+const GROK_TASK_CARD = /^task - click to expand$/;
 
 type MockStreamControllerDeps = Omit<StreamControllerDeps, 'getMessagesEl'> & {
   renderer: NonNullable<StreamControllerDeps['renderer']>;
@@ -75,6 +95,8 @@ async function createMockDeps(): Promise<MockStreamControllerDeps> {
   const state = new ChatState({}, undefined, turns);
   const messagesEl = document.body.createDiv();
   const subagentManager = new SubagentManager(() => undefined);
+  // As the session wires it: cards show the call the streamed message records.
+  subagentManager.readToolCallsFrom(() => state.messages);
   for (const name of ['isPendingAsyncTask', 'isLinkedAgentOutputTool', 'handleAgentOutputToolResult',
     'handleAgentOutputToolUse', 'handleAsyncSubagentCompletion', 'handleTaskToolUse', 'handleTaskToolResult',
     'getByTaskId', 'refreshAsyncSubagent', 'hasPendingTask', 'resolvePendingTask', 'resolvePendingTaskFromTaskResult',
@@ -148,6 +170,13 @@ describe('StreamController - Text Content', () => {
     controller = new StreamController(deps);
     deps.state.currentContentEl = document.body.createDiv();
   });
+
+  /** The assistant message the session streams into, so agent cards read its calls. */
+  function streamedMessage(): ChatMessage {
+    const msg = createTestMessage();
+    deps.state.addMessage(msg);
+    return msg;
+  }
 
   afterEach(() => {
     controller.dispose();
@@ -526,14 +555,12 @@ describe('StreamController - Text Content', () => {
       },
     );
 
-    it('converts an OpenCode generic card to Agent in place without duplicate state or DOM', async () => {
-      const { renderToolCall } = mockedTools;
-      vi.mocked(renderToolCall).mockClear();
+    it('converts an OpenCode generic call to one Agent record and card without duplicate state or DOM', async () => {
       const parentEl = document.body.createDiv();
       deps.state.currentContentEl = parentEl;
       deps.getProviderId = () => 'opencode';
 
-      const msg = createTestMessage();
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         id: 'opencode-agent',
@@ -543,6 +570,7 @@ describe('StreamController - Text Content', () => {
         type: 'tool_use',
       }, msg);
       await controller.handleStreamChunk({ type: 'text', content: 'Intervening content' }, msg);
+      const genericEl = renderedTool(parentEl, 'opencode-agent', /^tool/);
       const toolCall = msg.toolCalls![0];
       Object.assign(toolCall, { isExpanded: true, result: 'partial result' });
 
@@ -570,17 +598,17 @@ describe('StreamController - Text Content', () => {
           rawOutput: { phase: 'started' },
         },
         result: 'partial result',
-        subagent: expect.objectContaining({ id: 'opencode-agent' }),
+        subagent: expect.objectContaining({ description: 'Subagent task', id: 'opencode-agent' }),
       });
       expect(msg.contentBlocks).toEqual([
         { type: 'subagent', subagentId: 'opencode-agent' },
         { content: 'Intervening content', type: 'text' },
       ]);
       expect(deps.subagentManager.handleTaskToolUse).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(renderToolCall).mock.results[0].value.isConnected).toBe(false);
+      expect(genericEl.isConnected).toBe(false);
       expect(deps.state.toolCallElements.has('opencode-agent')).toBe(false);
       expect(deps.state.writeEditStates.has('opencode-agent')).toBe(false);
-      renderedSubagent(deps.state.currentContentEl!, 'opencode-agent', 'sync', /^Subagent task:/);
+      renderedAgentCard(parentEl, 'opencode-agent', /^Agent: Inspect - click to expand$/, 'Subagent task');
     });
 
     it('routes the current Claude Agent tool through the managed subagent protocol', async () => {
@@ -773,7 +801,7 @@ describe('StreamController - Text Content', () => {
 
     it('should flush pending tools before Task tool renders', async () => {
       const { renderToolCall } = mockedTools;
-      const msg = createTestMessage();
+      const msg = streamedMessage();
       deps.state.currentContentEl = document.body.createDiv();
 
       await controller.handleStreamChunk(
@@ -796,7 +824,7 @@ describe('StreamController - Text Content', () => {
         expect.anything()
       );
       const read = renderedTool(deps.state.currentContentEl!, 'read-1', /^Read: test.md/);
-      const task = renderedSubagent(deps.state.currentContentEl!, 'task-1', 'sync', /^Subagent task:/);
+      const task = renderedAgentCard(deps.state.currentContentEl!, 'task-1', /^Agent - click to expand$/, 'Subagent task');
       expect(Array.from(deps.state.currentContentEl!.children)).toEqual([read, task]);
     });
 
@@ -1830,9 +1858,8 @@ describe('StreamController - Text Content', () => {
   });
 
   describe('Sync subagent finalization', () => {
-    it('tool_result for a sync subagent calls finalizeSyncSubagent and updates Task toolCall', async () => {
-
-      const msg = createTestMessage();
+    it('settles a sync subagent record, its Task call and its card from the tool_result', async () => {
+      const msg = streamedMessage();
       deps.state.currentContentEl = document.body.createDiv();
 
       await controller.handleStreamChunk({ type: 'tool_use', id: 'task-1', name: TOOL_SUBAGENT, input: { description: 'Do something', run_in_background: false } }, msg);
@@ -1857,14 +1884,15 @@ describe('StreamController - Text Content', () => {
       expect(msg.toolCalls![0].result).toBe('Task completed successfully');
       expect(msg.toolCalls![0].subagent?.status).toBe('completed');
       expect(msg.toolCalls![0].subagent?.result).toBe('Task completed successfully');
-      renderedSubagent(deps.state.currentContentEl!, 'task-1', 'sync', /^Subagent task: Do something - Status: completed/, 'Task completed successfully');
+      renderedAgentCard(deps.state.currentContentEl!, 'task-1', /^Agent: Do something/, 'Do something', {
+        status: 'completed', result: 'Task completed successfully',
+      });
     });
   });
 
   describe('Codex subagent lifecycle', () => {
-    it('renders prompt immediately and final result after wait_agent resolves', async () => {
-      const { createSubagentBlock, updateSubagentBlock } = mockedSubagents;
-      const msg = createTestMessage();
+    it('shows the spawn card with its prompt recorded immediately and settles it when wait_agent resolves', async () => {
+      const msg = streamedMessage();
       deps.state.currentContentEl = document.body.createDiv();
       deps.getProviderId = () => 'codex';
 
@@ -1877,6 +1905,12 @@ describe('StreamController - Text Content', () => {
         },
         msg,
       );
+      expect(msg.toolCalls![0].subagent).toMatchObject({
+        description: 'Codex subagent (gpt-5.4-mini)',
+        prompt: 'Inspect utils.ts and return the final patch summary.',
+        status: 'running',
+      });
+      renderedAgentCard(deps.state.currentContentEl!, 'spawn-1', SPAWN_CARD, 'Codex subagent (gpt-5.4-mini)', { status: 'running' });
 
       await controller.handleStreamChunk(
         {
@@ -1906,19 +1940,19 @@ describe('StreamController - Text Content', () => {
         msg,
       );
 
-      expect(createSubagentBlock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-          description: 'Codex subagent (gpt-5.4-mini)',
-          prompt: 'Inspect utils.ts and return the final patch summary.',
-        }));
-      expect(vi.mocked(createSubagentBlock).mock.results[0].value.info.description).toBe('Zeno (gpt-5.4-mini)');
-      expect(updateSubagentBlock).toHaveBeenCalledWith(vi.mocked(createSubagentBlock).mock.results[0].value, expect.objectContaining({ result: 'Patched utils.ts and verified imports.', status: 'completed' }));
-      renderedSubagent(deps.state.currentContentEl!, 'spawn-1', 'sync', /^Subagent task: Zeno \(gpt-5.4-mini\) - Status: completed/, 'Patched utils.ts and verified imports.');
+      expect(msg.toolCalls![0].subagent).toMatchObject({
+        description: 'Zeno (gpt-5.4-mini)',
+        result: 'Patched utils.ts and verified imports.',
+        status: 'completed',
+      });
+      renderedAgentCard(deps.state.currentContentEl!, 'spawn-1', SPAWN_CARD, 'Zeno (gpt-5.4-mini)', {
+        status: 'completed', result: 'Patched utils.ts and verified imports.',
+      });
     });
 
     it('updates current task-name agents from list_agents after global wait timeouts', async () => {
-      const { createSubagentBlock, updateSubagentBlock } = mockedSubagents;
       const { updateToolCallResult } = mockedTools;
-      const msg = createTestMessage();
+      const msg = streamedMessage();
       deps.state.currentContentEl = document.body.createDiv();
       deps.getProviderId = () => 'codex';
 
@@ -1964,7 +1998,9 @@ describe('StreamController - Text Content', () => {
         }),
       }, msg);
 
-      expect(updateSubagentBlock).toHaveBeenCalledWith(vi.mocked(createSubagentBlock).mock.results[0].value, expect.objectContaining({ result: 'Provider integration is sound.', status: 'completed' }));
+      expect(msg.toolCalls?.find(tool => tool.id === 'spawn-current')?.subagent).toMatchObject({
+        result: 'Provider integration is sound.', status: 'completed',
+      });
       expect(updateToolCallResult).toHaveBeenCalledWith(
         deps.state.toolCallElements.get('list-current'),
         expect.objectContaining({
@@ -1972,7 +2008,9 @@ describe('StreamController - Text Content', () => {
           status: 'completed',
         }),
       );
-      renderedSubagent(deps.state.currentContentEl!, 'spawn-current', 'sync', /^Subagent task: provider_review - Status: completed/, 'Provider integration is sound.');
+      renderedAgentCard(deps.state.currentContentEl!, 'spawn-current', SPAWN_CARD, 'provider_review', {
+        status: 'completed', result: 'Provider integration is sound.',
+      });
     });
 
     it('does not infer list_agents status from nested agent result prose', async () => {
@@ -2009,14 +2047,34 @@ describe('StreamController - Text Content', () => {
       deps.getProviderId = () => 'grok';
     });
 
-    it('converts a pending generic tool into one background subagent block', async () => {
-      const {
-        createAsyncSubagentBlock,
-        updateAsyncSubagentBlock,
-      } = mockedSubagents;
-
-
+    it('keeps the outcome Grok reports for a background subagent over a later wait', async () => {
+      deps.state.currentContentEl = document.body.createDiv();
       const msg = createTestMessage();
+      deps.state.addMessage(msg);
+      await controller.handleStreamChunk({ type: 'tool_use', id: 'spawn', name: 'spawn_subagent',
+        input: { description: 'Sleeper', prompt: 'Sleep.', run_in_background: true } }, msg);
+      await controller.handleStreamChunk({ type: 'tool_result', id: 'spawn',
+        content: 'Subagent started in background.\nsubagent_id: task-stopped' }, msg);
+      await controller.handleStreamChunk({ type: 'done' }, msg);
+      deps.state.addMessage({ id: 'later', role: 'user', content: 'Next', timestamp: msg.timestamp });
+
+      // Grok's `subagent_finished` after Stop, which arrives once the launching turn has ended.
+      controller.subagents.handleSubagentUpdate({ id: 'spawn', agentId: 'task-stopped', description: 'Sleeper',
+        mode: 'async', isExpanded: false, toolCalls: [], lifecycleSource: 'session',
+        status: 'error', asyncStatus: 'error', result: 'Subagent was cancelled' });
+      await controller.handleStreamChunk({ type: 'tool_use', id: 'wait', name: 'get_command_or_subagent_output',
+        input: { task_ids: ['task-stopped'] } }, msg);
+      await controller.handleStreamChunk({ type: 'tool_result', id: 'wait', content: 'Timed out; still running.',
+        providerPayload: { rawName: 'get_command_or_subagent_output', rawOutput: { timed_out: true } } }, msg);
+
+      expect(msg.toolCalls?.find(tool => tool.id === 'spawn')?.subagent).toMatchObject({ status: 'error', asyncStatus: 'error' });
+      renderedAgentCard(deps.state.currentContentEl, 'spawn', GROK_SPAWN_CARD, 'Sleeper', {
+        status: 'error', result: 'Subagent was cancelled',
+      });
+    });
+
+    it('converts a pending generic tool into one background agent card', async () => {
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         type: 'tool_use',
@@ -2059,18 +2117,17 @@ describe('StreamController - Text Content', () => {
         { type: 'tool_use', toolId: 'late-output' },
       ]);
       expect(deps.state.pendingTools.has('late-spawn')).toBe(false);
-      expect(createAsyncSubagentBlock).toHaveBeenCalledTimes(1);
-      expect(updateAsyncSubagentBlock).toHaveBeenCalledWith(vi.mocked(createAsyncSubagentBlock).mock.results[0].value, expect.objectContaining({ result: 'Inspection complete.', status: 'completed' }));
-      renderedSubagent(deps.state.currentContentEl!, 'late-spawn', 'async', /^Background task: Inspect tools - Completed/, 'Inspection complete.');
+      expect(msg.toolCalls![0].subagent).toMatchObject({ mode: 'async', result: 'Inspection complete.', status: 'completed' });
+      renderedAgentCard(deps.state.currentContentEl!, 'late-spawn', GROK_SPAWN_CARD, 'Inspect tools', {
+        status: 'completed', result: 'Inspection complete.',
+      });
     });
 
     it('keeps a reclassified pending spawn before later pending tools', async () => {
-      const { renderToolCall } = mockedTools;
-      const { createAsyncSubagentBlock } = mockedSubagents;
       const parentEl = document.body.createDiv();
       deps.state.currentContentEl = parentEl;
 
-      const msg = createTestMessage();
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         type: 'tool_use', id: 'ordered-spawn', name: 'tool', input: {},
@@ -2086,29 +2143,26 @@ describe('StreamController - Text Content', () => {
       }, msg);
       await controller.handleStreamChunk({ type: 'done' }, msg);
 
-      expect(parentEl.children).toHaveLength(2);
-      expect(parentEl.children[0]).toBe(vi.mocked(createAsyncSubagentBlock).mock.results[0].value.wrapperEl);
-      expect(parentEl.children[1]).toBe(vi.mocked(renderToolCall).mock.results[0].value);
       expect(msg.contentBlocks).toEqual([
         { type: 'tool_use', toolId: 'ordered-spawn' },
         { type: 'tool_use', toolId: 'later-tool' },
       ]);
-      renderedSubagent(deps.state.currentContentEl!, 'ordered-spawn', 'async', /^Background task: Inspect tools/);
+      const spawn = renderedAgentCard(parentEl, 'ordered-spawn', GROK_SPAWN_CARD, 'Inspect tools');
+      const later = renderedTool(parentEl, 'later-tool', /^Read: later.md/);
+      expect(Array.from(parentEl.children)).toEqual([spawn, later]);
     });
 
     it('replaces an already-rendered generic tool at the same DOM position', async () => {
-      const { renderToolCall } = mockedTools;
-      const { createAsyncSubagentBlock } = mockedSubagents;
       const parentEl = document.body.createDiv();
       deps.state.currentContentEl = parentEl;
 
-      const msg = createTestMessage();
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         type: 'tool_use', id: 'rendered-spawn', name: 'tool', input: {},
       }, msg);
       await controller.handleStreamChunk({ type: 'text', content: 'After tool' }, msg);
-      const textEl = parentEl.children[1];
+      const [genericEl, textEl] = Array.from(parentEl.children);
       await controller.handleStreamChunk({
         type: 'tool_use',
         id: 'rendered-spawn',
@@ -2116,22 +2170,17 @@ describe('StreamController - Text Content', () => {
         input: { description: 'Inspect tools', run_in_background: true, task_id: 'task-rendered' },
       }, msg);
 
-      expect(vi.mocked(renderToolCall).mock.results[0].value.isConnected).toBe(false);
-      expect(Array.from(parentEl.children)).toEqual([vi.mocked(createAsyncSubagentBlock).mock.results[0].value.wrapperEl, textEl]);
+      expect(genericEl.isConnected).toBe(false);
       expect(deps.state.toolCallElements.has('rendered-spawn')).toBe(false);
-      expect(createAsyncSubagentBlock).toHaveBeenCalledTimes(1);
-      renderedSubagent(deps.state.currentContentEl!, 'rendered-spawn', 'async', /^Background task: Inspect tools/);
+      const card = renderedAgentCard(parentEl, 'rendered-spawn', GROK_SPAWN_CARD, 'Inspect tools');
+      expect(Array.from(parentEl.children)).toEqual([card, textEl]);
     });
 
-    it('replaces a provisional sync subagent when refined input makes it background', async () => {
-      const {
-        createAsyncSubagentBlock,
-        createSubagentBlock,
-        } = mockedSubagents;
+    it('keeps one agent card when refined input makes a provisional sync spawn background', async () => {
       const parentEl = document.body.createDiv();
       deps.state.currentContentEl = parentEl;
 
-      const msg = createTestMessage();
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         type: 'tool_use',
@@ -2146,21 +2195,14 @@ describe('StreamController - Text Content', () => {
         input: { run_in_background: true, task_id: 'task-refined-mode' },
       }, msg);
 
-      expect(vi.mocked(createSubagentBlock).mock.results[0].value.wrapperEl.isConnected).toBe(false);
-      expect(Array.from(parentEl.children)).toEqual([vi.mocked(createAsyncSubagentBlock).mock.results[0].value.wrapperEl]);
-      expect(createSubagentBlock).toHaveBeenCalledTimes(1);
-      expect(createAsyncSubagentBlock).toHaveBeenCalledTimes(1);
-      expect(createAsyncSubagentBlock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ agentId: 'task-refined-mode' }));
-      renderedSubagent(deps.state.currentContentEl!, 'refined-mode-spawn', 'async', /^Background task: Inspect tools/);
+      expect(msg.toolCalls).toHaveLength(1);
+      expect(msg.toolCalls![0].subagent).toMatchObject({ agentId: 'task-refined-mode', mode: 'async', status: 'running' });
+      const card = renderedAgentCard(parentEl, 'refined-mode-spawn', GROK_SPAWN_CARD, 'Inspect tools', { status: 'running' });
+      expect(Array.from(parentEl.children)).toEqual([card]);
     });
 
     it('finalizes a generic tool that is reclassified as a completed sync spawn', async () => {
-      const {
-        createSubagentBlock,
-      } = mockedSubagents;
-
-
-      const msg = createTestMessage();
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         type: 'tool_use', id: 'terminal-spawn', name: 'tool', input: {},
@@ -2175,20 +2217,17 @@ describe('StreamController - Text Content', () => {
         input: { description: 'Inspect tools', prompt: 'Inspect them.' },
       }, msg);
 
-      expect(createSubagentBlock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ result: 'Inspection complete.', status: 'completed' }));
-      renderedSubagent(deps.state.currentContentEl!, 'terminal-spawn', 'sync', /^Subagent task: Inspect tools - Status: completed/, 'Inspection complete.');
+      expect(msg.toolCalls![0].subagent).toMatchObject({ mode: 'sync', result: 'Inspection complete.', status: 'completed' });
+      renderedAgentCard(deps.state.currentContentEl!, 'terminal-spawn', GROK_SPAWN_CARD, 'Inspect tools', {
+        status: 'completed', result: 'Inspection complete.',
+      });
     });
 
     it('removes a rendered wait card after a late spawn binding links it', async () => {
-      const { renderToolCall } = mockedTools;
-      const {
-        createAsyncSubagentBlock,
-        updateAsyncSubagentBlock,
-      } = mockedSubagents;
       const parentEl = document.body.createDiv();
       deps.state.currentContentEl = parentEl;
 
-      const msg = createTestMessage();
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         type: 'tool_use',
@@ -2197,6 +2236,7 @@ describe('StreamController - Text Content', () => {
         input: { task_ids: ['task-late-binding'] },
       }, msg);
       await controller.handleStreamChunk({ type: 'text', content: 'Waiting' }, msg);
+      const waitEl = renderedTool(parentEl, 'early-wait', /^get_command_or_subagent_output/);
       await controller.handleStreamChunk({
         type: 'tool_use',
         id: 'late-binding-spawn',
@@ -2223,19 +2263,22 @@ describe('StreamController - Text Content', () => {
         },
       }, msg);
 
-      expect(vi.mocked(renderToolCall).mock.results[0].value.isConnected).toBe(false);
+      expect(waitEl.isConnected).toBe(false);
       expect(deps.state.toolCallElements.has('early-wait')).toBe(false);
       expect(msg.contentBlocks).toContainEqual({ type: 'tool_use', toolId: 'early-wait' });
-      expect(updateAsyncSubagentBlock).toHaveBeenCalledWith(vi.mocked(createAsyncSubagentBlock).mock.results[0].value, expect.objectContaining({ result: 'Inspection complete.', status: 'completed' }));
-      renderedSubagent(deps.state.currentContentEl!, 'late-binding-spawn', 'async', /^Background task: Inspect tools - Completed/, 'Inspection complete.');
+      expect(msg.toolCalls?.find(tool => tool.id === 'late-binding-spawn')?.subagent).toMatchObject({
+        result: 'Inspection complete.', status: 'completed',
+      });
+      renderedAgentCard(parentEl, 'late-binding-spawn', GROK_SPAWN_CARD, 'Inspect tools', {
+        status: 'completed', result: 'Inspection complete.',
+      });
     });
 
     it('removes a rendered generic card when refined wait input links it', async () => {
-      const { renderToolCall } = mockedTools;
       const parentEl = document.body.createDiv();
       deps.state.currentContentEl = parentEl;
 
-      const msg = createTestMessage();
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         type: 'tool_use',
@@ -2247,6 +2290,7 @@ describe('StreamController - Text Content', () => {
         type: 'tool_use', id: 'refined-wait', name: 'tool', input: {},
       }, msg);
       await controller.handleStreamChunk({ type: 'text', content: 'Waiting' }, msg);
+      const genericEl = renderedTool(parentEl, 'refined-wait', /^tool/);
       await controller.handleStreamChunk({
         type: 'tool_use',
         id: 'refined-wait',
@@ -2254,17 +2298,14 @@ describe('StreamController - Text Content', () => {
         input: { task_ids: ['task-refined-wait'] },
       }, msg);
 
-      expect(vi.mocked(renderToolCall).mock.results[0].value.isConnected).toBe(false);
+      expect(genericEl.isConnected).toBe(false);
       expect(deps.state.toolCallElements.has('refined-wait')).toBe(false);
       expect(msg.contentBlocks).toContainEqual({ type: 'tool_use', toolId: 'refined-wait' });
-      renderedSubagent(deps.state.currentContentEl!, 'refined-wait-spawn', 'async', /^Background task: Inspect tools/);
+      renderedAgentCard(parentEl, 'refined-wait-spawn', GROK_SPAWN_CARD, 'Inspect tools');
     });
 
     it('replays a terminal generic result when the call is reclassified as output', async () => {
-      const { createAsyncSubagentBlock, updateAsyncSubagentBlock } = mockedSubagents;
-
-
-      const msg = createTestMessage();
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         type: 'tool_use',
@@ -2300,17 +2341,19 @@ describe('StreamController - Text Content', () => {
         input: { task_ids: ['task-terminal-output'] },
       }, msg);
 
-      expect(updateAsyncSubagentBlock).toHaveBeenCalledWith(vi.mocked(createAsyncSubagentBlock).mock.results[0].value, expect.objectContaining({ result: 'Inspection complete.', status: 'completed' }));
-      renderedSubagent(deps.state.currentContentEl!, 'terminal-output-spawn', 'async', /^Background task: Inspect tools - Completed/, 'Inspection complete.');
+      expect(msg.toolCalls?.find(tool => tool.id === 'terminal-output-spawn')?.subagent).toMatchObject({
+        result: 'Inspection complete.', status: 'completed',
+      });
+      renderedAgentCard(deps.state.currentContentEl!, 'terminal-output-spawn', GROK_SPAWN_CARD, 'Inspect tools', {
+        status: 'completed', result: 'Inspection complete.',
+      });
     });
 
     it('removes a rendered output card when late raw output identifies its subagent', async () => {
-      const { renderToolCall } = mockedTools;
-      const { updateAsyncSubagentBlock } = mockedSubagents;
       const parentEl = document.body.createDiv();
       deps.state.currentContentEl = parentEl;
 
-      const msg = createTestMessage();
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         type: 'tool_use',
@@ -2325,6 +2368,7 @@ describe('StreamController - Text Content', () => {
         input: {},
       }, msg);
       await controller.handleStreamChunk({ type: 'text', content: 'Waiting' }, msg);
+      const waitEl = renderedTool(parentEl, 'raw-output-wait', /^get_command_or_subagent_output/);
       await controller.handleStreamChunk({
         type: 'tool_use',
         id: 'raw-output-wait',
@@ -2342,7 +2386,7 @@ describe('StreamController - Text Content', () => {
         },
       }, msg);
 
-      expect(vi.mocked(renderToolCall).mock.results[0].value.isConnected).toBe(false);
+      expect(waitEl.isConnected).toBe(false);
       expect(deps.state.toolCallElements.has('raw-output-wait')).toBe(false);
       expect(msg.contentBlocks).toContainEqual({ type: 'tool_use', toolId: 'raw-output-wait' });
 
@@ -2352,13 +2396,17 @@ describe('StreamController - Text Content', () => {
         content: 'Inspection complete.',
       }, msg);
 
-      expect(updateAsyncSubagentBlock).toHaveBeenCalledWith(expect.objectContaining({ info: expect.objectContaining({ id: 'raw-output-spawn' }) }), expect.objectContaining({ result: 'Inspection complete.', status: 'completed' }));
-      renderedSubagent(deps.state.currentContentEl!, 'raw-output-spawn', 'async', /^Background task: Inspect tools - Completed/, 'Inspection complete.');
+      expect(msg.toolCalls?.find(tool => tool.id === 'raw-output-spawn')?.subagent).toMatchObject({
+        result: 'Inspection complete.', status: 'completed',
+      });
+      renderedAgentCard(parentEl, 'raw-output-spawn', GROK_SPAWN_CARD, 'Inspect tools', {
+        status: 'completed', result: 'Inspection complete.',
+      });
     });
 
     it('restores a hidden output card when later evidence reveals a command target', async () => {
       const { renderToolCall } = mockedTools;
-      const msg = createTestMessage();
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         type: 'tool_use',
@@ -2390,17 +2438,12 @@ describe('StreamController - Text Content', () => {
         expect.objectContaining({ initiallyExpanded: false }),
       );
       renderedTool(deps.state.currentContentEl!, 'mixed-late-output', /^get_command_or_subagent_output/);
-      expect(within(deps.state.currentContentEl!).getByRole('button', { name: /^Background task: Inspect tools/ })).toBeDefined();
+      renderedAgentCard(deps.state.currentContentEl!, 'mixed-late-spawn', GROK_SPAWN_CARD, 'Inspect tools');
     });
 
     it('keeps a mixed command and subagent output card while completing the subagent', async () => {
       const { renderToolCall, updateToolCallResult } = mockedTools;
-      const {
-        createAsyncSubagentBlock,
-        updateAsyncSubagentBlock,
-      } = mockedSubagents;
-
-      const msg = createTestMessage();
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         type: 'tool_use',
@@ -2439,23 +2482,19 @@ describe('StreamController - Text Content', () => {
         deps.state.toolCallElements.get('mixed-output'),
         expect.objectContaining({ result: 'Subagent and command finished.' }),
       );
-      expect(updateAsyncSubagentBlock).toHaveBeenCalledWith(vi.mocked(createAsyncSubagentBlock).mock.results[0].value, expect.objectContaining({ result: 'Inspection complete.', status: 'completed' }));
+      expect(msg.toolCalls?.find(tool => tool.id === 'mixed-spawn')?.subagent).toMatchObject({
+        result: 'Inspection complete.', status: 'completed',
+      });
       const card = renderedTool(deps.state.currentContentEl!, 'mixed-output', /^get_command_or_subagent_output/);
       fireEvent.click(within(card).getByRole('button', { expanded: false }));
       expect(within(card).getByText('Subagent and command finished.')).toBeDefined();
-      const child = deps.state.currentContentEl!.querySelector<HTMLElement>('[data-async-subagent-id="mixed-spawn"]')!;
-      expect(within(child).getByRole('button', { name: /^Background task: Inspect tools - Completed/ })).toBeDefined();
-      expect(within(child).getByText('Inspection complete.')).toBeDefined();
+      renderedAgentCard(deps.state.currentContentEl!, 'mixed-spawn', GROK_SPAWN_CARD, 'Inspect tools', {
+        status: 'completed', result: 'Inspection complete.',
+      });
     });
 
-    it('updates one background block across refined spawn input and output completion', async () => {
-      const {
-        createAsyncSubagentBlock,
-        updateAsyncSubagentBlock,
-        } = mockedSubagents;
-
-
-      const msg = createTestMessage();
+    it('updates one background agent card across refined spawn input and output completion', async () => {
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         type: 'tool_use',
@@ -2510,17 +2549,16 @@ describe('StreamController - Text Content', () => {
           rawOutput: { text: 'Spawned task-7', type: 'text' },
         }),
       }));
-      expect(createAsyncSubagentBlock).toHaveBeenCalledTimes(1);
-      expect(updateAsyncSubagentBlock).toHaveBeenCalledWith(vi.mocked(createAsyncSubagentBlock).mock.results[0].value, expect.objectContaining({ agentId: 'task-7' }));
-      expect(updateAsyncSubagentBlock).toHaveBeenCalledWith(vi.mocked(createAsyncSubagentBlock).mock.results[0].value, expect.objectContaining({ result: 'Renderer mappings verified.', status: 'completed' }));
-      renderedSubagent(deps.state.currentContentEl!, 'spawn-1', 'async', /^Background task: Inspect tools - Completed/, 'Renderer mappings verified.');
+      expect(msg.toolCalls![0].subagent).toMatchObject({
+        agentId: 'task-7', mode: 'async', result: 'Renderer mappings verified.', status: 'completed',
+      });
+      renderedAgentCard(deps.state.currentContentEl!, 'spawn-1', GROK_SPAWN_CARD, 'Inspect tools', {
+        status: 'completed', result: 'Renderer mappings verified.',
+      });
     });
 
     it('finalizes a foreground spawn directly from its terminal result', async () => {
-      const { createSubagentBlock, updateSubagentBlock } = mockedSubagents;
-
-
-      const msg = createTestMessage();
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         type: 'tool_use',
@@ -2538,15 +2576,14 @@ describe('StreamController - Text Content', () => {
         },
       }, msg);
 
-      expect(updateSubagentBlock).toHaveBeenCalledWith(vi.mocked(createSubagentBlock).mock.results[0].value, expect.objectContaining({ result: 'No material findings.', status: 'completed' }));
-      renderedSubagent(deps.state.currentContentEl!, 'spawn-2', 'sync', /^Subagent task: Review code - Status: completed/, 'No material findings.');
+      expect(msg.toolCalls![0].subagent).toMatchObject({ mode: 'sync', result: 'No material findings.', status: 'completed' });
+      renderedAgentCard(deps.state.currentContentEl!, 'spawn-2', GROK_SPAWN_CARD, 'Review code', {
+        status: 'completed', result: 'No material findings.',
+      });
     });
 
-    it('finalizes a killed background task as an error', async () => {
-      const { createAsyncSubagentBlock, updateAsyncSubagentBlock } = mockedSubagents;
-
-
-      const msg = createTestMessage();
+    it('finalizes a killed background task as cancelled', async () => {
+      const msg = streamedMessage();
 
       await controller.handleStreamChunk({
         type: 'tool_use', id: 'spawn-3', name: 'task',
@@ -2562,8 +2599,10 @@ describe('StreamController - Text Content', () => {
         type: 'tool_result', id: 'kill-3', content: 'Task task-3 cancelled',
       }, msg);
 
-      expect(updateAsyncSubagentBlock).toHaveBeenCalledWith(vi.mocked(createAsyncSubagentBlock).mock.results[0].value, expect.objectContaining({ result: 'Task task-3 cancelled', status: 'error' }));
-      renderedSubagent(deps.state.currentContentEl!, 'spawn-3', 'async', /^Background task: Wait - Error/, 'Task task-3 cancelled');
+      expect(msg.toolCalls![0].subagent).toMatchObject({ mode: 'async', result: 'Task task-3 cancelled', status: 'cancelled' });
+      renderedAgentCard(deps.state.currentContentEl!, 'spawn-3', GROK_TASK_CARD, 'Wait', {
+        status: 'cancelled', result: 'Task task-3 cancelled',
+      });
     });
 
     it('keeps the shared output tool visible for a background command', async () => {
@@ -2596,26 +2635,24 @@ describe('StreamController - Text Content', () => {
   });
 
   describe('Async task tool result', () => {
-    it('tool_result for a pending async task returns true from handleAsyncTaskToolResult', async () => {
-      const { updateToolCallResult } = mockedTools;
-      const msg = createTestMessage();
+    it('keeps a background task card running instead of showing its launch result', async () => {
+      const msg = streamedMessage();
       deps.state.currentContentEl = document.body.createDiv();
 
       await controller.handleStreamChunk({ type: 'tool_use', id: 'task-1', name: TOOL_SUBAGENT, input: { description: 'Background work', run_in_background: true } }, msg);
-      await controller.handleStreamChunk(
-        { type: 'tool_result', id: 'task-1', content: 'Task started in background' },
-        msg
-      );
+      const launch = 'Async agent launched successfully.\nagentId: agent-bg';
+      await controller.handleStreamChunk({ type: 'tool_result', id: 'task-1', content: launch }, msg);
 
-      expect(deps.subagentManager.handleTaskToolResult).toHaveBeenCalledWith(
-        'task-1',
-        'Task started in background',
-        undefined,
-        undefined
-      );
+      expect(deps.subagentManager.handleTaskToolResult).toHaveBeenCalledWith('task-1', launch, undefined, undefined);
 
-      expect(updateToolCallResult).not.toHaveBeenCalled();
-      expect(msg.toolCalls?.[0].subagent).toMatchObject({ id: 'task-1', mode: 'async' });
+      expect(msg.toolCalls?.[0].subagent).toMatchObject({ agentId: 'agent-bg', id: 'task-1', mode: 'async', status: 'running' });
+      const card = renderedAgentCard(deps.state.currentContentEl!, 'task-1', /^Agent: Background work/, 'Background work', {
+        status: 'running',
+      });
+      fireEvent.click(within(card).getByRole('button', { name: /^Agent: Background work/, expanded: false }));
+      expect(within(card).getByRole('button', { name: /^Agent: Background work/, expanded: true })).toBeDefined();
+      // The expanded body shows the agent record's (absent) result, not the launch acknowledgement.
+      expect(card.querySelector('.claudian-tool-content')?.textContent).toBe('No result');
     });
 
     it('passes the provider payload through to async Task result handler', async () => {

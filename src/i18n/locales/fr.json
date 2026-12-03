@@ -71,6 +71,19 @@
       "diagramAlt": "Diagramme Mermaid",
       "showSource": "Afficher le code source du diagramme"
     },
+    "backgroundTasks": {
+      "title": "Tâches en arrière-plan",
+      "running": "{count} en cours",
+      "agents": "Agents ({count})",
+      "clearFinished": "Effacer les terminés",
+      "collapse": "Réduire",
+      "open": "Ouvrir {description}",
+      "backToList": "Retour aux tâches",
+      "backTo": "Retour à {description}",
+      "stop": "Arrêter {description}",
+      "stopping": "Arrêt de {description}",
+      "stopFailed": "Impossible d'arrêter {description}."
+    },
     "sideChat": {
       "title": "Conversation annexe",
       "collapse": "Réduire",
@@ -277,16 +290,13 @@
       "agentCountPlural": "{count} Agents"
     },
     "subagentUI": {
-      "prompt": "Instruction",
-      "result": "Résultat",
-      "taskLabel": "Tâche du Subagent : {description} - {status}",
-      "backgroundTaskLabel": "Tâche en arrière-plan : {description} - {status}",
-      "statusLabel": "Statut : {status}",
-      "initializing": "Initialisation",
+      "taskCompleted": "Tâche en arrière-plan terminée.",
+      "taskStopped": "Tâche en arrière-plan arrêtée.",
+      "taskFailed": "La tâche en arrière-plan a échoué.",
       "error": "Erreur",
+      "cancelled": "Annulé",
       "orphaned": "Inachevé",
       "completed": "Terminé",
-      "runningInBackground": "En cours en arrière-plan",
       "running": "En cours",
       "orphanedResult": "La conversation a pris fin avant la fin de la tâche",
       "lastTool": "Dernier outil : {name}",
@@ -294,8 +304,7 @@
       "toolUses": "{count} appels d’outil",
       "tokens": "{value} tokens",
       "compactTokens": "{value}k tokens",
-      "previousRuns": "Exécutions précédentes ({count})",
-      "runLabel": "Exécution {number} · {status}"
+      "openInPanel": "Ouvrir {description} dans le panneau des tâches"
     },
     "citations": {
       "memoryUsed": "Mémoire utilisée",
@@ -561,7 +570,8 @@
       "retrying": "Pi relance le tour (tentative {attempt} sur {maxAttempts}).",
       "retryingUnknownAttempt": "Pi relance le tour.",
       "retryFinished": "Pi a terminé la relance.",
-      "compacting": "Pi compacte le contexte de la conversation."
+      "compacting": "Pi compacte le contexte de la conversation.",
+      "peepsEnded": "Pi s’est arrêté avant la fin de ce sous-agent."
     },
     "sessionMessage": {
       "undelivered": "Les messages de {senders} n’ont pas pu être remis.",

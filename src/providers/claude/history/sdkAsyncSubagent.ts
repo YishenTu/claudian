@@ -42,7 +42,10 @@ export function resolveToolUseResultStatus(
   const rawStatus = toolUseResult.retrieval_status ?? toolUseResult.status;
   const status = typeof rawStatus === 'string' ? rawStatus.toLowerCase() : '';
 
-  if (status === 'error' || status === 'failed' || status === 'stopped' || status === 'killed') {
+  if (status === 'stopped' || status === 'killed') {
+    return 'cancelled';
+  }
+  if (status === 'error' || status === 'failed') {
     return 'error';
   }
   if (status === 'completed' || status === 'success') {

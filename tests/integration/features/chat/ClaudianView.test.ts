@@ -995,6 +995,33 @@ describe('ClaudianView composer and scoped keys', () => {
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 
+  it('gives Escape to an open agent view as Back, through the host keymap, before it can cancel the turn', async () => {
+    const { view, manager } = await openView();
+    const tab = manager.getActiveTab()!;
+    const release = holdResponse(tab.session.runtime.turns);
+    tab.state.messages = [...tab.state.messages, {
+      id: 'a-agent', role: 'assistant', content: '', timestamp: 0,
+      toolCalls: [{ id: 'tool-agent', name: 'Agent', input: { description: 'Survey the tests', prompt: 'Look' }, status: 'completed', result: 'Done' }],
+    }];
+    const control = tab.controllers.backgroundTasks;
+    control.openAgent('tool-agent');
+    const detail = (): HTMLElement | null => document.querySelector('.claudian-agent-detail');
+    expect(document.activeElement).toBe(detail());
+    view.app.keymap.pushScope(view.scope!);
+    try {
+      fireEvent.keyDown(detail()!, { key: 'Escape' });
+      expect(detail()).toBeNull();
+      expect(tab.session.turns.cancelRequested).toBe(false);
+      // From the list, Escape puts the panel away; only then does it reach the turn.
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(document.querySelector('.claudian-background-tasks-panel:not([hidden])')).toBeNull();
+      expect(tab.session.turns.cancelRequested).toBe(false);
+    } finally {
+      view.app.keymap.popScope(view.scope!);
+    }
+    await release();
+  });
+
   it('lets session search and IME consume Escape before cancelling the active turn', async () => {
     const { view, manager, contentEl } = await openView({ width: 640 });
     const tab = manager.getActiveTab()!;

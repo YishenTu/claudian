@@ -71,6 +71,19 @@
       "diagramAlt": "Mermaid diagram",
       "showSource": "Show diagram source"
     },
+    "backgroundTasks": {
+      "title": "Background tasks",
+      "running": "{count} Running",
+      "agents": "Agents ({count})",
+      "clearFinished": "Clear finished",
+      "collapse": "Collapse",
+      "open": "Open {description}",
+      "backToList": "Back to tasks",
+      "backTo": "Back to {description}",
+      "stop": "Stop {description}",
+      "stopping": "Stopping {description}",
+      "stopFailed": "Could not stop {description}."
+    },
     "sideChat": {
       "title": "Side chat",
       "collapse": "Collapse",
@@ -277,16 +290,13 @@
       "agentCountPlural": "{count} agents"
     },
     "subagentUI": {
-      "prompt": "Prompt",
-      "result": "Result",
-      "taskLabel": "Subagent task: {description} - {status}",
-      "backgroundTaskLabel": "Background task: {description} - {status}",
-      "statusLabel": "Status: {status}",
-      "initializing": "Initializing",
+      "taskCompleted": "Background task completed.",
+      "taskStopped": "Background task stopped.",
+      "taskFailed": "Background task failed.",
       "error": "Error",
+      "cancelled": "Cancelled",
       "orphaned": "Orphaned",
       "completed": "Completed",
-      "runningInBackground": "Running in background",
       "running": "Running",
       "orphanedResult": "Conversation ended before task completed",
       "lastTool": "Last tool: {name}",
@@ -294,8 +304,7 @@
       "toolUses": "{count} tool uses",
       "tokens": "{value} tokens",
       "compactTokens": "{value}k tokens",
-      "previousRuns": "Previous runs ({count})",
-      "runLabel": "Run {number} · {status}"
+      "openInPanel": "Open {description} in the task panel"
     },
     "citations": {
       "memoryUsed": "Memory used",
@@ -561,7 +570,8 @@
       "retrying": "Pi is retrying the turn (attempt {attempt} of {maxAttempts}).",
       "retryingUnknownAttempt": "Pi is retrying the turn.",
       "retryFinished": "Pi retry finished.",
-      "compacting": "Pi is compacting the conversation context."
+      "compacting": "Pi is compacting the conversation context.",
+      "peepsEnded": "Pi exited before this subagent finished."
     },
     "sessionMessage": {
       "undelivered": "Messages from {senders} could not be delivered.",

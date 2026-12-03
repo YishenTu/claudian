@@ -319,7 +319,7 @@ export type ProviderAsyncSubagentCompletedEvent = ProviderEventBase<
     readonly subagentId: string;
     /** The spawning tool call this completion ends, when several spawns can share one subagent. */
     readonly toolCallId?: string;
-    readonly status: 'completed' | 'error';
+    readonly status: 'completed' | 'error' | 'cancelled';
     readonly result?: string;
     readonly providerSessionId?: string;
     readonly snapshotRevision?: number;
@@ -379,12 +379,18 @@ export type ProviderCommandsChangedEvent = ProviderEventBase<
   'commands_changed', ProviderSessionEventScope
 >;
 
+/** The live background task set changed; read it through `getBackgroundTasks()`. */
+export type ProviderBackgroundTasksChangedEvent = ProviderEventBase<
+  'background_tasks_changed', ProviderSessionEventScope
+>;
+
 export type ProviderSessionEvent =
   | (ProviderEventBase<'prompt_suggestion', ProviderSessionEventScope> & {
       readonly originatingTurnId: string;
       readonly suggestion: string;
     })
   | ProviderCommandsChangedEvent
+  | ProviderBackgroundTasksChangedEvent
   | (ProviderTaskNotificationEvent & { readonly scope: ProviderSessionEventScope })
   | ProviderBackgroundTurnStartedEvent
   | ProviderBackgroundOutputEvent

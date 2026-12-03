@@ -117,7 +117,18 @@ describe('transformSDKMessage', () => {
       ]);
     });
 
-    it('maps non-completed task_notification statuses to async subagent errors', () => {
+    it('settles a stopped task as cancelled, as its saved notification replays', () => {
+      const results = transform(msg({
+        type: 'system', subtype: 'task_notification', task_id: 'agent-stopped', status: 'stopped',
+        output_file: '/tmp/agent-stopped.output', summary: '',
+      }));
+      expect(results).toEqual([{
+        type: 'async_subagent_completion', providerSessionId: 'test-session', taskId: 'agent-stopped',
+        status: 'cancelled',
+      }]);
+    });
+
+    it('maps a failed task_notification to an async subagent error', () => {
       const message = msg({
         type: 'system',
         subtype: 'task_notification',

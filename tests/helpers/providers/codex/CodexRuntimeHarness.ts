@@ -96,6 +96,8 @@ export class CodexNativeTestProcess extends ChildProcess implements ChildProcess
   readonly unsubscribed = new Set<string>();
   readonly ephemeral = new Set<string>();
   readonly parents = new Map<string, string>();
+  /** Live unified-exec sessions per thread, as `thread/backgroundTerminals/list` reports them. */
+  readonly terminals = new Map<string, Array<{ itemId: string; processId: string; command: string; turnId: string }>>();
   readonly instructions = new Map<string, string>();
   readonly turnInstructions: string[] = [];
   readonly turnCounts = new Map<string, number>();
@@ -157,6 +159,21 @@ export class CodexNativeTestProcess extends ChildProcess implements ChildProcess
             const turn = this.turns.get(threadId);
             this.respond(request.id, { thread: { id: threadId, parentThreadId: this.parents.get(threadId) ?? null, status: { type: turn?.status === 'inProgress' ? 'active' : 'idle' }, ephemeral: this.ephemeral.has(threadId), turns: request.params.includeTurns && turn ? [turn] : [] } });
           }
+        }
+        if (request.method === 'thread/backgroundTerminals/list') {
+          const threadId = codexThreadId(request.params);
+          this.respond(request.id, {
+            data: (this.terminals.get(threadId) ?? []).map(({ itemId, processId, command }) => ({
+              itemId, processId, command, cwd: '/vault', osPid: null, cpuPercent: null, rssKb: null,
+            })),
+            nextCursor: null,
+          });
+        }
+        if (request.method === 'thread/backgroundTerminals/terminate') {
+          const threadId = codexThreadId(request.params);
+          const processId = (request.params as { processId: string }).processId;
+          const terminated = this.exitTerminal(threadId, processId, 'failed');
+          this.respond(request.id, { terminated });
         }
         if (request.method === 'thread/unsubscribe') {
           const threadId = codexThreadId(request.params);
@@ -221,6 +238,30 @@ export class CodexNativeTestProcess extends ChildProcess implements ChildProcess
     if (threadId && this.unsubscribed.has(threadId) && !['thread/status/changed', 'thread/closed'].includes(method)) return;
     this.stdout.write(`${JSON.stringify({ method, params })}\n`);
   }
+  /** The model starts a unified-exec session that keeps running after it yields. */
+  startTerminal(threadId: string, terminal: { itemId: string; processId: string; command: string; turnId?: string; startedAtMs?: number }): void {
+    const turnId = terminal.turnId ?? this.turns.get(threadId)?.id ?? 'turn';
+    this.terminals.set(threadId, [...this.terminals.get(threadId) ?? [], { ...terminal, turnId }]);
+    this.notify('item/started', { threadId, turnId, item: {
+      type: 'commandExecution', id: terminal.itemId, command: terminal.command, cwd: '/vault', processId: terminal.processId,
+      source: 'unifiedExecStartup', status: 'inProgress', commandActions: [], aggregatedOutput: null, exitCode: null, durationMs: null,
+      startedAtMs: terminal.startedAtMs ?? Date.now(),
+    } });
+  }
+
+  /** A unified-exec session ends; its item completes under the turn that started it. */
+  exitTerminal(threadId: string, processId: string, status: 'completed' | 'failed' = 'completed'): boolean {
+    const live = this.terminals.get(threadId) ?? [];
+    const terminal = live.find(candidate => candidate.processId === processId);
+    if (!terminal) return false;
+    this.terminals.set(threadId, live.filter(candidate => candidate !== terminal));
+    this.notify('item/completed', { threadId, turnId: terminal.turnId, item: {
+      type: 'commandExecution', id: terminal.itemId, command: terminal.command, cwd: '/vault', processId,
+      source: 'unifiedExecStartup', status, commandActions: [], aggregatedOutput: '', exitCode: status === 'completed' ? 0 : -1, durationMs: 1,
+    } });
+    return true;
+  }
+
   completeReconcile(): void {
     this.reconciled = true;
     for (const request of this.requests.filter(request => request.method === 'plugin/reconcile')) {

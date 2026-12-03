@@ -7,7 +7,7 @@ export interface ClaudeAsyncSubagentCompletionEvent {
   providerSessionId: string;
   taskId: string;
   toolUseId?: string;
-  status: 'completed' | 'error';
+  status: 'completed' | 'error' | 'cancelled';
   result?: string;
 }
 

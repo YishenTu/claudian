@@ -11,7 +11,7 @@ import spawn from 'cross-spawn';
 import { isSteerableExecutionSession,   type ProviderExecutionEvent,
 type ProviderExecutionRequest, type ProviderExecutionSession,type ProviderInteractionPort,
   type ProviderSessionConfig, type ProviderSessionEvent } from '@/core/execution';
-import type { Conversation } from '@/core/types';
+import type { Conversation, SubagentInfo } from '@/core/types';
 import { PiExecutionBackend } from '@/providers/pi/execution/PiExecutionBackend';
 import { PiConversationHistoryService } from '@/providers/pi/history/PiConversationHistoryService';
 
@@ -288,7 +288,186 @@ it.each(['answers late', 'never answers'] as const)('gives the resume proof of a
   }
 });
 
-it('persists a stopped turn so reload replays its prompt and interrupted reply', async () => {
+it('stops only the turn: Pi aborts it in place and keeps its process, and extension work, for the next send', async () => {
+  const harness = await createHarness();
+  try {
+    const run = harness.session.execute(createRequest());
+    const streaming = eventSignal(event => event.type === 'text_delta');
+    const eventsPromise = collect(run.events, streaming.observe);
+    await harness.whenRequest('prompt');
+    const native = harness.processes[0];
+    native.emit({ type: 'agent_start' });
+    native.emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'Partial' } });
+    await streaming.seen;
+    run.cancel();
+    expect((await eventsPromise).at(-1)).toMatchObject({ type: 'cancelled' });
+    await native.whenRequest('abort');
+
+    const next = harness.session.execute(createRequest({ input: [{ text: 'Again', type: 'text' }] }));
+    const nextEvents = collect(next.events);
+    await native.whenRequest('prompt', 2);
+    completeTurn(native);
+    expect((await nextEvents).at(-1)).toMatchObject({ type: 'turn_completed' });
+    // Shutting Pi down would also end extension work such as running Peeps subagents.
+    expect(harness.processes).toHaveLength(1);
+    expect(native.child.exitCode).toBeNull();
+    expect(getPromptMessages(native)).toEqual(['Hello Pi', 'Again']);
+  } finally {
+    await harness.session.dispose();
+  }
+});
+
+it('shuts Pi down after a Stop it does not settle in time', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const harness = await createHarness();
+  try {
+    const run = harness.session.execute(createRequest());
+    const streaming = eventSignal(event => event.type === 'text_delta');
+    const eventsPromise = collect(run.events, streaming.observe);
+    await harness.whenRequest('prompt');
+    const native = harness.processes[0];
+    native.holdAbort();
+    native.emit({ type: 'agent_start' });
+    native.emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'Partial' } });
+    await streaming.seen;
+    run.cancel();
+    expect((await eventsPromise).at(-1)).toMatchObject({ type: 'cancelled' });
+    await native.whenRequest('abort');
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(native.child.exitCode).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(native.child.exitCode).not.toBeNull());
+  } finally {
+    vi.useRealTimers();
+    await harness.session.dispose();
+  }
+});
+
+/** A completed turn whose `peeps_spawn` started a child run that is still working. */
+async function spawnWorkingPeep(harness: Awaited<ReturnType<typeof createHarness>>): Promise<PiNativeProcess> {
+  const run = harness.session.execute(createRequest());
+  const eventsPromise = collect(run.events);
+  await harness.whenRequest('prompt');
+  const native = harness.processes[0];
+  native.emit({ type: 'agent_start' });
+  native.emit({ type: 'tool_execution_start', toolCallId: 'spawn-1', toolName: 'peeps_spawn', args: { label: 'probe', task: 'Work' } });
+  native.emit(peepsRun('starting'));
+  native.emit({ type: 'tool_execution_end', toolCallId: 'spawn-1', toolName: 'peeps_spawn', isError: false,
+    result: { content: [{ type: 'text', text: 'started' }], details: { id: 'run-1', label: 'probe', status: 'starting' } } });
+  native.emit(peepsRun('working'));
+  native.emit({ type: 'agent_end' });
+  native.emit({ type: 'agent_settled' });
+  expect((await eventsPromise).at(-1)).toMatchObject({ type: 'turn_completed' });
+  return native;
+}
+
+/** Peeps records each run state change as a session entry, also while the parent is idle. */
+function peepsRun(status: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return { type: 'entry_appended', entry: { type: 'custom', customType: 'peeps/run',
+    data: { version: 1, run: { id: 'run-1', label: 'probe', status, ...extra } } } };
+}
+
+it('holds idle release while a Peeps child works, until it goes idle', async () => {
+  const harness = await createHarness();
+  try {
+    const native = await spawnWorkingPeep(harness);
+    // Idle release would end Pi's process, and the child with it.
+    expect(harness.session.blocksIdleRelease?.()).toBe(true);
+    // `/peeps interrupt` idles the child without a result message.
+    native.emit(peepsRun('idle'));
+    await vi.waitFor(() => expect(harness.session.blocksIdleRelease?.()).toBe(false));
+  } finally {
+    await harness.session.dispose();
+  }
+});
+
+it('lists a working Peeps child on its card and stops it with Peeps\'s interrupt command', async () => {
+  const harness = await createHarness();
+  const updates: SubagentInfo[] = [];
+  let changes = 0;
+  harness.session.onEvent(event => {
+    if (event.type === 'subagent_updated') updates.push(event.subagent);
+    if (event.type === 'background_tasks_changed') changes++;
+  });
+  try {
+    const native = await spawnWorkingPeep(harness);
+    expect(harness.session.getBackgroundTasks?.()).toEqual([{ id: 'run-1', kind: 'agent', agentId: 'run-1', description: 'probe', toolCallId: 'spawn-1', since: expect.any(Number) }]);
+    expect(changes).toBeGreaterThan(0);
+    // Pi 0.71 + Peeps: the extension command is handled even while the parent streams, and reports nothing back.
+    harness.responses.set('prompt', { disposition: 'handled' });
+    await harness.session.stopBackgroundTask?.('run-1');
+    expect(native.requests.at(-1)).toEqual({ type: 'prompt', payload: { message: '/peeps interrupt run-1' } });
+    // interrupt-mid.jsonl: Peeps then records the run idle, marked interrupted only in its activity.
+    native.emit(peepsRun('idle', { activity: 'Idle · interrupted' }));
+    await vi.waitFor(() => expect(harness.session.getBackgroundTasks?.()).toEqual([]));
+    expect(updates.at(-1)).toMatchObject({ id: 'spawn-1', status: 'cancelled', result: 'Interrupted' });
+  } finally {
+    await harness.session.dispose();
+  }
+});
+
+it('times a resumed Peeps child from the entry that resumed it', async () => {
+  const harness = await createHarness();
+  try {
+    const native = await spawnWorkingPeep(harness);
+    native.emit(peepsRun('idle', { activity: 'Idle' }));
+    await vi.waitFor(() => expect(harness.session.getBackgroundTasks?.()).toEqual([]));
+    // A later `peeps_send` resumes the child; its row counts from then, not from creation.
+    const resumedAt = testTime({ hours: 1 });
+    native.emit({ ...peepsRun('working'), entry: { ...(peepsRun('working').entry as Record<string, unknown>), timestamp: resumedAt } });
+    await vi.waitFor(() => expect(harness.session.getBackgroundTasks?.()).toMatchObject([{ id: 'run-1', since: Date.parse(resumedAt) }]));
+  } finally {
+    await harness.session.dispose();
+  }
+});
+
+it('refuses to stop a Peeps child that is still starting, which Peeps would ignore', async () => {
+  const harness = await createHarness();
+  try {
+    const native = await spawnWorkingPeep(harness);
+    native.emit(peepsRun('starting'));
+    await vi.waitFor(() => expect(harness.session.getBackgroundTasks?.()).toHaveLength(1));
+    const prompts = native.requests.filter(request => request.type === 'prompt').length;
+    await expect(harness.session.stopBackgroundTask?.('run-1')).rejects.toThrow();
+    expect(native.requests.filter(request => request.type === 'prompt')).toHaveLength(prompts);
+  } finally {
+    await harness.session.dispose();
+  }
+});
+
+it('reports a Peeps interrupt that Pi did not handle', async () => {
+  const harness = await createHarness();
+  try {
+    await spawnWorkingPeep(harness);
+    harness.responses.set('prompt', { disposition: 'started' });
+    await expect(harness.session.stopBackgroundTask?.('run-1')).rejects.toThrow();
+    expect(harness.session.getBackgroundTasks?.()).toHaveLength(1);
+  } finally {
+    await harness.session.dispose();
+  }
+});
+
+it('ends a working Peeps child\'s card when Pi exits, and releases the idle hold', async () => {
+  const harness = await createHarness();
+  const updates: SubagentInfo[] = [];
+  harness.session.onEvent(event => { if (event.type === 'subagent_updated') updates.push(event.subagent); });
+  try {
+    const native = await spawnWorkingPeep(harness);
+    expect(updates.at(-1)).toMatchObject({ id: 'spawn-1', status: 'running' });
+    native.close();
+    await vi.waitFor(() => expect(updates.at(-1)).toMatchObject({ id: 'spawn-1', status: 'error' }));
+    expect(harness.session.blocksIdleRelease?.()).toBe(false);
+  } finally {
+    await harness.session.dispose();
+  }
+});
+
+it.each([
+  ['Pi aborts it in place', 'in-place'],
+  // A queued prompt survives an abort and would join the next prompt.
+  ['Pi queued the prompt behind other work, so the process is fenced', 'fenced'],
+  ['the conversation closes mid-turn', 'closed'],
+] as const)('persists a stopped turn so reload replays its prompt and interrupted reply (%s)', async (_label, teardown) => {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pi-stop-'));
   const sessionFile = path.join(tempDir, 'session.jsonl');
   const records = [
@@ -304,6 +483,7 @@ it('persists a stopped turn so reload replays its prompt and interrupted reply',
     } },
   }));
   harness.responses.set('get_state', { sessionId: 'pi-session-1', sessionFile });
+  if (teardown === 'fenced') harness.responses.set('prompt', { disposition: 'queued' });
   const sessionEvents: ProviderSessionEvent[] = [];
   let publishCursor!: () => void;
   const cursorPublished = new Promise<void>(resolve => { publishCursor = resolve; });
@@ -313,22 +493,32 @@ it('persists a stopped turn so reload replays its prompt and interrupted reply',
   });
   try {
     const run = harness.session.execute(createRequest());
-    const eventsPromise = collect(run.events);
+    const streaming = eventSignal(event => event.type === 'text_delta');
+    const eventsPromise = collect(run.events, streaming.observe);
     await harness.whenRequest('prompt');
-    harness.processes[0].emit({ type: 'agent_start' });
+    const native = harness.processes[0];
+    native.emit({ type: 'agent_start' });
     await fs.appendFile(sessionFile, [
       { type: 'message', id: 'user-2', parentId: 'assistant-1', message: { role: 'user', content: 'Second' } },
       { type: 'message', id: 'assistant-2', parentId: 'user-2', message: {
         role: 'assistant', content: 'Partial', stopReason: 'aborted', errorMessage: 'Request was aborted',
       } },
     ].map(r => JSON.stringify(r)).join('\n') + '\n');
-    run.cancel();
+    native.emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'Partial' } });
+    await streaming.seen;
+    if (teardown === 'closed') {
+      await harness.session.dispose();
+    } else {
+      run.cancel();
+    }
     expect((await eventsPromise).at(-1)).toMatchObject({ type: 'cancelled' });
 
     // Reload from the state announced for persistence, not the live session.
     const announced = () => sessionEvents.find(event => event.type === 'session_state_changed'
       && event.snapshot.providerState?.leafEntryId === 'assistant-2');
     await cursorPublished;
+    // The fence follows the stopped turn only once the process has exited.
+    expect(native.child.exitCode === null).toBe(teardown === 'in-place');
     const settled = announced()!;
     const conversation = {
       id: 'conversation-1', providerId: 'pi', title: 'Stopped', createdAt: 1, lastActivityAt: 1,

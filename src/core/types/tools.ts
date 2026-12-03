@@ -118,6 +118,7 @@ export type AsyncSubagentStatus =
   | 'running'
   | 'completed'
   | 'error'
+  | 'cancelled'
   | 'orphaned';
 
 /** Subagent (Agent tool) tracking for sync and async modes. */
@@ -130,7 +131,8 @@ export interface SubagentInfo {
   mode?: SubagentMode;
   isExpanded: boolean;
   result?: string;
-  status: 'running' | 'completed' | 'error';
+  /** `cancelled` when a stop ended the agent, as its provider reports; it did not fail. */
+  status: 'running' | 'completed' | 'error' | 'cancelled';
   toolCalls: ToolCallInfo[];
   asyncStatus?: AsyncSubagentStatus;
   agentId?: string;

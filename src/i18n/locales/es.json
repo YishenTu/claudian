@@ -71,6 +71,19 @@
       "diagramAlt": "Diagrama Mermaid",
       "showSource": "Mostrar el código fuente del diagrama"
     },
+    "backgroundTasks": {
+      "title": "Tareas en segundo plano",
+      "running": "{count} en curso",
+      "agents": "Agentes ({count})",
+      "clearFinished": "Borrar finalizados",
+      "collapse": "Contraer",
+      "open": "Abrir {description}",
+      "backToList": "Volver a las tareas",
+      "backTo": "Volver a {description}",
+      "stop": "Detener {description}",
+      "stopping": "Deteniendo {description}",
+      "stopFailed": "No se pudo detener {description}."
+    },
     "sideChat": {
       "title": "Chat lateral",
       "collapse": "Contraer",
@@ -277,16 +290,13 @@
       "agentCountPlural": "{count} Agents"
     },
     "subagentUI": {
-      "prompt": "Instrucción",
-      "result": "Resultado",
-      "taskLabel": "Tarea del Subagent: {description} - {status}",
-      "backgroundTaskLabel": "Tarea en segundo plano: {description} - {status}",
-      "statusLabel": "Estado: {status}",
-      "initializing": "Inicializando",
+      "taskCompleted": "Tarea en segundo plano completada.",
+      "taskStopped": "Tarea en segundo plano detenida.",
+      "taskFailed": "La tarea en segundo plano falló.",
       "error": "Error",
+      "cancelled": "Cancelado",
       "orphaned": "Sin finalizar",
       "completed": "Completado",
-      "runningInBackground": "En ejecución en segundo plano",
       "running": "En ejecución",
       "orphanedResult": "La conversación terminó antes de completar la tarea",
       "lastTool": "Última herramienta: {name}",
@@ -294,8 +304,7 @@
       "toolUses": "{count} usos de herramientas",
       "tokens": "{value} tokens",
       "compactTokens": "{value}k tokens",
-      "previousRuns": "Ejecuciones anteriores ({count})",
-      "runLabel": "Ejecución {number} · {status}"
+      "openInPanel": "Abrir {description} en el panel de tareas"
     },
     "citations": {
       "memoryUsed": "Memoria utilizada",
@@ -561,7 +570,8 @@
       "retrying": "Pi está reintentando el turno (intento {attempt} de {maxAttempts}).",
       "retryingUnknownAttempt": "Pi está reintentando el turno.",
       "retryFinished": "Pi terminó el reintento.",
-      "compacting": "Pi está compactando el contexto de la conversación."
+      "compacting": "Pi está compactando el contexto de la conversación.",
+      "peepsEnded": "Pi se cerró antes de que este subagente terminara."
     },
     "sessionMessage": {
       "undelivered": "No se pudieron entregar los mensajes de {senders}.",

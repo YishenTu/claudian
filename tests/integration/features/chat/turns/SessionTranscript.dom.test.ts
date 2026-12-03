@@ -23,6 +23,25 @@ import { ClaudeTaskResultInterpreter } from '@/providers/claude/runtime/ClaudeTa
 
 const cleanups: Array<() => void> = [];
 
+/** The one tool card the transcript shows for a call; agent calls render as ordinary cards. */
+function toolCard(root: HTMLElement, id: string): HTMLElement {
+  const cards = root.querySelectorAll<HTMLElement>(`.claudian-tool-call[data-tool-id="${id}"]`);
+  expect(cards).toHaveLength(1);
+  return cards[0];
+}
+
+/** Expands an agent call's card and returns it once its status reads `status`. */
+function openAgentCard(root: HTMLElement, id: string, label: RegExp, status: string): HTMLElement {
+  const card = toolCard(root, id);
+  expect(card.classList.contains('claudian-agent-tool-call')).toBe(true);
+  expect(within(card).getByLabelText(`Status: ${status}`)).toBeTruthy();
+  fireEvent.click(within(card).getByRole('button', { name: label, hidden: true }));
+  return card;
+}
+
+const childResult = (message: ChatMessage, agentId: string, childId: string) =>
+  message.toolCalls?.find(call => call.id === agentId)?.subagent?.toolCalls.find(call => call.id === childId)?.result;
+
 afterEach(() => {
   cleanups.splice(0).forEach(cleanup => cleanup());
   document.body.replaceChildren();
@@ -106,10 +125,10 @@ it.each(['text', 'thinking'] as const)('reattaches during %s without losing open
   expect(within(finalRoot).getByText('Final answer.')).toBeTruthy();
   fireEvent.click(within(finalRoot).getByRole('button', { name: 'Worked' }));
   expect(within(finalRoot).getByRole('button', { name: /Read.*note.md/ })).toBeTruthy();
-  fireEvent.click(within(finalRoot).getByRole('button', { name: /Subagent task: Research.*completed/ }));
-  expect(finalRoot.textContent).toContain('Research finished.');
-  fireEvent.click(within(finalRoot).getByRole('button', { name: /Read.*child.md/ }));
-  expect(finalRoot.textContent).toContain('Child note.');
+  const card = openAgentCard(finalRoot, 'task', /^Agent: Research/, 'completed');
+  expect(card.querySelector('.claudian-tool-content')?.textContent).toContain('Research finished.');
+  // The child's own steps live on the agent's record (shown in the task panel), not in the transcript.
+  expect(childResult(moved.state.messages[0], 'task', 'child-read')).toBe('Child note.');
 });
 
 it('reattaches a reserved background response before its buffered output completes', async () => {
@@ -142,20 +161,18 @@ it('keeps one live card when a buffered subagent resolves after reattachment', a
   await session.stream.handleStreamChunk({ type: 'subagent_tool_use', subagentId: 'task', id: 'child-read', name: 'Read', input: { file_path: 'child.md' } }, session.response.active!);
   await session.stream.handleStreamChunk({ type: 'subagent_tool_result', subagentId: 'task', id: 'child-read', content: 'Child note.' }, session.response.active!);
   await session.stream.handleStreamChunk({ type: 'tool_result', id: 'task', content: 'Research finished.' }, session.response.active!);
-  expect(within(root).getAllByRole('button', { name: /Subagent task: Research/ })).toHaveLength(1);
-  fireEvent.click(within(root).getByRole('button', { name: /Subagent task: Research.*completed/ }));
-  fireEvent.click(within(root).getByRole('button', { name: /Read.*child.md/ }));
-  expect(root.textContent).toContain('Child note.');
-  expect(root.textContent).toContain('Research finished.');
+  const card = openAgentCard(root, 'task', /^Agent: Research/, 'completed');
+  expect(card.querySelector('.claudian-tool-content')?.textContent).toContain('Research finished.');
+  expect(childResult(session.state.messages[0], 'task', 'child-read')).toBe('Child note.');
   await session.finish();
 });
 
-it.each<[string, ProviderCapabilities['providerId'], Pick<ChatMessage, 'toolCalls' | 'contentBlocks'>]>([
+it.each<[string, ProviderCapabilities['providerId'], Pick<ChatMessage, 'toolCalls' | 'contentBlocks'>, RegExp, string]>([
   ['a managed-agent task whose block hint makes it async', 'claude', {
     toolCalls: [{ id: 'task', name: TOOL_SUBAGENT, input: { description: 'Research' }, status: 'completed', result: 'Launched.',
-      subagent: { id: 'task', description: 'Research', prompt: '', mode: 'sync', status: 'completed', toolCalls: [], isExpanded: false } }],
+      subagent: { id: 'task', description: 'Research', prompt: '', mode: 'sync', status: 'completed', result: 'Research done.', toolCalls: [], isExpanded: false } }],
     contentBlocks: [{ type: 'subagent', subagentId: 'task', mode: 'async' }],
-  }],
+  }, /^Agent: Research/, 'Research done.'],
   ['a finished Codex spawn whose result arrives through wait', 'codex', {
     toolCalls: [
       { id: 'spawn', name: TOOL_SPAWN_AGENT, input: { message: 'Inspect utils.ts.', model: 'gpt-5.4-mini' }, status: 'completed',
@@ -165,8 +182,8 @@ it.each<[string, ProviderCapabilities['providerId'], Pick<ChatMessage, 'toolCall
         result: '{"status":{"agent-1":{"completed":"Patched utils.ts."}},"timed_out":false}' },
     ],
     contentBlocks: [{ type: 'tool_use', toolId: 'spawn' }, { type: 'tool_use', toolId: 'wait' }],
-  }],
-])('renders %s the same on reattach as on first hydration', async (_name, providerId, response) => {
+  }, /^Start agent: Inspect utils\.ts\./, 'Patched utils.ts.'],
+])('renders %s the same on reattach as on first hydration', async (_name, providerId, response, label, result) => {
   const clock = testClock();
   const session = (await createSession(providerId));
   session.state.messages = [
@@ -181,7 +198,12 @@ it.each<[string, ProviderCapabilities['providerId'], Pick<ChatMessage, 'toolCall
 
   const transcript = (root: HTMLElement) => [...root.querySelectorAll('.claudian-message')].map(el => el.outerHTML);
   expect(transcript(reattached)).toEqual(transcript(hydrated));
-  expect(within(reattached).getAllByRole('button', { name: /Zeno|Research/ })).toHaveLength(1);
+  // One completed card per agent call in both renders, showing the agent's result; Codex's wait folds into its spawn.
+  for (const root of [hydrated, reattached]) {
+    const card = openAgentCard(root, response.toolCalls![0].id, label, 'completed');
+    expect(card.querySelector('.claudian-tool-content')?.textContent).toContain(result);
+    expect(root.querySelectorAll('.claudian-tool-call')).toHaveLength(1);
+  }
 });
 
 it('keeps a lifecycle update for an unrendered earlier turn out of the streaming reply', async () => {
@@ -205,12 +227,14 @@ it('keeps a lifecycle update for an unrendered earlier turn out of the streaming
 
   expect(session.stream.subagents.handleSubagentUpdate({ id: 'spawn', description: 'Zeno', prompt: 'Inspect utils.ts.',
     status: 'completed', result: 'Patched utils.ts.', toolCalls: [], isExpanded: false })).toBe(true);
-  expect(within(root).queryAllByRole('button', { name: /Subagent task/ })).toHaveLength(0);
+  expect(root.querySelectorAll('.claudian-agent-tool-call, [data-tool-id="spawn"]')).toHaveLength(0);
   session.transcript.renderer!.revealEarlierMessages(true);
   // The update still reaches the earlier message it belongs to.
   expect(session.state.messages[1].toolCalls?.[0].subagent).toMatchObject({ status: 'completed', result: 'Patched utils.ts.' });
-  expect(within(root.querySelector<HTMLElement>('[data-message-id="answer"]')!).getAllByRole('button', { name: /Subagent task/ })).toHaveLength(1);
-  expect(within(root).getAllByRole('button', { name: /Subagent task/ })).toHaveLength(1);
+  const card = toolCard(root, 'spawn');
+  expect(card.classList.contains('claudian-agent-tool-call')).toBe(true);
+  expect(root.querySelector('[data-message-id="answer"]')!.contains(card)).toBe(true);
+  expect(root.querySelectorAll('.claudian-agent-tool-call')).toHaveLength(1);
   await session.finish();
 });
 
@@ -228,10 +252,10 @@ it('keeps a background task from a settled response connected across reattachmen
 
   const root = session.attach();
   fireEvent.click(within(root).getByRole('button', { name: 'Worked' }));
-  expect(within(root).getByRole('button', { name: /Background task: Survey.*Running/ })).toBeTruthy();
+  expect(within(toolCard(root, 'task')).getByLabelText('Status: running')).toBeTruthy();
   await session.stream.subagents.handleAsyncSubagentCompletion({ type: 'async_subagent_completion', providerSessionId: 'native',
     taskId: 'child-1', status: 'completed', result: 'Survey complete.' });
-  expect(within(root).getAllByRole('button', { name: /Background task: Survey/ })).toHaveLength(1);
-  expect(within(root).queryByRole('button', { name: /Background task: Survey.*Running/ })).toBeNull();
-  expect(root.textContent).toContain('Survey complete.');
+  const card = openAgentCard(root, 'task', /^Agent: Survey/, 'completed');
+  expect(within(card).queryByLabelText('Status: running')).toBeNull();
+  expect(card.querySelector('.claudian-tool-content')?.textContent).toContain('Survey complete.');
 });

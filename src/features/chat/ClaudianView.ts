@@ -685,6 +685,8 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       if (this.sessions.handleEscape()) return false;
       if (this.tabBar?.handleEscape()) return false;
       if (activeTab?.ui.navigationSidebar.handleEscape()) return false;
+      // An open agent view or a focused task list backs out before Escape can cancel the turn.
+      if (activeTab?.controllers.backgroundTasks.handleEscape()) return false;
       // Menus also consume Escape in the capture phase; this covers a keymap that sees it first.
       if (activeTab?.composer.closeOpenMenu()) return false;
       if (!e.defaultPrevented && activeTab) {

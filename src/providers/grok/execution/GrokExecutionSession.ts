@@ -20,6 +20,8 @@ import {
   ACPNativeOwnerSlot,
   type ACPPromptResponse,
   ACPRequestedTurn,
+  type ACPRequestPermissionRequest,
+  type ACPRequestPermissionResponse,
   type ACPSessionConfigOption,
   type ACPSessionModelState,
   type ACPSessionNotification,
@@ -35,6 +37,7 @@ import {
   type ChatRewindMode,
   type ChatRewindPreview,
   type ChatRewindResult,
+  type ProviderBackgroundTask,
   type ProviderExecutionRequest,
   type ProviderExecutionRun,
   type ProviderExecutionSession,
@@ -68,6 +71,7 @@ import {
 } from '../models';
 import { mapGrokNativePaths } from '../normalization/grokNativePaths';
 import { getGrokStopHookFeedback } from '../normalization/grokStopHook';
+import { settleGrokSubagent } from '../normalization/grokSubagentNormalization';
 import {
   buildGrokToolProviderPayload,
   normalizeGrokToolInput,
@@ -85,6 +89,7 @@ import type { GrokModelCatalogCoordinator } from '../runtime/GrokModelCatalogCoo
 import { computeGrokRuntimeInputHash } from '../runtime/GrokRuntimeEnvironment';
 import { GrokSessionNotificationMirrorDeduplicator } from '../runtime/GrokSessionNotificationMirrorDeduplicator';
 import { parseGrokProviderState } from '../types';
+import { GrokBackgroundWork } from './GrokBackgroundWork';
 import type {
   GrokExecutionNativeConnection,
   GrokExecutionNativeFactory,
@@ -94,6 +99,7 @@ import {
   normalizeGrokSessionModelMetadata,
   normalizeGrokSetModelMetadata,
 } from './GrokSessionModelMetadata';
+import { GrokWakeTurn } from './GrokWakeTurn';
 
 interface GrokExecutionSessionOptions {
   readonly modelCatalogCoordinator?: Pick<GrokModelCatalogCoordinator, 'mergeLiveModels'>;
@@ -111,16 +117,35 @@ interface PendingInterjection {
   readonly text: string;
 }
 
+/** How long Stop waits for Grok to answer the cancelled prompt before ending its process. */
+const CANCEL_SETTLE_MS = 2_000;
+
+interface ApprovalPolicy {
+  readonly permissionMode: ProviderExecutionRequest['configuration']['permissionMode'];
+  readonly toolPolicy: ProviderExecutionRequest['toolPolicy'];
+}
+
+/** A prompt Grok received: `settled` once it answers, with the answer once accepted. */
+interface SentPrompt {
+  readonly settled: Promise<void>;
+  response?: ACPPromptResponse;
+}
+
 interface ActiveExecution {
   readonly abortController: AbortController;
+  /** Sent as the prompt's `_meta.promptId`; Grok tags the prompt's updates and `turn_completed` with it. */
+  readonly promptId: string;
+  /** Set once the prompt is sent. */
+  sent?: SentPrompt;
   readonly request: ProviderExecutionRequest;
   readonly run: RequestedRunChannel;
   readonly turn: ACPRequestedTurn;
   promptUsage: ACPUsage | null;
-  promptResponse?: ACPPromptResponse;
   readonly interjections: Map<string, PendingInterjection>;
   observedTurnCompletions: number;
   requiredTurnCompletions: number;
+  /** Calls this run streamed; Grok omits the prompt id on a call's first progress update. */
+  readonly toolCallIds: Set<string>;
 }
 
 interface GrokNativeSession {
@@ -130,6 +155,16 @@ interface GrokNativeSession {
 
 interface GrokNativeOwner {
   readonly launch: TargetLaunchSpec;
+  /** Work earlier turns left running in this process. */
+  readonly backgroundWork: GrokBackgroundWork;
+  /** Prompts Claudian sent this process and turns it closed: their late output opens no turn. */
+  readonly claimedPromptIds: Set<string>;
+  /**
+   * This process tagged a prompt's output with the id Claudian sent, so an id it did not send is
+   * Grok's own turn. Until then (older Grok tags turns with ids of its own) such output belongs to the run.
+   */
+  echoesPromptIds: boolean;
+  closeUnsubscribe: () => void;
   readonly historyContext: GrokHistoryEnvironment;
   initialized: boolean;
   loadedSessionConfigurationKey: string | null;
@@ -152,6 +187,13 @@ RewindableExecutionSession {
   readonly sessionInstanceId = randomUUID();
 
   private active: ActiveExecution | null = null;
+  /**
+   * The turn Grok is running on its own. Independent of `active`: Grok queues a prompt sent during
+   * this turn and starts it once this turn completes.
+   */
+  private wake: GrokWakeTurn | null = null;
+  /** The approvals of the latest prompt sent, which Grok's own turns run under; null denies them. */
+  private wakePolicy: ApprovalPolicy | null = null;
   private sessionToolRoute: Promise<SessionToolRoute> | null = null;
   private cancellationFlight: Promise<void> | null = null;
   private disposalFlight: Promise<void> | null = null;
@@ -159,6 +201,8 @@ RewindableExecutionSession {
   private forkCreationFlight: Promise<string> | null = null;
   private readonly nativeSlot = new ACPNativeOwnerSlot<GrokNativeOwner>((owner, wasCurrent) => {
     if (wasCurrent) {
+      this.#endProcessWork(owner);
+      owner.closeUnsubscribe();
       owner.notificationUnsubscribe();
       owner.modeUnsubscribe();
       owner.interjectionUnsubscribe();
@@ -196,14 +240,14 @@ RewindableExecutionSession {
         && providerState.nativeConversationContextEstablished !== false,
       );
     this.interactionController = new ACPInteractionController({
-      getTurnId: () => this.active?.run.turnId ?? null,
+      getTurnId: () => this.#interactionTurnId(),
       interactionPort: config.interactionPort,
       sessionInstanceId: this.sessionInstanceId,
     });
     this.interactionRouter = new GrokExecutionInteractionRouter(
       config.interactionPort,
       this.sessionInstanceId,
-      () => this.active?.run.turnId ?? null,
+      () => this.#interactionTurnId(),
       () => this.providerSessionId,
     );
   }
@@ -219,11 +263,13 @@ RewindableExecutionSession {
     });
     const active: ActiveExecution = {
       abortController: new AbortController(),
+      promptId: randomUUID(),
       promptUsage: null,
       interjections: new Map(),
       observedTurnCompletions: 0,
       requiredTurnCompletions: 0,
       request,
+      toolCallIds: new Set(),
       run,
       turn: new ACPRequestedTurn({
         onAccept: () => {
@@ -244,8 +290,16 @@ RewindableExecutionSession {
     return run;
   }
 
+  /** Cancels the active run, or else stops the turn Grok is running on its own. */
   cancel(): void {
-    this.active?.run.cancel();
+    if (this.active) {
+      this.active.run.cancel();
+      return;
+    }
+    const sessionId = this.providerSessionId;
+    if (!this.wake || !sessionId) return;
+    this.nativeSlot.current?.native.cancel(sessionId);
+    this.#closeWake('interrupted');
   }
 
   getSnapshot(): ProviderSessionSnapshot {
@@ -260,6 +314,26 @@ RewindableExecutionSession {
     return this.state.onEvent(listener);
   }
 
+  getBackgroundTasks(): readonly ProviderBackgroundTask[] {
+    const owner = this.nativeSlot.current;
+    return owner && owner.native.isAlive?.() !== false ? owner.backgroundWork.tasks : [];
+  }
+
+  async stopBackgroundTask(taskId: string): Promise<void> {
+    const owner = this.nativeSlot.current;
+    const sessionId = this.providerSessionId;
+    if (!owner || !sessionId) return;
+    // Shells and monitors are Grok tasks; subagents are not.
+    const kind = owner.backgroundWork.tasks.find(task => task.id === taskId)?.kind;
+    if (kind === 'agent') await owner.native.cancelSubagent?.(sessionId, taskId);
+    else if (kind) await owner.native.stopTask?.(sessionId, taskId);
+  }
+
+  /** Releasing the idle session ends Grok's process, and the work earlier turns left running in it. */
+  blocksIdleRelease(): boolean {
+    return this.wake !== null || this.getBackgroundTasks().length > 0;
+  }
+
   dispose(): Promise<void> {
     if (this.disposalFlight) return this.disposalFlight;
     this.disposed = true;
@@ -269,6 +343,7 @@ RewindableExecutionSession {
         const active = this.active;
         if (active) await this.#cancelRun(active.run, 'session-disposed');
         if (this.cancellationFlight) await this.cancellationFlight;
+        this.#closeWake('interrupted');
         await this.#shutdownNative();
       } finally {
         const route = await this.sessionToolRoute?.catch(() => null);
@@ -358,15 +433,24 @@ RewindableExecutionSession {
           reject(new Error('Grok Build transport closed', { cause: error }));
         });
       });
-      const response = await Promise.race([closed, native.prompt({
+      this.#getNativeOwner(native).claimedPromptIds.add(active.promptId);
+      // Grok's own turns between prompts run under the latest prompt's approvals.
+      this.wakePolicy = allowsWakeTurns(active.request)
+        ? { permissionMode: active.request.configuration.permissionMode, toolPolicy: active.request.toolPolicy }
+        : null;
+      const prompt = native.prompt({
+        _meta: { promptId: active.promptId },
         prompt: compact
           ? [{ type: 'text', text: `/compact${compact.instructions ? ` ${compact.instructions}` : ''}` }]
           : buildPromptBlocks(active.request, !this.nativeConversationContextEstablished),
         sessionId,
-      })]);
+      });
+      const sent: SentPrompt = { settled: prompt.then(() => {}, () => {}) };
+      active.sent = sent;
+      const response = await Promise.race([closed, prompt]);
       if (this.#isCancellationRequested(active)) return;
       active.turn.accept(response.userMessageId);
-      active.promptResponse = response;
+      sent.response = response;
       active.promptUsage = parseGrokPromptUsage(response) ?? active.promptUsage;
       this.#finishCompletedIfReady(active);
       await Promise.race([closed, active.run.terminated]);
@@ -426,41 +510,11 @@ RewindableExecutionSession {
     const native = this.options.nativeFactory.create({
       ...launch,
       cwd: launch.spawnCwd,
-      requestPermission: (request, signal) => {
-        const active = this.active;
-        const sessionTool = normalizeGrokToolName(
-          request.toolCall.title ?? '', request.toolCall.rawInput, request.toolCall.rawOutput,
-        );
-        if (isSessionTool(sessionTool)) {
-          return Promise.resolve(
-            !active || !this.config.sessionTools || signal?.aborted || this.#isCancellationRequested(active)
-              ? CANCELLED_ACP_PERMISSION_RESPONSE
-              : allowACPPermission(request.options),
-          );
-        }
-        const policy = this.active?.request.toolPolicy.kind;
-        if (policy === 'passive' || policy === 'read-only') {
-          return Promise.resolve(CANCELLED_ACP_PERMISSION_RESPONSE);
-        }
-        if (active && shouldAutoApproveGrokPermission(
-          active.request.configuration.permissionMode,
-          request.toolCall.kind,
-        )) {
-          return Promise.resolve(
-            signal?.aborted || this.#isCancellationRequested(active)
-              ? CANCELLED_ACP_PERMISSION_RESPONSE
-              : allowACPPermission(request.options),
-          );
-        }
-        return this.interactionController.requestPermission(
-          request,
-          signal ?? this.active?.abortController.signal,
-        );
-      },
+      requestPermission: (request, signal) => this.#decidePermission(request, signal),
       requestExtension: (method, params, signal) => this.interactionRouter.handle(
         method,
         params,
-        signal ?? this.active?.abortController.signal,
+        signal ?? this.wake?.signal ?? this.active?.abortController.signal,
       ),
       version: this.host.clientVersion ?? '0.0.0',
     });
@@ -477,6 +531,22 @@ RewindableExecutionSession {
         launch.target,
       ),
       modelsUnsubscribe: () => {},
+      backgroundWork: new GrokBackgroundWork({
+        onChange: () => {
+          if (this.#isCurrentNativeOwner(owner)) this.state.emit({ type: 'background_tasks_changed' });
+        },
+        onSubagentSettled: ({ description, toolCallId, subagentId, ...finish }) => {
+          if (!this.#isCurrentNativeOwner(owner)) return;
+          // Omits the prompt: the card keeps the one its spawn call carries.
+          this.state.emit({ type: 'subagent_updated', subagent: settleGrokSubagent({
+            agentId: subagentId, description, id: toolCallId, isExpanded: false, mode: 'async',
+            status: 'running', toolCalls: [],
+          }, { subagentId, ...finish }) });
+        },
+      }),
+      claimedPromptIds: new Set(),
+      echoesPromptIds: false,
+      closeUnsubscribe: () => {},
       native,
       notificationUnsubscribe: () => {},
       shutdownFlight: null,
@@ -485,8 +555,14 @@ RewindableExecutionSession {
     try {
       this.mirrorDeduplicator.reset();
       owner.notificationUnsubscribe = native.onNotification((notification, source) => {
-        if (this.#isCurrentNativeOwner(owner)) this.handleNotification(notification, source);
+        if (!this.#isCurrentNativeOwner(owner)) return;
+        // Grok reports this work whether or not a run is active.
+        if (notification.sessionId === this.providerSessionId) owner.backgroundWork.observe(notification.update);
+        this.handleNotification(notification, source);
       });
+      owner.closeUnsubscribe = native.onClose?.(() => {
+        if (this.#isCurrentNativeOwner(owner)) this.#endProcessWork(owner);
+      }) ?? (() => {});
       owner.interjectionUnsubscribe = native.onInterjection?.(notification => {
         if (this.#isCurrentNativeOwner(owner)) this.#handleInterjection(notification);
       }) ?? (() => {});
@@ -627,12 +703,12 @@ RewindableExecutionSession {
     const owner = this.#getNativeOwner(native);
     const mcpServers = await this.#getMCPServers();
     this.#throwIfCancellationRequested(active);
-    const response = await native.loadSession({
+    const response = await owner.backgroundWork.whileReplaying(native.loadSession({
       _meta: buildSessionMeta(request),
       cwd: owner.launch.targetCwd,
       mcpServers,
       sessionId: targetSessionId,
-    });
+    }));
     this.#throwIfCancellationRequested(active);
     const loadedSessionId = response.sessionId ?? targetSessionId;
     this.#captureProviderSession(
@@ -653,14 +729,14 @@ RewindableExecutionSession {
   async #getMCPServers(): Promise<ACPMCPServer[]> {
     if (!this.config.sessionTools) return [];
     this.sessionToolRoute ??= this.host.sessionToolEndpoint.registerMCPRoute(call => {
-      // Capture ownership before dispatch: a pending call must never adopt a later run.
-      const active = this.active;
+      // Capture ownership before dispatch: a pending call must never adopt a later run. A call
+      // Grok makes in its own turn belongs to that turn, under the latest prompt's policy.
+      const turn = this.#currentTurn();
+      const toolPolicy = turn?.policy?.toolPolicy;
       return invokeSessionTool(call.name, call.args, {
         port: this.config.sessionTools,
-        toolPolicy: active?.request.toolPolicy,
-        signal: active
-          ? AbortSignal.any([active.abortController.signal, call.signal])
-          : AbortSignal.abort(),
+        toolPolicy,
+        signal: turn && toolPolicy ? AbortSignal.any([turn.signal, call.signal]) : AbortSignal.abort(),
       });
     }).then(route => {
       if (this.disposed) {
@@ -764,14 +840,23 @@ RewindableExecutionSession {
     notification: ACPSessionNotification,
     source: 'extension' | 'standard',
   ): void {
-    const active = this.active;
     if (
       this.disposed
-      || !active
-      || this.#isCancellationRequested(active)
       || notification.sessionId !== this.providerSessionId
       || !this.mirrorDeduplicator.shouldProcess(notification, source)
     ) return;
+    const target = this.#routeNotification(notification);
+    if (!target) return;
+    if (target.kind === 'wake') {
+      if (isTurnCompleted(notification.update)) {
+        this.#closeWake('completed');
+        return;
+      }
+      const update = this.#presentUpdate(notification, source);
+      if (update) target.turn.handleUpdate(update);
+      return;
+    }
+    const { active } = target;
     if ((notification.update as unknown as { sessionUpdate?: string }).sessionUpdate === 'auto_compact_completed') {
       if (active.turn.acceptingLiveOutput) {
         active.turn.accept();
@@ -797,8 +882,136 @@ RewindableExecutionSession {
       }
       return;
     }
+    if (notification.update.sessionUpdate === 'tool_call') active.toolCallIds.add(notification.update.toolCallId);
+    const update = this.#presentUpdate(notification, source);
+    if (!update) return;
+    // ACP session modes do not describe Grok's Safe/YOLO permissions, so
+    // current_mode metadata is ignored.
+    const metadata = active.turn.handleUpdate(update);
+    if (metadata?.type === 'config_options') {
+      const owner = this.nativeSlot.current;
+      if (owner) void this.#publishModelsFromConfig(metadata.configOptions, owner);
+    }
+  }
+
+  /**
+   * The prompt's run or Grok's own turn, by the prompt id Grok tags updates with. Grok omits it on
+   * a call's first progress update, on late updates to an earlier turn's cards, and before 1.0.92.
+   */
+  #routeNotification(
+    notification: ACPSessionNotification,
+  ): { active: ActiveExecution; kind: 'run' } | { kind: 'wake'; turn: GrokWakeTurn } | null {
+    const active = this.active && !this.#isCancellationRequested(this.active) ? this.active : null;
+    const promptId = readGrokPromptId(notification);
+    if (promptId === undefined) {
+      const { update } = notification;
+      if (update.sessionUpdate !== 'tool_call_update') return active ? { active, kind: 'run' } : null;
+      if (this.wake?.ownsToolCall(update.toolCallId)) return { kind: 'wake', turn: this.wake };
+      return active?.toolCallIds.has(update.toolCallId) ? { active, kind: 'run' } : null;
+    }
+    const owner = this.nativeSlot.current;
+    if (active?.promptId === promptId) {
+      if (owner) owner.echoesPromptIds = true;
+      return { active, kind: 'run' };
+    }
+    if (this.wake?.promptId === promptId) return { kind: 'wake', turn: this.wake };
+    if (owner?.claimedPromptIds.has(promptId)) return null;
+    // Until this process echoes a client id, an unknown id may be an older Grok's own id for the run.
+    if (!owner?.echoesPromptIds) return active ? { active, kind: 'run' } : null;
+    // A new id means Grok's previous turn has ended.
+    this.#closeWake('completed');
+    // A turn Stop cancelled before it streamed anything: nothing to open.
+    if (isTurnCompleted(notification.update)) {
+      owner.claimedPromptIds.add(promptId);
+      return null;
+    }
+    const turn = this.#openWake(promptId);
+    return turn ? { kind: 'wake', turn } : null;
+  }
+
+  #openWake(promptId: string): GrokWakeTurn | null {
+    if (!this.wakePolicy || this.disposed) return null;
+    this.wake = new GrokWakeTurn(promptId, {
+      notify: event => this.state.notify(event),
+      providerSessionId: this.providerSessionId,
+      sessionInstanceId: this.sessionInstanceId,
+      toolStreamAdapter: createGrokToolStreamAdapter(),
+    });
+    if (!this.active) {
+      this.#updateSnapshot('executing');
+      this.#emitCurrentSnapshot();
+    }
+    return this.wake;
+  }
+
+  #closeWake(reason: 'completed' | 'interrupted'): void {
+    const wake = this.wake;
+    if (!wake) return;
+    this.wake = null;
+    this.nativeSlot.current?.claimedPromptIds.add(wake.promptId);
+    wake.close(reason);
+    if (this.active || this.disposed) return;
+    this.#publishSettled();
+  }
+
+  /** Grok's own turn and the work earlier turns left running end with its process. */
+  #endProcessWork(owner: GrokNativeOwner): void {
+    this.#closeWake('interrupted');
+    if (owner.backgroundWork.clear()) this.state.emit({ type: 'background_tasks_changed' });
+  }
+
+  /** The session once the run settled: executing while Grok runs its own turn, else idle. */
+  #publishSettled(): void {
+    this.#updateSnapshot(this.wake ? 'executing' : 'idle');
+    this.#emitCurrentSnapshot();
+  }
+
+  #interactionTurnId(): string | null {
+    // A prompt sent during Grok's own turn waits behind it, so that turn is the one asking.
+    return this.wake?.turnId ?? this.active?.run.turnId ?? null;
+  }
+
+  /**
+   * The turn Grok is running and the approvals it runs under: its own turn first (Grok runs one at
+   * a time, so a prompt sent during it waits), under the latest prompt's; null policy denies.
+   */
+  #currentTurn(): { readonly policy: ApprovalPolicy | null; readonly run?: ActiveExecution; readonly signal: AbortSignal } | null {
+    if (this.wake) return { policy: this.wakePolicy, signal: this.wake.signal };
+    const run = this.active;
+    return run && {
+      policy: { permissionMode: run.request.configuration.permissionMode, toolPolicy: run.request.toolPolicy },
+      run,
+      signal: run.abortController.signal,
+    };
+  }
+
+  #decidePermission(request: ACPRequestPermissionRequest, signal?: AbortSignal): Promise<ACPRequestPermissionResponse> {
+    const turn = this.#currentTurn();
+    const policy = turn?.policy;
+    if (!turn || !policy || turn.signal.aborted || signal?.aborted || (turn.run && this.#isCancellationRequested(turn.run))) {
+      return Promise.resolve(CANCELLED_ACP_PERMISSION_RESPONSE);
+    }
+    // Session tools enforce the turn's tool policy themselves.
+    const sessionTool = normalizeGrokToolName(request.toolCall.title ?? '', request.toolCall.rawInput, request.toolCall.rawOutput);
+    if (isSessionTool(sessionTool)) {
+      return Promise.resolve(this.config.sessionTools ? allowACPPermission(request.options) : CANCELLED_ACP_PERMISSION_RESPONSE);
+    }
+    if (policy.toolPolicy.kind === 'passive' || policy.toolPolicy.kind === 'read-only') {
+      return Promise.resolve(CANCELLED_ACP_PERMISSION_RESPONSE);
+    }
+    if (shouldAutoApproveGrokPermission(policy.permissionMode, request.toolCall.kind)) {
+      return Promise.resolve(allowACPPermission(request.options));
+    }
+    return this.interactionController.requestPermission(request, signal ?? turn.signal);
+  }
+
+  /** Grok's update as Claudian normalizes it, or null for xAI extension updates it does not show. */
+  #presentUpdate(
+    notification: ACPSessionNotification,
+    source: 'extension' | 'standard',
+  ): ACPSessionNotification['update'] | null {
     // Grok's other xAI extension updates (model, response, hook and interaction progress) carry nothing Claudian shows.
-    if (source === 'extension' && !isKnownACPSessionUpdate(notification.update)) return;
+    if (source === 'extension' && !isKnownACPSessionUpdate(notification.update)) return null;
     let update = mapGrokNativePaths(notification.update, this.nativeSlot.current?.launch.pathMapper);
     if (update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'user_message_chunk') {
       const role = update.sessionUpdate === 'agent_message_chunk' ? 'assistant' : 'user';
@@ -807,13 +1020,7 @@ RewindableExecutionSession {
     } else if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
       update = normalizeGrokToolUpdate(update);
     }
-    // ACP session modes do not describe Grok's Safe/YOLO permissions, so
-    // current_mode metadata is ignored.
-    const metadata = active.turn.handleUpdate(update);
-    if (metadata?.type === 'config_options') {
-      const owner = this.nativeSlot.current;
-      if (owner) void this.#publishModelsFromConfig(metadata.configOptions, owner);
-    }
+    return update;
   }
 
   #handleInterjection(notification: { sessionId: string; interjectionId?: string }): void {
@@ -833,10 +1040,10 @@ RewindableExecutionSession {
 
   #finishCompletedIfReady(active: ActiveExecution): void {
     if (this.#isCancellationRequested(active)
-      || !active.promptResponse
+      || !active.sent?.response
       || active.interjections.size > 0
       || active.observedTurnCompletions < active.requiredTurnCompletions) return;
-    const response = active.promptResponse;
+    const response = active.sent.response;
     if (active.promptUsage) {
       const model = active.request.configuration.model ?? '';
       const advertisedWindow = findGrokModel(
@@ -850,8 +1057,7 @@ RewindableExecutionSession {
       });
       if (usage) active.run.emit({ type: 'usage_updated', usage });
     }
-    this.#updateSnapshot('idle');
-    this.#emitCurrentSnapshot();
+    this.#publishSettled();
     active.abortController.abort();
     this.#endRun(active, {
       providerPayload: response,
@@ -860,6 +1066,10 @@ RewindableExecutionSession {
     });
   }
 
+  /**
+   * Grok cancels the turn in place and keeps serving the process, with the work earlier turns left
+   * running. It ends the process only when Grok does not answer the cancelled prompt in time.
+   */
   async #cancelRun(run: RequestedRunChannel, reason: string): Promise<void> {
     const active = this.active;
     if (!active || active.run !== run || run.isTerminal) return;
@@ -868,28 +1078,42 @@ RewindableExecutionSession {
     this.#emitCurrentSnapshot();
     this.quarantineGeneration += 1;
     active.abortController.abort();
+    this.#closeWake('interrupted');
     this.interactionController.dismissAll('cancelled');
     this.interactionRouter.dismissAll('cancelled');
     const native = this.nativeSlot.current?.native ?? null;
     this.cancellationFlight = (async () => {
+      let quarantined = true;
       await this.#joinForkCreation();
       const sessionId = this.providerSessionId;
-      if (native && sessionId) native.cancel(sessionId);
+      if (native && sessionId) {
+        // Grok's cancel stops only its running turn: a prompt queued behind Grok's own turn (which
+        // may not have streamed yet) would run next. Removing a running prompt does nothing.
+        if (active.sent) native.removeQueuedPrompt?.(sessionId, active.promptId);
+        native.cancel(sessionId);
+      }
       try {
         await waitForGrokCancelDelivery(
           native?.flush ? { flush: () => native.flush!() } : undefined,
         );
-        await this.#shutdownNative();
+        // Disposal ends the process regardless.
+        quarantined = this.disposed || !active.sent
+          || !await settlesWithin(active.sent.settled, CANCEL_SETTLE_MS);
+        if (quarantined) await this.#shutdownNative();
       } catch {
         // Teardown failure cannot replace the already-requested cancellation terminal.
       } finally {
-        if (!this.disposed) {
+        if (this.disposed) {
+          // Disposal publishes its own state.
+        } else if (quarantined) {
           this.#updateSnapshot('invalidated', {
             message: 'The cancelled Grok Build process was quarantined and will be replaced.',
             reason: 'cancelled',
             recoverable: true,
           });
           this.#emitCurrentSnapshot();
+        } else {
+          this.#publishSettled();
         }
         this.#endRun(active, {
           reason,
@@ -1267,6 +1491,30 @@ function buildGrokSystemPromptOverride(request: ProviderExecutionRequest): strin
   return [instructions, GROK_PASSIVE_TOOL_INSTRUCTION]
     .filter(Boolean)
     .join('\n\n');
+}
+
+/** Grok's own turns need the main agent's tools and approvals; auxiliary and passive requests deny them. */
+function allowsWakeTurns(request: ProviderExecutionRequest): boolean {
+  return request.configuration.systemInstructions.kind === 'main-agent'
+    && request.toolPolicy.kind !== 'passive' && request.toolPolicy.kind !== 'read-only';
+}
+
+/** Grok tags a prompt's updates with `_meta.promptId`, and its `turn_completed` with `prompt_id`. */
+function readGrokPromptId(notification: ACPSessionNotification): string | undefined {
+  const fromMeta = (notification._meta as { promptId?: unknown } | null | undefined)?.promptId;
+  if (typeof fromMeta === 'string') return fromMeta;
+  const fromUpdate = (notification.update as { prompt_id?: unknown }).prompt_id;
+  return typeof fromUpdate === 'string' ? fromUpdate : undefined;
+}
+
+async function settlesWithin(promise: Promise<void>, timeoutMs: number): Promise<boolean> {
+  let timer: number | undefined;
+  const timedOut = new Promise<false>(resolve => { timer = window.setTimeout(() => resolve(false), timeoutMs); });
+  try {
+    return await Promise.race([promise.then(() => true as const), timedOut]);
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 function isTurnCompleted(update: unknown): boolean {

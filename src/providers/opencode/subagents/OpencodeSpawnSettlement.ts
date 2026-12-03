@@ -89,8 +89,8 @@ function roundAnswer(round: Round | undefined): string | undefined {
 }
 
 export interface OpencodeSpawnSettlement {
-  /** A cancelled child ends as an error. */
-  readonly status: 'completed' | 'error';
+  /** A cancelled child ends cancelled; any other unfinished state is an error. */
+  readonly status: 'completed' | 'error' | 'cancelled';
   readonly result: string | undefined;
 }
 
@@ -120,7 +120,7 @@ export function settleOpencodeSpawns(
 ): OpencodeSpawnSettlement[] | null {
   if (report.state === 'running') return null;
   const rounds = groupRounds(entries);
-  const status = report.state === 'completed' ? 'completed' : 'error';
+  const status = report.state === 'completed' || report.state === 'cancelled' ? report.state : 'error';
   return promptIds.map(promptId => {
     const index = roundOf(rounds, promptId);
     const own = roundAnswer(rounds[index]);

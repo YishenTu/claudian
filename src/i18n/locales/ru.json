@@ -71,6 +71,19 @@
       "diagramAlt": "Диаграмма Mermaid",
       "showSource": "Показать исходный код диаграммы"
     },
+    "backgroundTasks": {
+      "title": "Фоновые задачи",
+      "running": "Выполняется: {count}",
+      "agents": "Агенты ({count})",
+      "clearFinished": "Очистить завершённые",
+      "collapse": "Свернуть",
+      "open": "Открыть {description}",
+      "backToList": "Назад к задачам",
+      "backTo": "Назад к {description}",
+      "stop": "Остановить {description}",
+      "stopping": "Остановка {description}",
+      "stopFailed": "Не удалось остановить {description}."
+    },
     "sideChat": {
       "title": "Дополнительный чат",
       "collapse": "Свернуть",
@@ -277,16 +290,13 @@
       "agentCountPlural": "Agents: {count}"
     },
     "subagentUI": {
-      "prompt": "Промпт",
-      "result": "Результат",
-      "taskLabel": "Задача Subagent: {description} - {status}",
-      "backgroundTaskLabel": "Фоновая задача: {description} - {status}",
-      "statusLabel": "Статус: {status}",
-      "initializing": "Инициализация",
+      "taskCompleted": "Фоновая задача завершена.",
+      "taskStopped": "Фоновая задача остановлена.",
+      "taskFailed": "Фоновая задача завершилась ошибкой.",
       "error": "Ошибка",
+      "cancelled": "Отменено",
       "orphaned": "Не завершено",
       "completed": "Завершено",
-      "runningInBackground": "Выполняется в фоне",
       "running": "Выполняется",
       "orphanedResult": "Разговор завершился до окончания задачи",
       "lastTool": "Последний инструмент: {name}",
@@ -294,8 +304,7 @@
       "toolUses": "Вызовов инструментов: {count}",
       "tokens": "{value} токенов",
       "compactTokens": "{value}k токенов",
-      "previousRuns": "Предыдущие запуски ({count})",
-      "runLabel": "Запуск {number} · {status}"
+      "openInPanel": "Открыть {description} в панели задач"
     },
     "citations": {
       "memoryUsed": "Использована память",
@@ -561,7 +570,8 @@
       "retrying": "Pi повторяет ход (попытка {attempt} из {maxAttempts}).",
       "retryingUnknownAttempt": "Pi повторяет ход.",
       "retryFinished": "Pi завершил повтор.",
-      "compacting": "Pi сжимает контекст разговора."
+      "compacting": "Pi сжимает контекст разговора.",
+      "peepsEnded": "Pi завершил работу до того, как этот субагент закончил."
     },
     "sessionMessage": {
       "undelivered": "Не удалось доставить сообщения от {senders}.",

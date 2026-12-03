@@ -1,5 +1,7 @@
 import * as fs from 'fs/promises';
 
+import { subagentToolStatus } from '@/core/tools/subagentToolStatus';
+
 import type { ChatMessage, SubagentInfo, ToolCallInfo } from '../../../core/types';
 import { settleInterruptedTurn } from '../../../core/types';
 import type { ClaudeConfigDirContext } from '../config/ClaudeConfigDir';
@@ -368,7 +370,7 @@ export async function loadSDKSessionMessages(
           if (subagent.result !== undefined) {
             toolCall.result = subagent.result;
           }
-          toolCall.status = subagent.status;
+          toolCall.status = subagentToolStatus(subagent.status);
           loadSidecarToolCalls(subagent);
           if (subagent.agentId && isValidAgentId(subagent.agentId)
             && asyncSubagentResults.get(subagent.agentId)?.summaryOnly) {

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fireEvent, within } from '@testing-library/dom';
 
 import { SideChatPanel } from '@/features/chat/side-chat/SideChatPanel';
+import { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 
 beforeAll(() => {
   Object.assign(HTMLElement.prototype, {
@@ -57,10 +58,11 @@ describe('Side chat full height styles', () => {
     const composerEl = document.querySelector(composerParentSelector)!
       .appendChild(document.createElement('div'));
     composerEl.className = 'claudian-input-composer claudian-side-chat-expanded';
-    const panel = new SideChatPanel(composerEl, { onCollapse: () => {}, onDiscard: () => {}, onExpand: () => {} });
+    const lease = new FullHeightLease();
+    const panel = new SideChatPanel(composerEl, { onCollapse: () => {}, onDiscard: () => {}, onExpand: () => {} }, lease);
     // The view lends its chat panel only while the composer sits in its footer slot.
     if (composerParentSelector === '.claudian-active-input-slot') {
-      panel.setFullHeightHost(document.querySelector<HTMLElement>('.claudian-chat-panel'));
+      lease.setHost(document.querySelector<HTMLElement>('.claudian-chat-panel'));
     }
     return {
       panel,

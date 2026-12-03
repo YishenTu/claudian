@@ -151,7 +151,7 @@ export class ClaudeTaskResultInterpreter implements ProviderTaskResultInterprete
     fallbackStatus: ProviderTaskTerminalStatus,
   ): ProviderTaskTerminalStatus {
     const resolved = resolveToolUseResultStatus(toolUseResult, fallbackStatus);
-    return resolved === 'error' || resolved === 'completed' ? resolved : fallbackStatus;
+    return resolved === 'error' || resolved === 'completed' || resolved === 'cancelled' ? resolved : fallbackStatus;
   }
 
   #resolveTaskMode(taskInput: Record<string, unknown>): 'sync' | 'async' | null {

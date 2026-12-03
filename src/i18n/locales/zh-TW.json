@@ -71,6 +71,19 @@
       "diagramAlt": "Mermaid 圖表",
       "showSource": "顯示圖表原始碼"
     },
+    "backgroundTasks": {
+      "title": "背景任務",
+      "running": "{count} 個執行中",
+      "agents": "代理 ({count})",
+      "clearFinished": "清除已完成",
+      "collapse": "收合",
+      "open": "開啟 {description}",
+      "backToList": "返回任務列表",
+      "backTo": "返回 {description}",
+      "stop": "停止 {description}",
+      "stopping": "正在停止 {description}",
+      "stopFailed": "無法停止 {description}。"
+    },
     "sideChat": {
       "title": "側邊對話",
       "collapse": "收合",
@@ -277,16 +290,13 @@
       "agentCountPlural": "{count} 個 Agent"
     },
     "subagentUI": {
-      "prompt": "提示詞",
-      "result": "結果",
-      "taskLabel": "Subagent 任務：{description} - {status}",
-      "backgroundTaskLabel": "背景任務：{description} - {status}",
-      "statusLabel": "狀態：{status}",
-      "initializing": "初始化中",
+      "taskCompleted": "背景任務已完成。",
+      "taskStopped": "背景任務已停止。",
+      "taskFailed": "背景任務失敗。",
       "error": "錯誤",
+      "cancelled": "已取消",
       "orphaned": "未完成",
       "completed": "已完成",
-      "runningInBackground": "背景執行中",
       "running": "執行中",
       "orphanedResult": "對話在任務完成前已結束",
       "lastTool": "最後使用的工具：{name}",
@@ -294,8 +304,7 @@
       "toolUses": "{count} 次工具呼叫",
       "tokens": "{value} 個 token",
       "compactTokens": "{value}k 個 token",
-      "previousRuns": "先前的執行（{count}）",
-      "runLabel": "第 {number} 次執行 · {status}"
+      "openInPanel": "在任務面板中開啟 {description}"
     },
     "citations": {
       "memoryUsed": "引用的記憶",
@@ -561,7 +570,8 @@
       "retrying": "Pi 正在重試本輪（第 {attempt} 次，共 {maxAttempts} 次）。",
       "retryingUnknownAttempt": "Pi 正在重試本輪。",
       "retryFinished": "Pi 重試已完成。",
-      "compacting": "Pi 正在壓縮對話上下文。"
+      "compacting": "Pi 正在壓縮對話上下文。",
+      "peepsEnded": "Pi 在此子代理完成前已結束。"
     },
     "sessionMessage": {
       "undelivered": "無法傳遞來自 {senders} 的訊息。",

@@ -41,7 +41,7 @@ it.each([
     '{"text":"example","other":"keep this field"}',
     '    indented code\n    next line\n',
   ].map(plainAnswer => ({ source, structured: false, plainAnswer }))),
-])('shows the sync agent answer from $source with structured output=$structured, plain answer=$plainAnswer', async ({ structured, source, plainAnswer }) => {
+])('shows the sync agent answer on its agent card from $source with structured output=$structured, plain answer=$plainAnswer', async ({ structured, source, plainAnswer }) => {
   document.body.replaceChildren();
   const messagesEl = document.body.createDiv();
   const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
@@ -110,11 +110,16 @@ it.each([
         Object.assign(message, messages.find(item => item.toolCalls?.some(tool => tool.id === 'sync-tool')));
       } finally { locate.mockRestore(); }
     }
-    fireEvent.click(within(messagesEl).getByRole('button', { name: /Subagent task: Sync test agent/ }));
-    fireEvent.click(within(messagesEl).getByRole('button', { name: /Result - click to expand/ }));
-    const result = messagesEl.querySelector('.claudian-subagent-result-output');
-    expect(result?.textContent).toBe(structured ? structuredAnswer : answer);
-    expect(message.toolCalls?.[0].result).toBe(result?.textContent);
+    const cards = messagesEl.querySelectorAll<HTMLElement>('.claudian-agent-tool-call');
+    expect(Array.from(cards, card => card.dataset.toolId)).toEqual(['sync-tool']);
+    const card = cards[0];
+    fireEvent.click(within(card).getByRole('button', { name: 'Agent: Sync test agent - click to expand' }));
+    expect(within(card).getByLabelText('Status: completed')).toBeTruthy();
+    const expected = structured ? structuredAnswer : answer;
+    expect(message.toolCalls?.[0].result).toBe(expected);
+    // The tool card shows each answer line; a blank line keeps its row as a single space.
+    expect(Array.from(card.querySelectorAll('.claudian-tool-content .claudian-tool-line'), line => line.textContent))
+      .toEqual(expected.split('\n').map(line => line || ' '));
     expect((await axe(messagesEl)).violations).toEqual([]);
   } finally {
     stream.dispose(); subagents.clear(); renderer.dispose();

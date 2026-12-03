@@ -18,10 +18,15 @@ export class DeepSeekSubagents {
   private readonly calls = new Map<string, ToolCallInfo>();
   private readonly children = new Map<string, Child>();
   private readonly parents = new Map<string, string>();
+  /** Child session ids by the name a spawn result reports (`agent-1`), from the catalog. */
+  private readonly names = new Map<string, string>();
 
   constructor(private readonly publish: (info: SubagentInfo) => void, private readonly hostPath: (path: string) => string = path => path) {}
 
-  clear(): void { this.calls.clear(); this.children.clear(); this.parents.clear(); }
+  clear(): void { this.calls.clear(); this.children.clear(); this.parents.clear(); this.names.clear(); }
+
+  /** The spawn call that shows a child's card. */
+  cardFor(childId: string): string | undefined { return this.parents.get(childId); }
 
   parent(event: Record<string, unknown>): void {
     if (!isRecord(event.data)) return;
@@ -38,8 +43,16 @@ export class DeepSeekSubagents {
       call.result = deepseekText(result.content);
       call.status = result.isError === true ? 'error' : 'completed';
       const id = childId(call.result);
-      if (id) this.bind(id, call);
+      if (id) this.bind(this.names.get(id) ?? id, call);
     } else if (event.type === 'subagent/catalog' && typeof data.childId === 'string' && typeof data.label === 'string') {
+      if (typeof data.name === 'string') {
+        this.names.set(data.name, data.childId);
+        // A result read before its catalog entry bound the name.
+        const named = this.parents.get(data.name);
+        const call = named ? this.calls.get(named) : undefined;
+        this.parents.delete(data.name);
+        if (call) { this.bind(data.childId, call); return; }
+      }
       // Foreground one-shot results have no child ID. Bind only an unambiguous native creation label.
       const matches = [...this.calls.values()].filter(call => call.status === 'running' && call.input.description === data.label && ![...this.parents.values()].includes(call.id));
       if (matches.length === 1) this.bind(data.childId, matches[0]);
@@ -64,7 +77,9 @@ export class DeepSeekSubagents {
         child.output = new DeepSeekOutput(output => this.output(id, child, output), this.hostPath);
       } else if (event.type === 'turn/end') {
         const reason = isRecord(event.data.reason) ? event.data.reason.kind : undefined;
-        child.info = { ...child.info, status: reason === 'completed' ? 'completed' : 'error', completedAt: typeof event.time === 'number' ? event.time : undefined };
+        // An abort, whatever caused it, or an interrupt stopped the child; it did not fail.
+        const status = reason === 'completed' ? 'completed' : reason === 'aborted' || reason === 'interrupted' ? 'cancelled' : 'error';
+        child.info = { ...child.info, status, completedAt: typeof event.time === 'number' ? event.time : undefined };
       } else if (event.type !== 'assistant/attempt') child.output?.record(event);
       this.parent(event);
     }

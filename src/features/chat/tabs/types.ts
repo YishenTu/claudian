@@ -2,6 +2,7 @@ import type { ProviderCommandDropdownConfig } from '@/core/providers/commands/Pr
 import type { ProviderCommandDiscoveryController } from '@/core/providers/commands/ProviderCommandDiscoveryStore';
 import type { ProviderCommandEntry } from '@/core/providers/commands/ProviderCommandEntry';
 import type { ProviderId, TitleGenerationService } from '@/core/providers/types';
+import type { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
 import type { TabId } from '@/features/chat/ChatFeatureHost';
 import type { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
 import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
@@ -27,6 +28,7 @@ import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer'
 import type { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
 import type { ChatState } from '@/features/chat/state/ChatState';
+import type { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import type { TabAttention, TabReviewOutcome } from '@/features/chat/state/types';
 import type { ChatTab, TabHydrationState } from '@/features/chat/tabs/ChatTab';
 import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';
@@ -84,6 +86,10 @@ export interface TabControllers {
   readonly promptHistoryNavigation: PromptHistoryNavigation;
   /** Owner of this tab's single temporary side chat and composer destination. */
   readonly sideChatController: SideChatController;
+  /** The pill and panel showing the session's live background tasks. */
+  readonly backgroundTasks: BackgroundTasksControl;
+  /** Which lower surface is open and which holds full height. */
+  readonly fullHeight: FullHeightLease;
 }
 
 /**
