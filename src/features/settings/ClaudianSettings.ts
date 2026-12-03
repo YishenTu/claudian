@@ -666,6 +666,19 @@ export class ClaudianSettingTab extends PluginSettingTab {
       desc: t('settings.sharedEnvironment.desc'),
       placeholder: 'PATH=/opt/homebrew/bin:/usr/local/bin\nHTTPS_PROXY=http://proxy.example.com:8080\nSSL_CERT_FILE=/path/to/cert.pem',
     });
+
+    // --- Advanced ---
+
+    new AccessibleSetting(container).setName(t('settings.advanced')).setHeading();
+
+    new AccessibleSetting(container)
+      .setName(t('settings.allowPluginAPIActions.name'))
+      .setDesc(t('settings.allowPluginAPIActions.desc'))
+      .addToggle((toggle) => {
+        bindCommittedControl(toggle, () => this.host.settings.allowPluginAPIActions, async value => {
+          await this.host.mutateSettings(settings => { settings.allowPluginAPIActions = value; });
+        });
+      });
   }
 
   private disposeProviderSettingsRenders(): void {

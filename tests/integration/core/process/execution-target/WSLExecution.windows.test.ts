@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
-import { unmodeledChatViews } from '@test/helpers/features/chat/ClaudianAPIViews';
+import { createReadingClaudianAPI } from '@test/helpers/features/chat/ReadingClaudianAPI';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { testDate } from '@test/helpers/testClock';
@@ -22,7 +22,6 @@ import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPa
 import { runProcessProbe } from '@/core/process/ProcessProbe';
 import { probeTargetCLIInstallation } from '@/core/providers/cli/TargetCLIInstallationProbe';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
-import { createClaudianAPI } from '@/features/chat/session-messaging/ClaudianAPI';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { decodePiConfig } from '@/providers/pi/config';
 import { PiCommandMetadataProbe } from '@/providers/pi/execution/PiCommandMetadataProbe';
@@ -192,7 +191,7 @@ describe.skipIf(!available)('native Windows to WSL execution', { timeout: 60_000
         sessionRuntimes: createSessionRuntimePool(() => host),
       });
       const messaging = new SessionMessagingService({ getHost: () => host, getActiveConversationId: () => null, refreshModelControls() {} });
-      expect(await createClaudianAPI(messaging, unmodeledChatViews).read('pi-chat')).toBe('Reply stored in WSL.');
+      expect(await createReadingClaudianAPI(messaging).read('pi-chat')).toBe('Reply stored in WSL.');
       const fork = await createPiForkSessionFile(sessionFile, 'answer-1', { targetCwd: piTargetPath(hostCwd, resolvedTarget), parentSession: piTargetPath(sessionFile, resolvedTarget) });
       expect((await readPiSessionEntries(fork.sessionFile)).header).toMatchObject({ cwd: piTargetPath(hostCwd, resolvedTarget), parentSession: piTargetPath(sessionFile, resolvedTarget) });
       expect(fork.parentSession).toBe(sessionFile);

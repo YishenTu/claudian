@@ -802,6 +802,7 @@
     "models": "Modelle",
     "responses": "Antworten",
     "experimental": "Experimentell",
+    "advanced": "Erweitert",
     "userName": {
       "name": "Wie soll Claudian dich nennen?",
       "desc": "Dein Name für personalisierte Begrüßungen (leer lassen für allgemeine Begrüßungen)"
@@ -906,6 +907,10 @@
     "restoreTabsOnStartup": {
       "name": "Tabs beim Start wiederherstellen",
       "desc": "Im Einzelbereichsmodus alle Tabs, im Zwei-Spalten-Modus nur den zuletzt aktiven Tab erneut öffnen."
+    },
+    "allowPluginAPIActions": {
+      "name": "Anderen Plugins Aktionen über die Plugin-API erlauben",
+      "desc": "Erlaubt anderen aktivierten Plugins, über die Plugin-API von Claudian Prompts zu senden, die wie eigene Eingaben ankommen, laufende Runden zu beenden, Freigaben und Fragen zu beantworten und Sitzungen zu öffnen. Sitzungen und Antworten lesen bleibt auch bei ausgeschalteter Option möglich."
     },
     "sessionAutoArchiveAfter": {
       "name": "Inaktive Sitzungen automatisch archivieren",

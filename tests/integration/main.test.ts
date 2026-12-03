@@ -4169,12 +4169,15 @@ describe('ClaudianPlugin', () => {
       ]);
     });
 
-    it('routes openSession through the workspace chat views, refusing sessions that do not exist', async () => {
+    it('routes openSession through the workspace chat views once the user allows actions, refusing sessions that do not exist', async () => {
       // A placement leaf whose view never mounts: reaching it proves the API opened through the workspace views.
       const rightLeaf = { setViewState: vi.fn().mockResolvedValue(undefined) };
       mockApp.workspace.getLeavesOfType.mockReturnValue([]);
       mockApp.workspace.getRightLeaf.mockReturnValue(rightLeaf);
       await plugin.onload();
+      // Acting members are off by default and follow the committed setting without republishing the API.
+      await expect(plugin.api.openSession('missing')).rejects.toThrow('Other plugins are not allowed to act through the Claudian API');
+      await chatHostOf().mutateSettings(settings => { settings.allowPluginAPIActions = true; });
       await expect(plugin.api.openSession('missing')).rejects.toThrow('The session does not exist or is archived');
       expect(rightLeaf.setViewState).not.toHaveBeenCalled();
       const conversation = await chatHostOf().createConversation();

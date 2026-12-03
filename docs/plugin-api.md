@@ -25,6 +25,10 @@ if (api?.version !== 1) return; // Claudian is missing, disabled, still loading,
 
 Resolve the API when you need it rather than caching it across plugin reloads: disabling or updating Claudian replaces the plugin instance.
 
+## Allowing actions
+
+`send`, `answerInteraction` and `openSession` act in the user's name, so they are off by default. They work only while **Settings → General → Advanced → Allow other plugins to act through the plugin API** is on; otherwise they reject with an error that says so. The setting applies on the next call, without reloading either plugin. The reading members and the workspace events stay available either way. Tell your users to turn the setting on, and handle the rejection.
+
 ## Interface
 
 ```ts

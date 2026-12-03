@@ -1,5 +1,5 @@
 import type { SessionToolSendStatus } from '@/core/session-tools/sessionToolSpecs';
-import type { AskUserAnswers } from '@/core/types';
+import type { AskUserAnswers, ClaudianSettings } from '@/core/types';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
 import type {
   ClientSendOptions,
@@ -53,23 +53,39 @@ export interface ClaudianAPI {
   answerInteraction(sessionId: string, interactionId: string, answers: AskUserAnswers): Promise<void>;
 }
 
+/**
+ * Members that act in the user's name read the setting on every call, so toggling it applies without a reload.
+ * Reading members stay available either way.
+ */
 export function createClaudianAPI(
   messaging: SessionMessagingService,
   views: { openSession(sessionId: string, options: { focus: boolean }): Promise<void> },
+  getSettings: () => Readonly<Pick<ClaudianSettings, 'allowPluginAPIActions'>>,
 ): ClaudianAPI {
+  const requireActionsAllowed = (): void => {
+    if (getSettings().allowPluginAPIActions !== true) {
+      throw new Error('Other plugins are not allowed to act through the Claudian API. The user can allow it in Claudian settings.');
+    }
+  };
   return Object.freeze({
     version: 1 as const,
     getActiveSessionId: () => messaging.getActiveSessionId(),
     listSessions: (options?: { limit?: number }) => messaging.listSessions(options),
     openSession: async (sessionId: string, options: { focus?: boolean } = {}) => {
+      requireActionsAllowed();
       await messaging.requireSession(sessionId);
       await views.openSession(sessionId, { focus: options.focus === true });
     },
-    send: (sessionId: string, options: ClientSendOptions) => messaging.sendAsUser(sessionId, options),
+    send: async (sessionId: string, options: ClientSendOptions) => {
+      requireActionsAllowed();
+      return messaging.sendAsUser(sessionId, options);
+    },
     read: (sessionId: string) => messaging.readLastReply(sessionId),
     getPendingInteractions: (sessionId: string) => messaging.getPendingInteractions(sessionId),
-    answerInteraction: (sessionId: string, interactionId: string, answers: AskUserAnswers) =>
-      messaging.answerInteraction(sessionId, interactionId, answers),
+    answerInteraction: async (sessionId: string, interactionId: string, answers: AskUserAnswers) => {
+      requireActionsAllowed();
+      return messaging.answerInteraction(sessionId, interactionId, answers);
+    },
   });
 }
 

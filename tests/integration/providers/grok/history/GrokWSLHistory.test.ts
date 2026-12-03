@@ -4,7 +4,7 @@ import * as path from 'node:path';
 
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
-import { unmodeledChatViews } from '@test/helpers/features/chat/ClaudianAPIViews';
+import { createReadingClaudianAPI } from '@test/helpers/features/chat/ReadingClaudianAPI';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { grokWSLToolUpdates } from '@test/helpers/providers/grokWSLTools';
 import { testDate } from '@test/helpers/testClock';
@@ -19,7 +19,6 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
-import { createClaudianAPI } from '@/features/chat/session-messaging/ClaudianAPI';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { grokProviderRegistration } from '@/providers/grok/registration';
@@ -77,7 +76,7 @@ describe.skipIf(path.sep === '\\')('Grok WSL history on a simulated Windows host
     });
     const service = new SessionMessagingService({ getHost: () => host, getActiveConversationId: () => null, refreshModelControls: () => undefined });
     try {
-      expect(await createClaudianAPI(service, unmodeledChatViews).read('conversation')).toBe('Reply from Linux');
+      expect(await createReadingClaudianAPI(service).read('conversation')).toBe('Reply from Linux');
       const tools = repository.getSync('conversation')?.messages.flatMap(message => message.toolCalls ?? []);
       expect(tools).toContainEqual(expect.objectContaining({ name: 'LS', input: expect.objectContaining({ path: 'C:\\vault\\notes' }) }));
       expect(tools).toContainEqual(expect.objectContaining({ name: 'Edit', diffData: expect.objectContaining({ filePath: 'C:\\vault\\note.md' }) }));

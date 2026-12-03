@@ -802,6 +802,7 @@
     "models": "模型",
     "responses": "回复",
     "experimental": "实验性功能",
+    "advanced": "高级",
     "userName": {
       "name": "Claudian 应该如何称呼你？",
       "desc": "用于个性化问候的称呼（留空则使用通用问候）"
@@ -906,6 +907,10 @@
     "restoreTabsOnStartup": {
       "name": "启动时恢复标签页",
       "desc": "单栏模式下重新打开所有标签页，双栏模式下仅重新打开上次活动的标签页。"
+    },
+    "allowPluginAPIActions": {
+      "name": "允许其他插件通过插件 API 执行操作",
+      "desc": "允许其他已启用的插件通过 Claudian 的插件 API 发送提示词（会被视为你本人的输入）、停止正在运行的轮次、回答批准请求和问题，以及打开会话。关闭时仍可读取会话和回复。"
     },
     "sessionAutoArchiveAfter": {
       "name": "自动归档不活跃会话",
