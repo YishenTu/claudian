@@ -12,10 +12,15 @@ import { t } from '@/i18n/i18n';
 
 const VIEWER_FORKS = { forkTarget: () => 'viewer' as const };
 let provider: ReturnType<typeof registerChatTestProvider>;
+function registerProvider(forkMode?: 'checkpoint' | 'full-session') {
+  provider = registerChatTestProvider('claude', {
+    models: [{ value: 'claude-default', label: 'Claude' }], ...(forkMode ? { capabilities: { forkMode } } : {}),
+  });
+}
 beforeEach(() => {
   vi.clearAllMocks();
   useNextTaskAnimationFrames();
-  provider = registerChatTestProvider('claude', { models: [{ value: 'claude-default', label: 'Claude' }] });
+  registerProvider();
 });
 
 function forkContext(overrides: Partial<ForkContext> = {}): ForkContext {
@@ -66,13 +71,14 @@ it.each(['rebind', 'shutdown'] as const)('aborts when the source is invalidated 
 });
 
 it.each(['checkpoint', 'full-session'] as const)('forks a %s source that advanced before the native fork only at a checkpoint', async forkMode => {
+  registerProvider(forkMode);
   const { manager } = await createManager();
   const source = (await manager.createTab('conversation-a'))!;
   const clock = testClock();
   source.state.messages = [{ id: 'latest', role: 'assistant', content: 'Done', timestamp: clock().getTime() }];
   const buildForkProviderState = vi.spyOn(provider.history, 'buildForkProviderState');
   const fork = forkRequestFrom(manager, source)(forkContext({
-    forkMode, messages: [...source.state.messages], sourceConversationId: source.conversationId,
+    messages: [...source.state.messages], sourceConversationId: source.conversationId,
   }));
   // A full-session fork copies whatever the source holds when it is created.
   clock.advance({ seconds: 1 });
@@ -112,11 +118,12 @@ it('aborts when its source rebinds while the real target chooser is open', async
 });
 
 it.each(['checkpoint', 'full-session'] as const)('shows a wide %s fork in the viewer without prompting or retaining a new tab', async forkMode => {
+  registerProvider(forkMode);
   const { manager, plugin } = await createManager(await createPlugin(), {}, {}, VIEWER_FORKS);
   const source = (await manager.createTab('conversation-a'))!;
   source.state.messages = [{ id: 'latest', role: 'assistant', content: 'Done', timestamp: testClock()().getTime() }];
   await forkRequestFrom(manager, source)(forkContext({
-    forkMode, messages: [...source.state.messages], sourceConversationId: source.conversationId,
+    messages: [...source.state.messages], sourceConversationId: source.conversationId,
   }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(Notice).not.toHaveBeenCalled();
@@ -257,10 +264,11 @@ it('discards an uncommitted fork while its source has a reversible close claim',
 });
 
 it.each(['checkpoint', 'full-session'] as const)('uses the real chooser to replace the current tab with a %s fork', async forkMode => {
+  registerProvider(forkMode);
   const { manager, plugin } = await createManager();
   const source = (await manager.createTab())!;
   source.state.messages = [{ id: 'latest', role: 'assistant', content: 'Done', timestamp: testClock()().getTime() }];
-  const fork = forkRequestFrom(manager, source)(forkContext({ forkMode, messages: [...source.state.messages] }));
+  const fork = forkRequestFrom(manager, source)(forkContext({ messages: [...source.state.messages] }));
   choose('current-tab');
   await fork;
   expect(screen.queryByRole('dialog')).toBeNull();

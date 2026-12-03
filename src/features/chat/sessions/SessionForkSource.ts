@@ -36,8 +36,12 @@ interface ForkSource {
   projectId?: string;
 }
 
-/** Whether the attached session still ends, settled, at the reply a full-session fork copies the native session through. */
-export function isFullSessionForkPointCurrent(session: ChatSessionRuntime, messageId: string | null | undefined): boolean {
+/**
+ * Whether a fork captured at this reply still describes the session. A checkpoint fork stays at its checkpoint; a
+ * full-session fork copies the native session as it is, so the session must still end, settled, at this reply.
+ */
+export function isForkPointCurrent(session: ChatSessionRuntime, plugin: ChatFeatureHost, messageId: string | undefined): boolean {
+  if (getSessionCapabilities(session, plugin).forkMode !== 'full-session') return true;
   const model = session.peekModel;
   return !session.isDisposed && !session.turns.isInFlight && !!model && !!messageId
     && findFullSessionForkPoint(model.state.messages, model.settledTranscriptEnd(model.state.messages)) === messageId;
@@ -145,7 +149,6 @@ export async function captureLatestCompletedForkSource<T extends LiveForkSourceO
 
   return {
     context: {
-      ...(fullSession ? { forkMode: 'full-session' as const } : {}),
       forkAtUserMessage: msgs.filter(isCanonicalUserMessage).length + 1,
       linkedContentPath: source.linkedContentPath,
       messages,
@@ -219,7 +222,6 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
   await forkRequestCallback({
     messages: deepCloneMessages(msgs.slice(0, assistantIdx + 1)),
     providerId: source.providerId,
-    ...(fullSession ? { forkMode: 'full-session' as const } : {}),
     sourceConversationId,
     sourceSessionId: source.sourceSessionId,
     sourceProviderState: source.sourceProviderState,

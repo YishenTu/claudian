@@ -5,7 +5,7 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import type { ForkContext } from '@/features/chat/conversation/forkSourceTypes';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
-import { isFullSessionForkPointCurrent } from '@/features/chat/sessions/SessionForkSource';
+import { isForkPointCurrent } from '@/features/chat/sessions/SessionForkSource';
 import { chooseForkTarget } from '@/features/chat/tabs/forking/ForkTargetModal';
 import type { AssembledTabRuntime, TabMembershipView } from '@/features/chat/tabs/types';
 import { t } from '@/i18n/i18n';
@@ -33,8 +33,8 @@ export interface ForkTargetHost {
 
 type ForkSourceLease = {
   readonly conversationId: string | null;
-  /** A full-session fork's reply, which must stay the source's latest message until the native fork exists. */
-  readonly latestMessageId?: string | null;
+  /** The forked reply; a full-session fork needs the source to stay settled there until the fork is committed. */
+  readonly forkPointId: string | undefined;
   readonly session: ChatSessionRuntime;
   readonly identityRevision: number;
   readonly requestTab: AssembledTabRuntime;
@@ -46,22 +46,22 @@ function captureForkSourceLease(
 ): ForkSourceLease {
   return {
     conversationId: context.sourceConversationId,
-    ...(context.forkMode === 'full-session' ? { latestMessageId: context.messages.at(-1)?.id ?? null } : {}),
+    forkPointId: context.messages.at(-1)?.id,
     session: sourceTab.session.runtime,
     identityRevision: sourceTab.session.runtime.identityRevision,
     requestTab: sourceTab,
   };
 }
 
-function isForkSourceCurrent(source: ForkSourceLease): boolean {
+function isForkSourceCurrent(plugin: ChatFeatureHost, source: ForkSourceLease): boolean {
   return !source.session.isDisposed
     && source.session.identityRevision === source.identityRevision
     && source.session.conversationId === source.conversationId
-    && (source.latestMessageId === undefined || isFullSessionForkPointCurrent(source.session, source.latestMessageId));
+    && isForkPointCurrent(source.session, plugin, source.forkPointId);
 }
 
 function isForkRequestCurrent(host: ForkTargetHost, source: ForkSourceLease): boolean {
-  return isForkSourceCurrent(source) && host.membership.isTabAlive(source.requestTab);
+  return isForkSourceCurrent(host.plugin, source) && host.membership.isTabAlive(source.requestTab);
 }
 
 async function deleteForkConversation(host: ForkTargetHost, conversationId: string): Promise<void> {
@@ -114,7 +114,7 @@ async function forkToViewer(
   try {
     // The source session must stay current until the fork is shown; the source tab itself may
     // be the preview the fork replaces, so its liveness is not part of that check.
-    shown = await host.showInViewer(conversationId, sourceLease.requestTab, () => isForkSourceCurrent(sourceLease));
+    shown = await host.showInViewer(conversationId, sourceLease.requestTab, () => isForkSourceCurrent(host.plugin, sourceLease));
   } finally {
     if (!shown) await deleteForkConversation(host, conversationId);
   }

@@ -16,6 +16,7 @@ import { ImageContextManager } from '@/features/chat/composer/ImageContextManage
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import {
   captureLatestCompletedForkSource,
+  isForkPointCurrent,
 } from '@/features/chat/sessions/SessionForkSource';
 import { getSessionSelectedModel } from '@/features/chat/sessions/sessionSettings';
 import { SideChatController } from '@/features/chat/side-chat/SideChatController';
@@ -131,7 +132,7 @@ export async function createHarness(options: {
       captureForkSource: () => captureLatestCompletedForkSource({
         ...tab, settledTranscriptEnd: messages => tab.controllers.inputController.settledTranscriptEnd(messages),
       }, plugin, () => true),
-      isSettledAt: messageId => !tab.state.isStreaming && messageId !== undefined && tab.state.messages.at(-1)?.id === messageId,
+      isForkPointCurrent: messageId => isForkPointCurrent(tab.session.runtime, plugin, messageId),
     },
     onDestinationChanged: () => { destinationChanges.push(controller.destination); options.onDestinationChanged?.(); },
     plugin,

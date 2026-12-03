@@ -40,9 +40,9 @@ export class AntigravityConversationHistoryService implements ProviderConversati
     pathContext?: ProviderHistoryEnvironment & Partial<ProviderHistoryPathContext>,
   ): Promise<ProviderHistoryUpdate> {
     const conversation = copyProviderHistoryState(input);
-    const forkState = parseAntigravityProviderState(conversation.providerState);
-    const sessionId = conversation.sessionId ?? forkState.forkSessionId ?? forkState.historySessionId;
-    const inherited = forkState.inheritedHistory ?? [];
+    const state = parseAntigravityProviderState(conversation.providerState);
+    const sessionId = conversation.sessionId ?? state.forkSessionId ?? state.historySessionId;
+    const inherited = state.inheritedHistory ?? [];
     if ((!sessionId && inherited.length === 0) || !pathContext) return conversation;
     const store = await resolveAntigravityNativeStore({ ...pathContext, vaultPath });
     if (!store) return conversation;
@@ -53,7 +53,6 @@ export class AntigravityConversationHistoryService implements ProviderConversati
     const messages = segments.flat();
     if (messages.length === 0) return conversation;
     conversation.messages = messages;
-    const state = parseAntigravityProviderState(conversation.providerState);
     // A transcript under the live binding proves agy holds the conversation context.
     if (conversation.sessionId && state.nativeConversationContextEstablished === false) {
       conversation.providerState = mergePersistedProviderState(

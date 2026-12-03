@@ -628,11 +628,8 @@ it('forks the settled transcript while the admitted main turn is still preparing
   expect(main.routing.state.messages.at(-1)).toMatchObject({ assistantMessageId: 'checkpoint-running', role: 'assistant' });
 });
 
-it.each([
-  ['cannot fork beside a running turn', { supportsForkDuringTurn: false }],
-  ['forks the whole session', { forkMode: 'full-session' as const }],
-])('refuses a side chat while main runs when the provider %s', async (_name, capabilities) => {
-  const harness = await createHarness(capabilities);
+it('refuses a side chat while main runs when the provider cannot fork beside a running turn', async () => {
+  const harness = await createHarness({ supportsForkDuringTurn: false });
   const main = createRunningMainRouting(harness, harness.tab.state.messages);
   await main.mainStarted;
 
@@ -646,6 +643,21 @@ it.each([
   const { started } = await startSideChat(harness);
   harness.backend.latest.complete();
   expect(await started).toBe(true);
+});
+
+// Starting once main settles is covered by the full-session start above; this routing fixture runs main outside the tab's session.
+it('refuses a side chat while main runs when the provider forks the whole session', async () => {
+  const buildForkProviderState = vi.fn(() => ({}));
+  const harness = await createHarness({ forkMode: 'full-session', buildForkProviderState });
+  const main = createRunningMainRouting(harness, harness.tab.state.messages);
+  await main.mainStarted;
+
+  harness.inputEl.value = '/side Explore B';
+  await main.routing.controller.sendMessage();
+  expect(buildForkProviderState).not.toHaveBeenCalled();
+  expect(harness.controller.runtime).toBeNull();
+  main.releaseMain();
+  await main.mainSent;
 });
 
 it('refuses a side chat while the first main reply runs even though it already has a native id', async () => {

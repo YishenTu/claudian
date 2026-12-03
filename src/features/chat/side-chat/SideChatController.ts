@@ -308,10 +308,8 @@ export class SideChatController {
 
   #assertForkSourceCurrent(source: SideChatSource): void {
     const parent = this.deps.parent;
-    // A full-session fork copies the parent as it is when created, so it must still end at the captured reply.
-    const fullSession = ProviderRegistry.getCapabilities(source.providerId).forkMode === 'full-session';
     if (parent.isLive && parent.conversationId === source.conversationId
-      && (!fullSession || parent.isSettledAt(source.messages.at(-1)?.id))) return;
+      && parent.isForkPointCurrent(source.messages.at(-1)?.id)) return;
     throw new Error(t('chat.sideChat.sourceChanged'));
   }
 
