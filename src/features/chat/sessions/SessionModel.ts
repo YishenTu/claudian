@@ -23,7 +23,7 @@ import { pickWelcomeGreeting } from '@/features/chat/rendering/WelcomeRenderer';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { SessionEvents } from '@/features/chat/sessions/SessionEvents';
 import { createConversationExecutionBinding } from '@/features/chat/sessions/sessionExecution';
-import { captureLatestCompletedForkSource } from '@/features/chat/sessions/SessionForkSource';
+import { captureLatestCompletedForkSource, isFullSessionForkPointCurrent } from '@/features/chat/sessions/SessionForkSource';
 import { requireSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import { getSessionSelectedModel, getSessionSettingsSnapshot, updateSessionProviderSettings } from '@/features/chat/sessions/sessionSettings';
 import { SideChatController, type SideChatControllerPresentation } from '@/features/chat/side-chat/SideChatController';
@@ -501,12 +501,13 @@ export function createSessionSideChat(session: ChatSessionRuntime, plugin: ChatF
       get providerId() { return session.providerId; },
       get isLive() { return !session.isDisposed; },
       getSettings: () => getSessionSettingsSnapshot(session, plugin),
+      isSettledAt: messageId => isFullSessionForkPointCurrent(session, messageId),
       captureForkSource: async () => {
         const capture = (model: SessionModel) => captureLatestCompletedForkSource({
           get conversationId() { return session.conversationId; },
           get providerId() { return session.providerId; },
           get draftModel() { return session.draftModel; },
-          settledTranscriptEnd: messages => model.inputController.settledTranscriptEnd(messages),
+          settledTranscriptEnd: messages => model.settledTranscriptEnd(messages),
           state: model.state, executionCoordinator: session.executionCoordinator,
         }, plugin, () => !session.isDisposed);
         if (session.isDisposed) return { ok: false, reason: 'stale-binding' };

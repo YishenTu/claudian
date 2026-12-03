@@ -56,6 +56,10 @@
       "failed": "分叉失败：{error}",
       "unavailableStreaming": "正在生成回复，无法分叉",
       "unavailableNoUuid": "无法分叉：缺少消息标识符",
+      "unavailableNotLatest": "此提供商只能从最新回复分叉",
+      "errorCLIOutdated": "请更新 {cli} 以分叉对话",
+      "errorHistoryUnavailable": "原生历史记录不可用",
+      "errorInvalidFork": "提供商返回了无效的分叉",
       "errorMessageNotFound": "未找到消息",
       "errorNoSession": "没有可用的会话 ID",
       "errorNoActiveTab": "没有活动的标签页"
@@ -101,6 +105,7 @@
       "unavailableBusy": "开启侧边对话需要一条已完成的回复，请等待当前轮次结束。",
       "unavailableNoCheckpoint": "请先在此对话中完成一次回复，再开始侧边对话。",
       "unavailableNoSession": "侧边对话无法解析该对话的提供商会话。",
+      "sourceChanged": "源对话已更改。请丢弃此侧边聊天并重新开始。",
       "alreadyExists": "此对话已存在侧边对话，请先放弃后再新建。",
       "nestedUnavailable": "无法在侧边对话中再开启侧边对话，请先收起返回主对话。",
       "mainOnlyCommand": "/{command} 仅可在主对话中使用。",

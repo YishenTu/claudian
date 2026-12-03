@@ -4,6 +4,7 @@ export type ACPLogicalMethod =
   | 'loadSession'
   | 'resumeSession'
   | 'closeSession'
+  | 'forkSession'
   | 'setConfigOption'
   | 'prompt'
   | 'cancel'
@@ -14,6 +15,7 @@ export type ACPLogicalMethod =
 export const ACP_METHOD_NAMES = {
   cancel: 'session/cancel',
   closeSession: 'session/close',
+  forkSession: 'session/fork',
   initialize: 'initialize',
   loadSession: 'session/load',
   newSession: 'session/new',

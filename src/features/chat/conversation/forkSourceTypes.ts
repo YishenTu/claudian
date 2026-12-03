@@ -1,9 +1,11 @@
-import type { ProviderId } from '@/core/providers/types';
+import type { ProviderCapabilities, ProviderId } from '@/core/providers/types';
 import type { ChatMessage } from '@/core/types';
 
 export interface ForkContext {
   messages: ChatMessage[];
   providerId?: ProviderId;
+  /** A full-session fork stays valid only while the source still ends at the forked reply. */
+  forkMode?: ProviderCapabilities['forkMode'];
   sourceConversationId: string | null;
   sourceSessionId: string;
   sourceProviderState?: Record<string, unknown>;

@@ -66,7 +66,7 @@ export class AntigravityMetadataProbe {
           version: this.host.clientVersion ?? '0.0.0',
         });
       },
-      initialize: native => native.initialize(),
+      initialize: async native => { await native.initialize(); },
       query: async (native, ownedSignal) => {
         let resolveCommands!: (commands: SlashCommand[]) => void;
         const commandsReceived = new Promise<SlashCommand[]>(resolve => { resolveCommands = resolve; });

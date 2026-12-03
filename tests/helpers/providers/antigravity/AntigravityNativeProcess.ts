@@ -11,6 +11,7 @@ import { parse } from 'yaml';
 import type {
   ACPCreateElicitationRequest,
   ACPCreateElicitationResponse,
+  ACPForkSessionRequest,
   ACPInitializeRequest,
   ACPMCPServer,
   ACPNewSessionRequest,
@@ -72,13 +73,13 @@ export class AntigravityNativeProcess {
   readonly cancelRequests: string[] = [];
   readonly closeRequests: string[] = [];
   readonly configRequests: ACPSetSessionConfigOptionRequest[] = [];
+  readonly forkRequests: ACPForkSessionRequest[] = [];
   readonly initializeRequests: ACPInitializeRequest[] = [];
   readonly loadRequests: Record<string, unknown>[] = [];
   readonly newRequests: ACPNewSessionRequest[] = [];
   readonly prompts: HeldPrompt[] = [];
   readonly resumeRequests: ACPResumeSessionRequest[] = [];
-  /** Session ids `session/resume` can read; others fail as agy reports a missing session. */
-  readonly knownSessions = new Set<string>(['session-existing']);
+
   readonly readyMCPServers = new Map<string, ACPMCPServer[]>();
   /** Resume appends live in this process only and each resume append replaces the previous one. */
   readonly resumeAppends = new Map<string, string>();
@@ -89,12 +90,16 @@ export class AntigravityNativeProcess {
   modelListExitCode = 0;
   modelListGate: () => Promise<void> | void = () => {};
   newSessionId = 'session-new';
+  /** The id agy gives the next fork; the fork is readable by later processes too. */
+  forkSessionId = 'session-fork';
   /** Published in `available_commands_update` right after agy answers session/new. */
   availableCommands: Array<{ description: string; name: string }> = [];
   /** Runs after agy applied a config change and before it answers; tests hold it to interleave. */
   configGate: (request: ACPSetSessionConfigOptionRequest) => Promise<void> | void = () => {};
   /** Settles held prompts the way agy does when cancel arrives; disable to model a stuck peer. */
   settlePromptsOnCancel = true;
+  /** Ends each prompt's turn without output once received, for flows that only need turns to complete. */
+  finishPromptsOnReceipt = false;
   private readonly peer: NativeRPCPeer;
   private readonly promptWaiters: Array<{ count: number; resolve: () => void }> = [];
   private readonly promptFaults: string[] = [];
@@ -102,6 +107,9 @@ export class AntigravityNativeProcess {
   constructor(
     readonly agentName?: string,
     readonly agents = new Map<string, CapturedAntigravityAgent>(),
+    /** Session ids `session/resume` can read; others fail as agy reports a missing session. Pass one set to model
+     * several processes over one native store. */
+    readonly knownSessions = new Set<string>(['session-existing']),
   ) {
     // Requests arrive as decoded JSON records; the casts bridge that wire shape to the SDK types.
     this.peer = createNativeRPCPeer(async (method, params) => {
@@ -113,7 +121,7 @@ export class AntigravityNativeProcess {
               _meta: { antigravity: { systemPrompt: { append: true } } },
               loadSession: true,
               promptCapabilities: { embeddedContext: true, image: true },
-              sessionCapabilities: { close: {}, list: {}, resume: {} },
+              sessionCapabilities: { close: {}, fork: {}, list: {}, resume: {} },
             },
             authMethods: [],
             protocolVersion: 1,
@@ -165,6 +173,16 @@ export class AntigravityNativeProcess {
             this.emit({ availableCommands: this.availableCommands, sessionUpdate: 'available_commands_update' }, request.sessionId);
           }
           return { configOptions: this.configOptions, models: antigravitySessionModels() };
+        }
+        case 'session/fork': {
+          // Verified on agy 1.5.23: a fork needs no loaded source and copies the whole session.
+          const request = params as unknown as ACPForkSessionRequest;
+          this.forkRequests.push(request);
+          if (!this.knownSessions.has(request.sessionId) && !this.agents.has(request.sessionId)) {
+            throw new Error(`Failed to read session ${request.sessionId}`);
+          }
+          this.knownSessions.add(this.forkSessionId);
+          return { configOptions: this.configOptions, models: antigravitySessionModels(), sessionId: this.forkSessionId };
         }
         case 'session/load':
           // agy opens an empty session under any id it cannot find.
@@ -229,6 +247,7 @@ export class AntigravityNativeProcess {
             // prompt and replays nothing it did between turns.
             if (previous && !previous.settled) previous.resolve({ stopReason: 'end_turn' });
             this.prompts.push(held);
+            if (this.finishPromptsOnReceipt) setImmediate(() => held.resolve({ stopReason: 'end_turn' }));
             for (const waiter of this.promptWaiters.splice(0)) {
               if (this.prompts.length >= waiter.count) waiter.resolve();
               else this.promptWaiters.push(waiter);

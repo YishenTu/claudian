@@ -56,6 +56,10 @@
       "failed": "Error al bifurcar: {error}",
       "unavailableStreaming": "No se puede bifurcar durante la transmisión",
       "unavailableNoUuid": "No se puede bifurcar: faltan identificadores de mensaje",
+      "unavailableNotLatest": "Este proveedor solo puede bifurcar desde la respuesta más reciente",
+      "errorCLIOutdated": "Actualiza {cli} para bifurcar conversaciones",
+      "errorHistoryUnavailable": "El historial nativo no está disponible",
+      "errorInvalidFork": "El proveedor devolvió una bifurcación no válida",
       "errorMessageNotFound": "Mensaje no encontrado",
       "errorNoSession": "No hay ningún ID de sesión disponible",
       "errorNoActiveTab": "No hay ninguna pestaña activa"
@@ -101,6 +105,7 @@
       "unavailableBusy": "El chat lateral necesita una respuesta completada. Espera a que termine el turno actual.",
       "unavailableNoCheckpoint": "El chat lateral necesita primero una respuesta completada en esta conversación.",
       "unavailableNoSession": "El chat lateral no pudo resolver la sesión del proveedor de esta conversación.",
+      "sourceChanged": "La conversación de origen cambió. Descarta este chat lateral e inicia uno nuevo.",
       "alreadyExists": "Ya existe un chat lateral para esta conversación. Descártalo para iniciar otro.",
       "nestedUnavailable": "Un chat lateral no puede iniciar otro. Contráelo primero para volver al chat principal.",
       "mainOnlyCommand": "/{command} solo está disponible en el chat principal.",

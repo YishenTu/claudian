@@ -31,6 +31,7 @@ export interface ACPInitializeRequest {
 /** Each listed capability object marks support; omitted entries are unsupported. */
 export interface ACPSessionCapabilities {
   close?: Record<string, unknown> | null;
+  fork?: Record<string, unknown> | null;
   list?: Record<string, unknown> | null;
   resume?: Record<string, unknown> | null;
 }
@@ -166,6 +167,10 @@ export interface ACPLoadSessionResponse {
 }
 
 export type ACPResumeSessionRequest = ACPLoadSessionRequest;
+
+export type ACPForkSessionRequest = ACPLoadSessionRequest;
+
+export type ACPForkSessionResponse = ACPNewSessionResponse;
 
 export type ACPResumeSessionResponse = ACPLoadSessionResponse;
 

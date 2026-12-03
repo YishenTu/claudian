@@ -56,6 +56,10 @@
       "failed": "Fork failed: {error}",
       "unavailableStreaming": "Cannot fork while streaming",
       "unavailableNoUuid": "Cannot fork: missing message identifiers",
+      "unavailableNotLatest": "This provider can fork only from the latest reply",
+      "errorCLIOutdated": "Update {cli} to fork conversations",
+      "errorHistoryUnavailable": "Native history is unavailable",
+      "errorInvalidFork": "The provider returned an invalid fork",
       "errorMessageNotFound": "Message not found",
       "errorNoSession": "No session ID available",
       "errorNoActiveTab": "No active tab"
@@ -101,6 +105,7 @@
       "unavailableBusy": "Side chat needs a completed reply. Wait for the current turn to finish.",
       "unavailableNoCheckpoint": "Side chat needs a completed reply in this conversation first.",
       "unavailableNoSession": "Side chat could not resolve this conversation's provider session.",
+      "sourceChanged": "The source conversation changed. Discard this side chat and start a new one.",
       "alreadyExists": "A side chat already exists for this conversation. Discard it to start another.",
       "nestedUnavailable": "Side chat cannot start another side chat. Collapse to Main first.",
       "mainOnlyCommand": "/{command} is available in the main chat only.",

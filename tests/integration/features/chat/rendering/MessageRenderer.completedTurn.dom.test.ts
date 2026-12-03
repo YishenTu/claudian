@@ -349,6 +349,36 @@ it('offers OpenCode fork on every checkpointed reply and keeps it when another t
   renderer.dispose();
 });
 
+it('offers an Antigravity full-session fork only on the latest reply, without a native id, until another turn starts', async () => {
+  const { renderer, messagesEl, fork } = setup('antigravity');
+  // A live agy reply carries no native id; the fork copies the whole session.
+  const latest: ChatMessage = { id: 'a3', role: 'assistant', content: 'Latest answer', timestamp: 7 };
+  renderer.renderMessages([...messages, { id: 'u2', role: 'user', content: 'Next', timestamp: 6 }, latest], () => 'Hello');
+  const buttons = within(messagesEl).getAllByRole('button', { name: 'Fork conversation' });
+  expect(buttons.map(button => button.closest('[data-message-id]')?.getAttribute('data-message-id'))).toEqual(['a3']);
+  expect(buttons[0].getAttribute('type')).toBe('button');
+  fireEvent.click(buttons[0]);
+  await Promise.resolve();
+  expect(fork).toHaveBeenCalledWith('a3');
+  expect((await axe(messagesEl)).violations).toEqual([]);
+  renderer.addMessage({ id: 'u3', role: 'user', content: 'Continue', timestamp: 8 });
+  expect(within(messagesEl).queryByRole('button', { name: 'Fork conversation' })).toBeNull();
+  renderer.dispose();
+});
+
+it('keeps an Antigravity fork off an earlier reply that finalizes with only its own segment as context', () => {
+  const { renderer, messagesEl } = setup('antigravity');
+  const earlier: ChatMessage = { id: 'a3', role: 'assistant', content: 'Automatic reply', timestamp: 7 };
+  const latest: ChatMessage = { id: 'a4', role: 'assistant', content: 'Latest answer', timestamp: 9 };
+  renderer.renderMessages([...messages, earlier, { id: 'u3', role: 'user', content: 'Next', timestamp: 8 }, latest], () => 'Hello');
+  // Background segments finalize with local context, which ends at the segment itself.
+  renderer.finalizeResponse(earlier, [earlier]);
+  const forkTargets = within(messagesEl).getAllByRole('button', { name: 'Fork conversation' })
+    .map(button => button.closest('[data-message-id]')?.getAttribute('data-message-id'));
+  expect(forkTargets).toEqual(['a4']);
+  renderer.dispose();
+});
+
 it('shows one task notification disclosure between the initial and automatic replies', async () => {
   const { renderer, messagesEl } = setup();
   renderer.renderMessages([

@@ -5,6 +5,7 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import type { ForkContext } from '@/features/chat/conversation/forkSourceTypes';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
+import { isFullSessionForkPointCurrent } from '@/features/chat/sessions/SessionForkSource';
 import { chooseForkTarget } from '@/features/chat/tabs/forking/ForkTargetModal';
 import type { AssembledTabRuntime, TabMembershipView } from '@/features/chat/tabs/types';
 import { t } from '@/i18n/i18n';
@@ -32,6 +33,8 @@ export interface ForkTargetHost {
 
 type ForkSourceLease = {
   readonly conversationId: string | null;
+  /** A full-session fork's reply, which must stay the source's latest message until the native fork exists. */
+  readonly latestMessageId?: string | null;
   readonly session: ChatSessionRuntime;
   readonly identityRevision: number;
   readonly requestTab: AssembledTabRuntime;
@@ -43,6 +46,7 @@ function captureForkSourceLease(
 ): ForkSourceLease {
   return {
     conversationId: context.sourceConversationId,
+    ...(context.forkMode === 'full-session' ? { latestMessageId: context.messages.at(-1)?.id ?? null } : {}),
     session: sourceTab.session.runtime,
     identityRevision: sourceTab.session.runtime.identityRevision,
     requestTab: sourceTab,
@@ -52,7 +56,8 @@ function captureForkSourceLease(
 function isForkSourceCurrent(source: ForkSourceLease): boolean {
   return !source.session.isDisposed
     && source.session.identityRevision === source.identityRevision
-    && source.session.conversationId === source.conversationId;
+    && source.session.conversationId === source.conversationId
+    && (source.latestMessageId === undefined || isFullSessionForkPointCurrent(source.session, source.latestMessageId));
 }
 
 function isForkRequestCurrent(host: ForkTargetHost, source: ForkSourceLease): boolean {

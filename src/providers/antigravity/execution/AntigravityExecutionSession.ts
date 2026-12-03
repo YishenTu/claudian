@@ -215,8 +215,9 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     private readonly config: ProviderSessionConfig,
     private readonly options: AntigravityExecutionSessionOptions = {},
   ) {
-    this.providerSessionId = config.resumeSeed?.providerSessionId;
     const providerState = parseAntigravityProviderState(config.resumeSeed?.providerState);
+    // A fork already exists natively; it is resumed like a saved session.
+    this.providerSessionId = config.resumeSeed?.providerSessionId ?? providerState.forkSessionId;
     this.state = new SessionSnapshotState({
       providerId: this.providerId,
       providerState: { ...providerState },
@@ -602,7 +603,9 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
 
   #captureSessionId(sessionId: string): void {
     this.providerSessionId = sessionId;
-    if ('historySessionId' in this.state.providerState) this.state.deleteProviderStateValue('historySessionId');
+    for (const key of ['forkSessionId', 'historySessionId'] as const) {
+      if (key in this.state.providerState) this.state.deleteProviderStateValue(key);
+    }
   }
 
   async #applyConfiguration(owner: NativeOwner, active: ActiveExecution): Promise<void> {

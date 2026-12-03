@@ -13,29 +13,38 @@ import { ANTIGRAVITY_PROVIDER_ID } from '../settings';
 import { antigravitySettingsTabRenderer } from '../ui/AntigravitySettingsTab';
 import { AntigravityCommandLoader } from './AntigravityCommandLoader';
 import { AntigravityMetadataProbe } from './AntigravityMetadataProbe';
+import { AntigravitySessionForker } from './AntigravitySessionForker';
 
 export interface AntigravityWorkspaceServices extends ProviderWorkspaceServices {
   cliResolver: AntigravityCLIResolver;
   commandCatalog: ProviderCommandCatalog;
   modelCatalogOwner: AntigravityModelCatalog;
+  sessionForker: AntigravitySessionForker;
   dispose(): Promise<void>;
 }
 
 export async function createAntigravityWorkspaceServices(plugin: ProviderHost): Promise<AntigravityWorkspaceServices> {
   const runtimeHost = plugin.getRuntimeHost(ANTIGRAVITY_PROVIDER_ID);
   const metadataProbe = new AntigravityMetadataProbe(runtimeHost);
+  const sessionForker = new AntigravitySessionForker(runtimeHost);
   const modelCatalogOwner = new AntigravityModelCatalog(runtimeHost);
   const modelCatalog = createAntigravityModels(runtimeHost, modelCatalogOwner);
   const unregisterTransitionHook = plugin.executionLifecycleRegistry.registerTransitionHook(ANTIGRAVITY_PROVIDER_ID, {
     beforeTransition: async () => {
       modelCatalog.beginTransition();
       metadataProbe.beginEnvironmentTransition();
-      await Promise.all([modelCatalog.quiesce(), metadataProbe.quiesceForEnvironmentChange()]);
+      sessionForker.beginEnvironmentTransition();
+      await Promise.all([
+        modelCatalog.quiesce(), metadataProbe.quiesceForEnvironmentChange(), sessionForker.quiesceForEnvironmentChange(),
+      ]);
     },
     afterTransition: async () => {
       try {
-        await Promise.all([modelCatalog.quiesce(), metadataProbe.quiesceForEnvironmentChange()]);
+        await Promise.all([
+          modelCatalog.quiesce(), metadataProbe.quiesceForEnvironmentChange(), sessionForker.quiesceForEnvironmentChange(),
+        ]);
       } finally {
+        sessionForker.endEnvironmentTransition();
         metadataProbe.endEnvironmentTransition();
         modelCatalog.endTransition();
       }
@@ -48,11 +57,12 @@ export async function createAntigravityWorkspaceServices(plugin: ProviderHost): 
     commandLoader: new AntigravityCommandLoader(metadataProbe),
     modelCatalog,
     modelCatalogOwner,
+    sessionForker,
     settingsTabRenderer: antigravitySettingsTabRenderer,
     async dispose() {
       unregisterTransitionHook();
       modelCatalogOwner.dispose();
-      await Promise.all([modelCatalog.dispose(), metadataProbe.dispose()]);
+      await Promise.all([modelCatalog.dispose(), metadataProbe.dispose(), sessionForker.dispose()]);
     },
   };
 }

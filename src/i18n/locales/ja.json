@@ -56,6 +56,10 @@
       "failed": "分岐に失敗しました：{error}",
       "unavailableStreaming": "ストリーミング中は分岐できません",
       "unavailableNoUuid": "分岐できません：メッセージ識別子がありません",
+      "unavailableNotLatest": "このプロバイダーは最新の応答からのみ分岐できます",
+      "errorCLIOutdated": "会話を分岐するには {cli} を更新してください",
+      "errorHistoryUnavailable": "ネイティブ履歴を利用できません",
+      "errorInvalidFork": "プロバイダーが無効な分岐を返しました",
       "errorMessageNotFound": "メッセージが見つかりません",
       "errorNoSession": "セッション ID がありません",
       "errorNoActiveTab": "アクティブなタブがありません"
@@ -101,6 +105,7 @@
       "unavailableBusy": "サイドチャットには完了した返信が必要です。現在のターンの終了をお待ちください。",
       "unavailableNoCheckpoint": "先にこの会話で返信を完了してからサイドチャットを開始してください。",
       "unavailableNoSession": "この会話のプロバイダーセッションを取得できませんでした。",
+      "sourceChanged": "元の会話が変更されました。このサイドチャットを破棄して、新しく開始してください。",
       "alreadyExists": "この会話にはすでにサイドチャットがあります。破棄してから新しく開始してください。",
       "nestedUnavailable": "サイドチャットから別のサイドチャットは開始できません。先に折りたたんでメインチャットに戻ってください。",
       "mainOnlyCommand": "/{command} はメインチャットでのみ使用できます。",

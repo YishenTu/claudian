@@ -56,6 +56,10 @@
       "failed": "Verzweigung fehlgeschlagen: {error}",
       "unavailableStreaming": "Verzweigung während des Streamings nicht möglich",
       "unavailableNoUuid": "Verzweigung nicht möglich: Nachrichtenkennungen fehlen",
+      "unavailableNotLatest": "Dieser Anbieter kann nur von der neuesten Antwort aus verzweigen",
+      "errorCLIOutdated": "Aktualisiere {cli}, um Unterhaltungen zu verzweigen",
+      "errorHistoryUnavailable": "Der native Verlauf ist nicht verfügbar",
+      "errorInvalidFork": "Der Anbieter hat eine ungültige Verzweigung zurückgegeben",
       "errorMessageNotFound": "Nachricht nicht gefunden",
       "errorNoSession": "Keine Sitzungs-ID verfügbar",
       "errorNoActiveTab": "Kein aktiver Tab"
@@ -101,6 +105,7 @@
       "unavailableBusy": "Der Nebenchat benötigt eine abgeschlossene Antwort. Warte, bis die aktuelle Runde abgeschlossen ist.",
       "unavailableNoCheckpoint": "Für den Nebenchat wird zuerst eine abgeschlossene Antwort in dieser Unterhaltung benötigt.",
       "unavailableNoSession": "Der Nebenchat konnte die Anbietersitzung dieser Unterhaltung nicht ermitteln.",
+      "sourceChanged": "Die Ausgangsunterhaltung hat sich geändert. Verwirf diesen Seitenchat und starte einen neuen.",
       "alreadyExists": "Für diese Unterhaltung existiert bereits ein Nebenchat. Verwirf ihn, um einen neuen zu starten.",
       "nestedUnavailable": "Aus einem Nebenchat kann kein weiterer Nebenchat gestartet werden. Klappe ihn zuerst zum Hauptchat ein.",
       "mainOnlyCommand": "/{command} ist nur im Hauptchat verfügbar.",
