@@ -802,6 +802,7 @@
     "models": "模型",
     "responses": "回覆",
     "experimental": "實驗性功能",
+    "advanced": "進階",
     "userName": {
       "name": "希望 Claudian 如何稱呼你？",
       "desc": "用於個人化問候的名稱（留空則使用一般問候）"
@@ -906,6 +907,10 @@
     "restoreTabsOnStartup": {
       "name": "啟動時還原分頁",
       "desc": "單欄模式下重新開啟所有分頁，雙欄模式下僅重新開啟上次使用的分頁。"
+    },
+    "allowPluginAPIActions": {
+      "name": "允許其他外掛透過外掛 API 執行操作",
+      "desc": "允許其他已啟用的外掛透過 Claudian 的外掛 API 傳送提示詞（會被視為你本人的輸入）、停止正在執行的回合、回答核准請求和問題，以及開啟工作階段。關閉時仍可讀取工作階段和回覆。"
     },
     "sessionAutoArchiveAfter": {
       "name": "自動封存閒置的工作階段",

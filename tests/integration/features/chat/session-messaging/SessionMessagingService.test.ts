@@ -44,7 +44,7 @@ async function setup(options: { projects?: ChatFeatureHost['projects']; members?
   const catalog = claudeCatalogFixture(['claude-sonnet-4-5', 'claude-haiku-4-5'], ['low', 'high']);
   delete (catalog.discoveredModels[1] as { supportedEffortLevels?: string[] }).supportedEffortLevels;
   let settings: ClaudianSettings = Object.assign(structuredClone(DEFAULT_CLAUDIAN_SETTINGS), {
-    model: 'claude-sonnet-4-5', permissionMode: 'normal', effortLevel: 'high', excludedTags: [],
+    model: 'claude-sonnet-4-5', permissionMode: 'normal', effortLevel: 'high', excludedTags: [], allowPluginAPIActions: true,
     lastSelectedChatModel: { providerId: 'claude', model: 'claude-sonnet-4-5' },
     providerConfigs: { claude: catalog },
   });
@@ -629,7 +629,7 @@ describe('outside-client API', () => {
     { label: 'notification after final text', finalText: 'The note is up to date.', isError: false, interrupted: false, trailingNotification: true, expected: 'The note is up to date.' },
   ])('reads the final answer after notification-split work: $label', async ({ finalText, isError, interrupted, trailingNotification, expected }) => {
     const h = (await setup());
-    const api = createClaudianAPI(h.service, h.views);
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
     await api.send('recipient', { text: 'Inspect the note' });
     await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
     const native = h.backend.latest;
@@ -658,7 +658,7 @@ describe('outside-client API', () => {
 
   it('delivers client text as the user\'s own prompt, reports the active session, and reads the finished reply', async () => {
     const h = (await setup());
-    const api = createClaudianAPI(h.service, h.views);
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
     expect(api.version).toBe(1);
     expect(api.getActiveSessionId()).toBe('sender');
     expect(await api.send('recipient', { text: 'What is next?' })).toBe('started');
@@ -682,7 +682,7 @@ describe('outside-client API', () => {
 
   it('keeps a streaming automatic reply out of completed-history reads until its turn completes', async () => {
     const h = (await setup());
-    const api = createClaudianAPI(h.service, h.views);
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
     await api.send('recipient', { text: 'Start the job' });
     await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
     const native = h.backend.latest;
@@ -709,7 +709,7 @@ describe('outside-client API', () => {
 
   it('reads turns after a provider transition replaced the session an automatic turn was streaming in', async () => {
     const h = (await setup());
-    const api = createClaudianAPI(h.service, h.views);
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
     // An open chat keeps its transcript model across the transition.
     const { attachment } = h.pool.acquire({ conversationId: 'recipient', providerId: 'claude', draftModel: null }, { reveal() {} });
     onTestFinished(() => h.pool.release(attachment));
@@ -744,7 +744,7 @@ describe('outside-client API', () => {
 
   it('reads no reply from a first turn that is still running after a steer', async () => {
     const h = (await setup());
-    const api = createClaudianAPI(h.service, h.views);
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
     await api.send('recipient', { text: 'Inspect the note' });
     await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
     const native = h.backend.latest;
@@ -765,7 +765,7 @@ describe('outside-client API', () => {
 
   it('stops a running session through send without text, and requires text otherwise', async () => {
     const h = (await setup());
-    const api = createClaudianAPI(h.service, h.views);
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
     await expect(api.send('recipient', {})).rejects.toThrow('"text" is required unless mode is "interrupt"');
     await expect(api.send('recipient', { mode: 'steer' })).rejects.toThrow('"text" is required unless mode is "interrupt"');
     await api.send('recipient', { text: 'Long task' });
@@ -779,7 +779,7 @@ describe('outside-client API', () => {
   });
   /** Sends through the API and returns once the provider has the request. */
   async function startTurn(h: Awaited<ReturnType<typeof setup>>, text = 'Start') {
-    const api = createClaudianAPI(h.service, h.views);
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
     const handoff = h.backend.nextRequest(() => true);
     await api.send('recipient', { text });
     await handoff;
@@ -789,7 +789,7 @@ describe('outside-client API', () => {
 
   it('lists sessions like the list tool, with live status and no caller row', async () => {
     const h = await setup();
-    const api = createClaudianAPI(h.service, h.views);
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
     expect(await api.listSessions()).toEqual({ sessions: [
       { sessionId: 'recipient', title: 'recipient', provider: 'claude', status: 'idle', active: false },
       { sessionId: 'sender', title: 'Research', provider: 'claude', status: 'idle', active: true },
@@ -864,9 +864,54 @@ describe('outside-client API', () => {
 
   it('opens no view for an archived session', async () => {
     const h = await setup();
-    const api = createClaudianAPI(h.service, h.views);
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
     await expect(api.openSession('archived')).rejects.toThrow('The session does not exist or is archived');
     expect(h.views.openSession).not.toHaveBeenCalled();
+  });
+
+  it('refuses acting members while plugin API actions are turned off, keeping reads available', async () => {
+    const h = await setup();
+    const { api, native, port } = await startTurn(h);
+    const requested = h.nextSignal(isInteraction('approve', true));
+    const approval = port.requestApproval({
+      decisionOptions: approvalDecisionOptions(),
+      interactionId: 'approve', sessionInstanceId: native.sessionInstanceId, turnId: native.activeTurnId, kind: 'approval',
+      toolName: 'Bash', input: { command: 'ls' }, description: 'ls',
+    }, new AbortController().signal);
+    approval.catch(() => undefined);
+    await requested;
+    const [pending] = api.getPendingInteractions('recipient');
+    const allow = pending.questions[0].options.find(option => option.decision === 'allow')!;
+    const answer = { [pending.questions[0].id ?? pending.questions[0].question]: allow.value };
+
+    await h.host.mutateSettings(settings => { settings.allowPluginAPIActions = false; });
+    const refusal = 'Other plugins are not allowed to act through the Claudian API';
+    await expect(api.send('recipient', { text: 'Also delete the notes', mode: 'steer' })).rejects.toThrow(refusal);
+    await expect(api.send('sender', { text: 'Start something else' })).rejects.toThrow(refusal);
+    await expect(api.send('recipient', { mode: 'interrupt' })).rejects.toThrow(refusal);
+    await expect(api.answerInteraction('recipient', 'approve', answer)).rejects.toThrow(refusal);
+    await expect(api.openSession('recipient')).rejects.toThrow(refusal);
+    expect(native.cancelCalls).toBe(0);
+    expect(h.pool.get('sender')).toBeNull();
+    expect(h.views.openSession).not.toHaveBeenCalled();
+    expect(api.getPendingInteractions('recipient')).toEqual([pending]);
+    expect(api.getActiveSessionId()).toBe('sender');
+    expect((await api.listSessions()).sessions.find(session => session.sessionId === 'recipient')?.status).toBe('awaiting-user');
+
+    // The same API object follows the setting without a reload.
+    await h.host.mutateSettings(settings => { settings.allowPluginAPIActions = true; });
+    await api.answerInteraction('recipient', 'approve', answer);
+    expect(await approval).toEqual({ interactionId: 'approve', value: allow.value });
+    native.complete();
+    await h.pool.get('recipient')!.turns.drain();
+    await waitFor(() => expect(h.settled).toEqual(['recipient']));
+    // Deliveries are first in, first out: a refused prompt left in the queue would reach the provider ahead of this one.
+    const handoff = h.backend.nextRequest(() => true);
+    await api.send('recipient', { text: 'Allowed now' });
+    await handoff;
+    expect(h.backend.sessions.map(session => session.requests.map(requestText))).toEqual([['Start', 'Allowed now']]);
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
   });
 
   const interactionSignals = (h: Awaited<ReturnType<typeof setup>>) => h.signals

@@ -316,7 +316,11 @@ export default class ClaudianPlugin extends Plugin {
       getActiveConversationId: () => this.views.getInputFocusView(this.zenMode.getActiveLeaf())?.getActiveTab()?.conversationId ?? null,
       refreshModelControls: providerId => this.chatViews.refreshModelSelector(providerId),
     });
-    this.api = createClaudianAPI(this.sessionMessaging, { openSession: (id, options) => this.views.openSession(id, options) });
+    this.api = createClaudianAPI(
+      this.sessionMessaging,
+      { openSession: (id, options) => this.views.openSession(id, options) },
+      () => this.settings,
+    );
     this.conversationLifecycle = new ConversationLifecycle({
       conversations: domains.conversations,
       projects: domains.projects,

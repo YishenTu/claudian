@@ -5,7 +5,7 @@ import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
-import { unmodeledChatViews } from '@test/helpers/features/chat/ClaudianAPIViews';
+import { createReadingClaudianAPI } from '@test/helpers/features/chat/ReadingClaudianAPI';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { testDate } from '@test/helpers/testClock';
 import { createWindowsHostFS } from '@test/helpers/WindowsHostFS';
@@ -20,7 +20,6 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { ClaudianSettings, Conversation } from '@/core/types';
-import { createClaudianAPI } from '@/features/chat/session-messaging/ClaudianAPI';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { loadSDKSessionMessages } from '@/providers/claude/history/ClaudeHistoryStore';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
@@ -87,7 +86,7 @@ it.skipIf(onWindows)('plugin API read hydrates a WSL transcript through the repo
   });
   const service = new SessionMessagingService({ getHost: () => chatHost, getActiveConversationId: () => null, refreshModelControls: () => {} });
   try {
-    expect(await createClaudianAPI(service, unmodeledChatViews).read('conversation-1')).toBe('Answer from WSL history');
+    expect(await createReadingClaudianAPI(service).read('conversation-1')).toBe('Answer from WSL history');
     // The Linux HOME comes from distro environment probes (availability, then the read), run from the host vault.
     expect(native.requests.length).toBeGreaterThan(0);
     for (const request of native.requests) {

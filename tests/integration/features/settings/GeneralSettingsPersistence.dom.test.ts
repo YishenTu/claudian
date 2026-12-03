@@ -31,6 +31,7 @@ const cases = [
   ['titleGenerationLocale', 'settings.titleLanguage.name', '', 'zh-CN'],
   ['sessionAutoArchiveAfter', 'settings.sessionAutoArchiveAfter.name', 'off', '7d'],
   ['requireCommandOrControlEnterToSend', 'settings.requireCommandOrControlEnterToSend.name', false, true],
+  ['allowPluginAPIActions', 'settings.allowPluginAPIActions.name', false, true],
 ] as const;
 
 describe.each(['persist-failure', 'publish-failure', 'success'] as const)('%s', phase => {
