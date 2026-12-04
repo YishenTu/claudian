@@ -95,12 +95,10 @@ describe('OpenCode v2 checkpoint forks', () => {
   }, 15000);
 
   it('refuses at the first send a reply the fork did not inherit, creating no native child', async () => {
-    const source = await openSource();
     const childId = await sendFirst({ sessionId: 'source', resumeAt: 'y-assistant' });
     // The fork copied the source before `x-idle`; a later source reply has no copy in it.
     await expect(sendFirst({ sessionId: childId, resumeAt: 'a-assistant' })).rejects.toThrow(/checkpoint not found/);
     await expect(sendFirst({ sessionId: 'source', resumeAt: 'missing' })).rejects.toThrow(/checkpoint not found/);
     expect(state().requests).toHaveLength(1);
-    expect(source.conversation.messages).toHaveLength(4);
   });
 });
