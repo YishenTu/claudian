@@ -5,11 +5,16 @@
  * them clickable to open the file in Obsidian.
  */
 
-import type { App, PaneType, WorkspaceLeaf } from 'obsidian';
-import { Keymap, Notice } from 'obsidian';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import type { App, PaneType, TFile, WorkspaceLeaf } from 'obsidian';
+import { Keymap, normalizePath, Notice } from 'obsidian';
 
 import { isBackslashEscaped, transformMarkdownSegments } from './markdownSegments';
 import { getVaultFileByPath } from './obsidianCompat';
+import { getVaultPath } from './path';
 
 /**
  * Regex pattern to match Obsidian wikilinks in text content.
@@ -148,6 +153,31 @@ function repairEmptyInternalLink(app: App, link: HTMLAnchorElement, sourcePath: 
   link.textContent = linkTarget;
 }
 
+const NON_EDITOR_FILE_VIEW_TYPES = new Set([
+  'outline',
+  'backlink',
+  'outgoing-link',
+  'localgraph',
+  'file-properties',
+]);
+
+function findExistingEditorLeaf(app: App, filePath: string): WorkspaceLeaf | undefined {
+  let existingLeaf: WorkspaceLeaf | undefined;
+  const { leftSplit, rightSplit } = app.workspace;
+  app.workspace.iterateAllLeaves(leaf => {
+    if (existingLeaf) return;
+    // Sidebar and companion views such as Outline and Backlinks also keep the path of the note they track.
+    const root = leaf.getRoot();
+    if (root === leftSplit || root === rightSplit) return;
+    const viewState = leaf.getViewState();
+    if (viewState.type && NON_EDITOR_FILE_VIEW_TYPES.has(viewState.type)) return;
+    if (viewState.state?.file === filePath) {
+      existingLeaf = leaf;
+    }
+  });
+  return existingLeaf;
+}
+
 async function openFileLink(app: App, linkTarget: string, sourcePath: string, newPane: PaneType | boolean): Promise<void> {
   if (newPane) {
     await app.workspace.openLinkText(linkTarget, sourcePath, newPane);
@@ -157,19 +187,7 @@ async function openFileLink(app: App, linkTarget: string, sourcePath: string, ne
   const file = linkPath
     ? app.metadataCache.getFirstLinkpathDest(linkPath, sourcePath)
     : sourcePath ? getVaultFileByPath(app, sourcePath) : null;
-  let existingLeaf: WorkspaceLeaf | undefined;
-  if (file) {
-    const { leftSplit, rightSplit } = app.workspace;
-    app.workspace.iterateAllLeaves(leaf => {
-      if (existingLeaf) return;
-      // Sidebar views such as Outline and Backlinks also keep the path of the note they track.
-      const root = leaf.getRoot();
-      if (root === leftSplit || root === rightSplit) return;
-      if (leaf.getViewState().state?.file === file.path) {
-        existingLeaf = leaf;
-      }
-    });
-  }
+  const existingLeaf = file ? findExistingEditorLeaf(app, file.path) : undefined;
   if (existingLeaf) {
     await app.workspace.revealLeaf(existingLeaf);
     const subpath = linkTarget.slice(linkPath.length);
@@ -179,10 +197,66 @@ async function openFileLink(app: App, linkTarget: string, sourcePath: string, ne
   await app.workspace.openLinkText(linkTarget, sourcePath, 'tab');
 }
 
+function parseLineAnchor(hash: string): number | undefined {
+  const match = hash.match(/^#L([1-9]\d*)(?:-L?[1-9]\d*)?$/);
+  if (!match) return undefined;
+
+  const startLine = Number(match[1]);
+  return Number.isSafeInteger(startLine) ? startLine - 1 : undefined;
+}
+
+function resolveVaultFileURL(app: App, href: string): { file: TFile; line?: number } | null {
+  const vaultPath = getVaultPath(app);
+  if (!vaultPath) return null;
+
+  try {
+    const url = new URL(href);
+    // Reject non-local hosts before touching disk, and reject query/directory URLs to avoid ambiguity.
+    if (url.protocol !== 'file:' || url.hostname !== '' || url.search !== '' || url.pathname.endsWith('/')) {
+      return null;
+    }
+    const realVault = fs.realpathSync.native(vaultPath);
+    const realCandidate = fs.realpathSync.native(fileURLToPath(url));
+    const relative = path.relative(realVault, realCandidate);
+    if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      return null;
+    }
+    if (path.sep === '/' && relative.includes('\\')) return null;
+    const file = getVaultFileByPath(app, normalizePath(relative));
+    if (!file) return null;
+    return { file, line: parseLineAnchor(url.hash) };
+  } catch {
+    return null;
+  }
+}
+
+async function openResolvedVaultFile(
+  app: App,
+  file: TFile,
+  line: number | undefined,
+  newPane: PaneType | boolean,
+): Promise<void> {
+  if (!newPane) {
+    const existingLeaf = findExistingEditorLeaf(app, file.path);
+    if (existingLeaf) {
+      await app.workspace.revealLeaf(existingLeaf);
+      existingLeaf.setEphemeralState({ focus: true, ...(line !== undefined ? { line } : {}) });
+      return;
+    }
+  }
+  const leaf = app.workspace.getLeaf(newPane || 'tab');
+  await leaf.openFile(file, line !== undefined ? { eState: { line } } : undefined);
+}
+
+function reportOpenFileFailure(): void {
+  // Utility modules are architectural leaves and cannot import i18n; reuse the existing generic notice.
+  new Notice('Failed to open file.');
+}
+
 /**
  * Registers a delegated click handler for file links on a container.
  * Should be called once on the messages container.
- * Handles both our custom .claudian-file-link and Obsidian's .internal-link.
+ * Handles .claudian-file-link, Obsidian's .internal-link, and in-vault file:// anchors.
  */
 export function registerFileLinkHandler(
   app: App,
@@ -191,19 +265,31 @@ export function registerFileLinkHandler(
 ): () => void {
   const handler = (event: MouseEvent) => {
     if (event.type === 'auxclick' && event.button !== 1) return;
-    const target = event.target as HTMLElement;
-    // Handle both our links and Obsidian's internal links
-    const link = target.closest('.claudian-file-link, .internal-link') as HTMLAnchorElement;
+    const targetNode = event.target as Node | null;
+    const target = targetNode && (targetNode.nodeType === 1 ? (targetNode as Element) : targetNode.parentElement);
+    if (!target) return;
 
+    // Handle both our links and Obsidian's internal links
+    const link = target.closest<HTMLAnchorElement>('.claudian-file-link, .internal-link');
     if (link) {
       event.preventDefault();
       const linkTarget = link.dataset.href || link.getAttribute('href');
       if (linkTarget) {
-        void openFileLink(app, linkTarget, sourcePath, Keymap.isModEvent(event)).catch(() => {
-          new Notice('Failed to open file.');
-        });
+        void openFileLink(app, linkTarget, sourcePath, Keymap.isModEvent(event)).catch(reportOpenFileFailure);
       }
+      return;
     }
+
+    if (event.defaultPrevented) return;
+    const anchor = target.closest('a[href]');
+    const href = anchor?.getAttribute('href')?.trim();
+    if (!href || !/^file:/i.test(href)) return;
+
+    const resolved = resolveVaultFileURL(app, href);
+    if (!resolved) return;
+
+    event.preventDefault();
+    void openResolvedVaultFile(app, resolved.file, resolved.line, Keymap.isModEvent(event)).catch(reportOpenFileFailure);
   };
   container.addEventListener('click', handler);
   container.addEventListener('auxclick', handler);

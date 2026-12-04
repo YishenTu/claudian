@@ -21,6 +21,14 @@ export { Events };
 // Pane selection is an Obsidian boundary; callers can provide its native decision.
 export const Keymap = { isModEvent: vi.fn((_event?: unknown): boolean | 'tab' | 'split' | 'window' => false) };
 
+export function normalizePath(value: string): string {
+  return value
+    .replace(/[/\\]+/g, '/')
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/[\u00A0\u202F]/g, ' ')
+    .normalize('NFC') || '/';
+}
+
 // Mock for Obsidian API
 
 // Match Obsidian's explicit load/unload lifecycle; DOM removal alone does not unload children.
