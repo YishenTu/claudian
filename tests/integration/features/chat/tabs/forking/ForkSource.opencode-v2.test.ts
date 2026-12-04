@@ -12,6 +12,7 @@ import { createProviderHistoryPathContext } from '@/core/providers/historyPathCo
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import { OpencodeExecutionBackend } from '@/providers/opencode/execution/OpencodeExecutionBackend';
 import { OpencodeConversationHistoryService } from '@/providers/opencode/history/OpencodeConversationHistoryService';
+import { forkOpencodeHTTPSession } from '@/providers/opencode/history/OpencodeSessionFork';
 import { OpencodeServerService } from '@/providers/opencode/http/OpencodeServerService';
 
 describe('OpenCode v2 checkpoint forks', () => {
@@ -20,6 +21,7 @@ describe('OpenCode v2 checkpoint forks', () => {
   let history: OpencodeConversationHistoryService;
   let backend: OpencodeExecutionBackend;
   let databasePath: string;
+  let cliPath: string;
   const nativeMessages = [
     { id: 'z-user', type: 'user', text: 'Remember apples' },
     { id: 'y-assistant', type: 'assistant', content: [{ type: 'text', text: 'Apples remembered' }] },
@@ -41,7 +43,7 @@ describe('OpenCode v2 checkpoint forks', () => {
     history = new OpencodeConversationHistoryService({ getServerService: async () => server });
     backend = new OpencodeExecutionBackend(env.host.getRuntimeHost('opencode'), { serverService: server });
     databasePath = path.join(env.root, 'native.db');
-    const cliPath = path.join(env.root, 'opencode.cjs');
+    cliPath = path.join(env.root, 'opencode.cjs');
     writeOpencodeNativePeer(cliPath, { scenario: 'history', version: '2.0.18', historyFormat: 'checkpoint', pageSize: 2 });
     writeFileSync(databasePath, JSON.stringify({ sessions: { source: nativeMessages }, requests: [] }));
     env.host.settings.providerConfigs.opencode = { enabled: true, cliPath, environmentVariables: `OPENCODE_DB=${databasePath}` };
@@ -59,26 +61,46 @@ describe('OpenCode v2 checkpoint forks', () => {
     return env.open(backend, env.repository.getSync(source.id)!);
   }
 
-  it.each([0, 1])('retains reply %i and excludes subsequent history, including after hydration and another fork', async turn => {
+  /** A fork's first send: execution creates the native fork through this seam before its first prompt. */
+  async function sendFirst(forkSource: unknown): Promise<string> {
+    const { sessionId, resumeAt } = forkSource as { sessionId: string; resumeAt: string };
+    const lease = await server.acquire(cliPath, env.root, context().environment);
+    try { return await forkOpencodeHTTPSession(lease, sessionId, resumeAt); } finally { await lease.dispose(); }
+  }
+
+  it.each([0, 1])('forks reply %i at the first send, and forks its inherited replies before a reload', async turn => {
     const source = await openSource();
-    const selected = source.conversation.messages[turn * 2 + 1];
-    const child = await env.fork(source, selected, context());
+    const child = await env.fork(source, source.conversation.messages[turn * 2 + 1], context());
     expect(child).toBeDefined();
-    const restored = { ...child!, ...await history.hydrateConversationHistory(child!, env.root, context()) };
+    // The click creates no native session; the pending fork shows its source through the reply.
+    expect(state().requests).toEqual([]);
+    const pending = await history.hydrateConversationHistory(child!, env.root, context());
     const expected = turn === 0 ? ['Remember apples', 'Apples remembered'] : ['Remember apples', 'Apples remembered', 'Remember pears', 'Pears remembered'];
-    expect(restored.messages.map(message => message.content)).toEqual(expected);
+    expect(pending.messages?.map(message => message.content)).toEqual(expected);
+
+    const childId = await sendFirst(child!.providerState?.forkSource);
     expect(state().requests).toEqual([turn === 0 ? { before: 'x-idle' } : {}]);
     expect(state().sessions.source).toEqual(nativeMessages);
-    await env.repository.update(restored.id, { messages: restored.messages });
-    const nested = await env.fork(await env.open(backend, restored), restored.messages[1], context());
-    expect(nested).toBeDefined();
+    // Until it reloads, the bound fork's transcript keeps the source's ids for inherited replies.
+    await env.repository.update(child!.id, { sessionId: childId, providerState: { sessionId: childId, databasePath }, messages: pending.messages });
+    const bound = env.repository.getSync(child!.id)!;
+    expect(bound.messages[1].assistantMessageId).toBe('y-assistant');
+    const nested = await env.fork(await env.open(backend, bound), bound.messages[1], context());
+    expect(nested?.providerState?.forkSource).toEqual({ sessionId: childId, resumeAt: 'y-assistant' });
     const nestedHistory = await history.hydrateConversationHistory(nested!, env.root, context());
     expect(nestedHistory.messages?.map(message => message.content)).toEqual(['Remember apples', 'Apples remembered']);
+    // Its first send forks the fork through its own copy of that reply.
+    await sendFirst(nested!.providerState?.forkSource);
+    expect(state().requests.at(-1)).toEqual(turn === 0 ? {} : { before: `${childId}-2` });
   }, 15000);
 
-  it('rejects a missing checkpoint without creating a native child', async () => {
-    await expect(history.buildForkProviderState('source', 'missing', { databasePath }, env.root, context()))
-      .rejects.toThrow(/checkpoint/i);
-    expect(state().requests).toEqual([]);
+  it('refuses at the first send a reply the fork did not inherit, creating no native child', async () => {
+    const source = await openSource();
+    const childId = await sendFirst({ sessionId: 'source', resumeAt: 'y-assistant' });
+    // The fork copied the source before `x-idle`; a later source reply has no copy in it.
+    await expect(sendFirst({ sessionId: childId, resumeAt: 'a-assistant' })).rejects.toThrow(/checkpoint not found/);
+    await expect(sendFirst({ sessionId: 'source', resumeAt: 'missing' })).rejects.toThrow(/checkpoint not found/);
+    expect(state().requests).toHaveLength(1);
+    expect(source.conversation.messages).toHaveLength(4);
   });
 });

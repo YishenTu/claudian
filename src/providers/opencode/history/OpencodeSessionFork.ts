@@ -1,23 +1,36 @@
-import type { ExecutionTarget } from '@/core/process/execution-target/types';
-
+import { isRecord } from '../http/OpencodeHTTPClient';
 import { readOpencodeHTTPMessages } from '../http/OpencodeHTTPHistory';
-import { type OpencodeServerLease, type OpencodeServerService, withOpencodeServerLease } from '../http/OpencodeServerService';
+import type { OpencodeServerLease } from '../http/OpencodeServerService';
 
-export interface OpencodeSessionForkOptions {
-  resolveServerService?: () => Promise<OpencodeServerService | null | undefined>;
-  target?: ExecutionTarget;
-  cliPath: string;
-  cwd: string;
-  environment: NodeJS.ProcessEnv;
-  sourceSessionId: string;
-  resumeAt?: string;
-}
+type NativeRow = Record<string, unknown>;
+type OpencodeReader = Pick<OpencodeServerLease, 'request'>;
 
-/** Fork immediately so subsequent source turns cannot enter the child's context. */
-export async function forkOpencodeSession(options: OpencodeSessionForkOptions): Promise<string> {
-  return withOpencodeServerLease(await options.resolveServerService?.(), options.cliPath, options.cwd, options.environment, client => (
-    forkOpencodeHTTPSession(client, options.sourceSessionId, options.resumeAt)
-  ), options.target);
+const CHECKPOINT_NOT_FOUND = 'OpenCode fork checkpoint not found. Reload the conversation and try again.';
+
+/**
+ * Reads a session's rows and the index of the assistant reply `resumeAt` names. Until a fork reloads, its transcript
+ * keeps its ancestors' ids for inherited replies; native fork copies rows in order under new ids, so an ancestor's id
+ * names the row at the same index, within the prefix each fork inherited.
+ */
+export async function readOpencodeForkCheckpoint(
+  client: OpencodeReader,
+  sessionId: string,
+  resumeAt: string,
+): Promise<{ rows: NativeRow[]; index: number }> {
+  const rows = await readOpencodeHTTPMessages(client, sessionId);
+  let index = rows.findIndex(row => row.id === resumeAt);
+  let inherited = rows.length;
+  for (let session = sessionId; index === -1;) {
+    const lineage = await readForkLineage(client, session);
+    const ancestor = lineage ? await readOpencodeHTTPMessages(client, lineage.sessionId).catch(() => null) : null;
+    const boundary = ancestor?.findIndex(row => row.id === lineage!.messageId) ?? -1;
+    if (!lineage || !ancestor || boundary === -1) break;
+    inherited = Math.min(inherited, lineage.through ? boundary + 1 : boundary);
+    index = ancestor.slice(0, inherited).findIndex(row => row.id === resumeAt);
+    session = lineage.sessionId;
+  }
+  if (index === -1 || rows[index]?.type !== 'assistant') throw new Error(CHECKPOINT_NOT_FOUND);
+  return { rows, index };
 }
 
 /** Fork before the next native entry so the selected assistant reply is retained. */
@@ -25,11 +38,9 @@ export async function forkOpencodeHTTPSession(client: OpencodeServerLease, sourc
   if (!resumeAt) return requestOpencodeHTTPFork(client, sourceSessionId);
   // The source may be running: a turn admitted after an unbounded read would enter that fork, so one reread bounds it.
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const messages = await readOpencodeHTTPMessages(client, sourceSessionId);
-    const index = messages.findIndex(message => message.id === resumeAt && message.type === 'assistant');
-    if (index === -1) throw new Error('OpenCode fork checkpoint not found. Reload the conversation and try again.');
+    const { rows, index } = await readOpencodeForkCheckpoint(client, sourceSessionId, resumeAt);
     // The native boundary is exclusive; retain the selected assistant reply.
-    const next = messages[index + 1];
+    const next = rows[index + 1];
     if (next) {
       if (typeof next.id !== 'string' || !next.id.trim()) throw new Error('OpenCode fork boundary has an invalid message ID.');
       return requestOpencodeHTTPFork(client, sourceSessionId, next.id);
@@ -46,6 +57,18 @@ export async function forkOpencodeHTTPSession(client: OpencodeServerLease, sourc
     if (bounded) return child;
   }
   throw new Error('OpenCode fork checkpoint changed while forking. Try again.');
+}
+
+/** The session this one was forked from, and the message its copy stops before or ends at. */
+async function readForkLineage(
+  client: OpencodeReader,
+  sessionId: string,
+): Promise<{ sessionId: string; messageId: string; through: boolean } | null> {
+  const session = await client.request(`/api/session/${encodeURIComponent(sessionId)}`).catch(() => null);
+  const fork = isRecord(session) && isRecord(session.data) && isRecord(session.data.fork) ? session.data.fork : null;
+  const boundary = fork && isRecord(fork.boundary) ? fork.boundary : null;
+  if (typeof fork?.sessionID !== 'string' || typeof boundary?.messageID !== 'string') return null;
+  return { sessionId: fork.sessionID, messageId: boundary.messageID, through: boundary.type === 'through' };
 }
 
 async function requestOpencodeHTTPFork(client: OpencodeServerLease, sourceSessionId: string, before?: string): Promise<string> {

@@ -106,8 +106,11 @@ describe.skipIf(path.sep === '\\')('native history in a WSL distro', () => {
     expect(hydrated.messages?.[1].toolCalls?.map(tool => [tool.name, tool.input.file_path])).toEqual([
       ['Read', 'C:\\Vault\\notes.md'], ['Read', '\\\\wsl$\\Ubuntu\\home\\alice\\notes.md'],
     ]);
-    await expect(history.buildForkProviderState('ses_parent', 'msg_answer', { databasePath: recorded }, vault, pathContext, { lifecycle: 'persistent' }))
-      .resolves.toMatchObject({ databasePath: recorded, sessionId: 'ses_child' });
+    const fork = await history.buildForkProviderState('ses_parent', 'msg_answer', { databasePath: recorded }, vault, pathContext);
+    expect(fork).toMatchObject({ databasePath: recorded, forkSource: { sessionId: 'ses_parent', resumeAt: 'msg_answer' } });
+    // Before its first send, the fork shows its source through the forked reply.
+    const child = await history.hydrateConversationHistory({ sessionId: null, messages: [], providerState: fork }, vault, pathContext);
+    expect(child.messages?.map(message => message.content)).toEqual(['Read notes', 'Native answer']);
     // Every server ran in the distro at the Linux vault path against the Linux database.
     expect(launches).toHaveLength(3);
     for (const launch of launches) expect([launch.cwd, launch.env.OPENCODE_DB]).toEqual([`${root}/vault`, databasePath]);

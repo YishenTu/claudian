@@ -140,8 +140,10 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       providerId: this.providerId,
       providerState: this.seedProviderState,
       readProviderSessionId: () => this.nativeSessionId,
-      projectProviderState: state => ({
+      // A fork's source is spent once its first send binds the forked session.
+      projectProviderState: ({ forkSource, ...state }) => ({
         ...state,
+        ...(forkSource && !this.nativeSessionId ? { forkSource } : {}),
         ...(this.databasePath ? { databasePath: this.databasePath } : {}),
         ...(
           this.nativeSessionId

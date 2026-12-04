@@ -28,7 +28,7 @@ import {
   isOpencodeSessionHydrationDiagnosticMessage,
   mapOpencodeNativeMessages,
 } from './OpencodeHistoryStore';
-import { forkOpencodeSession } from './OpencodeSessionFork';
+import { readOpencodeForkCheckpoint } from './OpencodeSessionFork';
 import { hydrateOpencodeSubagents } from './OpencodeSubagentHistory';
 
 export interface OpencodeConversationHistoryServiceOptions {
@@ -37,6 +37,7 @@ export interface OpencodeConversationHistoryServiceOptions {
 
 const OPENCODE_PROVIDER_STATE_KEYS = [
   'databasePath',
+  'forkSource',
   'sessionId',
   'nativeConversationContextEstablished',
   'previousSessions',
@@ -76,8 +77,10 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
   ): Promise<ProviderHistoryUpdate> {
     const conversation = copyProviderHistoryState(input);
     const state = getOpencodeState(conversation.providerState);
-    const sessionId = this.resolveSessionIdForConversation(conversation);
-    if (!sessionId && !state.previousSessions?.length) return conversation;
+    const sessionId = this.#liveSessionId(conversation);
+    // Before its first send, a fork shows its source through the forked reply.
+    const pendingFork = sessionId ? undefined : state.forkSource;
+    if (!sessionId && !pendingFork && !state.previousSessions?.length) return conversation;
     const database = await this.resolveBindingDatabase(state.databasePath, vaultPath, pathContext);
     // Retired sessions are history only; an unreadable one must not hide the rest.
     const previousMessages: ChatMessage[] = [];
@@ -90,7 +93,9 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
     }
     const currentMessages = sessionId
       ? await this.#readSessionMessages(sessionId, database, vaultPath, pathContext)
-      : [];
+      : pendingFork
+        ? await this.#readSessionMessages(pendingFork.sessionId, database, vaultPath, pathContext, pendingFork.resumeAt)
+        : [];
     const messages = [...previousMessages, ...currentMessages];
     if (messages.length === 0) {
       return conversation;
@@ -98,7 +103,7 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
 
     conversation.messages = messages;
     // Only the current session's own history proves its native context.
-    if (currentMessages.length === 0 || isSessionHydrationFailure(currentMessages)) {
+    if (pendingFork || currentMessages.length === 0 || isSessionHydrationFailure(currentMessages)) {
       return conversation;
     }
     // Record the trusted database that holds the binding so a runtime change keeps it there.
@@ -121,7 +126,7 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
     pathContext?: ProviderHistoryPathContext,
   ): Promise<string | null> {
     try {
-      const sessionId = this.resolveSessionIdForConversation(conversation);
+      const sessionId = this.#liveSessionId(conversation);
       const cwd = vaultPath ?? pathContext?.vaultPath;
       const servers = sessionId && cwd ? await this.options.getServerService?.(pathContext) : null;
       if (!sessionId || !cwd || !servers) return null;
@@ -148,6 +153,7 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
     database: OpencodeBindingDatabase,
     vaultPath: string | null,
     pathContext: ProviderHistoryPathContext | undefined,
+    throughReply?: string,
   ): Promise<ChatMessage[]> {
     const databasePath = database.recorded ?? database.accessible ?? undefined;
     if (!database.accessible) {
@@ -158,7 +164,8 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
         const rows = await readOpencodeHTTPMessages(client, id);
         return { rows, messages: mapOpencodeNativeMessages(rows, client.target) };
       };
-      const session = await read(sessionId);
+      const session = throughReply === undefined ? await read(sessionId) : await readOpencodeForkCheckpoint(client, sessionId, throughReply)
+        .then(({ rows, index }) => ({ rows: rows.slice(0, index + 1), messages: mapOpencodeNativeMessages(rows.slice(0, index + 1), client.target) }));
       await hydrateOpencodeSubagents(session, read);
       return session.messages;
     }).catch(error => [createOpencodeHydrationDiagnosticMessage({ sessionId, databasePath, reason: error instanceof Error ? error.message : String(error) })]);
@@ -174,25 +181,30 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
     return state.previousSessions?.at(-1) ?? null;
   }
 
-  /** Only the live binding; `previousSessions` are recovery-only and never resume or fork. */
+  /**
+   * The live binding, or before a fork's first send its source, whose ids the fork's transcript carries.
+   * `previousSessions` are recovery-only and never resume or fork.
+   */
   resolveSessionIdForConversation(conversation: ProviderHistoryInput | null): string | null {
+    return this.#liveSessionId(conversation) ?? getOpencodeState(conversation?.providerState).forkSource?.sessionId ?? null;
+  }
+
+  isPendingForkConversation(conversation: ProviderHistoryInput): boolean {
+    return !this.#liveSessionId(conversation) && !!getOpencodeState(conversation.providerState).forkSource;
+  }
+
+  #liveSessionId(conversation: ProviderHistoryInput | null): string | null {
     return conversation?.sessionId ?? getOpencodeState(conversation?.providerState).sessionId ?? null;
   }
 
-  isPendingForkConversation(_conversation: ProviderHistoryInput): boolean {
-    return false;
-  }
-
+  /** The native fork is created at the child's first send, before the next native entry after `resumeAt`. */
   async buildForkProviderState(
     sourceSessionId: string,
     resumeAt: string,
     sourceProviderState?: Record<string, unknown>,
     vaultPath?: string | null,
     pathContext?: ProviderHistoryPathContext,
-    options?: { lifecycle: 'persistent' | 'ephemeral' },
   ): Promise<Record<string, unknown>> {
-    const cwd = vaultPath ?? pathContext?.vaultPath;
-    if (!cwd) throw new Error('OpenCode fork requires a workspace directory.');
     const source = getOpencodeState(sourceProviderState);
     const databasePath = (await this.resolveBindingDatabase(source.databasePath, vaultPath, pathContext)).accessible;
     if (!databasePath || databasePath === ':memory:') {
@@ -202,22 +214,9 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
     const previousSessions = source.previousSessions?.length
       ? { previousSessions: source.previousSessions.map(previous => ({ ...previous })) }
       : {};
-    if (options?.lifecycle === 'ephemeral') {
-      return { databasePath, forkSource: { sessionId: sourceSessionId, resumeAt }, nativeConversationContextEstablished: true, ...previousSessions };
-    }
-    const { cliPath, target, environment: baseEnvironment } = await this.resolveLaunch(cwd, pathContext);
-    const environment = { ...baseEnvironment, OPENCODE_DB: databasePath };
-    const sessionId = await forkOpencodeSession({
-      cliPath,
-      target,
-      cwd,
-      environment,
-      sourceSessionId,
-      resumeAt,
-      resolveServerService: async () => this.options.getServerService?.(pathContext),
-    });
-    return { sessionId, databasePath, nativeConversationContextEstablished: true, ...previousSessions };
+    return { databasePath, forkSource: { sessionId: sourceSessionId, resumeAt }, nativeConversationContextEstablished: true, ...previousSessions };
   }
+
 
   buildPersistedProviderState(
     conversation: ProviderHistoryInput,
@@ -225,6 +224,8 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
     const state = getOpencodeState(conversation.providerState);
     const providerState: OpencodeProviderState = {
       ...(state.sessionId ? { sessionId: state.sessionId } : {}),
+      // A fork's source is needed only until its first send binds the fork.
+      ...(state.forkSource && !this.#liveSessionId(conversation) ? { forkSource: state.forkSource } : {}),
       ...(state.databasePath ? { databasePath: state.databasePath } : {}),
       ...(typeof state.nativeConversationContextEstablished === 'boolean'
         ? {
