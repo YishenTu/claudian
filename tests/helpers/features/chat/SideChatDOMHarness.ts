@@ -44,7 +44,6 @@ export async function createHarness(options: {
   checkpoint?: string | null;
   settings?: Record<string, unknown>;
   supportsEphemeralFork?: boolean;
-  supportsForkDuringTurn?: boolean;
   forkMode?: ProviderCapabilities['forkMode'];
   buildForkProviderState?: ProviderConversationHistoryService['buildForkProviderState'];
   steerable?: boolean;
@@ -55,7 +54,7 @@ export async function createHarness(options: {
     ...claudeProviderRegistration,
     formatQuestionReply: options.formatQuestionReply,
     resolveExecutionWorkingDirectory: options.resolveExecutionWorkingDirectory,
-    capabilities: { ...claudeProviderRegistration.capabilities, providerId: 'claude', supportsFork: options.supportsFork ?? true, supportsEphemeralSessions: true, supportsEphemeralFork: options.supportsEphemeralFork, supportsForkDuringTurn: options.supportsForkDuringTurn, forkMode: options.forkMode },
+    capabilities: { ...claudeProviderRegistration.capabilities, providerId: 'claude', supportsFork: options.supportsFork ?? true, supportsEphemeralSessions: true, supportsEphemeralFork: options.supportsEphemeralFork, forkMode: options.forkMode },
     modelPolicy: ProviderRegistry.getModelPolicy('claude'),
     chatUIConfig: ProviderRegistry.getChatUIConfig('claude'),
     createExecutionBackend: () => backend,

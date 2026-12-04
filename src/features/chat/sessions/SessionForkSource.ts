@@ -119,12 +119,11 @@ export async function captureLatestCompletedForkSource<T extends LiveForkSourceO
   }
   if (state.isRewinding) return { ok: false, reason: 'rewinding' };
 
-  const capabilities = getSessionCapabilities(tab, plugin);
   // A full-session fork copies the whole native session, so the source must be settled at its latest reply.
-  const fullSession = capabilities.forkMode === 'full-session';
+  const fullSession = getSessionCapabilities(tab, plugin).forkMode === 'full-session';
   let msgs = state.messages;
   if (state.isStreaming) {
-    if (fullSession || capabilities.supportsForkDuringTurn === false) return { ok: false, reason: 'streaming' };
+    if (fullSession) return { ok: false, reason: 'streaming' };
     // The running reply can carry its native id before it completes, so only earlier history is settled.
     const settledEnd = tab.settledTranscriptEnd(msgs);
     if (settledEnd === null) return { ok: false, reason: 'streaming' };

@@ -34,10 +34,11 @@ export interface ProviderCapabilities {
   supportsConversationBranches?: boolean;
   /** Whether forked children can be non-persistent; defaults to supportsEphemeralSessions. */
   supportsEphemeralFork?: boolean;
-  /** Omitted means checkpoint forking; a full-session fork copies the whole native session, so only the latest reply can fork. */
+  /**
+   * Omitted means checkpoint forking; a full-session fork copies the whole native session, so only the latest reply can
+   * fork, and never while the source runs a turn.
+   */
   forkMode?: 'checkpoint' | 'full-session';
-  /** Whether a checkpoint fork may start while the source runs a turn; defaults to true. Full-session forks never may. */
-  supportsForkDuringTurn?: boolean;
   supportsProviderCommands: boolean;
   supportsImageAttachments: boolean;
   supportsTurnSteer?: boolean;
