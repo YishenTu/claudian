@@ -726,6 +726,18 @@ describe('AntigravityExecutionSession', () => {
     expect(session.getSnapshot().providerState).toMatchObject({ inheritedHistory: [{ endStep: 2, sessionId: 'session-existing' }] });
   });
 
+  it('keeps the fork id of a fork whose first send fails before agy receives a prompt', async () => {
+    const session = await createSession(
+      { resumeSeed: { providerState: { forkSessionId: 'session-fork', inheritedHistory: [{ endStep: 2, sessionId: 'session-existing' }] } } },
+      peer => { peer.knownSessions.add('session-fork'); },
+    );
+    const events = await collect(session.execute(request('hello', { model: 'antigravity/claude-opus' })).events);
+    expect(events.at(-1)).toMatchObject({ category: 'configuration', type: 'execution_error' });
+    expect(spawned[0].prompts).toHaveLength(0);
+    // The bound fork has no steps of its own yet; its fork id is what lets history fork it from its inheritance.
+    expect(session.getSnapshot()).toMatchObject({ providerSessionId: 'session-fork', providerState: { forkSessionId: 'session-fork' } });
+  });
+
   it('reports a session agy cannot read as missing instead of opening an empty one', async () => {
     const session = await createSession({ resumeSeed: { providerSessionId: 'session-gone', providerState: {} } });
     const events = await collect(session.execute(request()).events);

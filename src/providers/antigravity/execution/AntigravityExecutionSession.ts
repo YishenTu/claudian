@@ -415,6 +415,8 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
         : buildPromptBlocks(active.request, !this.nativeConversationContextEstablished);
       // agy's own reply to an earlier run keeps that run's policy until this prompt reaches agy.
       this.latestPolicy = approvalPolicyOf(active.request);
+      // Until a fork receives a prompt it has no steps of its own; history needs its fork id to fork it until then.
+      if ('forkSessionId' in this.state.providerState) this.state.deleteProviderStateValue('forkSessionId');
       const promptIndex = this.#sendPrompt(active, owner.native, sessionId, blocks);
       // Consumers treat the first user boundary as the turn's own input; only later ones mark steers.
       active.run.emit({ content: getInputText(active.request), type: 'user_message_started' });
@@ -603,9 +605,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
 
   #captureSessionId(sessionId: string): void {
     this.providerSessionId = sessionId;
-    for (const key of ['forkSessionId', 'historySessionId'] as const) {
-      if (key in this.state.providerState) this.state.deleteProviderStateValue(key);
-    }
+    if ('historySessionId' in this.state.providerState) this.state.deleteProviderStateValue('historySessionId');
   }
 
   async #applyConfiguration(owner: NativeOwner, active: ActiveExecution): Promise<void> {
