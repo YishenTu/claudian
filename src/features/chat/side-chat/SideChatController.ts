@@ -344,7 +344,6 @@ export class SideChatController {
             source.providerState,
             vaultPath,
             createProviderHistoryPathContext(this.deps.plugin.settings, source.providerId, vaultPath),
-            { lifecycle: 'ephemeral' },
           );
         this.#assertForkSourceCurrent(source);
         return state;

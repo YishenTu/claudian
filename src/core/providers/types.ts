@@ -481,14 +481,13 @@ export interface ProviderConversationHistoryService {
   ): Promise<string | null>;
   resolveSessionIdForConversation(conversation: ProviderHistoryInput | null): string | null;
   isPendingForkConversation(conversation: ProviderHistoryInput): boolean;
-  /** Builds opaque fork state; ephemeral creation may be deferred to its execution owner. */
+  /** Builds opaque fork state; the provider may create the native fork now or defer it to the child's first send. */
   buildForkProviderState(
     sourceSessionId: string,
     resumeAt: string,
     sourceProviderState?: Record<string, unknown>,
     vaultPath?: string | null,
     pathContext?: ProviderHistoryPathContext,
-    options?: { lifecycle: 'persistent' | 'ephemeral' },
   ): Record<string, unknown> | Promise<Record<string, unknown>>;
   /** Projects provider state for storage without changing live state or native history. */
   buildPersistedProviderState?(

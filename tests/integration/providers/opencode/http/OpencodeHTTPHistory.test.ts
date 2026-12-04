@@ -86,7 +86,10 @@ it.each(['standalone', 'registered before workspace initialization'])('loads V2 
       id: 'call_background_again', agentId: 'ses_background', mode: 'async', result: 'Second background answer',
       toolCalls: [{ id: 'call_read_b', result: 'B body' }],
     });
-    await expect(history.buildForkProviderState('ses_parent', '', conversation.providerState, root, historyContext))
-      .resolves.toMatchObject({ sessionId: 'ses_child', databasePath });
+    // Before its first send, a fork shows its source through the forked reply, subagent cards included.
+    const fork = await history.buildForkProviderState('ses_parent', 'msg_answer', conversation.providerState, root, historyContext);
+    expect(fork).toMatchObject({ databasePath, forkSource: { sessionId: 'ses_parent', resumeAt: 'msg_answer' } });
+    const pending = await history.hydrateConversationHistory({ ...conversation, sessionId: null, messages: [], providerState: fork }, root, historyContext);
+    expect(pending.messages).toEqual(conversation.messages);
   } finally { await ProviderWorkspaceRegistry.disposeInitialized(); ProviderWorkspaceRegistry.clear(); rmSync(root, { recursive: true, force: true }); }
 }, 15000);

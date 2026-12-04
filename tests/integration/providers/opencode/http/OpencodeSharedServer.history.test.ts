@@ -9,10 +9,21 @@ import { type ProviderExecutionEvent } from '@/core/execution';
 import { createProviderHistoryPathContext } from '@/core/providers/historyPathContext';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import { opencodeSettingsReconciler } from '@/providers/opencode/env/OpencodeSettingsReconciler';
-import { forkOpencodeSession } from '@/providers/opencode/history/OpencodeSessionFork';
 import { opencodeProviderRegistration } from '@/providers/opencode/registration';
 import { buildOpencodeRuntimeEnv } from '@/providers/opencode/runtime/OpencodeRuntimeEnvironment';
 import { getOpencodeProviderSettings, updateOpencodeProviderSettings } from '@/providers/opencode/settings';
+
+/** Runs a fork's first send, which creates its native session, and returns the session's snapshot. */
+async function sendFirst(f: Awaited<ReturnType<typeof createFixture>>, providerState: Record<string, unknown>) {
+  updateOpencodeProviderSettings(f.plugin.settings, { discoveredModels: [{ rawId: 'local/chat', label: 'Chat' }] });
+  const session = f.createSession({ resumeSeed: { providerState } });
+  try {
+    const events: ProviderExecutionEvent[] = [];
+    for await (const event of session.execute(turn('first fork turn')).events) events.push(event);
+    expect(events.at(-1)).toMatchObject({ type: 'turn_completed' });
+    return session.getSnapshot();
+  } finally { await session.dispose(); }
+}
 
 it('shares native history and fork operations with catalog and chat transport', async () => {
   const f = await createFixture();
@@ -25,9 +36,17 @@ it('shares native history and fork operations with catalog and chat transport', 
     ProviderWorkspaceRegistry.setServices('opencode', f.workspace);
     const history = opencodeProviderRegistration.historyService!;
     const conversation = conversationRecord('test', { sessionId: native.data.id, messages: [], providerState: { databasePath: f.environment.OPENCODE_DB } });
-    expect(await history.recoverConversationModelSelection!(conversation, f.root, { ...createProviderHistoryPathContext(f.plugin.settings, 'opencode', f.root), environment: { ...f.environment, PATH: process.env.PATH }, vaultPath: f.root })).toBe('opencode:local/chat');
-    const child = await forkOpencodeSession({ cliPath: f.cli, cwd: f.root, environment: f.environment, sourceSessionId: native.data.id, resolveServerService: async () => service });
+    const context = { ...createProviderHistoryPathContext(f.plugin.settings, 'opencode', f.root), environment: { ...f.environment, PATH: process.env.PATH }, vaultPath: f.root };
+    expect(await history.recoverConversationModelSelection!(conversation, f.root, context)).toBe('opencode:local/chat');
+    // The fork is created natively at its first send, on the same server.
+    const fork = await history.buildForkProviderState!(native.data.id, 'msg_source', conversation.providerState, f.root, context);
+    const snapshot = await sendFirst(f, fork);
+    const child = snapshot.providerSessionId!;
+    expect(child).toBeTruthy();
     expect(child).not.toBe(native.data.id);
+    expect(snapshot.providerState).not.toHaveProperty('forkSource');
+    // Persistence deletes only keys a snapshot reports; omitting one keeps the stale source in the record.
+    expect(snapshot.providerStateDeletes).toContain('forkSource');
     expect(await lease.request(`/api/session/${child}`)).toMatchObject({ data: { id: child } });
     expect(f.processes()).toHaveLength(1);
     await lease.dispose();
@@ -62,9 +81,8 @@ it('keeps history, model recovery and forks on a trusted bound database after ch
     const hydrated = await history.hydrateConversationHistory(conversation, f.root, context);
     expect(hydrated.providerState?.databasePath).toBe(boundDatabase);
     expect(hydrated.messages?.some(message => message.content === 'Source reply')).toBe(true);
-    const child = await history.buildForkProviderState!(native.data.id, 'msg_source', conversation.providerState, f.root, context);
-    expect(child.databasePath).toBe(boundDatabase);
-    expect(child.sessionId).not.toBe(native.data.id);
+    const fork = await history.buildForkProviderState!(native.data.id, 'msg_source', conversation.providerState, f.root, context);
+    expect(fork.databasePath).toBe(boundDatabase);
     // Execution resumes the same binding on the same database.
     updateOpencodeProviderSettings(f.plugin.settings, { discoveredModels: [{ rawId: 'local/chat', label: 'Chat' }] });
     const session = f.createSession({ resumeSeed: { providerSessionId: native.data.id, providerState: conversation.providerState } });
@@ -74,8 +92,11 @@ it('keeps history, model recovery and forks on a trusted bound database after ch
       expect(events.at(-1)).toMatchObject({ type: 'turn_completed' });
       expect(session.getSnapshot()).toMatchObject({ providerSessionId: native.data.id, providerState: { databasePath: boundDatabase } });
     } finally { await session.dispose(); }
+    // The fork's first send creates its child on the bound database.
+    const child = (await sendFirst(f, fork)).providerSessionId!;
+    expect(child).not.toBe(native.data.id);
     const reader = await f.workspace.serverService.acquire(f.cli, f.root, { ...context.environment, OPENCODE_DB: boundDatabase });
-    try { expect(await reader.request(`/api/session/${child.sessionId}`)).toMatchObject({ data: { id: child.sessionId } }); }
+    try { expect(await reader.request(`/api/session/${child}`)).toMatchObject({ data: { id: child } }); }
     finally { await reader.dispose(); }
   } finally { await lease?.dispose(); ProviderWorkspaceRegistry.setServices('opencode', undefined); await f.dispose(); }
 });
@@ -100,8 +121,8 @@ it.each(['custom path', 'missing file'] as const)('keeps the locator of an inacc
   ProviderWorkspaceRegistry.setServices('opencode', f.workspace);
   try {
     const history = opencodeProviderRegistration.historyService!;
-    // A deferred side fork captures its source database before it executes.
-    const fork = await history.buildForkProviderState!('ses_bound', 'msg_source', conversation.providerState, f.root, context(), { lifecycle: 'ephemeral' });
+    // A deferred fork captures its source database before it executes.
+    const fork = await history.buildForkProviderState!('ses_bound', 'msg_source', conversation.providerState, f.root, context());
     expect(fork).toMatchObject({ databasePath: bound, forkSource: { sessionId: 'ses_bound' } });
     // A custom database stops being trusted once another one is configured; a missing file is never opened,
     // even while it is still the configured database.
@@ -213,15 +234,25 @@ it('initializes the provider-owned service for early history and reuses it for l
     await workspace?.startRuntime?.();
     // A fork keeps the source's earlier native sessions as history only.
     expect(await history.buildForkProviderState!('source', 'msg_source', conversation.providerState, f.root, context))
-      .toMatchObject({ sessionId: 'ses_2', databasePath: f.environment.OPENCODE_DB, previousSessions });
+      .toMatchObject({ forkSource: { sessionId: 'source', resumeAt: 'msg_source' }, databasePath: f.environment.OPENCODE_DB, previousSessions });
     expect(f.processes()).toHaveLength(1);
   } finally { await ProviderWorkspaceRegistry.disposeInitialized(); ProviderWorkspaceRegistry.clear(); await f.dispose(); }
 });
 
+it('builds a fork without launching a native server', async () => {
+  const f = await createFixture();
+  ProviderWorkspaceRegistry.clear();
+  try {
+    const context = { ...createProviderHistoryPathContext(f.plugin.settings, 'opencode', f.root), environment: f.environment, vaultPath: f.root };
+    expect(await opencodeProviderRegistration.historyService.buildForkProviderState!('source', 'msg_source', { databasePath: f.environment.OPENCODE_DB }, f.root, context))
+      .toEqual({ databasePath: f.environment.OPENCODE_DB, forkSource: { sessionId: 'source', resumeAt: 'msg_source' }, nativeConversationContextEstablished: true });
+    expect(f.processes()).toEqual([]);
+  } finally { ProviderWorkspaceRegistry.clear(); await f.dispose(); }
+});
 it.each([
   ['a prewarmed workspace', true],
   ['an uninitialized workspace', false],
-] as const)('forks in %s on a v2 runtime with one version probe per native process', async (_, initialized) => {
+] as const)('reads history in %s on a v2 runtime with one version probe per native process', async (_, initialized) => {
   const f = await createFixture();
   writeFileSync(f.environment.OPENCODE_DB! + '.sessions.json', JSON.stringify({ sessions: [['source', { id: 'source' }]], deleted: [], sequence: 1 }));
   const probes = () => existsSync(f.log + '.version-count') ? readFileSync(f.log + '.version-count', 'utf8').length : 0;
@@ -233,10 +264,30 @@ it.each([
     }
     const before = probes();
     const context = { ...createProviderHistoryPathContext(f.plugin.settings, 'opencode', f.root), environment: f.environment, vaultPath: f.root };
-    const state = { databasePath: f.environment.OPENCODE_DB };
-    expect(await opencodeProviderRegistration.historyService.buildForkProviderState!('source', 'msg_source', state, f.root, context))
-      .toMatchObject({ sessionId: 'ses_2', databasePath: f.environment.OPENCODE_DB });
-    // The prewarmed server was already verified; a fork that launches its own server verifies it once.
+    const conversation = conversationRecord('source', { sessionId: 'source', messages: [], providerState: { databasePath: f.environment.OPENCODE_DB } });
+    const hydrated = await opencodeProviderRegistration.historyService.hydrateConversationHistory(conversation, f.root, context);
+    expect(hydrated.messages?.map(message => message.assistantMessageId).filter(Boolean)).toEqual(['msg_source']);
+    // The prewarmed server was already verified; a read that launches its own server verifies it once.
     expect({ probes: probes() - before, processes: f.processes().length }).toEqual({ probes: initialized ? 0 : 1, processes: 1 });
   } finally { ProviderWorkspaceRegistry.clear(); await f.dispose(); }
+});
+it('fails a fork\'s first send whose checkpoint is gone, keeping its source and creating no child', async () => {
+  const f = await createFixture();
+  writeFileSync(f.environment.OPENCODE_DB! + '.sessions.json', JSON.stringify({ sessions: [['source', { id: 'source' }]], deleted: [], sequence: 1 }));
+  ProviderWorkspaceRegistry.setServices('opencode', f.workspace);
+  try {
+    const context = { ...createProviderHistoryPathContext(f.plugin.settings, 'opencode', f.root), environment: f.environment, vaultPath: f.root };
+    const fork = await opencodeProviderRegistration.historyService.buildForkProviderState!('source', 'msg_missing', { databasePath: f.environment.OPENCODE_DB }, f.root, context);
+    updateOpencodeProviderSettings(f.plugin.settings, { discoveredModels: [{ rawId: 'local/chat', label: 'Chat' }] });
+    const session = f.createSession({ resumeSeed: { providerState: fork } });
+    try {
+      const events: ProviderExecutionEvent[] = [];
+      for await (const event of session.execute(turn('first fork turn')).events) events.push(event);
+      expect(events.at(-1)).toMatchObject({ type: 'execution_error', message: expect.stringContaining('checkpoint not found') });
+      expect(session.getSnapshot().providerSessionId ?? null).toBeNull();
+      expect(session.getSnapshot().providerState).toMatchObject({ forkSource: { sessionId: 'source', resumeAt: 'msg_missing' } });
+    } finally { await session.dispose(); }
+    const stored = JSON.parse(readFileSync(f.environment.OPENCODE_DB! + '.sessions.json', 'utf8')).sessions as Array<[string]>;
+    expect(stored.map(([id]) => id)).toEqual(['source']);
+  } finally { ProviderWorkspaceRegistry.setServices('opencode', undefined); await f.dispose(); }
 });

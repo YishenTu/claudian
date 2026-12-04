@@ -6,7 +6,6 @@ import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/Openco
 import { createFixture, isAlive, turn, waitFor } from '@test/helpers/providers/opencode/OpencodeSharedServerFixture';
 
 import { type ProviderExecutionEvent, type ProviderSessionConfig } from '@/core/execution';
-import { forkOpencodeSession } from '@/providers/opencode/history/OpencodeSessionFork';
 import { getOpencodeProviderSettings, updateOpencodeProviderSettings } from '@/providers/opencode/settings';
 
 it('retains the current server after launch changes while disabled and re-enabling', async () => {
@@ -119,16 +118,13 @@ it('rejects an installed OpenCode v1 CLI for chat, discovery and forks while the
       interactionPort: { requestApproval: async r => ({ interactionId: r.interactionId, value: 'Deny' }), askUserQuestion: async r => ({ interactionId: r.interactionId, answers: null }), dismissInteraction() {} },
     } satisfies ProviderSessionConfig, 'chat');
     const events: ProviderExecutionEvent[] = [];
+    // A fork is created at its first send, through this same execution path.
     for await (const event of owned.session.execute(turn('v1')).events) events.push(event);
     expect(events.find(event => event.type === 'execution_error'))
       .toMatchObject({ message: expect.stringContaining('OpenCode v1 is no longer supported') });
     expect(events.some(event => event.type === 'turn_completed')).toBe(false);
     await expect(f.workspace.metadataService.discoverModels())
       .resolves.toMatchObject({ changed: false, diagnostics: expect.stringContaining('OpenCode v1 is no longer supported') });
-    await expect(forkOpencodeSession({
-      cliPath: cliV1, cwd: f.root, environment: f.environment, sourceSessionId: 'source',
-      resolveServerService: async () => f.workspace.serverService,
-    })).rejects.toThrow('OpenCode v1 is no longer supported');
     // The v1 CLI never launched a server; the retired v2 generation remains owned by its lease.
     expect(f.processes()).toHaveLength(1);
     expect(isAlive(f.processes()[0].pid)).toBe(true);

@@ -196,6 +196,21 @@ describe('OpencodeConversationHistoryService', () => {
     });
   });
 
+  it('treats a fork as pending, persisting its source, until its first send binds it', () => {
+    const history = new OpencodeConversationHistoryService();
+    const forkSource = { sessionId: 'ses_source', resumeAt: 'msg_reply' };
+    const pending = { ...createConversation('unused', '/tmp/opencode.db'), sessionId: null, providerState: { databasePath: '/tmp/opencode.db', forkSource } };
+    expect(history.isPendingForkConversation(pending)).toBe(true);
+    // Its transcript carries the source's ids, so a fork of it targets the source.
+    expect(history.resolveSessionIdForConversation(pending)).toBe('ses_source');
+    expect(history.buildPersistedProviderState(pending)).toMatchObject({ forkSource });
+
+    // The first send deletes the spent source (OpencodeSharedServer.history covers that).
+    const bound = { ...pending, sessionId: 'ses_child', providerState: { databasePath: '/tmp/opencode.db', sessionId: 'ses_child' } };
+    expect(history.isPendingForkConversation(bound)).toBe(false);
+    expect(history.resolveSessionIdForConversation(bound)).toBe('ses_child');
+  });
+
   it('sanitizes known fields while preserving unknown provider state', () => {
     const conversation = createConversation('session-1', '/tmp/opencode.db');
     conversation.providerState!.futureResumeCursor = { token: 'cursor-1' };
@@ -519,7 +534,7 @@ describe('OpencodeConversationHistoryService', () => {
     expect(conversation.messages.map(message => message.content)).toEqual(['Configured prompt']);
   });
 
-  it('defers an ephemeral fork of an unstamped legacy binding to its first v2 send', async () => {
+  it('defers a fork of an unstamped legacy binding to its first v2 send', async () => {
     const configuredPath = path.join(tmpRoot, 'custom', 'opencode.db');
     seedDatabase(configuredPath, 'legacy-source', 'Legacy prompt');
 
@@ -529,7 +544,6 @@ describe('OpencodeConversationHistoryService', () => {
       { databasePath: configuredPath, sessionId: 'legacy-source' },
       tmpRoot,
       context({ HOME: tmpRoot, OPENCODE_DB: configuredPath }),
-      { lifecycle: 'ephemeral' },
     )).resolves.toEqual({
       databasePath: configuredPath,
       forkSource: { sessionId: 'legacy-source', resumeAt: 'msg-reply' },

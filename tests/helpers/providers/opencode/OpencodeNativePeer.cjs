@@ -969,10 +969,14 @@ function historyScenario(context) {
       const child = options.forkId || 'child-' + (state.requests?.length || Object.keys(sessions).length);
       const messages = session.messages.slice(0, boundary).map((message, index) => ({ ...message, id: child + '-' + index }));
       sessions[child] = options.historyFormat === 'checkpoint' ? messages : { ...session, messages };
+      // As OpenCode 2.4 records it: the copy stops before `before`, or runs through the source's last message.
+      if (options.historyFormat === 'checkpoint') state.lineage = { ...state.lineage, [child]: { sessionID: id, boundary: body.before
+        ? { type: 'before', messageID: body.before } : { type: 'through', messageID: session.messages.at(-1)?.id } } };
       fs.writeFileSync(env.OPENCODE_DB, JSON.stringify(state));
       res.end(JSON.stringify({ data: { id: child } })); return;
     }
-    res.end(JSON.stringify({ data: { id, ...(session.model ? { model: session.model } : {}), ...(session.time ? { time: session.time } : {}) } }));
+    const fork = options.historyFormat === 'checkpoint' && id ? state.lineage?.[id] : undefined;
+    res.end(JSON.stringify({ data: { id, ...(session.model ? { model: session.model } : {}), ...(session.time ? { time: session.time } : {}), ...(fork ? { fork } : {}) } }));
   };
   return { handle };
 }

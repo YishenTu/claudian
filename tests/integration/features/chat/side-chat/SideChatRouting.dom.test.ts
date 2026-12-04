@@ -536,8 +536,7 @@ it('uses the configured provider environment when preparing the native side fork
   let database: string | undefined;
   const harness = await createHarness({
     settings: { providerConfigs: { claude: { environmentVariables: 'OPENCODE_DB=/custom/chat.db' } } },
-    buildForkProviderState: (_session, _checkpoint, _state, _vault, context, options) => {
-      expect(options).toEqual({ lifecycle: 'ephemeral' });
+    buildForkProviderState: (_session, _checkpoint, _state, _vault, context) => {
       database = context?.environment.OPENCODE_DB;
       return {};
     },
