@@ -366,16 +366,21 @@ it('offers an Antigravity full-session fork only on the latest reply, without a 
   renderer.dispose();
 });
 
-it('keeps an Antigravity fork off an earlier reply that finalizes with only its own segment as context', () => {
+it('offers an Antigravity fork on the latest reply when earlier messages are revealed while it runs', () => {
   const { renderer, messagesEl } = setup('antigravity');
-  const earlier: ChatMessage = { id: 'a3', role: 'assistant', content: 'Automatic reply', timestamp: 7 };
-  const latest: ChatMessage = { id: 'a4', role: 'assistant', content: 'Latest answer', timestamp: 9 };
-  renderer.renderMessages([...messages, earlier, { id: 'u3', role: 'user', content: 'Next', timestamp: 8 }, latest], () => 'Hello');
-  // Background segments finalize with local context, which ends at the segment itself.
-  renderer.finalizeResponse(earlier, [earlier]);
+  const history: ChatMessage[] = Array.from({ length: 50 }, (_, index) => ({
+    id: `m${index}`, role: index % 2 ? 'assistant' : 'user', content: `Message ${index}`, timestamp: testDate({ seconds: index }).getTime(),
+  }));
+  const prompt: ChatMessage = { id: 'prompt', role: 'user', content: 'Latest prompt', timestamp: testDate({ seconds: 50 }).getTime() };
+  const reply: ChatMessage = { id: 'reply', role: 'assistant', content: 'Latest answer', timestamp: testDate({ seconds: 51 }).getTime() };
+  renderer.renderMessages([...history, prompt], () => 'Hello');
+  renderer.addMessage(reply);
+  renderer.revealEarlierMessages(true);
+  expect(messagesEl.querySelector('[data-message-id="m0"]')).not.toBeNull();
+  renderer.finalizeResponse(reply, [...history, prompt, reply]);
   const forkTargets = within(messagesEl).getAllByRole('button', { name: 'Fork conversation' })
     .map(button => button.closest('[data-message-id]')?.getAttribute('data-message-id'));
-  expect(forkTargets).toEqual(['a4']);
+  expect(forkTargets).toEqual(['reply']);
   renderer.dispose();
 });
 

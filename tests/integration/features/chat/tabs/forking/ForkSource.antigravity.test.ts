@@ -1,5 +1,3 @@
-import '@/providers';
-
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -12,6 +10,7 @@ import { Notice } from 'obsidian';
 
 import { createProviderHistoryPathContext } from '@/core/providers/historyPathContext';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
+import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { ChatMessage } from '@/core/types';
 import { t } from '@/i18n/i18n';
 import {
@@ -20,7 +19,11 @@ import {
 } from '@/providers/antigravity/app/AntigravityWorkspaceServices';
 import { AntigravityExecutionBackend } from '@/providers/antigravity/execution/AntigravityExecutionBackend';
 import { resolveAntigravityTranscriptPaths } from '@/providers/antigravity/history/AntigravityHistoryPaths';
+import { antigravityProviderRegistration } from '@/providers/antigravity/registration';
 import { updateAntigravityProviderSettings } from '@/providers/antigravity/settings';
+import { claudeProviderRegistration } from '@/providers/claude/registration';
+
+registerProviderModules([claudeProviderRegistration, antigravityProviderRegistration]);
 
 /** Every agy process reads one native store, so a fork created by one process resumes in another. */
 function createNativeAgy() {

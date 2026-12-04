@@ -14,6 +14,8 @@ import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Component, MarkdownRenderer } from 'obsidian';
 
 import { ProviderExecutionLifecycleRegistry, type ProviderExecutionRequest } from '@/core/execution';
+import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import type { ProviderId } from '@/core/providers/types';
 import type { ChatMessage, ImageAttachment } from '@/core/types';
 import { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
@@ -621,10 +623,13 @@ it.each([
   } finally { stream.dispose(); manager.clear(); renderer.dispose(); }
 });
 
-async function createBackgroundSession() {
+async function createBackgroundSession(forkProviderId?: ProviderId) {
   const messagesEl = document.body.createDiv();
   const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
-  const renderer = new MessageRenderer(plugin, new Component(), messagesEl);
+  const renderer = forkProviderId
+    ? new MessageRenderer(plugin, new Component(), messagesEl, undefined, async () => undefined,
+      () => ProviderRegistry.getCapabilities(forkProviderId))
+    : new MessageRenderer(plugin, new Component(), messagesEl);
   const state = new ChatState();
   const manager = new SubagentManager(() => undefined);
   const stream = new StreamController({ plugin, state, renderer, subagentManager: manager,
@@ -639,6 +644,23 @@ async function createBackgroundSession() {
   return { messagesEl, plugin, renderer, state, host, background, next, text, stop,
     dispose: () => { stream.dispose(); manager.clear(); renderer.dispose(); } };
 }
+
+it('offers an Antigravity fork only on the segment that ends a steered automatic turn', async () => {
+  const session = await createBackgroundSession('antigravity');
+  const { messagesEl, background } = session;
+  try {
+    background.reserve('binding', 'automatic');
+    await session.text('Before the steer.');
+    background.userMessage('binding', { type: 'user_message_started', content: 'Make it shorter', scope: session.next() });
+    await session.text('Shorter.');
+    await background.handle('binding', { type: 'background_turn_completed', reason: 'completed', scope: session.next() }, () => true);
+    // Each segment finalizes with only its own layout context; the transcript decides which reply is latest.
+    const forkTargets = within(messagesEl).getAllByRole('button', { name: 'Fork conversation' })
+      .map(button => button.closest('.claudian-message')?.textContent);
+    expect(forkTargets).toHaveLength(1);
+    expect(forkTargets[0]).toContain('Shorter.');
+  } finally { session.dispose(); }
+});
 
 // A requested turn's open prompt takes the place of its waiting indicator; a live automatic turn's does too.
 it.each([false, true])('withholds the waiting indicator of a live automatic turn while a prompt waits (prompt: %s)', async prompt => {

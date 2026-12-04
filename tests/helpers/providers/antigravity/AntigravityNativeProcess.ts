@@ -90,6 +90,8 @@ export class AntigravityNativeProcess {
   modelListExitCode = 0;
   modelListGate: () => Promise<void> | void = () => {};
   newSessionId = 'session-new';
+  /** agy before 1.5.23 has no `session/fork` and does not advertise it. */
+  advertisesFork = true;
   /** The id agy gives the next fork; the fork is readable by later processes too. */
   forkSessionId = 'session-fork';
   /** Published in `available_commands_update` right after agy answers session/new. */
@@ -121,7 +123,7 @@ export class AntigravityNativeProcess {
               _meta: { antigravity: { systemPrompt: { append: true } } },
               loadSession: true,
               promptCapabilities: { embeddedContext: true, image: true },
-              sessionCapabilities: { close: {}, fork: {}, list: {}, resume: {} },
+              sessionCapabilities: { close: {}, ...(this.advertisesFork ? { fork: {} } : {}), list: {}, resume: {} },
             },
             authMethods: [],
             protocolVersion: 1,

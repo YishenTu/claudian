@@ -30,6 +30,7 @@ let pathContext: ProviderHistoryPathContext;
 const spawned: AntigravityNativeProcess[] = [];
 /** Ids each fork process returns, in order. */
 let forkIds: string[] = [];
+let advertisesFork = true;
 
 beforeEach(async () => {
   ({ host } = await createProviderHostFixture({
@@ -44,6 +45,7 @@ beforeEach(async () => {
     const peer = new AntigravityNativeProcess();
     for (const id of ['session-parent', 'session-child']) peer.knownSessions.add(id);
     peer.forkSessionId = forkIds.shift() ?? 'session-unexpected';
+    peer.advertisesFork = advertisesFork;
     spawned.push(peer);
     return peer.child;
   });
@@ -56,6 +58,7 @@ afterEach(async () => {
   await services.dispose();
   spawned.splice(0);
   forkIds = [];
+  advertisesFork = true;
   vi.mocked(spawn).mockReset();
 });
 
@@ -123,6 +126,25 @@ describe('Antigravity full-session forks', () => {
     await expect(service.buildForkProviderState('session-parent', 'parent-reply', sourceState, vault, pathContext))
       .rejects.toThrow(t('chat.fork.errorHistoryUnavailable'));
     expect(spawned.flatMap(peer => peer.forkRequests)).toEqual([]);
+  });
+
+  it('refuses to fork with an agy that does not offer session/fork', async () => {
+    await writeTranscript('session-parent', exchange(testClock(), 0, 'Remember PLUM.', 'OK'));
+    advertisesFork = false;
+
+    await expect(service.buildForkProviderState('session-parent', 'parent-reply', undefined, vault, pathContext))
+      .rejects.toThrow(t('chat.fork.errorCLIOutdated', { cli: 'agy' }));
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0].forkRequests).toEqual([]);
+  });
+
+  it('refuses a fork agy answers with the source session itself', async () => {
+    await writeTranscript('session-parent', exchange(testClock(), 0, 'Remember PLUM.', 'OK'));
+    forkIds = ['session-parent'];
+
+    await expect(service.buildForkProviderState('session-parent', 'parent-reply', undefined, vault, pathContext))
+      .rejects.toThrow(t('chat.fork.errorInvalidFork'));
+    expect(spawned[0].forkRequests.map(request => request.sessionId)).toEqual(['session-parent']);
   });
 
   it('forks an unprompted fork from where its own inheritance ends', async () => {
