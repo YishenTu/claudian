@@ -196,7 +196,7 @@ describe('OpencodeConversationHistoryService', () => {
     });
   });
 
-  it('treats a fork as pending until its first send binds it, keeping its source only until then', () => {
+  it('treats a fork as pending, persisting its source, until its first send binds it', () => {
     const history = new OpencodeConversationHistoryService();
     const forkSource = { sessionId: 'ses_source', resumeAt: 'msg_reply' };
     const pending = { ...createConversation('unused', '/tmp/opencode.db'), sessionId: null, providerState: { databasePath: '/tmp/opencode.db', forkSource } };
@@ -205,10 +205,10 @@ describe('OpencodeConversationHistoryService', () => {
     expect(history.resolveSessionIdForConversation(pending)).toBe('ses_source');
     expect(history.buildPersistedProviderState(pending)).toMatchObject({ forkSource });
 
-    const bound = { ...pending, sessionId: 'ses_child', providerState: { ...pending.providerState, sessionId: 'ses_child' } };
+    // The first send deletes the spent source (OpencodeSharedServer.history covers that).
+    const bound = { ...pending, sessionId: 'ses_child', providerState: { databasePath: '/tmp/opencode.db', sessionId: 'ses_child' } };
     expect(history.isPendingForkConversation(bound)).toBe(false);
     expect(history.resolveSessionIdForConversation(bound)).toBe('ses_child');
-    expect(history.buildPersistedProviderState(bound)).not.toHaveProperty('forkSource');
   });
 
   it('sanitizes known fields while preserving unknown provider state', () => {

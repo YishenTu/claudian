@@ -9,8 +9,9 @@ const CHECKPOINT_NOT_FOUND = 'OpenCode fork checkpoint not found. Reload the con
 
 /**
  * Reads a session's rows and the index of the assistant reply `resumeAt` names. Until a fork reloads, its transcript
- * keeps its ancestors' ids for inherited replies; native fork copies rows in order under new ids, so an ancestor's id
- * names the row at the same index, within the prefix each fork inherited.
+ * keeps its ancestors' ids for inherited replies. Native fork copies rows in order under new ids and keeps their
+ * creation time, so an ancestor's reply is the row at its index that was created with it; a row the fork added or
+ * replaced natively (a revert in another OpenCode client) was created later and is refused.
  */
 export async function readOpencodeForkCheckpoint(
   client: OpencodeReader,
@@ -19,15 +20,14 @@ export async function readOpencodeForkCheckpoint(
 ): Promise<{ rows: NativeRow[]; index: number }> {
   const rows = await readOpencodeHTTPMessages(client, sessionId);
   let index = rows.findIndex(row => row.id === resumeAt);
-  let inherited = rows.length;
   for (let session = sessionId; index === -1;) {
-    const lineage = await readForkLineage(client, session);
-    const ancestor = lineage ? await readOpencodeHTTPMessages(client, lineage.sessionId).catch(() => null) : null;
-    const boundary = ancestor?.findIndex(row => row.id === lineage!.messageId) ?? -1;
-    if (!lineage || !ancestor || boundary === -1) break;
-    inherited = Math.min(inherited, lineage.through ? boundary + 1 : boundary);
-    index = ancestor.slice(0, inherited).findIndex(row => row.id === resumeAt);
-    session = lineage.sessionId;
+    const parent = await readForkParent(client, session);
+    const ancestor = parent ? await readOpencodeHTTPMessages(client, parent).catch(() => null) : null;
+    if (!parent || !ancestor) break;
+    const original = ancestor.findIndex(row => row.id === resumeAt);
+    if (original !== -1 && createdAt(ancestor[original]) !== createdAt(rows[original])) break;
+    index = original;
+    session = parent;
   }
   if (index === -1 || rows[index]?.type !== 'assistant') throw new Error(CHECKPOINT_NOT_FOUND);
   return { rows, index };
@@ -59,16 +59,15 @@ export async function forkOpencodeHTTPSession(client: OpencodeServerLease, sourc
   throw new Error('OpenCode fork checkpoint changed while forking. Try again.');
 }
 
-/** The session this one was forked from, and the message its copy stops before or ends at. */
-async function readForkLineage(
-  client: OpencodeReader,
-  sessionId: string,
-): Promise<{ sessionId: string; messageId: string; through: boolean } | null> {
+function createdAt(row: NativeRow | undefined): unknown {
+  return isRecord(row?.time) ? row.time.created : undefined;
+}
+
+/** The session this one was forked from. */
+async function readForkParent(client: OpencodeReader, sessionId: string): Promise<string | null> {
   const session = await client.request(`/api/session/${encodeURIComponent(sessionId)}`).catch(() => null);
   const fork = isRecord(session) && isRecord(session.data) && isRecord(session.data.fork) ? session.data.fork : null;
-  const boundary = fork && isRecord(fork.boundary) ? fork.boundary : null;
-  if (typeof fork?.sessionID !== 'string' || typeof boundary?.messageID !== 'string') return null;
-  return { sessionId: fork.sessionID, messageId: boundary.messageID, through: boundary.type === 'through' };
+  return typeof fork?.sessionID === 'string' ? fork.sessionID : null;
 }
 
 async function requestOpencodeHTTPFork(client: OpencodeServerLease, sourceSessionId: string, before?: string): Promise<string> {

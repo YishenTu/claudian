@@ -224,8 +224,7 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
     const state = getOpencodeState(conversation.providerState);
     const providerState: OpencodeProviderState = {
       ...(state.sessionId ? { sessionId: state.sessionId } : {}),
-      // A fork's source is needed only until its first send binds the fork.
-      ...(state.forkSource && !this.#liveSessionId(conversation) ? { forkSource: state.forkSource } : {}),
+      ...(state.forkSource ? { forkSource: state.forkSource } : {}),
       ...(state.databasePath ? { databasePath: state.databasePath } : {}),
       ...(typeof state.nativeConversationContextEstablished === 'boolean'
         ? {

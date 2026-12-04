@@ -140,10 +140,8 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       providerId: this.providerId,
       providerState: this.seedProviderState,
       readProviderSessionId: () => this.nativeSessionId,
-      // A fork's source is spent once its first send binds the forked session.
-      projectProviderState: ({ forkSource, ...state }) => ({
+      projectProviderState: state => ({
         ...state,
-        ...(forkSource && !this.nativeSessionId ? { forkSource } : {}),
         ...(this.databasePath ? { databasePath: this.databasePath } : {}),
         ...(
           this.nativeSessionId
@@ -617,6 +615,8 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     if (this.disposed) return;
     this.nativeSessionId = native.sessionId;
     this.databasePath = native.databasePath;
+    // A fork's source is spent once its first send binds the forked session.
+    if (this.state.hasProviderStateValue('forkSource')) this.state.deleteProviderStateValue('forkSource');
     this.#publishNativeOwnershipSnapshot(active);
   }
 

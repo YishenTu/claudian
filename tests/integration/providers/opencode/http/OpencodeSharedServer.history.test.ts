@@ -45,6 +45,8 @@ it('shares native history and fork operations with catalog and chat transport', 
     expect(child).toBeTruthy();
     expect(child).not.toBe(native.data.id);
     expect(snapshot.providerState).not.toHaveProperty('forkSource');
+    // Persistence deletes only keys a snapshot reports; omitting one keeps the stale source in the record.
+    expect(snapshot.providerStateDeletes).toContain('forkSource');
     expect(await lease.request(`/api/session/${child}`)).toMatchObject({ data: { id: child } });
     expect(f.processes()).toHaveLength(1);
     await lease.dispose();
@@ -245,6 +247,28 @@ it('builds a fork without launching a native server', async () => {
     expect(await opencodeProviderRegistration.historyService.buildForkProviderState!('source', 'msg_source', { databasePath: f.environment.OPENCODE_DB }, f.root, context))
       .toEqual({ databasePath: f.environment.OPENCODE_DB, forkSource: { sessionId: 'source', resumeAt: 'msg_source' }, nativeConversationContextEstablished: true });
     expect(f.processes()).toEqual([]);
+  } finally { ProviderWorkspaceRegistry.clear(); await f.dispose(); }
+});
+it.each([
+  ['a prewarmed workspace', true],
+  ['an uninitialized workspace', false],
+] as const)('reads history in %s on a v2 runtime with one version probe per native process', async (_, initialized) => {
+  const f = await createFixture();
+  writeFileSync(f.environment.OPENCODE_DB! + '.sessions.json', JSON.stringify({ sessions: [['source', { id: 'source' }]], deleted: [], sequence: 1 }));
+  const probes = () => existsSync(f.log + '.version-count') ? readFileSync(f.log + '.version-count', 'utf8').length : 0;
+  ProviderWorkspaceRegistry.clear();
+  try {
+    if (initialized) {
+      ProviderWorkspaceRegistry.setServices('opencode', f.workspace);
+      await f.workspace.startRuntime?.();
+    }
+    const before = probes();
+    const context = { ...createProviderHistoryPathContext(f.plugin.settings, 'opencode', f.root), environment: f.environment, vaultPath: f.root };
+    const conversation = conversationRecord('source', { sessionId: 'source', messages: [], providerState: { databasePath: f.environment.OPENCODE_DB } });
+    const hydrated = await opencodeProviderRegistration.historyService.hydrateConversationHistory(conversation, f.root, context);
+    expect(hydrated.messages?.map(message => message.assistantMessageId).filter(Boolean)).toEqual(['msg_source']);
+    // The prewarmed server was already verified; a read that launches its own server verifies it once.
+    expect({ probes: probes() - before, processes: f.processes().length }).toEqual({ probes: initialized ? 0 : 1, processes: 1 });
   } finally { ProviderWorkspaceRegistry.clear(); await f.dispose(); }
 });
 it('fails a fork\'s first send whose checkpoint is gone, keeping its source and creating no child', async () => {
