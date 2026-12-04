@@ -29,8 +29,8 @@ async function runNew(tab: AssembledTabRuntime) {
 }
 
 it('discards inactive previews without removing open runtime tabs', async () => {
-    const getCachedConversation = vi.fn((id: string) => (conversationRecord(id, { providerId: 'claude' })));
-    const { manager } = await createManager(await createPlugin({ getCachedConversation }));
+    const getConversationMetadata = vi.fn((id: string) => (conversationRecord(id, { providerId: 'claude' })));
+    const { manager } = await createManager(await createPlugin({ getConversationMetadata }));
     const first = await manager.createTab('conversation-1');
     const second = await manager.createTab('conversation-2', undefined, { activate: false });
     await manager.viewerSlot.show('conversation-3');
@@ -44,7 +44,7 @@ it('discards inactive previews without removing open runtime tabs', async () => 
 
 it('retains the active preview when it is the only tab', async () => {
     const { manager } = await createManager(await createPlugin({
-      getCachedConversation: (id: string) => (conversationRecord(id, { providerId: 'claude' })),
+      getConversationMetadata: (id: string) => (conversationRecord(id, { providerId: 'claude' })),
     }));
     await manager.viewerSlot.show('conversation-1');
     const preview = manager.getActiveTab()!;

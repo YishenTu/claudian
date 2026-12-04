@@ -30,6 +30,7 @@ import {
 } from './PiHistoryPathResolver';
 import {
   followPiLeafAppends,
+  hasPiSessionEntry,
   type ParsedPiSessionEntries,
   parsePiSessionContent,
   parsePiSessionModel,
@@ -78,7 +79,7 @@ export class PiConversationHistoryService implements ProviderConversationHistory
     const sessionId = isPendingFork
       ? state.forkSource!.sessionId
       : (state.sessionId ?? conversation.sessionId);
-    const sessionFile = resolvePiSessionFileHint(
+    const sessionFile = await resolvePiSessionFileHint(
       isPendingFork ? state.forkSourceSessionFile : state.sessionFile,
       sessionId,
       vaultPath,
@@ -188,7 +189,7 @@ export class PiConversationHistoryService implements ProviderConversationHistory
           vaultPath,
           pathContext,
         )
-        : resolvePiSessionFileHint(
+        : await resolvePiSessionFileHint(
           item.source.sessionFile,
           item.source.sessionId,
           vaultPath,
@@ -288,7 +289,7 @@ export class PiConversationHistoryService implements ProviderConversationHistory
     if (!state.sessionFile && !sessionId) return null;
     try {
       if (pathContext) pathContext = await this.contextResolver.resolve(vaultPath, pathContext);
-      const sessionFile = resolvePiSessionFileHint(state.sessionFile, sessionId, vaultPath, pathContext);
+      const sessionFile = await resolvePiSessionFileHint(state.sessionFile, sessionId, vaultPath, pathContext);
       return sessionFile ? await readFileRevision(sessionFile) : null;
     } catch {
       return null;
@@ -333,7 +334,7 @@ export class PiConversationHistoryService implements ProviderConversationHistory
     };
     addCandidate(
       currentSource,
-      resolvePiSessionFileHint(
+      await resolvePiSessionFileHint(
         currentSource.sessionFile,
         currentSource.sessionId,
         vaultPath,
@@ -414,7 +415,7 @@ export class PiConversationHistoryService implements ProviderConversationHistory
     pathContext?: PiHistoryPathContext,
     preferResolvedPath = false,
   ): Promise<string | null> {
-    const resolved = resolvePiSessionFileHint(
+    const resolved = await resolvePiSessionFileHint(
       source.sessionFile,
       source.sessionId,
       vaultPath,
@@ -485,8 +486,7 @@ async function findForkSourceContainingCheckpoint(
 ): Promise<PiForkSourceCandidate | null> {
   for (const candidate of candidates) {
     try {
-      const content = await readPiSessionEntries(candidate.sessionFile!);
-      if (content.entries.some(entry => entry.id === resumeAt)) {
+      if (await hasPiSessionEntry(candidate.sessionFile!, resumeAt)) {
         return candidate;
       }
     } catch {

@@ -1347,7 +1347,7 @@ async function createMainChat(options: Omit<NativePeerHostOptions, 'beforeStart'
     getSettings: () => ({ model: '', reasoning: null, permissionMode: 'normal', serviceTier: 'default', ...settings }),
     getExecutionCoordinator: () => coordinator.coordinator,
   });
-  fixture.plugin.getConversationSync.mockReturnValue({ ...fixture.plugin.getConversationSync('conversation-1')!, providerId: 'deepseek' });
+  fixture.plugin.getConversationMetadata.mockReturnValue({ ...fixture.plugin.getConversationMetadata('conversation-1')!, providerId: 'deepseek' });
   await coordinator.coordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'deepseek' });
   return { fixture, start, image, coordinator: coordinator.coordinator, sessionEvents: coordinator.sessionEvents, interactionPort: coordinator.interactionPort, getImages: () => fixture.images.getAttachedImages(), clearImages: () => fixture.images.clearImages(), attachImage: () => fixture.images.setImages([image]),
     dispose: async () => { await coordinator.coordinator.dispose(); await coordinator.registry.dispose(); },

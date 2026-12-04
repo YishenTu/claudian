@@ -15,9 +15,9 @@ it.each(['live', 'history'])('shows the sender safely in %s and keeps the envelo
   document.body.replaceChildren();
   const host = document.body.createDiv();
   const records = new Map([['source-session', { id: 'source-session', providerId: 'claude' } as Conversation]]);
-  const getCachedConversation = vi.fn((id: string) => records.get(id) ?? null);
+  const getConversationMetadata = vi.fn((id: string) => records.get(id) ?? null);
   const openConversation = vi.fn(async (_id: string) => undefined);
-  const renderer = new MessageRenderer(await createChatFeatureHost({ settings: { mediaFolder: '' }, ensureConversationMetadataLoaded: async () => undefined, getCachedConversation, getConversationSummary: (id: string) => records.get(id) ?? null }), new Component(), host, undefined, undefined, undefined, undefined, openConversation);
+  const renderer = new MessageRenderer(await createChatFeatureHost({ settings: { mediaFolder: '' }, ensureConversationMetadataLoaded: async () => undefined, getConversationMetadata, getConversationSummary: (id: string) => records.get(id) ?? null }), new Component(), host, undefined, undefined, undefined, undefined, openConversation);
   vi.mocked(MarkdownRenderer.render).mockImplementation(async (_app, markdown, el) => {
     el.textContent = markdown;
   });
@@ -63,7 +63,7 @@ it.each(['live', 'history'])('shows the sender safely in %s and keeps the envelo
     fireEvent.click(stale);
     await waitFor(() => expect(Notice).toHaveBeenCalledWith('That session no longer exists.'));
     expect(openConversation).toHaveBeenCalledTimes(1);
-    expect(getCachedConversation).not.toHaveBeenCalled();
+    expect(getConversationMetadata).not.toHaveBeenCalled();
   } finally {
     renderer.dispose();
   }

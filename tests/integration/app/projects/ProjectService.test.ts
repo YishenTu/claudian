@@ -782,7 +782,7 @@ describe('ProjectService', () => {
     draft.state.currentConversationId = null;
     draft.deps.conversationController.seedDraftProject(project.id);
     vi.spyOn(draft.plugin, 'createConversation').mockImplementation(options => conversations.createConversation(options));
-    vi.spyOn(draft.plugin, 'getConversationSync').mockImplementation(id => repository.getSync(id));
+    vi.spyOn(draft.plugin, 'getConversationMetadata').mockImplementation(id => repository.getSync(id));
     await projects.setArchived(project.id, true);
 
     await draft.controller.sendMessage({ content: 'Submit the retained draft' });

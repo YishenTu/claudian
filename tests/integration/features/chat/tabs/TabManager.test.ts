@@ -240,8 +240,8 @@ beforeEach(() => {
   });
 
   it('persists retained tabs and the shown session preview as the active entry', async () => {
-    const getCachedConversation = vi.fn((id: string) => (conversationRecord(id, { providerId: 'claude' })));
-    const { manager } = await createManager(await createPlugin({ getCachedConversation }));
+    const getConversationMetadata = vi.fn((id: string) => (conversationRecord(id, { providerId: 'claude' })));
+    const { manager } = await createManager(await createPlugin({ getConversationMetadata }));
     const retained = await manager.createTab('conversation-1');
     const blank = await manager.createTab(null, undefined, { activate: false });
     blank!.session.selectDraft(blank!.providerId, 'codex:gpt-5');
@@ -260,7 +260,7 @@ beforeEach(() => {
       activeTabId: preview!.id,
     });
 
-    const wide = (await createManager(await createPlugin({ getCachedConversation }), {}, {}, { showsPreviews: () => true })).manager;
+    const wide = (await createManager(await createPlugin({ getConversationMetadata }), {}, {}, { showsPreviews: () => true })).manager;
     await wide.restoreState(persisted);
     expect(wide.getActiveTab()).toEqual(expect.objectContaining({
       id: preview!.id, conversationId: 'conversation-2', lifecycleState: 'provisional',
@@ -334,7 +334,7 @@ beforeEach(() => {
   it('retains a preview the user names, so its label persists', async () => {
     const onTabLabelChanged = vi.fn();
     const { manager } = await createManager(await createPlugin({
-      getCachedConversation: (id: string) => (conversationRecord(id, { providerId: 'claude' })),
+      getConversationMetadata: (id: string) => (conversationRecord(id, { providerId: 'claude' })),
     }), { onTabLabelChanged });
     await manager.viewerSlot.show('conversation-1');
     const preview = manager.getActiveTab()!;
@@ -359,7 +359,7 @@ beforeEach(() => {
 
   it('restores a tab label onto its identity and keeps it when the tab assembles', async () => {
     const { manager } = await createManager(await createPlugin({
-      getCachedConversation: (id: string) => (conversationRecord(id, { providerId: 'claude' })),
+      getConversationMetadata: (id: string) => (conversationRecord(id, { providerId: 'claude' })),
     }));
 
     await manager.restoreState({
@@ -382,7 +382,7 @@ beforeEach(() => {
 
   it('reorders tabs in place, keeping the active runtime, and restores the persisted order', async () => {
     const plugin = await createPlugin({
-      getCachedConversation: (id: string) => (conversationRecord(id, { providerId: 'claude' })),
+      getConversationMetadata: (id: string) => (conversationRecord(id, { providerId: 'claude' })),
     });
     const onTabOrderChanged = vi.fn();
     const { manager } = await createManager(plugin, { onTabOrderChanged });

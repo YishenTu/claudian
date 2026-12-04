@@ -2,6 +2,7 @@ import type { ProviderId } from '@/core/providers/types';
 import type {
   Conversation,
   ConversationMeta,
+  ConversationMetadataSnapshot,
   ConversationMutablePatch,
   ConversationOrigin,
   ConversationPlacement,
@@ -184,16 +185,12 @@ export class ConversationService {
     return this.deps.repository.getById(id);
   }
 
-  getCachedConversation(id: string): Conversation | null {
-    return this.deps.repository.getCachedConversation(id);
-  }
-
   getConversationSummary(id: string): ConversationSummary | null {
     return this.deps.repository.getSummary(id);
   }
 
-  getConversationSync(id: string): Conversation | null {
-    return this.deps.repository.getSync(id);
+  getConversationMetadata(id: string): ConversationMetadataSnapshot | null {
+    return this.deps.repository.getMetadataSync(id);
   }
 
   getConversationList(): ConversationMeta[] {

@@ -30,7 +30,7 @@ export async function createForkTestEnvironment() {
       },
     },
     getConversationSummary: id => repository.getSummary(id),
-    getConversationSync: id => repository.getSync(id),
+    getConversationMetadata: id => repository.getSync(id),
   });
   const host = plugin.providerHost;
   const { app, settings } = plugin;

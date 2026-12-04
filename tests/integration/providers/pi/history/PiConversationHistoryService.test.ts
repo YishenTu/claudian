@@ -522,6 +522,76 @@ describe('PiConversationHistoryService', () => {
     });
   });
 
+  it('builds a fork from the newest segment with the checkpoint entry, reading each segment back from its end', async () => {
+    const dir = await createTempDirectory('pi-history-fork-search-');
+    const line = (record: Record<string, unknown>) => JSON.stringify(record);
+    const files = { active: path.join(dir, 'active.jsonl'), newer: path.join(dir, 'newer.jsonl'), older: path.join(dir, 'older.jsonl') };
+    // The active segment only refers to the checkpoint; a session header with its ID is not an entry.
+    const activeLines = [
+      line({ type: 'session', id: 'target' }),
+      line({ id: 'active-user', type: 'message', message: { role: 'user', content: 'Active' } }),
+      line({ id: 'active-label', parentId: 'active-user', type: 'label', targetId: 'target', label: 'kept' }),
+    ];
+    const newerLines = [
+      line({ type: 'session', id: 'newer-session' }),
+      line({ id: 'newer-user', type: 'message', message: { role: 'user', content: 'Newer, before target' } }),
+      line({ id: 'target', parentId: 'newer-user', type: 'message', message: { role: 'assistant', content: 'Newer reply' } }),
+      line({ id: 'newer-after', parentId: 'target', type: 'message', message: { role: 'user', content: 'After target' } }),
+    ];
+    const olderLines = [
+      line({ type: 'session', id: 'older-session' }),
+      line({ id: 'target', type: 'message', message: { role: 'assistant', content: 'Older reply' } }),
+    ];
+    await fs.writeFile(files.active, activeLines.join('\n'));
+    await fs.writeFile(files.newer, newerLines.join('\n'));
+    await fs.writeFile(files.older, olderLines.join('\n'));
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      await expect(new PiConversationHistoryService().buildForkProviderState('active-session', 'target', {
+        previousSessions: [
+          { sessionFile: files.older, sessionId: 'older-session' },
+          { sessionFile: files.newer, sessionId: 'newer-session' },
+        ],
+        sessionFile: files.active,
+        sessionId: 'active-session',
+      })).resolves.toEqual({
+        forkSource: { sessionId: 'newer-session', resumeAt: 'target' },
+        forkSourceSessionFile: files.newer,
+      });
+      const parsed = (lines: string[]) => lines.filter(value => parse.mock.calls.some(([argument]) => argument === value));
+      expect(parsed(activeLines)).toEqual([activeLines[0], activeLines[2]]);
+      // Lines before the checkpoint stay unparsed, even one that mentions it.
+      expect(parsed(newerLines)).toEqual([newerLines[2], newerLines[3]]);
+      expect(parsed(olderLines)).toEqual([]);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
+  it('finds a checkpoint further back than the end of a segment holds', async () => {
+    const dir = await createTempDirectory('pi-history-fork-old-checkpoint-');
+    const file = path.join(dir, 'long.jsonl');
+    // More than the 8 MiB read back from the end follows the checkpoint.
+    const filler = JSON.stringify({ id: 'filler', type: 'message', message: { role: 'user', content: 'x'.repeat(1024) } });
+    await fs.writeFile(file, [
+      JSON.stringify({ type: 'session', id: 'long-session' }),
+      JSON.stringify({ id: 'target', type: 'message', message: { role: 'assistant', content: 'Early reply' } }),
+      ...Array.from({ length: 9 * 1024 }, () => filler),
+    ].join('\n'));
+
+    const active = path.join(dir, 'active.jsonl');
+    await fs.writeFile(active, JSON.stringify({ type: 'session', id: 'active-session' }));
+
+    await expect(new PiConversationHistoryService().buildForkProviderState('active-session', 'target', {
+      previousSessions: [{ sessionFile: file, sessionId: 'long-session' }],
+      sessionFile: active,
+      sessionId: 'active-session',
+    })).resolves.toEqual({
+      forkSource: { sessionId: 'long-session', resumeAt: 'target' },
+      forkSourceSessionFile: file,
+    });
+  });
+
   it('does not probe an archived fork source that fails path identity validation', async () => {
     const vault = await createTempDirectory('pi-history-fork-vault-');
     const home = await createTempDirectory('pi-history-fork-safe-home-');

@@ -106,10 +106,9 @@ async function createPlugin(overrides: Omit<NonNullable<Parameters<typeof create
     getActiveEnvironmentVariables: vi.fn().mockReturnValue({}),
     getConversationById: vi.fn().mockResolvedValue(null),
     updateConversation: vi.fn().mockResolvedValue(undefined),
-    getCachedConversation: vi.fn().mockReturnValue(null),
+    getConversationMetadata: vi.fn().mockReturnValue(null),
     getConversationList: vi.fn().mockReturnValue([]),
-    getConversationSummary: (id: string): ReturnType<ChatFeatureHost['getConversationSummary']> => plugin.getConversationSync(id),
-    getConversationSync: vi.fn().mockReturnValue(null),
+    getConversationSummary: (id: string): ReturnType<ChatFeatureHost['getConversationSummary']> => plugin.getConversationMetadata(id),
     findConversationAcrossViews: vi.fn().mockReturnValue(null),
   } satisfies Partial<ChatFeatureHost>;
   const plugin: Awaited<ReturnType<typeof createChatFeatureHost>> & typeof ports & { sessionRuntimes: SessionRuntimePool } = Object.assign(await createChatFeatureHost({
@@ -300,7 +299,7 @@ describe('Tab provider execution ownership', () => {
     const second = { ...createConversation(), id: 'second', messages: [] };
     const byId = (id: string) => id === first.id ? first : second;
     const plugin = await createPlugin({
-      getCachedConversation: vi.fn(byId), getConversationSync: vi.fn(byId),
+      getConversationMetadata: vi.fn(byId),
       getConversationById: vi.fn(async (id: string) => byId(id)), switchConversation: vi.fn(async (id: string) => byId(id)),
     });
     const manager = createTabManager(plugin);
@@ -320,9 +319,8 @@ describe('Tab provider execution ownership', () => {
     const conversation = createConversation();
     let cached: Conversation | null = conversation;
     const plugin = await createPlugin({
-      getCachedConversation: vi.fn(() => cached),
+      getConversationMetadata: vi.fn(() => cached),
       getConversationById: vi.fn(async () => cached),
-      getConversationSync: vi.fn(() => cached),
     });
     const manager = createTabManager(plugin);
     const view = await createClaudianView({ host: plugin, tabManager: manager });
@@ -351,9 +349,8 @@ describe('Tab provider execution ownership', () => {
     const conversation = createConversation();
     let cached: Conversation | null = conversation;
     const plugin = await createPlugin({
-      getCachedConversation: vi.fn(() => cached),
+      getConversationMetadata: vi.fn(() => cached),
       getConversationById: vi.fn(async () => cached),
-      getConversationSync: vi.fn(() => cached),
     });
     const manager = createTabManager(plugin);
     const view = await createClaudianView({ host: plugin, tabManager: manager });
@@ -383,9 +380,8 @@ describe('Tab provider execution ownership', () => {
   it('waits for persistence before eviction, fences reattachment, and reloads native history after release', async () => {
     const conversation = createConversation();
     const plugin = await createPlugin({
-      getCachedConversation: vi.fn().mockReturnValue(conversation),
+      getConversationMetadata: vi.fn().mockReturnValue(conversation),
       getConversationById: vi.fn().mockResolvedValue(conversation),
-      getConversationSync: vi.fn().mockReturnValue(conversation),
     });
     const manager = createTabManager(plugin);
     const first = (await manager.createTab(conversation.id))!;
@@ -418,7 +414,7 @@ describe('Tab provider execution ownership', () => {
 
   it('refreshes cached picker entries when the owning session publishes command changes', async () => {
     const conversation = createConversation();
-    const manager = createTabManager(await createPlugin({ getConversationById: vi.fn(async () => conversation), getCachedConversation: vi.fn(() => conversation) }));
+    const manager = createTabManager(await createPlugin({ getConversationById: vi.fn(async () => conversation), getConversationMetadata: vi.fn(() => conversation) }));
     const tab = (await manager.createTab(conversation.id))!;
     vi.useFakeTimers();
     onTestFinished(() => { vi.useRealTimers(); });
@@ -887,8 +883,7 @@ describe('Tab provider execution ownership', () => {
   it('hydrates a restored ready runtime without preparing provider execution', async () => {
     const conversation = createConversation();
     const plugin = await createPlugin({
-      getCachedConversation: vi.fn().mockReturnValue(conversation),
-    getConversationSync: vi.fn().mockReturnValue(conversation),
+      getConversationMetadata: vi.fn().mockReturnValue(conversation),
       getConversationById: vi.fn().mockResolvedValue(conversation),
       switchConversation: vi.fn().mockResolvedValue(conversation),
       updateConversation: vi.fn().mockResolvedValue(undefined),
@@ -922,8 +917,7 @@ describe('Tab provider execution ownership', () => {
     const next = { ...createConversation(), id: 'conversation-2', messages: [] };
     const updateConversation = vi.fn().mockResolvedValue(undefined);
     const plugin = await createPlugin({
-      getCachedConversation: vi.fn((id: string) => (id === failed.id ? failed : next)),
-      getConversationSync: vi.fn((id: string) => (id === failed.id ? failed : next)),
+      getConversationMetadata: vi.fn((id: string) => (id === failed.id ? failed : next)),
       getConversationById: vi.fn(async (id: string) => {
         if (id === failed.id) throw new Error('history unavailable');
         return next;
@@ -1579,9 +1573,8 @@ describe('Tab provider execution ownership', () => {
     const conversation = createConversation();
     const cached: Conversation = conversation;
     const plugin = await createPlugin({
-      getCachedConversation: vi.fn(() => cached),
+      getConversationMetadata: vi.fn(() => cached),
       getConversationById: vi.fn(async () => cached),
-      getConversationSync: vi.fn(() => cached),
       renameConversation: vi.fn().mockResolvedValue(undefined),
     });
     const startNewConversation = vi.fn().mockResolvedValue(undefined);
@@ -1697,7 +1690,7 @@ describe('Tab provider execution ownership', () => {
   it('keeps a browsed conversation provisional after hydration', async () => {
     const conversation = createConversation();
     const plugin = await createPlugin({
-    getConversationSync: vi.fn().mockReturnValue(conversation),
+    getConversationMetadata: vi.fn().mockReturnValue(conversation),
       getConversationById: vi.fn().mockResolvedValue(conversation),
       switchConversation: vi.fn().mockResolvedValue(conversation),
       updateConversation: vi.fn().mockResolvedValue(undefined),
@@ -1936,7 +1929,7 @@ describe('Tab provider execution ownership', () => {
     const old = createConversation();
     const next = { ...old, id: 'next', messages: [] };
     const lookup = (id: string) => id === old.id ? old : next;
-    const plugin = await createPlugin({ getCachedConversation: vi.fn(lookup), getConversationSync: vi.fn(lookup), getConversationById: vi.fn(async id => lookup(id)) });
+    const plugin = await createPlugin({ getConversationMetadata: vi.fn(lookup), getConversationById: vi.fn(async id => lookup(id)) });
     const manager = createTabManager(plugin);
     await manager.createTab(old.id);
     const rendering = deferred<void>();
@@ -2093,7 +2086,7 @@ describe('Tab provider execution ownership', () => {
   it('numbers a fork from canonical user turns while retaining non-canonical history and the source project', async () => {
     const conversation = { ...createConversation(), projectId: 'project-1' };
     const plugin = await createPlugin({
-      getConversationSync: vi.fn().mockReturnValue(conversation),
+      getConversationMetadata: vi.fn().mockReturnValue(conversation),
       projects: createProjectsFake([projectRecord({ id: 'project-1' })]),
     });
     const forkRequest = vi.fn().mockResolvedValue(undefined);
@@ -2181,7 +2174,7 @@ describe('Tab provider execution ownership', () => {
       containerEl: document.createElement('div'),
       conversation: createConversation(),
     }, { forkRequestCallback: forkRequest });
-    plugin.getConversationSync.mockReturnValue(createConversation());
+    plugin.getConversationMetadata.mockReturnValue(createConversation());
     tab.state.messages = [
       {
         content: 'A',
@@ -2231,7 +2224,7 @@ describe('Tab provider execution ownership', () => {
       containerEl: document.createElement('div'),
       conversation,
     }, { forkRequestCallback: forkRequest });
-    plugin.getConversationSync.mockReturnValue(createConversation());
+    plugin.getConversationMetadata.mockReturnValue(createConversation());
     tab.state.messages = [
       {
         content: 'A',

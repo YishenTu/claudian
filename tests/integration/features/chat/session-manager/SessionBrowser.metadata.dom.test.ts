@@ -19,7 +19,7 @@ import { OPENAI_PROVIDER_ICON } from '@/shared/icons';
 async function createController(conversations?: ConversationMeta[]) {
   const state = new ChatState();
   const { plugin } = await createSessionBrowserHost({ conversations: conversations ?? [{
-    id: 'session-1', providerId: 'codex', title: 'Review architecture', messageCount: 1, preview: '',
+    id: 'session-1', providerId: 'codex', title: 'Review architecture',
     createdAt: testDate({ minutes: -1 }).getTime(), lastActivityAt: testDate().getTime(),
     linkedContentPath: 'Projects/A linked content title that overflows the popover.md',
   }] });
@@ -46,7 +46,7 @@ describe('SessionBrowser session metadata popover', () => {
     const lastActivityAt = testDate().getTime();
     const controller = await createController([{
       id: 'session-1', providerId: 'codex', selectedModel: 'gpt-5.1-codex', title: 'Review architecture',
-      createdAt, lastActivityAt, linkedContentPath, messageCount: 1, preview: '',
+      createdAt, lastActivityAt, linkedContentPath,
     }]);
     const container = document.createElement('div');
     document.body.append(container);
@@ -106,7 +106,7 @@ describe('SessionBrowser session metadata popover', () => {
   });
 
   it('reuses popover rows and icons across keyboard activation while updating content and ARIA', async () => {
-    const first: ConversationMeta = { id: 'one', providerId: 'claude', title: 'First session', messageCount: 1, preview: '',
+    const first: ConversationMeta = { id: 'one', providerId: 'claude', title: 'First session',
       createdAt: testDate({ days: -2 }).getTime(), lastActivityAt: testDate().getTime(), linkedContentPath: 'First.md' };
     const second: ConversationMeta = { ...first, id: 'two', title: 'Second session', linkedContentPath: undefined };
     const controller = await createController([first, second]);

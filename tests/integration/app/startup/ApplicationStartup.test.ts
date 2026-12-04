@@ -276,7 +276,7 @@ describe('startApplication', () => {
 
       const domains = await loadApplicationWithMetadata();
 
-      expect(domains.conversations.getCachedConversation(sessionMetadata.id)).toMatchObject({
+      expect(domains.conversations.getConversationMetadata(sessionMetadata.id)).toMatchObject({
         sessionId: sessionMetadata.sessionId,
         providerState: sessionMetadata.providerState,
       });

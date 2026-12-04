@@ -66,7 +66,7 @@ async function createTab(linkedContentPath?: string, options: { steerable?: bool
     },
     getActiveEnvironmentVariables: () => '',
     getConversationSummary: () => conversation,
-    getConversationSync: () => conversation,
+    getConversationMetadata: () => conversation,
     getConversationById: async () => conversation,
     getConversationList: () => [{ ...conversation, messageCount: conversation.messages.length, preview: '' }],
   });

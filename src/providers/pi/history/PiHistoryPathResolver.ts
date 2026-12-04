@@ -1,4 +1,4 @@
-import * as fs from 'node:fs';
+import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,13 +26,13 @@ export function resolvePiHistoryTarget(vaultPath: string | null, context: PiHist
   });
 }
 
-function resolveWSLSessionFile(
+async function resolveWSLSessionFile(
   persistedPath: string | null | undefined,
   logicalSessionId: string | null | undefined,
   vaultPath: string | null,
   context: PiHistoryPathContext,
   target: ExecutionTarget,
-): string | null {
+): Promise<string | null> {
   const reference = persistedPath?.trim() || (isPiSessionPathReference(logicalSessionId) ? logicalSessionId.trim() : null);
   const roots: string[] = [];
   const map = (value: string) => piTargetPath(value, target);
@@ -62,7 +62,7 @@ function resolveWSLSessionFile(
     const packageDir = context.environment.PI_PACKAGE_DIR?.trim();
     if (!sessionDir && packageDir) {
       try {
-        configDir = readPackageConfigDirectory(piHostPath(path.posix.join(directory(packageDir), 'package.json'), target));
+        configDir = await readPackageConfigDirectory(piHostPath(path.posix.join(directory(packageDir), 'package.json'), target));
       } catch (error) {
         // Unreadable package metadata hides only the project settings of an explicit agent store.
         if (!agentDir) throw error;
@@ -73,8 +73,8 @@ function resolveWSLSessionFile(
     const cwd = vaultPath ?? context.vaultPath;
     // Like Pi: the session-directory variable, then project over user settings, then the agent store.
     const settingsSessionDir = sessionDir ? undefined
-      : (cwd && configDirKnown ? readSettingsSessionDir(piHostPath(path.posix.join(map(cwd), configDir, 'settings.json'), target)) : undefined)
-        ?? (agentRoot ? readSettingsSessionDir(piHostPath(path.posix.join(agentRoot, 'settings.json'), target)) : undefined);
+      : (cwd && configDirKnown ? await readSettingsSessionDir(piHostPath(path.posix.join(map(cwd), configDir, 'settings.json'), target)) : undefined)
+        ?? (agentRoot ? await readSettingsSessionDir(piHostPath(path.posix.join(agentRoot, 'settings.json'), target)) : undefined);
     if (sessionDir) {
       roots.push(directory(sessionDir));
     } else if (settingsSessionDir) {
@@ -95,14 +95,14 @@ function resolveWSLSessionFile(
     };
     if (candidate && roots.some(root => within(candidate, root))) {
       const host = piHostPath(candidate, target);
-      if (isFile(host)) return host;
+      if (await isFile(host)) return host;
     }
     // An explicit WSL locator is identity proof, not a hint for another store file.
     if (reference) return null;
     if (isLogicalSessionId(logicalSessionId)) {
       for (const root of roots) {
-        const resolved = findPiSessionFileInRoot(logicalSessionId, piHostPath(root, target));
-        if (resolved && within(map(resolved), root) && isFile(resolved)) return resolved;
+        const resolved = await findPiSessionFileInRoot(logicalSessionId, piHostPath(root, target));
+        if (resolved && within(map(resolved), root) && await isFile(resolved)) return resolved;
       }
     }
   } catch {
@@ -129,24 +129,24 @@ function resolveLocalDirectory(value: string | undefined, home: string, cwd: str
 }
 
 /** The `sessionDir` of a Pi settings file; a missing or unreadable file sets none. */
-function readSettingsSessionDir(settingsFile: string): string | undefined {
+async function readSettingsSessionDir(settingsFile: string): Promise<string | undefined> {
   try {
-    const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8').replace(/^\uFEFF/u, '')) as { sessionDir?: unknown };
+    const settings = JSON.parse((await fsp.readFile(settingsFile, 'utf8')).replace(/^\uFEFF/u, '')) as { sessionDir?: unknown };
     return typeof settings.sessionDir === 'string' && settings.sessionDir.trim() ? settings.sessionDir : undefined;
   } catch {
     return undefined;
   }
 }
 
-function readPackageConfigDirectory(packageFile: string): string {
-  const pkg = JSON.parse(fs.readFileSync(packageFile, 'utf8')) as { piConfig?: { configDir?: unknown } };
+async function readPackageConfigDirectory(packageFile: string): Promise<string> {
+  const pkg = JSON.parse(await fsp.readFile(packageFile, 'utf8')) as { piConfig?: { configDir?: unknown } };
   return typeof pkg.piConfig?.configDir === 'string' && pkg.piConfig.configDir ? pkg.piConfig.configDir : '.pi';
 }
 
-function getTrustedRoots(
+async function getTrustedRoots(
   vaultPath: string | null,
   context: ProviderHistoryEnvironment,
-): string[] {
+): Promise<string[]> {
   const roots: string[] = [];
   const windows = (context.hostPlatform ?? process.platform) === 'win32';
   const home = (windows
@@ -157,7 +157,7 @@ function getTrustedRoots(
   let configDir = '.pi';
   const packageDir = resolveLocalDirectory(context.environment.PI_PACKAGE_DIR, home, cwd);
   if (packageDir) {
-    try { configDir = readPackageConfigDirectory(path.join(packageDir, 'package.json')); }
+    try { configDir = await readPackageConfigDirectory(path.join(packageDir, 'package.json')); }
     catch { /* Unreadable package metadata cannot establish a custom history root. */ }
   }
   const defaultAgentDir = path.join(home, configDir, 'agent');
@@ -172,7 +172,7 @@ function getTrustedRoots(
     path.join(configuredAgentDir ?? defaultAgentDir, 'settings.json'),
   ];
   for (const settingsFile of settingsFiles) {
-    const sessionDir = resolveLocalDirectory(readSettingsSessionDir(settingsFile), home, cwd);
+    const sessionDir = resolveLocalDirectory(await readSettingsSessionDir(settingsFile), home, cwd);
     if (sessionDir) roots.push(sessionDir);
   }
   roots.push(path.join(configuredAgentDir ?? defaultAgentDir, 'sessions'));
@@ -205,21 +205,21 @@ export function isPiSessionPathReference(
   );
 }
 
-export function resolvePiSessionFileHint(
+export async function resolvePiSessionFileHint(
   persistedPath: string | null | undefined,
   logicalSessionId: string | null | undefined,
   vaultPath: string | null,
   context?: PiHistoryPathContext,
-): string | null {
+): Promise<string | null> {
   if (!context) {
     const target = persistedPath ?? logicalSessionId;
-    return target ? findPiSessionFile(target, vaultPath) : null;
+    return target ? await findPiSessionFile(target, vaultPath) : null;
   }
 
   const target = resolvePiHistoryTarget(vaultPath, context);
-  if (target.method === 'wsl') return resolveWSLSessionFile(persistedPath, logicalSessionId, vaultPath, context, target);
+  if (target.method === 'wsl') return await resolveWSLSessionFile(persistedPath, logicalSessionId, vaultPath, context, target);
 
-  const roots = getTrustedRoots(vaultPath, context);
+  const roots = await getTrustedRoots(vaultPath, context);
   const pathReference = persistedPath?.trim()
     || (isPiSessionPathReference(logicalSessionId)
       ? logicalSessionId.trim()
@@ -230,7 +230,7 @@ export function resolvePiSessionFileHint(
   if (
     resolvedPathReference
     && roots.some(root => isPathWithinRoot(resolvedPathReference, root))
-    && isFile(resolvedPathReference)
+    && await isFile(resolvedPathReference)
   ) {
     return resolvedPathReference;
   }
@@ -239,17 +239,17 @@ export function resolvePiSessionFileHint(
   }
 
   for (const root of roots) {
-    const resolved = findPiSessionFileInRoot(logicalSessionId, root);
-    if (resolved && isPathWithinRoot(resolved, root) && isFile(resolved)) {
+    const resolved = await findPiSessionFileInRoot(logicalSessionId, root);
+    if (resolved && isPathWithinRoot(resolved, root) && await isFile(resolved)) {
       return resolved;
     }
   }
   return null;
 }
 
-function isFile(candidate: string): boolean {
+async function isFile(candidate: string): Promise<boolean> {
   try {
-    return fs.statSync(candidate).isFile();
+    return (await fsp.stat(candidate)).isFile();
   } catch {
     return false;
   }

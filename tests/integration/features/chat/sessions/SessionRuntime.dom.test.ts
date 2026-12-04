@@ -53,8 +53,7 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
   const plugin = await createChatFeatureHost({
     sessionRuntimes: pool, bindSessionTools: id => messaging.bindSessionTools(id),
     app, settings,
-    getConversationSummary: () => conversation, getConversationSync: () => conversation,
-    getCachedConversation: () => conversation,
+    getConversationSummary: () => conversation, getConversationMetadata: () => conversation,
     getConversationById: vi.fn(async () => ({ ...conversation, messages: structuredClone(nativeHistory) })),
     getConversationList: () => [{ ...conversation, messageCount: conversation.messages.length, preview: '' }], renameConversation: async () => undefined,
     findConversationAcrossViews: () => null,

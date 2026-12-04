@@ -2,6 +2,7 @@ import { isValidSessionMetadataId, PROJECTS_PATH } from '@/core/bootstrap/storag
 import { normalizeProjectMemoryPath } from '@/core/path/ProjectMemoryPath';
 import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import type { ProjectRecord } from '@/core/types';
+import { mapWithConcurrency } from '@/utils/concurrency';
 
 export type ProjectFileAdapter = Pick<
   VaultFileAdapter,
@@ -15,6 +16,8 @@ export interface ProjectStoreLoadResult {
 }
 
 const RECORD_SUFFIX = '.json';
+/** Startup waits for projects; each read verifies its path with several filesystem calls. */
+const PROJECT_READ_CONCURRENCY = 8;
 
 /**
  * One JSON file per project (`.claudian/projects/<id>.json`), so synced devices never contend
@@ -36,18 +39,13 @@ export class ProjectStore {
       // Startup continues without projects; nothing is written for records that were not read.
       return { records: [], invalidCount: 1 };
     }
-    const records: ProjectRecord[] = [];
-    let invalidCount = 0;
-    for (const file of files.filter(path => path.endsWith(RECORD_SUFFIX)).sort()) {
-      const id = file.slice(file.lastIndexOf('/') + 1, -RECORD_SUFFIX.length);
-      const record = await this.#read(file, id);
-      if (record) {
-        records.push(record);
-      } else {
-        invalidCount += 1;
-      }
-    }
-    return { records, invalidCount };
+    const read = await mapWithConcurrency(
+      files.filter(path => path.endsWith(RECORD_SUFFIX)).sort(),
+      file => this.#read(file, file.slice(file.lastIndexOf('/') + 1, -RECORD_SUFFIX.length)),
+      PROJECT_READ_CONCURRENCY,
+    );
+    const records = read.filter((record): record is ProjectRecord => record !== null);
+    return { records, invalidCount: read.length - records.length };
   }
 
   async save(record: ProjectRecord): Promise<void> {

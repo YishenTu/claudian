@@ -66,7 +66,7 @@ async function createView(fakeBackend?: FakeSideBackend) {
     },
     getConversationSummary: (id: string) => conversations.get(id) ?? null,
     projects: createProjectsFake(),
-    getConversationSync: (id: string) => conversations.get(id) ?? null,
+    getConversationMetadata: (id: string) => conversations.get(id) ?? null,
     getConversationById: async (id: string) => conversations.get(id) ?? null,
     getConversationList: () => [...conversations.values()].map(value => ({ ...value, messageCount: value.messages.length, preview: '' })),
     renameConversation: async () => {},

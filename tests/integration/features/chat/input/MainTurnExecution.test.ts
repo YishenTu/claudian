@@ -231,7 +231,7 @@ describe('MainTurnExecution', () => {
         mainAgent(fixture, renderProjectMemberInstructions(record)),
         mainAgent(fixture, renderProjectMemberInstructions(edited)),
       ]);
-      expect(fixture.plugin.getConversationSync).not.toHaveBeenCalled();
+      expect(fixture.plugin.getConversationMetadata).not.toHaveBeenCalled();
     });
 
     it.each(['removed', 'deleted'] as const)('sends the normal prompt once the session is %s from its project', async change => {

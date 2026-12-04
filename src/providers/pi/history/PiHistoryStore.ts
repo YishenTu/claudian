@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import * as fs from 'node:fs';
+import type { Dirent } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -11,6 +11,7 @@ import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelop
 import { resolveToolDiffData } from '@/core/tools/toolDiff';
 import { isSessionTool } from '@/core/tools/toolNames';
 import { forEachJSONLLine } from '@/utils/jsonlFile';
+import { findLastJSONLLine } from '@/utils/jsonlTail';
 
 import { isWriteEditTool } from '../../../core/tools/toolNames';
 import type { ChatMessage, ContentBlock, ImageAttachment, ToolCallInfo, TurnStats } from '../../../core/types';
@@ -243,23 +244,55 @@ export async function readPiSessionEntries(sessionFile: string): Promise<ParsedP
   return parsed;
 }
 
-function addPiSessionLine(parsed: ParsedPiSessionEntries, line: string): void {
-  if (!line.trim()) {
-    return;
+/**
+ * Whether a native session file has an entry with this ID, as `readPiSessionEntries` would list it. Checkpoints
+ * are usually recent, so the file is read back from its end and the read stops at the first match; a match
+ * beyond the tail window is found reading forward. Read failures reject.
+ */
+export async function hasPiSessionEntry(sessionFile: string, entryId: string): Promise<boolean> {
+  // Pi writes with JSON.stringify, which keeps such an ID verbatim, so other lines cannot hold it.
+  const verbatim = /^[\w-]+$/.test(entryId);
+  const isEntry = (line: string): boolean => {
+    if (verbatim && !line.includes(entryId)) return false;
+    const record = parsePiSessionRecord(line);
+    return !!record && getPiRecordType(record) !== 'session' && getString(record.id) === entryId;
+  };
+  // Compressed files only stream forward.
+  if (!sessionFile.endsWith('.zst')) {
+    const tail = await findLastJSONLLine(sessionFile, line => (isEntry(line) ? true : null));
+    if (tail?.kind === 'found') return true;
+    if (tail?.kind === 'absent') return false;
   }
+  let found = false;
+  await forEachJSONLLine(sessionFile, (line) => {
+    if (!isEntry(line)) return;
+    found = true;
+    return false;
+  });
+  return found;
+}
 
-  let record: Record<string, unknown>;
+function parsePiSessionRecord(line: string): Record<string, unknown> | null {
+  if (!line.trim()) return null;
   try {
     const value = JSON.parse(line) as unknown;
-    if (!isPlainObject(value)) {
-      return;
-    }
-    record = value;
+    return isPlainObject(value) ? value : null;
   } catch {
+    return null;
+  }
+}
+
+function getPiRecordType(record: Record<string, unknown>): string {
+  return getString(record.type) ?? getString(record.kind) ?? '';
+}
+
+function addPiSessionLine(parsed: ParsedPiSessionEntries, line: string): void {
+  const record = parsePiSessionRecord(line);
+  if (!record) {
     return;
   }
 
-  const type = getString(record.type) ?? getString(record.kind) ?? '';
+  const type = getPiRecordType(record);
   if (type === 'session') {
     parsed.header = record;
     return;
@@ -466,7 +499,7 @@ function followPiReplyCheckpoint(assistant: PiSessionEntry, assistantId: string,
 }
 
 /** A result of the batch moves a checkpoint; state that extensions and settings changes record between results passes. */
-function stepPiReplyCheckpoint(entry: PiSessionEntry, callIds: ReadonlySet<string>): 'result' | 'pass' | 'end' {
+function stepPiReplyCheckpoint(entry: PiSessionEntry, callIds: Pick<ReadonlySet<string>, 'has'>): 'result' | 'pass' | 'end' {
   if (isToolResultEntry(entry)) {
     const callId = getToolResultCallId(entry);
     return callId && callIds.has(callId) ? 'result' : 'end';
@@ -476,6 +509,9 @@ function stepPiReplyCheckpoint(entry: PiSessionEntry, callIds: ReadonlySet<strin
 
 /** Entries that record extension, settings, session metadata or usage between a batch's results without adding a message. */
 const PI_UNDISPLAYED_STATE_ENTRY_TYPES = new Set(['custom', 'label', 'model_change', 'session_info', 'thinking_level_change', 'usage']);
+
+/** UTF-16 code units buffered per fork-file write, about 1–3 MB of UTF-8. */
+const PI_FORK_WRITE_CHUNK_LENGTH = 1024 * 1024;
 
 export async function createPiForkSessionFile(
   sourceSessionFile: string,
@@ -510,12 +546,26 @@ export async function createPiForkSessionFile(
   };
 
   await fsp.mkdir(sessionDir, { recursive: true });
-  // Write per record: a long branch can exceed one JavaScript string.
+  // Write in bounded chunks of whole records: a long branch can exceed one JavaScript string.
   const handle = await fsp.open(sessionFile, 'wx');
   try {
+    let chunk: string[] = [];
+    let chunkLength = 0;
     // FileHandle.writeFile continues from the current position until every byte is written.
-    await handle.writeFile(`${JSON.stringify(header)}\n`);
-    for (const entry of branchEntries) await handle.writeFile(`${JSON.stringify(entry.raw)}\n`);
+    const flush = async (): Promise<void> => {
+      if (chunk.length === 0) return;
+      await handle.writeFile(chunk.join(''));
+      chunk = [];
+      chunkLength = 0;
+    };
+    for (const record of [header, ...branchEntries.map(entry => entry.raw)]) {
+      const line = `${JSON.stringify(record)}\n`;
+      // A record larger than a chunk goes out alone.
+      if (chunkLength + line.length > PI_FORK_WRITE_CHUNK_LENGTH) await flush();
+      chunk.push(line);
+      chunkLength += line.length;
+    }
+    await flush();
   } finally {
     await handle.close();
   }
@@ -534,17 +584,17 @@ export async function rollbackCreatedPiForkSessionFile(
   await fsp.unlink(created.sessionFile);
 }
 
-export function findPiSessionFile(
+export async function findPiSessionFile(
   sessionIdOrFile: string,
   cwd?: string | null,
   sessionDir?: string | null,
-): string | null {
+): Promise<string | null> {
   const trimmed = sessionIdOrFile.trim();
   if (!trimmed) {
     return null;
   }
 
-  if (path.isAbsolute(trimmed) && fileExists(trimmed)) {
+  if (path.isAbsolute(trimmed) && await fileExists(trimmed)) {
     return trimmed;
   }
 
@@ -556,11 +606,11 @@ export function findPiSessionFile(
 
   for (const root of roots) {
     const direct = path.join(root, trimmed.endsWith('.jsonl') ? trimmed : `${trimmed}.jsonl`);
-    if (fileExists(direct)) {
+    if (await fileExists(direct)) {
       return direct;
     }
 
-    const found = findSessionFileInRoot(root, trimmed);
+    const found = await findSessionFileInRoot(root, trimmed);
     if (found) {
       return found;
     }
@@ -570,20 +620,20 @@ export function findPiSessionFile(
 }
 
 /** Searches exactly one caller-owned root without adding implicit fallback roots. */
-export function findPiSessionFileInRoot(
+export async function findPiSessionFileInRoot(
   sessionId: string,
   root: string,
-): string | null {
+): Promise<string | null> {
   const trimmed = sessionId.trim();
   if (!trimmed || path.isAbsolute(trimmed) || /[\\/]/.test(trimmed)) {
     return null;
   }
 
   const direct = path.join(root, trimmed.endsWith('.jsonl') ? trimmed : `${trimmed}.jsonl`);
-  if (fileExists(direct)) {
+  if (await fileExists(direct)) {
     return direct;
   }
-  return findSessionFileInRoot(root, trimmed);
+  return await findSessionFileInRoot(root, trimmed);
 }
 
 function mapPiSessionEntries(
@@ -599,6 +649,7 @@ function mapPiSessionEntries(
   let turnStart = 0;
   let turnRunning = false;
   const stats = new PiTurnStats();
+  const toolCalls = new PiReplayToolCalls();
   let pendingError: { message: ChatMessage; text: string } | undefined;
   const flushPendingError = (): void => {
     if (!pendingError) return;
@@ -615,10 +666,10 @@ function mapPiSessionEntries(
       turnStart = messages.length;
       turnRunning = true;
     }
-    const mapped = mapPiSessionEntry(entry, messages, syntheticIdNamespace);
+    const mapped = mapPiSessionEntry(entry, messages, toolCalls, syntheticIdNamespace);
     const reply = messages.at(-1);
     if (!mapped && entry.id && reply?.role === 'assistant' && reply.toolCalls?.length
-      && stepPiReplyCheckpoint(entry, new Set(reply.toolCalls.map(call => call.id))) === 'result') {
+      && stepPiReplyCheckpoint(entry, { has: id => toolCalls.isIn(reply, id) }) === 'result') {
       reply.assistantMessageId = entry.id;
     }
     if (mapped) {
@@ -632,7 +683,7 @@ function mapPiSessionEntries(
       const continuesResponse = isAssistantMessageEntry(entry)
         || (entry.type === 'custom_message' && promptedTurnOpen);
       if (continuesResponse && messages.length > turnStart && canMergeAssistantContinuation(previous, mapped)) {
-        mergeAssistantContinuation(previous, mapped);
+        mergeAssistantContinuation(previous, mapped, toolCalls);
       } else {
         if (mapped.role === 'user' || (mapped.isAutomaticResponse && !turnRunning)) {
           turnStart = messages.length + (mapped.role === 'user' ? 1 : 0);
@@ -640,6 +691,7 @@ function mapPiSessionEntries(
         }
         if (mapped.role === 'assistant') mapped.turnId = `pi-turn-${turnStart}`;
         messages.push(mapped);
+        if (mapped.toolCalls) toolCalls.add(mapped, mapped.toolCalls);
       }
 
       const nativeMessage = entry.message ?? entry.raw;
@@ -791,32 +843,54 @@ function canMergeAssistantContinuation(
     && !isBoundaryMessage(next);
 }
 
-function mergeAssistantContinuation(target: ChatMessage, source: ChatMessage): void {
+/** Appends in place: a long agentic turn merges thousands of continuations into one message. */
+function mergeAssistantContinuation(target: ChatMessage, source: ChatMessage, toolCalls: PiReplayToolCalls): void {
   target.content += source.content;
   target.assistantMessageId = source.assistantMessageId ?? target.assistantMessageId;
 
   if (source.contentBlocks && source.contentBlocks.length > 0) {
-    target.contentBlocks = [
-      ...(target.contentBlocks ?? []),
-      ...source.contentBlocks,
-    ];
+    const blocks = target.contentBlocks ??= [];
+    for (const block of source.contentBlocks) blocks.push(block);
   }
 
   if (source.toolCalls && source.toolCalls.length > 0) {
-    const existingToolIds = new Set(target.toolCalls?.map(toolCall => toolCall.id) ?? []);
-    const newToolCalls = source.toolCalls.filter(toolCall => !existingToolIds.has(toolCall.id));
+    const newToolCalls = source.toolCalls.filter(toolCall => !toolCalls.isIn(target, toolCall.id));
     if (newToolCalls.length > 0) {
-      target.toolCalls = [
-        ...(target.toolCalls ?? []),
-        ...newToolCalls,
-      ];
+      const calls = target.toolCalls ??= [];
+      for (const toolCall of newToolCalls) calls.push(toolCall);
+      toolCalls.add(target, newToolCalls);
     }
+  }
+}
+
+/**
+ * The tool calls replay has emitted, by ID, for the message that is latest when each is added. A result
+ * settles the call in the latest message that made it, and the first such call within that message.
+ */
+class PiReplayToolCalls {
+  readonly #byId = new Map<string, { call: ToolCallInfo; message: ChatMessage }>();
+
+  /** Records calls just appended to `message`, which must be the latest replayed message. */
+  add(message: ChatMessage, calls: readonly ToolCallInfo[]): void {
+    for (let index = calls.length - 1; index >= 0; index--) {
+      this.#byId.set(calls[index].id, { call: calls[index], message });
+    }
+  }
+
+  get(id: string): ToolCallInfo | undefined {
+    return this.#byId.get(id)?.call;
+  }
+
+  /** Whether `message`, the latest replayed message, made a call with this ID. */
+  isIn(message: ChatMessage, id: string): boolean {
+    return this.#byId.get(id)?.message === message;
   }
 }
 
 function mapPiSessionEntry(
   entry: PiSessionEntry,
   messages: ChatMessage[],
+  toolCalls: PiReplayToolCalls,
   syntheticIdNamespace?: string,
 ): ChatMessage | null {
   const message = entry.message ?? entry.raw;
@@ -884,7 +958,7 @@ function mapPiSessionEntry(
   }
 
   if (isToolResultEntry(entry)) {
-    applyToolResult(messages, entry);
+    applyToolResult(toolCalls, entry);
     return null;
   }
 
@@ -1096,38 +1170,30 @@ function getToolResultCallId(entry: PiSessionEntry): string | null {
     ?? getString(entry.raw.id);
 }
 
-function applyToolResult(messages: ChatMessage[], entry: PiSessionEntry): void {
+function applyToolResult(toolCalls: PiReplayToolCalls, entry: PiSessionEntry): void {
   const toolCallId = getToolResultCallId(entry);
-  if (!toolCallId) {
+  const toolCall = toolCallId ? toolCalls.get(toolCallId) : undefined;
+  if (!toolCall) {
     return;
   }
 
-  for (let index = messages.length - 1; index >= 0; index--) {
-    const chatMessage = messages[index];
-    const toolCall = chatMessage.toolCalls?.find(call => call.id === toolCallId);
-    if (!toolCall) {
-      continue;
+  const resultMessage = entry.message ?? entry.raw;
+  toolCall.status = resultMessage.error === true || resultMessage.isError === true ? 'error' : 'completed';
+  toolCall.result = extractPiToolResultText(toolCall.name, resultMessage.result ?? resultMessage.content ?? resultMessage.output);
+  const details = normalizePiToolResultDetails(toolCall.name, resultMessage, getNestedCallArguments(resultMessage));
+  toolCall.resultFormat = details?.resultFormat;
+  if (details?.resultImages) toolCall.resultImages = details.resultImages;
+  if (details?.webSearchResults) {
+    toolCall.webSearchResults = details.webSearchResults;
+  }
+  if (details?.scriptToolCalls) {
+    toolCall.scriptToolCalls = details.scriptToolCalls;
+  }
+  if (toolCall.status === 'completed' && isWriteEditTool(toolCall.name)) {
+    const diffData = resolveToolDiffData(details?.diff, toolCall);
+    if (diffData) {
+      toolCall.diffData = diffData;
     }
-
-    const resultMessage = entry.message ?? entry.raw;
-    toolCall.status = resultMessage.error === true || resultMessage.isError === true ? 'error' : 'completed';
-    toolCall.result = extractPiToolResultText(toolCall.name, resultMessage.result ?? resultMessage.content ?? resultMessage.output);
-    const details = normalizePiToolResultDetails(toolCall.name, resultMessage, getNestedCallArguments(resultMessage));
-    toolCall.resultFormat = details?.resultFormat;
-    if (details?.resultImages) toolCall.resultImages = details.resultImages;
-    if (details?.webSearchResults) {
-      toolCall.webSearchResults = details.webSearchResults;
-    }
-    if (details?.scriptToolCalls) {
-      toolCall.scriptToolCalls = details.scriptToolCalls;
-    }
-    if (toolCall.status === 'completed' && isWriteEditTool(toolCall.name)) {
-      const diffData = resolveToolDiffData(details?.diff, toolCall);
-      if (diffData) {
-        toolCall.diffData = diffData;
-      }
-    }
-    return;
   }
 }
 
@@ -1182,34 +1248,55 @@ function extractTextContent(value: unknown): string {
   return '';
 }
 
-function findSessionFileInRoot(root: string, sessionId: string): string | null {
-  try {
-    const entries = fs.readdirSync(root, { withFileTypes: true });
-    for (const entry of entries) {
-      const candidate = path.join(root, entry.name);
-      if (entry.isDirectory()) {
-        const nested = findSessionFileInRoot(candidate, sessionId);
-        if (nested) {
-          return nested;
-        }
-      } else if (
-        entry.isFile()
-        && entry.name.endsWith('.jsonl')
-        && entry.name.includes(sessionId)
-      ) {
-        return candidate;
-      }
-    }
-  } catch {
-    return null;
-  }
+/** Directory reads one session-file search keeps in flight. */
+const PI_SESSION_SEARCH_CONCURRENCY = 8;
 
-  return null;
+/**
+ * The first `.jsonl` file whose name includes the session ID in a depth-first walk that visits entries in
+ * readdir order. Subdirectory reads start ahead of the walk, a bounded number at a time.
+ */
+async function findSessionFileInRoot(root: string, sessionId: string): Promise<string | null> {
+  let freeSlots = PI_SESSION_SEARCH_CONCURRENCY;
+  const waiting: Array<() => void> = [];
+  let settled = false;
+  const readDirectory = async (directory: string): Promise<Dirent[] | null> => {
+    if (freeSlots > 0) freeSlots -= 1;
+    else await new Promise<void>(resolve => waiting.push(resolve));
+    try {
+      // Reads queued behind the match are no longer needed.
+      return settled ? null : await fsp.readdir(directory, { withFileTypes: true });
+    } catch {
+      return null;
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else freeSlots += 1;
+    }
+  };
+  const search = async (directory: string): Promise<string | null> => {
+    const entries = await readDirectory(directory);
+    if (!entries) return null;
+    const results = entries.map((entry) => {
+      const candidate = path.join(directory, entry.name);
+      if (entry.isDirectory()) return search(candidate);
+      return entry.isFile() && entry.name.endsWith('.jsonl') && entry.name.includes(sessionId) ? candidate : null;
+    });
+    for (const result of results) {
+      const found = await result;
+      if (found) return found;
+    }
+    return null;
+  };
+  try {
+    return await search(root);
+  } finally {
+    settled = true;
+  }
 }
 
-function fileExists(filePath: string): boolean {
+async function fileExists(filePath: string): Promise<boolean> {
   try {
-    return fs.existsSync(filePath) && fs.statSync(filePath).isFile();
+    return (await fsp.stat(filePath)).isFile();
   } catch {
     return false;
   }

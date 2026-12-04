@@ -20,6 +20,7 @@ import {
   trimCodexUserText,
 } from '@/providers/codex/normalization/codexUserText';
 import { forEachJSONLLine } from '@/utils/jsonlFile';
+import { findLastJSONLLine } from '@/utils/jsonlTail';
 
 import { normalizeWebSearchResults } from '../../../core/tools/toolResultDetails';
 import type {
@@ -417,11 +418,15 @@ function parseSessionRecord(line: string): CodexSessionRecord | null {
     return null;
   }
   if (!parsed || typeof parsed !== 'object') return null;
+  return toCodexSessionRecord(parsed);
+}
 
+/** The session record of an already parsed transcript line. */
+export function toCodexSessionRecord(parsed: { timestamp?: unknown; type?: unknown; payload?: unknown }): CodexSessionRecord {
   return {
     timestamp: parseTimestamp(parsed.timestamp),
-    type: parsed.type,
-    payload: parsed.payload,
+    type: parsed.type as string | undefined,
+    payload: parsed.payload as PersistedPayload,
   };
 }
 
@@ -776,7 +781,7 @@ function processPersistedToolOutput(
     const originTurn = ctx.turns.get(origin.turnId);
     if (originTurn && origin.bubbleIndex < originTurn.assistantBubbles.length) {
       const originBubble = originTurn.assistantBubbles[origin.bubbleIndex];
-      const existing = originBubble.toolCalls.find(tool => tool.id === callId);
+      const existing = findBubbleToolCall(originBubble, callId);
       if (existing) {
         if (withholdsOutput) existing.status = isCodexToolOutputError(rawOutput) ? 'error' : 'completed';
         else applyPersistedToolOutput(existing, payload.output, rawOutput, ctx);
@@ -896,7 +901,12 @@ function findPersistedToolCallById(ctx: PersistedParseContext, callId: string): 
     return null;
   }
 
-  return turn.assistantBubbles[origin.bubbleIndex].toolCalls.find(tool => tool.id === callId) ?? null;
+  return findBubbleToolCall(turn.assistantBubbles[origin.bubbleIndex], callId);
+}
+
+function findBubbleToolCall(bubble: CodexAssistantBubble, callId: string): ToolCallInfo | null {
+  const index = bubble.toolIndexesById.get(callId);
+  return index === undefined ? null : bubble.toolCalls[index];
 }
 
 function removePersistedToolCall(ctx: PersistedParseContext, callId: string): void {
@@ -1610,26 +1620,55 @@ export interface CodexParsedTurn {
 /** Shared checkpoint rules for in-memory and streaming model recovery. */
 const MODEL_RECOVERY_CHUNK_BYTES = 64 * 1024;
 
+type TurnContextRecord = { payload?: { model?: unknown; turn_id?: unknown } };
+
+/** A `turn_context` record, or null for any other or malformed line. */
+function parseTurnContext(line: string): TurnContextRecord | null {
+  // Every turn_context record names its type, so other lines skip JSON parsing.
+  if (!line.includes('turn_context')) return null;
+  try {
+    const record = JSON.parse(line) as ({ type?: unknown } & TurnContextRecord) | null;
+    return record?.type === 'turn_context' ? record : null;
+  } catch {
+    // Ignore malformed provider-native transcript records.
+    return null;
+  }
+}
+
+function turnContextModel(record: TurnContextRecord): string | null {
+  return typeof record.payload?.model === 'string' ? record.payload.model.trim() || null : null;
+}
+
 class SessionModelReader {
   model: string | null = null;
   reached = false;
   constructor(private readonly checkpoint?: string) {}
 
   accept(line: string): void {
-    try {
-      const record = JSON.parse(line) as { type?: unknown; payload?: { model?: unknown; turn_id?: unknown } } | null;
-      if (record?.type !== 'turn_context') return;
-      const candidate = typeof record.payload?.model === 'string' ? record.payload.model.trim() : '';
-      if (candidate) this.model = candidate;
-      if (this.checkpoint && record.payload?.turn_id === this.checkpoint) this.reached = true;
-    } catch { /* Ignore malformed provider-native transcript records. */ }
+    const record = parseTurnContext(line);
+    if (!record) return;
+    this.model = turnContextModel(record) ?? this.model;
+    if (this.checkpoint && record.payload?.turn_id === this.checkpoint) this.reached = true;
   }
 
   result(): string | null { return this.checkpoint && !this.reached ? null : this.model; }
 }
 
-/** Stream model metadata; checkpoint recovery does not read the remainder of the file. */
+/**
+ * The model of the newest turn context, or of the newest one through a rewind checkpoint. Without a
+ * checkpoint an uncompressed rollout is read backward from its end; checkpoint recovery streams forward
+ * because it ends at the checkpoint's first turn context, and does not read the remainder of the file.
+ */
 export async function readCodexSessionModel(file: string, resumeAtTurnId?: string): Promise<string | null> {
+  if (!resumeAtTurnId && !file.endsWith('.zst')) {
+    const search = await findLastJSONLLine(file, (line) => {
+      const record = parseTurnContext(line);
+      return record && turnContextModel(record);
+    });
+    if (search?.kind === 'found') return search.value;
+    if (search?.kind === 'absent') return null;
+    // An unreadable file or a model beyond the largest window: the forward read decides.
+  }
   const reader = new SessionModelReader(resumeAtTurnId);
   await forEachJSONLLine(file, (line) => {
     reader.accept(line);
@@ -1638,7 +1677,7 @@ export async function readCodexSessionModel(file: string, resumeAtTurnId?: strin
   return reader.result();
 }
 
-export function parseCodexSessionRecordLines(lines: readonly string[]): CodexSessionRecord[] {
+function parseCodexSessionRecordLines(lines: readonly string[]): CodexSessionRecord[] {
   return lines
     .map(parseSessionRecord)
     .filter((record): record is CodexSessionRecord => record !== null);
@@ -1646,18 +1685,34 @@ export function parseCodexSessionRecordLines(lines: readonly string[]): CodexSes
 
 export function parseCodexSessionTurns(content: string | CodexSessionRecord[], throughTurnId?: string): CodexParsedTurn[] {
   const records = typeof content === 'string' ? parseCodexSessionRecordLines(content.split('\n')) : content;
-  if (throughTurnId) {
-    let reached = false;
-    const nextTurn = records.findIndex(record => {
-      const payload = record.payload as Record<string, unknown> | undefined;
-      if (record.type !== 'event_msg' || payload?.type !== 'task_started') return false;
-      if (reached && payload.turn_id !== throughTurnId) return true;
-      if (payload.turn_id === throughTurnId) reached = true;
-      return false;
-    });
-    if (nextTurn >= 0) return parseModernSessionTurns(records.slice(0, nextTurn));
-  }
-  return parseModernSessionTurns(records);
+  const end = throughTurnId ? findTurnAfter(records, throughTurnId) : -1;
+  return parseModernSessionTurns(end >= 0 ? records.slice(0, end) : records);
+}
+
+/**
+ * Every turn of a transcript, and its turns through a checkpoint as `parseCodexSessionTurns` reads them.
+ * Later records can still complete earlier turns, so the prefix is a separate replay unless the
+ * checkpoint's turn is the last one.
+ */
+export function parseCodexSessionTurnsThrough(
+  records: CodexSessionRecord[],
+  throughTurnId: string,
+): { turns: CodexParsedTurn[]; throughTurns: CodexParsedTurn[] } {
+  const turns = parseModernSessionTurns(records);
+  const end = throughTurnId ? findTurnAfter(records, throughTurnId) : -1;
+  return { turns, throughTurns: end >= 0 ? parseModernSessionTurns(records.slice(0, end)) : turns };
+}
+
+/** Index of the first turn start after the checkpoint's turn; -1 when there is none. */
+function findTurnAfter(records: CodexSessionRecord[], throughTurnId: string): number {
+  let reached = false;
+  return records.findIndex(record => {
+    const payload = record.payload as Record<string, unknown> | undefined;
+    if (record.type !== 'event_msg' || payload?.type !== 'task_started') return false;
+    if (reached && payload.turn_id !== throughTurnId) return true;
+    if (payload.turn_id === throughTurnId) reached = true;
+    return false;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1747,7 +1802,13 @@ function parseModernSessionTurns(records: CodexSessionRecord[]): CodexParsedTurn
     if (turn.serverTurnId) turn.outputTokens = turnOutputTokens.get(turn.serverTurnId);
   }
   const turns = flushBubbleTurnsGrouped(ctx.turns, ctx.turnOrder);
-  const tools = turns.flatMap(turn => turn.messages.flatMap(message => message.toolCalls ?? []));
+  // The first tool call with each id, as a search of the transcript in order would find.
+  const toolsById = new Map<string, ToolCallInfo>();
+  for (const turn of turns) {
+    for (const message of turn.messages) {
+      for (const tool of message.toolCalls ?? []) if (!toolsById.has(tool.id)) toolsById.set(tool.id, tool);
+    }
+  }
   const agents = new Map<string, ToolCallInfo>();
   const pendingInteractions = new Map<string, { tool: ToolCallInfo; info: SubagentInfo }>();
   for (const record of records) {
@@ -1756,7 +1817,7 @@ function parseModernSessionTurns(records: CodexSessionRecord[]): CodexParsedTurn
     if (payload.type !== 'item_completed') continue;
     const activity = normalizeCodexSubagentActivity(payload.item);
     if (!activity) continue;
-    const interaction = tools.find(candidate => candidate.id === activity.id);
+    const interaction = toolsById.get(activity.id);
     // Completion may arrive during a later parent turn that only messaged the child.
     const interactionKey = JSON.stringify([activity.agentThreadId, payload.turn_id]);
     const canonicalInteraction = activity.kind === 'interacted' && !rawCallIds.has(activity.id);

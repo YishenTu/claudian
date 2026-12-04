@@ -114,7 +114,7 @@ export class SessionModel {
       getCachedVaultFiles: () => this.presentation?.vaultIndex.getCachedVaultFiles() ?? [],
       getCachedVaultFolders: () => this.presentation?.vaultIndex.getCachedVaultFolders() ?? [],
     });
-    if (session.conversationId) this.linkedContentController.lock(plugin.getConversationSync(session.conversationId)?.linkedContentPath);
+    if (session.conversationId) this.linkedContentController.lock(plugin.getConversationMetadata(session.conversationId)?.linkedContentPath);
     else this.linkedContentController.resetAutoDraft();
     this.composer = new SessionComposer(() => this.presentation?.drafts ?? null);
     const recovery = this.recovery = new AsyncSubagentHistoryRecovery({

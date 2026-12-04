@@ -26,6 +26,7 @@ import {
   findCodexSessionFileAsync,
   parseCodexSessionFileAsync,
   parseCodexSessionTurns,
+  parseCodexSessionTurnsThrough,
   readCodexSessionModel,
   readCodexSessionRecords,
 } from './CodexHistoryStore';
@@ -394,11 +395,12 @@ export class CodexConversationHistoryService implements ProviderConversationHist
     transcriptRootPath: string | null,
     pathContext: CodexHistoryPathContext | undefined,
   ): Promise<ChatMessage[] | null> {
-    const sourceRecords = await readCodexSessionRecords(sourceSessionFile) ?? [];
-    const sourceTurns = parseCodexSessionTurns(sourceRecords);
-
     const resumeAt = state.forkSource!.resumeAt;
-    const sourcePrefix = this.#truncateTurnsAtCheckpoint(parseCodexSessionTurns(sourceRecords, resumeAt), resumeAt);
+    const { turns: sourceTurns, throughTurns } = parseCodexSessionTurnsThrough(
+      await readCodexSessionRecords(sourceSessionFile) ?? [],
+      resumeAt,
+    );
+    const sourcePrefix = this.#truncateTurnsAtCheckpoint(throughTurns, resumeAt);
     if (!sourcePrefix) {
       return null;
     }

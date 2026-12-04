@@ -1,6 +1,6 @@
 import { StartupProfiler } from '../../core/performance/StartupProfiler';
 import { DEFAULT_CHAT_PROVIDER_ID } from '../../core/providers/types';
-import type { Conversation, SessionMetadata } from '../../core/types';
+import type { Conversation, ConversationMetadataSnapshot, SessionMetadata } from '../../core/types';
 import type {
   SessionMetadataReader,
   SessionMetadataReadResult,
@@ -77,7 +77,7 @@ export class SessionMetadataLoader {
   private async loadRemaining(): Promise<void> {
     if (this.isStopped()) return;
     const { conversations } = this.options;
-    const addedConversations: Conversation[] = [];
+    const addedConversations: ConversationMetadataSnapshot[] = [];
     let didChangeConversationList = false;
     const publishBatch = (records: SessionMetadataReadResult[]): void => {
       if (this.isStopped() || records.length === 0) return;
@@ -123,8 +123,8 @@ export class SessionMetadataLoader {
       scan.invalidMetadataCount,
     );
     const scannedShells = scan.records
-      .map(({ metadata }) => conversations.getCachedConversation(metadata.id))
-      .filter((shell): shell is Conversation => shell !== null);
+      .map(({ metadata }) => conversations.getMetadataSync(metadata.id))
+      .filter((shell): shell is ConversationMetadataSnapshot => shell !== null);
     const records = await this.options.sessions.revalidate(scan.records);
     if (this.isStopped()) return;
     const resolvedIds = new Set(records.map(({ metadata }) => metadata.id));
@@ -137,7 +137,7 @@ export class SessionMetadataLoader {
     if (unresolvedShells.length > 0) {
       didChangeConversationList = true;
     }
-    publishBatch(records);
+    // Adoption publishes what the scan batches did not, including records revalidation reloaded.
     const entries = records.map(({ metadata, needsMigration, source }) => ({
       conversation: this.createShell(metadata),
       needsMigration,
@@ -154,8 +154,8 @@ export class SessionMetadataLoader {
     );
     const adoptedConversations = shells
       .filter(conversation => !existingIds.has(conversation.id))
-      .map(conversation => conversations.getCachedConversation(conversation.id))
-      .filter((conversation): conversation is Conversation => conversation !== null);
+      .map(conversation => conversations.getMetadataSync(conversation.id))
+      .filter((conversation): conversation is ConversationMetadataSnapshot => conversation !== null);
     if (adoptedConversations.length > 0) {
       addedConversations.push(...adoptedConversations);
       didChangeConversationList = true;

@@ -2,6 +2,7 @@ import type { ProviderId } from '@/core/providers/types';
 import type {
   Conversation,
   ConversationMeta,
+  ConversationMetadataSnapshot,
   ConversationMutablePatch,
   ConversationOrigin,
   ConversationSummary,
@@ -121,9 +122,9 @@ export interface ChatFeatureHost extends FeatureHost {
   getWorkspaceConversationIds(): ReadonlySet<string>;
   updateConversation(id: string, updates: ConversationMutablePatch): Promise<void>;
   getConversationById(id: string): Promise<Conversation | null>;
-  getCachedConversation(id: string): Conversation | null;
   getConversationSummary(id: string): ConversationSummary | null;
-  getConversationSync(id: string): Conversation | null;
+  /** A detached copy without message history; hydrated history is read through `getConversationById`. */
+  getConversationMetadata(id: string): ConversationMetadataSnapshot | null;
   getConversationList(): ConversationMeta[];
   ensureConversationMetadataLoaded(conversationIds: readonly string[]): Promise<void>;
 

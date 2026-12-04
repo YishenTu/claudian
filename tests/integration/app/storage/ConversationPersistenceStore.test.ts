@@ -519,17 +519,44 @@ test.each([
   expect(saved).toMatchObject({ sessionId: null, providerState: state, modelRecoverySource: recoverySource });
 });
 
-test('metadata scan and revalidation read unchanged payloads once through the storage adapter', async () => {
+test('metadata scan and revalidation read unchanged payloads once and recheck each device file with one stat', async () => {
   for (let index = 0; index < 25; index++) {
     await store.saveMetadata({ ...metadata, id: `saved-${index}` });
   }
   const read = vi.spyOn(adapter, 'read');
   const scan = await store.metadataReader.scan();
+  const exists = vi.spyOn(adapter, 'exists');
+  const stat = vi.spyOn(adapter, 'stat');
   const records = await store.metadataReader.revalidate(scan.records);
   expect(records).toHaveLength(25);
   expect(scan.complete).toBe(true);
   expect(records.every(record => record.source === 'device')).toBe(true);
   expect(read).toHaveBeenCalledTimes(25);
+  expect(exists).not.toHaveBeenCalled();
+  expect(stat).toHaveBeenCalledTimes(25);
+});
+
+test('the background metadata scan never copies a hydrated conversation\'s transcript', async () => {
+  await store.saveMetadata(metadata);
+  const repository = createRepository();
+  const transcript = 'restored tab transcript';
+  repository.replaceAll([{ ...metadata, providerId: 'claude', sessionId: null, messages: [
+    { id: 'message', role: 'user', content: transcript, timestamp: testDate().getTime() },
+  ] }]);
+  const clone = vi.spyOn(globalThis, 'structuredClone');
+  let loaded!: () => void;
+  const allLoaded = new Promise<void>(resolve => { loaded = resolve; });
+  const loader = new SessionMetadataLoader({
+    sessions: store.metadataReader, conversations: repository, isUnloading: () => false,
+    whenLayoutReady: callback => callback(), onConversationListChanged: () => undefined, onAllMetadataLoaded: () => loaded(),
+  });
+
+  loader.scheduleRemainingLoad();
+  await allLoaded;
+  await loader.dispose();
+
+  expect(clone.mock.calls.filter(([value]) => JSON.stringify(value ?? null).includes(transcript))).toEqual([]);
+  expect(repository.getSync(metadata.id)?.messages).toHaveLength(1);
 });
 
 test('preserves higher-priority metadata authority when its stat is unavailable', async () => {

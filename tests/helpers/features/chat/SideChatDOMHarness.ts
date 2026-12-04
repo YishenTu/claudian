@@ -97,11 +97,11 @@ export async function createHarness(options: {
   const plugin = await createChatFeatureHost({
     sessionRuntimes: pool, executionPersistence: createExecutionPersistence(),
     bindSessionTools: id => messaging.bindSessionTools(id),
-    getConversationSync: () => conversation,
+    getConversationMetadata: () => conversation,
     getConversationById: async () => conversation,
     updateConversation: async () => undefined,
     renameConversation: async () => undefined,
-    getConversationSummary: id => plugin.getConversationSync(id),
+    getConversationSummary: id => plugin.getConversationMetadata(id),
     settings: { enableAutoTitleGeneration: false, ...options.settings },
     projects: createProjectsFake(),
   });

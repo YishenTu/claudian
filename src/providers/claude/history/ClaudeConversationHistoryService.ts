@@ -38,8 +38,7 @@ import {
   hasSubagentSidecar,
   loadSDKSessionMessages,
   loadSDKSessionModel,
-  loadSubagentFinalResult,
-  loadSubagentToolCalls,
+  loadSubagentSidecar,
   locateSDKSession,
   locateSDKSessions,
   readSubagentToolUseIndex,
@@ -379,40 +378,32 @@ async function enrichAsyncSubagents(
   const nativeSubagents = new Map(messages.flatMap(message => message.toolCalls ?? [])
     .flatMap(toolCall => toolCall.subagent ? [[toolCall.id, toolCall.subagent] as const] : []));
 
-  // Segments are searched in order; later segments load only if earlier ones have no sidecar.
-  const findInSegments = async <T>(
-    load: (sessionId: string) => Promise<T | null>,
-  ): Promise<T | null> => {
-    for (const sessionId of uniqueSessionIds) {
-      const found = await load(sessionId);
-      if (found !== null) return found;
-    }
-    return null;
-  };
-
   await Promise.all(Object.values(subagentData).map(async (subagent) => {
     if (subagent.mode !== 'async' || !subagent.agentId) return;
     const agentId = subagent.agentId;
     const native = nativeSubagents.get(subagent.id);
 
-    if (subagent.toolCalls.length === 0 && !native?.toolCalls.length) {
-      const toolCalls = await findInSegments(async sessionId => {
-        const loaded = await loadSubagentToolCalls(
-          vaultPath, sessionId, agentId, relocatedSessionPaths.get(sessionId), pathContext,
-        );
-        return loaded.length > 0 ? loaded : null;
-      });
-      if (toolCalls) subagent.toolCalls = toolCalls.map(toolCall => ({ ...toolCall, input: { ...toolCall.input } }));
-    }
-
+    let needsToolCalls = subagent.toolCalls.length === 0 && !native?.toolCalls.length;
     // A completion Claudian observed that never reached the transcript keeps its result in the sidecar.
-    const cachedIsTerminal = isTerminalAsyncStatus(normalizeAsyncStatus(subagent));
-    const nativeIsTerminal = isTerminalAsyncStatus(normalizeAsyncStatus(native));
-    if (subagent.result === undefined && cachedIsTerminal && !nativeIsTerminal) {
-      const result = await findInSegments(sessionId => loadSubagentFinalResult(
+    let needsResult = subagent.result === undefined
+      && isTerminalAsyncStatus(normalizeAsyncStatus(subagent))
+      && !isTerminalAsyncStatus(normalizeAsyncStatus(native));
+    // Segments are searched in order, each read once for whatever is still missing; later segments
+    // load only while earlier ones lack it.
+    for (const sessionId of uniqueSessionIds) {
+      if (!needsToolCalls && !needsResult) break;
+      const { toolCalls, finalResult } = await loadSubagentSidecar(
         vaultPath, sessionId, agentId, relocatedSessionPaths.get(sessionId), pathContext,
-      ));
-      if (result) subagent.result = result;
+        { toolCalls: needsToolCalls, finalResult: needsResult },
+      );
+      if (toolCalls.length > 0) {
+        subagent.toolCalls = toolCalls.map(toolCall => ({ ...toolCall, input: { ...toolCall.input } }));
+        needsToolCalls = false;
+      }
+      if (finalResult) {
+        subagent.result = finalResult;
+        needsResult = false;
+      }
     }
   }));
 }
@@ -424,18 +415,30 @@ function applySubagentData(
 ): void {
   const attachedSubagentIds = new Set<string>();
   const subagentEntries = Object.entries(subagentData);
+  const entryIndexById = new Map(subagentEntries.map(([subagentId], index) => [subagentId, index]));
 
   for (const msg of messages) {
     if (msg.role !== 'assistant') continue;
 
-    for (const [subagentId, subagent] of subagentEntries) {
-      const hasSubagentBlock = msg.contentBlocks?.some(
-        block => (block.type === 'subagent' && block.subagentId === subagentId)
-          || (block.type === 'tool_use' && block.toolId === subagentId),
-      );
-      const hasTaskToolCall = msg.toolCalls?.some(tc => tc.id === subagentId) ?? false;
+    // Applying one subagent adds only its own tool call and block, so a message's references are found
+    // once; they apply in subagent order.
+    const toolCallIds = new Set<string>();
+    const referenced = new Set<number>();
+    for (const toolCall of msg.toolCalls ?? []) {
+      toolCallIds.add(toolCall.id);
+      const index = entryIndexById.get(toolCall.id);
+      if (index !== undefined) referenced.add(index);
+    }
+    for (const block of msg.contentBlocks ?? []) {
+      const referencedId = block.type === 'subagent' ? block.subagentId
+        : block.type === 'tool_use' ? block.toolId : undefined;
+      const index = referencedId === undefined ? undefined : entryIndexById.get(referencedId);
+      if (index !== undefined) referenced.add(index);
+    }
 
-      if (!hasSubagentBlock && !hasTaskToolCall) continue;
+    for (const index of [...referenced].sort((left, right) => left - right)) {
+      const [subagentId, subagent] = subagentEntries[index];
+      const hasTaskToolCall = toolCallIds.has(subagentId);
       ensureTaskToolCall(msg, subagentId, subagent);
 
       if (!msg.contentBlocks) {
@@ -472,11 +475,15 @@ function applySubagentData(
     }
   }
 
+  // Unattached subagents share the last assistant message, or the recovery anchor the first one adds.
+  let anchor: ChatMessage | undefined;
   for (const [subagentId, subagent] of subagentEntries) {
     // An overlay without its native tool call belongs to history this replay excludes.
     if (attachedSubagentIds.has(subagentId) || overlayIds.has(subagentId)) continue;
 
-    let anchor = [...messages].reverse().find((msg): msg is ChatMessage => msg.role === 'assistant');
+    for (let index = messages.length - 1; !anchor && index >= 0; index--) {
+      if (messages[index].role === 'assistant') anchor = messages[index];
+    }
     if (!anchor) {
       anchor = {
         id: `subagent-recovery-${subagentId}`,
@@ -749,10 +756,13 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
     vaultPath: string | null,
     pathContext?: ClaudeConfigDirContext,
   ): boolean {
+    // Overlays are already minimal, so only stored full records can need the native lookup.
+    const fullSubagents = Object.values(getClaudeState(conversation.providerState).subagentData ?? {})
+      .filter(isFullClaudeSubagent);
+    if (fullSubagents.length === 0) return false;
     const findNativeSidecar = this.#createSidecarLookup(conversation, vaultPath, pathContext);
     // Redundant exactly when the save projection would drop or reduce a stored full record.
-    return Object.values(getClaudeState(conversation.providerState).subagentData ?? {}).some(subagent => {
-      if (!isFullClaudeSubagent(subagent)) return false;
+    return fullSubagents.some(subagent => {
       const persisted = buildPersistedSubagent(subagent, findNativeSidecar);
       return persisted === null || !isFullClaudeSubagent(persisted);
     });
@@ -806,8 +816,16 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
     if (!sessionId) return null;
     try {
       const context = await resolveClaudeHistoryContext(pathContext, vaultPath);
-      const { sessionPath } = await locateSDKSession(vaultPath, sessionId, context);
-      return sessionPath ? await readSDKSessionRevision(sessionPath) : null;
+      // Finding a moved transcript walks the projects tree; while it stays where the last lookup found it,
+      // reuse that path, as hydration does.
+      const cache = this.#getSessionLocationCache(input, vaultPath, context);
+      const location = (await locateSDKSessions(vaultPath, [sessionId], context, cache.relocated)).get(sessionId);
+      if (location?.availability === 'relocated' && location.sessionPath) {
+        cache.relocated.set(sessionId, location.sessionPath);
+      } else if (location && location.availability !== 'unknown') {
+        cache.relocated.delete(sessionId);
+      }
+      return location?.sessionPath ? await readSDKSessionRevision(location.sessionPath) : null;
     } catch {
       return null;
     }
@@ -972,7 +990,10 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
     let model: string | null = null;
     let resolvedAuthoritativeSegment = checkpointSessionId === null;
 
-    for (const sessionId of sessionIds) {
+    // The newest segment with a model wins, so read newest first; once one has a model, an older segment
+    // is read only if it is the checkpoint segment, which must have one.
+    for (const sessionId of [...sessionIds].reverse()) {
+      if (model && (resolvedAuthoritativeSegment || sessionId !== checkpointSessionId)) continue;
       const location = locations.get(sessionId);
       const resumeAt = sessionId === checkpointSessionId
         ? (isPendingFork ? state.forkSource!.resumeAt : conversation.resumeAtMessageId)
@@ -989,7 +1010,7 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
         if (!recovered) return null;
         resolvedAuthoritativeSegment = true;
       }
-      if (recovered) model = recovered;
+      model ??= recovered;
     }
 
     return model && resolvedAuthoritativeSegment

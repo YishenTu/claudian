@@ -16,8 +16,6 @@ function createConversation(
     title: id,
     createdAt: 1,
     lastActivityAt: 1,
-    messageCount: 0,
-    preview: '',
     ...overrides,
   };
 }

@@ -6,6 +6,7 @@ export {
   type ContentBlock,
   type Conversation,
   type ConversationMeta,
+  type ConversationMetadataSnapshot,
   type ConversationModelRecoverySource,
   type ConversationMutablePatch,
   type ConversationOrigin,

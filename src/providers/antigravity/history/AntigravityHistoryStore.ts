@@ -334,9 +334,14 @@ async function attachUploadedImages(
 ): Promise<void> {
   const paths = antigravityStorePaths(storeRoot);
   const uploads = paths.join(storeRoot, 'brain', sessionId, '.user_uploaded') + paths.sep;
+  // agy can record a step index twice; a repeated id names its first message.
+  const messagesById = new Map<string, ChatMessage>();
+  for (const message of messages) {
+    if (!messagesById.has(message.id)) messagesById.set(message.id, message);
+  }
   for (const step of steps) {
     if (step.type !== 'USER_INPUT' || !Array.isArray(step.media)) continue;
-    const message = messages.find(entry => entry.id === `${sessionId}:${String(step.step_index)}:user`);
+    const message = messagesById.get(`${sessionId}:${String(step.step_index)}:user`);
     if (!message) continue;
     const images: ImageAttachment[] = [];
     for (const [index, media] of step.media.entries()) {

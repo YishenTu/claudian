@@ -434,7 +434,10 @@ export interface ProviderHistoryResult<T> {
   readonly changes?: ProviderHistoryUpdate;
 }
 
-/** Readers return explicit proposals; only the repository validates and publishes them. */
+/**
+ * Readers return explicit proposals; only the repository validates and publishes them. The repository adopts
+ * returned changes without copying them, so implementations must not retain or reuse their objects.
+ */
 export interface ProviderConversationHistoryService {
   /** Whether this conversation still references native history worth model recovery. */
   hasConversationModelRecoverySource?(conversation: ProviderHistoryInput): boolean;

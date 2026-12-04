@@ -183,6 +183,25 @@ async function isPresentOrUnreadable(filePath: string, deadline: number): Promis
   }
 }
 
+const SEARCHED_ROLLOUT_TTL_MS = 60_000;
+
+/**
+ * Rollouts a root search found, by thread and then by the trusted roots searched, so repeated lookups
+ * for a moved rollout skip the walk. Each hit is re-checked on disk; a moved rollout searches again.
+ */
+const searchedRollouts = new Map<string, Map<string, { filePath: string; expiresAt: number }>>();
+
+function rememberSearchedRollout(threadId: string, rootsKey: string, filePath: string): void {
+  const now = Date.now();
+  for (const [cachedThreadId, byRoots] of searchedRollouts) {
+    for (const [key, entry] of byRoots) if (entry.expiresAt <= now) byRoots.delete(key);
+    if (byRoots.size === 0) searchedRollouts.delete(cachedThreadId);
+  }
+  const byRoots = searchedRollouts.get(threadId) ?? new Map<string, { filePath: string; expiresAt: number }>();
+  byRoots.set(rootsKey, { filePath, expiresAt: now + SEARCHED_ROLLOUT_TTL_MS });
+  searchedRollouts.set(threadId, byRoots);
+}
+
 /**
  * A thread's rollout: the trusted saved path while it exists, otherwise a search of the active,
  * transcript and archived roots, because Codex moves rollouts it archives or compresses. Access
@@ -210,11 +229,22 @@ export async function resolveCodexRolloutFile(
     ...rootHints,
     ...getCodexArchivedTranscriptRoots(context, rootHints),
   ]);
+  const rootsKey = [...roots].join('\n');
+  const searched = searchedRollouts.get(threadId)?.get(rootsKey);
+  if (searched && searched.expiresAt > Date.now()) {
+    const present = await isPresentOrUnreadable(searched.filePath, deadline);
+    if (present === null) return null;
+    if (present) return searched.filePath;
+    searchedRollouts.get(threadId)?.delete(rootsKey);
+  }
   for (const root of roots) {
     const remainingMs = Math.max(0, deadline - Date.now());
     if (remainingMs === 0) return null;
     const found = await findCodexSessionFileAsync(threadId, root, remainingMs);
-    if (found) return found;
+    if (found) {
+      rememberSearchedRollout(threadId, rootsKey, found);
+      return found;
+    }
   }
   return null;
 }

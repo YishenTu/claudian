@@ -43,7 +43,7 @@ export class GrokConversationHistoryService implements ProviderConversationHisto
         return conversation;
       }
       const forkSource = state.forkSource!;
-      const sourceSessionDirectory = resolveGrokSessionDirectory(
+      const sourceSessionDirectory = await resolveGrokSessionDirectory(
         state.forkSourceSessionDirectory,
         forkSource.sessionId,
         vaultPath,
@@ -80,7 +80,7 @@ export class GrokConversationHistoryService implements ProviderConversationHisto
     if (!sessionId || !pathContext) {
       return conversation;
     }
-    const sessionDirectory = resolveGrokSessionDirectory(
+    const sessionDirectory = await resolveGrokSessionDirectory(
       state.sessionDirectory,
       sessionId,
       vaultPath,
@@ -129,7 +129,7 @@ export class GrokConversationHistoryService implements ProviderConversationHisto
     // Only the live session is observed; retired locators and pending forks have frozen history.
     if (!conversation.sessionId || !pathContext) return null;
     try {
-      const sessionDirectory = resolveGrokSessionDirectory(
+      const sessionDirectory = await resolveGrokSessionDirectory(
         parseGrokProviderState(conversation.providerState).sessionDirectory,
         conversation.sessionId,
         vaultPath,

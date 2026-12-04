@@ -59,8 +59,9 @@ it.each<{ change: string; patch: ConversationMutablePatch; published: boolean }>
   { change: 'nothing', patch: {}, published: false },
   { change: 'last activity', patch: { lastActivityAt: testDate().getTime() }, published: true },
   { change: 'title', patch: { title: 'Launch checklist' }, published: true },
-  { change: 'message count', patch: { messages: [userMessage, reply, { ...reply, id: 'assistant-2' }] }, published: true },
-  { change: 'preview', patch: { messages: [{ ...userMessage, content: 'Plan the release' }, reply] }, published: true },
+  // Session lists show no message count or preview, so a new or edited message is not a list change.
+  { change: 'a new message', patch: { messages: [userMessage, reply, { ...reply, id: 'assistant-2' }] }, published: false },
+  { change: 'the first prompt', patch: { messages: [{ ...userMessage, content: 'Plan the release' }, reply] }, published: false },
   { change: 'title generation', patch: { titleGenerationStatus: 'pending' }, published: true },
   { change: 'session reference', patch: { sessionId: null }, published: true },
 ])('publishes a list change for an update of $change only when the list projection changes', async ({ patch, published }) => {

@@ -14,6 +14,7 @@ import type {
   ClaudianSettings,
   Conversation,
   ConversationMeta,
+  ConversationMetadataSnapshot,
   ConversationMutablePatch,
   ConversationOrigin,
   ConversationSummary,
@@ -184,16 +185,12 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     return conversation;
   }
 
-  getCachedConversation(id: string): Conversation | null {
-    return this.domains.conversations.getCachedConversation(id);
-  }
-
   getConversationSummary(id: string): ConversationSummary | null {
     return this.domains.conversations.getConversationSummary(id);
   }
 
-  getConversationSync(id: string): Conversation | null {
-    return this.domains.conversations.getConversationSync(id);
+  getConversationMetadata(id: string): ConversationMetadataSnapshot | null {
+    return this.domains.conversations.getConversationMetadata(id);
   }
 
   getConversationList(): ConversationMeta[] {

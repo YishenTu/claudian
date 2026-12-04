@@ -327,3 +327,117 @@ it('revises native history only for appends to the live session transcript', asy
     await fs.rm(configDir, { recursive: true, force: true });
   }
 });
+
+it('reuses a relocated transcript path for revision checks until the transcript moves again', async () => {
+  const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'claudian-relocated-revision-'));
+  const vaultPath = path.join(configDir, 'vault');
+  const pathContext = { environment: { CLAUDE_CONFIG_DIR: configDir }, vaultPath };
+  const projectsPath = historyStore.getSDKProjectsPath(pathContext);
+  const line = (uuid: string) => JSON.stringify({ type: 'user', uuid, timestamp: testTime(), message: { content: uuid } });
+  const oldPath = path.join(projectsPath, 'old-project', 'session-1.jsonl');
+  const movedPath = path.join(projectsPath, 'other-project', 'session-1.jsonl');
+  await fs.mkdir(path.dirname(oldPath), { recursive: true });
+  await fs.mkdir(path.dirname(movedPath), { recursive: true });
+  await fs.writeFile(oldPath, line('u1'));
+  const readdirSpy = vi.spyOn(actualModule1, 'readdir');
+  const rootScans = () => readdirSpy.mock.calls.filter(([directory]) => directory === projectsPath).length;
+  const service = new ClaudeConversationHistoryService();
+  const read = () => service.readNativeHistoryRevision(createConversation(), vaultPath, pathContext);
+
+  try {
+    const initial = await read();
+    expect(initial).not.toBeNull();
+    expect(rootScans()).toBe(1);
+    await fs.appendFile(oldPath, '\n' + line('u2'));
+    const appended = await read();
+    expect(appended).not.toBeNull();
+    expect(appended).not.toBe(initial);
+    expect(rootScans()).toBe(1);
+
+    await fs.rename(oldPath, movedPath);
+    await expect(read()).resolves.toBe(appended);
+    expect(rootScans()).toBe(2);
+    await fs.rm(movedPath);
+    await expect(read()).resolves.toBeNull();
+    expect(rootScans()).toBe(3);
+  } finally {
+    readdirSpy.mockRestore();
+    await fs.rm(configDir, { recursive: true, force: true });
+  }
+});
+
+it('replays a summary-only async completion from one read of its sidecar', async () => {
+  const vaultPath = path.resolve('/vault');
+  const project = `projects/${historyStore.encodeVaultPathForSDK(vaultPath)}`;
+  const sessionPath = writeSession([
+    { type: 'user', uuid: 'u1', timestamp: testTime(), message: { content: 'Review code' } },
+    { type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: testTime({ seconds: 1 }), message: { content: [
+      { type: 'tool_use', id: 'task-1', name: 'Agent', input: { description: 'Review', prompt: 'Check', run_in_background: true } },
+    ] } },
+    { type: 'user', uuid: 'r1', parentUuid: 'a1', timestamp: testTime({ seconds: 2 }),
+      toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'reviewer' },
+      message: { content: [{ type: 'tool_result', tool_use_id: 'task-1', content: 'Async agent launched' }] } },
+    // The completion notice carries only a summary; the report lives in the sidecar.
+    { type: 'queue-operation', operation: 'enqueue', timestamp: testTime({ seconds: 5 }), content:
+      '<task-notification><task-id>reviewer</task-id><status>completed</status><summary>Agent finished</summary></task-notification>' },
+  ], `${project}/session-1.jsonl`);
+  const sidecarPath = writeSession([
+    { type: 'assistant', timestamp: testTime({ seconds: 3 }), message: { role: 'assistant', content: [
+      { type: 'tool_use', id: 'grep-1', name: 'Grep', input: { pattern: 'TODO' } },
+    ] } },
+    { type: 'user', timestamp: testTime({ seconds: 4 }), message: { role: 'user', content: [
+      { type: 'tool_result', tool_use_id: 'grep-1', content: '3 matches' },
+    ] } },
+    { type: 'assistant', timestamp: testTime({ seconds: 4 }), message: { role: 'assistant', content: [
+      { type: 'text', text: 'Full report' },
+    ] } },
+  ], `${project}/session-1/subagents/agent-reviewer.jsonl`);
+  const pathContext = { environment: { CLAUDE_CONFIG_DIR: path.dirname(path.dirname(path.dirname(sessionPath))) } };
+  const readSpy = vi.spyOn(actualModule0, 'createReadStream');
+  try {
+    const history = await new ClaudeConversationHistoryService()
+      .hydrateConversationHistory(createConversation(), vaultPath, pathContext);
+
+    const task = history.messages?.flatMap(message => message.toolCalls ?? []).find(toolCall => toolCall.id === 'task-1');
+    expect(task).toMatchObject({ result: 'Full report', subagent: { status: 'completed', result: 'Full report' } });
+    expect(task?.subagent?.toolCalls).toEqual([expect.objectContaining({ id: 'grep-1', result: '3 matches' })]);
+    expect(readSpy.mock.calls.filter(([file]) => file === sidecarPath)).toHaveLength(1);
+  } finally {
+    readSpy.mockRestore();
+  }
+});
+
+it.each([
+  ['reads only the newest segment once it has the model', ['session-previous'], 'session-current',
+    { 'session-previous': 'claude-sonnet-4-5', 'session-current': 'claude-opus-4-6' }, 'claude-code/claude-opus-4-6',
+    ['session-current']],
+  ['takes a later segment\'s model after reading the earlier checkpoint segment', ['session-current', 'session-later'],
+    'session-current', { 'session-current': 'claude-sonnet-4-5', 'session-later': 'claude-opus-4-6' },
+    'claude-code/claude-opus-4-6', ['session-later', 'session-current']],
+  ['does not recover a later segment\'s model when the earlier checkpoint segment has none',
+    ['session-current', 'session-later'], 'session-current', { 'session-current': null, 'session-later': 'claude-opus-4-6' },
+    null, ['session-later', 'session-current']],
+] as const)('%s', async (_name, previousIds, currentId, models, expected, readOrder) => {
+  const vaultPath = path.resolve('/vault');
+  const project = `projects/${historyStore.encodeVaultPathForSDK(vaultPath)}`;
+  const paths = new Map(Object.entries(models).map(([sessionId, model], index) => [sessionId, writeSession([
+    { type: 'user', uuid: `${sessionId}-user`, timestamp: testTime({ seconds: index * 2 }), message: { content: 'Question' } },
+    ...model ? [{ type: 'assistant', uuid: `${sessionId}-answer`, parentUuid: `${sessionId}-user`,
+      timestamp: testTime({ seconds: index * 2 + 1 }), message: { model, content: 'Answer' } }] : [],
+  ], `${project}/${sessionId}.jsonl`)]));
+  const pathContext = { environment: { CLAUDE_CONFIG_DIR: path.dirname(path.dirname(path.dirname(paths.get(currentId)!))) } };
+  // A current session also listed among the previous ones keeps its earlier position.
+  const conversation = createConversation({
+    sessionId: currentId,
+    providerState: { previousProviderSessionIds: [...previousIds], providerSessionId: currentId },
+  });
+  const sessionIdByPath = new Map([...paths].map(([sessionId, sessionPath]) => [sessionPath, sessionId]));
+  const readSpy = vi.spyOn(actualModule0, 'createReadStream');
+  try {
+    await expect(new ClaudeConversationHistoryService().recoverConversationModelSelection(conversation, vaultPath, pathContext))
+      .resolves.toBe(expected);
+    expect(readSpy.mock.calls.flatMap(([file]) => sessionIdByPath.get(String(file)) ?? [])).toEqual(readOrder);
+  } finally {
+    readSpy.mockRestore();
+  }
+});

@@ -23,7 +23,7 @@ it.each((['codex', 'opencode'] as const).flatMap(provider => [
   const startRuntime = vi.fn(async () => { started.resolve(); });
   const { primary, other } = providerFixture(provider, startRuntime);
   const plugin = await createPlugin({
-    getCachedConversation: id => conversationRecord(id, { providerId: id === `${provider}-history` ? provider : 'claude' }),
+    getConversationMetadata: id => conversationRecord(id, { providerId: id === `${provider}-history` ? provider : 'claude' }),
   });
   ProviderRegistry.setEnabled(provider, plugin.settings, true);
   const { manager } = await createManager(plugin);

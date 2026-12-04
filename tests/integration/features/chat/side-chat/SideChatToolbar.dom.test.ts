@@ -46,7 +46,7 @@ it('refreshes destination settings when the side panel collapses, expands, and i
     },
     getActiveEnvironmentVariables: () => '',
     getConversationSummary: () => ({ ...conversation, messageCount: conversation.messages.length, preview: '' }),
-    getConversationSync: () => conversation,
+    getConversationMetadata: () => conversation,
     getConversationList: () => [{ ...conversation, messageCount: conversation.messages.length, preview: '' }],
   });
   const tab = await createTabRuntime({

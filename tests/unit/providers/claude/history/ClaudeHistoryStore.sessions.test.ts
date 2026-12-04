@@ -1,11 +1,11 @@
 import { runInNewContext } from 'node:vm';
 
-import { createReadStream, Dirent, existsSync, type PathLike } from 'fs';
+import { createReadStream, Dirent, type PathLike } from 'fs';
 import * as fsPromises from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 import type * as streamType from 'stream';
-import type { Mocked, MockedFunction } from 'vitest';
+import type { Mocked } from 'vitest';
 
 import { extractToolResultContent } from '@/core/tools/toolResultContent';
 import {
@@ -50,7 +50,6 @@ const fixturePath = (value: string): string => process.platform === 'win32'
 const vaultPath = fixturePath('/Users/test/vault');
 const encodedDrive = process.platform === 'win32' ? 'C-' : '';
 
-const mockExistsSync = existsSync as MockedFunction<typeof existsSync>;
 const mockCreateReadStream = vi.mocked(createReadStream);
 const mockFsPromises = fsPromises as Mocked<typeof fsPromises>;
 const mockReaddir = vi.mocked<(path: PathLike, options: { withFileTypes: true }) => Promise<Dirent[]>>(fsPromises.readdir);
@@ -351,6 +350,56 @@ describe('sdkSession', () => {
       )).resolves.toMatchObject({ availability: 'relocated' });
     });
 
+    it('lists project directories concurrently and resolves a duplicated transcript to the first in walk order', async () => {
+      mockFsPromises.access.mockRejectedValue(
+        Object.assign(new Error('Missing'), { code: 'ENOENT' }),
+      );
+      const projectsPath = fixturePath('/Users/test/.claude/projects');
+      const firstProject = path.join(projectsPath, 'first-project');
+      let releaseFirst!: () => void;
+      const secondRequested = new Promise<void>(resolve => { releaseFirst = resolve; });
+      mockReaddir.mockImplementation(async directory => {
+        if (directory === projectsPath) {
+          return [directoryEntry('first-project', 'directory'), directoryEntry('second-project', 'directory')];
+        }
+        // The first project answers only after the second was requested, and so after it answered.
+        if (directory === firstProject) await secondRequested;
+        else releaseFirst();
+        return [directoryEntry('session-copied.jsonl', 'file')];
+      });
+
+      try {
+        await expect(locateSDKSession(vaultPath, 'session-copied')).resolves.toEqual({
+          availability: 'relocated', sessionPath: path.join(firstProject, 'session-copied.jsonl'),
+        });
+      } finally {
+        mockReaddir.mockReset();
+      }
+    });
+
+    it('returns once the transcript is found without waiting on listings it no longer needs', async () => {
+      mockFsPromises.access.mockRejectedValue(
+        Object.assign(new Error('Missing'), { code: 'ENOENT' }),
+      );
+      const projectsPath = fixturePath('/Users/test/.claude/projects');
+      const firstProject = path.join(projectsPath, 'first-project');
+      mockReaddir.mockImplementation(async directory => {
+        if (directory === projectsPath) {
+          return [directoryEntry('first-project', 'directory'), directoryEntry('stalled-project', 'directory')];
+        }
+        // The other project's listing never answers.
+        return directory === firstProject ? [directoryEntry('session-found.jsonl', 'file')] : new Promise<never>(() => {});
+      });
+
+      try {
+        await expect(locateSDKSession(vaultPath, 'session-found')).resolves.toEqual({
+          availability: 'relocated', sessionPath: path.join(firstProject, 'session-found.jsonl'),
+        });
+      } finally {
+        mockReaddir.mockReset();
+      }
+    });
+
     it('reports unknown when the local Claude projects root is absent', async () => {
       mockFsPromises.access.mockRejectedValue(
         Object.assign(new Error('Missing'), { code: 'ENOENT' }),
@@ -399,7 +448,7 @@ describe('sdkSession', () => {
 
   describe('readSDKSession', () => {
     it('returns empty result when file does not exist', async () => {
-      mockExistsSync.mockReturnValue(false);
+      mockFsPromises.access.mockRejectedValue(Object.assign(new Error('Missing'), { code: 'ENOENT' }));
 
       const result = await readSDKSession(vaultPath, 'nonexistent');
 
@@ -417,7 +466,7 @@ describe('sdkSession', () => {
 
 
     it('returns error on read failure', async () => {
-      mockExistsSync.mockReturnValue(true);
+      mockFsPromises.access.mockResolvedValue(undefined);
       mockFsPromises.readFile.mockRejectedValue(new Error('Read error'));
 
       const result = await readSDKSession(vaultPath, 'session-err');
@@ -430,7 +479,6 @@ describe('sdkSession', () => {
   describe('loadSubagentToolCalls', () => {
 
     it('filters out entries that only have tool_result but no tool_use', async () => {
-      mockExistsSync.mockReturnValue(true);
       mockFsPromises.readFile.mockResolvedValue(
         '{"type":"user","timestamp":"2024-01-15T10:00:01Z","message":{"content":[{"type":"tool_result","tool_use_id":"missing","content":"done"}]}}'
       );
@@ -458,7 +506,6 @@ describe('sdkSession', () => {
 
   describe('loadSubagentFinalResult', () => {
     it('returns the latest assistant text from sidecar JSONL', async () => {
-      mockExistsSync.mockReturnValue(true);
       mockFsPromises.readFile.mockResolvedValue([
         '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"First"}]}}',
         JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [
@@ -482,7 +529,6 @@ describe('sdkSession', () => {
     });
 
     it('falls back to top-level result when assistant text is absent', async () => {
-      mockExistsSync.mockReturnValue(true);
       mockFsPromises.readFile.mockResolvedValue([
         '{"type":"progress","result":"Intermediate result"}',
         '{"type":"result","result":"Final result text"}',
@@ -497,8 +543,14 @@ describe('sdkSession', () => {
       expect(result).toBe('Final result text');
     });
 
+    it('reads a final result from a one-line sidecar that starts with a byte-order mark', async () => {
+      mockFsPromises.readFile.mockResolvedValue('\uFEFF{"type":"result","result":"final report"}');
+
+      await expect(loadSubagentFinalResult(vaultPath, 'session-abc', 'a123')).resolves.toBe('final report');
+    });
+
     it('returns null when sidecar file is missing or agent id is invalid', async () => {
-      mockExistsSync.mockReturnValue(false);
+      mockFsPromises.readFile.mockRejectedValue(Object.assign(new Error('Missing'), { code: 'ENOENT' }));
 
       const missing = await loadSubagentFinalResult(
         vaultPath,
@@ -506,6 +558,7 @@ describe('sdkSession', () => {
         'a123'
       );
       expect(missing).toBeNull();
+      mockCreateReadStream.mockClear();
 
       const invalid = await loadSubagentFinalResult(
         vaultPath,
@@ -934,7 +987,7 @@ describe('sdkSession', () => {
 
 
     it('returns empty result when session does not exist', async () => {
-      mockExistsSync.mockReturnValue(false);
+      mockFsPromises.access.mockRejectedValue(Object.assign(new Error('Missing'), { code: 'ENOENT' }));
 
       const result = await loadSDKSessionMessages(vaultPath, 'nonexistent');
 
@@ -952,7 +1005,7 @@ describe('sdkSession', () => {
 
 
     it('returns error pass-through from readSDKSession', async () => {
-      mockExistsSync.mockReturnValue(true);
+      mockFsPromises.access.mockResolvedValue(undefined);
       mockFsPromises.readFile.mockRejectedValue(new Error('Disk failure'));
 
       const result = await loadSDKSessionMessages(vaultPath, 'session-disk-err');

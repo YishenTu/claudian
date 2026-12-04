@@ -61,6 +61,40 @@ it('creates a self-contained Pi fork session file at the assistant checkpoint', 
   ]);
 });
 
+it('copies a branch spanning many write chunks byte for byte', async () => {
+  const dir = await createTempDirectory('pi-fork-large-');
+  const sourceFile = path.join(dir, 'source.jsonl');
+  // Multibyte text sized so records straddle chunk boundaries, plus one record larger than a whole chunk.
+  const text = (index: number, length: number) => `${index}: “quoted” \\ ünïcödé 🙂 `.repeat(length / 25);
+  const records = [
+    ...Array.from({ length: 60 }, (_, index) => ({ length: 70_000 + index * 997, index })),
+    { length: 2_500_000, index: 60 },
+    ...Array.from({ length: 20 }, (_, index) => ({ length: 50, index: 61 + index })),
+  ].map(({ length, index }) => ({
+    id: `e${index}`,
+    ...(index > 0 ? { parentId: `e${index - 1}` } : { parentId: null }),
+    type: 'message',
+    message: { role: index % 2 === 0 ? 'user' : 'assistant', content: text(index, length) },
+  }));
+  const sourceLines = [
+    JSON.stringify({ type: 'session', version: 3, id: 'source-session', timestamp: testTime({ days: -238 }), cwd: '/source-cwd' }),
+    ...records.map(record => JSON.stringify(record)),
+    JSON.stringify({ id: 'after', parentId: 'e80', type: 'message', message: { role: 'user', content: 'Do not copy' } }),
+  ];
+  await fs.writeFile(sourceFile, sourceLines.join('\n'));
+
+  const forked = await createPiForkSessionFile(sourceFile, 'e80', {
+    now: testDate({ days: -205 }),
+    sessionId: 'fork-session',
+    targetCwd: '/target-cwd',
+  });
+
+  // The header keys in the order fork files are written.
+  const header = { type: 'session', version: 3, id: 'fork-session', timestamp: testTime({ days: -205 }), cwd: '/target-cwd', parentSession: sourceFile };
+  const expected = Buffer.from(`${[JSON.stringify(header), ...sourceLines.slice(1, -1)].join('\n')}\n`);
+  expect((await fs.readFile(forked.sessionFile)).equals(expected)).toBe(true);
+});
+
 // Pending forks saved before this checkpoint rule still name the assistant entry that made the calls.
 it.each(['current', 'legacy assistant'])('forks a reply that ended on tool results from its last result (%s checkpoint)', async checkpoint => {
   const dir = await createTempDirectory('pi-fork-tool-end-');

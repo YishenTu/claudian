@@ -38,8 +38,6 @@ function conversation(id: string, overrides: Partial<ConversationMeta> = {}): Co
     title: id,
     createdAt: at,
     lastActivityAt: at,
-    messageCount: 1,
-    preview: '',
     ...overrides,
   };
 }

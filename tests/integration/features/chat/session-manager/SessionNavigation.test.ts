@@ -21,8 +21,7 @@ async function createNavigation() {
     executionPersistence: createExecutionHarness().repository,
     getConversationById: async id => records.find(record => record.id === id) ?? null,
     getConversationSummary: id => records.find(record => record.id === id) ?? null,
-    getCachedConversation: id => records.find(record => record.id === id) ?? null,
-    getConversationSync: id => records.find(record => record.id === id) ?? null,
+    getConversationMetadata: id => records.find(record => record.id === id) ?? null,
     updateConversation: vi.fn().mockResolvedValue(undefined),
     getAllViews: () => views,
     findConversationAcrossViews: id => {
@@ -56,7 +55,7 @@ it.each(['same-view', 'other-view'] as const)('disables archive for a running se
   try {
     const status = fixture.navigation.getConversationStatus('shared');
     const actions = resolveRowActions('menu', {
-      conversation: { ...conversationRecord('shared'), messageCount: 0, preview: '' }, status, attention: null,
+      conversation: conversationRecord('shared'), status, attention: null,
     }, { sessionActionMode: 'active', onSelectConversation: vi.fn(), onRerender: vi.fn() });
     expect(status.openState).toBe(location === 'same-view' ? 'current' : 'open');
     expect(status.location).toBe(location === 'same-view' ? 'current-view' : 'other-view');

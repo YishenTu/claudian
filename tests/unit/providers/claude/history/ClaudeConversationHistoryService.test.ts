@@ -4,10 +4,11 @@ import * as path from 'node:path';
 
 import { testDate, testTime } from '@test/helpers/testClock';
 
-import type { Conversation, ToolCallInfo } from '@/core/types';
+import type { Conversation } from '@/core/types';
 import { ClaudeConversationHistoryService } from '@/providers/claude/history/ClaudeConversationHistoryService';
 import type { SDKSessionLocation } from '@/providers/claude/history/ClaudeHistoryPathResolver';
 import * as historyStore from '@/providers/claude/history/ClaudeHistoryStore';
+import type { SubagentSidecarContent } from '@/providers/claude/history/sdkSubagentSidecar';
 
 function createConversation(overrides: Partial<Conversation> = {}): Conversation {
   return {
@@ -364,8 +365,9 @@ describe('ClaudeConversationHistoryService', () => {
       loadSpy.mockRestore();
     });
 
-    it('loads cached async subagent sidecars concurrently and searches segments in order', async () => {
+    it('loads cached async subagent sidecars concurrently and reads each segment once for what is missing', async () => {
       const service = new ClaudeConversationHistoryService();
+      // Completed without a stored result, so hydration also looks for each final report.
       const subagent = (agentId: string) => ({
         id: `task-${agentId}`, description: agentId, mode: 'async' as const, status: 'completed' as const,
         asyncStatus: 'completed' as const, agentId, isExpanded: false, toolCalls: [],
@@ -388,31 +390,46 @@ describe('ClaudeConversationHistoryService', () => {
         ));
       const loadSpy = vi.spyOn(historyStore, 'loadSDKSessionMessages')
         .mockResolvedValue({ messages: [], skippedLines: 0 });
-      const pending = new Map<string, (toolCalls: ToolCallInfo[]) => void>();
-      const sidecarSpy = vi.spyOn(historyStore, 'loadSubagentToolCalls')
+      const pending = new Map<string, (content: SubagentSidecarContent) => void>();
+      const sidecarSpy = vi.spyOn(historyStore, 'loadSubagentSidecar')
         .mockImplementation((_vaultPath, sessionId, agentId) => new Promise(resolve => {
           pending.set(`${sessionId}:${agentId}`, resolve);
           if (pending.has('session-previous:agent-a') && pending.has('session-previous:agent-b')) notifyPreviousStarted();
-          if (sessionId === 'session-current') notifyCurrentStarted();
+          if (pending.has('session-current:agent-a') && pending.has('session-current:agent-b')) notifyCurrentStarted();
         }));
+      const reads = () => sidecarSpy.mock.calls.map(([, sessionId, agentId,,, read]) => [`${sessionId}:${agentId}`, read]);
 
       try {
         const hydration = service.hydrateConversationHistory(conversation, '/vault');
         await previousStarted;
-        expect([...pending.keys()]).toEqual(['session-previous:agent-a', 'session-previous:agent-b']);
+        expect(reads()).toEqual([
+          ['session-previous:agent-a', { toolCalls: true, finalResult: true }],
+          ['session-previous:agent-b', { toolCalls: true, finalResult: true }],
+        ]);
 
-        pending.get('session-previous:agent-a')!([{ id: 'a-tool', name: 'Read', input: {}, status: 'completed' }]);
-        pending.get('session-previous:agent-b')!([]);
+        pending.get('session-previous:agent-a')!({
+          toolCalls: [{ id: 'a-tool', name: 'Read', input: {}, status: 'completed' }], finalResult: null,
+        });
+        pending.get('session-previous:agent-b')!({ toolCalls: [], finalResult: null });
         await currentStarted;
-        expect([...pending.keys()]).toContain('session-current:agent-b');
-        pending.get('session-current:agent-b')!([{ id: 'b-tool', name: 'Grep', input: {}, status: 'completed' }]);
+        // The current segment is read only for what the previous one lacked.
+        expect(reads().slice(2)).toEqual(expect.arrayContaining([
+          ['session-current:agent-a', { toolCalls: false, finalResult: true }],
+          ['session-current:agent-b', { toolCalls: true, finalResult: true }],
+        ]));
+        pending.get('session-current:agent-a')!({ toolCalls: [], finalResult: 'Report A' });
+        pending.get('session-current:agent-b')!({
+          toolCalls: [{ id: 'b-tool', name: 'Grep', input: {}, status: 'completed' }], finalResult: 'Report B',
+        });
 
         const history = await hydration;
-        const toolCallIds = (id: string) => history.messages?.flatMap(message => message.toolCalls ?? [])
-          .find(toolCall => toolCall.id === id)?.subagent?.toolCalls.map(toolCall => toolCall.id);
-        expect(toolCallIds('task-agent-a')).toEqual(['a-tool']);
-        expect(toolCallIds('task-agent-b')).toEqual(['b-tool']);
-        expect(sidecarSpy).toHaveBeenCalledTimes(3);
+        const subagentOf = (id: string) => history.messages?.flatMap(message => message.toolCalls ?? [])
+          .find(toolCall => toolCall.id === id)?.subagent;
+        expect(subagentOf('task-agent-a')?.toolCalls.map(toolCall => toolCall.id)).toEqual(['a-tool']);
+        expect(subagentOf('task-agent-a')?.result).toBe('Report A');
+        expect(subagentOf('task-agent-b')?.toolCalls.map(toolCall => toolCall.id)).toEqual(['b-tool']);
+        expect(subagentOf('task-agent-b')?.result).toBe('Report B');
+        expect(sidecarSpy).toHaveBeenCalledTimes(4);
       } finally {
         locationSpy.mockRestore();
         loadSpy.mockRestore();
@@ -504,7 +521,7 @@ describe('ClaudeConversationHistoryService', () => {
         }] }],
         skippedLines: 0,
       });
-      const sidecarSpy = vi.spyOn(historyStore, 'loadSubagentToolCalls').mockResolvedValue([]);
+      const sidecarSpy = vi.spyOn(historyStore, 'loadSubagentSidecar').mockResolvedValue({ toolCalls: [], finalResult: null });
       try {
         Object.assign(conversation, await service.hydrateConversationHistory(conversation, '/vault'));
         expect(conversation.messages[0].toolCalls?.[0].subagent).toMatchObject({ status: 'cancelled', asyncStatus: 'cancelled', result: 'Background task stopped.' });
@@ -512,6 +529,50 @@ describe('ClaudeConversationHistoryService', () => {
         locationSpy.mockRestore();
         loadSpy.mockRestore();
         sidecarSpy.mockRestore();
+      }
+    });
+
+    it('attaches stored subagents in stored order, and those no message references to the last response', async () => {
+      const service = new ClaudeConversationHistoryService();
+      const stored = (id: string) => ({
+        id, description: id, mode: 'async' as const, status: 'completed' as const, asyncStatus: 'completed' as const,
+        agentId: `agent-${id}`, isExpanded: false, result: `${id} report`,
+        toolCalls: [{ id: `${id}-read`, name: 'Read', input: {}, status: 'completed' as const }],
+      });
+      const conversation = createConversation({ providerState: { providerSessionId: 'session-1', subagentData: {
+        'task-b': stored('task-b'), 'task-a': stored('task-a'), 'task-c': stored('task-c'), 'task-d': stored('task-d'),
+      } } });
+      const launch = (id: string) => ({ id, name: 'Agent', input: { description: id }, status: 'completed' as const });
+      const locationSpy = vi.spyOn(historyStore, 'locateSDKSessions')
+        .mockResolvedValue(new Map([['session-1', { availability: 'available', sessionPath: '/vault/session-1.jsonl' }]]));
+      // Native history lost the subagent blocks; one message launched two stored subagents.
+      const loadSpy = vi.spyOn(historyStore, 'loadSDKSessionMessages').mockResolvedValue({
+        messages: [
+          { id: 'launch', role: 'assistant', content: '', timestamp: 1, toolCalls: [launch('task-a'), launch('task-b')] },
+          { id: 'prompt', role: 'user', content: 'Next', timestamp: 2 },
+          { id: 'last', role: 'assistant', content: 'Done', timestamp: 3, contentBlocks: [{ type: 'text', content: 'Done' }] },
+          { id: 'trailing', role: 'user', content: 'Thanks', timestamp: 4 },
+        ],
+        skippedLines: 0,
+      });
+      try {
+        const { messages = [] } = await service.hydrateConversationHistory(conversation, '/vault');
+        const blocks = (id: string) => messages.find(message => message.id === id)?.contentBlocks;
+        expect(blocks('launch')).toEqual([
+          { type: 'subagent', subagentId: 'task-b', mode: 'async' },
+          { type: 'subagent', subagentId: 'task-a', mode: 'async' },
+        ]);
+        expect(blocks('last')).toEqual([
+          { type: 'text', content: 'Done' },
+          { type: 'subagent', subagentId: 'task-c', mode: 'async' },
+          { type: 'subagent', subagentId: 'task-d', mode: 'async' },
+        ]);
+        expect(messages.find(message => message.id === 'last')?.toolCalls?.map(toolCall => toolCall.subagent?.result))
+          .toEqual(['task-c report', 'task-d report']);
+        expect(messages.map(message => message.id)).toEqual(['launch', 'prompt', 'last', 'trailing']);
+      } finally {
+        locationSpy.mockRestore();
+        loadSpy.mockRestore();
       }
     });
 

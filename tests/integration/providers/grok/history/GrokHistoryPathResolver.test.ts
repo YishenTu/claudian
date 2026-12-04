@@ -20,7 +20,7 @@ describe('GrokHistoryPathResolver', () => {
     fs.rmSync(tempRoot, { force: true, recursive: true });
   });
 
-  it('resolves default and custom homes using the percent-encoded cwd', () => {
+  it('resolves default and custom homes using the percent-encoded cwd', async () => {
     const vaultPath = path.join(tempRoot, 'vault');
     const sessionId = 'session-default';
     const defaultDirectory = path.join(
@@ -32,7 +32,7 @@ describe('GrokHistoryPathResolver', () => {
     );
     fs.mkdirSync(defaultDirectory, { recursive: true });
 
-    expect(resolveGrokSessionDirectory(undefined, sessionId, vaultPath, {
+    expect(await resolveGrokSessionDirectory(undefined, sessionId, vaultPath, {
       environment: { HOME: tempRoot },
     })).toBe(defaultDirectory);
 
@@ -44,7 +44,7 @@ describe('GrokHistoryPathResolver', () => {
       'session-custom',
     );
     fs.mkdirSync(customDirectory, { recursive: true });
-    expect(resolveGrokSessionDirectory(undefined, 'session-custom', vaultPath, {
+    expect(await resolveGrokSessionDirectory(undefined, 'session-custom', vaultPath, {
       environment: { GROK_HOME: customHome, HOME: tempRoot },
     })).toBe(customDirectory);
   });
@@ -58,17 +58,17 @@ describe('GrokHistoryPathResolver', () => {
     expect(decodeGrokSessionCwd('%E0%A4%A')).toBeNull();
   });
 
-  it('resolves a hash-based Grok session cwd from its metadata file', () => {
+  it('resolves a hash-based Grok session cwd from its metadata file', async () => {
     const sourceCwd = path.join(tempRoot, 'a'.repeat(260), 'vault');
     const cwdDirectory = path.join(tempRoot, '.grok', 'sessions', 'vault-0123456789abcdef');
     const sessionDirectory = path.join(cwdDirectory, 'session-hashed-cwd');
     fs.mkdirSync(sessionDirectory, { recursive: true });
     fs.writeFileSync(path.join(cwdDirectory, '.cwd'), sourceCwd);
 
-    expect(resolveGrokSessionCwd(sessionDirectory)).toBe(path.resolve(sourceCwd));
+    expect(await resolveGrokSessionCwd(sessionDirectory)).toBe(path.resolve(sourceCwd));
   });
 
-  it('never crosses from a configured home into the default home', () => {
+  it('never crosses from a configured home into the default home', async () => {
     const vaultPath = path.join(tempRoot, 'vault');
     const sessionId = 'session-collision';
     const customHome = path.join(tempRoot, 'custom-grok');
@@ -89,7 +89,7 @@ describe('GrokHistoryPathResolver', () => {
     fs.mkdirSync(defaultDirectory, { recursive: true });
     const context = { environment: { GROK_HOME: customHome, HOME: tempRoot } };
 
-    expect(resolveGrokSessionDirectory(
+    expect(await resolveGrokSessionDirectory(
       defaultDirectory,
       sessionId,
       vaultPath,
@@ -97,7 +97,7 @@ describe('GrokHistoryPathResolver', () => {
     )).toBe(customDirectory);
 
     fs.rmSync(customDirectory, { recursive: true });
-    expect(resolveGrokSessionDirectory(
+    expect(await resolveGrokSessionDirectory(
       defaultDirectory,
       sessionId,
       vaultPath,
@@ -105,7 +105,7 @@ describe('GrokHistoryPathResolver', () => {
     )).toBeNull();
   });
 
-  it('uses the default home only when GROK_HOME is absent or blank', () => {
+  it('uses the default home only when GROK_HOME is absent or blank', async () => {
     const vaultPath = path.join(tempRoot, 'vault');
     const sessionId = 'session-default-fallback';
     const defaultDirectory = path.join(
@@ -117,18 +117,18 @@ describe('GrokHistoryPathResolver', () => {
     );
     fs.mkdirSync(defaultDirectory, { recursive: true });
 
-    expect(resolveGrokSessionDirectory(undefined, sessionId, vaultPath, {
+    expect(await resolveGrokSessionDirectory(undefined, sessionId, vaultPath, {
       environment: { HOME: tempRoot },
     })).toBe(defaultDirectory);
-    expect(resolveGrokSessionDirectory(undefined, sessionId, vaultPath, {
+    expect(await resolveGrokSessionDirectory(undefined, sessionId, vaultPath, {
       environment: { GROK_HOME: '   ', HOME: tempRoot },
     })).toBe(defaultDirectory);
-    expect(resolveGrokSessionDirectory(undefined, sessionId, vaultPath, {
+    expect(await resolveGrokSessionDirectory(undefined, sessionId, vaultPath, {
       environment: { GROK_HOME: 'relative-grok-home', HOME: tempRoot },
     })).toBeNull();
   });
 
-  it('repairs moved-vault paths through a bounded exact-id fallback', () => {
+  it('repairs moved-vault paths through a bounded exact-id fallback', async () => {
     const sessionId = 'session-moved';
     const movedDirectory = path.join(
       tempRoot,
@@ -139,26 +139,37 @@ describe('GrokHistoryPathResolver', () => {
     );
     fs.mkdirSync(movedDirectory, { recursive: true });
 
-    expect(resolveGrokSessionDirectory(
+    expect(await resolveGrokSessionDirectory(
       path.join(tempRoot, 'outside', sessionId),
       sessionId,
       path.join(tempRoot, 'new-vault'),
       { environment: { HOME: tempRoot } },
     )).toBe(movedDirectory);
+
+    // The scan visits at most 1,024 cwd directories in listing order.
+    const home = path.join(tempRoot, 'crowded-home');
+    const sessionsRoot = path.join(home, '.grok', 'sessions');
+    for (let index = 0; index <= 1_024; index++) fs.mkdirSync(path.join(sessionsRoot, `%2Fvault-${index}`), { recursive: true });
+    const listing = fs.readdirSync(sessionsRoot);
+    fs.mkdirSync(path.join(sessionsRoot, listing[1_023], 'session-last-scanned'));
+    fs.mkdirSync(path.join(sessionsRoot, listing[1_024], 'session-beyond-bound'));
+    const resolve = (id: string) => resolveGrokSessionDirectory(undefined, id, path.join(tempRoot, 'new-vault'), { environment: { HOME: home } });
+    expect(await resolve('session-last-scanned')).toBe(path.join(sessionsRoot, listing[1_023], 'session-last-scanned'));
+    expect(await resolve('session-beyond-bound')).toBeNull();
   });
 
-  it('rejects traversal, outside-root hints, and mismatched ids', () => {
+  it('rejects traversal, outside-root hints, and mismatched ids', async () => {
     const sessionsRoot = path.join(tempRoot, '.grok', 'sessions');
     const valid = path.join(sessionsRoot, '%2Fvault', 'session-valid');
     fs.mkdirSync(valid, { recursive: true });
 
-    expect(resolveGrokSessionDirectory(
+    expect(await resolveGrokSessionDirectory(
       path.join(tempRoot, 'outside', 'session-valid'),
       '../session-valid',
       '/vault',
       { environment: { HOME: tempRoot } },
     )).toBeNull();
-    expect(resolveGrokSessionDirectory(
+    expect(await resolveGrokSessionDirectory(
       path.join(sessionsRoot, '%2Fvault', 'other-session'),
       'session-valid',
       '/missing-vault',
@@ -166,7 +177,7 @@ describe('GrokHistoryPathResolver', () => {
     )).toBe(valid);
   });
 
-  it('accepts a symlinked session directory found under the effective home', () => {
+  it('accepts a symlinked session directory found under the effective home', async () => {
     if (process.platform === 'win32') return;
 
     const vaultPath = path.join(tempRoot, 'vault');
@@ -183,10 +194,10 @@ describe('GrokHistoryPathResolver', () => {
     const sessionDirectory = path.join(cwdDirectory, sessionId);
     fs.symlinkSync(outsideDirectory, sessionDirectory, 'dir');
 
-    expect(resolveGrokSessionDirectory(undefined, sessionId, vaultPath, {
+    expect(await resolveGrokSessionDirectory(undefined, sessionId, vaultPath, {
       environment: { GROK_HOME: customHome, HOME: tempRoot },
     })).toBe(sessionDirectory);
-    expect(resolveGrokSessionDirectory(undefined, sessionId, '/missing-vault', {
+    expect(await resolveGrokSessionDirectory(undefined, sessionId, '/missing-vault', {
       environment: { GROK_HOME: customHome, HOME: tempRoot },
     })).toBe(sessionDirectory);
   });

@@ -177,7 +177,7 @@ export async function createChatWorkspaceFixture(options: { enabled?: boolean; r
       recordConversationActivity: async () => undefined,
     },
     getConversationSummary: find,
-    getConversationSync: find,
+    getConversationMetadata: find,
     getConversationById: async (id: string) => find(id),
     getConversationList: () => conversations.map(conversation => ({ ...conversation, messageCount: conversation.messages.length, preview: '' })),
     updateConversation: async () => undefined,

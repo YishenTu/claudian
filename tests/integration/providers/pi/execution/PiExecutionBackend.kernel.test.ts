@@ -820,7 +820,8 @@ describe('PiExecutionBackend', () => {
       ],
     }));
     const eventsPromise = collect(run.events);
-    await flush();
+    // Resume validation reads the session store before the kernel starts.
+    await waitFor(() => harness.kernels[0]?.requests.some(request => request.type === 'prompt') ?? false);
     harness.kernels[0].emit({ type: 'agent_start' });
     harness.kernels[0].emit({ type: 'agent_end' });
     harness.kernels[0].emit({ type: 'agent_settled' });
@@ -2415,6 +2416,46 @@ describe('PiExecutionBackend', () => {
       invalidation: { reason: 'process-exited' },
       status: 'invalidated',
     });
+  });
+
+  it('does not create a fork when Stop lands while an ID-only fork source is looked up', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pi-fork-source-lookup-'));
+    const sourceFile = path.join(root, 'source.jsonl');
+    await fs.writeFile(sourceFile, '');
+    const stat = fs.stat.bind(fs);
+    const lookup = createDeferred();
+    const lookupStarted = createDeferred();
+    const spy = vi.spyOn(fs, 'stat').mockImplementation((async (...args: Parameters<typeof fs.stat>) => {
+      if (String(args[0]) === sourceFile) {
+        lookupStarted.resolve();
+        await lookup.promise;
+      }
+      return stat(...args);
+    }) as typeof fs.stat);
+    const createForkSessionFile = vi.fn(async () => ({
+      leafEntryId: 'assistant-1', parentSession: sourceFile, sessionFile: path.join(root, 'new-fork.jsonl'), sessionId: 'new-fork',
+    }));
+    const rollbackForkSessionFile = vi.fn(async () => undefined);
+    const harness = await createHarness(createConfig({
+      resumeSeed: { providerState: { forkSource: { resumeAt: 'assistant-1', sessionId: 'source' } } },
+    }), undefined, undefined, { createForkSessionFile, rollbackForkSessionFile });
+    harness.host.settings.providerConfigs.pi!.environmentVariables = `PI_CODING_AGENT_SESSION_DIR=${root}`;
+    try {
+      const run = harness.session.execute(createRequest());
+      const events = collect(run.events);
+      await lookupStarted.promise;
+
+      run.cancel();
+      lookup.resolve();
+      expect((await events).at(-1)).toMatchObject({ type: 'cancelled' });
+      await harness.session.dispose();
+
+      expect(createForkSessionFile).not.toHaveBeenCalled();
+      expect(rollbackForkSessionFile).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      await fs.rm(root, { recursive: true, force: true });
+    }
   });
 
   it.each(['cancel', 'dispose'] as const)(

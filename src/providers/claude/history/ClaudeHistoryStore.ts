@@ -41,9 +41,11 @@ import {
   hasSubagentSidecar,
   isValidAgentId,
   loadSubagentFinalResult,
+  loadSubagentSidecar,
   loadSubagentToolCalls,
   readSubagentToolUseIndex,
   type SubagentRunWindow,
+  type SubagentSidecarContent,
 } from './sdkSubagentSidecar';
 
 export {
@@ -51,6 +53,7 @@ export {
   getSDKProjectsPath,
   hasSubagentSidecar,
   loadSubagentFinalResult,
+  loadSubagentSidecar,
   loadSubagentToolCalls,
   locateSDKSession,
   locateSDKSessions,
@@ -304,15 +307,23 @@ export async function loadSDKSessionMessages(
       }
     }
   }
-  const sidecarLoads: Array<{ subagent: SubagentInfo; promise: Promise<ToolCallInfo[]> }> = [];
-  const loadSidecarToolCalls = (subagent: SubagentInfo, runWindow?: SubagentRunWindow): void => {
+  const sidecarLoads: Array<{
+    subagent: SubagentInfo;
+    /** The tool call a summary-only completion notice resolved, which defers to the sidecar's final report. */
+    reportFor?: ToolCallInfo;
+    promise: Promise<SubagentSidecarContent>;
+  }> = [];
+  const loadSidecar = (subagent: SubagentInfo, runWindow?: SubagentRunWindow, reportFor?: ToolCallInfo): void => {
     if (!subagent.agentId || !isValidAgentId(subagent.agentId)) return;
     sidecarLoads.push({
       subagent,
-      promise: loadSubagentToolCalls(vaultPath, sessionId, subagent.agentId, sessionPath, pathContext, runWindow),
+      reportFor,
+      promise: loadSubagentSidecar(vaultPath, sessionId, subagent.agentId, sessionPath, pathContext, {
+        toolCalls: runWindow ? { runWindow } : true,
+        finalResult: reportFor !== undefined,
+      }),
     });
   };
-  const reportLoads: Array<{ subagent: SubagentInfo; toolCall: ToolCallInfo; promise: Promise<string | null> }> = [];
   const toolTimes = collectToolTimes(filteredEntries);
   for (const message of chatMessages) {
     for (const toolCall of message.toolCalls ?? []) {
@@ -343,7 +354,7 @@ export async function loadSDKSessionMessages(
         // Continuations and reuse append later runs; replay only this invocation's activity.
         const startedAt = toolTimes.uses.get(toolCall.id);
         const endedAt = toolTimes.results.get(toolCall.id);
-        loadSidecarToolCalls(toolCall.subagent, startedAt !== undefined && endedAt !== undefined
+        loadSidecar(toolCall.subagent, startedAt !== undefined && endedAt !== undefined
           ? { startedAt, endedAt } : undefined);
       }
     }
@@ -371,32 +382,24 @@ export async function loadSDKSessionMessages(
             toolCall.result = subagent.result;
           }
           toolCall.status = subagentToolStatus(subagent.status);
-          loadSidecarToolCalls(subagent);
-          if (subagent.agentId && isValidAgentId(subagent.agentId)
-            && asyncSubagentResults.get(subagent.agentId)?.summaryOnly) {
-            reportLoads.push({
-              subagent,
-              toolCall,
-              promise: loadSubagentFinalResult(vaultPath, sessionId, subagent.agentId, sessionPath, pathContext),
-            });
-          }
+          const summaryOnly = !!subagent.agentId && asyncSubagentResults.get(subagent.agentId)?.summaryOnly;
+          loadSidecar(subagent, undefined, summaryOnly ? toolCall : undefined);
         }
       }
     }
   }
 
   // Hydrate subagent tool calls from sidecar files in parallel
-  const sidecarToolCalls = await Promise.all(sidecarLoads.map(load => load.promise));
+  const sidecars = await Promise.all(sidecarLoads.map(load => load.promise));
   sidecarLoads.forEach(({ subagent }, index) => {
-    if (sidecarToolCalls[index].length > 0) subagent.toolCalls = sidecarToolCalls[index];
+    if (sidecars[index].toolCalls.length > 0) subagent.toolCalls = sidecars[index].toolCalls;
   });
   // A summary-only notice defers to the sidecar's final report, as live completion recovery does.
-  const reports = await Promise.all(reportLoads.map(load => load.promise));
-  reportLoads.forEach(({ subagent, toolCall }, index) => {
-    const report = reports[index]?.trim();
-    if (!report) return;
+  sidecarLoads.forEach(({ subagent, reportFor }, index) => {
+    const report = sidecars[index].finalResult?.trim();
+    if (!reportFor || !report) return;
     subagent.result = report;
-    toolCall.result = report;
+    reportFor.result = report;
   });
 
   // Notification timestamps record enqueue time, not consumption. Pin their

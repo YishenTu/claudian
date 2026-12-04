@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 
-import { normalizeImageMediaType } from '@/core/execution/imageAttachment';
+import { estimateBase64ByteLength, normalizeImageMediaType } from '@/core/execution/imageAttachment';
 import type { ExecutionPathMapper } from '@/core/process/execution-target/types';
 import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import { resolveToolDiffData } from '@/core/tools/toolDiff';
@@ -724,7 +724,7 @@ function extractImageAttachment(
     id: `grok-${sanitizeId(sessionId)}-turn-${turnIndex}-image-${imageIndex}`,
     mediaType,
     name: `Grok image ${imageIndex + 1}.${extension}`,
-    size: Buffer.from(data, 'base64').byteLength,
+    size: estimateBase64ByteLength(data),
     source: 'file',
   };
 }

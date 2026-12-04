@@ -4,6 +4,8 @@
  */
 export function createSubagentFinalResultCollector(): {
   addLine: (line: string) => void;
+  /** Accepts a line its caller already parsed; only objects contribute, as with `addLine`. */
+  addRecord: (raw: unknown) => void;
   result: () => string | null;
 } {
   let lastAssistantText: string | null = null;
@@ -21,7 +23,10 @@ export function createSubagentFinalResultCollector(): {
     } catch {
       return;
     }
+    addRecord(raw);
+  };
 
+  const addRecord = (raw: unknown): void => {
     if (!raw || typeof raw !== 'object') {
       return;
     }
@@ -55,7 +60,7 @@ export function createSubagentFinalResultCollector(): {
     }
   };
 
-  return { addLine, result: () => lastAssistantText ?? lastResultText };
+  return { addLine, addRecord, result: () => lastAssistantText ?? lastResultText };
 }
 
 /** Extracts the final textual result from in-memory subagent JSONL output. */

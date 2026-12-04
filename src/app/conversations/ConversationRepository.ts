@@ -1,4 +1,3 @@
-import { extractUserDisplayContent } from '@/core/prompt/promptContext';
 import { equalPlainData } from '@/utils/plainData';
 
 import type { ProviderSessionSnapshot } from '../../core/execution';
@@ -20,6 +19,7 @@ import {
 import {
   type Conversation,
   type ConversationMeta,
+  type ConversationMetadataSnapshot,
   type ConversationMutablePatch,
   type ConversationOrigin,
   type ConversationPlacement,
@@ -114,7 +114,7 @@ export class ConversationRepository {
   private readonly pendingLinkedContentPathCorrectionIds = new Set<string>();
   private readonly metadataTargets = new Map<string, SessionMetadataAuthority>();
   private readonly persistence: ConversationPersistence;
-  private readonly snapshots = new WeakMap<Conversation, { record: Conversation; generation: number }>();
+  private readonly snapshots = new WeakMap<ConversationMetadataSnapshot, { record: Conversation; generation: number }>();
   private readonly modelRecovery: ConversationModelRecovery;
   private readonly executionBindings: ConversationExecutionBindings;
 
@@ -258,19 +258,21 @@ export class ConversationRepository {
     conversations: Conversation[],
     metadataTarget: SessionMetadataAuthority | ReadonlyMap<string, SessionMetadataAuthority> | null = 'device',
   ): Conversation[] {
-    conversations = structuredClone(conversations);
-    const existingIds = new Set(this.conversations.map(({ id }) => id));
-    for (const conversation of conversations) {
-      if (existingIds.has(conversation.id)) continue;
+    // Only conversations without a record can be adopted; clone just those.
+    const incoming = conversations
+      .filter(({ id }) => !this.recordsById.has(id))
+      .map(conversation => structuredClone(conversation));
+    for (const conversation of incoming) {
       if (this.#applyLinkedContentPathRenamesToHydratedConversation(conversation)) {
         this.pendingLinkedContentPathCorrectionIds.add(conversation.id);
       }
     }
-    const added = conversations.filter(({ id }) => {
-      if (existingIds.has(id) || this.deletedConversations.has(id)) {
+    const addedIds = new Set<string>();
+    const added = incoming.filter(({ id }) => {
+      if (addedIds.has(id) || this.deletedConversations.has(id)) {
         return false;
       }
-      existingIds.add(id);
+      addedIds.add(id);
       return true;
     });
     if (added.length === 0) return [];
@@ -298,7 +300,7 @@ export class ConversationRepository {
   }
 
   discardUnresolvedMetadataShells(
-    shells: readonly Conversation[],
+    shells: readonly ConversationMetadataSnapshot[],
   ): void {
     for (const snapshot of shells) {
       const shell = this.#resolveSnapshot(snapshot);
@@ -910,19 +912,29 @@ export class ConversationRepository {
     return record ? this.#snapshot(record) : null;
   }
 
+  /** Like `getSync`, without copying the message history; the copy is a snapshot for the same fences. */
+  getMetadataSync(id: string): ConversationMetadataSnapshot | null {
+    const record = this.#getRecord(id);
+    if (!record) return null;
+    const { messages: _messages, ...metadata } = record;
+    const snapshot = structuredClone(metadata);
+    this.snapshots.set(snapshot, { record, generation: this.#getConversationGeneration(record.id) });
+    return snapshot;
+  }
+
   #snapshot(record: Conversation): Conversation {
     const snapshot = structuredClone(record);
     this.snapshots.set(snapshot, { record, generation: this.#getConversationGeneration(record.id) });
     return snapshot;
   }
 
-  isCurrentSnapshot(snapshot: Conversation): boolean {
+  isCurrentSnapshot(snapshot: ConversationMetadataSnapshot): boolean {
     return this.#resolveSnapshot(snapshot) !== null;
   }
 
-  #resolveSnapshot(snapshot: Conversation): Conversation | null {
-    const record = this.snapshots.get(snapshot)?.record ?? snapshot;
-    return this.#getRecord(record.id) === record ? record : null;
+  #resolveSnapshot(snapshot: ConversationMetadataSnapshot): Conversation | null {
+    const current = this.#getRecord(snapshot.id);
+    return current && current === (this.snapshots.get(snapshot)?.record ?? snapshot) ? current : null;
   }
 
   #getRecord(id: string): Conversation | null {
@@ -941,8 +953,6 @@ export class ConversationRepository {
       title: conversation.title,
       createdAt: conversation.createdAt,
       lastActivityAt: conversation.lastActivityAt,
-      messageCount: conversation.messages.length,
-      preview: this.#getPreview(conversation),
       linkedContentPath: conversation.linkedContentPath,
       projectId: conversation.projectId,
       ...(conversation.origin ? { origin: { ...conversation.origin } } : {}),
@@ -1107,7 +1117,8 @@ export class ConversationRepository {
       });
       if (!persisted || !isCurrent()) return { current: false };
     }
-    Object.assign(conversation, structuredClone(patch));
+    // Readers hand over freshly built changes; copying a hydrated transcript again would double its memory.
+    Object.assign(conversation, patch);
     return { current: true, value };
   }
 
@@ -1313,21 +1324,6 @@ export class ConversationRepository {
       hour: '2-digit',
       minute: '2-digit',
     });
-  }
-
-  #getPreview(conversation: Conversation): string {
-    const firstUserMessage = conversation.messages.find(
-      (message) => message.role === 'user',
-    );
-    if (!firstUserMessage) return 'New conversation';
-
-    const previewText = firstUserMessage.displayContent
-      ?? extractUserDisplayContent(firstUserMessage.content)
-      ?? firstUserMessage.content;
-    return (
-      previewText.substring(0, 50)
-      + (previewText.length > 50 ? '...' : '')
-    );
   }
 }
 

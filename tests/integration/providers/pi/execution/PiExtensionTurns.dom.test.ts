@@ -151,7 +151,7 @@ async function createPiView() {
     },
     getConversationSummary: () => conversation,
     projects: createProjectsFake(),
-    getConversationSync: () => conversation,
+    getConversationMetadata: () => conversation,
     getConversationById: async () => conversation,
     getConversationList: () => [{ ...conversation, messageCount: 0, preview: '' }],
     renameConversation: async () => {},
