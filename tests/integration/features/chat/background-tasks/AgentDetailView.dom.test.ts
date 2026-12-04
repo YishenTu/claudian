@@ -189,6 +189,47 @@ it('follows a tool its provider settles in place', () => {
   expect(el.querySelector('[data-tool-id="a"] .claudian-tool-status')?.getAttribute('aria-label')).toBe('Status: completed');
 });
 
+it('reads no tool\'s payload while its agent refreshes without a change to it', () => {
+  const { view } = mount();
+  let reads = 0;
+  // Counts every read of a tool's input, as walking or serializing it would make.
+  const counted = (input: Record<string, unknown>): Record<string, unknown> => new Proxy(input, {
+    get: (target, key, receiver) => { reads++; return Reflect.get(target, key, receiver); },
+    ownKeys: target => { reads++; return Reflect.ownKeys(target); },
+  });
+  const calls = ['a', 'b', 'c'].map(id => ({ ...tool(id, 'completed', `${id} body`), input: counted({ file_path: `${id}.md`, content: 'x'.repeat(1000) }) }));
+  const running = agent({ status: 'running', toolCalls: calls });
+  view.update({ ...top, agent: running, running: true, progress: null });
+  reads = 0;
+  for (let tick = 1; tick <= 5; tick++) {
+    view.update({ ...top, agent: running, running: true, progress: { toolCallId: 'run-0', toolUses: tick } });
+  }
+  expect(reads).toBe(0);
+});
+
+it('keeps an expanded file edit when its agent\'s record arrives copied but unchanged, as history recovery copies it', () => {
+  const { view, el } = mount();
+  const write: ToolCallInfo = {
+    id: 'w', name: 'Write', input: { file_path: 'notes.md', content: 'x' }, status: 'completed', result: 'Wrote notes.md',
+    providerPayload: { rawInput: { path: 'notes.md' } },
+  };
+  view.update({ ...top, agent: agent({ toolCalls: [write] }), running: false, progress: null });
+  const card = el.querySelector<HTMLElement>('[data-tool-id="w"]')!;
+  const header = within(card).getAllByRole('button')[0];
+  fireEvent.click(header);
+  expect(header.getAttribute('aria-expanded')).toBe('true');
+
+  const copy: ToolCallInfo = { ...write, input: { ...write.input }, providerPayload: { rawInput: { path: 'notes.md' } } };
+  view.update({ ...top, agent: agent({ toolCalls: [copy] }), running: false, progress: null });
+  expect(el.querySelector('[data-tool-id="w"]')).toBe(card);
+  expect(header.getAttribute('aria-expanded')).toBe('true');
+
+  // A copy that does differ still redraws.
+  view.update({ ...top, agent: agent({ toolCalls: [{ ...copy, input: { ...copy.input, file_path: 'other.md' } }] }), running: false, progress: null });
+  expect(el.querySelector('[data-tool-id="w"]')).not.toBe(card);
+  expect(el.querySelector('[data-tool-id="w"]')?.textContent).toContain('other.md');
+});
+
 it('shows every run even when a provider reuses a call id across them', () => {
   const { view, el } = mount();
   const reused = agent({ result: 'First' }, { result: 'Second' });

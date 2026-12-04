@@ -31,6 +31,8 @@ export class SessionDrag {
   #container: HTMLElement | null = null;
   #revealTimer: number | null = null;
   #cleanup: (() => void) | null = null;
+  /** The target highlighted on the current DOM; `dragover` repeats many times a second over one target. */
+  #activeKey: string | null = null;
 
   constructor(private readonly deps: SessionDragDeps) {}
 
@@ -41,6 +43,7 @@ export class SessionDrag {
   /** Starts a list render into `container`; the new DOM carries no highlight. */
   beginRender(container: HTMLElement): void {
     this.#container = container;
+    this.#activeKey = null;
   }
 
   /** Makes a row draggable; `getIds` resolves the dragged sessions when the drag starts. */
@@ -148,6 +151,12 @@ export class SessionDrag {
 
   /** Highlights the target `key` alone, or clears the highlight (only of `leaving`, when given). */
   #highlight(key: string | null, leaving?: string): void {
+    if (leaving !== undefined) {
+      if (this.#activeKey !== leaving) return;
+    } else if (key === this.#activeKey) {
+      return;
+    }
+    this.#activeKey = key;
     for (const el of this.#targetsOf(null)) {
       const elKey = el.getAttribute(DROP_TARGET_ATTRIBUTE);
       if (leaving !== undefined && elKey !== leaving) continue;

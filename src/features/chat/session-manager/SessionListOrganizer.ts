@@ -16,6 +16,8 @@ export interface SessionListSection {
   label?: string;
   contentPath?: string;
   conversations: ConversationMeta[];
+  /** A recency group's: when its first member ages into an older group, so a list built before then is stale. */
+  regroupsAt?: number;
 }
 
 /** A live project with its listed members. */
@@ -78,12 +80,19 @@ function groupByRecency(
     conversations: [],
   }));
   for (const conversation of sortedConversations) {
-    const ageDays = (now - timestampOf(conversation)) / DAY_MS;
-    const index = RECENCY_GROUPS.findIndex(({ maxAgeDays }) => ageDays < maxAgeDays);
-    sections[index].conversations.push(conversation);
+    const timestamp = timestampOf(conversation);
+    const index = RECENCY_GROUPS.findIndex(({ maxAgeDays }) => (now - timestamp) / DAY_MS < maxAgeDays);
+    const section = sections[index];
+    section.conversations.push(conversation);
+    const regroupsAt = timestamp + RECENCY_GROUPS[index].maxAgeDays * DAY_MS;
+    if (Number.isFinite(regroupsAt)) section.regroupsAt = Math.min(section.regroupsAt ?? Infinity, regroupsAt);
   }
   return sections.filter(section => section.conversations.length > 0);
 }
+
+/** Shared by every sort: constructing a collator per comparison dominates large lists. */
+const labelCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+const idCollator = new Intl.Collator();
 
 function compareConversations(
   left: ConversationMeta,
@@ -91,24 +100,20 @@ function compareConversations(
   timestampOf: SortTimestamp,
 ): number {
   return timestampOf(right) - timestampOf(left)
-    || left.title.localeCompare(right.title, undefined, { sensitivity: 'base', numeric: true })
-    || left.id.localeCompare(right.id);
+    || labelCollator.compare(left.title, right.title)
+    || idCollator.compare(left.id, right.id);
 }
 
 function getSectionTimestamp(section: SessionListSection, timestampOf: SortTimestamp): number {
   return section.conversations.reduce((latest, conversation) => Math.max(latest, timestampOf(conversation)), 0);
 }
 
-function compareSections(
-  left: SessionListSection,
-  right: SessionListSection,
-  timestampOf: SortTimestamp,
-): number {
-  return getSectionTimestamp(right, timestampOf) - getSectionTimestamp(left, timestampOf)
-    || (left.label ?? '').localeCompare(right.label ?? '', undefined, {
-      sensitivity: 'base',
-      numeric: true,
-    });
+function sortSections(sections: SessionListSection[], timestampOf: SortTimestamp): SessionListSection[] {
+  const timestamps = new Map(sections.map(section => [section, getSectionTimestamp(section, timestampOf)]));
+  return sections.sort((left, right) => (
+    timestamps.get(right)! - timestamps.get(left)!
+    || labelCollator.compare(left.label ?? '', right.label ?? '')
+  ));
 }
 
 const PROJECT_SECTION_KEY_PREFIX = 'project:';
@@ -203,9 +208,7 @@ export function organizeSessionList(
       conversations: ungrouped,
     });
   }
-  return sections.sort((left, right) => (
-    compareSections(left, right, timestampOf)
-  ));
+  return sortSections(sections, timestampOf);
 }
 
 export interface SessionListModelOptions {
@@ -350,8 +353,9 @@ function foldLineage(
     children.push(conversation);
     foldedChildren.set(root.id, children);
   }
+  const timestampOf = sortTimestampOf(sort);
   for (const children of foldedChildren.values()) {
-    children.sort((left, right) => compareConversations(left, right, sortTimestampOf(sort)));
+    children.sort((left, right) => compareConversations(left, right, timestampOf));
   }
   return foldedChildren;
 }
@@ -491,9 +495,13 @@ export function deriveSessionListModel(
   const foldedIds = new Set([...foldedChildren.values()].flat().map(({ id }) => id));
   const isListed = (conversation: ConversationMeta): boolean => !foldedIds.has(conversation.id);
   // A fold sits where its newest session would, so work in a child keeps its parent near the top.
+  const foldActivityById = new Map([...foldedChildren].map(([parentId, children]) => [
+    parentId,
+    children.reduce((latest, child) => Math.max(latest, child.lastActivityAt), 0),
+  ]));
   const activityOf = (conversation: ConversationMeta): number => Math.max(
     conversation.lastActivityAt,
-    ...(foldedChildren.get(conversation.id) ?? []).map(child => child.lastActivityAt),
+    foldActivityById.get(conversation.id) ?? 0,
   );
   const timestampOf = sortTimestampOf(sort, activityOf);
   const listedProjectSection = (section: ProjectListSection): ProjectListSection => ({

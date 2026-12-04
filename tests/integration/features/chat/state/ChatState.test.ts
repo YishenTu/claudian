@@ -30,6 +30,53 @@ describe('ChatState', () => {
 
       expect(chatState.messages).toHaveLength(0);
     });
+
+    it('finds a transcript call by id as the transcript holds it through appends, in-place edits, replacement, truncation and clearing', () => {
+      const chatState = new ChatState();
+      const call = (id: string, file: string): ToolCallInfo => ({ id, name: 'Read', input: { file_path: file }, status: 'running' });
+      const reply = (id: string, toolCalls?: ToolCallInfo[]) => ({ id, role: 'assistant' as const, content: '', timestamp: 1, ...(toolCalls ? { toolCalls } : {}) });
+      // A provider that reuses a call id across replies: the first in transcript order answers.
+      const first = call('read', 'first.md');
+      const second = call('read', 'second.md');
+      chatState.messages = [reply('a', [first]), reply('b', [second])];
+      expect(chatState.findToolCall('read')).toBe(first);
+
+      // A stream appends a reply, then a call to a reply already held; both are found.
+      const streaming = reply('c');
+      chatState.addMessage(streaming);
+      const appended = call('grep', 'notes');
+      streaming.toolCalls = [appended];
+      expect(chatState.findToolCall('grep')).toBe(appended);
+      const later = call('glob', '*.md');
+      streaming.toolCalls.push(later);
+      expect(chatState.findToolCall('glob')).toBe(later);
+
+      // A call replaced or removed within its reply is no longer answered.
+      const replacement = call('glob', 'replaced.md');
+      streaming.toolCalls[1] = replacement;
+      expect(chatState.findToolCall('glob')).toBe(replacement);
+      streaming.toolCalls.splice(1, 1);
+      expect(chatState.findToolCall('glob')).toBeUndefined();
+
+      // Truncation drops the calls of the replies it removes.
+      chatState.truncateAt('b');
+      expect(chatState.findToolCall('grep')).toBeUndefined();
+      expect(chatState.findToolCall('read')).toBe(first);
+      // Without its first holder, a reused id answers with the next one.
+      chatState.messages = [reply('b', [second])];
+      expect(chatState.findToolCall('read')).toBe(second);
+
+      // Hydration replaces the transcript with new records for the same calls.
+      const hydrated = call('read', 'hydrated.md');
+      chatState.messages = [reply('h', [hydrated])];
+      expect(chatState.findToolCall('read')).toBe(hydrated);
+
+      chatState.clearMessages();
+      expect(chatState.findToolCall('read')).toBeUndefined();
+      const fresh = call('read', 'fresh.md');
+      chatState.addMessage(reply('f', [fresh]));
+      expect(chatState.findToolCall('read')).toBe(fresh);
+    });
   });
 
   describe('streaming control', () => {

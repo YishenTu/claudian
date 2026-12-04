@@ -82,9 +82,9 @@ export class ConversationService {
     this.notifyConversationListChanged();
   }
 
+  /** Publishes only when the update changes what the conversation list shows, not for transcript or usage progress. */
   async updateConversation(id: string, updates: ConversationMutablePatch): Promise<void> {
-    await this.deps.repository.update(id, updates);
-    this.notifyConversationListChanged();
+    if (await this.deps.repository.update(id, updates)) this.notifyConversationListChanged();
   }
 
   /** One write per conversation and one list refresh; see `ConversationRepository.setPlacement`. */

@@ -20,16 +20,20 @@ export interface SessionSurfaceNavigation {
 
 /**
  * What the history dropdown and the session sidebar share: one session browser
- * (selection, inline rename, metadata popover), the archive view, coalesced
- * invalidation, and first-render profiling. `SessionManagerSurface` owns it.
+ * (selection, inline rename, metadata popover), the archive view, re-rendering
+ * after the user changes a list, and first-render profiling. `SessionManagerSurface` owns it.
  */
 export interface SessionSurfaceShared {
   readonly browser: SessionBrowser;
   isArchiveView(): boolean;
   /** Switches both presentations between active and archived sessions. */
   setArchiveView(isArchiveView: boolean): void;
-  /** Marks both presentations stale and re-renders whichever is showing. */
-  invalidate(): void;
+  /**
+   * Marks both presentations stale and re-renders whichever is showing now, for a change the user just made in
+   * the list (a group expanded, a rename finished). Changes from elsewhere go through the surface's coalesced
+   * `invalidate()`.
+   */
+  rerender(): void;
   /** Runs a list render, profiling it when it is the first in either presentation. */
   profileListRender(render: () => void): void;
 }

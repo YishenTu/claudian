@@ -220,6 +220,9 @@ it('coalesces Codex child progress saves between immediate lifecycle saves and k
     expect(view.saves).toHaveLength(1);
     expect(view.savedStatus()).toBe('running');
     expect(view.savedChildTool()?.result).toBe(lines.join(''));
+    // Progress is not activity: the session keeps its place in the list until something happens.
+    const patches = () => vi.mocked(view.plugin.updateConversation).mock.calls.map(([, patch]) => patch);
+    expect(patches().at(-1)).not.toHaveProperty('lastActivityAt');
 
     streamOutput(view, ['tail\n']);
     view.tracker.turnCompleted('child', { id: 'child-turn', status: 'completed', error: null, items: [
@@ -229,6 +232,7 @@ it('coalesces Codex child progress saves between immediate lifecycle saves and k
     // The terminal transition persists immediately and supersedes the pending progress save.
     expect(view.saves).toHaveLength(2);
     expect(view.saves.at(-1)![0].toolCalls![0].subagent).toMatchObject({ status: 'completed', result: 'Ready.' });
+    expect(patches().at(-1)?.lastActivityAt).toEqual(expect.any(Number));
     expect(view.savedChildTool()?.result).toContain('tail\n');
     expect(view.workChanges).toEqual([true, false]);
     await vi.advanceTimersByTimeAsync(QUIET_PERIOD_MS);

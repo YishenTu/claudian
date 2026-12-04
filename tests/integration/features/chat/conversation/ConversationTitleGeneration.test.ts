@@ -56,7 +56,7 @@ function createFixture(result: TitleGenerationResult = { success: true, title: '
       getConversationById: id => repository.getById(id),
       renameConversation: (id, title) => repository.rename(id, title),
       completeConversationTitleGeneration: (id, expectedTitle, title) => repository.completeTitleGeneration(id, expectedTitle, title),
-      updateConversation: (id, patch) => repository.update(id, patch),
+      updateConversation: async (id, patch) => { await repository.update(id, patch); },
     },
     getService: () => service,
   });

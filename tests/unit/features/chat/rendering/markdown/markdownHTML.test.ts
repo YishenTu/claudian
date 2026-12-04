@@ -11,6 +11,20 @@ describe('markdownHtml', () => {
       );
     });
 
+    it('escapes an HTML block opening tag that spans lines', () => {
+      // A line starting with `>` inside the tag would start a blockquote only in a paragraph.
+      expect(escapeRawHTMLTags('<div\n class="box"\n>\nhello\n</div>'))
+        .toBe('&lt;div\n class=&quot;box&quot;\n&gt;\nhello\n&lt;/div&gt;');
+    });
+
+    it('escapes a tag continuing onto a lazy blockquote line', () => {
+      expect(escapeRawHTMLTags('> a <b title="x\ny">z</b>')).toBe('> a &lt;b title=&quot;x\ny&quot;&gt;z&lt;/b&gt;');
+    });
+
+    it('ends an unclosed tag at its paragraph, so later tags escape on their own', () => {
+      expect(escapeRawHTMLTags('a <b c\n\nd <i>x</i>')).toBe('a <b c\n\nd &lt;i&gt;x&lt;/i&gt;');
+    });
+
     it('preserves inline, fenced, and indented code', () => {
       const markdown = [
         '`<meta-name>` and <meta-name>',

@@ -46,7 +46,8 @@ export class DualPaneLayout {
   /** The latest request to leave the wide layout; only it reports a failed preview cleanup. */
   private compactRequestRevision = 0;
   private resizeObserver: ResizeObserver | null = null;
-  private resizeCleanup: (() => void) | null = null;
+  /** A held drag of the sidebar edge, with the container width it clamps to so moves do not force layout reads. */
+  private resizeDrag: { containerWidth: number; readonly cleanup: () => void } | null = null;
   private sidebarWidth: number | null = null;
 
   constructor(private readonly hooks: DualPaneLayoutHooks) {}
@@ -117,7 +118,12 @@ export class DualPaneLayout {
       && width >= WIDE_SESSION_LAYOUT_MIN_WIDTH;
     if (shouldUseWideLayout === this.requestedWide) {
       if (shouldUseWideLayout && this.wide) {
-        if (this.sidebarWidth !== null) this.setSidebarWidth(this.sidebarWidth);
+        if (this.sidebarWidth !== null || this.resizeDrag) {
+          const containerWidth = containerEl.getBoundingClientRect().width;
+          // A held drag clamps to the current width even before its first move sets one.
+          if (this.resizeDrag) this.resizeDrag.containerWidth = containerWidth;
+          if (this.sidebarWidth !== null) this.setSidebarWidth(this.sidebarWidth, containerWidth);
+        }
         if (renderSidebar) this.hooks.renderSidebar();
       }
       return;
@@ -176,7 +182,7 @@ export class DualPaneLayout {
 
     const handlePointerMove = (moveEvent: PointerEvent): void => {
       const direction = this.hooks.getSettings()?.dualPaneSide === 'left' ? 1 : -1;
-      this.setSidebarWidth(startWidth + direction * (moveEvent.clientX - startX));
+      this.setSidebarWidth(startWidth + direction * (moveEvent.clientX - startX), drag.containerWidth);
     };
     const handlePointerEnd = (): void => this.stopResize();
 
@@ -184,18 +190,22 @@ export class DualPaneLayout {
     ownerDocument.addEventListener('pointerup', handlePointerEnd);
     ownerDocument.addEventListener('pointercancel', handlePointerEnd);
     elements.containerEl.addClass('claudian-resizing-session-sidebar');
-    this.resizeCleanup = () => {
-      ownerDocument.removeEventListener('pointermove', handlePointerMove);
-      ownerDocument.removeEventListener('pointerup', handlePointerEnd);
-      ownerDocument.removeEventListener('pointercancel', handlePointerEnd);
-      elements.containerEl.removeClass('claudian-resizing-session-sidebar');
+    const drag = {
+      containerWidth: elements.containerEl.getBoundingClientRect().width,
+      cleanup: () => {
+        ownerDocument.removeEventListener('pointermove', handlePointerMove);
+        ownerDocument.removeEventListener('pointerup', handlePointerEnd);
+        ownerDocument.removeEventListener('pointercancel', handlePointerEnd);
+        elements.containerEl.removeClass('claudian-resizing-session-sidebar');
+      },
     };
+    this.resizeDrag = drag;
   }
 
   private stopResize(): void {
-    const cleanup = this.resizeCleanup;
-    this.resizeCleanup = null;
-    cleanup?.();
+    const drag = this.resizeDrag;
+    this.resizeDrag = null;
+    drag?.cleanup();
   }
 
   private handleResizeKeydown(event: KeyboardEvent): void {
@@ -211,14 +221,13 @@ export class DualPaneLayout {
     const delta = event.key === growsToward
       ? SESSION_RESIZE_KEYBOARD_STEP
       : -SESSION_RESIZE_KEYBOARD_STEP;
-    this.setSidebarWidth(currentWidth + delta);
+    this.setSidebarWidth(currentWidth + delta, elements.containerEl.getBoundingClientRect().width);
   }
 
-  private setSidebarWidth(requestedWidth: number): void {
+  private setSidebarWidth(requestedWidth: number, totalWidth: number): void {
     const elements = this.elements;
     if (!elements) return;
 
-    const totalWidth = elements.containerEl.getBoundingClientRect().width;
     const maxWidth = Math.max(
       MIN_SESSION_SIDEBAR_WIDTH,
       totalWidth - MIN_CHAT_PANEL_WIDTH - SESSION_RESIZER_WIDTH,

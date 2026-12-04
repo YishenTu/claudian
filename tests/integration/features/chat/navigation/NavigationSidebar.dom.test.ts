@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { axe } from '@test/helpers/accessibility';
+import { triggerResize } from '@test/helpers/dom/ResizeObserver';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 
 import type { ProviderCapabilities } from '@/core/providers/types';
@@ -228,4 +229,64 @@ it('falls back to visible message text without metadata through the same formatt
 
   fireEvent.click(view.getByRole('button', { name: 'Conversation directory' }));
   expect(view.getByRole('button', { name: `1. ${'x'.repeat(76)}...` }).textContent).toBe(`1. ${'x'.repeat(76)}...`);
+});
+
+describe('transcript growth', () => {
+  const NativeObserver = window.MutationObserver;
+  afterEach(() => {
+    window.MutationObserver = NativeObserver;
+    globalThis.MutationObserver = NativeObserver;
+  });
+
+  /** Counts the mutation records delivered to observers created from now on. */
+  function countDeliveredRecords(): { count: number } {
+    const delivered = { count: 0 };
+    class CountingObserver extends NativeObserver {
+      constructor(callback: MutationCallback) {
+        super((records, observer) => {
+          delivered.count += records.length;
+          callback(records, observer);
+        });
+      }
+    }
+    window.MutationObserver = CountingObserver;
+    globalThis.MutationObserver = CountingObserver;
+    return delivered;
+  }
+
+  it('receives no mutation records while a reply renders inside its message', async () => {
+    const delivered = countDeliveredRecords();
+    const { messagesEl } = mount(false);
+    const reply = messagesEl.createDiv({ cls: 'claudian-message claudian-message-assistant' });
+    await Promise.resolve();
+    const afterNewMessage = delivered.count;
+    expect(afterNewMessage).toBeGreaterThan(0);
+
+    const content = reply.createDiv({ cls: 'claudian-message-content' });
+    for (let index = 0; index < 200; index += 1) content.createSpan({ cls: 'token', text: 'x' });
+    await Promise.resolve();
+    expect(delivered.count).toBe(afterNewMessage);
+  });
+
+  it('shows the navigation once a message grows the transcript past its height', async () => {
+    const { messagesEl, parentEl } = mount(false);
+    const reply = messagesEl.createDiv({ cls: 'claudian-message claudian-message-assistant' });
+    await Promise.resolve();
+    // Let the frame the new message scheduled apply before the transcript grows.
+    await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
+    const container = parentEl.querySelector('.claudian-nav-sidebar')!;
+    expect(container.classList.contains('visible')).toBe(false);
+
+    Object.defineProperty(messagesEl, 'scrollHeight', { configurable: true, value: 2_000 });
+    triggerResize(reply, { contentRect: new DOMRectReadOnly(0, 0, 300, 1_600) } as Omit<ResizeObserverEntry, 'target'>);
+
+    await waitFor(() => expect(container.classList.contains('visible')).toBe(true));
+  });
+
+  it('refreshes an open directory when a prompt title changes', async () => {
+    const { messagesEl, view } = mount(true);
+    fireEvent.click(view.getByRole('button', { name: 'Conversation directory' }));
+    messagesEl.querySelector('.claudian-message-user')!.setAttribute('data-toc-title', 'Renamed question');
+    await waitFor(() => expect(view.getByRole('button', { name: '1. Renamed question' })).toBeTruthy());
+  });
 });

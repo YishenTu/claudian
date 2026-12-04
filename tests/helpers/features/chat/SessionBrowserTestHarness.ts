@@ -12,7 +12,7 @@ interface Options {
   conversations?: ConversationMeta[];
   host?: Parameters<typeof createChatFeatureHost>[0];
   store?: Partial<ConversationLifecycleStore>;
-  onSessionChanged?: () => void;
+  onSessionStatusChanged?: () => void;
 }
 
 /** Session-list integration over the real lifecycle and pool; the repository is an in-memory port. */
@@ -20,7 +20,7 @@ export async function createSessionBrowserHost(options: Options = {}) {
   const records = options.conversations ?? [];
   const getConversationList = vi.fn(options.host?.getConversationList ?? (() => records));
   const projects = options.host?.projects ?? createProjectsFake();
-  const pool = createSessionRuntimePool(() => plugin, { onChanged: options.onSessionChanged });
+  const pool = createSessionRuntimePool(() => plugin, { onStatusChanged: options.onSessionStatusChanged });
   const find = (id: string) => getConversationList().find(record => record.id === id);
   const store = {
     ensureAllConversationMetadataLoaded: vi.fn(async () => undefined),

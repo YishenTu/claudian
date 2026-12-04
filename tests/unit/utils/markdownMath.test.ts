@@ -2,7 +2,6 @@ import { parser } from '@lezer/markdown';
 
 import {
   escapeMathDelimitersForStreaming,
-  hasStreamingMathDelimiters,
   normalizeLatexMathDelimiters,
 } from '@/utils/markdownMath';
 
@@ -178,14 +177,4 @@ describe('markdownMath', () => {
     });
   });
 
-  describe('hasStreamingMathDelimiters', () => {
-    it('detects dollar and LaTeX math outside code', () => {
-      expect(hasStreamingMathDelimiters('math $x$')).toBe(true);
-      expect(hasStreamingMathDelimiters('math \\(x<y\\)')).toBe(true);
-      expect(hasStreamingMathDelimiters('math \\[x\\]')).toBe(true);
-      expect(hasStreamingMathDelimiters('`echo $PATH`')).toBe(false);
-      expect(hasStreamingMathDelimiters('`raw \\(x\\)`')).toBe(false);
-      expect(hasStreamingMathDelimiters('\\$5')).toBe(false);
-    });
-  });
 });

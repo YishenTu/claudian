@@ -7,7 +7,7 @@ import '@/providers';
 import { TEST_CODEX_MODEL } from '@test/helpers/codexModels';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { fireEvent, within } from '@testing-library/dom';
-import { App, Component } from 'obsidian';
+import { App, Component, MarkdownRenderer } from 'obsidian';
 import type { Mock } from 'vitest';
 
 import {
@@ -19,7 +19,6 @@ import {
   TOOL_WAIT_AGENT,
 } from '@/core/tools/toolNames';
 import type { ChatMessage, StreamChunk,ToolCallInfo, UsageInfo } from '@/core/types';
-import * as displayOnlyCodeFences from '@/features/chat/rendering/markdown/DisplayOnlyCodeFences';
 import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { providerOutputEventToStreamChunk } from '@/features/chat/rendering/providerOutputChunks';
 import {
@@ -32,7 +31,6 @@ import { FLAVOR_TEXT_KEYS } from '@/features/chat/turns/flavorTexts';
 import { StreamController, type StreamControllerDeps } from '@/features/chat/turns/StreamController';
 import { TurnCoordinator } from '@/features/chat/turns/TurnCoordinator';
 import { t } from '@/i18n/i18n';
-import * as markdownMath from '@/utils/markdownMath';
 
 
 const realRenderers: MessageRenderer[] = [];
@@ -98,7 +96,7 @@ async function createMockDeps(): Promise<MockStreamControllerDeps> {
   const messagesEl = document.body.createDiv();
   const subagentManager = new SubagentManager(() => undefined);
   // As the session wires it: cards show the call the streamed message records.
-  subagentManager.readToolCallsFrom(() => state.messages);
+  subagentManager.readToolCallsFrom(id => state.findToolCall(id));
   for (const name of ['isPendingAsyncTask', 'isLinkedAgentOutputTool', 'handleAgentOutputToolResult',
     'handleAgentOutputToolUse', 'handleAsyncSubagentCompletion', 'handleTaskToolUse', 'handleTaskToolResult',
     'getByTaskId', 'refreshAsyncSubagent', 'hasPendingTask', 'resolvePendingTask', 'resolvePendingTaskFromTaskResult',
@@ -110,6 +108,8 @@ async function createMockDeps(): Promise<MockStreamControllerDeps> {
   const renderer = new MessageRenderer(plugin, component, messagesEl);
   realRenderers.push(renderer);
   vi.spyOn(renderer, 'renderContent');
+  vi.spyOn(renderer, 'renderStreamingContent');
+  vi.spyOn(renderer, 'finishStreamingContent');
   vi.spyOn(renderer, 'addTextCopyButton');
 
   const deps: MockStreamControllerDeps = {
@@ -208,13 +208,13 @@ describe('StreamController - Text Content', () => {
       await controller.appendText('Hello ');
       await controller.appendText('World');
 
-      expect(deps.renderer.renderContent).not.toHaveBeenCalled();
+      expect(deps.renderer.renderStreamingContent).not.toHaveBeenCalled();
 
       vi.advanceTimersByTime(16);
       await Promise.resolve();
 
-      expect(deps.renderer.renderContent).toHaveBeenCalledTimes(1);
-      expect(deps.renderer.renderContent).toHaveBeenCalledWith(
+      expect(deps.renderer.renderStreamingContent).toHaveBeenCalledTimes(1);
+      expect(deps.renderer.renderStreamingContent).toHaveBeenCalledWith(
         deps.state.currentTextEl,
         'Hello World', { deferMath: true, deferDiagrams: true }
       );
@@ -225,66 +225,71 @@ describe('StreamController - Text Content', () => {
 
       await controller.appendText('First');
       await vi.advanceTimersByTimeAsync(16);
-      expect(deps.renderer.renderContent).toHaveBeenCalledTimes(1);
+      expect(deps.renderer.renderStreamingContent).toHaveBeenCalledTimes(1);
 
       await controller.appendText(' second');
       await vi.advanceTimersByTimeAsync(16);
-      expect(deps.renderer.renderContent).toHaveBeenCalledTimes(1);
+      expect(deps.renderer.renderStreamingContent).toHaveBeenCalledTimes(1);
 
       await vi.advanceTimersByTimeAsync(150);
-      expect(deps.renderer.renderContent).toHaveBeenCalledTimes(2);
-      expect(deps.renderer.renderContent).toHaveBeenLastCalledWith(
+      expect(deps.renderer.renderStreamingContent).toHaveBeenCalledTimes(2);
+      expect(deps.renderer.renderStreamingContent).toHaveBeenLastCalledWith(
         deps.state.currentTextEl,
         'First second', { deferMath: true, deferDiagrams: true }
       );
     });
 
-    it('forwards streaming policies without separate math or diagram scans', async () => {
-      const mathSpy = vi.spyOn(markdownMath, 'hasStreamingMathDelimiters');
-      const diagramSpy = vi.spyOn(displayOnlyCodeFences, 'hasDeferredDiagramFence');
-      try {
-        deps.state.currentTextEl = document.body.createDiv();
-        controller.setTabActive(false);
-        for (let i = 0; i < 20; i += 1) {
-          await controller.appendText('$x$ ');
+    /** Host renders finalizing the current text causes once its streamed snapshot has rendered. */
+    async function hostRendersDuringFinalization(): Promise<number> {
+      await vi.advanceTimersByTimeAsync(600);
+      const before = vi.mocked(MarkdownRenderer.render).mock.calls.length;
+      await controller.finalizeCurrentTextBlock(createTestMessage());
+      return vi.mocked(MarkdownRenderer.render).mock.calls.length - before;
+    }
+
+    it.each([
+      ['plain text', 'Hello world', 0],
+      ['dollars inside code', 'Run `echo $PATH` now', 0],
+      ['an escaped dollar', 'Costs \\$5', 0],
+      ['inline math', 'Area is $x^2$', 1],
+      ['display math in an earlier block', '$$\nx\n$$\n\nThen text\n', 1],
+      ['a later reference definition', 'See [docs][d].\n\n[d]: https://example.com\n', 1],
+    ])('renders the streamed text again at finalization only when it differs: %s', async (_name, content, renders) => {
+      deps.state.currentTextEl = document.body.createDiv();
+      const textEl = deps.state.currentTextEl;
+      await controller.appendText(content);
+      expect(await hostRendersDuringFinalization()).toBe(renders);
+      expect(textEl.textContent).toBe(content);
+    });
+
+    it('hands each completed block to Obsidian once while a long reply streams', async () => {
+      const hostRender = vi.mocked(MarkdownRenderer.render);
+      hostRender.mockClear();
+      const msg = streamedMessage();
+      // A reply mixing prose, lists, and code fences, as assistant replies do.
+      const paragraphs = Array.from({ length: 120 }, (_, i) => i % 10 === 3
+        ? `\`\`\`ts\n${'const value = 1;\n'.repeat(20)}\`\`\``
+        : i % 7 === 5 ? Array.from({ length: 8 }, (__, item) => `- item ${item} ${'word '.repeat(6)}`).join('\n')
+          : `Paragraph ${i} ${'word '.repeat(60)}`);
+      const fullText = paragraphs.map(paragraph => `${paragraph}\n\n`).join('');
+      for (const paragraph of paragraphs) {
+        for (const piece of [paragraph.slice(0, 100), `${paragraph.slice(100)}\n\n`]) {
+          await controller.handleStreamChunk({ type: 'text', content: piece }, msg);
+          await vi.advanceTimersByTimeAsync(600);
         }
-        vi.advanceTimersByTime(500);
-        await Promise.resolve();
-
-        expect(deps.renderer.renderContent).not.toHaveBeenCalled();
-        expect(mathSpy).not.toHaveBeenCalled();
-        expect(diagramSpy).not.toHaveBeenCalled();
-
-        controller.setTabActive(true);
-        vi.advanceTimersByTime(16);
-        await Promise.resolve();
-        expect(deps.renderer.renderContent).toHaveBeenCalledTimes(1);
-        expect(deps.renderer.renderContent).toHaveBeenLastCalledWith(
-          deps.state.currentTextEl, '$x$ '.repeat(20), { deferMath: true, deferDiagrams: true }
-        );
-        expect(mathSpy).not.toHaveBeenCalled();
-        expect(diagramSpy).not.toHaveBeenCalled();
-
-        for (let i = 0; i < 20; i += 1) {
-          await controller.appendText('$y$ ');
-        }
-        vi.advanceTimersByTime(16);
-        await Promise.resolve();
-        expect(deps.renderer.renderContent).toHaveBeenCalledTimes(1);
-        expect(mathSpy).not.toHaveBeenCalled();
-        expect(diagramSpy).not.toHaveBeenCalled();
-
-        vi.advanceTimersByTime(150);
-        await Promise.resolve();
-        expect(deps.renderer.renderContent).toHaveBeenCalledTimes(2);
-        expect(deps.renderer.renderContent).toHaveBeenLastCalledWith(
-          deps.state.currentTextEl, '$x$ '.repeat(20) + '$y$ '.repeat(20), { deferMath: true, deferDiagrams: true }
-        );
-        expect(mathSpy).not.toHaveBeenCalled();
-      } finally {
-        mathSpy.mockRestore();
-        diagramSpy.mockRestore();
       }
+      const textEl = deps.state.currentTextEl!;
+      await controller.finalizeCurrentTextBlock(msg);
+
+      const handedChars = hostRender.mock.calls.reduce((sum, [, markdown]) => sum + markdown.length, 0);
+      // Re-rendering the whole reply per tick hands Obsidian ~120× the reply. Linear work re-renders
+      // each paragraph only while it is the trailing block.
+      expect(handedChars).toBeLessThan(fullText.length * 4);
+      // Each render numbers its inert fence placeholders from zero; the host restores their languages.
+      const wholeEl = document.body.createDiv();
+      await deps.renderer.renderContent(wholeEl, fullText);
+      const shown = (el: HTMLElement) => el.textContent?.replace(/claudian-display-only-fence-\d+/g, 'fence');
+      expect(shown(textEl)).toBe(shown(wholeEl));
     });
 
     it('should catch up with the latest text when a hidden tab becomes active', async () => {
@@ -296,14 +301,14 @@ describe('StreamController - Text Content', () => {
       vi.advanceTimersByTime(500);
       await Promise.resolve();
 
-      expect(deps.renderer.renderContent).not.toHaveBeenCalled();
+      expect(deps.renderer.renderStreamingContent).not.toHaveBeenCalled();
 
       controller.setTabActive(true);
       vi.advanceTimersByTime(16);
       await Promise.resolve();
 
-      expect(deps.renderer.renderContent).toHaveBeenCalledTimes(1);
-      expect(deps.renderer.renderContent).toHaveBeenCalledWith(
+      expect(deps.renderer.renderStreamingContent).toHaveBeenCalledTimes(1);
+      expect(deps.renderer.renderStreamingContent).toHaveBeenCalledWith(
         deps.state.currentTextEl,
         'Hidden content', { deferMath: true, deferDiagrams: true }
       );
@@ -314,14 +319,12 @@ describe('StreamController - Text Content', () => {
       deps.state.currentTextEl = document.body.createDiv();
       controller.setViewportVisible(false);
 
+      const textEl = deps.state.currentTextEl;
       await controller.appendText('Final hidden content');
       await controller.finalizeCurrentTextBlock(msg);
 
-      expect(deps.renderer.renderContent).toHaveBeenCalledTimes(1);
-      expect(deps.renderer.renderContent).toHaveBeenCalledWith(
-        expect.anything(),
-        'Final hidden content', { deferMath: true, deferDiagrams: true }
-      );
+      expect(vi.mocked(MarkdownRenderer.render)).toHaveBeenCalledTimes(1);
+      expect(textEl.textContent).toBe('Final hidden content');
     });
 
     it.each(['```mermaid', '> ```Mermaid title="example"', '- ~~~MERMAID'])('defers %s until text finalization', async opener => {
@@ -330,12 +333,10 @@ describe('StreamController - Text Content', () => {
       await controller.appendText(content);
       vi.advanceTimersByTime(16);
       await Promise.resolve();
-      expect(deps.renderer.renderContent).toHaveBeenLastCalledWith(
+      expect(deps.renderer.renderStreamingContent).toHaveBeenLastCalledWith(
         deps.state.currentTextEl, content, { deferMath: true, deferDiagrams: true }
       );
-      const target = deps.state.currentTextEl;
-      await controller.finalizeCurrentTextBlock(createTestMessage());
-      expect(deps.renderer.renderContent).toHaveBeenLastCalledWith(target, content);
+      expect(await hostRendersDuringFinalization()).toBe(1);
     });
 
     it.each([
@@ -349,12 +350,10 @@ describe('StreamController - Text Content', () => {
       await controller.appendText(content);
       vi.advanceTimersByTime(16);
       await Promise.resolve();
-      expect(deps.renderer.renderContent).toHaveBeenLastCalledWith(
+      expect(deps.renderer.renderStreamingContent).toHaveBeenLastCalledWith(
         deps.state.currentTextEl, content, { deferMath: true, deferDiagrams: true }
       );
-      const target = deps.state.currentTextEl;
-      await controller.finalizeCurrentTextBlock(createTestMessage());
-      expect(deps.renderer.renderContent).toHaveBeenLastCalledWith(target, content);
+      expect(await hostRendersDuringFinalization()).toBe(1);
     });
 
     it('should flush a pending text render before finalizing text', async () => {
@@ -366,10 +365,7 @@ describe('StreamController - Text Content', () => {
       expect(deps.state.currentTextEl).toBeNull();
       expect(deps.state.currentTextContent).toBe('');
 
-      expect(deps.renderer.renderContent).toHaveBeenCalledWith(
-        expect.anything(),
-        'Hello', { deferMath: true, deferDiagrams: true }
-      );
+      expect(deps.renderer.finishStreamingContent).toHaveBeenCalledWith(expect.anything(), 'Hello');
       expect(deps.renderer.addTextCopyButton).toHaveBeenCalledWith(
         expect.anything(),
         'Hello'
@@ -386,12 +382,7 @@ describe('StreamController - Text Content', () => {
       await controller.appendText('Final $x^2$');
       await controller.finalizeCurrentTextBlock(msg);
 
-      expect(deps.renderer.renderContent).toHaveBeenNthCalledWith(
-        1,
-        expect.anything(),
-        'Final $x^2$'
-      );
-      expect(deps.renderer.renderContent).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(MarkdownRenderer.render).mock.calls.map(([, markdown]) => markdown)).toEqual(['Final $x^2$']);
       expect(deps.renderer.addTextCopyButton).toHaveBeenCalledWith(
         expect.anything(),
         'Final $x^2$'
@@ -987,6 +978,7 @@ describe('StreamController - Text Content', () => {
       const msg = createTestMessage();
       deps.state.currentContentEl = document.body.createDiv();
       deps.state.currentTextEl = document.body.createDiv();
+      const textEl = deps.state.currentTextEl;
 
       for (let index = 0; index < 60; index += 1) {
         await controller.handleStreamChunk({ type: 'text', content: 'chunk ' }, msg);
@@ -995,7 +987,7 @@ describe('StreamController - Text Content', () => {
       await controller.finalizeCurrentTextBlock(msg);
       await vi.advanceTimersByTimeAsync(20);
 
-      expect(deps.renderer.renderContent).toHaveBeenCalledWith(expect.anything(), 'chunk '.repeat(60), { deferMath: true, deferDiagrams: true });
+      expect(textEl.textContent).toBe('chunk '.repeat(60));
       expect(readHeight).not.toHaveBeenCalled();
     });
   });
@@ -1139,29 +1131,20 @@ describe('StreamController - Text Content', () => {
       fireEvent.click(within(vi.mocked(createThinkingBlock).mock.results[0].value.wrapperEl).getByRole('button'));
       vi.advanceTimersByTime(16);
       await Promise.resolve();
-      expect(deps.renderer.renderContent).toHaveBeenLastCalledWith(vi.mocked(createThinkingBlock).mock.results[0].value.contentEl, content, { deferMath: true, deferDiagrams: true });
+      expect(deps.renderer.renderStreamingContent).toHaveBeenLastCalledWith(vi.mocked(createThinkingBlock).mock.results[0].value.contentEl, content, { deferMath: true, deferDiagrams: true });
+      const hostRenders = vi.mocked(MarkdownRenderer.render).mock.calls.length;
       await controller.finalizeCurrentThinkingBlock(createTestMessage());
-      expect(deps.renderer.renderContent).toHaveBeenLastCalledWith(vi.mocked(createThinkingBlock).mock.results[0].value.contentEl, content);
+      expect(vi.mocked(MarkdownRenderer.render).mock.calls.length - hostRenders).toBe(1);
     });
 
-    it('does not scan collapsed thinking deltas for deferred math or diagrams', async () => {
-      const mathSpy = vi.spyOn(markdownMath, 'hasStreamingMathDelimiters');
-      const diagramSpy = vi.spyOn(displayOnlyCodeFences, 'hasDeferredDiagramFence');
-      try {
-        const msg = createTestMessage();
-        for (let i = 0; i < 20; i += 1) {
-          await controller.handleStreamChunk({ type: 'thinking', content: '$x$ ' }, msg);
-        }
-        vi.advanceTimersByTime(500);
-        await Promise.resolve();
-
-        expect(deps.renderer.renderContent).not.toHaveBeenCalled();
-        expect(mathSpy).not.toHaveBeenCalled();
-        expect(diagramSpy).not.toHaveBeenCalled();
-      } finally {
-        mathSpy.mockRestore();
-        diagramSpy.mockRestore();
+    it('does not render collapsed thinking deltas', async () => {
+      const msg = createTestMessage();
+      for (let i = 0; i < 20; i += 1) {
+        await controller.handleStreamChunk({ type: 'thinking', content: '$x$ ' }, msg);
       }
+      await vi.advanceTimersByTimeAsync(500);
+
+      expect(vi.mocked(MarkdownRenderer.render)).not.toHaveBeenCalled();
     });
 
   });

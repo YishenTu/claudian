@@ -88,7 +88,7 @@ export async function createManager(
     closeActiveTab: () => { throw new Error('closeActiveTab is not modeled by the manager harness'); },
     canReopenClosedTab: () => { throw new Error('canReopenClosedTab is not modeled by the manager harness'); },
     reopenClosedTab: () => { throw new Error('reopenClosedTab is not modeled by the manager harness'); },
-    notifyConversationListChanged: () => undefined, refreshModelSelector: () => undefined,
+    notifyConversationListChanged: () => undefined, notifySessionStatusChanged: () => undefined, refreshModelSelector: () => undefined,
     refreshTabControls: () => undefined, refreshDualPaneLayout: () => undefined,
     updateHiddenCommands: () => undefined,
     refreshSendKeyHints: () => undefined,

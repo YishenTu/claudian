@@ -245,6 +245,12 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     assert.deepEqual(result, { loaded: true, settled: true }, 'A hidden vault image embed must not stall the Markdown render');
     return result;
   });
+  await check('streaming-markdown-parity', async () => {
+    const result = await evaluate('__claudianSmokeProbe.streamingParity()');
+    const mismatches = Object.entries(result).filter(([, outcome]) => outcome !== 'equal');
+    assert.deepEqual(mismatches, [], 'A finished streamed reply must match its whole render');
+    return result;
+  });
   await check('view-close-reopen', async () => {
     await evaluate(`window.__claudianSmokeOldView=app.workspace.getLeavesOfType('claudian-view')[0].view;app.workspace.getLeavesOfType('claudian-view')[0].detach();`);
     await until(async () => !await cdp.locate('textbox', 'Message', false), 'view closes', signal);

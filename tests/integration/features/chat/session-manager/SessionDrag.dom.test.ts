@@ -1,4 +1,5 @@
 import { axe } from '@test/helpers/accessibility';
+import { nextAnimationFrame } from '@test/helpers/dom/animationFrames';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 /** @vitest-environment jsdom */
@@ -96,11 +97,15 @@ async function setup(conversations: ConversationMeta[] = [
     hover(target);
     fireEvent.drop(target, { dataTransfer });
   };
-  const settle = async () => { await Promise.allSettled([
-    ...vi.mocked(plugin.mutateSettings).mock.results,
-    ...vi.mocked(lifecycle.setPinned).mock.results,
-    ...vi.mocked(lifecycle.setPlacement).mock.results,
-  ].map(result => result.value)); };
+  /** Settles the writes, then the list refresh they published. */
+  const settle = async () => {
+    await Promise.allSettled([
+      ...vi.mocked(plugin.mutateSettings).mock.results,
+      ...vi.mocked(lifecycle.setPinned).mock.results,
+      ...vi.mocked(lifecycle.setPlacement).mock.results,
+    ].map(result => result.value));
+    await nextAnimationFrame();
+  };
   return {
     dataTransfer, drop, host, hover, lifecycle, projectToggle, region, row, settle, startDrag, surface, view,
   };
@@ -226,7 +231,7 @@ it('targets the place a dropped session already is, which the conversation owner
 });
 
 it('shows a temporary Pinned drop zone while dragging when nothing is pinned', async () => {
-  const { dataTransfer, drop, host, lifecycle, region, row, settle, startDrag, surface, view } = await setup([
+  const { dataTransfer, drop, host, hover, lifecycle, region, row, settle, startDrag, surface, view } = await setup([
     conversation('loose'), conversation('other'),
   ]);
   expect(view.queryByRole('region', { name: 'Pinned' })).toBeNull();
@@ -234,9 +239,14 @@ it('shows a temporary Pinned drop zone while dragging when nothing is pinned', a
   await startDrag('loose session');
   expect(region('Pinned')).toBeTruthy();
   expect((await axe(host)).violations).toEqual([]);
-  // A list update during the drag keeps the zone.
+  expect(hover(region('Pinned'))).toBe(true);
+  expect(region('Pinned').classList.contains(ACTIVE_TARGET)).toBe(true);
+  // A list update during the drag keeps the zone, and the rebuilt target highlights when hovered again.
   surface.invalidate();
-  expect(region('Pinned')).toBeTruthy();
+  await nextAnimationFrame();
+  expect(region('Pinned').classList.contains(ACTIVE_TARGET)).toBe(false);
+  expect(hover(region('Pinned'))).toBe(true);
+  expect(region('Pinned').classList.contains(ACTIVE_TARGET)).toBe(true);
   fireEvent.dragEnd(row('loose session'), { dataTransfer });
   expect(view.queryByRole('region', { name: 'Pinned' })).toBeNull();
 

@@ -1102,6 +1102,16 @@ describe('ClaudianPlugin', () => {
       expect(repository.getSync(ids[0])?.messages).toEqual(messages);
     });
 
+    it('publishes a pooled session attention change to views as status, not as a list change', async () => {
+      const { host, ids } = await setupHistoryReads();
+      const { attachment } = host.sessionRuntimes.acquire({ conversationId: ids[0], providerId: 'codex', draftModel: null }, { reveal() {} });
+      const view = createUnopenedView({ notifyConversationListChanged: vi.fn(), notifySessionStatusChanged: vi.fn() });
+      vi.spyOn(viewsOf(plugin), 'getAllViews').mockReturnValue([view]);
+      attachment.runtime.attention.setActionRequired(true);
+      expect(view.notifySessionStatusChanged).toHaveBeenCalledTimes(1);
+      expect(view.notifyConversationListChanged).not.toHaveBeenCalled();
+    });
+
     it('rechecks model ownership when a release waits behind a metadata save', async () => {
       const { host, repository, ids, messages } = await setupHistoryReads();
       await repository.getById(ids[0]);

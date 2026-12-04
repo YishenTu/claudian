@@ -770,16 +770,23 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     this.updateTabBar();
   }
 
+  notifySessionStatusChanged(): void {
+    this.sessions.refreshStatus();
+    // Unloaded tabs read their running and attention state from session status changes.
+    this.updateTabBar();
+  }
+
+  /** Tab membership, activity, or attention changed: session status, not the sessions listed. */
   private notifyConversationNavigationChanged(): void {
-    this.sessions.invalidate();
-    this.notifyOtherViews();
+    this.sessions.refreshStatus();
+    for (const view of this.plugin.getAllViews()) {
+      if (view !== this) view.notifySessionStatusChanged();
+    }
   }
 
   private notifyOtherViews(): void {
     for (const view of this.plugin.getAllViews()) {
-      if (view !== this) {
-        view.notifyConversationListChanged();
-      }
+      if (view !== this) view.notifyConversationListChanged();
     }
   }
 

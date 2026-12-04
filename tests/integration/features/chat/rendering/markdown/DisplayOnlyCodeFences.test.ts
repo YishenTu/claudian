@@ -16,6 +16,7 @@ import { restoreDisplayOnlyCodeFences } from '@/features/chat/rendering/markdown
     await restoreDisplayOnlyCodeFences(container, [{
       placeholderLanguage: 'claudian-display-only-fence-0',
       originalLanguage: 'typescript',
+      closed: true,
     }]);
 
     expect(code.hasClass('language-claudian-display-only-fence-0')).toBe(false);
@@ -43,6 +44,7 @@ import { restoreDisplayOnlyCodeFences } from '@/features/chat/rendering/markdown
     await restoreDisplayOnlyCodeFences(container, [{
       placeholderLanguage: 'claudian-display-only-fence-0',
       originalLanguage: 'typescript',
+      closed: true,
     }]);
 
     expect(code.hasClass(placeholderClass)).toBe(false);
@@ -62,6 +64,7 @@ import { restoreDisplayOnlyCodeFences } from '@/features/chat/rendering/markdown
     await expect(restoreDisplayOnlyCodeFences(container, [{
       placeholderLanguage: 'claudian-display-only-fence-0',
       originalLanguage: 'dataview',
+      closed: true,
     }])).resolves.toBeUndefined();
 
     expect(code.hasClass('language-dataview')).toBe(true);

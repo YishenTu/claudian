@@ -1,4 +1,5 @@
 import { extractUserDisplayContent } from '@/core/prompt/promptContext';
+import { equalPlainData } from '@/utils/plainData';
 
 import type { ProviderSessionSnapshot } from '../../core/execution';
 import {
@@ -506,7 +507,8 @@ export class ConversationRepository {
     });
   }
 
-  async update(id: string, updates: ConversationMutablePatch): Promise<void> {
+  /** Resolves true when the update changed the conversation's `list()` projection. */
+  async update(id: string, updates: ConversationMutablePatch): Promise<boolean> {
     const attemptedImmutableFields = IMMUTABLE_CONVERSATION_PATCH_FIELDS.filter(
       field => Object.prototype.hasOwnProperty.call(updates, field),
     );
@@ -516,7 +518,7 @@ export class ConversationRepository {
       );
     }
     const conversation = this.#getRecord(id);
-    if (!conversation) return;
+    if (!conversation) return false;
     const safeUpdates = structuredClone(updates);
     if ('selectedModel' in safeUpdates) {
       const selectedModel = normalizeProviderModelSelection(
@@ -537,7 +539,13 @@ export class ConversationRepository {
       this.hydratedConversationIds.delete(id);
       this.#invalidateConversation(id);
     }
-    await this.#mutateMetadata(id, () => safeUpdates);
+    // Read at the serialized write, so a mutation queued ahead of this one is not mistaken for this change.
+    let listed: ConversationMeta | null = null;
+    await this.#mutateMetadata(id, (current) => {
+      listed = this.#toMeta(current);
+      return safeUpdates;
+    });
+    return listed !== null && !equalPlainData(listed, this.#toMeta(conversation));
   }
 
   /** Resolves true when the archive state changed. */
@@ -922,7 +930,11 @@ export class ConversationRepository {
   }
 
   list(): ConversationMeta[] {
-    return this.conversations.map((conversation) => ({
+    return this.conversations.map(conversation => this.#toMeta(conversation));
+  }
+
+  #toMeta(conversation: Conversation): ConversationMeta {
+    return {
       id: conversation.id,
       providerId: conversation.providerId,
       selectedModel: conversation.selectedModel,
@@ -939,7 +951,7 @@ export class ConversationRepository {
       titleGenerationStatus: conversation.titleGenerationStatus,
       isLegacySession: this.#isLegacyMetadataTarget(conversation.id),
       hasSessionReference: Boolean(conversation.sessionId),
-    }));
+    };
   }
 
   isSelectedModelPublicationSafe(conversation: Conversation): boolean {

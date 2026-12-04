@@ -7,12 +7,6 @@ import type {
 } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { renderCitationGroup } from '@/features/chat/rendering/CitationRenderer';
-import {
-  getPluginFenceLanguageSet,
-  hasDeferredDiagramFence,
-} from '@/features/chat/rendering/markdown/DisplayOnlyCodeFences';
-import type { RenderContentOptions } from '@/features/chat/rendering/markdown/MarkdownContentRenderer';
-import { escapeRawHTMLTags } from '@/features/chat/rendering/markdown/markdownHTML';
 import type { LiveTranscriptOptions, MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { createResponseTextBlock, renderStopHook } from '@/features/chat/rendering/ResponseLayout';
 import type { AsyncSubagentHistoryRecovery } from '@/features/chat/rendering/subagents/AsyncSubagentHistoryRecovery';
@@ -28,7 +22,6 @@ import { StreamingRenderCoordinator } from '@/features/chat/turns/StreamingRende
 import { SubagentStreamRouter } from '@/features/chat/turns/SubagentStreamRouter';
 import { ThinkingIndicator } from '@/features/chat/turns/ThinkingIndicator';
 import { mergeToolProviderPayload, ToolCallStream } from '@/features/chat/turns/ToolCallStream';
-import { hasStreamingMathDelimiters } from '@/utils/markdownMath';
 
 export interface StreamControllerDeps {
   onQuestionToolChanged?: (tool: ToolCallInfo) => void;
@@ -175,16 +168,15 @@ export class StreamController {
       maxIntervalMs: 500,
       render: async ({ el, content, final }) => {
         content = prepareContent(content);
-        // Defer by policy; the render pipeline already recognizes protected math and fences.
-        // Parsing once here merely to select flags repeats that work on every snapshot.
-        const options = final ? undefined : {
-          deferMath: this.#shouldDeferMathRendering(),
-          deferDiagrams: true,
-        };
-        if (options) {
-          await this.deps.renderer?.renderContent(el, content, options);
+        // Defer by policy; the render pipeline already recognizes protected math and fences
+        // and reports whether the final render must differ.
+        if (final) {
+          await this.deps.renderer?.finishStreamingContent(el, content);
         } else {
-          await this.deps.renderer?.renderContent(el, content);
+          await this.deps.renderer?.renderStreamingContent(el, content, {
+            deferMath: this.#shouldDeferMathRendering(),
+            deferDiagrams: true,
+          });
         }
       },
     });
@@ -353,19 +345,6 @@ export class StreamController {
     return this.deps.plugin.settings.deferMathRenderingDuringStreaming !== false;
   }
 
-  #getStreamingRenderOptions(content: string): RenderContentOptions | undefined {
-    const deferMath = this.#shouldDeferMathRendering() && hasStreamingMathDelimiters(escapeRawHTMLTags(content));
-    const deferDiagrams = hasDeferredDiagramFence(
-      content,
-      getPluginFenceLanguageSet(this.deps.plugin.settings.pluginRenderedFenceLanguages),
-    );
-    if (!deferMath && !deferDiagrams) return undefined;
-    return {
-      ...(deferMath ? { deferMath: true } : {}),
-      ...(deferDiagrams ? { deferDiagrams: true } : {}),
-    };
-  }
-
   // ============================================
   // Text Block Management
   // ============================================
@@ -409,7 +388,7 @@ export class StreamController {
     state.currentTextEl = null;
     state.currentTextContent = '';
     this.#textFollowsNotice = false;
-    if (textEl && this.#getStreamingRenderOptions(content)) {
+    if (textEl && content) {
       this.textRenderCoordinator.request({ el: textEl, content, final: true });
     }
     await this.textRenderCoordinator.flush();
@@ -468,7 +447,7 @@ export class StreamController {
       });
       return;
     }
-    if (thinkingState && this.#getStreamingRenderOptions(block.content)) {
+    if (thinkingState && block.content) {
       this.thinkingRenderCoordinator.request({ el: thinkingState.contentEl, content: block.content, final: true });
     }
     await this.thinkingRenderCoordinator.flush();

@@ -19,6 +19,14 @@ import {
   setControlAvailability,
   showMenuAt,
 } from '@/features/chat/session-manager/SessionSurfaceShared';
+import {
+  cancelScheduledAnimationFrame,
+  type ScheduledAnimationFrame,
+  scheduleDelayedFrame,
+} from '@/features/chat/utils/animationFrame';
+
+/** Typing pauses this long before the list filters; a committed IME composition filters at once. */
+const SEARCH_DEBOUNCE_MS = 75;
 
 type SessionSearchScrollState = {
   pinnedScrollTop: number;
@@ -51,14 +59,29 @@ interface SearchSession {
   readonly restoreState: SessionSearchScrollState;
   /** Search starts every group and section expanded, matching projects included. */
   readonly collapse: SessionGroupCollapse;
-  fieldEl: HTMLElement | null;
-  inputEl: HTMLInputElement | null;
+  /** The search field, in the Search control's place for as long as the search lasts. */
+  readonly fieldEl: HTMLElement;
+  readonly inputEl: HTMLInputElement;
+  /** Typed text waiting for the typing pause before it filters the list. */
+  pendingQuery: ScheduledAnimationFrame | null;
+}
+
+/** The column's navigation above the list; it persists across list renders. */
+interface SidebarNavigation {
+  readonly newControl: HTMLElement;
+  readonly searchControl: HTMLElement;
+  readonly archiveIcon: HTMLElement;
+  readonly archiveLabel: HTMLElement;
 }
 
 export class SessionSidebar {
   private sidebarEl: HTMLElement | null = null;
   private surfaceEl: HTMLElement | null = null;
-  private newButtonEl: HTMLElement | null = null;
+  /**
+   * The navigation and the list host, built by the first wide render, so a column that never shows stays empty.
+   * The list renders into its host, so re-rendering keeps the navigation and the search field with its focus.
+   */
+  private column: { readonly navigation: SidebarNavigation; readonly listEl: HTMLElement } | null = null;
   private groupToggleButtonEl: HTMLElement | null = null;
   private themeEvent: EventRef | null = null;
 
@@ -94,39 +117,51 @@ export class SessionSidebar {
   }
 
   render(): void {
-    const surfaceEl = this.surfaceEl ?? this.sidebarEl;
+    const surfaceEl = this.surfaceEl;
     if (!surfaceEl || !this.dirty || !this.deps.isWide()) return;
+    // The list waits for the query a composition commits.
     if (this.#search?.composition.phase === 'composing') return;
-    // The whole surface waits, since its list render clears the controls built around it.
     if (this.deps.shared.browser.deferWhileSortingProjects(() => this.render())) return;
-
-    const previousSearchInput = this.#search?.inputEl ?? null;
-    const shouldRestoreSearchFocus = previousSearchInput?.ownerDocument.activeElement
-      === previousSearchInput;
-    const searchSelection = previousSearchInput && shouldRestoreSearchFocus ? {
-      selectionStart: previousSearchInput.selectionStart,
-      selectionEnd: previousSearchInput.selectionEnd,
-      selectionDirection: previousSearchInput.selectionDirection,
-    } : undefined;
 
     this.cancelRendering();
     const abortController = new AbortController();
     this.renderAbortController = abortController;
 
     this.deps.shared.profileListRender(() => {
-      this.newButtonEl = null;
-      if (this.#search) {
-        this.#search.fieldEl = null;
-        this.#search.inputEl = null;
+      if (!this.column) {
+        this.column = {
+          navigation: this.buildNavigation(surfaceEl),
+          listEl: surfaceEl.createDiv({ cls: 'claudian-session-surface-list' }),
+        };
+        this.refreshNewAvailability();
       }
       this.groupToggleButtonEl = null;
-      this.renderList(surfaceEl, abortController.signal);
-      this.buildHeaderActions(surfaceEl);
-      if (shouldRestoreSearchFocus) {
-        this.focusSearchInput(searchSelection);
-      }
+      this.syncNavigation();
+      this.renderList(this.column.listEl, abortController.signal);
       this.dirty = false;
     });
+  }
+
+  /**
+   * Brings the shown column up to date: a stale list renders whole; otherwise only rows whose session status
+   * changed are re-presented, unless that status reaches a group or fold, which renders the list whole.
+   */
+  refresh(): void {
+    const listEl = this.column?.listEl;
+    if (!this.surfaceEl || !this.deps.isWide()) {
+      // A hidden column renders when it shows again.
+      this.dirty = true;
+      return;
+    }
+    if (!listEl || this.dirty || this.#search?.composition.phase === 'composing') {
+      this.dirty = true;
+      this.render();
+      return;
+    }
+    if (this.deps.shared.browser.deferWhileSortingProjects(() => this.refresh())) return;
+    if (this.deps.shared.browser.refreshStatus(listEl)) return;
+    this.dirty = true;
+    this.render();
   }
 
   /** Leaving the wide layout ends search and rendering. */
@@ -144,14 +179,13 @@ export class SessionSidebar {
 
   /** Drops search without rendering or restoring scroll, for a switch to another list. */
   discardSearch(): void {
-    this.clearSearchDismissHandlers();
-    this.#search = null;
+    this.endSearch();
   }
 
   refreshNewAvailability(): void {
     const canCreateTab = this.deps.canCreateTab();
     if (canCreateTab === null) return;
-    setControlAvailability(this.newButtonEl, canCreateTab);
+    setControlAvailability(this.column?.navigation.newControl ?? null, canCreateTab);
   }
 
   dispose(): void {
@@ -159,7 +193,7 @@ export class SessionSidebar {
       this.deps.plugin.app.workspace.offref(this.themeEvent);
       this.themeEvent = null;
     }
-    this.clearSearchDismissHandlers();
+    this.endSearch();
     this.cancelRendering();
   }
 
@@ -180,7 +214,7 @@ export class SessionSidebar {
     shared.browser.renderHistoryDropdown(container, {
       onSelectConversation: (id) => navigation.openSessionConversation(id),
       getConversationStatus: (id) => navigation.getConversationStatus(id),
-      onRerender: () => shared.invalidate(),
+      onRerender: () => shared.rerender(),
       showOpenStateLabels: false,
       showOpenStateActions: false,
       preserveListState: true,
@@ -210,6 +244,7 @@ export class SessionSidebar {
       showPinnedSection: !isArchiveView,
       pinnedLinkedContentPaths: new Set(plugin.settings.pinnedLinkedContentPaths ?? []),
       showArchivedSection: isArchiveView,
+      renderSessionsHeaderActions: header => this.buildSessionsHeaderActions(header),
       isGroupCollapsed: (groupKey: string, defaultCollapsed?: boolean) => (
         this.getDisplayedCollapse().isCollapsed(groupKey, defaultCollapsed)
       ),
@@ -245,70 +280,71 @@ export class SessionSidebar {
     });
   }
 
-  private buildHeaderActions(container: HTMLElement): void {
-    const header = container.querySelector<HTMLElement>('.claudian-session-list-header');
-    const list = container.querySelector<HTMLElement>('.claudian-history-list');
-    if (!header || !list) return;
-
+  private buildNavigation(surfaceEl: HTMLElement): SidebarNavigation {
     const { shared } = this.deps;
-    const isArchiveView = shared.isArchiveView();
-    const newControl = container.createDiv({ cls: 'claudian-session-new-control' });
-    newControl.setAttribute('role', 'button');
-    newControl.setAttribute('tabindex', '0');
-    const newIcon = newControl.createSpan({ cls: 'claudian-session-new-icon' });
-    setIcon(newIcon, 'square-pen');
-    newControl.createSpan({ cls: 'claudian-session-new-label', text: 'New' });
-    const requestNew = (): void => {
-      shared.setArchiveView(false);
-      this.deps.requestNew();
-    };
-    newControl.addEventListener('click', requestNew);
-    newControl.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      requestNew();
-    });
-    container.insertBefore(newControl, list);
-    this.newButtonEl = newControl;
-
-    if (this.#search) {
-      this.buildSearchField(container, list, this.#search);
-    } else {
-      const searchControl = container.createDiv({ cls: 'claudian-session-search-control' });
-      searchControl.setAttribute('role', 'button');
-      searchControl.setAttribute('tabindex', '0');
-      const searchIcon = searchControl.createSpan({ cls: 'claudian-session-nav-icon' });
-      setIcon(searchIcon, 'search');
-      searchControl.createSpan({ cls: 'claudian-session-nav-label', text: 'Search' });
-      const activateSearch = (): void => this.activateSearch();
-      searchControl.addEventListener('click', activateSearch);
-      searchControl.addEventListener('keydown', (event) => {
+    const createNavControl = (
+      cls: string,
+      icon: string,
+      label: string,
+      action: () => void,
+      parts: { icon: string; label: string } = { icon: 'claudian-session-nav-icon', label: 'claudian-session-nav-label' },
+    ): { control: HTMLElement; iconEl: HTMLElement; labelEl: HTMLElement } => {
+      const control = surfaceEl.createDiv({ cls });
+      control.setAttribute('role', 'button');
+      control.setAttribute('tabindex', '0');
+      const iconEl = control.createSpan({ cls: parts.icon });
+      setIcon(iconEl, icon);
+      const labelEl = control.createSpan({ cls: parts.label, text: label });
+      control.addEventListener('click', action);
+      control.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
-        activateSearch();
+        action();
       });
-      container.insertBefore(searchControl, list);
+      return { control, iconEl, labelEl };
+    };
+
+    const newControl = createNavControl('claudian-session-new-control', 'square-pen', 'New', () => {
+      shared.setArchiveView(false);
+      this.deps.requestNew();
+    }, { icon: 'claudian-session-new-icon', label: 'claudian-session-new-label' });
+    const searchControl = createNavControl(
+      'claudian-session-search-control',
+      'search',
+      'Search',
+      () => this.activateSearch(),
+    );
+    const archiveControl = createNavControl(
+      'claudian-session-archive-control',
+      'archive',
+      'Archive',
+      () => shared.setArchiveView(!shared.isArchiveView()),
+    );
+    return {
+      newControl: newControl.control,
+      searchControl: searchControl.control,
+      archiveIcon: archiveControl.iconEl,
+      archiveLabel: archiveControl.labelEl,
+    };
+  }
+
+  /** Labels the navigation for the archive view the list renders. */
+  private syncNavigation(): void {
+    const navigation = this.column?.navigation;
+    if (!navigation) return;
+    const isArchiveView = this.deps.shared.isArchiveView();
+    navigation.archiveIcon.empty();
+    setIcon(navigation.archiveIcon, isArchiveView ? 'arrow-left' : 'archive');
+    navigation.archiveLabel.setText(isArchiveView ? 'Sessions' : 'Archive');
+    const search = this.#search;
+    if (search) {
+      const label = isArchiveView ? 'Search archived sessions' : 'Search sessions';
+      search.inputEl.setAttribute('placeholder', label);
+      search.inputEl.setAttribute('aria-label', label);
     }
+  }
 
-    const archiveControl = container.createDiv({ cls: 'claudian-session-archive-control' });
-    archiveControl.setAttribute('role', 'button');
-    archiveControl.setAttribute('tabindex', '0');
-    const archiveIcon = archiveControl.createSpan({ cls: 'claudian-session-nav-icon' });
-    setIcon(archiveIcon, isArchiveView ? 'arrow-left' : 'archive');
-    archiveControl.createSpan({
-      cls: 'claudian-session-nav-label',
-      text: isArchiveView ? 'Sessions' : 'Archive',
-    });
-    const toggleArchiveView = (): void => shared.setArchiveView(!shared.isArchiveView());
-    archiveControl.addEventListener('click', toggleArchiveView);
-    archiveControl.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      toggleArchiveView();
-    });
-    container.insertBefore(archiveControl, list);
-
-    this.groupToggleButtonEl = null;
+  private buildSessionsHeaderActions(header: HTMLElement): void {
     const actions = header.createDiv({ cls: 'claudian-session-header-actions' });
     createSessionHeaderMenuAction(
       actions,
@@ -325,27 +361,35 @@ export class SessionSidebar {
         () => this.toggleAllGroups(),
       );
     }
-
-    this.refreshNewAvailability();
   }
 
-  private buildSearchField(container: HTMLElement, list: HTMLElement, search: SearchSession): void {
-    const searchField = container.createDiv({ cls: 'claudian-session-search-field' });
-    const searchIcon = searchField.createSpan({ cls: 'claudian-session-nav-icon' });
+  private activateSearch(): void {
+    if (this.#search) {
+      this.focusSearchInput();
+      return;
+    }
+    const searchControl = this.column?.navigation.searchControl;
+    const surfaceEl = searchControl?.parentElement;
+    if (!searchControl || !surfaceEl) return;
+
+    const fieldEl = surfaceEl.createDiv({ cls: 'claudian-session-search-field' });
+    const searchIcon = fieldEl.createSpan({ cls: 'claudian-session-nav-icon' });
     setIcon(searchIcon, 'search');
-    const label = this.deps.shared.isArchiveView() ? 'Search archived sessions' : 'Search sessions';
-    const searchInput = searchField.createEl('input', {
+    const inputEl = fieldEl.createEl('input', {
       cls: 'claudian-session-search-input',
-      attr: {
-        type: 'search',
-        autocomplete: 'off',
-        placeholder: label,
-        'aria-label': label,
-      },
+      attr: { type: 'search', autocomplete: 'off' },
     });
-    searchInput.value = search.query;
-    bindSessionSearchInput(searchInput, search, query => this.updateSearchQuery(query));
-    searchInput.addEventListener('keydown', (event) => {
+    const search: SearchSession = {
+      collapse: new SessionGroupCollapse({ projectsStartExpanded: true }),
+      composition: IDLE_SEARCH_COMPOSITION,
+      fieldEl,
+      inputEl,
+      pendingQuery: null,
+      query: '',
+      restoreState: this.captureSearchScrollState(),
+    };
+    bindSessionSearchInput(inputEl, search, query => this.scheduleSearchQuery(search, query));
+    inputEl.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
       if (search.composition.phase === 'composing' || event.isComposing) {
         event.stopPropagation();
@@ -354,29 +398,26 @@ export class SessionSidebar {
       event.preventDefault();
       this.closeSearch();
     });
-    container.insertBefore(searchField, list);
-    search.fieldEl = searchField;
-    search.inputEl = searchInput;
-  }
-
-  private activateSearch(): void {
-    if (this.#search) {
-      this.focusSearchInput();
-      return;
-    }
-
-    this.#search = {
-      collapse: new SessionGroupCollapse({ projectsStartExpanded: true }),
-      composition: IDLE_SEARCH_COMPOSITION,
-      fieldEl: null,
-      inputEl: null,
-      query: '',
-      restoreState: this.captureSearchScrollState(),
-    };
-    this.dirty = true;
-    this.render();
+    this.#search = search;
+    this.syncNavigation();
+    // An empty query lists what the column already shows, so only the control changes.
+    searchControl.replaceWith(fieldEl);
     this.focusSearchInput();
     this.scheduleSearchDismissHandlers();
+  }
+
+  /** Filters once typing pauses; a committed composition filters at once. */
+  private scheduleSearchQuery(search: SearchSession, query: string): void {
+    if (search.pendingQuery) cancelScheduledAnimationFrame(search.pendingQuery);
+    search.pendingQuery = null;
+    if (search.composition.phase === 'committed') {
+      this.updateSearchQuery(query);
+      return;
+    }
+    search.pendingQuery = scheduleDelayedFrame(() => {
+      search.pendingQuery = null;
+      if (this.#search === search) this.updateSearchQuery(query);
+    }, SEARCH_DEBOUNCE_MS, search.inputEl.ownerDocument.defaultView);
   }
 
   private updateSearchQuery(query: string): void {
@@ -395,28 +436,39 @@ export class SessionSidebar {
     const search = this.#search;
     if (!search) return;
 
-    this.clearSearchDismissHandlers();
-    this.#search = null;
-    this.dirty = true;
-    this.render();
+    const wasFiltering = this.isSearchFiltering();
+    this.endSearch();
+    if (wasFiltering) {
+      this.dirty = true;
+      this.render();
+    }
     this.restoreSearchScrollState(search.restoreState);
   }
 
-  private focusSearchInput(selection?: Pick<HTMLInputElement, 'selectionStart' | 'selectionEnd' | 'selectionDirection'>): void {
+  /** Ends any search and returns the Search control to its place, without rendering the list. */
+  private endSearch(): void {
+    this.clearSearchDismissHandlers();
+    const search = this.#search;
+    if (!search) return;
+    if (search.pendingQuery) cancelScheduledAnimationFrame(search.pendingQuery);
+    search.pendingQuery = null;
+    this.#search = null;
+    const searchControl = this.column?.navigation.searchControl;
+    if (searchControl && search.fieldEl.isConnected) search.fieldEl.replaceWith(searchControl);
+    else search.fieldEl.remove();
+  }
+
+  private focusSearchInput(): void {
     const input = this.#search?.inputEl;
     if (!input) return;
     input.focus();
-    input.setSelectionRange?.(
-      selection?.selectionStart ?? input.value.length,
-      selection?.selectionEnd ?? input.value.length,
-      selection?.selectionDirection ?? undefined,
-    );
+    input.setSelectionRange?.(input.value.length, input.value.length);
   }
 
   private scheduleSearchDismissHandlers(): void {
     queueMicrotask(() => {
       const search = this.#search;
-      if (!search?.inputEl) return;
+      if (!search) return;
 
       this.clearSearchDismissHandlers();
       const ownerDocument = search.inputEl.ownerDocument;

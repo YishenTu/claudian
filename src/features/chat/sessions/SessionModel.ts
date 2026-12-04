@@ -96,7 +96,7 @@ export class SessionModel {
       this.publish('work');
     });
     this.subagentManager.onRecordsChanged(scope => this.publish(scope === 'list' ? 'tasks' : 'agentActivity'));
-    this.subagentManager.readToolCallsFrom(() => this.state.messages);
+    this.subagentManager.readToolCallsFrom(id => this.state.findToolCall(id));
     this.syncProvider();
     const titles = ProviderRegistry.createTitleGenerationService(plugin.providerHost);
     this.titleGenerationService = {

@@ -3,7 +3,7 @@
 import { axe } from '@test/helpers/accessibility';
 import { createHarness as createExecutionHarness, deferred } from '@test/helpers/ChatExecutionHarness';
 import { holdResponse } from '@test/helpers/ConversationPorts';
-import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
+import { nextAnimationFrame, useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { triggerResize } from '@test/helpers/dom/ResizeObserver';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
@@ -43,7 +43,9 @@ async function createView(options: {
   const records = ['one', 'two'].map(id => conversationRecord(id));
   const { settings, ...overrides } = options.host ?? {};
   const fixture = options.fixture ?? await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true, enableAutoTitleGeneration: false, ...settings } });
-  const { plugin, pool } = await createSessionBrowserHost({ conversations: records.map(record => ({ ...record, messageCount: 0, preview: '' })), host: {
+  // Composition publishes pooled session status to the view, as main.ts does.
+  let publishStatus = (): void => undefined;
+  const { plugin, pool } = await createSessionBrowserHost({ onSessionStatusChanged: () => publishStatus(), conversations: records.map(record => ({ ...record, messageCount: 0, preview: '' })), host: {
     fixture,
     chatModelSelection: new ChatModelSelectionCoordinator(fixture.coordinator),
     executionPersistence: createExecutionHarness().repository,
@@ -67,6 +69,7 @@ async function createView(options: {
   };
   contentEl.getBoundingClientRect = () => new DOMRect(0, 0, options.width ?? 400, 0);
   const view = await createClaudianView({ host: plugin, contentEl });
+  publishStatus = () => view.notifySessionStatusChanged();
   view.load();
   openedViews.push(view);
   const saved: unknown[] = [];
@@ -364,7 +367,7 @@ describe('ClaudianView provider and presentation wiring', () => {
     const other = await createClaudianView({ host: plugin });
     other.load();
     openedViews.push(other);
-    const notify = vi.spyOn(other, 'notifyConversationListChanged');
+    const notify = vi.spyOn(other, 'notifySessionStatusChanged');
     plugin.getAllViews = () => [view, other];
     const tab = manager.getActiveTab()!;
     const release = holdResponse(tab.session.runtime.turns);
@@ -373,6 +376,40 @@ describe('ClaudianView provider and presentation wiring', () => {
     notify.mockClear();
     tab.session.runtime.attention.markReviewRequired('completed');
     expect(notify).toHaveBeenCalled();
+  });
+});
+
+describe('ClaudianView session status in the open history', () => {
+  it('marks a session running in place, keeping the other rows', async () => {
+    const { manager, contentEl } = await openView();
+    await manager.openConversation('one');
+    fireEvent.click(within(contentEl).getByRole('button', { name: 'Chat history' }));
+    const row = (id: string) => contentEl.querySelector<HTMLElement>(`.claudian-history-menu [data-conversation-id="${id}"]`);
+    const other = row('two');
+    expect(other).not.toBeNull();
+    expect(within(row('one')!).queryByText('Running in tab 1')).toBeNull();
+
+    const release = holdResponse(manager.getActiveTab()!.session.runtime.turns);
+    await waitFor(() => expect(within(row('one')!).getByText('Running in tab 1')).toBeDefined());
+    expect(row('two')).toBe(other);
+    await release();
+  });
+  it('marks a session running without a tab in the wide sidebar in place, keeping the other rows', async () => {
+    const { pool, contentEl } = await openView({ width: 640 });
+    const row = (id: string) => contentEl.querySelector<HTMLElement>(`.claudian-session-sidebar [data-conversation-id="${id}"]`);
+    await waitFor(() => expect(row('two')).not.toBeNull());
+    // Barrier for the sidebar's pending frame, so only the status change can re-present the row.
+    await nextAnimationFrame();
+    const other = row('one');
+    expect(other).not.toBeNull();
+    expect(row('two')!.getAttribute('data-running')).toBe('false');
+
+    const { attachment } = pool.acquire({ conversationId: 'two', providerId: 'claude', draftModel: null }, { reveal: vi.fn() });
+    const release = holdResponse(attachment.runtime.turns);
+    await waitFor(() => expect(row('two')!.getAttribute('data-running')).toBe('true'));
+    expect(row('one')).toBe(other);
+    await release();
+    pool.release(attachment);
   });
 });
 

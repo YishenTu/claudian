@@ -64,7 +64,7 @@ async function setup() {
     getConversationById: async (id: string) => repository.getSync(id),
     getConversationList: () => repository.list(), ensureConversationMetadataLoaded: async () => undefined,
     renameConversation: (id: string, title: string) => repository.rename(id, title),
-    updateConversation: vi.fn((id: string, patch: ConversationMutablePatch) => repository.update(id, patch)),
+    updateConversation: vi.fn(async (id: string, patch: ConversationMutablePatch) => { await repository.update(id, patch); }),
     executionPersistence: repository,
     projects: createProjectsFake(),
   });

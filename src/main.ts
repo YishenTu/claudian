@@ -302,6 +302,7 @@ export default class ClaudianPlugin extends Plugin {
       // Returning to a recent session skips reloading and parsing its transcript.
       retainedDetachedSessions: 3,
       onChanged: () => this.chatViews.notifyConversationListChanged(),
+      onStatusChanged: () => this.chatViews.notifySessionStatusChanged(),
       onSessionSettled: sessionId => {
         this.app.workspace.trigger(CLAUDIAN_TURN_ENDED_EVENT, { sessionId } satisfies ClaudianTurnEndedEvent);
       },

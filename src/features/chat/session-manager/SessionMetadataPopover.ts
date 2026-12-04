@@ -78,6 +78,11 @@ export class SessionMetadataPopover {
     this.view = null;
   }
 
+  /** Closes the popover when it describes `item`, such as a row about to be replaced. */
+  closeFor(item: HTMLElement): void {
+    if (this.target === item) this.close();
+  }
+
   /** Shows the session's metadata while the row is hovered or its focus target is focused. */
   attach(
     item: HTMLElement,

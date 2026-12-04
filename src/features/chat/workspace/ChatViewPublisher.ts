@@ -61,6 +61,17 @@ export class ChatViewPublisher {
     }
   }
 
+  /** Projects a session status change (work, attention) onto every view without re-listing sessions. */
+  notifySessionStatusChanged(): void {
+    for (const view of this.deps.views.getAllViews()) {
+      try {
+        view.notifySessionStatusChanged();
+      } catch {
+        // Status projection failures must not interrupt the session that changed.
+      }
+    }
+  }
+
   refreshModelSelector(providerId: ProviderId): void {
     for (const view of this.deps.views.getAllViews()) {
       view.refreshModelSelector(providerId);

@@ -136,10 +136,11 @@ export class SessionEvents {
       const previousStatus = findSubagentStatus(host.state.messages, event.subagent.id);
       if (!host.stream.subagents.handleSubagentUpdate(event.subagent)) return undefined;
       // Lifecycle transitions persist in order below; same-status progress shares one trailing save.
+      // Progress is not activity, so it leaves the session's place in the list alone.
       if (previousStatus === event.subagent.status) {
         return host.persistence.scheduleProgressSave(() => host.session.enqueueBackgroundWork(async () => {
           if (!isCurrent()) return;
-          await host.persistence.save(true);
+          await host.persistence.save(false);
         }));
       }
     }

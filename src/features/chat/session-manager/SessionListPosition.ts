@@ -45,22 +45,19 @@ function captureScrollAnchors(list: HTMLElement): ScrollAnchor[] {
   const listRect = list.getBoundingClientRect();
   if (listRect.height <= 0) return [];
 
-  return Array.from(list.querySelectorAll<HTMLElement>(ANCHOR_SELECTOR))
-    .map((item): ScrollAnchor | null => {
-      const key = anchorKey(item);
-      const itemRect = item.getBoundingClientRect();
-      if (
-        !key
-        || itemRect.height <= 0
-        || itemRect.bottom <= listRect.top
-        || itemRect.top >= listRect.bottom
-      ) return null;
-      return {
-        key,
-        viewportOffset: itemRect.top - listRect.top,
-      };
-    })
-    .filter((anchor): anchor is ScrollAnchor => anchor !== null);
+  const anchors: ScrollAnchor[] = [];
+  for (const item of Array.from(list.querySelectorAll<HTMLElement>(ANCHOR_SELECTOR))) {
+    const key = anchorKey(item);
+    if (!key) continue;
+    const itemRect = item.getBoundingClientRect();
+    // Hidden rows (collapsed groups) have no box and say nothing about the rows after them.
+    if (itemRect.height <= 0) continue;
+    // Rows follow in document order, so the first one below the viewport ends the visible run.
+    if (itemRect.top >= listRect.bottom) break;
+    if (itemRect.bottom <= listRect.top) continue;
+    anchors.push({ key, viewportOffset: itemRect.top - listRect.top });
+  }
+  return anchors;
 }
 
 /**

@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
+import { holdAnimationFrames, useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 
 it('delivers frames asynchronously in registration order on the next task, respecting cancellation', async () => {
@@ -71,6 +71,28 @@ it('keeps popout schedules independent and restores methods while cancelling pen
     restorePopout();
     target.frameElement?.remove();
   }
+});
+
+it('holds frames until released, running one frame per release in request order and respecting cancellation', async () => {
+  const original = window.requestAnimationFrame;
+  // Test-finished callbacks unwind in reverse registration order, so this runs after the restore.
+  onTestFinished(() => { expect(window.requestAnimationFrame).toBe(original); });
+  const frames = holdAnimationFrames();
+  const calls: string[] = [];
+  window.requestAnimationFrame(() => {
+    calls.push('first');
+    window.cancelAnimationFrame(cancelledDuringFrame);
+    window.requestAnimationFrame(() => calls.push('nested'));
+  });
+  window.cancelAnimationFrame(window.requestAnimationFrame(() => calls.push('cancelled')));
+  window.requestAnimationFrame(() => calls.push('second'));
+  const cancelledDuringFrame = window.requestAnimationFrame(() => calls.push('cancelled during frame'));
+  await new Promise<void>(resolve => window.setTimeout(resolve, 0));
+  expect(calls).toEqual([]);
+  frames.release();
+  expect(calls).toEqual(['first', 'second']);
+  frames.release();
+  expect(calls).toEqual(['first', 'second', 'nested']);
 });
 
 it('automatically restores the window and cancels pending callbacks when the test finishes', () => {

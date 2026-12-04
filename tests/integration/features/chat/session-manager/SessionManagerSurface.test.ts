@@ -1,9 +1,11 @@
+import { axe } from '@test/helpers/accessibility';
+import { nextAnimationFrame } from '@test/helpers/dom/animationFrames';
 import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 /** @vitest-environment jsdom */
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
 import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
-import { testDate } from '@test/helpers/testClock';
+import { testClock, testDate } from '@test/helpers/testClock';
 import { createEvent, fireEvent, within } from '@testing-library/dom';
 import { App, Menu, setIcon } from 'obsidian';
 import type { MockInstance } from 'vitest';
@@ -12,9 +14,13 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ConversationMeta } from '@/core/types';
 import { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
 import { SessionManagerSurface } from '@/features/chat/session-manager/SessionManagerSurface';
+import type { HistoryConversationStatus } from '@/features/chat/session-manager/SessionStatusPresentation';
 import type { SessionSurfaceNavigation } from '@/features/chat/session-manager/SessionSurfaceShared';
 import { ChatViewPublisher } from '@/features/chat/workspace/ChatViewPublisher';
 import { t } from '@/i18n/i18n';
+
+/** Longer than the sidebar search pause before filtering; the pause itself is not a contract. */
+const SEARCH_SETTLE_MS = 1000;
 
 /** A document click whose dispatch path never entered the history control. */
 const outsideClick = () => ({ composedPath: () => [] }) as unknown as Event;
@@ -62,7 +68,7 @@ async function createHarness(options: HarnessOptions = {}) {
   vi.spyOn(plugin, 'mutateSettings');
   const navigation = {
     contentExists: vi.fn((_contentPath: string) => true),
-    getConversationStatus: vi.fn((_id: string) => ({ openState: 'closed' as const, isRunning: false })),
+    getConversationStatus: vi.fn((_id: string): HistoryConversationStatus => ({ openState: 'closed', isRunning: false })),
     openConversation: vi.fn().mockResolvedValue(undefined),
     openSessionConversation: vi.fn().mockResolvedValue(undefined),
     startLinkedContentConversation: vi.fn().mockResolvedValue(undefined),
@@ -140,10 +146,18 @@ function searchInput(container: HTMLElement) {
   return container.querySelector<HTMLInputElement>('.claudian-session-search-input')!;
 }
 
+/** Holds the sidebar's typing pause so `typeSearch` settles it explicitly. */
+function useSearchTimers(): void {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => { vi.useRealTimers(); });
+}
+
+/** Types a query and lets the typing pause pass; needs `useSearchTimers()`. */
 function typeSearch(container: HTMLElement, value: string): void {
   const input = searchInput(container);
   input.value = value;
   fireEvent.input(input);
+  vi.advanceTimersByTime(SEARCH_SETTLE_MS);
 }
 
 function headerActions(container: HTMLElement) {
@@ -209,8 +223,9 @@ describe('SessionManagerSurface session header', () => {
 
     archiveControl.click();
 
+    // The navigation persists across list renders and relabels in place.
     const sessionsControl = container.querySelector<HTMLElement>('.claudian-session-archive-control')!;
-    expect(sessionsControl).not.toBe(archiveControl);
+    expect(sessionsControl).toBe(archiveControl);
     expect(navLabel(sessionsControl)).toBe('Sessions');
     expect(sessionsHeaderLabel(container)).toBe('Archived');
     expect(renderedIds(container)).toEqual(['archived']);
@@ -234,6 +249,7 @@ describe('SessionManagerSurface session header', () => {
     });
     h.surface.renderSidebar();
     const container = h.sessionSurfaceEl;
+    useSearchTimers();
     container.querySelector<HTMLInputElement>('.claudian-session-search-control')!.click();
     typeSearch(container, 'roadmap');
 
@@ -278,6 +294,40 @@ describe('SessionManagerSurface session header', () => {
     expect(renderedIds(container)).toHaveLength(4);
   });
 
+  it('keeps the search field while typing and filters once typing pauses', async () => {
+    const h = await createHarness({
+      conversations: [
+        conversation('roadmap-review', { title: 'Roadmap review' }),
+        conversation('roadmap-draft', { title: 'Roadmap draft' }),
+        conversation('groceries', { title: 'Groceries' }),
+      ],
+    });
+    h.surface.renderSidebar();
+    const container = h.sessionSurfaceEl;
+    container.querySelector<HTMLInputElement>('.claudian-session-search-control')!.click();
+    const input = searchInput(container);
+    expect(document.activeElement).toBe(input);
+    const render = vi.spyOn(SessionBrowser.prototype, 'renderHistoryDropdown');
+    useSearchTimers();
+
+    for (const value of ['r', 'ro', 'road']) {
+      input.value = value;
+      fireEvent.input(input);
+    }
+
+    expect(searchInput(container)).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect(render).not.toHaveBeenCalled();
+    expect(renderedIds(container)).toHaveLength(3);
+
+    vi.advanceTimersByTime(SEARCH_SETTLE_MS);
+
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(renderedIds(container).sort()).toEqual(['roadmap-draft', 'roadmap-review']);
+    expect(searchInput(container)).toBe(input);
+    expect(document.activeElement).toBe(input);
+  });
+
   it('restores session and pinned scroll positions after search', async () => {
     const h = await createHarness({
       conversations: [
@@ -298,6 +348,7 @@ describe('SessionManagerSurface session header', () => {
     scrollLists().pinnedList.scrollTop = 40;
     scrollLists().sessionList.scrollTop = 160;
 
+    useSearchTimers();
     container.querySelector<HTMLInputElement>('.claudian-session-search-control')!.click();
     typeSearch(container, 'notes');
     scrollLists().pinnedList.scrollTop = 0;
@@ -457,6 +508,7 @@ describe('SessionManagerSurface session header', () => {
 
     menu.items.find(item => item.title === 'By linked content')!.clickHandler!();
     await vi.mocked(h.plugin.mutateSettings).mock.results.at(-1)!.value;
+    await nextAnimationFrame();
 
     expect(h.settings.sessionManagerOrganization).toBe('linked-content');
     expect(h.plugin.mutateSettings).toHaveBeenCalledTimes(1);
@@ -480,15 +532,103 @@ describe('SessionManagerSurface session header', () => {
 });
 
 describe('SessionManagerSurface session column rendering', () => {
-  it('refreshes the persistent session column while wide', async () => {
+  it('refreshes the persistent session column once per frame while wide', async () => {
     const h = await createHarness({ conversations: [conversation('first')] });
     h.surface.renderSidebar();
     expect(renderedIds(h.sessionSurfaceEl)).toEqual(['first']);
+    const render = vi.spyOn(SessionBrowser.prototype, 'renderHistoryDropdown');
 
     h.conversations.push(conversation('second', { lastActivityAt: testDate().getTime() }));
     h.surface.invalidate();
+    h.surface.invalidate();
+    h.surface.invalidate();
 
+    expect(render).not.toHaveBeenCalled();
+    expect(renderedIds(h.sessionSurfaceEl)).toEqual(['first']);
+    await nextAnimationFrame();
+    expect(render).toHaveBeenCalledTimes(1);
     expect(renderedIds(h.sessionSurfaceEl)).toEqual(['second', 'first']);
+
+    // Disposal drops a refresh still waiting for its frame.
+    h.conversations.push(conversation('third', { lastActivityAt: testDate({ minutes: 1 }).getTime() }));
+    h.surface.invalidate();
+    h.surface.dispose();
+    await nextAnimationFrame();
+    expect(render).toHaveBeenCalledTimes(1);
+  });
+
+  it('patches session status in place and rebuilds only when status changes the list shape', async () => {
+    const h = await createHarness({
+      conversations: [
+        conversation('first', { lastActivityAt: testDate().getTime() }),
+        conversation('second'),
+        conversation('parent', { lastActivityAt: testDate({ hours: -2 }).getTime() }),
+        conversation('fork', { lastActivityAt: testDate({ hours: -3 }).getTime(), origin: { kind: 'fork', conversationId: 'parent' } }),
+      ],
+    });
+    h.surface.renderSidebar();
+    const container = h.sessionSurfaceEl;
+    const ui = within(container);
+    const list = container.querySelector<HTMLElement>('.claudian-history-list')!;
+    const firstRow = findItem(container, 'first');
+    const render = vi.spyOn(SessionBrowser.prototype, 'renderHistoryDropdown');
+    expect(ui.getByRole('button', { name: /^second/ })).toBeTruthy();
+
+    const statuses = new Map<string, HistoryConversationStatus>([
+      ['second', { openState: 'current', isRunning: true }],
+    ]);
+    h.navigation.getConversationStatus.mockImplementation(
+      (id: string) => statuses.get(id) ?? { openState: 'closed', isRunning: false },
+    );
+    h.surface.refreshStatus();
+    await nextAnimationFrame();
+
+    expect(render).not.toHaveBeenCalled();
+    expect(container.querySelector('.claudian-history-list')).toBe(list);
+    expect(findItem(container, 'first')).toBe(firstRow);
+    const secondRow = findItem(container, 'second');
+    expect(secondRow.classList.contains('active')).toBe(true);
+    expect(secondRow.classList.contains('running')).toBe(true);
+    // The current session is not offered for opening; the others still are.
+    expect(ui.queryByRole('button', { name: /^second/ })).toBeNull();
+    expect(ui.getByRole('button', { name: /^first/ })).toBeTruthy();
+    expect(await axe(container)).toHaveNoViolations();
+
+    // The current session is never hidden in a collapsed fold, so opening the fork rebuilds the list.
+    expect(renderedIds(container)).not.toContain('fork');
+    statuses.set('fork', { openState: 'current', isRunning: false });
+    statuses.delete('second');
+    h.surface.refreshStatus();
+    await nextAnimationFrame();
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(renderedIds(container)).toContain('fork');
+    expect(findItem(container, 'fork').classList.contains('active')).toBe(true);
+  });
+
+  it('rebuilds on a status change once a session has aged into an older recency group', async () => {
+    const clock = testClock();
+    vi.spyOn(Date, 'now').mockImplementation(() => clock().getTime());
+    const h = await createHarness({
+      conversations: [
+        conversation('fresh', { lastActivityAt: testDate().getTime() }),
+        conversation('aging', { lastActivityAt: testDate({ days: -7, minutes: 1 }).getTime() }),
+      ],
+    });
+    h.surface.renderSidebar();
+    const groupOf = (id: string) => {
+      let element: Element | null = findItem(h.sessionSurfaceEl, id);
+      while (element && !element.classList.contains('claudian-session-recency-divider')) element = element.previousElementSibling;
+      return element?.textContent;
+    };
+    expect(groupOf('aging')).toContain('Past week');
+
+    clock.advance({ minutes: 2 });
+    h.navigation.getConversationStatus.mockImplementation((id: string) => (
+      id === 'fresh' ? { openState: 'current', isRunning: true } : { openState: 'closed', isRunning: false }
+    ));
+    h.surface.refreshStatus();
+    await nextAnimationFrame();
+    expect(groupOf('aging')).toContain('Past 2 weeks');
   });
 
   it('defers persistent session column refresh while search IME composition is active', async () => {
@@ -531,18 +671,22 @@ describe('SessionManagerSurface session column rendering', () => {
         renderList.call(this, target, options);
       });
     h.surface.renderSidebar();
+    useSearchTimers();
     container.querySelector<HTMLInputElement>('.claudian-session-search-control')!.click();
     typeSearch(container, 'roadmap');
+    vi.useRealTimers();
     const previousList = container.querySelector<HTMLElement>('.claudian-history-list')!;
+    const listHost = previousList.parentElement!;
     render.mockClear();
     listsSeenByRender.length = 0;
 
     h.surface.invalidate();
+    await nextAnimationFrame();
 
     expect(render).toHaveBeenCalledTimes(1);
     expect(listsSeenByRender[0]).toBe(previousList);
     expect(render).toHaveBeenCalledWith(
-      container,
+      listHost,
       expect.objectContaining({
         getConversationStatus: expect.any(Function),
         isGroupCollapsed: expect.any(Function),
@@ -592,11 +736,12 @@ describe('SessionManagerSurface session column rendering', () => {
     sessionOptions.onRerender!();
     expect(render).toHaveBeenCalledTimes(2);
 
-    const ownerRequestAnimationFrame = vi.fn((callback: FrameRequestCallback) => {
-      callback(0);
-      return 1;
-    });
-    container.ownerDocument.defaultView!.requestAnimationFrame = ownerRequestAnimationFrame;
+    // Restored after the test, so later tests keep real frames.
+    const ownerRequestAnimationFrame = vi.spyOn(container.ownerDocument.defaultView!, 'requestAnimationFrame')
+      .mockImplementation((callback: FrameRequestCallback) => {
+        callback(0);
+        return 1;
+      });
     const staleItem = findItem(container, 'roadmap');
     const beginRename = vi.fn();
 
@@ -612,7 +757,7 @@ describe('SessionManagerSurface session column rendering', () => {
     container.querySelector<HTMLElement>('.claudian-session-archive-control')!.click();
 
     expect(render).toHaveBeenLastCalledWith(
-      container,
+      listHost,
       expect.objectContaining({
         organization: 'list',
         sort: 'last-updated',
@@ -816,6 +961,7 @@ describe('SessionManagerSurface history dropdown', () => {
 
     h.surface.invalidate();
     h.surface.invalidate();
+    await nextAnimationFrame();
 
     expect(render).not.toHaveBeenCalled();
 
@@ -826,6 +972,8 @@ describe('SessionManagerSurface history dropdown', () => {
     expect(signalOf(0).aborted).toBe(false);
 
     h.surface.invalidate();
+    h.surface.invalidate();
+    await nextAnimationFrame();
 
     expect(render).toHaveBeenCalledTimes(2);
 
@@ -834,6 +982,7 @@ describe('SessionManagerSurface history dropdown', () => {
     expect(signalOf(0).aborted).toBe(true);
     expect(signalOf(1).aborted).toBe(true);
     h.surface.invalidate();
+    await nextAnimationFrame();
 
     expect(render).toHaveBeenCalledTimes(2);
 
@@ -911,8 +1060,10 @@ describe('SessionManagerSurface wide layout transitions', () => {
     });
     h.surface.renderSidebar();
     const container = h.sessionSurfaceEl;
+    useSearchTimers();
     container.querySelector<HTMLInputElement>('.claudian-session-search-control')!.click();
     typeSearch(container, 'roadmap');
+    vi.useRealTimers();
     expect(renderedIds(container)).toEqual(['roadmap']);
     const render = vi.spyOn(SessionBrowser.prototype, 'renderHistoryDropdown');
 

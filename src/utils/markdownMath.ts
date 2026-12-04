@@ -119,12 +119,3 @@ export function escapeMathDelimitersForStreaming(markdown: string): string {
 
   return transformMarkdownSegments(markdown, { text: escapeMathDelimitersInText });
 }
-
-export function hasStreamingMathDelimiters(markdown: string): boolean {
-  if (!markdown.includes('$') && !markdown.includes('\\')) {
-    return false;
-  }
-
-  const normalized = normalizeLatexMathDelimiters(markdown);
-  return escapeMathDelimitersForStreaming(normalized) !== normalized;
-}
