@@ -7,7 +7,7 @@ import './providers';
 
 StartupProfiler.finishModuleEvaluation();
 
-import { Notice, Plugin } from 'obsidian';
+import { type EventRef, Notice, Plugin } from 'obsidian';
 
 import type { NativeSessionArchiveSync } from './app/conversations/NativeSessionArchiveSync';
 import type { SessionMetadataLoader } from './app/conversations/SessionMetadataLoader';
@@ -24,6 +24,7 @@ import { ClaudianChatFeatureHost, ClaudianFeatureHost } from './composition/Clau
 import { ClaudianProviderHost } from './composition/ClaudianProviderHost';
 import { ClaudianViews } from './composition/ClaudianViews';
 import { ProviderExecutionLifecycleRegistry } from './core/execution';
+import { terminateAppProcesses } from './core/process/appLifetimeProcesses';
 import { resolveLoginShellPath } from './core/process/loginShellPath';
 import { ProviderRegistry } from './core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from './core/providers/ProviderSettingsCoordinator';
@@ -113,9 +114,15 @@ export default class ClaudianPlugin extends Plugin {
   private modelMetadataMigration: Promise<void> | null = null;
   private sessionInputCleanup: Promise<void> | null = null;
   private sessionInputCleanupTimer: number | null = null;
+  private appProcessQuitRef: EventRef | null = null;
 
   async onload() {
     StartupProfiler.startOnload();
+    // Obsidian unloads no plugin on quit or reload, so launched processes end from hooks that still run.
+    // `pagehide` runs at both, unlike `beforeunload`, which also fires for a link navigation Obsidian cancels;
+    // workspace `quit` covers a quit whose save task never settles, where the page is never hidden.
+    window.addEventListener('pagehide', terminateAppProcesses);
+    this.appProcessQuitRef = this.app.workspace.on('quit', () => terminateAppProcesses());
     try {
       this.applicationLoad = StartupProfiler.runAsync('settings-load', () => this.loadApplication());
       try {
@@ -208,6 +215,9 @@ export default class ClaudianPlugin extends Plugin {
 
   onunload(): void {
     this.lifetime.abort();
+    window.removeEventListener('pagehide', terminateAppProcesses);
+    if (this.appProcessQuitRef) this.app.workspace.offref(this.appProcessQuitRef);
+    this.appProcessQuitRef = null;
     this.fenceLoadedDomains();
     // Return any zen presentation to its view before asynchronous shutdown.
     this.zenMode.dispose();

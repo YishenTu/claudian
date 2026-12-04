@@ -102,6 +102,7 @@ test('real dependency discovery retains native launch checks for shared process 
     'tests/integration/providers/claude/execution/ClaudeExecutionBackend.test.ts',
     'tests/integration/providers/claude/runtime/ClaudeCLIInstallation.test.ts',
     'tests/integration/providers/claude/runtime/ClaudeSDKSpawn.test.ts',
+    'tests/integration/providers/claude/runtime/customSpawn.test.ts',
     'tests/integration/providers/codex/execution/CodexBackgroundTasks.test.ts',
     'tests/integration/providers/codex/execution/CodexExecutionBackend.protocol.test.ts',
     'tests/integration/providers/codex/execution/CodexExecutionBackend.test.ts',

@@ -1,11 +1,14 @@
 /** @vitest-environment jsdom */
 import '@/providers';
 
+import type { ChildProcess } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+
 import { deferred } from '@test/helpers/ChatInputHarness';
 import { DEFAULT_CLAUDIAN_SETTINGS as DEFAULT_SETTINGS } from '@test/helpers/defaultSettings';
 import { grokEnvironmentHash, writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { testClock } from '@test/helpers/testClock';
-import { App, Notice, type PluginManifest, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
+import { App, Events, Notice, type PluginManifest, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 
 import type { ConversationRepository } from '@/app/conversations/ConversationRepository';
 import { PinnedLinkedContentPathCoordinator } from '@/app/settings/PinnedLinkedContentPathCoordinator';
@@ -17,6 +20,7 @@ import type { ClaudianChatFeatureHost } from '@/composition/ClaudianFeatureHosts
 import type { ClaudianViews } from '@/composition/ClaudianViews';
 import { getDeviceSessionsPath } from '@/core/bootstrap/storagePaths';
 import { getInstallationKey as getHostnameKey } from '@/core/device/InstallationKey';
+import { endWithApp } from '@/core/process/appLifetimeProcesses';
 import { ProviderModelCatalogController } from '@/core/providers/models/ProviderModelCatalog';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
@@ -268,6 +272,39 @@ describe('ClaudianPlugin', () => {
     // Create plugin instance with mocked app
     plugin = createPlugin();
     (plugin.loadData as Mock).mockResolvedValue({});
+  });
+
+  it('ends launched processes when Obsidian hides its window or quits, not on a navigation it cancels', async () => {
+    const launched = () => {
+      const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, pid: 1, kill: vi.fn() });
+      endWithApp(child as unknown as ChildProcess);
+      return child;
+    };
+    const workspaceEvents = new Events();
+    Object.assign(mockApp.workspace, {
+      on: vi.fn(workspaceEvents.on.bind(workspaceEvents)),
+      offref: vi.fn(workspaceEvents.offref.bind(workspaceEvents)),
+    });
+    await plugin.onload();
+
+    const hidden = launched();
+    // Obsidian fires `beforeunload` for an external link it then opens elsewhere, keeping the window.
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(hidden.kill).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(hidden.kill).toHaveBeenCalledWith('SIGTERM');
+
+    // A quit whose save task never settles never hides the page.
+    const quitting = launched();
+    workspaceEvents.trigger('quit', {});
+    expect(quitting.kill).toHaveBeenCalledWith('SIGTERM');
+
+    plugin.onunload();
+    const afterUnload = launched();
+    window.dispatchEvent(new Event('pagehide'));
+    workspaceEvents.trigger('quit', {});
+    expect(afterUnload.kill).not.toHaveBeenCalled();
+    afterUnload.emit('exit');
   });
 
   it('owns the chat font scale on the window body from load until unload', async () => {
