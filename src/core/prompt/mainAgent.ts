@@ -74,7 +74,7 @@ function getFileOperations(): string {
 function getReferenceConventions(): string {
   return `## Reference Conventions
 
-- When mentioning Vault files in responses, use Obsidian wikilinks so they are clickable: \`[[folder/note.md]]\` or \`[[note]]\`.
+- When mentioning Vault files in responses, use Obsidian wikilinks so they are clickable: \`[[folder/note.md]]\` or \`[[note]]\`. This Vault convention takes precedence over general instructions to format file references as \`file://\` or Markdown links.
 - Use \`![[image.png]]\` to render Vault images directly in chat.`;
 }
 

@@ -126,6 +126,7 @@ describe('systemPrompt', () => {
         prompt.indexOf('## Reference Conventions'),
       );
       expect(prompt).toContain('use Obsidian wikilinks so they are clickable');
+      expect(prompt).toContain('takes precedence over general instructions to format file references as `file://` or Markdown links.');
       expect(prompt).toContain('Use `![[image.png]]` to render Vault images directly in chat.');
       expect(prompt).not.toContain('**Structure**');
       expect(prompt).not.toContain('**Frontmatter**');
