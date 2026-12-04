@@ -625,10 +625,9 @@ describe('registerFileLinkHandler file:// links', () => {
     const fixture = createVaultFixture();
     const { app, getAbstractFileByPath, openedLeaf } = createVaultApp(fixture.vaultDir, ['Plan.md', 'Notes/Plan.md']);
     // Model Obsidian's external-file fallback when a relative lookup begins with `file:`.
-    const baseLookup = getAbstractFileByPath.getMockImplementation();
     getAbstractFileByPath.mockImplementation((candidate: string) => {
       if (/^file:/i.test(candidate)) return Object.assign(new TFile(), { path: candidate, basename: 'external' });
-      return baseLookup ? baseLookup.call(app.vault, candidate) : app.vault.getAllLoadedFiles().find(f => f.path === candidate) ?? null;
+      return app.vault.getAllLoadedFiles().find(file => file.path === candidate) ?? null;
     });
     const container = document.body.appendChild(document.createElement('div'));
     const cases: Array<[string, string, boolean]> = [

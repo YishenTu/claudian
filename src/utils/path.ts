@@ -283,24 +283,3 @@ export function normalizePathForVault(
 
   return normalizedRaw.replace(/\\/g, '/');
 }
-
-/** Resolves an existing path to a vault-relative POSIX path, or null if outside, missing, or the vault root. */
-export function resolveExistingVaultRelativePath(
-  candidatePath: string,
-  vaultPath: string,
-): string | null {
-  if (!candidatePath || !vaultPath) return null;
-
-  const realpathFn = (fs.realpathSync.native ?? fs.realpathSync) as (target: fs.PathLike) => string;
-  try {
-    const realVault = realpathFn(vaultPath);
-    const realCandidate = realpathFn(candidatePath);
-    const relative = path.relative(realVault, realCandidate);
-    if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-      return null;
-    }
-    return path.sep === '/' ? relative : relative.split(path.sep).join('/');
-  } catch {
-    return null;
-  }
-}

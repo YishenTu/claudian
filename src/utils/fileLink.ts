@@ -5,6 +5,8 @@
  * them clickable to open the file in Obsidian.
  */
 
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { App, PaneType, TFile, WorkspaceLeaf } from 'obsidian';
@@ -12,7 +14,7 @@ import { Keymap, normalizePath, Notice } from 'obsidian';
 
 import { isBackslashEscaped, transformMarkdownSegments } from './markdownSegments';
 import { getVaultFileByPath } from './obsidianCompat';
-import { getVaultPath, resolveExistingVaultRelativePath } from './path';
+import { getVaultPath } from './path';
 
 /**
  * Regex pattern to match Obsidian wikilinks in text content.
@@ -196,14 +198,11 @@ async function openFileLink(app: App, linkTarget: string, sourcePath: string, ne
 }
 
 function parseLineAnchor(hash: string): number | undefined {
-  const match = hash.match(/^#L([1-9]\d*)(?:-L?([1-9]\d*))?$/);
+  const match = hash.match(/^#L([1-9]\d*)(?:-L?[1-9]\d*)?$/);
   if (!match) return undefined;
 
   const startLine = Number(match[1]);
-  if (!Number.isSafeInteger(startLine)) return undefined;
-  if (match[2] !== undefined && !Number.isSafeInteger(Number(match[2]))) return undefined;
-
-  return startLine - 1;
+  return Number.isSafeInteger(startLine) ? startLine - 1 : undefined;
 }
 
 function resolveVaultFileURL(app: App, href: string): { file: TFile; line?: number } | null {
@@ -216,13 +215,14 @@ function resolveVaultFileURL(app: App, href: string): { file: TFile; line?: numb
     if (url.protocol !== 'file:' || url.hostname !== '' || url.search !== '' || url.pathname.endsWith('/')) {
       return null;
     }
-    const filePath = fileURLToPath(url);
-    const relativePath = resolveExistingVaultRelativePath(filePath, vaultPath);
-    if (!relativePath || relativePath.includes('\\')) return null;
-    // Match Obsidian's index normalization (NFC + NBSP); reject `file:` prefixes so lookup cannot fall back externally.
-    const vaultRelativePath = normalizePath(relativePath);
-    if (/^file:/i.test(vaultRelativePath)) return null;
-    const file = getVaultFileByPath(app, vaultRelativePath);
+    const realVault = fs.realpathSync.native(vaultPath);
+    const realCandidate = fs.realpathSync.native(fileURLToPath(url));
+    const relative = path.relative(realVault, realCandidate);
+    if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      return null;
+    }
+    if (path.sep === '/' && relative.includes('\\')) return null;
+    const file = getVaultFileByPath(app, normalizePath(relative));
     if (!file) return null;
     return { file, line: parseLineAnchor(url.hash) };
   } catch {

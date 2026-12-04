@@ -10,6 +10,10 @@ export function getEditorView(editor: Editor): EditorView | undefined {
 }
 
 export function getVaultFileByPath(app: App, filePath: string): TFile | null {
+  // Obsidian falls back to its external-file manager when a vault lookup starts with `file:`.
+  if (/^file:/i.test(filePath)) {
+    return null;
+  }
   const file = app.vault.getAbstractFileByPath(filePath);
   if (isVaultFile(file)) {
     return file;
