@@ -56,6 +56,10 @@
       "failed": "Échec de la bifurcation : {error}",
       "unavailableStreaming": "Impossible de bifurquer pendant le streaming",
       "unavailableNoUuid": "Impossible de bifurquer : identifiants de message manquants",
+      "unavailableNotLatest": "Ce fournisseur ne peut bifurquer qu'à partir de la dernière réponse",
+      "errorCLIOutdated": "Mettez à jour {cli} pour bifurquer des conversations",
+      "errorHistoryUnavailable": "L'historique natif est indisponible",
+      "errorInvalidFork": "Le fournisseur a renvoyé une bifurcation invalide",
       "errorMessageNotFound": "Message introuvable",
       "errorNoSession": "Aucun ID de session disponible",
       "errorNoActiveTab": "Aucun onglet actif"
@@ -101,6 +105,7 @@
       "unavailableBusy": "La conversation annexe nécessite une réponse terminée. Attendez la fin du tour en cours.",
       "unavailableNoCheckpoint": "La conversation annexe nécessite d’abord une réponse terminée dans cette conversation.",
       "unavailableNoSession": "Impossible de résoudre la session du fournisseur pour cette conversation.",
+      "sourceChanged": "La conversation source a changé. Supprimez ce chat latéral et démarrez-en un nouveau.",
       "alreadyExists": "Une conversation annexe existe déjà pour cette conversation. Abandonnez-la pour en démarrer une autre.",
       "nestedUnavailable": "Une conversation annexe ne peut pas en démarrer une autre. Réduisez-la d’abord pour revenir à la principale.",
       "mainOnlyCommand": "/{command} n’est disponible que dans la conversation principale.",

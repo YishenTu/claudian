@@ -17,11 +17,11 @@ describe('getBuiltInCommandsForDropdown - provider filtering', () => {
     expect(commands.map(c => c.name)).not.toContain('approve');
   });
 
-  it('offers compact in the Antigravity dropdown alongside its other supported built-ins', () => {
+  it('offers compact and side in the Antigravity dropdown alongside its other supported built-ins', () => {
     const source = new SlashCommandSource({ providerId: 'antigravity' });
     try {
       const items = source.load({ atInputStart: true, end: 1, query: '', start: 0, trigger: '/' }, new AbortController().signal);
-      expect(items.map(item => item.label)).toEqual(['/compact', '/new', '/sessions']);
+      expect(items.map(item => item.label)).toEqual(['/compact', '/new', '/sessions', '/side']);
     } finally {
       source.destroy();
     }

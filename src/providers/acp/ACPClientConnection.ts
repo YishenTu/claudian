@@ -12,6 +12,8 @@ import type {
   ACPCloseSessionResponse,
   ACPCreateElicitationRequest,
   ACPCreateElicitationResponse,
+  ACPForkSessionRequest,
+  ACPForkSessionResponse,
   ACPImplementation,
   ACPInitializeRequest,
   ACPInitializeResponse,
@@ -91,6 +93,10 @@ export class ACPClientConnection {
 
   resumeSession(request: ACPResumeSessionRequest): Promise<ACPResumeSessionResponse> {
     return this.#request<ACPResumeSessionResponse>('resumeSession', request);
+  }
+
+  forkSession(request: ACPForkSessionRequest): Promise<ACPForkSessionResponse> {
+    return this.#request<ACPForkSessionResponse>('forkSession', request);
   }
 
   closeSession(request: ACPCloseSessionRequest): Promise<ACPCloseSessionResponse> {

@@ -49,7 +49,7 @@ interface TurnBuilder {
   lastStep?: TranscriptStep;
 }
 
-/** agy records no result step for calls a denial aborted; a later step proves they never ran. */
+/** agy before 1.5.22 records no result step for calls a denial aborted; a later step proves they never ran. */
 const ABORTED_TOOL_RESULT = 'Antigravity did not run this tool.';
 
 const USER_REQUEST_PATTERN = /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/;
@@ -91,18 +91,32 @@ export async function readAntigravityTranscript(storeRoot: string, sessionId: st
 
 /**
  * Reads the first existing transcript; a missing or unreadable store yields no messages. `pathMapper` presents the
- * Linux paths a WSL agy recorded as host paths.
+ * Linux paths a WSL agy recorded as host paths. `endStep` keeps only the steps a fork inherited from this session.
  */
 export async function loadAntigravityHistory(
   storeRoot: string,
   sessionId: string,
   pathMapper?: ExecutionPathMapper,
+  endStep?: number,
 ): Promise<ChatMessage[]> {
   const transcript = await readAntigravityTranscript(storeRoot, sessionId);
   if (!transcript) return [];
-  const messages = parseAntigravityTranscript(transcript.steps, sessionId, transcript.argumentsEncoded, pathMapper);
-  await attachUploadedImages(messages, transcript.steps, storeRoot, sessionId, pathMapper);
+  const steps = endStep === undefined
+    ? transcript.steps
+    : transcript.steps.filter(step => (step.step_index ?? Number.POSITIVE_INFINITY) < endStep);
+  const messages = parseAntigravityTranscript(steps, sessionId, transcript.argumentsEncoded, pathMapper);
+  await attachUploadedImages(messages, steps, storeRoot, sessionId, pathMapper);
   return messages;
+}
+
+/** One past the session's last recorded step, where a fork's own steps start; null without a transcript. */
+export async function readAntigravityTranscriptEnd(storeRoot: string, sessionId: string): Promise<number | null> {
+  const transcript = await readAntigravityTranscript(storeRoot, sessionId);
+  let end: number | null = null;
+  for (const step of transcript?.steps ?? []) {
+    if (typeof step.step_index === 'number' && step.step_index + 1 > (end ?? 0)) end = step.step_index + 1;
+  }
+  return end;
 }
 
 export async function readAntigravityHistoryRevision(storeRoot: string, sessionId: string): Promise<string | null> {
@@ -137,19 +151,21 @@ export function parseAntigravityTranscript(
     if (!turn) return;
     // Calls without a result at the end of the transcript may still be running.
     const { assistant, blocks, lastStep, requestedAt, toolCalls } = turn;
-    // agy has no cancellation record. A final model reply, compaction, or permission denial ends the run;
-    // user inputs and task reports can split an ongoing run, so only infer a stop at the transcript end.
-    const completed = lastStep?.type === 'CHECKPOINT'
+    // A final model reply, compaction, or permission denial ends the run. A stopped model call or tool is
+    // recorded as CANCELED (steers wait for the running step instead); without that record, user inputs and task
+    // reports can split an ongoing run, so only infer a stop at the transcript end.
+    const stopped = lastStep?.status === 'CANCELED';
+    const completed = !stopped && (lastStep?.type === 'CHECKPOINT'
       || (lastStep?.type === 'PLANNER_RESPONSE' && !lastStep.tool_calls?.length)
-      || (lastStep?.type === 'GENERIC' && lastStep.status === 'ERROR'
-        && /\bpermission check failed\b/.test(lastStep.error ?? lastStep.content ?? ''));
-    if (lastStep && !completed && endOfTranscript) assistant.isInterrupt = true;
+      || isPermissionDenial(lastStep));
+    if (lastStep && !completed && (stopped || endOfTranscript)) assistant.isInterrupt = true;
     const lastStepAt = lastStep?.type === 'CHECKPOINT' ? 0 : parseTimestamp(lastStep?.created_at);
     if (completed && requestedAt && lastStepAt && lastStepAt >= requestedAt) {
       assistant.completedAt = lastStepAt;
       assistant.durationSeconds = Math.floor((lastStepAt - requestedAt) / 1_000);
     }
-    if (assistant.content || blocks.length > 0 || toolCalls.length > 0) {
+    // A reply stopped before any output still shows its interruption.
+    if (assistant.content || blocks.length > 0 || toolCalls.length > 0 || stopped) {
       if (blocks.length > 0) assistant.contentBlocks = blocks;
       if (toolCalls.length > 0) assistant.toolCalls = toolCalls;
       messages.push(assistant);
@@ -246,12 +262,19 @@ export function parseAntigravityTranscript(
         break;
     }
     const current = turn as TurnBuilder | null;
-    if (current && (step.type === 'PLANNER_RESPONSE' || step.type === 'GENERIC')) {
+    // A denial cancels the rest of its batch; those records do not turn the denial into a stop.
+    const deniedSibling = step.type === 'GENERIC' && step.status === 'CANCELED' && isPermissionDenial(current?.lastStep);
+    if (current && (step.type === 'PLANNER_RESPONSE' || step.type === 'GENERIC') && !deniedSibling) {
       current.lastStep = step;
     }
   }
   finishTurn(true);
   return messages;
+}
+
+function isPermissionDenial(step: TranscriptStep | undefined): boolean {
+  return step?.type === 'GENERIC' && step.status === 'ERROR'
+    && /\bpermission check failed\b/.test(step.error ?? step.content ?? '');
 }
 
 function completeTool(pending: PendingTool, step: TranscriptStep): void {
@@ -267,7 +290,8 @@ function completeTool(pending: PendingTool, step: TranscriptStep): void {
   // A RUNNING command, workflow or timer step is one agy moved to the background; the step keeps that status after
   // the task ends, and its outcome arrives as a later task report.
   const running = step.status === 'RUNNING' && rawName !== 'run_command' && !BACKGROUND_LAUNCH_PATTERN.test(body);
-  call.status = step.status === 'ERROR' || result.isError ? 'error' : running ? 'running' : 'completed';
+  const failed = step.status === 'ERROR' || step.status === 'CANCELED' || result.isError;
+  call.status = failed ? 'error' : running ? 'running' : 'completed';
   if (call.name === 'Read') call.resultFormat = 'plain';
   if (call.status === 'completed' && isWriteEditTool(call.name)) {
     const diffData = resolveToolDiffData(undefined, call);

@@ -701,6 +701,43 @@ describe('AntigravityExecutionSession', () => {
     expect((await collect(run.events)).at(-1)?.type).toBe('turn_completed');
   });
 
+  it('resumes a native fork as its session, with its inherited context, and drops the fork id once bound', async () => {
+    const session = await createSession(
+      { resumeSeed: { providerState: {
+        forkSessionId: 'session-fork', inheritedHistory: [{ endStep: 2, sessionId: 'session-existing' }], nativeConversationContextEstablished: true,
+      } } },
+      peer => { peer.knownSessions.add('session-fork'); },
+    );
+    const run = session.execute({
+      ...request('Continue from here'),
+      conversationHistory: [{ content: 'Inherited question', id: 'user-1', role: 'user', timestamp: testDate().getTime() }],
+    });
+    const peer = await firstPeer();
+    await peer.waitForPrompts(1);
+    expect(peer.newRequests).toHaveLength(0);
+    expect(peer.resumeRequests.map(entry => [entry.sessionId, entry._meta])).toEqual([['session-fork', appendMeta('Be exact.')]]);
+    // The fork already holds the source's context natively, so the prompt does not replay it.
+    expect(peer.prompts[0].request.prompt).toEqual([{ text: 'Continue from here', type: 'text' }]);
+    peer.finishPrompt();
+    await collect(run.events);
+    expect(session.getSnapshot()).toMatchObject({ providerSessionId: 'session-fork' });
+    expect(session.getSnapshot().providerState).not.toHaveProperty('forkSessionId');
+    // History still needs the inherited steps after the fork is bound.
+    expect(session.getSnapshot().providerState).toMatchObject({ inheritedHistory: [{ endStep: 2, sessionId: 'session-existing' }] });
+  });
+
+  it('keeps the fork id of a fork whose first send fails before agy receives a prompt', async () => {
+    const session = await createSession(
+      { resumeSeed: { providerState: { forkSessionId: 'session-fork', inheritedHistory: [{ endStep: 2, sessionId: 'session-existing' }] } } },
+      peer => { peer.knownSessions.add('session-fork'); },
+    );
+    const events = await collect(session.execute(request('hello', { model: 'antigravity/claude-opus' })).events);
+    expect(events.at(-1)).toMatchObject({ category: 'configuration', type: 'execution_error' });
+    expect(spawned[0].prompts).toHaveLength(0);
+    // The bound fork has no steps of its own yet; its fork id is what lets history fork it from its inheritance.
+    expect(session.getSnapshot()).toMatchObject({ providerSessionId: 'session-fork', providerState: { forkSessionId: 'session-fork' } });
+  });
+
   it('reports a session agy cannot read as missing instead of opening an empty one', async () => {
     const session = await createSession({ resumeSeed: { providerSessionId: 'session-gone', providerState: {} } });
     const events = await collect(session.execute(request()).events);

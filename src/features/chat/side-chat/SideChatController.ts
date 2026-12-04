@@ -308,8 +308,9 @@ export class SideChatController {
 
   #assertForkSourceCurrent(source: SideChatSource): void {
     const parent = this.deps.parent;
-    if (parent.isLive && parent.conversationId === source.conversationId) return;
-    throw new Error('The source conversation changed. Discard this side chat and start a new one.');
+    if (parent.isLive && parent.conversationId === source.conversationId
+      && parent.isForkPointCurrent(source.messages.at(-1)?.id)) return;
+    throw new Error(t('chat.sideChat.sourceChanged'));
   }
 
   #mountPanel(): void {

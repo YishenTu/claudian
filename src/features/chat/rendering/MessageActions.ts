@@ -5,6 +5,7 @@ import type { ProviderCapabilities } from '@/core/providers/types';
 import type { ChatMessage } from '@/core/types';
 import { getResponseElementKind } from '@/features/chat/rendering/ResponseLayout';
 import { formatConversationDirectoryTitle } from '@/features/chat/utils/conversationDirectoryTitle';
+import { isFullSessionForkReply } from '@/features/chat/utils/fullSessionFork';
 import { findRewindContext } from '@/features/chat/utils/rewind';
 import { t } from '@/i18n/i18n';
 import { bindCopyFeedback } from '@/shared/components/CopyableCodeFence';
@@ -52,6 +53,13 @@ export class MessageActions {
     return !!this.callbacks.branches && !!this.getCapabilities().supportsConversationBranches;
   }
 
+  /** A full-session fork is offered only on the latest response. */
+  retireFullSessionForks(): void {
+    if (this.getCapabilities().forkMode === 'full-session') {
+      this.messagesEl.querySelectorAll('.claudian-message-fork-btn').forEach(button => button.remove());
+    }
+  }
+
   /**
    * Adds a user prompt's toolbar. Live prompts wait for their saved identity
    * (see `refreshActionButtons`); replayed prompts get rewind immediately.
@@ -90,6 +98,7 @@ export class MessageActions {
     msgEl: HTMLElement,
     contentEl: HTMLElement,
     msg: ChatMessage,
+    isLatest: boolean,
     answer: string | null,
   ): void {
     const toolbar = this.#getOrCreateToolbar(msgEl);
@@ -100,7 +109,11 @@ export class MessageActions {
       }
     }
     if (answer?.trim()) this.addTextCopyButton(toolbar, answer);
-    if (answer !== null && this.callbacks.fork && msg.assistantMessageId) {
+    // A full-session fork copies the whole native session, so it needs the latest finished reply rather than a native id.
+    const forkable = this.getCapabilities().forkMode === 'full-session'
+      ? isLatest && isFullSessionForkReply(msg)
+      : !!msg.assistantMessageId;
+    if (answer !== null && this.callbacks.fork && forkable) {
       this.#addForkButton(msgEl, msg.id);
     }
     const stats = msg.turnStats;

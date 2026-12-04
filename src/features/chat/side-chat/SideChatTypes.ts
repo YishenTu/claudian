@@ -45,4 +45,6 @@ export interface SideChatParent {
   /** Current selections from the parent's settings owner, copied once when its child starts. */
   getSettings(): Readonly<SideChatSettingsProjection>;
   captureForkSource(): Promise<ForkSourceCapture>;
+  /** Whether a fork captured at this message still describes the attached session. */
+  isForkPointCurrent(messageId: string | undefined): boolean;
 }

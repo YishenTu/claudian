@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { testClock } from '@test/helpers/testClock';
 
 import type { ChatMessage } from '@/core/types';
-import { isInterruptedResponse } from '@/features/chat/rendering/ResponseLayout';
+import { isInterruptedResponse, isInterruptMarker } from '@/features/chat/rendering/ResponseLayout';
 import { loadAntigravityHistory } from '@/providers/antigravity/history/AntigravityHistoryStore';
 
 const FIXTURES = path.resolve('tests/fixtures/providers/antigravity/history');
@@ -27,7 +27,7 @@ async function installTranscripts(...names: string[]): Promise<void> {
   for (const name of names) await fs.copyFile(path.join(FIXTURES, name), path.join(logs, name));
 }
 
-/** Writes a full transcript of steps shaped as agy 1.5.0 records them. */
+/** Writes a full transcript of steps shaped as agy records them. */
 async function installSteps(steps: Record<string, unknown>[]): Promise<void> {
   const logs = path.join(storeRoot, 'brain', SESSION_ID, '.system_generated', 'logs');
   await fs.mkdir(logs, { recursive: true });
@@ -238,6 +238,82 @@ describe('loadAntigravityHistory', () => {
     expect(response.isInterrupt).toBe(completed ? undefined : true);
     expect(response.durationSeconds).toBe(completed ? 3 : undefined);
     expect(response.completedAt).toBe(completed ? clock().getTime() : undefined);
+  });
+
+  it('completes a denied batch whose remaining calls agy records as canceled', async () => {
+    const clock = testClock();
+    const request = userStep(0, 'Run three.', { created_at: clock().toISOString() });
+    clock.advance({ seconds: 1 });
+    const call = replyStep(1, { created_at: clock().toISOString(), tool_calls: ['ONE', 'TWO', 'THREE']
+      .map(word => ({ args: { CommandLine: `echo ${word}` }, name: 'run_command' })) });
+    clock.advance({ seconds: 2 });
+    const deniedAt = clock().getTime();
+    const canceled = (index: number) => ({
+      content: `Created At: ${clock().toISOString()}\nCompleted At: ${clock().toISOString()}\nStep was canceled`,
+      created_at: clock().toISOString(), status: 'CANCELED', step_index: index, type: 'GENERIC' });
+    const denial = { content: 'Encountered error in step execution: permission check failed',
+      created_at: clock().toISOString(), error: 'permission check failed for unsandboxed "echo ONE": user denied permission to run command',
+      status: 'ERROR', step_index: 2, type: 'GENERIC' };
+    clock.advance({ seconds: 1 });
+    await installSteps([request, call, denial, canceled(3), canceled(4)]);
+
+    const messages = await loadAntigravityHistory(storeRoot, SESSION_ID);
+    const response = messages[1];
+
+    expect(response.toolCalls?.map(tool => [tool.status, tool.result])).toEqual([
+      ['error', expect.stringContaining('user denied permission')],
+      ['error', 'Step was canceled'],
+      ['error', 'Step was canceled'],
+    ]);
+    // A denial settles session/prompt successfully, as in live chat.
+    expect(isInterruptedResponse(response, messages)).toBe(false);
+    expect(response.completedAt).toBe(deniedAt);
+    expect(response.durationSeconds).toBe(3);
+  });
+
+  it.each([
+    ['a stopped tool', { content: 'Step was canceled', status: 'CANCELED', type: 'GENERIC' }],
+    ['a stopped reply', { content: 'Few inventions have shaped', source: 'MODEL', status: 'CANCELED', type: 'PLANNER_RESPONSE' }],
+  ])('marks %s interrupted from its canceled record before the next request', async (_name, stopped) => {
+    const clock = testClock();
+    const request = userStep(0, 'Go.', { created_at: clock().toISOString() });
+    clock.advance({ seconds: 1 });
+    const call = replyStep(1, { created_at: clock().toISOString(),
+      tool_calls: [{ args: { CommandLine: 'sleep 45' }, name: 'run_command' }] });
+    const startedAt = clock().toISOString();
+    clock.advance({ seconds: 4 });
+    const steps = stopped.type === 'GENERIC'
+      ? [call, { ...stopped, content: `Created At: ${startedAt}\nCompleted At: ${clock().toISOString()}\n${stopped.content}`,
+        created_at: clock().toISOString(), step_index: 2 }]
+      : [{ ...stopped, created_at: clock().toISOString(), step_index: 1 }];
+    clock.advance({ seconds: 60 });
+    const next = userStep(3, 'Reply OK.', { created_at: clock().toISOString() });
+    clock.advance({ seconds: 1 });
+    await installSteps([request, ...steps, next, replyStep(4, { content: 'OK', created_at: clock().toISOString() })]);
+
+    const messages = await loadAntigravityHistory(storeRoot, SESSION_ID);
+
+    expect(messages.map(message => message.role)).toEqual(['user', 'assistant', 'user', 'assistant']);
+    expect(isInterruptedResponse(messages[1], messages)).toBe(true);
+    expect(messages[1].durationSeconds).toBeUndefined();
+    expect(messages[1].completedAt).toBeUndefined();
+    expect(messages[1].toolCalls?.map(tool => [tool.status, tool.result]))
+      .toEqual(stopped.type === 'GENERIC' ? [['error', 'Step was canceled']] : undefined);
+    expect(isInterruptedResponse(messages[3], messages)).toBe(false);
+  });
+
+  it('keeps a reply stopped before any output as its interruption marker', async () => {
+    const clock = testClock();
+    const request = userStep(0, 'Go.', { created_at: clock().toISOString() });
+    clock.advance({ seconds: 1 });
+    const stopped = { content: '', created_at: clock().toISOString(), source: 'MODEL', status: 'CANCELED', step_index: 1, type: 'PLANNER_RESPONSE' };
+    clock.advance({ seconds: 60 });
+    await installSteps([request, stopped, userStep(2, 'Reply OK.', { created_at: clock().toISOString() })]);
+
+    const messages = await loadAntigravityHistory(storeRoot, SESSION_ID);
+
+    expect(messages.map(message => message.role)).toEqual(['user', 'assistant', 'user']);
+    expect(isInterruptMarker(messages[1])).toBe(true);
   });
 
   it('marks a trailing planner with pending tools interrupted, then clears it when the final reply arrives', async () => {

@@ -21,6 +21,7 @@ import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceReg
 import type { ClaudianSettings, Conversation, ConversationMutablePatch } from '@/core/types';
 import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
+import { isForkPointCurrent } from '@/features/chat/sessions/SessionForkSource';
 import { getSessionSettingsSnapshot, updateSessionProviderSettings, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
 import { activateTab, destroyTab } from '@/features/chat/tabs/TabLifecycle';
 import { createTabRuntime } from '@/features/chat/tabs/TabRuntimeFactory';
@@ -379,6 +380,28 @@ it('refuses a send through a provider session that cannot release yet and replac
   s.h.backend.latest.complete();
   await sending;
   await destroyTab(second);
+});
+
+it('keeps a full-session fork point unsettled while an automatic reply is still being written', async () => {
+  const capabilities = ProviderRegistry.getCapabilities('claude');
+  vi.spyOn(ProviderRegistry, 'getCapabilities').mockReturnValue({ ...capabilities, forkMode: 'full-session' });
+  const s = await setupRevisionedSession();
+  const isForkPoint = (messageId: string) => isForkPointCurrent(s.runtime, s.h.plugin, messageId);
+  expect(isForkPoint('cached')).toBe(true);
+  s.provider.emitBackgroundEvent({ type: 'background_turn_started' });
+  s.provider.emitBackgroundEvent({ type: 'text_delta', text: 'Background result so far.' });
+  await waitFor(() => expect(s.model.state.messages.at(-1)?.content).toBe('Background result so far.'));
+  const automatic = s.model.state.messages.at(-1)!.id;
+  // The native session keeps advancing under this reply, so neither it nor the earlier reply can be copied yet.
+  expect(isForkPoint(automatic)).toBe(false);
+  expect(isForkPoint('cached')).toBe(false);
+  // Nor can a side chat start from it.
+  const sessions = s.h.backend.sessions.length;
+  expect(await s.first.controllers.sideChatController.handleCommandSubmission('Explore the answer', [])).toBe(false);
+  expect(Notice).toHaveBeenCalledWith(t('chat.sideChat.unavailableBusy'));
+  expect(s.h.backend.sessions).toHaveLength(sessions);
+  s.provider.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'completed' });
+  await waitFor(() => expect(isForkPoint(automatic)).toBe(true));
 });
 
 it('counts a provider-started background turn as its own work, so a send during its live task still reaches the session', async () => {

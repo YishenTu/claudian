@@ -254,6 +254,7 @@ export class MessageRenderer {
     if (msg.role === 'user' && msg.displayContent === '' && !msg.images?.length) {
       return this.messagesEl;
     }
+    this.#actions.retireFullSessionForks();
     const followArrival = this.follow.holdArrival();
     if (afterMessageId !== undefined) this.#revealThrough(afterMessageId);
     const previous = this.messagesEl.lastChild;
@@ -529,13 +530,20 @@ export class MessageRenderer {
   }
 
   /** Reparents completed output without replacing live tool or Markdown elements. */
-  finalizeResponse(msg: ChatMessage, messages: ChatMessage[], collapse = true, index?: number): void {
+  /** `transcript` is the whole conversation when `messages` is only the layout context around `msg`. */
+  finalizeResponse(
+    msg: ChatMessage,
+    messages: ChatMessage[],
+    collapse = true,
+    index?: number,
+    transcript: readonly ChatMessage[] = messages,
+  ): void {
     const msgEl = this.findMessageEl(msg.id);
     const contentEl = msgEl?.querySelector<HTMLElement>('.claudian-message-content');
     if (!msgEl || !contentEl) return;
     const finalized = this.#finalizer.finalize(msgEl, contentEl, msg, messages, collapse, index);
     if (finalized === null) return;
-    this.#actions.decorateResponse(msgEl, contentEl, msg, finalized.answer);
+    this.#actions.decorateResponse(msgEl, contentEl, msg, transcript.at(-1)?.id === msg.id, finalized.answer);
   }
 
   #hasVisibleContent(msg: ChatMessage): boolean {

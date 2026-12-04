@@ -13,6 +13,7 @@ import type { ChatSessionRuntime, SessionIdentity } from '@/features/chat/sessio
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import { getSessionCapabilities, getSessionSelectedModel } from '@/features/chat/sessions/sessionSettings';
 import type { ChatState } from '@/features/chat/state/ChatState';
+import { findFullSessionForkPoint } from '@/features/chat/utils/fullSessionFork';
 import { t } from '@/i18n/i18n';
 
 export interface ForkSourceOwner extends SessionIdentity {
@@ -33,6 +34,17 @@ interface ForkSource {
   sourceTitle?: string;
   linkedContentPath?: string;
   projectId?: string;
+}
+
+/**
+ * Whether a fork captured at this reply still describes the session. A checkpoint fork stays at its checkpoint; a
+ * full-session fork copies the native session as it is, so the session must still end, settled, at this reply.
+ */
+export function isForkPointCurrent(session: ChatSessionRuntime, plugin: ChatFeatureHost, messageId: string | undefined): boolean {
+  if (getSessionCapabilities(session, plugin).forkMode !== 'full-session') return true;
+  const model = session.peekModel;
+  return !session.isDisposed && !session.turns.isInFlight && !!model && !!messageId
+    && findFullSessionForkPoint(model.state.messages, model.settledTranscriptEnd(model.state.messages)) === messageId;
 }
 
 /** Returns the provider-owned id of the transcript's latest completed assistant checkpoint. */
@@ -88,9 +100,10 @@ async function resolveForkSource(
 }
 
 /**
- * Captures the source binding at the conversation's latest completed assistant
- * checkpoint and revalidates it across every await. While a main turn runs, a
- * checkpoint fork captures only the history before that turn. Callers own their
+ * Captures a side chat's source binding at the conversation's latest completed
+ * assistant checkpoint and revalidates it across every await. While a main turn
+ * runs, a checkpoint fork captures only the history before that turn; a
+ * full-session fork needs a settled source ending at a reply. Callers own their
  * own user messaging; this never creates a conversation or provider session.
  */
 export async function captureLatestCompletedForkSource<T extends LiveForkSourceOwner>(
@@ -107,9 +120,11 @@ export async function captureLatestCompletedForkSource<T extends LiveForkSourceO
   if (state.isRewinding) return { ok: false, reason: 'rewinding' };
 
   const capabilities = getSessionCapabilities(tab, plugin);
+  // A full-session fork copies the whole native session, so the source must be settled at its latest reply.
+  const fullSession = capabilities.forkMode === 'full-session';
   let msgs = state.messages;
   if (state.isStreaming) {
-    if (capabilities.supportsForkDuringTurn === false) return { ok: false, reason: 'streaming' };
+    if (fullSession || capabilities.supportsForkDuringTurn === false) return { ok: false, reason: 'streaming' };
     // The running reply can carry its native id before it completes, so only earlier history is settled.
     const settledEnd = tab.settledTranscriptEnd(msgs);
     if (settledEnd === null) return { ok: false, reason: 'streaming' };
@@ -117,7 +132,11 @@ export async function captureLatestCompletedForkSource<T extends LiveForkSourceO
   }
   if (msgs.length === 0) return { ok: false, reason: 'no-messages' };
 
-  const lastAssistantUuid = findLatestAssistantCheckpoint(msgs);
+  const latest = msgs.at(-1)!;
+  if (fullSession && tab.settledTranscriptEnd(msgs) !== msgs.length) return { ok: false, reason: 'streaming' };
+  const lastAssistantUuid = fullSession
+    ? (findFullSessionForkPoint(msgs, msgs.length) ? latest.assistantMessageId ?? latest.id : null)
+    : findLatestAssistantCheckpoint(msgs);
   if (!lastAssistantUuid) return { ok: false, reason: 'no-checkpoint' };
   // Fixed before any await: the source keeps streaming and may settle during preparation.
   const messages = deepCloneMessages(msgs);
@@ -179,7 +198,15 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
     return;
   }
 
-  const checkpoint = msgs[assistantIdx].assistantMessageId;
+  // A full-session fork copies the whole native session, so it needs the latest reply but no native checkpoint.
+  const fullSession = getSessionCapabilities(tab, plugin).forkMode === 'full-session';
+  // The fork target's source lease rechecks that the source stays settled at this reply.
+  if (fullSession && findFullSessionForkPoint(msgs, msgs.length) !== assistantMessageId) {
+    new Notice(t('chat.fork.unavailableNotLatest'));
+    return;
+  }
+
+  const checkpoint = msgs[assistantIdx].assistantMessageId ?? (fullSession ? msgs[assistantIdx].id : undefined);
   if (!checkpoint) {
     new Notice(t('chat.fork.unavailableNoUuid'));
     return;

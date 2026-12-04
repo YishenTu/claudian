@@ -31,7 +31,9 @@ export const antigravityProviderRegistration: ProviderModule = {
   }),
   displayName: 'Antigravity',
   environmentKeyPatterns: [/^AGY_/i, /^ANTIGRAVITY_/i, /^GEMINI_/i],
-  historyService: new AntigravityConversationHistoryService(),
+  historyService: new AntigravityConversationHistoryService(
+    sourceSessionId => getAntigravityWorkspaceServices().sessionForker.fork(sourceSessionId),
+  ),
   isEnabled: settings => getAntigravityProviderSettings(settings).enabled,
   modelPolicy: antigravityModelPolicy,
   resolveExecutionWorkingDirectory: (plugin, workingDirectory) => resolveAntigravityExecutionWorkingDirectory(

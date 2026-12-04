@@ -312,8 +312,8 @@ it('keeps a bare interrupt marker visible when its turn produced no output', () 
   renderer.dispose();
 });
 
-it('offers fork on the final live response of a multi-message turn', async () => {
-  const { renderer, messagesEl, fork } = setup();
+it.each(['claude', 'antigravity'] as const)('offers %s fork on the final live response of a multi-message turn', async providerId => {
+  const { renderer, messagesEl, fork } = setup(providerId);
   for (const message of messages) {
     const el = renderer.addMessage(message);
     if (message.role === 'assistant') {
@@ -346,6 +346,41 @@ it('offers OpenCode fork on every checkpointed reply and keeps it when another t
   expect((await axe(messagesEl)).violations).toEqual([]);
   renderer.addMessage({ id: 'u3', role: 'user', content: 'Continue', timestamp: 8 });
   expect(forkTargets()).toEqual(['a2', 'a3']);
+  renderer.dispose();
+});
+
+it('offers an Antigravity full-session fork only on the latest reply, without a native id, until another turn starts', async () => {
+  const { renderer, messagesEl, fork } = setup('antigravity');
+  // A live agy reply carries no native id; the fork copies the whole session.
+  const latest: ChatMessage = { id: 'a3', role: 'assistant', content: 'Latest answer', timestamp: 7 };
+  renderer.renderMessages([...messages, { id: 'u2', role: 'user', content: 'Next', timestamp: 6 }, latest], () => 'Hello');
+  const buttons = within(messagesEl).getAllByRole('button', { name: 'Fork conversation' });
+  expect(buttons.map(button => button.closest('[data-message-id]')?.getAttribute('data-message-id'))).toEqual(['a3']);
+  expect(buttons[0].getAttribute('type')).toBe('button');
+  fireEvent.click(buttons[0]);
+  await Promise.resolve();
+  expect(fork).toHaveBeenCalledWith('a3');
+  expect((await axe(messagesEl)).violations).toEqual([]);
+  renderer.addMessage({ id: 'u3', role: 'user', content: 'Continue', timestamp: 8 });
+  expect(within(messagesEl).queryByRole('button', { name: 'Fork conversation' })).toBeNull();
+  renderer.dispose();
+});
+
+it('offers an Antigravity fork on the latest reply when earlier messages are revealed while it runs', () => {
+  const { renderer, messagesEl } = setup('antigravity');
+  const history: ChatMessage[] = Array.from({ length: 50 }, (_, index) => ({
+    id: `m${index}`, role: index % 2 ? 'assistant' : 'user', content: `Message ${index}`, timestamp: testDate({ seconds: index }).getTime(),
+  }));
+  const prompt: ChatMessage = { id: 'prompt', role: 'user', content: 'Latest prompt', timestamp: testDate({ seconds: 50 }).getTime() };
+  const reply: ChatMessage = { id: 'reply', role: 'assistant', content: 'Latest answer', timestamp: testDate({ seconds: 51 }).getTime() };
+  renderer.renderMessages([...history, prompt], () => 'Hello');
+  renderer.addMessage(reply);
+  renderer.revealEarlierMessages(true);
+  expect(messagesEl.querySelector('[data-message-id="m0"]')).not.toBeNull();
+  renderer.finalizeResponse(reply, [...history, prompt, reply]);
+  const forkTargets = within(messagesEl).getAllByRole('button', { name: 'Fork conversation' })
+    .map(button => button.closest('[data-message-id]')?.getAttribute('data-message-id'));
+  expect(forkTargets).toEqual(['reply']);
   renderer.dispose();
 });
 
