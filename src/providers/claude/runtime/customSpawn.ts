@@ -2,6 +2,7 @@ import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sd
 import { type ChildProcess, spawn as nodeSpawn } from 'child_process';
 import crossSpawn from 'cross-spawn';
 
+import { endWithApp } from '@/core/process/appLifetimeProcesses';
 import { cliPathRequiresNode, findNodeExecutable } from '@/core/process/env';
 import { buildTargetLaunchSpec } from '@/core/process/execution-target/TargetLaunchSpec';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
@@ -60,6 +61,8 @@ export function createCustomSpawnFunction(
       windowsHide: true,
     });
     if (!wslSpec) installTreeAwareKill(child, resolvedSpawnSpec);
+    // Closing a query ends input but kills on a timer; a CLI waiting on background tasks would outlive Obsidian.
+    endWithApp(child);
 
     if (signal) {
       const killChild = (): void => {
