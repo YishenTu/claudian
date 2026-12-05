@@ -2,6 +2,7 @@ import { App, TFile, TFolder } from 'obsidian';
 
 import { LinkedContentPickerSource } from '@/features/chat/linked-content/LinkedContentPickerSource';
 import { resolveContextFiles } from '@/features/inline-edit/ui/contextMentionResolver';
+import { MentionSource } from '@/shared/composer-dropdown/MentionSource';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
 
 function createFile(path: string): TFile {
@@ -129,16 +130,43 @@ describe('VaultMentionDataProvider vault events', () => {
     expect(paths()).toEqual([null, 'notes', 'zeta', 'notes/0.md', 'notes/a.md', 'notes/b.md']);
   });
 
-  it('publishes a new file list when a reload fails, so lookups see files renamed in place', () => {
-    const { provider, vault, file } = fixture();
+  it('serves the last loaded lists while reloads fail and recovers on the first read that succeeds', () => {
+    const { provider, vault, file, files } = fixture();
     const getFiles = () => provider.getCachedVaultFiles();
     expect(resolveContextFiles('@notes/a.md', getFiles)).toEqual(['notes/a.md']);
-    // Obsidian renames the TFile in place, then the reload fails and keeps the previous files.
+    // Obsidian renames the TFile in place; then two reloads fail.
     Object.assign(file, { path: 'notes/b.md', name: 'b.md' });
-    vi.mocked(vault.getFiles).mockImplementationOnce(() => { throw new Error('Vault unavailable'); });
+    const fail = () => { throw new Error('Vault unavailable'); };
+    vi.mocked(vault.getFiles).mockImplementationOnce(fail).mockImplementationOnce(fail);
     vault.trigger('rename', file, 'notes/a.md');
+    // While failing, every read retries but serves the same list, so nothing derived from it is rebuilt.
+    expect(provider.getCachedVaultFiles()).toBe(files);
+    expect(provider.getCachedVaultFiles()).toBe(files);
+    expect(vault.getFiles).toHaveBeenCalledTimes(3);
+    // The first successful read publishes the current files without another vault event.
     expect(resolveContextFiles('@notes/b.md', getFiles)).toEqual(['notes/b.md']);
     expect(resolveContextFiles('@notes/a.md', getFiles)).toEqual([]);
+  });
+
+  it('offers a file created during a failed reload as the mention query that missed it is extended', () => {
+    const { provider, vault } = fixture();
+    const mentions = new MentionSource({
+      getCachedVaultFiles: () => provider.getCachedVaultFiles(),
+      getCachedVaultFolders: () => provider.getCachedVaultFolders(),
+    });
+    onTestFinished(() => mentions.destroy());
+    const created = createFile('New Project.md');
+    vi.mocked(vault.getFiles)
+      .mockImplementationOnce(() => { throw new Error('Vault unavailable'); })
+      .mockReturnValue([createFile('notes/a.md'), created]);
+    vault.trigger('create', created);
+
+    // The failed reload serves the old files, where the spaced query matches nothing.
+    expect(mentions.match('@New P', 6)).toBeNull();
+    // The next keystroke reads the recovered files instead of trusting the earlier miss.
+    const match = mentions.match('@New Pr', 7);
+    expect(match?.query).toBe('New Pr');
+    expect(mentions.load(match!, new AbortController().signal).map(item => item.id)).toEqual(['vault-file:New Project.md']);
   });
 
   it('releases each listener once and refreshes stale caches after reopening', () => {

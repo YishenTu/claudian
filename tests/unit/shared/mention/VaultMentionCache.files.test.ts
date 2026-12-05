@@ -30,10 +30,12 @@ describe('VaultFileCache', () => {
       mockApp.vault.getFiles = getFiles;
       const cache = new VaultFileCache(mockApp);
 
-      expect(cache.getFiles()).toEqual(mockFiles);
+      const loaded = cache.getFiles();
+      expect(loaded).toEqual(mockFiles);
 
       cache.markDirty();
-      expect(cache.getFiles()).toEqual(mockFiles);
+      // The last successful list, as the same instance, so nothing derived from it is rebuilt.
+      expect(cache.getFiles()).toBe(loaded);
       // No further vault event is needed: the failed reload is retried.
       expect(cache.getFiles()).toEqual([...mockFiles, created]);
       expect(cache.getFiles()).toEqual([...mockFiles, created]);

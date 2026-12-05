@@ -81,10 +81,11 @@ describe('VaultFolderCache', () => {
     app.vault.getAllLoadedFiles = getAllLoadedFiles;
     const cache = new VaultFolderCache(app);
 
-    expect(cache.getFolders().map(folder => folder.path)).toEqual(['src']);
+    const loaded = cache.getFolders();
+    expect(loaded.map(folder => folder.path)).toEqual(['src']);
 
     cache.markDirty();
-    expect(cache.getFolders().map(folder => folder.path)).toEqual(['src']);
+    expect(cache.getFolders()).toBe(loaded);
     // A folder renamed during the failure appears without another vault event.
     expect(cache.getFolders().map(folder => folder.path)).toEqual(['lib']);
     expect(cache.getFolders().map(folder => folder.path)).toEqual(['lib']);

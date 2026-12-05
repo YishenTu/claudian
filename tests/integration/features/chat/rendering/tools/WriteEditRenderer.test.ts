@@ -298,6 +298,8 @@ describe('WriteEditRenderer', () => {
       fireEvent.click(within(state.wrapperEl).getByRole('button', { name: /more lines/ }));
       updateWriteEditWithDiff(state, longDiff('second'));
       expect(rows(state.wrapperEl)).toBe(600);
+      // The replacement diff rendered, including its tail past the first page.
+      expect(state.wrapperEl.querySelectorAll('.claudian-diff-text')[599].textContent).toBe('second new 299');
     });
 
     it('scopes a reveal to its own card even when providers reuse tool ids', () => {

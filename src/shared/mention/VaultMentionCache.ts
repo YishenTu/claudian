@@ -8,7 +8,8 @@ export interface VaultFileCacheOptions {
 }
 
 /**
- * Loads on first use and keeps one list instance until it is marked dirty and reloads successfully.
+ * Loads on first use and keeps one list instance until it is marked dirty and reloads successfully. While a
+ * reload fails it serves the last loaded list and retries on every read; the first success publishes a new one.
  * Obsidian updates `stat` on the same TFile when content changes, so readers see fresh mtimes without a reload.
  */
 export class VaultFileCache {
@@ -37,10 +38,7 @@ export class VaultFileCache {
       this.dirty = false;
     } catch (error) {
       this.options.onLoadError?.(error);
-      // Serve the kept files and retry on the next read, so creates and deletes recover without another
-      // vault event. They may have been renamed in place, so they are republished as a new list: caches
-      // derived from the previous one rebuild.
-      this.cachedFiles = [...this.cachedFiles];
+      // Serve the last loaded list, as the same instance, and retry on the next read.
     }
   }
 }
@@ -76,7 +74,7 @@ export class VaultFolderCache {
       this.cachedFolders = this.loadFolders();
       this.dirty = false;
     } catch {
-      // Serve the kept folders and retry on the next read, so a rename during the failure recovers.
+      // Serve the last loaded list, as the same instance, and retry on the next read.
     }
   }
 

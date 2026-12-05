@@ -125,14 +125,20 @@ describe('MentionSource', () => {
 
   it('does not rescan the vault while an unmatched spaced query is extended', () => {
     let files = [file('notes/Alpha note.md', 5)];
-    const getCachedVaultFiles = vi.fn(() => files);
-    const { source: value } = source({ getCachedVaultFiles });
+    // Stable lists, as VaultMentionDataProvider returns them until the vault's structure changes.
+    const folders = [{ name: 'notes', path: 'notes' }];
+    const { source: value } = source({ getCachedVaultFiles: () => files, getCachedVaultFolders: () => folders });
     const queryAt = (input: string) => value.match(input, input.length)?.query ?? null;
     expect(queryAt('meet @3pm t')).toBeNull();
-    const scans = getCachedVaultFiles.mock.calls.length;
-    expect(queryAt('meet @3pm to')).toBeNull();
-    expect(queryAt('meet @3pm tomorrow')).toBeNull();
-    expect(getCachedVaultFiles.mock.calls.length).toBe(scans);
+    // Extending the miss narrows its empty result: no vault entry is compared again.
+    const compared = vi.spyOn(String.prototype, 'includes');
+    try {
+      expect(queryAt('meet @3pm to')).toBeNull();
+      expect(queryAt('meet @3pm tomorrow')).toBeNull();
+      expect(compared.mock.calls.filter(([needle]) => typeof needle === 'string' && needle.startsWith('3pm'))).toEqual([]);
+    } finally {
+      compared.mockRestore();
+    }
 
     // Any other query forgets the rejection, so names added since then are found.
     expect(queryAt('meet ')).toBeNull();
@@ -303,9 +309,6 @@ describe('MentionSource vault scans', () => {
     for (let round = 0; round < 40; round++) {
       // A non-mention input ends the previous typing session, as any other query does in the composer.
       value.match('x', 1);
-      // The rejected spaced query the source may still remember: only a call extending it keeps it,
-      // and a vault list change does not clear it, so extending it stays closed without a rescan.
-      let rejected: string | null = null;
       const target = pick(targets);
       for (let length = 0; length <= target.length; length++) {
         const input = `@${target.slice(0, length)}`;
@@ -329,9 +332,8 @@ describe('MentionSource vault scans', () => {
         const inputs = [...Array<string>(repeats).fill(input), ...(length > 1 && random() < 0.2 ? [input.slice(0, -1), input] : [])];
         for (const input of inputs) {
           const query = input.slice(1).toLocaleLowerCase();
-          const remembered: boolean = rejected !== null && query.startsWith(rejected);
-          const shouldClose: boolean = /\s/.test(query) && (remembered || expected(query).length === 0);
-          rejected = shouldClose ? query : null;
+          // A spaced query closes exactly when nothing in the current vault matches it.
+          const shouldClose = /\s/.test(query) && expected(query).length === 0;
           const match = value.match(input, input.length);
           if (match) {
             const actual = value.load(match, signal).map(item => item.id);

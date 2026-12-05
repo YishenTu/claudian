@@ -127,9 +127,10 @@ export class MentionSource implements ComposerDropdownSource {
   readonly id = 'mentions';
 
   private readonly listeners = new Set<() => void>();
-  /** Last spaced query that matched no name; kept only while each match extends it. */
-  #unmatchedQuery: string | null = null;
-  /** Latest vault scan, reused while the query and vault arrays are unchanged and narrowed as the query extends. */
+  /**
+   * Latest vault scan, reused while the query and vault arrays are unchanged and narrowed as the query extends.
+   * It also remembers a miss: extending a query that matched nothing narrows an empty list, until the vault changes.
+   */
   #lastScan: VaultScan | null = null;
 
   constructor(
@@ -151,8 +152,6 @@ export class MentionSource implements ComposerDropdownSource {
   }
 
   match(input: string, cursor: number): ComposerTriggerMatch | null {
-    const unmatchedQuery = this.#unmatchedQuery;
-    this.#unmatchedQuery = null;
     const before = input.slice(0, cursor);
     const index = before.lastIndexOf('@');
     if (index < 0 || (index > 0 && !/\s/.test(before[index - 1]))) return null;
@@ -162,11 +161,7 @@ export class MentionSource implements ComposerDropdownSource {
     // Once a spaced query matches no name, further typing cannot match again; close for the rest of the line.
     if (/\s/.test(query)) {
       const lowerQuery = query.toLocaleLowerCase();
-      // Substring search is monotonic, so extending a rejected query skips the vault scan.
-      if ((unmatchedQuery !== null && lowerQuery.startsWith(unmatchedQuery)) || !this.#hasAnyMatch(lowerQuery)) {
-        this.#unmatchedQuery = lowerQuery;
-        return null;
-      }
+      if (!this.#hasAnyMatch(lowerQuery)) return null;
     }
     return {
       atInputStart: index === 0,
@@ -188,7 +183,6 @@ export class MentionSource implements ComposerDropdownSource {
   }
 
   invalidate(): void {
-    this.#unmatchedQuery = null;
     this.#lastScan = null;
     this.notify();
   }
