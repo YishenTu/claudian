@@ -1,6 +1,5 @@
 import { loadPrism } from 'obsidian';
 
-import { escapeRawHTMLTags } from '@/features/chat/rendering/markdown/markdownHTML';
 import { transformMarkdownSegments } from '@/utils/markdownSegments';
 
 const PLACEHOLDER_LANGUAGE_PREFIX = 'claudian-display-only-fence-';
@@ -20,6 +19,8 @@ function isPrismHighlighter(value: unknown): value is PrismHighlighter {
 export interface DisplayOnlyCodeFence {
   placeholderLanguage: string;
   originalLanguage: string;
+  /** False while a streaming fence still lacks its closing fence. */
+  closed: boolean;
 }
 
 export interface PreparedDisplayOnlyCodeFences {
@@ -54,7 +55,7 @@ export function prepareDisplayOnlyCodeFences(
       }
 
       const placeholderLanguage = `${PLACEHOLDER_LANGUAGE_PREFIX}${fences.length}`;
-      fences.push({ placeholderLanguage, originalLanguage });
+      fences.push({ placeholderLanguage, originalLanguage, closed: fence.closed });
 
       const transformedInfo = `${languageMatch[1]}${placeholderLanguage}${languageMatch[3]}`;
       return opener.slice(0, fence.infoStart)
@@ -66,10 +67,14 @@ export function prepareDisplayOnlyCodeFences(
   return { markdown: preparedMarkdown, fences };
 }
 
-/** Restores display metadata after Markdown post-processors finish, then highlights the code. */
+/**
+ * Restores display metadata after Markdown post-processors finish, then highlights the code.
+ * A streaming render can leave still-open fences unhighlighted: their code changes every update.
+ */
 export async function restoreDisplayOnlyCodeFences(
   container: HTMLElement,
   fences: readonly DisplayOnlyCodeFence[],
+  options?: { highlightOpenFences?: boolean },
 ): Promise<void> {
   const codeBlocks: HTMLElement[] = [];
 
@@ -82,7 +87,7 @@ export async function restoreDisplayOnlyCodeFences(
 
     code.classList.remove(placeholderClass);
     code.classList.add(`language-${fence.originalLanguage}`);
-    codeBlocks.push(code);
+    if (fence.closed || options?.highlightOpenFences !== false) codeBlocks.push(code);
   }
 
   if (codeBlocks.length === 0) {
@@ -105,19 +110,4 @@ export async function restoreDisplayOnlyCodeFences(
 /** Normalizes the user's plugin-rendered fence languages for case-insensitive matching. */
 export function getPluginFenceLanguageSet(languages: readonly string[] | undefined): Set<string> {
   return new Set((languages ?? []).map(language => language.trim().toLowerCase()).filter(Boolean));
-}
-
-/**
- * Detects fences whose rendering waits for the final message: Mermaid and plugin-rendered languages.
- * Parses the HTML-escaped Markdown the render pass sees, since escaping can expose fences
- * that raw HTML blocks hid, including nested fences.
- */
-export function hasDeferredDiagramFence(
-  markdown: string,
-  pluginLanguages: ReadonlySet<string>,
-): boolean {
-  return prepareDisplayOnlyCodeFences(escapeRawHTMLTags(markdown)).fences.some(fence => {
-    const language = fence.originalLanguage.toLowerCase();
-    return language === 'mermaid' || pluginLanguages.has(language);
-  });
 }

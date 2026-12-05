@@ -7,7 +7,8 @@ import { parser } from '@lezer/markdown';
 import { axe } from '@test/helpers/accessibility';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { within } from '@testing-library/dom';
-import { Component, MarkdownRenderer } from 'obsidian';
+import { Component, loadPrism, MarkdownRenderer } from 'obsidian';
+import type { Mock } from 'vitest';
 
 import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 
@@ -278,5 +279,56 @@ describe('plugin-rendered fence languages', () => {
 
     expect(dispatched).toHaveLength(2);
     expect(dispatched.every(language => language.startsWith('claudian-display-only-fence-'))).toBe(true);
+  });
+});
+
+describe('streaming code fences', () => {
+  /** Renders each fenced block as the host does: a `pre > code` carrying its language class. */
+  const renderFences = async (_app: unknown, markdown: string, target: HTMLElement) => {
+    parser.parse(markdown).iterate({ enter(node) {
+      if (node.name !== 'FencedCode') return undefined;
+      const info = node.node.getChild('CodeInfo');
+      const code = target.createEl('pre').createEl('code', { text: markdown.slice(node.from, node.to) });
+      if (info) code.addClass(`language-${markdown.slice(info.from, info.to)}`);
+      return false;
+    } });
+  };
+
+  async function highlightedLanguages(run: () => Promise<void>): Promise<string[]> {
+    const prism = await loadPrism() as { highlightElement: Mock<(element: Element) => void> };
+    prism.highlightElement.mockClear();
+    await run();
+    return prism.highlightElement.mock.calls.map(([element]) => element.className);
+  }
+
+  let hostRender: ReturnType<typeof vi.mocked<typeof MarkdownRenderer.render>>;
+  let defaultRender: ReturnType<typeof hostRender.getMockImplementation>;
+  beforeEach(() => {
+    hostRender = vi.mocked(MarkdownRenderer.render);
+    defaultRender = hostRender.getMockImplementation();
+    hostRender.mockImplementation(renderFences);
+  });
+  afterEach(() => {
+    hostRender.mockImplementation(defaultRender!);
+  });
+
+  const options = { deferMath: true, deferDiagrams: true };
+  const open = 'Intro\n\n```ts\nconst a = 1;';
+  const closed = `${open}\n\`\`\`\n`;
+
+  it('highlights a streaming fence only once it closes', async () => {
+    const el = host.createDiv();
+    expect(await highlightedLanguages(() => renderer.renderStreamingContent(el, open, options))).toEqual([]);
+    expect(await highlightedLanguages(() => renderer.renderStreamingContent(el, closed, options))).toEqual(['language-ts']);
+    // The closed fence already renders as the final render would.
+    expect(await highlightedLanguages(() => renderer.finishStreamingContent(el, closed))).toEqual([]);
+    expect(el.querySelectorAll('code.language-ts')).toHaveLength(1);
+  });
+
+  it('highlights a fence still open when the text finishes', async () => {
+    const el = host.createDiv();
+    await renderer.renderStreamingContent(el, open, options);
+    expect(await highlightedLanguages(() => renderer.finishStreamingContent(el, open))).toEqual(['language-ts']);
+    expect(el.querySelectorAll('code.language-ts')).toHaveLength(1);
   });
 });

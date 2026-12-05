@@ -83,6 +83,7 @@ async function createPlugin(overrides: Omit<NonNullable<Parameters<typeof create
     },
     releaseHistory: async () => true,
     onChanged: () => undefined,
+    onStatusChanged: () => undefined,
     onError: () => undefined,
   });
   const messaging: SessionMessagingService = new SessionMessagingService({ getHost: () => plugin, getActiveConversationId: () => null, refreshModelControls: () => undefined });

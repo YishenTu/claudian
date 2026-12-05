@@ -4,6 +4,7 @@ import '@/providers';
 import { axe } from '@test/helpers/accessibility';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
+import { nextAnimationFrame } from '@test/helpers/dom/animationFrames';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
@@ -76,6 +77,20 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+/** Longer than the sidebar search pause before filtering; the pause itself is not a contract. */
+const SEARCH_SETTLE_MS = 1000;
+
+/** Types a sidebar search query and lets its typing pause pass under held timers. */
+function typeSearchQuery(searchBox: HTMLElement, value: string): void {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    fireEvent.input(searchBox, { target: { value } });
+    vi.advanceTimersByTime(SEARCH_SETTLE_MS);
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 it('follows the left sidebar theme token through theme changes and releases its listener', async () => {
   const navigation = document.body.createDiv({ cls: 'mod-left-split' });
   navigation.style.setProperty('--nav-item-background-active', 'rgba(100, 100, 100, 0.2)');
@@ -113,6 +128,7 @@ it.each([
   input.setSelectionRange(3, 9, 'backward');
   conversations.push(conversation('Arrived while editing'));
   surface.invalidate();
+  await nextAnimationFrame();
   const current = ui.getByRole('textbox', { name: 'Conversation title' }) as HTMLInputElement;
   expect(current).toBe(input);
   expect(current.value).toBe('My uncommitted title');
@@ -141,6 +157,7 @@ it.each(['delete', 'archive'] as const)('releases an inline title draft when its
   if (action === 'delete') conversations.length = 0;
   else conversations[0].isArchived = true;
   surface.invalidate();
+  await nextAnimationFrame();
   expect(ui.queryByRole('textbox', { name: 'Conversation title' })).toBeNull();
   expect(input.isConnected).toBe(false);
   expect(surface.handleEscape()).toBe(false);
@@ -161,6 +178,7 @@ it.each(['editing query', 'list invalidation'])('preserves the search caret and 
     } else {
       input.setSelectionRange(1, 4, 'backward');
       surface.invalidate();
+      await nextAnimationFrame();
     }
     const current = ui.getByRole('searchbox', { name: 'Search sessions' }) as HTMLInputElement;
     expect(document.activeElement).toBe(current);
@@ -335,7 +353,7 @@ describe('projects section', () => {
     await expectExpanded(true);
     if (wide) {
       fireEvent.click(ui.view.getByRole('button', { name: 'Search' }));
-      fireEvent.input(ui.view.getByRole('searchbox'), { target: { value: 'member' } });
+      typeSearchQuery(ui.view.getByRole('searchbox'), 'member');
       fireEvent.click(toggle());
       await expectExpanded(false);
       fireEvent.keyDown(ui.view.getByRole('searchbox'), { key: 'Escape' });
@@ -415,6 +433,7 @@ describe('projects section', () => {
 
     fireEvent.click(projects().getByRole('button', { name: sectionName('Launch', 1) }));
     await vi.mocked(plugin.mutateSettings).mock.results.at(-1)!.value;
+    await nextAnimationFrame();
     expect(projects().getByRole('button', { name: sectionName('Launch', 1) }).getAttribute('aria-expanded')).toBe('true');
     // Toggles inside the drop-up keep it open; only a click outside dismisses it.
     expect(menuEl.hasClass('visible')).toBe(true);
@@ -459,6 +478,7 @@ describe('projects section', () => {
       const before = launchHeader().getBoundingClientRect().top;
       fireEvent.click(within(menuEl).getByRole('button', { name: sectionName('Launch', 1) }));
       await vi.mocked(plugin.mutateSettings).mock.results.at(-1)!.value;
+      await nextAnimationFrame();
       expect(within(menuEl).getByText('Member session')).toBeTruthy();
       expect(launchHeader().getBoundingClientRect().top).toBe(before);
     } finally {
@@ -481,12 +501,14 @@ describe('projects section', () => {
       const newer = (minutes: number) => conversation(`newer-${minutes}`, { lastActivityAt: testDate({ minutes }).getTime() });
       plugin.getConversationList().push(...Array.from({ length: 20 }, (_, index) => newer(-index)));
       surface.invalidate();
+      await nextAnimationFrame();
       expect(sessionList().scrollTop).toBe(0);
 
       // A scrolled list keeps its first visible row in place instead.
       sessionList().scrollTop = 80;
       plugin.getConversationList().push(newer(1));
       surface.invalidate();
+      await nextAnimationFrame();
       expect(sessionList().scrollTop).toBe(120);
     } finally {
       layout.mockRestore();
@@ -501,16 +523,20 @@ describe('projects section', () => {
     expect(folderIcon(emptyToggle())).toBe('lucide-rocket');
     fireEvent.click(emptyToggle());
     await vi.mocked(plugin.mutateSettings).mock.results.at(-1)!.value;
+    await nextAnimationFrame();
     expect(within(region()).getByText(t('chat.projects.noSessions'))).toBeTruthy();
     expect(folderIcon(emptyToggle())).toBe('lucide-rocket');
     surface.invalidate();
+    await nextAnimationFrame();
     expect(emptyToggle().getAttribute('aria-expanded')).toBe('true');
     expect(folderIcon(emptyToggle())).toBe('lucide-rocket');
     fireEvent.click(emptyToggle());
     await vi.mocked(plugin.mutateSettings).mock.results.at(-1)!.value;
+    await nextAnimationFrame();
     expect(folderIcon(emptyToggle())).toBe('lucide-rocket');
     fireEvent.click(emptyToggle());
     await vi.mocked(plugin.mutateSettings).mock.results.at(-1)!.value;
+    await nextAnimationFrame();
 
     fireEvent.click(host.querySelector('.claudian-session-archive-control')!);
     expect(view.queryByRole('region', { name: t('chat.projects.header') })).toBeNull();
@@ -524,7 +550,7 @@ describe('projects section', () => {
     fireEvent.click(host.querySelector('.claudian-session-search-control')!);
     const searchBox = view.getByRole('searchbox', { name: 'Search sessions' });
 
-    fireEvent.input(searchBox, { target: { value: 'member' } });
+    typeSearchQuery(searchBox, 'member');
     expect(within(region()).getAllByRole('button', { expanded: true }).map(toggle => toggle.textContent))
       .toEqual(['Projects', sectionName('Launch', 1)]);
     expect(within(region()).getByText('Member session')).toBeTruthy();
@@ -540,6 +566,7 @@ describe('projects section', () => {
     const { host, region, plugin, surface, view } = await createProjectSurface();
     await plugin.mutateSettings(settings => { settings.sessionManagerOrganization = 'linked-content'; });
     surface.invalidate();
+    await nextAnimationFrame();
     const sessions = () => view.getByRole('region', { name: 'Sessions' });
     // Named by their visible header labels: an aria-label would make Obsidian show it as a hover tooltip over every row.
     const pinned = view.getByRole('region', { name: 'Pinned' });
@@ -578,6 +605,7 @@ describe('projects section', () => {
     expect((await axe(host)).violations).toEqual([]);
 
     surface.invalidate();
+    await nextAnimationFrame();
     expect(projectsToggle().getAttribute('aria-expanded')).toBe('false');
     expect(sessionsToggle().getAttribute('aria-expanded')).toBe('false');
     expect(projectRow()).toBeNull();
@@ -597,7 +625,7 @@ describe('projects section', () => {
     fireEvent.click(within(region()).getByRole('button', { name: t('chat.projects.header') }));
     fireEvent.click(host.querySelector('.claudian-session-search-control')!);
 
-    fireEvent.input(view.getByRole('searchbox', { name: 'Search sessions' }), { target: { value: 'member' } });
+    typeSearchQuery(view.getByRole('searchbox', { name: 'Search sessions' }), 'member');
     expect(within(region()).getByRole('button', { name: t('chat.projects.header') }).getAttribute('aria-expanded'))
       .toBe('true');
     expect(within(region()).getByRole('button', { name: sectionName('Launch', 1) })).toBeTruthy();
@@ -660,6 +688,7 @@ describe('projects section', () => {
       const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
       onTestFinished(() => scroll.mockRestore());
       surface.invalidate();
+      await nextAnimationFrame();
       expect(scroll).not.toHaveBeenCalled();
       const titles = Array.from(menuEl.querySelectorAll('.claudian-history-item-title'), title => title.textContent);
       expect(titles.sort()).toEqual(['Loose session', 'Member session', 'Pinned session']);

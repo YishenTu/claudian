@@ -41,18 +41,26 @@ export interface SessionLineage {
   readonly children: readonly ConversationMeta[];
 }
 
-export function describeLineage(
-  conversation: ConversationMeta,
+/** Describes each session's lineage within `conversations`, indexed once so describing a row costs no list scan. */
+export function indexLineage(
   conversations: readonly ConversationMeta[],
-): SessionLineage {
-  const { origin } = conversation;
-  const parent = origin
-    ? conversations.find(candidate => candidate.id === origin.conversationId && candidate.id !== conversation.id)
-    : undefined;
-  return {
-    parent: origin && parent ? { kind: origin.kind, title: parent.title } : null,
-    children: conversations.filter(candidate => (
-      candidate.origin?.conversationId === conversation.id && candidate.id !== conversation.id
-    )),
+): (conversation: ConversationMeta) => SessionLineage {
+  const byId = new Map<string, ConversationMeta>();
+  const childrenById = new Map<string, ConversationMeta[]>();
+  for (const candidate of conversations) {
+    if (!byId.has(candidate.id)) byId.set(candidate.id, candidate);
+    const parentId = candidate.origin?.conversationId;
+    if (parentId === undefined || parentId === candidate.id) continue;
+    const children = childrenById.get(parentId);
+    if (children) children.push(candidate);
+    else childrenById.set(parentId, [candidate]);
+  }
+  return (conversation) => {
+    const { origin } = conversation;
+    const parent = origin && origin.conversationId !== conversation.id ? byId.get(origin.conversationId) : undefined;
+    return {
+      parent: origin && parent ? { kind: origin.kind, title: parent.title } : null,
+      children: childrenById.get(conversation.id) ?? [],
+    };
   };
 }

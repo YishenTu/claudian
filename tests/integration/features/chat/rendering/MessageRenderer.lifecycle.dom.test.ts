@@ -1,5 +1,6 @@
-import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 /** @vitest-environment jsdom */
+import { parser, Table } from '@lezer/markdown';
+import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { Component, MarkdownRenderer } from 'obsidian';
 import type { Mock } from 'vitest';
 
@@ -36,7 +37,7 @@ beforeEach(async () => {
   );
   vi.mocked(MarkdownRenderer.render).mockImplementation(async (_app, markdown, el, _path, scope) => {
     el.textContent = markdown;
-    if (markdown === 'embed') addEmbed(scope);
+    for (let embeds = markdown.split('embed').length - 1; embeds > 0; embeds--) addEmbed(scope);
   });
 });
 
@@ -74,6 +75,114 @@ it.each(['message', 'external clear', 'history replacement', 'owner unload'])(
     expect(cleanups).toHaveBeenCalledTimes(1);
   },
 );
+
+it.each(['message removal', 'owner unload', 'whole render', 'diverging snapshot'])(
+  'keeps frozen streaming blocks, releases each replaced trailing block, and releases all after %s', async action => {
+    const options = { deferMath: true, deferDiagrams: true };
+    const message = host.createDiv({ attr: { 'data-message-id': 'streamed' } });
+    const target = message.createDiv();
+    await renderer.renderStreamingContent(target, 'embed one\n\n', options);
+    const [frozen] = activeEmbeds;
+    await renderer.renderStreamingContent(target, 'embed one\n\nembed two', options);
+    const [, replaced] = activeEmbeds;
+    await renderer.renderStreamingContent(target, 'embed one\n\nembed two more', options);
+    expect(activeEmbeds.has(frozen)).toBe(true);
+    expect(activeEmbeds.has(replaced)).toBe(false);
+    expect(activeEmbeds.size).toBe(2);
+    expect(target.textContent).toBe('embed one\n\nembed two more');
+
+    if (action === 'message removal') renderer.removeMessage('streamed');
+    if (action === 'owner unload') owner.unload();
+    if (action === 'whole render') await renderer.renderContent(target, 'plain');
+    if (action === 'diverging snapshot') await renderer.renderStreamingContent(target, 'plain', options);
+    await Promise.resolve(); // MutationObserver delivery for externally removed DOM.
+    expect(activeEmbeds.size).toBe(0);
+    expect(target.textContent).toBe(action === 'whole render' || action === 'diverging snapshot'
+      ? 'plain' : 'embed one\n\nembed two more');
+  },
+);
+
+describe('a streaming render still in progress', () => {
+  const options = { deferMath: true, deferDiagrams: true };
+  let target: HTMLElement;
+  let committed: Component;
+  let finish: () => void;
+  let pending: Promise<void>;
+
+  beforeEach(async () => {
+    target = host.createDiv({ attr: { 'data-message-id': 'streamed' } }).createDiv();
+    await renderer.renderStreamingContent(target, 'embed one\n\n', options);
+    [committed] = activeEmbeds;
+    vi.mocked(MarkdownRenderer.render).mockImplementationOnce(async (_app, _markdown, _el, _path, scope) => {
+      addEmbed(scope);
+      await new Promise<void>(resolve => { finish = resolve; });
+    });
+    pending = renderer.renderStreamingContent(target, 'embed one\n\nembed two', options);
+  });
+
+  it('is released by message removal', async () => {
+    expect(activeEmbeds.size).toBe(2);
+    renderer.removeMessage('streamed');
+    expect(activeEmbeds.size).toBe(0);
+    finish();
+    await pending;
+    expect(activeEmbeds.size).toBe(0);
+  });
+
+  it('is superseded by a newer snapshot that renders, leaving every scope releasable', async () => {
+    expect(activeEmbeds.size).toBe(2);
+    await renderer.renderStreamingContent(target, 'embed one\n\nplain', options);
+    expect(target.textContent).toBe('embed one\n\nplain');
+    expect([...activeEmbeds]).toEqual([committed]);
+    finish();
+    await pending;
+    expect(target.textContent).toBe('embed one\n\nplain');
+    renderer.removeMessage('streamed');
+    expect(activeEmbeds.size).toBe(0);
+  });
+});
+
+describe('a streamed reply finishes as its whole render', () => {
+  /**
+   * Renders each top-level block with its kind, and inline footnotes as one numbered list per render, as the host
+   * does. Like the host, it gives table cells their own direction only when the render is a lone table.
+   */
+  const renderBlocks = async (_app: unknown, markdown: string, el: HTMLElement) => {
+    const blocks = [];
+    for (let block = parser.configure(Table).parse(markdown).topNode.firstChild; block; block = block.nextSibling) blocks.push(block);
+    for (const block of blocks) {
+      const text = markdown.slice(block.from, block.to);
+      if (block.name !== 'Table') {
+        el.createDiv({ attr: { 'data-block': block.name }, text });
+        continue;
+      }
+      const cell = el.createEl('table').createEl('tr').createEl('td', { text });
+      if (blocks.length === 1) cell.setAttribute('dir', 'auto');
+    }
+    const notes = markdown.split('^[').length - 1;
+    if (notes > 0) {
+      const list = el.createEl('ol', { cls: 'footnotes' });
+      for (let note = 1; note <= notes; note++) list.createEl('li', { text: String(note) });
+    }
+  };
+
+  it.each([
+    ['a fence that escaping an HTML block exposes', '<div>\n```\nalpha\n\nbeta\n```\n\nend\n'],
+    ['inline footnotes in separate paragraphs', 'First.^[one]\n\nSecond.^[two]\n'],
+    ['a table between paragraphs', 'Intro\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nAfter\n'],
+  ])('with %s', async (_name, markdown) => {
+    vi.mocked(MarkdownRenderer.render).mockImplementation(renderBlocks);
+    const streamed = host.createDiv();
+    const options = { deferMath: true, deferDiagrams: true };
+    for (let end = 1; end <= markdown.length; end++) {
+      await renderer.renderStreamingContent(streamed, markdown.slice(0, end), options);
+    }
+    await renderer.finishStreamingContent(streamed, markdown);
+    const whole = host.createDiv();
+    await renderer.renderContent(whole, markdown);
+    expect(streamed.innerHTML).toBe(whole.innerHTML);
+  });
+});
 
 it('preserves embeds when their message is moved within the container', async () => {
   const message = host.createDiv();

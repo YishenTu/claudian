@@ -12,13 +12,16 @@ describe('session ownership across presentations', () => {
     retainedDetachedSessions?: number;
     releaseHistory?: (id: string) => Promise<boolean>;
     onError?: (error: unknown) => void;
+    onChanged?: () => void;
+    onStatusChanged?: () => void;
   } = {}) {
     const harness = createHarness();
     const pool = new SessionRuntimePool({
       createRuntime: identity => new ChatSessionRuntime(identity, harness.coordinator, session => createSessionModelStub(session)),
       releaseHistory: options.releaseHistory ?? (async () => true),
       retainedDetachedSessions: options.retainedDetachedSessions,
-      onChanged: () => undefined,
+      onChanged: options.onChanged ?? (() => undefined),
+      onStatusChanged: options.onStatusChanged ?? (() => undefined),
       onError: options.onError ?? (error => { throw error; }),
     });
     return { pool, harness };
@@ -87,6 +90,29 @@ describe('session ownership across presentations', () => {
     const stillOwned = pool.acquire({ conversationId: 'created', providerId: 'claude', draftModel: null }, { reveal: vi.fn() });
     expect(stillOwned.acquired).toBe(false);
     expect(stillOwned.attachment === second.attachment).toBe(true);
+    await pool.dispose();
+  });
+
+  it('publishes binding as a list change, and work or attention as a status change only', async () => {
+    const onChanged = vi.fn();
+    const onStatusChanged = vi.fn();
+    const { pool } = setup({ onChanged, onStatusChanged });
+    const { attachment } = pool.acquire({ conversationId: null, providerId: 'claude', draftModel: 'model' }, { reveal: vi.fn() });
+    const runtime = attachment.runtime;
+    onChanged.mockClear();
+    onStatusChanged.mockClear();
+    runtime.setConversationId('created');
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(onStatusChanged).not.toHaveBeenCalled();
+
+    const held = deferred<void>();
+    const turn = runtime.turns.run(async () => { await held.promise; });
+    runtime.attention.setActionRequired(true);
+    runtime.attention.setActionRequired(false);
+    held.resolve();
+    await turn;
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(onStatusChanged).toHaveBeenCalled();
     await pool.dispose();
   });
 

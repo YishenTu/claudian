@@ -174,6 +174,50 @@ it('leaves unsuccessful output expanded', () => {
   renderer.dispose();
 });
 
+it('hands folded work text to Obsidian only when its disclosure first opens', async () => {
+  const { renderer, messagesEl } = setup();
+  const hostMarkdown = () => vi.mocked(MarkdownRenderer.render).mock.calls.map(([, markdown]) => markdown);
+  vi.mocked(MarkdownRenderer.render).mockClear();
+  renderer.renderMessages(messages, () => 'Hello');
+  await Promise.resolve();
+  expect(hostMarkdown()).toEqual(['Fix this', 'Fixed the bug.']);
+
+  const header = within(messagesEl).getByRole('button', { name: 'Worked for 01:05' });
+  const history = document.getElementById(header.getAttribute('aria-controls')!)!;
+  fireEvent.click(header);
+  expect(hostMarkdown()).toEqual(['Fix this', 'Fixed the bug.', 'Checking the code.']);
+  // Folded text keeps its own copy action once rendered.
+  expect(within(history).getByRole('button', { name: 'Copy message' })).toBeDefined();
+  fireEvent.click(header);
+  fireEvent.click(header);
+  expect(hostMarkdown()).toHaveLength(3);
+  renderer.dispose();
+});
+
+it('keeps a notification another automatic reply answered outside an interrupted turn\'s fold', async () => {
+  const { renderer, messagesEl } = setup();
+  renderer.renderMessages([
+    messages[0],
+    { id: 'working', role: 'assistant', content: 'Working', timestamp: 2, turnId: 'turn',
+      contentBlocks: [{ type: 'text', content: 'Working' }] },
+    { id: 'notification', role: 'assistant', content: '', timestamp: 3, isAutomaticResponse: true,
+      contentBlocks: [{ type: 'task_notification', content: 'Agent done' }] },
+    { id: 'background', role: 'assistant', content: 'Background answer', timestamp: 4, isAutomaticResponse: true,
+      turnId: 'background-turn', durationSeconds: 2, contentBlocks: [{ type: 'text', content: 'Background answer' }] },
+    { id: 'stopped', role: 'assistant', content: 'More', timestamp: 5, turnId: 'turn', isInterrupt: true,
+      contentBlocks: [{ type: 'text', content: 'More' }] },
+  ], () => 'Hello');
+  await Promise.resolve();
+  const header = within(messagesEl).getByRole('button', { name: INTERRUPTED });
+  const history = document.getElementById(header.getAttribute('aria-controls')!)!;
+  expect(history.textContent).toContain('Working');
+  expect(history.textContent).toContain('More');
+  const notification = within(messagesEl).getByRole('button', { name: 'Task notification' });
+  expect(history.contains(notification)).toBe(false);
+  expect(within(messagesEl).getByText('Background answer').closest('[hidden]')).toBeNull();
+  renderer.dispose();
+});
+
 it('folds a partial-text interruption under a disclosure headed by the interrupt indicator', async () => {
   const { renderer, messagesEl } = setup('codex');
   renderer.renderMessages([

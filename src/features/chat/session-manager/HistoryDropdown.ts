@@ -116,6 +116,26 @@ export class HistoryDropdown {
     if (this.menuEl?.hasClass('visible')) this.render();
   }
 
+  /**
+   * Brings the open menu up to date: a stale list renders whole; otherwise only rows whose session status changed
+   * are re-presented, unless that status reaches a group, which renders the list whole. A hidden menu renders
+   * when opened.
+   */
+  refresh(): void {
+    const listHostEl = this.listHostEl;
+    if (!listHostEl || !this.menuEl?.hasClass('visible')) {
+      this.dirty = true;
+      return;
+    }
+    if (this.dirty || !this.deps.shared.browser.refreshStatus(listHostEl)) {
+      this.dirty = true;
+      this.render();
+      return;
+    }
+    // Replaced rows drop the keyboard choice's mark.
+    this.presentActiveRow();
+  }
+
   toggle(): void {
     if (!this.menuEl) return;
 
@@ -352,7 +372,7 @@ export class HistoryDropdown {
               this.openConversation(id, { preferNewTab: true, activate }),
           }),
       getConversationStatus: (id) => navigation.getConversationStatus(id),
-      onRerender: () => shared.invalidate(),
+      onRerender: () => shared.rerender(),
       showOpenStateLabels: true,
       showOpenStateActions: !isArchiveView,
       preserveListState: true,

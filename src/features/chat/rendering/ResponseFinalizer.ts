@@ -24,6 +24,8 @@ export class ResponseFinalizer {
   constructor(
     private readonly findMessageEl: (id: string) => HTMLElement | null,
     private readonly renderContent: (el: HTMLElement, markdown: string) => Promise<void>,
+    /** Claims not-yet-rendered content inside folded elements; the returned call renders it. */
+    private readonly claimFoldedContent: (folded: readonly HTMLElement[]) => (() => void) | undefined = () => undefined,
   ) {}
 
   /**
@@ -127,7 +129,7 @@ export class ResponseFinalizer {
   ): void {
     const wrapper = parent.createDiv({ cls: 'claudian-work', attr: { 'data-work-message-id': msg.id } });
     parent.insertBefore(wrapper, before);
-    const history = this.#createDisclosure(wrapper, 'claudian-work-history', label);
+    const history = this.#createDisclosure(wrapper, 'claudian-work-history', label, this.claimFoldedContent(folded));
     for (const el of folded) {
       // An interrupted turn's header is its interrupt indicator, which the body no longer repeats.
       if (getResponseElementKind(el) === 'interrupt') el.remove();

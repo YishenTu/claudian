@@ -52,11 +52,11 @@ export function isStandaloneTaskNotification(message: ChatMessage | undefined): 
 }
 
 /** Keep an automatic response's notification binding across requested DOM splits. */
-export function getAutomaticNotificationPredecessor(message: ChatMessage, messages: ChatMessage[]): ChatMessage | undefined {
+export function getAutomaticNotificationPredecessor(message: ChatMessage, messages: ChatMessage[], index?: number): ChatMessage | undefined {
   if (!message.isAutomaticResponse || message.contentBlocks?.some(block => block.type === 'task_notification')) return undefined;
   const first = getResponseSegments(message, messages)[0];
   if (isStandaloneTaskNotification(first)) return first;
-  const previous = messages[messages.indexOf(message) - 1];
+  const previous = messages[(index ?? messages.indexOf(message)) - 1];
   return isStandaloneTaskNotification(previous) ? previous : undefined;
 }
 
@@ -150,8 +150,14 @@ function getStoppedTurn(owner: ChatMessage, messages: ChatMessage[], end: number
   const span = messages.slice(boundary, end + 1);
   const members = owner.turnId === undefined ? [owner] : span.filter(item => item.turnId === owner.turnId);
   const first = span.indexOf(members[0]);
-  const consumedElsewhere = new Set(messages.filter(item => !members.includes(item))
-    .map(item => getAutomaticNotificationPredecessor(item, messages)));
+  // A notification's consumer follows it within the same prompt: response segments never cross a user message.
+  let limit = end + 1;
+  while (limit < messages.length && messages[limit].role !== 'user') limit++;
+  const consumedElsewhere = new Set<ChatMessage | undefined>();
+  for (let index = boundary; index < limit; index++) {
+    const item = messages[index];
+    if (!members.includes(item)) consumedElsewhere.add(getAutomaticNotificationPredecessor(item, messages, index));
+  }
   const turn = span.slice(first).filter(item => members.includes(item)
     || (isStandaloneTaskNotification(item) && !consumedElsewhere.has(item)));
   const prompted = boundary > 0 && first === 0 && !messages[boundary - 1].isInterrupt;
@@ -206,7 +212,7 @@ export function getResponseLayout(message: ChatMessage, messages: ChatMessage[],
   const hasContinuation = segments.length > 1;
   let earlierMessages = messages.slice(start, end);
   if (hasContinuation) {
-    const backgroundNotifications = new Set(messages.map(item => getAutomaticNotificationPredecessor(item, messages)));
+    const backgroundNotifications = new Set(messages.map((item, index) => getAutomaticNotificationPredecessor(item, messages, index)));
     earlierMessages = messages.slice(messages.indexOf(segments[0]), end)
       .filter(item => segments.includes(item)
         || (isStandaloneTaskNotification(item) && !backgroundNotifications.has(item)));

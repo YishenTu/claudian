@@ -244,11 +244,13 @@ export class LiveListSorter {
     const displacedAfter = lift.others.slice(lift.draggedIndex)
       .filter(item => end > item.start + item.size * DISPLACE_FRACTION).length;
     const targetIndex = lift.draggedIndex - displacedBefore + displacedAfter;
+    const previousTarget = lift.targetIndex;
     lift.targetIndex = targetIndex;
-    const { draggedIndex, dragged } = lift;
-    lift.others.forEach((item, index) => {
-      this.#setOffset(item.entry.block, shiftOf(index, draggedIndex, targetIndex, dragged.size + lift.gap));
-    });
+    // Only the items between the previous and new target change their shift; the rest keep their transforms.
+    const { draggedIndex, dragged, others } = lift;
+    for (let index = Math.min(previousTarget, targetIndex); index < Math.max(previousTarget, targetIndex); index++) {
+      this.#setOffset(others[index].entry.block, shiftOf(index, draggedIndex, targetIndex, dragged.size + lift.gap));
+    }
   }
 
   /** Lifts the pressed item; null when it has nothing to sort among. */

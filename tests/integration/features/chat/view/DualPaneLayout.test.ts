@@ -247,7 +247,13 @@ describe('DualPaneLayout', () => {
     harness.initialize();
 
     fireEvent(harness.resizerEl, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 500 }));
+    const layoutReads = vi.mocked(harness.containerEl.getBoundingClientRect).mock.calls.length;
+    // Each move writes the width, so reading the container's layout per move would force a reflow every frame.
+    fireEvent(document, new MouseEvent('pointermove', { clientX: 470 }));
+    fireEvent(document, new MouseEvent('pointermove', { clientX: 150 }));
+    expect(harness.resizerEl.getAttribute('aria-valuenow')).toBe('475');
     fireEvent(document, new MouseEvent('pointermove', { clientX: 450 }));
+    expect(vi.mocked(harness.containerEl.getBoundingClientRect).mock.calls.length).toBe(layoutReads);
 
     expect(harness.containerEl.style.setProperty).toHaveBeenLastCalledWith(
       '--claudian-session-sidebar-width',
@@ -260,6 +266,21 @@ describe('DualPaneLayout', () => {
     expect(harness.containerEl.hasClass('claudian-resizing-session-sidebar')).toBe(false);
     fireEvent(document, new MouseEvent('pointermove', { clientX: 400 }));
     expect(harness.resizerEl.getAttribute('aria-valuenow')).toBe('290');
+  });
+
+  it.each([true, false])('clamps a drag to a container that narrowed while it was held (moved first: %s)', movedFirst => {
+    const harness = createLayoutHarness({ width: 800 });
+    const observer = observeWidths(harness);
+
+    fireEvent(harness.resizerEl, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 500 }));
+    if (movedFirst) fireEvent(document, new MouseEvent('pointermove', { clientX: 150 }));
+
+    harness.setWidth(700);
+    observer.resize(700);
+    fireEvent(document, new MouseEvent('pointermove', { clientX: 100 }));
+
+    expect(harness.resizerEl.getAttribute('aria-valuenow')).toBe('375');
+    expect(harness.resizerEl.getAttribute('aria-valuemax')).toBe('375');
   });
 
   it('uses the opposite drag direction when the session column is on the left', () => {

@@ -81,7 +81,9 @@ export function refreshTranscriptAgent(
   providerId: ProviderId, messages: readonly ChatMessage[], agent: TranscriptAgent, isTracking: (toolCallId: string) => boolean,
 ): TranscriptAgent {
   const runs = agent.runs.map(run => {
-    const toolCalls = messages.find(message => runKey(message.id, run.toolCallId) === run.key)?.toolCalls;
+    // The holder's id prefixes the run's key; comparing ids builds no key per message.
+    const holderId = run.key.slice(0, -(run.toolCallId.length + 1));
+    const toolCalls = messages.find(message => message.id === holderId)?.toolCalls;
     const toolCall = toolCalls?.find(candidate => candidate.id === run.toolCallId);
     const info = toolCall && toolCalls ? resolveTranscriptSubagent(providerId, toolCall, toolCalls, isTracking(run.toolCallId)) : null;
     return info ? { ...run, info } : run;

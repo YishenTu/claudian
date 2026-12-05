@@ -47,7 +47,7 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
   let nativeHistory: Conversation['messages'] = [];
   const saves: ConversationMutablePatch[] = [];
   const statusChanges = vi.fn();
-  const pool = createSessionRuntimePool(() => plugin, { onChanged: statusChanges, ...poolOptions });
+  const pool = createSessionRuntimePool(() => plugin, { onStatusChanged: statusChanges, ...poolOptions });
   const messaging = new SessionMessagingService({ getHost: () => plugin, getActiveConversationId: () => conversation.id, refreshModelControls: () => undefined });
   onTestFinished(() => messaging.dispose());
   const plugin = await createChatFeatureHost({
@@ -1443,7 +1443,7 @@ it('persists a detached transcript whose background save failed before releasing
   expect(hasBlock(h.saves.at(-1), 'Unsaved result')).toBe(true);
 });
 
-it('publishes session status only when its list projection changes', async () => {
+it('publishes session status only when its work or attention changes', async () => {
   const h = (await setup());
   const tab = await h.attach();
   expect(tab.session.runtime.statusAttention).toBeNull();

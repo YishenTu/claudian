@@ -23,6 +23,9 @@ const INPUT_ACCESSIBILITY_ATTRIBUTES = [
   'aria-activedescendant',
 ] as const;
 
+/** Rows rendered at a time; a long history renders further pages as navigation or scrolling reaches the end. */
+const PAGE_SIZE = 50;
+
 let nextListboxId = 0;
 
 export class ResumeSessionDropdown {
@@ -33,6 +36,11 @@ export class ResumeSessionDropdown {
   private conversations: ConversationMeta[];
   private currentConversationId: string | null;
   private selectedIndex = 0;
+  /** Rendered option rows, in conversation order; rows past the end are not rendered yet. */
+  #rows: HTMLElement[] = [];
+  #listEl: HTMLElement | null = null;
+  readonly #timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
+  readonly #dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
   private onInput: () => void;
   private listboxId: string;
   private previousInputAttributes: Map<string, string | null>;
@@ -128,30 +136,27 @@ export class ResumeSessionDropdown {
 
   #navigate(direction: number): void {
     const maxIndex = this.conversations.length - 1;
-    this.selectedIndex = Math.max(0, Math.min(maxIndex, this.selectedIndex + direction));
-    this.#updateSelection();
+    this.#select(Math.max(0, Math.min(maxIndex, this.selectedIndex + direction)), true);
   }
 
-  #updateSelection(scrollSelectedIntoView = true): void {
-    const items = this.dropdownEl.querySelectorAll('.claudian-resume-item');
-    let activeOptionId: string | null = null;
-    items?.forEach((item, index) => {
-      if (index === this.selectedIndex) {
-        item.addClass('selected');
-        item.setAttribute('aria-selected', 'true');
-        activeOptionId = item.getAttribute('id');
-        if (scrollSelectedIntoView) this.#revealInList(item as HTMLElement);
-      } else {
-        item.removeClass('selected');
-        item.setAttribute('aria-selected', 'false');
-      }
-    });
-
-    if (activeOptionId) {
-      this.#textbox.setAttribute('aria-activedescendant', activeOptionId);
-    } else {
-      this.#textbox.removeAttribute('aria-activedescendant');
+  /** Moves the selection, touching only the rows leaving and gaining it. */
+  #select(index: number, scrollSelectedIntoView: boolean): void {
+    const previous = this.#rows[this.selectedIndex];
+    previous?.removeClass('selected');
+    previous?.setAttribute('aria-selected', 'false');
+    this.selectedIndex = index;
+    while (index >= this.#rows.length) {
+      if (!this.#renderPage()) break;
     }
+    const next = this.#rows[index];
+    if (!next) {
+      this.#textbox.removeAttribute('aria-activedescendant');
+      return;
+    }
+    next.addClass('selected');
+    next.setAttribute('aria-selected', 'true');
+    this.#textbox.setAttribute('aria-activedescendant', next.id);
+    if (scrollSelectedIntoView) this.#revealInList(next);
   }
 
   /** Scrolls only the list; scrollIntoView would also scroll the workspace behind a floating composer. */
@@ -175,11 +180,13 @@ export class ResumeSessionDropdown {
 
   private render(): void {
     this.dropdownEl.empty();
+    this.#rows = [];
 
     const header = this.dropdownEl.createDiv({ cls: 'claudian-resume-header' });
     header.createSpan({ text: t('chat.sessions.resume') });
 
     const list = this.dropdownEl.createDiv({ cls: 'claudian-resume-list' });
+    this.#listEl = list;
     list.setAttribute('id', this.listboxId);
     list.setAttribute('role', 'listbox');
     list.setAttribute('aria-label', t('chat.sessions.resume'));
@@ -190,15 +197,33 @@ export class ResumeSessionDropdown {
       return;
     }
 
-    for (let i = 0; i < this.conversations.length; i++) {
+    // Within a viewport of the end, the next page renders so scrolling never reaches an unrendered gap.
+    list.addEventListener('scroll', () => {
+      if (list.scrollHeight - list.scrollTop - list.clientHeight < list.clientHeight) this.#renderPage();
+    });
+    this.#select(this.selectedIndex, false);
+  }
+
+  /** Renders the next page of rows; false once every conversation is rendered. */
+  #renderPage(): boolean {
+    const list = this.#listEl;
+    const start = this.#rows.length;
+    const end = Math.min(this.conversations.length, start + PAGE_SIZE);
+    if (!list || start >= end) return false;
+    const today = new Date().toDateString();
+
+    for (let i = start; i < end; i++) {
       const conv = this.conversations[i];
       const isCurrent = conv.id === this.currentConversationId;
 
       const item = list.createDiv({ cls: 'claudian-resume-item' });
       item.setAttribute('id', `${this.listboxId}-option-${i}`);
       item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', 'false');
+      // Later pages are not in the DOM yet, so the position is stated rather than counted.
+      item.setAttribute('aria-posinset', String(i + 1));
+      item.setAttribute('aria-setsize', String(this.conversations.length));
       if (isCurrent) item.addClass('current');
-      if (i === this.selectedIndex) item.addClass('selected');
 
       const iconEl = item.createDiv({ cls: 'claudian-resume-item-icon' });
       setIcon(iconEl, isCurrent ? 'message-square-dot' : 'message-square');
@@ -208,7 +233,7 @@ export class ResumeSessionDropdown {
       titleEl.setAttribute('title', conv.title);
       content.createDiv({
         cls: 'claudian-resume-item-date',
-        text: isCurrent ? t('chat.sessions.current') : this.formatDate(conv.lastActivityAt),
+        text: isCurrent ? t('chat.sessions.current') : this.#formatDate(conv.lastActivityAt, today),
       });
 
       item.addEventListener('click', () => {
@@ -220,13 +245,10 @@ export class ResumeSessionDropdown {
       });
 
       // The pointer already shows the item, so hover never scrolls.
-      item.addEventListener('mouseenter', () => {
-        this.selectedIndex = i;
-        this.#updateSelection(false);
-      });
+      item.addEventListener('mouseenter', () => this.#select(i, false));
+      this.#rows.push(item);
     }
-
-    this.#updateSelection(false);
+    return true;
   }
 
   get #textbox(): HTMLElement {
@@ -251,13 +273,8 @@ export class ResumeSessionDropdown {
     }
   }
 
-  private formatDate(timestamp: number): string {
+  #formatDate(timestamp: number, today: string): string {
     const date = new Date(timestamp);
-    const now = new Date();
-
-    if (date.toDateString() === now.toDateString()) {
-      return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
-    }
-    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return date.toDateString() === today ? this.#timeFormat.format(date) : this.#dateFormat.format(date);
   }
 }

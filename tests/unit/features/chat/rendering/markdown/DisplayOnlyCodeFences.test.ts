@@ -1,9 +1,6 @@
 import { parser } from '@lezer/markdown';
 
-import {
-  hasDeferredDiagramFence,
-  prepareDisplayOnlyCodeFences,
-} from '@/features/chat/rendering/markdown/DisplayOnlyCodeFences';
+import { prepareDisplayOnlyCodeFences } from '@/features/chat/rendering/markdown/DisplayOnlyCodeFences';
 
 describe('DisplayOnlyCodeFences', () => {
   beforeEach(() => {
@@ -18,7 +15,6 @@ describe('DisplayOnlyCodeFences', () => {
     const parse = vi.spyOn(parser, 'parse');
     try {
       expect(prepareDisplayOnlyCodeFences(markdown)).toEqual({ markdown, fences: [] });
-      expect(hasDeferredDiagramFence(markdown, new Set(['dataview']))).toBe(false);
       expect(parse).not.toHaveBeenCalled();
     } finally {
       parse.mockRestore();
@@ -49,10 +45,12 @@ describe('DisplayOnlyCodeFences', () => {
       {
         placeholderLanguage: 'claudian-display-only-fence-0',
         originalLanguage: 'dataview',
+        closed: true,
       },
       {
         placeholderLanguage: 'claudian-display-only-fence-1',
         originalLanguage: 'typescript',
+        closed: true,
       },
     ]);
   });
@@ -99,7 +97,7 @@ describe('DisplayOnlyCodeFences', () => {
       '```claudian-display-only-fence-0',
       'TABLE file.name',
     ].join('\n'));
-    expect(prepared.fences).toHaveLength(1);
+    expect(prepared.fences).toEqual([expect.objectContaining({ originalLanguage: 'dataview', closed: false })]);
   });
 
 

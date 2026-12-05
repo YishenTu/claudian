@@ -42,6 +42,73 @@ export default class SmokeProbe extends Plugin {
           return { loaded: el.querySelector('img')?.naturalWidth === 1, settled };
         } finally { markdown.dispose(); component.unload(); root.remove(); }
       },
+      // A streamed reply, rendered block by block into detached elements and finished, must end as
+      // the whole attached render of the same text does.
+      streamingParity: async () => {
+        const name = 'smoke-embed.png';
+        if (!this.app.vault.getAbstractFileByPath(name)) {
+          const bytes = Uint8Array.from(window.atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'), c => c.charCodeAt(0));
+          await this.app.vault.createBinary(name, bytes.buffer);
+        }
+        const cases = {
+          blocks: 'Intro **bold** and `code`.\n\n- one\n- two\n\n1. first\n\n   continued\n2. second\n\n```js\nconst a = 1;\n```\n\n> [!note] Title\n> Callout body\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n![[' + name + ']]\n\nTail [[Missing note]] text.\n',
+          openFence: 'Before\n\n```ts\nconst open = true;',
+          math: 'Area $x^2$.\n\n$$\ny = 1\n$$\n\n\\[\na\n\nb\n\\]\n\nAfter\n',
+          references: 'See [docs][d] and note[^1].\n\n[d]: https://example.com\n\n[^1]: Footnote.\n',
+          inlineFootnotes: 'First.^[one]\n\nSecond.^[two]\n',
+          exposedFence: '<div>\n```\nalpha\n\nbeta\n```\n\nend\n',
+          bidi: 'Mixed table:\n\n| name | שם |\n|---|---|\n| left | ימין |\n\nAfter\n',
+        };
+        const root = window.document.body.createDiv();
+        const component = new Component(); component.load();
+        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        // Waits for every image either render shows to load or fail, rather than for a guessed delay.
+        const imagesSettled = (...els) => Promise.all(els.flatMap(el => Array.from(el.querySelectorAll('img'))).map(img => (
+          img.complete ? null : new Promise(resolve => {
+            img.addEventListener('load', resolve, { once: true });
+            img.addEventListener('error', resolve, { once: true });
+          })
+        )));
+        // The resolved direction of each table cell, as a reader sees it.
+        const cellDirections = el => Array.from(el.querySelectorAll('th, td'), cell => window.getComputedStyle(cell).direction).join(',');
+        const results = {};
+        try {
+          for (const [key, text] of Object.entries(cases)) {
+            for (const deferMath of [true, false]) {
+              const streamed = root.createDiv();
+              for (let end = 5; end < text.length; end += 5) {
+                await markdown.renderStreaming(streamed, text.slice(0, end), { deferMath, deferDiagrams: true });
+              }
+              await markdown.renderStreaming(streamed, text, { deferMath, deferDiagrams: true });
+              await markdown.finishStreaming(streamed, text);
+              const whole = root.createDiv();
+              await markdown.render(whole, text);
+              await imagesSettled(streamed, whole);
+              // Blocks rendered detached finish their callouts once inserted; wait for the host to mark that done.
+              for (let waited = 0; streamed.querySelector('.node-insert-event') && waited < 5000; waited += 16) {
+                await new Promise(resolve => window.requestAnimationFrame(resolve));
+              }
+              const directions = [cellDirections(streamed), cellDirections(whole)];
+              if (directions[0] !== directions[1]) {
+                results[`${key}:${deferMath}`] = { streamedDirections: directions[0], wholeDirections: directions[1] };
+                continue;
+              }
+              // Whitespace text between top-level blocks has no layout; block renders do not repeat it.
+              const shown = el => Array.from(el.childNodes)
+                .filter(node => node.nodeType !== 3 || node.textContent.trim())
+                .map(node => node.nodeType === 1 ? node.outerHTML : node.textContent).join('')
+                // Footnote ids are random per render.
+                .replace(/(fnref|fn)-(\d+)-[0-9a-f]+/g, '$1-$2');
+              const [a, b] = [shown(streamed), shown(whole)];
+              let at = 0;
+              while (at < a.length && a[at] === b[at]) at++;
+              results[`${key}:${deferMath}`] = a === b ? 'equal'
+                : { streamed: a.slice(Math.max(0, at - 120), at + 240), whole: b.slice(Math.max(0, at - 120), at + 240) };
+            }
+          }
+          return results;
+        } finally { markdown.dispose(); component.unload(); root.remove(); }
+      },
       lifecycle: async () => {
         const component = new Component();
         let release; let started = false; let settled = false;

@@ -7,8 +7,10 @@ import { renderAgentToolCard, updateAgentToolCard } from '@/features/chat/render
 import type { TranscriptAgent } from '@/features/chat/rendering/subagents/transcriptAgents';
 import { updateToolCallResult } from '@/features/chat/rendering/tools/ToolCallRenderer';
 import { renderToolCard } from '@/features/chat/rendering/tools/toolCardDispatch';
+import { cancelScheduledAnimationFrame, scheduleAnimationFrame, type ScheduledAnimationFrame } from '@/features/chat/utils/animationFrame';
 import { t } from '@/i18n/i18n';
 import { formatDurationMmSs } from '@/utils/date';
+import { equalPlainData } from '@/utils/plainData';
 
 export interface AgentDetailActions {
   toggleFullHeight(): void;
@@ -33,11 +35,21 @@ export interface AgentDetail {
 
 let nextTitleId = 0;
 
-/** One tool card, with the snapshot it last showed. */
+/**
+ * Everything a card presents, so a provider that adds presentation data (a script's nested calls,
+ * search hits, images) is followed too. A started agent counts by its outcome, not its own steps;
+ * expansion is the card's own state here.
+ */
+interface Presented {
+  /** The call's own fields, copied: some providers settle a tool by editing the same record. */
+  readonly call: Readonly<Record<string, unknown>>;
+  readonly outcome: readonly unknown[] | null;
+}
+
+/** One tool card, with what it last showed. */
 interface ToolCard {
   el: HTMLElement;
-  /** What the card last showed; some providers settle a tool by editing the same record. */
-  shown: string;
+  shown: Presented;
   /** Agent cards follow the started agent's record. */
   agent: SubagentInfo | null;
 }
@@ -69,6 +81,8 @@ export class AgentDetailView {
   readonly #bodyEl: HTMLElement;
   readonly #runs = new Map<string, RunView>();
   readonly #content: ContentSurface;
+  /** Activity waiting for the next frame; an update before then draws it instead. */
+  #frame: ScheduledAnimationFrame | null = null;
 
   constructor(parentEl: HTMLElement, private readonly actions: AgentDetailActions) {
     // Focusable so moving between agents leaves focus in the history.
@@ -101,7 +115,25 @@ export class AgentDetailView {
     });
   }
 
+  /**
+   * Draws the agent's activity on the next frame, reading it then through `read`, so a burst of
+   * progress draws once. Opening and moving between agents update at once instead.
+   */
+  updateOnNextFrame(read: () => void): void {
+    if (this.#frame) return;
+    const view = this.el.ownerDocument.defaultView;
+    if (!view) {
+      read();
+      return;
+    }
+    this.#frame = scheduleAnimationFrame(() => {
+      this.#frame = null;
+      read();
+    }, view);
+  }
+
   update({ agent, running, progress, trail }: AgentDetail): void {
+    this.#cancelFrame();
     const latest = agent.runs[agent.runs.length - 1];
     const description = latest.info.description;
     const parent = trail[trail.length - 1];
@@ -126,8 +158,14 @@ export class AgentDetailView {
   }
 
   destroy(): void {
+    this.#cancelFrame();
     this.#content.dispose();
     this.el.remove();
+  }
+
+  #cancelFrame(): void {
+    if (this.#frame) cancelScheduledAnimationFrame(this.#frame);
+    this.#frame = null;
   }
 
   /** A continued agent's runs read as one conversation: each prompt, its tools, then its result. */
@@ -173,44 +211,54 @@ export class AgentDetailView {
     toolCalls.forEach((toolCall, position) => {
       // Resolved with its siblings: a provider may settle an agent through a later call (a Codex wait).
       const agent = this.actions.resolveAgentCall(toolCall, toolCalls);
+      const shown = presentedOf(toolCall, agent);
       const card = view.tools.get(toolCall.id);
-      if (card && card.shown !== snapshotOf(toolCall, agent)) this.#updateCard(view, card, toolCall, agent);
-      else if (!card) view.tools.set(toolCall.id, this.#createCard(view.toolsEl, toolCall, agent));
+      if (!card) view.tools.set(toolCall.id, this.#createCard(view.toolsEl, toolCall, agent, shown));
+      else if (!presentsSame(card.shown, shown)) this.#updateCard(view, card, toolCall, agent, shown);
+      // Unchanged: keep the newer references, so the next refresh compares them without a walk.
+      else card.shown = shown;
       placeAt(view.toolsEl, view.tools.get(toolCall.id)!.el, position);
     });
   }
 
   /** Stored cards: the agent's records are the transcript's, so expanding one here must not write to them. */
-  #createCard(parentEl: HTMLElement, toolCall: ToolCallInfo, agent: SubagentInfo | null): ToolCard {
+  #createCard(parentEl: HTMLElement, toolCall: ToolCallInfo, agent: SubagentInfo | null, shown: Presented): ToolCard {
     const el = agent
       ? renderAgentToolCard(parentEl, agent, 'stored', toolCall)
       : renderToolCard(parentEl, toolCall, { mode: 'stored', expandFileEditsByDefault: false }).element;
-    return { el, shown: snapshotOf(toolCall, agent), agent };
+    return { el, shown, agent };
   }
 
-  #updateCard(view: RunView, card: ToolCard, toolCall: ToolCallInfo, agent: SubagentInfo | null): void {
+  #updateCard(view: RunView, card: ToolCard, toolCall: ToolCallInfo, agent: SubagentInfo | null, shown: Presented): void {
     // A file edit's stored card cannot take a later snapshot, so a changed one is drawn again.
     if (!card.el.hasClass('claudian-tool-call') || !!card.agent !== !!agent) {
-      const next = this.#createCard(view.toolsEl, toolCall, agent);
+      const next = this.#createCard(view.toolsEl, toolCall, agent, shown);
       card.el.replaceWith(next.el);
       Object.assign(card, next);
       return;
     }
-    card.shown = snapshotOf(toolCall, agent);
+    card.shown = shown;
     card.agent = agent;
     if (agent) updateAgentToolCard(card.el, agent, toolCall);
     else updateToolCallResult(card.el, toolCall);
   }
 }
 
+function presentedOf(toolCall: ToolCallInfo, agent: SubagentInfo | null): Presented {
+  const { subagent: _record, isExpanded: _expanded, ...call } = toolCall;
+  return { call, outcome: agent && [agent.status, agent.result, agent.description] };
+}
+
 /**
- * Everything a card presents, so a provider that adds presentation data (a script's nested calls,
- * search hits, images) is followed too. A started agent counts by its outcome, not its own steps;
- * expansion is the card's own state here.
+ * Whether a card already shows `next`. Fields the record still shares compare by identity, so a
+ * refresh walks no payload; a field the provider replaced compares by content, since a recovered
+ * record arrives copied but unchanged. Streams change a call by assigning its fields, never by
+ * editing a field's nested data in place, which a shared reference would hide.
  */
-function snapshotOf(toolCall: ToolCallInfo, agent: SubagentInfo | null): string {
-  const { subagent: _record, isExpanded: _expanded, ...presented } = toolCall;
-  return JSON.stringify([presented, agent && [agent.status, agent.result, agent.description]]);
+function presentsSame(shown: Presented, next: Presented): boolean {
+  const keys = new Set([...Object.keys(shown.call), ...Object.keys(next.call)]);
+  for (const key of keys) if (!equalPlainData(shown.call[key], next.call[key])) return false;
+  return equalPlainData(shown.outcome, next.outcome);
 }
 
 function formatTokenCount(tokens: number): string {

@@ -62,6 +62,21 @@ export interface ReadingAnchor {
 }
 
 /** Messages before `start` are not rendered yet; `messages` is the transcript the window was cut from. */
+interface StoredText {
+  markdown: string;
+  /** The source the copy button copies. */
+  copy: string;
+}
+
+/**
+ * Work shared by one stored range render: text held until a collapsed disclosure claims it,
+ * and each message's spawn index, valid because the range's messages do not change meanwhile.
+ */
+interface StoredRenderPass {
+  text: Map<HTMLElement, StoredText>;
+  spawnIds: Map<ChatMessage, Map<ProviderSubagentLifecycleAdapter, Map<string, string>>>;
+}
+
 interface EarlierMessages {
   readonly messages: ChatMessage[];
   readonly live?: LiveTranscriptOptions;
@@ -112,6 +127,8 @@ export class MessageRenderer {
   readonly #actions: MessageActions;
   readonly #finalizer: ResponseFinalizer;
   #earlier: EarlierMessages | null = null;
+  /** The stored transcript range rendering now; its messages stay unchanged until it ends. */
+  #pass: StoredRenderPass | null = null;
 
   updateQuestionTool(tool: ToolCallInfo): void {
     for (const element of this.messagesEl.querySelectorAll<HTMLElement>('[data-tool-id]')) {
@@ -161,6 +178,7 @@ export class MessageRenderer {
     this.#finalizer = new ResponseFinalizer(
       id => this.findMessageEl(id),
       (el, markdown) => this.renderContent(el, markdown),
+      folded => this.#claimFoldedText(folded),
     );
 
     this.messagesEl.addEventListener('click', this.#onEmbeddedImageClick);
@@ -191,7 +209,7 @@ export class MessageRenderer {
             const el = node as HTMLElement;
             if (this.messagesEl.contains(el)) continue;
             releaseRemoved(el);
-            el.querySelectorAll<HTMLElement>('[data-message-id]').forEach(releaseRemoved);
+            if (el.firstElementChild) el.querySelectorAll<HTMLElement>('[data-message-id]').forEach(releaseRemoved);
             this.#markdown.releaseRemoved(el);
           }
           for (const node of record.addedNodes) {
@@ -431,9 +449,62 @@ export class MessageRenderer {
   #renderRange(messages: ChatMessage[], start: number, end: number, live?: LiveTranscriptOptions): void {
     const openIds = live ? new Set(messages.filter(message => live.isResponseOpen(message.id))
       .flatMap(message => getResponseSegments(message, messages).map(segment => segment.id))) : undefined;
-    for (let i = start; i < end; i++) {
-      this.renderStoredMessage(messages[i], messages, i, live && { options: live, open: openIds?.has(messages[i].id) === true });
+    const pass: StoredRenderPass = { text: new Map(), spawnIds: new Map() };
+    this.#pass = pass;
+    try {
+      for (let i = start; i < end; i++) {
+        this.renderStoredMessage(messages[i], messages, i, live && { options: live, open: openIds?.has(messages[i].id) === true });
+      }
+    } finally {
+      this.#pass = null;
+      // Text a collapsed disclosure did not claim is visible now.
+      for (const [textEl, text] of pass.text) this.#renderText(textEl, text);
     }
+  }
+
+  /**
+   * Renders a stored text block. While a range renders, the block shows its plain source until the
+   * range ends, so a collapsed disclosure folding it can render its Markdown on first expansion.
+   */
+  #renderStoredText(contentEl: HTMLElement, text: StoredText): void {
+    const textEl = createResponseTextBlock(contentEl);
+    if (this.#pass) {
+      textEl.setText(text.copy);
+      this.#pass.text.set(textEl, text);
+    } else {
+      void this.renderContent(textEl, text.markdown);
+    }
+    this.addTextCopyButton(textEl, text.copy);
+  }
+
+  /** Renders held text, keeping the copy button the response layout left on it. */
+  #renderText(textEl: HTMLElement, { markdown }: StoredText): void {
+    const copyButton = textEl.querySelector(':scope > .claudian-text-copy-btn');
+    void this.renderContent(textEl, markdown);
+    if (copyButton) textEl.append(copyButton);
+  }
+
+  /** Hands the held text inside `folded` to its disclosure, which renders it on first expansion. */
+  #claimFoldedText(folded: readonly HTMLElement[]): (() => void) | undefined {
+    const pending = this.#pass?.text;
+    if (!pending?.size) return undefined;
+    const claimed: Array<[HTMLElement, StoredText]> = [];
+    const claim = (el: HTMLElement) => {
+      const text = pending.get(el);
+      if (!text) return;
+      pending.delete(el);
+      claimed.push([el, text]);
+    };
+    for (const el of folded) {
+      claim(el);
+      el.querySelectorAll<HTMLElement>('.claudian-text-block').forEach(claim);
+    }
+    if (claimed.length === 0) return undefined;
+    return () => {
+      for (const [textEl, text] of claimed) {
+        if (!this.#markdown.isDisposed && this.messagesEl.contains(textEl)) this.#renderText(textEl, text);
+      }
+    };
   }
 
   renderStoredMessage(msg: ChatMessage, allMessages?: ChatMessage[], index?: number, scope?: MessageLiveScope): void {
@@ -600,9 +671,10 @@ export class MessageRenderer {
           if (!block.content.trim()) {
             continue;
           }
-          const textEl = createResponseTextBlock(contentEl);
-          void this.renderContent(textEl, ProviderRegistry.prepareAssistantMarkdown(this.getCapabilities().providerId, block.content));
-          this.addTextCopyButton(textEl, block.content);
+          this.#renderStoredText(contentEl, {
+            markdown: ProviderRegistry.prepareAssistantMarkdown(this.getCapabilities().providerId, block.content),
+            copy: block.content,
+          });
         } else if (block.type === 'citations') {
           renderCitationGroup(contentEl, block.citations);
         } else if (block.type === 'tool_use') {
@@ -643,9 +715,10 @@ export class MessageRenderer {
     } else {
       // Fallback for old conversations without contentBlocks
       if (msg.content.trim() && !live?.options.isResponseOpen(msg.id)) {
-        const textEl = createResponseTextBlock(contentEl);
-        void this.renderContent(textEl, ProviderRegistry.prepareAssistantMarkdown(this.getCapabilities().providerId, msg.content));
-        this.addTextCopyButton(textEl, msg.content);
+        this.#renderStoredText(contentEl, {
+          markdown: ProviderRegistry.prepareAssistantMarkdown(this.getCapabilities().providerId, msg.content),
+          copy: msg.content,
+        });
       }
       if (msg.toolCalls) {
         for (const toolCall of msg.toolCalls) {
@@ -706,6 +779,20 @@ export class MessageRenderer {
     msg: ChatMessage,
     adapter: ProviderSubagentLifecycleAdapter,
   ): boolean {
+    // Every tool call of a message asks; within a stored range, index its spawns once.
+    let byAdapter = this.#pass?.spawnIds.get(msg);
+    let agentIdToSpawnId = byAdapter?.get(adapter);
+    if (!agentIdToSpawnId) {
+      agentIdToSpawnId = this.#indexSpawns(msg, adapter);
+      if (this.#pass) {
+        if (!byAdapter) this.#pass.spawnIds.set(msg, byAdapter = new Map<ProviderSubagentLifecycleAdapter, Map<string, string>>());
+        byAdapter.set(adapter, agentIdToSpawnId);
+      }
+    }
+    return adapter.isToolCallFullyOwned(toolCall, agentIdToSpawnId);
+  }
+
+  #indexSpawns(msg: ChatMessage, adapter: ProviderSubagentLifecycleAdapter): Map<string, string> {
     const agentIdToSpawnId = new Map<string, string>();
     for (const sibling of msg.toolCalls ?? []) {
       if (!adapter.isSpawnTool(sibling.name) && sibling.subagent?.lifecycleSource !== 'session') continue;
@@ -715,7 +802,7 @@ export class MessageRenderer {
       if (agentId) agentIdToSpawnId.set(agentId, sibling.id);
       for (const alias of spawnResult.aliases ?? []) agentIdToSpawnId.set(alias, sibling.id);
     }
-    return adapter.isToolCallFullyOwned(toolCall, agentIdToSpawnId);
+    return agentIdToSpawnId;
   }
 
   #renderTaskSubagent(
@@ -835,6 +922,16 @@ export class MessageRenderer {
     options?: RenderContentOptions
   ): Promise<void> {
     return this.#markdown.render(el, markdown, options);
+  }
+
+  /** Renders a streaming snapshot, re-rendering only the blocks that changed since the last one. */
+  renderStreamingContent(el: HTMLElement, markdown: string, options: RenderContentOptions): Promise<void> {
+    return this.#markdown.renderStreaming(el, markdown, options);
+  }
+
+  /** Brings a streamed element to its final render, keeping blocks that already match it. */
+  finishStreamingContent(el: HTMLElement, markdown: string): Promise<void> {
+    return this.#markdown.finishStreaming(el, markdown);
   }
 
   private findMessageEl(id: string): HTMLElement | null {

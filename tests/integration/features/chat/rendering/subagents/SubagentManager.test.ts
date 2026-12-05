@@ -5,8 +5,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import type { SubagentInfo, ToolCallInfo } from '@/core/types';
+import type { ChatMessage, SubagentInfo, ToolCallInfo } from '@/core/types';
 import { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
+import { ChatState } from '@/features/chat/state/ChatState';
 import { setLocale } from '@/i18n/i18n';
 import { codexSubagentLifecycleAdapter } from '@/providers/codex/normalization/codexSubagentNormalization';
 import { deepseekSubagentAdapter } from '@/providers/deepseek/normalization/DeepSeekSubagents';
@@ -1612,7 +1613,9 @@ describe('what each record change means for the task list', () => {
   it('lists an input update that can change the facts its row shows', () => {
     const { manager, take } = watch();
     const call: ToolCallInfo = { id: 'task', name: 'Agent', input: { description: 'Survey', run_in_background: false }, status: 'running' };
-    manager.readToolCallsFrom(() => [{ id: 'a', role: 'assistant', content: '', timestamp: 0, toolCalls: [call] }]);
+    const state = new ChatState();
+    state.messages = [{ id: 'a', role: 'assistant', content: '', timestamp: 0, toolCalls: [call] }];
+    manager.readToolCallsFrom(id => state.findToolCall(id));
     manager.handleTaskToolUse('task', call.input, createParent());
     take();
     call.input = { ...call.input, subagent_type: 'Explore' };
@@ -1661,5 +1664,55 @@ describe('what each record change means for the task list', () => {
     manager.handleLifecycleResult(wait, '{"status":{"thread-1":{"completed":"Found it"}}}', false, tools, codexSubagentLifecycleAdapter);
     expect(take()).toContain('list');
     expect(spawn.subagent?.status).toBe('completed');
+  });
+});
+
+describe('the transcript call a task\'s card shows', () => {
+  it('does not serialize its task\'s input on each update', () => {
+    const { manager } = createManager();
+    const state = new ChatState();
+    let enumerated = 0;
+    // Serializing walks the input's keys; reading a field does not.
+    const input = new Proxy<Record<string, unknown>>({ description: 'Survey', prompt: 'Look', run_in_background: false }, {
+      ownKeys: target => { enumerated++; return Reflect.ownKeys(target); },
+    });
+    const call: ToolCallInfo = { id: 'task', name: 'Agent', input, status: 'running' };
+    state.messages = [{ id: 'reply', role: 'assistant', content: '', timestamp: 0, toolCalls: [call] }];
+    manager.readToolCallsFrom(id => state.findToolCall(id));
+    const parent = createParent();
+    manager.handleTaskToolUse('task', call.input, parent);
+    enumerated = 0;
+
+    for (let index = 0; index < 10; index++) {
+      manager.addSyncToolCall('task', { id: `child-${index}`, name: 'Read', input: { file_path: `${index}.md` }, status: 'completed' });
+    }
+    expect(enumerated).toBe(0);
+    expect(parent.querySelector('[data-tool-id="task"] .claudian-tool-summary')?.textContent).toBe('Survey');
+  });
+
+  it('reads the call without walking the transcript on each update of its task', () => {
+    const { manager } = createManager();
+    const state = new ChatState();
+    let walked = 0;
+    // Earlier replies count each read of their calls, as a walk over the transcript makes.
+    const earlier = Array.from({ length: 20 }, (_, index): ChatMessage => {
+      const toolCalls: ToolCallInfo[] = [{ id: `old-${index}`, name: 'Read', input: {}, status: 'completed' }];
+      const message: ChatMessage = { id: `m-${index}`, role: 'assistant', content: '', timestamp: 0 };
+      return Object.defineProperty(message, 'toolCalls', { enumerable: true, get: () => { walked++; return toolCalls; } });
+    });
+    const call: ToolCallInfo = { id: 'task', name: 'Agent', input: { description: 'Survey', prompt: 'Look', run_in_background: false }, status: 'running' };
+    state.messages = [...earlier, { id: 'reply', role: 'assistant', content: '', timestamp: 0, toolCalls: [call] }];
+    manager.readToolCallsFrom(id => state.findToolCall(id));
+    const parent = createParent();
+    manager.handleTaskToolUse('task', call.input, parent);
+    walked = 0;
+
+    // The provider refines the call's input in place while the agent works.
+    call.input = { ...call.input, description: 'Survey the docs' };
+    for (let index = 0; index < 10; index++) {
+      manager.addSyncToolCall('task', { id: `child-${index}`, name: 'Read', input: { file_path: `${index}.md` }, status: 'completed' });
+    }
+    expect(walked).toBe(0);
+    expect(parent.querySelector('[data-tool-id="task"] .claudian-tool-summary')?.textContent).toBe('Survey the docs');
   });
 });

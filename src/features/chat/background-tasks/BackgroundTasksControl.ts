@@ -10,6 +10,7 @@ import type { ContentSurface } from '@/features/chat/rendering/MessageRenderer';
 import type { TranscriptAgent } from '@/features/chat/rendering/subagents/transcriptAgents';
 import { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import { t } from '@/i18n/i18n';
+import { equalPlainData } from '@/utils/plainData';
 
 export interface BackgroundTasksControlSource {
   /** The session's running work and finished agents; each refresh reads it anew. */
@@ -52,6 +53,14 @@ interface Timer { readonly view: Window; readonly id: number }
  */
 interface OpenDetail { readonly identity: string; readonly path: readonly string[]; readonly view: AgentDetailView }
 
+/** What the list shows: whether it is open, the agent open below it, the stops in flight, and the rows. */
+interface RenderedList {
+  readonly open: boolean;
+  readonly detail: string | null;
+  readonly stopping: readonly string[];
+  readonly tasks: BackgroundTaskList;
+}
+
 /**
  * The composer's view of a session's background work: a pill beside the side-chat chip that
  * counts live tasks, and a panel that opens upward above it listing each task with its running
@@ -87,7 +96,7 @@ export class BackgroundTasksControl {
   /** Stop requests in flight; a key leaves once its task does or the request fails. */
   readonly #stopping = new Set<string>();
   /** What the list last showed; unrelated session changes must not rebuild rows under the pointer. */
-  #rendered: string | null = null;
+  #rendered: RenderedList | null = null;
 
   readonly #unregister: () => void;
 
@@ -185,9 +194,12 @@ export class BackgroundTasksControl {
     return true;
   }
 
-  /** An agent's work changed without changing any row; only its open history can show it. */
+  /**
+   * An agent's work changed without changing any row; only its open history can show it. It shows
+   * on the next frame, so a burst of progress reads and draws the agent once.
+   */
   refreshActivity(): void {
-    this.#refreshDetail();
+    if (this.#panel.phase === 'open') this.#panel.detail?.view.updateOnNextFrame(() => this.#refreshDetail());
   }
 
   refresh(): void {
@@ -214,8 +226,9 @@ export class BackgroundTasksControl {
     this.defaultHostEl.toggleClass('claudian-input-composer--agent-view', agentView);
     this.#clearEl.hidden = finished === 0;
     const detail = this.#panel.phase === 'open' ? this.#panel.detail?.identity ?? null : null;
-    const rendered = JSON.stringify([open, detail, [...this.#stopping], this.#tasks]);
-    if (rendered !== this.#rendered) {
+    // Each read projects new rows, so they compare by content; the walk stops at the first difference.
+    const rendered: RenderedList = { open, detail, stopping: [...this.#stopping], tasks: this.#tasks };
+    if (!equalPlainData(rendered, this.#rendered)) {
       this.#rendered = rendered;
       this.#renderList();
     }

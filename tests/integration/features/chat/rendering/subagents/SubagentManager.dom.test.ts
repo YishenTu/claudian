@@ -70,7 +70,7 @@ async function createCodexLifecycleView() {
     id: 'response', role: 'assistant', timestamp: testDate().getTime(), content: '', contentBlocks: [], toolCalls: tools,
   };
   state.addMessage(message);
-  manager.readToolCallsFrom(() => state.messages);
+  manager.readToolCallsFrom(id => state.findToolCall(id));
   state.currentContentEl = renderer.addMessage(message).querySelector('.claudian-message-content');
   let pending = Promise.resolve();
   const router = new CodexNotificationRouter(chunk => {
@@ -628,7 +628,7 @@ async function createOpencodeView() {
   const state = new ChatState();
   const stream = new StreamController({ plugin, state, renderer, subagentManager: manager,
     getMessagesEl: () => parent, getProviderId: () => 'opencode', updateQueueIndicator: () => {} });
-  manager.readToolCallsFrom(() => state.messages);
+  manager.readToolCallsFrom(id => state.findToolCall(id));
   const addMessage = (id: string): ChatMessage => {
     const message: ChatMessage = { id, role: 'assistant', timestamp: testDate().getTime(), content: '', contentBlocks: [], toolCalls: [] };
     state.addMessage(message);

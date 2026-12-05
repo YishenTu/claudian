@@ -16,10 +16,11 @@ import {
 import { SessionDrag } from '@/features/chat/session-manager/SessionDrag';
 import { SessionInlineRename } from '@/features/chat/session-manager/SessionInlineRename';
 import {
-  describeLineage,
+  indexLineage,
   lineageChildrenLabel,
   lineageFoldKey,
   lineageIcon,
+  type SessionLineage,
 } from '@/features/chat/session-manager/SessionLineage';
 import {
   deriveSessionListModel,
@@ -98,6 +99,8 @@ type HistoryRenderOptions = SessionActionOptions & SessionStatusDisplay & Sessio
   showPinnedSection?: boolean;
   showArchivedSection?: boolean;
   historyHeaderLabel?: string;
+  /** Fills the Sessions section header's actions while the list is built, before its scroll is restored. */
+  renderSessionsHeaderActions?: (header: HTMLElement) => void;
   allowConversationSelection?: boolean;
   searchQuery?: string;
   onRequestInlineRename?: (request: {
@@ -109,7 +112,36 @@ type HistoryRenderOptions = SessionActionOptions & SessionStatusDisplay & Sessio
 /** One list render's options with the model's folded sessions, which every row and group of the render reads. */
 type ListRenderOptions = HistoryRenderOptions & {
   readonly foldedChildren: ReadonlyMap<string, readonly ConversationMeta[]>;
+  readonly rendered: RenderedList;
 };
+
+/** A row of a rendered list, with the status it presents. */
+interface RenderedRow {
+  readonly item: HTMLElement;
+  readonly conversation: ConversationMeta;
+  readonly statusKey: string;
+}
+
+/**
+ * What a status refresh needs from one list render: its rows, and the status-derived state outside them (group
+ * and fold indicators, a fold's default expansion), which only a rebuild re-presents.
+ */
+interface RenderedList {
+  readonly rows: RenderedRow[];
+  readonly aggregates: Array<{ isStale(): boolean }>;
+  /** Statuses read while presenting, so a group and its rows share one lookup; cleared when status changes. */
+  readonly statuses: Map<string, HistoryConversationStatus>;
+}
+
+function statusKey(status: HistoryConversationStatus): string {
+  return JSON.stringify([
+    status.openState,
+    status.isRunning,
+    status.attention ?? null,
+    status.location ?? null,
+    status.tabIndex ?? null,
+  ]);
+}
 
 type HistorySurfaceRenderOptions = Omit<HistoryRenderOptions, 'onRerender'> & {
   onRerender?: () => void;
@@ -147,6 +179,8 @@ export class SessionBrowser {
   });
   private readonly actions: SessionActions;
   private readonly titles: ConversationTitleGeneration;
+  /** The latest list rendered into each container, for status refreshes that keep its rows. */
+  readonly #rendered = new WeakMap<HTMLElement, ListRenderOptions>();
 
   constructor(private readonly deps: SessionBrowserDeps) {
     this.titles = new ConversationTitleGeneration({
@@ -175,6 +209,40 @@ export class SessionBrowser {
 
   cancelInlineRename(): boolean {
     return this.inlineRename.cancel();
+  }
+
+  /**
+   * Re-presents the rows of the list in `container` whose session status (open, current, running, attention)
+   * changed, keeping every other row. Returns false when the list must be rebuilt instead: nothing current was
+   * rendered there, or the change reaches beyond rows, such as a group's indicator or a fold's expansion.
+   */
+  refreshStatus(container: HTMLElement): boolean {
+    const options = this.#rendered.get(container);
+    if (!options || options.signal?.aborted) return false;
+    const list = options.rendered;
+    list.statuses.clear();
+    if (list.aggregates.some(aggregate => aggregate.isStale())) return false;
+    const connected = list.rows.filter(row => row.item.isConnected);
+    const changed = connected.filter(row => (
+      statusKey(this.#renderStatus(row.conversation, options)) !== row.statusKey
+    ));
+    // A row being renamed keeps its editor only through a rebuild.
+    if (changed.some(row => row.item.querySelector('.claudian-rename-input'))) return false;
+    list.rows.splice(0, list.rows.length, ...connected.filter(row => !changed.includes(row)));
+    for (const row of changed) {
+      const hadFocus = row.item.contains(row.item.ownerDocument.activeElement);
+      this.metadataPopover.closeFor(row.item);
+      // Built in the row's list, so it belongs to that window's document, then moved into the row's place.
+      const item = this.#createConversationItem(row.item.parentElement!, row.conversation, options);
+      row.item.replaceWith(item);
+      if (hadFocus) {
+        const focusTarget = item.getAttribute('tabindex') === '0'
+          ? item
+          : item.querySelector<HTMLElement>('[tabindex="0"]');
+        focusTarget?.focus({ preventScroll: true });
+      }
+    }
+    return true;
   }
 
   /** Renders the session list into a surface-owned container. */
@@ -218,7 +286,8 @@ export class SessionBrowser {
     if (!restoreRename) this.inlineRename.releaseWithin(container);
     container.empty();
 
-    const model = deriveSessionListModel(plugin.getConversationList(), {
+    const conversations = plugin.getConversationList();
+    const model = deriveSessionListModel(conversations, {
       organization,
       sort: options.sort ?? 'last-updated',
       language: options.language ?? 'en',
@@ -235,17 +304,23 @@ export class SessionBrowser {
       foldLineage: options.showLineageFolds,
     });
     const { conversationsByLinkedContent, pinnedContentSections, sections } = model;
+    // Indexed on the first hover. Counts what this list can show: the archive's children in the archive, active
+    // ones outside it.
+    let lineageOf: ((conversation: ConversationMeta) => SessionLineage) | null = null;
     const listOptions: ListRenderOptions = {
       ...options,
       foldedChildren: model.foldedChildren,
-      getLineage: options.getLineage ?? (conversation => describeLineage(
-        conversation,
-        // Counts what this list can show: the archive's children in the archive, active ones outside it.
-        plugin.getConversationList().filter(candidate => (
+      rendered: { rows: [], aggregates: [], statuses: new Map() },
+      getLineage: options.getLineage ?? (conversation => {
+        lineageOf ??= indexLineage(conversations.filter(candidate => (
           options.sessionScope === undefined || !!candidate.isArchived === (options.sessionScope === 'archived')
-        )),
-      )),
+        )));
+        return lineageOf(conversation);
+      }),
     };
+    this.#rendered.set(container, listOptions);
+    // Before the section headers, whose actions read the groups.
+    if (model.groupKeys) options.onGroupKeysChange?.(model.groupKeys);
     const showSessionSections = options.showPinnedSection || options.showArchivedSection || model.projectSections !== null;
 
     let list: HTMLElement;
@@ -316,6 +391,7 @@ export class SessionBrowser {
         sessionManagerSectionKey(options.showArchivedSection ? 'archived' : 'sessions'),
         options,
       );
+      options.renderSessionsHeaderActions?.(sessionsHeader);
     } else {
       const dropdownHeader = container.createDiv({ cls: 'claudian-history-header' });
       dropdownHeader.createSpan({ text: options.historyHeaderLabel ?? 'Sessions' });
@@ -339,7 +415,6 @@ export class SessionBrowser {
       );
     };
 
-    if (model.groupKeys) options.onGroupKeysChange?.(model.groupKeys);
     if (model.isEmpty) {
       sessionList.createDiv({
         cls: 'claudian-history-empty',
@@ -406,6 +481,8 @@ export class SessionBrowser {
       } else {
         if (section.kind === 'recency') {
           this.#renderRecencyDivider(sessionList, section, listOptions);
+          const { regroupsAt } = section;
+          if (regroupsAt !== undefined) listOptions.rendered.aggregates.push({ isStale: () => Date.now() >= regroupsAt });
         }
         for (const conversation of visibleConversations) {
           this.#renderHistoryConversationItem(sessionList, conversation, listOptions);
@@ -592,14 +669,21 @@ export class SessionBrowser {
     groupStatusKind: SessionStatusIndicatorKind | null;
     showGroupReviewState: boolean;
   } {
-    const conversationStatuses = this.#withFoldedChildren(section.conversations, options).map(conversation => (
-      this.#statusOf(conversation, options)
-    ));
-    const groupStatusKind = groupIndicatorKind(conversationStatuses, options);
-    const hasReviewConversation = canShowAttention(options)
-      && conversationStatuses.some(({ attention }) => isCompletedReview(attention));
-    const showGroupReviewState = (groupStatusKind === null || groupStatusKind === 'unread')
-      && hasReviewConversation;
+    const members = this.#withFoldedChildren(section.conversations, options);
+    const presentStatus = (): { kind: SessionStatusIndicatorKind | null; showsReview: boolean } => {
+      const statuses = members.map(conversation => this.#renderStatus(conversation, options));
+      const kind = groupIndicatorKind(statuses, options);
+      const hasReviewConversation = canShowAttention(options)
+        && statuses.some(({ attention }) => isCompletedReview(attention));
+      return { kind, showsReview: (kind === null || kind === 'unread') && hasReviewConversation };
+    };
+    const { kind: groupStatusKind, showsReview: showGroupReviewState } = presentStatus();
+    options.rendered.aggregates.push({
+      isStale: () => {
+        const current = presentStatus();
+        return current.kind !== groupStatusKind || current.showsReview !== showGroupReviewState;
+      },
+    });
     const groupHeader = list.createDiv({
       cls: [
         'claudian-session-group-header',
@@ -791,7 +875,14 @@ export class SessionBrowser {
   ): void {
     if (options.signal?.aborted) return;
 
-    const conversationStatus = this.#statusOf(conversation, options);
+    this.#createConversationItem(list, conversation, options);
+    const children = options.foldedChildren.get(conversation.id);
+    if (children?.length) this.#renderLineageFold(list, conversation.id, children, options);
+  }
+
+  /** Appends a session row presenting its current status, recorded so a status refresh can replace it alone. */
+  #createConversationItem(list: HTMLElement, conversation: ConversationMeta, options: ListRenderOptions): HTMLElement {
+    const conversationStatus = this.#renderStatus(conversation, options);
     const { openState, isRunning } = conversationStatus;
     const attention = canShowAttention(options) ? conversationStatus.attention ?? null : null;
     const showReviewState = attention !== null && isCompletedReview(attention);
@@ -903,9 +994,8 @@ export class SessionBrowser {
     if (sessionStatusKind) {
       this.#createSessionStatusIndicator(item, sessionStatusKind);
     }
-
-    const children = options.foldedChildren.get(conversation.id);
-    if (children?.length) this.#renderLineageFold(list, conversation.id, children, options);
+    options.rendered.rows.push({ item, conversation, statusKey: statusKey(conversationStatus) });
+    return item;
   }
 
   /**
@@ -920,10 +1010,24 @@ export class SessionBrowser {
     options: ListRenderOptions,
   ): void {
     const key = lineageFoldKey(parentId);
-    const statuses = children.map(child => this.#statusOf(child, options));
-    // The current session is never hidden in a fold unless the user closed it.
-    const holdsCurrent = statuses.some(status => status.openState === 'current');
-    let isCollapsed = options.isGroupCollapsed?.(key, !holdsCurrent) ?? false;
+    const presentStatus = (): { kind: SessionStatusIndicatorKind | null; isCollapsed: boolean } => {
+      const statuses = children.map(child => this.#renderStatus(child, options));
+      // The current session is never hidden in a fold unless the user closed it.
+      const holdsCurrent = statuses.some(status => status.openState === 'current');
+      return {
+        kind: groupIndicatorKind(statuses, options),
+        isCollapsed: options.isGroupCollapsed?.(key, !holdsCurrent) ?? false,
+      };
+    };
+    const initial = presentStatus();
+    const statusKind = initial.kind;
+    let isCollapsed = initial.isCollapsed;
+    options.rendered.aggregates.push({
+      isStale: () => {
+        const current = presentStatus();
+        return current.kind !== statusKind || current.isCollapsed !== isCollapsed;
+      },
+    });
     const toggle = list.createEl('button', {
       cls: 'claudian-session-children-toggle',
       attr: { type: 'button' },
@@ -932,7 +1036,6 @@ export class SessionBrowser {
     const sign = toggle.createSpan({ cls: 'claudian-session-children-sign', attr: { 'aria-hidden': 'true' } });
     setIcon(sign, 'corner-down-right');
     toggle.createSpan({ cls: 'claudian-session-children-label', text: lineageChildrenLabel(children) });
-    const statusKind = groupIndicatorKind(statuses, options);
     const statusIndicator = statusKind === null
       ? null
       : this.#createSessionStatusIndicator(toggle, statusKind, true, isCollapsed);
@@ -1103,6 +1206,20 @@ export class SessionBrowser {
     indicator.setAttribute('role', 'img');
     indicator.setAttribute('aria-label', label);
     return indicator;
+  }
+
+  /**
+   * The status a render presents, looked up once per session for the whole render. Menus and actions that run
+   * later read the live status through `#statusOf` instead.
+   */
+  #renderStatus(conversation: ConversationMeta, options: ListRenderOptions): HistoryConversationStatus {
+    const { statuses } = options.rendered;
+    let status = statuses.get(conversation.id);
+    if (!status) {
+      status = this.#statusOf(conversation, options);
+      statuses.set(conversation.id, status);
+    }
+    return status;
   }
 
   #statusOf(

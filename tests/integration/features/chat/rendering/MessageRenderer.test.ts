@@ -16,6 +16,7 @@ import {
 } from '@/core/tools/toolNames';
 import type { ChatMessage, ImageAttachment, ToolCallInfo } from '@/core/types';
 import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
+import { codexSubagentLifecycleAdapter } from '@/providers/codex/normalization/codexSubagentNormalization';
 
 let plugin: Awaited<ReturnType<typeof createChatFeatureHost>>;
 const renderers: MessageRenderer[] = [];
@@ -1042,6 +1043,33 @@ describe('MessageRenderer', () => {
     expect(within(card).getByText('Patched utils.ts and verified imports.')).toBeDefined();
     expect(within(card).getByRole('button', { name: 'Open Zeno (gpt-5.4-mini) in the task panel' })).toBeDefined();
 });
+
+    it('indexes a stored Codex reply\'s spawned agents once to hide the waits they own', async () => {
+      const messagesEl = document.body.createDiv();
+      const { renderer } = createRenderer(messagesEl, 'codex');
+      const agents = 30;
+      const toolCalls: ToolCallInfo[] = Array.from({ length: agents }, (_, index) => [
+        { id: `spawn-${index}`, name: TOOL_SPAWN_AGENT, input: { message: `Task ${index}` }, status: 'completed' as const,
+          result: `{"agent_id":"agent-${index}","nickname":"Agent ${index}"}` },
+        { id: `wait-${index}`, name: TOOL_WAIT_AGENT, input: { targets: [`agent-${index}`] }, status: 'completed' as const,
+          result: `{"status":{"agent-${index}":{"completed":"Done ${index}."}},"timed_out":false}` },
+      ]).flat();
+      const msg: ChatMessage = {
+        id: 'm-codex-agents', role: 'assistant', content: '', timestamp: Date.now(), toolCalls,
+        contentBlocks: toolCalls.map(toolCall => ({ type: 'tool_use' as const, toolId: toolCall.id })),
+      };
+      const extract = vi.spyOn(codexSubagentLifecycleAdapter, 'extractSpawnResult');
+      try {
+        renderer.renderMessages([msg], () => 'Hello');
+        await Promise.all(contentRenders);
+
+        expect(agentCardIds(messagesEl)).toEqual(toolCalls.filter((_, index) => index % 2 === 0).map(toolCall => toolCall.id));
+        // Indexing every spawn per wait call is quadratic in the reply's agents.
+        expect(extract.mock.calls.length).toBeLessThan(agents * 4);
+      } finally {
+        extract.mockRestore();
+      }
+    });
 
     it('renders a stored Grok background spawn_subagent as one card with its output result', async () => {
       const messagesEl = document.body.createDiv();

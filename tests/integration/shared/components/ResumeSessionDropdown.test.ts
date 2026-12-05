@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { axe } from '@test/helpers/accessibility';
+import { testDate } from '@test/helpers/testClock';
 import { fireEvent, screen, within } from '@testing-library/dom';
 import type { Mock } from 'vitest';
 
@@ -163,6 +164,23 @@ describe('ResumeSessionDropdown', () => {
       expect(await axe(containerEl)).toHaveNoViolations();
 
       dropdown.destroy();
+    });
+
+    it('labels sessions from today by time and older ones by date', () => {
+      const today = testDate();
+      const older = testDate({ days: -40 });
+      createDropdown(containerEl, inputEl, [
+        createConversation('today', 'Today chat', { lastActivityAt: today.getTime() }),
+        createConversation('older', 'Older chat', { lastActivityAt: older.getTime() }),
+      ], null, callbacks);
+
+      const [todayOption, olderOption] = within(containerEl).getAllByRole('option');
+      expect(within(todayOption).getByText(
+        today.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
+      )).toBeTruthy();
+      expect(within(olderOption).getByText(
+        older.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+      )).toBeTruthy();
     });
   });
 
@@ -362,6 +380,91 @@ describe('ResumeSessionDropdown', () => {
       expect(callbacks.onDismiss).toHaveBeenCalled();
 
       dropdown.destroy();
+    });
+  });
+
+  describe('selection updates', () => {
+    it('rewrites only the options leaving and gaining the selection', () => {
+      const dropdown = createDropdown(containerEl, inputEl, conversations, null, callbacks);
+      const listbox = within(containerEl).getByRole('listbox', { name: 'Resume conversation' });
+      const options = within(listbox).getAllByRole('option');
+      const observer = new MutationObserver(() => undefined);
+      observer.observe(listbox, { attributes: true, attributeFilter: ['aria-selected'], subtree: true });
+      onTestFinished(() => observer.disconnect());
+      const changedOptions = () => new Set(observer.takeRecords().map(record => record.target));
+
+      dropdown.handleKeydown(key('ArrowDown'));
+      expect(changedOptions()).toEqual(new Set([options[0], options[1]]));
+
+      fireEvent.mouseEnter(options[2]);
+      expect(changedOptions()).toEqual(new Set([options[1], options[2]]));
+      expect(options.map(option => option.getAttribute('aria-selected'))).toEqual(['false', 'false', 'true']);
+    });
+  });
+
+  describe('large histories', () => {
+    const sessionCount = 500;
+    // Newest first once sorted; supplied oldest first so the dropdown's own sort decides the order.
+    const manyConversations = Array.from({ length: sessionCount }, (_, index) => createConversation(
+      `conv-${index}`,
+      `Chat ${index}`,
+      { lastActivityAt: testDate({ minutes: -index }).getTime() },
+    )).reverse();
+
+    it('renders a bounded first page and reaches every session by keyboard', async () => {
+      const dropdown = createDropdown(containerEl, inputEl, manyConversations, null, callbacks);
+      const listbox = within(containerEl).getByRole('listbox', { name: 'Resume conversation' });
+      expect(within(listbox).getAllByRole('option').length).toBeLessThan(sessionCount);
+      const first = within(listbox).getByRole('option', { selected: true });
+      expect(within(first).getByText('Chat 0')).toBeTruthy();
+      expect(first.getAttribute('aria-posinset')).toBe('1');
+      expect(first.getAttribute('aria-setsize')).toBe(String(sessionCount));
+
+      for (let index = 0; index < 300; index++) dropdown.handleKeydown(key('ArrowDown'));
+      const deep = within(listbox).getByRole('option', { selected: true });
+      expect(within(deep).getByText('Chat 300')).toBeTruthy();
+      expect(deep.getAttribute('aria-posinset')).toBe('301');
+      expect(inputEl.getAttribute('aria-activedescendant')).toBe(deep.id);
+      expect(await axe(containerEl)).toHaveNoViolations();
+
+      dropdown.handleKeydown(key('Enter'));
+      expect(callbacks.onSelect).toHaveBeenLastCalledWith('conv-300');
+
+      for (let index = 0; index < sessionCount; index++) dropdown.handleKeydown(key('ArrowDown'));
+      const last = within(listbox).getByRole('option', { selected: true });
+      expect(within(last).getByText(`Chat ${sessionCount - 1}`)).toBeTruthy();
+      expect(within(listbox).getAllByRole('option')).toHaveLength(sessionCount);
+      dropdown.handleKeydown(key('Enter'));
+      expect(callbacks.onSelect).toHaveBeenLastCalledWith(`conv-${sessionCount - 1}`);
+    });
+
+    it('extends the rendered page only when the list scrolls near its end', () => {
+      createDropdown(containerEl, inputEl, manyConversations, null, callbacks);
+      const listbox = within(containerEl).getByRole('listbox', { name: 'Resume conversation' });
+      const renderedCount = () => within(listbox).getAllByRole('option').length;
+      const initialCount = renderedCount();
+      // jsdom has no layout: a 350px viewport over 50px rows.
+      let scrollTop = 0;
+      Object.defineProperties(listbox, {
+        clientHeight: { get: () => 350 },
+        scrollHeight: { get: () => renderedCount() * 50 },
+        scrollTop: { get: () => scrollTop },
+      });
+
+      fireEvent.scroll(listbox);
+      expect(renderedCount()).toBe(initialCount);
+
+      scrollTop = initialCount * 50 - 350;
+      fireEvent.scroll(listbox);
+      expect(renderedCount()).toBeGreaterThan(initialCount);
+      expect(renderedCount()).toBeLessThan(sessionCount);
+      const appended = within(listbox).getAllByRole('option')[initialCount];
+      expect(within(appended).getByText(`Chat ${initialCount}`)).toBeTruthy();
+
+      fireEvent.mouseEnter(appended);
+      expect(within(listbox).getByRole('option', { selected: true })).toBe(appended);
+      fireEvent.click(appended);
+      expect(callbacks.onSelect).toHaveBeenCalledWith(`conv-${initialCount}`);
     });
   });
 

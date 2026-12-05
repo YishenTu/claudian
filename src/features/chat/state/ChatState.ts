@@ -1,4 +1,4 @@
-import type { UsageInfo } from '@/core/types';
+import type { ToolCallInfo, UsageInfo } from '@/core/types';
 import { cleanupThinkingBlock } from '@/features/chat/rendering/ThinkingBlockRenderer';
 import { ResponseModel } from '@/features/chat/state/ResponseModel';
 import { SessionAttention } from '@/features/chat/state/SessionAttention';
@@ -43,6 +43,11 @@ function createInitialState(): ChatStateData {
   };
 }
 
+interface IndexedToolCall {
+  readonly message: ChatMessage;
+  readonly toolCall: ToolCallInfo;
+}
+
 export class ChatState {
   readonly response = new ResponseModel();
   private state: ChatStateData;
@@ -52,6 +57,12 @@ export class ChatState {
   #activity: ChatActivity | null = null;
   #waitingStatus: string | null = null;
   readonly #activityListeners = new Set<() => void>();
+  /**
+   * The transcript's calls by id, the first in transcript order winning, derived from `messages`.
+   * Replacing messages drops it; a miss rebuilds it, which takes in calls a stream appended to a
+   * message since. Streams edit a call in place rather than swap its record, so a hit stays current.
+   */
+  #toolCalls: Map<string, IndexedToolCall> | null = null;
 
   #conversationRevision = 0;
   #savedConversationRevision = 0;
@@ -90,8 +101,26 @@ export class ChatState {
 
   set messages(value: ChatMessage[]) {
     this.state.messages = value;
+    this.#toolCalls = null;
     this.#resetActivity();
     this._callbacks.onMessagesReplaced?.();
+  }
+
+  /**
+   * A transcript call by id, without walking the transcript once it is indexed. Transcript replacement and
+   * truncation drop the index; a call its message no longer lists, replaced or removed in place, re-indexes.
+   */
+  findToolCall(id: string): ToolCallInfo | undefined {
+    const indexed = this.#toolCalls?.get(id);
+    if (indexed?.message.toolCalls?.includes(indexed.toolCall)) return indexed.toolCall;
+    const toolCalls = new Map<string, IndexedToolCall>();
+    for (const message of this.state.messages) {
+      for (const toolCall of message.toolCalls ?? []) {
+        if (!toolCalls.has(toolCall.id)) toolCalls.set(toolCall.id, { message, toolCall });
+      }
+    }
+    this.#toolCalls = toolCalls;
+    return toolCalls.get(id)?.toolCall;
   }
 
   get lastMessage(): ChatMessage | null {
@@ -107,6 +136,7 @@ export class ChatState {
 
   clearMessages(): void {
     this.state.messages = [];
+    this.#toolCalls = null;
     this.#resetActivity();
     this._callbacks.onMessagesReplaced?.();
   }
@@ -116,6 +146,7 @@ export class ChatState {
     if (idx === -1) return 0;
     const removed = this.state.messages.length - idx;
     this.state.messages = this.state.messages.slice(0, idx);
+    this.#toolCalls = null;
     this.#resetActivity();
     this._callbacks.onMessagesReplaced?.();
     return removed;

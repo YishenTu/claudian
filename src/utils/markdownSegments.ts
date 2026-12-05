@@ -9,6 +9,8 @@ import { parser } from '@lezer/markdown';
 interface ProtectedBlock {
   end: number;
   infoStart?: number;
+  /** Whether a fenced block has its closing fence; indented code and definitions omit it. */
+  closed?: boolean;
 }
 
 /** The block parser owns code and reference-definition boundaries, including container endings. */
@@ -29,11 +31,14 @@ function getProtectedBlocks(markdown: string, literalLinks: Array<{ from: number
       }
       if (node.name !== 'FencedCode' && node.name !== 'CodeBlock' && node.name !== 'LinkReference') return;
       const marker = node.name === 'FencedCode' ? node.node.getChild('CodeMark') : null;
-      const lineStart = markdown.lastIndexOf('\n', node.from) + 1;
+      // An empty block can start at the newline ending its line; key it by that line.
+      const lineStart = markdown.lastIndexOf('\n', node.from - 1) + 1;
       let end = node.to;
       if (markdown.startsWith('\r\n', end)) end += 2;
       else if (markdown[end] === '\n') end += 1;
-      blocks.set(lineStart, { end, infoStart: marker ? marker.to - lineStart : undefined });
+      blocks.set(lineStart, marker
+        ? { end, infoStart: marker.to - lineStart, closed: node.node.getChildren('CodeMark').length > 1 }
+        : { end });
       return false;
     },
   });
@@ -52,8 +57,36 @@ interface ParagraphContext {
 
 interface InlineScan {
   codeBlocks: ReadonlyMap<number, ProtectedBlock>;
+  /** Start offsets of maximal backtick runs, by run length. */
+  backtickRuns?: Map<number, number[]>;
   dollarClosers?: Map<number, number[]>;
   paragraphEnds: Map<string, { start: number; end: number }>;
+  /** The latest open tag found unclosed, so later tags it already scanned past fail without rescanning. */
+  unclosedTag?: UnclosedTagScan;
+}
+
+/** Characters of blockquote and list markers and their indentation, which may precede a block's start. */
+const CONTAINER_PREFIX_CHARS = new Set([' ', '\t', '>', '-', '*', '+', '.', ')', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
+
+interface UnclosedTagScan {
+  /** Where the scan began, after the tag name, and the limit it reached without finding the tag's `>`. */
+  readonly from: number;
+  readonly end: number;
+  /** Ascending offsets where its attribute quotes opened and closed; an odd count before an offset means quoted. */
+  readonly quoteBounds: number[];
+}
+
+/** Whether `scan` passed `offset` outside quotes, where a scan beginning there would read just what it read. */
+function scannedUnquoted(scan: UnclosedTagScan, offset: number): boolean {
+  if (offset <= scan.from) return false;
+  let low = 0;
+  let high = scan.quoteBounds.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (scan.quoteBounds[middle] < offset) low = middle + 1;
+    else high = middle;
+  }
+  return low % 2 === 0;
 }
 
 type ActiveListContext = Pick<ParagraphContext, 'blockquoteDepth' | 'listIndents'>;
@@ -70,6 +103,8 @@ interface MarkdownSegment {
 export interface MarkdownFenceOpening {
   info: string;
   infoStart: number;
+  /** False while the fence is still open at the end of the document, as in a streaming reply. */
+  closed: boolean;
 }
 
 export interface MarkdownWikilink {
@@ -226,6 +261,7 @@ function appendFenceOpeningSegment(
   line: string,
   lineWithoutNewline: string,
   infoStart: number,
+  closed: boolean,
 ): void {
   segments.push({
     text: line,
@@ -233,6 +269,7 @@ function appendFenceOpeningSegment(
     fence: {
       info: lineWithoutNewline.slice(infoStart),
       infoStart,
+      closed,
     },
     sealed: true,
   });
@@ -306,6 +343,34 @@ function findMatchingDollarRun(
   return null;
 }
 
+/** First offset in sorted `offsets` at or after `from`. */
+function firstOffsetFrom(offsets: readonly number[], from: number): number | undefined {
+  let low = 0;
+  let high = offsets.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (offsets[middle] < from) low = middle + 1;
+    else high = middle;
+  }
+  return offsets[low];
+}
+
+/** Index backtick runs once, so unmatched code openers do not rescan their paragraph. */
+function findIndexedBacktickEnd(markdown: string, start: number, runLength: number, end: number, scan: InlineScan): number | null {
+  if (!scan.backtickRuns) {
+    scan.backtickRuns = new Map();
+    for (let index = markdown.indexOf('`'); index !== -1;) {
+      const length = readBacktickRun(markdown, index);
+      let runs = scan.backtickRuns.get(length);
+      if (!runs) scan.backtickRuns.set(length, runs = []);
+      runs.push(index);
+      index = markdown.indexOf('`', index + length);
+    }
+  }
+  const closer = firstOffsetFrom(scan.backtickRuns.get(runLength) ?? [], start + runLength);
+  return closer !== undefined && closer < end ? closer + runLength - 1 : null;
+}
+
 /** Index closing runs once, so unmatched currency dollars do not rescan the suffix. */
 function findIndexedDollarEnd(markdown: string, start: number, runLength: number, scan: InlineScan): number | null {
   if (runLength === 1 && !canOpenInlineMath(markdown, start)) return null;
@@ -323,15 +388,8 @@ function findIndexedDollarEnd(markdown: string, start: number, runLength: number
       index = markdown.indexOf('$', index + length);
     }
   }
-  const closers = scan.dollarClosers.get(runLength)!;
-  let low = 0;
-  let high = closers.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (closers[middle] < start + runLength) low = middle + 1;
-    else high = middle;
-  }
-  return low < closers.length ? closers[low] + runLength - 1 : null;
+  const closer = firstOffsetFrom(scan.dollarClosers.get(runLength)!, start + runLength);
+  return closer === undefined ? null : closer + runLength - 1;
 }
 
 function getParagraphContinuationContent(
@@ -376,7 +434,9 @@ function findInlineBlockEnd(
       nextLineStart,
       nextLineEnd === -1 ? markdown.length : nextLineEnd,
     );
-    const blockContent = getParagraphContinuationContent(nextLine, context);
+    // A line without its containers' markers still continues the paragraph lazily unless it starts a container.
+    const blockContent = getParagraphContinuationContent(nextLine, context)
+      ?? (parseContainerPrefix(nextLine).containers.length === 0 ? nextLine : null);
     if (
       blockContent === null
       || /^[ \t\r]*$/.test(blockContent)
@@ -410,7 +470,8 @@ function findLinkDestinationEnd(line: string, start: number): number | null {
   let depth = 0;
   let quote: '"' | "'" | null = null;
   let inAngleDestination = false;
-  const destinationStart = start + 1 + (line.slice(start + 1).match(/^[ \t]*/)?.[0].length ?? 0);
+  let destinationStart = start + 1;
+  while (line[destinationStart] === ' ' || line[destinationStart] === '\t') destinationStart += 1;
   for (let index = start; index < line.length; index += 1) {
     const char = line[index];
     if (char === '\\' && line[index + 1]) {
@@ -456,11 +517,20 @@ function findAutolinkEnd(line: string, start: number): number | null {
 }
 
 function isAtHTMLBlockStart(markdown: string, start: number): boolean {
-  const lineStart = markdown.lastIndexOf('\n', start - 1) + 1;
+  // Only container markers and indentation may precede it on its line; prose fails on the character before it.
+  let lineStart = start;
+  while (lineStart > 0 && markdown[lineStart - 1] !== '\n') {
+    if (!CONTAINER_PREFIX_CHARS.has(markdown[lineStart - 1])) return false;
+    lineStart -= 1;
+  }
   return /^[ \t]*$/.test(parseContainerPrefix(markdown.slice(lineStart, start)).content);
 }
 
-function findHTMLEnd(line: string, start: number): number | null {
+/**
+ * Finds where raw HTML opened at `start` ends. An open tag inside a paragraph cannot run past `end`, the
+ * paragraph's end; one starting an HTML block runs to the block's end, its next blank line.
+ */
+function findHTMLEnd(line: string, start: number, end = line.length, scan?: InlineScan): number | null {
   const specialTerminators: Array<[string, string]> = [
     ['<!--', '-->'],
     ['<![CDATA[', ']]>'],
@@ -477,9 +547,9 @@ function findHTMLEnd(line: string, start: number): number | null {
   }
 
   if (line.startsWith('<!', start) && /[A-Za-z]/.test(line[start + 2] ?? '')) {
-    const end = line.indexOf('>', start + 3);
-    if (end !== -1) {
-      return end;
+    const close = line.indexOf('>', start + 3);
+    if (close !== -1) {
+      return close;
     }
     return isAtHTMLBlockStart(line, start) ? line.length - 1 : null;
   }
@@ -496,20 +566,35 @@ function findHTMLEnd(line: string, start: number): number | null {
     return null;
   }
 
+  const limit = isAtHTMLBlockStart(line, start) ? findBlankLine(line, start) : end;
+  // An unclosed tag earlier in the same span read on through this one: from here both scans read the same text.
+  const earlier = scan?.unclosedTag;
+  if (earlier && earlier.end === limit && scannedUnquoted(earlier, start)) return null;
+  const from = index;
+  const quoteBounds: number[] = [];
   let quote: '"' | "'" | null = null;
-  for (; index < line.length; index += 1) {
+  for (; index < limit; index += 1) {
     const char = line[index];
     if (quote) {
       if (char === quote) {
         quote = null;
+        quoteBounds.push(index);
       }
     } else if (char === '"' || char === "'") {
       quote = char;
+      quoteBounds.push(index);
     } else if (char === '>') {
       return index;
     }
   }
+  if (scan) scan.unclosedTag = { from, end: limit, quoteBounds };
   return null;
+}
+
+function findBlankLine(markdown: string, start: number): number {
+  const pattern = /\n[\t ]*\r?\n/g;
+  pattern.lastIndex = start;
+  return pattern.exec(markdown)?.index ?? markdown.length;
 }
 
 function splitInlineMarkdown(
@@ -537,12 +622,7 @@ function splitInlineMarkdown(
         index = end;
       } else {
         const inlineBlockEnd = findInlineBlockEnd(markdown, lineStart + index, context, scan);
-        const sourceEnd = findMatchingBacktickRun(
-          markdown,
-          lineStart + index,
-          runLength,
-          inlineBlockEnd,
-        );
+        const sourceEnd = findIndexedBacktickEnd(markdown, lineStart + index, runLength, inlineBlockEnd, scan);
         if (sourceEnd !== null && sourceEnd >= lineStart + line.length) {
           appendSegment(segments, line.slice(segmentStart, index), true);
           appendSegment(segments, line.slice(index), false);
@@ -623,7 +703,12 @@ function splitInlineMarkdown(
         continue;
       }
 
-      const sourceHtmlEnd = findHTMLEnd(markdown, lineStart + index);
+      const sourceHtmlEnd = findHTMLEnd(
+        markdown,
+        lineStart + index,
+        findInlineBlockEnd(markdown, lineStart + index, context, scan),
+        scan,
+      );
       const htmlEnd = sourceHtmlEnd === null ? null : sourceHtmlEnd - lineStart;
       if (htmlEnd !== null) {
         appendSegment(segments, line.slice(segmentStart, index), true);
@@ -802,11 +887,11 @@ function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to:
       if (codeBlock.infoStart === undefined) {
         appendSegment(segments, line, false);
       } else {
-        appendFenceOpeningSegment(segments, line, lineWithoutNewline, codeBlock.infoStart);
+        appendFenceOpeningSegment(segments, line, lineWithoutNewline, codeBlock.infoStart, codeBlock.closed === true);
       }
       appendSegment(segments, markdown.slice(lineEnd, codeBlock.end), false);
       sealLastSegment(segments);
-      lineStart = codeBlock.end;
+      lineStart = Math.max(codeBlock.end, lineEnd);
       continue;
     }
 
@@ -895,4 +980,88 @@ export function transformMarkdownSegments(
       return segment.text;
     })
     .join('');
+}
+
+const CODE_BLOCK_NODES = new Set(['FencedCode', 'CodeBlock']);
+const LIST_NODES = new Set(['BulletList', 'OrderedList']);
+const BLANK_LINE_PATTERN = /\n[\t ]*\r?\n/;
+
+interface SpanningDelimiters {
+  math: boolean;
+  /** LaTeX `\[ … \]` display math, which is normalized to `$$` only when rendered. */
+  bracketMath: boolean;
+  comment: boolean;
+}
+
+/** Tracks open display math and comment spans, which may cross blank lines. */
+function toggleSpanningDelimiters(text: string, open: SpanningDelimiters): void {
+  for (const match of text.matchAll(/\\[[\]]/g)) {
+    if (!isBackslashEscaped(text, match.index)) open.bracketMath = match[0] === '\\[';
+  }
+  for (let index = text.indexOf('$$'); index !== -1; index = text.indexOf('$$', index)) {
+    if (!isBackslashEscaped(text, index)) open.math = !open.math;
+    index += readDollarRun(text, index);
+  }
+  for (let index = text.indexOf('%%'); index !== -1; index = text.indexOf('%%', index + 2)) {
+    if (!isBackslashEscaped(text, index)) open.comment = !open.comment;
+  }
+}
+
+/**
+ * Returns the offset before which `markdown` (read from `from`, itself a settled boundary) holds
+ * only top-level blocks that later text cannot change, or `from` when none are settled yet.
+ *
+ * A block settles once a following top-level block starts after a blank line. After a list, that
+ * block's first line must be complete: a partial `1` could still become an item continuing the list.
+ * Open fences, HTML blocks, and lists extend to the end in the block parse, so they never settle
+ * early; display math and comments, which the parser does not know, must also be closed.
+ * Link reference definitions and footnotes still reach across blocks; callers render those whole.
+ */
+export function findSettledBlockBoundary(markdown: string, from = 0): number {
+  const tail = from === 0 ? markdown : markdown.slice(from);
+  if (!BLANK_LINE_PATTERN.test(tail)) return from;
+
+  let boundary = 0;
+  let previousEnd = -1;
+  let previousIsList = false;
+  const open: SpanningDelimiters = { math: false, bracketMath: false, comment: false };
+  const tree = parser.parse(tail);
+  for (let block = tree.topNode.firstChild; block; block = block.nextSibling) {
+    const lineStart = tail.lastIndexOf('\n', block.from - 1) + 1;
+    if (
+      previousEnd >= 0
+      && !open.math
+      && !open.bracketMath
+      && !open.comment
+      && BLANK_LINE_PATTERN.test(tail.slice(previousEnd, lineStart + 1))
+      && (!previousIsList || tail.indexOf('\n', block.from) !== -1)
+    ) {
+      boundary = lineStart;
+    }
+    if (!CODE_BLOCK_NODES.has(block.name)) {
+      let text = tail.slice(block.from, block.to);
+      if (/[`~]|\n(?: {4}|\t)/.test(text)) {
+        // Code, inline or nested in a container such as a list, may hold literal delimiters; blank out its content.
+        const blockFrom = block.from;
+        const codeRanges: Array<{ from: number; to: number }> = [];
+        tree.iterate({
+          from: block.from,
+          to: block.to,
+          enter(node) {
+            if (node.name !== 'InlineCode' && !CODE_BLOCK_NODES.has(node.name)) return undefined;
+            codeRanges.push({ from: node.from - blockFrom, to: node.to - blockFrom });
+            return false;
+          },
+        });
+        for (const range of codeRanges.reverse()) {
+          // Lines stay, so delimiters still read as starting or ending their own lines.
+          text = text.slice(0, range.from) + text.slice(range.from, range.to).replace(/[^\n]/g, ' ') + text.slice(range.to);
+        }
+      }
+      toggleSpanningDelimiters(text, open);
+    }
+    previousEnd = block.to;
+    previousIsList = LIST_NODES.has(block.name);
+  }
+  return from + boundary;
 }

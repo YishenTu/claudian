@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { axe } from '@test/helpers/accessibility';
+import { holdAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { createHarness, releaseSideChatHarnesses, type SideChatDOMHarness } from '@test/helpers/features/chat/SideChatDOMHarness';
 import type { FakeSideSession } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { testDate } from '@test/helpers/testClock';
@@ -153,6 +154,11 @@ it('opens a panel above the pill listing each task, but not work an agent launch
   expect(within(topLevel[0] as HTMLElement).getByText('Explore')).toBeTruthy();
   expect(within(region).queryByText('npm test')).toBeNull();
   expect(await axe(region)).toHaveNoViolations();
+  // The provider reporting the same set again leaves the rows under the pointer alone.
+  report([{ ...shellTask }, { ...innerTask }, { ...agentTask }]);
+  const rows = Array.from(region.querySelectorAll('.claudian-background-tasks-menu > ul > li'));
+  expect(rows).toHaveLength(topLevel.length);
+  rows.forEach((row, index) => expect(row).toBe(topLevel[index]));
 
   fireEvent.keyDown(within(region).getByRole('button', { name: 'Stop npm run dev' }), { key: 'Escape' });
   expect(panel()).toBeNull();
@@ -480,12 +486,22 @@ it('updates an open history from its agent\'s output without rebuilding the task
   fireEvent.click(pill()!);
   fireEvent.click(within(panel()!).getByTitle('Open Check links'));
   const lists = vi.spyOn(SessionModel.prototype, 'backgroundTasks', 'get');
+  // A burst of activity reads and draws the agent once, on the frame after it, from its latest record.
+  const frames = holdAnimationFrames(composer().ownerDocument.defaultView!);
+  const reads = vi.spyOn(SessionModel.prototype, 'transcriptAgent');
+  const childStatus = () => detail()!.querySelector('[data-tool-id="child-read"] .claudian-tool-status')?.getAttribute('aria-label');
+  const childRecord = () => harness.tab.state.messages.flatMap(message => message.toolCalls ?? [])
+    .find(tool => tool.id === 'fg-agent')?.subagent?.toolCalls.find(tool => tool.id === 'child-read');
 
   for (let chunk = 1; chunk <= 3; chunk++) {
     session.emitOutput({ type: 'tool_output', toolCallId: 'child-read', toolScope: { kind: 'subagent', subagentId: 'fg-agent' }, content: `line ${chunk}\n` });
   }
   session.emitOutput({ type: 'tool_completed', toolCallId: 'child-read', toolScope: { kind: 'subagent', subagentId: 'fg-agent' }, content: '# Index' });
-  await vi.waitFor(() => expect(detail()!.querySelector('[data-tool-id="child-read"] .claudian-tool-status.status-completed')).not.toBeNull());
+  await vi.waitFor(() => expect(childRecord()?.status).toBe('completed'));
+  expect(childStatus()).toBe('Status: running');
+  frames.release();
+  expect(childStatus()).toBe('Status: completed');
+  expect(reads).toHaveBeenCalledTimes(1);
   expect(lists).not.toHaveBeenCalled();
 
   session.emitOutput({ type: 'tool_completed', toolCallId: 'fg-agent', toolScope: { kind: 'main' }, content: 'All links resolve' });

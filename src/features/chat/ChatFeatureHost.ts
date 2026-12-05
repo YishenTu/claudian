@@ -33,6 +33,8 @@ export interface ChatModelSelectionPort {
 
 export interface ChatViewRefreshHost {
   notifyConversationListChanged(): void;
+  /** Session status (open, running, attention) changed without changing the sessions listed. */
+  notifySessionStatusChanged(): void;
   refreshModelSelector(providerId?: ProviderId): void;
   refreshTabControls(): void;
   refreshDualPaneLayout(): void;

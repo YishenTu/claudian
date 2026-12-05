@@ -9,7 +9,7 @@ import type { Mock } from 'vitest';
 import { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
 import type { HistoryConversationStatus } from '@/features/chat/session-manager/SessionStatusPresentation';
 
-async function createFixture(options: { host?: Pick<import('@/features/chat/ChatFeatureHost').ChatFeatureHost, 'executionPersistence'>; onSessionChanged?: () => void } = {}) {
+async function createFixture(options: { host?: Pick<import('@/features/chat/ChatFeatureHost').ChatFeatureHost, 'executionPersistence'>; onSessionStatusChanged?: () => void } = {}) {
   const projects = createProjectsFake();
   const { plugin, store, pool } = await createSessionBrowserHost({ ...options, host: {
     projects, settings: { enableAutoTitleGeneration: true },
@@ -226,9 +226,9 @@ describe('SessionActions', () => {
 
   it('marks released and never-loaded sessions unread, and read again, from their row menus', async () => {
     const harness = createHarness();
-    const onChanged = vi.fn();
+    const statusChanged = vi.fn();
     ({ controller, deps } = await createFixture({
-      host: { executionPersistence: harness.repository }, onSessionChanged: onChanged,
+      host: { executionPersistence: harness.repository }, onSessionStatusChanged: statusChanged,
     }));
     const pool = deps.pool;
     // Opened earlier, then closed: the session keeps a runtime but no loaded model.
@@ -270,7 +270,7 @@ describe('SessionActions', () => {
     expect(menu.items.map(item => item.title)).toEqual(['Pin', 'Mark as unread', 'Rename', 'Copy session ID', 'Move to project…', 'Archive']);
     menu.items[1].clickHandler?.();
 
-    expect(onChanged).toHaveBeenCalled();
+    expect(statusChanged).toHaveBeenCalled();
     findItem = render();
     const badge = findItem('seen').querySelector<HTMLElement>('.claudian-session-status-indicator--unread')!;
     expect(badge).not.toBeNull();

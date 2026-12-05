@@ -2,7 +2,6 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderSubagentLifecycleAdapter, ProviderTaskResultInterpreter } from '@/core/providers/types';
 import { TOOL_SUBAGENT } from '@/core/tools/toolNames';
 import type {
-  ChatMessage,
   SubagentInfo,
   SubagentProgress,
   ToolCallInfo,
@@ -10,6 +9,7 @@ import type {
 import type { ToolProviderPayload } from '@/core/types/tools';
 import { SubagentCardView } from '@/features/chat/rendering/subagents/SubagentCardView';
 import { t } from '@/i18n/i18n';
+import { equalPlainData } from '@/utils/plainData';
 
 export type SubagentStateChangeCallback = (subagent: SubagentInfo) => void;
 
@@ -70,15 +70,12 @@ export class SubagentManager {
     this.taskResultInterpreter = taskResultInterpreter;
   }
 
-  /** Where cards read the call each task's card shows: the transcript's top-level tool calls. */
-  public readToolCallsFrom(getMessages: () => readonly ChatMessage[]): void {
-    this.cards.toolCallOf = id => {
-      for (const message of getMessages()) {
-        const toolCall = message.toolCalls?.find(tool => tool.id === id);
-        if (toolCall) return toolCall;
-      }
-      return undefined;
-    };
+  /**
+   * Where cards read the call each task's card shows: the transcript's top-level tool calls, by id.
+   * Every update of a task reads it, so the transcript's owner answers without walking its messages.
+   */
+  public readToolCallsFrom(findToolCall: (id: string) => ToolCallInfo | undefined): void {
+    this.cards.toolCallOf = findToolCall;
   }
 
   /**
@@ -91,12 +88,12 @@ export class SubagentManager {
 
   #changed: (scope: SubagentRecordChange) => void = () => undefined;
   /** What each record last told the task list, so a change the list cannot show stays activity. */
-  readonly #listed = new Map<string, string>();
+  readonly #listed = new Map<string, ListedFacts>();
 
   #render(info: SubagentInfo, parentEl?: HTMLElement | null, previousEl?: HTMLElement): void {
     this.cards.render(info, parentEl, previousEl);
     const listed = listedFacts(info, this.cards.toolCallOf(info.id));
-    const scope = this.#listed.get(info.id) === listed ? 'activity' : 'list';
+    const scope = equalPlainData(this.#listed.get(info.id), listed) ? 'activity' : 'list';
     this.#listed.set(info.id, listed);
     this.#changed(scope);
   }
@@ -865,7 +862,12 @@ const COMPLETION_FALLBACK_KEYS = {
   error: 'chat.subagentUI.taskFailed',
 } as const;
 
-/** What a task-list row or its tracking can read: the record's state and the call's input, which states its facts. */
-function listedFacts(info: SubagentInfo, toolCall: ToolCallInfo | undefined): string {
-  return JSON.stringify([info.status, info.asyncStatus, info.agentId, info.description, info.result !== undefined, info.startedAt, toolCall?.input]);
+type ListedFacts = readonly unknown[];
+
+/**
+ * What a task-list row or its tracking can read: the record's state and the call's input, which states its facts.
+ * Compared by content, so an unchanged input reference is not walked on each update.
+ */
+function listedFacts(info: SubagentInfo, toolCall: ToolCallInfo | undefined): ListedFacts {
+  return [info.status, info.asyncStatus, info.agentId, info.description, info.result !== undefined, info.startedAt, toolCall?.input];
 }

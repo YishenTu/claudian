@@ -32,6 +32,9 @@ function formatTurnDuration(durationMs: number): string {
   return tenths < 600 ? seconds : `${Math.floor(tenths / 600)}m ${seconds}`;
 }
 
+/** Built once: creating a formatter per message dominates rendering a long transcript. */
+let timestampFormats: { label: Intl.DateTimeFormat; full: Intl.DateTimeFormat } | null = null;
+
 /**
  * Owns each message's action toolbar: copy, rewind, fork and branch controls,
  * timestamps and the table-of-contents title, plus the live user messages whose
@@ -133,13 +136,15 @@ export class MessageActions {
     const toolbar = this.#getOrCreateToolbar(msgEl);
     const timestampEl = toolbar.createDiv({ cls: 'claudian-message-timestamp' });
     const timestamp = new Date(timestampMs);
-    const label = timestamp.toLocaleTimeString(undefined, {
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    });
-    timestampEl.setText(label);
-    timestampEl.setAttribute('aria-label', timestamp.toLocaleString(undefined, { hourCycle: 'h23' }));
+    timestampFormats ??= {
+      label: new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+      // `toLocaleString`'s default fields, spelled out for a reusable formatter.
+      full: new Intl.DateTimeFormat(undefined, {
+        year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23',
+      }),
+    };
+    timestampEl.setText(timestampFormats.label.format(timestamp));
+    timestampEl.setAttribute('aria-label', timestampFormats.full.format(timestamp));
   }
 
   applyTocTitle(msgEl: HTMLElement, text: string): void {

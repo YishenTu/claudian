@@ -5,6 +5,11 @@ import { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
 import { SessionSidebar } from '@/features/chat/session-manager/SessionSidebar';
 import type { SessionSurfaceNavigation } from '@/features/chat/session-manager/SessionSurfaceShared';
 import type { ChatTab } from '@/features/chat/tabs/ChatTab';
+import {
+  cancelScheduledAnimationFrame,
+  scheduleAnimationFrame,
+  type ScheduledAnimationFrame,
+} from '@/features/chat/utils/animationFrame';
 
 export { setControlAvailability } from '@/features/chat/session-manager/SessionSurfaceShared';
 
@@ -24,7 +29,8 @@ export interface SessionManagerSurfaceDeps {
  * The view's session manager: the compact history dropdown and the wide
  * session sidebar over one shared session browser. It owns what both share —
  * the browser, the archive view, invalidation, and Escape — and routes the
- * layout's lifecycle to the presentation that is showing.
+ * layout's lifecycle to the presentation that is showing. Changes from outside
+ * the lists (sessions, tabs, settings) re-present at most once per frame.
  */
 export class SessionManagerSurface {
   private readonly browser: SessionBrowser;
@@ -38,6 +44,13 @@ export class SessionManagerSurface {
    */
   private isArchiveView = false;
   private hasRenderedList = false;
+  /**
+   * The element whose window paces refreshes, so a popped-out view refreshes on its own frames; null before
+   * mounting and after disposal, when there is nothing to refresh.
+   */
+  private mountedEl: HTMLElement | null = null;
+  /** The frame that brings the showing presentation up to date; one serves every change before it. */
+  private refreshFrame: ScheduledAnimationFrame | null = null;
 
   constructor(private readonly deps: SessionManagerSurfaceDeps) {
     this.browser = new SessionBrowser({
@@ -50,7 +63,7 @@ export class SessionManagerSurface {
       browser: this.browser,
       isArchiveView: () => this.isArchiveView,
       setArchiveView: (isArchiveView: boolean) => this.setArchiveView(isArchiveView),
-      invalidate: () => this.invalidate(),
+      rerender: () => this.rerender(),
       profileListRender: (render: () => void) => this.profileListRender(render),
     };
     this.dropdown = new HistoryDropdown({
@@ -76,20 +89,29 @@ export class SessionManagerSurface {
 
   /** Builds the dual-pane sidebar surface inside `sidebarEl`. */
   mountSidebar(sidebarEl: HTMLElement): void {
+    this.mountedEl ??= sidebarEl;
     this.sidebar.mount(sidebarEl);
   }
 
   /** Builds the single-pane history button and its drop-up menu inside `parentEl`. */
   mountHistoryControl(parentEl: HTMLElement): void {
+    this.mountedEl ??= parentEl;
     this.dropdown.mount(parentEl);
   }
 
-  /** Marks both surfaces stale and re-renders whichever is showing. */
+  /** Marks both surfaces stale; whichever is showing re-renders on the next frame. */
   invalidate(): void {
     this.dropdown.markDirty();
     this.sidebar.markDirty();
-    this.dropdown.renderIfVisible();
-    if (this.deps.isWide()) this.sidebar.render();
+    this.scheduleRefresh();
+  }
+
+  /**
+   * Session status (open, current, running, attention) changed without changing the sessions listed. On the next
+   * frame the showing presentation re-presents the affected rows in place, or renders whole when it is stale.
+   */
+  refreshStatus(): void {
+    this.scheduleRefresh();
   }
 
   /** Hides the dropdown when a document click lands outside it, keeping its rendered list. */
@@ -123,6 +145,9 @@ export class SessionManagerSurface {
   }
 
   dispose(): void {
+    if (this.refreshFrame) cancelScheduledAnimationFrame(this.refreshFrame);
+    this.refreshFrame = null;
+    this.mountedEl = null;
     this.browser.dispose();
     this.sidebar.dispose();
     this.dropdown.dispose();
@@ -141,6 +166,28 @@ export class SessionManagerSurface {
     } else {
       this.dropdown.renderIfVisible();
     }
+  }
+
+  private scheduleRefresh(): void {
+    const mountedEl = this.mountedEl;
+    if (!mountedEl || this.refreshFrame) return;
+    let refreshed = false;
+    const frame = scheduleAnimationFrame(() => {
+      refreshed = true;
+      this.refreshFrame = null;
+      this.dropdown.refresh();
+      this.sidebar.refresh();
+    }, mountedEl.ownerDocument.defaultView);
+    // Without a window the refresh has already run.
+    if (!refreshed) this.refreshFrame = frame;
+  }
+
+  /** Re-renders the showing presentation now, for a change the user made in its list. */
+  private rerender(): void {
+    this.dropdown.markDirty();
+    this.sidebar.markDirty();
+    this.dropdown.renderIfVisible();
+    if (this.deps.isWide()) this.sidebar.render();
   }
 
   private profileListRender(render: () => void): void {

@@ -125,7 +125,7 @@ test('persists pin and archive changes without treating metadata or snapshots as
 test('keeps Linked content immutable through patches and detached snapshots', async () => {
   const { id, lastActivityAt } = await repository.create({ linkedContentPath: 'Projects/Authoritative' });
   const write = vi.spyOn(vault.files, 'write');
-  const update = repository.update.bind(repository) as (id: string, patch: Record<string, unknown>) => Promise<void>;
+  const update = repository.update.bind(repository) as (id: string, patch: Record<string, unknown>) => Promise<unknown>;
   for (const patch of [
     { linkedContentPath: 'Other' }, { linkedContentPath: undefined }, { projectId: 'project-a' }, { projectId: undefined },
     { origin: { kind: 'fork', conversationId: 'other' } }, { origin: undefined },
@@ -231,7 +231,7 @@ test('persists the creation origin through save and reload, and keeps it out of 
   const origin = { kind: 'session-tool', conversationId: parent.id };
   expect((await readMetadata(child.id)).origin).toEqual(origin);
   expect(await readMetadata(plain.id)).not.toHaveProperty('origin');
-  const update = repository.update.bind(repository) as (id: string, patch: Record<string, unknown>) => Promise<void>;
+  const update = repository.update.bind(repository) as (id: string, patch: Record<string, unknown>) => Promise<unknown>;
   await expect(update(child.id, { origin: { kind: 'fork', conversationId: plain.id } })).rejects.toThrow('immutable');
   await repository.update(child.id, { title: 'Renamed' });
   expect((await readMetadata(child.id)).origin).toEqual(origin);

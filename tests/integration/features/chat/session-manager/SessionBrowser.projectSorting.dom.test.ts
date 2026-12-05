@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { nextAnimationFrame } from '@test/helpers/dom/animationFrames';
 import { firePointer } from '@test/helpers/dom/pointer';
 import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
@@ -128,13 +129,24 @@ async function setup(options: {
   };
   const moveTo = (clientY: number) => firePointer('pointerMove', document, clientY);
   const release = (clientY: number) => firePointer('pointerUp', document, clientY);
+  /** Settles the saves, then the list refresh they published. */
   const settle = async () => {
     await Promise.allSettled(vi.mocked(plugin.mutateSettings).mock.results.map(result => result.value));
     await vi.advanceTimersByTimeAsync(0);
+    await nextAnimationFrame(host.ownerDocument.defaultView!);
   };
   return {
     host, moveTo, offsetOf, order, plugin, press, projectRow, release, settle, surface, toggle, view,
     failNextSave: () => { saveResult = Promise.reject(new Error('write failed')); },
+    /** Holds the next save until the returned release. */
+    holdNextSave: () => {
+      let finish!: () => void;
+      saveResult = new Promise<void>((resolve) => { finish = resolve; });
+      return () => {
+        saveResult = Promise.resolve();
+        finish();
+      };
+    },
   };
 }
 
@@ -300,17 +312,21 @@ it('folds a dragged expanded project and moves expanded neighbours as a whole', 
 });
 
 it('keeps the dragged rows through list updates until the order is saved', async () => {
-  const { moveTo, order, press, projectRow, release, settle, surface, view } = await setup();
+  const { holdNextSave, moveTo, order, press, projectRow, release, settle, surface, view } = await setup();
+  const finishSave = holdNextSave();
   // Empty (100–120) lowered 25px passes Website (120–140) but barely reaches Launch (140–160).
   press('Empty');
   moveTo(135);
   const lifted = projectRow('Empty');
   surface.invalidate();
+  await nextAnimationFrame();
   expect(lifted.isConnected).toBe(true);
 
   release(135);
   surface.invalidate();
+  await nextAnimationFrame();
   expect(lifted.isConnected).toBe(true);
+  finishSave();
   await settle();
   expect(lifted.isConnected).toBe(false);
   expect(order()).toEqual(['Website', 'Empty', 'Launch']);
@@ -325,6 +341,7 @@ it('discards a held render when the surface is disposed mid-drag', async () => {
   const lifted = projectRow('Empty');
   expect(lifted.classList.contains('claudian-live-sort-lifted')).toBe(true);
   surface.invalidate();
+  await nextAnimationFrame();
 
   surface.dispose();
   // Teardown does not render the sidebar again.
