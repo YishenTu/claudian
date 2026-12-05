@@ -177,6 +177,35 @@ describe('ConversationRewind', () => {
     expect(mockCoordinator.rewind).not.toHaveBeenCalled();
   });
 
+  it('should rewind a prompt whose live response stopped without a native reply id', async () => {
+    deps.state.currentConversationId = 'conv-1';
+    deps.state.messages = [
+      { id: 'm1', role: 'assistant', content: '', timestamp: 1, assistantMessageId: 'prev-a' },
+      { id: 'm2', role: 'user', content: 'stop me', timestamp: 2, userMessageId: 'user-uuid' },
+      { id: 'm3', role: 'assistant', content: '', timestamp: 3, isInterrupt: true },
+    ];
+
+    await controller.rewind('m2');
+
+    expect(mockCoordinator.rewind).toHaveBeenCalledWith('user-uuid', 'prev-a', 'code-and-conversation');
+    expect(deps.getInputEl().value).toBe('stop me');
+    expect(deps.renderer.renderMessages).toHaveBeenCalled();
+  });
+
+  it('should rewind a prompt recorded with only a replayed interrupt marker', async () => {
+    deps.state.currentConversationId = 'conv-1';
+    deps.state.messages = [
+      { id: 'm1', role: 'assistant', content: '', timestamp: 1, assistantMessageId: 'prev-a' },
+      { id: 'm2', role: 'user', content: 'stop me', timestamp: 2, userMessageId: 'user-uuid' },
+      { id: 'm3', role: 'user', content: '[Request interrupted by user]', timestamp: 3, isInterrupt: true },
+    ];
+
+    await controller.rewind('m2');
+
+    expect(mockCoordinator.rewind).toHaveBeenCalledWith('user-uuid', 'prev-a', 'code-and-conversation');
+    expect(deps.getInputEl().value).toBe('stop me');
+  });
+
   it('should show i18n Notice on coordinator rewind exception', async () => {
     deps.state.currentConversationId = 'conv-1';
     deps.state.messages = [

@@ -52,5 +52,54 @@ describe('findRewindContext', () => {
     expect(ctx.prevAssistantUuid).toBe('prev-a');
     expect(ctx.hasResponse).toBe(false);
   });
+
+  it('treats a live stopped response without a native id as a response', () => {
+    const messages: ChatMessage[] = [
+      { id: 'a1', role: 'assistant', content: 'prev', timestamp: 1, assistantMessageId: 'prev-a' },
+      { id: 'u1', role: 'user', content: 'user', timestamp: 2, userMessageId: 'user-u' },
+      { id: 'a2', role: 'assistant', content: '', timestamp: 3, isInterrupt: true },
+    ];
+
+    const ctx = findRewindContext(messages, 1);
+    expect(ctx.prevAssistantUuid).toBe('prev-a');
+    expect(ctx.hasResponse).toBe(true);
+  });
+
+  it('treats a replayed interrupt marker after the prompt as a response', () => {
+    const messages: ChatMessage[] = [
+      { id: 'a1', role: 'assistant', content: 'prev', timestamp: 1, assistantMessageId: 'prev-a' },
+      { id: 'u1', role: 'user', content: 'user', timestamp: 2, userMessageId: 'user-u' },
+      { id: 'm1', role: 'user', content: '[Request interrupted by user]', timestamp: 3, isInterrupt: true },
+    ];
+
+    const ctx = findRewindContext(messages, 1);
+    expect(ctx.prevAssistantUuid).toBe('prev-a');
+    expect(ctx.hasResponse).toBe(true);
+  });
+
+  it('bounds the interrupted response at the next prompt', () => {
+    const messages: ChatMessage[] = [
+      { id: 'a1', role: 'assistant', content: 'prev', timestamp: 1, assistantMessageId: 'prev-a' },
+      { id: 'u1', role: 'user', content: 'user', timestamp: 2, userMessageId: 'user-u' },
+      { id: 'a2', role: 'assistant', content: '', timestamp: 3, isInterrupt: true },
+      { id: 'u2', role: 'user', content: 'next user', timestamp: 4, userMessageId: 'user-u2' },
+      { id: 'a3', role: 'assistant', content: '', timestamp: 5, isInterrupt: true },
+    ];
+
+    const ctx = findRewindContext(messages, 3);
+    expect(ctx.prevAssistantUuid).toBe('prev-a');
+    expect(ctx.hasResponse).toBe(true);
+  });
+
+  it('keeps a prompt followed by an unflagged user message ineligible', () => {
+    const messages: ChatMessage[] = [
+      { id: 'a1', role: 'assistant', content: 'prev', timestamp: 1, assistantMessageId: 'prev-a' },
+      { id: 'u1', role: 'user', content: 'user', timestamp: 2, userMessageId: 'user-u' },
+      { id: 'u2', role: 'user', content: 'steer or next prompt', timestamp: 3, userMessageId: 'user-u2' },
+    ];
+
+    const ctx = findRewindContext(messages, 1);
+    expect(ctx.hasResponse).toBe(false);
+  });
 });
 
