@@ -223,3 +223,81 @@ describe('BrowserSelectionController', () => {
     expect(controller.hasSelection()).toBe(false);
   });
 });
+
+describe('BrowserSelectionController embedded frames', () => {
+  const frameUrl = 'https://embed.example/page';
+  let app: App;
+  let contextTray: ComposerContextTray;
+  let inputEl: HTMLTextAreaElement;
+  let containerEl: HTMLElement;
+  let controller: BrowserSelectionController;
+
+  function openView(view: MarkdownView): void {
+    containerEl = document.body.appendChild(view.containerEl);
+    const leaf = Object.assign(new WorkspaceLeaf(), { view });
+    app.workspace.getMostRecentLeaf = vi.fn(() => leaf);
+  }
+
+  /** jsdom does not load the frame's src, so build the page it would have loaded in the real frame document. */
+  function embedFrame(): HTMLElement {
+    const frameDoc = containerEl.createEl('iframe', { attr: { src: frameUrl } }).contentDocument!;
+    const body = frameDoc.appendChild(frameDoc.createElement('html')).appendChild(frameDoc.createElement('body'));
+    const text = body.appendChild(frameDoc.createElement('p'));
+    text.textContent = 'Embedded page text';
+    return text;
+  }
+
+  beforeEach(() => {
+    app = new App();
+    contextTray = new ComposerContextTray(document.createElement('div'));
+    inputEl = document.body.createEl('textarea');
+    controller = new BrowserSelectionController(app, contextTray, inputEl);
+  });
+
+  afterEach(() => {
+    document.getSelection()?.removeAllRanges();
+    containerEl.remove();
+    inputEl.remove();
+    contextTray.destroy();
+  });
+
+  it('reads only the embedded frame when it is the only browser evidence in a Markdown note', async () => {
+    openView(new MarkdownView(new WorkspaceLeaf()));
+    const noteText = containerEl.createEl('p', { text: 'Ordinary note text' });
+    const frameText = embedFrame();
+
+    document.getSelection()!.selectAllChildren(noteText);
+    await controller.poll();
+    expect(controller.getContext()).toBeNull();
+
+    document.getSelection()!.removeAllRanges();
+    const noteInput = containerEl.createEl('input', { value: 'Note property value' });
+    noteInput.focus();
+    noteInput.setSelectionRange(0, 4);
+    await controller.poll();
+    expect(controller.getContext()).toBeNull();
+
+    // A frame keeps its own selection; the note's host selection and focused input stay in place meanwhile.
+    document.getSelection()!.selectAllChildren(noteText);
+    frameText.ownerDocument.getSelection()!.selectAllChildren(frameText);
+    await controller.poll();
+    expect(controller.getContext()).toEqual({
+      source: `browser:${frameUrl}`, selectedText: 'Embedded page text', title: undefined, url: frameUrl,
+    });
+  });
+
+  it('keeps reading the host document first in a browser view that embeds a frame', async () => {
+    openView(Object.assign(new MarkdownView(new WorkspaceLeaf()), {
+      getViewType: () => 'surfing-view', getDisplayText: () => 'Surfing', currentUrl: 'https://example.com',
+    }));
+    const pageText = containerEl.createEl('p', { text: 'Browser view text' });
+    const frameText = embedFrame();
+
+    frameText.ownerDocument.getSelection()!.selectAllChildren(frameText);
+    document.getSelection()!.selectAllChildren(pageText);
+    await controller.poll();
+    expect(controller.getContext()).toEqual({
+      source: 'browser:https://example.com', selectedText: 'Browser view text', title: 'Surfing', url: 'https://example.com',
+    });
+  });
+});

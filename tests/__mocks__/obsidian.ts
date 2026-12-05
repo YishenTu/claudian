@@ -336,6 +336,8 @@ export class MarkdownView {
     this.containerEl = typeof document === 'undefined' ? undefined! : hostDocument().createElement('div');
   }
 
+  getViewType(): string { return 'markdown'; }
+
   // The host's current mode is source or preview. Tests can select preview through this public port.
   getMode(): 'source' | 'preview' { return 'source'; }
 }
