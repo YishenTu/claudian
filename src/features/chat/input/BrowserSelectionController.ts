@@ -8,6 +8,9 @@ type BrowserLikeWebview = HTMLElement & {
   executeJavaScript?: (code: string, userGesture?: boolean) => Promise<unknown>;
 };
 
+/** Why a view counts as a browser: its view type names one, or it merely embeds a frame or webview. */
+type BrowserEvidence = 'view-type' | 'embedded';
+
 export class BrowserSelectionController {
   private app: App;
   private contextTray: ComposerContextTray;
@@ -42,7 +45,7 @@ export class BrowserSelectionController {
       }
 
       const url = this.#extractViewUrl(browserView.view, browserView.containerEl);
-      const selectedText = await this.extractSelectedText(browserView.containerEl);
+      const selectedText = await this.extractSelectedText(browserView.containerEl, browserView.evidence);
       if (generation !== this.pollGeneration) return;
       const active = this.#getActiveBrowserView();
       const sourceIsActive = active?.view === browserView.view && active.containerEl === browserView.containerEl;
@@ -71,35 +74,40 @@ export class BrowserSelectionController {
     }
   }
 
-  #getActiveBrowserView(): { view: ItemView; viewType: string; containerEl: HTMLElement } | null {
+  #getActiveBrowserView(): { view: ItemView; viewType: string; containerEl: HTMLElement; evidence: BrowserEvidence } | null {
     const activeLeaf = this.app.workspace.getMostRecentLeaf?.();
     const activeView = activeLeaf?.view as ItemView | undefined;
     const containerEl = (activeView as unknown as { containerEl?: HTMLElement } | undefined)?.containerEl;
     if (!activeView || !containerEl) return null;
 
     const viewType = activeView.getViewType?.() ?? '';
-    if (!this.#isBrowserLikeView(viewType, containerEl)) return null;
+    const evidence = this.#browserEvidence(viewType, containerEl);
+    if (!evidence) return null;
 
-    return { view: activeView, viewType, containerEl };
+    return { view: activeView, viewType, containerEl, evidence };
   }
 
-  #isBrowserLikeView(viewType: string, containerEl: HTMLElement): boolean {
+  #browserEvidence(viewType: string, containerEl: HTMLElement): BrowserEvidence | null {
     const normalized = viewType.toLowerCase();
     if (
       normalized.includes('surfing')
       || normalized.includes('browser')
       || normalized.includes('webview')
     ) {
-      return true;
+      return 'view-type';
     }
 
-    return Boolean(containerEl.querySelector('iframe, webview'));
+    return containerEl.querySelector('iframe, webview') ? 'embedded' : null;
   }
 
-  private async extractSelectedText(containerEl: HTMLElement): Promise<string | null> {
-    const ownerDoc = containerEl.ownerDocument;
-    const docSelection = this.#extractSelectionFromDocument(ownerDoc, containerEl);
-    if (docSelection) return docSelection;
+  private async extractSelectedText(containerEl: HTMLElement, evidence: BrowserEvidence): Promise<string | null> {
+    // A browser view's own document may hold page text or its inputs, so it is read first. When only an
+    // embedded frame makes a view (a note, canvas or chat) browser-like, the host document is that view's
+    // own content, not web content.
+    if (evidence === 'view-type') {
+      const docSelection = this.#extractSelectionFromDocument(containerEl.ownerDocument, containerEl);
+      if (docSelection) return docSelection;
+    }
 
     const frameSelection = this.#extractSelectionFromIframes(containerEl);
     if (frameSelection) return frameSelection;

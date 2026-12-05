@@ -226,6 +226,13 @@ if (globalThis.Node && !Reflect.has(globalThis.Node.prototype, 'win')) {
   });
 }
 
+// Obsidian patches only the app window's Node prototype; nodes of other realms (such as iframes) lack it.
+if (globalThis.Node && !Reflect.has(globalThis.Node.prototype, 'instanceOf')) {
+  globalThis.Node.prototype.instanceOf = function <T>(this: Node, type: { new (): T }): this is T {
+    return this instanceof type;
+  };
+}
+
 if (globalThis.HTMLElement && !Reflect.has(globalThis.HTMLElement.prototype, 'createDiv')) {
   globalThis.HTMLElement.prototype.createDiv = function (this: HTMLElement, info?, callback?) {
     const el = createDiv(info, callback);
