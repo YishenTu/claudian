@@ -1,6 +1,9 @@
 import { resolveContextFiles } from '@/features/inline-edit/ui/contextMentionResolver';
 
-const files = (...paths: string[]) => paths.map(path => ({ path }));
+const files = (...paths: string[]) => {
+  const list = paths.map(path => ({ path }));
+  return () => list;
+};
 
 describe('resolveContextFiles', () => {
   const originalPlatform = process.platform;
@@ -97,6 +100,22 @@ describe('resolveContextFiles', () => {
     expect(resolveContextFiles('@src/file.md', vault)).toEqual(['SRC/FILE.MD']);
     Object.defineProperty(process, 'platform', { value: 'darwin' });
     expect(resolveContextFiles('@src/file.md', vault)).toEqual([]);
+  });
+
+  it('reads the vault only for a mention and reuses its path lookup while the list is unchanged', () => {
+    const list = Array.from({ length: 200 }, (_, index) => ({ path: `notes/${index}.md` }));
+    const getVaultFiles = vi.fn(() => list);
+    expect(resolveContextFiles('no mention here', getVaultFiles)).toEqual([]);
+    expect(getVaultFiles).not.toHaveBeenCalled();
+    expect(resolveContextFiles('@notes/5.md', getVaultFiles)).toEqual(['notes/5.md']);
+    const replace = vi.spyOn(String.prototype, 'replace');
+    try {
+      expect(resolveContextFiles('@notes/7.md', getVaultFiles)).toEqual(['notes/7.md']);
+      // Normalizing every vault path again would take four replacements per file.
+      expect(replace.mock.calls.length).toBeLessThan(list.length);
+    } finally {
+      replace.mockRestore();
+    }
   });
 
   it('deduplicates repeated mentions in first-seen order and ignores unknown paths', () => {

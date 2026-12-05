@@ -26,6 +26,24 @@ describe('inlineLineDiff', () => {
       ]);
       expect(tokenizeDiffLine('')).toEqual([]);
     });
+
+    it('tokenizes ASCII lines exactly as grapheme segmentation does, without segmenting them', () => {
+      let seed = 2339;
+      const random = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
+      // CR LF is one grapheme; the remaining characters exercise words, digits, punctuation and controls.
+      const pieces = ['\r\n', '\r', '\n', '\t', '\0', '\x7F', ' ', '_', 'a', 'Z', '0', '9', '@', '[', '`', '{', '-'];
+      const lines = Array.from({ length: 300 }, () => Array.from(
+        { length: Math.floor(random() * 24) }, () => pieces[Math.floor(random() * pieces.length)],
+      ).join(''));
+      // A trailing ideographic full stop is its own token and sends the line through grapheme segmentation.
+      const segmented = lines.map(line => tokenizeDiffLine(`${line}。`).slice(0, -1));
+
+      using segment = vi.spyOn(Intl.Segmenter.prototype, 'segment');
+      expect(lines.map(line => tokenizeDiffLine(line))).toEqual(segmented);
+      // Lines without CR never reach the segmenter.
+      expect(segment.mock.calls.every(([line]) => line.includes('\r'))).toBe(true);
+      expect(segment.mock.calls.length).toBeLessThan(lines.length);
+    });
   });
 
   describe('computeInlineLineDiff', () => {

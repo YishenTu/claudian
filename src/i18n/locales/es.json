@@ -251,6 +251,7 @@
       "tasksUpdated": "Tareas actualizadas",
       "noChanges": "Sin cambios",
       "moreLines": "… {count} líneas más",
+      "showMoreLines": "Mostrar {count} líneas más",
       "moreCharacters": "… {count} caracteres más",
       "running": "En ejecución…",
       "noOutput": "Sin salida",

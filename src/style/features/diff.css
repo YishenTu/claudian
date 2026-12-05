@@ -179,6 +179,39 @@
   font-size: calc(11 * var(--claudian-font-px));
 }
 
+.claudian-diff-more {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0;
+}
+
+.claudian-diff-more > button.claudian-diff-more-btn,
+.claudian-diff-more > button.claudian-diff-more-btn:hover,
+.claudian-diff-more > button.claudian-diff-more-btn:focus-visible,
+.claudian-diff-more > button.claudian-diff-more-btn:active {
+  appearance: none;
+  width: auto;
+  height: auto;
+  padding: 4px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: calc(11 * var(--claudian-font-px));
+  cursor: pointer;
+}
+
+.claudian-diff-more > button.claudian-diff-more-btn:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+.claudian-diff-more > button.claudian-diff-more-btn:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
 .claudian-diff-no-changes {
   color: var(--text-muted);
   font-style: italic;

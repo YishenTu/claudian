@@ -251,6 +251,7 @@
       "tasksUpdated": "Tasks updated",
       "noChanges": "No changes",
       "moreLines": "... {count} more lines",
+      "showMoreLines": "Show {count} more lines",
       "moreCharacters": "... {count} more characters",
       "running": "Running...",
       "noOutput": "No output",

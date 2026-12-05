@@ -134,7 +134,7 @@ function renderCurrentDiff(state: WriteEditState): void {
   state.contentEl.empty();
   const row = state.contentEl.createDiv({ cls: 'claudian-write-edit-diff-row' });
   const diffEl = row.createDiv({ cls: 'claudian-write-edit-diff' });
-  renderDiffContent(diffEl, state.diffLines);
+  renderDiffContent(diffEl, state.diffLines, undefined, undefined, { scope: state.contentEl, key: 'diff' });
   state.diffDirty = false;
 }
 
@@ -200,7 +200,7 @@ export function renderStoredWriteEdit(
 
     if (toolCall.diffData && toolCall.diffData.diffLines.length > 0) {
       const diffEl = row.createDiv({ cls: 'claudian-write-edit-diff' });
-      renderDiffContent(diffEl, toolCall.diffData.diffLines);
+      renderDiffContent(diffEl, toolCall.diffData.diffLines, undefined, undefined, { scope: contentEl, key: 'diff' });
     } else if (isError && toolCall.result) {
       const errorEl = row.createDiv({ cls: 'claudian-write-edit-error' });
       errorEl.setText(toolCall.result);

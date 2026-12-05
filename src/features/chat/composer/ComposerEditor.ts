@@ -1,5 +1,5 @@
 import { defaultKeymap, history, historyKeymap, insertNewline } from '@codemirror/commands';
-import { Annotation, Compartment, EditorSelection, EditorState, StateEffect, StateField, Transaction } from '@codemirror/state';
+import { Annotation, Compartment, EditorSelection, EditorState, StateEffect, StateField, type Text, Transaction } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, keymap, placeholder, WidgetType } from '@codemirror/view';
 import { type App, type Component, MarkdownRenderer, setIcon } from 'obsidian';
 
@@ -10,7 +10,7 @@ import { t } from '@/i18n/i18n';
 import { MarkdownRenderScope } from '@/shared/components/MarkdownRenderScope';
 import type { ComposerCommandResolver, ComposerInputElement } from '@/shared/composer-dropdown/types';
 import { registerFileLinkHandler } from '@/utils/fileLink';
-import { filterMarkdownTextTokens } from '@/utils/markdownTextTokens';
+import { createMarkdownTextTokenFilter, type MarkdownTextTokenFilter } from '@/utils/markdownTextTokens';
 
 const refreshLinks = StateEffect.define<null>();
 const programmatic = Annotation.define<boolean>();
@@ -106,6 +106,29 @@ interface ComposerCommandToken {
 
 type ComposerToken = ComposerSessionMention | ReturnType<typeof findComposerWikilinks>[number] | ComposerCommandToken;
 
+/** Scans that depend only on the document text, so selection-only and refresh transactions reuse them. */
+interface DocumentTokens {
+  /** CodeMirror documents are immutable; identity marks a text change. */
+  readonly doc: Text;
+  readonly text: string;
+  /** Shares one Markdown parse among every token kind of this text. */
+  readonly filter: MarkdownTextTokenFilter;
+  /** Session mentions, then wikilinks: the resolver-independent tokens, in precedence order. */
+  readonly textTokens: readonly ComposerToken[];
+  readonly commandCandidates: ReadonlyArray<{ index: number; fullMatch: string }>;
+}
+
+function scanDocument(doc: Text): DocumentTokens {
+  const text = doc.toString();
+  const filter = createMarkdownTextTokenFilter(text);
+  return {
+    doc, text, filter,
+    textTokens: [...findComposerSessionMentions(text, filter), ...findComposerWikilinks(text, filter)],
+    commandCandidates: [...text.matchAll(/(?<=^|\s)[^\s\w]\S*(?=\s|$)/g)]
+      .map(match => ({ index: match.index, fullMatch: match[0] })),
+  };
+}
+
 function isChipRange(decorations: DecorationSet, from: number, to: number): boolean {
   let found = false;
   decorations.between(from, to, (start, end) => { found ||= start === from && end === to; });
@@ -117,16 +140,15 @@ function isChipRange(decorations: DecorationSet, from: number, to: number): bool
  * An existing chip stays one when that whitespace is removed, until the token itself changes.
  */
 function findComposerCommands(
-  text: string, resolve: ComposerCommandResolver | null, wasChip: (from: number, to: number) => boolean,
+  document: DocumentTokens, resolve: ComposerCommandResolver | null, wasChip: (from: number, to: number) => boolean,
 ): ComposerCommandToken[] {
   if (!resolve) return [];
-  const tokens = [...text.matchAll(/(?<=^|\s)[^\s\w]\S*(?=\s|$)/g)].flatMap(match => {
-    const end = match.index + match[0].length;
-    if (end === text.length && !wasChip(match.index, end)) return [];
-    const kind = resolve(match[0], match.index === 0);
-    return kind ? [{ index: match.index, fullMatch: match[0], kind }] : [];
-  });
-  return tokens.length ? filterMarkdownTextTokens(text, tokens) : [];
+  return document.filter(document.commandCandidates.flatMap(match => {
+    const end = match.index + match.fullMatch.length;
+    if (end === document.text.length && !wasChip(match.index, end)) return [];
+    const kind = resolve(match.fullMatch, match.index === 0);
+    return kind ? [{ index: match.index, fullMatch: match.fullMatch, kind }] : [];
+  }));
 }
 
 /** Owns the editable Markdown document; wikilink presentation is derived from its text. */
@@ -144,6 +166,7 @@ export class ComposerEditor {
   private inputPending = false;
   private linkRevision = 0;
   private commandResolver: ComposerCommandResolver | null = null;
+  private documentTokens: DocumentTokens | null = null;
   private readonly removeFileLinkHandler: () => void;
   private readonly removeWindowMigrationHandler: () => void;
 
@@ -335,13 +358,14 @@ export class ComposerEditor {
     this.view.focus();
   };
 
-  private findTokens(text: string, previous: DecorationSet): ComposerToken[] {
+  private findTokens(doc: Text, previous: DecorationSet): ComposerToken[] {
+    if (this.documentTokens?.doc !== doc) this.documentTokens = scanDocument(doc);
+    const document = this.documentTokens;
     const tokens: ComposerToken[] = [];
     const wasChip = (from: number, to: number) => isChipRange(previous, from, to);
     for (const token of [
-      ...findComposerSessionMentions(text),
-      ...findComposerWikilinks(text),
-      ...findComposerCommands(text, this.commandResolver, wasChip),
+      ...document.textTokens,
+      ...findComposerCommands(document, this.commandResolver, wasChip),
     ]) {
       const end = token.index + token.fullMatch.length;
       if (!tokens.some(other => token.index < other.index + other.fullMatch.length && end > other.index)) {
@@ -352,7 +376,7 @@ export class ComposerEditor {
   }
 
   private decorate(state: EditorState, previous: DecorationSet): DecorationSet {
-    const links = this.findTokens(state.doc.toString(), previous).filter(link => {
+    const links = this.findTokens(state.doc, previous).filter(link => {
       const end = link.index + link.fullMatch.length;
       return !state.selection.ranges.some(range =>
         (range.from > link.index && range.from < end) || (range.to > link.index && range.to < end));

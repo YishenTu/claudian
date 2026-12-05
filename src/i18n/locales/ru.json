@@ -251,6 +251,7 @@
       "tasksUpdated": "Задачи обновлены",
       "noChanges": "Нет изменений",
       "moreLines": "…ещё строк: {count}",
+      "showMoreLines": "Показать ещё строк: {count}",
       "moreCharacters": "…ещё символов: {count}",
       "running": "Выполняется…",
       "noOutput": "Нет вывода",

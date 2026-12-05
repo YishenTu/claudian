@@ -251,6 +251,7 @@
       "tasksUpdated": "タスクを更新しました",
       "noChanges": "変更なし",
       "moreLines": "…他 {count} 行",
+      "showMoreLines": "さらに {count} 行を表示",
       "moreCharacters": "…他 {count} 文字",
       "running": "実行中…",
       "noOutput": "出力なし",

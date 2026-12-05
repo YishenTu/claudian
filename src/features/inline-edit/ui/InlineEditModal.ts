@@ -402,7 +402,6 @@ export class InlineEditSession {
         new Notice(t('inlineEdit.vaultFailed'));
       },
     });
-    this.mentionDataProvider.initializeInBackground();
     this.mode = editContext.mode;
     if (editContext.mode === 'cursor') {
       this.cursorContext = editContext.cursorContext;
@@ -961,7 +960,7 @@ export class InlineEditSession {
   }
 
   #buildRequest(instruction: string): InlineEditRequest {
-    const contextFiles = resolveContextFiles(instruction, this.mentionDataProvider.getCachedVaultFiles());
+    const contextFiles = resolveContextFiles(instruction, () => this.mentionDataProvider.getCachedVaultFiles());
     if (this.mode === 'cursor') {
       return {
         mode: 'cursor',

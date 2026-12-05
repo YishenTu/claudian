@@ -251,6 +251,7 @@
       "tasksUpdated": "任務已更新",
       "noChanges": "無變更",
       "moreLines": "…還有 {count} 行",
+      "showMoreLines": "顯示另外 {count} 行",
       "moreCharacters": "…還有 {count} 個字元",
       "running": "執行中…",
       "noOutput": "無輸出",

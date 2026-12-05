@@ -97,6 +97,8 @@ export class SlashCommandSource implements ComposerDropdownSource {
   private readonly listeners = new Set<() => void>();
   private providerConfig: ProviderCommandDropdownConfig | null;
   private providerId: ProviderId | null;
+  /** Provider command kinds by lowercased inserted token; every change that can alter it notifies, which drops it. */
+  #providerCommandKinds: ReadonlyMap<string, ProviderCommandKind> | null = null;
 
   constructor(options: SlashCommandSourceOptions = {}) {
     this.discovery = options.providerDiscovery ?? null;
@@ -139,6 +141,7 @@ export class SlashCommandSource implements ComposerDropdownSource {
     this.discoveryUnsubscribe?.();
     this.discoveryUnsubscribe = null;
     this.discovery = null;
+    this.#providerCommandKinds = null;
     this.listeners.clear();
   }
 
@@ -241,11 +244,21 @@ export class SlashCommandSource implements ComposerDropdownSource {
         return 'command';
       }
     }
+    this.#providerCommandKinds ??= this.#indexProviderCommands();
+    return this.#providerCommandKinds.get(key) ?? null;
+  }
+
+  #indexProviderCommands(): ReadonlyMap<string, ProviderCommandKind> {
+    const kinds = new Map<string, ProviderCommandKind>();
     const snapshot = this.discovery?.getSnapshot();
-    if (snapshot?.status !== 'ready') return null;
-    const entry = snapshot.items.find(item => !this.hiddenCommands.has(item.name.toLocaleLowerCase())
-      && `${item.insertPrefix}${item.name}`.toLocaleLowerCase() === key);
-    return entry?.kind ?? null;
+    if (snapshot?.status !== 'ready') return kinds;
+    for (const item of snapshot.items) {
+      if (this.hiddenCommands.has(item.name.toLocaleLowerCase())) continue;
+      const key = `${item.insertPrefix}${item.name}`.toLocaleLowerCase();
+      // The first matching entry wins.
+      if (!kinds.has(key)) kinds.set(key, item.kind);
+    }
+    return kinds;
   }
 
   /** Destinations without Claudian built-in commands hide them entirely. */
@@ -341,6 +354,7 @@ export class SlashCommandSource implements ComposerDropdownSource {
   }
 
   private notify(): void {
+    this.#providerCommandKinds = null;
     for (const listener of this.listeners) listener();
   }
 }

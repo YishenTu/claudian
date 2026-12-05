@@ -251,6 +251,7 @@
       "tasksUpdated": "任务已更新",
       "noChanges": "无变更",
       "moreLines": "…还有 {count} 行",
+      "showMoreLines": "显示另外 {count} 行",
       "moreCharacters": "…还有 {count} 个字符",
       "running": "运行中…",
       "noOutput": "无输出",

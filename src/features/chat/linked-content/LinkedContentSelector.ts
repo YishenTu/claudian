@@ -1,6 +1,9 @@
 import { setIcon } from 'obsidian';
 
-import type { LinkedContentPickerItem } from '@/features/chat/linked-content/LinkedContentPickerSource';
+import {
+  type LinkedContentPickerItem,
+  matchesLinkedContentQuery,
+} from '@/features/chat/linked-content/LinkedContentPickerSource';
 import { t } from '@/i18n/i18n';
 
 export interface LinkedContentSelectorState {
@@ -16,6 +19,22 @@ export interface LinkedContentSelectorOptions {
 
 let linkedContentSelectorSequence = 0;
 
+interface PickerResults {
+  readonly listEl: HTMLElement;
+  /** Matches in display order; the first `options.length` are rendered. */
+  readonly matches: readonly LinkedContentPickerItem[];
+  /** The rendered rows; Enter and `aria-activedescendant` address only these. */
+  readonly options: Array<{
+    readonly item: LinkedContentPickerItem;
+    readonly element: HTMLElement;
+    readonly listener: () => void;
+  }>;
+  activeIndex: number;
+}
+
+/** Rows rendered at a time; scrolling or arrowing near the end of the loaded rows appends the next page. */
+const PAGE_SIZE = 50;
+
 export class LinkedContentSelector {
   private readonly prefixId = `claudian-linked-content-prefix-${++linkedContentSelectorSequence}`;
   private readonly listId = `${this.prefixId}-list`;
@@ -27,9 +46,8 @@ export class LinkedContentSelector {
   private destroyed = false;
   private state: LinkedContentSelectorState | null = null;
   private items: readonly LinkedContentPickerItem[] = [];
-  private filteredItems: readonly LinkedContentPickerItem[] = [];
-  private activeIndex = 0;
-  private readonly optionListeners: Array<{ element: HTMLElement; listener: () => void }> = [];
+  /** The shown query's results; null while none are shown. Each query gets a new one, so a replaced list's late events are ignored. */
+  private results: PickerResults | null = null;
 
   constructor(
     private readonly mountEl: HTMLElement,
@@ -115,15 +133,11 @@ export class LinkedContentSelector {
     this.pickerKeyTarget = this.mountEl.ownerDocument.defaultView;
     this.pickerKeyTarget?.addEventListener('keydown', this.handleWindowKeydown, true);
     this.items = this.options.listItems();
-    this.filteredItems = [];
-    this.activeIndex = 0;
     this.searchInput.focus();
   }
 
   private readonly handleSearchInput = (): void => {
     if (!this.#getSearchQuery()) {
-      this.filteredItems = [];
-      this.activeIndex = 0;
       this.#hidePickerResults();
       return;
     }
@@ -150,8 +164,8 @@ export class LinkedContentSelector {
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      const item = this.filteredItems[this.activeIndex];
-      if (item) this.select(item);
+      const option = this.results?.options[this.results.activeIndex];
+      if (option) this.select(option.item);
     }
   };
 
@@ -175,22 +189,14 @@ export class LinkedContentSelector {
     if (!this.pickerEl) return;
     const query = this.#getSearchQuery();
     if (!query) {
-      this.filteredItems = [];
-      this.activeIndex = 0;
       this.#hidePickerResults();
       return;
     }
-    this.filteredItems = this.items.filter(item => (
-      item.label.toLocaleLowerCase().includes(query)
-      || item.detail.toLocaleLowerCase().includes(query)
-    ));
-    const selectedIndex = this.filteredItems.findIndex(item => item.path === this.state?.path);
-    this.activeIndex = selectedIndex >= 0 ? selectedIndex : 0;
-    this.#renderItems();
-  }
-
-  #renderItems(): void {
-    if (!this.pickerEl) return;
+    const linkedPath = this.state?.path;
+    const matches = this.items.filter(item => matchesLinkedContentQuery(item, query));
+    // A linked choice beyond the first page leads it, so it is shown and active on open.
+    const linkedIndex = matches.findIndex(item => item.path === linkedPath);
+    if (linkedIndex >= PAGE_SIZE) matches.unshift(...matches.splice(linkedIndex, 1));
     this.#clearPickerResults();
     this.#showPickerResults();
     const listEl = this.pickerEl.createDiv({ cls: 'claudian-linked-content-picker-list' });
@@ -198,28 +204,42 @@ export class LinkedContentSelector {
     listEl.setAttribute('role', 'listbox');
     this.searchInput?.setAttribute('aria-controls', this.listId);
     listEl.setAttribute('aria-label', t('chat.linkedContent.choices'));
+    const results: PickerResults = {
+      listEl, matches, options: [], activeIndex: linkedIndex >= PAGE_SIZE ? 0 : Math.max(linkedIndex, 0),
+    };
+    this.results = results;
 
-    if (this.filteredItems.length === 0) {
+    if (matches.length === 0) {
       listEl.createDiv({
         cls: 'claudian-composer-dropdown-item is-empty claudian-linked-content-picker-empty',
         text: t('chat.linkedContent.noMatch'),
       });
       return;
     }
+    // Loads the next page once less than half a viewport of unseen rows remains below.
+    listEl.addEventListener('scroll', () => {
+      if (this.results === results && listEl.scrollTop + 1.5 * listEl.clientHeight >= listEl.scrollHeight) {
+        this.#appendPage(results);
+      }
+    });
+    this.#appendPage(results);
+  }
 
-    this.filteredItems.forEach((item, index) => {
-      const optionEl = listEl.createEl('button', {
+  /** Appends the next page of matches, if any remain. */
+  #appendPage(results: PickerResults): void {
+    const start = results.options.length;
+    results.matches.slice(start, start + PAGE_SIZE).forEach((item, offset) => {
+      const index = start + offset;
+      const optionEl = results.listEl.createEl('button', {
         cls: 'claudian-composer-dropdown-item claudian-linked-content-picker-option',
         attr: {
           type: 'button',
           role: 'option',
           id: `${this.listId}-option-${index}`,
-          'aria-selected': String(index === this.activeIndex),
           'aria-label': `${item.label}. ${item.detail}`,
         },
       });
-      optionEl.toggleClass('is-selected', index === this.activeIndex);
-      if (index === this.activeIndex) this.searchInput?.setAttribute('aria-activedescendant', optionEl.id);
+      this.#setOptionActive(optionEl, index === results.activeIndex);
       const iconEl = optionEl.createSpan({
         cls: 'claudian-composer-dropdown-icon claudian-linked-content-picker-option-icon',
       });
@@ -237,20 +257,34 @@ export class LinkedContentSelector {
       });
       const listener = (): void => this.select(item);
       optionEl.addEventListener('click', listener);
-      this.optionListeners.push({ element: optionEl, listener });
+      results.options.push({ item, element: optionEl, listener });
     });
   }
 
+  /**
+   * Updates only the rows the selection leaves and enters. Moving down past the loaded rows loads the next
+   * page; moving up from the first row wraps to the last loaded row, so one key never renders the whole vault.
+   */
   #moveActive(delta: number): void {
-    if (this.filteredItems.length === 0) return;
-    this.activeIndex = (
-      this.activeIndex + delta + this.filteredItems.length
-    ) % this.filteredItems.length;
-    this.#renderItems();
-    const options = this.pickerEl?.querySelectorAll<HTMLElement>(
-      '.claudian-linked-content-picker-option',
-    );
-    options?.[this.activeIndex]?.scrollIntoView({ block: 'nearest' });
+    const results = this.results;
+    if (!results || results.options.length === 0) return;
+    const previousEl = results.options[results.activeIndex]?.element;
+    if (results.activeIndex + delta >= results.options.length && results.options.length < results.matches.length) {
+      this.#appendPage(results);
+    }
+    const count = results.options.length;
+    results.activeIndex = (results.activeIndex + delta + count) % count;
+    const nextEl = results.options[results.activeIndex]?.element;
+    if (previousEl) this.#setOptionActive(previousEl, false);
+    if (!nextEl) return;
+    this.#setOptionActive(nextEl, true);
+    nextEl.scrollIntoView({ block: 'nearest' });
+  }
+
+  #setOptionActive(optionEl: HTMLElement, active: boolean): void {
+    optionEl.toggleClass('is-selected', active);
+    optionEl.setAttribute('aria-selected', String(active));
+    if (active) this.searchInput?.setAttribute('aria-activedescendant', optionEl.id);
   }
 
   private select(item: LinkedContentPickerItem): void {
@@ -287,14 +321,12 @@ export class LinkedContentSelector {
   #clearPickerResults(): void {
     this.searchInput?.removeAttribute('aria-activedescendant');
     this.searchInput?.removeAttribute('aria-controls');
-    if (!this.pickerEl) return;
-    this.#clearOptionListeners();
-    this.pickerEl.querySelector('.claudian-linked-content-picker-list')?.remove();
+    this.#releaseResults();
   }
 
   #closePicker(returnFocus: boolean): void {
     if (!this.pickerEl) return;
-    this.#clearOptionListeners();
+    this.#releaseResults();
     this.searchInput?.removeEventListener('input', this.handleSearchInput);
     this.searchInput?.removeEventListener('keydown', this.handleSearchKeydown);
     this.searchInput?.remove();
@@ -309,11 +341,14 @@ export class LinkedContentSelector {
     if (returnFocus) this.selectorButton?.focus();
   }
 
-  #clearOptionListeners(): void {
-    for (const { element, listener } of this.optionListeners) {
+  #releaseResults(): void {
+    const results = this.results;
+    this.results = null;
+    if (!results) return;
+    for (const { element, listener } of results.options) {
       element.removeEventListener('click', listener);
     }
-    this.optionListeners.length = 0;
+    results.listEl.remove();
   }
 
   #clearDom(): void {

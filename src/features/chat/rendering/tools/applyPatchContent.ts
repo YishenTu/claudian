@@ -29,10 +29,17 @@ export function getApplyPatchSummary(input: Record<string, unknown>): string {
   return t('chat.tools.files', { count: files.length });
 }
 
+/** Parsed diffs per input snapshot (refined input arrives as a new object); the card's status and body both read them on every update. */
+const fileDiffsByInput = new WeakMap<Record<string, unknown>, ApplyPatchFileDiffs>();
+
 function getApplyPatchFileDiffs(input: Record<string, unknown>): ApplyPatchFileDiffs {
+  const cached = fileDiffsByInput.get(input);
+  if (cached) return cached;
   const patchText = typeof input.patch === 'string' ? input.patch : '';
   const parsedDiffs = patchText ? parseApplyPatchDiffs(patchText) : [];
-  return parsedDiffs.length > 0 ? parsedDiffs : parseFileUpdateChangeDiffs(input.changes);
+  const fileDiffs = parsedDiffs.length > 0 ? parsedDiffs : parseFileUpdateChangeDiffs(input.changes);
+  fileDiffsByInput.set(input, fileDiffs);
+  return fileDiffs;
 }
 
 function getApplyPatchDiffStats(input: Record<string, unknown>): DiffStats | undefined {
@@ -98,7 +105,8 @@ function renderApplyPatchDiffSections(
 
     const diffRow = sectionEl.createDiv({ cls: 'claudian-write-edit-diff-row' });
     const diffEl = diffRow.createDiv({ cls: 'claudian-write-edit-diff' });
-    renderDiffContent(diffEl, fileDiff.diffLines, 3, inlineDiffBudget);
+    // The body container persists across the card's rerenders; each file keeps its own reveal.
+    renderDiffContent(diffEl, fileDiff.diffLines, 3, inlineDiffBudget, { scope: container, key: path });
   }
 }
 

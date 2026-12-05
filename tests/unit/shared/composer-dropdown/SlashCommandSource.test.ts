@@ -161,6 +161,55 @@ describe('SlashCommandSource', () => {
     source.destroy();
   });
 
+  it('resolves inserted tokens without rescanning the catalog until it changes', () => {
+    const skill = (name: string, kind: ProviderCommandEntry['kind'] = 'skill'): ProviderCommandEntry => ({
+      ...ENTRY, id: `codex:${kind}:${name}`, kind, name,
+    });
+    const listeners = new Set<() => void>();
+    let snapshot: ProviderCommandDiscoveryResult<ProviderCommandEntry> = {
+      status: 'ready',
+      items: [
+        skill('hidden'),
+        skill('Dup', 'command'),
+        skill('dup'),
+        ...Array.from({ length: 200 }, (_, index) => skill(`skill-${index}`)),
+      ],
+    };
+    const providerDiscovery = discovery();
+    providerDiscovery.getSnapshot.mockImplementation(() => snapshot);
+    providerDiscovery.subscribe.mockImplementation(listener => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    });
+    const source = new SlashCommandSource({
+      hiddenCommands: new Set(['hidden']), includeBuiltIns: false, providerDiscovery, providerId: 'codex',
+    });
+    const lowercase = vi.spyOn(String.prototype, 'toLocaleLowerCase');
+    try {
+      expect(source.resolveCommandKind('$skill-0', false)).toBe('skill');
+      lowercase.mockClear();
+      for (let index = 0; index < 50; index++) {
+        expect(source.resolveCommandKind('$SKILL-199', false)).toBe('skill');
+      }
+      // Scanning the 203-entry catalog per lookup would lowercase each entry; a lookup lowercases only its token.
+      expect(lowercase.mock.calls.length).toBeLessThan(2 * 50);
+      expect(source.resolveCommandKind('$hidden', false)).toBeNull();
+      expect(source.resolveCommandKind('$dup', false)).toBe('command');
+      expect(source.resolveCommandKind('/skill-0', false)).toBeNull();
+
+      snapshot = { status: 'ready', items: [skill('fresh')] };
+      for (const listener of listeners) listener();
+      expect(source.resolveCommandKind('$fresh', false)).toBe('skill');
+      expect(source.resolveCommandKind('$skill-0', false)).toBeNull();
+
+      source.setHiddenCommands(new Set(['fresh']));
+      expect(source.resolveCommandKind('$fresh', false)).toBeNull();
+    } finally {
+      lowercase.mockRestore();
+      source.destroy();
+    }
+  });
+
   it('filters hidden provider commands and retries discovery only after explicit selection', async () => {
     const providerDiscovery = discovery({
       message: 'Could not load provider commands',

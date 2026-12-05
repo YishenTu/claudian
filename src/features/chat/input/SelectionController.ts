@@ -1,3 +1,4 @@
+import type { EditorSelection, Text } from '@codemirror/state';
 import type { App, WorkspaceLeaf } from 'obsidian';
 import { FileView, MarkdownView, TextFileView } from 'obsidian';
 
@@ -20,6 +21,11 @@ type CustomHighlightRegistry = {
 };
 type CustomHighlightConstructor = new (...ranges: Range[]) => unknown;
 type FocusScopeInput = HTMLElement | HTMLElement[];
+/**
+ * An edit-mode selection also keeps the immutable CodeMirror document and selection it was read from:
+ * while both are unchanged, so is everything derived from them.
+ */
+type TrackedSelection = StoredSelection & { source?: { doc: Text; selection: EditorSelection } };
 
 export class SelectionController {
   private app: App;
@@ -28,7 +34,7 @@ export class SelectionController {
   private focusScopeEls: HTMLElement[];
   private onUserSelectionChanged: (() => void) | null;
   private owningLeaf: WorkspaceLeaf | null;
-  private storedSelection: StoredSelection | null = null;
+  private storedSelection: TrackedSelection | null = null;
   private inputHandoffGraceUntil: number | null = null;
   private started = false;
   private highlightGateEl: HTMLElement | null = null;
@@ -120,6 +126,15 @@ export class SelectionController {
       return;
     }
 
+    const notePath = view.file?.path || 'unknown';
+    const source = { doc: editorView.state.doc, selection: editorView.state.selection };
+    const s = this.storedSelection;
+    if (s?.editorView === editorView && s.notePath === notePath
+      && s.source?.doc === source.doc && s.source.selection === source.selection) {
+      this.inputHandoffGraceUntil = null;
+      return;
+    }
+
     const selectedText = editor.getSelection();
 
     if (selectedText.trim()) {
@@ -130,10 +145,8 @@ export class SelectionController {
       const to = editor.posToOffset(toPos);
       const startLine = fromPos.line + 1; // 1-indexed for display
 
-      const notePath = view.file?.path || 'unknown';
       const lineCount = selectedText.split(/\r?\n/).length;
 
-      const s = this.storedSelection;
       const sameRange = s
         && s.editorView === editorView
         && s.from === from
@@ -148,9 +161,11 @@ export class SelectionController {
         if (s && !sameRange) {
           this.#clearHighlight();
         }
-        this.storedSelection = { notePath, selectedText, lineCount, startLine, from, to, editorView };
+        this.storedSelection = { notePath, selectedText, lineCount, startLine, from, to, editorView, source };
         this.updateIndicator();
         this.onUserSelectionChanged?.();
+      } else if (s) {
+        s.source = source;
       }
     } else {
       this.#releaseUnlessHandingOff();

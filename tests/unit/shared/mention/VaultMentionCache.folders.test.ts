@@ -11,10 +11,6 @@ function createFile(path: string): TFile {
 }
 
 describe('VaultFolderCache', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it('excludes root and hidden folders', () => {
     const loadedFiles = [
       createFolder(''),
@@ -59,67 +55,41 @@ describe('VaultFolderCache', () => {
     expect(getAllLoadedFiles).toHaveBeenCalledTimes(2);
   });
 
-  it.each(['background', 'queued twice', 'foreground first'])('supports %s initialization without reloading', ordering => {
-    vi.useFakeTimers();
-    const getAllLoadedFiles = vi.fn(() => [createFolder('src')]);
+  it('retries a failed first load on the next read, then caches the result', () => {
+    const getAllLoadedFiles = vi.fn((): TFolder[] => {
+      throw new Error('Vault error');
+    });
     const app = new App();
     app.vault.getAllLoadedFiles = getAllLoadedFiles;
     const cache = new VaultFolderCache(app);
+    expect(cache.getFolders()).toEqual([]);
 
-    cache.initializeInBackground();
-    if (ordering === 'queued twice') cache.initializeInBackground();
-    expect(getAllLoadedFiles).not.toHaveBeenCalled();
-    const foregroundFolders = ordering === 'foreground first' ? cache.getFolders().map(folder => folder.path) : undefined;
-    expect(foregroundFolders).toEqual(ordering === 'foreground first' ? ['src'] : undefined);
-    expect(getAllLoadedFiles).toHaveBeenCalledTimes(ordering === 'foreground first' ? 1 : 0);
-
-    vi.runOnlyPendingTimers();
-    expect(getAllLoadedFiles).toHaveBeenCalledTimes(1);
-
-    const folders = cache.getFolders().map(folder => folder.path);
-    expect(folders).toEqual(['src']);
-    expect(getAllLoadedFiles).toHaveBeenCalledTimes(1);
-    cache.initializeInBackground();
-    vi.runOnlyPendingTimers();
-    expect(getAllLoadedFiles).toHaveBeenCalledTimes(1);
-  });
-
-  it('preserves dirty folders after foreground initialization overtakes the queued callback', () => {
-    vi.useFakeTimers();
-    const getAllLoadedFiles = vi.fn(() => [createFolder('src')]);
-    const app = new App();
-    app.vault.getAllLoadedFiles = getAllLoadedFiles;
-    const cache = new VaultFolderCache(app);
-    cache.initializeInBackground();
+    getAllLoadedFiles.mockImplementation(() => [createFolder('src')]);
     expect(cache.getFolders().map(folder => folder.path)).toEqual(['src']);
-    expect(getAllLoadedFiles).toHaveBeenCalledTimes(1);
-
-    getAllLoadedFiles.mockReturnValue([createFolder('docs')]);
-    cache.markDirty();
-    vi.runOnlyPendingTimers();
-
-    expect(getAllLoadedFiles).toHaveBeenCalledTimes(1);
-    expect(cache.getFolders().map(folder => folder.path)).toEqual(['docs']);
-    expect(getAllLoadedFiles).toHaveBeenCalledTimes(2);
-    expect(cache.getFolders().map(folder => folder.path)).toEqual(['docs']);
+    expect(cache.getFolders().map(folder => folder.path)).toEqual(['src']);
     expect(getAllLoadedFiles).toHaveBeenCalledTimes(2);
   });
 
-  it('returns stale folders if reload fails', () => {
+  it('returns stale folders while a reload fails and retries it on the next read', () => {
     const getAllLoadedFiles = vi.fn()
       .mockReturnValueOnce([createFolder('src')])
-      .mockImplementation(() => {
+      .mockImplementationOnce(() => {
         throw new Error('Vault error');
-      });
+      })
+      .mockReturnValue([createFolder('lib')]);
     const app = new App();
     app.vault.getAllLoadedFiles = getAllLoadedFiles;
     const cache = new VaultFolderCache(app);
 
-    expect(cache.getFolders().map(folder => folder.path)).toEqual(['src']);
+    const loaded = cache.getFolders();
+    expect(loaded.map(folder => folder.path)).toEqual(['src']);
 
     cache.markDirty();
-    expect(cache.getFolders().map(folder => folder.path)).toEqual(['src']);
-    expect(getAllLoadedFiles).toHaveBeenCalledTimes(2);
+    expect(cache.getFolders()).toBe(loaded);
+    // A folder renamed during the failure appears without another vault event.
+    expect(cache.getFolders().map(folder => folder.path)).toEqual(['lib']);
+    expect(cache.getFolders().map(folder => folder.path)).toEqual(['lib']);
+    expect(getAllLoadedFiles).toHaveBeenCalledTimes(3);
   });
 
   it('does not reload repeatedly when vault has no visible folders', () => {
@@ -132,28 +102,5 @@ describe('VaultFolderCache', () => {
     expect(cache.getFolders()).toEqual([]);
 
     expect(getAllLoadedFiles).toHaveBeenCalledTimes(1);
-  });
-
-  it('marks background initialization as attempted after failure', () => {
-    vi.useFakeTimers();
-    const getAllLoadedFiles = vi.fn((): TFolder[] => {
-      throw new Error('Vault error');
-    });
-    const app = new App();
-    app.vault.getAllLoadedFiles = getAllLoadedFiles;
-    const cache = new VaultFolderCache(app);
-
-    cache.initializeInBackground();
-    cache.initializeInBackground();
-    vi.runOnlyPendingTimers();
-    cache.initializeInBackground();
-    vi.runOnlyPendingTimers();
-
-    expect(getAllLoadedFiles).toHaveBeenCalledTimes(1);
-    getAllLoadedFiles.mockImplementation(() => [createFolder('src')]);
-    expect(cache.getFolders().map(folder => folder.path)).toEqual(['src']);
-    expect(getAllLoadedFiles).toHaveBeenCalledTimes(2);
-    expect(cache.getFolders().map(folder => folder.path)).toEqual(['src']);
-    expect(getAllLoadedFiles).toHaveBeenCalledTimes(2);
   });
 });

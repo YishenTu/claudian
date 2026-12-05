@@ -251,6 +251,7 @@
       "tasksUpdated": "작업 업데이트됨",
       "noChanges": "변경 없음",
       "moreLines": "… {count}줄 더",
+      "showMoreLines": "{count}줄 더 보기",
       "moreCharacters": "… {count}자 더",
       "running": "실행 중…",
       "noOutput": "출력 없음",

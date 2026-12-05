@@ -365,7 +365,6 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     this.tabManager = tabManager;
     this.releaseMentionCacheEvents?.();
     this.releaseMentionCacheEvents = this.mentionDataProvider.register(this.plugin.app.vault);
-    this.mentionDataProvider.initializeInBackground();
 
     this.wireEventHandlers();
     this.startZenModeSource();
