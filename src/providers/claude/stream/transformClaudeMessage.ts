@@ -58,7 +58,7 @@ function emitToolResult(parentToolUseId: string | null, fields: ToolResultFields
   return { type: 'subagent_tool_result', subagentId: parentToolUseId, ...fields };
 }
 
-function transformTaskNotification(message: SDKTaskNotificationMessage): ClaudeAsyncSubagentCompletionEvent {
+export function transformTaskNotification(message: SDKTaskNotificationMessage): ClaudeAsyncSubagentCompletionEvent {
   // A stop, including one after a worker restart, did not fail the task.
   const status = message.status === 'completed' ? 'completed' : message.status === 'stopped' ? 'cancelled' : 'error';
   const summary = message.summary.trim();
