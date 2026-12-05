@@ -31,7 +31,7 @@ describe('piSettingsReconciler', () => {
     const settings = piSettings({ cliPath: '', environmentVariables: '' });
 
     expect(ProviderSettingsCoordinator.reconcileProviders(settings, ['pi']))
-      .toEqual({ changed: false, environmentChangedProviderIds: [] });
+      .toEqual({ changed: false, environmentChangedProviderIds: [], deferredProviderIds: [] });
     expect(getPiProviderSettings(settings).environmentHash).toBe('');
   });
 
@@ -50,7 +50,7 @@ describe('piSettingsReconciler', () => {
     Object.assign(settings.providerConfigs.pi, change);
 
     expect(ProviderSettingsCoordinator.reconcileProviders(settings, ['pi']))
-      .toEqual({ changed: true, environmentChangedProviderIds: ['pi'] });
+      .toEqual({ changed: true, environmentChangedProviderIds: ['pi'], deferredProviderIds: [] });
     const fingerprint = getPiProviderSettings(settings).environmentHash;
     expect(isVersionedRuntimeInputFingerprint(fingerprint)).toBe(true);
     expect(fingerprint).not.toBe(saved);

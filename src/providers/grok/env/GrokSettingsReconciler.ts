@@ -19,7 +19,7 @@ export const grokSettingsReconciler: ProviderSettingsReconciler = {
     }
 
     const current = getGrokProviderSettings(settings);
-    const target = resolveExecutionTarget({ settings: current, hostVaultPath: context?.vaultPath });
+    const target = resolveExecutionTarget({ settings: current, hostVaultPath: context?.vaultPath, resolveDefaultWSLDistro: context?.resolveDefaultWSLDistro });
     const environmentText = getRuntimeEnvironmentText(settings, 'grok');
     const environmentHash = computeGrokRuntimeInputHash(current, environmentText, target);
     if (current.environmentHash === environmentHash) return { changed: false };

@@ -150,7 +150,7 @@ describe('Codex runtime-input changes', () => {
       change(settings.providerConfigs.codex!);
     }, { failureMessage: 'Failed to save settings' });
 
-    expect(reconciliation).toEqual({ changed: true, environmentChangedProviderIds: ['codex'] });
+    expect(reconciliation).toEqual({ changed: true, environmentChangedProviderIds: ['codex'], deferredProviderIds: [] });
     expect(await visibleHistory(repository, 'conv-a')).toEqual(historyA(readable));
     expect(await visibleHistory(repository, 'conv-b')).toEqual(readable ? ['Question B', 'Answer B'] : []);
     for (const [id, threadId] of [['conv-a', 'thread-a'], ['conv-b', 'thread-b']]) {

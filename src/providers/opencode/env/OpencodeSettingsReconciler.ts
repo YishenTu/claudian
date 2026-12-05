@@ -23,7 +23,9 @@ export const opencodeSettingsReconciler = {
       opencodeSettings.cliPathsByHost[getInstallationKey()],
       opencodeSettings.cliPath,
     );
-    const target = resolveExecutionTarget({ settings: opencodeSettings, hostVaultPath: context?.vaultPath });
+    const target = resolveExecutionTarget({
+      settings: opencodeSettings, hostVaultPath: context?.vaultPath, resolveDefaultWSLDistro: context?.resolveDefaultWSLDistro,
+    });
     const savedHash = opencodeSettings.environmentHash;
     const hasFingerprintInputs = target.method === 'wsl'
       || hasCLIPathFingerprintInputs(cliPathInputs)

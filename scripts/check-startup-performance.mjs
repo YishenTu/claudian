@@ -95,6 +95,8 @@ const mainPath = process.argv[1];
 let childProcessStarts = 0;
 let networkListens = 0;
 let wasmInitializations = 0;
+// ws's optional native peers are never shipped; the bundle disables their probes.
+const optionalNativePeerRequests = [];
 for (const method of ['exec', 'execFile', 'fork', 'spawn', 'spawnSync']) {
   childProcess[method] = function () {
     childProcessStarts += 1;
@@ -136,6 +138,7 @@ const originalLoad = Module._load;
 Module._load = function (request, parent, isMain) {
   if (request === 'obsidian') return obsidian;
   if (request === 'electron') return { shell: universal };
+  if (request === 'bufferutil' || request === 'utf-8-validate') optionalNativePeerRequests.push(request);
   return originalLoad.call(this, request, parent, isMain);
 };
 if (process.argv[2] === 'preloaded') {
@@ -153,6 +156,7 @@ process.stdout.write(JSON.stringify({
   childProcessStarts,
   durationMs: performance.now() - startedAt,
   networkListens,
+  optionalNativePeerRequests,
   wasmInitializations,
 }));
 `;
@@ -186,6 +190,7 @@ process.stdout.write(JSON.stringify({
         || sample.childProcessStarts !== 0
         || sample.networkListens !== 0
         || sample.wasmInitializations !== 0
+        || sample.optionalNativePeerRequests.length !== 0
       ) {
         throw new Error(
           `Module evaluation eagerly initialized a deferred runtime: ${JSON.stringify(sample)}`,

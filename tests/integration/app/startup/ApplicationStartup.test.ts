@@ -2,13 +2,16 @@ import { TEST_CODEX_CATALOG, TEST_CODEX_MODEL } from '@test/helpers/codexModels'
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
 import { createObsidianPlugin } from '@test/helpers/ObsidianSettingsHost';
+import { createWSLDistroFixture } from '@test/helpers/WSLProcessFixture';
 import { App } from 'obsidian';
 
 import { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
 import { type ApplicationDomains, startApplication } from '@/app/startup/ApplicationStartup';
+import { getInstallationKey } from '@/core/device/InstallationKey';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { isVersionedRuntimeInputFingerprint } from '@/core/providers/settings/RuntimeInputFingerprint';
+import type { ClaudianSettings } from '@/core/types';
 import * as sdkSession from '@/providers/claude/history/ClaudeHistoryStore';
 import { getClaudeProviderSettings } from '@/providers/claude/settings';
 import { getCodexProviderSettings } from '@/providers/codex/settings';
@@ -54,7 +57,11 @@ describe('startApplication', () => {
   }
 
   async function loadApplication(
-    overrides: { providers?: typeof ProviderRegistry; onAllMetadataLoaded?: () => void } = {},
+    overrides: {
+      providers?: typeof ProviderRegistry;
+      onAllMetadataLoaded?: () => void;
+      publishCommittedSettings?: (settings: Readonly<ClaudianSettings>) => void;
+    } = {},
   ): Promise<ApplicationDomains> {
     const domains = await startApplication({
       plugin,
@@ -62,7 +69,7 @@ describe('startApplication', () => {
       providers: overrides.providers ?? ProviderRegistry,
       providerSettings: ProviderSettingsCoordinator,
       isUnloading: () => false,
-      publishCommittedSettings: async () => undefined,
+      publishCommittedSettings: async settings => overrides.publishCommittedSettings?.(settings),
       onConversationDeleted: async () => undefined,
       onConversationListChanged: () => undefined,
       onAllMetadataLoaded: overrides.onAllMetadataLoaded ?? (() => undefined),
@@ -225,6 +232,101 @@ describe('startApplication', () => {
         savedProviderPermissionMode: { [providerId]: expected },
       });
     });
+  });
+
+  describe('runtime reconciliation', () => {
+    function loadSettingsFile(settingsFile: Record<string, unknown>): void {
+      mockApp.vault.adapter.exists.mockImplementation(async (path: string) => path === '.claudian/claudian-settings.json');
+      mockApp.vault.adapter.read.mockImplementation(async (path: string) => (
+        path === '.claudian/claudian-settings.json' ? JSON.stringify(settingsFile) : ''
+      ));
+    }
+
+    function onWindows(): void {
+      const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+      Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+      onTestFinished(() => { Object.defineProperty(process, 'platform', platform); });
+    }
+
+    // The distro fixture is a POSIX executable standing in for wsl.exe.
+    it.skipIf(process.platform === 'win32')('settles a default-distro WSL fingerprint after startup without waiting for wsl.exe', async () => {
+      const distros = await createWSLDistroFixture(Buffer.from('* Ubuntu  Running  2', 'utf16le'));
+      await distros.hold();
+      onWindows();
+      const key = getInstallationKey();
+      loadSettingsFile({ providerConfigs: {
+        codex: { enabled: true, environmentHash: 'old-hash', installationMethodsByHost: { [key]: 'wsl' } },
+        // An explicit distro needs no lookup, so this later provider is reconciled during startup.
+        claude: { environmentHash: 'old-hash', installationMethodsByHost: { [key]: 'wsl' }, wslDistroOverridesByHost: { [key]: 'Ubuntu' } },
+      } });
+      let settled!: () => void;
+      const published = new Promise<void>(resolve => { settled = resolve; });
+
+      const domains = await loadApplication({ publishCommittedSettings: (committed) => {
+        if (getCodexProviderSettings(committed).environmentHash !== 'old-hash') settled();
+      } });
+
+      // Startup returned while the list command was still held, so it did not wait for the distro.
+      expect(getCodexProviderSettings(domains.settings.getCommittedSettings()).environmentHash).toBe('old-hash');
+      expect(getClaudeProviderSettings(domains.settings.getCommittedSettings()).environmentHash).not.toBe('old-hash');
+      // The pending lookup does not hold the settings queue: other writes commit meanwhile.
+      await domains.settings.mutate(next => { next.userName = 'During lookup'; });
+      expect(domains.settings.getCommittedSettings().userName).toBe('During lookup');
+      await distros.release();
+      await published;
+      const settledHash = getCodexProviderSettings(domains.settings.getCommittedSettings()).environmentHash;
+      expect(settledHash).not.toBe('old-hash');
+      expect(lastWrittenCodexHash()).toBe(settledHash);
+      expect(await distros.invocations()).toBe(1);
+    });
+
+    it('leaves a disabled provider fingerprint to the reconciliation after it is enabled', async () => {
+      loadSettingsFile({ providerConfigs: {
+        codex: { enabled: false, environmentHash: 'old-hash', environmentVariables: 'OPENAI_BASE_URL=https://api.example.com' },
+        claude: { environmentHash: 'old-hash', environmentVariables: 'ANTHROPIC_BASE_URL=https://api.example.com' },
+      } });
+
+      const domains = await loadApplication();
+
+      const committed = domains.settings.getCommittedSettings();
+      expect(getCodexProviderSettings(committed).environmentHash).toBe('old-hash');
+      // The same startup reconciled the enabled provider whose inputs changed.
+      expect(getClaudeProviderSettings(committed).environmentHash).not.toBe('old-hash');
+    });
+
+    it.skipIf(process.platform === 'win32')('settles every provider on the implicit default distro with one lookup after startup', async () => {
+      const distros = await createWSLDistroFixture(Buffer.from('* Ubuntu  Running  2', 'utf16le'));
+      await distros.hold();
+      onWindows();
+      const providerIds = ProviderRegistry.getRegisteredProviderIds();
+      expect(providerIds).toHaveLength(7);
+      loadSettingsFile({ providerConfigs: Object.fromEntries(providerIds.map(providerId => [providerId, {
+        enabled: true, environmentHash: 'old-hash', installationMethodsByHost: { [getInstallationKey()]: 'wsl' },
+      }])) });
+      const hashOf = (settings: ClaudianSettings, providerId: string) => settings.providerConfigs[providerId]?.environmentHash;
+      let settled!: () => void;
+      const published = new Promise<void>(resolve => { settled = resolve; });
+
+      const domains = await loadApplication({ publishCommittedSettings: (committed) => {
+        if (providerIds.every(providerId => hashOf(committed, providerId) !== 'old-hash')) settled();
+      } });
+
+      expect(providerIds.filter(providerId => hashOf(domains.settings.getCommittedSettings(), providerId) !== 'old-hash')).toEqual([]);
+      await distros.release();
+      await published;
+      expect(await distros.invocations()).toBe(1);
+      // The deferred fingerprints are the ones a commit computes with the discovered distro.
+      const next = await domains.runtimeSettings.commit(providerIds, () => {}, { failureMessage: 'failed' });
+      expect(next.environmentChangedProviderIds).toEqual([]);
+    });
+
+    function lastWrittenCodexHash(): unknown {
+      const written = mockApp.vault.adapter.write.mock.calls
+        .filter(([path]) => path === '.claudian/claudian-settings.json')
+        .map(([, content]) => JSON.parse(content) as { providerConfigs?: { codex?: { environmentHash?: unknown } } })
+        .at(-1);
+      return written?.providerConfigs?.codex?.environmentHash;
+    }
   });
 
   describe('session metadata', () => {

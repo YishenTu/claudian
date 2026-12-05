@@ -18,7 +18,7 @@ const {
   findUnsafeTimerUnrefSites,
   patchRendererUnsafeUnrefSites,
 } = rendererSafeUnrefHelpers;
-const { createDesktopRuntimeAliases } = desktopRuntimeAliasHelpers;
+const { createDesktopRuntimeAliases, createDesktopRuntimeDefines } = desktopRuntimeAliasHelpers;
 const { createCompressedStaticAssetsPlugin } = compressedStaticAssetsHelpers;
 
 // Load .env.local if it exists
@@ -212,6 +212,7 @@ const mainContext = await esbuild.context({
     ...createDesktopRuntimeAliases(),
   },
   bundle: true,
+  define: createDesktopRuntimeDefines(),
   plugins: [
     patchSdkImportMeta,
     omitUnusedClaudeSdkPeers,

@@ -18,7 +18,7 @@ import {
   createClaudeModels,
   discoverClaudeModels,
 } from '../runtime/ClaudeModels';
-import type { ClaudeRuntimeCatalog } from '../runtime/probeClaudeModels';
+import { type ClaudeRuntimeCatalog, probeClaudeCatalog } from '../runtime/probeClaudeModels';
 import { createClaudeSettingsTabRenderer } from '../ui/ClaudeSettingsTab';
 
 export interface ClaudeWorkspaceServices extends ProviderWorkspaceServices {
@@ -40,13 +40,15 @@ export async function createClaudeWorkspaceServices(
 ): Promise<ClaudeWorkspaceServices> {
   const runtimeHost = plugin.getRuntimeHost('claude');
   const cliResolver = new ClaudeCLIResolver();
-  const modelCatalog = createClaudeModels(
-    runtimeHost,
-    signal => discoverClaudeModels(runtimeHost, signal, options.catalogProbe),
-  );
-
   const commandCatalog = new ClaudeCommandCatalog(
     options.commandProbe ?? (signal => probeRuntimeCommands(runtimeHost, signal)),
+  );
+  // One Claude Code initialization answers both catalogs; model discovery hands its commands over.
+  const catalogProbe: ClaudeCatalogProbe = options.catalogProbe
+    ?? ((host, signal) => probeClaudeCatalog(host, signal, commandCatalog.acceptSharedProbe()));
+  const modelCatalog = createClaudeModels(
+    runtimeHost,
+    signal => discoverClaudeModels(runtimeHost, signal, catalogProbe),
   );
   let transitioning = false;
   let disposed = false;

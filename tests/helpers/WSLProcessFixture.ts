@@ -6,6 +6,8 @@ import { PassThrough } from 'node:stream';
 
 import { readWSLInvocation } from '@test/helpers/WSLLaunch';
 
+import { invalidateWSLMachineFacts } from '@/core/process/execution-target/ExecutionTargetResolver';
+
 const WINDOWS_POWERSHELL = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
 
 export interface WSLProcessRequest {
@@ -53,6 +55,11 @@ export class WSLProcessFixture {
   launchDelayMs = 0;
   /** Receives requests for behavior this fake does not model; the default fails the running test. */
   onUnmodeled: (error: Error) => void = failRunningTest;
+
+  constructor() {
+    // Each fixture is a different machine; drop the process-lifetime WSL facts an earlier one produced.
+    invalidateWSLMachineFacts();
+  }
 
   readonly spawn = (command: string, args: readonly string[] = [], options: SpawnOptions = {}): ChildProcess => {
     if (!/(?:^|[\\/])wsl\.exe$/u.test(command)) throw new Error(`Unexpected WSL process: ${command}`);
@@ -108,6 +115,11 @@ export class WSLProcessFixture {
     else setImmediate(deliver);
     return child;
   };
+
+  /** The reply this fixture gives a request by default, so a held request can finish as it would have. */
+  defaultReply(request: WSLProcessRequest): WSLProcessReply {
+    return this.respond(request);
+  }
 
   private respond({ executable, argv, env, options }: WSLProcessRequest): WSLProcessReply {
     if (executable === WINDOWS_POWERSHELL) return this.runPowerShell(argv, options.env ?? {});
@@ -250,17 +262,37 @@ export async function createWSLDistroFixture(output: Buffer) {
 const fs = require('node:fs');
 const path = require('node:path');
 if (JSON.stringify(process.argv.slice(2)) !== JSON.stringify(['--list', '--verbose'])) process.exit(2);
-if (fs.existsSync(path.join(__dirname, 'fail'))) process.exit(1);
-const delayFile = path.join(__dirname, 'delay');
-const delay = fs.existsSync(delayFile) ? Number(fs.readFileSync(delayFile, 'utf8')) : 0;
-setTimeout(() => process.stdout.write(fs.readFileSync(path.join(__dirname, 'output'))), delay);
+fs.appendFileSync(path.join(__dirname, 'invocations'), 'x');
+const reply = () => {
+  if (fs.existsSync(path.join(__dirname, 'fail'))) process.exit(1);
+  const delayFile = path.join(__dirname, 'delay');
+  const delay = fs.existsSync(delayFile) ? Number(fs.readFileSync(delayFile, 'utf8')) : 0;
+  setTimeout(() => process.stdout.write(fs.readFileSync(path.join(__dirname, 'output'))), delay);
+};
+const held = path.join(__dirname, 'held');
+if (!fs.existsSync(held)) reply();
+else {
+  const timer = setInterval(() => { if (!fs.existsSync(held)) { clearInterval(timer); reply(); } }, 5);
+}
 `, { mode: 0o755 });
   vi.stubEnv('SystemRoot', '');
   vi.stubEnv('PATH', `${root}${path.delimiter}${process.env.PATH ?? ''}`);
-  onTestFinished(async () => { vi.unstubAllEnvs(); await fs.rm(root, { recursive: true, force: true }); });
+  // The default distro is machine state cached for the process; a new fixture is a different machine.
+  invalidateWSLMachineFacts();
+  onTestFinished(async () => {
+    vi.unstubAllEnvs();
+    invalidateWSLMachineFacts();
+    await fs.rm(root, { recursive: true, force: true });
+  });
   return {
     setOutput: (next: Buffer) => fs.writeFile(path.join(root, 'output'), next),
     fail: () => fs.writeFile(path.join(root, 'fail'), ''),
+    succeed: () => fs.rm(path.join(root, 'fail'), { force: true }),
     delay: (milliseconds: number) => fs.writeFile(path.join(root, 'delay'), String(milliseconds)),
+    /** Holds every later list command before it answers, until `release`. */
+    hold: () => fs.writeFile(path.join(root, 'held'), ''),
+    release: () => fs.rm(path.join(root, 'held'), { force: true }),
+    /** Completed and running `wsl.exe --list --verbose` launches so far. */
+    invocations: async () => (await fs.readFile(path.join(root, 'invocations'), 'utf8').catch(() => '')).length,
   };
 }

@@ -1,22 +1,34 @@
-import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
+import { getDefaultWSLDistroDependency, resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { probeTargetEnvironment } from '@/core/process/execution-target/TargetEnvironmentProbe';
 
 import { decodeClaudeConfig } from '../config';
 import type { ClaudeConfigDirContext } from '../config/ClaudeConfigDir';
 import { getClaudeWSLForwardedEnvironment } from '../runtime/claudeWSLEnvironment';
 
-// Only the latest resolved store is retained. Synchronous metadata projections must never probe WSL.
+// Only the latest resolved store is retained, keyed by `storeKey`; a failed resolution is never retained.
+// It lasts until other inputs resolve, Claude runtime inputs change (the reconciler invalidates it), WSL machine
+// facts are re-read for a target on the machine's default distro, or reload. Edits to HOME/CLAUDE_CONFIG_DIR/TMPDIR
+// inside the distro's shell startup files are seen only then.
+// Synchronous metadata projections must never probe WSL.
 let resolvedStore: { key: string; context: ClaudeConfigDirContext } | undefined;
+/**
+ * Part of every store key, so an invalidation also retires resolutions still in flight: they publish under the
+ * key they started with, which no later read matches.
+ */
+let storeEpoch = 0;
 
 export function invalidateClaudeHistoryContext(): void {
+  storeEpoch += 1;
   resolvedStore = undefined;
 }
 
 function storeKey(context: ClaudeConfigDirContext, vaultPath: string): string {
   const settings = decodeClaudeConfig(context.config ?? {});
   return JSON.stringify([
-    vaultPath, context.hostPlatform ?? process.platform,
-    context.executionTarget ?? [settings.installationMethod, settings.wslDistroOverride],
+    storeEpoch, vaultPath, context.hostPlatform ?? process.platform,
+    context.executionTarget ?? [
+      settings.installationMethod, settings.wslDistroOverride, getDefaultWSLDistroDependency(settings, vaultPath),
+    ],
     context.environmentText ?? '',
     Object.entries(context.environment ?? process.env).sort(([left], [right]) => left.localeCompare(right)),
   ]);
@@ -44,7 +56,8 @@ export async function resolveClaudeHistoryContext(
 ): Promise<ClaudeConfigDirContext | undefined> {
   if (!context || context.targetEnvironmentResolved) return context;
   const key = storeKey(context, vaultPath);
-  if (resolvedStore?.key !== key) resolvedStore = undefined;
+  if (resolvedStore?.key === key) return resolvedStore.context;
+  resolvedStore = undefined;
   const target = context.executionTarget ?? (context.config ? await resolveExecutionTargetAsync({
     settings: decodeClaudeConfig(context.config ?? {}), hostPlatform: context.hostPlatform, hostVaultPath: vaultPath,
   }) : undefined);

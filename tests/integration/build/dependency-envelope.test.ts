@@ -1,18 +1,20 @@
-// @test-ci {"inputs":["src/i18n/locales/**/*.json"]}
+// @test-ci {"inputs":["src/i18n/locales/**/*.json","src/i18n/i18n.ts"]}
 const actualModule0 = await import('node:zlib');
-import { createRequire } from 'node:module';
+import { builtinModules, createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { build, stop } from 'esbuild';
 
+import type * as I18n from '@/i18n/i18n';
+
 import * as compressedStaticAssetsHelpers from '../../../scripts/compressedStaticAssets.js';
 import * as desktopRuntimeAliasHelpers from '../../../scripts/desktopRuntimeAliases.js';
 
 
 const { createCompressedStaticAssetsPlugin } = compressedStaticAssetsHelpers;
-const { createDesktopRuntimeAliases } = desktopRuntimeAliasHelpers;
+const { createDesktopRuntimeAliases, createDesktopRuntimeDefines } = desktopRuntimeAliasHelpers;
 
 describe('Desktop dependency envelope', () => {
   afterAll(() => stop());
@@ -59,9 +61,86 @@ describe('Desktop dependency envelope', () => {
     expect(module.exports).toEqual(localeFiles.map(file => JSON.parse(readFileSync(path.join(localeDirectory, file), 'utf8'))));
   });
 
+  it('decodes no dictionary at load and never English for a complete non-English locale', async () => {
+    const root = path.resolve(__dirname, '../../..');
+    const result = await build({
+      absWorkingDir: root,
+      bundle: true,
+      charset: 'utf8',
+      external: ['node:zlib'],
+      format: 'cjs',
+      minify: true,
+      plugins: [createCompressedStaticAssetsPlugin()],
+      stdin: { contents: "module.exports = require('./src/i18n/i18n.ts');", resolveDir: root },
+      target: 'es2022',
+      write: false,
+    });
+    const zlib = actualModule0;
+    let decodes = 0;
+    const module = { exports: {} as typeof I18n };
+    Function('module', 'exports', 'require', result.outputFiles[0].text)(module, module.exports, (id: string) => id === 'node:zlib' ? {
+      ...zlib,
+      brotliDecompressSync: (input: Buffer) => {
+        decodes += 1;
+        return zlib.brotliDecompressSync(input);
+      },
+    } : require(id));
+    const i18n = module.exports;
+    expect(decodes).toBe(0);
+
+    expect(i18n.setLocale('de')).toBe(true);
+    expect(i18n.t('common.delete')).toBe('Löschen');
+    expect(decodes).toBe(1);
+
+    expect(i18n.setLocale('en')).toBe(true);
+    expect(i18n.t('common.delete')).toBe('Delete');
+    expect(decodes).toBe(2);
+  });
+
   it('resolves desktop WebSocket and a single Markdown parser entry', () => {
     const aliases = createDesktopRuntimeAliases();
     expect(aliases.ws).toBe(require.resolve('ws'));
     expect(aliases['@lezer/markdown']).toBe(path.join(path.dirname(require.resolve('@lezer/markdown')), 'index.js'));
+  });
+
+  it('bundles desktop WebSocket without probing its optional native peers', async () => {
+    const result = await build({
+      absWorkingDir: path.resolve(__dirname, '../../..'),
+      alias: createDesktopRuntimeAliases(),
+      bundle: true,
+      define: createDesktopRuntimeDefines(),
+      external: [...builtinModules, 'node:*'],
+      format: 'cjs',
+      logLevel: 'silent',
+      stdin: { contents: "module.exports = require('ws');", resolveDir: path.resolve(__dirname, '../../..') },
+      target: 'es2022',
+      write: false,
+    });
+    const requested: string[] = [];
+    const module = {
+      exports: {} as { Sender: { frame(data: Buffer, options: Record<string, unknown>): Buffer[] } },
+    };
+    Function('module', 'exports', 'require', result.outputFiles[0].text)(module, module.exports, (id: string) => {
+      requested.push(id);
+      // A runtime without `buffer.isUtf8` is where ws would fall back to probing `utf-8-validate`.
+      return id === 'buffer' ? { ...require('buffer'), isUtf8: undefined } : require(id);
+    });
+    expect(requested).toContain('http');
+    expect(requested).not.toContain('bufferutil');
+    expect(requested).not.toContain('utf-8-validate');
+
+    // Frames above ws's native-peer threshold still mask through the JavaScript fallback.
+    const payload = Buffer.from(Array.from({ length: 64 }, (_, index) => index));
+    const maskKey = [0x12, 0x34, 0x56, 0x78];
+    const [, masked] = module.exports.Sender.frame(Buffer.from(payload), {
+      fin: true,
+      generateMask: () => {},
+      mask: true,
+      maskBuffer: Buffer.from(maskKey),
+      opcode: 2,
+      readOnly: false,
+      rsv1: false,
+    });
+    expect(masked).toEqual(Buffer.from(payload.map((byte, index) => byte ^ maskKey[index % 4])));
   });
 });

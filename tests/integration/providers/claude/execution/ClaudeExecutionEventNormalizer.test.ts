@@ -31,6 +31,27 @@ describe('ClaudeExecutionEventNormalizer tool calls', () => {
     }) }));
   });
 
+  it('delivers the complete input of a large streamed tool call through its final assistant message', () => {
+    const normalizer = new ClaudeExecutionEventNormalizer();
+    const input = { file_path: '/vault/a.md', old_string: 'old line\n'.repeat(600), new_string: 'new' };
+    const serialized = JSON.stringify(input);
+    const stream = (event: Record<string, unknown>) => msg({ type: 'stream_event', event: { index: 0, ...event } });
+    const toolInputs = (messages: ReturnType<typeof msg>[]) => messages
+      .flatMap(message => normalizer.normalize(message, 'requested'))
+      .flatMap(item => item.type === 'output' && item.event.type === 'tool_started' ? [item.event.input] : []);
+
+    const deltas = [stream({ type: 'content_block_start', content_block: { type: 'tool_use', id: 'edit-large', name: 'Edit', input: {} } })];
+    for (let offset = 0; offset < serialized.length; offset += 16) {
+      deltas.push(stream({ type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: serialized.slice(offset, offset + 16) } }));
+    }
+    const previews = toolInputs(deltas);
+    // The fixture reaches the throttled range: the closing fields arrive inside the reparse window.
+    expect(previews.at(-1)).toEqual({ file_path: input.file_path, old_string: input.old_string });
+
+    expect(toolInputs([msg({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'edit-large', name: 'Edit', input }] } })]))
+      .toEqual([input]);
+  });
+
   it('passes a subagent tool call through under its native name and subagent scope', () => {
     const normalizer = new ClaudeExecutionEventNormalizer();
     const events = normalizer.normalize(msg({
