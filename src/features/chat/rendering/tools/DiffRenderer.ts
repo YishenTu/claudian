@@ -113,7 +113,10 @@ const revealedRowsByScope = new WeakMap<HTMLElement, Map<string, number>>();
 
 interface DiffRow {
   line: DiffLine;
-  /** The row's delete/insert block, which diffs each line pair when one of its rows is first shown. */
+  /**
+   * The row's delete/insert block, which diffs each line pair when one of its rows is first shown. A shown row
+   * drops it, so the block's matching data lives only while some row still needs it.
+   */
   block: LazyBlockInlineDiffs | null;
   indexInBlock: number;
   startsHunk: boolean;
@@ -204,6 +207,7 @@ export function renderDiffContent(
         hunkEl = addBlock('claudian-diff-hunk');
       }
       const lineEl = renderDiffLine(hunkEl, row.line, inlineSegmentsOf(row));
+      row.block = null;
       firstEl ??= lineEl;
     }
     return firstEl;

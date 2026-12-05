@@ -154,21 +154,27 @@ describe('synchronous projection', () => {
     expect(getClaudeHistoryContextForProjection(base, vault)).toBe(resolved);
   });
 
-  it('keeps the probe a newer read joins when an invalidated probe finishes first', async () => {
+  it.each([
+    ['succeeds', false, '/home/retired-user'],
+    ['fails', true, failure],
+  ])('keeps the probe a newer read joins when an invalidated probe %s first', async (_outcome, fails, retiredOutcome) => {
     const context: ClaudeConfigDirContext = { executionTarget: ubuntu, environment: { A: '1' } };
     native.reply = () => ({ hold: true });
+    native.environment = { HOME: '/home/retired-user' };
     const retired = resolveClaudeHistoryContext(context, vault);
     invalidateClaudeHistoryContext();
+    native.environment = { HOME: '/home/current-user' };
     const current = resolveClaudeHistoryContext(context, vault);
     expect(native.requests).toHaveLength(2);
-    native.requests[0].complete(native.defaultReply(native.requests[0]));
-    const retiredResolved = await retired;
+    native.requests[0].complete(fails ? { code: 1 } : native.defaultReply(native.requests[0]));
+    // The retired probe answers its own caller only.
+    expect(await retired.then(resolved => resolved?.environment?.HOME, (error: Error) => error.message)).toBe(retiredOutcome);
 
     const joined = resolveClaudeHistoryContext(context, vault);
     expect(native.requests).toHaveLength(2);
     native.requests[1].complete(native.defaultReply(native.requests[1]));
     const [currentResolved, joinedResolved] = await Promise.all([current, joined]);
-    expect(currentResolved).not.toBe(retiredResolved);
+    expect(currentResolved?.environment?.HOME).toBe('/home/current-user');
     expect(joinedResolved).toBe(currentResolved);
     expect(getClaudeHistoryContextForProjection(context, vault)).toBe(currentResolved);
   });

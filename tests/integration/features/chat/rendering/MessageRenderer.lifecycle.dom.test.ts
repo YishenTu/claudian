@@ -211,6 +211,7 @@ describe('a streamed reply finishes as its whole render', () => {
   it.each([
     ['a label continued after a backslash', 'See [ref][a\\ b].\n\n[a\\\nb]: /target\n'],
     ['a label over 999 characters', `See [${'a'.repeat(1000)}].\n\n[${'a'.repeat(1000)}]: /target\n`],
+    ['a ten-digit list marker', 'See [ref][label].\n\n1234567890. [label]: /target\n'],
   ])('renders whole when a link definition has %s', async (_name, markdown) => {
     const options = { deferMath: true, deferDiagrams: true };
     const streamed = host.createDiv();

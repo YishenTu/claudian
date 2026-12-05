@@ -34,7 +34,7 @@ const FOOTNOTE_PATTERN = /\[\^|\^\[/;
  * `-> list[int]:`, cannot end one. Label grammar (escapes, line breaks, length) is the host's: any such line with a
  * `]:` anywhere counts, since an extra match only costs a whole render.
  */
-const LINE_LEADING_BRACKET_PATTERN = /^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*\[/m;
+const LINE_LEADING_BRACKET_PATTERN = /^(?:[ \t]*(?:>|[-+*]|\d+[.)]))*[ \t]*\[/m;
 
 /** Whether `markdown` may hold references that resolve across blocks. */
 function hasCrossBlockReference(markdown: string): boolean {
