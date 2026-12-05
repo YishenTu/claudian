@@ -107,7 +107,11 @@ export async function createCodexWorkspaceServices(
     onAgentSkillsChanged: () => commandCatalog.refresh(),
     cliResolver,
     modelCatalogCoordinator,
-    settingsTabRenderer: createCodexSettingsTabRenderer({ cliResolver, modelCatalog }),
+    settingsTabRenderer: createCodexSettingsTabRenderer({
+      cliResolver,
+      modelCatalog,
+      remoteControl: runtime,
+    }),
     modelCatalog,
     sessionArchive,
     dispose() {

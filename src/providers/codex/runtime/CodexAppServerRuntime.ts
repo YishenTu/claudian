@@ -6,10 +6,77 @@ import { decodeCodexConfig } from '../config';
 import { CodexMetadataTransitionGate } from '../metadata/CodexMetadataTransitionGate';
 import { CodexAppServerProcess } from './CodexAppServerProcess';
 import { initializeCodexAppServerTransport, resolveCodexAppServerLaunchSpec } from './codexAppServerSupport';
-import { CodexRPCTransport } from './CodexRPCTransport';
+import type {
+  CodexRemoteControlConnectionStatus,
+  CodexRemoteControlPairingResult,
+  CodexRemoteControlStatus,
+} from './codexAppServerTypes';
+import { CodexRPCResponseError, CodexRPCTransport } from './CodexRPCTransport';
 import { type CodexRuntimeContext, createCodexRuntimeContext } from './CodexRuntimeContext';
 import { CodexThreadRouter } from './CodexThreadRouter';
 import { type CodexThreadObserver, CodexThreadScope } from './CodexThreadScope';
+
+const REMOTE_CONTROL_CONNECTION_STATUSES = new Set<CodexRemoteControlConnectionStatus>([
+  'disabled',
+  'connecting',
+  'connected',
+  'errored',
+]);
+
+function parseRemoteControlStatus(value: unknown): CodexRemoteControlStatus | null {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.status !== 'string'
+    || !REMOTE_CONTROL_CONNECTION_STATUSES.has(record.status as CodexRemoteControlConnectionStatus)
+    || typeof record.serverName !== 'string'
+    || typeof record.installationId !== 'string'
+  ) {
+    return null;
+  }
+  const environmentId = typeof record.environmentId === 'string'
+    ? record.environmentId
+    : record.environmentId === null || record.environmentId === undefined
+      ? null
+      : null;
+  return {
+    status: record.status as CodexRemoteControlConnectionStatus,
+    serverName: record.serverName,
+    installationId: record.installationId,
+    environmentId,
+  };
+}
+
+function requireRemoteControlStatus(value: unknown): CodexRemoteControlStatus {
+  const status = parseRemoteControlStatus(value);
+  if (!status) throw new Error('Invalid Codex remote control status response.');
+  return status;
+}
+
+function parseRemoteControlPairingResult(value: unknown): CodexRemoteControlPairingResult {
+  if (!value || typeof value !== 'object') {
+    throw new Error('Invalid Codex remote control pairing response.');
+  }
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.environmentId !== 'string'
+    || typeof record.expiresAt !== 'number'
+    || typeof record.pairingCode !== 'string'
+  ) {
+    throw new Error('Invalid Codex remote control pairing response.');
+  }
+  return {
+    environmentId: record.environmentId,
+    expiresAt: record.expiresAt,
+    pairingCode: record.pairingCode,
+    manualPairingCode: typeof record.manualPairingCode === 'string' ? record.manualPairingCode : null,
+  };
+}
+
+function isUnsupportedRPCMethodError(error: unknown): boolean {
+  if (!(error instanceof CodexRPCResponseError)) return false;
+  return error.code === -32601 || /method not found|unknown method|unsupported/i.test(error.message);
+}
 
 export interface CodexAppServerLease {
   readonly connection: CodexAppServerConnection;
@@ -26,6 +93,9 @@ export class CodexAppServerConnection {
   private pluginRefresh: Promise<void> | null = null;
   private pluginRefreshAt = 0;
   private pluginWarningShown = false;
+  private remoteControlWarningShown = false;
+  private remoteControlSyncRequested = false;
+  private remoteControlOperation: Promise<void> = Promise.resolve();
   private users = 0;
   private retired = false;
   private closed = false;
@@ -40,6 +110,8 @@ export class CodexAppServerConnection {
     private readonly stopped: () => void,
     private readonly skillsChanged: () => void,
     private readonly warn: (message: string) => void,
+    private readonly shouldEnableRemoteControl: () => boolean = () => false,
+    private readonly onRemoteControlStatus: (status: CodexRemoteControlStatus) => void = () => {},
   ) {
     const process = this.process = new CodexAppServerProcess(launchSpec);
     const transport = this.transport = new CodexRPCTransport(process);
@@ -49,16 +121,79 @@ export class CodexAppServerConnection {
       if (!this.shutdownPromise) this.stopped();
     });
     this.transport.onNotification('skills/changed', skillsChanged);
+    this.transport.onNotification('remoteControl/status/changed', (params) => {
+      const status = parseRemoteControlStatus(params);
+      if (status) this.onRemoteControlStatus(status);
+    });
     this.initialized = (async () => {
       process.start();
       transport.start();
       const result = await initializeCodexAppServerTransport(transport);
       return createCodexRuntimeContext(launchSpec, result);
     })();
-    this.ready = this.initialized.then(() => this.#reconcilePlugins('startup'));
+    this.ready = this.initialized.then(async () => {
+      await this.#reconcileRemoteControlOnStartup();
+      return this.#reconcilePlugins('startup');
+    });
     // Startup may be triggered by model discovery, which waits only for initialize.
     void this.ready.catch(() => undefined);
     void this.initialized.catch(() => this.shutdown()).catch(() => undefined);
+  }
+
+  async readRemoteControlStatus(): Promise<CodexRemoteControlStatus> {
+    await this.initialized;
+    const status = requireRemoteControlStatus(await this.transport.request('remoteControl/status/read', null));
+    this.onRemoteControlStatus(status);
+    return status;
+  }
+
+  enableRemoteControl(): Promise<CodexRemoteControlStatus> {
+    this.remoteControlSyncRequested = true;
+    return this.#enqueueRemoteControl(async () => {
+      await this.initialized;
+      const status = requireRemoteControlStatus(await this.transport.request('remoteControl/enable', null));
+      this.onRemoteControlStatus(status);
+      return status;
+    });
+  }
+
+  disableRemoteControl(): Promise<CodexRemoteControlStatus> {
+    this.remoteControlSyncRequested = true;
+    return this.#enqueueRemoteControl(async () => {
+      await this.initialized;
+      const status = requireRemoteControlStatus(await this.transport.request('remoteControl/disable', null));
+      this.onRemoteControlStatus(status);
+      return status;
+    });
+  }
+
+  async startRemoteControlPairing(options?: { manualCode?: boolean }): Promise<CodexRemoteControlPairingResult> {
+    await this.initialized;
+    const result = await this.transport.request('remoteControl/pairing/start', {
+      manualCode: options?.manualCode ?? true,
+    });
+    return parseRemoteControlPairingResult(result);
+  }
+
+  #enqueueRemoteControl<T>(operation: () => Promise<T>): Promise<T> {
+    const next = this.remoteControlOperation.then(operation, operation);
+    this.remoteControlOperation = next.then(() => undefined, () => undefined);
+    return next;
+  }
+
+  async #reconcileRemoteControlOnStartup(): Promise<void> {
+    if (!this.shouldEnableRemoteControl() || this.remoteControlSyncRequested) return;
+    try {
+      await this.enableRemoteControl();
+    } catch (error) {
+      if (this.closed || isUnsupportedRPCMethodError(error)) return;
+      const detail = error instanceof Error ? error.message : String(error);
+      if (!this.remoteControlWarningShown) {
+        this.remoteControlWarningShown = true;
+        this.warn(`Codex remote control could not start. ${detail}`);
+      }
+    }
+    this.assertAlive();
   }
 
   /** On-demand refresh; callers can keep using the current snapshot while it runs. */
@@ -169,6 +304,8 @@ export class CodexAppServerRuntime {
   private current: CodexAppServerConnection | null = null;
   private readonly connections = new Set<CodexAppServerConnection>();
   private readonly invalidationListeners = new Set<() => void>();
+  private readonly remoteControlListeners = new Set<(status: CodexRemoteControlStatus | null) => void>();
+  private remoteControlStatus: CodexRemoteControlStatus | null = null;
   private readonly gate = new CodexMetadataTransitionGate();
   private generation = 0;
   private disposed = false;
@@ -182,6 +319,52 @@ export class CodexAppServerRuntime {
   onSkillsChanged(listener: () => void): () => void {
     this.invalidationListeners.add(listener);
     return () => this.invalidationListeners.delete(listener);
+  }
+
+  getRemoteControlStatus(): CodexRemoteControlStatus | null {
+    return this.remoteControlStatus;
+  }
+
+  onRemoteControlStatusChanged(listener: (status: CodexRemoteControlStatus | null) => void): () => void {
+    this.remoteControlListeners.add(listener);
+    return () => this.remoteControlListeners.delete(listener);
+  }
+
+  async setRemoteControlEnabled(enabled: boolean): Promise<CodexRemoteControlStatus | null> {
+    if (!enabled) {
+      const connection = this.current;
+      if (!connection?.isAlive() || connection.isRetired()) {
+        this.#setRemoteControlStatus(null);
+        return null;
+      }
+      const lease = connection.retain();
+      try {
+        return await lease.connection.disableRemoteControl();
+      } finally {
+        await lease.release();
+      }
+    }
+    if (!decodeCodexConfig(this.host.config).enabled) {
+      return null;
+    }
+    const lease = await this.acquire({ readiness: 'initialized' });
+    try {
+      return await lease.connection.enableRemoteControl();
+    } finally {
+      await lease.release();
+    }
+  }
+
+  async startRemoteControlPairing(options?: { manualCode?: boolean }): Promise<CodexRemoteControlPairingResult> {
+    const lease = await this.acquire({ readiness: 'initialized' });
+    try {
+      if (!this.remoteControlStatus || this.remoteControlStatus.status === 'disabled') {
+        await lease.connection.enableRemoteControl();
+      }
+      return await lease.connection.startRemoteControlPairing(options);
+    } finally {
+      await lease.release();
+    }
   }
 
   async acquire(options: {
@@ -210,12 +393,19 @@ export class CodexAppServerRuntime {
         () => {
           if (this.current === connection) {
             this.current = null;
+            this.#setRemoteControlStatus(null);
             this.#invalidate();
           }
         },
         () => { this.connections.delete(connection!); },
         () => { if (this.current === connection) this.#invalidate(); },
         this.warn,
+        () => decodeCodexConfig(this.host.config).enableRemoteControl,
+        (status) => {
+          if (this.current === connection) {
+            this.#setRemoteControlStatus(status);
+          }
+        },
       );
       this.connections.add(connection);
       this.current = connection;
@@ -265,6 +455,7 @@ export class CodexAppServerRuntime {
   async stop(): Promise<void> {
     this.generation++;
     this.current = null;
+    this.#setRemoteControlStatus(null);
     this.#invalidate();
     const connections = [...this.connections];
     await Promise.all(connections.map(connection => connection.threads.stop()));
@@ -277,6 +468,7 @@ export class CodexAppServerRuntime {
     this.gate.dispose();
     this.disposePromise = this.stop();
     this.invalidationListeners.clear();
+    this.remoteControlListeners.clear();
     return this.disposePromise;
   }
 
@@ -289,8 +481,14 @@ export class CodexAppServerRuntime {
     const previous = this.current;
     this.current = null;
     if (!previous) return;
+    this.#setRemoteControlStatus(null);
     this.#invalidate();
     previous.retire();
+  }
+
+  #setRemoteControlStatus(status: CodexRemoteControlStatus | null): void {
+    this.remoteControlStatus = status;
+    for (const listener of [...this.remoteControlListeners]) listener(status);
   }
 
   #invalidate(): void {

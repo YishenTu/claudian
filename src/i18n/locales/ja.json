@@ -1075,6 +1075,26 @@
       "environment": {
         "name": "Codex 環境",
         "desc": "Codex 専用のランタイム変数です。OPENAI_* や CODEX_* の設定に使用します。Codex の自動検出がうまくいかない場合は、ここではなく共有環境の PATH にインストールディレクトリを追加してください。"
+      },
+      "remoteControl": {
+        "heading": "リモートコントロール",
+        "enableName": "リモートコントロールを有効化",
+        "enableDesc": "Codex app-server が ChatGPT アカウントからのリモート操作接続を受け入れるようにします。",
+        "statusName": "リモート状態とペアリング",
+        "statusUnavailable": "リモートコントロールを使用するには上で Codex を有効にしてください。",
+        "statusIdle": "有効です。Codex の起動時に自動的に開始されます。",
+        "statusDisabled": "無効。",
+        "statusConnecting": "{serverName} として接続中…",
+        "statusConnected": "{serverName} として接続済み。",
+        "statusErrored": "{serverName} で接続エラーが発生しました。",
+        "pairButton": "デバイスをペアリング",
+        "pairingInProgress": "ペアリングを開始しています…",
+        "pairCodeDisplay": "ペアリングコード: {code}",
+        "copyCode": "コードをコピー",
+        "pairSuccess": "ペアリングコードを生成してコピーしました: {code}",
+        "pairCopied": "ペアリングコードをコピーしました: {code}",
+        "pairFailed": "リモートペアリングを開始できませんでした: {error}",
+        "toggleFailed": "設定は保存されましたが、実行中のリモートコントロールを更新できませんでした: {error}"
       }
     },
     "agentSkills": {

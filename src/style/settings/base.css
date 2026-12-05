@@ -281,3 +281,22 @@
 .modal .claudian-setting-toggle:focus-within {
   outline-width: var(--toggle-border-width);
 }
+
+.claudian-codex-remote-pairing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 6px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+}
+
+.claudian-codex-remote-pairing-code {
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+  user-select: all;
+}

@@ -52,17 +52,25 @@ describe('codex settings', () => {
     expect(normalizeCodexStoredConfig(settings).config.responseVerbosity).toBe('default');
   });
 
-  it('defaults installationMethod to native-windows, ultra effort off, and leaves wslDistroOverride empty', () => {
+  it('defaults installationMethod to native-windows, ultra effort and remote control off, and leaves wslDistroOverride empty', () => {
     const settings = getCodexProviderSettings({});
 
     expect(settings).not.toHaveProperty('customModels');
     expect(settings.modelAliases).toEqual({});
     expect(settings.visibleModels).toBeNull();
     expect(settings.enableUltraEffort).toBe(false);
+    expect((settings as unknown as { enableRemoteControl?: boolean }).enableRemoteControl).toBe(false);
     expect(settings.installationMethod).toBe('native-windows');
     expect(settings.wslDistroOverride).toBe('');
     expect(settings.installationMethod).toBe(DEFAULT_CODEX_PROVIDER_SETTINGS.installationMethod);
     expect(settings.wslDistroOverride).toBe(DEFAULT_CODEX_PROVIDER_SETTINGS.wslDistroOverride);
+  });
+
+  it('persists enableRemoteControl in stored Codex configuration', () => {
+    const settings: Record<string, unknown> = {};
+    updateCodexProviderSettings(settings, { enableRemoteControl: true } as Partial<typeof DEFAULT_CODEX_PROVIDER_SETTINGS>);
+    expect((getCodexProviderSettings(settings) as unknown as { enableRemoteControl?: boolean }).enableRemoteControl).toBe(true);
+    expect((normalizeCodexStoredConfig(settings).config as Record<string, unknown>).enableRemoteControl).toBe(true);
   });
 
   it('rejects arrays and filters mixed hostname string maps', () => {

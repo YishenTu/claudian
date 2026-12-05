@@ -35,6 +35,7 @@ export interface CodexProviderConfig {
   modelAliases: Record<string, string>;
   visibleModels: string[] | null;
   enableUltraEffort: boolean;
+  enableRemoteControl: boolean;
   responseStyle: CodexResponseStyle;
   responseVerbosity: CodexResponseVerbosity;
   reasoningSummary: CodexReasoningSummary;
@@ -55,6 +56,7 @@ export interface CodexProviderSettings {
   modelAliases: CodexProviderConfig['modelAliases'];
   visibleModels: CodexProviderConfig['visibleModels'];
   enableUltraEffort: CodexProviderConfig['enableUltraEffort'];
+  enableRemoteControl: CodexProviderConfig['enableRemoteControl'];
   responseStyle: CodexProviderConfig['responseStyle'];
   responseVerbosity: CodexProviderConfig['responseVerbosity'];
   reasoningSummary: CodexProviderConfig['reasoningSummary'];
@@ -77,6 +79,7 @@ export const DEFAULT_CODEX_PROVIDER_CONFIG: Readonly<CodexProviderConfig> = Obje
   modelAliases: {},
   visibleModels: [],
   enableUltraEffort: false,
+  enableRemoteControl: false,
   responseStyle: 'pragmatic',
   responseVerbosity: 'default',
   reasoningSummary: 'detailed',
@@ -253,6 +256,10 @@ export function decodeCodexStoredConfig(
     ),
     visibleModels,
     enableUltraEffort: config.enableUltraEffort === true,
+    enableRemoteControl: readStoredBoolean(
+      config.enableRemoteControl,
+      DEFAULT_CODEX_PROVIDER_CONFIG.enableRemoteControl,
+    ),
     responseStyle: config.responseStyle === 'friendly' || config.responseStyle === 'none'
       ? config.responseStyle : 'pragmatic',
     responseVerbosity: config.responseVerbosity === 'low' || config.responseVerbosity === 'medium' || config.responseVerbosity === 'high'
@@ -328,6 +335,7 @@ export function updateCodexConfig(
     modelAliases: next.modelAliases,
     visibleModels: next.visibleModels,
     enableUltraEffort: next.enableUltraEffort,
+    enableRemoteControl: next.enableRemoteControl,
     responseStyle: next.responseStyle,
     responseVerbosity: next.responseVerbosity,
     reasoningSummary: next.reasoningSummary,

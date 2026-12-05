@@ -1075,6 +1075,26 @@
       "environment": {
         "name": "Codex-Umgebung",
         "desc": "Laufzeitvariablen, die ausschließlich für Codex gelten. Verwende dies für OPENAI_*- und CODEX_*-Einstellungen. Wenn die automatische Erkennung von Codex Hilfe benötigt, füge das Installationsverzeichnis dem gemeinsamen PATH statt diesem Anbieterabschnitt hinzu."
+      },
+      "remoteControl": {
+        "heading": "Fernsteuerung",
+        "enableName": "Fernsteuerung aktivieren",
+        "enableDesc": "Erlaubt dem Codex App-Server, Fernsteuerungsverbindungen über dein ChatGPT-Konto anzunehmen.",
+        "statusName": "Remotestatus und Kopplung",
+        "statusUnavailable": "Aktiviere oben Codex, um die Fernsteuerung zu nutzen.",
+        "statusIdle": "Aktiviert. Startet automatisch, sobald Codex aktiv ist.",
+        "statusDisabled": "Deaktiviert.",
+        "statusConnecting": "Verbinde als {serverName}…",
+        "statusConnected": "Verbunden als {serverName}.",
+        "statusErrored": "Verbindungsfehler bei {serverName}.",
+        "pairButton": "Gerät koppeln",
+        "pairingInProgress": "Kopplung wird gestartet…",
+        "pairCodeDisplay": "Kopplungscode: {code}",
+        "copyCode": "Code kopieren",
+        "pairSuccess": "Kopplungscode bereit und kopiert: {code}",
+        "pairCopied": "Kopplungscode kopiert: {code}",
+        "pairFailed": "Fernsteuerungs-Kopplung fehlgeschlagen: {error}",
+        "toggleFailed": "Einstellung gespeichert, aber Aktualisierung der aktiven Fernsteuerung fehlgeschlagen: {error}"
       }
     },
     "agentSkills": {

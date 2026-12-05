@@ -101,6 +101,17 @@ export class CodexNativeTestProcess extends ChildProcess implements ChildProcess
   readonly instructions = new Map<string, string>();
   readonly turnInstructions: string[] = [];
   readonly turnCounts = new Map<string, number>();
+  remoteControlStatus: {
+    status: 'disabled' | 'connecting' | 'connected' | 'errored';
+    serverName: string;
+    installationId: string;
+    environmentId: string | null;
+  } = {
+    status: 'disabled',
+    serverName: 'test-server',
+    installationId: 'test-installation-id',
+    environmentId: null,
+  };
   override pid: number | undefined = 12345;
   override killed = false;
   override exitCode: number | null = null;
@@ -186,6 +197,36 @@ export class CodexNativeTestProcess extends ChildProcess implements ChildProcess
             name: 'remote-skill', path: '/plugins/remote/SKILL.md', scope: 'user', enabled: true,
           }] : [] }],
         });
+        if (request.method === 'remoteControl/status/read') {
+          this.respond(request.id, this.remoteControlStatus);
+        }
+        if (request.method === 'remoteControl/enable') {
+          this.remoteControlStatus = {
+            ...this.remoteControlStatus,
+            status: 'connected',
+            environmentId: this.remoteControlStatus.environmentId ?? 'env-test-1',
+          };
+          this.notify('remoteControl/status/changed', this.remoteControlStatus);
+          this.respond(request.id, this.remoteControlStatus);
+        }
+        if (request.method === 'remoteControl/disable') {
+          this.remoteControlStatus = {
+            ...this.remoteControlStatus,
+            status: 'disabled',
+            environmentId: null,
+          };
+          this.notify('remoteControl/status/changed', this.remoteControlStatus);
+          this.respond(request.id, this.remoteControlStatus);
+        }
+        if (request.method === 'remoteControl/pairing/start') {
+          const manualCode = (request.params as { manualCode?: boolean } | null)?.manualCode === true;
+          this.respond(request.id, {
+            environmentId: this.remoteControlStatus.environmentId ?? 'env-test-1',
+            expiresAt: 1_900_000_000,
+            pairingCode: 'PAIR-TEST-CODE',
+            manualPairingCode: manualCode ? 'ABCD-1234' : null,
+          });
+        }
       }
       if (!('id' in message)) this.notifications.push(message);
       callback();

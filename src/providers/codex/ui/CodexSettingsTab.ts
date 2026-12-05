@@ -1,8 +1,11 @@
 
+import { type ButtonComponent, Notice } from 'obsidian';
+
 import type { ProviderCLIResolver } from '@/core/providers/types';
 import { OPENAI_PROVIDER_ICON } from '@/shared/icons';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
+import { bindCommittedControl } from '@/shared/settings/CommittedControl';
 import { renderExecutionTargetSettings, validateExecutionTargetCLIPath } from '@/shared/settings/ExecutionTargetSettings';
 
 import type { ProviderModelCatalog } from '../../../core/providers/models/ProviderModelCatalog';
@@ -17,11 +20,52 @@ import {
 } from '../../../shared/settings/ProviderModelEnablementWarning';
 import { renderProviderModelsSection } from '../../../shared/settings/ProviderModelsSection';
 import { getCodexModelOptions } from '../modelOptions';
+import type {
+  CodexRemoteControlPairingResult,
+  CodexRemoteControlStatus,
+} from '../runtime/codexAppServerTypes';
 import { inspectCodexInstallation } from '../runtime/CodexCLIInstallation';
 import { getCodexProviderSettings, updateCodexProviderSettings } from '../settings';
 
+export interface CodexRemoteControlPort {
+  getRemoteControlStatus(): CodexRemoteControlStatus | null;
+  onRemoteControlStatusChanged(listener: (status: CodexRemoteControlStatus | null) => void): () => void;
+  setRemoteControlEnabled(enabled: boolean): Promise<CodexRemoteControlStatus | null>;
+  startRemoteControlPairing(options?: { manualCode?: boolean }): Promise<CodexRemoteControlPairingResult>;
+}
+
+function formatRemoteControlStatusText(
+  codexEnabled: boolean,
+  remoteControlEnabled: boolean,
+  status: CodexRemoteControlStatus | null,
+): string {
+  if (!codexEnabled) {
+    return t('settings.codex.remoteControl.statusUnavailable');
+  }
+  if (!status) {
+    return remoteControlEnabled
+      ? t('settings.codex.remoteControl.statusIdle')
+      : t('settings.codex.remoteControl.statusDisabled');
+  }
+  switch (status.status) {
+    case 'connected':
+      return t('settings.codex.remoteControl.statusConnected', { serverName: status.serverName });
+    case 'connecting':
+      return t('settings.codex.remoteControl.statusConnecting', { serverName: status.serverName });
+    case 'errored':
+      return t('settings.codex.remoteControl.statusErrored', { serverName: status.serverName });
+    case 'disabled':
+    default:
+      return t('settings.codex.remoteControl.statusDisabled');
+  }
+}
+
 export function createCodexSettingsTabRenderer(
-  codexWorkspace: { cliResolver: Pick<ProviderCLIResolver, 'reset'>; modelCatalog: ProviderModelCatalog; },
+  codexWorkspace: {
+    cliResolver: Pick<ProviderCLIResolver, 'reset'>;
+    modelCatalog: ProviderModelCatalog;
+    remoteControl?: CodexRemoteControlPort;
+  },
 ): ProviderSettingsTabRenderer {
   return {
     render(container, context) {
@@ -60,6 +104,7 @@ export function createCodexSettingsTabRenderer(
           } else {
             lastProviderWarning.showFor();
           }
+          refreshRemoteControlState();
           modelWarning.context.notifyProviderModelOptionsChanged('codex');
         },
       };
@@ -249,6 +294,117 @@ export function createCodexSettingsTabRenderer(
             });
         });
 
+      // --- Remote control ---
+
+      new AccessibleSetting(container)
+        .setName(t('settings.codex.remoteControl.heading'))
+        .setHeading();
+
+      const remoteControl = codexWorkspace.remoteControl;
+      let pairingInFlight = false;
+      let pairButton: ButtonComponent | null = null;
+      let currentPairingCode = '';
+
+      new AccessibleSetting(container)
+        .setName(t('settings.codex.remoteControl.enableName'))
+        .setDesc(t('settings.codex.remoteControl.enableDesc'))
+        .addToggle((toggle) => {
+          bindCommittedControl(
+            toggle,
+            () => getCodexProviderSettings(settingsBag).enableRemoteControl,
+            async (value) => {
+              await context.plugin.mutateSettings((settings) => {
+                updateCodexProviderSettings(settings, { enableRemoteControl: value });
+              });
+              try {
+                await remoteControl?.setRemoteControlEnabled(value);
+              } catch (error) {
+                const detail = error instanceof Error ? error.message : String(error);
+                new Notice(t('settings.codex.remoteControl.toggleFailed', { error: detail }));
+              }
+            },
+            () => {
+              refreshRemoteControlState();
+            },
+          );
+        });
+
+      const statusSetting = new AccessibleSetting(container)
+        .setName(t('settings.codex.remoteControl.statusName'))
+        .setDesc(formatRemoteControlStatusText(
+          codexSettings.enabled,
+          codexSettings.enableRemoteControl,
+          remoteControl?.getRemoteControlStatus() ?? null,
+        ))
+        .addButton((button) => {
+          button.buttonEl.type = 'button';
+          button.setButtonText(t('settings.codex.remoteControl.pairButton'));
+          button.onClick(async () => {
+            if (!remoteControl || pairingInFlight) return;
+            pairingInFlight = true;
+            refreshRemoteControlState();
+            try {
+              const pairing = await remoteControl.startRemoteControlPairing({ manualCode: true });
+              const code = pairing.manualPairingCode || pairing.pairingCode;
+              currentPairingCode = code;
+              pairingCodeTextEl.setText(t('settings.codex.remoteControl.pairCodeDisplay', { code }));
+              pairingBoxEl.removeClass('claudian-hidden');
+              void navigator.clipboard?.writeText(code).catch(() => undefined);
+              new Notice(t('settings.codex.remoteControl.pairSuccess', { code }));
+            } catch (error) {
+              const detail = error instanceof Error ? error.message : String(error);
+              new Notice(t('settings.codex.remoteControl.pairFailed', { error: detail }));
+            } finally {
+              pairingInFlight = false;
+              refreshRemoteControlState();
+            }
+          });
+          pairButton = button;
+        });
+
+      const pairingBoxEl = container.createDiv({
+        cls: 'claudian-codex-remote-pairing claudian-hidden',
+        attr: { role: 'status', 'aria-live': 'polite' },
+      });
+      const pairingCodeTextEl = pairingBoxEl.createSpan({
+        cls: 'claudian-codex-remote-pairing-code',
+      });
+      const copyCodeButtonEl = pairingBoxEl.createEl('button', {
+        cls: 'claudian-codex-remote-pairing-copy',
+        text: t('settings.codex.remoteControl.copyCode'),
+        attr: { type: 'button' },
+      });
+      copyCodeButtonEl.addEventListener('click', () => {
+        if (!currentPairingCode) return;
+        void navigator.clipboard?.writeText(currentPairingCode).then(
+          () => {
+            new Notice(t('settings.codex.remoteControl.pairCopied', { code: currentPairingCode }));
+          },
+          () => undefined,
+        );
+      });
+
+      function refreshRemoteControlState(): void {
+        const currentSettings = getCodexProviderSettings(settingsBag);
+        const liveStatus = remoteControl?.getRemoteControlStatus() ?? null;
+        statusSetting.setDesc(formatRemoteControlStatusText(
+          currentSettings.enabled,
+          currentSettings.enableRemoteControl,
+          liveStatus,
+        ));
+        if (pairButton) {
+          pairButton.setDisabled(!remoteControl || !currentSettings.enabled || pairingInFlight);
+          pairButton.setButtonText(pairingInFlight
+            ? t('settings.codex.remoteControl.pairingInProgress')
+            : t('settings.codex.remoteControl.pairButton'));
+        }
+      }
+
+      refreshRemoteControlState();
+      const unsubscribeRemoteControl = remoteControl?.onRemoteControlStatusChanged(() => {
+        refreshRemoteControlState();
+      }) ?? (() => {});
+
       // --- Environment ---
 
       renderEnvironmentSettingsSection({
@@ -260,7 +416,16 @@ export function createCodexSettingsTabRenderer(
         desc: t('settings.codex.environment.desc'),
         placeholder: `OPENAI_API_KEY=your-key\nOPENAI_BASE_URL=https://api.openai.com/v1\nCODEX_SANDBOX=workspace-write`,
       });
-      return modelPicker;
+      return {
+        refresh: () => {
+          modelPicker.refresh();
+          refreshRemoteControlState();
+        },
+        dispose: () => {
+          unsubscribeRemoteControl();
+          modelPicker.dispose();
+        },
+      };
     },
   };
 }

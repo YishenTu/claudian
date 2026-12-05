@@ -1075,6 +1075,26 @@
       "environment": {
         "name": "Entorno de Codex",
         "desc": "Variables de ejecución exclusivas de Codex. Úsalo para ajustes OPENAI_* y CODEX_*. Si la detección automática de Codex necesita ayuda, añade su directorio de instalación al PATH compartido en lugar de a esta sección del proveedor."
+      },
+      "remoteControl": {
+        "heading": "Control remoto",
+        "enableName": "Activar control remoto",
+        "enableDesc": "Permite que Codex app-server acepte conexiones de control remoto desde tu cuenta de ChatGPT.",
+        "statusName": "Estado remoto y emparejamiento",
+        "statusUnavailable": "Activa Codex arriba para usar el control remoto.",
+        "statusIdle": "Activado. Se inicia automáticamente cuando Codex está activo.",
+        "statusDisabled": "Desactivado.",
+        "statusConnecting": "Conectando como {serverName}…",
+        "statusConnected": "Conectado como {serverName}.",
+        "statusErrored": "Error de conexión en {serverName}.",
+        "pairButton": "Emparejar dispositivo",
+        "pairingInProgress": "Iniciando emparejamiento…",
+        "pairCodeDisplay": "Código de emparejamiento: {code}",
+        "copyCode": "Copiar código",
+        "pairSuccess": "Código de emparejamiento listo y copiado: {code}",
+        "pairCopied": "Código de emparejamiento copiado: {code}",
+        "pairFailed": "No se pudo iniciar el emparejamiento remoto: {error}",
+        "toggleFailed": "Preferencia guardada, pero falló al actualizar el control remoto activo: {error}"
       }
     },
     "agentSkills": {

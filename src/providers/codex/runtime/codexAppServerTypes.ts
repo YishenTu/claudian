@@ -760,3 +760,23 @@ export interface UserInputRequest {
 export interface UserInputResponse {
   answers: Record<string, { answers: string[] }>;
 }
+
+// ---------------------------------------------------------------------------
+// Remote control (experimental)
+// ---------------------------------------------------------------------------
+
+export type CodexRemoteControlConnectionStatus = 'disabled' | 'connecting' | 'connected' | 'errored';
+
+export interface CodexRemoteControlStatus {
+  status: CodexRemoteControlConnectionStatus;
+  serverName: string;
+  installationId: string;
+  environmentId: string | null;
+}
+
+export interface CodexRemoteControlPairingResult {
+  environmentId: string;
+  expiresAt: number;
+  pairingCode: string;
+  manualPairingCode: string | null;
+}

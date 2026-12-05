@@ -1075,6 +1075,26 @@
       "environment": {
         "name": "Codex 환경",
         "desc": "Codex 전용 런타임 변수만 입력하세요. OPENAI_* 및 CODEX_* 설정에 사용합니다. Codex가 자동으로 감지되지 않으면 이 제공자 섹션 대신 공유 PATH에 설치 디렉터리를 추가하세요."
+      },
+      "remoteControl": {
+        "heading": "원격 제어",
+        "enableName": "원격 제어 사용",
+        "enableDesc": "Codex app-server가 ChatGPT 계정에서 오는 원격 제어 연결을 수락하도록 허용합니다.",
+        "statusName": "원격 상태 및 페어링",
+        "statusUnavailable": "원격 제어를 사용하려면 위에서 Codex를 활성화하세요.",
+        "statusIdle": "사용 중. Codex가 활성화되면 자동으로 시작됩니다.",
+        "statusDisabled": "비활성화됨.",
+        "statusConnecting": "{serverName}(으)로 연결 중…",
+        "statusConnected": "{serverName}(으)로 연결됨.",
+        "statusErrored": "{serverName} 연결 오류.",
+        "pairButton": "기기 페어링",
+        "pairingInProgress": "페어링 시작 중…",
+        "pairCodeDisplay": "페어링 코드: {code}",
+        "copyCode": "코드 복사",
+        "pairSuccess": "페어링 코드가 준비되어 복사되었습니다: {code}",
+        "pairCopied": "페어링 코드를 복사했습니다: {code}",
+        "pairFailed": "원격 페어링을 시작하지 못했습니다: {error}",
+        "toggleFailed": "설정은 저장되었지만 활성 원격 제어를 업데이트하지 못했습니다: {error}"
       }
     },
     "agentSkills": {

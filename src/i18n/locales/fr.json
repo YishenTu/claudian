@@ -1075,6 +1075,26 @@
       "environment": {
         "name": "Environnement Codex",
         "desc": "Variables d’exécution appartenant uniquement à Codex. Utilisez ce champ pour les paramètres OPENAI_* et CODEX_*. Si la détection automatique de Codex échoue, ajoutez son répertoire d’installation au PATH partagé plutôt qu’à cette section du fournisseur."
+      },
+      "remoteControl": {
+        "heading": "Contrôle à distance",
+        "enableName": "Activer le contrôle à distance",
+        "enableDesc": "Autorise Codex app-server à accepter des connexions à distance depuis votre compte ChatGPT.",
+        "statusName": "État distant et appairage",
+        "statusUnavailable": "Activez Codex ci-dessus pour utiliser le contrôle à distance.",
+        "statusIdle": "Activé. Démarre automatiquement lorsque Codex est actif.",
+        "statusDisabled": "Désactivé.",
+        "statusConnecting": "Connexion en tant que {serverName}…",
+        "statusConnected": "Connecté en tant que {serverName}.",
+        "statusErrored": "Erreur de connexion sur {serverName}.",
+        "pairButton": "Appairer un appareil",
+        "pairingInProgress": "Démarrage de l’appairage…",
+        "pairCodeDisplay": "Code d’appairage : {code}",
+        "copyCode": "Copier le code",
+        "pairSuccess": "Code d’appairage prêt et copié : {code}",
+        "pairCopied": "Code d’appairage copié : {code}",
+        "pairFailed": "Impossible de démarrer l’appairage à distance : {error}",
+        "toggleFailed": "Préférence enregistrée, mais échec de la mise à jour du contrôle actif : {error}"
       }
     },
     "agentSkills": {

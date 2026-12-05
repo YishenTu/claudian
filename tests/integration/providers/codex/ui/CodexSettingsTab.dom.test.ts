@@ -227,3 +227,31 @@ it('clears the no-model warning after a real model selection without notifying u
   expect(getComputedStyle(warning).display).toBe('none');
   expect(h.notify).not.toHaveBeenCalled();
 });
+
+it('toggles remote control, requests pairing code, and keeps settings accessible', async () => {
+  const h = await render({ enabled: true });
+  expect(within(h.container).getByRole('heading', { name: 'Remote control' })).toBeDefined();
+
+  await toggle(h.container, 'Enable remote control', true);
+  await waitFor(() => {
+    expect((getCodexProviderSettings(h.saves.at(-1)!) as unknown as { enableRemoteControl?: boolean }).enableRemoteControl).toBe(true);
+    expect(mockNative.processes).toHaveLength(1);
+    expect(mockNative.processes[0].requests.some(rpc => rpc.method === 'remoteControl/enable')).toBe(true);
+  });
+  expect(within(h.container).getByText(/test-server/)).toBeDefined();
+
+  const pairButton = within(h.container).getByRole<HTMLButtonElement>('button', { name: 'Pair device' });
+  fireEvent.click(pairButton);
+  await waitFor(() => {
+    expect(mockNative.processes[0].requests.some(rpc => rpc.method === 'remoteControl/pairing/start')).toBe(true);
+    expect(within(h.container).getByText(/ABCD-1234/)).toBeDefined();
+  });
+
+  await toggle(h.container, 'Enable remote control', false);
+  await waitFor(() => {
+    expect((getCodexProviderSettings(h.saves.at(-1)!) as unknown as { enableRemoteControl?: boolean }).enableRemoteControl).toBe(false);
+    expect(mockNative.processes[0].requests.some(rpc => rpc.method === 'remoteControl/disable')).toBe(true);
+  });
+
+  expect((await axe(h.container)).violations).toEqual([]);
+});

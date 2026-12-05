@@ -1075,6 +1075,26 @@
       "environment": {
         "name": "Окружение Codex",
         "desc": "Переменные среды выполнения только для Codex. Используйте для настроек OPENAI_* и CODEX_*. Если автоопределению Codex нужна помощь, добавьте каталог установки в общий PATH, а не в этот раздел провайдера."
+      },
+      "remoteControl": {
+        "heading": "Удалённое управление",
+        "enableName": "Включить удалённое управление",
+        "enableDesc": "Разрешает Codex app-server принимать подключения удалённого управления от вашей учётной записи ChatGPT.",
+        "statusName": "Статус подключения и сопряжение",
+        "statusUnavailable": "Включите Codex выше, чтобы использовать удалённое управление.",
+        "statusIdle": "Включено. Запускается автоматически при активности Codex.",
+        "statusDisabled": "Отключено.",
+        "statusConnecting": "Подключение как {serverName}…",
+        "statusConnected": "Подключено как {serverName}.",
+        "statusErrored": "Ошибка подключения на {serverName}.",
+        "pairButton": "Связать устройство",
+        "pairingInProgress": "Запуск сопряжения…",
+        "pairCodeDisplay": "Код сопряжения: {code}",
+        "copyCode": "Копировать код",
+        "pairSuccess": "Код сопряжения готов и скопирован: {code}",
+        "pairCopied": "Код сопряжения скопирован: {code}",
+        "pairFailed": "Не удалось запустить удалённое сопряжение: {error}",
+        "toggleFailed": "Настройка сохранена, но не удалось обновить активное управление: {error}"
       }
     },
     "agentSkills": {

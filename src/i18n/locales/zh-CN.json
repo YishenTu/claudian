@@ -1075,6 +1075,26 @@
       "environment": {
         "name": "Codex 环境",
         "desc": "仅用于 Codex 的运行时环境变量，适用于 OPENAI_* 和 CODEX_* 配置。如果 Codex 无法自动检测，请将其安装目录添加到“共享环境”的 PATH 中，而不是此处。"
+      },
+      "remoteControl": {
+        "heading": "远程控制",
+        "enableName": "启用远程控制",
+        "enableDesc": "允许 Codex app-server 接收来自你的 ChatGPT 账号的远程控制连接。",
+        "statusName": "远程状态与配对",
+        "statusUnavailable": "请先在上方启用 Codex 以使用远程控制。",
+        "statusIdle": "已启用。将在 Codex 激活时自动启动。",
+        "statusDisabled": "已禁用。",
+        "statusConnecting": "正在以 {serverName} 连接…",
+        "statusConnected": "已连接为 {serverName}。",
+        "statusErrored": "{serverName} 连接出错。",
+        "pairButton": "配对设备",
+        "pairingInProgress": "正在开始配对…",
+        "pairCodeDisplay": "配对码：{code}",
+        "copyCode": "复制配对码",
+        "pairSuccess": "配对码已生成并复制：{code}",
+        "pairCopied": "已复制配对码：{code}",
+        "pairFailed": "无法启动远程控制配对：{error}",
+        "toggleFailed": "偏好设置已保存，但更新当前远程控制失败：{error}"
       }
     },
     "agentSkills": {
