@@ -125,7 +125,7 @@ it('rejects command context loaded for a conversation rebound during lookup', as
   const lookup = deferred<void>();
   const firstLookup = deferred<Conversation | null>();
   const conversationB = conversationRecord('conversation-b');
-  vi.spyOn(plugin, 'getConversationById').mockImplementationOnce(() => { lookup.resolve(); return firstLookup.promise; }).mockResolvedValue(conversationB);
+  vi.spyOn(plugin, 'getReconciledConversation').mockImplementationOnce(() => { lookup.resolve(); return firstLookup.promise; }).mockResolvedValue(conversationB);
   const staleDiscovery = reloadDiscovery(tab);
   await lookup.promise;
   await manager.openConversation('conversation-b');

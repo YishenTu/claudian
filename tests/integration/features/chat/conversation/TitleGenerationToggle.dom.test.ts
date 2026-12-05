@@ -47,7 +47,7 @@ it('hides failed-title retry while title generation is disabled and restores wor
   const browser = new SessionBrowser({
     plugin: {
       settings, getConversationList: () => repository.list(),
-      getConversationById: repository.getById.bind(repository), updateConversation: repository.update.bind(repository),
+      getConversationById: (id: string) => repository.loadHistory(id), updateConversation: repository.update.bind(repository),
       renameConversation: repository.rename.bind(repository),
       completeConversationTitleGeneration: repository.completeTitleGeneration.bind(repository),
     },
@@ -65,7 +65,7 @@ it('hides failed-title retry while title generation is disabled and restores wor
     if (deadButton) fireEvent.click(deadButton);
     await Promise.resolve();
     expect(generateTitle).not.toHaveBeenCalled();
-    expect(repository.getSync(conversation.id)?.titleGenerationStatus).toBe('failed');
+    expect(repository.getMetadataSync(conversation.id)?.titleGenerationStatus).toBe('failed');
     expect(within(container).queryByRole('button', { name: 'Generate title' })).toBeNull();
     expect(deadButton).toBeNull();
 
@@ -76,7 +76,7 @@ it('hides failed-title retry while title generation is disabled and restores wor
     expect(within(container).queryByRole('button', { name: /Generate title|Regenerate title/ })).toBeNull();
     await coordinator.mutate(draft => { draft.enableAutoTitleGeneration = true; });
     fireEvent.click(within(container).getByRole('button', { name: 'Regenerate title' }));
-    await waitFor(() => expect(repository.getSync(conversation.id)).toMatchObject({ title: 'Code explained', titleGenerationStatus: 'success' }));
+    await waitFor(() => expect(repository.getMetadataSync(conversation.id)).toMatchObject({ title: 'Code explained', titleGenerationStatus: 'success' }));
     expect(generateTitle).toHaveBeenCalledTimes(1);
     expect(await persistence.metadataReader.loadMetadata(conversation.id)).toMatchObject({ title: 'Code explained', titleGenerationStatus: 'success' });
   } finally { browser.dispose(); await vault.dispose(); }

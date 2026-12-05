@@ -452,7 +452,7 @@ export class SessionModel {
       const providerId = requireSessionProviderId(this.session, this.plugin);
       await ProviderWorkspaceRegistry.ensureInitialized(this.plugin.providerHost, providerId, 'session-execution');
       if (this.session.isDisposed) return false;
-      const conversation = this.session.conversationId ? await this.plugin.getConversationById(this.session.conversationId) : null;
+      const conversation = this.session.conversationId ? await this.plugin.getReconciledConversation(this.session.conversationId) : null;
       if (this.session.isDisposed) return false;
       await coordinator.bindConversation(conversation ? createConversationExecutionBinding(conversation) : null);
       if (conversation) await coordinator.prepare();

@@ -12,6 +12,9 @@ import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCo
 import type { Conversation, SessionMetadata } from '@/core/types';
 import { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 
+/** The repository's metadata projection of a conversation: records keep no history. */
+const metadataOf = ({ messages: _messages, ...metadata }: Conversation) => metadata;
+
 function fixture() {
   const conversation: Conversation = {
     id: 'audit-conversation', providerId: 'claude', title: 'Original',
@@ -120,7 +123,7 @@ test.each(['rename', 'archive', 'model'] as const)('failed %s writes leave the c
   const { repository, persistence, conversation } = fixture();
   conversation.selectedModel = 'opus';
   repository.replaceAll([conversation]);
-  const before = { ...conversation };
+  const before = metadataOf(conversation);
   const mutate = () => operation === 'rename'
     ? repository.rename(conversation.id, 'New title')
     : operation === 'archive'
@@ -128,10 +131,10 @@ test.each(['rename', 'archive', 'model'] as const)('failed %s writes leave the c
       : repository.update(conversation.id, { selectedModel: 'sonnet' });
   persistence.saveMetadata.mockRejectedValueOnce(new Error('disk unavailable'));
   await expect(mutate()).rejects.toThrow('disk unavailable');
-  expect(repository.getCachedConversation(conversation.id)).toEqual(before);
+  expect(repository.getMetadataSync(conversation.id)).toEqual(before);
   await mutate();
   expect(persistence.saveMetadata).toHaveBeenCalledTimes(2);
-  expect(repository.getCachedConversation(conversation.id)).not.toEqual(before);
+  expect(repository.getMetadataSync(conversation.id)).not.toEqual(before);
 });
 
 test('queued archive and pin decisions use the committed result of the preceding mutation', async () => {
@@ -144,7 +147,7 @@ test('queued archive and pin decisions use the committed result of the preceding
   expect(conversation.isArchived).toBeUndefined();
   finishWrite();
   await Promise.all([archive, pin]);
-  expect(repository.getSync(conversation.id)).toMatchObject({ isArchived: true, isPinned: false });
+  expect(repository.getMetadataSync(conversation.id)).toMatchObject({ isArchived: true, isPinned: false });
   expect(persistence.saveMetadata).toHaveBeenCalledTimes(1);
   // Controls reading the detached summary see the archive too.
   expect(repository.getSummary(conversation.id)).toMatchObject({ isArchived: true, isPinned: false });
@@ -204,7 +207,7 @@ test('historical recovery cannot overwrite a model selection whose write is pend
     finishWrite();
     await Promise.all([recovery, update]);
     expect(persistence.saveMetadata.mock.calls.map(([metadata]) => metadata.selectedModel)).toEqual(['sonnet']);
-    expect(repository.getSync(conversation.id)?.selectedModel).toBe('sonnet');
+    expect(repository.getMetadataSync(conversation.id)?.selectedModel).toBe('sonnet');
   } finally {
     recoverySpy.mockRestore();
   }
@@ -221,7 +224,7 @@ test('failed deletion restores an ordinary metadata commit that finished during 
   finishWrite();
   await expect(deletion).rejects.toThrow('deletion failed');
   await rename;
-  expect(repository.getCachedConversation(conversation.id)?.title).toBe('Renamed');
+  expect(repository.getMetadataSync(conversation.id)?.title).toBe('Renamed');
 });
 
 test('a native history read waits for an already-admitted binding write', async () => {
@@ -241,17 +244,17 @@ test('a native history read waits for an already-admitted binding write', async 
   try {
     const update = repository.update(conversation.id, { sessionId: 'replacement' });
     await waitFor(() => Boolean(finishWrite));
-    const hydration = repository.ensureHydrated(conversation.id);
+    const hydration = repository.loadHistory(conversation.id);
     // Let the read continuation run while persistence is paused.
     await new Promise(resolve => setImmediate(resolve));
     finishWrite();
     await update;
     await hydration;
     // A later read reaches the provider, so the spies observe every native read.
-    await repository.ensureHydrated(conversation.id);
+    await repository.loadHistory(conversation.id);
     expect(readSessionIds).toContain('replacement');
     expect(readSessionIds).not.toContain('native-shared');
-    expect(repository.getCachedConversation(conversation.id)?.sessionId).toBe('replacement');
+    expect(repository.getMetadataSync(conversation.id)?.sessionId).toBe('replacement');
   } finally {
     availabilitySpy.mockRestore();
     hydrateSpy.mockRestore();
@@ -272,7 +275,7 @@ test('failed deletion restores a binding committed while deletion was pending', 
   finishWrite();
   await expect(deletion).rejects.toThrow('deletion failed');
   await update;
-  expect(repository.getCachedConversation(conversation.id)).toMatchObject({ sessionId: 'replacement', messages });
+  expect(repository.getMetadataSync(conversation.id)).toMatchObject({ sessionId: 'replacement' });
   expect(persistence.saveMetadata.mock.calls.at(-1)?.[0].sessionId).toBe('replacement');
 });
 
@@ -290,7 +293,7 @@ test('failed deletion restores a recovered model committed while deletion was pe
     finishWrite();
     await expect(deletion).rejects.toThrow('deletion failed');
     await recovery;
-    expect(repository.getCachedConversation(conversation.id)?.selectedModel).toBe('sonnet');
+    expect(repository.getMetadataSync(conversation.id)?.selectedModel).toBe('sonnet');
     expect(persistence.saveMetadata.mock.calls.at(-1)?.[0].selectedModel).toBe('sonnet');
   } finally {
     recoverySpy.mockRestore();
@@ -326,19 +329,18 @@ test('linked-content rename during a session write reaches disk', async () => {
 
 test('conversation reads and update inputs are detached from repository records', async () => {
   const { repository, conversation } = fixture();
-  const messages = [{ id: 'message', role: 'assistant', content: 'original', timestamp: testDate().getTime() }] as Conversation['messages'];
-  await repository.update(conversation.id, { messages });
-  messages[0].content = 'caller edit';
-  const snapshot = repository.getCachedConversation(conversation.id)!;
-  expect(snapshot.messages[0].content).toBe('original');
-  snapshot.messages[0].content = 'reader edit';
+  const providerState = { native: 'original' };
+  await repository.update(conversation.id, { providerState });
+  providerState.native = 'caller edit';
+  const snapshot = repository.getMetadataSync(conversation.id)!;
+  expect(snapshot.providerState).toEqual({ native: 'original' });
+  (snapshot.providerState as { native: string }).native = 'reader edit';
   repository.getAll().splice(0);
-  expect(repository.getSync(conversation.id)?.messages[0].content).toBe('original');
+  expect(repository.getMetadataSync(conversation.id)?.providerState).toEqual({ native: 'original' });
 
   // Metadata readers get a detached copy that leaves the message history behind.
-  await repository.update(conversation.id, { providerState: { native: 'original' } });
   const metadata = repository.getMetadataSync(conversation.id)!;
   expect(metadata).not.toHaveProperty('messages');
   (metadata.providerState as { native: string }).native = 'reader edit';
-  expect(repository.getSync(conversation.id)?.providerState).toEqual({ native: 'original' });
+  expect(repository.getMetadataSync(conversation.id)?.providerState).toEqual({ native: 'original' });
 });

@@ -2034,10 +2034,24 @@ describe('Tab provider execution ownership', () => {
     const plugin = await createPlugin();
     const tab = await createTestTab({ plugin, containerEl: document.createElement('div') });
     tab.state.currentConversationId = 'active-conversation';
-    const turn = tab.session.turns.run((signal: AbortSignal) => new Promise<void>(resolve => signal.addEventListener('abort', () => resolve())));
+    const finished = deferred<void>();
+    let turnSignal: AbortSignal | undefined;
+    const turn = tab.session.turns.run((signal: AbortSignal) => {
+      turnSignal = signal;
+      return finished.promise;
+    });
     await destroyTab(tab);
+    expect(turnSignal?.aborted).toBe(false);
     expect(coordinatorInstances[0].cancel).not.toHaveBeenCalled();
-    await plugin.sessionRuntimes.dispose();
+    const disposalCancelled = deferred<void>();
+    vi.mocked(coordinatorInstances[0].cancel).mockImplementation(() => disposalCancelled.resolve());
+    const disposing = plugin.sessionRuntimes.dispose();
+    await disposalCancelled.promise;
+    expect(turnSignal?.aborted).toBe(true);
+    // The cancelled turn's final changes arrive only while shutdown drains it.
+    tab.state.markConversationDirty();
+    finished.resolve();
+    await disposing;
     await turn;
     expect(coordinatorInstances[0].dispose).toHaveBeenCalledTimes(1);
     expect(plugin.updateConversation).toHaveBeenCalledWith('active-conversation', expect.any(Object));

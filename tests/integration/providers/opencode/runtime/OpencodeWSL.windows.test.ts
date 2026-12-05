@@ -149,7 +149,7 @@ describe.skipIf(!available || !cli)('native OpenCode WSL adoption', () => {
       const chatHost: ChatFeatureHost = await createChatFeatureHost({
         fixture, sessionRuntimes: createSessionRuntimePool(() => chatHost),
         ensureConversationMetadataLoaded: async () => undefined,
-        getConversationById: id => repository.getById(id),
+        getConversationById: id => repository.loadHistory(id),
       });
       messaging = new SessionMessagingService({ getHost: () => chatHost, getActiveConversationId: () => null, refreshModelControls: () => undefined });
       expect(await createReadingClaudianAPI(messaging).read('conversation')).toContain('Reply from OpenCode in WSL.');

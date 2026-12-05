@@ -30,7 +30,7 @@ export async function createForkTestEnvironment() {
       },
     },
     getConversationSummary: id => repository.getSummary(id),
-    getConversationMetadata: id => repository.getSync(id),
+    getConversationMetadata: id => repository.getMetadataSync(id),
   });
   const host = plugin.providerHost;
   const { app, settings } = plugin;
@@ -88,7 +88,7 @@ export async function createForkTestEnvironment() {
     }).catch(error => { throw new Error(JSON.stringify(error.cause ?? error), { cause: error }); });
     if (result.status !== expectedStatus) throw new Error(JSON.stringify(result));
     await repository.update(chat.conversation.id, { messages: chat.conversation.messages });
-    Object.assign(chat.conversation, repository.getSync(chat.conversation.id)!, { messages: chat.conversation.messages });
+    Object.assign(chat.conversation, repository.getMetadataSync(chat.conversation.id)!, { messages: chat.conversation.messages });
     return assistant;
   }
 
@@ -105,8 +105,9 @@ export async function createForkTestEnvironment() {
       const providerState = await ProviderRegistry.getConversationHistoryService(providerId)
         .buildForkProviderState(context.sourceSessionId, context.resumeAt, context.sourceProviderState, root, pathContext);
       child = await repository.create({ providerId });
-      await repository.update(child.id, { messages: context.messages, providerState });
-      child = repository.getSync(child.id)!;
+      await repository.update(child.id, { messages: context.messages, providerState }, { retainHistory: true });
+      // The fork's first load shows the seeded history, as the opened tab reads it.
+      child = (await repository.loadHistory(child.id))!;
     }, () => true);
     return child;
   }

@@ -120,10 +120,19 @@ export interface ChatFeatureHost extends FeatureHost {
   setLinkedContentPinned(contentPath: string, isPinned: boolean): Promise<void>;
   /** Sessions held by any chat pane's tabs, including unloaded panes and pending restoration. */
   getWorkspaceConversationIds(): ReadonlySet<string>;
-  updateConversation(id: string, updates: ConversationMutablePatch): Promise<void>;
+  /**
+   * `messages` is the saving session's transcript, which it keeps owning. `retainHistory` stores them instead as
+   * history for a conversation no session has saved yet.
+   */
+  updateConversation(id: string, updates: ConversationMutablePatch, options?: { retainHistory?: boolean }): Promise<void>;
+  /** An open session's live transcript, or history read from storage; nothing keeps the returned messages. */
   getConversationById(id: string): Promise<Conversation | null>;
+  /** History for the session that will own it; the repository keeps no copy. */
+  loadConversationForSession(id: string): Promise<Conversation | null>;
+  /** Metadata after the native binding was checked and the model recovered, without reading history. */
+  getReconciledConversation(id: string): Promise<ConversationMetadataSnapshot | null>;
   getConversationSummary(id: string): ConversationSummary | null;
-  /** A detached copy without message history; hydrated history is read through `getConversationById`. */
+  /** A detached copy without message history or any check of the native binding. */
   getConversationMetadata(id: string): ConversationMetadataSnapshot | null;
   getConversationList(): ConversationMeta[];
   ensureConversationMetadataLoaded(conversationIds: readonly string[]): Promise<void>;

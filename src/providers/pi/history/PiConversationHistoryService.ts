@@ -11,6 +11,7 @@ import type {
   ProviderHistoryInput,
   ProviderHistoryState,
   ProviderHistoryUpdate,
+  ProviderSessionBinding,
 } from '../../../core/providers/types';
 import type { ChatMessage } from '../../../core/types';
 import { decodePiConfig } from '../config';
@@ -296,7 +297,7 @@ export class PiConversationHistoryService implements ProviderConversationHistory
     }
   }
 
-  resolveSessionIdForConversation(conversation: ProviderHistoryInput | null): string | null {
+  resolveSessionIdForConversation(conversation: ProviderSessionBinding | null): string | null {
     const state = getPiState(conversation?.providerState);
     return state.sessionFile
       ?? state.sessionId

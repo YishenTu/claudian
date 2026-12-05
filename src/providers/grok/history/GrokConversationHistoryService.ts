@@ -8,6 +8,7 @@ import type {
   ProviderHistoryInput,
   ProviderHistoryPathContext,
   ProviderHistoryUpdate,
+  ProviderSessionBinding,
 } from '../../../core/providers/types';
 import {
   buildPersistedGrokProviderState,
@@ -141,7 +142,7 @@ export class GrokConversationHistoryService implements ProviderConversationHisto
     }
   }
 
-  resolveSessionIdForConversation(conversation: ProviderHistoryInput | null): string | null {
+  resolveSessionIdForConversation(conversation: ProviderSessionBinding | null): string | null {
     const state = parseGrokProviderState(conversation?.providerState);
     return conversation?.sessionId ?? state.forkSource?.sessionId ?? null;
   }

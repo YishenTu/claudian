@@ -7,6 +7,7 @@ import type {
 import type {
   AskUserAnswers,
   Conversation,
+  ConversationMetadataSnapshot,
   SessionMetadata,
   SlashCommand,
   SubagentInfo,
@@ -331,7 +332,7 @@ export interface ProviderCLIResolver {
 
 export interface ProviderCommandLoaderContext {
   allowIsolatedMetadataCreation: boolean;
-  conversation: Conversation | null;
+  conversation: ConversationMetadataSnapshot | null;
   plugin: ProviderHost;
   readyCommandSnapshot?: readonly SlashCommand[];
   /** Cancels provider-owned discovery work when its consumer is invalidated. */
@@ -365,7 +366,7 @@ export interface ProviderWorkspaceServices {
 }
 
 export interface ProviderSessionArchiveChange {
-  conversation: ProviderHistoryInput;
+  conversation: ProviderSessionBinding;
   isArchived: boolean;
 }
 
@@ -427,6 +428,9 @@ export type ProviderHistoryInput = Readonly<ProviderHistoryState> & {
   readonly lastActivityAt?: number;
 };
 
+/** The native session a conversation is bound to, for operations that never read its messages. */
+export type ProviderSessionBinding = Omit<ProviderHistoryInput, 'messages'>;
+
 export type ProviderHistoryUpdate = Partial<ProviderHistoryState>;
 
 export interface ProviderHistoryResult<T> {
@@ -482,7 +486,7 @@ export interface ProviderConversationHistoryService {
     vaultPath: string | null,
     pathContext?: ProviderHistoryPathContext,
   ): Promise<string | null>;
-  resolveSessionIdForConversation(conversation: ProviderHistoryInput | null): string | null;
+  resolveSessionIdForConversation(conversation: ProviderSessionBinding | null): string | null;
   isPendingForkConversation(conversation: ProviderHistoryInput): boolean;
   /** Builds opaque fork state; the provider may create the native fork now or defer it to the child's first send. */
   buildForkProviderState(
@@ -492,12 +496,21 @@ export interface ProviderConversationHistoryService {
     vaultPath?: string | null,
     pathContext?: ProviderHistoryPathContext,
   ): Record<string, unknown> | Promise<Record<string, unknown>>;
-  /** Projects provider state for storage without changing live state or native history. */
-  buildPersistedProviderState?(
+  /**
+   * Live provider state that depends on the transcript, such as state recovered from tool calls, in the form storage
+   * keeps. The repository keeps no open session's messages, so it derives this whenever a session saves them.
+   */
+  deriveTranscriptProviderState?(
     conversation: ProviderHistoryInput,
     options?: {
-      /** Preserve existing history state instead of rebuilding it from unloaded messages. */
-      preserveProviderState?: boolean;
+      /** Locates native history so the state can omit what it already holds; resolve only when needed. */
+      getNativeHistory?: () => { vaultPath: string | null; pathContext?: ProviderHistoryPathContext };
+    },
+  ): Record<string, unknown> | undefined;
+  /** Projects provider state for storage without changing live state or native history. */
+  buildPersistedProviderState?(
+    conversation: ProviderSessionBinding,
+    options?: {
       /** Locates native history so the projection can omit what it already holds; resolve only when needed. */
       getNativeHistory?: () => { vaultPath: string | null; pathContext?: ProviderHistoryPathContext };
     },

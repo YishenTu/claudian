@@ -82,7 +82,7 @@ it.skipIf(onWindows)('plugin API read hydrates a WSL transcript through the repo
   }]);
   const pool = createSessionRuntimePool(() => chatHost);
   const chatHost = await createChatFeatureHost({ sessionRuntimes: pool,
-    ensureConversationMetadataLoaded: async () => {}, getConversationById: async id => repository.getById(id),
+    ensureConversationMetadataLoaded: async () => {}, getConversationById: async id => repository.loadHistory(id),
   });
   const service = new SessionMessagingService({ getHost: () => chatHost, getActiveConversationId: () => null, refreshModelControls: () => {} });
   try {

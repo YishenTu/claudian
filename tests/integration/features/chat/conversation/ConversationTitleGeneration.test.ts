@@ -53,7 +53,7 @@ function createFixture(result: TitleGenerationResult = { success: true, title: '
   const titles = new ConversationTitleGeneration({
     host: {
       settings,
-      getConversationById: id => repository.getById(id),
+      getConversationById: id => repository.loadHistory(id),
       renameConversation: (id, title) => repository.rename(id, title),
       completeConversationTitleGeneration: (id, expectedTitle, title) => repository.completeTitleGeneration(id, expectedTitle, title),
       updateConversation: async (id, patch) => { await repository.update(id, patch); },
@@ -86,8 +86,8 @@ it.each(['pending', 'committed'])('preserves a manual rename whose metadata writ
   finishManualSave.resolve();
   await Promise.all([manual, regeneration]);
 
-  expect(repository.getSync(conversation.id)).toMatchObject({ title: 'My chosen title' });
-  expect(repository.getSync(conversation.id)?.titleGenerationStatus).toBeUndefined();
+  expect(repository.getMetadataSync(conversation.id)).toMatchObject({ title: 'My chosen title' });
+  expect(repository.getMetadataSync(conversation.id)?.titleGenerationStatus).toBeUndefined();
   expect(persistence.saveMetadata).toHaveBeenLastCalledWith(expect.objectContaining({
     title: 'My chosen title', titleGenerationStatus: undefined,
   }));
@@ -111,7 +111,7 @@ it.each([true, false])('commits the generated title and its status together (suc
     title: success ? 'Generated title' : 'Original title',
     titleGenerationStatus: success ? 'success' : 'failed',
   };
-  expect(repository.getSync(conversation.id)).toMatchObject(expected);
+  expect(repository.getMetadataSync(conversation.id)).toMatchObject(expected);
   expect(saved).toEqual([expected]);
 });
 
@@ -124,7 +124,7 @@ it('does not recreate a conversation deleted before title completion', async () 
   finishGeneration.resolve();
   await regeneration;
 
-  expect(repository.getSync(conversation.id)).toBeNull();
+  expect(repository.getMetadataSync(conversation.id)).toBeNull();
   expect(persistence.saveMetadata).not.toHaveBeenCalled();
 });
 
@@ -137,6 +137,6 @@ it.each(['.NET dependency injection', '...explain this error', '? Why does this 
   finishGeneration.resolve();
   await completed.promise;
 
-  expect(repository.getSync(conversation.id)).toMatchObject({ title: 'Generated title', titleGenerationStatus: 'success' });
+  expect(repository.getMetadataSync(conversation.id)).toMatchObject({ title: 'Generated title', titleGenerationStatus: 'success' });
   expect(persistence.saveMetadata).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Generated title', titleGenerationStatus: 'success' }));
 });

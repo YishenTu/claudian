@@ -17,6 +17,7 @@ const processFiles = [
   'tests/integration/features/chat/composer/PromptHistoryNavigation.dom.test.ts',
   // Pending native history I/O outlives a VM context's teardown.
   'tests/integration/providers/codex/execution/CodexExecutionBackend.protocol.test.ts',
+  'tests/integration/providers/codex/execution/CodexExecutionBackend.test.ts',
 ];
 
 for (const file of processFiles) {

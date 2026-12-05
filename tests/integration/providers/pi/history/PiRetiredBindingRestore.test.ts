@@ -102,12 +102,12 @@ describe('Pi sessions retired by an earlier version', () => {
     const retired = retiredByEarlierVersion(live, marker);
     const { repository, saveMetadata } = fixture([structuredClone(retired)]);
 
-    const hydrated = await repository.ensureHydrated('conv-a');
+    const hydrated = await repository.loadHistory('conv-a');
 
     expect(hydrated?.messages.map(message => message.content)).toEqual(['Edited prompt', 'Edited answer']);
     // Tree navigation belongs to a live binding only.
     expect(hydrated?.messages.find(message => message.content === 'Edited prompt')?.treeBranches).toBeUndefined();
-    const cached = repository.getCachedConversation('conv-a');
+    const cached = repository.getMetadataSync('conv-a');
     expect(cached?.sessionId).toBeNull();
     expect(cached?.providerState).toEqual(retired.providerState);
     expect(saveMetadata).not.toHaveBeenCalled();

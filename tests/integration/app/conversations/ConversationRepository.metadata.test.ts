@@ -28,9 +28,9 @@ afterEach(async () => { vi.restoreAllMocks(); await vault.dispose(); });
 
 async function persistMetadata(conversation: Conversation): Promise<SessionMetadata> {
   repository.replaceAll([conversation]);
-  const snapshot = repository.getSync(conversation.id)!;
+  const snapshot = repository.getMetadataSync(conversation.id)!;
   await repository.persistConversations([snapshot]);
-  expect(repository.getSync(conversation.id)).toEqual(snapshot);
+  expect(repository.getMetadataSync(conversation.id)).toEqual(snapshot);
   const metadata = await store.metadataReader.loadMetadata(conversation.id);
   expect(metadata).not.toBeNull();
   return metadata!;

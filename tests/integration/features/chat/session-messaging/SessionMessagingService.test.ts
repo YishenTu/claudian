@@ -68,6 +68,7 @@ async function setup(options: { projects?: ChatFeatureHost['projects']; members?
   });
   repository.replaceAll([...records.values()]);
   const saves: ConversationMutablePatch[] = [];
+  const nativeHistory = new Map<string, Conversation['messages']>();
   const settled: string[] = [];
   const signals: SignalEntry[] = [];
   const signalWaiters = new Set<{ matches: (entry: SignalEntry) => boolean; resolve: (entry: SignalEntry) => void }>();
@@ -95,14 +96,21 @@ async function setup(options: { projects?: ChatFeatureHost['projects']; members?
     sessionRuntimes: pool, bindSessionTools: id => service.bindSessionTools(id),
     app, settings,
     projects: options.projects ?? createProjectsFake(),
-    getConversationSummary: (id: string) => repository.getSync(id),
-    getConversationMetadata: (id: string) => repository.getSync(id),
-    getConversationById: async (id: string) => repository.getSync(id),
+    getConversationSummary: (id: string) => repository.getMetadataSync(id),
+    getConversationMetadata: (id: string) => repository.getMetadataSync(id),
+    // Saved transcripts stand in for native history, which a session reads back once its model is released.
+    getConversationById: async (id: string) => {
+      const saved = nativeHistory.get(id);
+      if (!saved) return repository.loadHistory(id);
+      const conversation = repository.getMetadataSync(id);
+      return conversation && { ...conversation, messages: structuredClone(saved) };
+    },
     getConversationList: () => repository.list(),
     ensureConversationMetadataLoaded: async () => { repository.mergeMetadataConversations([...records.values()]); },
     renameConversation: async () => undefined,
     updateConversation: async (id: string, patch: ConversationMutablePatch) => {
       saves.push(structuredClone(patch));
+      if (patch.messages) nativeHistory.set(id, structuredClone(patch.messages));
       await repository.update(id, patch);
     },
     createConversation: vi.fn(async () => { const created = record('created'); records.set(created.id, created); return created; }),

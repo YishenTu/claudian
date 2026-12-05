@@ -335,7 +335,8 @@ export class ChatSessionRuntime {
       ...this.modelWork,
       this.childOwner?.dispose(),
     ]);
-    if (save && model && this.conversationId) {
+    // A clean session holds nothing storage lacks; saving it could only overwrite stored state with less.
+    if (save && model && this.conversationId && model.state.hasPendingConversationSave) {
       results.push(await model.conversationController.save(false)
         .then(value => ({ status: 'fulfilled' as const, value }), (reason: unknown) => ({ status: 'rejected' as const, reason })));
     }

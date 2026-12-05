@@ -49,12 +49,10 @@ export class NativeSessionArchiveSync {
           if (!conversation) continue;
           const changes = changesByProvider.get(conversation.providerId) ?? [];
           changes.push({
-            // Native archives act on the session binding; cached messages play no part.
             conversation: {
               sessionId: conversation.sessionId,
               providerState: conversation.providerState,
               resumeAtMessageId: conversation.resumeAtMessageId,
-              messages: [],
             },
             isArchived: conversation.isArchived === true,
           });

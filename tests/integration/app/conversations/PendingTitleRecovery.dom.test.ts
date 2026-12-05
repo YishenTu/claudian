@@ -55,7 +55,7 @@ async function fixture() {
   const browser = new SessionBrowser({
     plugin: {
       settings, getConversationList: () => repository.list(),
-      getConversationById: repository.getById.bind(repository),
+      getConversationById: (id: string) => repository.loadHistory(id),
       updateConversation: repository.update.bind(repository),
       renameConversation: repository.rename.bind(repository),
       completeConversationTitleGeneration: repository.completeTitleGeneration.bind(repository),

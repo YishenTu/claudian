@@ -15,10 +15,6 @@ export type ConversationProviderSettings = Pick<
   'getProviderSettingsSnapshot'
 >;
 
-export interface ConversationMetadataWriteOptions {
-  preserveProviderState?: boolean;
-}
-
 /**
  * Repository-owned record access and write fences shared with its collaborators.
  * Collaborators mutate records only inside these fences; the repository remains
@@ -34,11 +30,10 @@ export interface ConversationRecordFence {
   canWrite(conversation: Conversation): boolean;
   /** No live, deleting, or deleted record owns this id. */
   canAdopt(id: string): boolean;
-  isHydrated(id: string): boolean;
   /** Advances the record generation, superseding in-flight provider reads and recovery. */
   invalidate(id: string): void;
   enqueuePersistence<T>(id: string, operation: () => Promise<T>): Promise<T>;
-  writeMetadata(conversation: Conversation, options?: ConversationMetadataWriteOptions): Promise<void>;
+  writeMetadata(conversation: Conversation): Promise<void>;
   getSettings(): Record<string, unknown>;
   getVaultPath(): string | null;
   getHistoryPathContext(providerId: ProviderId, vaultPath: string | null): ProviderHistoryPathContext;

@@ -9,6 +9,7 @@ import type {
   ProviderHistoryPathContext,
   ProviderHistoryState,
   ProviderHistoryUpdate,
+  ProviderSessionBinding,
 } from '../../../core/providers/types';
 import type { ChatMessage } from '../../../core/types';
 import { isRecord } from '../http/OpencodeHTTPClient';
@@ -185,7 +186,7 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
    * The live binding, or before a fork's first send its source, whose ids the fork's transcript carries.
    * `previousSessions` are recovery-only and never resume or fork.
    */
-  resolveSessionIdForConversation(conversation: ProviderHistoryInput | null): string | null {
+  resolveSessionIdForConversation(conversation: ProviderSessionBinding | null): string | null {
     return this.#liveSessionId(conversation) ?? getOpencodeState(conversation?.providerState).forkSource?.sessionId ?? null;
   }
 
@@ -193,7 +194,7 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
     return !this.#liveSessionId(conversation) && !!getOpencodeState(conversation.providerState).forkSource;
   }
 
-  #liveSessionId(conversation: ProviderHistoryInput | null): string | null {
+  #liveSessionId(conversation: ProviderSessionBinding | null): string | null {
     return conversation?.sessionId ?? getOpencodeState(conversation?.providerState).sessionId ?? null;
   }
 

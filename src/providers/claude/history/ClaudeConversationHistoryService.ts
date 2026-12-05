@@ -8,6 +8,7 @@ import type {
   ProviderHistoryInput,
   ProviderHistoryState,
   ProviderHistoryUpdate,
+  ProviderSessionBinding,
 } from '../../../core/providers/types';
 import { subagentToolStatus } from '../../../core/tools/subagentToolStatus';
 import { TOOL_SUBAGENT } from '../../../core/tools/toolNames';
@@ -595,6 +596,24 @@ interface SessionLocationCache {
   expiresAt: number;
 }
 
+/** Keeps a relocated path for reuse and forgets it once a lookup finds the session elsewhere or gone. */
+function rememberRelocatedSession(cache: SessionLocationCache, sessionId: string, location: SDKSessionLocation): void {
+  if (location.availability === 'relocated' && location.sessionPath) {
+    cache.relocated.set(sessionId, location.sessionPath);
+  } else if (location.availability !== 'unknown') {
+    cache.relocated.delete(sessionId);
+  }
+}
+
+/** Subagent history is recovered from the transcript's subagent tool calls. */
+function deriveSubagentState(conversation: ProviderHistoryInput): Record<string, unknown> | undefined {
+  const providerState: ClaudeProviderState = { ...getClaudeState(conversation.providerState) };
+  const subagentData = buildPersistedSubagentData(conversation.messages);
+  if (Object.keys(subagentData).length > 0) providerState.subagentData = subagentData;
+  else delete providerState.subagentData;
+  return sanitizeProviderState(providerState);
+}
+
 function sanitizeProviderState(
   providerState: ClaudeProviderState,
 ): Record<string, unknown> | undefined {
@@ -609,7 +628,7 @@ function sanitizeProviderState(
 export class ClaudeConversationHistoryService implements ProviderConversationHistoryService {
   readonly #sessionLocationCaches = new Map<string, SessionLocationCache>();
 
-  #getConversationSessionIds(conversation: ProviderHistoryInput): string[] {
+  #getConversationSessionIds(conversation: ProviderSessionBinding): string[] {
     return getClaudeConversationSessionIds(conversation);
   }
 
@@ -657,11 +676,7 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
     const location = await locateSDKSession(vaultPath, sessionId, pathContext);
     const cache = this.#getSessionLocationCache(conversation, vaultPath, pathContext);
     cache.pending = new Map([[sessionId, location]]);
-    if (location.availability === 'relocated' && location.sessionPath) {
-      cache.relocated.set(sessionId, location.sessionPath);
-    } else if (location.availability !== 'unknown') {
-      cache.relocated.delete(sessionId);
-    }
+    rememberRelocatedSession(cache, sessionId, location);
     return location.availability;
   }
 
@@ -705,7 +720,7 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
       && !conversation.sessionId;
   }
 
-  resolveSessionIdForConversation(conversation: ProviderHistoryInput | null): string | null {
+  resolveSessionIdForConversation(conversation: ProviderSessionBinding | null): string | null {
     if (!conversation) return null;
     const state = getClaudeState(conversation.providerState);
     return state.providerSessionId ?? conversation.sessionId ?? state.forkSource?.sessionId ?? null;
@@ -722,10 +737,17 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
     return state as Record<string, unknown>;
   }
 
-  buildPersistedProviderState(
+  /** Live state holds only what storage keeps: subagent results native history already holds are dropped. */
+  deriveTranscriptProviderState(
     conversation: ProviderHistoryInput,
+    options: { getNativeHistory?: () => { vaultPath: string | null; pathContext?: ClaudeConfigDirContext } } = {},
+  ): Record<string, unknown> | undefined {
+    return this.buildPersistedProviderState({ ...conversation, providerState: deriveSubagentState(conversation) }, options);
+  }
+
+  buildPersistedProviderState(
+    conversation: ProviderSessionBinding,
     options: {
-      preserveProviderState?: boolean;
       getNativeHistory?: () => { vaultPath: string | null; pathContext?: ClaudeConfigDirContext };
     } = {},
   ): Record<string, unknown> | undefined {
@@ -733,9 +755,7 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
       ...getClaudeState(conversation.providerState),
     };
 
-    const subagentData = options.preserveProviderState
-      ? providerState.subagentData ?? {}
-      : buildPersistedSubagentData(conversation.messages);
+    const subagentData = providerState.subagentData ?? {};
     const nativeHistory = Object.keys(subagentData).length > 0 ? options.getNativeHistory?.() : undefined;
     const findNativeSidecar = this.#createSidecarLookup(conversation, nativeHistory?.vaultPath, nativeHistory?.pathContext);
     const persistedSubagents = Object.fromEntries(Object.entries(subagentData).flatMap(([id, subagent]) => {
@@ -774,7 +794,7 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
    * index by spawning tool call id.
    */
   #createSidecarLookup(
-    conversation: ProviderHistoryInput,
+    conversation: ProviderSessionBinding,
     vaultPath: string | null | undefined,
     pathContext: ClaudeConfigDirContext | undefined,
   ): (subagent: SubagentInfo) => string | null {
@@ -820,11 +840,7 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
       // reuse that path, as hydration does.
       const cache = this.#getSessionLocationCache(input, vaultPath, context);
       const location = (await locateSDKSessions(vaultPath, [sessionId], context, cache.relocated)).get(sessionId);
-      if (location?.availability === 'relocated' && location.sessionPath) {
-        cache.relocated.set(sessionId, location.sessionPath);
-      } else if (location && location.availability !== 'unknown') {
-        cache.relocated.delete(sessionId);
-      }
+      if (location) rememberRelocatedSession(cache, sessionId, location);
       return location?.sessionPath ? await readSDKSessionRevision(location.sessionPath) : null;
     } catch {
       return null;
@@ -945,6 +961,16 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
     }
 
     conversation.messages = merged;
+    // A complete read refreshes the subagents its replay shows. Others stay: they may belong to a branch or
+    // segment this replay excludes, and only a session's own transcript may drop them.
+    if (complete) {
+      const replayed = getClaudeState(deriveSubagentState(conversation)).subagentData ?? {};
+      const nativeHistory = { vaultPath, pathContext };
+      conversation.providerState = this.buildPersistedProviderState({
+        ...conversation,
+        providerState: { ...conversation.providerState, subagentData: { ...state.subagentData, ...replayed } },
+      }, { getNativeHistory: () => nativeHistory });
+    }
     return { changes: conversation, complete };
   }
 

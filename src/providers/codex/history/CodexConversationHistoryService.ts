@@ -7,6 +7,7 @@ import type {
   ProviderHistoryPathContext,
   ProviderHistoryState,
   ProviderHistoryUpdate,
+  ProviderSessionBinding,
 } from '../../../core/providers/types';
 import type { ChatMessage } from '../../../core/types';
 import { decodeCodexConfig } from '../config';
@@ -462,7 +463,7 @@ export class CodexConversationHistoryService implements ProviderConversationHist
     ], Date.now() + CODEX_HISTORY_LOOKUP_TIMEOUT_MS);
   }
 
-  resolveSessionIdForConversation(conversation: ProviderHistoryInput | null): string | null {
+  resolveSessionIdForConversation(conversation: ProviderSessionBinding | null): string | null {
     if (!conversation) return null;
     const state = getCodexState(conversation.providerState);
     return state.threadId ?? conversation.sessionId ?? state.forkSource?.sessionId ?? null;

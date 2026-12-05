@@ -53,12 +53,13 @@ describe('OpenCode v2 checkpoint forks', () => {
   async function openSource() {
     const conversation = await env.repository.create({ providerId: 'opencode' });
     await env.repository.update(conversation.id, { sessionId: 'source', providerState: { sessionId: 'source', databasePath } });
-    const source = env.repository.getSync(conversation.id)!;
-    const hydrated = await history.hydrateConversationHistory(source, env.root, context());
+    const source = env.repository.getMetadataSync(conversation.id)!;
+    const hydrated = await history.hydrateConversationHistory({ ...source, messages: [] }, env.root, context());
     // A failed read yields one diagnostic message; show its reason rather than failing later on a missing reply.
     expect(hydrated.messages?.map(message => message.content)).toEqual(['Remember apples', 'Apples remembered', 'Remember pears', 'Pears remembered']);
     await env.repository.update(source.id, hydrated);
-    return env.open(backend, env.repository.getSync(source.id)!);
+    // The open session owns its transcript.
+    return env.open(backend, { ...env.repository.getMetadataSync(source.id)!, messages: hydrated.messages! });
   }
 
   /** A fork's first send: execution creates the native fork through this seam before its first prompt. */
@@ -83,7 +84,7 @@ describe('OpenCode v2 checkpoint forks', () => {
     expect(state().sessions.source).toEqual(nativeMessages);
     // Until it reloads, the bound fork's transcript keeps the source's ids for inherited replies.
     await env.repository.update(child!.id, { sessionId: childId, providerState: { sessionId: childId, databasePath }, messages: pending.messages });
-    const bound = env.repository.getSync(child!.id)!;
+    const bound = { ...env.repository.getMetadataSync(child!.id)!, messages: pending.messages! };
     expect(bound.messages[1].assistantMessageId).toBe('y-assistant');
     const nested = await env.fork(await env.open(backend, bound), bound.messages[1], context());
     expect(nested?.providerState?.forkSource).toEqual({ sessionId: childId, resumeAt: 'y-assistant' });

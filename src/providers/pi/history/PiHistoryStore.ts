@@ -491,7 +491,7 @@ function followPiReplyCheckpoint(assistant: PiSessionEntry, assistantId: string,
   const callIds = new Set(extractAssistantToolCalls(message.content ?? message.parts ?? message.blocks).map(call => call.id));
   let checkpoint = assistantId;
   for (const entry of following) {
-    const step = stepPiReplyCheckpoint(entry, callIds);
+    const step = stepPiReplyCheckpoint(entry, id => callIds.has(id));
     if (step === 'end' || !entry.id) break;
     if (step === 'result') checkpoint = entry.id;
   }
@@ -499,10 +499,10 @@ function followPiReplyCheckpoint(assistant: PiSessionEntry, assistantId: string,
 }
 
 /** A result of the batch moves a checkpoint; state that extensions and settings changes record between results passes. */
-function stepPiReplyCheckpoint(entry: PiSessionEntry, callIds: Pick<ReadonlySet<string>, 'has'>): 'result' | 'pass' | 'end' {
+function stepPiReplyCheckpoint(entry: PiSessionEntry, isBatchCall: (callId: string) => boolean): 'result' | 'pass' | 'end' {
   if (isToolResultEntry(entry)) {
     const callId = getToolResultCallId(entry);
-    return callId && callIds.has(callId) ? 'result' : 'end';
+    return callId && isBatchCall(callId) ? 'result' : 'end';
   }
   return PI_UNDISPLAYED_STATE_ENTRY_TYPES.has(entry.type) ? 'pass' : 'end';
 }
@@ -669,7 +669,7 @@ function mapPiSessionEntries(
     const mapped = mapPiSessionEntry(entry, messages, toolCalls, syntheticIdNamespace);
     const reply = messages.at(-1);
     if (!mapped && entry.id && reply?.role === 'assistant' && reply.toolCalls?.length
-      && stepPiReplyCheckpoint(entry, { has: id => toolCalls.isIn(reply, id) }) === 'result') {
+      && stepPiReplyCheckpoint(entry, id => toolCalls.isIn(reply, id)) === 'result') {
       reply.assistantMessageId = entry.id;
     }
     if (mapped) {

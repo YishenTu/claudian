@@ -81,7 +81,10 @@ describe('Antigravity fork integration', () => {
     const child = await env.fork(source, latest, pathContext);
 
     expect(peers.flatMap(peer => peer.forkRequests).map(request => request.sessionId)).toEqual(['session-new']);
-    expect(child?.messages.map(message => message.id)).toEqual(source.conversation.messages.map(message => message.id));
+    // The child shows the forked turns, rebuilt from the native fork under native message ids.
+    const prompts = (messages: ChatMessage[]) => messages.filter(({ role }) => role === 'user').map(({ content }) => content);
+    expect(child!.messages).toHaveLength(source.conversation.messages.length);
+    expect(prompts(child!.messages)).toEqual(prompts(source.conversation.messages));
     expect(child?.providerState).toMatchObject({
       forkSessionId: 'session-fork', inheritedHistory: [{ endStep: 4, sessionId: 'session-new' }],
     });
@@ -90,7 +93,7 @@ describe('Antigravity fork integration', () => {
     const childPeer = peers.at(-1)!;
     expect(childPeer.newRequests).toHaveLength(0);
     expect(childPeer.prompts.map(prompt => prompt.request.sessionId)).toEqual(['session-fork']);
-    expect(env.repository.getSync(child!.id)!.sessionId).toBe('session-fork');
+    expect(env.repository.getMetadataSync(child!.id)!.sessionId).toBe('session-fork');
   });
 
   it('refuses an earlier reply, since the native fork copies the whole session', async () => {

@@ -223,7 +223,7 @@ it('lets an admitted archive finish before a provider transition stops the Host'
   try {
     workspace = createDeepSeekWorkspaceServices(host, start);
     const home = getDeepSeekHome(process.env, process.cwd());
-    const operation = workspace.sessionArchive!.setSessionsArchived([{ conversation: { sessionId: 'chat', providerState: { schemaVersion: 1, home, profile: 'web', preset: 'claudian' }, messages: [] }, isArchived: true }]);
+    const operation = workspace.sessionArchive!.setSessionsArchived([{ conversation: { sessionId: 'chat', providerState: { schemaVersion: 1, home, profile: 'web', preset: 'claudian' } }, isArchived: true }]);
     await inFlight;
     const transition = registry.runTransition(['deepseek'], async () => {});
     await new Promise(resolve => setTimeout(resolve, 20));
