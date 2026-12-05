@@ -74,7 +74,7 @@ import { t } from '@/i18n/i18n';
 export type ExpandedToolContent = Pick<
   ToolCallInfo,
   'name' | 'result' | 'resultFormat' | 'input' | 'webSearchResults' | 'resultImages' | 'scriptToolCalls'
-> & Partial<Pick<ToolCallInfo, 'status' | 'id'>>;
+> & Partial<Pick<ToolCallInfo, 'status'>>;
 
 type ToolInput = Record<string, unknown>;
 
@@ -255,7 +255,7 @@ const TOOL_PRESENTATIONS: ReadonlyMap<string, ToolPresentation> = new Map<string
   [TOOL_EXIT_PLAN_MODE, { name: () => t('chat.tools.planComplete') }],
   [TOOL_APPLY_PATCH, {
     summary: getApplyPatchSummary,
-    body: (container, tool) => renderApplyPatchExpanded(container, tool.input, tool.result, undefined, tool.id),
+    body: (container, tool) => renderApplyPatchExpanded(container, tool.input, tool.result),
     handlesMissingResult: true,
     status: setApplyPatchStatus,
   }],

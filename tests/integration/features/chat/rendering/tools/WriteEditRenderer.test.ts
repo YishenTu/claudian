@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { fireEvent, within } from '@testing-library/dom';
 import { setIcon } from 'obsidian';
 
 import type { ToolCallInfo, ToolDiffData } from '@/core/types';
@@ -276,6 +277,36 @@ describe('WriteEditRenderer', () => {
       expect(contentEl?.hasClass('claudian-hidden')).toBe(false);
       expect(headerEl?.getAttribute('aria-expanded')).toBe('true');
       expect(headerEl?.getAttribute('aria-label')).toContain('click to collapse');
+    });
+  });
+
+  describe('long diff reveal', () => {
+    const longDiff = (label: string) => createDiffData({
+      diffLines: Array.from({ length: 300 }, (_, i) => [
+        { type: 'delete' as const, text: `${label} old ${i}`, oldLineNum: i + 1 },
+        { type: 'insert' as const, text: `${label} new ${i}`, newLineNum: i + 1 },
+      ]).flat(),
+      stats: { added: 300, removed: 300 },
+    });
+    const rows = (el: HTMLElement) => el.querySelectorAll('.claudian-diff-line').length;
+
+    it('keeps a live card revealed when its diff is replaced', () => {
+      const parentEl = document.createElement('div');
+      const state = createWriteEditBlock(parentEl, createToolCall(), { initiallyExpanded: true });
+      updateWriteEditWithDiff(state, longDiff('first'));
+      expect(rows(state.wrapperEl)).toBe(500);
+      fireEvent.click(within(state.wrapperEl).getByRole('button', { name: /more lines/ }));
+      updateWriteEditWithDiff(state, longDiff('second'));
+      expect(rows(state.wrapperEl)).toBe(600);
+    });
+
+    it('scopes a reveal to its own card even when providers reuse tool ids', () => {
+      const parentEl = document.createElement('div');
+      const first = renderStoredWriteEdit(parentEl, createToolCall({ status: 'completed', diffData: longDiff('a') }), { initiallyExpanded: true });
+      fireEvent.click(within(first).getByRole('button', { name: /more lines/ }));
+      expect(rows(first)).toBe(600);
+      const second = renderStoredWriteEdit(parentEl, createToolCall({ status: 'completed', diffData: longDiff('a') }), { initiallyExpanded: true });
+      expect(rows(second)).toBe(500);
     });
   });
 

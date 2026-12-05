@@ -19,12 +19,14 @@ describe('VaultFileCache', () => {
   });
 
   describe('getFiles', () => {
-    it('should return stale files if reload fails', () => {
+    it('returns stale files while a reload fails and retries it on the next read', () => {
+      const created = { path: 'created.md', name: 'created.md' } as TFile;
       const getFiles = vi.fn()
         .mockReturnValueOnce(mockFiles)
-        .mockImplementation(() => {
+        .mockImplementationOnce(() => {
           throw new Error('Vault error');
-        });
+        })
+        .mockReturnValue([...mockFiles, created]);
       mockApp.vault.getFiles = getFiles;
       const cache = new VaultFileCache(mockApp);
 
@@ -32,7 +34,10 @@ describe('VaultFileCache', () => {
 
       cache.markDirty();
       expect(cache.getFiles()).toEqual(mockFiles);
-      expect(getFiles).toHaveBeenCalledTimes(2);
+      // No further vault event is needed: the failed reload is retried.
+      expect(cache.getFiles()).toEqual([...mockFiles, created]);
+      expect(cache.getFiles()).toEqual([...mockFiles, created]);
+      expect(getFiles).toHaveBeenCalledTimes(3);
     });
 
     it('should invoke onLoadError callback when getFiles fails', () => {

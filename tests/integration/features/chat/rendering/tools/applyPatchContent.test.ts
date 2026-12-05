@@ -221,25 +221,26 @@ describe('applyPatchContent', () => {
       expect(diffTexts).toContain('new value');
     });
 
-    it('keeps a revealed long diff revealed across its card\'s rerenders and input snapshots', () => {
-      const patch = (label: string) => [
-        '*** Begin Patch',
-        '*** Update File: notes/long.md',
+    it('keeps a revealed file diff revealed across its card\'s rerenders and input snapshots', () => {
+      const file = (path: string, label: string) => [
+        `*** Update File: ${path}`,
         '@@',
         ...Array.from({ length: 300 }, (_, i) => `-${label} line ${i}`),
         ...Array.from({ length: 300 }, (_, i) => `+${label} line ${i} revised`),
-        '*** End Patch',
-      ].join('\n');
+      ];
+      const patch = (label: string) => ['*** Begin Patch', ...file('notes/long.md', label), ...file('notes/other.md', label), '*** End Patch'].join('\n');
       const parentEl = document.createElement('div');
       const toolCall = createToolCall({ name: 'apply_patch', status: 'running', input: { patch: patch('first') } });
       const toolEl = renderToolCall(parentEl, toolCall, { initiallyExpanded: true });
-      const rowCount = (el: HTMLElement = toolEl) => el.querySelectorAll('.claudian-diff-line').length;
+      const rowCounts = (el: HTMLElement = toolEl) => ['notes/long.md', 'notes/other.md']
+        .map(path => within(el).getByRole('group', { name: path }).querySelectorAll('.claudian-diff-line').length);
+      const showMore = (path: string) => within(within(toolEl).getByRole('group', { name: path })).queryByRole('button', { name: /more lines/ });
 
       toolCall.result = 'Applying';
       updateToolCallResult(toolEl, toolCall);
-      expect(rowCount()).toBe(500);
-      fireEvent.click(within(toolEl).getByRole('button', { name: 'Show 100 more lines' }));
-      expect(rowCount()).toBe(600);
+      expect(rowCounts()).toEqual([500, 500]);
+      fireEvent.click(showMore('notes/long.md')!);
+      expect(rowCounts()).toEqual([600, 500]);
 
       toolCall.result += ' patch';
       updateToolCallResult(toolEl, toolCall);
@@ -248,20 +249,23 @@ describe('applyPatchContent', () => {
       toolCall.status = 'completed';
       updateToolCallResult(toolEl, toolCall);
 
-      expect(rowCount()).toBe(600);
-      expect(within(toolEl).queryByRole('button', { name: /more lines/ })).toBeNull();
+      // Only the revealed file stays revealed.
+      expect(rowCounts()).toEqual([600, 500]);
+      expect(showMore('notes/long.md')).toBeNull();
+      expect(showMore('notes/other.md')).not.toBeNull();
 
       // The reader revealed this card's file; a refined patch for it stays revealed.
       toolCall.input = { patch: patch('second') };
       updateToolCallResult(toolEl, toolCall);
-      expect(rowCount()).toBe(600);
+      expect(rowCounts()).toEqual([600, 500]);
       expect(toolEl.querySelector('.claudian-diff-text')?.textContent).toBe('second line 0');
 
-      // Another card with the same patch starts on its first page.
-      const otherCall = createToolCall({ id: 'other-tool', name: 'apply_patch', status: 'completed', input: { patch: patch('second') } });
+      // Another card, even one whose provider reused the tool id, starts on its first page.
+      const otherCall = createToolCall({ name: 'apply_patch', status: 'completed', input: { patch: patch('second') } });
       const otherEl = renderToolCall(parentEl, otherCall, { initiallyExpanded: true });
       updateToolCallResult(otherEl, otherCall);
-      expect(rowCount(otherEl)).toBe(500);
+      expect(otherCall.id).toBe(toolCall.id);
+      expect(rowCounts(otherEl)).toEqual([500, 500]);
     });
 
     it('falls back to file changes when patch text is unavailable', () => {

@@ -204,6 +204,12 @@ it('loads linked-content choices a page at a time, keeps the linked choice activ
     fireEvent.scroll(replaced);
     expect(optionNames()).toEqual(notes.slice(0, 50).map(name));
     expect(document.getElementById(reopened.getAttribute('aria-activedescendant') ?? '')).toBe(view.getAllByRole('option')[0]);
+    // The live list still pages on from its own first page, and its rows stay addressable.
+    fireEvent.scroll(nearEnd(view.getByRole('listbox', { name: 'Linked content choices' })));
+    expect(optionNames()).toEqual(notes.slice(0, 100).map(name));
+    for (let step = 0; step < 50; step++) fireEvent.keyDown(reopened, { key: 'ArrowDown' });
+    expect(document.getElementById(reopened.getAttribute('aria-activedescendant') ?? ''))
+      .toBe(view.getByRole('option', { name: name(notes[50]) }));
     // So does a cleared search, where Enter selects nothing.
     const cleared = nearEnd(view.getByRole('listbox', { name: 'Linked content choices' }));
     fireEvent.input(reopened, { target: { value: '' } });

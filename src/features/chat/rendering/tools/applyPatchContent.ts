@@ -84,7 +84,6 @@ function renderApplyPatchDiffSections(
   container: HTMLElement,
   fileDiffs: ApplyPatchFileDiffs,
   inlineDiffBudget: InlineDiffBudget,
-  toolId: string | undefined,
 ): void {
   for (const fileDiff of fileDiffs) {
     const path = fileDiff.movedTo ? `${fileDiff.filePath} -> ${fileDiff.movedTo}` : fileDiff.filePath;
@@ -106,7 +105,8 @@ function renderApplyPatchDiffSections(
 
     const diffRow = sectionEl.createDiv({ cls: 'claudian-write-edit-diff-row' });
     const diffEl = diffRow.createDiv({ cls: 'claudian-write-edit-diff' });
-    renderDiffContent(diffEl, fileDiff.diffLines, 3, inlineDiffBudget, toolId === undefined ? undefined : `${toolId}\u0000${path}`);
+    // The body container persists across the card's rerenders; each file keeps its own reveal.
+    renderDiffContent(diffEl, fileDiff.diffLines, 3, inlineDiffBudget, { scope: container, key: path });
   }
 }
 
@@ -115,8 +115,6 @@ export function renderApplyPatchExpanded(
   input: Record<string, unknown>,
   result: string | undefined,
   inlineDiffBudget: InlineDiffBudget = createInlineDiffBudget(),
-  /** The tool call whose card this is; keeps a revealed file diff revealed across rerenders. */
-  toolId?: string,
 ): void {
   const patchText = typeof input.patch === 'string' ? input.patch : '';
   const parsedDiffs = getApplyPatchFileDiffs(input);
@@ -126,7 +124,7 @@ export function renderApplyPatchExpanded(
   }
 
   if (parsedDiffs.length > 0) {
-    renderApplyPatchDiffSections(container, parsedDiffs, inlineDiffBudget, toolId);
+    renderApplyPatchDiffSections(container, parsedDiffs, inlineDiffBudget);
     return;
   }
 

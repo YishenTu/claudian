@@ -70,12 +70,13 @@ describe('VaultFolderCache', () => {
     expect(getAllLoadedFiles).toHaveBeenCalledTimes(2);
   });
 
-  it('returns stale folders if reload fails', () => {
+  it('returns stale folders while a reload fails and retries it on the next read', () => {
     const getAllLoadedFiles = vi.fn()
       .mockReturnValueOnce([createFolder('src')])
-      .mockImplementation(() => {
+      .mockImplementationOnce(() => {
         throw new Error('Vault error');
-      });
+      })
+      .mockReturnValue([createFolder('lib')]);
     const app = new App();
     app.vault.getAllLoadedFiles = getAllLoadedFiles;
     const cache = new VaultFolderCache(app);
@@ -84,7 +85,10 @@ describe('VaultFolderCache', () => {
 
     cache.markDirty();
     expect(cache.getFolders().map(folder => folder.path)).toEqual(['src']);
-    expect(getAllLoadedFiles).toHaveBeenCalledTimes(2);
+    // A folder renamed during the failure appears without another vault event.
+    expect(cache.getFolders().map(folder => folder.path)).toEqual(['lib']);
+    expect(cache.getFolders().map(folder => folder.path)).toEqual(['lib']);
+    expect(getAllLoadedFiles).toHaveBeenCalledTimes(3);
   });
 
   it('does not reload repeatedly when vault has no visible folders', () => {

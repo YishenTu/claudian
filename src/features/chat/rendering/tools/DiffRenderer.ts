@@ -83,11 +83,17 @@ const NEW_FILE_DISPLAY_CAP = 20;
 const EDIT_DIFF_DISPLAY_CAP = 500;
 
 /**
- * Diffs whose remaining rows the reader revealed, by the caller's key for that diff's place (its tool
- * card and file). Card bodies rebuild on every update and may receive a fresh copy of the same diff,
- * so the choice follows the place, not the DOM or the diff object. Only clicks add keys.
+ * Where a diff sits, so "Show more" outlives a rerender: `scope` is an element that persists across its
+ * card's rerenders (the card body), `key` names the diff within it (its file). Card bodies rebuild on
+ * every update and may receive a fresh copy of the same diff, so the choice follows the place.
  */
-const revealedDiffKeys = new Set<string>();
+export interface DiffRevealPlace {
+  readonly scope: HTMLElement;
+  readonly key: string;
+}
+
+/** Revealed diff keys per scope; released with the card. */
+const revealedByScope = new WeakMap<HTMLElement, Set<string>>();
 
 interface DiffRow {
   line: DiffLine;
@@ -134,8 +140,8 @@ export function renderDiffContent(
   contextLines = 3,
   /** Shared across every diff in one tool card; defaults to a fresh budget. */
   inlineDiffBudget: InlineDiffBudget = createInlineDiffBudget(),
-  /** Identifies this diff's place across rerenders, so "Show more" stays revealed; omitted, it lasts for this render. */
-  revealKey?: string,
+  /** Keeps "Show more" revealed across rerenders; omitted, a reveal lasts for this render. */
+  revealPlace?: DiffRevealPlace,
 ): void {
   containerEl.empty();
 
@@ -178,7 +184,7 @@ export function renderDiffContent(
     return firstEl;
   };
 
-  if (rows.length <= EDIT_DIFF_DISPLAY_CAP || (revealKey !== undefined && revealedDiffKeys.has(revealKey))) {
+  if (rows.length <= EDIT_DIFF_DISPLAY_CAP || (revealPlace && revealedByScope.get(revealPlace.scope)?.has(revealPlace.key))) {
     renderRows(0, rows.length);
     return;
   }
@@ -190,7 +196,11 @@ export function renderDiffContent(
     attr: { type: 'button' },
   });
   moreButton.addEventListener('click', () => {
-    if (revealKey !== undefined) revealedDiffKeys.add(revealKey);
+    if (revealPlace) {
+      const revealed = revealedByScope.get(revealPlace.scope) ?? new Set<string>();
+      revealed.add(revealPlace.key);
+      revealedByScope.set(revealPlace.scope, revealed);
+    }
     moreEl.remove();
     // The button disappears; keyboard focus moves to the first revealed row instead of the document.
     const firstRevealed = renderRows(EDIT_DIFF_DISPLAY_CAP, rows.length);

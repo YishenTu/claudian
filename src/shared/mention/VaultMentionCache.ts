@@ -37,12 +37,10 @@ export class VaultFileCache {
       this.dirty = false;
     } catch (error) {
       this.options.onLoadError?.(error);
-      // Keep stale cache on failure. If data exists, avoid retrying each call. The kept files may have been
-      // renamed in place, so they are republished as a new list: caches derived from the old one rebuild.
-      if (this.cachedFiles.length > 0) {
-        this.cachedFiles = [...this.cachedFiles];
-        this.dirty = false;
-      }
+      // Serve the kept files and retry on the next read, so creates and deletes recover without another
+      // vault event. They may have been renamed in place, so they are republished as a new list: caches
+      // derived from the previous one rebuild.
+      this.cachedFiles = [...this.cachedFiles];
     }
   }
 }
@@ -78,10 +76,7 @@ export class VaultFolderCache {
       this.cachedFolders = this.loadFolders();
       this.dirty = false;
     } catch {
-      // Keep stale cache on failure. If data exists, avoid retrying each call.
-      if (this.cachedFolders.length > 0) {
-        this.dirty = false;
-      }
+      // Serve the kept folders and retry on the next read, so a rename during the failure recovers.
     }
   }
 
