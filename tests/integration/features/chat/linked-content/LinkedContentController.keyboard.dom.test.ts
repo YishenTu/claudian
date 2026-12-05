@@ -141,7 +141,12 @@ it('loads linked-content choices a page at a time, keeps the linked choice activ
     const rows = view.getAllByRole('option');
     const scrollIntoView = vi.spyOn(rows[1], 'scrollIntoView');
     createElement.mockClear();
+    const mutations = new MutationObserver(() => undefined);
+    mutations.observe(view.getByRole('listbox', { name: 'Linked content choices' }), { attributes: true, subtree: true });
     fireEvent.keyDown(search, { key: 'ArrowDown' });
+    // Only the row left and the row entered change.
+    expect(new Set(mutations.takeRecords().map(record => record.target))).toEqual(new Set([rows[0], rows[1]]));
+    mutations.disconnect();
     expect(createElement).not.toHaveBeenCalled();
     // The same elements, not equal rebuilt ones.
     view.getAllByRole('option').forEach((row, index) => expect(row).toBe(rows[index]));
@@ -156,23 +161,29 @@ it('loads linked-content choices a page at a time, keeps the linked choice activ
     expect(activeChoice()).toBe(linked);
     expect(rows[1].getAttribute('aria-selected')).toBe('false');
 
+    // ArrowUp from the first row wraps to the last loaded row without loading the rest.
+    createElement.mockClear();
+    fireEvent.keyDown(search, { key: 'ArrowUp' });
+    expect(activeChoice()).toBe(rows[49]);
+    expect(createElement).not.toHaveBeenCalled();
+    expect(optionNames()).toHaveLength(50);
+
     // Arrowing past the loaded rows appends the next page, keeping the loaded rows.
-    for (let step = 0; step < 50; step++) fireEvent.keyDown(search, { key: 'ArrowDown' });
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
     expect(optionNames()).toHaveLength(100);
     view.getAllByRole('option').slice(0, 50).forEach((row, index) => expect(row).toBe(rows[index]));
     expect(activeChoice()).toBe(view.getByRole('option', { name: name(notes[49]) }));
 
     // Scrolling near the end of the loaded rows appends the rest; the linked choice is not repeated.
-    const list = view.getByRole('listbox', { name: 'Linked content choices' });
-    Object.defineProperties(list, {
+    const nearEnd = (list: HTMLElement) => Object.defineProperties(list, {
       clientHeight: { configurable: true, get: () => 300 },
-      scrollHeight: { configurable: true, get: () => view.getAllByRole('option').length * 34 },
-      scrollTop: { configurable: true, get: () => 100 * 34 - 300 },
+      scrollHeight: { configurable: true, get: () => list.querySelectorAll('[role="option"]').length * 34 },
+      scrollTop: { configurable: true, get: () => list.querySelectorAll('[role="option"]').length * 34 - 300 },
     });
-    fireEvent.scroll(list);
+    fireEvent.scroll(nearEnd(view.getByRole('listbox', { name: 'Linked content choices' })));
     expect(optionNames()).toEqual([name(notes[100]), ...notes.filter((_, index) => index !== 100).map(name)]);
 
-    // ArrowUp from the first row wraps to the last match.
+    // Once everything is loaded, ArrowUp from the first row wraps to the last match.
     for (let step = 0; step < 50; step++) fireEvent.keyDown(search, { key: 'ArrowUp' });
     expect(activeChoice()).toBe(linked);
     fireEvent.keyDown(search, { key: 'ArrowUp' });
@@ -182,8 +193,23 @@ it('loads linked-content choices a page at a time, keeps the linked choice activ
 
     // A narrower query renders every match in sorted order.
     fireEvent.click(view.getByRole('button', { name: 'Note 119' }));
-    fireEvent.input(view.getByRole('combobox', { name: 'Linked content:' }), { target: { value: 'note 11' } });
+    const reopened = view.getByRole('combobox', { name: 'Linked content:' });
+    fireEvent.input(reopened, { target: { value: 'note 11' } });
     expect(optionNames()).toEqual(notes.slice(110, 120).map(name));
+
+    // A list replaced by a newer query ignores a scroll queued before the replacement.
+    fireEvent.input(reopened, { target: { value: 'note' } });
+    const replaced = nearEnd(view.getByRole('listbox', { name: 'Linked content choices' }));
+    fireEvent.input(reopened, { target: { value: 'note 0' } });
+    fireEvent.scroll(replaced);
+    expect(optionNames()).toEqual(notes.slice(0, 50).map(name));
+    expect(document.getElementById(reopened.getAttribute('aria-activedescendant') ?? '')).toBe(view.getAllByRole('option')[0]);
+    // So does a cleared search, where Enter selects nothing.
+    const cleared = nearEnd(view.getByRole('listbox', { name: 'Linked content choices' }));
+    fireEvent.input(reopened, { target: { value: '' } });
+    fireEvent.scroll(cleared);
+    fireEvent.keyDown(reopened, { key: 'Enter' });
+    expect(controller.getSnapshot()).toEqual({ mode: 'explicit-draft', path: 'Notes/Note 119.md' });
   } finally {
     createElement.mockRestore();
     lowercase.mockRestore();

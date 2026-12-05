@@ -110,6 +110,13 @@ describe('SelectionController', () => {
     expect(getSelection).toHaveBeenCalledTimes(3);
     expect(controller.getContext()).toEqual(expect.objectContaining({ selectedText: 'changed\ntext!' }));
 
+    // An edit that keeps the same selection object still rereads the text.
+    const kept = editorView.state.selection;
+    editorView.dispatch({ changes: { from: 0, to: 7, insert: 'CHANGED' }, selection: kept });
+    expect(editorView.state.selection).toBe(kept);
+    vi.advanceTimersByTime(250);
+    expect(controller.getContext()).toEqual(expect.objectContaining({ selectedText: 'CHANGED\ntext!' }));
+
     const file = (app.workspace.getActiveViewOfType(MarkdownView) as MarkdownView).file as TFile;
     file.path = 'notes/renamed.md';
     vi.advanceTimersByTime(250);

@@ -37,8 +37,10 @@ export class VaultFileCache {
       this.dirty = false;
     } catch (error) {
       this.options.onLoadError?.(error);
-      // Keep stale cache on failure. If data exists, avoid retrying each call.
+      // Keep stale cache on failure. If data exists, avoid retrying each call. The kept files may have been
+      // renamed in place, so they are republished as a new list: caches derived from the old one rebuild.
       if (this.cachedFiles.length > 0) {
+        this.cachedFiles = [...this.cachedFiles];
         this.dirty = false;
       }
     }

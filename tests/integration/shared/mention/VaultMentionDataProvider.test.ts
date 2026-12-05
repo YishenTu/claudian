@@ -1,6 +1,7 @@
 import { App, TFile, TFolder } from 'obsidian';
 
 import { LinkedContentPickerSource } from '@/features/chat/linked-content/LinkedContentPickerSource';
+import { resolveContextFiles } from '@/features/inline-edit/ui/contextMentionResolver';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
 
 function createFile(path: string): TFile {
@@ -126,6 +127,18 @@ describe('VaultMentionDataProvider vault events', () => {
     vi.mocked(vault.getFiles).mockReturnValue([...files, created]);
     vault.trigger('create', created);
     expect(paths()).toEqual([null, 'notes', 'zeta', 'notes/0.md', 'notes/a.md', 'notes/b.md']);
+  });
+
+  it('publishes a new file list when a reload fails, so lookups see files renamed in place', () => {
+    const { provider, vault, file } = fixture();
+    const getFiles = () => provider.getCachedVaultFiles();
+    expect(resolveContextFiles('@notes/a.md', getFiles)).toEqual(['notes/a.md']);
+    // Obsidian renames the TFile in place, then the reload fails and keeps the previous files.
+    Object.assign(file, { path: 'notes/b.md', name: 'b.md' });
+    vi.mocked(vault.getFiles).mockImplementationOnce(() => { throw new Error('Vault unavailable'); });
+    vault.trigger('rename', file, 'notes/a.md');
+    expect(resolveContextFiles('@notes/b.md', getFiles)).toEqual(['notes/b.md']);
+    expect(resolveContextFiles('@notes/a.md', getFiles)).toEqual([]);
   });
 
   it('releases each listener once and refreshes stale caches after reopening', () => {

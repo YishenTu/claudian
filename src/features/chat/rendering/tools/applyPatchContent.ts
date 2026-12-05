@@ -29,10 +29,7 @@ export function getApplyPatchSummary(input: Record<string, unknown>): string {
   return t('chat.tools.files', { count: files.length });
 }
 
-/**
- * Parsed diffs per input snapshot; refined input arrives as a new object. The card's status and
- * body both read them on every streamed update, and the diffs' identity keeps "Show more" revealed.
- */
+/** Parsed diffs per input snapshot (refined input arrives as a new object); the card's status and body both read them on every update. */
 const fileDiffsByInput = new WeakMap<Record<string, unknown>, ApplyPatchFileDiffs>();
 
 function getApplyPatchFileDiffs(input: Record<string, unknown>): ApplyPatchFileDiffs {
@@ -87,6 +84,7 @@ function renderApplyPatchDiffSections(
   container: HTMLElement,
   fileDiffs: ApplyPatchFileDiffs,
   inlineDiffBudget: InlineDiffBudget,
+  toolId: string | undefined,
 ): void {
   for (const fileDiff of fileDiffs) {
     const path = fileDiff.movedTo ? `${fileDiff.filePath} -> ${fileDiff.movedTo}` : fileDiff.filePath;
@@ -108,7 +106,7 @@ function renderApplyPatchDiffSections(
 
     const diffRow = sectionEl.createDiv({ cls: 'claudian-write-edit-diff-row' });
     const diffEl = diffRow.createDiv({ cls: 'claudian-write-edit-diff' });
-    renderDiffContent(diffEl, fileDiff.diffLines, 3, inlineDiffBudget);
+    renderDiffContent(diffEl, fileDiff.diffLines, 3, inlineDiffBudget, toolId === undefined ? undefined : `${toolId}\u0000${path}`);
   }
 }
 
@@ -117,6 +115,8 @@ export function renderApplyPatchExpanded(
   input: Record<string, unknown>,
   result: string | undefined,
   inlineDiffBudget: InlineDiffBudget = createInlineDiffBudget(),
+  /** The tool call whose card this is; keeps a revealed file diff revealed across rerenders. */
+  toolId?: string,
 ): void {
   const patchText = typeof input.patch === 'string' ? input.patch : '';
   const parsedDiffs = getApplyPatchFileDiffs(input);
@@ -126,7 +126,7 @@ export function renderApplyPatchExpanded(
   }
 
   if (parsedDiffs.length > 0) {
-    renderApplyPatchDiffSections(container, parsedDiffs, inlineDiffBudget);
+    renderApplyPatchDiffSections(container, parsedDiffs, inlineDiffBudget, toolId);
     return;
   }
 

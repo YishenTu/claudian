@@ -83,10 +83,11 @@ const NEW_FILE_DISPLAY_CAP = 20;
 const EDIT_DIFF_DISPLAY_CAP = 500;
 
 /**
- * Diffs whose remaining rows the reader revealed. Card bodies rebuild on every streamed update,
- * so the choice is keyed by the diff, not by its rows' DOM.
+ * Diffs whose remaining rows the reader revealed, by the caller's key for that diff's place (its tool
+ * card and file). Card bodies rebuild on every update and may receive a fresh copy of the same diff,
+ * so the choice follows the place, not the DOM or the diff object. Only clicks add keys.
  */
-const revealedDiffs = new WeakSet<readonly DiffLine[]>();
+const revealedDiffKeys = new Set<string>();
 
 interface DiffRow {
   line: DiffLine;
@@ -133,6 +134,8 @@ export function renderDiffContent(
   contextLines = 3,
   /** Shared across every diff in one tool card; defaults to a fresh budget. */
   inlineDiffBudget: InlineDiffBudget = createInlineDiffBudget(),
+  /** Identifies this diff's place across rerenders, so "Show more" stays revealed; omitted, it lasts for this render. */
+  revealKey?: string,
 ): void {
   containerEl.empty();
 
@@ -175,7 +178,7 @@ export function renderDiffContent(
     return firstEl;
   };
 
-  if (rows.length <= EDIT_DIFF_DISPLAY_CAP || revealedDiffs.has(diffLines)) {
+  if (rows.length <= EDIT_DIFF_DISPLAY_CAP || (revealKey !== undefined && revealedDiffKeys.has(revealKey))) {
     renderRows(0, rows.length);
     return;
   }
@@ -187,7 +190,7 @@ export function renderDiffContent(
     attr: { type: 'button' },
   });
   moreButton.addEventListener('click', () => {
-    revealedDiffs.add(diffLines);
+    if (revealKey !== undefined) revealedDiffKeys.add(revealKey);
     moreEl.remove();
     // The button disappears; keyboard focus moves to the first revealed row instead of the document.
     const firstRevealed = renderRows(EDIT_DIFF_DISPLAY_CAP, rows.length);

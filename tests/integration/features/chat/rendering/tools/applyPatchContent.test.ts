@@ -221,7 +221,7 @@ describe('applyPatchContent', () => {
       expect(diffTexts).toContain('new value');
     });
 
-    it('keeps a revealed long diff revealed while its live card rerenders for streamed output', () => {
+    it('keeps a revealed long diff revealed across its card\'s rerenders and input snapshots', () => {
       const patch = (label: string) => [
         '*** Begin Patch',
         '*** Update File: notes/long.md',
@@ -233,7 +233,7 @@ describe('applyPatchContent', () => {
       const parentEl = document.createElement('div');
       const toolCall = createToolCall({ name: 'apply_patch', status: 'running', input: { patch: patch('first') } });
       const toolEl = renderToolCall(parentEl, toolCall, { initiallyExpanded: true });
-      const rowCount = () => toolEl.querySelectorAll('.claudian-diff-line').length;
+      const rowCount = (el: HTMLElement = toolEl) => el.querySelectorAll('.claudian-diff-line').length;
 
       toolCall.result = 'Applying';
       updateToolCallResult(toolEl, toolCall);
@@ -243,17 +243,25 @@ describe('applyPatchContent', () => {
 
       toolCall.result += ' patch';
       updateToolCallResult(toolEl, toolCall);
+      // Completion re-sends the same patch as a new input object, as Codex file changes do.
+      toolCall.input = { ...toolCall.input };
       toolCall.status = 'completed';
       updateToolCallResult(toolEl, toolCall);
 
       expect(rowCount()).toBe(600);
       expect(within(toolEl).queryByRole('button', { name: /more lines/ })).toBeNull();
 
-      // Refined input is a different patch, which starts on its first page again.
+      // The reader revealed this card's file; a refined patch for it stays revealed.
       toolCall.input = { patch: patch('second') };
       updateToolCallResult(toolEl, toolCall);
-      expect(rowCount()).toBe(500);
+      expect(rowCount()).toBe(600);
       expect(toolEl.querySelector('.claudian-diff-text')?.textContent).toBe('second line 0');
+
+      // Another card with the same patch starts on its first page.
+      const otherCall = createToolCall({ id: 'other-tool', name: 'apply_patch', status: 'completed', input: { patch: patch('second') } });
+      const otherEl = renderToolCall(parentEl, otherCall, { initiallyExpanded: true });
+      updateToolCallResult(otherEl, otherCall);
+      expect(rowCount(otherEl)).toBe(500);
     });
 
     it('falls back to file changes when patch text is unavailable', () => {
