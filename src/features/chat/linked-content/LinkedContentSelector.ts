@@ -19,8 +19,8 @@ export interface LinkedContentSelectorOptions {
 
 let linkedContentSelectorSequence = 0;
 
-/** Matches beyond this many are counted, not rendered; the linked choice is still rendered after them. */
-const RENDERED_MATCH_LIMIT = 50;
+/** Rows rendered at a time; scrolling or arrowing near the end of the loaded rows appends the next page. */
+const PAGE_SIZE = 50;
 
 export class LinkedContentSelector {
   private readonly prefixId = `claudian-linked-content-prefix-${++linkedContentSelectorSequence}`;
@@ -33,8 +33,10 @@ export class LinkedContentSelector {
   private destroyed = false;
   private state: LinkedContentSelectorState | null = null;
   private items: readonly LinkedContentPickerItem[] = [];
+  /** The current query's matches in display order; the first `renderedOptions.length` are rendered. */
+  private matches: readonly LinkedContentPickerItem[] = [];
   private activeIndex = 0;
-  /** The rendered rows; arrows, Enter, and `aria-activedescendant` address only these. */
+  /** The rendered rows; Enter and `aria-activedescendant` address only these. */
   private readonly renderedOptions: Array<{
     readonly item: LinkedContentPickerItem;
     readonly element: HTMLElement;
@@ -188,25 +190,16 @@ export class LinkedContentSelector {
       return;
     }
     const linkedPath = this.state?.path;
-    const rendered: LinkedContentPickerItem[] = [];
-    let linkedBeyondLimit: LinkedContentPickerItem | null = null;
-    let matchCount = 0;
-    for (const item of this.items) {
-      if (!matchesLinkedContentQuery(item, query)) continue;
-      matchCount += 1;
-      if (rendered.length < RENDERED_MATCH_LIMIT) {
-        rendered.push(item);
-      } else if (linkedBeyondLimit === null && item.path === linkedPath) {
-        linkedBeyondLimit = item;
-      }
-    }
-    if (linkedBeyondLimit) rendered.push(linkedBeyondLimit);
-    const selectedIndex = rendered.findIndex(item => item.path === linkedPath);
-    this.activeIndex = selectedIndex >= 0 ? selectedIndex : 0;
-    this.#renderItems(rendered, matchCount - rendered.length);
+    const matches = this.items.filter(item => matchesLinkedContentQuery(item, query));
+    // A linked choice beyond the first page leads it, so it is shown and active on open.
+    const linkedIndex = matches.findIndex(item => item.path === linkedPath);
+    if (linkedIndex >= PAGE_SIZE) matches.unshift(...matches.splice(linkedIndex, 1));
+    this.matches = matches;
+    this.activeIndex = linkedIndex >= PAGE_SIZE ? 0 : Math.max(linkedIndex, 0);
+    this.#renderItems();
   }
 
-  #renderItems(items: readonly LinkedContentPickerItem[], unrenderedMatchCount: number): void {
+  #renderItems(): void {
     if (!this.pickerEl) return;
     this.#clearPickerResults();
     this.#showPickerResults();
@@ -216,15 +209,25 @@ export class LinkedContentSelector {
     this.searchInput?.setAttribute('aria-controls', this.listId);
     listEl.setAttribute('aria-label', t('chat.linkedContent.choices'));
 
-    if (items.length === 0) {
+    if (this.matches.length === 0) {
       listEl.createDiv({
         cls: 'claudian-composer-dropdown-item is-empty claudian-linked-content-picker-empty',
         text: t('chat.linkedContent.noMatch'),
       });
       return;
     }
+    // Loads the next page once less than half a viewport of unseen rows remains below.
+    listEl.addEventListener('scroll', () => {
+      if (listEl.scrollTop + 1.5 * listEl.clientHeight >= listEl.scrollHeight) this.#appendPage(listEl);
+    });
+    this.#appendPage(listEl);
+  }
 
-    items.forEach((item, index) => {
+  /** Appends the next page of matches, if any remain. */
+  #appendPage(listEl: HTMLElement): void {
+    const start = this.renderedOptions.length;
+    this.matches.slice(start, start + PAGE_SIZE).forEach((item, offset) => {
+      const index = start + offset;
       const optionEl = listEl.createEl('button', {
         cls: 'claudian-composer-dropdown-item claudian-linked-content-picker-option',
         attr: {
@@ -254,22 +257,16 @@ export class LinkedContentSelector {
       optionEl.addEventListener('click', listener);
       this.renderedOptions.push({ item, element: optionEl, listener });
     });
-
-    if (unrenderedMatchCount > 0) {
-      // Outside the listbox, which may own only options.
-      this.pickerEl.createDiv({
-        cls: 'claudian-linked-content-picker-empty claudian-linked-content-picker-more',
-        text: t('chat.linkedContent.moreMatches', { count: unrenderedMatchCount }),
-      });
-    }
   }
 
-  /** Updates only the rows the selection leaves and enters. */
+  /** Updates only the rows the selection leaves and enters, loading pages the selection moves into. */
   #moveActive(delta: number): void {
-    const count = this.renderedOptions.length;
+    const count = this.matches.length;
     if (count === 0) return;
     const previousEl = this.renderedOptions[this.activeIndex]?.element;
     this.activeIndex = (this.activeIndex + delta + count) % count;
+    const listEl = this.pickerEl?.querySelector<HTMLElement>('.claudian-linked-content-picker-list');
+    while (listEl && this.activeIndex >= this.renderedOptions.length) this.#appendPage(listEl);
     const nextEl = this.renderedOptions[this.activeIndex]?.element;
     if (previousEl) this.#setOptionActive(previousEl, false);
     if (!nextEl) return;
@@ -320,7 +317,6 @@ export class LinkedContentSelector {
     if (!this.pickerEl) return;
     this.#clearRenderedOptions();
     this.pickerEl.querySelector('.claudian-linked-content-picker-list')?.remove();
-    this.pickerEl.querySelector('.claudian-linked-content-picker-more')?.remove();
   }
 
   #closePicker(returnFocus: boolean): void {

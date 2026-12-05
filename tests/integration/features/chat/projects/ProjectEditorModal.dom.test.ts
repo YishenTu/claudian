@@ -279,7 +279,7 @@ it('keeps a case-only memory path edit in the update patch', async () => {
   expect(projectHost.projects.update).toHaveBeenCalledWith(record.id, { memoryPath: 'Work/launch.md' });
 });
 
-it('renders the icon grid a page at a time, keeps the chosen icon shown, and searches every icon', async () => {
+it('loads the icon grid a page at a time as it scrolls, keeps the chosen icon shown, and searches every icon', async () => {
   const label = (index: number) => `icon-${String(index).padStart(3, '0')}`;
   // Obsidian returns icon ids unsorted.
   const iconIds = Array.from({ length: 300 }, (_, index) => `lucide-${label((index * 7) % 300)}`);
@@ -291,13 +291,18 @@ it('renders the icon grid a page at a time, keeps the chosen icon shown, and sea
     fireEvent.click(within(dialog).getByRole('button', { name: t('chat.projects.editor.iconButton', { icon: 'icon-250' }) }));
     const panel = within(dialog).getByRole('dialog', { name: t('chat.projects.editor.iconPicker') });
     const search = within(panel).getByRole('searchbox', { name: t('chat.projects.editor.iconSearch') });
-    const showMore = () => within(panel).queryByRole('button', { name: t('chat.projects.editor.iconShowMore') });
-    const cells = () => {
-      const more = showMore();
-      return within(panel).getAllByRole('button').filter(button => button !== more);
-    };
+    const cells = () => within(panel).getAllByRole('button');
     const cellNames = () => cells().map(cell => cell.getAttribute('aria-label'));
     const drawnInPanel = () => vi.mocked(setIcon).mock.calls.filter(([element]) => panel.contains(element)).length;
+    // jsdom has no layout: give the scrolling grid a 220px viewport over its content.
+    const grid = cells()[0].parentElement!;
+    let scrollTop = 0;
+    Object.defineProperties(grid, {
+      clientHeight: { configurable: true, get: () => 220 },
+      scrollHeight: { configurable: true, get: () => Math.ceil(cells().length / 8) * 36 },
+      scrollTop: { configurable: true, get: () => scrollTop, set: (value: number) => { scrollTop = value; } },
+    });
+    const scrollTo = (top: number) => { scrollTop = top; fireEvent.scroll(grid); };
 
     // The first page, with the chosen icon from a later page pinned after the default folder.
     const firstPage = [t('chat.projects.editor.iconDefault'), 'icon-250', ...Array.from({ length: 94 }, (_, index) => label(index))];
@@ -308,32 +313,37 @@ it('renders the icon grid a page at a time, keeps the chosen icon shown, and sea
     expect(chosen.tabIndex).toBe(0);
     expect(await axe(panel, { runOnly: ['label', 'aria-valid-attr-value', 'aria-allowed-attr', 'button-name'] })).toHaveNoViolations();
 
-    // Show more appends the next page without redrawing the shown cells and moves focus into it.
+    // Scrolling within the loaded rows loads nothing; nearing their end appends the next page.
+    scrollTo(50);
+    expect(drawnInPanel()).toBe(96);
     const shown = cells();
-    fireEvent.click(showMore()!);
-    // The first page keeps its elements; Show more appends rather than rebuilding.
+    scrollTo(12 * 36 - 220);
+    // The first page keeps its elements; the next page is appended rather than rebuilt.
     cells().slice(0, 96).forEach((cell, index) => expect(cell).toBe(shown[index]));
     expect(cellNames().slice(96)).toEqual(Array.from({ length: 96 }, (_, index) => label(94 + index)));
     expect(drawnInPanel()).toBe(192);
-    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: label(94) }));
+
+    // Arrow keys past the loaded cells load the next page too.
+    cells()[191].focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(drawnInPanel()).toBe(288);
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: label(197) }));
     // The grid keeps one tab stop, now on the focused cell.
     expect(cells().filter(cell => cell.tabIndex === 0)).toEqual([document.activeElement]);
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
-    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: label(93) }));
-    fireEvent.click(showMore()!);
-    fireEvent.click(showMore()!);
-    // Every icon once, the chosen one not repeated where it sorts.
-    expect(cellNames()).toEqual([...firstPage, ...Array.from({ length: 205 }, (_, index) => label(94 + index)).filter(name => name !== 'icon-250'), 'icon-299']);
-    expect(showMore()).toBeNull();
     fireEvent.keyDown(document.activeElement!, { key: 'End' });
     expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'icon-299' }));
+    // Every icon once, the chosen one not repeated where it sorts.
+    expect(cellNames()).toEqual([...firstPage, ...Array.from({ length: 205 }, (_, index) => label(94 + index)).filter(name => name !== 'icon-250'), 'icon-299']);
+    scrollTo(10_000);
+    expect(drawnInPanel()).toBe(301);
 
     // Search filters every icon, not just the pages shown, and sorts nothing again.
     compare.mockClear();
     fireEvent.input(search, { target: { value: 'ICON-29' } });
     expect(cellNames()).toEqual(Array.from({ length: 10 }, (_, index) => label(290 + index)));
+    // New results start at their top, not at the previous scroll depth.
+    expect(grid.scrollTop).toBe(0);
     expect(compare).not.toHaveBeenCalled();
-    expect(showMore()).toBeNull();
     // A broad query keeps the chosen icon shown, after the first match that Enter picks.
     fireEvent.input(search, { target: { value: 'icon' } });
     expect(cellNames().slice(0, 3)).toEqual(['icon-000', 'icon-250', 'icon-001']);
@@ -341,7 +351,8 @@ it('renders the icon grid a page at a time, keeps the chosen icon shown, and sea
     fireEvent.input(search, { target: { value: 'icon-1' } });
     expect(cellNames()).toHaveLength(96);
     expect(cellNames().slice(0, 2)).toEqual(['icon-100', 'icon-101']);
-    expect(showMore()).not.toBeNull();
+    scrollTo(12 * 36 - 220);
+    expect(cellNames()).toHaveLength(100);
     fireEvent.keyDown(search, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'icon-100' }));
   } finally {

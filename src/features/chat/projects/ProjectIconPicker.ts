@@ -5,7 +5,7 @@ import { t } from '@/i18n/i18n';
 
 /** Matches the grid's CSS column count, so Up and Down move by one row. */
 const COLUMNS = 8;
-/** Cells drawn at a time, twelve grid rows; Show more appends the next page. */
+/** Cells drawn at a time, twelve grid rows; scrolling or arrowing near the end appends the next page. */
 const PAGE_SIZE = COLUMNS * 12;
 
 interface IconChoice {
@@ -20,7 +20,6 @@ interface OpenPanel {
   readonly panel: HTMLElement;
   readonly grid: HTMLElement;
   readonly status: HTMLElement;
-  readonly showMore: HTMLButtonElement;
   /** Every icon, labelled and sorted once per open. */
   readonly icons: readonly IconChoice[];
   /** The current query's cells in order; undefined is the default folder. */
@@ -109,11 +108,6 @@ export class ProjectIconPicker {
       },
     });
     const grid = panel.createDiv({ cls: 'claudian-project-icon-grid' });
-    const showMore = panel.createEl('button', {
-      cls: 'claudian-project-icon-more',
-      text: t('chat.projects.editor.iconShowMore'),
-      attr: { type: 'button' },
-    });
     const status = panel.createDiv({ cls: 'claudian-project-icon-status', attr: { 'aria-live': 'polite' } });
     const icons = getIconIds()
       .map((id) => {
@@ -121,10 +115,10 @@ export class ProjectIconPicker {
         return { id, label, needle: label.toLowerCase() };
       })
       .sort((a, b) => a.label.localeCompare(b.label));
-    this.#open = { panel, grid, status, showMore, icons, choices: [], shownCount: 0 };
-    showMore.addEventListener('click', () => {
-      const firstAppended = this.#appendPage();
-      if (firstAppended) this.#focusCell(firstAppended);
+    this.#open = { panel, grid, status, icons, choices: [], shownCount: 0 };
+    // Loads the next page once less than half a viewport of unseen cells remains below.
+    grid.addEventListener('scroll', () => {
+      if (grid.scrollTop + 1.5 * grid.clientHeight >= grid.scrollHeight) this.#appendPage();
     });
     search.addEventListener('input', () => this.#renderGrid(search.value));
     search.addEventListener('keydown', (event) => {
@@ -156,6 +150,8 @@ export class ProjectIconPicker {
     const open = this.#open;
     if (!open) return;
     open.grid.empty();
+    // New results start at their top; a kept scroll depth would also append pages nobody scrolled to.
+    open.grid.scrollTop = 0;
     const needle = query.trim().toLowerCase();
     const matches = needle ? open.icons.filter(icon => icon.needle.includes(needle)) : open.icons;
     const choices: Array<string | undefined> = [...(needle ? [] : [undefined]), ...matches.map(icon => icon.id)];
@@ -171,15 +167,14 @@ export class ProjectIconPicker {
     open.status.setText(matches.length === 0 ? t('chat.projects.editor.iconNoMatches') : '');
   }
 
-  /** Appends the next page of cells and returns its first cell. */
-  #appendPage(): HTMLButtonElement | null {
+  /** Appends the next page of cells, if any remain. */
+  #appendPage(): void {
     const open = this.#open;
-    if (!open) return null;
+    if (!open || open.shownCount === open.choices.length) return;
     const { choices, grid } = open;
     // One tab stop; the arrow keys move within the grid. It is always on the first page.
     const tabStop = choices.includes(this.#value) ? this.#value : choices[0];
     const end = Math.min(open.shownCount + PAGE_SIZE, choices.length);
-    let firstAppended: HTMLButtonElement | null = null;
     for (let index = open.shownCount; index < end; index++) {
       const iconId = choices[index];
       const cell = grid.createEl('button', {
@@ -193,12 +188,8 @@ export class ProjectIconPicker {
       });
       setIcon(cell, iconId ?? DEFAULT_PROJECT_ICON);
       cell.addEventListener('click', () => this.#pick(iconId));
-      firstAppended ??= cell;
     }
     open.shownCount = end;
-    if (end === choices.length) open.showMore.remove();
-    else if (!open.showMore.isConnected) grid.after(open.showMore);
-    return firstAppended;
   }
 
   #cells(): HTMLButtonElement[] {
@@ -206,17 +197,26 @@ export class ProjectIconPicker {
   }
 
   #moveFocus(event: KeyboardEvent): void {
-    const cells = this.#cells();
+    const open = this.#open;
+    if (!open) return;
+    let cells = this.#cells();
     const index = cells.indexOf(event.target as HTMLButtonElement);
     if (index < 0) return;
+    const last = open.choices.length - 1;
     const steps: Record<string, number> = {
       ArrowLeft: -1, ArrowRight: 1, ArrowUp: -COLUMNS, ArrowDown: COLUMNS,
-      Home: -index, End: cells.length - 1 - index,
+      Home: -index, End: last - index,
     };
     const step = steps[event.key];
     if (step === undefined) return;
     event.preventDefault();
-    const next = cells[Math.min(Math.max(index + step, 0), cells.length - 1)];
+    const target = Math.min(Math.max(index + step, 0), last);
+    // Keyboard movement past the loaded cells loads up to the target, as scrolling would.
+    if (target >= open.shownCount) {
+      while (target >= open.shownCount) this.#appendPage();
+      cells = this.#cells();
+    }
+    const next = cells[target];
     if (event.key === 'ArrowUp' && index < COLUMNS) {
       this.#open?.panel.querySelector<HTMLInputElement>('.claudian-project-icon-search')?.focus();
       return;

@@ -96,7 +96,7 @@ it('navigates linked-content choices with arrows, selects, and returns focus on 
   }
 });
 
-it('caps rendered linked-content choices, keeps the linked choice active, and moves without rebuilding rows', async () => {
+it('loads linked-content choices a page at a time, keeps the linked choice active, and moves without rebuilding rows', async () => {
   const notes = Array.from({ length: 120 }, (_, index) => Object.assign(new TFile(), {
     path: `Notes/Note ${String(index).padStart(3, '0')}.md`,
     name: `Note ${String(index).padStart(3, '0')}.md`,
@@ -127,49 +127,63 @@ it('caps rendered linked-content choices, keeps the linked choice active, and mo
 
     const optionNames = () => view.getAllByRole('option').map(option => option.getAttribute('aria-label'));
     const activeChoice = () => document.getElementById(search.getAttribute('aria-activedescendant') ?? '');
-    // The first 50 matches in order, then the linked choice from beyond the cap.
-    expect(optionNames()).toEqual([
-      ...notes.slice(0, 50).map(note => `${note.basename}. ${note.path}`),
-      'Note 100. Notes/Note 100.md',
-    ]);
-    const linked = view.getByRole('option', { name: 'Note 100. Notes/Note 100.md' });
+    const name = (note: TFile) => `${note.basename}. ${note.path}`;
+    // The first page of 50, led by the linked choice that sorts beyond it.
+    expect(optionNames()).toEqual([name(notes[100]), ...notes.slice(0, 49).map(name)]);
+    const linked = view.getByRole('option', { name: name(notes[100]) });
     expect(activeChoice()).toBe(linked);
     expect(linked.getAttribute('aria-selected')).toBe('true');
-    expect(view.getByText(t('chat.linkedContent.moreMatches', { count: '69' }))).toBeTruthy();
     expect(await axe(welcome, {
       runOnly: ['label', 'aria-valid-attr-value', 'aria-roles', 'aria-required-parent', 'aria-required-children'],
     })).toHaveNoViolations();
 
-    // Arrows wrap within the rendered rows and update only the rows they leave and enter.
+    // Arrows update only the rows they leave and enter.
     const rows = view.getAllByRole('option');
-    const scrollIntoView = vi.spyOn(rows[0], 'scrollIntoView');
+    const scrollIntoView = vi.spyOn(rows[1], 'scrollIntoView');
     createElement.mockClear();
     fireEvent.keyDown(search, { key: 'ArrowDown' });
     expect(createElement).not.toHaveBeenCalled();
     // The same elements, not equal rebuilt ones.
     view.getAllByRole('option').forEach((row, index) => expect(row).toBe(rows[index]));
     expect(view.getAllByRole('option')).toHaveLength(rows.length);
-    expect(activeChoice()).toBe(rows[0]);
-    expect(rows[0].getAttribute('aria-selected')).toBe('true');
-    expect(rows[0].classList.contains('is-selected')).toBe(true);
+    expect(activeChoice()).toBe(rows[1]);
+    expect(rows[1].getAttribute('aria-selected')).toBe('true');
+    expect(rows[1].classList.contains('is-selected')).toBe(true);
     expect(linked.getAttribute('aria-selected')).toBe('false');
     expect(linked.classList.contains('is-selected')).toBe(false);
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
     fireEvent.keyDown(search, { key: 'ArrowUp' });
     expect(activeChoice()).toBe(linked);
-    expect(rows[0].getAttribute('aria-selected')).toBe('false');
-    fireEvent.keyDown(search, { key: 'ArrowUp' });
-    expect(activeChoice()).toBe(rows[49]);
-    fireEvent.keyDown(search, { key: 'Enter' });
-    expect(controller.getSnapshot()).toEqual({ mode: 'explicit-draft', path: 'Notes/Note 049.md' });
+    expect(rows[1].getAttribute('aria-selected')).toBe('false');
 
-    // A narrower query that fits under the cap renders every match and no overflow row.
-    fireEvent.click(view.getByRole('button', { name: 'Note 049' }));
+    // Arrowing past the loaded rows appends the next page, keeping the loaded rows.
+    for (let step = 0; step < 50; step++) fireEvent.keyDown(search, { key: 'ArrowDown' });
+    expect(optionNames()).toHaveLength(100);
+    view.getAllByRole('option').slice(0, 50).forEach((row, index) => expect(row).toBe(rows[index]));
+    expect(activeChoice()).toBe(view.getByRole('option', { name: name(notes[49]) }));
+
+    // Scrolling near the end of the loaded rows appends the rest; the linked choice is not repeated.
+    const list = view.getByRole('listbox', { name: 'Linked content choices' });
+    Object.defineProperties(list, {
+      clientHeight: { configurable: true, get: () => 300 },
+      scrollHeight: { configurable: true, get: () => view.getAllByRole('option').length * 34 },
+      scrollTop: { configurable: true, get: () => 100 * 34 - 300 },
+    });
+    fireEvent.scroll(list);
+    expect(optionNames()).toEqual([name(notes[100]), ...notes.filter((_, index) => index !== 100).map(name)]);
+
+    // ArrowUp from the first row wraps to the last match.
+    for (let step = 0; step < 50; step++) fireEvent.keyDown(search, { key: 'ArrowUp' });
+    expect(activeChoice()).toBe(linked);
+    fireEvent.keyDown(search, { key: 'ArrowUp' });
+    expect(activeChoice()).toBe(view.getByRole('option', { name: name(notes[119]) }));
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(controller.getSnapshot()).toEqual({ mode: 'explicit-draft', path: 'Notes/Note 119.md' });
+
+    // A narrower query renders every match in sorted order.
+    fireEvent.click(view.getByRole('button', { name: 'Note 119' }));
     fireEvent.input(view.getByRole('combobox', { name: 'Linked content:' }), { target: { value: 'note 11' } });
-    expect(optionNames()).toEqual(notes.slice(110, 120).map(note => `${note.basename}. ${note.path}`));
-    const [beforeCount, afterCount] = t('chat.linkedContent.moreMatches', { count: '\u0000' }).split('\u0000');
-    expect(view.getByRole('listbox', { name: 'Linked content choices' }).parentElement?.textContent)
-      .not.toContain(afterCount || beforeCount);
+    expect(optionNames()).toEqual(notes.slice(110, 120).map(name));
   } finally {
     createElement.mockRestore();
     lowercase.mockRestore();
