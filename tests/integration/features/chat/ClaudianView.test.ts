@@ -1307,4 +1307,23 @@ describe('opening a session for another plugin', () => {
       expect(input.value).toBe('');
     },
   );
+
+  it('normalizes CRLF and CR line endings before inserting plugin-provided composer text', async () => {
+    const { view, manager, plugin } = await openView({ width: 640 });
+    const leaf = leafOf(view);
+    const views = workspaceViews(plugin, [leaf]);
+
+    await views.insertComposerText('two', 'a\r\nb', { replace: true, focus: false });
+    const input = manager.getActiveTab()!.dom.inputEl;
+    expect(input.value).toBe('a\nb');
+    expect(input.selectionStart).toBe(3);
+    expect(input.selectionEnd).toBe(3);
+
+    input.selectionStart = 1;
+    input.selectionEnd = 1;
+    await views.insertComposerText('two', '\r\nx\ry', { replace: false, focus: false });
+    expect(input.value).toBe('a\nx\ny\nb');
+    expect(input.selectionStart).toBe(5);
+    expect(input.selectionEnd).toBe(5);
+  });
 });

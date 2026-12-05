@@ -56,12 +56,13 @@ export function createTabComposerPort(
   let previousFocus: HTMLElement | null = null;
   const isFocused = () => inputEl.contains(inputEl.ownerDocument.activeElement);
   const writeRange = (start: number, end: number, text: string, focus: boolean): boolean => {
+    const normalizedText = text.replace(/\r\n?/g, '\n');
     const currentValue = inputEl.value;
-    const nextCaret = start + text.length;
+    const nextCaret = start + normalizedText.length;
     if (inputEl.replaceText) {
-      inputEl.replaceText(start, end, text);
+      inputEl.replaceText(start, end, normalizedText);
     } else {
-      inputEl.value = `${currentValue.slice(0, start)}${text}${currentValue.slice(end)}`;
+      inputEl.value = `${currentValue.slice(0, start)}${normalizedText}${currentValue.slice(end)}`;
     }
     inputEl.selectionStart = nextCaret;
     inputEl.selectionEnd = nextCaret;
