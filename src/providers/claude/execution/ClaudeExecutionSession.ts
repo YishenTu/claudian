@@ -43,6 +43,8 @@ import { assertClaudeModelAvailable } from '../runtime/ClaudeModelAvailability';
 import { executeClaudeRewind } from '../runtime/ClaudeRewindService';
 import { buildClaudeSDKUserMessage } from '../runtime/ClaudeUserMessageFactory';
 import { type ClaudeRuntimeCatalog, toClaudeRuntimeCatalog } from '../runtime/probeClaudeModels';
+import type { ClaudeAsyncSubagentCompletionEvent } from '../sdk/types';
+import { transformTaskNotification } from '../stream/transformClaudeMessage';
 import { classifyClaudeError, getClaudeInvalidationReason } from './classifyClaudeError';
 import { ClaudeExecutionEventNormalizer } from './ClaudeExecutionEventNormalizer';
 import { ClaudeExecutionInteractionRouter } from './ClaudeExecutionInteractionRouter';
@@ -473,6 +475,13 @@ ClaudeExecutionStrategySink {
       if (this.taskNotifications.observe(message)) this.#emitSession({ type: 'background_tasks_changed' });
       return;
     }
+    if (message.type === 'system' && message.subtype === 'task_notification'
+      && (this.backgroundCancellation?.queryToken === queryToken || this.cancelledQueryTokens.has(queryToken))) {
+      // An interrupt kills the process's background tasks and reports them before its result. A task's end
+      // belongs to the process, so it settles even though the cancelled turn's own output stays fenced.
+      this.#completeTask(message, transformTaskNotification(message));
+      return;
+    }
     if (this.backgroundCancellation?.queryToken === queryToken) {
       if (message.type === 'result') this.#finishCancelledBackground(queryToken);
       return;
@@ -579,21 +588,7 @@ ClaudeExecutionStrategySink {
         continue;
       }
       if (normalized.type === 'async_subagent_completion') {
-        const event = normalized.event;
-        this.taskNotifications.complete(message, event.result);
-        this.#emitSession({
-          type: 'async_subagent_completed',
-          originatingTurnId: event.toolUseId
-            ?? active?.run.turnId
-            ?? this.backgroundTurn?.turnId
-            ?? event.taskId,
-          subagentId: event.taskId,
-          status: event.status,
-          result: event.result,
-          providerSessionId: event.providerSessionId,
-          snapshotRevision: this.state.revision,
-          providerPayload: event,
-        });
+        this.#completeTask(message, normalized.event);
         continue;
       }
       if (normalized.type === 'subagent_progress') {
@@ -867,6 +862,18 @@ ClaudeExecutionStrategySink {
     this.nativeQuery = null;
     // The open turn consumed what its init selected, whichever handler ends it.
     if (this.backgroundTurn) this.#publishTurnNotifications();
+    // Background agents run inside the process and end with it, and native reports nothing more about them,
+    // so their cards end here. Claudian closes the process deliberately unless an end or failure follows.
+    // A disposing session has no consumer left to settle them; restored history ends them instead.
+    if (!this.disposed) {
+      for (const agent of this.taskNotifications.getRunningBackgroundAgents()) {
+        this.#emitTaskCompletion({
+          type: 'async_subagent_completion', providerSessionId: agent.sessionId, taskId: agent.taskId,
+          ...(agent.toolCallId ? { toolUseId: agent.toolCallId } : {}),
+          status: endFollows ? 'error' : 'cancelled',
+        });
+      }
+    }
     if (this.taskNotifications.reset()) this.#emitSession({ type: 'background_tasks_changed' });
     this.commandSnapshot = undefined;
     this.skillNames = [];
@@ -1137,6 +1144,29 @@ ClaudeExecutionStrategySink {
     this.#endActiveRun(active, {
       type: 'execution_error',
       ...details,
+    });
+  }
+
+  #completeTask(message: SDKMessage, event: ClaudeAsyncSubagentCompletionEvent): void {
+    this.taskNotifications.complete(message, event.result);
+    this.#emitTaskCompletion(event);
+  }
+
+  #emitTaskCompletion(event: ClaudeAsyncSubagentCompletionEvent): void {
+    this.#emitSession({
+      type: 'async_subagent_completed',
+      originatingTurnId: event.toolUseId
+        ?? this.activeRun?.run.turnId
+        ?? this.backgroundTurn?.turnId
+        ?? event.taskId,
+      subagentId: event.taskId,
+      // The spawning call names the card before chat has bound the task id from its launch result.
+      ...(event.toolUseId ? { toolCallId: event.toolUseId } : {}),
+      status: event.status,
+      result: event.result,
+      providerSessionId: event.providerSessionId,
+      snapshotRevision: this.state.revision,
+      providerPayload: event,
     });
   }
 

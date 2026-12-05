@@ -3632,9 +3632,10 @@ describe('ClaudeExecutionSession steering', () => {
       { type: 'result', subtype: 'success' },
     ]]);
     const steerQueued = createDeferred<null>();
-    const { session, run, events, done, loadQuery, getQuery } = await startSteerableSession(async function* (nextInput, keepOpen) {
+    const { session, run, events, sessionEvents, done, loadQuery, getQuery } = await startSteerableSession(async function* (nextInput, keepOpen) {
       await nextInput();
       yield { type: 'system', subtype: 'init', session_id: 'session-1' };
+      yield* launchedBackgroundAgent();
       yield assistantText('assistant-1', 'Running a long command.');
       await nextInput();
       steerQueued.resolve(null);
@@ -3649,11 +3650,18 @@ describe('ClaudeExecutionSession steering', () => {
       await expect(steer).rejects.toThrow('before the steer was delivered');
       await done;
       expect(events.at(-1)?.type).toBe('cancelled');
+      // The agent ended with the replaced process, which reports nothing more about it.
+      expect(session.getBackgroundTasks?.()).toEqual([]);
+      expect(sessionEvents.filter(event => event.type === 'async_subagent_completed')).toEqual([
+        expect.objectContaining({ subagentId: 'agent', toolCallId: 'spawn', status: 'cancelled' }),
+      ]);
 
       const retryEvents = await collectEvents(session.execute(createRequest()).events);
       expect(loadQuery).toHaveBeenCalledTimes(2);
       expect(getQuery()?.interrupt).toHaveBeenCalled();
       expect(retryEvents.at(-1)?.type).toBe('turn_completed');
+      // Native never tells the model about it, so no notification enters the transcript.
+      expect(sessionEvents.some(event => event.type === 'task_notification')).toBe(false);
     } finally {
       await session.dispose();
     }
@@ -3918,6 +3926,18 @@ it.each(['mid-turn', 'next-turn-echo', 'next-turn-no-echo'])('places a consumed 
   }
 });
 
+/** Native messages for a background agent `agent` that tool call `spawn` launched (Claude Code 2.1.337 order). */
+function launchedBackgroundAgent(): unknown[] {
+  return [
+    { type: 'assistant', message: { id: 'launch', content: [{ type: 'tool_use', id: 'spawn', name: 'Agent',
+      input: { description: 'Sleeper', prompt: 'Sleep', run_in_background: true } }] } },
+    { type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1',
+      tasks: [{ task_id: 'agent', task_type: 'local_agent', subagent_type: 'general-purpose', description: 'Sleeper' }] },
+    { type: 'system', subtype: 'task_started', session_id: 'session-1', task_id: 'agent', tool_use_id: 'spawn',
+      description: 'Sleeper', is_backgrounded: true },
+  ];
+}
+
 function consumedTaskNotification(taskId = 'task') {
   return { type: 'user', uuid: 'notification-consumed', parent_tool_use_id: null, isReplay: true, isSynthetic: true,
     message: { role: 'user', content: `<task-notification><task-id>${taskId}</task-id><status>completed</status><summary>Task finished</summary></task-notification>` } };
@@ -3929,7 +3949,8 @@ it.each([
   { name: 'background', background: true, expected: true },
   { name: 'ambient', background: true, skip: true, expected: false },
   { name: 'replacement query', background: true, replacement: true, expected: false },
-  { name: 'interrupt with a surviving queue', background: true, cancel: true, expected: true },
+  { name: 'interrupt with a surviving queue', background: true, cancel: 'after-notification', expected: true },
+  { name: 'completion inside a cancelled automatic turn', background: true, cancel: 'before-notification', expected: true },
 ])('filters queued completion presentation for $name', async scenario => {
   const session = new ClaudeExecutionSession((await createHost()).host.getRuntimeHost('claude'), createConfig());
   const events: ProviderSessionEvent[] = [];
@@ -3938,14 +3959,13 @@ it.each([
     if (scenario.cancel) await session.handleNativeMessage(buildSDKMessage({ type: 'assistant', message: { id: 'before', content: [{ type: 'text', text: 'Before cancellation' }] } }), 1);
     await session.handleNativeMessage(buildSDKMessage({ type: 'system', subtype: 'task_started', task_id: 'task', is_backgrounded: scenario.background }), 1);
     if (scenario.transition) await session.handleNativeMessage(buildSDKMessage({ type: 'system', subtype: 'task_updated', task_id: 'task', patch: { is_backgrounded: true } }), 1);
+    if (scenario.cancel === 'before-notification') session.cancel();
     await session.handleNativeMessage(buildSDKMessage({ type: 'system', subtype: 'task_notification', session_id: 'session-1',
       task_id: 'task', status: 'completed', summary: 'Task result', skip_transcript: scenario.skip }), 1);
     expect(events.filter(event => event.type === 'task_notification')).toHaveLength(0);
     expect(events.filter(event => event.type === 'async_subagent_completed')).toHaveLength(1);
-    if (scenario.cancel) {
-      session.cancel();
-      await session.handleNativeMessage(buildSDKMessage({ type: 'result', subtype: 'success' }), 1);
-    }
+    if (scenario.cancel === 'after-notification') session.cancel();
+    if (scenario.cancel) await session.handleNativeMessage(buildSDKMessage({ type: 'result', subtype: 'success' }), 1);
     if (scenario.replacement) session.handleNativeQueryOpened({} as sdkModule.Query);
     await session.handleNativeMessage(buildSDKMessage({ type: 'system', subtype: 'init', session_id: 'session-1' }), scenario.replacement ? 2 : 1);
     await session.handleNativeMessage(buildSDKMessage({ type: 'assistant', message: { id: 'after', content: [{ type: 'text', text: 'Automatic output' }] } }), scenario.replacement ? 2 : 1);
@@ -3979,6 +3999,99 @@ it('blocks idle release while Claude Code reports a live background task', async
     session.handleNativeQueryOpened({} as sdkModule.Query);
     expect(session.blocksIdleRelease()).toBe(false);
   } finally { await session.dispose(); }
+});
+
+it('settles a background agent that the interrupt of its requested turn kills', async () => {
+  const interrupted = createDeferred<null>();
+  const nextTurn = createDeferred<null>();
+  const keepOpen = createDeferred<null>();
+  // Claude Code 2.1.337 kills the agent inside the interrupt and reports it before the turn's result,
+  // then folds the queued notification into the next user turn.
+  const queued = '<task-notification>\n<task-id>agent</task-id>\n<tool-use-id>spawn</tool-use-id>\n<status>killed</status>\n'
+    + '<summary>Task "Sleeper" was stopped by the user</summary>\n<note>It is no longer running.</note>\n</task-notification>';
+  const query = createScriptedPersistentQuery([[
+    { type: 'system', subtype: 'init', session_id: 'session-1' },
+    ...launchedBackgroundAgent(),
+    interrupted.promise,
+    { type: 'system', subtype: 'task_updated', session_id: 'session-1', task_id: 'agent', patch: { status: 'killed' } },
+    { type: 'system', subtype: 'task_notification', session_id: 'session-1', task_id: 'agent', tool_use_id: 'spawn',
+      status: 'stopped', summary: 'Sleeper', output_file: '' },
+    { type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1', tasks: [] },
+    { type: 'assistant', message: { id: 'late', content: [{ type: 'text', text: 'Late output' }] } },
+    { type: 'result', subtype: 'error_during_execution' },
+    nextTurn.promise,
+    { type: 'system', subtype: 'init', session_id: 'session-1' },
+    { type: 'user', uuid: 'queued-echo', parent_tool_use_id: null, isReplay: true, message: { role: 'user', content: queued } },
+    { type: 'assistant', message: { id: 'next', content: [{ type: 'text', text: 'Next answer' }] } },
+    { type: 'result', subtype: 'success' },
+    keepOpen.promise,
+  ]]);
+  vi.spyOn(await import('@/providers/claude/loadClaudeAgentSDK'), 'loadClaudeAgentQuery')
+    .mockResolvedValueOnce(receiveInput(query) as never);
+  const session = new ClaudeExecutionBackend((await createHost()).host.getRuntimeHost('claude')).createSession(createConfig());
+  const sessionEvents: ProviderSessionEvent[] = [];
+  session.onEvent(event => sessionEvents.push(event));
+  const run = session.execute(createRequest());
+  const runEvents = collectEvents(run.events);
+  let nextEvents: Promise<ProviderExecutionEvent[]> | undefined;
+  try {
+    await waitFor(() => session.getBackgroundTasks?.().length === 1);
+    run.cancel();
+    expect(query.interrupt).toHaveBeenCalled();
+    interrupted.resolve(null);
+    expect((await runEvents).at(-1)?.type).toBe('cancelled');
+    await waitFor(() => session.getBackgroundTasks?.().length === 0);
+    expect(sessionEvents.filter(event => event.type === 'async_subagent_completed')).toEqual([
+      // The spawning call names the card even when its launch result was fenced before chat bound the task id.
+      expect.objectContaining({ subagentId: 'agent', toolCallId: 'spawn', status: 'cancelled', result: 'Sleeper' }),
+    ]);
+
+    nextEvents = collectEvents(session.execute(createRequest({ input: [{ type: 'text', text: 'Next' }] })).events);
+    await waitFor(() => getNativeInputs().length === 2);
+    nextTurn.resolve(null);
+    const next = await nextEvents;
+    expect(next.filter(event => event.type === 'text_delta').map(event => event.text)).toEqual(['Next answer']);
+    // The killed agent's notification appears once, where the next turn's replay consumed it.
+    expect(sessionEvents.filter(event => event.type === 'task_notification').map(event => event.content))
+      .toEqual(['Task "Sleeper" was stopped by the user']);
+    // The cancelled turn's own output stays fenced instead of opening an automatic turn.
+    expect(sessionEvents.some(event => event.type === 'background_turn_started')).toBe(false);
+    expect(sessionEvents.some(event => event.type === 'text_delta' && event.text === 'Late output')).toBe(false);
+  } finally {
+    interrupted.resolve(null); nextTurn.resolve(null); keepOpen.resolve(null);
+    await runEvents; await nextEvents; await session.dispose(); vi.restoreAllMocks();
+  }
+});
+
+it.each([
+  { name: 'a resumable session', config: {} },
+  // A side chat keeps no resume id, so only the native messages name its session.
+  { name: 'a side chat', config: { lifecycle: 'ephemeral', nativePersistence: 'disabled-if-supported' } as const },
+])('ends the background agents of a Claude Code process that exits on its own as failed in $name', async ({ config }) => {
+  const crash = createDeferred<null>();
+  vi.spyOn(await import('@/providers/claude/loadClaudeAgentSDK'), 'loadClaudeAgentQuery')
+    .mockResolvedValueOnce((({ prompt }: { prompt: AsyncIterable<sdkModule.SDKUserMessage> }) => createInputDrivenQuery(prompt, async function* (nextInput) {
+      await nextInput();
+      yield { type: 'system', subtype: 'init', session_id: 'session-1' };
+      yield* launchedBackgroundAgent();
+      // The process then exits without a result, a notification or another level.
+      await crash.promise;
+    })) as never);
+  const session = new ClaudeExecutionBackend((await createHost()).host.getRuntimeHost('claude')).createSession(createConfig(config));
+  const sessionEvents: ProviderSessionEvent[] = [];
+  session.onEvent(event => sessionEvents.push(event));
+  const runEvents = collectEvents(session.execute(createRequest()).events);
+  try {
+    await waitFor(() => session.getBackgroundTasks?.().length === 1);
+    expect(sessionEvents.some(event => event.type === 'async_subagent_completed')).toBe(false);
+    crash.resolve(null);
+    // The accepted turn ends as provider-ended; the end handler has run once its events close.
+    await runEvents;
+    expect(session.getBackgroundTasks?.()).toEqual([]);
+    expect(sessionEvents.filter(event => event.type === 'async_subagent_completed')).toEqual([
+      expect.objectContaining({ subagentId: 'agent', toolCallId: 'spawn', status: 'error', providerSessionId: 'session-1' }),
+    ]);
+  } finally { crash.resolve(null); await runEvents; await session.dispose(); vi.restoreAllMocks(); }
 });
 
 it('projects Claude Code live background tasks for presentation and stops one through the native query', async () => {
