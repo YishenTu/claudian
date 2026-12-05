@@ -1,6 +1,7 @@
 import type { ProviderSessionReference } from '@/core/execution/ProviderExecutionRequest';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { findComposerSessionMentions } from '@/features/chat/composer/composerSessionMentions';
+import { t } from '@/i18n/i18n';
 
 /** Mentions become id references; the agent reads the session itself with the read-session tool. */
 export async function resolveSessionMentions(
@@ -14,16 +15,19 @@ export async function resolveSessionMentions(
     if (references.has(mention.conversationId)) continue;
     try {
       signal.throwIfAborted();
-      const conversation = await host.getConversationById(mention.conversationId);
+      // Ids can precede the deferred metadata scan. History stays unread: the agent's read tool reports it.
+      await host.ensureConversationMetadataLoaded([mention.conversationId]);
       signal.throwIfAborted();
-      if (!conversation || !conversation.messages.length) throw new Error('History is unavailable');
+      const conversation = host.getConversationMetadata(mention.conversationId);
+      if (!conversation) throw new Error(t('chat.sessionTools.sessionMissing'));
       references.set(conversation.id, {
         id: conversation.id, title: conversation.title, providerId: conversation.providerId,
         updatedAt: new Date(conversation.lastActivityAt).toISOString(),
       });
     } catch (error) {
       if (signal.aborted) throw error;
-      throw new Error(`Could not mention session "${mention.title}": ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(t('chat.sessionTools.mentionFailed', { title: mention.title, reason }), { cause: error });
     }
   }
   let rewritten = text;

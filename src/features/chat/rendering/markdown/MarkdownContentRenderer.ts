@@ -29,9 +29,11 @@ export interface RenderContentOptions {
 
 /**
  * Link reference definitions and footnotes, including Obsidian's inline `^[…]` footnotes, resolve across
- * blocks, so separate block renders miss them.
+ * blocks, so separate block renders miss them. A definition's label opens its line after any blockquote or
+ * list markers and may span lines (up to 999 characters); `]:` elsewhere, as in `-> list[int]:`, is not one.
+ * Extra matches only cost a whole render.
  */
-const CROSS_BLOCK_REFERENCE_PATTERN = /\[\^|\^\[|\]:/;
+const CROSS_BLOCK_REFERENCE_PATTERN = /\[\^|\^\[|^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*\[(?:[^\\\]]|\\.){1,999}\]:/m;
 
 /** One Markdown render of a streaming block, detached until it replaces the previous active block. */
 interface StreamingBlock {

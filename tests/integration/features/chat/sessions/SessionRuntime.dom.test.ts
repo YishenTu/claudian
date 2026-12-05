@@ -18,7 +18,7 @@ import type { Mock } from 'vitest';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
-import type { ClaudianSettings, Conversation, ConversationMutablePatch } from '@/core/types';
+import type { ClaudianSettings, Conversation, ConversationMetadataSnapshot, ConversationMutablePatch } from '@/core/types';
 import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { isForkPointCurrent } from '@/features/chat/sessions/SessionForkSource';
@@ -45,6 +45,8 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
     title: 'Conversation', messages: [], createdAt: testDate().getTime(), lastActivityAt: testDate().getTime(),
   } as Conversation;
   let nativeHistory: Conversation['messages'] = [];
+  // Other sessions a test mentions; any id not listed here does not exist.
+  const mentionable = new Map<string, ConversationMetadataSnapshot>();
   const saves: ConversationMutablePatch[] = [];
   const statusChanges = vi.fn();
   const pool = createSessionRuntimePool(() => plugin, { onStatusChanged: statusChanges, ...poolOptions });
@@ -53,7 +55,9 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
   const plugin = await createChatFeatureHost({
     sessionRuntimes: pool, bindSessionTools: id => messaging.bindSessionTools(id),
     app, settings,
-    getConversationSummary: () => conversation, getConversationMetadata: () => conversation,
+    getConversationSummary: () => conversation,
+    getConversationMetadata: id => id === conversation.id ? conversation : mentionable.get(id) ?? null,
+    ensureConversationMetadataLoaded: vi.fn(async () => undefined),
     getConversationById: vi.fn(async () => ({ ...conversation, messages: structuredClone(nativeHistory) })),
     getConversationList: () => [{ ...conversation, messageCount: conversation.messages.length, preview: '' }], renameConversation: async () => undefined,
     findConversationAcrossViews: () => null,
@@ -75,7 +79,7 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
     activateTab(tab);
     return tab;
   };
-  return { attach, pool, plugin, backend, messaging, saves, statusChanges, setNativeHistory: (messages: Conversation['messages']) => { nativeHistory = messages; } };
+  return { attach, pool, plugin, backend, messaging, saves, statusChanges, mentionable, setNativeHistory: (messages: Conversation['messages']) => { nativeHistory = messages; } };
 }
 
 it('reattaches a held blank draft session, with its selections, to the next presentation', async () => {
@@ -766,7 +770,6 @@ it.each(['user API', 'session tool'] as const)('revalidates a retained headless 
   const s = await setupRevisionedSession();
   await s.detach();
   s.continueElsewhere();
-  vi.spyOn(s.h.plugin, 'ensureConversationMetadataLoaded').mockResolvedValue(undefined);
   const recipient = s.h.plugin.getConversationList()[0];
   vi.spyOn(s.h.plugin, 'getConversationList').mockReturnValue([
     recipient, { ...recipient, id: 'sender', title: 'Sender' },
@@ -789,8 +792,6 @@ it.each(['user API', 'session tool'] as const)('revalidates a retained headless 
 it('keeps an external change unabsorbed when a send fails before reaching the provider', async () => {
   const s = await setupRevisionedSession();
   s.continueElsewhere();
-  const readConversation = vi.mocked(s.h.plugin.getConversationById).getMockImplementation()!;
-  vi.mocked(s.h.plugin.getConversationById).mockImplementation(async id => id === 'conv-1-missing' ? null : readConversation(id));
   s.first.controllers.drafts.restore('main', { content: 'Compare with @[Missing](claudian-session:conv-1-missing)' });
   await s.first.controllers.inputController.sendMessage();
   expect(s.provider.requests).toHaveLength(0);
@@ -810,8 +811,6 @@ it('keeps an external change unabsorbed when the check at work start cannot read
   } });
   s.continueElsewhere();
   native.revision = 'after external turn';
-  const readConversation = vi.mocked(s.h.plugin.getConversationById).getMockImplementation()!;
-  vi.mocked(s.h.plugin.getConversationById).mockImplementation(async id => id === 'conv-1-missing' ? null : readConversation(id));
   // Only the read when the send starts cannot answer; a later read sees the external revision.
   native.unreadableReads = 1;
   s.first.controllers.drafts.restore('main', { content: 'Compare with @[Missing](claudian-session:conv-1-missing)' });
@@ -849,7 +848,6 @@ it('keeps the known baseline when the read after its own turn cannot answer', as
 it('keeps session messages in order when a later one arrives while the first waits for the reload', async () => {
   const s = await setupRevisionedSession();
   s.continueElsewhere();
-  vi.spyOn(s.h.plugin, 'ensureConversationMetadataLoaded').mockResolvedValue(undefined);
   const readConversation = vi.mocked(s.h.plugin.getConversationById).getMockImplementation()!;
   const loadStarted = deferred<void>();
   const finishLoad = deferred<void>();
@@ -878,7 +876,6 @@ it('keeps session messages in order when a later one arrives while the first wai
 it('delivers session messages whose recipient reload failed once the history loads on retry', async () => {
   const s = await setupRevisionedSession();
   s.continueElsewhere();
-  vi.spyOn(s.h.plugin, 'ensureConversationMetadataLoaded').mockResolvedValue(undefined);
   vi.mocked(s.h.plugin.getConversationById).mockRejectedValueOnce(new Error('History unavailable'));
   const requested = s.h.backend.nextRequest(() => true);
   await s.h.messaging.sendAsUser('conversation', { text: 'FIRST message' });
@@ -898,7 +895,6 @@ it('delivers session messages whose recipient reload failed once the history loa
 it('revalidates a recipient open in a tab before delivery and reloads it there', async () => {
   const s = await setupRevisionedSession();
   s.continueElsewhere();
-  vi.spyOn(s.h.plugin, 'ensureConversationMetadataLoaded').mockResolvedValue(undefined);
   const requested = s.h.backend.nextRequest(() => true);
   await s.h.messaging.sendAsUser('conversation', { text: 'Continue after CLI' });
   await requested;
@@ -1219,18 +1215,18 @@ it('retains failed queued reference preparation as session recovery after its ta
   first.controllers.drafts.restore('main', { content: 'First request' });
   const sending = first.controllers.inputController.sendMessage();
   await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
-  const reference = deferred<Conversation | null>();
-  vi.mocked(h.plugin.getConversationById).mockImplementationOnce(() => reference.promise);
+  const reference = deferred<void>();
+  vi.mocked(h.plugin.ensureConversationMetadataLoaded).mockImplementationOnce(() => reference.promise);
   const original = '@[Reference](claudian-session:conv-1-source)';
   first.controllers.drafts.restore('main', { content: original });
   const preparing = first.controllers.inputController.sendMessage();
-  await waitFor(() => expect(h.plugin.getConversationById).toHaveBeenCalledWith('conv-1-source'));
+  await waitFor(() => expect(h.plugin.ensureConversationMetadataLoaded).toHaveBeenCalledWith(['conv-1-source']));
   await destroyTab(first);
   h.backend.latest.complete();
   await sending;
   expect(first.session.runtime.peekModel).not.toBeNull();
   try { expect(h.pool.isRunning('conversation')).toBe(true); }
-  finally { reference.resolve(null); }
+  finally { reference.resolve(); }
   await preparing;
   expect(first.session.runtime.model.composer.hasRecovery).toBe(true);
   expect(h.pool.isRunning('conversation')).toBe(false);
@@ -1248,21 +1244,19 @@ it('preserves raw drafts when multiple reference preparations recover after deta
   first.controllers.drafts.restore('main', { content: 'First request' });
   const sending = first.controllers.inputController.sendMessage();
   await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
-  const reference = deferred<Conversation | null>();
-  vi.mocked(h.plugin.getConversationById)
-    .mockImplementationOnce(() => reference.promise)
-    .mockResolvedValueOnce(null);
+  const reference = deferred<void>();
+  vi.mocked(h.plugin.ensureConversationMetadataLoaded).mockImplementationOnce(() => reference.promise);
   const firstDraft = '    keepIndented()\n\n@[First](claudian-session:conv-1-source)  \n';
   first.controllers.drafts.restore('main', { content: firstDraft });
   const preparingFirst = first.controllers.inputController.sendMessage();
-  await waitFor(() => expect(h.plugin.getConversationById).toHaveBeenCalledWith('conv-1-source'));
+  await waitFor(() => expect(h.plugin.ensureConversationMetadataLoaded).toHaveBeenCalledWith(['conv-1-source']));
   const secondDraft = '@[Second](claudian-session:conv-2-source)';
   first.controllers.drafts.restore('main', { content: secondDraft });
   const preparingSecond = first.controllers.inputController.sendMessage();
   await destroyTab(first);
   h.backend.latest.complete();
   await sending;
-  reference.resolve(null);
+  reference.resolve();
   await Promise.all([preparingFirst, preparingSecond]);
 
   expect(first.session.runtime.model.composer.hasRecovery).toBe(true);
@@ -1392,12 +1386,7 @@ it('keeps a detached queued continuation running between provider requests', asy
 it.each([false, true])('keeps completed detached work unread until its transcript is visibly attached (reference: %s)', async hasReference => {
   const h = (await setup());
   const first = await h.attach();
-  if (hasReference) {
-    vi.mocked(h.plugin.getConversationById).mockResolvedValueOnce({
-      ...h.plugin.getConversationSummary('conversation'), id: 'conv-1-source',
-      messages: [{ id: 'reference', role: 'user', content: 'Reference text', timestamp: testDate().getTime() }],
-    } as Conversation);
-  }
+  if (hasReference) h.mentionable.set('conv-1-source', { ...h.plugin.getConversationMetadata('conversation')!, id: 'conv-1-source' });
   first.controllers.drafts.restore('main', { content: hasReference ? 'Read @[Reference](claudian-session:conv-1-source)' : 'Read later' });
   const sending = first.controllers.inputController.sendMessage();
   await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));

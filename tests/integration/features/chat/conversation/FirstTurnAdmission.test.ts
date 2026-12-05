@@ -6,7 +6,6 @@ import { conversationRecord } from '@test/helpers/features/chat/ConversationFixt
 import { createProjectsFake } from '@test/helpers/features/chat/ProjectsFake';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
-import type { Conversation } from '@/core/types';
 
 const nativeCapabilities = ProviderRegistry.getCapabilities('claude');
 beforeEach(() => {
@@ -211,20 +210,21 @@ it('does not steer Linked content captured while the first turn resolves session
   fixture.linkedContentController.selectExplicit('Projects/Plan.md');
   fixture.state.currentConversationId = null;
   fixture.plugin.createConversation.mockResolvedValue(conversationRecord('linked-conversation'));
-  const source = deferred<Conversation | null>();
-  fixture.plugin.getConversationById.mockReturnValueOnce(source.promise);
+  const metadata = fixture.plugin.getConversationMetadata.getMockImplementation()!;
+  fixture.plugin.getConversationMetadata.mockImplementation(id => (
+    id === 'conv-1-source' ? conversationRecord(id, { title: 'Source' }) : metadata(id)
+  ));
+  const source = deferred<void>();
+  fixture.plugin.ensureConversationMetadataLoaded.mockReturnValueOnce(source.promise);
   Object.assign(fixture.plugin, {
     findConversationAcrossViews: () => null,
   });
   const turn = fixture.holdNextResponse();
 
   const first = fixture.controller.sendMessage({ content: 'Use @[Source](claudian-session:conv-1-source)' });
-  await waitForCall(fixture.plugin.getConversationById);
+  await waitForCall(fixture.plugin.ensureConversationMetadataLoaded);
   await fixture.controller.sendMessage({ content: 'steered follow-up' });
-  source.resolve({
-    id: 'conv-1-source', title: 'Source', providerId: 'claude', sessionId: null, createdAt: 1, lastActivityAt: 2,
-    messages: [{ id: 'u', role: 'user', content: 'source prompt', timestamp: 1 }],
-  });
+  source.resolve();
   await turn.started;
   await fixture.controller.queue.steerNow();
   (await turn.started).complete();

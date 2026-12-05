@@ -1,5 +1,6 @@
 import '@/providers';
 
+import { deferred } from '@test/helpers/ChatInputHarness';
 import { modelCatalogCases as cases } from '@test/helpers/providerModelCatalogs';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
@@ -238,6 +239,28 @@ it.each(['deselected', 'disabled', 'cancelled'] as const)('rechecks %s state aft
   });
   await migrateSelectedModelMetadata(host, controller.signal);
   expect(refresh).not.toHaveBeenCalled();
+});
+
+// Waiting for a successful reconciliation is covered through plugin load; these are its other endings.
+it.each(['fails', 'settles after unload'] as const)('waits for a deferred startup reconciliation that %s', async outcome => {
+  const { host } = await makeHost();
+  cases[0].populate(host.settings);
+  const controller = new AbortController();
+  const refresh = vi.fn().mockResolvedValue({ changed: false });
+  ProviderWorkspaceRegistry.setServices('claude', { modelCatalog: catalogWith({ refresh }) });
+  const reconciliation = deferred<void>();
+
+  const migration = migrateSelectedModelMetadata(host, controller.signal, reconciliation.promise);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(ProviderWorkspaceRegistry.ensureInitialized).not.toHaveBeenCalled();
+  if (outcome === 'settles after unload') controller.abort();
+  if (outcome === 'fails') reconciliation.reject(new Error('Settings save failed'));
+  else reconciliation.resolve();
+  await migration;
+
+  const runs = outcome === 'settles after unload' ? 0 : 1;
+  expect(ProviderWorkspaceRegistry.ensureInitialized).toHaveBeenCalledTimes(runs);
+  expect(refresh).toHaveBeenCalledTimes(runs);
 });
 
 it('preserves incomplete selections after a failed query and retries on a later startup', async () => {

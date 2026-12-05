@@ -111,6 +111,8 @@ export default class ClaudianPlugin extends Plugin {
   private applicationLoad: Promise<void> | null = null;
   private applicationShutdownPromise: Promise<void> | null = null;
   private modelMetadataMigration: Promise<void> | null = null;
+  /** Startup's reconciliation waiting for the default WSL distro; the model metadata migration starts after it. */
+  private deferredReconciliation: Promise<void> | null = null;
   private sessionInputCleanup: Promise<void> | null = null;
   private sessionInputCleanupTimer: number | null = null;
   private appProcessQuitRef: EventRef | null = null;
@@ -200,7 +202,7 @@ export default class ClaudianPlugin extends Plugin {
       this.app.workspace.onLayoutReady(() => {
         if (this.isUnloading || this.modelMetadataMigration) return;
         this.modelMetadataMigration = migrateSelectedModelMetadata(
-          this.providerHost, this.lifetime.signal,
+          this.providerHost, this.lifetime.signal, this.deferredReconciliation,
         );
       });
     } finally {
@@ -256,6 +258,7 @@ export default class ClaudianPlugin extends Plugin {
     this.sessionMetadata = domains.sessionMetadata;
     this.nativeSessionArchives = domains.nativeSessionArchives;
     this.projects = domains.projects;
+    this.deferredReconciliation = domains.deferredReconciliation;
     // Project sections and chips render from live records, so record changes refresh session lists.
     domains.projects.onChanged(() => this.chatViews.notifyConversationListChanged());
 

@@ -360,7 +360,55 @@ function lineSignatureSimilarity(left: LineSignature | null, right: LineSignatur
   return 0.2 * unigramDice + 0.8 * orderedScore;
 }
 
+/** One delete/insert block's inline diffs, computed on first request so lines never shown spend no budget. */
+export interface LazyBlockInlineDiffs {
+  deleteSegments(index: number): InlineDiffSegment[] | null;
+  insertSegments(index: number): InlineDiffSegment[] | null;
+}
+
+export function createLazyBlockInlineDiffs(
+  deleteLines: readonly string[],
+  insertLines: readonly string[],
+  budget?: InlineDiffBudget,
+): LazyBlockInlineDiffs {
+  if (deleteLines.length * insertLines.length <= MAX_PAIRING_PRODUCT) {
+    // Pairing reads the whole block, which the pairing cap keeps small.
+    let block: BlockInlineDiffs | undefined;
+    const pairBlock = () => (block ??= pairBlockInlineDiffs(deleteLines, insertLines, budget));
+    return {
+      deleteSegments: index => pairBlock().deleteSegments[index],
+      insertSegments: index => pairBlock().insertSegments[index],
+    };
+  }
+  if (deleteLines.length !== insertLines.length) {
+    return { deleteSegments: () => null, insertSegments: () => null };
+  }
+  // Larger equal-sized blocks pair lines by index, so each pair is diffed when either of its lines is first requested.
+  const pairs = new Array<PairedLineDiff | null | undefined>(deleteLines.length);
+  const pairAt = (index: number) => {
+    if (pairs[index] === undefined) pairs[index] = computeInlineLineDiff(deleteLines[index], insertLines[index], budget);
+    return pairs[index];
+  };
+  return {
+    deleteSegments: index => pairAt(index)?.deleteSegments ?? null,
+    insertSegments: index => pairAt(index)?.insertSegments ?? null,
+  };
+}
+
 export function computeBlockInlineDiffs(
+  deleteLines: readonly string[],
+  insertLines: readonly string[],
+  budget?: InlineDiffBudget,
+): BlockInlineDiffs {
+  const block = createLazyBlockInlineDiffs(deleteLines, insertLines, budget);
+  return {
+    deleteSegments: deleteLines.map((_, index) => block.deleteSegments(index)),
+    insertSegments: insertLines.map((_, index) => block.insertSegments(index)),
+  };
+}
+
+/** A block within the pairing cap: a monotonic similarity matching, then a line diff per matched pair. */
+function pairBlockInlineDiffs(
   deleteLines: readonly string[],
   insertLines: readonly string[],
   budget?: InlineDiffBudget,
@@ -379,20 +427,6 @@ export function computeBlockInlineDiffs(
     if (pairDiff) {
       deleteSegments[0] = pairDiff.deleteSegments;
       insertSegments[0] = pairDiff.insertSegments;
-    }
-    return { deleteSegments, insertSegments };
-  }
-
-  if (deleteCount * insertCount > MAX_PAIRING_PRODUCT) {
-    if (deleteCount === insertCount) {
-      for (let i = 0; i < deleteCount; i++) {
-        if (budget && budget.remainingWork <= 0) break;
-        const pairDiff = computeInlineLineDiff(deleteLines[i], insertLines[i], budget);
-        if (pairDiff) {
-          deleteSegments[i] = pairDiff.deleteSegments;
-          insertSegments[i] = pairDiff.insertSegments;
-        }
-      }
     }
     return { deleteSegments, insertSegments };
   }

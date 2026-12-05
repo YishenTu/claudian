@@ -3,10 +3,11 @@ import '@/providers';
 
 import { createHarness, FakeSession, requestedScope } from '@test/helpers/ChatExecutionHarness';
 import { createFixture, deferred, waitForCall } from '@test/helpers/ChatInputHarness';
+import { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
 import { testDate } from '@test/helpers/testClock';
 import { Notice } from 'obsidian';
 
-import type { Conversation, ToolCallInfo } from '@/core/types';
+import type { ConversationMetadataSnapshot, ToolCallInfo } from '@/core/types';
 import { FileContextManager } from '@/features/chat/composer/FileContextManager';
 import { cancelSelectedDestinationTurn } from '@/features/chat/tabs/TabInputEvents';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
@@ -19,14 +20,15 @@ async function setup(sourceId = id) {
   const native = createHarness();
   const fixture = (await createFixture({ getExecutionCoordinator: () => native.coordinator }));
   Object.assign(fixture.plugin, { findConversationAcrossViews: () => null });
-  fixture.plugin.getConversationById.mockResolvedValue({
-    id: sourceId, title: 'Current title', providerId: 'codex', createdAt: time, lastActivityAt: time,
-    sessionId: 'native-source', messages: [
-      { id: 'u', role: 'user', content: 'verbatim prompt', timestamp: time },
-      { id: 'a', role: 'assistant', content: 'final answer', timestamp: time },
-    ],
-  } as never);
-  return { ...fixture, native };
+  // Mentions resolve from metadata alone; the source's history is never read (the harness returns none).
+  const sources = new Map<string, ConversationMetadataSnapshot>([[sourceId, conversationRecord(sourceId, {
+    title: 'Current title', providerId: 'codex', sessionId: 'native-source', createdAt: time, lastActivityAt: time,
+  })]]);
+  const current = fixture.plugin.getConversationMetadata('conversation-1');
+  fixture.plugin.getConversationMetadata.mockImplementation(conversationId => (
+    conversationId === 'conversation-1' ? current : sources.get(conversationId) ?? null
+  ));
+  return { ...fixture, native, sources };
 }
 
 beforeEach(() => {
@@ -134,7 +136,7 @@ it.each([false, true])('resolves current titles once and carries snapshots throu
     expect(request.context?.sessionReferences).toEqual([{
       id, title: 'Current title', providerId: 'codex', updatedAt: new Date(time).toISOString(),
     }]);
-    expect(fixture.plugin.getConversationById).toHaveBeenCalledTimes(1);
+    expect(fixture.plugin.ensureConversationMetadataLoaded).toHaveBeenCalledTimes(1);
     const user = fixture.state.messages.find(message => message.role === 'user');
     expect(user?.displayContent).toBe('Use @"Current title" and @"Current title"');
     expect(user?.executionInput?.context?.sessionReferences).toEqual(request.context?.sessionReferences);
@@ -153,7 +155,7 @@ it('preserves both original reference drafts when their queued messages are edit
     expect(fixture.state.queuedMessage?.turnRequest.draftContent).toBe(first);
     fixture.input.value = second;
     await fixture.controller.sendMessage();
-    expect(fixture.plugin.getConversationById).toHaveBeenCalledTimes(2);
+    expect(fixture.plugin.ensureConversationMetadataLoaded).toHaveBeenCalledTimes(2);
     expect(fixture.state.queuedMessage?.turnRequest.text).toBe(
       'firstIndented()\n\nUse @"Current title"\n\nsecondIndented()\n\nUse @"Current title"',
     );
@@ -168,28 +170,29 @@ it('preserves both original reference drafts when their queued messages are edit
   }
 });
 
-it('preserves the original token draft when the session cannot be loaded', async () => {
+it('preserves the original token draft when the session does not exist', async () => {
   const fixture = (await setup());
   try {
-    fixture.plugin.getConversationById.mockResolvedValue(null);
+    fixture.sources.clear();
     fixture.input.value = token;
     await fixture.controller.sendMessage();
     expect(fixture.input.value).toBe(token);
     expect(fixture.state.messages).toEqual([]);
-    expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Old title'));
+    expect(Notice).toHaveBeenCalledWith('Could not mention session "Old title": That session no longer exists.');
     expect(fixture.native.backends.get('claude')!.sessions).toHaveLength(0);
   } finally { await fixture.native.coordinator.dispose(); await fixture.native.registry.dispose(); }
 });
 
-it('does not send to a replaced conversation while hydration is pending', async () => {
+it('does not send to a replaced conversation while reference resolution is pending', async () => {
   const fixture = (await setup());
-  const gate = deferred<never>();
-  fixture.plugin.getConversationById.mockReturnValue(gate.promise);
+  await fixture.native.coordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'claude' });
+  const gate = deferred<void>();
+  fixture.plugin.ensureConversationMetadataLoaded.mockReturnValue(gate.promise);
   fixture.input.value = token;
   const sending = fixture.controller.sendMessage();
-  await waitForCall(fixture.plugin.getConversationById);
+  await waitForCall(fixture.plugin.ensureConversationMetadataLoaded);
   fixture.state.currentConversationId = 'replacement';
-  gate.resolve(null as never);
+  gate.resolve();
   await sending;
   expect(fixture.input.value).toBe(token);
   expect(fixture.native.backends.get('claude')!.sessions).toHaveLength(0);
@@ -198,12 +201,12 @@ it('does not send to a replaced conversation while hydration is pending', async 
 
 it('restores a plain follow-up queued during failed snapshot preparation', async () => {
   const fixture = (await setup());
-  const gate = deferred<never>();
-  fixture.plugin.getConversationById.mockReturnValue(gate.promise);
+  const gate = deferred<void>();
+  fixture.plugin.ensureConversationMetadataLoaded.mockReturnValue(gate.promise);
   try {
     fixture.input.value = token;
     const sending = fixture.controller.sendMessage();
-    await waitForCall(fixture.plugin.getConversationById);
+    await waitForCall(fixture.plugin.ensureConversationMetadataLoaded);
     fixture.input.value = 'plain follow-up';
     await fixture.controller.sendMessage();
     expect(fixture.state.queuedMessage?.content).toBe('plain follow-up');
@@ -215,23 +218,22 @@ it('restores a plain follow-up queued during failed snapshot preparation', async
   } finally { await fixture.native.coordinator.dispose(); await fixture.native.registry.dispose(); }
 });
 
-it('preserves submission order when a busy-main mention hydrates more slowly than a later plain send', async () => {
+it('preserves submission order when a busy-main mention resolves more slowly than a later plain send', async () => {
   const fixture = (await setup());
-  const gate = deferred<Conversation | null>();
-  const source = await fixture.plugin.getConversationById(id);
-  fixture.plugin.getConversationById.mockClear().mockReturnValue(gate.promise);
+  const gate = deferred<void>();
+  fixture.plugin.ensureConversationMetadataLoaded.mockReturnValue(gate.promise);
   await fixture.holdResponse();
   try {
     fixture.input.value = token;
     const first = fixture.controller.sendMessage();
-    await waitForCall(fixture.plugin.getConversationById);
+    await waitForCall(fixture.plugin.ensureConversationMetadataLoaded);
     const capturedSelection = { mode: 'selection' as const, notePath: 'captured.md', selectedText: 'captured text' };
     fixture.selectionSources.editor.getContext.mockReturnValue(capturedSelection);
     fixture.input.value = 'later plain follow-up';
     const second = fixture.controller.sendMessage();
     capturedSelection.selectedText = 'changed after capture';
     fixture.selectionSources.editor.getContext.mockReturnValue({ mode: 'selection', notePath: 'later.md', selectedText: 'later text' });
-    gate.resolve(source);
+    gate.resolve();
     await Promise.all([first, second]);
     expect(fixture.state.queuedMessage?.turnRequest?.selections).toEqual([{ kind: 'editor', selection: { mode: 'selection', notePath: 'captured.md', selectedText: 'captured text' } }]);
     expect(fixture.state.queuedMessage?.content).toBe('@"Current title"\n\nlater plain follow-up');
@@ -243,9 +245,8 @@ it('withdraws an expired async answer waiting behind busy-main reference prepara
   holdNativeTurns();
   const fixture = (await setup());
   fixture.deps.getTabProviderId = () => 'codex';
-  const source = await fixture.plugin.getConversationById(id);
-  const hydration = deferred<typeof source>();
-  fixture.plugin.getConversationById.mockClear().mockReturnValue(hydration.promise);
+  const resolution = deferred<void>();
+  fixture.plugin.ensureConversationMetadataLoaded.mockReturnValue(resolution.promise);
   await fixture.native.coordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'codex' });
   const active = fixture.controller.sendMessage({ content: 'Active work' });
   await until(() => fixture.native.backends.get('codex')!.sessions.some(session => session.requests.length > 0));
@@ -257,7 +258,7 @@ it('withdraws an expired async answer waiting behind busy-main reference prepara
   fixture.state.addMessage({ id: 'assistant', role: 'assistant', content: '', timestamp: time, toolCalls: [tool] });
   fixture.input.value = token;
   const mention = fixture.controller.sendMessage();
-  await waitForCall(fixture.plugin.getConversationById);
+  await waitForCall(fixture.plugin.ensureConversationMetadataLoaded);
   fixture.input.value = 'Keep this draft';
   const send = vi.spyOn(fixture.controller, 'sendMessage');
   const abort = new AbortController();
@@ -266,7 +267,7 @@ it('withdraws an expired async answer waiting behind busy-main reference prepara
   await until(() => send.mock.calls.length === 1);
   abort.abort();
   tool.questionStatus = 'expired';
-  hydration.resolve(source);
+  resolution.resolve();
   try {
     await mention;
     const outcome = await answer;
@@ -291,19 +292,18 @@ it('withdraws an expired async answer waiting behind busy-main reference prepara
 it('cancels and drains queued snapshot preparation before plugin shutdown finishes', async () => {
   const fixture = (await setup());
   const session = fixture.session;
-  const gate = deferred<Conversation | null>();
-  const source = await fixture.plugin.getConversationById(id);
-  fixture.plugin.getConversationById.mockClear().mockReturnValue(gate.promise);
+  const gate = deferred<void>();
+  fixture.plugin.ensureConversationMetadataLoaded.mockReturnValue(gate.promise);
   await fixture.holdResponse();
   fixture.input.value = token;
   const sending = fixture.controller.sendMessage();
-  await waitForCall(fixture.plugin.getConversationById);
+  await waitForCall(fixture.plugin.ensureConversationMetadataLoaded);
   let stopped = false;
   session.beginShutdown();
   const draining = fixture.controller.drainSessionMentionPreparations().then(() => { stopped = true; });
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(stopped).toBe(false);
-  gate.resolve(source);
+  gate.resolve();
   await Promise.all([sending, draining]);
   expect(fixture.state.queuedMessage).toBeNull();
   expect(fixture.input.value).toBe(token);
@@ -312,36 +312,34 @@ it('cancels and drains queued snapshot preparation before plugin shutdown finish
 
 it('keeps a stopped snapshot preparation as pending work until it settles', async () => {
   const fixture = (await setup());
-  const gate = deferred<Conversation | null>();
-  const source = await fixture.plugin.getConversationById(id);
-  fixture.plugin.getConversationById.mockClear().mockReturnValue(gate.promise);
+  const gate = deferred<void>();
+  fixture.plugin.ensureConversationMetadataLoaded.mockReturnValue(gate.promise);
   const releaseTurn = await fixture.holdResponse();
   fixture.input.value = token;
   const sending = fixture.controller.sendMessage();
   try {
-    await waitForCall(fixture.plugin.getConversationById);
+    await waitForCall(fixture.plugin.ensureConversationMetadataLoaded);
     fixture.controller.cancelStreaming();
     await releaseTurn();
 
     // Stop withdraws the preparation from the UI, but it still resumes and restores its draft later.
     expect(fixture.controller.isPreparingMainTurn).toBe(false);
     expect(fixture.controller.hasUnsettledMainWork).toBe(true);
-    gate.resolve(source);
+    gate.resolve();
     await sending;
     expect(fixture.controller.hasUnsettledMainWork).toBe(false);
     expect(fixture.input.value).toBe(token);
   } finally {
-    gate.resolve(source);
+    gate.resolve();
     await fixture.native.coordinator.dispose(); await fixture.native.registry.dispose();
   }
 });
 
-it.each([false, true])('restores prepared drafts when rewind begins during hydration (plain follow-up: %s)', async followUp => {
+it.each([false, true])('restores prepared drafts when rewind begins during reference resolution (plain follow-up: %s)', async followUp => {
   const fixture = (await setup());
-  const hydration = deferred<Conversation | null>();
+  const resolution = deferred<void>();
   const initialization = deferred<boolean>();
-  const source = await fixture.plugin.getConversationById(id);
-  fixture.plugin.getConversationById.mockClear().mockReturnValue(hydration.promise);
+  fixture.plugin.ensureConversationMetadataLoaded.mockReturnValue(resolution.promise);
   const initialize = vi.fn().mockReturnValue(initialization.promise);
   fixture.deps.ensureExecutionInitialized = initialize;
   const conversation = fixture.deps.conversationController;
@@ -352,7 +350,7 @@ it.each([false, true])('restores prepared drafts when rewind begins during hydra
   const releaseTurn = await fixture.holdResponse();
   fixture.input.value = token;
   const sending = fixture.controller.sendMessage();
-  await waitForCall(fixture.plugin.getConversationById);
+  await waitForCall(fixture.plugin.ensureConversationMetadataLoaded);
   let following: Promise<void> | undefined;
   if (followUp) {
     fixture.input.value = 'later plain follow-up';
@@ -364,7 +362,7 @@ it.each([false, true])('restores prepared drafts when rewind begins during hydra
   try {
     await waitForCall(initialize);
     expect(fixture.state.isRewinding).toBe(true);
-    hydration.resolve(source);
+    resolution.resolve();
     await Promise.all([sending, following]);
     expect(fixture.native.backends.get('claude')!.sessions).toHaveLength(0);
     expect(fixture.state.queuedMessage).toBeNull();
@@ -403,12 +401,11 @@ async function until(check: () => boolean) {
   expect(check()).toBe(true);
 }
 
-it('dispatches an older queued message before a newer mention still hydrating', async () => {
+it('dispatches an older queued message before a newer mention still resolving', async () => {
   const execute = holdNativeTurns();
   const fixture = (await setup());
-  const source = await fixture.plugin.getConversationById(id);
-  const hydration = deferred<Conversation | null>();
-  fixture.plugin.getConversationById.mockClear().mockReturnValue(hydration.promise);
+  const resolution = deferred<void>();
+  fixture.plugin.ensureConversationMetadataLoaded.mockReturnValue(resolution.promise);
   await fixture.native.coordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'claude' });
   fixture.input.value = 'active turn';
   const active = fixture.controller.sendMessage();
@@ -418,13 +415,13 @@ it('dispatches an older queued message before a newer mention still hydrating', 
   await fixture.controller.sendMessage();
   fixture.input.value = token;
   const mention = fixture.controller.sendMessage();
-  await waitForCall(fixture.plugin.getConversationById);
+  await waitForCall(fixture.plugin.ensureConversationMetadataLoaded);
   try {
     finishNativeTurn(session, 0);
     await active;
     await until(() => session.requests.length === 2);
     expect(session.requests[1].input).toEqual([{ type: 'text', text: 'older plain follow-up' }]);
-    hydration.resolve(source);
+    resolution.resolve();
     await mention;
     expect(fixture.state.queuedMessage?.content).toBe('@"Current title"');
     finishNativeTurn(session, 1);
@@ -434,7 +431,7 @@ it('dispatches an older queued message before a newer mention still hydrating', 
     await until(() => !fixture.state.isStreaming);
   } finally {
     fixture.controller.cancelStreaming();
-    hydration.resolve(source);
+    resolution.resolve();
     session.runs.forEach(run => run.cancel());
     await Promise.allSettled([active, mention]);
     await fixture.native.coordinator.dispose(); await fixture.native.registry.dispose();
@@ -444,9 +441,8 @@ it('dispatches an older queued message before a newer mention still hydrating', 
 it.each([false, true])('releases preparation ordering at admission while the next turn is still running (mention fails: %s)', async fails => {
   const execute = holdNativeTurns();
   const fixture = (await setup());
-  const source = await fixture.plugin.getConversationById(id);
-  const hydration = deferred<Conversation | null>();
-  fixture.plugin.getConversationById.mockClear().mockReturnValue(hydration.promise);
+  const resolution = deferred<void>();
+  fixture.plugin.ensureConversationMetadataLoaded.mockReturnValue(resolution.promise);
   await fixture.native.coordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'claude' });
   fixture.input.value = 'active turn';
   const active = fixture.controller.sendMessage();
@@ -454,7 +450,7 @@ it.each([false, true])('releases preparation ordering at admission while the nex
   const session = fixture.native.backends.get('claude')!.sessions[0];
   fixture.input.value = token;
   const mention = fixture.controller.sendMessage();
-  await waitForCall(fixture.plugin.getConversationById);
+  await waitForCall(fixture.plugin.ensureConversationMetadataLoaded);
   fixture.input.value = 'later plain follow-up';
   const later = fixture.controller.sendMessage();
   fixture.input.value = 'last follow-up';
@@ -462,7 +458,8 @@ it.each([false, true])('releases preparation ordering at admission while the nex
   try {
     finishNativeTurn(session, 0);
     await active;
-    hydration.resolve(fails ? null : source);
+    if (fails) fixture.sources.clear();
+    resolution.resolve();
     await until(() => session.requests.length === 2);
     expect(session.requests[1].input).toEqual([{ type: 'text', text: fails ? 'later plain follow-up' : '@"Current title"' }]);
     const queued = fails ? 'last follow-up' : 'later plain follow-up\n\nlast follow-up';
@@ -474,7 +471,7 @@ it.each([false, true])('releases preparation ordering at admission while the nex
     await Promise.all([mention, later, last]);
   } finally {
     fixture.controller.cancelStreaming();
-    hydration.resolve(source);
+    resolution.resolve();
     session.runs.forEach(run => run.cancel());
     await Promise.allSettled([active, mention, later, last]);
     await fixture.native.coordinator.dispose(); await fixture.native.registry.dispose();
@@ -499,11 +496,11 @@ it.each(['withdraw', 'cancel', 'initialization'])('restores token text and refre
     expect(fixture.input.value).toBe(token + suffix);
     await releaseTurn();
     fixture.deps.ensureExecutionInitialized = async () => true;
-    await fixture.controller.sendMessage();
     // The retry resolves the reference again instead of reusing the withdrawn one.
-    expect(fixture.plugin.getConversationById).toHaveBeenCalledTimes(2);
+    fixture.sources.get(id)!.title = 'Retitled';
+    await fixture.controller.sendMessage();
     const request = fixture.native.backends.get('claude')!.sessions.flatMap(session => session.requests)[0];
-    expect(request.input).toEqual([{ type: 'text', text: '@"Current title"' + suffix }]);
+    expect(request.input).toEqual([{ type: 'text', text: '@"Retitled"' + suffix }]);
     expect(request.context?.sessionReferences?.[0].id).toBe(id);
   } finally { await fixture.native.coordinator.dispose(); await fixture.native.registry.dispose(); }
 });
@@ -512,9 +509,8 @@ it.each([false, true])('retains queued priority and captured selections through 
   holdNativeTurns();
   vi.useFakeTimers();
   const fixture = (await setup());
-  const source = await fixture.plugin.getConversationById(id);
-  const loading = deferred<Conversation | null>();
-  fixture.plugin.getConversationById.mockClear().mockReturnValue(loading.promise);
+  const loading = deferred<void>();
+  fixture.plugin.ensureConversationMetadataLoaded.mockReturnValue(loading.promise);
   await fixture.native.coordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'claude' });
   fixture.input.value = 'active turn';
   const active = fixture.controller.sendMessage();
@@ -545,7 +541,7 @@ it.each([false, true])('retains queued priority and captured selections through 
   fixture.selectionSources.canvas.getContext.mockReturnValue(different ? newer.canvas : null);
   fixture.input.value = token;
   const mention = fixture.controller.sendMessage();
-  await waitForCall(fixture.plugin.getConversationById);
+  await waitForCall(fixture.plugin.ensureConversationMetadataLoaded);
   older.editor.selectedText = newer.editor.selectedText = 'live editor changed';
   older.browser.selectedText = newer.browser.selectedText = 'live browser changed';
   older.canvas.nodeIds.push('live-node');
@@ -553,7 +549,7 @@ it.each([false, true])('retains queued priority and captured selections through 
   try {
     finishNativeTurn(session, 0);
     await active;
-    loading.resolve(source);
+    loading.resolve();
     // Drain promise continuations while deliberately withholding the queued timer.
     for (let tick = 0; tick < 100; tick++) await Promise.resolve();
     expect(session.requests).toHaveLength(1);
@@ -570,7 +566,7 @@ it.each([false, true])('retains queued priority and captured selections through 
   } finally {
     fixture.controller.cancelStreaming();
     fixture.controller.queue.clear();
-    loading.resolve(source);
+    loading.resolve();
     session.runs.forEach(run => run.cancel());
     await Promise.allSettled([active, mention]);
     await fixture.native.coordinator.dispose(); await fixture.native.registry.dispose();
@@ -611,12 +607,11 @@ it.each(['cancel', 'withdraw', 'discard', 'shutdown', 'replacement'] as const)(
   },
 );
 
-it('cancels a still-hydrating queued mention after the active turn completes', async () => {
+it('cancels a still-resolving queued mention after the active turn completes', async () => {
   const execute = holdNativeTurns();
   const fixture = (await setup());
-  const source = await fixture.plugin.getConversationById(id);
-  const hydration = deferred<Conversation | null>();
-  fixture.plugin.getConversationById.mockClear().mockReturnValue(hydration.promise);
+  const resolution = deferred<void>();
+  fixture.plugin.ensureConversationMetadataLoaded.mockReturnValue(resolution.promise);
   await fixture.native.coordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'claude' });
   fixture.input.value = 'active turn';
   const active = fixture.controller.sendMessage();
@@ -624,14 +619,14 @@ it('cancels a still-hydrating queued mention after the active turn completes', a
   const session = fixture.native.backends.get('claude')!.sessions[0];
   fixture.input.value = token;
   const mention = fixture.controller.sendMessage();
-  await waitForCall(fixture.plugin.getConversationById);
+  await waitForCall(fixture.plugin.ensureConversationMetadataLoaded);
   finishNativeTurn(session, 0);
   await active;
   const cancelled = cancelSelectedDestinationTurn({
     state: fixture.state,
     controllers: { inputController: fixture.controller, sideChatController: { destination: 'main' } },
   } as never);
-  hydration.resolve(source);
+  resolution.resolve();
   for (let tick = 0; tick < 100; tick++) await new Promise(resolve => setTimeout(resolve, 1));
   session.runs.forEach(run => run.cancel());
   await mention;

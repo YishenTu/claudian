@@ -88,4 +88,28 @@ describe.skipIf(path.sep === '\\')('Grok WSL history on a simulated Windows host
     } finally { await service.dispose(); }
   });
 
+  it('opens a blank conversation without launching a WSL shell', async () => {
+    const native = new WSLProcessFixture();
+    native.environment = { HOME: '/home/alice' };
+    vi.mocked(spawn).mockReset().mockImplementation(native.spawn);
+    const key = getInstallationKey();
+    const fixture = await createFeatureHostFixture({ settings: { providerConfigs: { grok: {
+      enabled: true, installationMethodsByHost: { [key]: 'wsl' }, wslDistroOverridesByHost: { [key]: 'Ubuntu' },
+    } } } });
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    const repository = new ConversationRepository({
+      providers: ProviderRegistry, providerSettings: ProviderSettingsCoordinator,
+      getSettings: () => fixture.settings, getVaultPath: () => 'C:\\vault', onConversationDeleted: async () => undefined,
+      persistence: new ConversationPersistenceStore(fixture.vault.files, fixture.storage.installationKey),
+    });
+    repository.replaceAll([{
+      id: 'blank', providerId: 'grok', sessionId: null, messages: [], title: 'Blank',
+      createdAt: testDate().getTime(), lastActivityAt: testDate().getTime(),
+    }]);
+
+    expect(await repository.loadHistory('blank')).toMatchObject({ id: 'blank', messages: [] });
+    // No native session or fork source to read: the Linux store environment is never needed.
+    expect(native.requests.map(request => request.executable)).toEqual([]);
+  });
+
 });

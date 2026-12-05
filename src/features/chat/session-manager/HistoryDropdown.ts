@@ -118,8 +118,7 @@ export class HistoryDropdown {
 
   /**
    * Brings the open menu up to date: a stale list renders whole; otherwise only rows whose session status changed
-   * are re-presented, unless that status reaches a group, which renders the list whole. A hidden menu renders
-   * when opened.
+   * are re-presented and group headers patched in place. A hidden menu renders when opened.
    */
   refresh(): void {
     const listHostEl = this.listHostEl;

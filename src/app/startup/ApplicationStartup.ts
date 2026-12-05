@@ -69,6 +69,11 @@ export interface ApplicationDomains {
   readonly runtimeSettings: RuntimeSettingsCoordinator;
   readonly sessionMetadata: SessionMetadataLoader;
   readonly projects: ProjectService;
+  /**
+   * The runtime reconciliation startup deferred until the default WSL distro is known; null when nothing was
+   * deferred. Rejects when its settings save fails.
+   */
+  readonly deferredReconciliation: Promise<void> | null;
 }
 
 /**
@@ -166,11 +171,11 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
   ) {
     await settingsCoordinator.persistCurrent();
   }
-  if (reconciliation.deferredProviderIds.length > 0) {
-    // Settles after load, off the load path; a failed save keeps the stored fingerprints for the next startup.
-    void runtimeSettings.reconcileDeferred(reconciliation.deferredProviderIds, () => options.isUnloading())
-      .catch(() => undefined);
-  }
+  // Settles after load, off the load path; a failed save keeps the stored fingerprints for the next startup.
+  const deferredReconciliation = reconciliation.deferredProviderIds.length > 0
+    ? runtimeSettings.reconcileDeferred(reconciliation.deferredProviderIds, () => options.isUnloading())
+    : null;
+  void deferredReconciliation?.catch(() => undefined);
 
   return {
     storage,
@@ -182,5 +187,6 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
     runtimeSettings,
     sessionMetadata,
     projects,
+    deferredReconciliation,
   };
 }

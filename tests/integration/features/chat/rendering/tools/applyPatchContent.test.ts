@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { axe } from '@test/helpers/accessibility';
 import { fireEvent, within } from '@testing-library/dom';
 import { setIcon } from 'obsidian';
 
@@ -221,15 +222,19 @@ describe('applyPatchContent', () => {
       expect(diffTexts).toContain('new value');
     });
 
-    it('keeps a revealed file diff revealed across its card\'s rerenders and input snapshots', () => {
+    it('keeps a file diff\'s revealed rows across its card\'s rerenders and input snapshots', () => {
+      // 603 rows of removals with trailing context, then a separate hunk of 403 rows: 1,006 rows in all.
       const file = (path: string, label: string) => [
         `*** Update File: ${path}`,
         '@@',
-        ...Array.from({ length: 300 }, (_, i) => `-${label} line ${i}`),
-        ...Array.from({ length: 300 }, (_, i) => `+${label} line ${i} revised`),
+        ...Array.from({ length: 600 }, (_, i) => `-${label} line ${i}`),
+        ...Array.from({ length: 8 }, (_, i) => ` keep ${i}`),
+        ...Array.from({ length: 400 }, (_, i) => `+${label} added ${i}`),
       ];
       const patch = (label: string) => ['*** Begin Patch', ...file('notes/long.md', label), ...file('notes/other.md', label), '*** End Patch'].join('\n');
       const parentEl = document.createElement('div');
+      document.body.appendChild(parentEl);
+      onTestFinished(() => parentEl.remove());
       const toolCall = createToolCall({ name: 'apply_patch', status: 'running', input: { patch: patch('first') } });
       const toolEl = renderToolCall(parentEl, toolCall, { initiallyExpanded: true });
       const rowCounts = (el: HTMLElement = toolEl) => ['notes/long.md', 'notes/other.md']
@@ -239,8 +244,15 @@ describe('applyPatchContent', () => {
       toolCall.result = 'Applying';
       updateToolCallResult(toolEl, toolCall);
       expect(rowCounts()).toEqual([500, 500]);
+      showMore('notes/long.md')!.focus();
       fireEvent.click(showMore('notes/long.md')!);
-      expect(rowCounts()).toEqual([600, 500]);
+      expect(rowCounts()).toEqual([1000, 500]);
+      // The page that starts the second hunk renders above the control, which stays last and keeps focus.
+      const longGroup = within(toolEl).getByRole('group', { name: 'notes/long.md' });
+      const lastRow = Array.from(longGroup.querySelectorAll('.claudian-diff-text')).at(-1)!;
+      expect(lastRow.textContent).toBe('first added 393');
+      expect(lastRow.compareDocumentPosition(showMore('notes/long.md')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(document.activeElement).toBe(showMore('notes/long.md'));
 
       toolCall.result += ' patch';
       updateToolCallResult(toolEl, toolCall);
@@ -249,15 +261,15 @@ describe('applyPatchContent', () => {
       toolCall.status = 'completed';
       updateToolCallResult(toolEl, toolCall);
 
-      // Only the revealed file stays revealed.
-      expect(rowCounts()).toEqual([600, 500]);
-      expect(showMore('notes/long.md')).toBeNull();
-      expect(showMore('notes/other.md')).not.toBeNull();
+      // Each file keeps its own revealed rows, and the revealed file does not shrink the next file's first page.
+      expect(rowCounts()).toEqual([1000, 500]);
+      expect(showMore('notes/long.md')?.textContent).toBe('Show 6 more lines');
+      expect(showMore('notes/other.md')?.textContent).toBe('Show 500 more lines');
 
-      // The reader revealed this card's file; a refined patch for it stays revealed.
+      // The reader revealed this card's file; a refined patch for it keeps those rows.
       toolCall.input = { patch: patch('second') };
       updateToolCallResult(toolEl, toolCall);
-      expect(rowCounts()).toEqual([600, 500]);
+      expect(rowCounts()).toEqual([1000, 500]);
       expect(toolEl.querySelector('.claudian-diff-text')?.textContent).toBe('second line 0');
 
       // Another card, even one whose provider reused the tool id, starts on its first page.
@@ -322,6 +334,61 @@ describe('applyPatchContent', () => {
         '甲今天天气很好，我们去公园散步乙',
         '丙今天天气很好，我们去公园散步丁',
       ]);
+    });
+
+    // A line changed at both ends: each pair spends about 2,000 units of the card's 2,000,000-unit inline budget.
+    const wideLine = (side: string, i: number) => `${side}${i} ${Array.from({ length: 20 }, (_, k) => `word${(i + k) % 50}`).join(' ')} ${side}`;
+    it.each([
+      ['context-separated edits', Array.from({ length: 3000 }, (_, i) => [` keep ${i}`, `-${wideLine('A', i)}`, `+${wideLine('B', i)}`]).flat(), 166],
+      ['one rewritten block', [
+        ...Array.from({ length: 1200 }, (_, i) => `-${wideLine('A', i)}`),
+        ...Array.from({ length: 1200 }, (_, i) => `+${wideLine('B', i)}`),
+      ], 499],
+    ])('spends the inline budget only on shown rows, so a later file keeps its highlights after %s', (_, firstFile, lastShownEdit) => {
+      const container = document.createElement('div');
+      renderApplyPatchExpanded(container, {
+        patch: ['*** Begin Patch', '*** Update File: notes/long.md', '@@', ...firstFile, '*** Update File: notes/later.md', '@@', '-tail old value', '+tail new value', '*** End Patch'].join('\n'),
+      }, undefined);
+
+      const long = within(container).getByRole('group', { name: 'notes/long.md' });
+      const later = within(container).getByRole('group', { name: 'notes/later.md' });
+      // The last shown row is a removal whose paired insertion is past the first page; it is still highlighted.
+      const lastShown = Array.from(long.querySelectorAll('.claudian-diff-line')).at(-1)!;
+      expect(lastShown.querySelector('.claudian-diff-text')?.textContent).toBe(wideLine('A', lastShownEdit));
+      expect(Array.from(lastShown.querySelectorAll('.claudian-diff-inline-delete'), el => el.textContent)).toEqual([`A${lastShownEdit}`, 'A']);
+      expect(Array.from(later.querySelectorAll('.claudian-diff-inline-delete'), el => el.textContent)).toEqual(['old']);
+      expect(Array.from(later.querySelectorAll('.claudian-diff-inline-insert'), el => el.textContent)).toEqual(['new']);
+    });
+
+    it('renders at most 1,000 rows across a card\'s files before the reader asks for more', async () => {
+      const file = (path: string, rows: number) => [
+        `*** Update File: ${path}`,
+        '@@',
+        ...Array.from({ length: rows / 2 }, (_, i) => `-${path} old ${i}`),
+        ...Array.from({ length: rows / 2 }, (_, i) => `+${path} new ${i}`),
+      ];
+      const paths = ['notes/a.md', 'notes/b.md', 'notes/c.md', 'notes/d.md'];
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      onTestFinished(() => container.remove());
+      renderApplyPatchExpanded(container, {
+        patch: ['*** Begin Patch', ...file(paths[0], 600), ...file(paths[1], 400), ...file(paths[2], 300), ...file(paths[3], 10), '*** End Patch'].join('\n'),
+      }, undefined);
+
+      const group = (path: string) => within(container).getByRole('group', { name: path });
+      expect(paths.map(path => group(path).querySelectorAll('.claudian-diff-line').length)).toEqual([500, 400, 100, 0]);
+      expect(paths.map(path => within(group(path)).queryByRole('button')?.textContent ?? null))
+        .toEqual(['Show 100 more lines', null, 'Show 200 more lines', 'Show 10 lines']);
+
+      const showLast = within(group(paths[3])).getByRole('button', { name: 'Show 10 lines' });
+      expect(await axe(group(paths[3]))).toHaveNoViolations();
+      showLast.focus();
+      fireEvent.click(showLast);
+
+      expect(Array.from(group(paths[3]).querySelectorAll('.claudian-diff-text'), el => el.textContent))
+        .toEqual([...Array.from({ length: 5 }, (_, i) => `notes/d.md old ${i}`), ...Array.from({ length: 5 }, (_, i) => `notes/d.md new ${i}`)]);
+      expect(within(group(paths[3])).queryByRole('button')).toBeNull();
+      expect(document.activeElement?.querySelector('.claudian-diff-text')?.textContent).toBe('notes/d.md old 0');
     });
   });
 

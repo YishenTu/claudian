@@ -259,12 +259,38 @@ it.skipIf(onWindows)('does not let a probe that a Claude settings commit overtoo
   });
   await runtime.commit(['claude'], next => { next.providerConfigs.claude!.cliPath = '/bin/claude'; }, { failureMessage: 'failed' });
   native.environment = { HOME: '/home/new-user' };
-  held!.complete(native.defaultReply(held!));
-  await first;
   await host.write(sessionPath('overtaken-after').replace('linux-user', 'new-user'), rows([
     { type: 'user', uuid: 'u1', timestamp, message: { role: 'user', content: 'In the new home' } },
   ]));
+  // A read after the commit, while the overtaken probe still runs, probes the new store instead of joining it.
+  const during = read('overtaken-after');
+  await vi.waitFor(() => expect(native.requests).toHaveLength(2));
+  held!.complete(native.defaultReply(held!));
+  await first;
+  expect((await during).messages?.map(message => message.content)).toEqual(['In the new home']);
 
   const result = await read('overtaken-after');
   expect(result.messages?.map(message => message.content)).toEqual(['In the new home']);
+});
+
+it.skipIf(onWindows)('concurrent revision and availability reads share one probe of the cold store', async () => {
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  await host.write(sessionPath('cold-open'), rows([
+    { type: 'user', uuid: 'u1', timestamp, message: { role: 'user', content: 'Question' } },
+  ]));
+  const settings = wslSettings();
+  const vaultPath = 'C:\\Vault';
+  const history = ProviderRegistry.getConversationHistoryService('claude');
+  const conversation = { sessionId: 'cold-open', messages: [] };
+  const pathContext = () => createProviderHistoryPathContext(settings, 'claude', vaultPath);
+
+  // The session pool reads the revision baseline as a tab attaches, while the tab's history load checks availability.
+  const [revision, availability] = await Promise.all([
+    history.readNativeHistoryRevision(conversation, vaultPath, pathContext()),
+    history.getConversationSessionAvailability!(conversation, vaultPath, pathContext()),
+  ]);
+
+  expect(revision).not.toBeNull();
+  expect(availability).toBe('available');
+  expect(native.requests.map(request => request.executable)).toEqual(['/usr/bin/awk']);
 });

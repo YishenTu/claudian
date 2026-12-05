@@ -65,7 +65,6 @@ export class ClaudeCommandCatalog implements ProviderCommandCatalog {
   private disposePromise: Promise<void> | null = null;
   private quiescenceDepth = 0;
   private probedCommands: SlashCommand[] | null = null;
-  private probePromise: Promise<SlashCommand[]> | null = null;
   private transitionActive = false;
 
   constructor(private probe?: CommandProbe) {}
@@ -88,24 +87,13 @@ export class ClaudeCommandCatalog implements ProviderCommandCatalog {
       .map(slashCommandToEntry);
   }
 
-  /** Probe the SDK for commands. Deduplicates concurrent calls. */
+  /** Probe the SDK for commands; each request owns its probe and cancellation. */
   async #ensureProbed(signal?: AbortSignal): Promise<SlashCommand[]> {
     signal?.throwIfAborted();
     if (this.probesBlocked) return [];
     if (this.probedCommands) return this.probedCommands;
     if (!this.probe) return [];
-    if (signal) {
-      return await this.#runProbe(signal);
-    }
-    if (!this.probePromise) {
-      const probePromise = this.#runProbe().finally(() => {
-        if (this.probePromise === probePromise) {
-          this.probePromise = null;
-        }
-      });
-      this.probePromise = probePromise;
-    }
-    return await this.probePromise;
+    return await this.#runProbe(signal);
   }
 
   async #runProbe(signal?: AbortSignal): Promise<SlashCommand[]> {
@@ -183,13 +171,8 @@ export class ClaudeCommandCatalog implements ProviderCommandCatalog {
   }
 
   async #drainProbes(): Promise<void> {
-    const sharedProbe = this.probePromise;
     this.#invalidateProbeCache();
-    const active = [...this.activeProbes];
-    await Promise.all([
-      ...active.map(entry => entry.completion),
-      ...(sharedProbe ? [sharedProbe.then(() => undefined)] : []),
-    ]);
+    await Promise.all([...this.activeProbes].map(entry => entry.completion));
   }
 
   dispose(): Promise<void> {
