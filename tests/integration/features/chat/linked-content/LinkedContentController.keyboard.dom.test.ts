@@ -3,7 +3,7 @@
 import { axe } from '@test/helpers/accessibility';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, within } from '@testing-library/dom';
-import { setIcon, TFolder } from 'obsidian';
+import { setIcon, TFile, TFolder } from 'obsidian';
 
 import { ComposerInfoRow } from '@/features/chat/composer/ComposerInfoRow';
 import { LinkedContentController } from '@/features/chat/linked-content/LinkedContentController';
@@ -96,6 +96,87 @@ it('navigates linked-content choices with arrows, selects, and returns focus on 
   }
 });
 
+it('caps rendered linked-content choices, keeps the linked choice active, and moves without rebuilding rows', async () => {
+  const notes = Array.from({ length: 120 }, (_, index) => Object.assign(new TFile(), {
+    path: `Notes/Note ${String(index).padStart(3, '0')}.md`,
+    name: `Note ${String(index).padStart(3, '0')}.md`,
+    basename: `Note ${String(index).padStart(3, '0')}`,
+    extension: 'md',
+  }));
+  const controller = new LinkedContentController({
+    app: {
+      vault: { getAbstractFileByPath: (path: string) => notes.find(note => note.path === path) ?? null },
+      workspace: { getActiveFile: () => null },
+    } as never,
+    getExcludedTags: () => [], getCachedVaultFiles: () => notes, getCachedVaultFolders: () => [],
+  });
+  const container = document.body.createDiv();
+  const createElement = vi.spyOn(Document.prototype, 'createElement');
+  const lowercase = vi.spyOn(String.prototype, 'toLocaleLowerCase');
+  try {
+    const welcome = createWelcomeElement(container, 'Hello');
+    const view = within(welcome);
+    controller.mountWelcome(welcome);
+    controller.selectExplicit('Notes/Note 100.md');
+    fireEvent.click(view.getByRole('button', { name: 'Note 100' }));
+    const search = view.getByRole('combobox', { name: 'Linked content:' });
+    lowercase.mockClear();
+    fireEvent.input(search, { target: { value: 'note' } });
+    // Choices are lowercased once per vault index snapshot, not on every keystroke.
+    expect(lowercase.mock.calls.length).toBeLessThan(notes.length);
+
+    const optionNames = () => view.getAllByRole('option').map(option => option.getAttribute('aria-label'));
+    const activeChoice = () => document.getElementById(search.getAttribute('aria-activedescendant') ?? '');
+    // The first 50 matches in order, then the linked choice from beyond the cap.
+    expect(optionNames()).toEqual([
+      ...notes.slice(0, 50).map(note => `${note.basename}. ${note.path}`),
+      'Note 100. Notes/Note 100.md',
+    ]);
+    const linked = view.getByRole('option', { name: 'Note 100. Notes/Note 100.md' });
+    expect(activeChoice()).toBe(linked);
+    expect(linked.getAttribute('aria-selected')).toBe('true');
+    expect(view.getByText(t('chat.linkedContent.moreMatches', { count: '69' }))).toBeTruthy();
+    expect(await axe(welcome, {
+      runOnly: ['label', 'aria-valid-attr-value', 'aria-roles', 'aria-required-parent', 'aria-required-children'],
+    })).toHaveNoViolations();
+
+    // Arrows wrap within the rendered rows and update only the rows they leave and enter.
+    const rows = view.getAllByRole('option');
+    const scrollIntoView = vi.spyOn(rows[0], 'scrollIntoView');
+    createElement.mockClear();
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    expect(createElement).not.toHaveBeenCalled();
+    // The same elements, not equal rebuilt ones.
+    view.getAllByRole('option').forEach((row, index) => expect(row).toBe(rows[index]));
+    expect(view.getAllByRole('option')).toHaveLength(rows.length);
+    expect(activeChoice()).toBe(rows[0]);
+    expect(rows[0].getAttribute('aria-selected')).toBe('true');
+    expect(rows[0].classList.contains('is-selected')).toBe(true);
+    expect(linked.getAttribute('aria-selected')).toBe('false');
+    expect(linked.classList.contains('is-selected')).toBe(false);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    fireEvent.keyDown(search, { key: 'ArrowUp' });
+    expect(activeChoice()).toBe(linked);
+    expect(rows[0].getAttribute('aria-selected')).toBe('false');
+    fireEvent.keyDown(search, { key: 'ArrowUp' });
+    expect(activeChoice()).toBe(rows[49]);
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(controller.getSnapshot()).toEqual({ mode: 'explicit-draft', path: 'Notes/Note 049.md' });
+
+    // A narrower query that fits under the cap renders every match and no overflow row.
+    fireEvent.click(view.getByRole('button', { name: 'Note 049' }));
+    fireEvent.input(view.getByRole('combobox', { name: 'Linked content:' }), { target: { value: 'note 11' } });
+    expect(optionNames()).toEqual(notes.slice(110, 120).map(note => `${note.basename}. ${note.path}`));
+    const [beforeCount, afterCount] = t('chat.linkedContent.moreMatches', { count: '\u0000' }).split('\u0000');
+    expect(view.getByRole('listbox', { name: 'Linked content choices' }).parentElement?.textContent)
+      .not.toContain(afterCount || beforeCount);
+  } finally {
+    createElement.mockRestore();
+    lowercase.mockRestore();
+    controller.destroy();
+    container.remove();
+  }
+});
 
 it('localizes the controller-generated missing-content selector label', () => {
   const englishMissing = t('chat.linkedContent.missing');

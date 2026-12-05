@@ -89,6 +89,33 @@ describe('SelectionController', () => {
     expect(highlighting.showSelectionHighlight).toHaveBeenCalledWith(editorView, 0, 13);
   });
 
+  it('rereads the editor selection only after its document or selection changes', () => {
+    const getSelection = vi.spyOn(editor, 'getSelection');
+    startPolling(controller);
+    vi.advanceTimersByTime(250);
+    expect(getSelection).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(250 * 8);
+    expect(getSelection).toHaveBeenCalledTimes(1);
+
+    editorView.dispatch({ changes: { from: 0, to: 13, insert: 'changed\ntext' }, selection: { anchor: 0, head: 12 } });
+    editorView.dispatch({ changes: { from: 12, insert: '!' }, selection: { anchor: 0, head: 13 } });
+    vi.advanceTimersByTime(250);
+    expect(controller.getContext()).toEqual(expect.objectContaining({ selectedText: 'changed\ntext!', lineCount: 2 }));
+    expect(contextTray.setItems).toHaveBeenLastCalledWith('editor-selection', [
+      expect.objectContaining({ label: '2 lines selected' }),
+    ]);
+
+    editorView.dispatch({ selection: { anchor: 13, head: 0 } });
+    vi.advanceTimersByTime(250 * 4);
+    expect(getSelection).toHaveBeenCalledTimes(3);
+    expect(controller.getContext()).toEqual(expect.objectContaining({ selectedText: 'changed\ntext!' }));
+
+    const file = (app.workspace.getActiveViewOfType(MarkdownView) as MarkdownView).file as TFile;
+    file.path = 'notes/renamed.md';
+    vi.advanceTimersByTime(250);
+    expect(controller.getContext()).toEqual(expect.objectContaining({ notePath: 'notes/renamed.md' }));
+  });
+
   it('clears selection immediately when deselected without input handoff intent', () => {
     startPolling(controller);
     vi.advanceTimersByTime(250);

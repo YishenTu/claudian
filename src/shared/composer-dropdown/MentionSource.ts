@@ -10,7 +10,9 @@ import type {
 } from './types';
 
 export interface MentionSourceCallbacks {
+  /** Same instance until the vault's structure changes (see VaultMentionDataProvider); never mutated. */
   readonly getCachedVaultFiles: () => readonly TFile[];
+  /** Same instance until the vault's structure changes (see VaultMentionDataProvider); never mutated. */
   readonly getCachedVaultFolders: () => readonly FolderMentionItem[];
 }
 
@@ -21,13 +23,104 @@ export interface MentionSourceOptions {
 
 type SessionMentionItem = ComposerDropdownValueItem & { readonly mtime: number };
 
-/** Case-insensitive containment shared by the open-trigger check and result filtering. */
-function containsQuery(query: string, ...fields: readonly string[]): boolean {
-  return fields.some(field => field.toLocaleLowerCase().includes(query));
-}
-
 function normalizeFolderPath(path: string): string {
   return path.replace(/\\/g, '/').replace(/\/+$/, '');
+}
+
+interface IndexedFile {
+  readonly file: TFile;
+  readonly lowerName: string;
+  readonly lowerPath: string;
+  /** Id of the file's directory in its FileIndex, or -1 at the vault root. */
+  readonly directory: number;
+}
+
+interface FileIndex {
+  readonly entries: readonly IndexedFile[];
+  /** File directories and all of their ancestors, by path. A parent's id is lower than its children's. */
+  readonly directories: ReadonlyMap<string, number>;
+  readonly parents: readonly number[];
+}
+
+interface IndexedFolder {
+  readonly name: string;
+  /** Normalized and never empty. */
+  readonly path: string;
+  readonly lowerName: string;
+  readonly lowerPath: string;
+}
+
+/** Vault entries matching one lowercase query, in vault order. */
+interface VaultScan {
+  readonly files: FileIndex;
+  readonly folders: readonly IndexedFolder[];
+  readonly query: string;
+  readonly matchingFiles: readonly IndexedFile[];
+  readonly matchingFolders: readonly IndexedFolder[];
+}
+
+// Derived once per vault array instance and shared by every MentionSource that reads it. Mtimes are
+// not indexed: Obsidian updates them in place on the cached TFile, so ranking reads them live.
+const fileIndexes = new WeakMap<readonly TFile[], FileIndex>();
+const folderIndexes = new WeakMap<readonly FolderMentionItem[], readonly IndexedFolder[]>();
+
+function indexFiles(files: readonly TFile[]): FileIndex {
+  const cached = fileIndexes.get(files);
+  if (cached) return cached;
+  const directories = new Map<string, number>();
+  const parents: number[] = [];
+  const directoryId = (path: string): number => {
+    const known = directories.get(path);
+    if (known !== undefined) return known;
+    const separator = path.lastIndexOf('/');
+    const parent = separator < 0 ? -1 : directoryId(path.slice(0, separator));
+    const id = parents.push(parent) - 1;
+    directories.set(path, id);
+    return id;
+  };
+  const entries = files.map((file): IndexedFile => {
+    const separator = file.path.lastIndexOf('/');
+    return {
+      file,
+      lowerName: file.name.toLocaleLowerCase(),
+      lowerPath: file.path.toLocaleLowerCase(),
+      directory: separator < 0 ? -1 : directoryId(file.path.slice(0, separator)),
+    };
+  });
+  const index: FileIndex = { entries, directories, parents };
+  fileIndexes.set(files, index);
+  return index;
+}
+
+function indexFolders(folders: readonly FolderMentionItem[]): readonly IndexedFolder[] {
+  const cached = folderIndexes.get(folders);
+  if (cached) return cached;
+  const index: IndexedFolder[] = [];
+  for (const folder of folders) {
+    const path = normalizeFolderPath(folder.path);
+    if (!path) continue;
+    index.push({ name: folder.name, path, lowerName: folder.name.toLocaleLowerCase(), lowerPath: path.toLocaleLowerCase() });
+  }
+  folderIndexes.set(folders, index);
+  return index;
+}
+
+/** Newest file mtime at or below each directory id. */
+function directoryMtimes(index: FileIndex): Float64Array {
+  const mtimes = new Float64Array(index.parents.length);
+  for (const { directory, file } of index.entries) {
+    if (directory >= 0) mtimes[directory] = Math.max(mtimes[directory], file.stat.mtime);
+  }
+  // Children have higher ids, so each directory's total is complete before it reaches the parent.
+  for (let id = index.parents.length - 1; id >= 0; id--) {
+    const parent = index.parents[id];
+    if (parent >= 0) mtimes[parent] = Math.max(mtimes[parent], mtimes[id]);
+  }
+  return mtimes;
+}
+
+function containsQuery(entry: { readonly lowerName: string; readonly lowerPath: string }, query: string): boolean {
+  return entry.lowerName.includes(query) || entry.lowerPath.includes(query);
 }
 
 export class MentionSource implements ComposerDropdownSource {
@@ -36,6 +129,8 @@ export class MentionSource implements ComposerDropdownSource {
   private readonly listeners = new Set<() => void>();
   /** Last spaced query that matched no name; kept only while each match extends it. */
   #unmatchedQuery: string | null = null;
+  /** Latest vault scan, reused while the query and vault arrays are unchanged and narrowed as the query extends. */
+  #lastScan: VaultScan | null = null;
 
   constructor(
     private readonly callbacks: MentionSourceCallbacks,
@@ -44,6 +139,7 @@ export class MentionSource implements ComposerDropdownSource {
 
   destroy(): void {
     this.listeners.clear();
+    this.#lastScan = null;
   }
 
   load(
@@ -93,6 +189,7 @@ export class MentionSource implements ComposerDropdownSource {
 
   invalidate(): void {
     this.#unmatchedQuery = null;
+    this.#lastScan = null;
     this.notify();
   }
 
@@ -102,12 +199,32 @@ export class MentionSource implements ComposerDropdownSource {
   }
 
   #hasAnyMatch(query: string): boolean {
-    return this.callbacks.getCachedVaultFolders().some(folder => {
-      const path = normalizeFolderPath(folder.path);
-      return path !== '' && containsQuery(query, folder.name, path);
-    })
-      || this.callbacks.getCachedVaultFiles().some(file => containsQuery(query, file.name, file.path))
-      || (this.options.getSessionItems?.() ?? []).some(item => containsQuery(query, item.label));
+    const scan = this.#scan(query);
+    return scan.matchingFolders.length > 0
+      || scan.matchingFiles.length > 0
+      || (this.options.getSessionItems?.() ?? []).some(item => item.label.toLocaleLowerCase().includes(query));
+  }
+
+  #scan(query: string): VaultScan {
+    const files = indexFiles(this.callbacks.getCachedVaultFiles());
+    const folders = indexFolders(this.callbacks.getCachedVaultFolders());
+    const last = this.#lastScan;
+    // Substring search is monotonic: an extended query matches a subset of the shorter query's matches.
+    const base = last && last.files === files && last.folders === folders && query.startsWith(last.query) ? last : null;
+    if (base?.query === query) return base;
+    const scan: VaultScan = {
+      files,
+      folders,
+      query,
+      matchingFiles: query
+        ? (base?.matchingFiles ?? files.entries).filter(entry => containsQuery(entry, query))
+        : files.entries,
+      matchingFolders: query
+        ? (base?.matchingFolders ?? folders).filter(entry => containsQuery(entry, query))
+        : folders,
+    };
+    this.#lastScan = scan;
+    return scan;
   }
 
   #vaultItems(query: string, sessions: readonly SessionMentionItem[]): readonly ComposerDropdownValueItem[] {
@@ -139,55 +256,33 @@ export class MentionSource implements ComposerDropdownSource {
       items.splice(low, 0, item);
       if (items.length > limit) items.pop();
     };
-    const matchingFolders: Scored[] = [];
-    for (const folder of this.callbacks.getCachedVaultFolders()) {
-      const path = normalizeFolderPath(folder.path);
-      if (!path) continue;
-      if (query && !containsQuery(query, folder.name, path)) continue;
-      const name = query ? folder.name.toLocaleLowerCase() : '';
-      matchingFolders.push({
-        path, name: folder.name, mtime: 0, starts: name.startsWith(query), type: 'folder',
-      });
-    }
-
-    const directoryMtimes = new Map<string, number>();
+    const scan = this.#scan(query);
     const fileItems: Scored[] = [];
-    for (const file of this.callbacks.getCachedVaultFiles()) {
-      if (matchingFolders.length > 0) {
-        const separator = file.path.lastIndexOf('/');
-        if (separator >= 0) {
-          const directory = file.path.slice(0, separator);
-          directoryMtimes.set(directory, Math.max(directoryMtimes.get(directory) ?? 0, file.stat.mtime));
-        }
-      }
-      if (query && !containsQuery(query, file.name, file.path)) continue;
-      const name = query ? file.name.toLocaleLowerCase() : '';
+    for (const { file, lowerName } of scan.matchingFiles) {
       retain(fileItems, {
         path: file.path,
         mtime: file.stat.mtime,
         name: file.name,
-        starts: name.startsWith(query),
+        starts: lowerName.startsWith(query),
         type: 'file',
       }, 100);
     }
 
-    // Each distinct directory contributes its newest file to all of its ancestors.
-    const folderMtimes = new Map<string, number>();
-    for (const [directory, mtime] of directoryMtimes) {
-      let path = directory;
-      while (path) {
-        folderMtimes.set(path, Math.max(folderMtimes.get(path) ?? 0, mtime));
-        const separator = path.lastIndexOf('/');
-        if (separator < 0) break;
-        path = path.slice(0, separator);
-      }
-    }
+    // A folder ranks by the newest file anywhere below it.
+    const mtimes = scan.matchingFolders.length > 0 ? directoryMtimes(scan.files) : null;
     const folders: Scored[] = [];
-    for (const folder of matchingFolders) {
-      retain(folders, { ...folder, mtime: folderMtimes.get(folder.path) ?? 0 }, 50);
+    for (const folder of scan.matchingFolders) {
+      const directory = scan.files.directories.get(folder.path);
+      retain(folders, {
+        path: folder.path,
+        name: folder.name,
+        mtime: mtimes && directory !== undefined ? mtimes[directory] : 0,
+        starts: folder.lowerName.startsWith(query),
+        type: 'folder',
+      }, 50);
     }
 
-    const sessionItems: Scored[] = sessions.filter(item => containsQuery(query, item.label))
+    const sessionItems: Scored[] = sessions.filter(item => item.label.toLocaleLowerCase().includes(query))
       .map(item => ({ path: item.id, name: item.label, mtime: item.mtime,
         starts: item.label.toLocaleLowerCase().startsWith(query), type: 'session', item }));
     return [...folders, ...fileItems, ...sessionItems]

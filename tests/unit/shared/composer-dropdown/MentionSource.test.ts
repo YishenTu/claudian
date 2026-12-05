@@ -124,7 +124,7 @@ describe('MentionSource', () => {
   });
 
   it('does not rescan the vault while an unmatched spaced query is extended', () => {
-    const files = [file('notes/Alpha note.md', 5)];
+    let files = [file('notes/Alpha note.md', 5)];
     const getCachedVaultFiles = vi.fn(() => files);
     const { source: value } = source({ getCachedVaultFiles });
     const queryAt = (input: string) => value.match(input, input.length)?.query ?? null;
@@ -136,11 +136,12 @@ describe('MentionSource', () => {
 
     // Any other query forgets the rejection, so names added since then are found.
     expect(queryAt('meet ')).toBeNull();
-    files.push(file('3pm tomorrow.md', 6));
+    // The vault index replaces its list on structural change.
+    files = [...files, file('3pm tomorrow.md', 6)];
     expect(queryAt('meet @3pm tomorrow')).toBe('3pm tomorrow');
     // Vault invalidation also forgets it.
     expect(queryAt('@new n')).toBeNull();
-    files.push(file('New note.md', 7));
+    files = [...files, file('New note.md', 7)];
     value.invalidate();
     expect(queryAt('@new no')).toBe('new no');
     value.destroy();
@@ -193,4 +194,159 @@ it('mixes opt-in sessions with files by prefix then recency, including the empty
   expect((await value.load(value.match('@Alpha', 6)!, signal)).map(item => item.id))
     .toEqual(['vault-file:Alpha.md', 'session:1', 'session:2']);
   expect(await value.load(value.match('@missing', 8)!, signal)).toEqual([]);
+});
+
+describe('MentionSource vault scans', () => {
+  function countCalls<T>(method: 'includes' | 'toLocaleLowerCase', run: () => T): { calls: number; result: T } {
+    const spy = vi.spyOn(String.prototype, method);
+    try {
+      const result = run();
+      return { calls: spy.mock.calls.length, result };
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it('lowercases vault names once per vault list and scans each entry at most once per spaced keystroke', () => {
+    // Stable lists, as VaultMentionDataProvider returns them until the vault's structure changes.
+    const files = Array.from({ length: 500 }, (_, index) => file(`Folder${index % 10}/Note ${index}.md`, index));
+    const folders = Array.from({ length: 10 }, (_, index) => ({ name: `Folder${index}`, path: `Folder${index}` }));
+    const entries = files.length + folders.length;
+    const { source: value } = source({ getCachedVaultFiles: () => files, getCachedVaultFolders: () => folders });
+    const signal = new AbortController().signal;
+    const keystroke = (input: string) => {
+      const match = value.match(input, input.length);
+      return match ? value.load(match, signal) : null;
+    };
+    expect(keystroke('@')).toHaveLength(110);
+
+    // Only the typed query is lowercased on later keystrokes, not every vault name.
+    const lowered = countCalls('toLocaleLowerCase', () => keystroke('@note 123'));
+    expect(lowered.result?.map(item => item.id)).toEqual(['vault-file:Folder3/Note 123.md']);
+    expect(lowered.calls).toBeLessThanOrEqual(4);
+
+    // match() and load() share one scan for a spaced query, which narrows the previous query's matches.
+    const scanned = countCalls('includes', () => keystroke('@note 12'));
+    expect(scanned.result).toHaveLength(11);
+    expect(scanned.calls).toBeLessThanOrEqual(2 * entries);
+    const narrowed = countCalls('includes', () => keystroke('@note 123'));
+    expect(narrowed.result).toHaveLength(1);
+    expect(narrowed.calls).toBeLessThanOrEqual(2 * 11);
+    // Arrow keys and Enter re-check the open query without rescanning.
+    expect(countCalls('includes', () => value.match('@note 123', 9)).calls).toBe(0);
+  });
+
+  it('ranks like a full sort of every match while names, timestamps, and vault lists change', () => {
+    let seed = 20_251_205;
+    const random = () => {
+      seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+      return seed / 4_294_967_296;
+    };
+    const pick = <T,>(values: readonly T[]): T => values[Math.floor(random() * values.length)];
+    const directories = ['Projects', 'Projects/Alpha', 'Projects/Alpha/Notes', 'Äpfel', 'ÉCOLE', 'Archive/İstanbul', 'Ω'];
+    const names = ['Alpha', 'alpha beta', 'Äpfel liste', 'École notes', 'İstanbul trip', 'Note', 'note two', 'Ω test', 'Beta'];
+    const extensions = ['md', 'canvas', 'png'];
+    const createFile = (index: number) => {
+      const directory = random() < 0.15 ? '' : `${pick(directories)}/`;
+      return file(`${directory}${pick(names)} ${index}.${pick(extensions)}`, Math.floor(random() * 6));
+    };
+    let files = Array.from({ length: 260 }, (_, index) => createFile(index));
+    let nextIndex = files.length;
+    // Provider folders keep their raw paths; separators and trailing slashes vary.
+    let folders = [
+      ...directories.map(path => ({ name: path.split('/').pop()!, path })),
+      { name: 'Alpha', path: 'Projects\\Alpha/' },
+      { name: 'Empty alpha', path: 'Empty alpha' },
+      { name: 'root', path: '/' },
+    ];
+    const sessions = [
+      { id: 'session:a', kind: 'value' as const, label: 'Alpha review', replacement: 'a ', mtime: 3 },
+      { id: 'session:b', kind: 'value' as const, label: 'Note sync', replacement: 'b ', mtime: 9 },
+    ];
+    const { source: value } = source({
+      getCachedVaultFiles: () => files,
+      getCachedVaultFolders: () => folders,
+    }, { getSessionItems: () => sessions });
+
+    /** Ranking spec: name prefix first, then newest, then file/folder/session, then name. */
+    const expected = (rawQuery: string): string[] => {
+      const query = rawQuery.toLocaleLowerCase();
+      const has = (...fields: string[]) => fields.some(field => field.toLocaleLowerCase().includes(query));
+      type Row = { id: string; name: string; mtime: number; rank: number };
+      const order = (left: Row, right: Row) => {
+        const leftStarts = left.name.toLocaleLowerCase().startsWith(query);
+        const rightStarts = right.name.toLocaleLowerCase().startsWith(query);
+        if (leftStarts !== rightStarts) return leftStarts ? -1 : 1;
+        return (right.mtime - left.mtime) || (left.rank - right.rank) || left.name.localeCompare(right.name);
+      };
+      const folderRows = folders
+        .map(folder => ({ name: folder.name, path: folder.path.replace(/\\/g, '/').replace(/\/+$/, '') }))
+        .filter(folder => folder.path && has(folder.name, folder.path))
+        .map(folder => ({
+          id: `vault-folder:${folder.path}`, name: folder.name, rank: 1,
+          mtime: Math.max(0, ...files.filter(item => item.path.startsWith(`${folder.path}/`)).map(item => item.stat.mtime)),
+        }))
+        .sort(order).slice(0, 50);
+      const fileRows = files.filter(item => has(item.name, item.path))
+        .map(item => ({ id: `vault-file:${item.path}`, name: item.name, mtime: item.stat.mtime, rank: 0 }))
+        .sort(order).slice(0, 100);
+      const sessionRows = sessions.filter(item => has(item.label))
+        .map(item => ({ id: item.id, name: item.label, mtime: item.mtime, rank: 2 }));
+      return [...folderRows, ...fileRows, ...sessionRows].sort(order).map(row => row.id);
+    };
+
+    const targets = ['alpha beta', 'ÄPFEL', 'école n', 'İstanbul', 'note two', 'projects/alpha/', 'Ω t', 'png', 'zz top', 'a', 'Note 1'];
+    const signal = new AbortController().signal;
+    const mismatches: unknown[] = [];
+    let compared = 0;
+    let closed = 0;
+    for (let round = 0; round < 40; round++) {
+      // A non-mention input ends the previous typing session, as any other query does in the composer.
+      value.match('x', 1);
+      // The rejected spaced query the source may still remember: only a call extending it keeps it,
+      // and a vault list change does not clear it, so extending it stays closed without a rescan.
+      let rejected: string | null = null;
+      const target = pick(targets);
+      for (let length = 0; length <= target.length; length++) {
+        const input = `@${target.slice(0, length)}`;
+        const roll = random();
+        if (roll < 0.2) {
+          // Content edits replace `stat` on the same TFile without replacing the vault list, as Obsidian does.
+          for (let edit = 0; edit < 5; edit++) {
+            const edited = pick(files);
+            edited.stat = { ...edited.stat, mtime: Math.floor(random() * 6) };
+          }
+        } else if (roll < 0.3) {
+          const removed = Math.floor(random() * files.length);
+          files = random() < 0.5
+            ? [...files, createFile(nextIndex++)]
+            : files.filter((_, index) => index !== removed);
+          if (random() < 0.3) folders = [...folders, { name: 'Alpha extra', path: 'Projects/Alpha extra' }];
+        }
+        // Repeat some keystrokes, as arrow keys re-check the open query and a reload re-runs it,
+        // and backspace over others.
+        const repeats = random() < 0.3 ? 2 : 1;
+        const inputs = [...Array<string>(repeats).fill(input), ...(length > 1 && random() < 0.2 ? [input.slice(0, -1), input] : [])];
+        for (const input of inputs) {
+          const query = input.slice(1).toLocaleLowerCase();
+          const remembered: boolean = rejected !== null && query.startsWith(rejected);
+          const shouldClose: boolean = /\s/.test(query) && (remembered || expected(query).length === 0);
+          rejected = shouldClose ? query : null;
+          const match = value.match(input, input.length);
+          if (match) {
+            const actual = value.load(match, signal).map(item => item.id);
+            const wanted = expected(match.query);
+            if (JSON.stringify(actual) !== JSON.stringify(wanted)) mismatches.push({ input, actual, wanted });
+            compared++;
+          } else {
+            closed++;
+          }
+          if (!match !== shouldClose) mismatches.push({ input, closed: !match, shouldClose });
+        }
+      }
+    }
+    expect(mismatches).toEqual([]);
+    expect(compared).toBeGreaterThan(200);
+    expect(closed).toBeGreaterThan(0);
+  });
 });

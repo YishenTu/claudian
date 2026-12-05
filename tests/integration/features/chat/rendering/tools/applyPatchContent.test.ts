@@ -221,6 +221,41 @@ describe('applyPatchContent', () => {
       expect(diffTexts).toContain('new value');
     });
 
+    it('keeps a revealed long diff revealed while its live card rerenders for streamed output', () => {
+      const patch = (label: string) => [
+        '*** Begin Patch',
+        '*** Update File: notes/long.md',
+        '@@',
+        ...Array.from({ length: 300 }, (_, i) => `-${label} line ${i}`),
+        ...Array.from({ length: 300 }, (_, i) => `+${label} line ${i} revised`),
+        '*** End Patch',
+      ].join('\n');
+      const parentEl = document.createElement('div');
+      const toolCall = createToolCall({ name: 'apply_patch', status: 'running', input: { patch: patch('first') } });
+      const toolEl = renderToolCall(parentEl, toolCall, { initiallyExpanded: true });
+      const rowCount = () => toolEl.querySelectorAll('.claudian-diff-line').length;
+
+      toolCall.result = 'Applying';
+      updateToolCallResult(toolEl, toolCall);
+      expect(rowCount()).toBe(500);
+      fireEvent.click(within(toolEl).getByRole('button', { name: 'Show 100 more lines' }));
+      expect(rowCount()).toBe(600);
+
+      toolCall.result += ' patch';
+      updateToolCallResult(toolEl, toolCall);
+      toolCall.status = 'completed';
+      updateToolCallResult(toolEl, toolCall);
+
+      expect(rowCount()).toBe(600);
+      expect(within(toolEl).queryByRole('button', { name: /more lines/ })).toBeNull();
+
+      // Refined input is a different patch, which starts on its first page again.
+      toolCall.input = { patch: patch('second') };
+      updateToolCallResult(toolEl, toolCall);
+      expect(rowCount()).toBe(500);
+      expect(toolEl.querySelector('.claudian-diff-text')?.textContent).toBe('second line 0');
+    });
+
     it('falls back to file changes when patch text is unavailable', () => {
       const parentEl = document.createElement('div');
       const toolCall = createToolCall({

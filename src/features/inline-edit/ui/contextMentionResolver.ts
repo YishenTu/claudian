@@ -117,20 +117,33 @@ function findBestMentionLookupMatch(
   return null;
 }
 
-/** Vault files named by whitespace-led `@path` mentions in a message, in first-seen order. */
-export function resolveContextFiles(message: string, vaultFiles: readonly { path: string }[]): string[] {
-  if (!message.includes('@')) return [];
+// The vault index keeps one list instance until its structure changes, so later sends reuse its lookup.
+const pathLookups = new WeakMap<readonly { path: string }[], { platform: string; lookup: Map<string, string> }>();
 
-  const pathLookup = new Map<string, string>();
+function getPathLookup(vaultFiles: readonly { path: string }[]): Map<string, string> {
+  const cached = pathLookups.get(vaultFiles);
+  if (cached?.platform === process.platform) return cached.lookup;
+  const lookup = new Map<string, string>();
   for (const file of vaultFiles) {
     // TFile paths are already Vault-relative; filesystem normalization would
     // expand literal `%VAR%`/`$VAR` segments and stat every file.
     const lookupKey = normalizeForPlatformLookup(normalizeMentionPath(file.path));
-    if (lookupKey && !pathLookup.has(lookupKey)) {
-      pathLookup.set(lookupKey, file.path);
+    if (lookupKey && !lookup.has(lookupKey)) {
+      lookup.set(lookupKey, file.path);
     }
   }
+  pathLookups.set(vaultFiles, { platform: process.platform, lookup });
+  return lookup;
+}
 
+/**
+ * Vault files named by whitespace-led `@path` mentions in a message, in first-seen order.
+ * Reads the vault only when the message contains `@`; the list must not be mutated in place.
+ */
+export function resolveContextFiles(message: string, getVaultFiles: () => readonly { path: string }[]): string[] {
+  if (!message.includes('@')) return [];
+
+  const pathLookup = getPathLookup(getVaultFiles());
   const resolved = new Set<string>();
   for (let index = 0; index < message.length; index++) {
     if (!isMentionStart(message, index)) continue;

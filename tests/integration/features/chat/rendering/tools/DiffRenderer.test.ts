@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
-import { within } from '@testing-library/dom';
+import { axe } from '@test/helpers/accessibility';
+import { fireEvent, within } from '@testing-library/dom';
 
 import { diffFromStructuredPatch, diffFromUnifiedText, parseApplyPatchDiffs } from '@/core/tools/toolDiff';
 import type { DiffLine } from '@/core/types/diff';
@@ -55,6 +56,45 @@ function makeInsertLines(n: number): DiffLine[] {
 
       // All 30 insert lines rendered (not capped because not all-inserts)
       expect(container.querySelectorAll('.claudian-diff-insert').length).toBe(30);
+    });
+
+    it('renders a long edit diff up to 500 rows and the rest on request, as one uncapped render would', async () => {
+      const lines: DiffLine[] = [];
+      for (let i = 0; i < 400; i++) {
+        lines.push(
+          { type: 'equal', text: `context ${i}`, oldLineNum: i * 2 + 1, newLineNum: i * 2 + 1 },
+          { type: 'delete', text: `value ${i} old`, oldLineNum: i * 2 + 2 },
+          { type: 'insert', text: `value ${i} new`, newLineNum: i * 2 + 2 },
+        );
+      }
+      for (let i = 0; i < 10; i++) lines.push({ type: 'equal', text: `tail ${i}`, oldLineNum: 801 + i, newLineNum: 801 + i });
+      lines.push({ type: 'delete', text: 'last old', oldLineNum: 811 }, { type: 'insert', text: 'last new', newLineNum: 811 });
+      // Hunks: the 1,200 edit rows plus 3 trailing context rows, then 3 leading context rows and the last edit.
+      const expectedRows = [...lines.slice(0, 1203), ...lines.slice(1207)].map(line => line.text);
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      onTestFinished(() => container.remove());
+
+      renderDiffContent(container, lines);
+
+      const rowTexts = () => Array.from(container.querySelectorAll('.claudian-diff-text'), el => el.textContent);
+      expect(rowTexts()).toEqual(expectedRows.slice(0, 500));
+      const showMore = within(container).getByRole('button', { name: 'Show 708 more lines' });
+      expect(await axe(container)).toHaveNoViolations();
+
+      showMore.focus();
+      fireEvent.click(showMore);
+
+      expect(rowTexts()).toEqual(expectedRows);
+      // Removing the button must not drop keyboard focus to the document.
+      expect(document.activeElement?.querySelector('.claudian-diff-text')?.textContent).toBe(expectedRows[500]);
+      expect(within(container).queryByRole('button')).toBeNull();
+      expect(container.querySelectorAll('.claudian-diff-separator')).toHaveLength(1);
+      // Pairs split by the first page, such as edit 166, keep their inline highlights.
+      expect(Array.from(container.querySelectorAll('.claudian-diff-inline-delete'), el => el.textContent))
+        .toEqual(Array.from({ length: 401 }, () => 'old'));
+      expect(Array.from(container.querySelectorAll('.claudian-diff-inline-insert'), el => el.textContent))
+        .toEqual(Array.from({ length: 401 }, () => 'new'));
     });
 
     it('highlights only the changed CJK character on single-character insertion and modification', () => {

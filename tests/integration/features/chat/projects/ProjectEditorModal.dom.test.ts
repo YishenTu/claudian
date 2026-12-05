@@ -2,7 +2,7 @@
 
 import { axe } from '@test/helpers/accessibility';
 import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
-import { App, Notice } from 'obsidian';
+import { App, getIconIds, Notice, setIcon } from 'obsidian';
 
 import { ProjectMemoryPathTakenError, type ProjectRecord } from '@/core/types';
 import { createProject, editProject, type ProjectUIHost } from '@/features/chat/projects/projectActions';
@@ -277,4 +277,75 @@ it('keeps a case-only memory path edit in the update patch', async () => {
   fireEvent.click(within(dialog).getByRole('button', { name: t('common.save') }));
   await waitFor(() => expect(dialog.isConnected).toBe(false));
   expect(projectHost.projects.update).toHaveBeenCalledWith(record.id, { memoryPath: 'Work/launch.md' });
+});
+
+it('renders the icon grid a page at a time, keeps the chosen icon shown, and searches every icon', async () => {
+  const label = (index: number) => `icon-${String(index).padStart(3, '0')}`;
+  // Obsidian returns icon ids unsorted.
+  const iconIds = Array.from({ length: 300 }, (_, index) => `lucide-${label((index * 7) % 300)}`);
+  vi.mocked(getIconIds).mockReturnValue(iconIds);
+  const compare = vi.spyOn(String.prototype, 'localeCompare');
+  try {
+    editProject(host().ui, { ...record, icon: 'lucide-icon-250' });
+    const dialog = screen.getByRole('dialog', { name: t('chat.projects.editor.titleEdit') });
+    fireEvent.click(within(dialog).getByRole('button', { name: t('chat.projects.editor.iconButton', { icon: 'icon-250' }) }));
+    const panel = within(dialog).getByRole('dialog', { name: t('chat.projects.editor.iconPicker') });
+    const search = within(panel).getByRole('searchbox', { name: t('chat.projects.editor.iconSearch') });
+    const showMore = () => within(panel).queryByRole('button', { name: t('chat.projects.editor.iconShowMore') });
+    const cells = () => {
+      const more = showMore();
+      return within(panel).getAllByRole('button').filter(button => button !== more);
+    };
+    const cellNames = () => cells().map(cell => cell.getAttribute('aria-label'));
+    const drawnInPanel = () => vi.mocked(setIcon).mock.calls.filter(([element]) => panel.contains(element)).length;
+
+    // The first page, with the chosen icon from a later page pinned after the default folder.
+    const firstPage = [t('chat.projects.editor.iconDefault'), 'icon-250', ...Array.from({ length: 94 }, (_, index) => label(index))];
+    expect(cellNames()).toEqual(firstPage);
+    expect(drawnInPanel()).toBe(96);
+    const chosen = within(panel).getByRole('button', { name: 'icon-250' });
+    expect(chosen.getAttribute('aria-pressed')).toBe('true');
+    expect(chosen.tabIndex).toBe(0);
+    expect(await axe(panel, { runOnly: ['label', 'aria-valid-attr-value', 'aria-allowed-attr', 'button-name'] })).toHaveNoViolations();
+
+    // Show more appends the next page without redrawing the shown cells and moves focus into it.
+    const shown = cells();
+    fireEvent.click(showMore()!);
+    // The first page keeps its elements; Show more appends rather than rebuilding.
+    cells().slice(0, 96).forEach((cell, index) => expect(cell).toBe(shown[index]));
+    expect(cellNames().slice(96)).toEqual(Array.from({ length: 96 }, (_, index) => label(94 + index)));
+    expect(drawnInPanel()).toBe(192);
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: label(94) }));
+    // The grid keeps one tab stop, now on the focused cell.
+    expect(cells().filter(cell => cell.tabIndex === 0)).toEqual([document.activeElement]);
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: label(93) }));
+    fireEvent.click(showMore()!);
+    fireEvent.click(showMore()!);
+    // Every icon once, the chosen one not repeated where it sorts.
+    expect(cellNames()).toEqual([...firstPage, ...Array.from({ length: 205 }, (_, index) => label(94 + index)).filter(name => name !== 'icon-250'), 'icon-299']);
+    expect(showMore()).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'icon-299' }));
+
+    // Search filters every icon, not just the pages shown, and sorts nothing again.
+    compare.mockClear();
+    fireEvent.input(search, { target: { value: 'ICON-29' } });
+    expect(cellNames()).toEqual(Array.from({ length: 10 }, (_, index) => label(290 + index)));
+    expect(compare).not.toHaveBeenCalled();
+    expect(showMore()).toBeNull();
+    // A broad query keeps the chosen icon shown, after the first match that Enter picks.
+    fireEvent.input(search, { target: { value: 'icon' } });
+    expect(cellNames().slice(0, 3)).toEqual(['icon-000', 'icon-250', 'icon-001']);
+    expect(cellNames()).toHaveLength(96);
+    fireEvent.input(search, { target: { value: 'icon-1' } });
+    expect(cellNames()).toHaveLength(96);
+    expect(cellNames().slice(0, 2)).toEqual(['icon-100', 'icon-101']);
+    expect(showMore()).not.toBeNull();
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'icon-100' }));
+  } finally {
+    compare.mockRestore();
+    vi.mocked(getIconIds).mockRestore();
+  }
 });

@@ -79,11 +79,26 @@ export function splitIntoHunks(diffLines: DiffLine[], contextLines = 3): DiffHun
 /** Max lines to render for all-inserts diffs (new file creation). */
 const NEW_FILE_DISPLAY_CAP = 20;
 
+/** Rows an edit diff renders before "Show more", so a rewritten large file cannot build thousands at once. */
+const EDIT_DIFF_DISPLAY_CAP = 500;
+
+/**
+ * Diffs whose remaining rows the reader revealed. Card bodies rebuild on every streamed update,
+ * so the choice is keyed by the diff, not by its rows' DOM.
+ */
+const revealedDiffs = new WeakSet<readonly DiffLine[]>();
+
+interface DiffRow {
+  line: DiffLine;
+  inlineSegments: InlineDiffSegment[] | null;
+  startsHunk: boolean;
+}
+
 function renderDiffLine(
   hunkEl: HTMLElement,
   line: DiffLine,
   inlineSegments: readonly InlineDiffSegment[] | null = null,
-): void {
+): HTMLElement {
   const lineEl = hunkEl.createDiv({ cls: `claudian-diff-line claudian-diff-${line.type}` });
 
   // Line prefix
@@ -95,7 +110,7 @@ function renderDiffLine(
   const contentEl = lineEl.createSpan({ cls: 'claudian-diff-text' });
   if (!inlineSegments) {
     contentEl.setText(line.text || ' '); // Show space for empty lines
-    return;
+    return lineEl;
   }
 
   const highlightCls = line.type === 'delete'
@@ -109,6 +124,7 @@ function renderDiffLine(
       contentEl.appendText(segment.text);
     }
   }
+  return lineEl;
 }
 
 export function renderDiffContent(
@@ -142,20 +158,53 @@ export function renderDiffContent(
     return;
   }
 
-  hunks.forEach((hunk, hunkIndex) => {
-    // Add separator between hunks
-    if (hunkIndex > 0) {
-      const separator = containerEl.createDiv({ cls: 'claudian-diff-separator' });
-      separator.setText('...');
+  const rows = buildDiffRows(hunks, inlineDiffBudget);
+  let hunkEl = containerEl;
+  /** Renders rows `from` to `to` and returns the first row's element. */
+  const renderRows = (from: number, to: number): HTMLElement | null => {
+    let firstEl: HTMLElement | null = null;
+    for (let index = from; index < to; index++) {
+      const row = rows[index];
+      if (row.startsHunk) {
+        if (index > 0) containerEl.createDiv({ cls: 'claudian-diff-separator', text: '...' });
+        hunkEl = containerEl.createDiv({ cls: 'claudian-diff-hunk' });
+      }
+      const lineEl = renderDiffLine(hunkEl, row.line, row.inlineSegments);
+      firstEl ??= lineEl;
     }
+    return firstEl;
+  };
 
-    // Render hunk lines, pairing contiguous same-hunk delete/insert runs for intra-line highlights
-    const hunkEl = containerEl.createDiv({ cls: 'claudian-diff-hunk' });
+  if (rows.length <= EDIT_DIFF_DISPLAY_CAP || revealedDiffs.has(diffLines)) {
+    renderRows(0, rows.length);
+    return;
+  }
+  renderRows(0, EDIT_DIFF_DISPLAY_CAP);
+  const moreEl = containerEl.createDiv({ cls: 'claudian-diff-more' });
+  const moreButton = moreEl.createEl('button', {
+    cls: 'claudian-diff-more-btn',
+    text: t('chat.tools.showMoreLines', { count: rows.length - EDIT_DIFF_DISPLAY_CAP }),
+    attr: { type: 'button' },
+  });
+  moreButton.addEventListener('click', () => {
+    revealedDiffs.add(diffLines);
+    moreEl.remove();
+    // The button disappears; keyboard focus moves to the first revealed row instead of the document.
+    const firstRevealed = renderRows(EDIT_DIFF_DISPLAY_CAP, rows.length);
+    firstRevealed?.setAttribute('tabindex', '-1');
+    firstRevealed?.focus();
+  });
+}
+
+/** Rows in display order; contiguous same-hunk delete/insert runs are paired for intra-line highlights. */
+function buildDiffRows(hunks: readonly DiffHunk[], inlineDiffBudget: InlineDiffBudget): DiffRow[] {
+  const rows: DiffRow[] = [];
+  for (const hunk of hunks) {
+    const firstRow = rows.length;
     let index = 0;
-
     while (index < hunk.lines.length) {
       if (hunk.lines[index].type !== 'delete') {
-        renderDiffLine(hunkEl, hunk.lines[index++]);
+        rows.push({ line: hunk.lines[index++], inlineSegments: null, startsHunk: false });
         continue;
       }
 
@@ -175,13 +224,10 @@ export function renderDiffContent(
         insertedLines.map(entry => entry.text),
         inlineDiffBudget,
       );
-
-      for (let i = 0; i < deletedLines.length; i++) {
-        renderDiffLine(hunkEl, deletedLines[i], deleteSegments[i]);
-      }
-      for (let i = 0; i < insertedLines.length; i++) {
-        renderDiffLine(hunkEl, insertedLines[i], insertSegments[i]);
-      }
+      deletedLines.forEach((line, i) => rows.push({ line, inlineSegments: deleteSegments[i], startsHunk: false }));
+      insertedLines.forEach((line, i) => rows.push({ line, inlineSegments: insertSegments[i], startsHunk: false }));
     }
-  });
+    rows[firstRow].startsHunk = true;
+  }
+  return rows;
 }

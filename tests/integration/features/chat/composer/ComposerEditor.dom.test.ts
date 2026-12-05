@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { EditorView } from '@codemirror/view';
+import { parser as markdownParser } from '@lezer/markdown';
 import { axe } from '@test/helpers/accessibility';
 import { startNodeInsertAnimations } from '@test/helpers/dom/nodeInsertion';
 import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
@@ -296,6 +297,40 @@ it('keeps wikilink examples in code and embeds as editable source', () => {
     expect(within(parent).getByRole('textbox', { name: 'Message' }).textContent).toContain('`[[Notes/B.md]]`');
     expect(MarkdownRenderer.render).not.toHaveBeenCalled();
   } finally {
+    editor.destroy();
+    parent.remove();
+  }
+});
+
+it('parses the draft Markdown once per edit and not when only the caret moves', async () => {
+  const parent = document.body.createDiv();
+  const editor = createEditor(parent);
+  const parse = vi.spyOn(markdownParser, 'parse');
+  try {
+    editor.element.setCommandResolver?.(token => (token === '/review' ? 'command' : null));
+    const draft = '@[Plan](claudian-session:conv-1-abc) [[Notes/B.md]] /review `/review [[Notes/B.md]]` ';
+    editor.element.value = draft;
+    editor.element.focus();
+    const expectChips = async () => {
+      expect(within(parent).getByRole('img', { name: 'Session: Plan' })).toBeTruthy();
+      expect(within(parent).getAllByRole('img', { name: 'Command: /review' })).toHaveLength(1);
+      await waitFor(() => expect(within(parent).getAllByRole('link', { name: 'B' })).toHaveLength(1));
+    };
+    await expectChips();
+
+    parse.mockClear();
+    for (const caret of [3, 40, 55, draft.length]) {
+      editor.element.selectionStart = editor.element.selectionEnd = caret;
+    }
+    expect(parse).not.toHaveBeenCalled();
+    await expectChips();
+
+    editor.element.replaceText?.(draft.length, draft.length, 'next');
+    expect(parse).toHaveBeenCalledTimes(1);
+    expect(editor.element.value).toBe(`${draft}next`);
+    await expectChips();
+  } finally {
+    parse.mockRestore();
     editor.destroy();
     parent.remove();
   }

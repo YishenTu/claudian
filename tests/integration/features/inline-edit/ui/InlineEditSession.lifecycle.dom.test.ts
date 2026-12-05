@@ -41,7 +41,7 @@ it('removes completion menus when inline edit is rejected after selection change
   const session = h.createSession();
   expect(on).not.toHaveBeenCalled();
   session.show();
-  expect(on.mock.calls.map(([name]) => name)).toEqual(['create', 'delete', 'rename', 'modify']);
+  expect(on.mock.calls.map(([name]) => name)).toEqual(['create', 'delete', 'rename']);
   const refs = on.mock.results.map(result => result.value);
   expect(await axe(input().parentElement!)).toHaveNoViolations();
   const oldInput = input();
@@ -50,7 +50,7 @@ it('removes completion menus when inline edit is rejected after selection change
   h.changeSelection();
   expect(input()).not.toBe(oldInput);
   expect(screen.queryByRole('listbox')).toBeNull();
-  expect(on).toHaveBeenCalledTimes(4);
+  expect(on).toHaveBeenCalledTimes(3);
   const newFolder = Object.assign(new TFolder(), { name: 'NewFolder', path: 'NewFolder' });
   inventory = [oldFolder, newFolder];
   h.app.vault.trigger('create', newFolder);
@@ -61,7 +61,7 @@ it('removes completion menus when inline edit is rejected after selection change
   expect(screen.queryByRole('listbox')).toBeNull();
   expect(offref.mock.calls).toEqual(refs.map(ref => [ref]));
   session.close(); session.close();
-  expect(offref).toHaveBeenCalledTimes(4);
+  expect(offref).toHaveBeenCalledTimes(3);
   h.app.vault.trigger('create', newFolder);
   expect(sentinel).toHaveBeenCalledTimes(2);
 });
@@ -71,7 +71,7 @@ it('settles inline editing and releases provider work when its editor is destroy
   const on = vi.spyOn(h.app.vault, 'on');
   const offref = vi.spyOn(h.app.vault, 'offref');
   h.createSession().show();
-  expect(on).toHaveBeenCalledTimes(4);
+  expect(on).toHaveBeenCalledTimes(3);
   const refs = on.mock.results.map(result => result.value);
   submitInstruction();
   await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
@@ -211,7 +211,7 @@ it('closes a visible edit on plugin unload without refocusing its editor', async
   const offref = vi.spyOn(h.app.vault, 'offref');
   const result = h.createModal().openAndWait();
   await screen.findByRole('textbox', { name: 'Edit instructions' });
-  expect(on).toHaveBeenCalledTimes(4);
+  expect(on).toHaveBeenCalledTimes(3);
   const refs = on.mock.results.map(result => result.value);
   submitInstruction();
   await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
@@ -236,7 +236,7 @@ it.each([
   const offref = vi.spyOn(h.app.vault, 'offref');
   const result = h.createModal().openAndWait();
   await screen.findByRole('textbox', { name: 'Edit instructions' });
-  expect(on).toHaveBeenCalledTimes(4);
+  expect(on).toHaveBeenCalledTimes(3);
   const refs = on.mock.results.map(result => result.value);
   submitInstruction();
   await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
@@ -377,6 +377,21 @@ it('continues provider execution when vault mentions cannot load and reports one
   expect((Notice as unknown as Mock).mock.calls).toEqual([
     ['Failed to load vault files. Vault @-mentions may be unavailable.'],
   ]);
+});
+
+it('reads the vault only once an instruction needs a mention', async () => {
+  const h = await createHarness();
+  const getFiles = vi.fn(() => { throw new Error('vault unavailable'); });
+  h.app.vault.getFiles = getFiles;
+  const getAllLoadedFiles = vi.spyOn(h.app.vault, 'getAllLoadedFiles');
+  h.createSession().show();
+  // Bounds a background enumeration queued during open.
+  await new Promise(resolve => window.setTimeout(resolve, 0));
+  submitInstruction('Make this clearer');
+  await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+  expect(getFiles).not.toHaveBeenCalled();
+  expect(getAllLoadedFiles).not.toHaveBeenCalled();
+  expect(Notice).not.toHaveBeenCalled();
 });
 
 describe('Vault paths that resemble environment variables', () => {

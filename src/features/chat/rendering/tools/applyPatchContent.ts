@@ -29,10 +29,20 @@ export function getApplyPatchSummary(input: Record<string, unknown>): string {
   return t('chat.tools.files', { count: files.length });
 }
 
+/**
+ * Parsed diffs per input snapshot; refined input arrives as a new object. The card's status and
+ * body both read them on every streamed update, and the diffs' identity keeps "Show more" revealed.
+ */
+const fileDiffsByInput = new WeakMap<Record<string, unknown>, ApplyPatchFileDiffs>();
+
 function getApplyPatchFileDiffs(input: Record<string, unknown>): ApplyPatchFileDiffs {
+  const cached = fileDiffsByInput.get(input);
+  if (cached) return cached;
   const patchText = typeof input.patch === 'string' ? input.patch : '';
   const parsedDiffs = patchText ? parseApplyPatchDiffs(patchText) : [];
-  return parsedDiffs.length > 0 ? parsedDiffs : parseFileUpdateChangeDiffs(input.changes);
+  const fileDiffs = parsedDiffs.length > 0 ? parsedDiffs : parseFileUpdateChangeDiffs(input.changes);
+  fileDiffsByInput.set(input, fileDiffs);
+  return fileDiffs;
 }
 
 function getApplyPatchDiffStats(input: Record<string, unknown>): DiffStats | undefined {

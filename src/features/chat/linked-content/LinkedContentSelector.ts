@@ -1,6 +1,9 @@
 import { setIcon } from 'obsidian';
 
-import type { LinkedContentPickerItem } from '@/features/chat/linked-content/LinkedContentPickerSource';
+import {
+  type LinkedContentPickerItem,
+  matchesLinkedContentQuery,
+} from '@/features/chat/linked-content/LinkedContentPickerSource';
 import { t } from '@/i18n/i18n';
 
 export interface LinkedContentSelectorState {
@@ -16,6 +19,9 @@ export interface LinkedContentSelectorOptions {
 
 let linkedContentSelectorSequence = 0;
 
+/** Matches beyond this many are counted, not rendered; the linked choice is still rendered after them. */
+const RENDERED_MATCH_LIMIT = 50;
+
 export class LinkedContentSelector {
   private readonly prefixId = `claudian-linked-content-prefix-${++linkedContentSelectorSequence}`;
   private readonly listId = `${this.prefixId}-list`;
@@ -27,9 +33,13 @@ export class LinkedContentSelector {
   private destroyed = false;
   private state: LinkedContentSelectorState | null = null;
   private items: readonly LinkedContentPickerItem[] = [];
-  private filteredItems: readonly LinkedContentPickerItem[] = [];
   private activeIndex = 0;
-  private readonly optionListeners: Array<{ element: HTMLElement; listener: () => void }> = [];
+  /** The rendered rows; arrows, Enter, and `aria-activedescendant` address only these. */
+  private readonly renderedOptions: Array<{
+    readonly item: LinkedContentPickerItem;
+    readonly element: HTMLElement;
+    readonly listener: () => void;
+  }> = [];
 
   constructor(
     private readonly mountEl: HTMLElement,
@@ -115,14 +125,12 @@ export class LinkedContentSelector {
     this.pickerKeyTarget = this.mountEl.ownerDocument.defaultView;
     this.pickerKeyTarget?.addEventListener('keydown', this.handleWindowKeydown, true);
     this.items = this.options.listItems();
-    this.filteredItems = [];
     this.activeIndex = 0;
     this.searchInput.focus();
   }
 
   private readonly handleSearchInput = (): void => {
     if (!this.#getSearchQuery()) {
-      this.filteredItems = [];
       this.activeIndex = 0;
       this.#hidePickerResults();
       return;
@@ -150,8 +158,8 @@ export class LinkedContentSelector {
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      const item = this.filteredItems[this.activeIndex];
-      if (item) this.select(item);
+      const option = this.renderedOptions[this.activeIndex];
+      if (option) this.select(option.item);
     }
   };
 
@@ -175,21 +183,30 @@ export class LinkedContentSelector {
     if (!this.pickerEl) return;
     const query = this.#getSearchQuery();
     if (!query) {
-      this.filteredItems = [];
       this.activeIndex = 0;
       this.#hidePickerResults();
       return;
     }
-    this.filteredItems = this.items.filter(item => (
-      item.label.toLocaleLowerCase().includes(query)
-      || item.detail.toLocaleLowerCase().includes(query)
-    ));
-    const selectedIndex = this.filteredItems.findIndex(item => item.path === this.state?.path);
+    const linkedPath = this.state?.path;
+    const rendered: LinkedContentPickerItem[] = [];
+    let linkedBeyondLimit: LinkedContentPickerItem | null = null;
+    let matchCount = 0;
+    for (const item of this.items) {
+      if (!matchesLinkedContentQuery(item, query)) continue;
+      matchCount += 1;
+      if (rendered.length < RENDERED_MATCH_LIMIT) {
+        rendered.push(item);
+      } else if (linkedBeyondLimit === null && item.path === linkedPath) {
+        linkedBeyondLimit = item;
+      }
+    }
+    if (linkedBeyondLimit) rendered.push(linkedBeyondLimit);
+    const selectedIndex = rendered.findIndex(item => item.path === linkedPath);
     this.activeIndex = selectedIndex >= 0 ? selectedIndex : 0;
-    this.#renderItems();
+    this.#renderItems(rendered, matchCount - rendered.length);
   }
 
-  #renderItems(): void {
+  #renderItems(items: readonly LinkedContentPickerItem[], unrenderedMatchCount: number): void {
     if (!this.pickerEl) return;
     this.#clearPickerResults();
     this.#showPickerResults();
@@ -199,7 +216,7 @@ export class LinkedContentSelector {
     this.searchInput?.setAttribute('aria-controls', this.listId);
     listEl.setAttribute('aria-label', t('chat.linkedContent.choices'));
 
-    if (this.filteredItems.length === 0) {
+    if (items.length === 0) {
       listEl.createDiv({
         cls: 'claudian-composer-dropdown-item is-empty claudian-linked-content-picker-empty',
         text: t('chat.linkedContent.noMatch'),
@@ -207,19 +224,17 @@ export class LinkedContentSelector {
       return;
     }
 
-    this.filteredItems.forEach((item, index) => {
+    items.forEach((item, index) => {
       const optionEl = listEl.createEl('button', {
         cls: 'claudian-composer-dropdown-item claudian-linked-content-picker-option',
         attr: {
           type: 'button',
           role: 'option',
           id: `${this.listId}-option-${index}`,
-          'aria-selected': String(index === this.activeIndex),
           'aria-label': `${item.label}. ${item.detail}`,
         },
       });
-      optionEl.toggleClass('is-selected', index === this.activeIndex);
-      if (index === this.activeIndex) this.searchInput?.setAttribute('aria-activedescendant', optionEl.id);
+      this.#setOptionActive(optionEl, index === this.activeIndex);
       const iconEl = optionEl.createSpan({
         cls: 'claudian-composer-dropdown-icon claudian-linked-content-picker-option-icon',
       });
@@ -237,20 +252,35 @@ export class LinkedContentSelector {
       });
       const listener = (): void => this.select(item);
       optionEl.addEventListener('click', listener);
-      this.optionListeners.push({ element: optionEl, listener });
+      this.renderedOptions.push({ item, element: optionEl, listener });
     });
+
+    if (unrenderedMatchCount > 0) {
+      // Outside the listbox, which may own only options.
+      this.pickerEl.createDiv({
+        cls: 'claudian-linked-content-picker-empty claudian-linked-content-picker-more',
+        text: t('chat.linkedContent.moreMatches', { count: unrenderedMatchCount }),
+      });
+    }
   }
 
+  /** Updates only the rows the selection leaves and enters. */
   #moveActive(delta: number): void {
-    if (this.filteredItems.length === 0) return;
-    this.activeIndex = (
-      this.activeIndex + delta + this.filteredItems.length
-    ) % this.filteredItems.length;
-    this.#renderItems();
-    const options = this.pickerEl?.querySelectorAll<HTMLElement>(
-      '.claudian-linked-content-picker-option',
-    );
-    options?.[this.activeIndex]?.scrollIntoView({ block: 'nearest' });
+    const count = this.renderedOptions.length;
+    if (count === 0) return;
+    const previousEl = this.renderedOptions[this.activeIndex]?.element;
+    this.activeIndex = (this.activeIndex + delta + count) % count;
+    const nextEl = this.renderedOptions[this.activeIndex]?.element;
+    if (previousEl) this.#setOptionActive(previousEl, false);
+    if (!nextEl) return;
+    this.#setOptionActive(nextEl, true);
+    nextEl.scrollIntoView({ block: 'nearest' });
+  }
+
+  #setOptionActive(optionEl: HTMLElement, active: boolean): void {
+    optionEl.toggleClass('is-selected', active);
+    optionEl.setAttribute('aria-selected', String(active));
+    if (active) this.searchInput?.setAttribute('aria-activedescendant', optionEl.id);
   }
 
   private select(item: LinkedContentPickerItem): void {
@@ -288,13 +318,14 @@ export class LinkedContentSelector {
     this.searchInput?.removeAttribute('aria-activedescendant');
     this.searchInput?.removeAttribute('aria-controls');
     if (!this.pickerEl) return;
-    this.#clearOptionListeners();
+    this.#clearRenderedOptions();
     this.pickerEl.querySelector('.claudian-linked-content-picker-list')?.remove();
+    this.pickerEl.querySelector('.claudian-linked-content-picker-more')?.remove();
   }
 
   #closePicker(returnFocus: boolean): void {
     if (!this.pickerEl) return;
-    this.#clearOptionListeners();
+    this.#clearRenderedOptions();
     this.searchInput?.removeEventListener('input', this.handleSearchInput);
     this.searchInput?.removeEventListener('keydown', this.handleSearchKeydown);
     this.searchInput?.remove();
@@ -309,11 +340,11 @@ export class LinkedContentSelector {
     if (returnFocus) this.selectorButton?.focus();
   }
 
-  #clearOptionListeners(): void {
-    for (const { element, listener } of this.optionListeners) {
+  #clearRenderedOptions(): void {
+    for (const { element, listener } of this.renderedOptions) {
       element.removeEventListener('click', listener);
     }
-    this.optionListeners.length = 0;
+    this.renderedOptions.length = 0;
   }
 
   #clearDom(): void {

@@ -1,35 +1,31 @@
 import type { App, TFile } from 'obsidian';
 import { TFolder } from 'obsidian';
 
+import type { FolderMentionItem } from './types';
+
 export interface VaultFileCacheOptions {
   onLoadError?: (error: unknown) => void;
 }
 
+/**
+ * Loads on first use and keeps one list instance until it is marked dirty and reloads successfully.
+ * Obsidian updates `stat` on the same TFile when content changes, so readers see fresh mtimes without a reload.
+ */
 export class VaultFileCache {
-  private cachedFiles: TFile[] = [];
+  private cachedFiles: readonly TFile[] = [];
   private dirty = true;
-  private isInitialized = false;
 
   constructor(
     private app: App,
     private options: VaultFileCacheOptions = {}
   ) {}
 
-  initializeInBackground(): void {
-    if (this.isInitialized) return;
-
-    window.setTimeout(() => {
-      if (this.isInitialized) return;
-      this.#tryRefreshFiles();
-    }, 0);
-  }
-
   markDirty(): void {
     this.dirty = true;
   }
 
-  getFiles(): TFile[] {
-    if (this.dirty || !this.isInitialized) {
+  getFiles(): readonly TFile[] {
+    if (this.dirty) {
       this.#tryRefreshFiles();
     }
     return this.cachedFiles;
@@ -45,8 +41,6 @@ export class VaultFileCache {
       if (this.cachedFiles.length > 0) {
         this.dirty = false;
       }
-    } finally {
-      this.isInitialized = true;
     }
   }
 }
@@ -59,28 +53,19 @@ function isVisibleFolder(folder: TFolder): boolean {
   return !normalizedPath.split('/').some(segment => segment.startsWith('.'));
 }
 
+/** Same lifetime as VaultFileCache; folders are mapped to mention items once per load. */
 export class VaultFolderCache {
-  private cachedFolders: TFolder[] = [];
+  private cachedFolders: readonly FolderMentionItem[] = [];
   private dirty = true;
-  private isInitialized = false;
 
   constructor(private app: App) {}
-
-  initializeInBackground(): void {
-    if (this.isInitialized) return;
-
-    window.setTimeout(() => {
-      if (this.isInitialized) return;
-      this.tryRefreshFolders();
-    }, 0);
-  }
 
   markDirty(): void {
     this.dirty = true;
   }
 
-  getFolders(): TFolder[] {
-    if (this.dirty || !this.isInitialized) {
+  getFolders(): readonly FolderMentionItem[] {
+    if (this.dirty) {
       this.tryRefreshFolders();
     }
     return this.cachedFolders;
@@ -95,14 +80,14 @@ export class VaultFolderCache {
       if (this.cachedFolders.length > 0) {
         this.dirty = false;
       }
-    } finally {
-      this.isInitialized = true;
     }
   }
 
-  private loadFolders(): TFolder[] {
-    return this.app.vault
-      .getAllLoadedFiles()
-      .filter((file): file is TFolder => file instanceof TFolder && isVisibleFolder(file));
+  private loadFolders(): FolderMentionItem[] {
+    const folders: FolderMentionItem[] = [];
+    for (const file of this.app.vault.getAllLoadedFiles()) {
+      if (file instanceof TFolder && isVisibleFolder(file)) folders.push({ name: file.name, path: file.path });
+    }
+    return folders;
   }
 }

@@ -37,6 +37,9 @@ const WORD_GRAPHEME_PATTERN = /^[\p{L}\p{N}][\p{Mn}\p{Mc}]*$/u;
 
 const WHITESPACE_ONLY_PATTERN = /^\s+$/;
 
+/** ASCII without CR, which joins a following LF: every character is its own grapheme. */
+const SINGLE_CHARACTER_GRAPHEMES_PATTERN = /^[^\r\u0080-\uFFFF]*$/;
+
 /** Guard against huge single-line inputs such as minified bundles or base64 blobs. */
 const MAX_LINE_LENGTH = 20_000;
 
@@ -75,6 +78,7 @@ function isWordGrapheme(grapheme: string): boolean {
  */
 export function tokenizeDiffLine(text: string): string[] {
   if (!text) return [];
+  if (SINGLE_CHARACTER_GRAPHEMES_PATTERN.test(text)) return tokenizeASCIILine(text);
 
   const tokens: string[] = [];
   let currentWord = '';
@@ -95,6 +99,27 @@ export function tokenizeDiffLine(text: string): string[] {
     tokens.push(currentWord);
   }
 
+  return tokens;
+}
+
+/** The same tokens without segmentation: ASCII letters and digits form words, other characters stand alone. */
+function tokenizeASCIILine(text: string): string[] {
+  const tokens: string[] = [];
+  let wordStart = -1;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    const letter = code | 0x20;
+    if ((code >= 0x30 && code <= 0x39) || (letter >= 0x61 && letter <= 0x7A)) {
+      if (wordStart < 0) wordStart = index;
+      continue;
+    }
+    if (wordStart >= 0) {
+      tokens.push(text.slice(wordStart, index));
+      wordStart = -1;
+    }
+    tokens.push(text[index]);
+  }
+  if (wordStart >= 0) tokens.push(text.slice(wordStart));
   return tokens;
 }
 

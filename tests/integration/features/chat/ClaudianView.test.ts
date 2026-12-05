@@ -12,7 +12,7 @@ import { conversationRecord } from '@test/helpers/features/chat/ConversationFixt
 import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
-import { Menu, Notice, Platform, Scope, TFile } from 'obsidian';
+import { Menu, Notice, Platform, Scope, TFile, Vault } from 'obsidian';
 
 import { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import { ClaudianViews } from '@/composition/ClaudianViews';
@@ -162,7 +162,7 @@ describe('ClaudianView real tab lifecycle', () => {
     const closing = view.onClose();
     expect(unregister).toHaveBeenCalledTimes(1);
     expect(manager.canCreateTab()).toBe(false);
-    expect(vi.mocked(plugin.app.vault.offref).mock.calls.map(([ref]) => (ref as unknown as { name: string }).name)).toEqual(expect.arrayContaining(['create', 'delete', 'modify', 'rename']));
+    expect(vi.mocked(plugin.app.vault.offref).mock.calls.map(([ref]) => (ref as unknown as { name: string }).name)).toEqual(expect.arrayContaining(['create', 'delete', 'rename']));
     metadata.resolve();
     await Promise.all([restoring, closing]);
     expect(manager.getTabCount()).toBe(0);
@@ -285,7 +285,7 @@ describe('ClaudianView real tab lifecycle', () => {
     expect(manager.getTabCount()).toBe(0);
     expect(view.getTabManager()).toBeNull();
     expect(view.scope).toBeNull();
-    expect(vi.mocked(plugin.app.vault.offref).mock.calls.map(([ref]) => (ref as unknown as { name: string }).name)).toEqual(expect.arrayContaining(['create', 'delete', 'modify', 'rename']));
+    expect(vi.mocked(plugin.app.vault.offref).mock.calls.map(([ref]) => (ref as unknown as { name: string }).name)).toEqual(expect.arrayContaining(['create', 'delete', 'rename']));
   });
 });
 
@@ -960,6 +960,22 @@ describe('ClaudianView tab controls and layout', () => {
     expect(inactiveMetadata).not.toHaveBeenCalled();
   });
 
+  it('leaves the vault unenumerated until a mention first reads it', async () => {
+    const getFiles = vi.spyOn(Vault.prototype, 'getFiles');
+    const getAllLoadedFiles = vi.spyOn(Vault.prototype, 'getAllLoadedFiles');
+    const { manager } = await openView();
+    // Bounds a background enumeration queued during open.
+    await nextTask();
+    expect(getFiles).not.toHaveBeenCalled();
+    expect(getAllLoadedFiles).not.toHaveBeenCalled();
+
+    const input = manager.getActiveTab()!.dom.inputEl;
+    input.value = '@';
+    fireEvent.input(input);
+    await waitFor(() => expect(manager.getActiveTab()!.ui.composerDropdown.isVisible()).toBe(true));
+    expect(getFiles).toHaveBeenCalledTimes(1);
+  });
+
   it('releases mention invalidation listeners on close and replaces them on reopen', async () => {
     const { view, plugin } = await openView();
     const markFilesDirty = vi.spyOn(view['mentionDataProvider'], 'markFilesDirty');
@@ -979,7 +995,7 @@ describe('ClaudianView tab controls and layout', () => {
     plugin.app.vault.trigger('create');
     expect(markFilesDirty).toHaveBeenCalledTimes(1);
     await previousManager.destroy();
-    expect(vi.mocked(plugin.app.vault.offref).mock.calls.map(([ref]) => (ref as unknown as { name: string }).name)).toEqual(expect.arrayContaining(['create', 'delete', 'modify', 'rename']));
+    expect(vi.mocked(plugin.app.vault.offref).mock.calls.map(([ref]) => (ref as unknown as { name: string }).name)).toEqual(expect.arrayContaining(['create', 'delete', 'rename']));
   });
 });
 

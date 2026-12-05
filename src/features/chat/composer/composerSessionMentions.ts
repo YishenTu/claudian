@@ -1,5 +1,5 @@
 import { isValidSessionMetadataId } from '@/core/bootstrap/storagePaths';
-import { filterMarkdownTextTokens } from '@/utils/markdownTextTokens';
+import { createMarkdownTextTokenFilter, type MarkdownTextTokenFilter } from '@/utils/markdownTextTokens';
 
 export interface ComposerSessionMention {
   index: number;
@@ -13,10 +13,12 @@ export function formatComposerSessionMention(title: string, conversationId: stri
   return `@[${escaped}](claudian-session:${conversationId}) `;
 }
 
-export function findComposerSessionMentions(text: string): ComposerSessionMention[] {
+export function findComposerSessionMentions(
+  text: string, filter: MarkdownTextTokenFilter = createMarkdownTextTokenFilter(text),
+): ComposerSessionMention[] {
   if (!text.includes('@[')) return [];
   const pattern = /@\[((?:\\[\\\]]|[^\]\\\r\n])*)\]\(claudian-session:([^)\r\n]+)\)/g;
-  return filterMarkdownTextTokens(text, [...text.matchAll(pattern)]
+  return filter([...text.matchAll(pattern)]
     .filter(match => isValidSessionMetadataId(match[2]))
     .map(match => ({
       index: match.index,
