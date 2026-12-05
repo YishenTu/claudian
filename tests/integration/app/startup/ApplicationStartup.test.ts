@@ -8,6 +8,7 @@ import { App } from 'obsidian';
 import { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
 import { type ApplicationDomains, startApplication } from '@/app/startup/ApplicationStartup';
 import { getInstallationKey } from '@/core/device/InstallationKey';
+import { resolveExecutionTarget } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { isVersionedRuntimeInputFingerprint } from '@/core/providers/settings/RuntimeInputFingerprint';
@@ -272,11 +273,18 @@ describe('startApplication', () => {
       // The pending lookup does not hold the settings queue: other writes commit meanwhile.
       await domains.settings.mutate(next => { next.userName = 'During lookup'; });
       expect(domains.settings.getCommittedSettings().userName).toBe('During lookup');
+      expect(domains.deferredReconciliation).not.toBeNull();
       await distros.release();
-      await published;
+      // Startup exposes the reconciliation it deferred; it settles once the deferred fingerprint is committed.
+      await domains.deferredReconciliation;
       const settledHash = getCodexProviderSettings(domains.settings.getCommittedSettings()).environmentHash;
+      await published;
       expect(settledHash).not.toBe('old-hash');
       expect(lastWrittenCodexHash()).toBe(settledHash);
+      // Synchronous target resolution after it (e.g. model metadata migration) reads the cached distro, not wsl.exe.
+      expect(resolveExecutionTarget({
+        settings: getCodexProviderSettings(domains.settings.getCommittedSettings()), hostVaultPath: '/test/vault',
+      })).toMatchObject({ method: 'wsl', distroName: 'Ubuntu' });
       expect(await distros.invocations()).toBe(1);
     });
 

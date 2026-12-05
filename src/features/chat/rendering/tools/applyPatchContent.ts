@@ -1,7 +1,7 @@
 import { parseApplyPatchDiffs, parseFileUpdateChangeDiffs } from '@/core/tools/toolDiff';
 import type { ToolCallInfo } from '@/core/types';
 import type { DiffStats } from '@/core/types/diff';
-import { renderDiffContent, renderDiffStats } from '@/features/chat/rendering/tools/DiffRenderer';
+import { createDiffRowAllowance, renderDiffContent, renderDiffStats } from '@/features/chat/rendering/tools/DiffRenderer';
 import { fileNameOnly, renderEmptyResult, renderLinesExpanded } from '@/features/chat/rendering/tools/toolContentPrimitives';
 import { setToolStatus } from '@/features/chat/rendering/tools/toolStatus';
 import { t } from '@/i18n/i18n';
@@ -85,6 +85,7 @@ function renderApplyPatchDiffSections(
   fileDiffs: ApplyPatchFileDiffs,
   inlineDiffBudget: InlineDiffBudget,
 ): void {
+  const rowAllowance = createDiffRowAllowance();
   for (const fileDiff of fileDiffs) {
     const path = fileDiff.movedTo ? `${fileDiff.filePath} -> ${fileDiff.movedTo}` : fileDiff.filePath;
     const sectionEl = container.createDiv({
@@ -105,8 +106,8 @@ function renderApplyPatchDiffSections(
 
     const diffRow = sectionEl.createDiv({ cls: 'claudian-write-edit-diff-row' });
     const diffEl = diffRow.createDiv({ cls: 'claudian-write-edit-diff' });
-    // The body container persists across the card's rerenders; each file keeps its own reveal.
-    renderDiffContent(diffEl, fileDiff.diffLines, 3, inlineDiffBudget, { scope: container, key: path });
+    // The body container persists across the card's rerenders; each file keeps its own revealed rows.
+    renderDiffContent(diffEl, fileDiff.diffLines, 3, inlineDiffBudget, { scope: container, key: path }, rowAllowance);
   }
 }
 

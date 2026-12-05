@@ -28,6 +28,16 @@ const GROK_PROVIDER_STATE_KEYS = [
   'sessionDirectory',
 ] as const;
 
+/** Can launch a WSL shell: resolve it only once a conversation has native history to locate. */
+async function resolveHistoryStore(
+  pathContext: ProviderHistoryEnvironment & Partial<ProviderHistoryPathContext>,
+  vaultPath: string | null,
+) {
+  const historyContext = await resolveGrokHistoryEnvironment({ ...pathContext, vaultPath });
+  const pathMapper = historyContext.target ? createExecutionPathMapper(historyContext.target) : undefined;
+  return { historyContext, pathMapper };
+}
+
 export class GrokConversationHistoryService implements ProviderConversationHistoryService {
 
   async hydrateConversationHistory(
@@ -35,20 +45,19 @@ export class GrokConversationHistoryService implements ProviderConversationHisto
     vaultPath: string | null,
     pathContext?: ProviderHistoryEnvironment & Partial<ProviderHistoryPathContext>,
   ): Promise<ProviderHistoryUpdate> {
-    const historyContext = pathContext ? await resolveGrokHistoryEnvironment({ ...pathContext, vaultPath }) : undefined;
-    const pathMapper = historyContext?.target ? createExecutionPathMapper(historyContext.target) : undefined;
     const conversation = copyProviderHistoryState(input);
     const state = parseGrokProviderState(conversation.providerState);
     if (this.isPendingForkConversation(conversation)) {
       if (!pathContext) {
         return conversation;
       }
+      const { historyContext, pathMapper } = await resolveHistoryStore(pathContext, vaultPath);
       const forkSource = state.forkSource!;
       const sourceSessionDirectory = await resolveGrokSessionDirectory(
         state.forkSourceSessionDirectory,
         forkSource.sessionId,
         vaultPath,
-        historyContext!,
+        historyContext,
       );
       if (sourceSessionDirectory && sourceSessionDirectory !== state.forkSourceSessionDirectory) {
         conversation.providerState = mergePersistedProviderState(
@@ -81,11 +90,12 @@ export class GrokConversationHistoryService implements ProviderConversationHisto
     if (!sessionId || !pathContext) {
       return conversation;
     }
+    const { historyContext, pathMapper } = await resolveHistoryStore(pathContext, vaultPath);
     const sessionDirectory = await resolveGrokSessionDirectory(
       state.sessionDirectory,
       sessionId,
       vaultPath,
-      historyContext!,
+      historyContext,
     );
     // An unresolved locator stays recorded: history reads never change the binding.
     if (sessionDirectory && sessionDirectory !== state.sessionDirectory) {

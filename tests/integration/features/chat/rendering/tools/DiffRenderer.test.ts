@@ -58,7 +58,7 @@ function makeInsertLines(n: number): DiffLine[] {
       expect(container.querySelectorAll('.claudian-diff-insert').length).toBe(30);
     });
 
-    it('renders a long edit diff up to 500 rows and the rest on request, as one uncapped render would', async () => {
+    it('renders a long edit diff 500 rows at a time on request, as one uncapped render would', async () => {
       const lines: DiffLine[] = [];
       for (let i = 0; i < 400; i++) {
         lines.push(
@@ -79,15 +79,25 @@ function makeInsertLines(n: number): DiffLine[] {
 
       const rowTexts = () => Array.from(container.querySelectorAll('.claudian-diff-text'), el => el.textContent);
       expect(rowTexts()).toEqual(expectedRows.slice(0, 500));
-      const showMore = within(container).getByRole('button', { name: 'Show 708 more lines' });
+      const showMore = within(container).getByRole('button', { name: 'Show 500 more lines' });
+      // A native button activates on Enter and Space, which the click events below do not exercise.
+      expect(showMore).toBeInstanceOf(HTMLButtonElement);
+      expect((showMore as HTMLButtonElement).type).toBe('button');
       expect(await axe(container)).toHaveNoViolations();
 
       showMore.focus();
       fireEvent.click(showMore);
 
+      // One click renders one more page; the control stays focused for the next.
+      expect(rowTexts()).toEqual(expectedRows.slice(0, 1000));
+      expect(document.activeElement).toBe(within(container).getByRole('button', { name: 'Show 208 more lines' }));
+      expect(await axe(container)).toHaveNoViolations();
+
+      fireEvent.click(document.activeElement!);
+
       expect(rowTexts()).toEqual(expectedRows);
       // Removing the button must not drop keyboard focus to the document.
-      expect(document.activeElement?.querySelector('.claudian-diff-text')?.textContent).toBe(expectedRows[500]);
+      expect(document.activeElement?.querySelector('.claudian-diff-text')?.textContent).toBe(expectedRows[1000]);
       expect(within(container).queryByRole('button')).toBeNull();
       expect(container.querySelectorAll('.claudian-diff-separator')).toHaveLength(1);
       // Pairs split by the first page, such as edit 166, keep their inline highlights.

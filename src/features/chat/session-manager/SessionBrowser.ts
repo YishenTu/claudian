@@ -123,12 +123,18 @@ interface RenderedRow {
 }
 
 /**
- * What a status refresh needs from one list render: its rows, and the status-derived state outside them (group
- * and fold indicators, a fold's default expansion), which only a rebuild re-presents.
+ * Status-derived state outside a render's rows. It is stale when only a rebuild can present the change (a fold's
+ * indicator or default expansion, a recency regroup); otherwise it patches itself in place (a group header).
  */
+interface RenderedAggregate {
+  isStale?(): boolean;
+  refresh?(): void;
+}
+
+/** What a status refresh needs from one list render: its rows and the status-derived state outside them. */
 interface RenderedList {
   readonly rows: RenderedRow[];
-  readonly aggregates: Array<{ isStale(): boolean }>;
+  readonly aggregates: RenderedAggregate[];
   /** Statuses read while presenting, so a group and its rows share one lookup; cleared when status changes. */
   readonly statuses: Map<string, HistoryConversationStatus>;
 }
@@ -213,15 +219,15 @@ export class SessionBrowser {
 
   /**
    * Re-presents the rows of the list in `container` whose session status (open, current, running, attention)
-   * changed, keeping every other row. Returns false when the list must be rebuilt instead: nothing current was
-   * rendered there, or the change reaches beyond rows, such as a group's indicator or a fold's expansion.
+   * changed, keeping every other row, and patches group headers in place. Returns false when the list must be
+   * rebuilt instead: nothing current was rendered there, or the change reaches a fold or regroups by recency.
    */
   refreshStatus(container: HTMLElement): boolean {
     const options = this.#rendered.get(container);
     if (!options || options.signal?.aborted) return false;
     const list = options.rendered;
     list.statuses.clear();
-    if (list.aggregates.some(aggregate => aggregate.isStale())) return false;
+    if (list.aggregates.some(aggregate => aggregate.isStale?.())) return false;
     const connected = list.rows.filter(row => row.item.isConnected);
     const changed = connected.filter(row => (
       statusKey(this.#renderStatus(row.conversation, options)) !== row.statusKey
@@ -242,6 +248,7 @@ export class SessionBrowser {
         focusTarget?.focus({ preventScroll: true });
       }
     }
+    for (const aggregate of list.aggregates) aggregate.refresh?.();
     return true;
   }
 
@@ -522,7 +529,7 @@ export class SessionBrowser {
     options: ListRenderOptions,
     linkedContentConversations: readonly ConversationMeta[],
   ): void {
-    const { groupHeader, groupStatusKind, showGroupReviewState } = this.#createGroupHeader(
+    const { groupHeader, groupStatus } = this.#createGroupHeader(
       list,
       section,
       isCollapsed,
@@ -555,14 +562,7 @@ export class SessionBrowser {
         text: 'Missing',
       });
     }
-    const groupStatusIndicator = groupStatusKind === null
-      ? null
-      : this.#createSessionStatusIndicator(
-          groupHeader,
-          groupStatusKind,
-          true,
-          isCollapsed,
-        );
+    groupStatus.place();
     if (
       section.kind === 'content'
       && section.contentPath
@@ -611,17 +611,7 @@ export class SessionBrowser {
       const collapsed = groupHeader.getAttribute('aria-expanded') === 'true';
       groupHeader.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
       groupBody.toggleClass('claudian-session-group-body--collapsed', collapsed);
-      if (groupStatusIndicator) {
-        groupStatusIndicator.toggleClass(
-          groupStatusKind === 'running'
-            ? 'claudian-session-group-running-indicator--visible'
-            : 'claudian-session-group-status-indicator--visible',
-          collapsed,
-        );
-      }
-      if (showGroupReviewState) {
-        groupHeader.toggleClass('claudian-session-group-header--attention', collapsed);
-      }
+      groupStatus.setCollapsed(collapsed);
       options.onGroupCollapseChange?.(section.key, collapsed);
       options.onRerender();
     };
@@ -655,8 +645,9 @@ export class SessionBrowser {
   }
 
   /**
-   * A group's header row: its kind, and its members' status for the indicator and review attention a collapsed
-   * group shows. The caller fills the row and places the indicator.
+   * A group's header row: its kind, and the status a collapsed group shows from its members, their most urgent
+   * indicator and review attention. The header owns that status and patches it in place when member status or an
+   * in-place expansion changes it; the caller fills the row and places the indicator.
    */
   #createGroupHeader(
     list: HTMLElement,
@@ -666,35 +657,73 @@ export class SessionBrowser {
     modifierClasses: readonly string[],
   ): {
     groupHeader: HTMLElement;
-    groupStatusKind: SessionStatusIndicatorKind | null;
-    showGroupReviewState: boolean;
+    groupStatus: {
+      /** Puts the indicator after the header's content so far, where a patch keeps it. */
+      place(): void;
+      setCollapsed(collapsed: boolean): void;
+    };
   } {
     const members = this.#withFoldedChildren(section.conversations, options);
-    const presentStatus = (): { kind: SessionStatusIndicatorKind | null; showsReview: boolean } => {
+    const readStatus = (): { kind: SessionStatusIndicatorKind | null; showsReview: boolean } => {
       const statuses = members.map(conversation => this.#renderStatus(conversation, options));
       const kind = groupIndicatorKind(statuses, options);
       const hasReviewConversation = canShowAttention(options)
         && statuses.some(({ attention }) => isCompletedReview(attention));
       return { kind, showsReview: (kind === null || kind === 'unread') && hasReviewConversation };
     };
-    const { kind: groupStatusKind, showsReview: showGroupReviewState } = presentStatus();
-    options.rendered.aggregates.push({
-      isStale: () => {
-        const current = presentStatus();
-        return current.kind !== groupStatusKind || current.showsReview !== showGroupReviewState;
-      },
-    });
+    let status = readStatus();
+    let collapsed = isCollapsed;
+    // The element the indicator follows, or null when it leads the header.
+    let anchor: Element | null = null;
+    let indicator: HTMLElement | null = null;
     const groupHeader = list.createDiv({
-      cls: [
-        'claudian-session-group-header',
-        ...modifierClasses,
-        showGroupReviewState && isCollapsed
-          ? 'claudian-session-group-header--attention'
-          : '',
-      ].filter(Boolean).join(' '),
+      cls: ['claudian-session-group-header', ...modifierClasses].join(' '),
     });
     groupHeader.setAttribute('data-group-kind', section.kind);
-    return { groupHeader, groupStatusKind, showGroupReviewState };
+
+    const presentIndicator = (): void => {
+      const next = status.kind === null
+        ? null
+        : this.#createSessionStatusIndicator(groupHeader, status.kind, true, collapsed);
+      if (indicator) {
+        if (next) indicator.replaceWith(next); else indicator.remove();
+      } else if (next) {
+        if (anchor) anchor.after(next); else groupHeader.prepend(next);
+      }
+      indicator = next;
+    };
+    const presentCollapsedState = (): void => {
+      groupHeader.toggleClass('claudian-session-group-header--attention', status.showsReview && collapsed);
+      indicator?.toggleClass(
+        status.kind === 'running'
+          ? 'claudian-session-group-running-indicator--visible'
+          : 'claudian-session-group-status-indicator--visible',
+        collapsed,
+      );
+    };
+    presentCollapsedState();
+    options.rendered.aggregates.push({
+      refresh: () => {
+        const current = readStatus();
+        const kindChanged = current.kind !== status.kind;
+        status = current;
+        if (kindChanged) presentIndicator();
+        presentCollapsedState();
+      },
+    });
+    return {
+      groupHeader,
+      groupStatus: {
+        place: () => {
+          anchor = groupHeader.lastElementChild;
+          presentIndicator();
+        },
+        setCollapsed: (value) => {
+          collapsed = value;
+          presentCollapsedState();
+        },
+      },
+    };
   }
 
   /** Right-click opens the menu as a shortcut; a focusable control keeps it reachable by keyboard. */
@@ -773,7 +802,7 @@ export class SessionBrowser {
     const { project } = section;
     const label = project.name;
     const isCollapsed = options.isGroupCollapsed?.(section.key) ?? false;
-    const { groupHeader, groupStatusKind } = this.#createGroupHeader(
+    const { groupHeader, groupStatus } = this.#createGroupHeader(
       list,
       section,
       isCollapsed,
@@ -802,9 +831,7 @@ export class SessionBrowser {
     setIcon(icon, projectIconId(project, !isCollapsed));
     toggle.createSpan({ cls: 'claudian-session-group-label', text: label });
 
-    if (groupStatusKind !== null) {
-      this.#createSessionStatusIndicator(groupHeader, groupStatusKind, true, isCollapsed);
-    }
+    groupStatus.place();
 
     const buildMenu = (): Menu => this.actions.projectMenu(
       project,

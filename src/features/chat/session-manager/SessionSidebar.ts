@@ -144,7 +144,8 @@ export class SessionSidebar {
 
   /**
    * Brings the shown column up to date: a stale list renders whole; otherwise only rows whose session status
-   * changed are re-presented, unless that status reaches a group or fold, which renders the list whole.
+   * changed are re-presented and group headers patched, unless that status reaches a fold or the recency groups
+   * have moved on, which renders the list whole.
    */
   refresh(): void {
     const listEl = this.column?.listEl;

@@ -8,6 +8,7 @@ import { deferred } from '@test/helpers/ChatInputHarness';
 import { DEFAULT_CLAUDIAN_SETTINGS as DEFAULT_SETTINGS } from '@test/helpers/defaultSettings';
 import { grokEnvironmentHash, writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { testClock } from '@test/helpers/testClock';
+import { createWSLDistroFixture } from '@test/helpers/WSLProcessFixture';
 import { App, Events, Notice, type PluginManifest, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 
 import type { ConversationRepository } from '@/app/conversations/ConversationRepository';
@@ -424,6 +425,35 @@ describe('ClaudianPlugin', () => {
       expect(initialize.mock.calls.filter(([, id, reason]) => id === 'claude' && reason === 'model-metadata-migration'))
         .toHaveLength(enabled ? 1 : 0);
       expect(refresh).toHaveBeenCalledTimes(enabled ? 1 : 0);
+    });
+
+    // The distro fixture is a POSIX executable standing in for wsl.exe.
+    it.skipIf(process.platform === 'win32')('starts the metadata migration after the default WSL distro lookup that startup deferred', async () => {
+      const distros = await createWSLDistroFixture(Buffer.from('* Ubuntu  Running  2', 'utf16le'));
+      await distros.hold();
+      const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+      Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+      onTestFinished(() => { Object.defineProperty(process, 'platform', platform); });
+      const initialize = vi.spyOn(ProviderWorkspaceRegistry, 'ensureInitialized').mockResolvedValue(undefined);
+      const refresh = vi.fn().mockResolvedValue({ changed: true });
+      installVaultFiles({ '.claudian/claudian-settings.json': JSON.stringify({ providerConfigs: {
+        codex: { enabled: true, environmentHash: 'old-hash', installationMethodsByHost: { [getHostnameKey()]: 'wsl' } },
+      } }) });
+      await plugin.onload();
+      plugin.settings.providerConfigs.claude = {
+        ...plugin.settings.providerConfigs.claude, enabled: true, visibleModels: ['sonnet'], discoveredModels: [],
+      };
+      ProviderWorkspaceRegistry.setServices('claude', { modelCatalog: catalogWith({ refresh }) });
+
+      for (const [ready] of mockApp.workspace.onLayoutReady.mock.calls) ready();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(initialize.mock.calls.filter(([, , reason]) => reason === 'model-metadata-migration')).toEqual([]);
+      await distros.release();
+      await plugin['modelMetadataMigration'];
+      expect(initialize.mock.calls.filter(([, id, reason]) => id === 'claude' && reason === 'model-metadata-migration'))
+        .toHaveLength(1);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(await distros.invocations()).toBe(1);
     });
 
     it.each(['run', 'before-layout', 'before-timer'])('defers obsolete input cleanup until after layout and respects unload: %s', async mode => {
@@ -952,7 +982,7 @@ describe('ClaudianPlugin', () => {
     }
 
     it.each(['read', 'last reply', 'mention', 'title'])('keeps no history after %s access', async kind => {
-      const { host, repository, ids } = await setupHistoryReads();
+      const { host, repository, ids, hydrate } = await setupHistoryReads();
       const service = new SessionMessagingService({ getHost: () => host, getActiveConversationId: () => null, refreshModelControls: () => {} });
       await host.mutateSettings(settings => { settings.enableAutoTitleGeneration = true; });
       vi.spyOn(ProviderRegistry, 'resolveTitleGenerationSelection').mockReturnValue({ providerId: 'claude', model: 'haiku' });
@@ -978,8 +1008,30 @@ describe('ClaudianPlugin', () => {
           expect(result).toContain(kind === 'mention' ? id : kind === 'title' ? 'Generated' : 'Finished');
           expect(host.sessionRuntimes.get(id)).toBeNull();
         }
+        // Each read hydrates storage again; a mention resolves from metadata and leaves the transcript to the agent.
+        expect(hydrate).toHaveBeenCalledTimes(kind === 'mention' ? 0 : ids.length);
       } finally { await service.dispose(); }
     });
+
+    it.each(['empty history', 'metadata the deferred scan has not admitted'])(
+      'resolves a mention of a session with %s and rejects an unknown session', async variant => {
+        const { host, ids, hydrate } = await setupHistoryReads();
+        hydrate.mockResolvedValue({ messages: [] });
+        const at = testClock()().getTime();
+        const pending = { id: 'history-unadmitted', providerId: 'codex' as const, title: 'Unadmitted', createdAt: at, lastActivityAt: at };
+        mockMetadataSources(pending);
+        const target = variant === 'empty history' ? { id: ids[0], title: ids[0] } : pending;
+        expect(host.getConversationMetadata(pending.id)).toBeNull();
+        const signal = new AbortController().signal;
+
+        await expect(resolveSessionMentions(host, `Use @[Old](claudian-session:${target.id})`, signal)).resolves.toEqual({
+          text: `Use @"${target.title}"`,
+          references: [{ id: target.id, title: target.title, providerId: 'codex', updatedAt: new Date(at).toISOString() }],
+        });
+        await expect(resolveSessionMentions(host, '@[Gone](claudian-session:history-missing)', signal))
+          .rejects.toThrow('Could not mention session "Gone": That session no longer exists.');
+      },
+    );
 
     it('reads an open session from its model and reads storage once it is evicted', async () => {
       const { host, ids, hydrate, messages } = await setupHistoryReads();

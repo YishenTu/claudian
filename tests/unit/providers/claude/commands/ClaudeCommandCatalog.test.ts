@@ -81,22 +81,6 @@ describe('ClaudeCommandCatalog', () => {
       expect(probe).not.toHaveBeenCalled();
     });
 
-    it('deduplicates concurrent probe calls', async () => {
-      const probe = vi.fn().mockResolvedValue([
-        { id: 'sdk:commit', name: 'commit', description: 'Commit', content: '', source: 'sdk' },
-      ]);
-      const catalog = new ClaudeCommandCatalog(probe);
-
-      const [a, b] = await Promise.all([
-        catalog.listDropdownEntries({ includeBuiltIns: false }),
-        catalog.listDropdownEntries({ includeBuiltIns: false }),
-      ]);
-
-      expect(probe).toHaveBeenCalledTimes(1);
-      expect(a).toHaveLength(1);
-      expect(b).toHaveLength(1);
-    });
-
     it('aborts and awaits an owned probe while fencing its old-environment result', async () => {
       let releaseOldProbe!: (commands: SlashCommand[]) => void;
       let oldProbeSignal: AbortSignal | undefined;

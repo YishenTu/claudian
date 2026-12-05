@@ -2,8 +2,19 @@ import type { ProviderHost } from '../../core/providers/ProviderHost';
 import { ProviderRegistry } from '../../core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '../../core/providers/ProviderWorkspaceRegistry';
 
-/** Fill incomplete selected-model records through the same native discovery used by settings. */
-export async function migrateSelectedModelMetadata(host: ProviderHost, signal: AbortSignal): Promise<void> {
+/**
+ * Fill incomplete selected-model records through the same native discovery used by settings. Starts once
+ * `deferredReconciliation` (startup's wait for the default WSL distro) settles, successfully or not: discovery
+ * resolves execution targets synchronously, which would otherwise block on wsl.exe until that lookup has cached
+ * its answer.
+ */
+export async function migrateSelectedModelMetadata(
+  host: ProviderHost,
+  signal: AbortSignal,
+  deferredReconciliation: Promise<void> | null = null,
+): Promise<void> {
+  await deferredReconciliation?.catch(() => undefined);
+  // Each provider rechecks cancellation before starting work.
   await Promise.all(ProviderRegistry.getRegisteredProviderIds().map(async providerId => {
     const needsMetadata = () => !signal.aborted
       && ProviderRegistry.isEnabled(providerId, host.settings)

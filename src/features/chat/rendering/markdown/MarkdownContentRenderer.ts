@@ -27,11 +27,19 @@ export interface RenderContentOptions {
   deferDiagrams?: boolean;
 }
 
+/** Footnotes, including Obsidian's inline `^[…]` footnotes, resolve across blocks, so separate block renders miss them. */
+const FOOTNOTE_PATTERN = /\[\^|\^\[/;
 /**
- * Link reference definitions and footnotes, including Obsidian's inline `^[…]` footnotes, resolve across
- * blocks, so separate block renders miss them.
+ * A link reference definition's label opens its line after any blockquote or list markers; `]:` elsewhere, as in
+ * `-> list[int]:`, cannot end one. Label grammar (escapes, line breaks, length) is the host's: any such line with a
+ * `]:` anywhere counts, since an extra match only costs a whole render.
  */
-const CROSS_BLOCK_REFERENCE_PATTERN = /\[\^|\^\[|\]:/;
+const LINE_LEADING_BRACKET_PATTERN = /^(?:[ \t]*(?:>|[-+*]|\d+[.)]))*[ \t]*\[/m;
+
+/** Whether `markdown` may hold references that resolve across blocks. */
+function hasCrossBlockReference(markdown: string): boolean {
+  return FOOTNOTE_PATTERN.test(markdown) || (markdown.includes(']:') && LINE_LEADING_BRACKET_PATTERN.test(markdown));
+}
 
 /** One Markdown render of a streaming block, detached until it replaces the previous active block. */
 interface StreamingBlock {
@@ -132,7 +140,7 @@ export class MarkdownContentRenderer {
       target?.kind === 'streaming'
       && markdown.startsWith(target.frozenSource)
       && !target.frozen.some(block => block.provisional)
-      && (target.frozen.length === 0 || !CROSS_BLOCK_REFERENCE_PATTERN.test(markdown))
+      && (target.frozen.length === 0 || !hasCrossBlockReference(markdown))
     ) {
       await this.#updateStream(el, target, markdown, target.frozenSource.length);
       return;
@@ -185,14 +193,16 @@ export class MarkdownContentRenderer {
     const unchanged = !freezeSource && (target.active
       ? target.active.source === activeSource && (options !== undefined || !target.active.provisional)
       : !activeSource);
-    if (unchanged) return;
+    if (unchanged && target.pending.size === 0) return;
 
     const version = ++target.version;
-    // Earlier updates still rendering are superseded; their blocks will never be shown. They leave `pending`
-    // before unloading, so their unload does not read as the loss of a scope `el` still holds.
+    // Earlier updates still rendering are superseded, even by a return to what is shown; their blocks will never
+    // be shown. They leave `pending` before unloading, so their unload does not read as the loss of a scope `el`
+    // still holds.
     const superseded = [...target.pending];
     target.pending.clear();
     for (const scope of superseded) this.component.removeChild(scope);
+    if (unchanged) return;
     const isCurrent = () => this.#isCurrent(el, target) && target.version === version;
     // The active block already shows exactly the text settling now, rendered the same way, so it freezes as is.
     const promoted = freezeSource && target.active?.source === freezeSource && options !== undefined

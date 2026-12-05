@@ -113,7 +113,8 @@ describe('a streaming render still in progress', () => {
     target = host.createDiv({ attr: { 'data-message-id': 'streamed' } }).createDiv();
     await renderer.renderStreamingContent(target, 'embed one\n\n', options);
     [committed] = activeEmbeds;
-    vi.mocked(MarkdownRenderer.render).mockImplementationOnce(async (_app, _markdown, _el, _path, scope) => {
+    vi.mocked(MarkdownRenderer.render).mockImplementationOnce(async (_app, markdown, el, _path, scope) => {
+      el.textContent = markdown;
       addEmbed(scope);
       await new Promise<void>(resolve => { finish = resolve; });
     });
@@ -140,6 +141,16 @@ describe('a streaming render still in progress', () => {
     renderer.removeMessage('streamed');
     expect(activeEmbeds.size).toBe(0);
   });
+
+  it('is superseded by a return to the committed snapshot', async () => {
+    expect(activeEmbeds.size).toBe(2);
+    await renderer.renderStreamingContent(target, 'embed one\n\n', options);
+    expect([...activeEmbeds]).toEqual([committed]);
+    finish();
+    await pending;
+    expect(target.textContent).toBe('embed one\n\n');
+    expect([...activeEmbeds]).toEqual([committed]);
+  });
 });
 
 describe('a streamed reply finishes as its whole render', () => {
@@ -147,13 +158,23 @@ describe('a streamed reply finishes as its whole render', () => {
    * Renders each top-level block with its kind, and inline footnotes as one numbered list per render, as the host
    * does. Like the host, it gives table cells their own direction only when the render is a lone table.
    */
+  const normalizeLabel = (label: string) => label.replace(/\s+/g, ' ').toLowerCase();
   const renderBlocks = async (_app: unknown, markdown: string, el: HTMLElement) => {
+    const tree = parser.configure(Table).parse(markdown);
+    // Link reference definitions anywhere in the render, including inside containers, resolve every block's links.
+    const definitions = new Set<string>();
+    tree.iterate({ enter: node => {
+      if (node.name === 'LinkLabel' && node.node.parent?.name === 'LinkReference') {
+        definitions.add(normalizeLabel(markdown.slice(node.from, node.to)));
+      }
+    } });
     const blocks = [];
-    for (let block = parser.configure(Table).parse(markdown).topNode.firstChild; block; block = block.nextSibling) blocks.push(block);
+    for (let block = tree.topNode.firstChild; block; block = block.nextSibling) blocks.push(block);
     for (const block of blocks) {
       const text = markdown.slice(block.from, block.to);
       if (block.name !== 'Table') {
-        el.createDiv({ attr: { 'data-block': block.name }, text });
+        const links = [...definitions].filter(label => normalizeLabel(text).includes(label));
+        el.createDiv({ attr: { 'data-block': block.name, ...(links.length ? { 'data-links': links.join(' ') } : {}) }, text });
         continue;
       }
       const cell = el.createEl('table').createEl('tr').createEl('td', { text });
@@ -170,6 +191,10 @@ describe('a streamed reply finishes as its whole render', () => {
     ['a fence that escaping an HTML block exposes', '<div>\n```\nalpha\n\nbeta\n```\n\nend\n'],
     ['inline footnotes in separate paragraphs', 'First.^[one]\n\nSecond.^[two]\n'],
     ['a table between paragraphs', 'Intro\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nAfter\n'],
+    ['a link definition with a multiline label', 'See [multi line].\n\n[multi\nline]: /url\n'],
+    ['a link definition in a blockquote', 'See [quoted].\n\n> [quoted]: /url\n'],
+    ['a link definition in a list item', 'See [listed].\n\n- item\n\n  [listed]: /url\n'],
+    ['a link definition on a list marker line', 'See [marked].\n\n1. [marked]: /url\n'],
   ])('with %s', async (_name, markdown) => {
     vi.mocked(MarkdownRenderer.render).mockImplementation(renderBlocks);
     const streamed = host.createDiv();
@@ -178,6 +203,38 @@ describe('a streamed reply finishes as its whole render', () => {
       await renderer.renderStreamingContent(streamed, markdown.slice(0, end), options);
     }
     await renderer.finishStreamingContent(streamed, markdown);
+    const whole = host.createDiv();
+    await renderer.renderContent(whole, markdown);
+    expect(streamed.innerHTML).toBe(whole.innerHTML);
+  });
+
+  it.each([
+    ['a label continued after a backslash', 'See [ref][a\\ b].\n\n[a\\\nb]: /target\n'],
+    ['a label over 999 characters', `See [${'a'.repeat(1000)}].\n\n[${'a'.repeat(1000)}]: /target\n`],
+    ['a ten-digit list marker', 'See [ref][label].\n\n1234567890. [label]: /target\n'],
+  ])('renders whole when a link definition has %s', async (_name, markdown) => {
+    const options = { deferMath: true, deferDiagrams: true };
+    const streamed = host.createDiv();
+    const firstParagraph = markdown.slice(0, markdown.indexOf('\n\n') + 2);
+    await renderer.renderStreamingContent(streamed, firstParagraph, options);
+    await renderer.renderStreamingContent(streamed, markdown, options);
+    vi.mocked(MarkdownRenderer.render).mockClear();
+    await renderer.finishStreamingContent(streamed, markdown);
+    expect(vi.mocked(MarkdownRenderer.render).mock.calls.map(call => call[1])).toEqual([markdown]);
+  });
+
+  it('keeps its frozen blocks when code brackets precede a colon', async () => {
+    vi.mocked(MarkdownRenderer.render).mockImplementation(renderBlocks);
+    const markdown = 'Intro\n\n```python\ndef f() -> list[int]:\n    return values[0]: int\n```\n\nEnd\n';
+    const streamed = host.createDiv();
+    const options = { deferMath: true, deferDiagrams: true };
+    for (let end = 1; end <= markdown.length; end++) {
+      await renderer.renderStreamingContent(streamed, markdown.slice(0, end), options);
+    }
+    const frozen = [...streamed.children].slice(0, 2);
+    await renderer.finishStreamingContent(streamed, markdown);
+    expect([...streamed.children].slice(0, 2)).toEqual(frozen);
+    expect(frozen.every(block => block.isConnected)).toBe(true);
     const whole = host.createDiv();
     await renderer.renderContent(whole, markdown);
     expect(streamed.innerHTML).toBe(whole.innerHTML);

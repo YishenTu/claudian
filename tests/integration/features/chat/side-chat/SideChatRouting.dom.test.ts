@@ -16,7 +16,8 @@ import { waitFor } from '@testing-library/dom';
 import { Component } from 'obsidian';
 
 import type { ConversationBranchResult } from '@/core/execution';
-import type { ChatMessage, ImageAttachment } from '@/core/types';
+import type { ChatMessage, ConversationMetadataSnapshot, ImageAttachment } from '@/core/types';
+import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { ConversationController } from '@/features/chat/conversation/ConversationController';
 import { BuiltInCommandController } from '@/features/chat/input/BuiltInCommandController';
 import { type ComposerSelectionCapture, ComposerSelections } from '@/features/chat/input/ComposerSelections';
@@ -33,6 +34,28 @@ import { StreamController } from '@/features/chat/turns/StreamController';
 import { t } from '@/i18n/i18n';
 
 afterEach(releaseSideChatHarnesses);
+
+/** Holds metadata loading for `conv-1-source` mentions; `release(null)` means the session does not exist. */
+function holdSourceMetadata(plugin: ChatFeatureHost) {
+  const load = deferred<void>();
+  const entered = deferred<void>();
+  const loads = vi.fn(() => { entered.resolve(); return load.promise; });
+  let source: ConversationMetadataSnapshot | null = null;
+  const metadata = plugin.getConversationMetadata.bind(plugin);
+  Object.assign(plugin, {
+    ensureConversationMetadataLoaded: loads,
+    getConversationMetadata: (id: string) => id === 'conv-1-source' ? source : metadata(id),
+    findConversationAcrossViews: () => null,
+  });
+  return {
+    entered: entered.promise,
+    loads,
+    release(title: string | null) {
+      source = title === null ? null : conversationRecord('conv-1-source', { title, providerId: 'codex' });
+      load.resolve();
+    },
+  };
+}
 
 function createRouting(
   harness: SideChatDOMHarness,
@@ -599,15 +622,10 @@ it.each([false, true])('forks from the last completed reply while main runs, mai
 
 it('forks the settled transcript while the admitted main turn is still preparing session references', async () => {
   const harness = await createHarness();
-  const hydration = deferred<unknown>();
-  const entered = deferred<void>();
-  Object.assign(harness.plugin, {
-    getConversationById: () => { entered.resolve(); return hydration.promise; },
-    findConversationAcrossViews: () => null,
-  });
+  const source = holdSourceMetadata(harness.plugin);
   const settled = harness.tab.state.messages.map(message => ({ ...message }));
   const main = createRunningMainRouting(harness, harness.tab.state.messages, 'Compare @[Old](claudian-session:conv-1-source)');
-  await entered.promise;
+  await source.entered;
   expect(main.routing.state.isStreaming).toBe(true);
 
   harness.inputEl.value = '/side Explore B';
@@ -617,10 +635,7 @@ it('forks the settled transcript while the admitted main turn is still preparing
   harness.backend.latest.complete();
   await sideSent;
 
-  hydration.resolve({
-    id: 'conv-1-source', sessionId: null, title: 'Old', providerId: 'claude', createdAt: testDate().getTime(), lastActivityAt: testDate().getTime(),
-    messages: [{ id: 'u', role: 'user', content: 'source prompt', timestamp: testDate().getTime() }],
-  });
+  source.release('Old');
   await main.mainStarted;
   main.releaseMain();
   await main.mainSent;
@@ -733,15 +748,10 @@ it.each([false, true])('keeps the captured side mention after collapse (cancel m
   harness.backend.latest.establishChild('child-session');
   harness.backend.latest.complete();
   await started;
-  const hydration = deferred<Awaited<ReturnType<typeof harness.plugin.getConversationById>>>();
-  const entered = deferred<void>();
-  Object.assign(routing.deps.plugin, {
-    getConversationById: () => { entered.resolve(); return hydration.promise; },
-    findConversationAcrossViews: () => null,
-  });
+  const source = holdSourceMetadata(routing.deps.plugin);
   harness.inputEl.value = '@[Old](claudian-session:conv-1-source)';
   const sending = routing.controller.sendMessage();
-  await entered.promise;
+  await source.entered;
   harness.controller.collapse();
   if (cancelMain) {
     routing.native.respond.mockImplementationOnce(run => run.emit({ type: 'turn_started', accepted: true }));
@@ -752,10 +762,7 @@ it.each([false, true])('keeps the captured side mention after collapse (cancel m
     mainCancellationCount = mainRun.cancelCalls;
   }
   harness.inputEl.value = 'new main draft';
-  hydration.resolve({
-    id: 'conv-1-source', sessionId: null, title: 'Renamed', providerId: 'codex', createdAt: testDate().getTime(), lastActivityAt: testDate().getTime(),
-    messages: [{ id: 'u', role: 'user', content: 'source prompt', timestamp: testDate().getTime() }],
-  });
+  source.release('Renamed');
   await waitFor(() => expect(harness.backend.latest.requests).toHaveLength(2));
   expect(harness.backend.latest.requests[1]).toMatchObject({
     input: [{ type: 'text', text: '@"Renamed"' }],
@@ -776,16 +783,14 @@ it('shows side preparation as working and cancels it through the selected destin
   harness.backend.latest.establishChild('child-session');
   harness.backend.latest.complete();
   await started;
-  const hydration = deferred<Awaited<ReturnType<typeof harness.plugin.getConversationById>>>();
-  const entered = deferred<void>();
-  Object.assign(routing.deps.plugin, { getConversationById: () => { entered.resolve(); return hydration.promise; } });
+  const source = holdSourceMetadata(routing.deps.plugin);
   const token = '@[Old](claudian-session:conv-1-source)';
   harness.inputEl.value = token;
   const sending = routing.controller.sendMessage();
-  await entered.promise;
+  await source.entered;
   expect(harness.controller.runtime?.isWorking).toBe(true);
   expect(cancelSelectedDestinationTurn(routing.tab)).toBe(true);
-  hydration.resolve(null);
+  source.release(null);
   await sending;
   expect(harness.backend.latest.requests).toHaveLength(1);
   expect(harness.inputEl.value).toBe(token);
@@ -798,18 +803,16 @@ it('runs a queued side command after mention preparation fails', async () => {
   harness.backend.latest.establishChild('child-session');
   harness.backend.latest.complete();
   await started;
-  const hydration = deferred<Awaited<ReturnType<typeof harness.plugin.getConversationById>>>();
-  const entered = deferred<void>();
-  Object.assign(routing.deps.plugin, { getConversationById: () => { entered.resolve(); return hydration.promise; } });
+  const source = holdSourceMetadata(routing.deps.plugin);
   const token = '@[Old](claudian-session:conv-1-source)';
   harness.inputEl.value = token;
   const sending = routing.controller.sendMessage();
-  await entered.promise;
+  await source.entered;
   harness.controller.collapse();
   harness.inputEl.value = '/btw Later side question';
   await routing.controller.sendMessage();
   expect(harness.controller.runtime?.queuedCount).toBe(1);
-  hydration.resolve(null);
+  source.release(null);
   await sending;
   await waitFor(() => expect(harness.backend.latest.requests).toHaveLength(2));
   expect(harness.backend.latest.requests[1].input).toEqual([{ type: 'text', text: 'Later side question' }]);
@@ -833,13 +836,7 @@ it.each(['side', 'btw'].flatMap(command => ['new', 'collapsed', 'queued'].map(mo
     harness.controller.collapse();
   }
   const token = '@[Old](claudian-session:conv-1-source)';
-  Object.assign(routing.deps.plugin, {
-    getConversationById: async () => ({
-      id: 'conv-1-source', sessionId: null, title: 'Renamed', providerId: 'codex', createdAt: testDate().getTime(), lastActivityAt: testDate().getTime(),
-      messages: [{ id: 'u', role: 'user', content: 'source prompt', timestamp: testDate().getTime() }],
-    }),
-    findConversationAcrossViews: () => null,
-  });
+  holdSourceMetadata(routing.deps.plugin).release('Renamed');
   harness.inputEl.value = `/${command} Use ${token}`;
   const sending = routing.controller.sendMessage();
   if (mode === 'queued') {
@@ -862,29 +859,21 @@ it('reserves command order and resolves queued mentions before the child becomes
   const native = harness.backend.latest;
   native.establishChild('child-session');
   harness.controller.collapse();
-  const hydration = deferred<Awaited<ReturnType<typeof harness.plugin.getConversationById>>>();
-  const entered = vi.fn();
-  Object.assign(harness.plugin, {
-    getConversationById: () => { entered(); return hydration.promise; },
-    findConversationAcrossViews: () => null,
-  });
+  const source = holdSourceMetadata(harness.plugin);
   harness.inputEl.value = '/side First @[Old](claudian-session:conv-1-source)';
   const first = routing.controller.sendMessage();
   await waitFor(() => expect(harness.controller.runtime?.queuedCount).toBe(1));
-  // Hydration must begin at admission, while the current side turn is still active.
-  expect(entered).toHaveBeenCalledTimes(1);
+  // Resolution must begin at admission, while the current side turn is still active.
+  expect(source.loads).toHaveBeenCalledTimes(1);
   harness.inputEl.value = '/btw Second';
   await routing.controller.sendMessage();
   expect(harness.controller.runtime?.queuedCount).toBe(2);
   native.complete();
-  hydration.resolve({
-    id: 'conv-1-source', sessionId: null, title: 'Captured', providerId: 'codex', createdAt: testDate().getTime(), lastActivityAt: testDate().getTime(),
-    messages: [{ id: 'u', role: 'user', content: 'source prompt', timestamp: testDate().getTime() }],
-  });
+  source.release('Captured');
   await first;
   await waitFor(() => expect(native.requests).toHaveLength(2));
   expect(native.requests[1].input).toEqual([{ type: 'text', text: 'First @"Captured"' }]);
-  expect(entered).toHaveBeenCalledTimes(1);
+  expect(source.loads).toHaveBeenCalledTimes(1);
   native.complete();
   await waitFor(() => expect(native.requests).toHaveLength(3));
   expect(native.requests[2].input).toEqual([{ type: 'text', text: 'Second' }]);
@@ -899,24 +888,22 @@ it.each(['failure', 'cancel', 'dispose'])('restores a queued command and attachm
   const native = harness.backend.latest;
   native.establishChild('child-session');
   harness.controller.collapse();
-  const hydration = deferred<Awaited<ReturnType<typeof harness.plugin.getConversationById>>>();
-  const entered = vi.fn();
-  Object.assign(harness.plugin, { getConversationById: () => { entered(); return hydration.promise; } });
+  const source = holdSourceMetadata(harness.plugin);
   const command = '/btw Use @[Old](claudian-session:conv-1-source)';
   const attachment: ImageAttachment = { id: 'image-1', data: 'aW1hZ2U=', mediaType: 'image/png', name: 'image.png' , size: 5, source: 'paste' };
   harness.imageContextManager.setImages([attachment]);
   harness.inputEl.value = command;
   const sending = routing.controller.sendMessage();
   await waitFor(() => expect(harness.controller.runtime?.queuedCount).toBe(1));
-  expect(entered).toHaveBeenCalledTimes(1);
+  expect(source.loads).toHaveBeenCalledTimes(1);
   harness.inputEl.value = 'Later main draft';
   let disposed = false;
   const disposal = mode === 'dispose' ? harness.controller.discard().then(() => { disposed = true; }) : null;
   if (mode === 'cancel') harness.controller.cancelSide();
   await Promise.resolve();
   expect(disposed).toBe(false);
-  const cancellationsBeforeHydration = native.cancelCalls;
-  hydration.resolve(null);
+  const cancellationsBeforeResolution = native.cancelCalls;
+  source.release(null);
   await Promise.all([sending, disposal]);
   await waitFor(() => expect(harness.drafts.capture('main').content).toContain(command));
   expect(harness.drafts.capture('main').content).toContain('Later main draft');
@@ -924,15 +911,14 @@ it.each(['failure', 'cancel', 'dispose'])('restores a queued command and attachm
   expect(native.requests).toHaveLength(1);
   if (mode === 'failure') native.complete();
   await started;
-  expect(cancellationsBeforeHydration).toBe(mode === 'failure' ? 0 : 1);
+  expect(cancellationsBeforeResolution).toBe(mode === 'failure' ? 0 : 1);
   expect(harness.drafts.capture('main').content.split(command)).toHaveLength(2);
 });
 
-it('joins a starting command on disposal before fork capture or hydration settles', async () => {
+it('joins a starting command on disposal before fork capture or reference resolution settles', async () => {
   const harness = await createHarness();
   const routing = createRouting(harness);
-  const hydration = deferred<Awaited<ReturnType<typeof harness.plugin.getConversationById>>>();
-  Object.assign(harness.plugin, { getConversationById: () => hydration.promise });
+  const source = holdSourceMetadata(harness.plugin);
   const command = '/side Use @[Old](claudian-session:conv-1-source)';
   harness.inputEl.value = command;
   const sending = routing.controller.sendMessage();
@@ -942,7 +928,7 @@ it('joins a starting command on disposal before fork capture or hydration settle
   expect(disposed).toBe(false);
   await Promise.resolve();
   expect(disposed).toBe(false);
-  hydration.resolve(null);
+  source.release(null);
   await Promise.all([sending, disposal]);
   expect(disposed).toBe(true);
   expect(harness.backend.sessions).toHaveLength(0);

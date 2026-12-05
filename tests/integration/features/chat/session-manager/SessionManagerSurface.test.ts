@@ -4,6 +4,7 @@ import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 /** @vitest-environment jsdom */
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
+import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
 import { testClock, testDate } from '@test/helpers/testClock';
 import { createEvent, fireEvent, within } from '@testing-library/dom';
@@ -11,7 +12,7 @@ import { App, Menu, setIcon } from 'obsidian';
 import type { MockInstance } from 'vitest';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
-import type { ConversationMeta } from '@/core/types';
+import type { ConversationMeta, ProjectRecord } from '@/core/types';
 import { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
 import { SessionManagerSurface } from '@/features/chat/session-manager/SessionManagerSurface';
 import type { HistoryConversationStatus } from '@/features/chat/session-manager/SessionStatusPresentation';
@@ -45,6 +46,7 @@ function conversation(id: string, overrides: Partial<ConversationMeta> = {}): Co
 interface HarnessOptions {
   doc?: Document;
   conversations?: ConversationMeta[];
+  projects?: ProjectRecord[];
   settings?: Partial<import('@/core/types').ClaudianSettings>;
   wide?: boolean;
   canCreateTab?: boolean | null;
@@ -58,6 +60,7 @@ async function createHarness(options: HarnessOptions = {}) {
   });
   const { plugin } = await createSessionBrowserHost({ conversations, host: {
     fixture,
+    projects: createProjectsFake(options.projects),
     assignConversationToCurrentDevice: vi.fn().mockResolvedValue(true),
     renameConversation: vi.fn().mockResolvedValue(undefined),
     setLinkedContentPinned: vi.fn().mockResolvedValue(undefined),
@@ -601,6 +604,128 @@ describe('SessionManagerSurface session column rendering', () => {
     expect(render).toHaveBeenCalledTimes(1);
     expect(renderedIds(container)).toContain('fork');
     expect(findItem(container, 'fork').classList.contains('active')).toBe(true);
+  });
+
+  it('patches group headers in place when a group\'s first member starts and its last member stops', async () => {
+    const h = await createHarness({
+      conversations: [
+        conversation('alpha', { projectId: 'launch' }),
+        conversation('busy', { projectId: 'launch' }),
+        conversation('shelved', { projectId: 'shelf' }),
+        conversation('plan-a', { linkedContentPath: 'Projects/Plan.md' }),
+        conversation('plan-b', { linkedContentPath: 'Projects/Plan.md' }),
+        conversation('draft', { linkedContentPath: 'Projects/Draft.md' }),
+      ],
+      projects: [projectRecord({ id: 'launch', name: 'Launch' }), projectRecord({ id: 'shelf', name: 'Shelf' })],
+      settings: { sessionManagerOrganization: 'linked-content', expandedProjectIds: ['launch'] },
+    });
+    h.surface.renderSidebar();
+    const container = h.sessionSurfaceEl;
+    const ui = within(container);
+    const headers = {
+      launch: () => ui.getByRole('button', { name: 'Launch' }).parentElement!,
+      shelf: () => ui.getByRole('button', { name: 'Shelf' }).parentElement!,
+      plan: () => ui.getByRole('button', { name: /^Plan/ }),
+      draft: () => ui.getByRole('button', { name: /^Draft/ }),
+    };
+    // Linked content starts expanded and projects collapsed unless saved open; Draft is closed by the user.
+    fireEvent.click(headers.draft());
+    expect(headers.draft().getAttribute('aria-expanded')).toBe('false');
+    expect(ui.getByRole('button', { name: 'Shelf' }).getAttribute('aria-expanded')).toBe('false');
+    /** What a header shows: its indicator while visible (only collapsed), and its attention. */
+    const shown = (header: HTMLElement) => {
+      const indicator = within(header).queryByRole('img');
+      const isVisible = !!indicator && ['running', 'status'].some(kind => (
+        indicator.hasClass(`claudian-session-group-${kind}-indicator--visible`)
+      ));
+      return {
+        indicator: isVisible ? indicator.getAttribute('aria-label') : null,
+        attention: header.hasClass('claudian-session-group-header--attention'),
+      };
+    };
+    const shownByGroup = () => Object.fromEntries(Object.entries(headers).map(([key, header]) => [key, shown(header())]));
+    const statuses = new Map<string, HistoryConversationStatus>();
+    h.navigation.getConversationStatus.mockImplementation(
+      (id: string) => statuses.get(id) ?? { openState: 'closed', isRunning: false },
+    );
+    const render = vi.spyOn(SessionBrowser.prototype, 'renderHistoryDropdown');
+
+    const alpha = ui.getByRole('button', { name: /^alpha/ });
+    alpha.focus();
+    for (const id of ['busy', 'shelved', 'plan-b', 'draft']) statuses.set(id, { openState: 'open', isRunning: true });
+    h.surface.refreshStatus();
+    await nextAnimationFrame();
+
+    expect(render).not.toHaveBeenCalled();
+    expect(alpha.isConnected).toBe(true);
+    expect(alpha.ownerDocument.activeElement).toBe(alpha);
+    expect(shownByGroup()).toEqual({
+      launch: { indicator: null, attention: false },
+      shelf: { indicator: 'Running', attention: false },
+      plan: { indicator: null, attention: false },
+      draft: { indicator: 'Running', attention: false },
+    });
+    // A Linked content header is a button that nests its New chat control.
+    expect(await axe(container, { rules: { 'nested-interactive': { enabled: false } } })).toHaveNoViolations();
+
+    const planA = ui.getByRole('button', { name: /^plan-a/ });
+    planA.focus();
+    const completed = { kind: 'review', outcome: 'completed', since: testDate().getTime() } as const;
+    statuses.set('busy', { openState: 'open', isRunning: false });
+    statuses.set('shelved', { openState: 'open', isRunning: false });
+    statuses.set('plan-b', { openState: 'open', isRunning: false, attention: completed });
+    statuses.set('draft', { openState: 'open', isRunning: false, attention: completed });
+    h.surface.refreshStatus();
+    await nextAnimationFrame();
+
+    expect(render).not.toHaveBeenCalled();
+    expect(planA.isConnected).toBe(true);
+    expect(planA.ownerDocument.activeElement).toBe(planA);
+    expect(shownByGroup()).toEqual({
+      launch: { indicator: null, attention: false },
+      shelf: { indicator: null, attention: false },
+      plan: { indicator: null, attention: false },
+      draft: { indicator: 'Unread', attention: true },
+    });
+
+    // Patched twice, each header presents exactly what a rebuild does, including its hidden indicator.
+    const headerMarkup = () => [...container.querySelectorAll<HTMLElement>('.claudian-session-group-header')]
+      .map(header => header.outerHTML);
+    const patched = headerMarkup();
+    h.surface.invalidate();
+    await nextAnimationFrame();
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(headerMarkup()).toEqual(patched);
+  });
+
+  it('collapses a patched Linked content group in place with the status it now holds', async () => {
+    const h = await createHarness({
+      conversations: [
+        conversation('plan-a', { linkedContentPath: 'Projects/Plan.md' }),
+        conversation('plan-b', { linkedContentPath: 'Projects/Plan.md' }),
+      ],
+      settings: { sessionManagerOrganization: 'linked-content' },
+    });
+    h.surface.renderSidebar();
+    const container = h.sessionSurfaceEl;
+    const ui = within(container);
+    container.querySelector<HTMLInputElement>('.claudian-session-search-control')!.click();
+    h.navigation.getConversationStatus.mockImplementation((id: string) => ({
+      openState: id === 'plan-b' ? 'open' : 'closed',
+      isRunning: id === 'plan-b',
+    }));
+    h.surface.refreshStatus();
+    await nextAnimationFrame();
+
+    // Composition holds the column render, so the header presents the collapse itself.
+    fireEvent.compositionStart(searchInput(container));
+    const header = ui.getByRole('button', { name: /^Plan/ });
+    fireEvent.click(header);
+
+    expect(header.isConnected).toBe(true);
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    const indicator = within(header).getByRole('img', { name: 'Running' });
+    expect(indicator.hasClass('claudian-session-group-running-indicator--visible')).toBe(true);
   });
 
   it('rebuilds on a status change once a session has aged into an older recency group', async () => {

@@ -316,21 +316,21 @@ it.each([
   const native = harness.backend.latest;
   Object.assign(native, { hasBackgroundWork: () => true });
   native.emitSessionEvent({ type: 'session_state_changed', snapshot: native.getSnapshot() });
-  let resolveHistory!: (value: Conversation | null) => void;
-  const history = new Promise<Conversation | null>(resolve => { resolveHistory = resolve; });
-  const read = vi.fn(() => history);
-  Object.assign(plugin, { getConversationById: read });
+  let finishLoad!: () => void;
+  const metadataLoad = new Promise<void>(resolve => { finishLoad = resolve; });
+  const load = vi.fn(() => metadataLoad);
+  Object.assign(plugin, { ensureConversationMetadataLoaded: load });
   const draft = '@[Source](claudian-session:conv-1-source)';
   const input = getByRole(tab.dom.inputComposerEl, 'textbox');
   tab.dom.inputEl.value = draft;
   const sending = tab.controllers.inputController.sendMessage();
   try {
-    await waitFor(() => expect(read).toHaveBeenCalled());
+    await waitFor(() => expect(load).toHaveBeenCalled());
     expect(tab.controllers.inputController.isPreparingMainTurn).toBe(true);
     expect(tab.session.turns.isInFlight).toBe(!queueFirst);
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(native.cancelCalls).toBe(0);
-    resolveHistory(null); await sending;
+    finishLoad(); await sending;
     expect(tab.dom.inputEl.value).toContain(draft);
     // Withdrawing the unstarted queued message returns it to the composer too.
     expect(tab.dom.inputEl.value.includes(queued)).toBe(queueFirst);
@@ -338,7 +338,7 @@ it.each([
     // Once preparation has ended, the same user action reaches background Stop.
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(native.cancelCalls).toBe(1);
-  } finally { resolveHistory(null); await sending; }
+  } finally { finishLoad(); await sending; }
 });
 
 
@@ -366,20 +366,21 @@ it('dispatches pending mailbox work after the last busy-main reference preparati
   await tab.executionCoordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'claude' });
   await tab.executionCoordinator.prepare();
   const mailbox = tab.session.runtime.mailbox!;
-  let rejectHistory!: (error: Error) => void;
-  const history = new Promise<Conversation | null>((_resolve, reject) => { rejectHistory = reject; });
-  const read = vi.fn((id: string) => id === 'conv-1-source' ? history : Promise.resolve(plugin.getConversationMetadata(id)));
-  Object.assign(plugin, { getConversationById: read });
+  let failLoad!: (error: Error) => void;
+  const metadataLoad = new Promise<void>((_resolve, reject) => { failLoad = reject; });
+  const load = vi.fn(() => metadataLoad);
+  // Mailbox delivery reads the recipient's history.
+  Object.assign(plugin, { ensureConversationMetadataLoaded: load, getConversationById: async (id: string) => plugin.getConversationMetadata(id) });
   tab.dom.inputEl.value = '@[Source](claudian-session:conv-1-source)';
   const preparing = tab.controllers.inputController.sendMessage();
-  expect(read).toHaveBeenCalled();
+  expect(load).toHaveBeenCalledWith(['conv-1-source']);
   expect(tab.controllers.inputController.isPreparingMainTurn).toBe(true);
   expect(await mailbox.deliver({ message: { from: 'Other session', sessionId: 'other', text: 'Mailbox request' }, signal: new AbortController().signal })).toBe('queued');
   await releaseResponse();
   vi.useRealTimers();
   expect(tab.session.turns.isActive).toBe(false);
   expect(mailbox.hasPending).toBe(true);
-  rejectHistory(new Error('Reference unavailable'));
+  failLoad(new Error('Reference unavailable'));
   await preparing;
   try {
     await waitFor(() => expect(harness.backend.sessions.flatMap(session => session.requests)).toHaveLength(1), { onTimeout: error => error });

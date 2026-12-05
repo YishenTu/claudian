@@ -4,7 +4,11 @@ import spawn from 'cross-spawn';
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import type { ClaudeConfigDirContext } from '@/providers/claude/config/ClaudeConfigDir';
 import { claudeSettingsReconciler } from '@/providers/claude/env/ClaudeSettingsReconciler';
-import { getClaudeHistoryContextForProjection, resolveClaudeHistoryContext } from '@/providers/claude/history/ClaudeHistoryContext';
+import {
+  getClaudeHistoryContextForProjection,
+  invalidateClaudeHistoryContext,
+  resolveClaudeHistoryContext,
+} from '@/providers/claude/history/ClaudeHistoryContext';
 
 vi.mock('cross-spawn', () => ({ default: vi.fn() }));
 
@@ -59,7 +63,17 @@ describe('resolving the Linux store', () => {
   ])('refuses to guess the store when %s', async (_case, environment: Record<string, string>, code) => {
     native.environment = environment;
     if (code) native.reply = request => request.executable === '/usr/bin/awk' ? { code } : undefined;
-    await expect(resolveClaudeHistoryContext({ executionTarget: ubuntu, environment: {} }, vault)).rejects.toThrow(failure);
+    const context = { executionTarget: ubuntu, environment: {} };
+    // A read joining the failed probe fails with it.
+    await Promise.all([
+      expect(resolveClaudeHistoryContext(context, vault)).rejects.toThrow(failure),
+      expect(resolveClaudeHistoryContext({ ...context }, vault)).rejects.toThrow(failure),
+    ]);
+    // A failed resolution is not retained: the same inputs probe again.
+    native.environment = { HOME: '/home/linux-user' };
+    native.reply = undefined;
+    expect(await resolveClaudeHistoryContext(context, vault)).toMatchObject({ targetEnvironmentResolved: true });
+    expect(native.requests).toHaveLength(2);
   });
 
   it('probes with the defined launch environment and forwards configured variables', async () => {
@@ -125,6 +139,44 @@ describe('synchronous projection', () => {
     native.environment = { HOME: '/home/linux-user' };
     expect(await resolveClaudeHistoryContext(changed, vault)).toMatchObject({ targetEnvironmentResolved: true });
     expect(native.requests).toHaveLength(3);
+  });
+
+  it('neither answers from nor retires a resolution still probing the same inputs', async () => {
+    const base: ClaudeConfigDirContext = { config: wslConfig(), hostPlatform: 'win32', environment: { A: '1' } };
+    // All three start in one turn, so the probe cannot have answered yet.
+    const first = resolveClaudeHistoryContext(base, vault);
+    expect(getClaudeHistoryContextForProjection(base, vault)).toBeNull();
+    const joined = resolveClaudeHistoryContext({ ...base }, vault);
+
+    const [resolved, joinedResolved] = await Promise.all([first, joined]);
+    expect(joinedResolved).toBe(resolved);
+    expect(native.requests).toHaveLength(1);
+    expect(getClaudeHistoryContextForProjection(base, vault)).toBe(resolved);
+  });
+
+  it.each([
+    ['succeeds', false, '/home/retired-user'],
+    ['fails', true, failure],
+  ])('keeps the probe a newer read joins when an invalidated probe %s first', async (_outcome, fails, retiredOutcome) => {
+    const context: ClaudeConfigDirContext = { executionTarget: ubuntu, environment: { A: '1' } };
+    native.reply = () => ({ hold: true });
+    native.environment = { HOME: '/home/retired-user' };
+    const retired = resolveClaudeHistoryContext(context, vault);
+    invalidateClaudeHistoryContext();
+    native.environment = { HOME: '/home/current-user' };
+    const current = resolveClaudeHistoryContext(context, vault);
+    expect(native.requests).toHaveLength(2);
+    native.requests[0].complete(fails ? { code: 1 } : native.defaultReply(native.requests[0]));
+    // The retired probe answers its own caller only.
+    expect(await retired.then(resolved => resolved?.environment?.HOME, (error: Error) => error.message)).toBe(retiredOutcome);
+
+    const joined = resolveClaudeHistoryContext(context, vault);
+    expect(native.requests).toHaveLength(2);
+    native.requests[1].complete(native.defaultReply(native.requests[1]));
+    const [currentResolved, joinedResolved] = await Promise.all([current, joined]);
+    expect(currentResolved?.environment?.HOME).toBe('/home/current-user');
+    expect(joinedResolved).toBe(currentResolved);
+    expect(getClaudeHistoryContextForProjection(context, vault)).toBe(currentResolved);
   });
 
   it('forgets the store when Claude runtime inputs change', async () => {
