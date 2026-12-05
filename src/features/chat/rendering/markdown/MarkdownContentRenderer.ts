@@ -188,9 +188,11 @@ export class MarkdownContentRenderer {
     if (unchanged) return;
 
     const version = ++target.version;
-    // Earlier updates still rendering are superseded; their blocks will never be shown.
-    for (const scope of target.pending) this.component.removeChild(scope);
+    // Earlier updates still rendering are superseded; their blocks will never be shown. They leave `pending`
+    // before unloading, so their unload does not read as the loss of a scope `el` still holds.
+    const superseded = [...target.pending];
     target.pending.clear();
+    for (const scope of superseded) this.component.removeChild(scope);
     const isCurrent = () => this.#isCurrent(el, target) && target.version === version;
     // The active block already shows exactly the text settling now, rendered the same way, so it freezes as is.
     const promoted = freezeSource && target.active?.source === freezeSource && options !== undefined

@@ -102,27 +102,45 @@ it.each(['message removal', 'owner unload', 'whole render', 'diverging snapshot'
   },
 );
 
-it.each(['message removal', 'newer snapshot'])(
-  'releases a streaming render still in progress after %s', async action => {
-    let finish!: () => void;
+describe('a streaming render still in progress', () => {
+  const options = { deferMath: true, deferDiagrams: true };
+  let target: HTMLElement;
+  let committed: Component;
+  let finish: () => void;
+  let pending: Promise<void>;
+
+  beforeEach(async () => {
+    target = host.createDiv({ attr: { 'data-message-id': 'streamed' } }).createDiv();
+    await renderer.renderStreamingContent(target, 'embed one\n\n', options);
+    [committed] = activeEmbeds;
     vi.mocked(MarkdownRenderer.render).mockImplementationOnce(async (_app, _markdown, _el, _path, scope) => {
       addEmbed(scope);
       await new Promise<void>(resolve => { finish = resolve; });
     });
-    const options = { deferMath: true, deferDiagrams: true };
-    const message = host.createDiv({ attr: { 'data-message-id': 'streamed' } });
-    const target = message.createDiv();
-    const pending = renderer.renderStreamingContent(target, 'embed', options);
-    expect(activeEmbeds.size).toBe(1);
-    if (action === 'message removal') renderer.removeMessage('streamed');
-    if (action === 'newer snapshot') await renderer.renderStreamingContent(target, 'plain', options);
-    await Promise.resolve(); // MutationObserver delivery for externally removed DOM.
+    pending = renderer.renderStreamingContent(target, 'embed one\n\nembed two', options);
+  });
+
+  it('is released by message removal', async () => {
+    expect(activeEmbeds.size).toBe(2);
+    renderer.removeMessage('streamed');
     expect(activeEmbeds.size).toBe(0);
     finish();
     await pending;
     expect(activeEmbeds.size).toBe(0);
-  },
-);
+  });
+
+  it('is superseded by a newer snapshot that renders, leaving every scope releasable', async () => {
+    expect(activeEmbeds.size).toBe(2);
+    await renderer.renderStreamingContent(target, 'embed one\n\nplain', options);
+    expect(target.textContent).toBe('embed one\n\nplain');
+    expect([...activeEmbeds]).toEqual([committed]);
+    finish();
+    await pending;
+    expect(target.textContent).toBe('embed one\n\nplain');
+    renderer.removeMessage('streamed');
+    expect(activeEmbeds.size).toBe(0);
+  });
+});
 
 describe('a streamed reply finishes as its whole render', () => {
   /**
