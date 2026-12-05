@@ -3,6 +3,7 @@ const actualModule0 = await import('child_process');
 import type { MockInstance } from 'vitest';
 
 import { getInstallationKey as getHostnameKey } from '@/core/device/InstallationKey';
+import { invalidateWSLMachineFacts } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { buildCodexLaunchSpec } from '@/providers/codex/runtime/CodexLaunchSpecBuilder';
 import { getCodexProviderSettings } from '@/providers/codex/settings';
 
@@ -20,6 +21,8 @@ describe('buildCodexLaunchSpec', () => {
 
   afterEach(() => {
     execFileSyncSpy.mockRestore();
+    // The default distro is process-lifetime machine state; each case fakes its own machine.
+    invalidateWSLMachineFacts();
   });
 
   it.each(['default', 'low', 'medium', 'high'])('applies %s verbosity only to app-server launches', (responseVerbosity) => {
@@ -163,7 +166,7 @@ describe('buildCodexLaunchSpec', () => {
     );
   });
 
-  it('uses the native WSL default when the injected resolver returns no distro', () => {
+  it('uses the native WSL default when no resolver is injected', () => {
     execFileSyncSpy.mockReturnValue(Buffer.from(
       '  NAME              STATE           VERSION\r\n'
       + '* Ubuntu-24.04      Running         2\r\n'
@@ -183,7 +186,6 @@ describe('buildCodexLaunchSpec', () => {
       hostVaultPath: 'C:\\repo',
       env: {},
       hostPlatform: 'win32',
-      resolveDefaultWSLDistro: () => undefined,
     });
 
     expect(spec.command).toMatch(/(?:^|\\)wsl\.exe$/u);

@@ -111,21 +111,20 @@ describe('synchronous projection', () => {
     expect(getClaudeHistoryContextForProjection({ ...omitted, hostPlatform: 'win32' }, vault)).toBe(resolved);
   });
 
-  it('keeps the store while the same inputs re-resolve, and a newer request retires it', async () => {
+  it('answers identical inputs from the store without probing, and a newer request retires it', async () => {
     const base: ClaudeConfigDirContext = { executionTarget: ubuntu, environment: { A: '1' } };
     const resolved = await resolveClaudeHistoryContext(base, vault);
-    native.reply = () => ({ hold: true });
-    const again = resolveClaudeHistoryContext(base, vault);
-    await vi.waitFor(() => expect(native.requests).toHaveLength(2));
-    expect(getClaudeHistoryContextForProjection(base, vault)).toEqual(resolved);
-    native.requests[1].complete({ code: 127 });
-    await expect(again).rejects.toThrow(failure);
+    expect(await resolveClaudeHistoryContext({ ...base, environment: { A: '1' } }, vault)).toBe(resolved);
+    expect(native.requests).toHaveLength(1);
 
-    native.reply = undefined;
-    await resolveClaudeHistoryContext(base, vault);
     native.environment = {};
-    await expect(resolveClaudeHistoryContext({ ...base, environment: { A: '2' } }, vault)).rejects.toThrow(failure);
+    const changed: ClaudeConfigDirContext = { ...base, environment: { A: '2' } };
+    await expect(resolveClaudeHistoryContext(changed, vault)).rejects.toThrow(failure);
     expect(getClaudeHistoryContextForProjection(base, vault)).toBeNull();
+    // A failed resolution is not retained: the same inputs probe again.
+    native.environment = { HOME: '/home/linux-user' };
+    expect(await resolveClaudeHistoryContext(changed, vault)).toMatchObject({ targetEnvironmentResolved: true });
+    expect(native.requests).toHaveLength(3);
   });
 
   it('forgets the store when Claude runtime inputs change', async () => {

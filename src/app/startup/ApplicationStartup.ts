@@ -23,6 +23,7 @@ import { SharedStorageService } from '../storage/SharedStorageService';
 export type StartupProviderCatalog = Pick<
   typeof ProviderRegistry,
   | 'getConversationHistoryService'
+  | 'getEnabledProviderIds'
   | 'getProviderDisplayName'
   | 'getRegisteredProviderIds'
   | 'getSettingsStorageAdapter'
@@ -153,7 +154,8 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
 
   setLocale(settings.locale as Locale);
 
-  const reconciliation = runtimeSettings.reconcile();
+  // A disabled provider's fingerprint is reconciled by its next runtime-settings commit or startup.
+  const reconciliation = runtimeSettings.reconcile(providers.getEnabledProviderIds(settings));
 
   providerSettings.projectActiveProviderState(settings);
 
@@ -163,6 +165,11 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
     || didNormalizeProviderSelection
   ) {
     await settingsCoordinator.persistCurrent();
+  }
+  if (reconciliation.deferredProviderIds.length > 0) {
+    // Settles after load, off the load path; a failed save keeps the stored fingerprints for the next startup.
+    void runtimeSettings.reconcileDeferred(reconciliation.deferredProviderIds, () => options.isUnloading())
+      .catch(() => undefined);
   }
 
   return {

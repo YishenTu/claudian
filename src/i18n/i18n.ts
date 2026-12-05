@@ -5,7 +5,7 @@
  * Supports 10 locales with English as the default fallback.
  */
 
-import * as en from './locales/en.json';
+import type * as en from './locales/en.json';
 import type { Locale, TranslationKey } from './types';
 
 type TranslationDictionary = typeof en;
@@ -23,12 +23,14 @@ const AVAILABLE_LOCALES: readonly Locale[] = [
   'pt',
 ];
 
-const translations: Partial<Record<Locale, TranslationDictionary>> = { en };
+/** Dictionaries decode on first use, so a complete non-English locale never decodes English. */
+const translations: Partial<Record<Locale, TranslationDictionary>> = {};
 
 function loadTranslation(locale: Locale): TranslationDictionary | undefined {
   switch (locale) {
     case 'en':
-      return en;
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- Keep bundled locale initialization lazy.
+      return require('./locales/en.json') as TranslationDictionary;
     case 'zh-CN':
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- Keep bundled locale initialization lazy.
       return require('./locales/zh-CN.json') as TranslationDictionary;
@@ -68,8 +70,8 @@ let currentLocale: Locale = DEFAULT_LOCALE;
  * Get a translation by key with optional parameters
  */
 export function t(key: TranslationKey, params?: Record<string, string | number>): string {
-  let value = lookupTranslation(translations[currentLocale] ?? en, key);
-  if (value === undefined && currentLocale !== DEFAULT_LOCALE) value = lookupTranslation(en, key);
+  let value = lookupTranslation(getTranslation(currentLocale), key);
+  if (value === undefined && currentLocale !== DEFAULT_LOCALE) value = lookupTranslation(getTranslation(DEFAULT_LOCALE), key);
   if (typeof value !== 'string') return key;
   if (!params) return value;
   return value.replace(/\{(\w+)\}/g, (match: string, param: string): string => {
@@ -78,8 +80,12 @@ export function t(key: TranslationKey, params?: Record<string, string | number>)
   });
 }
 
+function getTranslation(locale: Locale): TranslationDictionary | undefined {
+  return translations[locale] ??= loadTranslation(locale);
+}
+
 /** Undefined means a missing path; null means a present non-string entry. */
-function lookupTranslation(dictionary: TranslationDictionary, key: TranslationKey): string | null | undefined {
+function lookupTranslation(dictionary: TranslationDictionary | undefined, key: TranslationKey): string | null | undefined {
   let value: unknown = dictionary;
   for (const segment of key.split('.')) {
     if (!value || typeof value !== 'object' || !(segment in value)) return undefined;
@@ -96,11 +102,9 @@ export function setLocale(locale: Locale): boolean {
   if (!AVAILABLE_LOCALES.includes(locale)) {
     return false;
   }
-  const translation = translations[locale] ?? loadTranslation(locale);
-  if (!translation) {
+  if (!getTranslation(locale)) {
     return false;
   }
-  translations[locale] = translation;
   currentLocale = locale;
   return true;
 }

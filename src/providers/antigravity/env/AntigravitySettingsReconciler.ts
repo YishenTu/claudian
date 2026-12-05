@@ -15,7 +15,7 @@ export const antigravitySettingsReconciler: ProviderSettingsReconciler = {
     const current = getAntigravityProviderSettings(settings);
     if (!current.enabled) return { changed: false };
     const environmentText = getRuntimeEnvironmentText(settings, ANTIGRAVITY_PROVIDER_ID);
-    const target = resolveExecutionTarget({ settings: current, hostVaultPath: context?.vaultPath });
+    const target = resolveExecutionTarget({ settings: current, hostVaultPath: context?.vaultPath, resolveDefaultWSLDistro: context?.resolveDefaultWSLDistro });
     const environmentHash = computeAntigravityRuntimeInputHash(current, environmentText, target);
     if (current.environmentHash === environmentHash) return { changed: false };
     updateAntigravityProviderSettings(settings, { environmentHash });

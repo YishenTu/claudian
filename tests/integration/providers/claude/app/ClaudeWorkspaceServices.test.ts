@@ -1,4 +1,7 @@
+import type { SDKControlInitializeResponse } from '@anthropic-ai/claude-agent-sdk';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+
+const native = await vi.importActual<typeof import('@test/__mocks__/claude-agent-sdk')>('@anthropic-ai/claude-agent-sdk');
 
 import type { SlashCommand } from '@/core/types';
 import {
@@ -6,7 +9,85 @@ import {
 } from '@/providers/claude/app/ClaudeWorkspaceServices';
 import { getClaudeProviderSettings } from '@/providers/claude/settings';
 
+/** A host whose Claude runtime probes reach the native SDK port, which counts Claude Code launches. */
+async function runtimeProbeHost() {
+  const fixture = await createProviderHostFixture({
+    settings: { providerConfigs: { claude: { enabled: true, visibleModels: ['sonnet'] } } },
+    overrides: { workingDirectory: '/vault', getResolvedProviderCliPath: async () => '/bin/claude' },
+  });
+  return fixture;
+}
+
+/** Claude Code's initialization answer; `commands` is what the CLI reports, once `answer` settles. */
+function nativeRuntime(
+  commands: Array<{ name: string; description: string }>,
+  answer?: Promise<void>,
+  onAsked?: () => void,
+) {
+  native.setMockMessages([{ type: 'system', subtype: 'init', session_id: 'probe', skills: [] }], { appendResult: false });
+  native.setMockInitializationResult(async () => {
+    const reported = commands.map(command => ({ ...command, argumentHint: '' }));
+    onAsked?.();
+    await answer;
+    return {
+      commands: reported, models: [{ value: 'sonnet', displayName: 'Sonnet', description: '' }],
+      agents: [], account: {}, output_style: 'default', available_output_styles: [],
+    } as unknown as SDKControlInitializeResponse;
+  });
+  native.setMockSupportedCommandsImplementation(async () => {
+    await answer;
+    return commands.map(command => ({ ...command, argumentHint: '' }));
+  });
+}
+
 describe('ClaudeWorkspaceServices', () => {
+  beforeEach(() => { native.resetMockMessages(); });
+
+  it('lists the commands a model discovery reported without launching Claude Code again', async () => {
+    const { host: plugin, lifecycle: registry } = await runtimeProbeHost();
+    nativeRuntime([{ name: 'review', description: 'Review changes' }]);
+    const services = await createClaudeWorkspaceServices(plugin);
+
+    await services.modelCatalog!.refresh({ force: true });
+    expect(native.getQueryCallCount()).toBe(1);
+    const entries = await services.commandCatalog.listDropdownEntries({
+      includeBuiltIns: false, signal: new AbortController().signal,
+    });
+
+    expect(entries.map(entry => entry.name)).toEqual(['review']);
+    expect(native.getQueryCallCount()).toBe(1);
+    await services.dispose();
+    await registry.dispose();
+  });
+
+  it('re-probes commands after a refresh that overtook a model discovery in flight', async () => {
+    const { host: plugin, lifecycle: registry } = await runtimeProbeHost();
+    let answer!: () => void;
+    let asked!: () => void;
+    const probing = new Promise<void>(resolve => { asked = resolve; });
+    nativeRuntime(
+      [{ name: 'stale', description: 'Reported before the refresh' }],
+      new Promise(resolve => { answer = resolve; }),
+      asked,
+    );
+    const services = await createClaudeWorkspaceServices(plugin);
+    const discovery = services.modelCatalog!.refresh({ force: true });
+    await probing;
+
+    await services.commandCatalog.refresh();
+    answer();
+    await discovery;
+    nativeRuntime([{ name: 'fresh', description: 'Reported after the refresh' }]);
+    const entries = await services.commandCatalog.listDropdownEntries({
+      includeBuiltIns: false, signal: new AbortController().signal,
+    });
+
+    expect(entries.map(entry => entry.name)).toEqual(['fresh']);
+    expect(native.getQueryCallCount()).toBe(2);
+    await services.dispose();
+    await registry.dispose();
+  });
+
   it.each([true, false])('does not fetch on workspace creation or configuration invalidation (enabled: %s)', async enabled => {
     const { host: plugin, lifecycle: registry, settings } = await createProviderHostFixture();
     settings.providerConfigs = { claude: { enabled, visibleModels: [] } };

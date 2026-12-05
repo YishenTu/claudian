@@ -26,7 +26,9 @@ export const piSettingsReconciler = {
       piSettings.cliPathsByHost[getInstallationKey()],
       piSettings.cliPath,
     );
-    const target = resolveExecutionTarget({ settings: piSettings, hostVaultPath: context?.vaultPath });
+    const target = resolveExecutionTarget({
+      settings: piSettings, hostVaultPath: context?.vaultPath, resolveDefaultWSLDistro: context?.resolveDefaultWSLDistro,
+    });
     const targetInputs = target.method === 'wsl' ? { method: target.method, distroName: target.distroName } : {};
     const hasFingerprintInputs = hasCLIPathFingerprintInputs(cliPathInputs)
       || target.method === 'wsl'

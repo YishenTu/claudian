@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 
+import { getWSLMachineFactsGeneration } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { buildTargetLaunchSpec } from '@/core/process/execution-target/TargetLaunchSpec';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPathMapper';
@@ -15,6 +16,13 @@ export interface WSLSessionToolRelay {
   /** Private launch environment. Never persist or log this descriptor. */
   readonly env: Record<string, string>;
 }
+
+/**
+ * Interop checks per (distro, Windows PowerShell path), shared by concurrent relays and never persisted. A passed
+ * check lasts until WSL machine facts are invalidated (runtime-settings commits); a failed one is dropped at once,
+ * so fixing interop and retrying the session checks again.
+ */
+let interopChecks = { generation: getWSLMachineFactsGeneration(), checks: new Map<string, Promise<boolean>>() };
 
 /**
  * MCP uses JSON-RPC lines; call mode uses one `{tool,args,callerNativeId}` line.
@@ -52,8 +60,20 @@ export async function createWSLSessionToolRelay(options: {
     env: { ...options.env, WSLENV: wslenv, CLAUDIAN_SESSION_TOOL_MODE: 'probe' },
     forwardEnvironment: [{ key: 'CLAUDIAN_SESSION_TOOL_MODE' }],
   });
-  const result = await runProcessProbe({ ...probe, cwd: probe.spawnCwd }, WSL_PROCESS_PROBE_TIMEOUT_MS);
-  if (result?.trim() !== 'claudian-relay-ready') {
+  if (interopChecks.generation !== getWSLMachineFactsGeneration()) {
+    interopChecks = { generation: getWSLMachineFactsGeneration(), checks: new Map() };
+  }
+  const { checks } = interopChecks;
+  const interopKey = JSON.stringify([target.distroName, command]);
+  let interop = checks.get(interopKey);
+  if (!interop) {
+    interop = runProcessProbe({ ...probe, cwd: probe.spawnCwd }, WSL_PROCESS_PROBE_TIMEOUT_MS)
+      .then(result => result?.trim() === 'claudian-relay-ready');
+    checks.set(interopKey, interop);
+    const forget = () => { checks.delete(interopKey); };
+    void interop.then(ready => { if (!ready) forget(); }, forget);
+  }
+  if (!await interop) {
     throw new Error('WSL interop could not run Windows PowerShell for session tools. Enable [interop] enabled=true in /etc/wsl.conf, restart WSL, and allow Windows PowerShell under your application policy.');
   }
   return {

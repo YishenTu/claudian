@@ -25,7 +25,9 @@ export const claudeSettingsReconciler = {
       claudeSettings.cliPath,
     );
     const targetInputs = process.platform === 'win32' && claudeSettings.installationMethod === 'wsl'
-      ? { ...resolveExecutionTarget({ settings: claudeSettings, hostVaultPath: context?.vaultPath }) }
+      ? { ...resolveExecutionTarget({
+        settings: claudeSettings, hostVaultPath: context?.vaultPath, resolveDefaultWSLDistro: context?.resolveDefaultWSLDistro,
+      }) }
       : undefined;
     const hasFingerprintInputs = Boolean(targetInputs)
       || hasCLIPathFingerprintInputs(cliPathInputs)

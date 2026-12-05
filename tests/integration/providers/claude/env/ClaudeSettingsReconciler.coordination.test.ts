@@ -15,7 +15,7 @@ describe('claudeSettingsReconciler', () => {
     const settings: ClaudeSettingsDocument = { settingsProvider: 'claude', providerConfigs: { claude: { enabled: true } } };
 
     expect(ProviderSettingsCoordinator.reconcileProviders(settings, ['claude']))
-      .toEqual({ changed: false, environmentChangedProviderIds: [] });
+      .toEqual({ changed: false, environmentChangedProviderIds: [], deferredProviderIds: [] });
     expect(getClaudeProviderSettings(settings).environmentHash).toBe('');
   });
 
@@ -38,7 +38,7 @@ describe('claudeSettingsReconciler', () => {
     Object.assign(settings.providerConfigs.claude, change);
 
     expect(ProviderSettingsCoordinator.reconcileProviders(settings, ['claude']))
-      .toEqual({ changed: true, environmentChangedProviderIds: ['claude'] });
+      .toEqual({ changed: true, environmentChangedProviderIds: ['claude'], deferredProviderIds: [] });
     expect(claudeSettingsReconciler.reconcileModelWithEnvironment(settings)).toEqual({ changed: false });
   });
 

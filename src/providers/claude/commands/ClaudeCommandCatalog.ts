@@ -50,8 +50,17 @@ interface ActiveCommandProbe {
   resolveCompletion(): void;
 }
 
+/** Receives the commands another Claude Code runtime probe reported. */
+export type SharedCommandProbeResult = (commands: readonly SlashCommand[]) => void;
+
+/**
+ * Commands probed once stay cached until a refresh, environment transition or disposal;
+ * failures are not cached. Model discovery shares its probe through `acceptSharedProbe`.
+ */
 export class ClaudeCommandCatalog implements ProviderCommandCatalog {
   private readonly activeProbes = new Set<ActiveCommandProbe>();
+  /** Advances whenever the cache is invalidated, so results of earlier probes cannot fill it. */
+  private cacheGeneration = 0;
   private disposed = false;
   private disposePromise: Promise<void> | null = null;
   private quiescenceDepth = 0;
@@ -128,6 +137,18 @@ export class ClaudeCommandCatalog implements ProviderCommandCatalog {
     }
   }
 
+  /**
+   * Called when another probe of the same Claude Code initialization starts. Its commands fill an
+   * empty cache only if no refresh, transition or disposal invalidated the cache meanwhile.
+   */
+  acceptSharedProbe(): SharedCommandProbeResult {
+    const generation = this.cacheGeneration;
+    return commands => {
+      if (this.probesBlocked || generation !== this.cacheGeneration || this.probedCommands) return;
+      this.probedCommands = commands.map(command => ({ ...command }));
+    };
+  }
+
   getDropdownConfig(): ProviderCommandDropdownConfig {
     return {
       providerId: 'claude',
@@ -179,6 +200,7 @@ export class ClaudeCommandCatalog implements ProviderCommandCatalog {
   }
 
   #invalidateProbeCache(): void {
+    this.cacheGeneration += 1;
     this.probedCommands = null;
     for (const entry of this.activeProbes) {
       entry.controller.abort();

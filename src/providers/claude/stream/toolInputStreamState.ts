@@ -22,7 +22,21 @@ type ToolUseSnapshot = ToolUseFields & {
   /** Lexical position at the end of partialJson, carried across deltas. */
   inString: boolean;
   escaped: boolean;
+  /** Buffer length the next reparse waits for; see `nextReparseLength`. */
+  reparseAt: number;
 };
+
+/**
+ * Each reparse re-tokenizes the whole buffer. Inputs up to this size reparse on every delta that can
+ * change them; beyond it a reparse waits until the buffer grows by an eighth, keeping total parse
+ * work linear for token-dense inputs (large structured MCP arguments). Streamed inputs are previews:
+ * the final assistant message carries the complete input.
+ */
+const EAGER_REPARSE_LIMIT = 4096;
+
+function nextReparseLength(length: number): number {
+  return length <= EAGER_REPARSE_LIMIT ? 0 : length + (length >> 3);
+}
 
 export interface TransformStreamState {
   registerToolUse(parentToolUseId: string | null, index: number, toolUse: ToolUseFields): void;
@@ -306,6 +320,7 @@ export function createTransformStreamState(): TransformStreamState {
         partialJson: '',
         inString: false,
         escaped: false,
+        reparseAt: 0,
       });
     },
     applyInputJsonDelta(parentToolUseId, index, partialJson) {
@@ -315,9 +330,10 @@ export function createTransformStreamState(): TransformStreamState {
       }
 
       snapshot.partialJson += partialJson;
-      if (!consumeDelta(snapshot, partialJson)) {
+      if (!consumeDelta(snapshot, partialJson) || snapshot.partialJson.length < snapshot.reparseAt) {
         return null;
       }
+      snapshot.reparseAt = nextReparseLength(snapshot.partialJson.length);
       const parsedInput = parsePartialToolInput(snapshot.partialJson);
       if (parsedInput === null) {
         return null;

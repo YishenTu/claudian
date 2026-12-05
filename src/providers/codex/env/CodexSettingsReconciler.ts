@@ -34,7 +34,9 @@ export const codexSettingsReconciler = {
       wslDistroOverride: codexSettings.wslDistroOverride,
     };
     if (context?.vaultPath && process.platform === 'win32' && installation.installationMethod === 'wsl') {
-      const target = resolveExecutionTarget({ settings: installation, hostVaultPath: context.vaultPath });
+      const target = resolveExecutionTarget({
+        settings: installation, hostVaultPath: context.vaultPath, resolveDefaultWSLDistro: context.resolveDefaultWSLDistro,
+      });
       installation.wslDistroOverride = target.distroName ?? installation.wslDistroOverride;
     }
     const hasFingerprintInputs = hasCLIPathFingerprintInputs(cliPathInputs)

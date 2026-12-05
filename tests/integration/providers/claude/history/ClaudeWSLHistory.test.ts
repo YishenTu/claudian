@@ -9,10 +9,12 @@ import { createReadingClaudianAPI } from '@test/helpers/features/chat/ReadingCla
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { testDate } from '@test/helpers/testClock';
 import { createWindowsHostFS } from '@test/helpers/WindowsHostFS';
-import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
+import { createWSLDistroFixture, WSLProcessFixture, type WSLProcessRequest } from '@test/helpers/WSLProcessFixture';
 import spawn from 'cross-spawn';
 
 import { ConversationRepository } from '@/app/conversations/ConversationRepository';
+import { RuntimeSettingsCoordinator } from '@/app/settings/RuntimeSettingsCoordinator';
+import { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
 import { ConversationPersistenceStore } from '@/app/storage/ConversationPersistenceStore';
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { createProviderHistoryPathContext } from '@/core/providers/historyPathContext';
@@ -21,10 +23,12 @@ import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCo
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { ClaudianSettings, Conversation } from '@/core/types';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
+import { invalidateClaudeHistoryContext } from '@/providers/claude/history/ClaudeHistoryContext';
 import { loadSDKSessionMessages } from '@/providers/claude/history/ClaudeHistoryStore';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
+import { codexProviderRegistration } from '@/providers/codex/registration';
 
-registerProviderModules([claudeProviderRegistration]);
+registerProviderModules([claudeProviderRegistration, codexProviderRegistration]);
 
 vi.mock('fs', async () => ({ ...await vi.importActual<typeof import('fs')>('fs') }));
 vi.mock('fs/promises', async () => ({ ...await vi.importActual<typeof import('fs/promises')>('fs/promises') }));
@@ -42,6 +46,8 @@ let native: WSLProcessFixture;
 let host: ReturnType<typeof createWindowsHostFS>;
 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 beforeEach(() => {
+  // A fresh fixture is another distro state; the resolved Claude store is process-lifetime module state.
+  invalidateClaudeHistoryContext();
   native = new WSLProcessFixture();
   native.environment = { HOME: '/home/linux-user' };
   vi.mocked(spawn).mockReset().mockImplementation(native.spawn);
@@ -175,3 +181,90 @@ it.skipIf(onWindows).each(['save', 'compact'] as const)('uses asynchronously res
 let sharedVault: DesktopVault;
 beforeAll(async () => { sharedVault = await DesktopVault.create(); });
 afterAll(async () => { await sharedVault.dispose(); });
+
+it.skipIf(onWindows)('reads history from the default distro that another provider\'s settings commit re-read', async () => {
+  const distros = await createWSLDistroFixture(Buffer.from('* Ubuntu  Running  2', 'utf16le'));
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  const settings = wslSettings();
+  settings.providerConfigs.claude!.wslDistroOverridesByHost = {};
+  settings.providerConfigs.codex = { enabled: true };
+  const vaultPath = 'C:\\Vault';
+  const history = ProviderRegistry.getConversationHistoryService('claude');
+  const read = (sessionId: string) => history.hydrateConversationHistory(
+    { sessionId, messages: [] }, vaultPath,
+    createProviderHistoryPathContext(settings, 'claude', vaultPath),
+  );
+  await read('default-before');
+
+  await distros.setOutput(Buffer.from('* Fedora  Running  2', 'utf16le'));
+  const runtime = new RuntimeSettingsCoordinator({
+    settings: new SettingsCoordinator(settings, async () => {}, () => {}), getSettings: () => settings, getVaultPath: () => vaultPath,
+  });
+  await runtime.commit(['codex'], next => { next.providerConfigs.codex!.cliPath = '/bin/codex'; }, { failureMessage: 'failed' });
+  await host.write(sessionPath('default-after').replace('Ubuntu', 'Fedora'), rows([
+    { type: 'user', uuid: 'u1', timestamp, message: { role: 'user', content: 'Only in Fedora' } },
+  ]));
+
+  const result = await read('default-after');
+  expect(native.requests.map(request => request.distro)).toEqual(['Ubuntu', 'Fedora']);
+  expect(result.messages?.map(message => message.content)).toEqual(['Only in Fedora']);
+});
+
+it.skipIf(onWindows)('keeps history pinned to an explicit distro resolved across another provider\'s settings commit', async () => {
+  await createWSLDistroFixture(Buffer.from('* Fedora  Running  2', 'utf16le'));
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  const settings = wslSettings();
+  settings.providerConfigs.codex = { enabled: true };
+  const vaultPath = 'C:\\Vault';
+  const history = ProviderRegistry.getConversationHistoryService('claude');
+  const read = (sessionId: string) => history.hydrateConversationHistory(
+    { sessionId, messages: [] }, vaultPath,
+    createProviderHistoryPathContext(settings, 'claude', vaultPath),
+  );
+  await read('pinned-before');
+  const runtime = new RuntimeSettingsCoordinator({
+    settings: new SettingsCoordinator(settings, async () => {}, () => {}), getSettings: () => settings, getVaultPath: () => vaultPath,
+  });
+  await runtime.commit(['codex'], next => { next.providerConfigs.codex!.cliPath = '/bin/codex'; }, { failureMessage: 'failed' });
+  await host.write(sessionPath('pinned-after'), rows([
+    { type: 'user', uuid: 'u1', timestamp, message: { role: 'user', content: 'Still Ubuntu' } },
+  ]));
+
+  const result = await read('pinned-after');
+  expect(native.requests.map(request => request.distro)).toEqual(['Ubuntu']);
+  expect(result.messages?.map(message => message.content)).toEqual(['Still Ubuntu']);
+});
+
+it.skipIf(onWindows)('does not let a probe that a Claude settings commit overtook answer later reads', async () => {
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  const settings = wslSettings();
+  const vaultPath = 'C:\\Vault';
+  const history = ProviderRegistry.getConversationHistoryService('claude');
+  const read = (sessionId: string) => history.hydrateConversationHistory(
+    { sessionId, messages: [] }, vaultPath,
+    createProviderHistoryPathContext(settings, 'claude', vaultPath),
+  );
+  let held: WSLProcessRequest | undefined;
+  native.reply = (request) => {
+    held = request;
+    return { hold: true };
+  };
+  const first = read('overtaken-before');
+  await vi.waitFor(() => expect(held).toBeDefined());
+  native.reply = undefined;
+
+  // The commit retires the store while the first probe still runs; later shells report a new HOME.
+  const runtime = new RuntimeSettingsCoordinator({
+    settings: new SettingsCoordinator(settings, async () => {}, () => {}), getSettings: () => settings, getVaultPath: () => vaultPath,
+  });
+  await runtime.commit(['claude'], next => { next.providerConfigs.claude!.cliPath = '/bin/claude'; }, { failureMessage: 'failed' });
+  native.environment = { HOME: '/home/new-user' };
+  held!.complete(native.defaultReply(held!));
+  await first;
+  await host.write(sessionPath('overtaken-after').replace('linux-user', 'new-user'), rows([
+    { type: 'user', uuid: 'u1', timestamp, message: { role: 'user', content: 'In the new home' } },
+  ]));
+
+  const result = await read('overtaken-after');
+  expect(result.messages?.map(message => message.content)).toEqual(['In the new home']);
+});

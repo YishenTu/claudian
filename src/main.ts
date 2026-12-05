@@ -1,11 +1,6 @@
-import { StartupProfiler } from './core/performance/StartupProfiler';
-// Must run before any SDK imports to patch Electron/Node.js realm incompatibility
-import { patchSetMaxListenersForElectron } from './utils/electronCompat';
-patchSetMaxListenersForElectron();
-
+// Must stay the first import: starts the startup profiler and patches Electron's events realm.
+import './startupPrelude';
 import './providers';
-
-StartupProfiler.finishModuleEvaluation();
 
 import { type EventRef, Notice, Plugin } from 'obsidian';
 
@@ -24,6 +19,7 @@ import { ClaudianChatFeatureHost, ClaudianFeatureHost } from './composition/Clau
 import { ClaudianProviderHost } from './composition/ClaudianProviderHost';
 import { ClaudianViews } from './composition/ClaudianViews';
 import { ProviderExecutionLifecycleRegistry } from './core/execution';
+import { StartupProfiler } from './core/performance/StartupProfiler';
 import { terminateAppProcesses } from './core/process/appLifetimeProcesses';
 import { resolveLoginShellPath } from './core/process/loginShellPath';
 import { ProviderRegistry } from './core/providers/ProviderRegistry';
@@ -57,6 +53,9 @@ import { createInlineEditCommand } from './features/inline-edit/inlineEditComman
 import { InlineEditSessionOwner } from './features/inline-edit/InlineEditSessionOwner';
 import { ClaudianSettingTab } from './features/settings/ClaudianSettings';
 import { getBuiltInProviderDefaultConfigs } from './providers/defaultProviderConfigs';
+
+// Runs after every import above has evaluated.
+StartupProfiler.finishModuleEvaluation();
 
 export default class ClaudianPlugin extends Plugin {
   readonly executionLifecycleRegistry = new ProviderExecutionLifecycleRegistry();

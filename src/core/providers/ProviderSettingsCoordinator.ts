@@ -1,3 +1,5 @@
+import { DefaultWSLDistroPendingError } from '@/core/process/execution-target/ExecutionTargetResolver';
+
 import { toProviderRuntimeModelId } from './modelSelection';
 import { resolvePermissionMode } from './permissionModes';
 import { ProviderRegistry } from './ProviderRegistry';
@@ -13,6 +15,8 @@ import type { ProviderId, ProviderModelPolicy, ProviderPermissionModePolicy, Pro
 export interface SettingsReconciliationResult {
   changed: boolean;
   environmentChangedProviderIds: ProviderId[];
+  /** Left unreconciled because their default WSL distro source reported it pending. */
+  deferredProviderIds: ProviderId[];
 }
 
 const PROJECTION_KEYS = new Set([
@@ -416,6 +420,7 @@ export class ProviderSettingsCoordinator {
   ): SettingsReconciliationResult {
     let anyChanged = false;
     const environmentChangedProviderIds: ProviderId[] = [];
+    const deferredProviderIds: ProviderId[] = [];
     const settingsProvider = getSettingsProviderId(settings);
 
     for (const providerId of providerIds) {
@@ -428,7 +433,15 @@ export class ProviderSettingsCoordinator {
         this.projectProviderState(targetSettings, providerId);
       }
 
-      const { changed } = reconciler.reconcileModelWithEnvironment(targetSettings, context);
+      let changed: boolean;
+      try {
+        // Reconcilers resolve their execution target before writing anything.
+        ({ changed } = reconciler.reconcileModelWithEnvironment(targetSettings, context));
+      } catch (error) {
+        if (!(error instanceof DefaultWSLDistroPendingError)) throw error;
+        deferredProviderIds.push(providerId);
+        continue;
+      }
 
       if (changed) {
         anyChanged = true;
@@ -447,6 +460,7 @@ export class ProviderSettingsCoordinator {
     return {
       changed: anyChanged,
       environmentChangedProviderIds,
+      deferredProviderIds,
     };
   }
 

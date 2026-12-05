@@ -693,6 +693,42 @@ describe('transformSDKMessage', () => {
       });
     });
 
+    it('keeps reparsing of large token-dense tool input linear while previews still advance', () => {
+      const streamState = createTransformStreamState();
+      const usageState = createTransformUsageState();
+      const input = { rows: Array.from({ length: 1000 }, (_, id) => ({ id, name: `row ${id}`, tags: ['a', 'b'] })) };
+      const serialized = JSON.stringify(input);
+      const streamEvent = (event: Record<string, unknown>) => msg({ type: 'stream_event', event: { index: 0, ...event } });
+      transform(streamEvent({
+        type: 'content_block_start',
+        content_block: { type: 'tool_use', id: 'mcp-tool-1', name: 'mcp__db__insert_rows', input: {} },
+      }), { streamState, usageState });
+
+      const parseSpy = vi.spyOn(JSON, 'parse');
+      const previewRowCounts: number[] = [];
+      let reparsedChars: number;
+      try {
+        // Captured Claude input_json_delta chunks average about 17 characters.
+        for (let offset = 0; offset < serialized.length; offset += 16) {
+          for (const event of transform(streamEvent({
+            type: 'content_block_delta',
+            delta: { type: 'input_json_delta', partial_json: serialized.slice(offset, offset + 16) },
+          }), { streamState, usageState })) {
+            if (event.type === 'tool_use') previewRowCounts.push((event.input.rows as unknown[] | undefined)?.length ?? 0);
+          }
+        }
+        reparsedChars = parseSpy.mock.calls.reduce((sum, [text]) => sum + String(text).length, 0);
+      } finally {
+        parseSpy.mockRestore();
+      }
+
+      expect(serialized.length).toBeGreaterThan(40_000);
+      expect(reparsedChars).toBeLessThan(serialized.length * 32);
+      expect(previewRowCounts.length).toBeGreaterThan(10);
+      expect(previewRowCounts).toEqual([...previewRowCounts].sort((left, right) => left - right));
+      expect(previewRowCounts.at(-1)).toBeGreaterThan(input.rows.length * 0.8);
+    });
+
     it('yields thinking for content_block_start with thinking', () => {
       const message = msg({
         type: 'stream_event',

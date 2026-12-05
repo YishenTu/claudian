@@ -115,6 +115,8 @@ export interface ProviderEnvironmentReconciliation {
 export interface ProviderSettingsReconciliationContext {
   /** Host workspace used by the provider's launch and native history. */
   vaultPath?: string | null;
+  /** Default WSL distro source for execution targets; see `ResolveExecutionTargetOptions.resolveDefaultWSLDistro`. */
+  resolveDefaultWSLDistro?: () => string | undefined;
 }
 
 export interface ProviderSettingsReconciler {

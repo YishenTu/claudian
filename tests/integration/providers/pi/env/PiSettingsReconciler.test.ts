@@ -22,9 +22,9 @@ it.skipIf(process.platform === 'win32')('keeps a UNC-inferred Pi target when the
     ProviderSettingsCoordinator.reconcileProviders(settings, ['pi'], context);
     await distros.setOutput(Buffer.from('* Fedora    Running    2', 'utf16le'));
     expect(ProviderSettingsCoordinator.reconcileProviders(settings, ['pi'], context))
-      .toEqual({ changed: false, environmentChangedProviderIds: [] });
+      .toEqual({ changed: false, environmentChangedProviderIds: [], deferredProviderIds: [] });
     expect(ProviderSettingsCoordinator.reconcileProviders(settings, ['pi'], {
       vaultPath: String.raw`\\wsl$\Alpine\home\alice\Vault`,
-    })).toEqual({ changed: true, environmentChangedProviderIds: ['pi'] });
+    })).toEqual({ changed: true, environmentChangedProviderIds: ['pi'], deferredProviderIds: [] });
   } finally { Object.defineProperty(process, 'platform', platform); }
 });

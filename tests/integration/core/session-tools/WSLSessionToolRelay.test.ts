@@ -1,6 +1,7 @@
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import spawn from 'cross-spawn';
 
+import { invalidateWSLMachineFacts } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { SESSION_TOOL_ROUTE_HEADER } from '@/core/session-tools/SessionToolEndpoint';
 import { createWSLSessionToolRelay } from '@/core/session-tools/WSLSessionToolRelay';
 
@@ -37,6 +38,24 @@ it('probes Windows interop and sends credentials only in forwarded environment',
   expect(JSON.stringify([probe.command, probe.args, probe.options.env])).not.toContain('secret-route');
   expect([probe.command, ...probe.args].join(' ').length).toBeLessThan(32_767);
   expect(route.dispose).not.toHaveBeenCalled();
+});
+
+it('checks interop once per distro until invalidated, sharing an in-flight check and retrying a failed one', async () => {
+  const relay = (distroName: string = target.distroName, mode: 'mcp' | 'call' = 'mcp') => createWSLSessionToolRelay({
+    target: { ...target, distroName }, hostCwd: 'C:\\vault', env: {}, route: { ...route, url: `http://127.0.0.1:1234/${mode}` }, mode,
+  });
+  native.interop = false;
+  await expect(relay()).rejects.toThrow(/WSL interop/);
+  native.interop = true;
+  await Promise.all([relay(), relay(target.distroName, 'call')]);
+  await relay();
+  expect(native.requests.map(request => request.distro)).toEqual([target.distroName, target.distroName]);
+  // Interop is configured per distro.
+  native.interop = false;
+  await expect(relay('Debian')).rejects.toThrow(/WSL interop/);
+  expect(native.requests).toHaveLength(3);
+  invalidateWSLMachineFacts();
+  await expect(relay()).rejects.toThrow(/WSL interop/);
 });
 
 it('replaces stale relay declarations instead of duplicating them', async () => {

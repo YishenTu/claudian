@@ -450,7 +450,7 @@ describe('ProviderSettingsCoordinator', () => {
       settingsProviderSpy.mockRestore();
       uiConfigSpy.mockRestore();
 
-      expect(result).toEqual({ changed: true, environmentChangedProviderIds: ['fake-changed'] });
+      expect(result).toEqual({ changed: true, environmentChangedProviderIds: ['fake-changed'], deferredProviderIds: [] });
     });
   });
 
