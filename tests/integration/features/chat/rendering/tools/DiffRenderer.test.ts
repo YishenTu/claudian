@@ -80,6 +80,9 @@ function makeInsertLines(n: number): DiffLine[] {
       const rowTexts = () => Array.from(container.querySelectorAll('.claudian-diff-text'), el => el.textContent);
       expect(rowTexts()).toEqual(expectedRows.slice(0, 500));
       const showMore = within(container).getByRole('button', { name: 'Show 500 more lines' });
+      // A native button activates on Enter and Space, which the click events below do not exercise.
+      expect(showMore).toBeInstanceOf(HTMLButtonElement);
+      expect((showMore as HTMLButtonElement).type).toBe('button');
       expect(await axe(container)).toHaveNoViolations();
 
       showMore.focus();

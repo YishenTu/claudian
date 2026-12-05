@@ -113,7 +113,7 @@ const revealedRowsByScope = new WeakMap<HTMLElement, Map<string, number>>();
 
 interface DiffRow {
   line: DiffLine;
-  /** The row's delete/insert block, whose inline diffs are computed when one of its rows is first shown. */
+  /** The row's delete/insert block, which diffs each line pair when one of its rows is first shown. */
   block: LazyBlockInlineDiffs | null;
   indexInBlock: number;
   startsHunk: boolean;
@@ -165,20 +165,12 @@ export function renderDiffContent(
 ): void {
   containerEl.empty();
 
-  // New file creation: all lines are inserts — cap display to avoid large DOM
+  // New file creation: all lines are inserts. Only a preview is rendered, which pages like any other rows.
   const allInserts = diffLines.length > 0 && diffLines.every(l => l.type === 'insert');
-  if (allInserts && diffLines.length > NEW_FILE_DISPLAY_CAP) {
-    const hunkEl = containerEl.createDiv({ cls: 'claudian-diff-hunk' });
-    for (const line of diffLines.slice(0, NEW_FILE_DISPLAY_CAP)) {
-      renderDiffLine(hunkEl, line);
-    }
-    const remaining = diffLines.length - NEW_FILE_DISPLAY_CAP;
-    const separator = containerEl.createDiv({ cls: 'claudian-diff-separator' });
-    separator.setText(t('chat.tools.moreLines', { count: remaining }));
-    return;
-  }
-
-  const hunks = splitIntoHunks(diffLines, contextLines);
+  const previewed = allInserts && diffLines.length > NEW_FILE_DISPLAY_CAP;
+  const hunks = previewed
+    ? [{ lines: diffLines.slice(0, NEW_FILE_DISPLAY_CAP), oldStart: 1, newStart: 1 }]
+    : splitIntoHunks(diffLines, contextLines);
 
   if (hunks.length === 0) {
     // No changes
@@ -218,9 +210,14 @@ export function renderDiffContent(
   };
 
   renderRows(0, shownRows);
+  // The count of lines a preview leaves out stays last, below the preview and its control.
+  const remainderEl = previewed
+    ? containerEl.createDiv({ cls: 'claudian-diff-separator', text: t('chat.tools.moreLines', { count: diffLines.length - NEW_FILE_DISPLAY_CAP }) })
+    : null;
   if (shownRows === rows.length) return;
 
   const moreControlEl = containerEl.createDiv({ cls: 'claudian-diff-more' });
+  if (remainderEl) containerEl.insertBefore(moreControlEl, remainderEl);
   moreEl = moreControlEl;
   const moreButton = moreControlEl.createEl('button', { cls: 'claudian-diff-more-btn', attr: { type: 'button' } });
   const labelNextPage = () => {

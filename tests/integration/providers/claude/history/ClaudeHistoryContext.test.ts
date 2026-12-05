@@ -4,7 +4,11 @@ import spawn from 'cross-spawn';
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import type { ClaudeConfigDirContext } from '@/providers/claude/config/ClaudeConfigDir';
 import { claudeSettingsReconciler } from '@/providers/claude/env/ClaudeSettingsReconciler';
-import { getClaudeHistoryContextForProjection, resolveClaudeHistoryContext } from '@/providers/claude/history/ClaudeHistoryContext';
+import {
+  getClaudeHistoryContextForProjection,
+  invalidateClaudeHistoryContext,
+  resolveClaudeHistoryContext,
+} from '@/providers/claude/history/ClaudeHistoryContext';
 
 vi.mock('cross-spawn', () => ({ default: vi.fn() }));
 
@@ -148,6 +152,25 @@ describe('synchronous projection', () => {
     expect(joinedResolved).toBe(resolved);
     expect(native.requests).toHaveLength(1);
     expect(getClaudeHistoryContextForProjection(base, vault)).toBe(resolved);
+  });
+
+  it('keeps the probe a newer read joins when an invalidated probe finishes first', async () => {
+    const context: ClaudeConfigDirContext = { executionTarget: ubuntu, environment: { A: '1' } };
+    native.reply = () => ({ hold: true });
+    const retired = resolveClaudeHistoryContext(context, vault);
+    invalidateClaudeHistoryContext();
+    const current = resolveClaudeHistoryContext(context, vault);
+    expect(native.requests).toHaveLength(2);
+    native.requests[0].complete(native.defaultReply(native.requests[0]));
+    const retiredResolved = await retired;
+
+    const joined = resolveClaudeHistoryContext(context, vault);
+    expect(native.requests).toHaveLength(2);
+    native.requests[1].complete(native.defaultReply(native.requests[1]));
+    const [currentResolved, joinedResolved] = await Promise.all([current, joined]);
+    expect(currentResolved).not.toBe(retiredResolved);
+    expect(joinedResolved).toBe(currentResolved);
+    expect(getClaudeHistoryContextForProjection(context, vault)).toBe(currentResolved);
   });
 
   it('forgets the store when Claude runtime inputs change', async () => {

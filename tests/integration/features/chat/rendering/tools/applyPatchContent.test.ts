@@ -336,15 +336,23 @@ describe('applyPatchContent', () => {
       ]);
     });
 
-    // A line changed at both ends: each pair spends about 2,000 units of the card's 2,000,000-unit inline budget.
-    const wideLine = (side: string, i: number) => `${side}${i} ${Array.from({ length: 20 }, (_, k) => `word${(i + k) % 50}`).join(' ')} ${side}`;
+    // A line changed at both ends: with 20 words each pair spends about 2,000 units of the card's 2,000,000-unit
+    // inline budget, with 195 words about 155,000.
+    const wideLine = (side: string, i: number, words = 20) => `${side}${i} ${Array.from({ length: words }, (_, k) => `word${(i + k) % 50}`).join(' ')} ${side}`;
     it.each([
-      ['context-separated edits', Array.from({ length: 3000 }, (_, i) => [` keep ${i}`, `-${wideLine('A', i)}`, `+${wideLine('B', i)}`]).flat(), 166],
+      ['context-separated edits', Array.from({ length: 3000 }, (_, i) => [` keep ${i}`, `-${wideLine('A', i)}`, `+${wideLine('B', i)}`]).flat(), 166, 20],
       ['one rewritten block', [
         ...Array.from({ length: 1200 }, (_, i) => `-${wideLine('A', i)}`),
         ...Array.from({ length: 1200 }, (_, i) => `+${wideLine('B', i)}`),
-      ], 499],
-    ])('spends the inline budget only on shown rows, so a later file keeps its highlights after %s', (_, firstFile, lastShownEdit) => {
+      ], 499, 20],
+      // The first page ends on the first removal of a 16-by-16 block, which is matched as a whole; its 15 hidden pairs would cost 2,300,000.
+      ['a matched block whose other pairs are hidden', [
+        ...Array.from({ length: 498 }, (_, i) => `-removed ${i}`),
+        ' keep',
+        ...Array.from({ length: 16 }, (_, i) => `-${wideLine('A', i, 195)}`),
+        ...Array.from({ length: 16 }, (_, i) => `+${wideLine('B', i, 195)}`),
+      ], 0, 195],
+    ])('spends the inline budget only on shown rows, so a later file keeps its highlights after %s', (_, firstFile, lastShownEdit, words) => {
       const container = document.createElement('div');
       renderApplyPatchExpanded(container, {
         patch: ['*** Begin Patch', '*** Update File: notes/long.md', '@@', ...firstFile, '*** Update File: notes/later.md', '@@', '-tail old value', '+tail new value', '*** End Patch'].join('\n'),
@@ -354,41 +362,60 @@ describe('applyPatchContent', () => {
       const later = within(container).getByRole('group', { name: 'notes/later.md' });
       // The last shown row is a removal whose paired insertion is past the first page; it is still highlighted.
       const lastShown = Array.from(long.querySelectorAll('.claudian-diff-line')).at(-1)!;
-      expect(lastShown.querySelector('.claudian-diff-text')?.textContent).toBe(wideLine('A', lastShownEdit));
+      expect(lastShown.querySelector('.claudian-diff-text')?.textContent).toBe(wideLine('A', lastShownEdit, words));
       expect(Array.from(lastShown.querySelectorAll('.claudian-diff-inline-delete'), el => el.textContent)).toEqual([`A${lastShownEdit}`, 'A']);
       expect(Array.from(later.querySelectorAll('.claudian-diff-inline-delete'), el => el.textContent)).toEqual(['old']);
       expect(Array.from(later.querySelectorAll('.claudian-diff-inline-insert'), el => el.textContent)).toEqual(['new']);
     });
 
-    it('renders at most 1,000 rows across a card\'s files before the reader asks for more', async () => {
+    it('renders at most 1,000 rows across a card\'s files, new-file previews included, before the reader asks for more', async () => {
       const file = (path: string, rows: number) => [
         `*** Update File: ${path}`,
         '@@',
         ...Array.from({ length: rows / 2 }, (_, i) => `-${path} old ${i}`),
         ...Array.from({ length: rows / 2 }, (_, i) => `+${path} new ${i}`),
       ];
-      const paths = ['notes/a.md', 'notes/b.md', 'notes/c.md', 'notes/d.md'];
+      // A created file previews its first 20 lines and counts the rest.
+      const created = (path: string) => [`*** Add File: ${path}`, ...Array.from({ length: 30 }, (_, i) => `+${path} line ${i}`)];
+      const paths = ['notes/a.md', 'notes/b.md', 'notes/created.md', 'notes/c.md', 'notes/d.md', 'notes/last.md'];
       const container = document.createElement('div');
       document.body.appendChild(container);
       onTestFinished(() => container.remove());
       renderApplyPatchExpanded(container, {
-        patch: ['*** Begin Patch', ...file(paths[0], 600), ...file(paths[1], 400), ...file(paths[2], 300), ...file(paths[3], 10), '*** End Patch'].join('\n'),
+        patch: ['*** Begin Patch', ...file(paths[0], 600), ...file(paths[1], 400), ...created(paths[2]), ...file(paths[3], 300), ...file(paths[4], 10), ...created(paths[5]), '*** End Patch'].join('\n'),
       }, undefined);
 
       const group = (path: string) => within(container).getByRole('group', { name: path });
-      expect(paths.map(path => group(path).querySelectorAll('.claudian-diff-line').length)).toEqual([500, 400, 100, 0]);
+      const rowTexts = (path: string) => Array.from(group(path).querySelectorAll('.claudian-diff-text'), el => el.textContent);
+      // The mid-card preview takes 20 of the rows the next file would otherwise show.
+      expect(paths.map(path => rowTexts(path).length)).toEqual([500, 400, 20, 80, 0, 0]);
       expect(paths.map(path => within(group(path)).queryByRole('button')?.textContent ?? null))
-        .toEqual(['Show 100 more lines', null, 'Show 200 more lines', 'Show 10 lines']);
+        .toEqual(['Show 100 more lines', null, null, 'Show 220 more lines', 'Show 10 lines', 'Show 20 lines']);
+      expect(within(group(paths[2])).getByText('... 10 more lines')).toBeTruthy();
+      expect(within(group(paths[5])).getByText('... 10 more lines')).toBeTruthy();
 
-      const showLast = within(group(paths[3])).getByRole('button', { name: 'Show 10 lines' });
-      expect(await axe(group(paths[3]))).toHaveNoViolations();
+      const showLast = within(group(paths[4])).getByRole('button', { name: 'Show 10 lines' });
+      expect(await axe(group(paths[4]))).toHaveNoViolations();
       showLast.focus();
       fireEvent.click(showLast);
 
-      expect(Array.from(group(paths[3]).querySelectorAll('.claudian-diff-text'), el => el.textContent))
+      expect(rowTexts(paths[4]))
         .toEqual([...Array.from({ length: 5 }, (_, i) => `notes/d.md old ${i}`), ...Array.from({ length: 5 }, (_, i) => `notes/d.md new ${i}`)]);
-      expect(within(group(paths[3])).queryByRole('button')).toBeNull();
+      expect(within(group(paths[4])).queryByRole('button')).toBeNull();
       expect(document.activeElement?.querySelector('.claudian-diff-text')?.textContent).toBe('notes/d.md old 0');
+
+      // A preview left without rows is revealed whole, above the count of lines it leaves out.
+      const showPreview = within(group(paths[5])).getByRole('button', { name: 'Show 20 lines' });
+      expect(await axe(group(paths[5]))).toHaveNoViolations();
+      showPreview.focus();
+      fireEvent.click(showPreview);
+
+      expect(rowTexts(paths[5])).toEqual(Array.from({ length: 20 }, (_, i) => `notes/last.md line ${i}`));
+      expect(within(group(paths[5])).queryByRole('button')).toBeNull();
+      expect(document.activeElement?.querySelector('.claudian-diff-text')?.textContent).toBe('notes/last.md line 0');
+      const remainder = within(group(paths[5])).getByText('... 10 more lines');
+      expect(group(paths[5]).querySelector('.claudian-diff-line')!.compareDocumentPosition(remainder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(group(paths[5]).querySelectorAll('.claudian-diff-line')[19].compareDocumentPosition(remainder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
   });
 

@@ -113,7 +113,8 @@ describe('a streaming render still in progress', () => {
     target = host.createDiv({ attr: { 'data-message-id': 'streamed' } }).createDiv();
     await renderer.renderStreamingContent(target, 'embed one\n\n', options);
     [committed] = activeEmbeds;
-    vi.mocked(MarkdownRenderer.render).mockImplementationOnce(async (_app, _markdown, _el, _path, scope) => {
+    vi.mocked(MarkdownRenderer.render).mockImplementationOnce(async (_app, markdown, el, _path, scope) => {
+      el.textContent = markdown;
       addEmbed(scope);
       await new Promise<void>(resolve => { finish = resolve; });
     });
@@ -139,6 +140,16 @@ describe('a streaming render still in progress', () => {
     expect(target.textContent).toBe('embed one\n\nplain');
     renderer.removeMessage('streamed');
     expect(activeEmbeds.size).toBe(0);
+  });
+
+  it('is superseded by a return to the committed snapshot', async () => {
+    expect(activeEmbeds.size).toBe(2);
+    await renderer.renderStreamingContent(target, 'embed one\n\n', options);
+    expect([...activeEmbeds]).toEqual([committed]);
+    finish();
+    await pending;
+    expect(target.textContent).toBe('embed one\n\n');
+    expect([...activeEmbeds]).toEqual([committed]);
   });
 });
 
@@ -195,6 +206,20 @@ describe('a streamed reply finishes as its whole render', () => {
     const whole = host.createDiv();
     await renderer.renderContent(whole, markdown);
     expect(streamed.innerHTML).toBe(whole.innerHTML);
+  });
+
+  it.each([
+    ['a label continued after a backslash', 'See [ref][a\\ b].\n\n[a\\\nb]: /target\n'],
+    ['a label over 999 characters', `See [${'a'.repeat(1000)}].\n\n[${'a'.repeat(1000)}]: /target\n`],
+  ])('renders whole when a link definition has %s', async (_name, markdown) => {
+    const options = { deferMath: true, deferDiagrams: true };
+    const streamed = host.createDiv();
+    const firstParagraph = markdown.slice(0, markdown.indexOf('\n\n') + 2);
+    await renderer.renderStreamingContent(streamed, firstParagraph, options);
+    await renderer.renderStreamingContent(streamed, markdown, options);
+    vi.mocked(MarkdownRenderer.render).mockClear();
+    await renderer.finishStreamingContent(streamed, markdown);
+    expect(vi.mocked(MarkdownRenderer.render).mock.calls.map(call => call[1])).toEqual([markdown]);
   });
 
   it('keeps its frozen blocks when code brackets precede a colon', async () => {

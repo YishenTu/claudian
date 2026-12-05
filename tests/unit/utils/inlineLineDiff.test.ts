@@ -1,6 +1,7 @@
 import {
   computeBlockInlineDiffs,
   computeInlineLineDiff,
+  createInlineDiffBudget,
   tokenizeDiffLine,
 } from '@/utils/inlineLineDiff';
 
@@ -208,6 +209,27 @@ describe('inlineLineDiff', () => {
           { text: '内容', changed: false },
         ],
         null,
+      ]);
+    });
+
+    it('leaves a block\'s later pairs whole once its earlier pairs exhaust the budget, even pairs needing no matrix', () => {
+      const deleteLines = ['alpha beta gamma', 'one two'];
+      const insertLines = ['alpha BETA gamma', 'one two three'];
+      // Matching costs 66 (52 characters of signatures, 14 for the four candidate pairs); the first pair's matrix is 1 cell.
+      const run = (budget: number) => computeBlockInlineDiffs(deleteLines, insertLines, createInlineDiffBudget(budget));
+
+      const exhausted = run(67);
+      expect(exhausted.deleteSegments[0]).toEqual([
+        { text: 'alpha ', changed: false },
+        { text: 'beta', changed: true },
+        { text: ' gamma', changed: false },
+      ]);
+      // The second pair is a pure insertion within the line, so its diff costs nothing further.
+      expect(exhausted.insertSegments[1]).toBeNull();
+
+      expect(run(68).insertSegments[1]).toEqual([
+        { text: 'one two', changed: false },
+        { text: ' three', changed: true },
       ]);
     });
 

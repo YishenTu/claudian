@@ -70,8 +70,8 @@ export async function resolveClaudeHistoryContext(
   store = resolving;
   try {
     const resolved = await resolving.resolution;
-    if (resolved) store = { phase: 'resolved', key, context: resolved };
-    else if (store === resolving) store = undefined;
+    // A probe an invalidation or other inputs displaced answers only its own callers.
+    if (store === resolving) store = resolved ? { phase: 'resolved', key, context: resolved } : undefined;
     return resolved ?? context;
   } catch (error) {
     if (store === resolving) store = undefined;

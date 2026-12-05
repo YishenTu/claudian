@@ -372,26 +372,50 @@ export function createLazyBlockInlineDiffs(
   budget?: InlineDiffBudget,
 ): LazyBlockInlineDiffs {
   if (deleteLines.length * insertLines.length <= MAX_PAIRING_PRODUCT) {
-    // Pairing reads the whole block, which the pairing cap keeps small.
-    let block: BlockInlineDiffs | undefined;
-    const pairBlock = () => (block ??= pairBlockInlineDiffs(deleteLines, insertLines, budget));
-    return {
-      deleteSegments: index => pairBlock().deleteSegments[index],
-      insertSegments: index => pairBlock().insertSegments[index],
-    };
+    // Matching reads the whole block, which the pairing cap keeps small; its pairs are still diffed on request.
+    return lazyPairDiffs(deleteLines.length, () => matchBlockLines(deleteLines, insertLines, budget));
   }
   if (deleteLines.length !== insertLines.length) {
     return { deleteSegments: () => null, insertSegments: () => null };
   }
-  // Larger equal-sized blocks pair lines by index, so each pair is diffed when either of its lines is first requested.
-  const pairs = new Array<PairedLineDiff | null | undefined>(deleteLines.length);
-  const pairAt = (index: number) => {
-    if (pairs[index] === undefined) pairs[index] = computeInlineLineDiff(deleteLines[index], insertLines[index], budget);
-    return pairs[index];
+  // Larger equal-sized blocks pair lines by index.
+  return lazyPairDiffs(deleteLines.length, () => {
+    const byIndex = deleteLines.map((_, index) => index);
+    return {
+      insertForDelete: byIndex,
+      deleteForInsert: byIndex,
+      diffPair: index => computeInlineLineDiff(deleteLines[index], insertLines[index], budget),
+    };
+  });
+}
+
+/** A block's line pairing, and how to diff one of its pairs. */
+interface BlockMatching {
+  /** Each deleted line's paired inserted line, or -1. */
+  insertForDelete: readonly number[];
+  /** Each inserted line's paired deleted line, or -1. */
+  deleteForInsert: readonly number[];
+  diffPair(deleteIndex: number, insertIndex: number): PairedLineDiff | null;
+}
+
+/** Pairs the block when one of its lines is first requested, and diffs each pair, both sides at once, when either of its lines is. */
+function lazyPairDiffs(deleteCount: number, match: () => BlockMatching): LazyBlockInlineDiffs {
+  let matching: BlockMatching | undefined;
+  const pairs = new Array<PairedLineDiff | null | undefined>(deleteCount);
+  const pairOf = (deleteIndex: number): PairedLineDiff | null => {
+    matching ??= match();
+    const insertIndex = matching.insertForDelete[deleteIndex];
+    if (insertIndex < 0) return null;
+    if (pairs[deleteIndex] === undefined) pairs[deleteIndex] = matching.diffPair(deleteIndex, insertIndex);
+    return pairs[deleteIndex];
   };
   return {
-    deleteSegments: index => pairAt(index)?.deleteSegments ?? null,
-    insertSegments: index => pairAt(index)?.insertSegments ?? null,
+    deleteSegments: index => pairOf(index)?.deleteSegments ?? null,
+    insertSegments: (index) => {
+      matching ??= match();
+      const deleteIndex = matching.deleteForInsert[index];
+      return deleteIndex < 0 ? null : pairOf(deleteIndex)?.insertSegments ?? null;
+    },
   };
 }
 
@@ -407,38 +431,38 @@ export function computeBlockInlineDiffs(
   };
 }
 
-/** A block within the pairing cap: a monotonic similarity matching, then a line diff per matched pair. */
-function pairBlockInlineDiffs(
+/** A block within the pairing cap: a monotonic similarity matching whose pairs reuse its line tokens. */
+function matchBlockLines(
   deleteLines: readonly string[],
   insertLines: readonly string[],
   budget?: InlineDiffBudget,
-): BlockInlineDiffs {
+): BlockMatching {
   const deleteCount = deleteLines.length;
   const insertCount = insertLines.length;
-  const deleteSegments: Array<InlineDiffSegment[] | null> = new Array<InlineDiffSegment[] | null>(deleteCount).fill(null);
-  const insertSegments: Array<InlineDiffSegment[] | null> = new Array<InlineDiffSegment[] | null>(insertCount).fill(null);
+  const insertForDelete = new Array<number>(deleteCount).fill(-1);
+  const deleteForInsert = new Array<number>(insertCount).fill(-1);
+  const unmatched: BlockMatching = { insertForDelete, deleteForInsert, diffPair: () => null };
 
   if (deleteCount === 0 || insertCount === 0 || (budget && budget.remainingWork <= 0)) {
-    return { deleteSegments, insertSegments };
+    return unmatched;
   }
 
   if (deleteCount === 1 && insertCount === 1) {
-    const pairDiff = computeInlineLineDiff(deleteLines[0], insertLines[0], budget);
-    if (pairDiff) {
-      deleteSegments[0] = pairDiff.deleteSegments;
-      insertSegments[0] = pairDiff.insertSegments;
-    }
-    return { deleteSegments, insertSegments };
+    return {
+      insertForDelete: [0],
+      deleteForInsert: [0],
+      diffPair: () => computeInlineLineDiff(deleteLines[0], insertLines[0], budget),
+    };
   }
 
   const deleteSignatures: Array<LineSignature | null> = [];
   for (const line of deleteLines) {
-    if (budget && budget.remainingWork <= 0) return { deleteSegments, insertSegments };
+    if (budget && budget.remainingWork <= 0) return unmatched;
     deleteSignatures.push(buildLineSignature(line, budget));
   }
   const insertSignatures: Array<LineSignature | null> = [];
   for (const line of insertLines) {
-    if (budget && budget.remainingWork <= 0) return { deleteSegments, insertSegments };
+    if (budget && budget.remainingWork <= 0) return unmatched;
     insertSignatures.push(buildLineSignature(line, budget));
   }
 
@@ -466,7 +490,7 @@ function pairBlockInlineDiffs(
       if (deleteSig && insertSig) {
         const pairWork = Math.min(deleteSig.tokens.length, insertSig.tokens.length) + 1;
         if (!consumeWork(budget, pairWork)) {
-          return { deleteSegments, insertSegments };
+          return unmatched;
         }
         const similarity = lineSignatureSimilarity(deleteSig, insertSig);
         if (similarity >= MIN_SIMILARITY) {
@@ -483,13 +507,16 @@ function pairBlockInlineDiffs(
     }
   }
 
-  const matchedPairs: Array<[number, number]> = [];
   let d = deleteCount;
   let i = insertCount;
   while (d > 0 && i > 0) {
     const move = choice[d * cols + i];
     if (move === 2) {
-      matchedPairs.push([d - 1, i - 1]);
+      // Identical lines stay unhighlighted.
+      if (deleteLines[d - 1] !== insertLines[i - 1]) {
+        insertForDelete[d - 1] = i - 1;
+        deleteForInsert[i - 1] = d - 1;
+      }
       d--;
       i--;
     } else if (move === 1) {
@@ -499,19 +526,15 @@ function pairBlockInlineDiffs(
     }
   }
 
-  for (let p = matchedPairs.length - 1; p >= 0; p--) {
-    if (budget && budget.remainingWork <= 0) break;
-    const [delIdx, insIdx] = matchedPairs[p];
-    const deleteSig = deleteSignatures[delIdx];
-    const insertSig = insertSignatures[insIdx];
-    if (deleteSig && insertSig && deleteLines[delIdx] !== insertLines[insIdx]) {
-      const pairDiff = computeInlineLineDiffFromTokens(deleteSig.allTokens, insertSig.allTokens, budget);
-      if (pairDiff) {
-        deleteSegments[delIdx] = pairDiff.deleteSegments;
-        insertSegments[insIdx] = pairDiff.insertSegments;
-      }
-    }
-  }
-
-  return { deleteSegments, insertSegments };
+  return {
+    insertForDelete,
+    deleteForInsert,
+    diffPair: (deleteIndex, insertIndex) => {
+      // The matching paid for the tokens, so a pair needing no matrix would otherwise pass an exhausted budget.
+      if (budget && budget.remainingWork <= 0) return null;
+      const deleteSig = deleteSignatures[deleteIndex];
+      const insertSig = insertSignatures[insertIndex];
+      return deleteSig && insertSig ? computeInlineLineDiffFromTokens(deleteSig.allTokens, insertSig.allTokens, budget) : null;
+    },
+  };
 }
