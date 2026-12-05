@@ -27,7 +27,7 @@ Resolve the API when you need it rather than caching it across plugin reloads: d
 
 ## Allowing actions
 
-`send`, `answerInteraction` and `openSession` act in the user's name, so they are off by default. They work only while **Settings → General → Advanced → Allow other plugins to act through the plugin API** is on; otherwise they reject with an error that says so. The setting applies on the next call, without reloading either plugin. The reading members and the workspace events stay available either way. Tell your users to turn the setting on, and handle the rejection.
+`send`, `answerInteraction`, `insertComposerText` and `openSession` act in the user's name, so they are off by default. They work only while **Settings → General → Advanced → Allow other plugins to act through the plugin API** is on; otherwise they reject with an error that says so. The setting applies on the next call, without reloading either plugin. The reading members and the workspace events stay available either way. Tell your users to turn the setting on, and handle the rejection.
 
 ## Interface
 
@@ -40,6 +40,8 @@ interface ClaudianAPI {
   listSessions(options?: { limit?: number }): Promise<{ sessions: SessionSummary[]; truncated?: true }>;
   /** Shows the session in a chat view, opening one when none exists; focus moves only when asked. */
   openSession(sessionId: string, options?: { focus?: boolean }): Promise<void>;
+  /** Inserts or replaces text in the session's composer without sending it; focus moves only when asked. */
+  insertComposerText(sessionId: string, text: string, options?: { replace?: boolean; focus?: boolean }): Promise<void>;
   /** Delivers text as the user's own prompt; `interrupt` without text only stops the session. */
   send(sessionId: string, options: { text?: string; mode?: 'queue' | 'steer' | 'interrupt' }): Promise<SendStatus>;
   /** The last finished turn's final reply as Markdown; empty when no turn has finished. */
@@ -70,6 +72,10 @@ Returns non-archived sessions, most recently active first. `limit` is an integer
 ### `openSession`
 
 Shows the session the way the session list does: in the viewer of the wide layout, or in a tab of the compact layout, reusing the tab that already shows it. When no chat view exists, one opens at the configured placement. `{ focus: true }` also reveals the chat view and focuses its composer. Without it, Claudian does not activate the view itself, but showing a session follows the same path as a click in the session list: a session already open in another tab or view is revealed there, and a pending approval or question takes focus as it does on screen. It rejects when the session does not exist or is archived.
+
+### `insertComposerText`
+
+Shows the session as `openSession` does and inserts `text` into its mounted composer without starting or queuing a turn. By default (`replace` omitted or `false`), `text` is inserted at the current selection (replacing any selected range) and rejects when `text` is empty. With `{ replace: true }`, the entire composer draft is replaced with `text` (including `''` to clear it). Updates move the caret to the end of the inserted text and dispatch a bubbling `input` event so autosize and draft state stay in sync; `{ focus: true }` focuses the composer. It rejects when `sessionId` does not exist or is archived, or when `allowPluginAPIActions` is off.
 
 ### `send`
 

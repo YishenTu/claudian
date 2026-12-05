@@ -55,6 +55,22 @@ export function createTabComposerPort(
 ): TabComposerPort {
   let previousFocus: HTMLElement | null = null;
   const isFocused = () => inputEl.contains(inputEl.ownerDocument.activeElement);
+  const writeRange = (start: number, end: number, text: string, focus: boolean): boolean => {
+    const normalizedText = text.replace(/\r\n?/g, '\n');
+    const currentValue = inputEl.value;
+    const nextCaret = start + normalizedText.length;
+    if (inputEl.replaceText) {
+      inputEl.replaceText(start, end, normalizedText);
+    } else {
+      inputEl.value = `${currentValue.slice(0, start)}${normalizedText}${currentValue.slice(end)}`;
+    }
+    inputEl.selectionStart = nextCaret;
+    inputEl.selectionEnd = nextCaret;
+    const EventConstructor = inputEl.ownerDocument.defaultView?.Event ?? Event;
+    inputEl.dispatchEvent(new EventConstructor('input', { bubbles: true }));
+    if (focus) inputEl.focus();
+    return true;
+  };
   return {
     focus: () => inputEl.focus(),
     isFocused,
@@ -72,17 +88,16 @@ export function createTabComposerPort(
       if (!text) return false;
       const currentValue = inputEl.value;
       const separator = currentValue && !/\s$/.test(currentValue) ? ' ' : '';
-      if (inputEl.replaceText) inputEl.replaceText(currentValue.length, currentValue.length, `${separator}${text}`);
-      else inputEl.value = `${currentValue}${separator}${text}`;
-
-      const cursorPosition = inputEl.value.length;
-      inputEl.selectionStart = cursorPosition;
-      inputEl.selectionEnd = cursorPosition;
-
-      const EventConstructor = inputEl.ownerDocument.defaultView?.Event ?? Event;
-      inputEl.dispatchEvent(new EventConstructor('input', { bubbles: true }));
-      inputEl.focus();
-      return true;
+      return writeRange(currentValue.length, currentValue.length, `${separator}${text}`, true);
+    },
+    insertText: (text, options = {}) => {
+      const replace = options.replace === true;
+      const focus = options.focus === true;
+      if (!replace && !text) return false;
+      const currentValue = inputEl.value;
+      const start = replace ? 0 : (inputEl.selectionStart ?? currentValue.length);
+      const end = replace ? currentValue.length : (inputEl.selectionEnd ?? start);
+      return writeRange(start, end, text, focus);
     },
     closeOpenMenu: () => ui.toolbarMenus.closeOpenMenu(),
     dismissDropdownFor: (target) => {
