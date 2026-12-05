@@ -191,6 +191,24 @@ export class ClaudianViews {
     if (options.focus) await this.activateView(this.findConversationAcrossViews(conversationId)?.view.leaf ?? leaf);
   }
 
+  /** Shows a session and updates its mounted composer without sending a prompt. */
+  async insertComposerText(
+    conversationId: string,
+    text: string,
+    options: { replace: boolean; focus: boolean },
+  ): Promise<void> {
+    await this.openSession(conversationId, { focus: options.focus });
+    const located = this.findConversationAcrossViews(conversationId);
+    const view = located?.view ?? this.getView();
+    const tab = (located
+      ? view?.getTabManager()?.getTab(located.tabId) ?? view?.getActiveTab()
+      : view?.getActiveTab()) ?? null;
+    if (!tab || tab.conversationId !== conversationId) {
+      throw new Error('The session composer is not ready');
+    }
+    tab.composer.insertText(text, options);
+  }
+
   #getExpandedSidebar(leaf: WorkspaceLeaf): { collapse(): void } | null {
     const root = leaf.getRoot();
     const { leftSplit, rightSplit } = this.workspace;

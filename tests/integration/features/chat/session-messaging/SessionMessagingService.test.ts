@@ -88,7 +88,14 @@ async function setup(options: { projects?: ChatFeatureHost['projects']; members?
     },
   });
   const refreshModelControls = vi.fn();
-  const views = { openSession: vi.fn(async (_id: string, _options: { focus: boolean }) => undefined) };
+  const views = {
+    openSession: vi.fn(async (_id: string, _options: { focus: boolean }) => undefined),
+    insertComposerText: vi.fn(async (
+      _id: string,
+      _text: string,
+      _options: { replace: boolean; focus: boolean },
+    ) => undefined),
+  };
   const service = new SessionMessagingService({ getHost: () => host, getActiveConversationId: () => 'sender', refreshModelControls });
   onTestFinished(() => service.dispose());
   const host = await createChatFeatureHost({
@@ -891,9 +898,11 @@ describe('outside-client API', () => {
     await expect(api.send('recipient', { mode: 'interrupt' })).rejects.toThrow(refusal);
     await expect(api.answerInteraction('recipient', 'approve', answer)).rejects.toThrow(refusal);
     await expect(api.openSession('recipient')).rejects.toThrow(refusal);
+    await expect(api.insertComposerText('recipient', 'Draft')).rejects.toThrow(refusal);
     expect(native.cancelCalls).toBe(0);
     expect(h.pool.get('sender')).toBeNull();
     expect(h.views.openSession).not.toHaveBeenCalled();
+    expect(h.views.insertComposerText).not.toHaveBeenCalled();
     expect(api.getPendingInteractions('recipient')).toEqual([pending]);
     expect(api.getActiveSessionId()).toBe('sender');
     expect((await api.listSessions()).sessions.find(session => session.sessionId === 'recipient')?.status).toBe('awaiting-user');
@@ -1037,5 +1046,27 @@ describe('outside-client API', () => {
     expect(api.getPendingInteractions('missing')).toEqual([]);
     native.complete();
     await h.pool.get('recipient')!.turns.drain();
+  });
+
+  it('inserts or replaces composer text through views without starting a turn', async () => {
+    const h = await setup();
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+
+    await expect(api.insertComposerText('archived', 'Draft')).rejects.toThrow('The session does not exist or is archived');
+    await expect(api.insertComposerText('recipient', '')).rejects.toThrow('Composer text must not be empty unless replace is true.');
+    expect(h.views.insertComposerText).not.toHaveBeenCalled();
+
+    await api.insertComposerText('recipient', 'Draft prompt');
+    expect(h.views.insertComposerText).toHaveBeenLastCalledWith('recipient', 'Draft prompt', {
+      replace: false,
+      focus: false,
+    });
+
+    await api.insertComposerText('recipient', '', { replace: true, focus: true });
+    expect(h.views.insertComposerText).toHaveBeenLastCalledWith('recipient', '', {
+      replace: true,
+      focus: true,
+    });
+    expect(h.backend.sessions).toHaveLength(0);
   });
 });

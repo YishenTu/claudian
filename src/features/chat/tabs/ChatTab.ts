@@ -67,6 +67,8 @@ export interface TabComposerPort {
   toggleFocus(): void;
   /** Appends text without sending it, as if typed at the end; false when there is nothing to add. */
   appendText(text: string): boolean;
+  /** Inserts at the current selection or replaces the composer draft without sending it. */
+  insertText(text: string, options?: { replace?: boolean; focus?: boolean }): boolean;
   /** Closes an open toolbar menu; true when one was open. */
   closeOpenMenu(): boolean;
   /** Hides the composer dropdown unless `target` is inside it or is the input. */

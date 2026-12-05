@@ -31,6 +31,11 @@ export interface ClaudianInteractionEvent {
 
 export type ClaudianPendingInteraction = PendingInteractionSnapshot;
 
+export interface ClientInsertComposerTextOptions {
+  replace?: boolean;
+  focus?: boolean;
+}
+
 /**
  * Experimental API for other plugins, reached as `app.plugins.getPlugin('realclaudian').api`.
  * Its shape may change in minor releases while `version` is 1.
@@ -43,6 +48,8 @@ export interface ClaudianAPI {
   listSessions(options?: { limit?: number }): Promise<ClientSessionList>;
   /** Shows the session in a chat view, opening one when none exists; focus moves only when asked. */
   openSession(sessionId: string, options?: { focus?: boolean }): Promise<void>;
+  /** Inserts or replaces text in the session's composer without sending it; focus moves only when asked. */
+  insertComposerText(sessionId: string, text: string, options?: ClientInsertComposerTextOptions): Promise<void>;
   /** Delivers text as the user's own prompt; `interrupt` without text only stops the session. */
   send(sessionId: string, options: ClientSendOptions): Promise<SessionToolSendStatus>;
   /** The last finished turn's final reply as Markdown; empty when none has finished. */
@@ -59,7 +66,10 @@ export interface ClaudianAPI {
  */
 export function createClaudianAPI(
   messaging: SessionMessagingService,
-  views: { openSession(sessionId: string, options: { focus: boolean }): Promise<void> },
+  views: {
+    openSession(sessionId: string, options: { focus: boolean }): Promise<void>;
+    insertComposerText(sessionId: string, text: string, options: { replace: boolean; focus: boolean }): Promise<void>;
+  },
   getSettings: () => Readonly<Pick<ClaudianSettings, 'allowPluginAPIActions'>>,
 ): ClaudianAPI {
   const requireActionsAllowed = (): void => {
@@ -75,6 +85,25 @@ export function createClaudianAPI(
       requireActionsAllowed();
       await messaging.requireSession(sessionId);
       await views.openSession(sessionId, { focus: options.focus === true });
+    },
+    insertComposerText: async (
+      sessionId: string,
+      text: string,
+      options: ClientInsertComposerTextOptions = {},
+    ) => {
+      requireActionsAllowed();
+      if (typeof text !== 'string') {
+        throw new Error('Composer text must be a string.');
+      }
+      const replace = options.replace === true;
+      if (!replace && text.length === 0) {
+        throw new Error('Composer text must not be empty unless replace is true.');
+      }
+      await messaging.requireSession(sessionId);
+      await views.insertComposerText(sessionId, text, {
+        replace,
+        focus: options.focus === true,
+      });
     },
     send: async (sessionId: string, options: ClientSendOptions) => {
       requireActionsAllowed();

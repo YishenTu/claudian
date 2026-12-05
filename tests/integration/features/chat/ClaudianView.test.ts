@@ -1269,4 +1269,42 @@ describe('opening a session for another plugin', () => {
     expect(manager.getActiveTab()!.conversationId).toBe('two');
     expect(document.activeElement).toBe(outside);
   });
+
+  it.each([['compact', 400], ['wide', 640]] as const)(
+    'inserts and replaces composer text in the %s layout without forcing focus unless requested',
+    async (_layout, width) => {
+      const { view, manager, plugin } = await openView({ width });
+      const leaf = leafOf(view);
+      const views = workspaceViews(plugin, [leaf]);
+      const outside = document.body.createEl('input');
+      outside.focus();
+
+      await views.insertComposerText('two', 'Hello world', { replace: true, focus: false });
+      const tab = manager.getActiveTab()!;
+      expect(tab.conversationId).toBe('two');
+      const input = tab.dom.inputEl;
+      const seenValues: string[] = [];
+      input.addEventListener('input', () => seenValues.push(input.value));
+      expect(input.value).toBe('Hello world');
+      expect(document.activeElement).toBe(outside);
+
+      input.selectionStart = 5;
+      input.selectionEnd = 5;
+      await views.insertComposerText('two', ' brave', { replace: false, focus: false });
+      expect(input.value).toBe('Hello brave world');
+      expect(input.selectionStart).toBe(11);
+      expect(input.selectionEnd).toBe(11);
+      expect(seenValues.at(-1)).toBe('Hello brave world');
+      expect(document.activeElement).toBe(outside);
+
+      await views.insertComposerText('two', 'Replaced draft', { replace: true, focus: true });
+      expect(input.value).toBe('Replaced draft');
+      expect(input.selectionStart).toBe(14);
+      expect(input.selectionEnd).toBe(14);
+      expect(tab.dom.inputComposerEl.contains(document.activeElement)).toBe(true);
+
+      await views.insertComposerText('two', '', { replace: true, focus: false });
+      expect(input.value).toBe('');
+    },
+  );
 });
