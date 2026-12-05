@@ -185,11 +185,12 @@ it.each([false, true])('terminates on native exit after prompt settled: %s', asy
   const native = new ACPJSONRPCTransport({ input: proc.stdin, output: proc.stdout });
   let resolvePrompt!: (value: { stopReason: string }) => void;
   const prompt = new Promise<{ stopReason: string }>(resolve => { resolvePrompt = resolve; });
-  let started = false;
+  let markStarted!: () => void;
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
   native.onRequest('initialize', () => fixture.initializeResult);
   native.onRequest('session/new', () => ({ sessionId: 'session' }));
   native.onRequest('session/set_mode', () => ({}));
-  native.onRequest('session/prompt', () => { started = true; return prompt; });
+  native.onRequest('session/prompt', () => { markStarted(); return prompt; });
   native.onRequest('_x.ai/interject', () => ({ result: { status: 'queued' } }));
   native.start();
   const session = new GrokExecutionBackend((await createProviderHostFixture({ settings: { model: 'grok/grok-4', providerConfigs: { grok: { enabled: true, visibleModels: ['grok-4'], selectedModelsByHost: { [getHostnameKey()]: { fingerprint: 'test', refreshedAt: 1, defaultModelId: 'grok-4', models: [{ rawId: 'grok-4', displayName: 'Grok 4', supportsReasoning: false, reasoningEfforts: [] }] } } } } }, overrides: { getResolvedProviderCliPath: async () => 'grok' } })).host.getRuntimeHost('grok'), {
@@ -206,8 +207,8 @@ it.each([false, true])('terminates on native exit after prompt settled: %s', asy
   const events: ProviderExecutionEvent[] = [];
   const collection = (async () => { for await (const event of session.execute(request).events) events.push(event); })();
   try {
-    for (let i = 0; i < 100 && !started; i++) await new Promise(resolve => setImmediate(resolve));
-    expect(started).toBe(true);
+    // Session start searches the Grok history store on disk first; wait for the prompt itself.
+    await started;
     if (!isSteerableExecutionSession(session)) throw new Error('No steering');
     await session.steer(request);
     if (settled) {

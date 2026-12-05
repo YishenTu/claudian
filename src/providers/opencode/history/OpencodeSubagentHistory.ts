@@ -30,8 +30,12 @@ export async function hydrateOpencodeSubagents(
   for (const located of locateSpawns(session)) {
     const sessionId = getChildSessionId(located.spawn);
     if (!sessionId) continue;
-    spawnsBySession.set(sessionId, [...spawnsBySession.get(sessionId) ?? [], located]);
+    const spawns = spawnsBySession.get(sessionId);
+    if (spawns) spawns.push(located);
+    else spawnsBySession.set(sessionId, [located]);
   }
+  if (spawnsBySession.size === 0) return;
+  const reportsByChild = readSubagentReports(session.rows);
   await Promise.all([...spawnsBySession].map(async ([sessionId, spawns]) => {
     let child: OpencodeHistorySession;
     try {
@@ -40,7 +44,7 @@ export async function hydrateOpencodeSubagents(
       return;
     }
     await hydrateOpencodeSubagents(child, readChildSession, depth + 1);
-    const ledger = replayChild(session.rows, sessionId, spawns, child.rows);
+    const ledger = replayChild(reportsByChild.get(sessionId) ?? [], spawns, child.rows);
     const turns = splitChildTurns(child.messages);
     for (const { spawn, key } of spawns) {
       const promptId = ledger.promptId(key);
@@ -70,14 +74,17 @@ interface LocatedSpawn {
  */
 function locateSpawns(session: OpencodeHistorySession): LocatedSpawn[] {
   const { rows } = session;
+  // A message's first row is the first row with its ID.
+  const firstRows = new Map<unknown, number>();
+  rows.forEach((row, index) => { if (!firstRows.has(row.id)) firstRows.set(row.id, index); });
   const claimed = new Set<string>();
   const located: LocatedSpawn[] = [];
   for (const message of session.messages) {
     const spawns = message.toolCalls?.filter(tool => tool.name === TOOL_SUBAGENT) ?? [];
-    const start = spawns.length > 0 ? rows.findIndex(row => row.id === message.id) : -1;
+    const start = spawns.length > 0 ? firstRows.get(message.id) ?? -1 : -1;
     for (const spawn of spawns) {
       if (start < 0) continue;
-      const index = rows.findIndex((row, candidate) => candidate >= start && !claimed.has(`${candidate}:${spawn.id}`) && isSpawnPart(toolPart(row, spawn.id)));
+      const index = findSpawnRow(rows, start, spawn.id, claimed);
       if (index < 0) continue;
       claimed.add(`${index}:${spawn.id}`);
       const time = toolPart(rows[index], spawn.id)?.time;
@@ -86,6 +93,34 @@ function locateSpawns(session: OpencodeHistorySession): LocatedSpawn[] {
     }
   }
   return located;
+}
+
+/** The first row from `start` on whose subagent call `spawnId` no earlier spawn claimed. */
+function findSpawnRow(rows: readonly Record<string, unknown>[], start: number, spawnId: string, claimed: ReadonlySet<string>): number {
+  for (let index = start; index < rows.length; index++) {
+    if (!claimed.has(`${index}:${spawnId}`) && isSpawnPart(toolPart(rows[index], spawnId))) return index;
+  }
+  return -1;
+}
+
+/** A stored subagent report with the spawner row that holds it. */
+interface StoredReport {
+  readonly row: Record<string, unknown>;
+  readonly index: number;
+  readonly report: OpencodeSubagentReport;
+}
+
+/** The spawner's stored subagent reports by child, each in row order. */
+function readSubagentReports(rows: readonly Record<string, unknown>[]): Map<string, StoredReport[]> {
+  const byChild = new Map<string, StoredReport[]>();
+  rows.forEach((row, index) => {
+    const report = row.type === 'synthetic' ? readOpencodeSubagentReport(row) : null;
+    if (!report) return;
+    const reports = byChild.get(report.childId);
+    if (reports) reports.push({ row, index, report });
+    else byChild.set(report.childId, [{ row, index, report }]);
+  });
+  return byChild;
 }
 
 interface TimedEntry { readonly entry: OpencodeChildEntry; readonly at: number | undefined }
@@ -117,8 +152,7 @@ type ReplayEvent = { readonly at: number | undefined; readonly row: number } & (
  * settle that follow-up.
  */
 function replayChild(
-  rows: readonly Record<string, unknown>[],
-  childId: string,
+  reports: readonly StoredReport[],
   spawns: readonly LocatedSpawn[],
   childRows: readonly Record<string, unknown>[],
 ): OpencodeChildLedger {
@@ -129,10 +163,7 @@ function replayChild(
     { kind: 'spawn', at: located.started, row: located.row, located },
     ...(located.spawn.status === 'running' ? [] : [{ kind: 'launch' as const, at: located.launched, row: located.row, located }]),
   ]);
-  rows.forEach((row, index) => {
-    const report = row.type === 'synthetic' ? readOpencodeSubagentReport(row) : null;
-    if (report?.childId === childId) events.push({ kind: 'report', at: queuedAt(row, idles, spawns), row: index, report });
-  });
+  for (const { row, index, report } of reports) events.push({ kind: 'report', at: queuedAt(row, idles, spawns), row: index, report });
   let fed = 0;
   const feedUntil = (at: number | undefined) => {
     while (fed < entries.length && (at === undefined || entries[fed].at === undefined || entries[fed].at! <= at)) ledger.record(entries[fed++].entry);

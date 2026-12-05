@@ -1,6 +1,8 @@
 import type { Conversation } from '@/core/types';
 
-export function createConversationExecutionBinding(conversation: Conversation) {
+export function createConversationExecutionBinding(
+  conversation: Pick<Conversation, 'id' | 'providerId' | 'sessionId' | 'providerState' | 'resumeAtMessageId'>,
+) {
   return {
     conversationId: conversation.id,
     providerId: conversation.providerId,

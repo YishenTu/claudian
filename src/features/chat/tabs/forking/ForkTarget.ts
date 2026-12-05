@@ -225,11 +225,12 @@ async function createForkConversation(
       await deleteForkConversation(host, conversation.id);
       return null;
     }
+    // No session holds the fork yet; it shows this history until its first send writes native history.
     await plugin.updateConversation(conversation.id, {
       messages: context.messages,
       providerState: forkProviderState,
       ...(title && { title }),
-    });
+    }, { retainHistory: true });
   } catch (error) {
     await deleteForkConversation(host, conversation.id);
     throw error;

@@ -201,6 +201,9 @@ export interface Conversation {
   resumeAtMessageId?: string;
 }
 
+/** A detached copy of a conversation without its message history, for readers that need no transcript. */
+export type ConversationMetadataSnapshot = Omit<Conversation, 'messages'>;
+
 /** Detached metadata for controls that do not need transcript or native session state. */
 export type ConversationSummary = Readonly<Pick<Conversation, 'id' | 'providerId' | 'title' | 'selectedModel' | 'isPinned' | 'isArchived' | 'projectId'> & {
   usage?: Readonly<Pick<UsageInfo, 'model'>>;
@@ -237,8 +240,6 @@ export interface ConversationMeta {
   createdAt: number;
   /** Timestamp of the most recent user or agent conversation activity. */
   lastActivityAt: number;
-  messageCount: number;
-  preview: string;
   /** Vault-relative path of the file or directory linked to this session. */
   linkedContentPath?: string;
   /** Raw project membership; resolve it through `ProjectReader.get` before use. */

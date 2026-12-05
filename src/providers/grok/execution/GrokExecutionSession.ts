@@ -643,6 +643,7 @@ RewindableExecutionSession {
         state.forkSource.sessionId,
         state.forkSource.resumeAt,
       );
+      const sourceCwd = await resolveGrokSessionCwd(state.forkSourceSessionDirectory);
       this.#throwIfCancellationRequested(active);
       if (targetPromptIndex === null) {
         throw new Error('The Grok Build fork checkpoint could not be located.');
@@ -655,8 +656,7 @@ RewindableExecutionSession {
           ...(request?.configuration.model
             ? { newModelId: decodeGrokModelId(request.configuration.model) ?? undefined }
             : {}),
-          sourceCwd: resolveGrokSessionCwd(state.forkSourceSessionDirectory)
-            ?? owner.launch.targetCwd,
+          sourceCwd: sourceCwd ?? owner.launch.targetCwd,
           sourceSessionId: state.forkSource.sessionId,
           targetPromptIndex,
         },
@@ -682,7 +682,9 @@ RewindableExecutionSession {
       mcpServers,
     });
     this.#throwIfCancellationRequested(active);
-    this.#captureProviderSession(response.sessionId, null);
+    await this.#captureProviderSession(response.sessionId, null);
+    // Stop may land while the history directory is looked up; its invalidation must stand.
+    this.#throwIfCancellationRequested(active);
     this.#setNativeConversationContextEstablished(false);
     owner.loadedSessionId = response.sessionId;
     owner.loadedSessionConfigurationKey = sessionConfigurationKey;
@@ -711,12 +713,13 @@ RewindableExecutionSession {
     }));
     this.#throwIfCancellationRequested(active);
     const loadedSessionId = response.sessionId ?? targetSessionId;
-    this.#captureProviderSession(
+    await this.#captureProviderSession(
       loadedSessionId,
       typeof this.state.providerState.sessionDirectory === 'string'
         ? this.state.providerState.sessionDirectory
         : undefined,
     );
+    this.#throwIfCancellationRequested(active);
     owner.loadedSessionId = loadedSessionId;
     owner.loadedSessionConfigurationKey = sessionConfigurationKey;
     this.#updateSnapshot(this.active ? 'executing' : 'idle');
@@ -1158,7 +1161,7 @@ RewindableExecutionSession {
   ): Promise<string> {
     const flight = (async () => {
       const response = await native.fork!(request);
-      this.#adoptForkSession(response.newSessionId);
+      await this.#adoptForkSession(response.newSessionId);
       if (response.parentSessionId !== sourceSessionId) {
         throw new Error('Grok Build returned a fork for an unexpected parent session.');
       }
@@ -1176,10 +1179,10 @@ RewindableExecutionSession {
     return flight;
   }
 
-  #adoptForkSession(providerSessionId: string): void {
+  async #adoptForkSession(providerSessionId: string): Promise<void> {
     this.state.deleteProviderStateValue('forkSource');
     this.state.deleteProviderStateValue('forkSourceSessionDirectory');
-    this.#captureProviderSession(providerSessionId, null);
+    await this.#captureProviderSession(providerSessionId, null);
     this.#updateSnapshot(this.active ? 'executing' : 'idle');
     this.#emitCurrentSnapshot();
   }
@@ -1250,21 +1253,22 @@ RewindableExecutionSession {
     };
   }
 
-  #captureProviderSession(
+  /** Adopts the session identity synchronously; its history directory follows once the store is searched. */
+  async #captureProviderSession(
     providerSessionId: string,
     persistedSessionDirectory: string | null | undefined,
-  ): void {
+  ): Promise<void> {
     this.providerSessionId = providerSessionId;
     for (const key of ['historySessionId', 'historyResumeAt']) {
       if (key in this.state.providerState) this.state.deleteProviderStateValue(key);
     }
-    const sessionDirectory = resolveGrokSessionDirectory(
+    const sessionDirectory = await resolveGrokSessionDirectory(
       persistedSessionDirectory,
       providerSessionId,
       this.config.workingDirectory,
       this.nativeSlot.current!.historyContext,
     );
-    if (sessionDirectory) {
+    if (sessionDirectory && this.providerSessionId === providerSessionId) {
       this.state.setProviderStateValue('sessionDirectory', sessionDirectory);
     }
   }

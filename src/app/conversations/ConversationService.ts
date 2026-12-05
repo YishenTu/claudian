@@ -2,6 +2,7 @@ import type { ProviderId } from '@/core/providers/types';
 import type {
   Conversation,
   ConversationMeta,
+  ConversationMetadataSnapshot,
   ConversationMutablePatch,
   ConversationOrigin,
   ConversationPlacement,
@@ -83,8 +84,12 @@ export class ConversationService {
   }
 
   /** Publishes only when the update changes what the conversation list shows, not for transcript or usage progress. */
-  async updateConversation(id: string, updates: ConversationMutablePatch): Promise<void> {
-    if (await this.deps.repository.update(id, updates)) this.notifyConversationListChanged();
+  async updateConversation(
+    id: string,
+    updates: ConversationMutablePatch,
+    options?: { retainHistory?: boolean },
+  ): Promise<void> {
+    if (await this.deps.repository.update(id, updates, options)) this.notifyConversationListChanged();
   }
 
   /** One write per conversation and one list refresh; see `ConversationRepository.setPlacement`. */
@@ -181,19 +186,23 @@ export class ConversationService {
   }
 
   getConversationById(id: string): Promise<Conversation | null> {
-    return this.deps.repository.getById(id);
+    return this.deps.repository.loadHistory(id);
   }
 
-  getCachedConversation(id: string): Conversation | null {
-    return this.deps.repository.getCachedConversation(id);
+  loadConversationForSession(id: string): Promise<Conversation | null> {
+    return this.deps.repository.loadHistory(id, { forSession: true });
+  }
+
+  getReconciledConversation(id: string): Promise<ConversationMetadataSnapshot | null> {
+    return this.deps.repository.ensureReconciled(id);
   }
 
   getConversationSummary(id: string): ConversationSummary | null {
     return this.deps.repository.getSummary(id);
   }
 
-  getConversationSync(id: string): Conversation | null {
-    return this.deps.repository.getSync(id);
+  getConversationMetadata(id: string): ConversationMetadataSnapshot | null {
+    return this.deps.repository.getMetadataSync(id);
   }
 
   getConversationList(): ConversationMeta[] {

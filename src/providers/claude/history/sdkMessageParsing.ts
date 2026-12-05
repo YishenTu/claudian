@@ -402,12 +402,15 @@ export function mergeAssistantMessage(target: ChatMessage, source: ChatMessage):
     target.content = target.content ? `${target.content}\n\n${source.content}` : source.content;
   }
 
+  // A long turn merges one entry per block, so append in place rather than copying what came before.
   if (source.toolCalls) {
-    target.toolCalls = [...(target.toolCalls || []), ...source.toolCalls];
+    if (target.toolCalls) target.toolCalls.push(...source.toolCalls);
+    else target.toolCalls = [...source.toolCalls];
   }
 
   if (source.contentBlocks) {
-    target.contentBlocks = [...(target.contentBlocks || []), ...source.contentBlocks];
+    if (target.contentBlocks) target.contentBlocks.push(...source.contentBlocks);
+    else target.contentBlocks = [...source.contentBlocks];
   }
 
   if (source.assistantMessageId) {

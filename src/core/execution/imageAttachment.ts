@@ -77,7 +77,8 @@ export function buildImageAttachmentFromBase64(
   };
 }
 
-function estimateBase64ByteLength(value: string): number {
+/** Decoded size of base64 data, without decoding it; whitespace such as line wrapping is ignored as decoding does. */
+export function estimateBase64ByteLength(value: string): number {
   const data = value.replace(/\s/g, '');
   const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
   return Math.max(0, Math.floor((data.length * 3) / 4) - padding);

@@ -72,17 +72,18 @@ describe.skipIf(path.sep === '\\')('Grok WSL history on a simulated Windows host
     const host: ChatFeatureHost = await createChatFeatureHost({
       fixture, sessionRuntimes: createSessionRuntimePool(() => host),
       ensureConversationMetadataLoaded: async () => undefined,
-      getConversationById: id => repository.getById(id),
+      getConversationById: id => repository.loadHistory(id),
     });
     const service = new SessionMessagingService({ getHost: () => host, getActiveConversationId: () => null, refreshModelControls: () => undefined });
     try {
       expect(await createReadingClaudianAPI(service).read('conversation')).toBe('Reply from Linux');
-      const tools = repository.getSync('conversation')?.messages.flatMap(message => message.toolCalls ?? []);
+      const readProbes = native.requests.map(request => [request.executable, request.argv.slice(1)]);
+      const tools = (await repository.loadHistory('conversation'))?.messages.flatMap(message => message.toolCalls ?? []);
       expect(tools).toContainEqual(expect.objectContaining({ name: 'LS', input: expect.objectContaining({ path: 'C:\\vault\\notes' }) }));
       expect(tools).toContainEqual(expect.objectContaining({ name: 'Edit', diffData: expect.objectContaining({ filePath: 'C:\\vault\\note.md' }) }));
-      expect(repository.getSync('conversation')?.providerState?.sessionDirectory).toBe(directory);
+      expect(repository.getMetadataSync('conversation')?.providerState?.sessionDirectory).toBe(directory);
       // The store comes from the Linux environment of the configured distro and vault cwd.
-      expect(native.requests.map(request => [request.executable, request.argv.slice(1)])).toEqual([['/usr/bin/awk', ['HOME', 'GROK_HOME']]]);
+      expect(readProbes).toEqual([['/usr/bin/awk', ['HOME', 'GROK_HOME']]]);
       expect(native.requests[0].args).toEqual(expect.arrayContaining(['--distribution', 'Ubuntu', '--cd', '/mnt/c/vault']));
     } finally { await service.dispose(); }
   });

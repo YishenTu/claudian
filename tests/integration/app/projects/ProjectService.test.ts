@@ -709,7 +709,7 @@ describe('ProjectService', () => {
     expect(await readFile(vault, other.memoryPath)).toContain('# Other');
     await expect(conversations.setConversationsPlacement(['outsider'], { projectId: deleted.id }))
       .rejects.toThrow(`Unknown project: ${deleted.id}`);
-    expect(repository.getSync('outsider')?.projectId).toBe(other.id);
+    expect(repository.getMetadataSync('outsider')?.projectId).toBe(other.id);
   });
 
   it.each([
@@ -749,7 +749,7 @@ describe('ProjectService', () => {
     await Promise.all([changing, metadataLoaded.promise]);
 
     expect(projects.get(project.id)?.isArchived).toBe(!initiallyArchived);
-    expect(repository.getSync(member.id)?.isArchived).toBe(!initiallyArchived);
+    expect(repository.getMetadataSync(member.id)?.isArchived).toBe(!initiallyArchived);
     expect(persistence.saveMetadata).toHaveBeenCalledWith(expect.objectContaining({
       id: member.id, isArchived: !initiallyArchived,
     }));
@@ -782,14 +782,14 @@ describe('ProjectService', () => {
     draft.state.currentConversationId = null;
     draft.deps.conversationController.seedDraftProject(project.id);
     vi.spyOn(draft.plugin, 'createConversation').mockImplementation(options => conversations.createConversation(options));
-    vi.spyOn(draft.plugin, 'getConversationSync').mockImplementation(id => repository.getSync(id));
+    vi.spyOn(draft.plugin, 'getConversationMetadata').mockImplementation(id => repository.getMetadataSync(id));
     await projects.setArchived(project.id, true);
 
     await draft.controller.sendMessage({ content: 'Submit the retained draft' });
 
     expect(draft.plugin.createConversation).toHaveBeenCalledWith(expect.objectContaining({ projectId: project.id }));
     expect(draft.state.currentConversationId).not.toBeNull();
-    expect(repository.getSync(draft.state.currentConversationId!)?.projectId).toBeUndefined();
+    expect(repository.getMetadataSync(draft.state.currentConversationId!)?.projectId).toBeUndefined();
     expect(persistence.saveMetadata.mock.calls.at(-1)?.[0].projectId).toBeUndefined();
     expect(projects.get(project.id)?.isArchived).toBe(true);
   });
@@ -804,8 +804,8 @@ describe('ProjectService', () => {
     await expect(conversations.setConversationsPlacement(['outside'], { projectId: project.id, isPinned: false }))
       .rejects.toThrow(`Unknown project: ${project.id}`);
 
-    expect(repository.getSync('outside')).toMatchObject({ isPinned: true });
-    expect(repository.getSync('outside')?.projectId).toBeUndefined();
+    expect(repository.getMetadataSync('outside')).toMatchObject({ isPinned: true });
+    expect(repository.getMetadataSync('outside')?.projectId).toBeUndefined();
   });
 
   it.each(['move', 'restore', 'restore one', 'create'] as const)(
@@ -901,10 +901,10 @@ describe('ProjectService', () => {
     const created = await conversations.createConversation({ projectId: project.id });
 
     expect(projects.get(project.id)?.isArchived).toBe(false);
-    expect(repository.getSync(created.id)?.projectId).toBe(project.id);
+    expect(repository.getMetadataSync(created.id)?.projectId).toBe(project.id);
     await lifecycle.archiveProject(project.id);
     expect(projects.get(project.id)?.isArchived).toBe(true);
-    expect(repository.getSync(created.id)?.isArchived).toBe(true);
+    expect(repository.getMetadataSync(created.id)?.isArchived).toBe(true);
   });
 
   it('joins, moves, and leaves through the conversation owner and publishes the list change', async () => {
@@ -915,12 +915,12 @@ describe('ProjectService', () => {
     const second = await projects.create({ name: 'Second', instructions: '', memoryPath: 'Second.md' });
 
     await conversations.setConversationsPlacement(['member'], { projectId: first.id });
-    expect(repository.getSync('member')?.projectId).toBe(first.id);
+    expect(repository.getMetadataSync('member')?.projectId).toBe(first.id);
     await conversations.setConversationsPlacement(['member'], { projectId: second.id });
-    expect(repository.getSync('member')?.projectId).toBe(second.id);
+    expect(repository.getMetadataSync('member')?.projectId).toBe(second.id);
     await conversations.setConversationsPlacement(['member'], { projectId: null });
 
-    expect(repository.getSync('member')?.projectId).toBeUndefined();
+    expect(repository.getMetadataSync('member')?.projectId).toBeUndefined();
     expect(onConversationListChanged).toHaveBeenCalledTimes(3);
   });
 
@@ -931,7 +931,7 @@ describe('ProjectService', () => {
     const target = await projects.create({ name: 'Target', instructions: '', memoryPath: 'Target.md' });
 
     await conversations.setConversationsPlacement(['first', 'second', 'third'], { projectId: target.id, isPinned: false });
-    expect(['first', 'second', 'third'].map(id => repository.getSync(id))).toEqual([
+    expect(['first', 'second', 'third'].map(id => repository.getMetadataSync(id))).toEqual([
       expect.objectContaining({ projectId: target.id, isPinned: false }),
       expect.objectContaining({ projectId: target.id, isPinned: false }),
       expect.objectContaining({ projectId: target.id, isPinned: false }),
@@ -941,7 +941,7 @@ describe('ProjectService', () => {
 
     await expect(conversations.setConversationsPlacement(['first', 'second'], { projectId: 'deleted-project' }))
       .rejects.toThrow('Unknown project: deleted-project');
-    expect(repository.getSync('first')?.projectId).toBe(target.id);
+    expect(repository.getMetadataSync('first')?.projectId).toBe(target.id);
     expect(onConversationListChanged).toHaveBeenCalledTimes(2);
   });
 });

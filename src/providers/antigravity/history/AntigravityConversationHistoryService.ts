@@ -8,6 +8,7 @@ import type {
   ProviderHistoryInput,
   ProviderHistoryPathContext,
   ProviderHistoryUpdate,
+  ProviderSessionBinding,
 } from '../../../core/providers/types';
 import {
   ANTIGRAVITY_PROVIDER_STATE_KEYS,
@@ -76,7 +77,7 @@ export class AntigravityConversationHistoryService implements ProviderConversati
     return store ? readAntigravityHistoryRevision(store.root, conversation.sessionId) : null;
   }
 
-  resolveSessionIdForConversation(conversation: ProviderHistoryInput | null): string | null {
+  resolveSessionIdForConversation(conversation: ProviderSessionBinding | null): string | null {
     return conversation?.sessionId ?? parseAntigravityProviderState(conversation?.providerState).forkSessionId ?? null;
   }
 

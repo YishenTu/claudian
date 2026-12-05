@@ -353,6 +353,67 @@ describe('CodexConversationHistoryService', () => {
     } finally { spy.mockRestore(); }
   });
 
+  describe('model recovery without a checkpoint', () => {
+    const context = (payload: Record<string, unknown>) => JSON.stringify({ type: 'turn_context', payload });
+    const filler = (kilobytes: number) => Array.from({ length: kilobytes }, (_, index) =>
+      JSON.stringify({ type: 'response_item', payload: { type: 'function_call_output', call_id: `filler-${index}`, output: 'x'.repeat(1000) } }))
+      .join('\n');
+    const recover = (sessionFilePath: string) => new CodexConversationHistoryService().recoverConversationModelSelection({
+      sessionId: 'thread', providerState: { sessionFilePath, threadId: 'thread' }, messages: [],
+    }, null);
+
+    // Uncompressed rollouts are read from their end; compressed ones stream forward. Both must agree.
+    it.each([
+      ['the newest model', [context({ model: 'older' }), context({ model: 'newer' })].join('\n'), 'newer'],
+      ['a model past newer contexts without one', [context({ model: 'older' }), context({ model: '  ' }), context({})].join('\n'), 'older'],
+      ['a model before a partially appended record', `${context({ model: 'older' })}\n${context({ model: 'newer' }).slice(0, -4)}`, 'older'],
+      ['a model past records that only mention turn contexts', [context({ model: 'older' }),
+        JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: context({ model: 'quoted' }) }] } }),
+      ].join('\n'), 'older'],
+      ['a model from records with spacing between keys', '{ "type" : "turn_context" , "payload" : { "model" : "spaced" } }', 'spaced'],
+      ['a model far from the end', `${context({ model: 'older' })}\n${filler(300)}`, 'older'],
+      ['a model beyond the bounded tail search', `${context({ model: 'older' })}\n${filler(9 * 1024)}`, 'older'],
+      ['no model without turn contexts', filler(4), null],
+      ['no model from an empty rollout', '', null],
+    ])('recovers %s', async (_case, content, model) => {
+      const plain = path.join(tempHome, 'rollout-thread.jsonl');
+      fs.writeFileSync(plain, content);
+      const compressed = path.join(tempHome, 'rollout-thread.jsonl.zst');
+      fs.writeFileSync(compressed, zstdCompressSync(Buffer.from(content)));
+      const expected = model ? `openai-codex/${model}` : null;
+
+      await expect(recover(plain)).resolves.toBe(expected);
+      await expect(recover(compressed)).resolves.toBe(expected);
+    });
+
+    it('reads only the end of an uncompressed rollout', async () => {
+      const transcriptPath = path.join(tempHome, 'rollout-thread.jsonl');
+      fs.writeFileSync(transcriptPath, `${filler(4 * 1024)}\n${context({ model: 'gpt-5.5' })}\n`);
+      const streams = vi.spyOn(fs, 'createReadStream');
+      let bytesRead = 0;
+      const openFile = fsPromises.open;
+      const open = vi.spyOn(fsPromises, 'open').mockImplementation(async (...args) => {
+        const handle = await openFile(...args);
+        const read = handle.read.bind(handle) as (...readArgs: unknown[]) => Promise<{ bytesRead: number }>;
+        (handle as unknown as { read: typeof read }).read = async (...readArgs) => {
+          const result = await read(...readArgs);
+          bytesRead += result.bytesRead;
+          return result;
+        };
+        return handle;
+      });
+      try {
+        await expect(recover(transcriptPath)).resolves.toBe('openai-codex/gpt-5.5');
+        expect(streams).not.toHaveBeenCalled();
+        expect(bytesRead).toBeGreaterThan(0);
+        expect(bytesRead).toBeLessThan(256 * 1024);
+      } finally {
+        streams.mockRestore();
+        open.mockRestore();
+      }
+    });
+  });
+
   it('trusts a WSL transcript only when the caller configuration selects a WSL installation', async () => {
     const sessionPath = '\\\\wsl$\\Ubuntu\\home\\user\\.codex\\sessions\\2026\\07\\12\\rollout-thread.jsonl';
     const localPath = path.join(tempHome, 'wsl-transcript.jsonl');
@@ -1428,6 +1489,48 @@ describe('CodexConversationHistoryService', () => {
       expect(conversation.messages[5].content).toBe('ForkA1');
     });
 
+    it.each([
+      // A later source turn records the earlier turn's command output; the fork never saw it.
+      ['an earlier', 'src-turn-1', { 'src-call-1': undefined }],
+      ['the latest', 'src-turn-2', { 'src-call-1': 'first listing', 'src-call-2': 'second listing' }],
+    ])('shows the source prefix as of %s checkpoint', async (_case, resumeAt, results: Record<string, string | undefined>) => {
+      const sessionsDir = path.join(tempHome, '.codex', 'sessions');
+      fs.mkdirSync(sessionsDir, { recursive: true });
+      const write = (name: string, records: object[]) => {
+        const file = path.join(sessionsDir, name);
+        fs.writeFileSync(file, records.map((record, seconds) => JSON.stringify({ timestamp: testDate({ seconds }).toISOString(), ...record })).join('\n'));
+        return file;
+      };
+      const call = (callId: string) => ({ type: 'response_item', payload: { type: 'function_call', name: 'shell', call_id: callId, arguments: JSON.stringify({ command: ['ls'] }) } });
+      const output = (callId: string, text: string) => ({ type: 'response_item', payload: { type: 'function_call_output', call_id: callId, output: text } });
+      const message = (role: string, text: string) => ({ type: 'response_item', payload: { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] } });
+      const sourceFile = write('rollout-source-prefix.jsonl', [
+        { type: 'event_msg', payload: { type: 'task_started', turn_id: 'src-turn-1' } },
+        message('user', 'SrcQ1'), call('src-call-1'), message('assistant', 'SrcA1'),
+        { type: 'event_msg', payload: { type: 'task_complete', turn_id: 'src-turn-1' } },
+        { type: 'event_msg', payload: { type: 'task_started', turn_id: 'src-turn-2' } },
+        message('user', 'SrcQ2'), output('src-call-1', 'first listing'), call('src-call-2'),
+        output('src-call-2', 'second listing'),
+        { type: 'event_msg', payload: { type: 'task_complete', turn_id: 'src-turn-2' } },
+      ]);
+      const forkFile = write('rollout-fork-prefix.jsonl', [
+        { type: 'event_msg', payload: { type: 'task_started', turn_id: 'fork-turn-1' } },
+        message('user', 'ForkQ1'), message('assistant', 'ForkA1'),
+        { type: 'event_msg', payload: { type: 'task_complete', turn_id: 'fork-turn-1' } },
+      ]);
+
+      const result = await new CodexConversationHistoryService().hydrateConversationHistory({
+        sessionId: null, messages: [], providerState: {
+          threadId: 'fork-prefix', sessionFilePath: forkFile,
+          forkSource: { sessionId: 'source-prefix', resumeAt }, forkSourceSessionFilePath: sourceFile,
+        },
+      }, null);
+
+      const tools = result.messages!.flatMap(entry => entry.toolCalls ?? []);
+      expect(Object.fromEntries(tools.map(tool => [tool.id, tool.result]))).toEqual(results);
+      expect(result.messages!.at(-1)?.content).toBe('ForkA1');
+    });
+
     it('does not widen established-fork history when resumeAt is missing', async () => {
       const sourceThreadId = 'source-thread-ef-missing';
       const forkThreadId = 'fork-thread-ef-missing';
@@ -1543,6 +1646,41 @@ describe('CodexConversationHistoryService', () => {
       const rewritten = await service.readNativeHistoryRevision(conversation, null);
       expect(rewritten).toEqual(expect.any(String));
       expect(rewritten).not.toBe(appended);
+    });
+
+    it('searches for a moved rollout once, and again only after it moves on', async () => {
+      const sessionsRoot = path.join(tempHome, '.codex', 'sessions');
+      // Codex files rollouts under their creation date.
+      const [day, time] = testDate().toISOString().slice(0, 19).replace(/:/g, '-').split('T');
+      const dayDir = path.join(sessionsRoot, ...day.split('-'));
+      const archivedDir = path.join(tempHome, '.codex', 'archived_sessions');
+      fs.mkdirSync(dayDir, { recursive: true });
+      fs.mkdirSync(archivedDir, { recursive: true });
+      const fileName = `rollout-${day}T${time}-moved-rev.jsonl`;
+      // Codex compressed the rollout in place after its path was saved.
+      const compressedPath = path.join(dayDir, `${fileName}.zst`);
+      fs.writeFileSync(compressedPath, zstdCompressSync(line('Compressed')));
+      const conversation = {
+        sessionId: 'moved-rev', messages: [],
+        providerState: { threadId: 'moved-rev', sessionFilePath: path.join(dayDir, fileName), transcriptRootPath: sessionsRoot },
+      };
+      const service = new CodexConversationHistoryService();
+      const revisionOf = async (file: string) => { const { size, mtimeMs } = await fsPromises.stat(file); return `${size}:${mtimeMs}`; };
+      const directoryReads = vi.spyOn(fsPromises, 'readdir');
+      try {
+        await expect(service.readNativeHistoryRevision(conversation, null)).resolves.toBe(await revisionOf(compressedPath));
+        expect(directoryReads).toHaveBeenCalled();
+        directoryReads.mockClear();
+        await expect(service.readNativeHistoryRevision(conversation, null)).resolves.toBe(await revisionOf(compressedPath));
+        expect(directoryReads).not.toHaveBeenCalled();
+
+        // Codex then archives it outside Claudian.
+        const archivedPath = path.join(archivedDir, `${fileName}.zst`);
+        fs.renameSync(compressedPath, archivedPath);
+        await expect(service.readNativeHistoryRevision(conversation, null)).resolves.toBe(await revisionOf(archivedPath));
+      } finally {
+        directoryReads.mockRestore();
+      }
     });
 
     it('tracks the fork child rollout of an established fork', async () => {

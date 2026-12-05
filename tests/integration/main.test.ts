@@ -583,7 +583,7 @@ describe('ClaudianPlugin', () => {
       const completedBeforeHistoryScan = await completesWhilePending(onloadPromise);
       finishHistoryScan({ records: [], complete: true, invalidMetadataCount: 0 });
       await onloadPromise;
-      const cachedConversation = chatHostOf(plugin).getCachedConversation(restoredMetadata.id);
+      const cachedConversation = chatHostOf(plugin).getConversationMetadata(restoredMetadata.id);
       const didLoadRestoredMetadata = loadSourceSpy.mock.calls.some(
         ([id]) => id === restoredMetadata.id,
       );
@@ -606,11 +606,11 @@ describe('ClaudianPlugin', () => {
       const loadSourceSpy = mockMetadataSources(restoredMetadata);
 
       await plugin.onload();
-      expect(chatHostOf(plugin).getCachedConversation(restoredMetadata.id)).toBeNull();
+      expect(chatHostOf(plugin).getConversationMetadata(restoredMetadata.id)).toBeNull();
 
       await chatHostOf(plugin).ensureConversationMetadataLoaded([restoredMetadata.id]);
 
-      expect(chatHostOf(plugin).getCachedConversation(restoredMetadata.id)?.title)
+      expect(chatHostOf(plugin).getConversationMetadata(restoredMetadata.id)?.title)
         .toBe(restoredMetadata.title);
       expect(loadSourceSpy).toHaveBeenCalledWith(restoredMetadata.id);
       loadSourceSpy.mockRestore();
@@ -637,13 +637,13 @@ describe('ClaudianPlugin', () => {
       const loadSourceSpy = mockMetadataSources(backgroundMetadata);
 
       await plugin.onload();
-      const beforeLayoutReady = chatHostOf(plugin).getCachedConversation(backgroundMetadata.id);
+      const beforeLayoutReady = chatHostOf(plugin).getConversationMetadata(backgroundMetadata.id);
       for (const ready of layoutCallbacks) ready();
       for (let attempt = 0; attempt < 10; attempt += 1) {
-        if (chatHostOf(plugin).getCachedConversation(backgroundMetadata.id)) break;
+        if (chatHostOf(plugin).getConversationMetadata(backgroundMetadata.id)) break;
         await new Promise(resolve => setTimeout(resolve, 1));
       }
-      const afterBackgroundLoad = chatHostOf(plugin).getCachedConversation(backgroundMetadata.id);
+      const afterBackgroundLoad = chatHostOf(plugin).getConversationMetadata(backgroundMetadata.id);
       const listCallCount = listSpy.mock.calls.length;
       listSpy.mockRestore();
       loadSourceSpy.mockRestore();
@@ -697,7 +697,7 @@ describe('ClaudianPlugin', () => {
       })]);
       const saveSpy = vi.spyOn(getConversationPersistence(plugin), 'saveMetadata');
       await plugin['sessionMetadata']['loadRemaining']();
-      expect(chatHostOf(plugin).getCachedConversation(deferredMetadata.id)?.selectedModel).toBe('claude-code/retired-model');
+      expect(chatHostOf(plugin).getConversationMetadata(deferredMetadata.id)?.selectedModel).toBe('claude-code/retired-model');
       expect(saveSpy).not.toHaveBeenCalled();
       expect(notifyConversationListChanged).toHaveBeenCalledTimes(1);
       scanSpy.mockRestore();
@@ -756,7 +756,7 @@ describe('ClaudianPlugin', () => {
       const recoverySources: unknown[] = [];
       const recoverySpy = vi.spyOn(repository, 'recoverMissingSelectedModels')
         .mockImplementation(async () => {
-          recoverySources.push(repository.getSync(metadata.id)?.modelRecoverySource);
+          recoverySources.push(repository.getMetadataSync(metadata.id)?.modelRecoverySource);
           return [];
         });
 
@@ -839,8 +839,8 @@ describe('ClaudianPlugin', () => {
       await plugin.onload();
       await plugin['sessionMetadata']['loadRemaining']();
 
-      const restored = chatHostOf(plugin).getCachedConversation(restoredMetadata.id);
-      const deferred = chatHostOf(plugin).getCachedConversation(deferredMetadata.id);
+      const restored = chatHostOf(plugin).getConversationMetadata(restoredMetadata.id);
+      const deferred = chatHostOf(plugin).getConversationMetadata(deferredMetadata.id);
       loadSpy.mockRestore();
       listSpy.mockRestore();
       loadSourceSpy.mockRestore();
@@ -882,7 +882,7 @@ describe('ClaudianPlugin', () => {
       await plugin['sessionMetadata']['loadRemaining']();
 
       expect(loadSpy).toHaveBeenCalledWith(tombstonedMetadata.id);
-      expect(chatHostOf(plugin).getCachedConversation(tombstonedMetadata.id)).toBeNull();
+      expect(chatHostOf(plugin).getConversationMetadata(tombstonedMetadata.id)).toBeNull();
 
       scanSpy.mockRestore();
       loadSpy.mockRestore();
@@ -916,7 +916,7 @@ describe('ClaudianPlugin', () => {
 
       await plugin['sessionMetadata']['loadRemaining']();
 
-      expect(chatHostOf(plugin).getCachedConversation(tombstonedMetadata.id)).toBeNull();
+      expect(chatHostOf(plugin).getConversationMetadata(tombstonedMetadata.id)).toBeNull();
 
       scanSpy.mockRestore();
       loadSpy.mockRestore();
@@ -951,7 +951,7 @@ describe('ClaudianPlugin', () => {
       return { host, repository, ids, hydrate, messages };
     }
 
-    it.each(['read', 'last reply', 'mention', 'title'])('releases unowned history after %s access', async kind => {
+    it.each(['read', 'last reply', 'mention', 'title'])('keeps no history after %s access', async kind => {
       const { host, repository, ids } = await setupHistoryReads();
       const service = new SessionMessagingService({ getHost: () => host, getActiveConversationId: () => null, refreshModelControls: () => {} });
       await host.mutateSettings(settings => { settings.enableAutoTitleGeneration = true; });
@@ -977,27 +977,27 @@ describe('ClaudianPlugin', () => {
           }
           expect(result).toContain(kind === 'mention' ? id : kind === 'title' ? 'Generated' : 'Finished');
           expect(host.sessionRuntimes.get(id)).toBeNull();
-          expect(repository.getSync(id)?.messages).toEqual([]);
         }
       } finally { await service.dispose(); }
     });
 
-    it('preserves a runtime model history, then releases subsequent reads after the model is evicted', async () => {
-      const { host, repository, ids, messages } = await setupHistoryReads();
+    it('reads an open session from its model and reads storage once it is evicted', async () => {
+      const { host, ids, hydrate, messages } = await setupHistoryReads();
       const runtime = host.sessionRuntimes.ensure({ conversationId: ids[0], providerId: 'codex', draftModel: null });
       const model = await runtime.ensureModel();
       expect(model.state.messages).toEqual(messages);
+      hydrate.mockClear();
       expect((await host.getConversationById(ids[0]))?.messages).toEqual(messages);
-      expect(repository.getSync(ids[0])?.messages).toEqual(messages);
+      expect(hydrate).not.toHaveBeenCalled();
       runtime.notifyChanged();
       await waitForCondition(() => runtime.peekModel === null);
       expect(host.sessionRuntimes.get(ids[0])).toBe(runtime);
       expect((await host.getConversationById(ids[0]))?.messages).toEqual(messages);
-      expect(repository.getSync(ids[0])?.messages).toEqual([]);
+      expect(hydrate).toHaveBeenCalledOnce();
     });
 
     it('reloads a retained session whose native history revision changed before it is shown again', async () => {
-      const { host, repository, ids, hydrate, messages } = await setupHistoryReads();
+      const { host, ids, hydrate, messages } = await setupHistoryReads();
       let revision = 'before';
       const service = ProviderRegistry.getConversationHistoryService('codex');
       vi.spyOn(service, 'readNativeHistoryRevision').mockImplementation(async () => revision);
@@ -1017,7 +1017,6 @@ describe('ClaudianPlugin', () => {
       expect(revalidation).not.toBeNull();
       await revalidation;
       expect(first.runtime.peekModel).toBeNull();
-      expect(repository.getSync(ids[0])?.messages).toEqual([]);
       const second = pool.acquire(identity, { reveal() {} }).attachment;
       expect((await second.runtime.ensureModel()).state.messages.at(-1)).toEqual(external);
       pool.release(second);
@@ -1044,7 +1043,7 @@ describe('ClaudianPlugin', () => {
       return { ...fixture, pool, id, runtime, model, started, finish, released };
     }
 
-    it.each(['reattach', 'work'] as const)('preserves model and cached history when %s interrupts a held release', async action => {
+    it.each(['reattach', 'work'] as const)('preserves the model when %s interrupts a held release', async action => {
       const h = await prepareHeldHistoryRelease();
       const finishWork = deferred<void>();
       let attachment: ReturnType<typeof h.pool.acquire>['attachment'] | undefined;
@@ -1059,13 +1058,12 @@ describe('ClaudianPlugin', () => {
         }
         await new Promise<void>(resolve => setImmediate(resolve));
         expect(h.runtime.peekModel === h.model).toBe(true);
-        expect(h.repository.getSync(h.id)?.messages).toEqual(h.messages);
 
         h.finish.resolve();
         await expect(h.released.promise).resolves.toBe(false);
         await new Promise<void>(resolve => setImmediate(resolve));
         expect(h.runtime.peekModel === h.model).toBe(true);
-        expect(h.repository.getSync(h.id)?.messages).toEqual(h.messages);
+        expect(h.model.state.messages).toEqual(h.messages);
 
         if (attachment) h.pool.release(attachment);
         finishWork.resolve();
@@ -1073,7 +1071,6 @@ describe('ClaudianPlugin', () => {
         await new Promise<void>(resolve => setImmediate(resolve));
         // A viewed session enters the retention budget; a headless settled session can release again.
         expect(h.runtime.peekModel === h.model).toBe(action === 'reattach');
-        expect(h.repository.getSync(h.id)?.messages).toEqual(action === 'reattach' ? h.messages : []);
       } finally {
         h.finish.resolve();
         finishWork.resolve();
@@ -1094,11 +1091,9 @@ describe('ClaudianPlugin', () => {
         await new Promise<void>(resolve => setImmediate(resolve));
         expect(completed).toBe(false);
         expect(h.runtime.peekModel === h.model).toBe(true);
-        expect(h.repository.getSync(h.id)?.messages).toEqual(h.messages);
 
         h.finish.resolve();
         await h.released.promise;
-        expect(h.repository.getSync(h.id)?.messages).toEqual(h.messages);
         await completion;
         expect(completed).toBe(true);
         expect(h.runtime.peekModel).toBeNull();
@@ -1109,8 +1104,8 @@ describe('ClaudianPlugin', () => {
       }
     });
 
-    it('returns both overlapping read snapshots and releases the cached history', async () => {
-      const { host, repository, ids, hydrate, messages } = await setupHistoryReads();
+    it('returns both overlapping read snapshots and keeps no history', async () => {
+      const { host, ids, hydrate, messages } = await setupHistoryReads();
       const started = deferred<void>();
       const finish = deferred<void>();
       hydrate.mockImplementationOnce(async () => { started.resolve(); await finish.promise; return { messages }; });
@@ -1120,11 +1115,10 @@ describe('ClaudianPlugin', () => {
       finish.resolve();
       const snapshots = await Promise.all([first, second]);
       expect(snapshots.map(snapshot => snapshot?.messages)).toEqual([messages, messages]);
-      expect(repository.getSync(ids[0])?.messages).toEqual([]);
     });
 
     it('preserves a runtime that starts hydrating during an unowned history read', async () => {
-      const { host, repository, ids, hydrate, messages } = await setupHistoryReads();
+      const { host, ids, hydrate, messages } = await setupHistoryReads();
       const started = deferred<void>();
       const finish = deferred<void>();
       hydrate.mockImplementationOnce(async () => { started.resolve(); await finish.promise; return { messages }; });
@@ -1136,7 +1130,8 @@ describe('ClaudianPlugin', () => {
       const [snapshot, model] = await Promise.all([reading, loading]);
       expect(snapshot?.messages).toEqual(messages);
       expect(model.state.messages).toEqual(messages);
-      expect(repository.getSync(ids[0])?.messages).toEqual(messages);
+      // The reader and the session each own their copy.
+      expect(snapshot?.messages).not.toBe(model.state.messages);
     });
 
     it('publishes a pooled session attention change to views as status, not as a list change', async () => {
@@ -1147,27 +1142,6 @@ describe('ClaudianPlugin', () => {
       attachment.runtime.attention.setActionRequired(true);
       expect(view.notifySessionStatusChanged).toHaveBeenCalledTimes(1);
       expect(view.notifyConversationListChanged).not.toHaveBeenCalled();
-    });
-
-    it('rechecks model ownership when a release waits behind a metadata save', async () => {
-      const { host, repository, ids, messages } = await setupHistoryReads();
-      await repository.getById(ids[0]);
-      const writing = deferred<void>();
-      const finish = deferred<void>();
-      vi.spyOn(getConversationPersistence(plugin), 'saveMetadata').mockImplementationOnce(async () => { writing.resolve(); await finish.promise; });
-      const saving = host.renameConversation(ids[0], 'Renamed');
-      await writing.promise;
-      const reading = host.getConversationById(ids[0]);
-      await new Promise(resolve => setImmediate(resolve));
-      const { attachment } = host.sessionRuntimes.acquire({ conversationId: ids[0], providerId: 'codex', draftModel: null }, { reveal() {} });
-      const model = attachment.runtime.model;
-      try {
-        expect(await completesWhilePending(host.getConversationById(ids[0]))).toBe(true);
-      } finally { finish.resolve(); await saving; }
-      expect((await reading)?.messages).toEqual(messages);
-      expect(repository.getSync(ids[0])?.messages).toEqual(messages);
-      await model.hydrate();
-      expect(repository.getSync(ids[0])?.messages).toEqual(messages);
     });
 
     it("releases a detached model after another reader's hydration fails without reporting its error again", async () => {
@@ -1195,7 +1169,7 @@ describe('ClaudianPlugin', () => {
         await failWrite.promise;
         throw failure;
       });
-      const reading = repository.getById(ids[0]).then(() => null, (error: unknown) => error);
+      const reading = repository.loadHistory(ids[0]).then(() => null, (error: unknown) => error);
       const releaseStarted = deferred<void>();
       const releaseFinished = deferred<{ released: boolean } | { error: unknown }>();
       const releaseHistory = repository.releaseHistory.bind(repository);
@@ -1219,7 +1193,6 @@ describe('ClaudianPlugin', () => {
         expect(Notice).not.toHaveBeenCalledWith('Session state could not be saved. It remains in memory.');
         expect(outcome).toEqual({ released: true });
         expect(runtime.peekModel).toBeNull();
-        expect(repository.getSync(ids[0])?.messages).toEqual([]);
       } finally {
         failWrite.resolve();
         await reading;
@@ -1227,12 +1200,6 @@ describe('ClaudianPlugin', () => {
       }
     });
 
-    it('returns the successful snapshot even if history cleanup fails', async () => {
-      const { host, repository, ids, messages } = await setupHistoryReads();
-      const release = vi.spyOn(repository, 'releaseHistory').mockRejectedValueOnce(new Error('History projection unavailable'));
-      expect((await host.getConversationById(ids[0]))?.messages).toEqual(messages);
-      expect(release).toHaveBeenCalledOnce();
-    });
   });
 
   describe('onunload', () => {
@@ -2099,7 +2066,7 @@ describe('ClaudianPlugin', () => {
       expect(plugin.executionLifecycleRegistry.getProviderGeneration('grok'))
         .toBe(initialGeneration + 1);
       expect(mockView.getTabManager).not.toHaveBeenCalled();
-      expect(chatHostOf(plugin).getConversationSync(conversation.id)?.sessionId).toBeNull();
+      expect(chatHostOf(plugin).getConversationMetadata(conversation.id)?.sessionId).toBeNull();
     });
   });
 
@@ -2166,7 +2133,7 @@ describe('ClaudianPlugin', () => {
       await restartedPlugin.onload();
       await restartedPlugin['sessionMetadata']['loadRemaining']();
 
-      const restartedConversation = chatHostOf(restartedPlugin).getCachedConversation(deferredMetadata.id);
+      const restartedConversation = chatHostOf(restartedPlugin).getConversationMetadata(deferredMetadata.id);
       const restartedSettings = JSON.parse(files.get(settingsPath) ?? '{}');
       const deferredWrites = saveMetadataSpy.mock.calls.filter(
         ([metadata]) => metadata.id === deferredMetadata.id,
@@ -2203,7 +2170,7 @@ describe('ClaudianPlugin', () => {
 
       const grokSettings = getGrokProviderSettings(plugin.settings);
       expect(grokSettings.environmentHash).toBe(grokEnvironmentHash(plugin.settings));
-      expect(chatHostOf(plugin).getConversationSync(conversation.id)).toEqual(expect.objectContaining({
+      expect(chatHostOf(plugin).getConversationMetadata(conversation.id)).toEqual(expect.objectContaining({
         sessionId: 'grok-session-id',
         providerState: { sessionDirectory: '/tmp/grok/session-id' },
       }));
@@ -2851,7 +2818,8 @@ describe('ClaudianPlugin', () => {
         linkedContentPath: 'Projects/Plan.md',
       });
 
-      expect(chatHostOf(plugin).getConversationSync(conversation.id)).toEqual(conversation);
+      const { messages: _messages, ...metadata } = conversation;
+      expect(chatHostOf(plugin).getConversationMetadata(conversation.id)).toEqual(metadata);
       expect(healthyView.notifyConversationListChanged).toHaveBeenCalledTimes(1);
     });
   });
@@ -2902,7 +2870,7 @@ describe('ClaudianPlugin', () => {
       const archive = chatHostOf(plugin).conversationLifecycle.setArchived(conversation.id, true);
       await waitForCondition(() => setSessionsArchived.mock.calls.length === 1);
       const restore = chatHostOf(plugin).conversationLifecycle.setArchived(conversation.id, false);
-      await waitForCondition(() => chatHostOf(plugin).getConversationSync(conversation.id)?.isArchived === false);
+      await waitForCondition(() => chatHostOf(plugin).getConversationMetadata(conversation.id)?.isArchived === false);
       await new Promise(resolve => setTimeout(resolve, 0));
 
       expect(setSessionsArchived).toHaveBeenCalledTimes(1);
@@ -2940,7 +2908,7 @@ describe('ClaudianPlugin', () => {
 
       await chatHostOf(plugin).conversationLifecycle.setArchived(conversation.id, true);
 
-      expect(chatHostOf(plugin).getConversationSync(conversation.id)?.isArchived).toBe(true);
+      expect(chatHostOf(plugin).getConversationMetadata(conversation.id)?.isArchived).toBe(true);
       expect(Notice).toHaveBeenCalledWith('Codex could not archive or restore its sessions: codex unavailable');
     });
 
@@ -2952,7 +2920,7 @@ describe('ClaudianPlugin', () => {
 
       await chatHostOf(plugin).conversationLifecycle.setArchived(conversation.id, true);
 
-      expect(chatHostOf(plugin).getConversationSync(conversation.id)?.isArchived).toBe(true);
+      expect(chatHostOf(plugin).getConversationMetadata(conversation.id)?.isArchived).toBe(true);
       expect(ensureInitialized).not.toHaveBeenCalled();
     });
   });
@@ -3019,11 +2987,11 @@ describe('ClaudianPlugin', () => {
         'Projects/Old',
       );
 
-      expect(chatHostOf(plugin).getConversationSync(fileConversation.id)).toMatchObject({
+      expect(chatHostOf(plugin).getConversationMetadata(fileConversation.id)).toMatchObject({
         linkedContentPath: 'Notes/New.md',
         lastActivityAt: fileUpdatedAt,
       });
-      expect(chatHostOf(plugin).getConversationSync(folderConversation.id)).toMatchObject({
+      expect(chatHostOf(plugin).getConversationMetadata(folderConversation.id)).toMatchObject({
         linkedContentPath: 'Projects/New/Plan.md',
         lastActivityAt: folderUpdatedAt,
       });
@@ -3067,10 +3035,10 @@ describe('ClaudianPlugin', () => {
       const [, , , later] = await Promise.all([blocking, creating, renaming, laterCreation]);
 
       const createdId = attachment.runtime.conversationId!;
-      expect(host.getConversationSync(createdId)?.linkedContentPath).toBe('Notes/New.md');
+      expect(host.getConversationMetadata(createdId)?.linkedContentPath).toBe('Notes/New.md');
       expect(linked.getSnapshot()).toEqual({ mode: 'locked', path: 'Notes/New.md' });
       expect(token.path).toBe('Notes/Old.md');
-      expect(host.getConversationSync(later.id)?.linkedContentPath).toBe('Notes/Old.md');
+      expect(host.getConversationMetadata(later.id)?.linkedContentPath).toBe('Notes/Old.md');
       expect(saveSpy.mock.calls.filter(([metadata]) => metadata.id === createdId).at(-1)?.[0].linkedContentPath)
         .toBe('Notes/New.md');
       expect(saveSpy.mock.calls.filter(([metadata]) => metadata.id === later.id).at(-1)?.[0].linkedContentPath)
@@ -3133,7 +3101,7 @@ describe('ClaudianPlugin', () => {
         .mockRejectedValueOnce(new Error('settings unavailable'));
       await expect(plugin['vaultContentEvents'].handleRename(Object.assign(new TFile(), { path: 'Notes/New.md' }), 'Notes/Old.md'))
         .rejects.toThrow('settings unavailable');
-      expect(chatHostOf(plugin).getConversationSync(conversation.id)?.linkedContentPath).toBe('Notes/New.md');
+      expect(chatHostOf(plugin).getConversationMetadata(conversation.id)?.linkedContentPath).toBe('Notes/New.md');
       await new Promise(resolve => window.setTimeout(resolve, 75));
       expect(view.notifyConversationListChanged).toHaveBeenCalledTimes(1);
     });
@@ -3203,7 +3171,7 @@ describe('ClaudianPlugin', () => {
       expect(notifyConversationListChanged).toHaveBeenCalledTimes(1);
     });
 
-    it('should preserve image data when updating conversation messages', async () => {
+    it('should preserve image data in retained conversation history', async () => {
       await plugin.onload();
 
       const conv = await chatHostOf(plugin).createConversation();
@@ -3227,7 +3195,8 @@ describe('ClaudianPlugin', () => {
         },
       ];
 
-      await chatHostOf(plugin).updateConversation(conv.id, { messages });
+      // History kept for a conversation no session has loaded, such as a new fork.
+      await chatHostOf(plugin).updateConversation(conv.id, { messages }, { retainHistory: true });
 
       const updated = await chatHostOf(plugin).getConversationById(conv.id);
       expect(updated?.messages).toEqual(messages);
@@ -3255,30 +3224,6 @@ describe('ClaudianPlugin', () => {
 
       const updated = await chatHostOf(plugin).getConversationById(conv.id);
       expect(updated?.lastActivityAt).toBe(originalLastActivityAt);
-    });
-  });
-
-  describe('getConversationList', () => {
-    it('should return preview from first user message', async () => {
-      await plugin.onload();
-
-      const conv = await chatHostOf(plugin).createConversation();
-      const initialList = chatHostOf(plugin).getConversationList();
-      expect(initialList.length).toBeGreaterThan(0);
-      expect(initialList[0]).toHaveProperty('id');
-      expect(initialList[0]).toHaveProperty('title');
-      expect(initialList[0]).toHaveProperty('messageCount');
-      expect(initialList[0]).toHaveProperty('preview');
-      await chatHostOf(plugin).updateConversation(conv.id, {
-        messages: [
-          { id: 'msg-1', role: 'user', content: 'Hello Claude', timestamp: Date.now() },
-        ],
-      });
-
-      const list = chatHostOf(plugin).getConversationList();
-      const meta = list.find(c => c.id === conv.id);
-
-      expect(meta?.preview).toContain('Hello Claude');
     });
   });
 
@@ -3433,9 +3378,6 @@ describe('ClaudianPlugin', () => {
 
       const conv = await chatHostOf(plugin).createConversation();
       await chatHostOf(plugin).updateConversation(conv.id, {
-        providerState: {
-          providerSessionId: 'session-with-image',
-        },
         messages: [
           {
             id: 'user-with-image',
@@ -3452,6 +3394,11 @@ describe('ClaudianPlugin', () => {
             }],
           },
         ],
+      }, { retainHistory: true });
+      await chatHostOf(plugin).updateConversation(conv.id, {
+        providerState: {
+          providerSessionId: 'session-with-image',
+        },
       });
 
       const loadSpy = vi.spyOn(sdkSession, 'loadSDKSessionMessages').mockResolvedValue({
@@ -3576,6 +3523,27 @@ describe('ClaudianPlugin', () => {
 
       const conv = await chatHostOf(plugin).createConversation();
       await chatHostOf(plugin).updateConversation(conv.id, {
+        messages: [
+          {
+            id: 'assistant-1',
+            role: 'assistant',
+            content: '',
+            timestamp: 1000,
+            toolCalls: [
+              {
+                id: 'task-1',
+                name: 'Agent',
+                input: { description: 'Do sub task' },
+                status: 'completed',
+                result: 'Task completed',
+              },
+            ],
+            // Simulate partial persisted blocks that lost the task tool block.
+            contentBlocks: [{ type: 'text', content: 'Done' }],
+          },
+        ],
+      }, { retainHistory: true });
+      await chatHostOf(plugin).updateConversation(conv.id, {
         providerState: {
           providerSessionId: 'session-subagent-recovery',
           subagentData: {
@@ -3597,25 +3565,6 @@ describe('ClaudianPlugin', () => {
             },
           },
         },
-        messages: [
-          {
-            id: 'assistant-1',
-            role: 'assistant',
-            content: '',
-            timestamp: 1000,
-            toolCalls: [
-              {
-                id: 'task-1',
-                name: 'Agent',
-                input: { description: 'Do sub task' },
-                status: 'completed',
-                result: 'Task completed',
-              },
-            ],
-            // Simulate partial persisted blocks that lost the task tool block.
-            contentBlocks: [{ type: 'text', content: 'Done' }],
-          },
-        ],
       });
 
       const loadSpy = vi.spyOn(sdkSession, 'loadSDKSessionMessages').mockResolvedValue({
@@ -3655,21 +3604,6 @@ describe('ClaudianPlugin', () => {
 
       const conv = await chatHostOf(plugin).createConversation();
       await chatHostOf(plugin).updateConversation(conv.id, {
-        providerState: {
-          providerSessionId: 'session-subagent-merge',
-          subagentData: {
-            'task-merge-1': {
-              id: 'task-merge-1',
-              description: 'Recovered subagent',
-              mode: 'async',
-              asyncStatus: 'completed',
-              status: 'completed',
-              result: 'Short stale result',
-              toolCalls: [],
-              isExpanded: false,
-            },
-          },
-        },
         messages: [
           {
             id: 'assistant-merge',
@@ -3688,6 +3622,23 @@ describe('ClaudianPlugin', () => {
             contentBlocks: [{ type: 'subagent', subagentId: 'task-merge-1', mode: 'async' }],
           },
         ],
+      }, { retainHistory: true });
+      await chatHostOf(plugin).updateConversation(conv.id, {
+        providerState: {
+          providerSessionId: 'session-subagent-merge',
+          subagentData: {
+            'task-merge-1': {
+              id: 'task-merge-1',
+              description: 'Recovered subagent',
+              mode: 'async',
+              asyncStatus: 'completed',
+              status: 'completed',
+              result: 'Short stale result',
+              toolCalls: [],
+              isExpanded: false,
+            },
+          },
+        },
       });
 
       const loadSpy = vi.spyOn(sdkSession, 'loadSDKSessionMessages').mockResolvedValue({
@@ -3717,6 +3668,9 @@ describe('ClaudianPlugin', () => {
 
       const conv = await chatHostOf(plugin).createConversation();
       await chatHostOf(plugin).updateConversation(conv.id, {
+        messages: [],
+      }, { retainHistory: true });
+      await chatHostOf(plugin).updateConversation(conv.id, {
         providerState: {
           providerSessionId: 'session-subagent-cache-richer',
           subagentData: {
@@ -3733,7 +3687,6 @@ describe('ClaudianPlugin', () => {
             },
           },
         },
-        messages: [],
       });
 
       const loadSpy = vi.spyOn(sdkSession, 'loadSDKSessionMessages').mockResolvedValue({
@@ -3784,21 +3737,6 @@ describe('ClaudianPlugin', () => {
 
       const conv = await chatHostOf(plugin).createConversation();
       await chatHostOf(plugin).updateConversation(conv.id, {
-        providerState: {
-          providerSessionId: 'session-sync-subagent-cleanup',
-          subagentData: {
-            'task-sync-1': {
-              id: 'task-sync-1',
-              description: 'Recovered sync subagent',
-              mode: 'sync',
-              asyncStatus: 'completed',
-              status: 'completed',
-              result: 'Recovered sync result',
-              toolCalls: [],
-              isExpanded: false,
-            },
-          },
-        },
         messages: [
           {
             id: 'assistant-sync',
@@ -3817,6 +3755,23 @@ describe('ClaudianPlugin', () => {
             contentBlocks: [{ type: 'subagent', subagentId: 'task-sync-1', mode: 'sync' }],
           },
         ],
+      }, { retainHistory: true });
+      await chatHostOf(plugin).updateConversation(conv.id, {
+        providerState: {
+          providerSessionId: 'session-sync-subagent-cleanup',
+          subagentData: {
+            'task-sync-1': {
+              id: 'task-sync-1',
+              description: 'Recovered sync subagent',
+              mode: 'sync',
+              asyncStatus: 'completed',
+              status: 'completed',
+              result: 'Recovered sync result',
+              toolCalls: [],
+              isExpanded: false,
+            },
+          },
+        },
       });
 
       const loadSpy = vi.spyOn(sdkSession, 'loadSDKSessionMessages').mockResolvedValue({
@@ -3838,6 +3793,9 @@ describe('ClaudianPlugin', () => {
 
       const conv = await chatHostOf(plugin).createConversation();
       await chatHostOf(plugin).updateConversation(conv.id, {
+        messages: [],
+      }, { retainHistory: true });
+      await chatHostOf(plugin).updateConversation(conv.id, {
         providerState: {
           providerSessionId: 'session-async-sdk-terminal',
           subagentData: {
@@ -3853,7 +3811,6 @@ describe('ClaudianPlugin', () => {
             },
           },
         },
-        messages: [],
       });
 
       const loadSpy = vi.spyOn(sdkSession, 'loadSDKSessionMessages').mockResolvedValue({
@@ -3906,6 +3863,9 @@ describe('ClaudianPlugin', () => {
 
       const conv = await chatHostOf(plugin).createConversation();
       await chatHostOf(plugin).updateConversation(conv.id, {
+        messages: [],
+      }, { retainHistory: true });
+      await chatHostOf(plugin).updateConversation(conv.id, {
         providerState: {
           providerSessionId: 'session-async-cache-terminal',
           subagentData: {
@@ -3922,7 +3882,6 @@ describe('ClaudianPlugin', () => {
             },
           },
         },
-        messages: [],
       });
 
       const loadSpy = vi.spyOn(sdkSession, 'loadSDKSessionMessages').mockResolvedValue({
@@ -3975,21 +3934,6 @@ describe('ClaudianPlugin', () => {
 
       const conv = await chatHostOf(plugin).createConversation();
       await chatHostOf(plugin).updateConversation(conv.id, {
-        providerState: {
-          providerSessionId: 'session-async-subagent-recovery',
-          subagentData: {
-            'task-async-1': {
-              id: 'task-async-1',
-              description: 'Recovered async subagent',
-              mode: 'async',
-              asyncStatus: 'completed',
-              status: 'completed',
-              result: 'Recovered async result',
-              toolCalls: [],
-              isExpanded: false,
-            },
-          },
-        },
         messages: [
           {
             id: 'assistant-1',
@@ -4008,6 +3952,23 @@ describe('ClaudianPlugin', () => {
             contentBlocks: [{ type: 'text', content: 'Started' }],
           },
         ],
+      }, { retainHistory: true });
+      await chatHostOf(plugin).updateConversation(conv.id, {
+        providerState: {
+          providerSessionId: 'session-async-subagent-recovery',
+          subagentData: {
+            'task-async-1': {
+              id: 'task-async-1',
+              description: 'Recovered async subagent',
+              mode: 'async',
+              asyncStatus: 'completed',
+              status: 'completed',
+              result: 'Recovered async result',
+              toolCalls: [],
+              isExpanded: false,
+            },
+          },
+        },
       });
 
       const loadSpy = vi.spyOn(sdkSession, 'loadSDKSessionMessages').mockResolvedValue({
@@ -4042,22 +4003,6 @@ describe('ClaudianPlugin', () => {
 
       const conv = await chatHostOf(plugin).createConversation();
       await chatHostOf(plugin).updateConversation(conv.id, {
-        providerState: {
-          providerSessionId: 'session-async-subagent-tools',
-          subagentData: {
-            'task-async-tools': {
-              id: 'task-async-tools',
-              description: 'Recovered async subagent',
-              mode: 'async',
-              asyncStatus: 'completed',
-              status: 'completed',
-              result: 'Recovered async result',
-              agentId: 'agent-a123',
-              toolCalls: [],
-              isExpanded: false,
-            },
-          },
-        },
         messages: [
           {
             id: 'assistant-1',
@@ -4076,22 +4021,41 @@ describe('ClaudianPlugin', () => {
             contentBlocks: [{ type: 'subagent', subagentId: 'task-async-tools', mode: 'async' }],
           },
         ],
+      }, { retainHistory: true });
+      await chatHostOf(plugin).updateConversation(conv.id, {
+        providerState: {
+          providerSessionId: 'session-async-subagent-tools',
+          subagentData: {
+            'task-async-tools': {
+              id: 'task-async-tools',
+              description: 'Recovered async subagent',
+              mode: 'async',
+              asyncStatus: 'completed',
+              status: 'completed',
+              result: 'Recovered async result',
+              agentId: 'agent-a123',
+              toolCalls: [],
+              isExpanded: false,
+            },
+          },
+        },
       });
 
       const loadSpy = vi.spyOn(sdkSession, 'loadSDKSessionMessages').mockResolvedValue({
         messages: [],
         skippedLines: 0,
       });
-      const loadSubagentToolsSpy = vi.spyOn(sdkSession, 'loadSubagentToolCalls').mockResolvedValue([
-        {
+      const loadSubagentToolsSpy = vi.spyOn(sdkSession, 'loadSubagentSidecar').mockResolvedValue({
+        toolCalls: [{
           id: 'sub-tool-1',
           name: 'Bash',
           input: { command: 'ls' },
           status: 'completed',
           result: 'ok',
           isExpanded: false,
-        },
-      ]);
+        }],
+        finalResult: null,
+      });
 
       const loaded = await chatHostOf(plugin).getConversationById(conv.id);
       const taskTool = loaded?.messages[0].toolCalls?.find(tc => tc.id === 'task-async-tools');
@@ -4102,6 +4066,7 @@ describe('ClaudianPlugin', () => {
         'agent-a123',
         undefined,
         expect.any(Object),
+        { toolCalls: true, finalResult: false },
       );
       expect(taskTool?.subagent?.toolCalls).toEqual(
         expect.arrayContaining([
@@ -4122,6 +4087,17 @@ describe('ClaudianPlugin', () => {
 
       const conv = await chatHostOf(plugin).createConversation();
       await chatHostOf(plugin).updateConversation(conv.id, {
+        messages: [
+          {
+            id: 'assistant-1',
+            role: 'assistant',
+            content: 'Background work started',
+            timestamp: 1000,
+            contentBlocks: [{ type: 'text', content: 'Background work started' }],
+          },
+        ],
+      }, { retainHistory: true });
+      await chatHostOf(plugin).updateConversation(conv.id, {
         providerState: {
           providerSessionId: 'session-async-subagent-fallback',
           subagentData: {
@@ -4137,15 +4113,6 @@ describe('ClaudianPlugin', () => {
             },
           },
         },
-        messages: [
-          {
-            id: 'assistant-1',
-            role: 'assistant',
-            content: 'Background work started',
-            timestamp: 1000,
-            contentBlocks: [{ type: 'text', content: 'Background work started' }],
-          },
-        ],
       });
 
       const loadSpy = vi.spyOn(sdkSession, 'loadSDKSessionMessages').mockResolvedValue({

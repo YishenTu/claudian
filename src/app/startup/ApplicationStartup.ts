@@ -129,7 +129,7 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
     onAllMetadataLoaded: () => options.onAllMetadataLoaded(),
   });
   const nativeSessionArchives = new NativeSessionArchiveSync({
-    getConversation: id => conversationRepository.getSync(id),
+    getConversation: id => conversationRepository.getMetadataSync(id),
     getSessionArchive: providerId => options.getSessionArchive(providerId),
     onFailure: (providerId, error) => {
       const reason = error instanceof Error ? error.message : String(error);

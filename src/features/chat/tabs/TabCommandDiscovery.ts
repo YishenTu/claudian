@@ -12,7 +12,7 @@ import type { ProviderCommandEntry } from '@/core/providers/commands/ProviderCom
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { ProviderId } from '@/core/providers/types';
-import type { Conversation, SlashCommand } from '@/core/types';
+import type { ConversationMetadataSnapshot, SlashCommand } from '@/core/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';
@@ -34,7 +34,7 @@ interface TabDiscoveryRecord {
 
 type ProviderCommandLookup = {
   commandContextRevision: number;
-  conversation: Conversation | null;
+  conversation: ConversationMetadataSnapshot | null;
   tab: {
     conversationId: string | null;
     providerId: ProviderId;
@@ -266,7 +266,7 @@ export class TabCommandDiscovery {
     const commandContextRevision = this.tabs.get(tab.id)?.commandContextRevision ?? 0;
     const conversationId = tab.conversationId;
     const conversation = conversationId
-      ? await this.plugin.getConversationById(conversationId)
+      ? await this.plugin.getReconciledConversation(conversationId)
       : null;
     return {
       commandContextRevision,

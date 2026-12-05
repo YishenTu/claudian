@@ -50,8 +50,7 @@ async function createView(options: {
     chatModelSelection: new ChatModelSelectionCoordinator(fixture.coordinator),
     executionPersistence: createExecutionHarness().repository,
     getConversationById: async id => records.find(record => record.id === id) ?? null,
-    getConversationSync: id => records.find(record => record.id === id) ?? null,
-    getCachedConversation: id => records.find(record => record.id === id) ?? null,
+    getConversationMetadata: id => records.find(record => record.id === id) ?? null,
     getConversationSummary: id => records.find(record => record.id === id) ?? null,
     ensureConversationMetadataLoaded: async () => undefined,
     updateConversation: async (id, updates) => { Object.assign(records.find(record => record.id === id)!, updates); },
@@ -888,13 +887,13 @@ describe('ClaudianView tab controls and layout', () => {
     expect(switchFailed).not.toBe(englishSwitchFailed);
     const record = conversationRecord('one');
     let lookupFailed = false;
-    const getCachedConversation = vi.fn((id: string) => {
+    const getConversationMetadata = vi.fn((id: string) => {
       if (lookupFailed && id === 'one') throw new Error('Conversation cache unavailable');
       return id === 'one' ? record : null;
     });
     const { tabWorkspace } = workspaceState();
     const { view, manager, contentEl } = await openView({ host: {
-      settings: { locale: 'zh-CN' }, getCachedConversation,
+      settings: { locale: 'zh-CN' }, getConversationMetadata,
     } }, { tabWorkspace: { ...tabWorkspace, openTabs: [
       { tabId: 'restored-1', conversationId: 'one' },
       { tabId: 'restored-2', conversationId: null },
@@ -904,12 +903,12 @@ describe('ClaudianView tab controls and layout', () => {
     expect(previous.id).toBe('restored-2');
     expect(manager.getTab('restored-1')).toBeNull();
     const target = await within(contentEl).findByRole('button', { name: /^one[,，]/ });
-    getCachedConversation.mockClear();
+    getConversationMetadata.mockClear();
     vi.mocked(Notice).mockClear();
     lookupFailed = true;
     fireEvent.click(target);
     await waitFor(() => expect(Notice).toHaveBeenCalledExactlyOnceWith(switchFailed));
-    expect(getCachedConversation).toHaveBeenCalledWith('one');
+    expect(getConversationMetadata).toHaveBeenCalledWith('one');
     expect(manager.getActiveTab()).toBe(previous);
     expect(view.getState()).toEqual(before);
     lookupFailed = false;

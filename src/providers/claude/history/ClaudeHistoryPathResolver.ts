@@ -1,4 +1,4 @@
-import { existsSync } from 'fs';
+import type { Dirent } from 'fs';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 
@@ -68,6 +68,11 @@ export function getSDKSessionPath(
   return getClaudeHostPathModule(pathContext).join(projectsPath, encodedVault, `${sessionId}.jsonl`);
 }
 
+/** Directories listed at once while searching the projects tree for moved transcripts. */
+const DIRECTORY_SCAN_CONCURRENCY = 8;
+
+type DirectoryListing = { entries: Dirent[] } | { error: unknown };
+
 function hasFileSystemErrorCode(error: unknown, code: string): boolean {
   return !!error
     && typeof error === 'object'
@@ -75,10 +80,15 @@ function hasFileSystemErrorCode(error: unknown, code: string): boolean {
     && error.code === code;
 }
 
+/**
+ * `knownRelocatedPaths` holds earlier lookups' results: a session absent from its current path that is still
+ * at its known relocated path resolves there without searching the projects tree.
+ */
 export async function locateSDKSessions(
   vaultPath: string,
   sessionIds: string[],
   context?: ClaudeConfigDirContext,
+  knownRelocatedPaths?: ReadonlyMap<string, string>,
 ): Promise<Map<string, SDKSessionLocation>> {
   const locations = new Map<string, SDKSessionLocation>();
   const currentPaths = new Map<string, string>();
@@ -99,7 +109,12 @@ export async function locateSDKSessions(
       locations.set(sessionId, { availability: 'available', sessionPath });
     } catch (error) {
       if (hasFileSystemErrorCode(error, 'ENOENT')) {
-        unresolvedIds.add(sessionId);
+        const knownPath = knownRelocatedPaths?.get(sessionId);
+        if (knownPath && await fs.access(knownPath).then(() => true, () => false)) {
+          locations.set(sessionId, { availability: 'relocated', sessionPath: knownPath });
+        } else {
+          unresolvedIds.add(sessionId);
+        }
       } else {
         locations.set(sessionId, { availability: 'unknown' });
       }
@@ -114,25 +129,20 @@ export async function locateSDKSessions(
     [...unresolvedIds].map(sessionId => [`${sessionId}.jsonl`, sessionId]),
   );
   const projectsPath = getSDKProjectsPath(context);
-  const pendingDirectories = [projectsPath];
   let rootExists = true;
   let scanComplete = true;
 
-  while (pendingDirectories.length > 0 && unresolvedIds.size > 0) {
-    const directory = pendingDirectories.shift()!;
-    let entries;
-    try {
-      entries = await fs.readdir(directory, { withFileTypes: true });
-    } catch (error) {
-      if (directory === projectsPath && hasFileSystemErrorCode(error, 'ENOENT')) {
+  const applyListing = (directory: string, listing: DirectoryListing, nextLevel: string[]): void => {
+    if ('error' in listing) {
+      if (directory === projectsPath && hasFileSystemErrorCode(listing.error, 'ENOENT')) {
         rootExists = false;
-      } else if (!hasFileSystemErrorCode(error, 'ENOENT')) {
+      } else if (!hasFileSystemErrorCode(listing.error, 'ENOENT')) {
         scanComplete = false;
       }
-      continue;
+      return;
     }
 
-    for (const entry of entries) {
+    for (const entry of listing.entries) {
       const entryPath = getClaudeHostPathModule(context).join(directory, entry.name);
       if (entry.isFile()) {
         const sessionId = targetIdsByFileName.get(entry.name);
@@ -144,13 +154,52 @@ export async function locateSDKSessions(
           unresolvedIds.delete(sessionId);
         }
       } else if (entry.isDirectory() && entry.name !== 'subagents') {
-        pendingDirectories.push(entryPath);
+        nextLevel.push(entryPath);
       } else if (!entry.isDirectory()) {
         // Do not follow symlinks or special files during a global history scan.
         // Their contents remain unverified, so absence cannot be definitive.
         scanComplete = false;
       }
     }
+  };
+
+  // Breadth-first, one level at a time. Directories of a level are listed concurrently but applied in
+  // order, so a session filed under several projects resolves to the same copy as a serial walk. A level
+  // settles once every session is found, without waiting on listings it no longer needs.
+  const listLevel = (directories: readonly string[]): Promise<string[]> => new Promise((resolve) => {
+    const listings = new Array<DirectoryListing | undefined>(directories.length);
+    const nextLevel: string[] = [];
+    let applied = 0;
+    let started = 0;
+    let running = 0;
+    let settled = false;
+    const advance = (): void => {
+      if (settled) return;
+      for (let listing = listings[applied]; listing && unresolvedIds.size > 0; listing = listings[applied]) {
+        applyListing(directories[applied], listing, nextLevel);
+        applied++;
+      }
+      if (unresolvedIds.size === 0 || applied === directories.length) {
+        settled = true;
+        resolve(nextLevel);
+        return;
+      }
+      while (running < DIRECTORY_SCAN_CONCURRENCY && started < directories.length) {
+        const index = started++;
+        running++;
+        void fs.readdir(directories[index], { withFileTypes: true })
+          .then((entries): DirectoryListing => ({ entries }), (error: unknown): DirectoryListing => ({ error }))
+          .then((listing) => {
+            running--;
+            listings[index] = listing;
+            advance();
+          });
+      }
+    };
+    advance();
+  });
+  for (let level = [projectsPath]; level.length > 0 && unresolvedIds.size > 0;) {
+    level = await listLevel(level);
   }
 
   for (const sessionId of unresolvedIds) {
@@ -178,7 +227,7 @@ export async function readSDKSession(
 ): Promise<SDKSessionReadResult> {
   try {
     const sessionPath = getSDKSessionPath(vaultPath, sessionId, context);
-    if (!existsSync(sessionPath)) {
+    if (!await fs.access(sessionPath).then(() => true, () => false)) {
       return { messages: [], skippedLines: 0 };
     }
     return readSDKSessionFile(sessionPath);

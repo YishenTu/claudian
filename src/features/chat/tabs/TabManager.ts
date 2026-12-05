@@ -295,7 +295,7 @@ export class TabManager implements TabManagerInterface {
     } = options;
 
     const conversation = conversationId
-      ? this.plugin.getCachedConversation(conversationId)
+      ? this.plugin.getConversationMetadata(conversationId)
       : undefined;
 
     let tab: AssembledTabRuntime | null = null;
@@ -477,7 +477,7 @@ export class TabManager implements TabManagerInterface {
   ): Promise<AssembledTabRuntime | null> {
     if (!isCurrent() || !this.membership.isTabStateMutable(source)) return null;
     if (conversationId && source.conversationId === conversationId) return source;
-    const conversation = conversationId ? this.plugin.getCachedConversation(conversationId) : null;
+    const conversation = conversationId ? this.plugin.getConversationMetadata(conversationId) : null;
     if (conversationId && !conversation) return null;
     const identity = createTabIdentity(this.plugin.settings, conversation, {
       tabId: source.id, lifecycleState: source.lifecycleState === 'provisional' ? 'provisional' : 'open',

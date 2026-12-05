@@ -29,7 +29,7 @@ const item = (menu: MockMenu, title: string): MockMenuItem => menu.items.find(en
 
 function session(id: string, extra: Partial<ConversationMeta> = {}): ConversationMeta {
   return {
-    id, providerId: 'claude', title: `${id} session`, messageCount: 1, preview: '',
+    id, providerId: 'claude', title: `${id} session`,
     createdAt: testDate({ days: -5 }).getTime(), lastActivityAt: testDate({ days: -1 }).getTime(), ...extra,
   };
 }

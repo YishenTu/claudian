@@ -66,13 +66,17 @@ async function resolveForkSource(
   assistantCheckpointId: string,
 ): Promise<ForkSource | null> {
   const conversation = tab.conversationId
-    ? plugin.getConversationSync(tab.conversationId)
+    ? plugin.getConversationMetadata(tab.conversationId)
     : null;
 
   if (!tab.providerId && !conversation?.providerId) return null;
   const fallback = async (): Promise<string | null> => ProviderRegistry
     .getConversationHistoryService(conversation?.providerId ?? tab.providerId!)
-    .resolveSessionIdForConversation(conversation);
+    .resolveSessionIdForConversation(conversation && {
+      sessionId: conversation.sessionId,
+      providerState: conversation.providerState,
+      resumeAtMessageId: conversation.resumeAtMessageId,
+    });
   const coordinatedSource = await tab.executionCoordinator.resolveForkSource(
     assistantCheckpointId,
     fallback,

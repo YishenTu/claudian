@@ -14,7 +14,7 @@ import { ConversationPersistenceStore } from '@/app/storage/ConversationPersiste
 import { getDeviceSessionsPath, SESSIONS_PATH } from '@/core/bootstrap/storagePaths';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
-import type { SessionMetadata } from '@/core/types';
+import type { ChatMessage, SessionMetadata } from '@/core/types';
 import { encodeVaultPathForSDK, getSDKProjectsPath } from '@/providers/claude/history/ClaudeHistoryStore';
 
 vi.mock('node:fs/promises', async () => {
@@ -74,7 +74,7 @@ test('creates normalized Linked content that survives storage and repository rel
   expect(await readMetadata(conversation.id)).not.toHaveProperty('currentNote');
   const reloaded = createRepository();
   await adoptStored(reloaded);
-  expect(reloaded.getSync(conversation.id)!.linkedContentPath).toBe('Projects/Research/Plan.md');
+  expect(reloaded.getMetadataSync(conversation.id)!.linkedContentPath).toBe('Projects/Research/Plan.md');
   expect(reloaded.list()[0]).toMatchObject({ linkedContentPath: 'Projects/Research/Plan.md', selectedModel: 'sonnet' });
 });
 
@@ -109,17 +109,17 @@ test('persists pin and archive changes without treating metadata or snapshots as
     providerId: 'claude', revision: 1, providerSessionId: 'native-session', status: 'idle',
   });
   expect(await readMetadata(id)).toMatchObject({ title: 'Renamed', lastActivityAt });
-  expect(repository.getSync(id)!.lastActivityAt).toBe(lastActivityAt);
+  expect(repository.getMetadataSync(id)!.lastActivityAt).toBe(lastActivityAt);
   await repository.setArchived(id, true);
   expect(repository.list()[0]).toMatchObject({ isArchived: true, isPinned: false, lastActivityAt });
   expect(await readMetadata(id)).toMatchObject({ isArchived: true, isPinned: false, lastActivityAt });
   await repository.setPlacement(id, { isPinned: true });
-  expect(repository.getSync(id)!.isPinned).toBe(false);
+  expect(repository.getMetadataSync(id)!.isPinned).toBe(false);
   expect((await readMetadata(id)).isPinned).toBe(false);
   await repository.setArchived(id, false);
   const reloaded = createRepository();
   await adoptStored(reloaded);
-  expect(reloaded.getSync(id)).toMatchObject({ isArchived: false, isPinned: false, lastActivityAt });
+  expect(reloaded.getMetadataSync(id)).toMatchObject({ isArchived: false, isPinned: false, lastActivityAt });
 });
 
 test('keeps Linked content immutable through patches and detached snapshots', async () => {
@@ -133,14 +133,14 @@ test('keeps Linked content immutable through patches and detached snapshots', as
     await expect(update(id, patch)).rejects.toThrow('immutable');
   }
   expect(write).not.toHaveBeenCalled();
-  expect(repository.getSync(id)).toMatchObject({ linkedContentPath: 'Projects/Authoritative', lastActivityAt });
-  const snapshot = repository.getSync(id)! as { linkedContentPath?: string };
+  expect(repository.getMetadataSync(id)).toMatchObject({ linkedContentPath: 'Projects/Authoritative', lastActivityAt });
+  const snapshot = repository.getMetadataSync(id)! as { linkedContentPath?: string };
   snapshot.linkedContentPath = 'Projects/Leaked';
   await repository.persistConversations(repository.getAll());
   expect(await readMetadata(id)).toMatchObject({ linkedContentPath: 'Projects/Authoritative', lastActivityAt });
   snapshot.linkedContentPath = undefined;
   expect(repository.list()[0].linkedContentPath).toBe('Projects/Authoritative');
-  expect(repository.getSync(id)!.linkedContentPath).toBe('Projects/Authoritative');
+  expect(repository.getMetadataSync(id)!.linkedContentPath).toBe('Projects/Authoritative');
 });
 
 test('persists exact and descendant renames, including late metadata, without renaming a new reuse', async () => {
@@ -162,12 +162,12 @@ test('persists exact and descendant renames, including late metadata, without re
   repository.mergeMetadataConversations([{
     ...published.metadata, providerId: 'claude', sessionId: null, messages: [],
   }]);
-  expect(repository.getSync('late')!.linkedContentPath).toBe('Notes/New.md');
+  expect(repository.getMetadataSync('late')!.linkedContentPath).toBe('Notes/New.md');
   expect((await readMetadata('late')).linkedContentPath).toBe('Notes/Old.md');
   await adoptStored();
-  expect(repository.getSync('late-direct')!.linkedContentPath).toBe('Notes/New.md');
+  expect(repository.getMetadataSync('late-direct')!.linkedContentPath).toBe('Notes/New.md');
   expect((await readMetadata('late-direct')).linkedContentPath).toBe('Notes/New.md');
-  expect(repository.getSync('late')!.linkedContentPath).toBe('Notes/New.md');
+  expect(repository.getMetadataSync('late')!.linkedContentPath).toBe('Notes/New.md');
   expect((await readMetadata('late')).linkedContentPath).toBe('Notes/New.md');
   const reused = await repository.create({ linkedContentPath: 'Notes/Old.md' });
   await repository.rewriteLinkedContentPaths('Notes/New.md', 'Notes/Final.md');
@@ -175,7 +175,7 @@ test('persists exact and descendant renames, including late metadata, without re
     [file, 'Notes/Final.md'], [folder, 'Projects/New/Plan.md'],
     [unrelated, 'Notes/Other.md'], [reused, 'Notes/Old.md'],
   ] as const) {
-    expect(repository.getSync(conversation.id)).toMatchObject({ linkedContentPath, lastActivityAt: conversation.lastActivityAt });
+    expect(repository.getMetadataSync(conversation.id)).toMatchObject({ linkedContentPath, lastActivityAt: conversation.lastActivityAt });
     expect(await readMetadata(conversation.id)).toMatchObject({ linkedContentPath, lastActivityAt: conversation.lastActivityAt });
   }
 });
@@ -246,15 +246,15 @@ test('persists live project membership across create, join, move and leave', asy
   const second = await projects.create({ name: 'Second', instructions: '', memoryPath: 'Second.md' });
   const member = await repository.create({ projectId: first.id });
   const stray = await repository.create({ projectId: 'project-deleted' });
-  expect(repository.getSync(member.id)!.projectId).toBe(first.id);
+  expect(repository.getMetadataSync(member.id)!.projectId).toBe(first.id);
   expect((await readMetadata(member.id)).projectId).toBe(first.id);
-  expect(repository.getSync(stray.id)).not.toHaveProperty('projectId');
+  expect(repository.getMetadataSync(stray.id)).not.toHaveProperty('projectId');
   expect((await readMetadata(stray.id)).projectId).toBeUndefined();
   for (const projectId of [first.id, second.id, null]) {
     await repository.setPlacement(stray.id, { projectId });
     expect((await readMetadata(stray.id)).projectId).toBe(projectId ?? undefined);
     expect(repository.list().find(({ id }) => id === stray.id)!.projectId).toBe(projectId ?? undefined);
-    expect(repository.getSync(stray.id)!.projectId).toBe(projectId ?? undefined);
+    expect(repository.getMetadataSync(stray.id)!.projectId).toBe(projectId ?? undefined);
   }
 });
 
@@ -265,13 +265,13 @@ test('commits placement atomically, preserves omitted fields and rejects invalid
   await repository.setPlacement(id, { isPinned: true });
   const write = vi.spyOn(vault.files, 'write');
   await expect(repository.setPlacement(id, { projectId: 'project-deleted', isPinned: false })).rejects.toThrow('Unknown project: project-deleted');
-  expect(repository.getSync(id)).toMatchObject({ projectId: first.id, isPinned: true });
+  expect(repository.getMetadataSync(id)).toMatchObject({ projectId: first.id, isPinned: true });
   expect(await readMetadata(id)).toMatchObject({ projectId: first.id, isPinned: true });
   expect(write).not.toHaveBeenCalled();
   await repository.setPlacement(id, { projectId: second.id });
-  expect(repository.getSync(id)).toMatchObject({ projectId: second.id, isPinned: true });
+  expect(repository.getMetadataSync(id)).toMatchObject({ projectId: second.id, isPinned: true });
   await repository.setPlacement(id, { isPinned: false });
-  expect(repository.getSync(id)).toMatchObject({ projectId: second.id, isPinned: false });
+  expect(repository.getMetadataSync(id)).toMatchObject({ projectId: second.id, isPinned: false });
   await repository.setPlacement(id, { isPinned: true });
   write.mockClear();
   await repository.setPlacement(id, { projectId: first.id, isPinned: false });
@@ -282,6 +282,48 @@ test('commits placement atomically, preserves omitted fields and rejects invalid
   await repository.setPlacement(id, { projectId: first.id, isPinned: false });
   await repository.setPlacement(id, {});
   expect(write).not.toHaveBeenCalled();
+});
+
+test('a session save keeps neither a copy nor a reference of its transcript', async () => {
+  const { id } = await repository.create({ sessionId: 'open-session', selectedModel: 'sonnet' });
+  // The session owns its messages; a deep copy of this transcript would throw.
+  const messages = [{
+    id: 'live-assistant', role: 'assistant', content: 'Live answer', timestamp: testDate().getTime(),
+    toolCalls: [{
+      id: 'task-1', name: 'Agent', input: { description: 'Helper' }, status: 'completed',
+      subagent: { id: 'task-1', description: 'Helper', status: 'completed', result: 'Helper finished', isExpanded: false, toolCalls: [] },
+    }],
+    sessionOnly: () => undefined,
+  }] as unknown as ChatMessage[];
+
+  await repository.update(id, { messages });
+
+  // No native history exists, so any history served would be one the repository kept.
+  await expect(repository.loadHistory(id)).resolves.toMatchObject({ messages: [] });
+  expect(await readMetadata(id)).toMatchObject({
+    providerState: { subagentData: { 'task-1': { id: 'task-1', status: 'completed', result: 'Helper finished' } } },
+  });
+});
+
+test('a complete history read keeps stored subagent results the replayed branch does not show', async () => {
+  const configDir = vault.resolve('claude-home');
+  const sessionDir = path.join(getSDKProjectsPath({ environment: { CLAUDE_CONFIG_DIR: configDir } }), encodeVaultPathForSDK(vault.root));
+  await fs.mkdir(sessionDir, { recursive: true });
+  await fs.writeFile(path.join(sessionDir, 'branch-session.jsonl'), [
+    { type: 'user', uuid: 'native-user', timestamp: testTime(), message: { content: 'Continue on this branch' } },
+    { type: 'assistant', uuid: 'native-assistant', parentUuid: 'native-user', timestamp: testTime({ seconds: 1 }),
+      message: { model: 'claude-sonnet-4-6', content: [{ type: 'text', text: 'Branch answer' }] } },
+  ].map(entry => JSON.stringify(entry)).join('\n'));
+  repository = createRepository({ providerConfigs: { claude: { environmentVariables: `CLAUDE_CONFIG_DIR=${configDir}` } } });
+  const { id } = await repository.create({ sessionId: 'branch-session', selectedModel: 'sonnet' });
+  // A failed background task recorded on another branch: only stored state remembers its outcome.
+  const failed = { id: 'task-other-branch', mode: 'async', agentId: 'agent-other', status: 'error', asyncStatus: 'error', result: 'Agent failed: quota' };
+  await repository.update(id, { providerState: { subagentData: { [failed.id]: failed } } });
+
+  await expect(repository.loadHistory(id)).resolves.toMatchObject({ messages: expect.arrayContaining([expect.objectContaining({ content: 'Branch answer' })]) });
+  await repository.rename(id, 'Renamed');
+
+  expect(await readMetadata(id)).toMatchObject({ providerState: { subagentData: { [failed.id]: failed } } });
 });
 
 test('preserves subagent history through pending-write release veto, eviction, rename and native replay', async () => {
@@ -308,6 +350,16 @@ test('preserves subagent history through pending-write release veto, eviction, r
       },
     }],
   }] });
+  const persistedSubagent = { 'task-1': { id: 'task-1', status: 'completed', result: 'Helper finished' } };
+  expect(await readMetadata(id)).toMatchObject({ providerState: { subagentData: persistedSubagent } });
+  // Execution snapshots merge their own keys into provider state without dropping transcript-derived state.
+  repository.registerExecutionBinding(id, 'binding-1', 1);
+  await expect(repository.persistExecutionSnapshot(id, 'binding-1', 1, {
+    providerId: 'claude', revision: 1, status: 'idle', providerState: { snapshotMarker: 'kept' },
+  })).resolves.toBe(true);
+  expect(await readMetadata(id)).toMatchObject({
+    sessionId: 'eviction-session', providerState: { snapshotMarker: 'kept', subagentData: persistedSubagent },
+  });
 
   let entered!: () => void;
   const writeEntered = new Promise<void>(resolve => { entered = resolve; });
@@ -344,18 +396,18 @@ test('preserves subagent history through pending-write release veto, eviction, r
     await saving;
     await expect(evicting).resolves.toBe(false);
     expect(completionAtRelease).toEqual([true]);
-    expect(repository.getCachedConversation(id)?.messages[0].toolCalls?.[0].subagent)
-      .toMatchObject({ id: 'task-1', status: 'completed', result: 'Helper finished' });
+    expect(await readMetadata(id)).toMatchObject({
+      title: 'Saved title', providerState: { subagentData: persistedSubagent },
+    });
 
     mayRelease = true;
     await expect(repository.releaseHistory(id, () => mayRelease)).resolves.toBe(true);
-    expect(repository.getCachedConversation(id)?.messages).toEqual([]);
     await repository.rename(id, 'After eviction');
     expect(await readMetadata(id)).toMatchObject({
       id, sessionId: 'eviction-session', title: 'After eviction',
       providerState: { subagentData: { 'task-1': { id: 'task-1', status: 'completed', result: 'Helper finished' } } },
     });
-    const replayed = await repository.getById(id);
+    const replayed = await repository.loadHistory(id);
     expect(replayed).toMatchObject({ sessionId: 'eviction-session', title: 'After eviction' });
     const assistant = replayed?.messages.find(message => message.role === 'assistant');
     expect(assistant?.content).toBe('Native parent answer');

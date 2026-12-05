@@ -50,7 +50,8 @@ it('preserves linked content, source project, messages, and provider state in a 
     linkedContentPath: 'Projects', providerId: 'claude', projectId: 'project-1',
     origin: { kind: 'fork', conversationId: source.conversationId },
   }));
-  expect(plugin.updateConversation).toHaveBeenCalledWith('forked', expect.objectContaining({ messages, providerState: { fork: true } }));
+  // No session holds the fork yet, so its history is retained until the child's first save.
+  expect(plugin.updateConversation).toHaveBeenCalledWith('forked', expect.objectContaining({ messages, providerState: { fork: true } }), { retainHistory: true });
   expect(manager.getActiveTab()?.conversationId).toBe('forked');
   expect(manager.getTabCount()).toBe(2);
 });

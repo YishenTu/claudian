@@ -105,8 +105,8 @@ async function createChatHarness(settings: ClaudianSettings, id: ProviderId, sel
       recordConversationActivity: async () => undefined,
     },
     getActiveEnvironmentVariables: () => '',
-    getConversationSummary(id: string) { return this.getConversationSync!(id); },
-    getConversationSync: (conversationId: string) => conversations.find(entry => entry.id === conversationId),
+    getConversationSummary(id: string) { return this.getConversationMetadata!(id); },
+    getConversationMetadata: (conversationId: string) => conversations.find(entry => entry.id === conversationId),
     getConversationById: async (conversationId: string) => conversations.find(entry => entry.id === conversationId),
     getConversationList: () => conversations,
     updateConversation: async (conversationId: string, patch: Partial<Conversation>) =>

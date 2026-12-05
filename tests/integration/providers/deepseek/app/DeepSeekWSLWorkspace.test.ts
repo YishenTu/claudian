@@ -60,7 +60,7 @@ async function createWSLWorkspace(vaultPath: string, linuxEnvironment: Record<st
   const host: ChatFeatureHost = await createChatFeatureHost({
     fixture, sessionRuntimes: createSessionRuntimePool(() => host),
     ensureConversationMetadataLoaded: async () => undefined,
-    getConversationById: id => repository.getById(id),
+    getConversationById: id => repository.loadHistory(id),
   });
   const service = new SessionMessagingService({ getHost: () => host, getActiveConversationId: () => null, refreshModelControls: () => undefined });
   onTestFinished(() => service.dispose());
@@ -103,7 +103,7 @@ it.each([
     providerState: state(home), createdAt: time, lastActivityAt: time,
   }]);
   expect(await api.read('conversation')).toBe('Reply from Linux');
-  const tools = repository.getSync('conversation')?.messages.flatMap(message => message.toolCalls ?? []);
+  const tools = (await repository.loadHistory('conversation'))?.messages.flatMap(message => message.toolCalls ?? []);
   expect(tools).toContainEqual(expect.objectContaining({ name: 'Edit', input: { file_path: `${vaultPath}\\note.md` }, diffData: expect.objectContaining({ filePath: `${vaultPath}\\note.md` }) }));
   expect(tools).toContainEqual(expect.objectContaining({ id: 'pre-turn-read', input: { file_path: `${vaultPath}\\orphan.md` } }));
   // Hydrated subagent transcripts map their Linux tool paths too.
@@ -147,7 +147,7 @@ it('treats a drive-mounted Linux store case-sensitively for history, the skill c
   repository.replaceAll([{ id: 'variant', providerId: 'deepseek', ...variant, title: 'Variant', createdAt: time, lastActivityAt: time }]);
   await expect(api.read('variant')).rejects.toThrow(/different native store/);
   // A blank-tab catalog comes from a chat in this vault's Linux cwd, never from the other store's session id.
-  const commands = await workspace.commandLoader!.loadCommands({ allowIsolatedMetadataCreation: true, conversation: repository.getSync('variant')!, plugin: fixture.providerHost });
+  const commands = await workspace.commandLoader!.loadCommands({ allowIsolatedMetadataCreation: true, conversation: repository.getMetadataSync('variant')!, plugin: fixture.providerHost });
   expect(commands).toMatchObject({ status: 'ready' });
   expect(peer.calls.filter(call => call.method === 'skills/list').map(call => nativeRequest(call.args).sessionId)).toEqual(['linux-cwd']);
   await workspace.sessionArchive!.setSessionsArchived([{ conversation: variant, isArchived: true }, { conversation: same, isArchived: true }]);

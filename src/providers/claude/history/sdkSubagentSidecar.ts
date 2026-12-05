@@ -268,42 +268,51 @@ export interface SubagentRunWindow {
   endedAt: number;
 }
 
-export async function loadSubagentToolCalls(
+/** What one pass over a sidecar collects; both may come from the same read. */
+export interface SubagentSidecarRead {
+  /** Replays tool calls, optionally only those of one run. */
+  toolCalls?: boolean | { runWindow: SubagentRunWindow };
+  finalResult?: boolean;
+}
+
+export interface SubagentSidecarContent {
+  toolCalls: ToolCallInfo[];
+  finalResult: string | null;
+}
+
+/** A missing or unreadable sidecar has no tool calls and no final result. */
+export async function loadSubagentSidecar(
   vaultPath: string,
   sessionId: string,
   agentId: string,
-  sessionPath?: string,
-  pathContext?: ClaudeConfigDirContext,
-  runWindow?: SubagentRunWindow,
-): Promise<ToolCallInfo[]> {
-  const subagentFilePath = getSubagentSidecarPath(
-    vaultPath,
-    sessionId,
-    agentId,
-    sessionPath,
-    pathContext,
-  );
-  if (!subagentFilePath) {
-    return [];
-  }
+  sessionPath: string | undefined,
+  pathContext: ClaudeConfigDirContext | undefined,
+  read: SubagentSidecarRead,
+): Promise<SubagentSidecarContent> {
+  const empty: SubagentSidecarContent = { toolCalls: [], finalResult: null };
+  const subagentFilePath = getSubagentSidecarPath(vaultPath, sessionId, agentId, sessionPath, pathContext);
+  if (!subagentFilePath || (!read.toolCalls && !read.finalResult)) return empty;
+  const runWindow = typeof read.toolCalls === 'object' ? read.toolCalls.runWindow : undefined;
 
   try {
-    if (!existsSync(subagentFilePath)) {
-      return [];
-    }
-
     const events: SubagentToolEvent[] = [];
     const seen = new Set<string>();
+    const collector = read.finalResult ? createSubagentFinalResultCollector() : null;
 
+    // A missing sidecar rejects on open.
     await forEachJSONLLine(subagentFilePath, line => {
-      if (!line.trim()) return;
+      // Trimming also drops a byte-order mark, which JSON.parse rejects.
+      const record = line.trim();
+      if (!record) return;
       let raw: unknown;
       try {
-        raw = JSON.parse(line);
+        raw = JSON.parse(record);
       } catch {
         return;
       }
 
+      collector?.addRecord(raw);
+      if (!read.toolCalls) return;
       // Untimed rows cannot be placed in a run, so a bounded replay omits them.
       if (runWindow && !isWithinRun(raw, runWindow)) return;
       for (const event of parseSubagentEvents(raw)) {
@@ -316,16 +325,25 @@ export async function loadSubagentToolCalls(
       }
     });
 
-    if (events.length === 0) {
-      return [];
-    }
-
-    const tools = buildToolCallsFromSubagentEvents(events);
-    for (const tool of tools) mapClaudeHistoryToolPaths(tool, getClaudeExecutionTarget(pathContext));
-    return tools;
+    const toolCalls = events.length === 0 ? [] : buildToolCallsFromSubagentEvents(events);
+    for (const tool of toolCalls) mapClaudeHistoryToolPaths(tool, getClaudeExecutionTarget(pathContext));
+    return { toolCalls, finalResult: collector?.result() ?? null };
   } catch {
-    return [];
+    return empty;
   }
+}
+
+export async function loadSubagentToolCalls(
+  vaultPath: string,
+  sessionId: string,
+  agentId: string,
+  sessionPath?: string,
+  pathContext?: ClaudeConfigDirContext,
+  runWindow?: SubagentRunWindow,
+): Promise<ToolCallInfo[]> {
+  return (await loadSubagentSidecar(vaultPath, sessionId, agentId, sessionPath, pathContext, {
+    toolCalls: runWindow ? { runWindow } : true,
+  })).toolCalls;
 }
 
 export async function loadSubagentFinalResult(
@@ -335,26 +353,7 @@ export async function loadSubagentFinalResult(
   sessionPath?: string,
   pathContext?: ClaudeConfigDirContext,
 ): Promise<string | null> {
-  const subagentFilePath = getSubagentSidecarPath(
-    vaultPath,
-    sessionId,
-    agentId,
-    sessionPath,
-    pathContext,
-  );
-  if (!subagentFilePath) {
-    return null;
-  }
-
-  try {
-    if (!existsSync(subagentFilePath)) {
-      return null;
-    }
-
-    const collector = createSubagentFinalResultCollector();
-    await forEachJSONLLine(subagentFilePath, collector.addLine);
-    return collector.result();
-  } catch {
-    return null;
-  }
+  return (await loadSubagentSidecar(vaultPath, sessionId, agentId, sessionPath, pathContext, {
+    finalResult: true,
+  })).finalResult;
 }

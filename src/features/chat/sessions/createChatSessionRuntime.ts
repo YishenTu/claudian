@@ -19,7 +19,7 @@ export function createChatSessionRuntime(plugin: ChatFeatureHost, identity: Sess
     persistence: plugin.executionPersistence,
     bindSessionTools: id => plugin.bindSessionTools?.(id),
     loadConversationBinding: async id => {
-      const conversation = await plugin.getConversationById(id);
+      const conversation = await plugin.getReconciledConversation(id);
       return conversation && createConversationExecutionBinding(conversation);
     },
     interactionPort: createInteractionPromptPort(() => runtime.model.inlinePrompts),

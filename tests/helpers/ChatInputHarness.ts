@@ -126,8 +126,8 @@ export async function createFixture(overrides: ChatInputFixtureOptions = {}) {
     createConversation: vi.fn(),
     getConversationById: vi.fn().mockResolvedValue(null),
     getConversationList: vi.fn().mockReturnValue([]),
-    getConversationSummary(id: string) { return this.getConversationSync!(id); },
-    getConversationSync: vi.fn().mockReturnValue(conversationRecord('conversation-1', { title: 'Conversation' })),
+    getConversationSummary(id: string) { return this.getConversationMetadata!(id); },
+    getConversationMetadata: vi.fn().mockReturnValue(conversationRecord('conversation-1', { title: 'Conversation' })),
     projects: createProjectsFake([]),
     renameConversation: vi.fn().mockResolvedValue(undefined),
     settings: {

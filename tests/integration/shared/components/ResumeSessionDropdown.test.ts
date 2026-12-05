@@ -40,8 +40,6 @@ function createConversation(
     title,
     createdAt: Date.now() - 10000,
     lastActivityAt: Date.now() - 5000,
-    messageCount: 3,
-    preview: 'Test preview',
     ...opts,
   };
 }

@@ -3,10 +3,10 @@ import type {
   ProviderSessionArchive,
   ProviderSessionArchiveChange,
 } from '../../core/providers/types';
-import type { Conversation } from '../../core/types';
+import type { ConversationMetadataSnapshot } from '../../core/types';
 
 export interface NativeSessionArchiveSyncDeps {
-  getConversation(id: string): Conversation | null;
+  getConversation(id: string): ConversationMetadataSnapshot | null;
   /** Null when the provider has no native archive; may initialize provider services. */
   getSessionArchive(providerId: ProviderId): Promise<ProviderSessionArchive | null>;
   onFailure(providerId: ProviderId, error: unknown): void;
@@ -48,7 +48,14 @@ export class NativeSessionArchiveSync {
           const conversation = this.deps.getConversation(id);
           if (!conversation) continue;
           const changes = changesByProvider.get(conversation.providerId) ?? [];
-          changes.push({ conversation, isArchived: conversation.isArchived === true });
+          changes.push({
+            conversation: {
+              sessionId: conversation.sessionId,
+              providerState: conversation.providerState,
+              resumeAtMessageId: conversation.resumeAtMessageId,
+            },
+            isArchived: conversation.isArchived === true,
+          });
           changesByProvider.set(conversation.providerId, changes);
         }
         await Promise.all([...changesByProvider].map(

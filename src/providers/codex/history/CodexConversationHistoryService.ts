@@ -7,6 +7,7 @@ import type {
   ProviderHistoryPathContext,
   ProviderHistoryState,
   ProviderHistoryUpdate,
+  ProviderSessionBinding,
 } from '../../../core/providers/types';
 import type { ChatMessage } from '../../../core/types';
 import { decodeCodexConfig } from '../config';
@@ -26,6 +27,7 @@ import {
   findCodexSessionFileAsync,
   parseCodexSessionFileAsync,
   parseCodexSessionTurns,
+  parseCodexSessionTurnsThrough,
   readCodexSessionModel,
   readCodexSessionRecords,
 } from './CodexHistoryStore';
@@ -394,11 +396,12 @@ export class CodexConversationHistoryService implements ProviderConversationHist
     transcriptRootPath: string | null,
     pathContext: CodexHistoryPathContext | undefined,
   ): Promise<ChatMessage[] | null> {
-    const sourceRecords = await readCodexSessionRecords(sourceSessionFile) ?? [];
-    const sourceTurns = parseCodexSessionTurns(sourceRecords);
-
     const resumeAt = state.forkSource!.resumeAt;
-    const sourcePrefix = this.#truncateTurnsAtCheckpoint(parseCodexSessionTurns(sourceRecords, resumeAt), resumeAt);
+    const { turns: sourceTurns, throughTurns } = parseCodexSessionTurnsThrough(
+      await readCodexSessionRecords(sourceSessionFile) ?? [],
+      resumeAt,
+    );
+    const sourcePrefix = this.#truncateTurnsAtCheckpoint(throughTurns, resumeAt);
     if (!sourcePrefix) {
       return null;
     }
@@ -460,7 +463,7 @@ export class CodexConversationHistoryService implements ProviderConversationHist
     ], Date.now() + CODEX_HISTORY_LOOKUP_TIMEOUT_MS);
   }
 
-  resolveSessionIdForConversation(conversation: ProviderHistoryInput | null): string | null {
+  resolveSessionIdForConversation(conversation: ProviderSessionBinding | null): string | null {
     if (!conversation) return null;
     const state = getCodexState(conversation.providerState);
     return state.threadId ?? conversation.sessionId ?? state.forkSource?.sessionId ?? null;

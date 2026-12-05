@@ -627,6 +627,54 @@ describe('PiHistoryStore', () => {
     }]);
   });
 
+  // Some providers number tool calls per response, so an ID recurs in later turns.
+  it.each([
+    {
+      name: 'a later turn reuses a call ID',
+      records: [
+        { id: 'u1', type: 'message', message: { role: 'user', content: 'First' } },
+        { id: 'a1', parentId: 'u1', type: 'message', message: { role: 'assistant', stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'call_0', name: 'read', arguments: { path: 'one.md' } }] } },
+        { id: 'r1', parentId: 'a1', type: 'message', message: { role: 'toolResult', toolCallId: 'call_0', toolName: 'read', content: [{ type: 'text', text: 'one' }] } },
+        { id: 'f1', parentId: 'r1', type: 'message', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Read one.' }] } },
+        { id: 'u2', parentId: 'f1', type: 'message', message: { role: 'user', content: 'Second' } },
+        { id: 'a2', parentId: 'u2', type: 'message', message: { role: 'assistant', stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'call_0', name: 'read', arguments: { path: 'two.md' } }] } },
+        { id: 'r2', parentId: 'a2', type: 'message', message: { role: 'toolResult', toolCallId: 'call_0', toolName: 'read', content: [{ type: 'text', text: 'two' }] } },
+      ],
+      expected: [[{ path: 'one.md', result: 'one' }], [{ path: 'two.md', result: 'two' }]],
+    },
+    {
+      name: 'one reply repeats a call ID',
+      records: [
+        { id: 'u1', type: 'message', message: { role: 'user', content: 'First' } },
+        { id: 'a1', parentId: 'u1', type: 'message', message: { role: 'assistant', stopReason: 'toolUse', content: [
+          { type: 'toolCall', id: 'call_0', name: 'read', arguments: { path: 'one.md' } },
+          { type: 'toolCall', id: 'call_0', name: 'read', arguments: { path: 'two.md' } },
+        ] } },
+        { id: 'r1', parentId: 'a1', type: 'message', message: { role: 'toolResult', toolCallId: 'call_0', toolName: 'read', content: [{ type: 'text', text: 'one' }] } },
+      ],
+      expected: [[{ path: 'one.md', result: 'one' }, { path: 'two.md', result: undefined }]],
+    },
+    {
+      // The merged response keeps one card per ID, which the later result settles.
+      name: 'a continuation of the reply reuses a call ID',
+      records: [
+        { id: 'u1', type: 'message', message: { role: 'user', content: 'First' } },
+        { id: 'a1', parentId: 'u1', type: 'message', message: { role: 'assistant', stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'call_0', name: 'read', arguments: { path: 'one.md' } }] } },
+        { id: 'r1', parentId: 'a1', type: 'message', message: { role: 'toolResult', toolCallId: 'call_0', toolName: 'read', content: [{ type: 'text', text: 'one' }] } },
+        { id: 'a2', parentId: 'r1', type: 'message', message: { role: 'assistant', stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'call_0', name: 'read', arguments: { path: 'two.md' } }] } },
+        { id: 'r2', parentId: 'a2', type: 'message', message: { role: 'toolResult', toolCallId: 'call_0', toolName: 'read', content: [{ type: 'text', text: 'two' }] } },
+      ],
+      expected: [[{ path: 'one.md', result: 'two' }]],
+    },
+  ])('settles the latest reply call with a result ID, the first within that reply, when $name', ({ records, expected }) => {
+    const messages = parsePiSessionContent(records.map(record => JSON.stringify(record)).join('\n'));
+
+    expect(messages.filter(message => message.toolCalls).map(message => message.toolCalls!.map(call => ({
+      path: call.input.path,
+      result: call.result,
+    })))).toEqual(expected);
+  });
+
   it('attaches real Pi message-role tool results to shared renderer tool calls', () => {
     const content = [
       JSON.stringify({

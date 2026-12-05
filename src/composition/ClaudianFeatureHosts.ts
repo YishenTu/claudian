@@ -14,6 +14,7 @@ import type {
   ClaudianSettings,
   Conversation,
   ConversationMeta,
+  ConversationMetadataSnapshot,
   ConversationMutablePatch,
   ConversationOrigin,
   ConversationSummary,
@@ -170,30 +171,35 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     return this.domains.views.getWorkspaceConversationIds();
   }
 
-  updateConversation(id: string, updates: ConversationMutablePatch): Promise<void> {
-    return this.domains.conversations.updateConversation(id, updates);
+  updateConversation(id: string, updates: ConversationMutablePatch, options?: { retainHistory?: boolean }): Promise<void> {
+    return this.domains.conversations.updateConversation(id, updates, options);
   }
 
   async getConversationById(id: string): Promise<Conversation | null> {
-    const conversation = await this.domains.conversations.getConversationById(id);
-    if (conversation) {
-      // The detached snapshot remains readable after releasing the repository's history.
-      // Cleanup failure must not turn a successful read into an unavailable conversation.
-      await this.domains.sessionRuntimes.releaseUnownedHistory(id).catch(() => undefined);
+    // An open session owns its transcript; the repository holds no copy of it.
+    const runtime = this.domains.sessionRuntimes.get(id);
+    const model = runtime?.conversationId === id ? runtime.peekModel : null;
+    if (model?.hydrationState === 'ready') {
+      const metadata = this.domains.conversations.getConversationMetadata(id);
+      return metadata && { ...metadata, messages: [...model.state.messages] };
     }
-    return conversation;
+    return this.domains.conversations.getConversationById(id);
   }
 
-  getCachedConversation(id: string): Conversation | null {
-    return this.domains.conversations.getCachedConversation(id);
+  loadConversationForSession(id: string): Promise<Conversation | null> {
+    return this.domains.conversations.loadConversationForSession(id);
+  }
+
+  getReconciledConversation(id: string): Promise<ConversationMetadataSnapshot | null> {
+    return this.domains.conversations.getReconciledConversation(id);
   }
 
   getConversationSummary(id: string): ConversationSummary | null {
     return this.domains.conversations.getConversationSummary(id);
   }
 
-  getConversationSync(id: string): Conversation | null {
-    return this.domains.conversations.getConversationSync(id);
+  getConversationMetadata(id: string): ConversationMetadataSnapshot | null {
+    return this.domains.conversations.getConversationMetadata(id);
   }
 
   getConversationList(): ConversationMeta[] {

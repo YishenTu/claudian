@@ -437,6 +437,27 @@ describe('OpencodeConversationHistoryService', () => {
       expect(conversation.messages.flatMap(message => message.toolCalls ?? []).map(tool => tool.subagent)).toEqual(cards);
     });
 
+    it('settles each child only from its own reports', async () => {
+      const other = <T>(row: T): T => JSON.parse(JSON.stringify(row).replaceAll('ses_child', 'ses_other')) as T;
+      const dbPath = path.join(tmpRoot, 'subagent-history.db');
+      seedFakeOpencodeSession(dbPath, 'ses_parent', { messages: [
+        spawn('first', 0, 'Survey the vault'), other(spawn('second', 1, 'List links')),
+        report('running', 3), other(report('completed', 4, 'Links listed.')),
+      ] });
+      seedFakeOpencodeSession(dbPath, 'ses_child', { messages: child });
+      seedFakeOpencodeSession(dbPath, 'ses_other', { messages: [user('o-1', 2, 'List links'), answer('o-links', 3, 'Links listed.')] });
+      const conversation = createConversation('ses_parent', dbPath);
+
+      Object.assign(conversation, await new OpencodeConversationHistoryService().hydrateConversationHistory(
+        conversation, tmpRoot, context({ HOME: tmpRoot, OPENCODE_DB: dbPath }),
+      ));
+
+      expect(conversation.messages.flatMap(message => message.toolCalls ?? []).map(tool => tool.subagent)).toEqual([
+        card('first', 'running', launch),
+        expect.objectContaining({ id: 'second', mode: 'async', agentId: 'ses_other', status: 'completed', asyncStatus: 'completed', result: 'Links listed.' }),
+      ]);
+    });
+
     it('keeps a failed follow-up launch failed when the child later reports success', async () => {
       const dbPath = path.join(tmpRoot, 'subagent-history.db');
       seedFakeOpencodeSession(dbPath, 'ses_parent', { messages: [

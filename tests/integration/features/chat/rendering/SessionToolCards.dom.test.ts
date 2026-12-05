@@ -35,7 +35,7 @@ function setup(known: readonly string[] = [CALLER, RECIPIENT]) {
   const host = {
     app: {}, settings: { mediaFolder: '' },
     ensureConversationMetadataLoaded: async (ids: readonly string[]) => { loaded.push([...ids]); },
-    getCachedConversation: (id: string) => records.get(id) ?? null,
+    getConversationMetadata: (id: string) => records.get(id) ?? null,
     getConversationSummary: (id: string) => records.get(id) ?? null,
   };
   const renderer = new MessageRenderer(host as never, new Component(), messagesEl,

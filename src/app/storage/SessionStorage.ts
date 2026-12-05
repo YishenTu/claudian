@@ -109,18 +109,16 @@ export class SessionStorage implements SessionMetadataReader {
       if (version) {
         try {
           const id = record.metadata.id;
-          const candidates = [
-            { path: this.getMetadataPath(id), source: 'device' },
-            { path: this.getUnscopedMetadataPath(id), source: 'unscoped' },
-          ];
-          for (const { path, source } of candidates) {
-            if (!await this.adapter.exists(path)) continue;
-            if (source !== record.source) break;
-            const current = await this.adapter.stat(path);
-            if (current && current.mtime === version.mtime && current.size === version.size) {
-              return record;
-            }
-            break;
+          const unchanged = (current: { mtime: number; size: number } | null): boolean => (
+            current !== null && current.mtime === version.mtime && current.size === version.size
+          );
+          // A device record stays authoritative while its file is unchanged. A null stat may also mean
+          // the stat failed, so only an unscoped record goes on to rule out a device file by existence.
+          const device = await this.adapter.stat(this.getMetadataPath(id));
+          if (record.source === 'device') {
+            if (unchanged(device)) return record;
+          } else if (device === null && !await this.adapter.exists(this.getMetadataPath(id))) {
+            if (unchanged(await this.adapter.stat(this.getUnscopedMetadataPath(id)))) return record;
           }
         } catch {
           // Fall back to the normal read/retry path if version checks are unavailable.

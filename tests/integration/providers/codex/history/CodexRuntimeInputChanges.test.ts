@@ -84,7 +84,7 @@ function startLiveSession({ lifecycle, repository }: Fixture, readThreadId: () =
   const live = new SessionSnapshotState({
     providerId: 'codex',
     sessionInstanceId: 'live-session',
-    providerState: repository.getCachedConversation('conv-a')!.providerState,
+    providerState: repository.getMetadataSync('conv-a')!.providerState,
     readProviderSessionId: readThreadId,
   });
   const persistedSnapshots: Array<Promise<boolean>> = [];
@@ -110,7 +110,7 @@ function startLiveSession({ lifecycle, repository }: Fixture, readThreadId: () =
 }
 
 async function visibleHistory(repository: ConversationRepository, id: string): Promise<string[]> {
-  const conversation = await repository.ensureHydrated(id);
+  const conversation = await repository.loadHistory(id);
   return (conversation?.messages ?? []).map(message => message.content);
 }
 
@@ -154,7 +154,7 @@ describe('Codex runtime-input changes', () => {
     expect(await visibleHistory(repository, 'conv-a')).toEqual(historyA(readable));
     expect(await visibleHistory(repository, 'conv-b')).toEqual(readable ? ['Question B', 'Answer B'] : []);
     for (const [id, threadId] of [['conv-a', 'thread-a'], ['conv-b', 'thread-b']]) {
-      expect(repository.getCachedConversation(id)).toMatchObject({
+      expect(repository.getMetadataSync(id)).toMatchObject({
         sessionId: threadId,
         providerState: { threadId, nativeConversationContextEstablished: true },
       });
@@ -178,7 +178,7 @@ describe('Codex runtime-input changes', () => {
 
       await emitSnapshot('idle');
       expect(await visibleHistory(repository, 'conv-a')).toEqual(historyA(readable));
-      expect(repository.getCachedConversation('conv-a')?.sessionId).toBe('thread-a');
+      expect(repository.getMetadataSync('conv-a')?.sessionId).toBe('thread-a');
     } finally {
       await supervisor.release();
       await workspace.dispose();
@@ -189,7 +189,7 @@ describe('Codex runtime-input changes', () => {
   it.each(runningSessionChanges)('binds a first thread adopted during %s', async (_change, change, readable, preserved) => {
     const context = await fixture();
     const { lifecycle, repository, runtimeSettings, host } = context;
-    repository.replaceAll(['conv-a', 'conv-b'].map(id => repository.getCachedConversation(id)!).map(conversation => conversation.id === 'conv-a'
+    repository.replaceAll(['conv-a', 'conv-b'].map(id => ({ ...repository.getMetadataSync(id)!, messages: [] })).map(conversation => conversation.id === 'conv-a'
       ? { ...conversation, sessionId: null, providerState: undefined, messages: [] }
       : conversation));
     let adoptedThreadId: string | null = null;
@@ -214,7 +214,7 @@ describe('Codex runtime-input changes', () => {
 
       await emitSnapshot('idle');
       expect(await visibleHistory(repository, 'conv-a')).toEqual(historyA(readable));
-      expect(repository.getCachedConversation('conv-a')?.sessionId).toBe('thread-a');
+      expect(repository.getMetadataSync('conv-a')?.sessionId).toBe('thread-a');
     } finally {
       await supervisor.release();
       await workspace.dispose();
@@ -225,9 +225,9 @@ describe('Codex runtime-input changes', () => {
   it('binds a fork child adopted during an endpoint change and shows its history once', async () => {
     const context = await fixture();
     const { lifecycle, repository, runtimeSettings, host } = context;
-    const sourcePath = repository.getCachedConversation('conv-a')!.providerState!.sessionFilePath as string;
+    const sourcePath = repository.getMetadataSync('conv-a')!.providerState!.sessionFilePath as string;
     const childPath = sourcePath.replace('thread-a.jsonl', 'thread-child.jsonl');
-    repository.replaceAll(['conv-a', 'conv-b'].map(id => repository.getCachedConversation(id)!).map(conversation => conversation.id === 'conv-a'
+    repository.replaceAll(['conv-a', 'conv-b'].map(id => ({ ...repository.getMetadataSync(id)!, messages: [] })).map(conversation => conversation.id === 'conv-a'
       ? { ...conversation, sessionId: null, providerState: {
           forkSource: { sessionId: 'thread-a', resumeAt: 'thread-a-turn' },
           forkSourceSessionFilePath: sourcePath,
@@ -263,7 +263,7 @@ describe('Codex runtime-input changes', () => {
 
       // The child replays the source prefix; it is shown once, not after a copy of the source.
       await emitSnapshot('idle');
-      expect(repository.getCachedConversation('conv-a')?.sessionId).toBe('thread-child');
+      expect(repository.getMetadataSync('conv-a')?.sessionId).toBe('thread-child');
       expect(await visibleHistory(repository, 'conv-a')).toEqual(['Question A', 'Answer A']);
     } finally {
       await supervisor.release();

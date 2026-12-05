@@ -1048,7 +1048,6 @@ it('leaves Resume picker relationships intact when an inactive completion contro
     resume = new ResumeSessionDropdown(parent, editor.element, [{
       id: 'previous', providerId: 'claude', title: 'Previous conversation',
       createdAt: testDate({ minutes: -2 }).getTime(), lastActivityAt: testDate({ minutes: -1 }).getTime(),
-      messageCount: 1, preview: 'Previous prompt',
     }], null, {
       onSelect: () => undefined, onDismiss: () => resume?.destroy(),
     });

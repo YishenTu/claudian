@@ -52,10 +52,9 @@ export async function createPlugin(overrides: ChatFeatureHostOptions = {}, poolO
     createConversation: vi.fn<ChatFeatureHost['createConversation']>(async () => conversationRecord('forked')),
     deleteConversation: vi.fn<ChatFeatureHost['deleteConversation']>(async () => undefined),
     findConversationAcrossViews: vi.fn<ChatFeatureHost['findConversationAcrossViews']>(() => null),
-    getCachedConversation: vi.fn<ChatFeatureHost['getCachedConversation']>(id => conversationRecord(id)),
+    getConversationMetadata: vi.fn<ChatFeatureHost['getConversationMetadata']>(id => conversationRecord(id)),
     getConversationById: vi.fn<ChatFeatureHost['getConversationById']>(async id => conversationRecord(id)),
     getConversationList: vi.fn<ChatFeatureHost['getConversationList']>(() => []),
-    getConversationSync: vi.fn<ChatFeatureHost['getConversationSync']>(id => conversationRecord(id)),
     updateConversation: vi.fn<ChatFeatureHost['updateConversation']>(async () => undefined),
     executionPersistence: {
       registerExecutionBinding() {}, releaseExecutionBinding() {},
@@ -65,7 +64,7 @@ export async function createPlugin(overrides: ChatFeatureHostOptions = {}, poolO
   } satisfies Partial<ChatFeatureHost>;
   const { fixture: _fixture, settings: _settings, app: _app, ...capabilities } = overrides;
   const plugin: ChatFeatureHost = await createChatFeatureHost({ fixture, ...ports, ...capabilities });
-  if (!capabilities.getConversationSummary) plugin.getConversationSummary = id => plugin.getCachedConversation(id);
+  if (!capabilities.getConversationSummary) plugin.getConversationSummary = id => plugin.getConversationMetadata(id);
   onTestFinished(() => messaging.dispose());
   return Object.assign(plugin, { pool });
 }

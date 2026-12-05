@@ -44,7 +44,7 @@ beforeEach(async () => {
     },
     getActiveEnvironmentVariables: () => '',
     getConversationSummary: () => conversation,
-    getConversationSync: () => conversation,
+    getConversationMetadata: () => conversation,
     getConversationList: () => [{ ...conversation, messageCount: conversation.messages.length, preview: '' }],
     renameConversation: async () => undefined,
     updateConversation: async () => undefined,
@@ -368,7 +368,7 @@ it('dispatches pending mailbox work after the last busy-main reference preparati
   const mailbox = tab.session.runtime.mailbox!;
   let rejectHistory!: (error: Error) => void;
   const history = new Promise<Conversation | null>((_resolve, reject) => { rejectHistory = reject; });
-  const read = vi.fn((id: string) => id === 'conv-1-source' ? history : Promise.resolve(plugin.getConversationSync(id)));
+  const read = vi.fn((id: string) => id === 'conv-1-source' ? history : Promise.resolve(plugin.getConversationMetadata(id)));
   Object.assign(plugin, { getConversationById: read });
   tab.dom.inputEl.value = '@[Source](claudian-session:conv-1-source)';
   const preparing = tab.controllers.inputController.sendMessage();
@@ -396,7 +396,7 @@ it('dispatches pending mailbox work after the last busy-main reference preparati
 it('wakes the mailbox when the user withdraws their queued input', async () => {
   await tab.executionCoordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'claude' });
   await tab.executionCoordinator.prepare();
-  Object.assign(plugin, { getConversationById: async (id: string) => plugin.getConversationSync(id) });
+  Object.assign(plugin, { getConversationById: async (id: string) => plugin.getConversationMetadata(id) });
   tab.dom.inputEl.value = 'User follow-up';
   await tab.controllers.inputController.sendMessage();
   const mailbox = tab.session.runtime.mailbox!;

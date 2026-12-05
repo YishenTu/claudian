@@ -4,6 +4,7 @@ import type {
   ProviderHistoryInput,
   ProviderHistoryPathContext,
   ProviderHistoryUpdate,
+  ProviderSessionBinding,
 } from '@/core/providers/types';
 
 import { encodeDeepSeekModelId } from '../models';
@@ -18,7 +19,7 @@ import { readDeepSeekProjection } from './DeepSeekJournal';
 export class DeepSeekConversationHistoryService implements ProviderConversationHistoryService {
   constructor(private readonly resolveHost: (context?: ProviderHistoryPathContext) => Promise<DeepSeekHost>) {}
 
-  resolveSessionIdForConversation(input: ProviderHistoryInput | null): string | null {
+  resolveSessionIdForConversation(input: ProviderSessionBinding | null): string | null {
     return input?.sessionId ?? decodeDeepSeekState(input?.providerState)?.pendingFork?.sessionId ?? null;
   }
 

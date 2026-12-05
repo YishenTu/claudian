@@ -39,9 +39,16 @@ Promise<ChatFeatureHost & { settings: ClaudianSettings }> {
     getWorkspaceConversationIds: () => new Set(),
     updateConversation: unconfiguredCapability,
     getConversationById: async () => null,
-    getCachedConversation: () => null,
+    // The fake keeps one history source: sessions and binding readers see what `getConversationById` returns.
+    loadConversationForSession(id) { return this.getConversationById(id); },
+    async getReconciledConversation(id) {
+      const conversation = await this.getConversationById(id);
+      if (!conversation) return null;
+      const { messages: _messages, ...metadata } = conversation;
+      return metadata;
+    },
+    getConversationMetadata: () => null,
     getConversationSummary: () => null,
-    getConversationSync: () => null,
     getConversationList: () => [],
     ensureConversationMetadataLoaded: unconfiguredCapability,
     registerZenModeSource: unconfiguredCapability,

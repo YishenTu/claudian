@@ -2,7 +2,8 @@ import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelop
 import { resolveToolDiffData } from '@/core/tools/toolDiff';
 import { isWriteEditTool } from '@/core/tools/toolNames';
 import { applyToolResultPresentation } from '@/core/tools/toolResultDetails';
-import type { ChatMessage, SubagentInfo, ToolCallInfo } from '@/core/types';
+import type { ChatMessage, ImageAttachment, SubagentInfo, ToolCallInfo } from '@/core/types';
+import { mapWithConcurrency } from '@/utils/concurrency';
 
 import { DeepSeekOutput, type DeepSeekOutputEvent, deepseekText } from '../normalization/DeepSeekOutput';
 import { DeepSeekSubagents } from '../normalization/DeepSeekSubagents';
@@ -11,9 +12,83 @@ import { encodeDeepSeekCheckpoint } from '../types';
 import { materializeDeepSeekToolImages, readDeepSeekImages } from './DeepSeekImages';
 import { type DeepSeekRecord, readDeepSeekJournal, readDeepSeekProjection } from './DeepSeekJournal';
 
+/** Native reads a history load keeps in flight at once, on the process every DeepSeek session shares. */
+const HISTORY_READ_CONCURRENCY = 4;
+
+/**
+ * Starts reads a few at a time in item order, for a consumer that awaits them in that order and stops at the
+ * first failure. Once an item's read fails, reads of later items issue no further native requests, so no work
+ * continues past the error the consumer reports; earlier reads still finish, since their errors come first.
+ */
+function readInOrder<T, U>(
+  client: DeepSeekReader,
+  items: readonly T[],
+  read: (client: DeepSeekReader, item: T) => Promise<U>,
+): (index: number) => Promise<U> {
+  const reads: Array<Promise<U>> = [];
+  let failedAt = Infinity;
+  let next = 0;
+  let running = 0;
+  const start = (): void => {
+    while (running < HISTORY_READ_CONCURRENCY && next < items.length && next < failedAt) {
+      const index = next++;
+      running++;
+      const gated: DeepSeekReader = {
+        call: (...args) => (index > failedAt
+          ? Promise.reject(new Error('DeepSeek history read stopped after an earlier failure.'))
+          : client.call(...args)),
+      };
+      const pending = read(gated, items[index]).then((value) => {
+        running--;
+        start();
+        return value;
+      }, (error: unknown) => {
+        running--;
+        failedAt = Math.min(failedAt, index);
+        throw error;
+      });
+      // The consumer observes each read in order; a later failure must not surface as unhandled first.
+      pending.catch(() => undefined);
+      reads[index] = pending;
+    }
+  };
+  start();
+  return index => reads[index] ?? Promise.reject(new Error('DeepSeek history read was not started.'));
+}
+
+/** Fixed-cut pages arrive newest first, each in sequence order. */
+async function readJournalRecords(pages: AsyncIterable<DeepSeekRecord[]>): Promise<DeepSeekRecord[]> {
+  const newestFirst: DeepSeekRecord[][] = [];
+  for await (const page of pages) newestFirst.push(page);
+  return newestFirst.reverse().flat();
+}
+
+/** Replacement copies change model context; the native chat retains append-origin history. Failed attempts are native diagnostics, not committed assistant messages. */
+function isReplayed(record: DeepSeekRecord): boolean {
+  return (record.surfaceOp === undefined || record.surfaceOp === 'append') && record.type !== 'assistant/attempt';
+}
+
+function isUserInput(record: DeepSeekRecord): boolean {
+  return record.type === 'user/message' && isRecord(record.data.source) && record.data.source.kind === 'user';
+}
+
+function isOutputRecord(record: DeepSeekRecord): boolean {
+  return record.type.startsWith('assistant/') || record.type.startsWith('tool/') || record.type === 'compaction/end' || record.type === 'request/context';
+}
+
+/** The native image reads a replayed record needs: its input images, or its output with tool images materialized. */
+type RecordImages = { kind: 'input'; images: ImageAttachment[] } | { kind: 'output'; record: DeepSeekRecord } | null;
+
+async function readRecordImages(client: DeepSeekReader, sessionId: string, record: DeepSeekRecord): Promise<RecordImages> {
+  if (!isReplayed(record)) return null;
+  if (isUserInput(record)) return { kind: 'input', images: await readDeepSeekImages(client, sessionId, record.data.content) };
+  if (isOutputRecord(record)) return { kind: 'output', record: await materializeDeepSeekToolImages(client, sessionId, record) };
+  return null;
+}
+
 export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: string, throughSeq: number, hostPath: (path: string) => string = path => path): Promise<ChatMessage[]> {
-  const records: DeepSeekRecord[] = [];
-  for await (const page of readDeepSeekJournal(client, sessionId, throughSeq)) records.unshift(...page);
+  const records = await readJournalRecords(readDeepSeekJournal(client, sessionId, throughSeq));
+  const recordImages = readInOrder(client, records, (reader, record) => readRecordImages(reader, sessionId, record));
   const messages: ChatMessage[] = [];
   let assistant: ChatMessage | undefined;
   let turnStart = 0;
@@ -35,12 +110,9 @@ export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: str
     }
     return assistant;
   };
-  for (const record of records) {
+  for (const [index, record] of records.entries()) {
     current = record;
-    // Replacement copies change model context; the native chat retains append-origin history.
-    if (record.surfaceOp !== undefined && record.surfaceOp !== 'append') continue;
-    // Failed attempts are native diagnostics, not committed assistant messages.
-    if (record.type === 'assistant/attempt') continue;
+    if (!isReplayed(record)) continue;
     if (record.type === 'turn/start') {
       assistant = undefined; automatic = true; turnStart = record.time; pendingNotices.length = 0;
       turnId = `deepseek:${sessionId}:turn:${typeof record.data.turn === 'number' ? record.data.turn : record.seq}`;
@@ -49,11 +121,12 @@ export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: str
     }
     if (record.type === 'user/message') {
       const source = isRecord(record.data.source) ? record.data.source : {};
-      if (source.kind === 'user') {
+      if (isUserInput(record)) {
         automatic = false;
         // User input claimed mid-turn is a steer: what follows is a new reply, as live steering renders it.
         assistant = undefined;
-        const images = await readDeepSeekImages(client, sessionId, record.data.content);
+        const read = await recordImages(index);
+        const images = read?.kind === 'input' ? read.images : [];
         const sender = decodeSessionMessage(deepseekText(record.data.content));
         messages.push({ id: `deepseek:${sessionId}:user:${record.seq}`, role: 'user', timestamp: record.time,
           content: deepseekText(record.data.content), userMessageId: typeof record.data.id === 'string' ? record.data.id : undefined,
@@ -98,9 +171,10 @@ export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: str
       output = undefined; assistant = undefined;
       continue;
     }
-    if (record.type.startsWith('assistant/') || record.type.startsWith('tool/') || record.type === 'compaction/end' || record.type === 'request/context') {
+    if (isOutputRecord(record)) {
       output ??= new DeepSeekOutput(event => applyOutput(ensureAssistant(current!), tools, event), hostPath);
-      output.record(await materializeDeepSeekToolImages(client, sessionId, record));
+      const read = await recordImages(index);
+      output.record(read?.kind === 'output' ? read.record : record);
     }
   }
   if (pendingNotices.length && records.length) ensureAssistant(records.at(-1)!);
@@ -145,20 +219,33 @@ async function hydrateChildren(client: DeepSeekReader, root: string, records: De
     const parent = queue.shift()!;
     for (const event of parent.records) tracker.parent(event as unknown as Record<string, unknown>);
     if (parent.depth >= 3) continue;
+    const children: Array<{ childId: string; mode: 'continuable' | 'one-shot' }> = [];
     for (const event of parent.records) {
       const { childId, mode } = event.data;
       if (event.type !== 'subagent/catalog' || typeof childId !== 'string' || seen.has(childId) || (mode !== 'continuable' && mode !== 'one-shot')) continue;
       seen.add(childId);
+      children.push({ childId, mode });
+    }
+    // Children are read concurrently, each serially, and adopted in catalog order.
+    const loaded = await mapWithConcurrency(children, async ({ childId, mode }) => {
       try {
         const projection = await readDeepSeekProjection(client, childId);
-        const childRecords: DeepSeekRecord[] = [];
-        for await (const page of readDeepSeekJournal(client, childId, projection.asOfSeq, { kind: 'subagent', childSessionId: childId, parentSessionId: parent.id, mode })) childRecords.unshift(...page);
+        const childRecords = await readJournalRecords(readDeepSeekJournal(client, childId, projection.asOfSeq, { kind: 'subagent', childSessionId: childId, parentSessionId: parent.id, mode }));
         const materialized = [];
         for (const event of childRecords) materialized.push({ event: await materializeDeepSeekToolImages(client, childId, event) });
-        tracker.child(childId, { type: 'snapshot', records: materialized, cursor: projection.asOfSeq });
-        queue.push({ id: childId, records: childRecords, depth: parent.depth + 1 });
+        return { childId, projection, childRecords, materialized };
       } catch {
         // Missing or unreadable child history does not make the parent's transcript unreadable.
+        return null;
+      }
+    }, HISTORY_READ_CONCURRENCY);
+    for (const child of loaded) {
+      if (!child) continue;
+      try {
+        tracker.child(child.childId, { type: 'snapshot', records: child.materialized, cursor: child.projection.asOfSeq });
+        queue.push({ id: child.childId, records: child.childRecords, depth: parent.depth + 1 });
+      } catch {
+        // As above: a child history the tracker rejects keeps the plain card.
       }
     }
   }

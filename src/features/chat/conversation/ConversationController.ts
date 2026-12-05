@@ -150,7 +150,7 @@ export class ConversationController {
     const { plugin, state } = this.deps;
 
     const conversationId = state.currentConversationId;
-    const conversation = conversationId ? await plugin.getConversationById(conversationId) : null;
+    const conversation = conversationId ? await plugin.loadConversationForSession(conversationId) : null;
 
     if (conversationId && !conversation) throw new Error(`Conversation ${conversationId} no longer exists`);
 

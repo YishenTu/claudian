@@ -83,7 +83,7 @@ it('follows the view brand provider after it changes while zen is open', async (
   expect(zenPanel()!.dataset.provider).toBe('claude');
 
   // The tab switches to another provider's model from the zen composer.
-  const conversation = view['plugin'].getConversationSync(tab.conversationId!);
+  const conversation = view['plugin'].getConversationMetadata(tab.conversationId!);
   assert(conversation);
   conversation.providerId = 'codex';
   view['syncProviderBrandColor']();

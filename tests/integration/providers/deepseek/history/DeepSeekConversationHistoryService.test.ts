@@ -58,7 +58,7 @@ it('hydrates fixed-cut native messages, images, tools and exact completed-turn c
   expect(result.messages?.[0]).toMatchObject({ role: 'user', content: 'read image', userMessageId: 'u', images: [{ id: 'image', data: 'aW1hZ2U=', mediaType: 'image/png' }] });
   expect(result.messages?.[1]).toMatchObject({ role: 'assistant', content: 'checkingdone', assistantMessageId: 'deepseek:seq:7', contentBlocks: [{ type: 'thinking', content: 'thinking' }, { type: 'text', content: 'checking' }, { type: 'tool_use', toolId: 'read' }, { type: 'text', content: 'done' }], toolCalls: [{ name: 'Read', input: { file_path: 'note.md' }, result: 'note contents', resultImages: [{ kind: 'data', data: 'aW1hZ2U=', mediaType: 'image/png' }] }], turnStats: { outputTokens: 7 } });
   expect(peer.calls.filter(c => c.method === 'session/page').every(c => nativeRequest(c.args).throughSeq === 8)).toBe(true);
-  expect(peer.calls.find(c => c.method === 'session/attachment')?.args).toEqual({ request: { sessionId: 'root', attachmentId: 'image', attachment: IMAGE_REF } });
+  expect(peer.calls.find(c => c.method === 'session/attachment' && nativeRequest(c.args).attachmentId === 'image')?.args).toEqual({ request: { sessionId: 'root', attachmentId: 'image', attachment: IMAGE_REF } });
   expect(peer.calls.some(c => c.method === 'session/create' || c.method === 'session/follow')).toBe(false);
   expect(history.buildPersistedProviderState({ ...input, messages: result.messages! })).toEqual(state);
 });
@@ -176,6 +176,34 @@ it.each(['direct', 'subagent', 'subagent_fork'])('hydrates %s child tools throug
   expect(peer.calls.some(c => c.method === 'session/follow' || c.method === 'session/create')).toBe(false);
 });
 
+it('reads sibling child histories concurrently and attaches each to its own spawn', async () => {
+  const children = ['first', 'second'];
+  records = [wire(0, 'turn/start', { turn: 0 }), ...children.flatMap((child, index) => [
+    wire(1 + index * 3, 'tool/call', { callId: `spawn-${child}`, name: 'subagent', arguments: '{"description":"Review"}' }),
+    wire(2 + index * 3, 'subagent/catalog', { childId: child, mode: 'continuable', label: 'Review' }),
+    wire(3 + index * 3, 'tool/result', { message: { toolCallId: `spawn-${child}`, content: [{ type: 'text', text: `started subagent ${child}` }] } }),
+  ]), wire(7, 'turn/end', { turn: 0, reason: { kind: 'completed' } })];
+  const ordinary = peer.onCall;
+  const projections = new Map<string, () => void>();
+  peer.onCall = (method, args) => {
+    const childId = method === 'session/projections' ? nativeRequest(args).sessionId
+      : method === 'session/page' ? nativeRequest(args).address?.childSessionId : undefined;
+    if (!childId || !children.includes(childId)) return ordinary(method, args);
+    if (method === 'session/projections') return new Promise(resolve => projections.set(childId, () => resolve({ asOfSeq: 2, values: {} })));
+    return { hasMore: false, records: [wire(0, 'turn/start', { turn: 0 }),
+      wire(1, 'tool/call', { callId: `read-${childId}`, name: 'read', arguments: '{"path":"note.md"}' }),
+      wire(2, 'tool/result', { message: { toolCallId: `read-${childId}`, content: [{ type: 'text', text: childId }] } })] };
+  };
+  const loading = history.hydrateConversationHistory(input, '/vault');
+  // After the root's, both children's projections are requested before native answers either.
+  await peer.waitForCall('session/projections', 3);
+  expect([...projections.keys()]).toEqual(expect.arrayContaining(children));
+  for (const child of [...children].reverse()) projections.get(child)!();
+  const { messages } = await loading;
+  expect(messages?.[0].toolCalls?.map(tool => [tool.id, tool.subagent?.agentId, tool.subagent?.toolCalls.map(call => call.result)])).toEqual(
+    children.map(child => [`spawn-${child}`, child, [child]]));
+});
+
 it('restores file-change diffs from native applied hunks, or from the written content for a created file, and none for a failed edit', async () => {
   records = [wire(0, 'turn/start', { turn: 0 }),
     wire(1, 'tool/call', { callId: 'edit', name: 'edit', arguments: '{"file_path":"note.md","old_string":"b","new_string":"B"}' }),
@@ -214,6 +242,66 @@ it.each([
   peer.onCall = (method, args) => method === 'session/attachment'
     ? { attachment, data: 'aW1hZ2U=' } : ordinary(method, args);
   await expect(history.hydrateConversationHistory(input, '/vault')).rejects.toThrow(error);
+});
+
+describe('concurrent image reads', () => {
+  const imageInput = (seq: number, attachment: Record<string, unknown>) => wire(seq, 'user/message', { source: { kind: 'user' }, content: [{ type: 'image', attachment }] });
+  /** Holds each attachment response until the test answers it, recording arrival order. */
+  const holdAttachments = () => {
+    const ordinary = peer.onCall;
+    const held = new Map<string, (response?: unknown) => void>();
+    const arrived: string[] = [];
+    peer.onCall = (method, args) => {
+      if (method !== 'session/attachment') return ordinary(method, args);
+      const id = nativeRequest(args).attachmentId!;
+      arrived.push(id);
+      return new Promise(resolve => held.set(id, response => resolve(response ?? ordinary(method, args))));
+    };
+    const answer = (attachmentId: string, response?: unknown) => held.get(attachmentId)!(response);
+    return { answer, arrived };
+  };
+
+  it('keeps at most four reads in flight and attaches images in record order whatever order native answers', async () => {
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    records = ids.map((attachmentId, index) => imageInput(index, { attachmentId }));
+    const { answer, arrived } = holdAttachments();
+    const loading = history.hydrateConversationHistory(input, '/vault');
+    await peer.waitForCall('session/attachment', 4);
+    // A request sent after the fourth read arrived lands after any read the load had already started.
+    await peer.client.call('session/list');
+    expect(arrived).toHaveLength(4);
+    for (const id of [...arrived].reverse()) answer(id);
+    await peer.waitForCall('session/attachment', ids.length);
+    for (const id of arrived.slice(4).reverse()) answer(id);
+    const { messages } = await loading;
+    expect(messages?.map(message => message.images?.map(image => image.id))).toEqual(ids.map(id => [id]));
+  });
+
+  it('reports an earlier record\'s error without waiting on, or adding to, later records\' reads', async () => {
+    const twoImages = wire(1, 'user/message', { source: { kind: 'user' }, content: [
+      { type: 'image', attachment: { attachmentId: 'later-1' } }, { type: 'image', attachment: { attachmentId: 'later-2' } },
+    ] });
+    records = [imageInput(0, {}), twoImages];
+    const { answer, arrived } = holdAttachments();
+
+    // The later record's first read is still unanswered when the error is reported.
+    await expect(history.hydrateConversationHistory(input, '/vault')).rejects.toThrow(/malformed.*image reference/i);
+    await peer.waitForCall('session/attachment');
+    answer('later-1');
+    // A request sent after the answered read could continue lands after any request it made.
+    await peer.client.call('session/list');
+    expect(arrived).toEqual(['later-1']);
+  });
+
+  it('fails with the earliest record\'s read error even when a later read fails first', async () => {
+    // The later reference is malformed, so its read fails before the earlier request reaches native.
+    records = [imageInput(0, { attachmentId: 'first' }), imageInput(1, {})];
+    const { answer } = holdAttachments();
+    const settled = history.hydrateConversationHistory(input, '/vault').then(() => null, (error: unknown) => error);
+    await peer.waitForCall('session/attachment');
+    answer('first', { attachment: { attachmentId: 'first', mediaType: 'image/svg+xml' }, data: 'aW1hZ2U=' });
+    expect(await settled).toEqual(expect.objectContaining({ message: expect.stringMatching(/unsupported.*media type/i) }));
+  });
 });
 
 it.each([

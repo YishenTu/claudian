@@ -95,13 +95,12 @@ test('a superseded native history read cannot overwrite the current conversation
   conversation.providerId = 'opencode';
   conversation.selectedModel = 'opencode/example';
   const { repository } = createRepository(conversation);
-  const pending = repository.ensureHydrated(conversation.id);
+  const pending = repository.loadHistory(conversation.id);
   await reading;
   await repository.update(conversation.id, { sessionId: 'session-2', messages: newMessages });
   release();
   expect(await pending).toBeNull();
-  expect(repository.getCachedConversation(conversation.id)?.sessionId).toBe('session-2');
-  expect(repository.getCachedConversation(conversation.id)?.messages).toEqual(newMessages);
+  expect(repository.getMetadataSync(conversation.id)?.sessionId).toBe('session-2');
 });
 
 test('does not publish a relocated identity after concurrent deletion', async () => {
@@ -121,10 +120,10 @@ test('does not publish a relocated identity after concurrent deletion', async ()
       return { sessionId: null, providerState: { previousProviderSessionIds: ['session-1'] } };
     },
   });
-  expect(await repository.ensureHydrated(conversation.id)).toBeNull();
+  expect(await repository.loadHistory(conversation.id)).toBeNull();
   await deleting;
   expect(deleting).toBeDefined();
-  expect(repository.getCachedConversation(conversation.id)).toBeNull();
+  expect(repository.getMetadataSync(conversation.id)).toBeNull();
   expect(persistence.saveMetadata).not.toHaveBeenCalled();
   expect(persistence.deleteCurrentMetadata).toHaveBeenCalledWith(conversation.id);
 });
@@ -144,8 +143,8 @@ test('keeps relocated Claude history readable after its metadata save fails', as
   const { repository, persistence } = createRepository(conversation);
   persistence.saveMetadata.mockRejectedValue(new Error('Metadata unavailable'));
 
-  expect((await repository.ensureHydrated(conversation.id))?.messages).toEqual(messages);
-  expect(repository.getCachedConversation(conversation.id)?.sessionId).toBe('session-1');
+  expect((await repository.loadHistory(conversation.id))?.messages).toEqual(messages);
+  expect(repository.getMetadataSync(conversation.id)?.sessionId).toBe('session-1');
 });
 
 test('OpenCode hydrates a fresh projection after another projection was discarded', async () => {

@@ -169,13 +169,13 @@ describe('ConversationRepository persistence queue and binding fences', () => {
         providerStateDeletes: ['retainedFutureField'],
       },
     )).resolves.toBe(false);
-    expect(repository.getSync(conversation.id)!.providerState).toEqual({
+    expect(repository.getMetadataSync(conversation.id)!.providerState).toEqual({
       retainedFutureField: 'preserve-me',
       cursor: 2,
     });
   });
 
-  it('copies saved history once while isolating queued, persisted, and committed state', async () => {
+  it('derives provider state from a queued save at its write without copying the transcript', async () => {
     const conversation = createConversation();
     const persistence = createPersistence();
     const barrier = deferred<void>();
@@ -199,9 +199,8 @@ describe('ConversationRepository persistence queue and binding fences', () => {
     const blockingSave = repository.rename(conversation.id, 'Queued title');
     const clone = vi.spyOn(globalThis, 'structuredClone');
     const saving = repository.update(conversation.id, { messages });
-    // The caller keeps mutating live chat state while the save waits in the queue.
+    // The session keeps changing its transcript while the save waits; the write reads it then.
     messages[1].toolCalls![0].subagent!.result = 'Changed while queued';
-    messages.push({ id: 'late', role: 'user', content: 'Late', timestamp: 3 });
     barrier.resolve();
     await Promise.all([blockingSave, saving]);
     const historyCopies = clone.mock.calls.filter(([value]) => (
@@ -209,20 +208,19 @@ describe('ConversationRepository persistence queue and binding fences', () => {
     ));
     clone.mockRestore();
 
-    expect(historyCopies).toHaveLength(1);
+    expect(historyCopies).toHaveLength(0);
     const saved = persistence.saveMetadata.mock.calls.at(-1)![0];
     expect(saved.providerState).toEqual({
-      subagentData: { agent: expect.objectContaining({ status: 'completed', result: 'Done' }) },
+      subagentData: { agent: expect.objectContaining({ status: 'completed', result: 'Changed while queued' }) },
     });
+    // Neither the persisted nor the committed projection shares objects with the session's transcript.
     messages[1].toolCalls![0].subagent!.result = 'Changed after commit';
-    expect(saved.providerState).toMatchObject({ subagentData: { agent: { result: 'Done' } } });
-    const committed = repository.getSync(conversation.id)!;
-    expect(committed.messages.map(message => message.id)).toEqual(['user', 'assistant']);
-    expect(committed.messages[1].toolCalls![0].subagent!.result).toBe('Done');
+    expect(saved.providerState).toMatchObject({ subagentData: { agent: { result: 'Changed while queued' } } });
+    const committed = repository.getMetadataSync(conversation.id)!;
+    expect(committed.providerState).toMatchObject({ subagentData: { agent: { result: 'Changed while queued' } } });
 
-    // A later save replaces committed history without reaching the earlier persisted projection.
-    await repository.update(conversation.id, { messages: [committed.messages[0]] });
-    expect(saved.providerState).toMatchObject({ subagentData: { agent: { result: 'Done' } } });
+    // A later save derives from its own transcript only.
+    await repository.update(conversation.id, { messages: [messages[0]] });
     expect(persistence.saveMetadata.mock.calls.at(-1)![0].providerState).toBeUndefined();
   });
 
@@ -327,7 +325,7 @@ describe('ConversationRepository persistence queue and binding fences', () => {
         },
       }),
     );
-    expect(repository.getSync(conversation.id)!.providerState).toEqual({
+    expect(repository.getMetadataSync(conversation.id)!.providerState).toEqual({
       retainedFutureField: { nested: true },
       cursor: 2,
       replaced: 'new-value',
@@ -396,7 +394,7 @@ describe('ConversationRepository persistence queue and binding fences', () => {
         },
       }),
     );
-    expect(repository.getSync(conversation.id)).toMatchObject({
+    expect(repository.getMetadataSync(conversation.id)).toMatchObject({
       sessionId: null,
       providerState: {
         retainedFutureField: 'preserve-me',
@@ -425,7 +423,7 @@ describe('ConversationRepository persistence queue and binding fences', () => {
       },
     )).resolves.toBe(true);
 
-    expect(repository.getSync(conversation.id)!.providerState).toBeUndefined();
+    expect(repository.getMetadataSync(conversation.id)!.providerState).toBeUndefined();
     expect(persistence.saveMetadata).toHaveBeenCalledWith(
       expect.not.objectContaining({ providerState: expect.anything() }),
     );
@@ -521,7 +519,7 @@ describe('ConversationRepository deletion persistence', () => {
     removal.reject(new Error('removal failed'));
 
     await expect(deletion).rejects.toThrow('removal failed');
-    expect(repository.getCachedConversation(conversation.id)).toMatchObject({ id: conversation.id });
+    expect(repository.getMetadataSync(conversation.id)).toMatchObject({ id: conversation.id });
     expect(persistence.saveMetadata).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionId: 'native-during-delete',
@@ -576,7 +574,7 @@ describe('ConversationRepository deletion persistence', () => {
     );
     const failedDeletion = deletion.catch((error: unknown) => error);
     removal.reject(new Error('removal failed'));
-    for (let attempt = 0; attempt < 20 && !repository.getCachedConversation(conversation.id); attempt++) {
+    for (let attempt = 0; attempt < 20 && !repository.getMetadataSync(conversation.id); attempt++) {
       await Promise.resolve();
     }
     repository.releaseExecutionBinding(conversation.id, 'old-binding');
@@ -669,7 +667,7 @@ describe('ConversationRepository deletion persistence', () => {
     removal.resolve();
 
     await expect(deletion).resolves.toBeUndefined();
-    expect(repository.getCachedConversation(conversation.id)).toBeNull();
+    expect(repository.getMetadataSync(conversation.id)).toBeNull();
     expect(persistence.saveMetadata).not.toHaveBeenCalledWith(
       expect.objectContaining({ sessionId: 'must-stay-deleted' }),
     );
@@ -711,7 +709,7 @@ describe('ConversationRepository deletion persistence', () => {
     );
 
     expect(calls).toEqual(['current', 'callback']);
-    expect(repository.getCachedConversation(conversation.id)).toBeNull();
+    expect(repository.getMetadataSync(conversation.id)).toBeNull();
     expect(repository.mergeMetadataConversations([
       createConversation(conversation.id),
     ])).toEqual([]);
@@ -796,7 +794,7 @@ describe('ConversationRepository deletion persistence', () => {
     await expect(repository.delete(conversation.id)).rejects.toThrow(
       'deleteCurrentMetadata failed',
     );
-    expect(repository.getCachedConversation(conversation.id)).toMatchObject({ id: conversation.id });
+    expect(repository.getMetadataSync(conversation.id)).toMatchObject({ id: conversation.id });
     expect(onConversationDeleted).not.toHaveBeenCalled();
 
     await repository.delete(conversation.id);

@@ -64,6 +64,11 @@ const interactionPort: ProviderInteractionPort = {
   requestApproval: vi.fn(),
 };
 
+vi.mock('node:fs/promises', async () => {
+  const actual = await vi.importActual<typeof fs>('node:fs/promises');
+  return { ...actual, stat: vi.fn(actual.stat) };
+});
+
 const sessionConfig: ProviderSessionConfig = {
   interactionPort,
   lifecycle: 'persistent',
@@ -1188,6 +1193,36 @@ describe('GrokExecutionBackend', () => {
     });
     expect(firstEvents.at(-1)?.type).toBe('cancelled');
     expect(secondEvents.at(-1)?.type).toBe('turn_completed');
+  });
+
+  it('stays stopped when Stop lands while a loaded session\'s history directory is looked up', async () => {
+    const actualStat = (await vi.importActual<typeof fs>('node:fs/promises')).stat;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let lookup: Promise<unknown> | undefined;
+    vi.mocked(fs.stat).mockImplementation((file, ...rest) => {
+      if (!String(file).endsWith('session-existing')) return actualStat(file, ...rest);
+      lookup ??= held.then(() => actualStat(file, ...rest));
+      return lookup as ReturnType<typeof actualStat>;
+    });
+    try {
+      const native = new FakeNativeConnection();
+      const session = createBackend((await createGrokHost()), { nativeFactory: { create: () => native } }).createSession(sessionConfig);
+      const run = session.execute(executionRequest());
+      await vi.waitFor(() => expect(lookup).toBeDefined());
+      run.cancel();
+      expect((await collect(run.events)).at(-1)?.type).toBe('cancelled');
+      expect(session.getSnapshot()).toMatchObject({ status: 'invalidated', providerSessionId: 'session-existing' });
+
+      release();
+      await lookup!.catch(() => undefined);
+      // Bounds the continuation that resumes after the lookup.
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(session.getSnapshot()).toMatchObject({ status: 'invalidated', providerSessionId: 'session-existing' });
+    } finally {
+      vi.mocked(fs.stat).mockReset();
+    }
   });
 
   it('cancels the run when the consumer stops iterating while it is still open', async () => {

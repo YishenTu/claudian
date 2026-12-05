@@ -214,7 +214,7 @@ test.each([
   await adapter.write(nativePath, result);
   const repository = createRepository();
   repository.mergeMetadataConversations([conversation], 'unscoped');
-  const before = repository.getSync(conversation.id);
+  const before = repository.getMetadataSync(conversation.id);
   const history = ProviderRegistry.getConversationHistoryService('claude');
   const hydrate = vi.spyOn(history, 'hydrateConversationHistory');
 
@@ -239,7 +239,7 @@ test.each([
   expect(saved.providerState).toEqual(kind === 'unloaded' ? savedState : undefined);
   expect(saved.modelRecoverySource?.sessionId).toBe(kind === 'model-recovery' ? 'native-images' : undefined);
   expect(saved.modelRecoverySource?.resumeAtMessageId).toBe(kind === 'model-recovery' ? 'checkpoint' : undefined);
-  expect(repository.getSync(conversation.id)).toEqual(before);
+  expect(repository.getMetadataSync(conversation.id)).toEqual(before);
   expect(hydrate).not.toHaveBeenCalled();
   expect(await adapter.read(nativePath)).toBe(result);
 });
@@ -386,12 +386,14 @@ test('persists only subagent state that native history cannot rebuild and restor
       'task-running': running,
       'task-summary': { id: 'task-summary', mode: 'async', agentId: 'agent-summary', status: 'completed', asyncStatus: 'completed' },
     });
+    // The record keeps the stored form, not the transcript's expanded subagent history.
+    expect(repository.getMetadataSync(conversation.id)?.providerState?.subagentData).toEqual(await savedSubagents());
 
     const reopened = createRepository();
     reopened.mergeMetadataConversations([{
       ...conversation, providerState: (await store.metadataReader.loadMetadata(conversation.id))?.providerState,
     }], 'device');
-    const hydrated = await reopened.ensureHydrated(conversation.id);
+    const hydrated = await reopened.loadHistory(conversation.id);
     const restored = (id: string) => hydrated?.messages.flatMap(message => message.toolCalls ?? [])
       .find(toolCall => toolCall.id === id)?.subagent;
     expect(restored('task-sync')).toMatchObject({
@@ -416,14 +418,17 @@ test('persists only subagent state that native history cannot rebuild and restor
     expect(restored('task-summary')).toMatchObject({ status: 'completed', result: 'Full report' });
 
     // Reopening adopted the legacy record's native identity, so the next save drops it too.
-    await reopened.rename(conversation.id, 'Renamed');
-    expect(await savedSubagents()).toEqual({
+    const reopenedSubagents = {
       'task-local': unsynced,
       'task-bg': { id: 'task-bg', mode: 'async', agentId: 'agent-bg', status: 'completed', asyncStatus: 'completed' },
       'task-fail': failedOverlay,
       'task-running': running,
       'task-summary': { id: 'task-summary', mode: 'async', agentId: 'agent-summary', status: 'completed', asyncStatus: 'completed' },
-    });
+    };
+    // A read keeps no expanded subagent history on the record, only what storage would keep.
+    expect(reopened.getMetadataSync(conversation.id)?.providerState?.subagentData).toEqual(reopenedSubagents);
+    await reopened.rename(conversation.id, 'Renamed');
+    expect(await savedSubagents()).toEqual(reopenedSubagents);
 
     // History rewound before every subagent leaves no stored copies to reattach.
     await reopened.update(conversation.id, { messages: [] });
@@ -519,17 +524,45 @@ test.each([
   expect(saved).toMatchObject({ sessionId: null, providerState: state, modelRecoverySource: recoverySource });
 });
 
-test('metadata scan and revalidation read unchanged payloads once through the storage adapter', async () => {
+test('metadata scan and revalidation read unchanged payloads once and recheck each device file with one stat', async () => {
   for (let index = 0; index < 25; index++) {
     await store.saveMetadata({ ...metadata, id: `saved-${index}` });
   }
   const read = vi.spyOn(adapter, 'read');
   const scan = await store.metadataReader.scan();
+  const exists = vi.spyOn(adapter, 'exists');
+  const stat = vi.spyOn(adapter, 'stat');
   const records = await store.metadataReader.revalidate(scan.records);
   expect(records).toHaveLength(25);
   expect(scan.complete).toBe(true);
   expect(records.every(record => record.source === 'device')).toBe(true);
   expect(read).toHaveBeenCalledTimes(25);
+  expect(exists).not.toHaveBeenCalled();
+  expect(stat).toHaveBeenCalledTimes(25);
+});
+
+test('the background metadata scan never copies a seeded conversation\'s history', async () => {
+  await store.saveMetadata(metadata);
+  const repository = createRepository();
+  const transcript = 'restored tab transcript';
+  repository.replaceAll([{ ...metadata, providerId: 'claude', sessionId: null, messages: [
+    { id: 'message', role: 'user', content: transcript, timestamp: testDate().getTime() },
+  ] }]);
+  const clone = vi.spyOn(globalThis, 'structuredClone');
+  let loaded!: () => void;
+  const allLoaded = new Promise<void>(resolve => { loaded = resolve; });
+  const loader = new SessionMetadataLoader({
+    sessions: store.metadataReader, conversations: repository, isUnloading: () => false,
+    whenLayoutReady: callback => callback(), onConversationListChanged: () => undefined, onAllMetadataLoaded: () => loaded(),
+  });
+
+  loader.scheduleRemainingLoad();
+  await allLoaded;
+  await loader.dispose();
+
+  expect(clone.mock.calls.filter(([value]) => JSON.stringify(value ?? null).includes(transcript))).toEqual([]);
+  clone.mockRestore();
+  await expect(repository.loadHistory(metadata.id)).resolves.toMatchObject({ messages: [{ content: transcript }] });
 });
 
 test('preserves higher-priority metadata authority when its stat is unavailable', async () => {
@@ -595,7 +628,7 @@ test('reopening uses provider messages as the authoritative history', async () =
     }],
   }));
 
-  const reopened = await repository.ensureHydrated(metadata.id);
+  const reopened = await repository.loadHistory(metadata.id);
 
   expect(reopened?.messages[0]?.displayContent).toBe('Provider text');
 });

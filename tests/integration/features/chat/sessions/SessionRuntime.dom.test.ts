@@ -53,8 +53,7 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
   const plugin = await createChatFeatureHost({
     sessionRuntimes: pool, bindSessionTools: id => messaging.bindSessionTools(id),
     app, settings,
-    getConversationSummary: () => conversation, getConversationSync: () => conversation,
-    getCachedConversation: () => conversation,
+    getConversationSummary: () => conversation, getConversationMetadata: () => conversation,
     getConversationById: vi.fn(async () => ({ ...conversation, messages: structuredClone(nativeHistory) })),
     getConversationList: () => [{ ...conversation, messageCount: conversation.messages.length, preview: '' }], renameConversation: async () => undefined,
     findConversationAcrossViews: () => null,
@@ -137,7 +136,7 @@ it('continues a requested response with no tab, then restores a pending approval
   await destroyTab(second);
 });
 
-it('keeps a model when history release declines and releases unrelated unowned history', async () => {
+it('keeps a model when history release declines', async () => {
   const releases: string[] = [];
   const h = await setup({ releaseHistory: async (id, canRelease) => {
     if (!canRelease()) return false;
@@ -148,17 +147,12 @@ it('keeps a model when history release declines and releases unrelated unowned h
   const first = await h.attach();
   const runtime = first.session.runtime;
   const model = runtime.model;
-  await h.pool.releaseUnownedHistory('conversation');
-  expect(releases).toEqual([]);
-  await h.pool.releaseUnownedHistory('unrelated');
-  expect(releases).toEqual(['unrelated']);
   await destroyTab(first);
   // Cleanup has returned false before the next user event can reattach this conversation.
   await new Promise<void>(resolve => setImmediate(resolve));
-  expect(releases).toEqual(['unrelated', 'conversation']);
+  expect(releases).toEqual(['conversation']);
   expect(runtime.peekModel === model).toBe(true);
-  const readHistory = vi.mocked(h.plugin.getConversationById);
-  readHistory.mockClear();
+  const readHistory = vi.spyOn(h.plugin, 'loadConversationForSession');
   const second = await h.attach();
   expect(second.session.runtime.model === model).toBe(true);
   expect(second.dom.messagesEl.textContent).toContain('Keep this transcript');
@@ -1970,4 +1964,15 @@ it('returns unsent queued input when a completed response cannot be saved', asyn
   expect(h.pool.isRunning('conversation')).toBe(false);
   expect(tab.state.messages.some(message => message.contentBlocks?.some(block => block.type === 'text' && block.content === 'Completed response'))).toBe(true);
   await destroyTab(tab);
+});
+
+it('saves a session on shutdown only when it has unsaved changes', async () => {
+  const h = await setup();
+  h.setNativeHistory([{ id: 'loaded', role: 'assistant', content: 'Loaded reply', timestamp: testDate().getTime() }]);
+  const first = await h.attach();
+  const savesBefore = h.saves.length;
+  // A clean session holds nothing storage lacks; saving it could only replace stored state with an incomplete copy.
+  await h.pool.dispose();
+  expect(h.saves).toHaveLength(savesBefore);
+  expect(first.session.runtime.peekModel).toBeNull();
 });

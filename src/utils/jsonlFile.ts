@@ -6,7 +6,7 @@ import * as zlib from 'node:zlib';
 import { LineBuffer } from '@/utils/LineBuffer';
 
 /** A read rejects when the file yields no data for this long; total read time is unbounded. */
-const JSONL_IDLE_TIMEOUT_MS = 10_000;
+export const JSONL_IDLE_TIMEOUT_MS = 10_000;
 const JSONL_READ_CHUNK_BYTES = 1024 * 1024;
 
 export interface JSONLFileReadOptions {

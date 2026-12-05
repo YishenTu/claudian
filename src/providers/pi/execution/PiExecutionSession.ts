@@ -902,7 +902,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     const pathContext = await this.historyContextResolver.resolve(this.config.workingDirectory, {
       environment, executionTarget, config: this.host.config, environmentText: this.host.environmentText,
     });
-    const resolvedSessionFile = resolvePiSessionFileHint(
+    const resolvedSessionFile = await resolvePiSessionFileHint(
       state.sessionFile,
       state.sessionId,
       this.config.workingDirectory,
@@ -1771,12 +1771,14 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     });
     // An ID-only source is found where history shows it, including the stores Pi's settings select.
     const sourceFile = executionTarget.method === 'wsl'
-      ? resolvePiSessionFileHint(state.forkSourceSessionFile, forkSource.sessionId, this.config.workingDirectory, pathContext)
+      ? await resolvePiSessionFileHint(state.forkSourceSessionFile, forkSource.sessionId, this.config.workingDirectory, pathContext)
       : state.forkSourceSessionFile
-      ?? resolvePiSessionFileHint(undefined, forkSource.sessionId, this.config.workingDirectory, pathContext);
+      ?? await resolvePiSessionFileHint(undefined, forkSource.sessionId, this.config.workingDirectory, pathContext);
     if (!sourceFile) {
       throw new Error(`Pi fork source session not found: ${forkSource.sessionId}`);
     }
+    // Stop may land during the source lookup; do not start copying the source afterwards.
+    if (!this.isActive(active) || active.abortController.signal.aborted) return;
     const fork = await this.options.createForkSessionFile(
       sourceFile,
       forkSource.resumeAt,

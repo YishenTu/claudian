@@ -24,7 +24,7 @@ export interface TabRuntimeFactoryOptions {
   containerEl: HTMLElement;
   component: Component;
   mentionDataProvider: VaultMentionDataProvider;
-  conversation?: Conversation;
+  conversation?: Pick<Conversation, 'id' | 'providerId'>;
   tabId?: TabId;
   initialState?: Readonly<TabIdentity>;
   draftModel?: string | null;
