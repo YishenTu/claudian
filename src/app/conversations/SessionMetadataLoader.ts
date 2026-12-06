@@ -137,7 +137,15 @@ export class SessionMetadataLoader {
     if (unresolvedShells.length > 0) {
       didChangeConversationList = true;
     }
-    // Adoption publishes what the scan batches did not, including records revalidation reloaded.
+    // A device record that appeared since the scan, such as through sync, supersedes an unscoped shell the scan
+    // published; publication snapshots keep a shell rebound since then.
+    const deviceIds = new Set(records
+      .filter(({ source }) => source === 'device')
+      .map(({ metadata }) => metadata.id));
+    conversations.discardSupersededUnscopedShells(
+      addedConversations.filter(({ id }) => deviceIds.has(id)),
+    );
+    // Adoption publishes what the scan batches did not, including shells superseded above.
     const entries = records.map(({ metadata, needsMigration, source }) => ({
       conversation: this.createShell(metadata),
       needsMigration,

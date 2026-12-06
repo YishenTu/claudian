@@ -318,6 +318,18 @@ export class ConversationRepository {
     return added.map(record => this.#snapshot(record));
   }
 
+  /**
+   * Drops untouched shells still read from unscoped metadata so adoption can publish the device record found for them;
+   * a record the repository already targets at its device keeps its content.
+   */
+  discardSupersededUnscopedShells(
+    shells: readonly ConversationMetadataSnapshot[],
+  ): void {
+    this.discardUnresolvedMetadataShells(
+      shells.filter(({ id }) => this.#isLegacyMetadataTarget(id)),
+    );
+  }
+
   discardUnresolvedMetadataShells(
     shells: readonly ConversationMetadataSnapshot[],
   ): void {
