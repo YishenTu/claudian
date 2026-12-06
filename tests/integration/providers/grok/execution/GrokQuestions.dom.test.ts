@@ -5,6 +5,7 @@
 import typedQuestion from '@test/fixtures/providers/grok/extensions/ask-user-question-typed.json';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { GrokNativeProcess } from '@test/helpers/providers/grok/GrokNativeProcess';
+import { legacyGrokCLIBuild } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { fireEvent, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
@@ -48,7 +49,7 @@ async function startTurn(native: GrokNativeProcess): Promise<() => Promise<unkno
     finish = () => resolve({ stopReason: 'end_turn' });
     prompted();
   });
-  session = new GrokExecutionBackend(host.getRuntimeHost('grok')).createSession({
+  session = new GrokExecutionBackend(host.getRuntimeHost('grok'), { cliBuild: legacyGrokCLIBuild() }).createSession({
     interactionPort: port, lifecycle: 'persistent', nativePersistence: 'enabled', workingDirectory: host.workingDirectory!,
     resumeSeed: { providerSessionId: 'session-existing', providerState: { sessionDirectory: '/tmp/grok-session' } },
   });

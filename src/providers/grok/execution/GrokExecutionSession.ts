@@ -112,8 +112,8 @@ interface GrokExecutionSessionOptions {
   readonly modelCatalogCoordinator?: Pick<GrokModelCatalogCoordinator, 'mergeLiveModels'>;
   readonly nativeFactory: GrokExecutionNativeFactory;
   readonly sessionLeases?: GrokSessionLeases;
-  /** Which build the configured CLI is; without it, Grok 1.x. */
-  readonly cliBuild?: Pick<GrokCLIBuildDetector, 'detect'>;
+  /** Which build the configured CLI is. */
+  readonly cliBuild: Pick<GrokCLIBuildDetector, 'detect'>;
   readonly resolvePromptIndex: (
     sessionDirectory: string,
     providerSessionId: string,
@@ -566,7 +566,7 @@ GrokSessionLeaseHolder {
         environment: context.env, environmentText: this.host.environmentText,
         hostPlatform: process.platform, vaultPath: this.config.workingDirectory,
       }, context.target),
-      this.options.cliBuild ? this.options.cliBuild.detect({ fresh: true }) : 'legacy' as const,
+      this.options.cliBuild.detect({ fresh: true }),
     ]);
     if (quarantineGeneration !== this.quarantineGeneration || this.disposed) {
       throw new Error('Grok Build native startup was cancelled.');
@@ -754,24 +754,18 @@ GrokSessionLeaseHolder {
     targetSessionId: string,
     settings: Omit<GrokLoadedSession, 'id'>,
     active: ActiveExecution | undefined,
-  ): Promise<{ complete: boolean; replay: ACPSessionNotification[]; sessionId: string }> {
+  ): Promise<{ locate: GrokReplayLocator; sessionId: string }> {
     const owner = this.#getNativeOwner(native);
     const mcpServers = await this.#getMCPServers();
     this.#throwIfCancellationRequested(active);
-    // The process runs only this session, and runs no turn while it loads it.
-    const replay: ACPSessionNotification[] = [];
-    const unsubscribe = native.onNotification(notification => { replay.push(notification); });
-    let response: ACPLoadSessionResponse;
-    try {
-      response = await owner.backgroundWork.whileReplaying(native.loadSession({
+    const { locate, response } = await loadGrokReplay(native, targetSessionId, () => (
+      owner.backgroundWork.whileReplaying(native.loadSession({
         _meta: settings.meta,
         cwd: owner.launch.targetCwd,
         mcpServers,
         sessionId: targetSessionId,
-      }));
-    } finally {
-      unsubscribe();
-    }
+      }))
+    ));
     this.#throwIfCancellationRequested(active);
     const loadedSessionId = response.sessionId ?? targetSessionId;
     await this.#captureProviderSession(
@@ -786,7 +780,7 @@ GrokSessionLeaseHolder {
     this.#emitCurrentSnapshot();
     await this.#publishSessionModels(response, owner.modelContextKey);
     this.#throwIfCancellationRequested(active);
-    return { complete: isGrokReplayComplete(response), replay, sessionId: loadedSessionId };
+    return { locate, sessionId: loadedSessionId };
   }
 
   async #getMCPServers(): Promise<ACPMCPServer[]> {
@@ -1365,19 +1359,11 @@ GrokSessionLeaseHolder {
       await native.deleteSession?.(copy.newSessionId).catch(() => undefined);
     };
     try {
-      const replay: ACPSessionNotification[] = [];
-      const unsubscribe = native.onNotification(notification => {
-        if (notification.sessionId === copy.newSessionId) replay.push(notification);
-      });
-      let loaded: ACPLoadSessionResponse;
-      try {
-        loaded = await native.loadSessionHistory({ cwd: copy.newCwd, mcpServers: [], sessionId: copy.newSessionId });
-      } finally {
-        unsubscribe();
-      }
-      const promptIndex = isGrokReplayComplete(loaded)
-        ? resolveGrokReplayPromptIndex(copy.newSessionId, replay, source.resumeAt)
-        : null;
+      const loadCopy = native.loadSessionHistory.bind(native);
+      const { locate } = await loadGrokReplay(native, copy.newSessionId, () => (
+        loadCopy({ cwd: copy.newCwd, mcpServers: [], sessionId: copy.newSessionId })
+      ));
+      const promptIndex = locate(source.resumeAt);
       if (promptIndex === null) throw new Error('The Grok Build fork checkpoint could not be located.');
       return {
         release,
@@ -1495,7 +1481,7 @@ GrokSessionLeaseHolder {
       loaded?.id === sessionId ? loaded : { configurationKey: null, meta: {} },
       undefined,
     );
-    const promptIndex = reload.complete ? resolveGrokReplayPromptIndex(sessionId, reload.replay, userMessageId) : null;
+    const promptIndex = reload.locate(userMessageId);
     return promptIndex === null ? { error: 'The Grok Build prompt could not be located.' } : { native, promptIndex };
   }
 
@@ -1807,4 +1793,27 @@ async function forkExplained(
     const reason = error instanceof JSONRPCErrorResponse && typeof error.data === 'string' ? error.data.trim() : '';
     throw reason ? new Error(reason, { cause: error }) : error;
   });
+}
+
+/** The index of the prompt holding a message in what a load replayed; null unless Grok replayed the whole session. */
+type GrokReplayLocator = (messageId: string) => number | null;
+
+/** Loads a session, collecting what Grok replays of it before it answers. */
+async function loadGrokReplay(
+  native: GrokExecutionNativeConnection,
+  sessionId: string,
+  load: () => Promise<ACPLoadSessionResponse>,
+): Promise<{ locate: GrokReplayLocator; response: ACPLoadSessionResponse }> {
+  const replay: ACPSessionNotification[] = [];
+  const unsubscribe = native.onNotification(notification => {
+    if (notification.sessionId === sessionId) replay.push(notification);
+  });
+  let response: ACPLoadSessionResponse;
+  try {
+    response = await load();
+  } finally {
+    unsubscribe();
+  }
+  const complete = isGrokReplayComplete(response);
+  return { locate: messageId => (complete ? resolveGrokReplayPromptIndex(sessionId, replay, messageId) : null), response };
 }

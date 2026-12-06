@@ -10,7 +10,7 @@ import turnCompleted from '@test/fixtures/providers/grok/runtime/turn-completed.
 import { capturedSelectionPrompt, capturedSelections } from '@test/helpers/capturedSelections';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { GrokNativeProcess } from '@test/helpers/providers/grok/GrokNativeProcess';
-import { createGrokVersionRunner, GROK_UNIFIED_VERSION } from '@test/helpers/providers/grok/GrokVersionRunner';
+import { createGrokVersionRunner, GROK_UNIFIED_VERSION, legacyGrokCLIBuild } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { grokWSLToolUpdates } from '@test/helpers/providers/grokWSLTools';
 import { NativeRPCError } from '@test/helpers/providers/NativeRPCTestProcess';
@@ -41,7 +41,7 @@ afterEach(async () => {
 
 function createBackend(host: ProviderHost, options: { processFactory: GrokProcessFactory; sessionLeases?: GrokSessionLeases }) {
   vi.mocked(spawn).mockImplementation(() => options.processFactory.create().child);
-  const backend = new GrokExecutionBackend(host.getRuntimeHost('grok'), { sessionLeases: options.sessionLeases });
+  const backend = new GrokExecutionBackend(host.getRuntimeHost('grok'), { cliBuild: legacyGrokCLIBuild(), sessionLeases: options.sessionLeases });
   return {
     createSession(config: ProviderSessionConfig) {
       const session = backend.createSession(config);
@@ -1332,7 +1332,7 @@ describe('WSL installations', () => {
   }
 
   /** wsl.exe runs the Grok CLI as the shared native peer; Linux probes go to the WSL process fixture. */
-  function createWSLBackend(host: ProviderHost, peers: GrokNativeProcess[], options: Omit<GrokExecutionBackendOptions, 'nativeFactory'> = {}) {
+  function createWSLBackend(host: ProviderHost, peers: GrokNativeProcess[], options: Partial<Omit<GrokExecutionBackendOptions, 'nativeFactory'>> = {}) {
     const launches: { command: string; args: string[]; windowsVerbatimArguments?: boolean }[] = [];
     vi.mocked(spawn).mockImplementation((command, args = [], spawnOptions = {}) => {
       if (readWSLExec({ args: [...args] }).args[3] !== 'grok') return wsl.spawn(command, args, spawnOptions);
@@ -1341,7 +1341,7 @@ describe('WSL installations', () => {
       if (!peer) throw new Error('Unexpected Grok launch');
       return peer.child;
     });
-    const backend = new GrokExecutionBackend(host.getRuntimeHost('grok'), options);
+    const backend = new GrokExecutionBackend(host.getRuntimeHost('grok'), { cliBuild: legacyGrokCLIBuild(), ...options });
     return {
       launches,
       createSession(config: ProviderSessionConfig) {

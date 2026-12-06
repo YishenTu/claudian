@@ -1,3 +1,5 @@
+import type { GrokHistoryWorkspace } from '@/providers/grok/history/GrokConversationHistoryService';
+import type { GrokCLIBuildDetector } from '@/providers/grok/runtime/GrokCLIBuildDetector';
 import type { GrokCatalogCommandRequest, GrokCatalogCommandRunner } from '@/providers/grok/runtime/GrokModelDiscoveryService';
 
 export const GROK_UNIFIED_VERSION = 'grok 2.0.13 (c886b8920efa, public 1.0.104) [unified]\n';
@@ -23,4 +25,17 @@ export function createGrokVersionRunner(stdout: string | null): GrokCatalogComma
     },
   };
   return runner;
+}
+
+/** The check of a configured CLI found to be Grok 1.x, for suites about 1.x behavior. */
+export function legacyGrokCLIBuild(): Pick<GrokCLIBuildDetector, 'detect' | 'lastKnown'> {
+  return { detect: async () => 'legacy', lastKnown: 'legacy' };
+}
+
+/** A Grok workspace whose CLI is 1.x, which reads history from its saved files. */
+export function legacyGrokHistoryWorkspace(): GrokHistoryWorkspace {
+  return {
+    cliBuild: legacyGrokCLIBuild(),
+    replayReader: { read: async () => { throw new Error('Grok 1.x history is read from its saved files.'); } },
+  };
 }

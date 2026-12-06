@@ -36,8 +36,8 @@ export interface GrokHistoryWorkspace {
 }
 
 export interface GrokConversationHistoryServiceOptions {
-  /** History reads can run before the workspace starts. */
-  readonly getWorkspace?: (context?: ProviderHistoryPathContext) => Promise<GrokHistoryWorkspace | null | undefined>;
+  /** History reads can run before the workspace starts; null when it cannot. */
+  readonly getWorkspace: (context?: ProviderHistoryPathContext) => Promise<GrokHistoryWorkspace | null | undefined>;
 }
 
 /**
@@ -70,7 +70,7 @@ async function resolveHistoryStore(
 }
 
 export class GrokConversationHistoryService implements ProviderConversationHistoryService {
-  constructor(private readonly options: GrokConversationHistoryServiceOptions = {}) {}
+  constructor(private readonly options: GrokConversationHistoryServiceOptions) {}
 
   async hydrateConversationHistory(
     input: ProviderHistoryInput,
@@ -181,8 +181,9 @@ export class GrokConversationHistoryService implements ProviderConversationHisto
     pathContext: ProviderHistoryEnvironment & Partial<ProviderHistoryPathContext>,
     { knownOnly = false } = {},
   ): Promise<GrokHistoryStore> {
-    const workspace = await this.options.getWorkspace?.(pathContext as ProviderHistoryPathContext);
-    if (!workspace) return { kind: 'legacy' };
+    const workspace = await this.options.getWorkspace(pathContext as ProviderHistoryPathContext);
+    // Without the workspace there is no CLI check, and no telling.
+    if (!workspace) return { kind: 'unknown' };
     const build = knownOnly ? workspace.cliBuild.lastKnown : await workspace.cliBuild.detect();
     return build === 'unified' ? { kind: 'unified', reader: workspace.replayReader } : { kind: build ?? 'unknown' };
   }

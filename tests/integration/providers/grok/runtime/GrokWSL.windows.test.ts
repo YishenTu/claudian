@@ -3,6 +3,7 @@
 import * as path from 'node:path';
 
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { legacyGrokCLIBuild, legacyGrokHistoryWorkspace } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { testDate } from '@test/helpers/testClock';
 import { provisionWSLPeer } from '@test/helpers/WSLNativePeer';
@@ -37,7 +38,7 @@ describe.skipIf(!hasNativeWSL())('native Grok WSL session and history', () => {
     writeGrokCatalog(fixture.settings, { defaultModelId: 'grok-4', fingerprint: 'native-wsl-peer', refreshedAt: testDate().getTime(),
       models: [{ rawId: 'grok-4', displayName: 'Grok 4', supportsReasoning: false, reasoningEfforts: [] }] });
     const host = fixture.host.getRuntimeHost('grok');
-    const session = new GrokExecutionBackend(host).createSession({
+    const session = new GrokExecutionBackend(host, { cliBuild: legacyGrokCLIBuild() }).createSession({
       lifecycle: 'persistent', nativePersistence: 'enabled', workingDirectory: peer.vault,
       interactionPort: { requestApproval: async () => { throw new Error('Unexpected approval'); },
         askUserQuestion: async () => { throw new Error('Unexpected question'); }, dismissInteraction() {} },
@@ -60,7 +61,7 @@ describe.skipIf(!hasNativeWSL())('native Grok WSL session and history', () => {
       expect(snapshot.providerSessionId).toMatch(/^[\da-f-]{36}$/u);
       const expectedDirectory = path.win32.join(peer.home, 'sessions', encodeURIComponent(peer.targetVault), snapshot.providerSessionId!);
       // Discover from settings and session identity, so a launch-only path check cannot mask history wiring.
-      const history = await new GrokConversationHistoryService().hydrateConversationHistory({
+      const history = await new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() }).hydrateConversationHistory({
         sessionId: snapshot.providerSessionId ?? null, messages: [],
       }, peer.vault, { config: host.config, environment: { ...process.env, ...parseEnvironmentVariables(host.environmentText) },
         environmentText: host.environmentText, hostPlatform: 'win32', vaultPath: peer.vault });

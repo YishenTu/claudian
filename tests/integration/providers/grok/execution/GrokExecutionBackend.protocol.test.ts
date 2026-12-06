@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { capturedSelectionPrompt, capturedSelections } from '@test/helpers/capturedSelections';
 import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
-import { createGrokVersionRunner, GROK_LEGACY_VERSION, GROK_UNIFIED_VERSION } from '@test/helpers/providers/grok/GrokVersionRunner';
+import { createGrokVersionRunner, GROK_LEGACY_VERSION, GROK_UNIFIED_VERSION, legacyGrokCLIBuild } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { readGrokCatalog, writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { testDate } from '@test/helpers/testClock';
 
@@ -52,8 +52,8 @@ import {
 let nativeHistoryRoot: string;
 function nativeSessionDirectory(id: string): string { return path.join(nativeHistoryRoot, 'sessions', 'fixture-vault', id); }
 
-function createBackend(host: ProviderHost, options?: GrokExecutionBackendOptions): GrokExecutionBackend {
-  return new GrokExecutionBackend(host.getRuntimeHost('grok'), options);
+function createBackend(host: ProviderHost, options: Partial<GrokExecutionBackendOptions> = {}): GrokExecutionBackend {
+  return new GrokExecutionBackend(host.getRuntimeHost('grok'), { cliBuild: legacyGrokCLIBuild(), ...options });
 }
 
 async function createGrokHost(model = 'grok-4', overrides: Partial<ProviderHost> = {}): Promise<ProviderHost> {

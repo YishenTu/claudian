@@ -4,6 +4,7 @@ import subagentActivity from '@test/fixtures/providers/grok/runtime/subagent-act
 import { axe } from '@test/helpers/accessibility';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { legacyGrokCLIBuild } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { parseGrokHistoryContent } from '@test/helpers/providers/grokHistory';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { testDate } from '@test/helpers/testClock';
@@ -82,7 +83,7 @@ async function restoreLive(updates: NativeToolUpdates): Promise<ToolCallInfo> {
     nativePersistence: 'enabled',
     workingDirectory: '/workspace',
   };
-  const session = new GrokExecutionBackend((await createGrokHost()).getRuntimeHost('grok'), { nativeFactory: { create: () => native } })
+  const session = new GrokExecutionBackend((await createGrokHost()).getRuntimeHost('grok'), { cliBuild: legacyGrokCLIBuild(), nativeFactory: { create: () => native } })
     .createSession(config);
   const output: ProviderExecutionEvent[] = [];
   try {

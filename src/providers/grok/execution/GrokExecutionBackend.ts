@@ -126,8 +126,8 @@ export interface GrokExecutionBackendOptions {
   readonly modelCatalogCoordinator?: Pick<GrokModelCatalogCoordinator, 'mergeLiveModels'>;
   readonly nativeFactory?: GrokExecutionNativeFactory;
   readonly sessionLeases?: GrokSessionLeases;
-  /** Which build the configured CLI is; without it, Grok 1.x. */
-  readonly cliBuild?: Pick<GrokCLIBuildDetector, 'detect'>;
+  /** Which build the configured CLI is. */
+  readonly cliBuild: Pick<GrokCLIBuildDetector, 'detect'>;
   readonly resolvePromptIndex?: (
     sessionDirectory: string,
     providerSessionId: string,
@@ -141,7 +141,7 @@ export class GrokExecutionBackend implements ProviderExecutionBackend {
 
   constructor(
     private readonly host: ProviderRuntimeHost,
-    private readonly options: GrokExecutionBackendOptions = {},
+    private readonly options: GrokExecutionBackendOptions,
   ) {
     this.nativeFactory = options.nativeFactory ?? {
       create: nativeOptions => new GrokExecutionNativeConnectionImpl(nativeOptions),

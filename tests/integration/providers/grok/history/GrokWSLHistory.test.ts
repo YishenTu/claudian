@@ -6,6 +6,7 @@ import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createReadingClaudianAPI } from '@test/helpers/features/chat/ReadingClaudianAPI';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
+import { legacyGrokHistoryWorkspace } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { grokWSLToolUpdates } from '@test/helpers/providers/grokWSLTools';
 import { testDate } from '@test/helpers/testClock';
 import { createWindowsHostFS } from '@test/helpers/WindowsHostFS';
@@ -17,10 +18,13 @@ import { ConversationPersistenceStore } from '@/app/storage/ConversationPersiste
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
+import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
+import type { ProviderWorkspaceServices } from '@/core/providers/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
+import type { GrokHistoryWorkspace } from '@/providers/grok/history/GrokConversationHistoryService';
 import { grokProviderRegistration } from '@/providers/grok/registration';
 
 registerProviderModules([claudeProviderRegistration, grokProviderRegistration]);
@@ -31,7 +35,16 @@ vi.mock('node:fs/promises', async importOriginal => ({ ...await importOriginal<t
 vi.mock('cross-spawn', () => ({ default: vi.fn() }));
 
 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
-afterEach(() => { Object.defineProperty(process, 'platform', platform); vi.restoreAllMocks(); });
+// The configured CLI is Grok 1.x, whose history is its saved updates files.
+beforeEach(() => {
+  const workspace: GrokHistoryWorkspace & ProviderWorkspaceServices = legacyGrokHistoryWorkspace();
+  ProviderWorkspaceRegistry.setServices('grok', workspace);
+});
+afterEach(() => {
+  ProviderWorkspaceRegistry.setServices('grok', undefined);
+  Object.defineProperty(process, 'platform', platform);
+  vi.restoreAllMocks();
+});
 
 describe.skipIf(path.sep === '\\')('Grok WSL history on a simulated Windows host', () => {
   it.each([

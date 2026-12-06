@@ -5,6 +5,7 @@ import unifiedBackgroundWork from '@test/fixtures/providers/grok/runtime/backgro
 import subagentActivity from '@test/fixtures/providers/grok/runtime/subagent-activity-unified.json';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { GrokNativeProcess } from '@test/helpers/providers/grok/GrokNativeProcess';
+import { legacyGrokCLIBuild } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import spawn from 'cross-spawn';
 
@@ -35,7 +36,7 @@ async function createSession(native: GrokNativeProcess, config: Partial<Provider
   writeGrokCatalog(host.settings, { defaultModelId: 'grok-4', fingerprint: 'fixture', refreshedAt: 1,
     models: [{ rawId: 'grok-4', displayName: 'grok-4', supportsReasoning: true, reasoningEfforts: [] }] });
   vi.mocked(spawn).mockImplementation(() => native.child);
-  const session = new GrokExecutionBackend((host as ProviderHost).getRuntimeHost('grok')).createSession({
+  const session = new GrokExecutionBackend((host as ProviderHost).getRuntimeHost('grok'), { cliBuild: legacyGrokCLIBuild() }).createSession({
     interactionPort,
     lifecycle: 'persistent',
     nativePersistence: 'enabled',

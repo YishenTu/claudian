@@ -8,6 +8,7 @@ import initializeFixture from '@test/fixtures/providers/grok/extensions/plan-mod
 vi.mock('cross-spawn', () => ({ default: vi.fn() }));
 import { createForkTestEnvironment, type ForkTestEnvironment } from '@test/helpers/features/chat/ProviderForkTestHarness';
 import { grokForkRequest, grokTextPromptRequest } from '@test/helpers/providers/grok/GrokRequests';
+import { legacyGrokCLIBuild } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { createNativeRPCProcess } from '@test/helpers/providers/NativeRPCTestProcess';
 import spawn from 'cross-spawn';
 
@@ -63,7 +64,7 @@ function createNativeGrok(env: ForkTestEnvironment, options: { tokenStream?: boo
     }
     throw new Error(`Unexpected Grok method: ${method}`);
   }));
-  return { backend: new GrokExecutionBackend(env.host.getRuntimeHost('grok')), sessions, operations, prompts, sourceFile };
+  return { backend: new GrokExecutionBackend(env.host.getRuntimeHost('grok'), { cliBuild: legacyGrokCLIBuild() }), sessions, operations, prompts, sourceFile };
 }
 
 describe('Grok fork integration', () => {

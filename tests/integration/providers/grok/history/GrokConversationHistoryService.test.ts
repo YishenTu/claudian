@@ -7,7 +7,7 @@ import turnUsage from '@test/fixtures/providers/grok/history/turn-usage-unified.
 import unifiedReplay from '@test/fixtures/providers/grok/history/unified-replay.json';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { GrokNativeProcess } from '@test/helpers/providers/grok/GrokNativeProcess';
-import { createGrokVersionRunner, GROK_UNIFIED_VERSION } from '@test/helpers/providers/grok/GrokVersionRunner';
+import { createGrokVersionRunner, GROK_UNIFIED_VERSION, legacyGrokHistoryWorkspace } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { NativeRPCError } from '@test/helpers/providers/NativeRPCTestProcess';
 import spawn from 'cross-spawn';
@@ -51,7 +51,7 @@ describe('GrokConversationHistoryService', () => {
   });
 
   it('retains retired history locators across an unavailable store without restoring resume identity', async () => {
-    const service = new GrokConversationHistoryService();
+    const service = new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() });
     const retired = { sessionId: null, messages: [], providerState: { historySessionId: 'session-fixture', sessionDirectory } };
     const unavailable = await service.hydrateConversationHistory(retired, vaultPath, { environment: { GROK_HOME: path.join(tempRoot, 'other-store') } });
     expect(unavailable.providerState).toMatchObject({ historySessionId: 'session-fixture', sessionDirectory });
@@ -114,7 +114,7 @@ describe('GrokConversationHistoryService', () => {
   }
 
   it('hydrates idempotently and repairs path hints without mutating native history', async () => {
-    const service = new GrokConversationHistoryService();
+    const service = new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() });
     const conversation = createConversation();
     conversation.providerState!.futureResumeCursor = { token: 'cursor-1' };
     const context = { environment: { HOME: tempRoot } };
@@ -138,7 +138,7 @@ describe('GrokConversationHistoryService', () => {
   });
 
   it('reconciles a pending context marker when native history proves handoff', async () => {
-    const service = new GrokConversationHistoryService();
+    const service = new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() });
     const conversation = createConversation();
     conversation.providerState = {
       futureResumeCursor: { token: 'cursor-1' },
@@ -161,7 +161,7 @@ describe('GrokConversationHistoryService', () => {
 
 
   it('leaves messages and the recorded locator unchanged when history is unavailable', async () => {
-    const service = new GrokConversationHistoryService();
+    const service = new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() });
     const conversation = createConversation();
     conversation.sessionId = 'missing-session';
     const providerState = structuredClone(conversation.providerState);
@@ -176,7 +176,7 @@ describe('GrokConversationHistoryService', () => {
   });
 
   it('treats a session without native updates as having no history', async () => {
-    const service = new GrokConversationHistoryService();
+    const service = new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() });
     await fs.rm(updatesPath);
 
     const hydrated = await service.hydrateConversationHistory(createConversation(), vaultPath, {
@@ -195,7 +195,7 @@ describe('GrokConversationHistoryService', () => {
       sessionId: null,
     })],
   ])('rejects %s hydration when native updates exist but cannot be read', async (_kind, build) => {
-    const service = new GrokConversationHistoryService();
+    const service = new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() });
     await fs.rm(updatesPath);
     await fs.mkdir(updatesPath);
 
@@ -206,7 +206,7 @@ describe('GrokConversationHistoryService', () => {
 
   describe('readNativeHistoryRevision', () => {
     it('changes only when the live session updates file changes', async () => {
-      const service = new GrokConversationHistoryService();
+      const service = new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() });
       const context = { environment: { HOME: tempRoot } };
 
       const initial = await service.readNativeHistoryRevision(createConversation(), vaultPath, context);
@@ -229,7 +229,7 @@ describe('GrokConversationHistoryService', () => {
       })],
       ['missing native store', () => ({ ...createConversation(), sessionId: 'missing-session' })],
     ])('returns null for %s', async (_kind, build) => {
-      const service = new GrokConversationHistoryService();
+      const service = new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() });
       await expect(service.readNativeHistoryRevision(build(), vaultPath, {
         environment: { HOME: tempRoot },
       })).resolves.toBeNull();
@@ -251,7 +251,7 @@ describe('GrokConversationHistoryService', () => {
       'utf8',
     );
     const context = { environment: { GROK_HOME: customHome, HOME: tempRoot } };
-    const service = new GrokConversationHistoryService();
+    const service = new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() });
     const conversation = createConversation();
     conversation.providerState = { sessionDirectory };
 
@@ -273,7 +273,7 @@ describe('GrokConversationHistoryService', () => {
   });
 
   it.each(['assistant-1', 'prompt-1'])('rehydrates a pending fork source prefix at checkpoint %s', async resumeAt => {
-    const service = new GrokConversationHistoryService();
+    const service = new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() });
     const providerState = service.buildForkProviderState(
       'session-fixture',
       resumeAt,
@@ -319,7 +319,7 @@ describe('GrokConversationHistoryService', () => {
         timestamp: 1_700_000_030,
       }));
     }
-    const service = new GrokConversationHistoryService();
+    const service = new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() });
     const conversation = createConversation();
     conversation.sessionId = null;
     conversation.providerState = service.buildForkProviderState(
@@ -364,7 +364,7 @@ describe('GrokConversationHistoryService', () => {
       timestamp: 700 + index,
     })).join('\n');
     await fs.writeFile(updatesPath, imageHistory, 'utf8');
-    const service = new GrokConversationHistoryService();
+    const service = new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() });
     const conversation = createConversation();
 
     Object.assign(conversation, await service.hydrateConversationHistory(conversation, vaultPath, {
@@ -521,14 +521,14 @@ describe('GrokConversationHistoryService on Grok Build unified', () => {
       for (const native of processes) vi.mocked(spawn).mockImplementationOnce(() => native.child);
       const runtimeHost = (host as ProviderHost).getRuntimeHost('grok');
       const sessionLeases = new GrokSessionLeases();
-      const session = new GrokExecutionBackend(runtimeHost, { sessionLeases }).createSession({
+      const cliBuild = new GrokCLIBuildDetector(runtimeHost, createGrokVersionRunner(GROK_UNIFIED_VERSION));
+      const session = new GrokExecutionBackend(runtimeHost, { cliBuild, sessionLeases }).createSession({
         interactionPort: { askUserQuestion: vi.fn(), dismissInteraction: vi.fn(), requestApproval: vi.fn() },
         lifecycle: 'persistent', nativePersistence: 'enabled',
         resumeSeed: { providerSessionId: sessionId }, workingDirectory: tempRoot,
       });
       const replayReader = new GrokReplayReader(runtimeHost, { sessionLeases });
       readers.push(replayReader);
-      const cliBuild = new GrokCLIBuildDetector(runtimeHost, createGrokVersionRunner(GROK_UNIFIED_VERSION));
       return { service: new GrokConversationHistoryService({ getWorkspace: async () => ({ cliBuild, replayReader }) }), session };
     }
 
@@ -737,10 +737,15 @@ describe('GrokConversationHistoryService on Grok Build unified', () => {
     });
   });
 
-  it('shows history unavailable, starting no Grok, when the CLI does not report its version', async () => {
+  it.each([
+    ['the CLI does not report its version', 'version'],
+    ['the Grok workspace cannot start', 'workspace'],
+  ] as const)('shows history unavailable, starting no Grok, when %s', async (_label, missing) => {
     await writeAgentHostSession(sessionId, 'root-1');
     const native = createGrok();
-    const service = await createService(native, undefined, null);
+    const service = missing === 'version'
+      ? await createService(native, undefined, null)
+      : new GrokConversationHistoryService({ getWorkspace: async () => null });
     const context = { environment: { GROK_HOME: grokHome } };
 
     const restored = await service.hydrateConversationHistory(conversation(sessionId), tempRoot, context);
