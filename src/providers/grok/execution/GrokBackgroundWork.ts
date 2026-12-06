@@ -1,6 +1,7 @@
 import type { ProviderBackgroundTask } from '@/core/execution';
+import { applyToolCallEvent } from '@/core/tools/toolCallEvents';
 import type { SubagentInfo, ToolCallInfo } from '@/core/types';
-import { ACPExecutionEventNormalizer, type ACPNormalizedExecutionEvent, type ACPSessionNotification } from '@/providers/acp';
+import { ACPExecutionEventNormalizer, type ACPSessionNotification } from '@/providers/acp';
 
 import { GROK_SUBAGENT_SPAWN_TOOL_NAMES } from '../normalization/grokLifecycleToolNames';
 import { readGrokSubagentFinish, settleGrokSubagent } from '../normalization/grokSubagentNormalization';
@@ -162,7 +163,11 @@ export class GrokBackgroundWork {
       ? normalizeGrokToolUpdate(update)
       : update;
     let changed = false;
-    for (const event of activity.normalizer.normalize(normalized).events) changed = applyToolEvent(activity.toolCalls, event) || changed;
+    for (const event of activity.normalizer.normalize(normalized).events) {
+      if (event.type === 'tool_started' || event.type === 'tool_output' || event.type === 'tool_completed') {
+        changed = applyToolCallEvent(activity.toolCalls, event) || changed;
+      }
+    }
     if (changed) {
       this.options.onSubagentUpdated({ ...record, toolCalls: activity.toolCalls.map(tool => ({ ...tool })) });
     }
@@ -231,33 +236,4 @@ function readSpawnedSubagentId(rawOutput: unknown): string | undefined {
 
 function readText(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value : undefined;
-}
-
-/** Folds one normalized event into the calls; false when it is no call's. */
-function applyToolEvent(tools: ToolCallInfo[], event: ACPNormalizedExecutionEvent): boolean {
-  if (event.type !== 'tool_started' && event.type !== 'tool_output' && event.type !== 'tool_completed') return false;
-  const index = tools.findIndex(tool => tool.id === event.toolCallId);
-  const previous: ToolCallInfo | undefined = tools[index];
-  let next: ToolCallInfo;
-  if (event.type === 'tool_started') {
-    const providerPayload = event.providerPayload ?? previous?.providerPayload;
-    next = {
-      ...previous, id: event.toolCallId, input: { ...event.input }, name: event.name, status: previous?.status ?? 'running',
-      ...(providerPayload ? { providerPayload } : {}),
-    };
-  } else if (!previous) {
-    return false;
-  } else if (event.type === 'tool_output') {
-    next = { ...previous, result: (previous.result ?? '') + event.content };
-  } else {
-    next = {
-      ...previous,
-      result: event.content ?? previous.result,
-      status: event.isError ? 'error' : 'completed',
-      ...(event.providerPayload ? { providerPayload: { ...previous.providerPayload, ...event.providerPayload } } : {}),
-    };
-  }
-  if (index < 0) tools.push(next);
-  else tools[index] = next;
-  return true;
 }

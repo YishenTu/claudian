@@ -1,7 +1,6 @@
 import type { ProviderSubagentLifecycleAdapter } from '@/core/providers/types';
-import { resolveToolDiffData } from '@/core/tools/toolDiff';
-import { isWriteEditTool, TOOL_SPAWN_AGENT } from '@/core/tools/toolNames';
-import { applyToolResultPresentation } from '@/core/tools/toolResultDetails';
+import { applyToolCallEvent } from '@/core/tools/toolCallEvents';
+import { TOOL_SPAWN_AGENT } from '@/core/tools/toolNames';
 import type { SubagentInfo, ToolCallInfo } from '@/core/types';
 
 import { isRecord } from '../remote/DeepSeekRemoteClient';
@@ -95,17 +94,8 @@ export class DeepSeekSubagents {
 
   private output(id: string, child: Child, event: DeepSeekOutputEvent): void {
     if (event.type === 'text_delta') child.info.result = (child.info.result ?? '') + event.text;
-    if (event.type === 'tool_started') child.info.toolCalls.push({ id: event.toolCallId, name: event.name, input: { ...event.input }, status: 'running' });
-    if (event.type === 'tool_completed' || event.type === 'tool_output') {
-      const tool = child.info.toolCalls.find(tool => tool.id === event.toolCallId);
-      if (tool) {
-        if (event.type === 'tool_completed') {
-          tool.result = event.content; tool.status = event.isError ? 'error' : 'completed';
-          // A failed edit changed nothing; live turns likewise attach a diff only on success.
-          if (!event.isError && isWriteEditTool(tool.name)) tool.diffData = resolveToolDiffData(event.resultDetails?.diff, tool);
-        }
-        applyToolResultPresentation(tool, event.resultDetails);
-      }
+    if (event.type === 'tool_started' || event.type === 'tool_output' || event.type === 'tool_completed') {
+      applyToolCallEvent(child.info.toolCalls, event);
     }
     this.emit(id);
   }
