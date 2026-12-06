@@ -50,12 +50,14 @@ Open Claudian interface from the ribbon icon or command palette. Everything work
   - [Claude Code](https://code.claude.com/docs/en/overview)
   - [Codex](https://github.com/openai/codex)
   - [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
-  - [Grok Build](https://github.com/xai-org/grok-build)
+  - [Grok Build](https://github.com/xai-org/grok-build) (unified)
   - [OpenCode V2](https://github.com/anomalyco/opencode)
   - [Pi](https://github.com/earendil-works/pi)
 - A compatible subscription or API provider
 - Obsidian v1.13.0+
 - Desktop only (macOS, Linux, Windows)
+
+Claudian now supports Grok Build unified, Grok Build 1.x support will end on March 6, 2027. See [What's new in Grok Build](https://docs.grok.com/build/whats-new).
 
 ## Installation
 
