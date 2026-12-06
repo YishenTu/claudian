@@ -580,6 +580,13 @@
       "compacting": "O Pi está compactando o contexto da conversa.",
       "peepsEnded": "O Pi foi encerrado antes de este subagente terminar."
     },
+    "grok": {
+      "cliVersionUnreadable": "a CLI do Grok configurada não informou sua versão",
+      "historyPartial": "O Grok Build reproduziu apenas parte do histórico desta conversa; as mensagens anteriores não são exibidas.",
+      "historyUnavailable": "O Grok Build não conseguiu carregar o histórico desta conversa: {reason}. Reabra a conversa para tentar novamente.",
+      "rewindBackgroundWork": "Pare primeiro as tarefas em segundo plano do Grok Build: retroceder recarrega a sessão, o que as encerra.",
+      "rewindConversationOnly": "O Grok Build só pode retroceder a conversa, não os arquivos."
+    },
     "sessionMessage": {
       "undelivered": "Não foi possível entregar as mensagens de {senders}.",
       "fromLabel": "Da sessão:"
@@ -1141,7 +1148,8 @@
       "environment": {
         "name": "Variáveis de ambiente do Grok Build",
         "desc": "Variáveis de ambiente passadas somente ao Grok Build. Os segredos de modelos personalizados permanecem no escopo deste provedor e são referenciados na configuração nativa por env_key."
-      }
+      },
+      "switchToUnified": "O Claudian está migrando para o Grok Build unificado e deixará de oferecer suporte ao Grok 1.x. Para mudar, execute:"
     },
     "antigravity": {
       "environment": {

@@ -2,6 +2,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
+import unifiedReplay from '@test/fixtures/providers/grok/history/unified-replay.json';
 import backgroundWork from '@test/fixtures/providers/grok/runtime/background-work.json';
 import compactCompleted from '@test/fixtures/providers/grok/runtime/compaction-completed.json';
 import stopHookBlocked from '@test/fixtures/providers/grok/runtime/stop-hook-blocked.json';
@@ -13,9 +14,12 @@ import { testDate } from '@test/helpers/testClock';
 
 import { extractUserDisplayContent } from '@/core/prompt/promptContext';
 import { encodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
+import type { ACPSessionNotification } from '@/providers/acp';
+import { parseGrokReplayHistory, resolveGrokReplayPromptIndex } from '@/providers/grok/history/GrokHistoryStore';
+import { parseGrokSessionNotification } from '@/providers/grok/runtime/GrokSessionNotifications';
 
 describe('GrokHistoryStore', () => {
-  it('restores a turn Grok started on its own as its reply alone, as it rendered live', () => {
+  it('restores a turn Grok started on its own as an automatic reply after the notification that started it, as it rendered live', () => {
     // Grok 1.0.92: a background shell's completion woke Grok into a turn of its own between two prompts.
     const content = fs.readFileSync(path.join(
       process.cwd(),
@@ -27,6 +31,13 @@ describe('GrokHistoryStore', () => {
       ['assistant', 'The background command completed successfully.'],
       ['user', 'Reply with only the word beta.'], ['assistant', 'beta'],
     ]);
+    const wake = parseGrokHistoryContent(content, 'session-fixture').messages[2];
+    expect(wake.isAutomaticResponse).toBe(true);
+    expect(wake.contentBlocks?.[0]).toEqual({ type: 'task_notification', content: [
+      'Background task "7f85d58f-d4fc-4a73-a04d-b0698cdd806b" completed (exit code: 0).',
+      'Description: Run the probe test command in the background without waiting or polling. | Duration: 20.4s',
+      'Use get_command_or_subagent_output("7f85d58f-d4fc-4a73-a04d-b0698cdd806b") to see the full output.',
+    ].join('\n') });
     // Grok numbers its own turn as a prompt of its own.
     expect(resolveGrokPromptIndexAfterAssistant(content, 'session-fixture', 'task-completed-7f85d58f-d4fc-4a73-a04d-b0698cdd806b')).toBe(2);
   });
@@ -1080,4 +1091,141 @@ describe('Grok compaction boundaries', () => {
       expect(messages.flatMap(message => message.contentBlocks ?? []).some(block => block.type === 'context_compacted')).toBe(false);
     },
   );
+});
+
+describe('Grok Build unified load replay', () => {
+  type Capture = { replay: readonly { method: string; params: unknown }[] };
+
+  /** The replay as Claudian's native connection decodes it: standard updates as sent, Grok's own methods unwrapped. */
+  function decode(capture: Capture): ACPSessionNotification[] {
+    return capture.replay.flatMap(frame => (frame.method === 'session/update'
+      ? [frame.params as unknown as ACPSessionNotification]
+      : parseGrokSessionNotification(frame.method, frame.params) ?? []));
+  }
+
+  function restore(capture: Capture, sessionId: string) {
+    return parseGrokReplayHistory(sessionId, decode(capture)).messages;
+  }
+
+  it('restores every turn a load replays, ending the last one at the load\'s answer, which replays no turn completion', () => {
+    const messages = restore(unifiedReplay.long, 'session-long');
+
+    expect(messages.map(message => [message.role, message.content])).toEqual([
+      ['user', expect.stringContaining('as a BACKGROUND task')], ['assistant', expect.stringContaining('started')],
+      // The turn Grok started on its own once the shell finished: its reminder is a notification, not a prompt.
+      ['assistant', expect.stringContaining('printed `bgdone`')],
+      ['user', expect.stringContaining('Spawn exactly one subagent')], ['assistant', expect.stringContaining('[Reply with number 4]')],
+      ['user', 'Run the shell command: echo tool-check'], ['assistant', '`tool-check`'],
+      // `/compact` replays as a host turn: a boundary, not a user message.
+      ['assistant', ''],
+      ['user', 'Reply with: after-compact'], ['assistant', 'after-compact'],
+    ]);
+    expect(JSON.stringify(messages)).not.toContain('system-reminder');
+    expect(messages[2].isAutomaticResponse).toBe(true);
+    expect(messages[2].contentBlocks?.[0]).toEqual({ type: 'task_notification', content: [
+      'Background task "36984" completed (exit code: 0).',
+      'Description: Background sleep then echo bgdone | Duration: 4.1s',
+      'Use Await("36984") to see the full output.',
+    ].join('\n') });
+    expect(messages[7].contentBlocks).toEqual([{ type: 'context_compacted' }]);
+    // User messages keep the ids Claudian sent as prompt ids, which the replay reports.
+    expect(messages.filter(message => message.role === 'user').map(message => [message.id, message.userMessageId])).toEqual([
+      ['ec8fef5e-184d-44b6-ba56-160068210343', 'ec8fef5e-184d-44b6-ba56-160068210343'],
+      ['c55d57ae-a651-4e68-b9ab-6c846b66e13b', 'c55d57ae-a651-4e68-b9ab-6c846b66e13b'],
+      ['aaed93ea-6750-4602-bdc7-1c5a8cdffd36', 'aaed93ea-6750-4602-bdc7-1c5a8cdffd36'],
+      ['9e799a7a-0289-45a2-bec7-a2af80e1b2c3', '9e799a7a-0289-45a2-bec7-a2af80e1b2c3'],
+    ]);
+    expect(new Set(messages.map(message => message.id)).size).toBe(messages.length);
+    // A replayed call's title is a label ("Execute `…`"); Grok names its own tools in their metadata.
+    expect(messages[1].toolCalls?.map(tool => tool.name)).toEqual(['Read', 'Bash']);
+    expect(messages[2].toolCalls?.map(tool => [tool.name, tool.status])).toEqual([
+      ['BashOutput', 'completed'], ['Read', 'completed'],
+    ]);
+    expect(messages[4].toolCalls?.[0]?.subagent).toMatchObject({ lifecycleSource: 'session', status: 'completed' });
+    expect(messages[6].toolCalls).toEqual([expect.objectContaining({ name: 'Bash', status: 'completed' })]);
+  });
+
+  it('restores a steer as the prompt it was numbered as, between the turns around it', () => {
+    expect(restore(unifiedReplay.steer, 'session-steer').map(message => [message.role, message.content])).toEqual([
+      ['user', 'Reply with: first'], ['assistant', 'first'],
+      ['user', expect.stringContaining('sleep 10 && echo slow')], ['assistant', expect.stringContaining('in the foreground')],
+      ['user', 'Also end your reply with the word STEERED.'], ['assistant', 'slow\nSTEERED'],
+      ['user', 'Reply with: last'], ['assistant', 'last'],
+    ]);
+  });
+
+  it('restores each of Grok\'s own turns in a row as a reply of its own, named after its reminder', () => {
+    const replies = restore(unifiedReplay.wakes, 'session-wakes').filter(message => message.isAutomaticResponse);
+
+    expect(replies.map(reply => [reply.content, reply.assistantMessageId])).toEqual([
+      ['one', 'fdba9004-4dfd-4bb6-976f-b587e96c2390:assistant'],
+      ['two', 'e08b13fb-e475-4fa2-ab1e-86e7218b4352:assistant'],
+    ]);
+  });
+
+  it('restores a prompt stopped before any output as a bare prompt, which keeps its place', () => {
+    const stoppedPrompt = 'dcefe0a1-ce08-4b63-b07c-989f76fb58b3';
+
+    expect(restore(unifiedReplay.stopped, 'session-stopped').map(message => [message.role, message.content])).toEqual([
+      ['user', 'Reply with: warm'], ['assistant', 'warm'],
+      ['user', 'Write a 300-word essay about volcanoes.'],
+      ['user', 'Reply with: after'], ['assistant', 'after'],
+    ]);
+    expect(resolveGrokReplayPromptIndex('session-stopped', decode(unifiedReplay.stopped), stoppedPrompt)).toBe(1);
+  });
+
+  describe('checkpoints', () => {
+    const steerPrompts = [
+      'ae5b0d21-ac7e-4854-bc57-224e90d7b4f3', 'e330a6e1-f4b0-41d1-8a30-1074e7db14ea',
+      'a5531fc9-7593-46a2-b44f-e1b434a72129', 'bf69cdf2-0d14-44e3-82a9-955902879327',
+    ];
+
+    it('locates each prompt, a steer included, by the id Claudian sent it with', () => {
+      const replay = decode(unifiedReplay.steer);
+
+      expect(steerPrompts.map(id => resolveGrokReplayPromptIndex('session-steer', replay, id))).toEqual([0, 1, 2, 3]);
+      expect(resolveGrokReplayPromptIndex('session-steer', replay, 'unknown')).toBeNull();
+    });
+
+    it('locates a reply at its prompt, whether restored or still carrying the prompt id it streamed with', () => {
+      const replay = decode(unifiedReplay.steer);
+      const replies = restore(unifiedReplay.steer, 'session-steer').filter(message => message.role === 'assistant');
+
+      expect(replies.map(reply => resolveGrokReplayPromptIndex('session-steer', replay, reply.assistantMessageId!)))
+        .toEqual([0, 1, 2, 3]);
+      // A live reply's id is its prompt's id.
+      expect(resolveGrokReplayPromptIndex('session-steer', replay, steerPrompts[1])).toBe(1);
+    });
+
+    it('locates Grok\'s own turn at the prompt before it, as the reminder that opens it takes no index', () => {
+      const replay = decode(unifiedReplay.long);
+      const wake = restore(unifiedReplay.long, 'session-long')[2];
+
+      expect(wake.content).toContain('printed `bgdone`');
+      expect(resolveGrokReplayPromptIndex('session-long', replay, wake.assistantMessageId!)).toBe(0);
+    });
+
+    it('names a restored reply after its prompt, so it no longer resolves once a rewind replaced that prompt', () => {
+      const replies = restore(unifiedReplay.steer, 'session-steer').filter(message => message.role === 'assistant');
+      // Rewound to prompt 3 and prompted again: the same position now holds another prompt.
+      const reprompted = decode(unifiedReplay.steer).map(notification => {
+        const meta = (notification.update as { _meta?: { messageId?: string } })._meta;
+        return meta?.messageId === steerPrompts[3]
+          ? { ...notification, update: { ...notification.update, _meta: { ...meta, messageId: 'prompt-after-rewind' } } }
+          : notification;
+      }) as ACPSessionNotification[];
+
+      expect(new Set(replies.map(reply => reply.assistantMessageId)).size).toBe(replies.length);
+      expect(resolveGrokReplayPromptIndex('session-steer', reprompted, replies[3].assistantMessageId!)).toBeNull();
+      expect(resolveGrokReplayPromptIndex('session-steer', reprompted, replies[2].assistantMessageId!)).toBe(2);
+    });
+
+    it('ends a fork\'s restored history at a checkpoint taken from a live reply', () => {
+      const messages = parseGrokReplayHistory('session-steer', decode(unifiedReplay.steer), undefined, steerPrompts[1]).messages;
+
+      expect(messages.map(message => message.content)).toEqual([
+        'Reply with: first', 'first', expect.stringContaining('sleep 10 && echo slow'), expect.stringContaining('in the foreground'),
+      ]);
+    });
+  });
 });

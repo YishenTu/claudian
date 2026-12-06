@@ -238,7 +238,16 @@ export function buildGrokSubagentInfo(
   spawnToolCall: ToolCallInfo,
   siblingToolCalls: ToolCallInfo[] = [],
 ): SubagentInfo {
-  if (spawnToolCall.subagent?.lifecycleSource === 'session') return spawnToolCall.subagent;
+  const session = spawnToolCall.subagent?.lifecycleSource === 'session' ? spawnToolCall.subagent : null;
+  // A foreground call that ended settles a card still running on the session's record (no finish came), and
+  // keeps the calls that record shows.
+  if (session && !(session.mode === 'sync' && session.status === 'running' && spawnToolCall.status !== 'running')) {
+    return session;
+  }
+  if (session) {
+    return { ...buildGrokSubagentInfo({ ...spawnToolCall, subagent: undefined }, siblingToolCalls),
+      ...(session.agentId ? { agentId: session.agentId } : {}), lifecycleSource: 'session', toolCalls: session.toolCalls };
+  }
   const mode = isBackgroundSpawn(spawnToolCall) ? 'async' : 'sync';
   const launch = extractGrokSpawnResult(spawnToolCall.result, spawnToolCall);
   const base: SubagentInfo = {

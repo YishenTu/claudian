@@ -30,7 +30,8 @@ function createNativeGrok(env: ForkTestEnvironment, options: { tokenStream?: boo
     if (method === 'session/set_mode' || method === 'session/set_model') return {};
     if (method === '_x.ai/session/fork') {
       const request = grokForkRequest(params);
-      sessions.set('grok-child', sessions.get(request.sourceSessionId)!.slice(0, request.targetPromptIndex));
+      // Grok keeps the target prompt: target N keeps prompts 0..N.
+      sessions.set('grok-child', sessions.get(request.sourceSessionId)!.slice(0, request.targetPromptIndex + 1));
       await fs.mkdir(directory('grok-child'), { recursive: true });
       return { newSessionId: 'grok-child', parentSessionId: request.sourceSessionId, newCwd: request.newCwd };
     }
@@ -55,7 +56,8 @@ function createNativeGrok(env: ForkTestEnvironment, options: { tokenStream?: boo
       ];
       const records = updates.map(update => ({ method: 'session/update', params: { sessionId, update }, timestamp: 1_700_000_000 + turn }));
       await fs.appendFile(path.join(directory(sessionId), 'updates.jsonl'), records.map(record => JSON.stringify(record)).join('\n') + '\n');
-      for (const record of records) notify(record.method, record.params);
+      // Grok saves the prompt but echoes none live.
+      for (const record of records.slice(1)) notify(record.method, record.params);
       context.push(assistantId);
       return { stopReason: 'end_turn' };
     }
@@ -82,7 +84,7 @@ describe('Grok fork integration', () => {
     await env.send(fork, 'Continue here');
     expect(native.operations.find(operation => operation.method === '_x.ai/session/fork')?.params).toEqual({
       newCwd: env.root, newModelId: 'grok-code-fast-1', sourceCwd: env.root,
-      sourceSessionId: 'grok-source', targetPromptIndex: 1,
+      sourceSessionId: 'grok-source', targetPromptIndex: 0,
     });
     const load = native.operations.find(operation => operation.method === 'session/load');
     expect(load?.params).toMatchObject({ sessionId: 'grok-child', _meta: expect.any(Object) });
@@ -103,7 +105,7 @@ describe('Grok fork integration', () => {
     const fork = await env.open(native.backend, child!);
     await env.send(fork, 'Continue here');
     expect(native.operations.find(operation => operation.method === '_x.ai/session/fork')?.params)
-      .toMatchObject({ sourceSessionId: 'grok-source', targetPromptIndex: 1 });
+      .toMatchObject({ sourceSessionId: 'grok-source', targetPromptIndex: 0 });
     expect(native.prompts.at(-1)).toEqual({ sessionId: 'grok-child', context: ['grok-assistant-1'] });
   });
 

@@ -66,6 +66,11 @@ export class ACPRequestedTurn {
     this.#acceptingLiveOutput = true;
   }
 
+  /** True once `turn_started` was emitted. */
+  get accepted(): boolean {
+    return this.#accepted;
+  }
+
   accept(nativeUserMessageId?: string | null): void {
     if (this.#accepted || this.#options.run.isTerminal) return;
     this.#accepted = true;

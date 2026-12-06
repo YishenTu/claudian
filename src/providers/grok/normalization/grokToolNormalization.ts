@@ -1,7 +1,7 @@
 import { SESSION_TOOL_MCP_SERVER_NAME } from '@/core/session-tools/sessionToolMCP';
 import { diffFromStructuredPatch } from '@/core/tools/toolDiff';
 import { isSessionTool, type SessionToolName } from '@/core/tools/toolNames';
-import type { ACPToolRawNameProvenance } from '@/providers/acp/ACPToolStreamAdapter';
+import { type ACPToolRawNameProvenance, ACPToolStreamAdapter } from '@/providers/acp/ACPToolStreamAdapter';
 import { stringifyUnknown } from '@/utils/stringify';
 
 import { extractResolvedAnswersFromResultText } from '../../../core/tools/toolInput';
@@ -46,6 +46,8 @@ const GROK_TOOL_NAME_MAP: Readonly<Record<string, string>> = {
   enter_plan_mode: TOOL_ENTER_PLAN_MODE,
   exit_plan_mode: TOOL_EXIT_PLAN_MODE,
   get_terminal_command_output: TOOL_BASH_OUTPUT,
+  // Grok Build unified's directory listing ("List Files"), with `list_dir`'s input and output.
+  glob: TOOL_LS,
   grep: TOOL_GREP,
   hashline_edit: TOOL_EDIT,
   hashline_grep: TOOL_GREP,
@@ -124,12 +126,17 @@ function resolveSessionToolName(rawName: string, rawInput?: unknown, rawOutput?:
 
 export function resolveGrokRawToolName(
   currentRawName: GrokRawToolNameResolution | undefined,
-  update: { kind?: string | null; title?: string | null },
+  update: { _meta?: unknown; kind?: string | null; title?: string | null },
 ): GrokRawToolNameResolution {
   const title = update.title?.trim();
   const normalizedTitle = title?.toLowerCase();
   if (currentRawName?.provenance === 'title') {
     return currentRawName;
+  }
+  // Grok Build unified names its own tools in their metadata; a call a load replays has a label as its title.
+  const nativeName = readGrokBuildToolName(update._meta);
+  if (nativeName) {
+    return { provenance: 'title', rawName: nativeName };
   }
   if (
     normalizedTitle
@@ -151,6 +158,12 @@ export function resolveGrokRawToolName(
     return { provenance: 'kind', rawName: kind };
   }
   return { provenance: 'fallback', rawName: 'tool' };
+}
+
+function readGrokBuildToolName(meta: unknown): string | undefined {
+  const tool = isRecord(meta) ? meta['x.ai/tool'] : undefined;
+  if (!isRecord(tool) || tool.namespace !== 'grok_build' || typeof tool.name !== 'string') return undefined;
+  return tool.name.trim().toLowerCase() || undefined;
 }
 
 export function normalizeGrokToolCall(value: {
@@ -293,7 +306,9 @@ function normalizeTerminalUpdate<T extends GrokToolUpdateFields>(
   const presented = mapContentText(update, text => collapseCarriageReturns(stripAnsi(text)));
   // Progress output rewrites the current line, so only completed lines are stable enough to stream.
   if (update.status !== 'completed') {
-    const streamed = readContentText(presented);
+    // Grok Build unified may report a running command's output only in `rawOutput`.
+    const streamed = readContentText(presented)
+      ?? (typeof output.output_for_prompt === 'string' ? collapseCarriageReturns(stripAnsi(output.output_for_prompt)) : undefined);
     return streamed === undefined || update.status === 'failed'
       ? presented
       : withText(presented, streamed.slice(0, streamed.lastIndexOf('\n') + 1));
@@ -660,6 +675,7 @@ export function normalizeGrokToolInput(rawName: string, value: unknown, rawOutpu
     case 'hashline_read':
     case 'read_file':
       return addInputAlias(input, 'file_path', ['target_file', 'path']);
+    case 'glob':
     case 'list_dir':
       return addInputAlias(input, 'path', ['target_directory']);
     case 'skill':
@@ -719,4 +735,25 @@ function formatToolOutput(value: unknown): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Grok's tool normalization, for one stream of tool calls. */
+export function createGrokToolStreamAdapter(): ACPToolStreamAdapter {
+  return new ACPToolStreamAdapter({
+    normalizeToolInput(rawName, input, rawOutput) {
+      return normalizeGrokToolInput(rawName ?? 'tool', input, rawOutput);
+    },
+    normalizeToolName(rawName, rawInput, rawOutput) {
+      return normalizeGrokToolName(rawName ?? 'tool', rawInput, rawOutput);
+    },
+    normalizeToolResultDetails(rawName, input, rawOutput) {
+      return normalizeGrokToolResultDetails(rawName ?? 'tool', input, rawOutput);
+    },
+    buildToolProviderPayload(rawName, rawInput, rawOutput) {
+      return buildGrokToolProviderPayload({ rawInput, rawName: rawName ?? 'tool', rawOutput });
+    },
+    resolveRawToolName(currentRawName, update) {
+      return resolveGrokRawToolName(currentRawName, update);
+    },
+  });
 }

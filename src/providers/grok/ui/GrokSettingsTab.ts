@@ -34,6 +34,14 @@ import {
 } from '../settings';
 
 const GROK_PROVIDER_ID = 'grok' as const;
+const GROK_UNIFIED_INSTALL = 'curl -fsSL https://x.ai/cli/unified/install.sh | bash';
+const GROK_UNIFIED_WINDOWS_INSTALL = 'irm https://x.ai/cli/unified/install.ps1 | iex';
+
+/** Where Grok's installers put the CLI; WSL launches resolve the bare name in the distro. */
+function getGrokCLIPathPlaceholder(installationMethod: string): string {
+  if (process.platform !== 'win32') return '~/.grok/bin/grok';
+  return installationMethod === 'wsl' ? 'grok' : 'C:\\Users\\you\\.grok\\bin\\grok.exe';
+}
 
 export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
   render(container, context) {
@@ -87,6 +95,7 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
       providerName: 'Grok Build',
     });
 
+    let details: HTMLElement | undefined;
     const cliPathControl = renderCLIInstallationSetting({
       cliName: 'Grok Build',
       icon: GROK_PROVIDER_ICON,
@@ -98,16 +107,35 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
         const command = target.method === 'wsl' ? resolveGrokWSLCLIPath(config) : await context.plugin.getResolvedProviderCliPath('grok');
         const environmentText = getRuntimeEnvironmentText(settings, 'grok');
         const env = Object.fromEntries(Object.entries(buildGrokRuntimeEnv(environmentText, command ?? '', target)).filter((entry): entry is [string, string] => entry[1] !== undefined));
-        return probeTargetCLIInstallation({
+        const installation = await probeTargetCLIInstallation({
           target, hostCwd, command,
           forwardEnvironment: getGrokWSLForwardedEnvironment(env, environmentText),
           configuredPath: config.cliPathsByHost[hostnameKey] || config.cliPath,
           args: ['--version'],
           env,
         });
+        // Fresh: a CLI just updated in place keeps its path.
+        const build = installation.path ? await workspace.cliBuild.detect({ fresh: true }) : null;
+        if (details) {
+          details.replaceChildren();
+          // Its margins would leave a gap when empty.
+          details.hidden = build !== 'legacy';
+        }
+        if (build === 'legacy' && details) {
+          const notice = details.createEl('p', { cls: 'setting-item-description', text: `${t('settings.grok.switchToUnified')} ` });
+          notice.createEl('code', {
+            text: target.method === 'native-windows' ? GROK_UNIFIED_WINDOWS_INSTALL : GROK_UNIFIED_INSTALL,
+          });
+        }
+        return installation;
       },
       container: installationContainer,
       enablement,
+      // Grok 1.x support ends once its overlap with the unified build does.
+      renderDetails: container => {
+        details = container;
+        details.hidden = true;
+      },
       getValue: () => {
         const current = getGrokProviderSettings(settingsBag);
         return current.cliPathsByHost[hostnameKey] ?? current.cliPath ?? '';
@@ -135,9 +163,7 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
         );
         modelWarning.context.notifyProviderModelOptionsChanged(GROK_PROVIDER_ID);
       },
-      placeholder: process.platform === 'win32' && getGrokProviderSettings(settingsBag).installationMethod === 'wsl' ? 'grok' : process.platform === 'win32'
-        ? 'C:\\Users\\you\\AppData\\Roaming\\npm\\grok.cmd'
-        : '/usr/local/bin/grok',
+      placeholder: getGrokCLIPathPlaceholder(getGrokProviderSettings(settingsBag).installationMethod),
       validate: value => process.platform === 'win32' && getGrokProviderSettings(settingsBag).installationMethod === 'wsl'
         ? validateExecutionTargetCLIPath(value, getGrokProviderSettings(settingsBag)) : validateCLIPath(value),
     });
@@ -153,7 +179,7 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
         );
       },
       onRefresh: () => {
-        cliPathControl.setPlaceholder(getGrokProviderSettings(settingsBag).installationMethod === 'wsl' ? 'grok' : 'C:\\Users\\you\\AppData\\Roaming\\npm\\grok.cmd');
+        cliPathControl.setPlaceholder(getGrokCLIPathPlaceholder(getGrokProviderSettings(settingsBag).installationMethod));
         cliPathControl.revalidate();
         void cliPathControl.refresh();
       },

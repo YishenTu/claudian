@@ -580,6 +580,13 @@
       "compacting": "Pi is compacting the conversation context.",
       "peepsEnded": "Pi exited before this subagent finished."
     },
+    "grok": {
+      "cliVersionUnreadable": "the configured Grok CLI didn't report its version",
+      "historyPartial": "Grok Build replayed only part of this conversation's history; earlier messages are not shown.",
+      "historyUnavailable": "Grok Build couldn't load this conversation's history: {reason}. Reopen the conversation to try again.",
+      "rewindBackgroundWork": "Stop Grok Build's background tasks first: rewinding reloads the session, which ends them.",
+      "rewindConversationOnly": "Grok Build can rewind only the conversation, not files."
+    },
     "sessionMessage": {
       "undelivered": "Messages from {senders} could not be delivered.",
       "fromLabel": "From session:"
@@ -1141,7 +1148,8 @@
       "environment": {
         "name": "Grok Build environment variables",
         "desc": "Environment variables passed only to Grok Build. Custom-model secrets stay in this provider scope and are referenced from native config by env_key."
-      }
+      },
+      "switchToUnified": "Claudian is moving to the unified Grok Build and will drop support for Grok 1.x. To switch, run:"
     },
     "antigravity": {
       "environment": {

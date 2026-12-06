@@ -1,6 +1,8 @@
 import * as path from 'node:path';
 
 import backgroundWork from '@test/fixtures/providers/grok/runtime/background-work.json';
+import unifiedBackgroundWork from '@test/fixtures/providers/grok/runtime/background-work-unified.json';
+import subagentActivity from '@test/fixtures/providers/grok/runtime/subagent-activity-unified.json';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { GrokNativeProcess } from '@test/helpers/providers/grok/GrokNativeProcess';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
@@ -10,7 +12,10 @@ import type { ProviderExecutionEvent, ProviderExecutionRequest, ProviderExecutio
   ProviderInteractionPort, ProviderSessionConfig, ProviderSessionEvent } from '@/core/execution';
 import { isSteerableExecutionSession } from '@/core/execution';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
+import type { SubagentInfo } from '@/core/types';
+import type { ACPSessionNotification } from '@/providers/acp';
 import { GrokExecutionBackend } from '@/providers/grok/execution/GrokExecutionBackend';
+import { resolveGrokReplayPromptIndex } from '@/providers/grok/history/GrokHistoryStore';
 
 vi.mock('cross-spawn', () => ({ default: vi.fn() }));
 
@@ -414,17 +419,21 @@ it('ends the turn Grok runs on its own when its process exits', async () => {
   expect(session.blocksIdleRelease?.()).toBe(false);
 });
 
-it('does not hold idle release for subagents a loaded session replays', async () => {
+it.each([
+  ['subagents', '_x.ai/session/update', backgroundWork.launch.find(frame => frame.params.update.sessionUpdate === 'subagent_spawned')!.params],
+  // Grok Build unified replays a shell's backgrounding wrapped, without its live method.
+  ['shells', '_x.ai/session_notification', unifiedBackgroundWork.launch.find(frame => frame.params.update.sessionUpdate === 'task_backgrounded')!.params],
+])('does not hold idle release for %s a loaded session replays', async (_label, method, params) => {
   const native = new GrokNativeProcess();
   const session = await createSession(native);
-  const spawned = backgroundWork.launch.find(frame => frame.params.update.sessionUpdate === 'subagent_spawned')!;
-  // A process that ended mid-subagent recorded its spawn and no finish; Grok replays the history on load.
+  // A process that ended mid-work recorded its start and no end; Grok replays the history on load.
   native.loadImplementation = async loadRequest => {
-    replay(native, [{ method: '_x.ai/session/update', params: spawned.params }]);
+    replay(native, [{ method, params }]);
     return { sessionId: loadRequest.sessionId };
   };
 
   expect((await collect(session.execute(request()).events)).at(-1)).toMatchObject({ type: 'turn_completed' });
+  expect(session.getBackgroundTasks?.()).toEqual([]);
   expect(session.blocksIdleRelease?.()).toBe(false);
 });
 
@@ -514,6 +523,79 @@ describe('background tasks', () => {
   });
 });
 
+describe('background shells on Grok Build unified, which sends no background_tasks snapshots', () => {
+  const shell = 'call-a7652e68-ef7b-4f42-8107-d9b24d3e2f88-0';
+  const [completion, wakeTurn] = [unifiedBackgroundWork.afterTurn.slice(0, 2), unifiedBackgroundWork.afterTurn.slice(2)];
+
+  async function launch(native: GrokNativeProcess, session: ProviderExecutionSession): Promise<void> {
+    native.promptImplementation = async () => {
+      replay(native, unifiedBackgroundWork.launch, sentPromptId(native));
+      return { stopReason: 'end_turn' };
+    };
+    expect((await collect(session.execute(request()).events)).at(-1)).toMatchObject({ type: 'turn_completed' });
+  }
+
+  it('lists a shell from its backgrounding to its completion, holding idle release, and stops it with Grok\'s task kill', async () => {
+    const native = new GrokNativeProcess();
+    const session = await createSession(native);
+    await launch(native, session);
+
+    expect(session.getBackgroundTasks?.()).toEqual([
+      { description: 'Background sleep then echo', id: shell, kind: 'shell', since: expect.any(Number) },
+    ]);
+    expect(session.blocksIdleRelease?.()).toBe(true);
+    await session.stopBackgroundTask?.(shell);
+    expect(native.stopRequests).toEqual([
+      { method: '_x.ai/task/kill', params: { sessionId: 'session-existing', taskId: shell } },
+    ]);
+
+    const background = backgroundEvents(session);
+    const changed = new Promise<void>(resolve => {
+      session.onEvent(event => { if (event.type === 'background_tasks_changed') resolve(); });
+    });
+    replay(native, completion);
+    await changed;
+    expect(session.getBackgroundTasks?.()).toEqual([]);
+    replay(native, wakeTurn);
+    await background.completed;
+    expect(session.blocksIdleRelease?.()).toBe(false);
+  });
+
+  it('shows the reminder Grok opens its own turn with as that turn\'s task notification, not a prompt', async () => {
+    const native = new GrokNativeProcess();
+    const session = await createSession(native);
+    await launch(native, session);
+    const background = backgroundEvents(session);
+
+    replay(native, completion);
+    replay(native, wakeTurn.slice(0, 2));
+    // A hook reports during Grok's own turn as during a prompt.
+    native.emit({ sessionUpdate: 'hook_annotation', message: 'probe post-tool system message' }, 'notification');
+    replay(native, wakeTurn.slice(2));
+    await background.completed;
+
+    expect(background.events.filter(event => event.type === 'notice')).toEqual([
+      expect.objectContaining({ message: 'probe post-tool system message', scope: expect.objectContaining({ kind: 'background' }) }),
+    ]);
+    expect(background.events[0]).toMatchObject({ type: 'background_turn_started' });
+    expect(background.countOf('user_message_started')).toBe(0);
+    expect(background.events.filter(event => event.type === 'task_notification')).toEqual([expect.objectContaining({
+      content: expect.stringMatching(/^Background task "\d+" completed \(exit code: 0\)\.\n/u),
+      scope: expect.objectContaining({ kind: 'background' }),
+    })]);
+    expect(JSON.stringify(background.events)).not.toContain('system-reminder');
+    expect(textOf(background.events)).toBe('bg-done');
+    // A load replays the turn's messages without its prompt id or completion; a fork from the live reply must find it there.
+    const reply = background.events.find(event => event.type === 'assistant_message_started') as { nativeAssistantId?: string };
+    const replayed = [
+      { sessionId: 'session-fixture', update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Launch' },
+        _meta: { messageId: sentPromptId(native), promptIndex: 0 } } },
+      ...wakeTurn.filter(frame => frame.method === 'session/update').map(frame => ({ ...frame.params, _meta: { isReplay: true } })),
+    ] as unknown as ACPSessionNotification[];
+    expect(resolveGrokReplayPromptIndex('session-fixture', replayed, reply.nativeAssistantId!)).toBe(0);
+  });
+});
+
 it('removes a prompt Grok queued behind its own turn when stopped before that turn streams', async () => {
   const native = new GrokNativeProcess();
   const session = await createSession(native);
@@ -531,4 +613,38 @@ it('removes a prompt Grok queued behind its own turn when stopped before that tu
   // Grok's cancel stops only its running turn; the prompt queued behind it would then run.
   expect(native.queueRemovals).toEqual([{ id: sentPromptId(native), sessionId: 'session-existing' }]);
   expect(native.shutdownCalls).toBe(0);
+});
+
+describe('subagent activity', () => {
+  const spawn = 'call-7a818dc6-c771-4874-b63d-808b808dadb0-0';
+
+  it('lists the calls a subagent runs in its card, as Grok streams them from the subagent\'s own session', async () => {
+    const native = new GrokNativeProcess();
+    native.promptImplementation = async () => {
+      replay(native, subagentActivity.frames as Frame[]);
+      return { stopReason: 'end_turn' };
+    };
+    const session = await createSession(native);
+    const cards: SubagentInfo[] = [];
+    session.onEvent(event => { if (event.type === 'subagent_updated') cards.push(event.subagent); });
+    const events = await collect(session.execute(request('Spawn a subagent', 'yolo')).events);
+
+    // The conversation shows only the spawn call; the subagent's calls are its card's.
+    expect(new Set(events.flatMap(event => event.type === 'tool_started' ? [event.toolCallId] : []))).toEqual(new Set([spawn]));
+    expect(cards.every(card => card.id === spawn && card.agentId === 'subagent-fixture' && card.mode === 'sync')).toBe(true);
+    expect(cards.at(-2)?.status).toBe('running');
+    expect(cards.at(-1)).toMatchObject({
+      status: 'completed', result: expect.stringContaining('sub-tool-check'),
+      toolCalls: [
+        expect.objectContaining({ id: 'call-088453c9-431d-4a07-a8bf-db83dcd680d6-0', name: 'Bash', status: 'completed', result: expect.stringContaining('sub-tool-check') }),
+        // Grok numbers the lines it reads, as it does for the main agent's reads.
+        expect.objectContaining({ id: 'call-088453c9-431d-4a07-a8bf-db83dcd680d6-1', name: 'Read', status: 'completed', result: 'note body\n' }),
+      ],
+    });
+    expect(cards.at(-1)?.asyncStatus).toBeUndefined();
+    // While the shell call runs, its card shows only the command's output, neither its description nor Grok's record.
+    const runningBash = cards.flatMap(card => card.toolCalls ?? []).filter(tool => tool.name === 'Bash' && tool.status === 'running');
+    expect(runningBash.length).toBeGreaterThan(1);
+    expect(runningBash.filter(tool => tool.result !== undefined && tool.result !== 'sub-tool-check\n')).toEqual([]);
+  });
 });

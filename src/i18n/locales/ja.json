@@ -580,6 +580,13 @@
       "compacting": "Pi が会話コンテキストを圧縮しています。",
       "peepsEnded": "このサブエージェントが完了する前に Pi が終了しました。"
     },
+    "grok": {
+      "cliVersionUnreadable": "設定された Grok CLI がバージョンを報告しませんでした",
+      "historyPartial": "Grok Build はこの会話の履歴の一部のみを再生しました。それ以前のメッセージは表示されません。",
+      "historyUnavailable": "Grok Build はこの会話の履歴を読み込めませんでした: {reason}。会話を開き直して再試行してください。",
+      "rewindBackgroundWork": "先に Grok Build のバックグラウンドタスクを停止してください。巻き戻しはセッションを再読み込みし、それらを終了させます。",
+      "rewindConversationOnly": "Grok Build で巻き戻せるのは会話のみで、ファイルは巻き戻せません。"
+    },
     "sessionMessage": {
       "undelivered": "{senders} からのメッセージを配信できませんでした。",
       "fromLabel": "送信元セッション："
@@ -1141,7 +1148,8 @@
       "environment": {
         "name": "Grok Build 環境変数",
         "desc": "Grok Build にのみ渡す環境変数です。カスタムモデルのシークレットはこのプロバイダーのスコープ内に留まり、ネイティブ設定からは env_key で参照されます。"
-      }
+      },
+      "switchToUnified": "Claudian は統合版 Grok Build に移行し、Grok 1.x のサポートを終了します。切り替えるには次を実行してください："
     },
     "antigravity": {
       "environment": {

@@ -5,8 +5,10 @@ import type { ProviderModule } from '../../core/providers/types';
 import {
   getGrokWorkspaceServices,
   grokWorkspaceRegistration,
+  type GrokWorkspaceServices,
+  maybeGetGrokWorkspaceServices,
 } from './app/GrokWorkspaceServices';
-import { GROK_PROVIDER_CAPABILITIES } from './capabilities';
+import { GROK_PROVIDER_CAPABILITIES, GROK_UNIFIED_PROVIDER_CAPABILITIES } from './capabilities';
 import { getGrokMigratedVisibleModelIds, getOrderedGrokVisibleModelIds } from './config';
 import { grokSettingsReconciler } from './env/GrokSettingsReconciler';
 import { GrokExecutionBackend } from './execution/GrokExecutionBackend';
@@ -20,7 +22,14 @@ import { grokChatUIConfig } from './ui/GrokChatUIConfig';
 export const grokProviderRegistration: ProviderModule = {
   id: 'grok',
   blankTabOrder: 12,
-  capabilities: GROK_PROVIDER_CAPABILITIES,
+  /** Unified, the current build, until a check of the configured CLI finds Grok 1.x. */
+  get capabilities() {
+    // Workspace services are registered as untyped bags; a host may register Grok's without its CLI check.
+    const cliBuild = (maybeGetGrokWorkspaceServices() as Partial<GrokWorkspaceServices> | null)?.cliBuild;
+    return cliBuild?.lastKnown === 'legacy'
+      ? GROK_PROVIDER_CAPABILITIES
+      : GROK_UNIFIED_PROVIDER_CAPABILITIES;
+  },
   modelPolicy: grokModelPolicy,
   chatUIConfig: grokChatUIConfig,
   resolveExecutionWorkingDirectory: (host, cwd) => resolveGrokExecutionWorkingDirectory(host.getRuntimeHost('grok'), cwd),
@@ -28,12 +37,20 @@ export const grokProviderRegistration: ProviderModule = {
     const workspace = getGrokWorkspaceServices();
     return new GrokExecutionBackend(plugin.getRuntimeHost('grok'), {
       modelCatalogCoordinator: workspace.modelCatalogCoordinator,
+      cliBuild: workspace.cliBuild,
+      sessionLeases: workspace.sessionLeases,
     });
   },
 
   displayName: 'Grok Build',
   environmentKeyPatterns: [/^GROK_/i, /^XAI_/i],
-  historyService: new GrokConversationHistoryService(),
+  // History reads can run before the workspace is initialized lazily.
+  historyService: new GrokConversationHistoryService({
+    getWorkspace: async context => {
+      if (!maybeGetGrokWorkspaceServices()) await context?.ensureWorkspace?.();
+      return maybeGetGrokWorkspaceServices();
+    },
+  }),
   isEnabled: settings => getGrokProviderSettings(settings).enabled,
   setEnabled: (settings, enabled) => updateGrokProviderSettings(settings, { enabled }),
   settingsReconciler: grokSettingsReconciler,

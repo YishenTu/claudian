@@ -6,6 +6,9 @@ import type {
   ProviderWorkspaceServices,
 } from '../../../core/providers/types';
 import { GrokCommandCatalog } from '../commands/GrokCommandCatalog';
+import { GrokSessionLeases } from '../execution/GrokSessionLeases';
+import { GrokReplayReader } from '../history/GrokReplayReader';
+import { GrokCLIBuildDetector } from '../runtime/GrokCLIBuildDetector';
 import { GrokCLIResolver } from '../runtime/GrokCLIResolver';
 import { GrokModelCatalogCoordinator } from '../runtime/GrokModelCatalogCoordinator';
 import { GrokModelDiscoveryService } from '../runtime/GrokModelDiscoveryService';
@@ -15,14 +18,19 @@ import { GrokCommandLoader } from './GrokCommandLoader';
 import { GrokCommandMetadataProbe } from './GrokCommandMetadataProbe';
 
 export interface GrokWorkspaceServices extends ProviderWorkspaceServices {
+  cliBuild: GrokCLIBuildDetector;
   cliResolver: GrokCLIResolver;
   commandCatalog: ProviderCommandCatalog;
   modelCatalogCoordinator: GrokModelCatalogCoordinator;
+  replayReader: GrokReplayReader;
+  sessionLeases: GrokSessionLeases;
   dispose(): Promise<void>;
 }
 
 export interface GrokWorkspaceServicesOptions {
+  readonly cliBuild?: GrokCLIBuildDetector;
   readonly commandMetadataProbe?: GrokCommandMetadataProbe;
+  readonly replayReader?: GrokReplayReader;
 }
 
 export async function createGrokWorkspaceServices(
@@ -37,16 +45,22 @@ export async function createGrokWorkspaceServices(
   );
   const commandMetadataProbe = options.commandMetadataProbe
     ?? new GrokCommandMetadataProbe(runtimeHost);
+  const sessionLeases = new GrokSessionLeases();
+  const cliBuild = options.cliBuild ?? new GrokCLIBuildDetector(runtimeHost);
+  const replayReader = options.replayReader ?? new GrokReplayReader(runtimeHost, { sessionLeases });
   const modelCatalog = createGrokModels(runtimeHost, modelCatalogCoordinator);
   const unregisterTransitionHook =
     plugin.executionLifecycleRegistry.registerTransitionHook('grok', {
       beforeTransition: async () => {
+        cliBuild.reset();
         modelCatalog.beginTransition();
         modelCatalogCoordinator.beginEnvironmentTransition();
         commandMetadataProbe.beginEnvironmentTransition();
+        replayReader.beginEnvironmentTransition();
         await Promise.all([
           modelCatalogCoordinator.quiesceForEnvironmentChange(),
           commandMetadataProbe.quiesceForEnvironmentChange(),
+          replayReader.quiesceForEnvironmentChange(),
         ]);
       },
       afterTransition: async () => {
@@ -58,15 +72,19 @@ export async function createGrokWorkspaceServices(
         } finally {
           modelCatalogCoordinator.endEnvironmentTransition();
           commandMetadataProbe.endEnvironmentTransition();
+          replayReader.endEnvironmentTransition();
           modelCatalog.endTransition();
         }
       },
     });
 
   return {
+    cliBuild,
     cliResolver: new GrokCLIResolver(),
     commandCatalog: new GrokCommandCatalog(),
     modelCatalogCoordinator,
+    replayReader,
+    sessionLeases,
     commandLoader: new GrokCommandLoader(commandMetadataProbe),
     settingsTabRenderer: grokSettingsTabRenderer,
     modelCatalog,
@@ -76,6 +94,7 @@ export async function createGrokWorkspaceServices(
         modelCatalog.dispose(),
         modelCatalogCoordinator.dispose(),
         commandMetadataProbe.dispose(),
+        replayReader.dispose(),
       ]);
     },
   };
@@ -88,4 +107,8 @@ export const grokWorkspaceRegistration: ProviderWorkspaceRegistration<GrokWorksp
 
 export function getGrokWorkspaceServices(): GrokWorkspaceServices {
   return ProviderWorkspaceRegistry.requireServices('grok') as GrokWorkspaceServices;
+}
+
+export function maybeGetGrokWorkspaceServices(): GrokWorkspaceServices | null {
+  return ProviderWorkspaceRegistry.getServices('grok') as GrokWorkspaceServices | null;
 }

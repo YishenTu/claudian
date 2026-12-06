@@ -14,7 +14,8 @@ export interface GrokForkSessionRequest {
   newModelId?: string;
   sourceCwd: string;
   sourceSessionId: string;
-  targetPromptIndex: number;
+  /** The prompt the fork ends with; without one, the fork copies the whole session. */
+  targetPromptIndex?: number;
 }
 
 export interface GrokForkSessionResponse {

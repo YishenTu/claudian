@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import subagentActivity from '@test/fixtures/providers/grok/runtime/subagent-activity-unified.json';
 import { axe } from '@test/helpers/accessibility';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
@@ -599,5 +600,17 @@ describe('live Grok event contracts', () => {
     ));
     expect(streamed.join('')).toBe('100%\nHTTP/2 200\n');
     expect(tool.result).toBe('100%\nHTTP/2 200');
+  });
+
+  it('streams the output Grok Build unified reports only in raw output while a command runs', async () => {
+    // Captured on 2.0.13: a running update carries no content, only `rawOutput`.
+    const call = 'call-088453c9-431d-4a07-a8bf-db83dcd680d6-0';
+    const tool = await restoreLive(subagentActivity.frames.flatMap(frame => (
+      (frame.params.update as { toolCallId?: string }).toolCallId === call ? [frame.params.update] : []
+    )) as NativeToolUpdates);
+
+    const streamed = liveEvents.flatMap(event => (event.type === 'tool_output' && event.toolCallId === call ? [event.content] : []));
+    expect(streamed.join('')).toBe('sub-tool-check\n');
+    expect(tool.result).toBe('sub-tool-check');
   });
 });

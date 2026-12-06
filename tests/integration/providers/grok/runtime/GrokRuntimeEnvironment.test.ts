@@ -50,6 +50,21 @@ describe('buildGrokRuntimeEnv', () => {
     });
   });
 
+  it('keeps imported Claude permission defaults from overriding Claudian modes, over any configured value', async () => {
+    vi.stubEnv('_GROK_CLAUDE_MARKER_OVERRIDE', '0');
+    try {
+      const env = await buildFromSettings({
+        providerConfigs: { grok: { environmentVariables: '_GROK_CLAUDE_MARKER_OVERRIDE=0' } },
+      }, 'grok');
+
+      // Grok treats only the exact value 1 as "Claude settings already imported".
+      expect(env._GROK_CLAUDE_MARKER_OVERRIDE).toBe('1');
+      expect(process.env._GROK_CLAUDE_MARKER_OVERRIDE).toBe('0');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('merges process, shared, and provider scope with an enhanced provider PATH', async () => {
     process.env.GROK_P1_PROCESS_ONLY = 'from-process';
     const env = (await buildFromSettings({

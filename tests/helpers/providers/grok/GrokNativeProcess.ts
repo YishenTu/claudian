@@ -11,6 +11,7 @@ export class GrokNativeProcess {
   readonly child: ChildProcessWithoutNullStreams;
   readonly request: (method: string, params: unknown) => Promise<unknown>;
   readonly loadRequests: ACPLoadSessionRequest[] = [];
+  readonly closeRequests: Record<string, unknown>[] = [];
   readonly modeRequests: ACPSetSessionModeRequest[] = [];
   readonly modelRequests: ACPSetSessionModelRequest[] = [];
   readonly newRequests: ACPNewSessionRequest[] = [];
@@ -28,6 +29,7 @@ export class GrokNativeProcess {
   /** Called on `_x.ai/queue/remove`, as Grok answers the removed prompt. */
   onQueueRemove: () => void = () => {};
   readonly commandRequests: Record<string, unknown>[] = [];
+  readonly deleteRequests: Record<string, unknown>[] = [];
   commandsImplementation: () => unknown | Promise<unknown> = () => { throw new Error('Unexpected command discovery'); };
   newImplementation = async (_request: ACPNewSessionRequest): Promise<ACPNewSessionResponse> => ({ sessionId: 'session-new' });
   loadImplementation = async (request: ACPLoadSessionRequest): Promise<unknown> => ({ sessionId: request.sessionId });
@@ -36,6 +38,9 @@ export class GrokNativeProcess {
   readonly interjectRequests: Record<string, unknown>[] = [];
   /** Grok answers `_x.ai/interject` once it has queued the steer. */
   interjectImplementation = async (): Promise<unknown> => ({ result: { status: 'queued' } });
+  forkImplementation = async (params: Record<string, unknown>): Promise<Record<string, unknown>> => ({
+    newCwd: params.newCwd, newSessionId: 'session-forked', parentSessionId: params.sourceSessionId,
+  });
   rewindImplementation = async (params: Record<string, unknown>): Promise<Record<string, unknown>> => ({
     success: true, targetPromptIndex: params.targetPromptIndex, mode: params.mode,
     cleanFiles: ['note.md'], conflicts: [], error: null, revertedFiles: [],
@@ -56,6 +61,9 @@ export class GrokNativeProcess {
         case 'session/load':
           this.loadRequests.push(params as unknown as ACPLoadSessionRequest);
           return this.loadImplementation(params as unknown as ACPLoadSessionRequest);
+        case 'session/close':
+          this.closeRequests.push(params);
+          return { _meta: { 'x.ai/closeOutcome': 'closed' } };
         case 'session/new':
           this.newRequests.push(params as unknown as ACPNewSessionRequest);
           return this.newImplementation(params as unknown as ACPNewSessionRequest);
@@ -71,7 +79,7 @@ export class GrokNativeProcess {
           return this.promptImplementation();
         case '_x.ai/session/fork':
           this.forkCalls.push(params);
-          return { newCwd: params.newCwd, newSessionId: 'session-forked', parentSessionId: params.sourceSessionId };
+          return this.forkImplementation(params);
         case '_x.ai/interject':
           this.interjectRequests.push(params);
           return this.interjectImplementation();
@@ -81,6 +89,9 @@ export class GrokNativeProcess {
         case '_x.ai/subagent/cancel':
           this.stopRequests.push({ method, params });
           return { cancelled: true };
+        case '_x.ai/session/delete':
+          this.deleteRequests.push(params);
+          return { success: true };
         case '_x.ai/rewind/execute':
           this.rewindCalls.push(params);
           return this.rewindImplementation(params);
