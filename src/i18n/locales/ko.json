@@ -580,6 +580,13 @@
       "compacting": "Pi가 대화 컨텍스트를 압축하고 있습니다.",
       "peepsEnded": "이 서브에이전트가 끝나기 전에 Pi가 종료되었습니다."
     },
+    "grok": {
+      "cliVersionUnreadable": "설정된 Grok CLI가 버전을 보고하지 않았습니다",
+      "historyPartial": "Grok Build가 이 대화 기록의 일부만 재생했습니다. 이전 메시지는 표시되지 않습니다.",
+      "historyUnavailable": "Grok Build에서 이 대화의 기록을 불러오지 못했습니다: {reason}. 대화를 다시 열어 다시 시도하세요.",
+      "rewindBackgroundWork": "먼저 Grok Build의 백그라운드 작업을 중지하세요. 되감기는 세션을 다시 불러오며 작업이 종료됩니다.",
+      "rewindConversationOnly": "Grok Build는 파일이 아닌 대화만 되감을 수 있습니다."
+    },
     "sessionMessage": {
       "undelivered": "{senders}의 메시지를 전달하지 못했습니다.",
       "fromLabel": "보낸 세션:"
@@ -1141,7 +1148,9 @@
       "environment": {
         "name": "Grok Build 환경 변수",
         "desc": "Grok Build에만 전달되는 환경 변수입니다. 사용자 지정 모델의 비밀 값은 이 제공자 범위에 남아 있으며 네이티브 구성에서 env_key로 참조됩니다."
-      }
+      },
+      "switchToUnified": "Claudian은 통합 Grok Build로 전환하며 Grok 1.x 지원을 중단합니다. 전환하려면 다음을 실행하세요:",
+      "switchGuide": "Grok Build 2.0 가이드"
     },
     "antigravity": {
       "environment": {

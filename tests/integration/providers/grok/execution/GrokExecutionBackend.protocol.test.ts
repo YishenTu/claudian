@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { capturedSelectionPrompt, capturedSelections } from '@test/helpers/capturedSelections';
 import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { createGrokVersionRunner, GROK_LEGACY_VERSION, GROK_UNIFIED_VERSION, legacyGrokCLIBuild } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { readGrokCatalog, writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { testDate } from '@test/helpers/testClock';
 
@@ -20,7 +21,9 @@ import {
   isSteerableExecutionSession,
 } from '@/core/execution';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
+import { JSONRPCErrorResponse } from '@/core/rpc/JSONRPCTransport';
 import type { SessionToolCallHandler, SessionToolListDestinationsArgs } from '@/core/session-tools/sessionToolSpecs';
+import { INITIAL_REQUESTED_TURN_IDENTITY, reduceRequestedTurnIdentity } from '@/features/chat/execution/RequestedTurnIdentity';
 import type {
   ACPLoadSessionRequest,
   ACPNewSessionRequest,
@@ -39,6 +42,7 @@ import {
   type GrokExecutionNativeFactory,
 } from '@/providers/grok/execution/GrokExecutionBackend';
 import type { GrokDiscoveredModel } from '@/providers/grok/models';
+import { GrokCLIBuildDetector } from '@/providers/grok/runtime/GrokCLIBuildDetector';
 import { GrokModelCatalogCoordinator } from '@/providers/grok/runtime/GrokModelCatalogCoordinator';
 import { GrokModelDiscoveryService } from '@/providers/grok/runtime/GrokModelDiscoveryService';
 import {
@@ -48,8 +52,8 @@ import {
 let nativeHistoryRoot: string;
 function nativeSessionDirectory(id: string): string { return path.join(nativeHistoryRoot, 'sessions', 'fixture-vault', id); }
 
-function createBackend(host: ProviderHost, options?: GrokExecutionBackendOptions): GrokExecutionBackend {
-  return new GrokExecutionBackend(host.getRuntimeHost('grok'), options);
+function createBackend(host: ProviderHost, options: Partial<GrokExecutionBackendOptions> = {}): GrokExecutionBackend {
+  return new GrokExecutionBackend(host.getRuntimeHost('grok'), { cliBuild: legacyGrokCLIBuild(), ...options });
 }
 
 async function createGrokHost(model = 'grok-4', overrides: Partial<ProviderHost> = {}): Promise<ProviderHost> {
@@ -197,6 +201,8 @@ function sentPromptId(native: FakeNativeConnection): string {
   return (native.promptRequests[0]?._meta as { promptId: string }).promptId;
 }
 
+type NotificationListener = (value: ACPSessionNotification, source: 'extension' | 'standard') => void;
+
 class FakeNativeConnection implements GrokExecutionNativeConnection {
   private readonly calls = new EventEmitter();
   async waitForCall(kind: 'prompt' | 'fork' | 'initialize' | 'shutdown' | 'interject', count = 1): Promise<void> {
@@ -221,12 +227,10 @@ class FakeNativeConnection implements GrokExecutionNativeConnection {
   ) => ReturnType<GrokExecutionNativeConnection['loadSession']> = async request => (
     this.loadResponse ?? { sessionId: request.sessionId }
   );
-  private notification: ((value: ACPSessionNotification, source: 'extension' | 'standard') => void)
-    | null = null;
-  private retainedNotification: ((
-    value: ACPSessionNotification,
-    source: 'extension' | 'standard',
-  ) => void) | null = null;
+  /** Listeners, as the native connection keeps several. */
+  private readonly notifications = new Set<NotificationListener>();
+  /** Every listener ever added, removed ones included: what a late delivery reaches. */
+  private readonly retainedNotifications = new Set<NotificationListener>();
   private permissionModeChanged: ((mode: 'normal' | 'yolo') => void) | null = null;
   private modelsChanged: ((models: ACPSessionModelState) => void) | null = null;
   private retainedModelsChanged: ((models: ACPSessionModelState) => void) | null = null;
@@ -318,9 +322,9 @@ class FakeNativeConnection implements GrokExecutionNativeConnection {
   onNotification(
     listener: (value: ACPSessionNotification, source: 'extension' | 'standard') => void,
   ): () => void {
-    this.notification = listener;
-    this.retainedNotification = listener;
-    return () => { this.notification = null; };
+    this.notifications.add(listener);
+    this.retainedNotifications.add(listener);
+    return () => { this.notifications.delete(listener); };
   }
 
   onModelsChanged(listener: (models: ACPSessionModelState) => void): () => void {
@@ -384,21 +388,25 @@ class FakeNativeConnection implements GrokExecutionNativeConnection {
     source: 'extension' | 'standard' = 'standard',
     metadata?: Record<string, unknown>,
   ): void {
-    this.notification?.({
-      sessionId: 'session-existing',
-      update,
-      ...(metadata ? { _meta: metadata } : {}),
-    } as unknown as ACPSessionNotification, source);
+    for (const listener of [...this.notifications]) {
+      listener({
+        sessionId: 'session-existing',
+        update,
+        ...(metadata ? { _meta: metadata } : {}),
+      } as unknown as ACPSessionNotification, source);
+    }
   }
 
   emitRetained(
     update: Record<string, unknown>,
     source: 'extension' | 'standard' = 'standard',
   ): void {
-    this.retainedNotification?.({
-      sessionId: 'session-existing',
-      update,
-    } as unknown as ACPSessionNotification, source);
+    for (const listener of [...this.retainedNotifications]) {
+      listener({
+        sessionId: 'session-existing',
+        update,
+      } as unknown as ACPSessionNotification, source);
+    }
   }
 
   emitModelsChanged(models: ACPSessionModelState): void {
@@ -1536,6 +1544,136 @@ describe('GrokExecutionBackend', () => {
     },
   );
 
+  it.each([
+    ['Grok Build unified, which restores them under those ids', GROK_UNIFIED_VERSION, true],
+    ['Grok 1.x, which runs a steer under the prompt it interrupts', GROK_LEGACY_VERSION, false],
+  ])('names prompts and steers by the ids Claudian sent on %s', async (_label, version, named) => {
+    const native = new FakeNativeConnection();
+    const prompt = createDeferred<{ stopReason: string }>();
+    const interjection = createDeferred<void>();
+    native.promptImplementation = () => prompt.promise;
+    native.interjectImplementation = () => interjection.promise;
+    const host = await createGrokHost();
+    const session = createBackend(host, {
+      cliBuild: new GrokCLIBuildDetector(host.getRuntimeHost('grok'), createGrokVersionRunner(version)),
+      nativeFactory: { create: () => native },
+    }).createSession(sessionConfig);
+    try {
+      const eventsPromise = collect(session.execute(executionRequest()).events);
+      await native.waitForCall('prompt');
+      if (!isSteerableExecutionSession(session)) throw new Error('Missing steering');
+      const steering = session.steer(executionRequest('redirect'));
+      native.emitInterjection();
+      native.emit({ sessionUpdate: 'agent_message_chunk', messageId: 'assistant-steered', content: { type: 'text', text: 'Steered' } });
+      native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) }, 'extension');
+      prompt.resolve({ stopReason: 'end_turn' });
+      interjection.resolve();
+      await expect(steering).resolves.toBe(true);
+      const events = await eventsPromise;
+
+      const promptId = sentPromptId(native);
+      const interjectionId = (native.interjectCalls[0] as { interjectionId: string }).interjectionId;
+      // Grok echoes no prompt live; chat takes the first user boundary as the prompt's own, later ones as steers.
+      expect(events.flatMap(event => (event.type === 'user_message_started' ? [[event.content, event.nativeUserMessageId]] : [])))
+        .toEqual([['hello', named ? promptId : undefined], ['redirect', named ? interjectionId : undefined]]);
+      const identity = events.reduce(reduceRequestedTurnIdentity, INITIAL_REQUESTED_TURN_IDENTITY);
+      expect(identity.nativeUserMessageId).toBe(named ? promptId : undefined);
+      // The steered reply is the steer's on unified, restored as `<steer id>:assistant`; 1.x keeps the live id.
+      expect(identity.nativeAssistantMessageId).toBe(named ? `${interjectionId}:assistant` : 'assistant-steered');
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it.each([
+    ['a prompt a hook refused, which Grok never records, takes no id', true],
+    ['a prompt a hook let through keeps its id, though the hook reported first', false],
+  ])('on Grok Build unified, %s', async (_label, refused) => {
+    const native = new FakeNativeConnection();
+    const host = await createGrokHost();
+    native.promptImplementation = async () => {
+      const promptId = sentPromptId(native);
+      // As captured on 2.0.13.
+      native.emit({ sessionUpdate: 'hook_execution', event_name: 'user_prompt_submit', prompt_id: promptId, runs: [{
+        name: 'global/probe:user_prompt_submit[0].hooks[0]',
+        status: refused ? { status: 'failed', error: 'blocked: no', elapsed_ms: 6, blocked: true } : { status: 'success', elapsed_ms: 5 },
+      }] }, 'extension');
+      native.emit({ sessionUpdate: 'hook_annotation', message: refused ? '\u26a0 Prompt blocked by global/probe: no' : 'checked' }, 'extension');
+      if (refused) return { stopReason: 'cancelled' };
+      native.emit({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } });
+      return { stopReason: 'end_turn' };
+    };
+    const session = createBackend(host, {
+      cliBuild: new GrokCLIBuildDetector(host.getRuntimeHost('grok'), createGrokVersionRunner(GROK_UNIFIED_VERSION)),
+      nativeFactory: { create: () => native },
+    }).createSession(sessionConfig);
+    try {
+      const events = await collect(session.execute(executionRequest()).events);
+      const started = events.find(event => event.type === 'turn_started') as { nativeUserMessageId?: string } | undefined;
+      expect(started?.nativeUserMessageId).toBe(refused ? undefined : sentPromptId(native));
+      expect(events.filter(event => event.type === 'notice')).toHaveLength(1);
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it.each([
+    // Captured on 2.0.13: a turn whose subagent wrote 166 of the turn's 793 output tokens.
+    ['the main agent\'s output over the turn\'s time on Grok Build unified', GROK_UNIFIED_VERSION, { outputTokens: 627, durationMs: 14_927 }],
+    // 1.x answers with its last model call's output, so no figure is exact.
+    ['none on Grok 1.x, which reports no main-agent total', GROK_LEGACY_VERSION, undefined],
+  ])('reports %s as the reply\'s speed', async (_label, version, turnStats) => {
+    const native = new FakeNativeConnection();
+    const host = await createGrokHost();
+    native.promptImplementation = async () => {
+      native.emit({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'done' } });
+      native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native), stop_reason: 'end_turn', elapsed_ms: 14_927,
+        usage: { inputTokens: 85_852, outputTokens: 793, totalTokens: 86_645, modelCalls: 4, apiDurationMs: 8_611, numTurns: 2 } }, 'extension');
+      return { stopReason: 'end_turn', _meta: { outputTokens: 627, usage: { outputTokens: 793 } } };
+    };
+    const session = createBackend(host, {
+      cliBuild: new GrokCLIBuildDetector(host.getRuntimeHost('grok'), createGrokVersionRunner(version)),
+      nativeFactory: { create: () => native },
+    }).createSession(sessionConfig);
+    try {
+      const completed = (await collect(session.execute(executionRequest()).events)).find(event => event.type === 'turn_completed');
+      expect(completed).toMatchObject({ reason: 'completed' });
+      expect((completed as { turnStats?: unknown }).turnStats).toEqual(turnStats);
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it('reports no speed for a reply Grok completes over several native turns', async () => {
+    const native = new FakeNativeConnection();
+    const prompt = createDeferred<{ stopReason: string; _meta: { outputTokens: number } }>();
+    native.promptImplementation = () => prompt.promise;
+    const host = await createGrokHost();
+    const session = createBackend(host, {
+      cliBuild: new GrokCLIBuildDetector(host.getRuntimeHost('grok'), createGrokVersionRunner(GROK_UNIFIED_VERSION)),
+      nativeFactory: { create: () => native },
+    }).createSession(sessionConfig);
+    try {
+      const eventsPromise = collect(session.execute(executionRequest()).events);
+      await native.waitForCall('prompt');
+      if (!isSteerableExecutionSession(session)) throw new Error('Missing steering');
+      await session.steer(executionRequest('redirect'));
+      native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native), stop_reason: 'end_turn', elapsed_ms: 2_000 }, 'extension');
+      // A steer applied after the prompt's turn ended runs as a later turn, which the prompt's answer does not count.
+      // The pending steer holds the run open past this answer.
+      prompt.resolve({ stopReason: 'end_turn', _meta: { outputTokens: 400 } });
+      native.emitInterjection();
+      native.emit({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Redirected' } });
+      native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native), stop_reason: 'end_turn', elapsed_ms: 3_000 }, 'extension');
+
+      const completed = (await eventsPromise).find(event => event.type === 'turn_completed');
+      expect(completed).toMatchObject({ reason: 'completed' });
+      expect((completed as { turnStats?: unknown }).turnStats).toBeUndefined();
+    } finally {
+      await session.dispose();
+    }
+  });
+
   it('keeps successive queued interjections visible until both native turns finish', async () => {
     const native = new FakeNativeConnection();
     const prompt = createDeferred<{ stopReason: string }>();
@@ -2096,9 +2234,11 @@ describe('GrokExecutionBackend', () => {
     native.emit({ sessionUpdate: 'current_mode_update', currentModeId: 'plan' });
     native.emitPermissionMode('normal');
     run.cancel();
-    await collect(run.events);
+    const events = await collect(run.events);
 
     expect(permissions).toEqual(['yolo', 'normal']);
+    // Session state Grok reports shows nothing of whether it took the prompt.
+    expect(events.some(event => event.type === 'turn_started' && event.accepted)).toBe(false);
   });
 
   it('answers native plan approval requests with the abandoned outcome', async () => {
@@ -2307,10 +2447,17 @@ describe('GrokExecutionBackend', () => {
     });
   });
 
-  it('reports a missing native session when load fails and keeps its binding', async () => {
+  it.each([
+    ['Grok 1.x', () => new Error('session not found'), 'provider-session-missing'],
+    // Grok Build unified names the missing session store only in its error data.
+    ['Grok Build unified', () => new JSONRPCErrorResponse('session/load', -32603, 'Path not found.', {
+      code: 'FS_NOT_FOUND', detail: 'No such file or directory (os error 2)' }), 'provider-session-missing'],
+    ['Grok Build unified, another process holding it', () => new JSONRPCErrorResponse('session/load', -32600, 'Invalid request', {
+      code: 'held_by_other_process', message: 'session is open in another grok process' }), 'unknown'],
+  ] as const)('reports a failed load on %s by its cause and keeps the binding', async (_build, failure, category) => {
     const native = new FakeNativeConnection();
     native.loadImplementation = async () => {
-      throw new Error('session not found');
+      throw failure();
     };
     const session = createBackend(
       (await createGrokHost()),
@@ -2320,7 +2467,7 @@ describe('GrokExecutionBackend', () => {
     const events = await collect(session.execute(executionRequest()).events);
 
     expect(events.at(-1)).toMatchObject({
-      category: 'provider-session-missing',
+      category,
       type: 'execution_error',
     });
     expect(session.getSnapshot().providerSessionId).toBe('session-existing');

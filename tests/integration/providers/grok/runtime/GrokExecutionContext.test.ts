@@ -37,6 +37,8 @@ it('uses one resolved distro, a Linux CLI reference and explicitly forwarded env
   expect(spec.env.WSLENV).toContain('GROK_HOME/p');
   expect(spec.env.WSLENV).toContain('XAI_API_KEY');
   expect(spec.env.WSLENV).toContain('GROK_FOLDER_TRUST');
+  expect(spec.env.WSLENV?.split(':')).toContain('_GROK_CLAUDE_MARKER_OVERRIDE');
+  expect(spec.env._GROK_CLAUDE_MARKER_OVERRIDE).toBe('1');
   expect(spec.env.WSLENV).toContain('PATH');
   expect(spec.args.join(' ')).not.toContain('secret');
 });
@@ -66,7 +68,7 @@ it('forwards only Grok-owned and explicitly configured Linux values, with path a
     expect(Object.fromEntries(context.forwardEnvironment!.map(({ key, hostPath, pathList }) => [key, [hostPath, pathList]]))).toEqual({
       GROK_HOME: [true, false], SSL_CERT_DIR: [true, true], SSL_CERT_FILE: [true, false], TMPDIR: [false, false],
       HOME: [false, false], CUSTOM: [false, false], GROK_FOLDER_TRUST: [false, false],
-      GROK_FROM_HOST: [false, false], XAI_FROM_HOST: [false, false],
+      GROK_FROM_HOST: [false, false], XAI_FROM_HOST: [false, false], _GROK_CLAUDE_MARKER_OVERRIDE: [false, false],
     });
   } finally { vi.unstubAllEnvs(); }
 });

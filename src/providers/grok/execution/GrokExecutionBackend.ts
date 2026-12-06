@@ -22,9 +22,11 @@ import type {
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
 import type { SlashCommand } from '../../../core/types';
 import { loadGrokPromptIndexAfterAssistant } from '../history/GrokHistoryStore';
+import type { GrokCLIBuildDetector } from '../runtime/GrokCLIBuildDetector';
 import type { GrokModelCatalogCoordinator } from '../runtime/GrokModelCatalogCoordinator';
 import { GrokExecutionNativeConnectionImpl } from './GrokExecutionNativeConnection';
 import { GrokExecutionSession } from './GrokExecutionSession';
+import type { GrokSessionLeases } from './GrokSessionLeases';
 
 export interface GrokExecutionNativeConnection {
   cancel(sessionId: string): void;
@@ -36,7 +38,8 @@ export interface GrokExecutionNativeConnection {
     newModelId?: string;
     sourceCwd: string;
     sourceSessionId: string;
-    targetPromptIndex: number;
+    /** The prompt the fork ends with; without one, the fork copies the whole session. */
+    targetPromptIndex?: number;
   }): Promise<{
     newCwd: string;
     newSessionId: string;
@@ -51,6 +54,15 @@ export interface GrokExecutionNativeConnection {
     text: string;
   }, signal?: AbortSignal): Promise<void>;
   loadSession(request: ACPLoadSessionRequest): Promise<ACPLoadSessionResponse>;
+  /**
+   * Loads a session only to replay its history: no metadata, which Grok would apply to the session's files,
+   * and no hooks.
+   */
+  loadSessionHistory?(request: ACPLoadSessionRequest): Promise<ACPLoadSessionResponse>;
+  /** Releases the session's lease in this process, so another process can load it. */
+  closeSession?(sessionId: string): Promise<void>;
+  /** Deletes a saved session: it leaves Grok's session list and can no longer be loaded. */
+  deleteSession?(sessionId: string): Promise<void>;
   listCommands(cwd: string, signal?: AbortSignal): Promise<SlashCommand[]>;
   newSession(request: ACPNewSessionRequest): Promise<ACPNewSessionResponse>;
   onNotification(
@@ -113,6 +125,9 @@ export interface GrokExecutionNativeFactory {
 export interface GrokExecutionBackendOptions {
   readonly modelCatalogCoordinator?: Pick<GrokModelCatalogCoordinator, 'mergeLiveModels'>;
   readonly nativeFactory?: GrokExecutionNativeFactory;
+  readonly sessionLeases?: GrokSessionLeases;
+  /** Which build the configured CLI is. */
+  readonly cliBuild: Pick<GrokCLIBuildDetector, 'detect'>;
   readonly resolvePromptIndex?: (
     sessionDirectory: string,
     providerSessionId: string,
@@ -126,7 +141,7 @@ export class GrokExecutionBackend implements ProviderExecutionBackend {
 
   constructor(
     private readonly host: ProviderRuntimeHost,
-    private readonly options: GrokExecutionBackendOptions = {},
+    private readonly options: GrokExecutionBackendOptions,
   ) {
     this.nativeFactory = options.nativeFactory ?? {
       create: nativeOptions => new GrokExecutionNativeConnectionImpl(nativeOptions),
@@ -137,6 +152,8 @@ export class GrokExecutionBackend implements ProviderExecutionBackend {
     return new GrokExecutionSession(this.host, config, {
       modelCatalogCoordinator: this.options.modelCatalogCoordinator,
       nativeFactory: this.nativeFactory,
+      sessionLeases: this.options.sessionLeases,
+      cliBuild: this.options.cliBuild,
       resolvePromptIndex: this.options.resolvePromptIndex
         ?? ((directory, providerSessionId, assistantId) => loadGrokPromptIndexAfterAssistant(
           directory,

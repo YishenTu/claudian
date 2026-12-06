@@ -12,6 +12,7 @@ import {
 } from '../runtime/GrokExtensionRequests';
 import {
   GROK_SESSION_UPDATE_NOTIFICATION_METHODS,
+  GROK_TASK_NOTIFICATION_METHODS,
   GROK_WRAPPED_SESSION_NOTIFICATION_METHOD,
   parseGrokSessionNotification,
 } from '../runtime/GrokSessionNotifications';
@@ -66,6 +67,7 @@ implements GrokExecutionNativeConnection {
     });
     for (const method of [
       ...GROK_SESSION_UPDATE_NOTIFICATION_METHODS,
+      ...GROK_TASK_NOTIFICATION_METHODS,
       GROK_WRAPPED_SESSION_NOTIFICATION_METHOD,
     ]) {
       this.unsubscribers.push(this.transport.onNotification(method, params => {
@@ -178,6 +180,18 @@ implements GrokExecutionNativeConnection {
   loadSession: GrokExecutionNativeConnection['loadSession'] = request => (
     this.connection.loadSession({ ...request, _meta: withPlanModeHooks(request._meta) })
   );
+
+  loadSessionHistory: NonNullable<GrokExecutionNativeConnection['loadSessionHistory']> = request => (
+    this.connection.loadSession(request)
+  );
+
+  async closeSession(sessionId: string): Promise<void> {
+    await this.connection.closeSession({ sessionId });
+  }
+
+  async deleteSession(sessionId: string): Promise<void> {
+    await this.transport.request('_x.ai/session/delete', { sessionId });
+  }
 
   async listCommands(
     cwd: string,

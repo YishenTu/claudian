@@ -8,14 +8,17 @@ import {
   buildPromptWithHistoryContext,
 } from '@/core/prompt/historyContext';
 import { appendExecutionContext } from '@/core/prompt/promptContext';
+import { JSONRPCErrorResponse } from '@/core/rpc/JSONRPCTransport';
 import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
 import { SESSION_TOOL_ROUTE_HEADER, type SessionToolRoute } from '@/core/session-tools/SessionToolEndpoint';
 import { SESSION_TOOL_MCP_SERVER_NAME } from '@/core/session-tools/sessionToolMCP';
 import { createWSLSessionToolRelay } from '@/core/session-tools/WSLSessionToolRelay';
 import { isSessionTool } from '@/core/tools/toolNames';
+import { t } from '@/i18n/i18n';
 import {
   type ACPContentBlock,
   ACPInteractionController,
+  type ACPLoadSessionResponse,
   type ACPMCPServer,
   ACPNativeOwnerSlot,
   type ACPPromptResponse,
@@ -25,7 +28,6 @@ import {
   type ACPSessionConfigOption,
   type ACPSessionModelState,
   type ACPSessionNotification,
-  ACPToolStreamAdapter,
   type ACPUsage,
   allowACPPermission,
   buildACPUsageInfo,
@@ -53,14 +55,23 @@ import {
 } from '../../../core/execution';
 import { ProviderModelUnavailableError } from '../../../core/providers/models/ProviderModelUnavailableError';
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
-import type { ChatMessage } from '../../../core/types';
+import { type ChatMessage, createTurnStats, type SlashCommand } from '../../../core/types';
 import { decodeGrokConfig } from '../config';
+import { readGrokAgentHostWorkspace, resolveGrokAgentHostSessionDirectory } from '../history/GrokAgentHostStore';
 import { type GrokHistoryEnvironment,resolveGrokHistoryEnvironment } from '../history/GrokHistoryEnvironment';
 import {
   resolveGrokSessionCwd,
   resolveGrokSessionDirectory,
 } from '../history/GrokHistoryPathResolver';
-import { resolveGrokLiveMessageId } from '../history/GrokHistoryStore';
+import {
+  isHiddenGrokUserChunk,
+  nameGrokReplyAfterPrompt,
+  readGrokTaskReminder,
+  readHiddenGrokPromptId,
+  resolveGrokLiveMessageId,
+  resolveGrokReplayPromptIndex,
+} from '../history/GrokHistoryStore';
+import { isGrokReplayComplete } from '../history/GrokReplayReader';
 import { resolveGrokSessionHome } from '../history/GrokSessionStore';
 import {
   decodeGrokModelId,
@@ -69,20 +80,15 @@ import {
   type GrokDiscoveredModel,
   normalizeGrokDiscoveredModels,
 } from '../models';
+import { normalizeGrokCommands } from '../normalization/grokCommandNormalization';
+import { getGrokHookNotice, isGrokPromptRefusal } from '../normalization/GrokHookNotice';
 import { mapGrokNativePaths } from '../normalization/grokNativePaths';
 import { getGrokStopHookFeedback } from '../normalization/grokStopHook';
-import { settleGrokSubagent } from '../normalization/grokSubagentNormalization';
-import {
-  buildGrokToolProviderPayload,
-  normalizeGrokToolInput,
-  normalizeGrokToolName,
-  normalizeGrokToolResultDetails,
-  normalizeGrokToolUpdate,
-  resolveGrokRawToolName,
-} from '../normalization/grokToolNormalization';
+import { createGrokToolStreamAdapter, normalizeGrokToolName, normalizeGrokToolUpdate } from '../normalization/grokToolNormalization';
 import { parseGrokPromptUsage, parseGrokUsage } from '../normalization/grokUsage';
 import { shouldAutoApproveGrokPermission } from '../permissionModes';
 import { waitForGrokCancelDelivery } from '../runtime/GrokCancelDelivery';
+import type { GrokCLIBuild, GrokCLIBuildDetector } from '../runtime/GrokCLIBuildDetector';
 import { resolveGrokExecutionContext } from '../runtime/GrokExecutionContext';
 import { assertGrokModelAvailable } from '../runtime/GrokModelAvailability';
 import type { GrokModelCatalogCoordinator } from '../runtime/GrokModelCatalogCoordinator';
@@ -95,6 +101,7 @@ import type {
   GrokExecutionNativeFactory,
 } from './GrokExecutionBackend';
 import { GrokExecutionInteractionRouter } from './GrokExecutionInteractionRouter';
+import type { GrokSessionLeaseHolder, GrokSessionLeases } from './GrokSessionLeases';
 import {
   normalizeGrokSessionModelMetadata,
   normalizeGrokSetModelMetadata,
@@ -104,6 +111,9 @@ import { GrokWakeTurn } from './GrokWakeTurn';
 interface GrokExecutionSessionOptions {
   readonly modelCatalogCoordinator?: Pick<GrokModelCatalogCoordinator, 'mergeLiveModels'>;
   readonly nativeFactory: GrokExecutionNativeFactory;
+  readonly sessionLeases?: GrokSessionLeases;
+  /** Which build the configured CLI is. */
+  readonly cliBuild: Pick<GrokCLIBuildDetector, 'detect'>;
   readonly resolvePromptIndex: (
     sessionDirectory: string,
     providerSessionId: string,
@@ -111,11 +121,21 @@ interface GrokExecutionSessionOptions {
   ) => Promise<number | null>;
 }
 
+/** The session a process has loaded, and what it was loaded with, which a reload must send again. */
+interface GrokLoadedSession {
+  readonly configurationKey: string | null;
+  readonly id: string;
+  readonly meta: Record<string, unknown>;
+}
+
 interface PendingInterjection {
   accepted: boolean;
   applied: boolean;
   readonly text: string;
 }
+
+/** Session state ACP reports during a prompt, which shows nothing of the prompt's acceptance. */
+const SESSION_METADATA_UPDATES = new Set(['available_commands_update', 'config_option_update', 'current_mode_update']);
 
 /** How long Stop waits for Grok to answer the cancelled prompt before ending its process. */
 const CANCEL_SETTLE_MS = 2_000;
@@ -146,6 +166,12 @@ interface ActiveExecution {
   requiredTurnCompletions: number;
   /** Calls this run streamed; Grok omits the prompt id on a call's first progress update. */
   readonly toolCallIds: Set<string>;
+  /** A UserPromptSubmit hook refused the prompt: Grok never records it, so it takes no native id. */
+  promptRefused?: boolean;
+  /** Grok's `elapsed_ms` for the run's latest native turn. */
+  turnElapsedMs?: unknown;
+  /** The latest steer applied on Grok Build unified, which restores the reply after it under the steer's id. */
+  latestSteerId?: string;
 }
 
 interface GrokNativeSession {
@@ -155,8 +181,12 @@ interface GrokNativeSession {
 
 interface GrokNativeOwner {
   readonly launch: TargetLaunchSpec;
+  /** The build this process runs, checked as it started; null when its version could not be read. */
+  readonly build: GrokCLIBuild | null;
   /** Work earlier turns left running in this process. */
   readonly backgroundWork: GrokBackgroundWork;
+  /** The commands Grok last announced per session; they can precede the session's id. */
+  readonly commandsBySession: Map<string, SlashCommand[]>;
   /** Prompts Claudian sent this process and turns it closed: their late output opens no turn. */
   readonly claimedPromptIds: Set<string>;
   /**
@@ -167,8 +197,7 @@ interface GrokNativeOwner {
   closeUnsubscribe: () => void;
   readonly historyContext: GrokHistoryEnvironment;
   initialized: boolean;
-  loadedSessionConfigurationKey: string | null;
-  loadedSessionId: string | null;
+  loaded: GrokLoadedSession | null;
   modeUnsubscribe: () => void;
   interjectionUnsubscribe: () => void;
   readonly modelContextKey: string;
@@ -182,7 +211,8 @@ export class GrokExecutionSession
 implements
 ProviderExecutionSession,
 SteerableExecutionSession,
-RewindableExecutionSession {
+RewindableExecutionSession,
+GrokSessionLeaseHolder {
   readonly providerId = 'grok' as const;
   readonly sessionInstanceId = randomUUID();
 
@@ -199,6 +229,8 @@ RewindableExecutionSession {
   private disposalFlight: Promise<void> | null = null;
   private disposed = false;
   private forkCreationFlight: Promise<string> | null = null;
+  /** Sessions this one created that Claudian does not keep, deleted once it is disposed; null keeps them all. */
+  readonly #discardedSessionIds: Set<string> | null;
   private readonly nativeSlot = new ACPNativeOwnerSlot<GrokNativeOwner>((owner, wasCurrent) => {
     if (wasCurrent) {
       this.#endProcessWork(owner);
@@ -220,6 +252,7 @@ RewindableExecutionSession {
   private readonly state: SessionSnapshotState;
   private nativeAlwaysApproveOverride = false;
   private selectedPermissionMode = 'normal';
+  private readonly removeLeaseHolder: () => void;
 
   constructor(
     private readonly host: ProviderRuntimeHost,
@@ -227,6 +260,9 @@ RewindableExecutionSession {
     private readonly options: GrokExecutionSessionOptions,
   ) {
     this.providerSessionId = config.resumeSeed?.providerSessionId;
+    this.#discardedSessionIds = config.nativePersistence === 'disabled-if-supported'
+      || (config.nativePersistence === 'provider-default' && config.lifecycle === 'ephemeral')
+      ? new Set() : null;
     const providerState = parseGrokProviderState(config.resumeSeed?.providerState);
     this.state = new SessionSnapshotState({
       providerId: this.providerId,
@@ -250,6 +286,7 @@ RewindableExecutionSession {
       () => this.#interactionTurnId(),
       () => this.providerSessionId,
     );
+    this.removeLeaseHolder = options.sessionLeases?.add(this) ?? (() => undefined);
   }
 
   execute(request: ProviderExecutionRequest): ProviderExecutionRun {
@@ -314,6 +351,13 @@ RewindableExecutionSession {
     return this.state.onEvent(listener);
   }
 
+  getCommandSnapshot(): readonly SlashCommand[] | undefined {
+    const owner = this.nativeSlot.current;
+    const sessionId = this.providerSessionId;
+    if (!owner || !sessionId) return undefined;
+    return owner.commandsBySession.get(sessionId)?.map(command => ({ ...command }));
+  }
+
   getBackgroundTasks(): readonly ProviderBackgroundTask[] {
     const owner = this.nativeSlot.current;
     return owner && owner.native.isAlive?.() !== false ? owner.backgroundWork.tasks : [];
@@ -334,9 +378,27 @@ RewindableExecutionSession {
     return this.wake !== null || this.getBackgroundTasks().length > 0;
   }
 
+  /**
+   * Grok leases a loaded session to one process. Closing it frees the lease at once, where an exiting process
+   * frees it only a moment later, and keeps the process for the next send, which loads the session again.
+   */
+  async releaseIdleNativeSession(sessionId: string): Promise<boolean> {
+    const owner = this.nativeSlot.current;
+    if (
+      !owner || owner.loaded?.id !== sessionId || !owner.native.closeSession || this.disposed || this.active
+      || this.cancellationFlight || this.forkCreationFlight || this.blocksIdleRelease()
+    ) return false;
+    owner.loaded = null;
+    await owner.native.closeSession(sessionId);
+    // A closed session announces no commands; the next send loads it, and Grok announces them again.
+    if (owner.commandsBySession.delete(sessionId)) this.state.emit({ type: 'commands_changed' });
+    return true;
+  }
+
   dispose(): Promise<void> {
     if (this.disposalFlight) return this.disposalFlight;
     this.disposed = true;
+    this.removeLeaseHolder();
     this.quarantineGeneration += 1;
     this.disposalFlight = (async () => {
       try {
@@ -344,6 +406,8 @@ RewindableExecutionSession {
         if (active) await this.#cancelRun(active.run, 'session-disposed');
         if (this.cancellationFlight) await this.cancellationFlight;
         this.#closeWake('interrupted');
+        await this.#joinForkCreation();
+        await this.#deleteDiscardedSessions();
         await this.#shutdownNative();
       } finally {
         const route = await this.sessionToolRoute?.catch(() => null);
@@ -388,19 +452,19 @@ RewindableExecutionSession {
   }
 
   async previewRewind(
-    _userMessageId: string,
+    userMessageId: string,
     assistantMessageId: string | undefined,
     mode: ChatRewindMode = 'conversation',
   ): Promise<ChatRewindPreview> {
-    return this.#performRewind(assistantMessageId, mode, false);
+    return this.#performRewind(userMessageId, assistantMessageId, mode, false);
   }
 
   async rewind(
-    _userMessageId: string,
+    userMessageId: string,
     assistantMessageId: string | undefined,
     mode: ChatRewindMode = 'conversation',
   ): Promise<ChatRewindResult> {
-    const result = await this.#performRewind(assistantMessageId, mode, true);
+    const result = await this.#performRewind(userMessageId, assistantMessageId, mode, true);
     return {
       ...result,
       sessionStrategy: 'preserve-provider-session',
@@ -449,7 +513,7 @@ RewindableExecutionSession {
       active.sent = sent;
       const response = await Promise.race([closed, prompt]);
       if (this.#isCancellationRequested(active)) return;
-      active.turn.accept(response.userMessageId);
+      this.#acceptPrompt(active);
       sent.response = response;
       active.promptUsage = parseGrokPromptUsage(response) ?? active.promptUsage;
       this.#finishCompletedIfReady(active);
@@ -497,10 +561,13 @@ RewindableExecutionSession {
     if (previousOwner) await this.nativeSlot.detach(previousOwner);
     const context = await resolveGrokExecutionContext(this.host, this.config.workingDirectory);
     const launch = buildTargetLaunchSpec({ ...context, args: ['agent', '--no-leader', 'stdio'] });
-    const historyContext = await resolveGrokHistoryEnvironment({
-      environment: context.env, environmentText: this.host.environmentText,
-      hostPlatform: process.platform, vaultPath: this.config.workingDirectory,
-    }, context.target);
+    const [historyContext, build] = await Promise.all([
+      resolveGrokHistoryEnvironment({
+        environment: context.env, environmentText: this.host.environmentText,
+        hostPlatform: process.platform, vaultPath: this.config.workingDirectory,
+      }, context.target),
+      this.options.cliBuild.detect({ fresh: true }),
+    ]);
     if (quarantineGeneration !== this.quarantineGeneration || this.disposed) {
       throw new Error('Grok Build native startup was cancelled.');
     }
@@ -519,10 +586,9 @@ RewindableExecutionSession {
       version: this.host.clientVersion ?? '0.0.0',
     });
     const owner: GrokNativeOwner = {
-      launch, historyContext,
+      build, launch, historyContext,
       initialized: false,
-      loadedSessionConfigurationKey: null,
-      loadedSessionId: null,
+      loaded: null,
       modeUnsubscribe: () => {},
       interjectionUnsubscribe: () => {},
       modelContextKey: computeGrokRuntimeInputHash(
@@ -535,16 +601,12 @@ RewindableExecutionSession {
         onChange: () => {
           if (this.#isCurrentNativeOwner(owner)) this.state.emit({ type: 'background_tasks_changed' });
         },
-        onSubagentSettled: ({ description, toolCallId, subagentId, ...finish }) => {
-          if (!this.#isCurrentNativeOwner(owner)) return;
-          // Omits the prompt: the card keeps the one its spawn call carries.
-          this.state.emit({ type: 'subagent_updated', subagent: settleGrokSubagent({
-            agentId: subagentId, description, id: toolCallId, isExpanded: false, mode: 'async',
-            status: 'running', toolCalls: [],
-          }, { subagentId, ...finish }) });
+        onSubagentUpdated: subagent => {
+          if (this.#isCurrentNativeOwner(owner)) this.state.emit({ type: 'subagent_updated', subagent });
         },
       }),
       claimedPromptIds: new Set(),
+      commandsBySession: new Map(),
       echoesPromptIds: false,
       closeUnsubscribe: () => {},
       native,
@@ -556,6 +618,13 @@ RewindableExecutionSession {
       this.mirrorDeduplicator.reset();
       owner.notificationUnsubscribe = native.onNotification((notification, source) => {
         if (!this.#isCurrentNativeOwner(owner)) return;
+        if (notification.update.sessionUpdate === 'available_commands_update') {
+          owner.commandsBySession.set(notification.sessionId, normalizeGrokCommands(notification.update.availableCommands));
+          if (notification.sessionId === this.providerSessionId) this.state.emit({ type: 'commands_changed' });
+        }
+        if (notification.sessionId !== this.providerSessionId && owner.backgroundWork.observeSubagentSession(
+          notification.sessionId, mapGrokNativePaths(notification.update, owner.launch.pathMapper),
+        )) return;
         // Grok reports this work whether or not a run is active.
         if (notification.sessionId === this.providerSessionId) owner.backgroundWork.observe(notification.update);
         this.handleNotification(notification, source);
@@ -609,10 +678,10 @@ RewindableExecutionSession {
       ? this.#buildSessionConfigurationKey(request)
       : null;
     if (this.providerSessionId) {
-      if (owner.loadedSessionId === this.providerSessionId) {
+      if (owner.loaded?.id === this.providerSessionId) {
         if (
           request
-          && owner.loadedSessionConfigurationKey !== sessionConfigurationKey
+          && owner.loaded.configurationKey !== sessionConfigurationKey
         ) {
           await this.#shutdownNative();
           this.#throwIfCancellationRequested(active);
@@ -622,72 +691,56 @@ RewindableExecutionSession {
         return { native, sessionId: this.providerSessionId };
       }
       const targetSessionId = this.providerSessionId;
-      return {
-        native,
-        sessionId: await this.#loadProviderSession(
-          native,
-          targetSessionId,
-          request,
-          active,
-          sessionConfigurationKey,
-        ),
-      };
+      const { sessionId } = await this.#loadProviderSession(native, targetSessionId, {
+        configurationKey: sessionConfigurationKey, meta: buildSessionMeta(request),
+      }, active);
+      return { native, sessionId };
     }
     const state = parseGrokProviderState(this.state.providerState);
     if (state.forkSource) {
-      if (!native.fork || !state.forkSourceSessionDirectory) {
-        throw new Error('Grok Build fork metadata is incomplete.');
-      }
-      const targetPromptIndex = await this.options.resolvePromptIndex(
-        state.forkSourceSessionDirectory,
-        state.forkSource.sessionId,
-        state.forkSource.resumeAt,
-      );
-      const sourceCwd = await resolveGrokSessionCwd(state.forkSourceSessionDirectory);
-      this.#throwIfCancellationRequested(active);
-      if (targetPromptIndex === null) {
-        throw new Error('The Grok Build fork checkpoint could not be located.');
-      }
-      const sessionId = await this.#createForkSession(
-        native,
-        state.forkSource.sessionId,
-        {
-          newCwd: owner.launch.targetCwd,
-          ...(request?.configuration.model
-            ? { newModelId: decodeGrokModelId(request.configuration.model) ?? undefined }
-            : {}),
-          sourceCwd: sourceCwd ?? owner.launch.targetCwd,
-          sourceSessionId: state.forkSource.sessionId,
-          targetPromptIndex,
-        },
-      );
+      const forkSource = state.forkSource;
+      const fork = native.fork?.bind(native);
+      if (!fork) throw new Error('Grok Build fork metadata is incomplete.');
+      if (owner.build === null) throw new Error(t('chat.grok.cliVersionUnreadable'));
+      const target = {
+        newCwd: owner.launch.targetCwd,
+        ...(request?.configuration.model
+          ? { newModelId: decodeGrokModelId(request.configuration.model) ?? undefined }
+          : {}),
+      };
+      const forkedSessionId = await this.#createForkSession(active, fork, owner.build === 'unified'
+        ? () => this.#prepareUnifiedFork(native, fork, owner, forkSource, target)
+        : async () => {
+          const checkpoint = await this.#locateLegacyForkCheckpoint(forkSource, state.forkSourceSessionDirectory);
+          return { request: {
+            ...target,
+            sourceCwd: checkpoint.sourceCwd ?? owner.launch.targetCwd,
+            sourceSessionId: forkSource.sessionId,
+            targetPromptIndex: checkpoint.promptIndex,
+          } };
+        });
       this.#throwIfCancellationRequested(active);
       if (this.disposed) throw new GrokExecutionCancellationError();
-      return {
-        native,
-        sessionId: await this.#loadProviderSession(
-          native,
-          sessionId,
-          request,
-          active,
-          sessionConfigurationKey,
-        ),
-      };
+      const { sessionId } = await this.#loadProviderSession(native, forkedSessionId, {
+        configurationKey: sessionConfigurationKey, meta: buildSessionMeta(request),
+      }, active);
+      return { native, sessionId };
     }
     const mcpServers = await this.#getMCPServers();
     this.#throwIfCancellationRequested(active);
+    const meta = buildSessionMeta(request);
     const response = await native.newSession({
-      _meta: buildSessionMeta(request),
+      _meta: meta,
       cwd: owner.launch.targetCwd,
       mcpServers,
     });
+    this.#discardedSessionIds?.add(response.sessionId);
     this.#throwIfCancellationRequested(active);
     await this.#captureProviderSession(response.sessionId, null);
     // Stop may land while the history directory is looked up; its invalidation must stand.
     this.#throwIfCancellationRequested(active);
     this.#setNativeConversationContextEstablished(false);
-    owner.loadedSessionId = response.sessionId;
-    owner.loadedSessionConfigurationKey = sessionConfigurationKey;
+    owner.loaded = { configurationKey: sessionConfigurationKey, id: response.sessionId, meta };
     this.#updateSnapshot(this.active ? 'executing' : 'idle');
     this.#emitCurrentSnapshot();
     await this.#publishSessionModels(response, owner.modelContextKey);
@@ -695,22 +748,24 @@ RewindableExecutionSession {
     return { native, sessionId: response.sessionId };
   }
 
+  /** Loads a session into the process; Grok replays its history first, which the result carries. */
   async #loadProviderSession(
     native: GrokExecutionNativeConnection,
     targetSessionId: string,
-    request: ProviderExecutionRequest | undefined,
+    settings: Omit<GrokLoadedSession, 'id'>,
     active: ActiveExecution | undefined,
-    sessionConfigurationKey: string | null,
-  ): Promise<string> {
+  ): Promise<{ locate: GrokReplayLocator; sessionId: string }> {
     const owner = this.#getNativeOwner(native);
     const mcpServers = await this.#getMCPServers();
     this.#throwIfCancellationRequested(active);
-    const response = await owner.backgroundWork.whileReplaying(native.loadSession({
-      _meta: buildSessionMeta(request),
-      cwd: owner.launch.targetCwd,
-      mcpServers,
-      sessionId: targetSessionId,
-    }));
+    const { locate, response } = await loadGrokReplay(native, targetSessionId, () => (
+      owner.backgroundWork.whileReplaying(native.loadSession({
+        _meta: settings.meta,
+        cwd: owner.launch.targetCwd,
+        mcpServers,
+        sessionId: targetSessionId,
+      }))
+    ));
     this.#throwIfCancellationRequested(active);
     const loadedSessionId = response.sessionId ?? targetSessionId;
     await this.#captureProviderSession(
@@ -720,13 +775,12 @@ RewindableExecutionSession {
         : undefined,
     );
     this.#throwIfCancellationRequested(active);
-    owner.loadedSessionId = loadedSessionId;
-    owner.loadedSessionConfigurationKey = sessionConfigurationKey;
+    owner.loaded = { ...settings, id: loadedSessionId };
     this.#updateSnapshot(this.active ? 'executing' : 'idle');
     this.#emitCurrentSnapshot();
     await this.#publishSessionModels(response, owner.modelContextKey);
     this.#throwIfCancellationRequested(active);
-    return loadedSessionId;
+    return { locate, sessionId: loadedSessionId };
   }
 
   async #getMCPServers(): Promise<ACPMCPServer[]> {
@@ -855,6 +909,15 @@ RewindableExecutionSession {
         this.#closeWake('completed');
         return;
       }
+      const reminderId = readHiddenGrokPromptId(notification.update);
+      if (reminderId) target.turn.nameReplyAfterPrompt(reminderId);
+      const reminder = readGrokTaskReminder(notification.update);
+      if (reminder) target.turn.showTaskNotification(reminder);
+      const hookNotice = getGrokHookNotice(notification.update);
+      if (hookNotice) {
+        target.turn.showNotice(hookNotice);
+        return;
+      }
       const update = this.#presentUpdate(notification, source);
       if (update) target.turn.handleUpdate(update);
       return;
@@ -862,8 +925,20 @@ RewindableExecutionSession {
     const { active } = target;
     if ((notification.update as unknown as { sessionUpdate?: string }).sessionUpdate === 'auto_compact_completed') {
       if (active.turn.acceptingLiveOutput) {
-        active.turn.accept();
+        this.#acceptPrompt(active);
         active.run.emit({ type: 'context_compacted' });
+      }
+      return;
+    }
+    if (isGrokPromptRefusal(notification.update)) {
+      active.promptRefused = true;
+      return;
+    }
+    const hookNotice = getGrokHookNotice(notification.update);
+    if (hookNotice) {
+      if (active.turn.acceptingLiveOutput) {
+        this.#acceptPrompt(active);
+        active.run.emit({ type: 'notice', ...hookNotice });
       }
       return;
     }
@@ -871,7 +946,7 @@ RewindableExecutionSession {
     if (stopHookFeedback !== null) {
       // A blocking Stop hook continues the same prompt: the reply before it ended the turn there.
       if (active.turn.acceptingLiveOutput) {
-        active.turn.accept();
+        this.#acceptPrompt(active);
         active.run.emit({ type: 'stop_hook', content: stopHookFeedback });
       }
       return;
@@ -880,6 +955,7 @@ RewindableExecutionSession {
       if (active.turn.acceptingLiveOutput) {
         active.promptUsage = parseGrokUsage((notification.update as unknown as { usage?: unknown }).usage)
           ?? active.promptUsage;
+        active.turnElapsedMs = (notification.update as unknown as { elapsed_ms?: unknown }).elapsed_ms;
         active.observedTurnCompletions += 1;
         this.#finishCompletedIfReady(active);
       }
@@ -888,6 +964,7 @@ RewindableExecutionSession {
     if (notification.update.sessionUpdate === 'tool_call') active.toolCallIds.add(notification.update.toolCallId);
     const update = this.#presentUpdate(notification, source);
     if (!update) return;
+    if (!SESSION_METADATA_UPDATES.has(update.sessionUpdate)) this.#acceptPrompt(active);
     // ACP session modes do not describe Grok's Safe/YOLO permissions, so
     // current_mode metadata is ignored.
     const metadata = active.turn.handleUpdate(update);
@@ -908,7 +985,11 @@ RewindableExecutionSession {
     const promptId = readGrokPromptId(notification);
     if (promptId === undefined) {
       const { update } = notification;
-      if (update.sessionUpdate !== 'tool_call_update') return active ? { active, kind: 'run' } : null;
+      if (update.sessionUpdate !== 'tool_call_update') {
+        if (active) return { active, kind: 'run' };
+        // A hook's report during Grok's own turn is that turn's.
+        return this.wake && getGrokHookNotice(update) ? { kind: 'wake', turn: this.wake } : null;
+      }
       if (this.wake?.ownsToolCall(update.toolCallId)) return { kind: 'wake', turn: this.wake };
       return active?.toolCallIds.has(update.toolCallId) ? { active, kind: 'run' } : null;
     }
@@ -961,6 +1042,10 @@ RewindableExecutionSession {
   #endProcessWork(owner: GrokNativeOwner): void {
     this.#closeWake('interrupted');
     if (owner.backgroundWork.clear()) this.state.emit({ type: 'background_tasks_changed' });
+    const sessionId = this.providerSessionId;
+    const announced = Boolean(sessionId && owner.commandsBySession.has(sessionId));
+    owner.commandsBySession.clear();
+    if (announced) this.state.emit({ type: 'commands_changed' });
   }
 
   /** The session once the run settled: executing while Grok runs its own turn, else idle. */
@@ -1015,6 +1100,8 @@ RewindableExecutionSession {
   ): ACPSessionNotification['update'] | null {
     // Grok's other xAI extension updates (model, response, hook and interaction progress) carry nothing Claudian shows.
     if (source === 'extension' && !isKnownACPSessionUpdate(notification.update)) return null;
+    // The reminder Grok Build unified opens its own turn with is not part of the conversation.
+    if (isHiddenGrokUserChunk(notification.update)) return null;
     let update = mapGrokNativePaths(notification.update, this.nativeSlot.current?.launch.pathMapper);
     if (update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'user_message_chunk') {
       const role = update.sessionUpdate === 'agent_message_chunk' ? 'assistant' : 'user';
@@ -1036,9 +1123,27 @@ RewindableExecutionSession {
     if (!pending || pending.applied) return;
     pending.applied = true;
     active.requiredTurnCompletions = Math.max(active.requiredTurnCompletions, active.observedTurnCompletions + 1);
-    active.run.emit({ type: 'user_message_started', content: pending.text });
+    // The prompt's own boundary comes first, even when the steer applies before any output.
+    this.#acceptPrompt(active);
+    // Unified numbers a steer as a prompt of its own, under the id Claudian sent it with; 1.x runs it under the
+    // prompt it interrupts.
+    const unified = this.nativeSlot.current?.build === 'unified';
+    if (unified) active.latestSteerId = id;
+    active.run.emit({ type: 'user_message_started', content: pending.text, ...(unified ? { nativeUserMessageId: id } : {}) });
     if (pending.accepted) active.interjections.delete(id);
     this.#finishCompletedIfReady(active);
+  }
+
+  /**
+   * Grok's first live output proves it took the prompt. The prompt keeps the id Claudian sent it with, which
+   * Grok reports for it on a load and which rewinds and forks find it by.
+   */
+  #acceptPrompt(active: ActiveExecution): void {
+    if (!active.turn.acceptingLiveOutput || active.turn.accepted) return;
+    const nativeUserMessageId = this.nativeSlot.current?.build === 'unified' && !active.promptRefused ? active.promptId : undefined;
+    active.turn.accept(nativeUserMessageId);
+    // Grok echoes no prompt live; consumers take the first user boundary as the prompt's own, later ones as steers.
+    active.run.emit({ content: getInputText(active.request), type: 'user_message_started', ...(nativeUserMessageId ? { nativeUserMessageId } : {}) });
   }
 
   #finishCompletedIfReady(active: ActiveExecution): void {
@@ -1060,11 +1165,18 @@ RewindableExecutionSession {
       });
       if (usage) active.run.emit({ type: 'usage_updated', usage });
     }
+    // Unified answers with the main agent's output across the turn, without its subagents'; 1.x with its last call's.
+    // A steer applied mid-turn joins that turn; one applied after it ended runs as a later turn, which the answer omits.
+    const turnStats = this.nativeSlot.current?.build === 'unified' && active.observedTurnCompletions === 1
+      ? createTurnStats((response as { _meta?: { outputTokens?: unknown } })._meta?.outputTokens, active.turnElapsedMs) : undefined;
     this.#publishSettled();
     active.abortController.abort();
     this.#endRun(active, {
       providerPayload: response,
       reason: mapStopReason(response.stopReason),
+      ...(turnStats ? { turnStats } : {}),
+      // A replay numbers the steer as a prompt of its own, so the reply the run ends with is restored under its id.
+      ...(active.latestSteerId ? { nativeAssistantId: nameGrokReplyAfterPrompt(active.latestSteerId) } : {}),
       type: 'turn_completed',
     });
   }
@@ -1149,23 +1261,69 @@ RewindableExecutionSession {
     }
   }
 
+  /** Through the session's own process, or a short-lived one when Grok's has exited, as an idle side chat's has. */
+  async #deleteDiscardedSessions(): Promise<void> {
+    const sessionIds = [...this.#discardedSessionIds ?? []];
+    this.#discardedSessionIds?.clear();
+    if (sessionIds.length === 0) return;
+    const owner = this.nativeSlot.current;
+    const live = owner?.initialized && owner.native.isAlive?.() !== false ? owner.native : null;
+    const native = live ?? await this.#startCleanupNative().catch(() => null);
+    if (!native) return;
+    try {
+      await Promise.all(sessionIds.map(sessionId => (native.deleteSession?.(sessionId) ?? Promise.resolve())
+        .catch(() => undefined)));
+    } finally {
+      if (!live) await native.shutdown().catch(() => undefined);
+    }
+  }
+
+  async #startCleanupNative(): Promise<GrokExecutionNativeConnection> {
+    const context = await resolveGrokExecutionContext(this.host, this.config.workingDirectory);
+    const launch = buildTargetLaunchSpec({ ...context, args: ['agent', '--no-leader', 'stdio'] });
+    const native = this.options.nativeFactory.create({
+      ...launch,
+      cwd: launch.spawnCwd,
+      // It runs no turn that could ask anything.
+      requestExtension: async () => null,
+      requestPermission: async () => ({ outcome: { outcome: 'cancelled' } }),
+      version: this.host.clientVersion ?? '0.0.0',
+    });
+    try {
+      await native.initialize();
+    } catch (error) {
+      await native.shutdown().catch(() => undefined);
+      throw error;
+    }
+    return native;
+  }
+
   async #shutdownNative(): Promise<void> {
     await this.#joinForkCreation();
     await this.nativeSlot.shutdown();
   }
 
   #createForkSession(
-    native: GrokExecutionNativeConnection,
-    sourceSessionId: string,
-    request: Parameters<NonNullable<GrokExecutionNativeConnection['fork']>>[0],
+    active: ActiveExecution | undefined,
+    fork: GrokFork,
+    prepare: () => Promise<{ readonly release?: () => Promise<void>; readonly request: GrokForkRequest }>,
   ): Promise<string> {
     const flight = (async () => {
-      const response = await native.fork!(request);
-      await this.#adoptForkSession(response.newSessionId);
-      if (response.parentSessionId !== sourceSessionId) {
-        throw new Error('Grok Build returned a fork for an unexpected parent session.');
+      const { release, request } = await prepare();
+      try {
+        // A stopped or closed chat (disposal stops its run) makes no fork; the seed stays for the next send.
+        this.#throwIfCancellationRequested(active);
+        const response = await forkExplained(fork, request);
+        // A side chat's own fork, which goes with it.
+        this.#discardedSessionIds?.add(response.newSessionId);
+        await this.#adoptForkSession(response.newSessionId);
+        if (response.parentSessionId !== request.sourceSessionId) {
+          throw new Error('Grok Build returned a fork for an unexpected parent session.');
+        }
+        return response.newSessionId;
+      } finally {
+        await release?.();
       }
-      return response.newSessionId;
     })();
     this.forkCreationFlight = flight;
     flight.then(
@@ -1177,6 +1335,57 @@ RewindableExecutionSession {
       },
     );
     return flight;
+  }
+
+  /**
+   * Grok Build unified numbers prompts only in what a load replays, and the source's chat holds the source while it
+   * runs a turn or keeps background work. So the source is not loaded: it is copied whole (a fork works on a held
+   * session), and the copy, which this process then holds, is loaded here to find the checkpoint's prompt; the fork is
+   * made from the copy, which is deleted after.
+   */
+  async #prepareUnifiedFork(
+    native: GrokExecutionNativeConnection,
+    fork: GrokFork,
+    owner: GrokNativeOwner,
+    source: { readonly resumeAt: string; readonly sessionId: string },
+    target: Pick<GrokForkRequest, 'newCwd' | 'newModelId'>,
+  ): Promise<{ readonly release: () => Promise<void>; readonly request: GrokForkRequest }> {
+    if (!native.loadSessionHistory) throw new Error('Grok Build fork metadata is incomplete.');
+    const sourceStore = await resolveGrokAgentHostSessionDirectory(source.sessionId, owner.historyContext);
+    const sourceCwd = (sourceStore ? await readGrokAgentHostWorkspace(sourceStore) : null) ?? owner.launch.targetCwd;
+    const copy = await forkExplained(fork, { newCwd: target.newCwd, sourceCwd, sourceSessionId: source.sessionId });
+    const release = async (): Promise<void> => {
+      await native.closeSession?.(copy.newSessionId).catch(() => undefined);
+      await native.deleteSession?.(copy.newSessionId).catch(() => undefined);
+    };
+    try {
+      const loadCopy = native.loadSessionHistory.bind(native);
+      const { locate } = await loadGrokReplay(native, copy.newSessionId, () => (
+        loadCopy({ cwd: copy.newCwd, mcpServers: [], sessionId: copy.newSessionId })
+      ));
+      const promptIndex = locate(source.resumeAt);
+      if (promptIndex === null) throw new Error('The Grok Build fork checkpoint could not be located.');
+      return {
+        release,
+        request: { ...target, sourceCwd: copy.newCwd, sourceSessionId: copy.newSessionId, targetPromptIndex: promptIndex },
+      };
+    } catch (error) {
+      await release();
+      throw error;
+    }
+  }
+
+  /** Where a 1.x fork starts: the prompt holding the checkpoint, which the fork keeps, and the source's folder. */
+  async #locateLegacyForkCheckpoint(
+    source: { readonly resumeAt: string; readonly sessionId: string },
+    legacySourceDirectory: string | undefined,
+  ): Promise<{ promptIndex: number; sourceCwd: string | null }> {
+    if (!legacySourceDirectory) throw new Error('Grok Build fork metadata is incomplete.');
+    const indexAfter = await this.options.resolvePromptIndex(legacySourceDirectory, source.sessionId, source.resumeAt);
+    const sourceCwd = await resolveGrokSessionCwd(legacySourceDirectory);
+    if (indexAfter === null) throw new Error('The Grok Build fork checkpoint could not be located.');
+    // The index after the checkpoint's prompt is where a rewind cuts; a fork keeps the prompt it targets.
+    return { promptIndex: indexAfter - 1, sourceCwd };
   }
 
   async #adoptForkSession(providerSessionId: string): Promise<void> {
@@ -1212,23 +1421,15 @@ RewindableExecutionSession {
   }
 
   async #performRewind(
+    userMessageId: string,
     assistantMessageId: string | undefined,
     mode: ChatRewindMode,
     force: boolean,
   ): Promise<ChatRewindPreview> {
-    const state = parseGrokProviderState(this.state.providerState);
-    if (!this.providerSessionId || !assistantMessageId || !state.sessionDirectory) {
+    if (!this.providerSessionId) {
       return { canRewind: false, error: 'Grok Build rewind metadata is unavailable.' };
     }
     const checkpointSessionId = this.providerSessionId;
-    const promptIndex = await this.options.resolvePromptIndex(
-      state.sessionDirectory,
-      checkpointSessionId,
-      assistantMessageId,
-    );
-    if (promptIndex === null) {
-      return { canRewind: false, error: 'The Grok Build prompt could not be located.' };
-    }
     const connection = await this.#ensureNative();
     if (this.providerSessionId !== checkpointSessionId) {
       const error = 'The Grok Build session store changed; this checkpoint is no longer resumable.';
@@ -1236,13 +1437,19 @@ RewindableExecutionSession {
       this.#emitCurrentSnapshot();
       return { canRewind: false, error };
     }
-    const { native } = await this.#ensureSession(connection, undefined);
-    if (!native.rewind) return { canRewind: false, error: 'Grok Build rewind is unavailable.' };
-    const response = await native.rewind({
+    const { build } = this.#getNativeOwner(connection);
+    const target = build === 'unified'
+      ? await this.#locateUnifiedRewind(connection, checkpointSessionId, userMessageId, mode)
+      : build === 'legacy'
+        ? await this.#locateLegacyRewind(connection, checkpointSessionId, assistantMessageId)
+        : { error: t('chat.grok.cliVersionUnreadable') };
+    if ('error' in target) return { canRewind: false, error: target.error };
+    if (!target.native.rewind) return { canRewind: false, error: 'Grok Build rewind is unavailable.' };
+    const response = await target.native.rewind({
       force,
       mode: mode === 'code-and-conversation' ? 'all' : 'conversation_only',
-      sessionId: this.providerSessionId,
-      targetPromptIndex: promptIndex,
+      sessionId: checkpointSessionId,
+      targetPromptIndex: target.promptIndex,
     });
     return {
       canRewind: response.success,
@@ -1251,6 +1458,45 @@ RewindableExecutionSession {
       filesChanged: [...response.cleanFiles, ...response.revertedFiles].map(value => this.nativeSlot.current?.launch.target.method === 'wsl'
         ? this.nativeSlot.current.launch.pathMapper.toHostPath(value) ?? value : value),
     };
+  }
+
+  /**
+   * Grok Build unified numbers prompts only in what a load replays, so the session is loaded again, with what it
+   * was loaded with, and the selected prompt is found there by the id Claudian sent it with. Grok drops it and
+   * every later prompt.
+   */
+  async #locateUnifiedRewind(
+    native: GrokExecutionNativeConnection,
+    sessionId: string,
+    userMessageId: string,
+    mode: ChatRewindMode,
+  ): Promise<{ native: GrokExecutionNativeConnection; promptIndex: number } | { error: string }> {
+    if (mode === 'code-and-conversation') return { error: t('chat.grok.rewindConversationOnly') };
+    // A reload restarts the session, which ends the work it runs.
+    if (this.blocksIdleRelease()) return { error: t('chat.grok.rewindBackgroundWork') };
+    const loaded = this.#getNativeOwner(native).loaded;
+    const reload = await this.#loadProviderSession(
+      native,
+      sessionId,
+      loaded?.id === sessionId ? loaded : { configurationKey: null, meta: {} },
+      undefined,
+    );
+    const promptIndex = reload.locate(userMessageId);
+    return promptIndex === null ? { error: 'The Grok Build prompt could not be located.' } : { native, promptIndex };
+  }
+
+  /** Grok 1.x saves each prompt's index in its updates file; a rewind cuts after the checkpoint's prompt. */
+  async #locateLegacyRewind(
+    connection: GrokExecutionNativeConnection,
+    sessionId: string,
+    assistantMessageId: string | undefined,
+  ): Promise<{ native: GrokExecutionNativeConnection; promptIndex: number } | { error: string }> {
+    const state = parseGrokProviderState(this.state.providerState);
+    if (!assistantMessageId || !state.sessionDirectory) return { error: 'Grok Build rewind metadata is unavailable.' };
+    const promptIndex = await this.options.resolvePromptIndex(state.sessionDirectory, sessionId, assistantMessageId);
+    if (promptIndex === null) return { error: 'The Grok Build prompt could not be located.' };
+    const { native } = await this.#ensureSession(connection, undefined);
+    return { native, promptIndex };
   }
 
   /** Adopts the session identity synchronously; its history directory follows once the store is searched. */
@@ -1402,26 +1648,6 @@ class GrokExecutionCancellationError extends Error {
   }
 }
 
-function createGrokToolStreamAdapter(): ACPToolStreamAdapter {
-  return new ACPToolStreamAdapter({
-    normalizeToolInput(rawName, input, rawOutput) {
-      return normalizeGrokToolInput(rawName ?? 'tool', input, rawOutput);
-    },
-    normalizeToolName(rawName, rawInput, rawOutput) {
-      return normalizeGrokToolName(rawName ?? 'tool', rawInput, rawOutput);
-    },
-    normalizeToolResultDetails(rawName, input, rawOutput) {
-      return normalizeGrokToolResultDetails(rawName ?? 'tool', input, rawOutput);
-    },
-    buildToolProviderPayload(rawName, rawInput, rawOutput) {
-      return buildGrokToolProviderPayload({ rawInput, rawName: rawName ?? 'tool', rawOutput });
-    },
-    resolveRawToolName(currentRawName, update) {
-      return resolveGrokRawToolName(currentRawName, update);
-    },
-  });
-}
-
 function getInputText(request: ProviderExecutionRequest): string {
   return request.input
     .filter(block => block.type === 'text')
@@ -1542,6 +1768,10 @@ function classifyError(
 ): 'authentication' | 'configuration' | 'provider-session-missing' | 'transport' | 'unknown' {
   const message = error instanceof Error ? error.message.toLowerCase() : '';
   if (error instanceof ProviderModelUnavailableError) return 'configuration';
+  // Grok Build unified reports a session it does not have as `FS_NOT_FOUND`, in its error data alone.
+  if (error instanceof JSONRPCErrorResponse && (error.data as { code?: unknown } | undefined)?.code === 'FS_NOT_FOUND') {
+    return 'provider-session-missing';
+  }
   if (message.includes('auth')) return 'authentication';
   if (message.includes('session') && (message.includes('missing') || message.includes('not found'))) {
     return 'provider-session-missing';
@@ -1549,4 +1779,41 @@ function classifyError(
   if (message.includes('config') || message.includes('model')) return 'configuration';
   if (message.includes('transport') || message.includes('closed')) return 'transport';
   return 'unknown';
+}
+
+type GrokFork = NonNullable<GrokExecutionNativeConnection['fork']>;
+type GrokForkRequest = Parameters<GrokFork>[0];
+
+/** Grok explains a refused fork, such as at a prompt it has no checkpoint for, in the error's data. */
+async function forkExplained(
+  fork: GrokFork,
+  request: GrokForkRequest,
+): Promise<Awaited<ReturnType<GrokFork>>> {
+  return fork(request).catch((error: unknown) => {
+    const reason = error instanceof JSONRPCErrorResponse && typeof error.data === 'string' ? error.data.trim() : '';
+    throw reason ? new Error(reason, { cause: error }) : error;
+  });
+}
+
+/** The index of the prompt holding a message in what a load replayed; null unless Grok replayed the whole session. */
+type GrokReplayLocator = (messageId: string) => number | null;
+
+/** Loads a session, collecting what Grok replays of it before it answers. */
+async function loadGrokReplay(
+  native: GrokExecutionNativeConnection,
+  sessionId: string,
+  load: () => Promise<ACPLoadSessionResponse>,
+): Promise<{ locate: GrokReplayLocator; response: ACPLoadSessionResponse }> {
+  const replay: ACPSessionNotification[] = [];
+  const unsubscribe = native.onNotification(notification => {
+    if (notification.sessionId === sessionId) replay.push(notification);
+  });
+  let response: ACPLoadSessionResponse;
+  try {
+    response = await load();
+  } finally {
+    unsubscribe();
+  }
+  const complete = isGrokReplayComplete(response);
+  return { locate: messageId => (complete ? resolveGrokReplayPromptIndex(sessionId, replay, messageId) : null), response };
 }

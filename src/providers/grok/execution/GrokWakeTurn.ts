@@ -9,6 +9,9 @@ import {
   buildACPUsageInfo,
 } from '@/providers/acp';
 
+import { nameGrokReplyAfterPrompt } from '../history/GrokHistoryStore';
+import type { GrokHookNotice } from '../normalization/GrokHookNotice';
+
 export interface GrokWakeTurnOptions {
   readonly notify: (event: ProviderSessionEvent) => void;
   readonly providerSessionId: string | undefined;
@@ -18,7 +21,8 @@ export interface GrokWakeTurnOptions {
 
 /**
  * A turn Grok starts on its own once background work completes, under a prompt id it chose
- * (`task-completed-<taskId>`). It ends on Grok's `turn_completed` for that id.
+ * (`task-completed-<taskId>`, with a `#<uuid>` suffix on Grok Build unified). It ends on Grok's `turn_completed`
+ * for that id.
  */
 export class GrokWakeTurn {
   readonly turnId = randomUUID();
@@ -26,6 +30,8 @@ export class GrokWakeTurn {
   readonly #normalizer: ACPExecutionEventNormalizer;
   /** Calls this turn streamed; Grok omits the prompt id on a call's first progress update. */
   readonly #toolCallIds = new Set<string>();
+  /** The reply's id, once Grok names the reminder that opens the turn: the id a load restores the reply under. */
+  #replyId: string | undefined;
   #sequence = 0;
 
   constructor(readonly promptId: string, private readonly options: GrokWakeTurnOptions) {
@@ -46,9 +52,27 @@ export class GrokWakeTurn {
     return this.#toolCallIds.has(toolCallId);
   }
 
+  /** Names the reply after the hidden reminder Grok Build unified opens the turn with. */
+  nameReplyAfterPrompt(promptMessageId: string): void {
+    this.#replyId ??= nameGrokReplyAfterPrompt(promptMessageId);
+  }
+
+  /** Shows what Grok was told to start the turn, as other providers show their task notifications. */
+  showTaskNotification(content: string): void {
+    if (this.signal.aborted) return;
+    this.options.notify({ content, scope: this.#nextScope(), type: 'task_notification' });
+  }
+
+  /** Shows what a hook reported during the turn. */
+  showNotice(notice: GrokHookNotice): void {
+    if (this.signal.aborted) return;
+    this.options.notify({ ...notice, scope: this.#nextScope(), type: 'notice' });
+  }
+
   handleUpdate(update: ACPSessionNotification['update']): ACPNormalizedUpdate | undefined {
     if (this.signal.aborted) return undefined;
     if (update.sessionUpdate === 'tool_call') this.#toolCallIds.add(update.toolCallId);
+    if (update.sessionUpdate === 'agent_message_chunk' && this.#replyId) update = { ...update, messageId: this.#replyId };
     const { events, metadata } = this.#normalizer.normalize(update);
     // The turn's start and completion share its sequence, so it numbers the normalized events itself.
     for (const event of events) this.options.notify({ ...event, scope: this.#nextScope() });

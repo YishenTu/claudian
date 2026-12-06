@@ -1,6 +1,7 @@
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 
 import type {
+  ChatRewindMode,
   ProviderExecutionBackend,
   ProviderExecutionTransitionScope,
 } from '../execution';
@@ -31,6 +32,8 @@ export interface ProviderCapabilities {
   /** Can execute without saving native conversation history, including clarification turns. */
   supportsEphemeralSessions: boolean;
   supportsRewind: boolean;
+  /** The rewinds chat offers; omitted means every mode. */
+  rewindModes?: readonly ChatRewindMode[];
   supportsFork: boolean;
   supportsConversationBranches?: boolean;
   /** Whether forked children can be non-persistent; defaults to supportsEphemeralSessions. */

@@ -28,7 +28,8 @@ peer.promptImplementation = async () => {
   writeFileSync(path.join(directory, 'updates.jsonl'), updates.map(update => JSON.stringify({
     method: 'session/update', timestamp: testDate().getTime(), params: { sessionId, update },
   })).join('\n') + '\n');
-  for (const update of updates) peer.emit(update, 'standard', undefined, sessionId);
+  // Grok saves the prompt but echoes none live.
+  for (const update of updates.slice(1)) peer.emit(update, 'standard', undefined, sessionId);
   return { stopReason: 'end_turn' };
 };
 peer.child.stdout.pipe(process.stdout);

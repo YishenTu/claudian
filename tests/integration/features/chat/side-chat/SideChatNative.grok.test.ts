@@ -8,6 +8,7 @@ import initializeFixture from '@test/fixtures/providers/grok/extensions/plan-mod
 vi.mock('cross-spawn', () => ({ default: vi.fn() }));
 import { createForkTestEnvironment, type ForkTestEnvironment } from '@test/helpers/features/chat/ProviderForkTestHarness';
 import { grokForkRequest, grokTextPromptRequest } from '@test/helpers/providers/grok/GrokRequests';
+import { legacyGrokCLIBuild } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { createNativeRPCProcess } from '@test/helpers/providers/NativeRPCTestProcess';
 import spawn from 'cross-spawn';
 
@@ -32,11 +33,16 @@ function createNativeGrok(env: ForkTestEnvironment) {
     if (method === 'session/set_mode' || method === 'session/set_model') return {};
     if (method === '_x.ai/session/fork') {
       const request = grokForkRequest(params);
-      sessions.set('grok-child', sessions.get(request.sourceSessionId)!.slice(0, request.targetPromptIndex));
+      // Grok keeps the target prompt: target N keeps prompts 0..N.
+      sessions.set('grok-child', sessions.get(request.sourceSessionId)!.slice(0, request.targetPromptIndex + 1));
       await fs.mkdir(directory('grok-child'), { recursive: true });
       return { newCwd: request.newCwd, newSessionId: 'grok-child', parentSessionId: request.sourceSessionId };
     }
     if (method === 'session/load') return {};
+    if (method === '_x.ai/session/delete') {
+      sessions.delete(String(params.sessionId));
+      return { success: true };
+    }
     if (method === 'session/prompt') {
       const { sessionId, prompt } = grokTextPromptRequest(params);
       const context = sessions.get(sessionId)!;
@@ -50,13 +56,14 @@ function createNativeGrok(env: ForkTestEnvironment) {
       ];
       const records = updates.map(update => ({ method: 'session/update', params: { sessionId, update }, timestamp: 1_700_000_000 + turn }));
       await fs.appendFile(path.join(directory(sessionId), 'updates.jsonl'), records.map(record => JSON.stringify(record)).join('\n') + '\n');
-      for (const record of records) notify(record.method, record.params);
+      // Grok saves the prompt but echoes none live.
+      for (const record of records.slice(1)) notify(record.method, record.params);
       context.push(assistantId);
       return { stopReason: 'end_turn' };
     }
     throw new Error(`Unexpected Grok method: ${method}`);
   }));
-  return { backend: new GrokExecutionBackend(env.host.getRuntimeHost('grok')), operations, prompts, sessions, sourceFile };
+  return { backend: new GrokExecutionBackend(env.host.getRuntimeHost('grok'), { cliBuild: legacyGrokCLIBuild() }), operations, prompts, sessions, sourceFile };
 }
 
 describe('Grok side-chat native child', () => {
@@ -78,7 +85,7 @@ describe('Grok side-chat native child', () => {
     await child!.send('Also remember B');
     expect(native.operations.find(operation => operation.method === '_x.ai/session/fork')?.params).toEqual({
       newCwd: env.root, newModelId: 'grok-code-fast-1', sourceCwd: env.root,
-      sourceSessionId: 'grok-source', targetPromptIndex: 1,
+      sourceSessionId: 'grok-source', targetPromptIndex: 0,
     });
     expect(native.operations.find(operation => operation.method === 'session/load')?.params)
       .toMatchObject({ _meta: expect.any(Object), sessionId: 'grok-child' });
@@ -90,7 +97,11 @@ describe('Grok side-chat native child', () => {
     expect(native.sessions.get('grok-source')).toEqual(['grok-assistant-1', 'grok-assistant-2']);
     expect(await fs.readFile(native.sourceFile, 'utf8')).toBe(sourceBytes);
     expect(env.repository.list().map(conversation => conversation.id)).toEqual(conversationsBefore);
+    expect(native.sessions.has('grok-child')).toBe(true);
+
+    // A discarded side chat leaves no Grok session behind, as on other providers; its source stays.
     await child!.dispose();
+    expect([...native.sessions.keys()]).toEqual(['grok-source']);
   });
 
   it('refuses a missing captured checkpoint before native fork or prompt dispatch', async () => {

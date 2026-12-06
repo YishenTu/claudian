@@ -7,6 +7,14 @@ import { createCLIPathFingerprintInputs } from '../../../core/providers/cli/CLIP
 import { createRuntimeInputFingerprint } from '../../../core/providers/settings/RuntimeInputFingerprint';
 import type { GrokProviderSettings } from '../config';
 
+/**
+ * Grok imports a Claude-compatible `permissions.defaultMode` from `~/.claude/settings.json`, which can loosen
+ * Claudian's Ask and Accept edits into native auto-review. This internal variable (only the exact value `1`
+ * works) makes Grok treat Claude settings as already imported, so Claudian's permission mode is authoritative.
+ * Unified builds then also skip Claude-compatible MCP servers (`.mcp.json`, `~/.claude.json`); accepted.
+ */
+export const GROK_CLAUDE_IMPORT_MARKER_ENV = '_GROK_CLAUDE_MARKER_OVERRIDE';
+
 export function buildGrokRuntimeEnv(
   environmentText: string,
   cliPath: string,
@@ -21,6 +29,7 @@ export function buildGrokRuntimeEnv(
     ...process.env,
     ...configuredEnvironment,
     ...(target?.method === 'wsl' ? {} : { PATH: getEnhancedPath(configuredEnvironment.PATH, cliPath || undefined) }),
+    [GROK_CLAUDE_IMPORT_MARKER_ENV]: '1',
   };
 }
 

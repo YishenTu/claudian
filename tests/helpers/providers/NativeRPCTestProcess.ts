@@ -2,6 +2,13 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 
+/** Thrown by a peer handler to answer the request with exactly this JSON-RPC error. */
+export class NativeRPCError extends Error {
+  constructor(readonly code: number, message: string, readonly data?: unknown) {
+    super(message);
+  }
+}
+
 type NativeRPCHandler = (
   method: string,
   params: Record<string, unknown>,
@@ -61,7 +68,9 @@ export function createNativeRPCPeer(
       }
       void Promise.resolve().then(() => handle(method, params, notify)).then(
         result => write({ jsonrpc: '2.0', id, result }),
-        error => write({ jsonrpc: '2.0', id, error: { code: -32000, message: String(error) } }),
+        error => write({ jsonrpc: '2.0', id, error: error instanceof NativeRPCError
+          ? { code: error.code, message: error.message, ...(error.data === undefined ? {} : { data: error.data }) }
+          : { code: -32000, message: String(error) } }),
       );
     }
   });

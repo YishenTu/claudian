@@ -33,7 +33,7 @@ describe('GrokCLIResolver', () => {
     })).toBe('/current/grok');
   });
 
-  it('falls back through the legacy path and PATH binary named grok', () => {
+  it('falls back through the legacy path and the PATH binary named grok, then agent-host', () => {
     mockedStat.mockImplementation((filePath: string) => {
       if (filePath === '/legacy/grok') {
         return { isFile: () => true };
@@ -54,6 +54,27 @@ describe('GrokCLIResolver', () => {
     expect(new GrokCLIResolver().resolveFromSettings({
       providerConfigs: { grok: { environmentVariables: 'PATH=/provider/bin' } },
     })).toBe(pathBinary);
+
+    // Grok Build unified's installers leave only `agent-host` when they cannot claim the `grok` name.
+    const agentHost = path.join('/provider/bin', 'agent-host');
+    mockedStat.mockImplementation((filePath: string) => {
+      if (filePath === agentHost || filePath === pathBinary) {
+        return { isFile: () => true };
+      }
+      throw new Error(`ENOENT: ${filePath}`);
+    });
+    expect(new GrokCLIResolver().resolveFromSettings({
+      providerConfigs: { grok: { environmentVariables: 'PATH=/provider/bin' } },
+    })).toBe(pathBinary);
+    mockedStat.mockImplementation((filePath: string) => {
+      if (filePath === agentHost) {
+        return { isFile: () => true };
+      }
+      throw new Error(`ENOENT: ${filePath}`);
+    });
+    expect(new GrokCLIResolver().resolveFromSettings({
+      providerConfigs: { grok: { environmentVariables: 'PATH=/provider/bin' } },
+    })).toBe(agentHost);
   });
 
   it('uses merged provider settings, caches the result, and can be reset', () => {

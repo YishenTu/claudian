@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -9,8 +10,10 @@ import turnCompleted from '@test/fixtures/providers/grok/runtime/turn-completed.
 import { capturedSelectionPrompt, capturedSelections } from '@test/helpers/capturedSelections';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { GrokNativeProcess } from '@test/helpers/providers/grok/GrokNativeProcess';
+import { createGrokVersionRunner, GROK_UNIFIED_VERSION, legacyGrokCLIBuild } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { grokWSLToolUpdates } from '@test/helpers/providers/grokWSLTools';
+import { NativeRPCError } from '@test/helpers/providers/NativeRPCTestProcess';
 import { testDate } from '@test/helpers/testClock';
 import { readWSLExec } from '@test/helpers/WSLLaunch';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
@@ -22,7 +25,9 @@ import { isRewindableExecutionSession } from '@/core/execution';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ClaudianSettings } from '@/core/types';
 import { GrokExecutionBackend, type GrokExecutionBackendOptions } from '@/providers/grok/execution/GrokExecutionBackend';
+import { GrokSessionLeases } from '@/providers/grok/execution/GrokSessionLeases';
 import { encodeGrokSessionCwd } from '@/providers/grok/history/GrokHistoryPathResolver';
+import { GrokCLIBuildDetector } from '@/providers/grok/runtime/GrokCLIBuildDetector';
 import { updateGrokProviderSettings } from '@/providers/grok/settings';
 
 vi.mock('cross-spawn', () => ({ default: vi.fn() }));
@@ -34,9 +39,9 @@ afterEach(async () => {
   vi.mocked(spawn).mockReset();
 });
 
-function createBackend(host: ProviderHost, options: { processFactory: GrokProcessFactory }) {
+function createBackend(host: ProviderHost, options: { processFactory: GrokProcessFactory; sessionLeases?: GrokSessionLeases }) {
   vi.mocked(spawn).mockImplementation(() => options.processFactory.create().child);
-  const backend = new GrokExecutionBackend(host.getRuntimeHost('grok'));
+  const backend = new GrokExecutionBackend(host.getRuntimeHost('grok'), { cliBuild: legacyGrokCLIBuild(), sessionLeases: options.sessionLeases });
   return {
     createSession(config: ProviderSessionConfig) {
       const session = backend.createSession(config);
@@ -348,6 +353,36 @@ it('marks a blocking Stop hook between the reply it sent back and the continued 
   }
 });
 
+it('shows what the user\'s hooks report as notices, as Grok shows them', async () => {
+  // Captured on Grok 1.0.104 and 2.0.13 alike: a PreToolUse deny, a PostToolUse systemMessage, a blocked prompt.
+  const native = new GrokNativeProcess();
+  native.promptImplementation = async () => {
+    native.emit({ sessionUpdate: 'hook_annotation', kind: 'tool_outcome',
+      message: '`run_terminal_command` blocked by global/probe: probe deny: DENYME is not allowed' }, 'notification');
+    native.emit({ sessionUpdate: 'hook_annotation', message: 'probe post-tool system message' }, 'notification');
+    // Claudian's own hook, which Grok names after the client.
+    native.emit({ sessionUpdate: 'hook_annotation', kind: 'tool_outcome', message: '`enter_plan_mode` blocked by '
+      + 'client:claudian-block-plan: Plan mode is unavailable in Claudian. Continue in normal mode.' }, 'notification');
+    native.emit({ content: { text: 'done', type: 'text' }, sessionUpdate: 'agent_message_chunk' });
+    return { stopReason: 'end_turn' };
+  };
+  const session = createBackend(await createGrokHost(), { processFactory: { create: () => native } }).createSession(sessionConfig);
+  const notices = (events: ProviderExecutionEvent[]) => events.flatMap(event => event.type === 'notice' ? [[event.level, event.message]] : []);
+
+  expect(notices(await collect(session.execute(executionRequest()).events))).toEqual([
+    ['info', '`run_terminal_command` blocked by global/probe: probe deny: DENYME is not allowed'],
+    ['info', 'probe post-tool system message'],
+  ]);
+
+  native.promptImplementation = async () => {
+    native.emit({ sessionUpdate: 'hook_annotation', message: '\u26a0 Prompt blocked by global/probe: probe block: BLOCKME prompts are blocked' }, 'notification');
+    return { stopReason: 'cancelled' };
+  };
+  expect(notices(await collect(session.execute(executionRequest('BLOCKME')).events))).toEqual([
+    ['warning', 'Prompt blocked by global/probe: probe block: BLOCKME prompts are blocked'],
+  ]);
+});
+
 it('loads the fixed native session, configures model/mode, and streams correlated ACP output', async () => {
   const native = new GrokNativeProcess();
   native.promptImplementation = async () => {
@@ -379,13 +414,15 @@ it('loads the fixed native session, configures model/mode, and streams correlate
     'session_state_changed',
     'session_state_changed',
     'turn_started',
+    // Grok echoes no prompt live: the run marks the prompt's own boundary.
+    'user_message_started',
     'assistant_message_started',
     'text_delta',
     'session_state_changed',
     'turn_completed',
   ]);
   expect(events.every(event => event.scope.executionId === run.executionId)).toBe(true);
-  expect(events.map(event => event.scope.sequence)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  expect(events.map(event => event.scope.sequence)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   expect(events.filter(event => event.type === 'session_state_changed')).toEqual([
     expect.objectContaining({
       snapshot: expect.objectContaining({
@@ -467,6 +504,106 @@ it('loads once per native connection and quarantines session replay from live ou
   expect(secondEvents.filter(event => event.type === 'text_delta')).toEqual([
     expect.objectContaining({ text: 'live answer' }),
   ]);
+});
+
+it('serves the commands Grok announces for the session, refreshed as it announces them again', async () => {
+  const native = new GrokNativeProcess();
+  const announce = (commands: Record<string, unknown>[]) => native.emit({
+    availableCommands: commands, sessionUpdate: 'available_commands_update',
+  }, 'standard', undefined, 'session-new');
+  // Grok announces them before it answers with the session's id.
+  native.newImplementation = async () => {
+    announce([
+      { description: 'Compress the conversation', input: null, name: 'compact' },
+      { _meta: { path: '/home/me/.grok/skills/review/SKILL.md' }, description: 'Review', input: { hint: '[path]' }, name: 'review' },
+    ]);
+    return { sessionId: 'session-new' };
+  };
+  const sessionLeases = new GrokSessionLeases();
+  const session = createBackend(await createGrokHost(), { processFactory: { create: () => native }, sessionLeases })
+    .createSession({ ...sessionConfig, resumeSeed: undefined });
+  expect(session.getCommandSnapshot?.()).toBeUndefined();
+
+  await collect(session.execute(executionRequest('first')).events);
+  expect(session.getCommandSnapshot?.()).toEqual([
+    expect.objectContaining({ kind: 'command', name: 'compact' }),
+    expect.objectContaining({ argumentHint: '[path]', kind: 'skill', name: 'review' }),
+  ]);
+
+  // A skill added while the session runs.
+  native.promptImplementation = async () => {
+    announce([{ description: 'Compress the conversation', input: null, name: 'compact' },
+      { _meta: { path: '/vault/.grok/skills/notes/SKILL.md' }, description: 'Notes', input: null, name: 'notes' }]);
+    return { stopReason: 'end_turn' };
+  };
+  let changes = 0;
+  session.onEvent(event => { if (event.type === 'commands_changed') changes += 1; });
+  await collect(session.execute(executionRequest('second')).events);
+  expect(session.getCommandSnapshot?.()?.map(command => command.name)).toEqual(['compact', 'notes']);
+  expect(changes).toBe(1);
+
+  // A session closed for a history read announces nothing more until a send loads it again.
+  expect(await sessionLeases.release('session-new')).toBe(true);
+  expect(session.getCommandSnapshot?.()).toBeUndefined();
+  expect(changes).toBe(2);
+  await collect(session.execute(executionRequest('third')).events);
+  expect(session.getCommandSnapshot?.()?.map(command => command.name)).toEqual(['compact', 'notes']);
+
+  // They die with the process.
+  const cleared = new Promise<void>(resolve => {
+    session.onEvent(event => { if (event.type === 'commands_changed') resolve(); });
+  });
+  native.child.kill();
+  await cleared;
+  expect(session.getCommandSnapshot?.()).toBeUndefined();
+  expect(changes).toBe(4);
+});
+
+describe('sessions Claudian does not keep', () => {
+  it.each([
+    ['an auxiliary query', { nativePersistence: 'disabled-if-supported' }, [{ sessionId: 'session-new' }]],
+    ['an ephemeral session', { lifecycle: 'ephemeral', nativePersistence: 'provider-default' }, [{ sessionId: 'session-new' }]],
+    ['a kept conversation', { nativePersistence: 'enabled' }, []],
+    ['a persistent session by default', { nativePersistence: 'provider-default' }, []],
+  ] as const)('deletes the session %s created once it is disposed, as other providers discard theirs', async (_label, retention, deleted) => {
+    const native = new GrokNativeProcess();
+    const session = createBackend(await createGrokHost(), { processFactory: { create: () => native } })
+      .createSession({ ...sessionConfig, resumeSeed: undefined, ...retention });
+    await collect(session.execute(executionRequest()).events);
+    expect(native.deleteRequests).toEqual([]);
+
+    await session.dispose();
+    expect(native.deleteRequests).toEqual(deleted);
+  });
+
+  it('deletes the fork a side chat created, not its source, through a new process once Grok\'s has exited', async () => {
+    const history = await createNativeHistory();
+    const source = await history.write('session-source', 'assistant-source', 2);
+    await history.write('session-forked', 'assistant-target', 5);
+    const [first, cleanup] = [new GrokNativeProcess(), new GrokNativeProcess()];
+    const natives = [first, cleanup];
+    const session = createBackend(history.host, { processFactory: { create: () => natives.shift()! } }).createSession({
+      ...sessionConfig, lifecycle: 'ephemeral', nativePersistence: 'disabled-if-supported', workingDirectory: history.vault,
+      resumeSeed: { providerState: {
+        forkSource: { resumeAt: 'assistant-source', sessionId: 'session-source' }, forkSourceSessionDirectory: source,
+      } },
+    });
+    try {
+      await collect(session.execute(executionRequest()).events);
+      expect(first.forkCalls).toHaveLength(1);
+      // As an idle side chat's process is released.
+      const exited = once(first.child, 'exit');
+      first.child.kill();
+      await exited;
+
+      await session.dispose();
+      expect(first.deleteRequests).toEqual([]);
+      expect(cleanup.deleteRequests).toEqual([{ sessionId: 'session-forked' }]);
+      expect(cleanup.promptRequests).toEqual([]);
+    } finally {
+      await fs.rm(history.root, { recursive: true, force: true });
+    }
+  });
 });
 
 it('keeps one loaded connection for dynamic model changes', async () => {
@@ -878,7 +1015,8 @@ it('forks from provider-owned checkpoint metadata and loads the child with syste
     const events = await collect(session.execute({ ...base, configuration: {
       ...base.configuration, systemInstructions: { kind: 'main-agent', instructions: 'Keep the Grok replacement.' },
     } }).events);
-    expect(native.forkCalls).toEqual([expect.objectContaining({ sourceSessionId: 'session-source', targetPromptIndex: 3 })]);
+    // Grok keeps the prompt a fork targets: the checkpoint's own prompt, 2.
+    expect(native.forkCalls).toEqual([expect.objectContaining({ sourceSessionId: 'session-source', targetPromptIndex: 2 })]);
     expect(native.forkCalls[0]).not.toHaveProperty('_meta');
     expect(native.loadRequests).toEqual([expect.objectContaining({
       _meta: expect.objectContaining({ systemPromptOverride: 'Keep the Grok replacement.' }), sessionId: 'session-forked',
@@ -915,6 +1053,271 @@ it('forks from provider-owned checkpoint metadata and loads the child with syste
   }
 });
 
+describe('on Grok Build unified', () => {
+  /** Prompt ids Claudian sent; the replay reports them with the indices Grok numbered them by. */
+  const prompts = ['prompt-a', 'prompt-b', 'prompt-c'];
+  let root: string;
+
+  beforeEach(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'grok-unified-checkpoints-')); });
+  afterEach(async () => { await fs.rm(root, { recursive: true, force: true }); });
+
+  /** Unified keeps each session in its own store, which records the folder the session works in. */
+  async function writeUnifiedSession(id: string) {
+    const directory = path.join(root, 'agent-host', 'sessions', id);
+    await fs.mkdir(directory, { recursive: true });
+    await fs.writeFile(path.join(directory, 'meta.json'), JSON.stringify({
+      latestRootBlobIdHex: 'root-1', sessionId: id, workspacePaths: ['/work/source'],
+    }));
+  }
+
+  async function createUnifiedHost(sessionIds: readonly string[]) {
+    const host = await createGrokHost();
+    updateGrokProviderSettings(host.settings, { environmentVariables: `GROK_HOME=${root}` });
+    for (const id of sessionIds) await writeUnifiedSession(id);
+    return host;
+  }
+
+  /**
+   * A Grok peer that replays its sessions' prompts before it answers a load, as unified does. The source's own chat
+   * holds it, so no other process loads it; a fork works on it anyway, whole without a target, and keeps its ids.
+   */
+  function unifiedGrok(disposition = 'full'): GrokNativeProcess {
+    const native = new GrokNativeProcess();
+    native.forkImplementation = async params => ({
+      newCwd: params.newCwd, newSessionId: params.targetPromptIndex === undefined ? 'session-copy' : 'session-forked',
+      parentSessionId: params.sourceSessionId,
+    });
+    native.loadImplementation = async request => {
+      if (request.sessionId === 'session-source') {
+        throw new NativeRPCError(-32600, 'Invalid request', { code: 'held_by_other_process', message: 'session is open in another grok process' });
+      }
+      prompts.forEach((messageId, promptIndex) => {
+        for (const update of [
+          { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: `Prompt ${promptIndex}` }, _meta: { messageId, promptIndex } },
+          { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `Reply ${promptIndex}` } },
+        ]) native.emit(update, 'standard', { isReplay: true }, request.sessionId);
+      });
+      return { sessionId: request.sessionId, _meta: { 'x.ai/resumeQuality': { replay_disposition: disposition } } };
+    };
+    return native;
+  }
+
+  function createUnifiedBackend(host: ProviderHost, natives: GrokNativeProcess[], version: string | null = GROK_UNIFIED_VERSION) {
+    for (const native of natives) vi.mocked(spawn).mockImplementationOnce(() => native.child);
+    const runtimeHost = host.getRuntimeHost('grok');
+    const cliBuild = new GrokCLIBuildDetector(runtimeHost, createGrokVersionRunner(version));
+    const backend = new GrokExecutionBackend(runtimeHost, { cliBuild });
+    return {
+      createSession(config: ProviderSessionConfig) {
+        const session = backend.createSession(config);
+        sessions.push(session);
+        return session;
+      },
+    };
+  }
+
+  function rewindable(session: ProviderExecutionSession) {
+    if (!isRewindableExecutionSession(session)) throw new Error('Expected Grok rewind capability.');
+    return session;
+  }
+
+  it('rewinds to the selected prompt, located in the replay of a reload that keeps the session\'s settings', async () => {
+    const native = unifiedGrok();
+    const backend = createUnifiedBackend(await createUnifiedHost(['session-existing']), [native]);
+    const session = backend.createSession({ ...sessionConfig, workingDirectory: root });
+    try {
+      await collect(session.execute(executionRequest()).events);
+
+      await expect(rewindable(session).rewind(prompts[1], `${prompts[0]}:assistant`)).resolves.toMatchObject({ canRewind: true });
+      // The first prompt has no reply before it.
+      await expect(rewindable(session).rewind(prompts[0], undefined)).resolves.toMatchObject({ canRewind: true });
+
+      // Grok drops the target prompt and every later one.
+      expect(native.rewindCalls).toEqual([
+        { force: true, mode: 'conversation_only', sessionId: 'session-existing', targetPromptIndex: 1 },
+        { force: true, mode: 'conversation_only', sessionId: 'session-existing', targetPromptIndex: 0 },
+      ]);
+      expect(native.loadRequests).toHaveLength(3);
+      expect(native.loadRequests[0]._meta).toMatchObject({ modelId: 'grok-4' });
+      expect(native.loadRequests.slice(1).map(request => request._meta)).toEqual([native.loadRequests[0]._meta, native.loadRequests[0]._meta]);
+      // The session kept its settings, so the next send needs no load.
+      expect((await collect(session.execute(executionRequest('next')).events)).at(-1)).toMatchObject({ type: 'turn_completed' });
+      expect(native.loadRequests).toHaveLength(3);
+      expect(native.shutdownCalls).toBe(0);
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  interface Refusal {
+    backgroundTask?: boolean;
+    disposition?: string;
+    mode?: 'code-and-conversation' | 'conversation';
+    reloads?: number;
+    userMessageId?: string;
+  }
+
+  it.each<[string, Refusal]>([
+    ['a prompt the replay does not hold', { userMessageId: 'prompt-gone' }],
+    ['a replay Grok cut short', { disposition: 'truncated' }],
+    ['a rewind that would revert files, which Grok Build unified cannot', { mode: 'code-and-conversation', reloads: 0 }],
+    ['a session running background work, which a reload would end', { backgroundTask: true, reloads: 0 }],
+  ])('refuses %s', async (_label, { backgroundTask = false, disposition = 'full', mode = 'conversation', reloads = 1,
+    userMessageId = prompts[1] }) => {
+    const native = unifiedGrok(disposition);
+    if (backgroundTask) {
+      native.promptImplementation = async () => {
+        native.notify('_x.ai/task_backgrounded', { sessionId: 'session-existing', update: {
+          sessionUpdate: 'task_backgrounded', task_id: 'task-1', command: 'sleep 60', description: 'sleeper',
+        } });
+        return { stopReason: 'end_turn' };
+      };
+    }
+    const backend = createUnifiedBackend(await createUnifiedHost(['session-existing']), [native]);
+    const session = backend.createSession({ ...sessionConfig, workingDirectory: root });
+    try {
+      await collect(session.execute(executionRequest()).events);
+      expect(session.getBackgroundTasks?.()).toHaveLength(backgroundTask ? 1 : 0);
+
+      const result = await rewindable(session).rewind(userMessageId, undefined, mode);
+
+      expect(result).toMatchObject({ canRewind: false, error: expect.any(String) });
+      expect(native.rewindCalls).toEqual([]);
+      expect(native.loadRequests).toHaveLength(1 + reloads);
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it.each([
+    ['a live reply, which carries its prompt\'s id', prompts[1], 1],
+    ['a restored reply', `${prompts[0]}:assistant`, 0],
+  ])('forks from %s at that prompt, found in a whole copy of the source its chat holds', async (_label, resumeAt, targetPromptIndex) => {
+    const chat = unifiedGrok();
+    const backend = createUnifiedBackend(await createUnifiedHost(['session-source']), [chat]);
+    const session = backend.createSession({ ...sessionConfig, workingDirectory: root,
+      resumeSeed: { providerState: { forkSource: { resumeAt, sessionId: 'session-source' } } } });
+    try {
+      const events = await collect(session.execute(executionRequest()).events);
+
+      expect(events.at(-1)).toMatchObject({ type: 'turn_completed' });
+      // Grok keeps the prompt a fork targets; the copy goes once the fork is made.
+      expect(chat.forkCalls.at(-1)).toEqual({ newCwd: root, sourceCwd: root, sourceSessionId: 'session-copy', targetPromptIndex,
+        newModelId: 'grok-4' });
+      expect(chat.forkCalls[0]).toEqual({ newCwd: root, sourceCwd: '/work/source', sourceSessionId: 'session-source' });
+      expect(chat.closeRequests).toEqual([{ sessionId: 'session-copy' }]);
+      expect(chat.deleteRequests).toEqual([{ sessionId: 'session-copy' }]);
+      // The copy is read as it is, without the chat's settings, which Grok would apply to its files.
+      expect(chat.loadRequests.map(request => [request.sessionId, request._meta !== undefined]))
+        .toEqual([['session-copy', false], ['session-forked', true]]);
+      expect(session.getSnapshot()).toMatchObject({ providerSessionId: 'session-forked', providerStateDeletes: expect.arrayContaining(['forkSource']) });
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it('shows why Grok refuses a fork', async () => {
+    const chat = unifiedGrok();
+    const reason = 'the session has no checkpoint before the message that follows prompt 0, so a fork can\'t end there; fork at another prompt, or fork the whole session';
+    const copy = chat.forkImplementation;
+    chat.forkImplementation = async params => {
+      if (params.targetPromptIndex === undefined) return copy(params);
+      throw new NativeRPCError(-32602, 'Invalid params', reason);
+    };
+    const backend = createUnifiedBackend(await createUnifiedHost(['session-source']), [chat]);
+    const session = backend.createSession({ ...sessionConfig, workingDirectory: root,
+      resumeSeed: { providerState: { forkSource: { resumeAt: prompts[0], sessionId: 'session-source' } } } });
+    try {
+      const events = await collect(session.execute(executionRequest()).events);
+
+      expect(events.at(-1)).toMatchObject({ type: 'execution_error', message: expect.stringContaining(reason) });
+      expect(session.getSnapshot().providerStateDeletes ?? []).not.toContain('forkSource');
+      expect(chat.closeRequests).toEqual([{ sessionId: 'session-copy' }]);
+      expect(chat.deleteRequests).toEqual([{ sessionId: 'session-copy' }]);
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it('makes no fork once its send is stopped while the source is copied, and deletes the copy', async () => {
+    const chat = unifiedGrok();
+    const copy = chat.forkImplementation;
+    let copying!: () => void;
+    const copyStarted = new Promise<void>(resolve => { copying = resolve; });
+    let finishCopy!: () => void;
+    const copyFinished = new Promise<void>(resolve => { finishCopy = resolve; });
+    chat.forkImplementation = async params => {
+      if (params.targetPromptIndex === undefined) {
+        copying();
+        await copyFinished;
+      }
+      return copy(params);
+    };
+    const backend = createUnifiedBackend(await createUnifiedHost(['session-source']), [chat]);
+    const session = backend.createSession({ ...sessionConfig, workingDirectory: root,
+      resumeSeed: { providerState: { forkSource: { resumeAt: prompts[1], sessionId: 'session-source' } } } });
+    try {
+      const run = session.execute(executionRequest());
+      const events = collect(run.events);
+      await copyStarted;
+      run.cancel();
+      finishCopy();
+
+      expect((await events).at(-1)).toMatchObject({ type: 'cancelled' });
+      expect(chat.forkCalls.map(call => call.sourceSessionId)).toEqual(['session-source']);
+      expect(chat.closeRequests).toEqual([{ sessionId: 'session-copy' }]);
+      expect(chat.deleteRequests).toEqual([{ sessionId: 'session-copy' }]);
+      expect(session.getSnapshot().providerSessionId).toBeUndefined();
+      expect(session.getSnapshot().providerStateDeletes ?? []).not.toContain('forkSource');
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it('neither rewinds nor forks when the CLI does not report its version', async () => {
+    const native = unifiedGrok();
+    const forkChat = unifiedGrok();
+    const host = await createUnifiedHost(['session-existing', 'session-source']);
+    const backend = createUnifiedBackend(host, [native, forkChat], null);
+    const session = backend.createSession({ ...sessionConfig, workingDirectory: root });
+    const fork = backend.createSession({ ...sessionConfig, workingDirectory: root,
+      resumeSeed: { providerState: { forkSource: { resumeAt: prompts[1], sessionId: 'session-source' } } } });
+    try {
+      await collect(session.execute(executionRequest()).events);
+      await expect(rewindable(session).rewind(prompts[1], undefined)).resolves.toMatchObject({ canRewind: false, error: expect.stringContaining('version') });
+      expect(native.rewindCalls).toEqual([]);
+      expect((await collect(fork.execute(executionRequest()).events)).at(-1)).toMatchObject({ type: 'execution_error', message: expect.stringContaining('version') });
+      expect(forkChat.forkCalls).toEqual([]);
+      expect(fork.getSnapshot().providerStateDeletes ?? []).not.toContain('forkSource');
+    } finally {
+      await session.dispose();
+      await fork.dispose();
+    }
+  });
+
+  it.each([
+    ['the source no longer holds the checkpoint', 'prompt-gone', 'full'],
+    ['Grok replays the copy only in part', prompts[1], 'truncated'],
+  ])('keeps the fork seed, and deletes the copy, when %s', async (_label, resumeAt, disposition) => {
+    const chat = unifiedGrok(disposition);
+    const backend = createUnifiedBackend(await createUnifiedHost(['session-source']), [chat]);
+    const session = backend.createSession({ ...sessionConfig, workingDirectory: root,
+      resumeSeed: { providerState: { forkSource: { resumeAt, sessionId: 'session-source' } } } });
+    try {
+      const events = await collect(session.execute(executionRequest()).events);
+
+      expect(events.at(-1)).toMatchObject({ type: 'execution_error' });
+      expect(chat.forkCalls.map(call => call.sourceSessionId)).toEqual(['session-source']);
+      expect(chat.closeRequests).toEqual([{ sessionId: 'session-copy' }]);
+      expect(chat.deleteRequests).toEqual([{ sessionId: 'session-copy' }]);
+      expect(session.getSnapshot().providerSessionId).toBeUndefined();
+      expect(session.getSnapshot().providerStateDeletes ?? []).not.toContain('forkSource');
+    } finally {
+      await session.dispose();
+    }
+  });
+});
+
 describe('WSL installations', () => {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   let wsl: WSLProcessFixture;
@@ -929,7 +1332,7 @@ describe('WSL installations', () => {
   }
 
   /** wsl.exe runs the Grok CLI as the shared native peer; Linux probes go to the WSL process fixture. */
-  function createWSLBackend(host: ProviderHost, peers: GrokNativeProcess[], options: Omit<GrokExecutionBackendOptions, 'nativeFactory'> = {}) {
+  function createWSLBackend(host: ProviderHost, peers: GrokNativeProcess[], options: Partial<Omit<GrokExecutionBackendOptions, 'nativeFactory'>> = {}) {
     const launches: { command: string; args: string[]; windowsVerbatimArguments?: boolean }[] = [];
     vi.mocked(spawn).mockImplementation((command, args = [], spawnOptions = {}) => {
       if (readWSLExec({ args: [...args] }).args[3] !== 'grok') return wsl.spawn(command, args, spawnOptions);
@@ -938,7 +1341,7 @@ describe('WSL installations', () => {
       if (!peer) throw new Error('Unexpected Grok launch');
       return peer.child;
     });
-    const backend = new GrokExecutionBackend(host.getRuntimeHost('grok'), options);
+    const backend = new GrokExecutionBackend(host.getRuntimeHost('grok'), { cliBuild: legacyGrokCLIBuild(), ...options });
     return {
       launches,
       createSession(config: ProviderSessionConfig) {
@@ -997,7 +1400,7 @@ describe('WSL installations', () => {
     } } });
     await collect(session.execute(executionRequest()).events);
     expect(native.forkCalls).toEqual([expect.objectContaining({
-      newCwd: '/mnt/c/vault', sourceCwd: '/mnt/c/vault', sourceSessionId: 'session-source', targetPromptIndex: 2,
+      newCwd: '/mnt/c/vault', sourceCwd: '/mnt/c/vault', sourceSessionId: 'session-source', targetPromptIndex: 1,
     })]);
     expect(native.loadRequests).toEqual([expect.objectContaining({ cwd: '/mnt/c/vault', sessionId: 'session-forked' })]);
   });

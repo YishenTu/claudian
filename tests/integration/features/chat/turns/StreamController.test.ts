@@ -2050,6 +2050,43 @@ describe('StreamController - Text Content', () => {
       deps.getProviderId = () => 'grok';
     });
 
+    it('keeps the calls a foreground subagent ran in its card through its finish and the spawn result', async () => {
+      deps.state.currentContentEl = document.body.createDiv();
+      const msg = createTestMessage();
+      deps.state.addMessage(msg);
+      await controller.handleStreamChunk({ type: 'tool_use', id: 'spawn', name: 'spawn_subagent',
+        input: { description: 'Echo and read note', prompt: 'Run echo, read note.md.' } }, msg);
+      const echo = { id: 'echo', name: 'Bash', input: { command: 'echo sub-tool-check' }, status: 'completed' as const, result: 'sub-tool-check' };
+      const record = { id: 'spawn', agentId: 'child', description: 'Echo and read note', mode: 'sync' as const,
+        isExpanded: false, lifecycleSource: 'session' as const };
+      // Grok's order on both builds: the child's calls, `subagent_finished`, then the spawn call's result.
+      controller.subagents.handleSubagentUpdate({ ...record, status: 'running', toolCalls: [{ ...echo, status: 'running', result: undefined }] });
+      controller.subagents.handleSubagentUpdate({ ...record, status: 'completed', result: 'sub-tool-check', toolCalls: [echo] });
+      await controller.handleStreamChunk({ type: 'tool_result', id: 'spawn', content: 'sub-tool-check' }, msg);
+      await controller.handleStreamChunk({ type: 'done' }, msg);
+
+      expect(msg.toolCalls?.find(tool => tool.id === 'spawn')?.subagent).toMatchObject({
+        status: 'completed', result: 'sub-tool-check', toolCalls: [expect.objectContaining({ id: 'echo', status: 'completed' })],
+      });
+    });
+
+    it('settles a foreground card that showed its subagent\'s calls through the spawn result alone', async () => {
+      deps.state.currentContentEl = document.body.createDiv();
+      const msg = createTestMessage();
+      deps.state.addMessage(msg);
+      await controller.handleStreamChunk({ type: 'tool_use', id: 'spawn', name: 'spawn_subagent',
+        input: { description: 'Echo and read note', prompt: 'Run echo, read note.md.' } }, msg);
+      controller.subagents.handleSubagentUpdate({ id: 'spawn', agentId: 'child', description: 'Echo and read note', mode: 'sync',
+        isExpanded: false, lifecycleSource: 'session', status: 'running',
+        toolCalls: [{ id: 'echo', name: 'Bash', input: {}, status: 'running' }] });
+      await controller.handleStreamChunk({ type: 'tool_result', id: 'spawn', content: 'Subagent failed', isError: true }, msg);
+      await controller.handleStreamChunk({ type: 'done' }, msg);
+
+      expect(msg.toolCalls?.find(tool => tool.id === 'spawn')?.subagent).toMatchObject({
+        status: 'error', result: 'Subagent failed', toolCalls: [expect.objectContaining({ id: 'echo' })],
+      });
+    });
+
     it('keeps the outcome Grok reports for a background subagent over a later wait', async () => {
       deps.state.currentContentEl = document.body.createDiv();
       const msg = createTestMessage();

@@ -580,6 +580,13 @@
       "compacting": "Pi 正在壓縮對話上下文。",
       "peepsEnded": "Pi 在此子代理完成前已結束。"
     },
+    "grok": {
+      "cliVersionUnreadable": "設定的 Grok CLI 未回報其版本",
+      "historyPartial": "Grok Build 僅重播了此對話的部分歷史記錄；較早的訊息不會顯示。",
+      "historyUnavailable": "Grok Build 無法載入此對話的歷史記錄：{reason}。請重新開啟對話以重試。",
+      "rewindBackgroundWork": "請先停止 Grok Build 的背景工作：倒回會重新載入工作階段，進而結束這些工作。",
+      "rewindConversationOnly": "Grok Build 只能倒回對話，不能倒回檔案。"
+    },
     "sessionMessage": {
       "undelivered": "無法傳遞來自 {senders} 的訊息。",
       "fromLabel": "來自工作階段："
@@ -1141,7 +1148,9 @@
       "environment": {
         "name": "Grok Build 環境變數",
         "desc": "僅傳遞給 Grok Build 的環境變數。自訂模型的金鑰保留在此提供者範圍內，並在原生設定中透過 env_key 參照。"
-      }
+      },
+      "switchToUnified": "Claudian 正在轉向統一版 Grok Build，並將停止支援 Grok 1.x。如需切換，請執行：",
+      "switchGuide": "Grok Build 2.0 指南"
     },
     "antigravity": {
       "environment": {

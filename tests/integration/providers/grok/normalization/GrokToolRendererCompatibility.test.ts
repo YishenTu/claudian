@@ -38,6 +38,12 @@ describe('Grok tool renderer compatibility', () => {
       rawName: 'list_dir',
     },
     {
+      // Grok Build unified's "List Files" tool, which returns the same `ListDir` output.
+      expected: { label: 'LS: src', name: 'LS', summary: 'src' },
+      rawInput: { target_directory: 'src' },
+      rawName: 'glob',
+    },
+    {
       expected: { label: 'Grep: needle', name: 'Grep', summary: 'needle' },
       rawInput: { path: '.', pattern: 'needle' },
       rawName: 'hashline_grep',

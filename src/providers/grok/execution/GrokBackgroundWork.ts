@@ -1,17 +1,22 @@
 import type { ProviderBackgroundTask } from '@/core/execution';
+import { applyToolCallEvent } from '@/core/tools/toolCallEvents';
+import type { SubagentInfo, ToolCallInfo } from '@/core/types';
+import { ACPExecutionEventNormalizer, type ACPSessionNotification } from '@/providers/acp';
 
 import { GROK_SUBAGENT_SPAWN_TOOL_NAMES } from '../normalization/grokLifecycleToolNames';
-import { type GrokSubagentFinish, readGrokSubagentFinish } from '../normalization/grokSubagentNormalization';
-
-/** A subagent's end, which settles its launching card. */
-export interface GrokSubagentSettlement extends GrokSubagentFinish {
-  readonly description: string;
-  readonly toolCallId: string;
-}
+import { readGrokSubagentFinish, settleGrokSubagent } from '../normalization/grokSubagentNormalization';
+import { createGrokToolStreamAdapter, normalizeGrokToolUpdate } from '../normalization/grokToolNormalization';
 
 export interface GrokBackgroundWorkOptions {
   readonly onChange: () => void;
-  readonly onSubagentSettled: (settlement: GrokSubagentSettlement) => void;
+  /** A subagent's card record: the calls it runs as they stream, and its outcome once it finishes. */
+  readonly onSubagentUpdated: (subagent: SubagentInfo) => void;
+}
+
+/** The calls a subagent's own session streamed, normalized apart from the conversation's. */
+interface SubagentActivity {
+  readonly normalizer: ACPExecutionEventNormalizer;
+  readonly toolCalls: ToolCallInfo[];
 }
 
 interface WorkRow {
@@ -23,12 +28,15 @@ interface WorkRow {
 }
 
 /**
- * Work a Grok turn left running in its process: background shells and monitors, as the latest
- * `background_tasks` snapshot lists them, and subagents between their spawn and finish. Grok ends
+ * Work a Grok turn left running in its process: background shells and monitors, and subagents
+ * between their spawn and finish. Grok ends
  * the turn first and reports these on its own; they all die with the process.
  */
 export class GrokBackgroundWork {
-  /** Running shell and monitor tasks; each snapshot replaces the whole set. */
+  /**
+   * Running shell and monitor tasks, from `task_backgrounded` to `task_completed`. Grok 1.x also
+   * sends `background_tasks` snapshots, which replace the whole set; Grok Build unified sends none.
+   */
   #tasks = new Map<string, WorkRow>();
   readonly #subagents = new Map<string, WorkRow>();
   /** Background subagents' spawn calls by subagent id; Grok can report a call's result before the row. */
@@ -41,6 +49,8 @@ export class GrokBackgroundWork {
    * and a foreground spawn settles through its own result.
    */
   readonly #spawnCards = new Map<string, string>();
+  /** By subagent id, from the first update of the subagent's own session to its finish. */
+  readonly #activity = new Map<string, SubagentActivity>();
   /** Loads in flight: Grok replays the session's history first, including spawns a dead process never finished. */
   #replaying = 0;
   #projection: readonly ProviderBackgroundTask[] = [];
@@ -65,8 +75,21 @@ export class GrokBackgroundWork {
       const id = readSpawnedSubagentId(data.rawOutput);
       if (!id) return;
       this.#cards.set(id, data.toolCallId);
+    } else if (data.sessionUpdate === 'task_backgrounded' && typeof data.task_id === 'string') {
+      // A load replays the starts of tasks that ended with their process.
+      if (this.#replaying > 0 || this.#tasks.has(data.task_id)) return;
+      this.#tasks = new Map(this.#tasks).set(data.task_id, {
+        description: readText(data.description) ?? readText(data.command) ?? data.task_id,
+        kind: data.monitor_description === undefined ? 'shell' : 'monitor',
+        since: Date.now(),
+      });
+    } else if (data.sessionUpdate === 'task_completed') {
+      const snapshot = data.task_snapshot as Record<string, unknown> | undefined;
+      if (typeof snapshot?.task_id !== 'string' || !this.#tasks.has(snapshot.task_id)) return;
+      this.#tasks = new Map(this.#tasks);
+      this.#tasks.delete(snapshot.task_id);
     } else if (data.sessionUpdate === 'background_tasks' && Array.isArray(data.tasks)) {
-      // Grok sends a live snapshot once a load has replayed the history.
+      // Grok 1.x also sends a live snapshot, including once a load has replayed the history; it replaces the set.
       const previous = this.#tasks;
       this.#tasks = new Map(data.tasks.flatMap(task => {
         const row = task as Record<string, unknown>;
@@ -96,18 +119,73 @@ export class GrokBackgroundWork {
         since: Date.now(),
       });
     } else if (data.sessionUpdate === 'subagent_finished') {
-      const toolCallId = this.#cards.get(data.subagent_id);
-      const description = this.#subagents.get(data.subagent_id)?.description ?? data.subagent_id;
+      const finish = readGrokSubagentFinish(data);
+      const record = this.#record(data.subagent_id);
+      const activity = this.#activity.get(data.subagent_id);
+      activity?.normalizer.dispose();
+      this.#activity.delete(data.subagent_id);
       this.#subagents.delete(data.subagent_id);
       this.#cards.delete(data.subagent_id);
       this.#spawnCards.delete(data.subagent_id);
-      // Grok reads a result in a later turn, if ever: a stopped subagent wakes no turn.
-      const finish = readGrokSubagentFinish(data);
-      if (finish && toolCallId) this.options.onSubagentSettled({ ...finish, description, toolCallId });
+      // A background subagent's card settles here: Grok reads a result in a later turn, if ever, and a stopped
+      // subagent wakes no turn. A foreground one settles through its call's result, unless it showed its calls.
+      if (finish && record && (record.mode === 'async' || activity)) {
+        const settled = settleGrokSubagent(record, finish);
+        this.options.onSubagentUpdated(record.mode === 'async' ? settled : { ...settled, asyncStatus: undefined });
+      }
     } else {
       return;
     }
     this.#publish();
+  }
+
+  /**
+   * An update of a running subagent's own session (its id is the subagent's), which Grok streams to the client too;
+   * false for any other session. Its calls go to the card of the call that spawned it, as other providers show them.
+   */
+  observeSubagentSession(subagentId: string, update: ACPSessionNotification['update']): boolean {
+    const record = this.#record(subagentId);
+    if (!record) return false;
+    let activity = this.#activity.get(subagentId);
+    if (!activity) {
+      activity = {
+        normalizer: new ACPExecutionEventNormalizer({
+          // Only the calls are read; the card gives them their place.
+          scope: { kind: 'background', sessionInstanceId: subagentId, turnId: subagentId },
+          toolStreamAdapter: createGrokToolStreamAdapter(),
+        }),
+        toolCalls: [],
+      };
+      this.#activity.set(subagentId, activity);
+    }
+    // The subagent's calls are Grok's tools, as the main agent's are.
+    const normalized = update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update'
+      ? normalizeGrokToolUpdate(update)
+      : update;
+    let changed = false;
+    for (const event of activity.normalizer.normalize(normalized).events) {
+      if (event.type === 'tool_started' || event.type === 'tool_output' || event.type === 'tool_completed') {
+        changed = applyToolCallEvent(activity.toolCalls, event) || changed;
+      }
+    }
+    if (changed) {
+      this.options.onSubagentUpdated({ ...record, toolCalls: activity.toolCalls.map(tool => ({ ...tool })) });
+    }
+    return true;
+  }
+
+  /** A running subagent's card record, when a spawn call shows it. */
+  #record(subagentId: string): SubagentInfo | null {
+    const row = this.#subagents.get(subagentId);
+    const background = this.#cards.get(subagentId);
+    const toolCallId = background ?? this.#spawnCards.get(subagentId);
+    if (!row || !toolCallId) return null;
+    // Omits the prompt: the card keeps the one its spawn call carries.
+    return {
+      agentId: subagentId, description: row.description, id: toolCallId, isExpanded: false, lifecycleSource: 'session',
+      status: 'running', toolCalls: (this.#activity.get(subagentId)?.toolCalls ?? []).map(tool => ({ ...tool })),
+      ...(background ? { asyncStatus: 'running', mode: 'async' } : { mode: 'sync' }),
+    };
   }
 
   /** The process ended, and its work with it; true when rows were listed. */
@@ -118,6 +196,8 @@ export class GrokBackgroundWork {
     this.#cards.clear();
     this.#runningSpawns.clear();
     this.#spawnCards.clear();
+    for (const activity of this.#activity.values()) activity.normalizer.dispose();
+    this.#activity.clear();
     this.#projection = [];
     return listed;
   }

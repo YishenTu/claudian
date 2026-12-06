@@ -7,6 +7,7 @@ import { deserialize, serialize } from 'node:v8';
 import { axe } from '@test/helpers/accessibility';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { createGrokVersionRunner,GROK_LEGACY_VERSION, GROK_UNIFIED_VERSION } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
@@ -20,8 +21,10 @@ import { t } from '@/i18n/i18n';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { createGrokWorkspaceServices, type GrokWorkspaceServices } from '@/providers/grok/app/GrokWorkspaceServices';
 import { grokProviderRegistration } from '@/providers/grok/registration';
+import { GrokCLIBuildDetector } from '@/providers/grok/runtime/GrokCLIBuildDetector';
 import { getGrokProviderSettings, updateGrokProviderSettings } from '@/providers/grok/settings';
 import { grokSettingsTabRenderer } from '@/providers/grok/ui/GrokSettingsTab';
+import { refreshCLIInstallations } from '@/shared/settings/CLIInstallationSetting';
 
 registerProviderModules([claudeProviderRegistration, grokProviderRegistration]);
 
@@ -252,6 +255,45 @@ it('retains the current catalog and resolves the committed CLI inside a provider
   expectSuccessfulSave();
 });
 
+it.each([
+  ['1.x', GROK_LEGACY_VERSION, true],
+  ['the unified build', GROK_UNIFIED_VERSION, false],
+  ['a CLI that does not report its version', null, false],
+])('asks to switch to the unified build only when the CLI is 1.x: %s', async (_label, version, asked) => {
+  await workspace.dispose();
+  workspace = await createGrokWorkspaceServices(fixture.host, {
+    cliBuild: new GrokCLIBuildDetector(fixture.host.getRuntimeHost('grok'), createGrokVersionRunner(version)),
+  });
+  ProviderWorkspaceRegistry.setServices('grok', workspace);
+  const file = await executable();
+  vi.spyOn(fixture.host, 'getResolvedProviderCliPath').mockResolvedValue(file);
+  await render();
+  await waitFor(() => expect(container.querySelector('.claudian-cli-installation-path')?.textContent).toBe(file));
+  fireEvent.click(within(container).getByRole('button', { name: 'Grok Build installation' }));
+  const note = within(container).queryByText(t('settings.grok.switchToUnified'), { exact: false });
+  expect(note?.querySelector('code')?.textContent).toBe(asked ? 'grok update --channel unified' : undefined);
+  expect(note ? within(note).getByRole('link', { name: t('settings.grok.switchGuide') }).getAttribute('href') : undefined)
+    .toBe(asked ? 'https://docs.grok.com/build/whats-new' : undefined);
+  // Hidden when empty, as its margins would leave a gap.
+  expect(container.querySelector<HTMLElement>('.claudian-cli-installation-details')?.hidden).toBe(!asked);
+});
+
+it('drops the switch notice once the CLI is updated in place to the unified build', async () => {
+  const runner = createGrokVersionRunner(GROK_LEGACY_VERSION);
+  await workspace.dispose();
+  workspace = await createGrokWorkspaceServices(fixture.host, {
+    cliBuild: new GrokCLIBuildDetector(fixture.host.getRuntimeHost('grok'), runner),
+  });
+  ProviderWorkspaceRegistry.setServices('grok', workspace);
+  vi.spyOn(fixture.host, 'getResolvedProviderCliPath').mockResolvedValue(await executable());
+  await render();
+  const prompt = t('settings.grok.switchToUnified');
+  await within(container).findByText(prompt, { exact: false });
+  runner.stdout = GROK_UNIFIED_VERSION;
+  refreshCLIInstallations(container);
+  await waitFor(() => expect(within(container).queryByText(prompt, { exact: false })).toBeNull());
+});
+
 it('renders only the Grok environment scope without skill or command sections', async () => {
   updateGrokProviderSettings(fixture.settings, { environmentVariables: 'GROK_PROFILE=review' });
   await render();
@@ -312,7 +354,7 @@ describe('Windows installation method', () => {
     expect(getGrokProviderSettings(await fixture.settingsStorage.load()).installationMethod).toBe(expected);
     expect(method.value).toBe(expected);
     expect(distro.disabled).toBe(expected !== 'wsl');
-    expect(cli.placeholder).toBe(expected === 'wsl' ? 'grok' : 'C:\\Users\\you\\AppData\\Roaming\\npm\\grok.cmd');
+    expect(cli.placeholder).toBe(expected === 'wsl' ? 'grok' : 'C:\\Users\\you\\.grok\\bin\\grok.exe');
     fireEvent.input(cli, { target: { value: '/missing/linux/grok' } });
     await waitFor(() => expect(cli.getAttribute('aria-invalid')).toBe(String(expected !== 'wsl')));
     // Enter starts the save (disabling the field) only for a valid path; enabled again means it settled.

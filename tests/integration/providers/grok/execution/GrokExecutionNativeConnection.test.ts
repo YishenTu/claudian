@@ -9,6 +9,7 @@ vi.mock('cross-spawn', () => ({ default: vi.fn() }));
 import fixture from '@test/fixtures/providers/grok/extensions/plan-mode-hook.json';
 import commandsList from '@test/fixtures/providers/grok/runtime/commands-list.json';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { legacyGrokCLIBuild } from '@test/helpers/providers/grok/GrokVersionRunner';
 import spawn from 'cross-spawn';
 
 import { isSteerableExecutionSession, type ProviderExecutionEvent, type ProviderExecutionRequest } from '@/core/execution';
@@ -194,6 +195,7 @@ it.each([false, true])('terminates on native exit after prompt settled: %s', asy
   native.onRequest('_x.ai/interject', () => ({ result: { status: 'queued' } }));
   native.start();
   const session = new GrokExecutionBackend((await createProviderHostFixture({ settings: { model: 'grok/grok-4', providerConfigs: { grok: { enabled: true, visibleModels: ['grok-4'], selectedModelsByHost: { [getHostnameKey()]: { fingerprint: 'test', refreshedAt: 1, defaultModelId: 'grok-4', models: [{ rawId: 'grok-4', displayName: 'Grok 4', supportsReasoning: false, reasoningEfforts: [] }] } } } } }, overrides: { getResolvedProviderCliPath: async () => 'grok' } })).host.getRuntimeHost('grok'), {
+    cliBuild: legacyGrokCLIBuild(),
     nativeFactory: { create: options => new GrokExecutionNativeConnectionImpl(options) },
   }).createSession({
     workingDirectory: '/tmp', lifecycle: 'persistent', nativePersistence: 'enabled',

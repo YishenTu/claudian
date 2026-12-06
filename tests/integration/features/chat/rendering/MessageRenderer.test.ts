@@ -418,6 +418,23 @@ describe('MessageRenderer', () => {
     expect(keyboardMenu.showAtMouseEvent).not.toHaveBeenCalled();
   });
 
+  it('offers only the rewind modes the provider supports', async () => {
+    const messagesEl = document.body.createDiv();
+    const rewindCallback = vi.fn().mockResolvedValue(undefined);
+    const capabilities = mockCapabilities('grok');
+    const renderer = trackRenderer(new MessageRenderer(plugin, createMockComponent(), messagesEl, rewindCallback, undefined,
+      () => ({ ...capabilities(), rewindModes: ['conversation'] as const })));
+    const userMsg: ChatMessage = { id: 'u1', role: 'user', content: 'hello', timestamp: 2, userMessageId: 'user-u' };
+    renderer.addMessage(userMsg);
+    renderer.refreshActionButtons(userMsg, [
+      userMsg, { id: 'a2', role: 'assistant', content: '', timestamp: 3, assistantMessageId: 'resp-a' },
+    ], 0);
+
+    fireEvent.click(messagesEl.querySelector('.claudian-message-rewind-btn')!, { detail: 1 });
+
+    expect(Menu.instances[0].items.map(item => item.title)).toEqual(['Rewind conversation only']);
+  });
+
   it('refreshes rewind but not fork for a streamed first user message', async () => {
     const messagesEl = document.body.createDiv();
     const rewindCallback = vi.fn().mockResolvedValue(undefined);
