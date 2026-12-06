@@ -22,6 +22,7 @@ import { SubagentManager } from '@/features/chat/rendering/subagents/SubagentMan
 import { renderStoredToolCall } from '@/features/chat/rendering/tools/ToolCallRenderer';
 import { ChatState } from '@/features/chat/state/ChatState';
 import { StreamController } from '@/features/chat/turns/StreamController';
+import { t } from '@/i18n/i18n';
 import type { ACPSessionNotification } from '@/providers/acp';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { GrokExecutionBackend, type GrokExecutionNativeConnection } from '@/providers/grok/execution/GrokExecutionBackend';
@@ -337,6 +338,69 @@ describe.each(['live', 'history'] as const)('%s Grok tool presentation', mode =>
     const block = renderStoredToolCall(document.body.createDiv(), tool);
     expand(block, /^Grep: alpha/);
     expect(lines(block)).toEqual(['/workspace/notes.txt:1:alpha', '/workspace/notes.txt:5:alpha beta']);
+  });
+
+  /** Grok Build unified 2.0.13 grep frames, as captured: only `content` mode fills `file_matches`. */
+  function unifiedGrepUpdates(id: string, outputMode: string, rawOutput: Record<string, unknown>): NativeToolUpdates {
+    const tool = { version: 1, name: 'grep', kind: 'search', namespace: 'grok_build', label: 'Search', read_only: true };
+    const rawInput = { pattern: 'export', path: 'src', output_mode: outputMode, '-i': false, offset: 0, multiline: false };
+    return [
+      { sessionUpdate: 'tool_call', toolCallId: id, title: 'grep', rawInput, _meta: { 'x.ai/tool': tool } },
+      { sessionUpdate: 'tool_call_update', toolCallId: id, kind: 'search', title: 'export', locations: [],
+        rawInput: { variant: 'Grep', pattern: 'export', path: 'src', glob: null, output_mode: outputMode, '-i': false, type: null, multiline: false },
+        _meta: { 'x.ai/tool': { ...tool, input: { pattern: 'export', path: 'src' } } } },
+      { sessionUpdate: 'tool_call_update', toolCallId: id, kind: 'search', status: 'completed', title: 'export', rawInput,
+        rawOutput: { type: 'GrepSearch', stderr: [], exit_code: 0, file_matches: [], ...rawOutput }, _meta: { 'x.ai/tool': tool } },
+    ];
+  }
+  const bytes = (text: string) => [...new TextEncoder().encode(text)];
+
+  it.each([
+    ['files_with_matches', './src/a.ts', ['./src/a.ts']],
+    ['count', 'src/b.ts:1\nsrc/a.ts:1', ['src/b.ts:1', 'src/a.ts:1']],
+  ])('shows unified grep %s results Grok reports only as output bytes', async (outputMode, stdout, expected) => {
+    const tool = await restore(mode, unifiedGrepUpdates('grep', outputMode, { stdout: bytes(stdout), match_count: expected.length }));
+
+    const block = renderStoredToolCall(document.body.createDiv(), tool);
+    expand(block, /^Grep: export/);
+    expect(lines(block)).toEqual(expected);
+  });
+
+  it('shows a unified grep without matches as an empty result', async () => {
+    const tool = await restore(mode, unifiedGrepUpdates('grep', 'content', { stdout: [], match_count: 0 }));
+
+    expect(tool.result ?? '').toBe('');
+    const block = renderStoredToolCall(document.body.createDiv(), tool);
+    expand(block, /^Grep: export/);
+    expect(block.querySelector('.claudian-tool-empty')?.textContent).toBe(t('chat.tools.noResult'));
+  });
+
+  it('shows a tool search that found nothing without its raw record', async () => {
+    const tool = await restore(mode, editUpdates('search-tool', 'search_tool', { query: 'fetch' }, {
+      status: 'completed',
+      rawOutput: { type: 'SearchTool', result_count: 0, content: '{"mode":"search","pattern":"fetch","matches":[]}' },
+    }));
+
+    const block = renderStoredToolCall(document.body.createDiv(), tool);
+    expand(block, /^ToolSearch: fetch/);
+    expect(block.textContent).not.toContain('SearchTool');
+    expect(block.textContent).not.toContain('matches');
+  });
+
+  it('shows what a unified file delete reports', async () => {
+    const tool = { version: 1, name: 'Delete', kind: 'delete', namespace: 'grok_build', label: 'Delete', read_only: false };
+    const path = '/workspace/new.md';
+    const deleted = await restore(mode, [
+      { sessionUpdate: 'tool_call', toolCallId: 'delete', title: 'Delete', rawInput: { path }, _meta: { 'x.ai/tool': tool } },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'delete', kind: 'delete', title: path, locations: [{ path }],
+        rawInput: { path }, _meta: { 'x.ai/tool': tool } },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'delete', kind: 'delete', status: 'completed', title: path, locations: [{ path }],
+        rawInput: { path }, _meta: { 'x.ai/tool': tool },
+        rawOutput: { type: 'SearchReplace', EditsApplied: { old_string: '', new_string: '',
+          tool_output_for_prompt: `Successfully deleted file: ${path} (10 bytes)`, absolute_path: path, edits: { details: [] } } } },
+    ]);
+
+    expect(deleted).toMatchObject({ result: `Successfully deleted file: ${path} (10 bytes)`, status: 'completed' });
   });
 
   it('shows directory listings carried only in the native output', async () => {

@@ -252,8 +252,9 @@ export function normalizeGrokToolUpdate<T extends GrokToolUpdateFields>(update: 
     case 'Bash':
       return normalizeTerminalUpdate(update, output);
     case 'GrepSearch': {
-      const matches = formatGrepMatches(output.file_matches);
-      return matches ? withText(update, matches) : update;
+      // Grok Build unified fills `file_matches` only in content mode; other modes report ripgrep's own lines.
+      const matches = formatGrepMatches(output.file_matches) ?? readByteText(output.stdout)?.replace(/\n$/, '');
+      return matches !== undefined ? withText(update, matches) : update;
     }
     case 'ListDir':
       return isRecord(output.Content) && typeof output.Content.content === 'string'
@@ -287,7 +288,18 @@ export function normalizeGrokToolUpdate<T extends GrokToolUpdateFields>(update: 
         : update;
     case 'SearchTool': {
       const tools = typeof output.content === 'string' ? formatToolCatalog(output.content) : null;
-      return tools ? withText(update, tools) : update;
+      if (tools) return withText(update, tools);
+      // A search that found nothing reports its query back, which is no result.
+      return output.result_count === 0 ? withText(update, '') : update;
+    }
+    case 'SearchReplace': {
+      // An edit shows its diff; a delete reports only what Grok tells the model.
+      const edits = isRecord(output.EditsApplied) ? output.EditsApplied : null;
+      return !Array.isArray(update.content) || update.content.length === 0
+        ? typeof edits?.tool_output_for_prompt === 'string'
+          ? withText(update, edits.tool_output_for_prompt)
+          : withFallbackText(update, output)
+        : update;
     }
     case 'Workflow':
       return typeof output.message === 'string' && !hasTextContent(update)
@@ -495,6 +507,12 @@ function formatGrepMatches(value: unknown): string | null {
     ));
   });
   return lines.length > 0 ? lines.join('\n') : null;
+}
+
+/** UTF-8 text Grok sends as an array of bytes; undefined for anything else. */
+function readByteText(value: unknown): string | undefined {
+  if (!Array.isArray(value) || !value.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255)) return undefined;
+  return new TextDecoder().decode(new Uint8Array(value as number[]));
 }
 
 function stripAnsi(text: string): string {
