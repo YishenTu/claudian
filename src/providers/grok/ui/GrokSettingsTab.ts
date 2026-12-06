@@ -34,8 +34,8 @@ import {
 } from '../settings';
 
 const GROK_PROVIDER_ID = 'grok' as const;
-const GROK_UNIFIED_INSTALL = 'curl -fsSL https://x.ai/cli/unified/install.sh | bash';
-const GROK_UNIFIED_WINDOWS_INSTALL = 'irm https://x.ai/cli/unified/install.ps1 | iex';
+// xAI's update from the legacy Grok CLI, on every platform.
+const GROK_UNIFIED_UPDATE = 'grok update --channel unified';
 const GROK_UNIFIED_GUIDE = 'https://docs.grok.com/build/whats-new';
 
 /** Where Grok's installers put the CLI; WSL launches resolve the bare name in the distro. */
@@ -124,9 +124,7 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
         }
         if (build === 'legacy' && details) {
           const notice = details.createEl('p', { cls: 'setting-item-description', text: `${t('settings.grok.switchToUnified')} ` });
-          notice.createEl('code', {
-            text: target.method === 'native-windows' ? GROK_UNIFIED_WINDOWS_INSTALL : GROK_UNIFIED_INSTALL,
-          });
+          notice.createEl('code', { text: GROK_UNIFIED_UPDATE });
           notice.append(' ');
           notice.createEl('a', { text: t('settings.grok.switchGuide'), attr: { href: GROK_UNIFIED_GUIDE } });
         }
