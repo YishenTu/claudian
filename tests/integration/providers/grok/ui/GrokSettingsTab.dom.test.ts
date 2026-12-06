@@ -269,8 +269,11 @@ it.each([
   vi.spyOn(fixture.host, 'getResolvedProviderCliPath').mockResolvedValue(file);
   await render();
   await waitFor(() => expect(container.querySelector('.claudian-cli-installation-path')?.textContent).toBe(file));
+  fireEvent.click(within(container).getByRole('button', { name: 'Grok Build installation' }));
   const note = within(container).queryByText(t('settings.grok.switchToUnified'), { exact: false });
   expect(note?.querySelector('code')?.textContent).toBe(asked ? 'curl -fsSL https://x.ai/cli/unified/install.sh | bash' : undefined);
+  expect(note ? within(note).getByRole('link', { name: t('settings.grok.switchGuide') }).getAttribute('href') : undefined)
+    .toBe(asked ? 'https://docs.grok.com/build/whats-new' : undefined);
   // Hidden when empty, as its margins would leave a gap.
   expect(container.querySelector<HTMLElement>('.claudian-cli-installation-details')?.hidden).toBe(!asked);
 });

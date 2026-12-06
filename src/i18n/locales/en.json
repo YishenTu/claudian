@@ -1149,7 +1149,8 @@
         "name": "Grok Build environment variables",
         "desc": "Environment variables passed only to Grok Build. Custom-model secrets stay in this provider scope and are referenced from native config by env_key."
       },
-      "switchToUnified": "Claudian is moving to the unified Grok Build and will drop support for Grok 1.x. To switch, run:"
+      "switchToUnified": "Claudian is moving to the unified Grok Build and will drop support for Grok 1.x. To switch, run:",
+      "switchGuide": "Grok Build 2.0 guide"
     },
     "antigravity": {
       "environment": {

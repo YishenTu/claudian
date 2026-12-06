@@ -1149,7 +1149,8 @@
         "name": "Variables de entorno de Grok Build",
         "desc": "Variables de entorno que se pasan solo a Grok Build. Los secretos de los modelos personalizados permanecen en el ámbito de este proveedor y se referencian desde la configuración nativa mediante env_key."
       },
-      "switchToUnified": "Claudian pasa al Grok Build unificado y dejará de admitir Grok 1.x. Para cambiar, ejecuta:"
+      "switchToUnified": "Claudian pasa al Grok Build unificado y dejará de admitir Grok 1.x. Para cambiar, ejecuta:",
+      "switchGuide": "Guía de Grok Build 2.0"
     },
     "antigravity": {
       "environment": {

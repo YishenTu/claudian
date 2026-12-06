@@ -1149,7 +1149,8 @@
         "name": "Grok Build 环境变量",
         "desc": "仅传递给 Grok Build 的环境变量。自定义模型的密钥保留在此提供商范围内，并在原生配置中通过 env_key 引用。"
       },
-      "switchToUnified": "Claudian 正在转向统一版 Grok Build，并将停止支持 Grok 1.x。如需切换，请运行："
+      "switchToUnified": "Claudian 正在转向统一版 Grok Build，并将停止支持 Grok 1.x。如需切换，请运行：",
+      "switchGuide": "Grok Build 2.0 指南"
     },
     "antigravity": {
       "environment": {

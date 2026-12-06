@@ -1149,7 +1149,8 @@
         "name": "Grok Build 環境變數",
         "desc": "僅傳遞給 Grok Build 的環境變數。自訂模型的金鑰保留在此提供者範圍內，並在原生設定中透過 env_key 參照。"
       },
-      "switchToUnified": "Claudian 正在轉向統一版 Grok Build，並將停止支援 Grok 1.x。如需切換，請執行："
+      "switchToUnified": "Claudian 正在轉向統一版 Grok Build，並將停止支援 Grok 1.x。如需切換，請執行：",
+      "switchGuide": "Grok Build 2.0 指南"
     },
     "antigravity": {
       "environment": {

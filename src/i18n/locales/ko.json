@@ -1149,7 +1149,8 @@
         "name": "Grok Build 환경 변수",
         "desc": "Grok Build에만 전달되는 환경 변수입니다. 사용자 지정 모델의 비밀 값은 이 제공자 범위에 남아 있으며 네이티브 구성에서 env_key로 참조됩니다."
       },
-      "switchToUnified": "Claudian은 통합 Grok Build로 전환하며 Grok 1.x 지원을 중단합니다. 전환하려면 다음을 실행하세요:"
+      "switchToUnified": "Claudian은 통합 Grok Build로 전환하며 Grok 1.x 지원을 중단합니다. 전환하려면 다음을 실행하세요:",
+      "switchGuide": "Grok Build 2.0 가이드"
     },
     "antigravity": {
       "environment": {

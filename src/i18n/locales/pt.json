@@ -1149,7 +1149,8 @@
         "name": "Variáveis de ambiente do Grok Build",
         "desc": "Variáveis de ambiente passadas somente ao Grok Build. Os segredos de modelos personalizados permanecem no escopo deste provedor e são referenciados na configuração nativa por env_key."
       },
-      "switchToUnified": "O Claudian está migrando para o Grok Build unificado e deixará de oferecer suporte ao Grok 1.x. Para mudar, execute:"
+      "switchToUnified": "O Claudian está migrando para o Grok Build unificado e deixará de oferecer suporte ao Grok 1.x. Para mudar, execute:",
+      "switchGuide": "Guia do Grok Build 2.0"
     },
     "antigravity": {
       "environment": {

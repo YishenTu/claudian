@@ -36,6 +36,7 @@ import {
 const GROK_PROVIDER_ID = 'grok' as const;
 const GROK_UNIFIED_INSTALL = 'curl -fsSL https://x.ai/cli/unified/install.sh | bash';
 const GROK_UNIFIED_WINDOWS_INSTALL = 'irm https://x.ai/cli/unified/install.ps1 | iex';
+const GROK_UNIFIED_GUIDE = 'https://docs.grok.com/build/whats-new';
 
 /** Where Grok's installers put the CLI; WSL launches resolve the bare name in the distro. */
 function getGrokCLIPathPlaceholder(installationMethod: string): string {
@@ -126,6 +127,8 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
           notice.createEl('code', {
             text: target.method === 'native-windows' ? GROK_UNIFIED_WINDOWS_INSTALL : GROK_UNIFIED_INSTALL,
           });
+          notice.append(' ');
+          notice.createEl('a', { text: t('settings.grok.switchGuide'), attr: { href: GROK_UNIFIED_GUIDE } });
         }
         return installation;
       },

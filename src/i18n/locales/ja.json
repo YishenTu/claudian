@@ -1149,7 +1149,8 @@
         "name": "Grok Build 環境変数",
         "desc": "Grok Build にのみ渡す環境変数です。カスタムモデルのシークレットはこのプロバイダーのスコープ内に留まり、ネイティブ設定からは env_key で参照されます。"
       },
-      "switchToUnified": "Claudian は統合版 Grok Build に移行し、Grok 1.x のサポートを終了します。切り替えるには次を実行してください："
+      "switchToUnified": "Claudian は統合版 Grok Build に移行し、Grok 1.x のサポートを終了します。切り替えるには次を実行してください：",
+      "switchGuide": "Grok Build 2.0 ガイド"
     },
     "antigravity": {
       "environment": {
