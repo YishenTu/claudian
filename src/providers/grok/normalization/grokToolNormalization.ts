@@ -10,6 +10,7 @@ import {
   TOOL_ASK_USER_QUESTION,
   TOOL_BASH,
   TOOL_BASH_OUTPUT,
+  TOOL_DELETE,
   TOOL_EDIT,
   TOOL_EDIT_IMAGE,
   TOOL_ENTER_PLAN_MODE,
@@ -42,6 +43,7 @@ import { GROK_SUBAGENT_LIFECYCLE_TOOL_NAMES } from './grokLifecycleToolNames';
 const GROK_TOOL_NAME_MAP: Readonly<Record<string, string>> = {
   apply_patch: TOOL_APPLY_PATCH,
   ask_user_question: TOOL_ASK_USER_QUESTION,
+  delete: TOOL_DELETE,
   edit_notebook: TOOL_NOTEBOOK_EDIT,
   enter_plan_mode: TOOL_ENTER_PLAN_MODE,
   exit_plan_mode: TOOL_EXIT_PLAN_MODE,

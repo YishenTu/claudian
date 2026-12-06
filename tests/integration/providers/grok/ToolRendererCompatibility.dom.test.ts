@@ -401,6 +401,7 @@ describe.each(['live', 'history'] as const)('%s Grok tool presentation', mode =>
     ]);
 
     expect(deleted).toMatchObject({ result: `Successfully deleted file: ${path} (10 bytes)`, status: 'completed' });
+    expect(getToolIcon(deleted.name)).toBe('trash-2');
   });
 
   it('shows directory listings carried only in the native output', async () => {
