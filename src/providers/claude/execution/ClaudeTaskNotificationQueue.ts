@@ -14,6 +14,8 @@ interface ClaudeTaskRecord {
   /** From task_started/task_updated; decides whether a completion belongs to the transcript. */
   backgrounded?: boolean;
   toolCallId?: string;
+  /** Native session that started the task; set with `backgrounded`, which a resumable session id may not be. */
+  sessionId?: string;
   live?: Omit<ProviderBackgroundTask, 'id' | 'toolCallId' | 'agentId'>;
 }
 
@@ -37,6 +39,7 @@ export class ClaudeTaskNotificationQueue {
       const record = this.#record(message.task_id);
       if (message.is_backgrounded !== undefined) record.backgrounded = message.is_backgrounded;
       if (message.tool_use_id) record.toolCallId = message.tool_use_id;
+      record.sessionId = message.session_id;
     } else if (message.subtype === 'task_updated' && message.patch.is_backgrounded !== undefined) {
       this.#record(message.task_id).backgrounded = message.patch.is_backgrounded;
     } else if (message.subtype === 'background_tasks_changed') {
@@ -81,6 +84,16 @@ export class ClaudeTaskNotificationQueue {
         ...(record.live.kind === 'agent' ? { agentId: id, ...(record.toolCallId ? { toolCallId: record.toolCallId } : {}) } : {}) });
     }
     return live;
+  }
+
+  /** Background agents still running, without the notification that would end their cards. */
+  getRunningBackgroundAgents(): readonly { taskId: string; sessionId: string; toolCallId?: string }[] {
+    const agents: { taskId: string; sessionId: string; toolCallId?: string }[] = [];
+    for (const [taskId, record] of this.tasks) {
+      if (record.live?.kind !== 'agent' || record.backgrounded !== true || !record.sessionId) continue;
+      agents.push({ taskId, sessionId: record.sessionId, ...(record.toolCallId ? { toolCallId: record.toolCallId } : {}) });
+    }
+    return agents;
   }
 
   complete(message: SDKMessage, content: string | undefined): void {

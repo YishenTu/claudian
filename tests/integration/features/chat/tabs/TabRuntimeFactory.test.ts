@@ -1885,6 +1885,23 @@ describe('Tab provider execution ownership', () => {
     expect(tab.state.attention).toMatchObject({ kind: 'review', outcome: 'completed' });
   });
 
+  it('ends a background spawn by its call before its launch result names the subagent', async () => {
+    const tab = await createTestTab({ plugin: await createPlugin(), containerEl: document.createElement('div') });
+    tab.state.currentConversationId = 'conversation';
+    // A stopped turn can fence the launch result, so only the tool call reached the card.
+    tab.services.subagentManager.handleTaskToolUse('task-1', { description: 'Background', prompt: 'Read', run_in_background: true }, tab.dom.messagesEl);
+    const session = await nativeSession();
+    session.snapshot = { ...session.snapshot, providerSessionId: 'native-session' };
+    await emitSessionEvent({ type: 'session_state_changed', snapshot: session.snapshot, scope: { kind: 'session', sessionInstanceId: session.sessionInstanceId, sequence: 0 } });
+    const completion = { originatingTurnId: 'task-1', status: 'cancelled', subagentId: 'subagent-1', type: 'async_subagent_completed' } as const;
+    await emitSessionEvent({ ...completion, scope: { kind: 'session', sequence: 1, sessionInstanceId: 'session-instance-1' } });
+    // The subagent id alone cannot reach a card that never learned it.
+    expect(tab.services.subagentManager.isTracking('task-1')).toBe(true);
+    await emitSessionEvent({ ...completion, toolCallId: 'task-1', scope: { kind: 'session', sequence: 2, sessionInstanceId: 'session-instance-1' } });
+    expect(tab.services.subagentManager.getByTaskId('task-1')).toMatchObject({ status: 'cancelled' });
+    expect(tab.services.subagentManager.isTracking('task-1')).toBe(false);
+  });
+
   it('ends the spawn a completion names when several spawns share one subagent', async () => {
     const tab = await createTestTab({ plugin: await createPlugin(), containerEl: document.createElement('div') });
     tab.state.currentConversationId = 'conversation';
