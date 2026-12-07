@@ -20,6 +20,11 @@ export interface SDKNativeMessage {
   parentUuid?: string | null;
   /** Set on `compact_boundary`, whose `parentUuid` restarts the chain, to the pre-compaction parent. */
   logicalParentUuid?: string | null;
+  /** Set on `compact_boundary`: records the compaction kept verbatim and the summary they follow. */
+  compactMetadata?: {
+    preservedMessages?: { anchorUuid: string; uuids: string[] };
+    preservedSegment?: { headUuid: string; anchorUuid: string; tailUuid: string };
+  };
   sessionId?: string;
   uuid?: string;
   timestamp?: string;
@@ -45,6 +50,8 @@ export interface SDKNativeMessage {
   /** Native turn of a user-type record (Claude Code 2.1.274+). */
   promptId?: string;
   isSidechain?: boolean;
+  agentId?: string;
+  teamName?: string;
   operation?: string;
   content?: string;
 }

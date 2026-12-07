@@ -185,10 +185,10 @@ it.each([false, true])('keeps a pending fork at its checkpoint after the source 
           } },
           { type: 'user', uuid: 'u2', parentUuid: 'a1', message: { content: 'Forked question' } },
           { type: 'assistant', uuid: 'tool-left', parentUuid: 'u2', message: {
-            stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'left', name: 'Read', input: { file_path: 'left.md' } }],
+            id: 'response-2', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'left', name: 'Read', input: { file_path: 'left.md' } }],
           } },
           { type: 'assistant', uuid: 'tool-right', parentUuid: 'u2', message: {
-            stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'right', name: 'Read', input: { file_path: 'right.md' } }],
+            id: 'response-2', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'right', name: 'Read', input: { file_path: 'right.md' } }],
           } },
           { type: 'user', uuid: 'result-left', parentUuid: 'tool-left', toolUseResult: {}, message: {
             content: [{ type: 'tool_result', tool_use_id: 'left', content: 'Left result' }],
@@ -219,9 +219,10 @@ it.each([false, true])('keeps a pending fork at its checkpoint after the source 
         const fork = { ...conversation, messages: cached ? before.messages! : [] };
         const after = await service.hydrateConversationHistory(fork, vaultPath, pathContext);
         expect(after.messages?.map(message => message.content)).toEqual(expected);
+        // Claude Code places the call beside the chain after the one on it.
         expect(after.messages?.at(-1)?.toolCalls).toMatchObject([
-          { id: 'left', result: 'Left result', status: 'completed' },
           { id: 'right', result: 'Right result', status: 'completed' },
+          { id: 'left', result: 'Left result', status: 'completed' },
         ]);
         await expect(service.recoverConversationModelSelection(fork, vaultPath, pathContext))
           .resolves.toBe('claude-code/claude-sonnet-4-6');

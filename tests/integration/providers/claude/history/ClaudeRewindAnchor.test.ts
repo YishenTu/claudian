@@ -126,3 +126,34 @@ it('finds a prompt Claude Code queued during its own turn by the id it was sent 
   expect(messages.map(message => message.content)).not.toContain('Follow up');
   expect(messages.map(message => message.content)).toContain('Answer');
 });
+
+const readOne: SDKNativeMessage = { type: 'user', uuid: 'result-1', parentUuid: 'read-1', toolUseResult: {}, message: { content: [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'One' }] } };
+const readTwo: SDKNativeMessage = { type: 'user', uuid: 'result-2', parentUuid: 'read-2', toolUseResult: {}, message: { content: [{ type: 'tool_result', tool_use_id: 'tool-2', content: 'Two' }] } };
+const queuedFollowUp: SDKNativeMessage[] = [
+  { type: 'attachment', uuid: 'queued', parentUuid: 'result-2', attachment: { type: 'queued_command', prompt: 'Follow up', source_uuid: 'follow-up', commandMode: 'prompt' } },
+  { type: 'assistant', uuid: 'final', parentUuid: 'queued', message: { content: [{ type: 'text', text: 'Followed up' }] } },
+];
+
+// Claude Code hangs each parallel call and its result beside the chain a resume point follows, and adds them back by
+// response id and tool call id when it resumes there.
+it.each<[string, string, SDKNativeMessage[], [string, string | undefined][]]>([
+  ['chained tool calls', 'read-1', [readOne, readTwo, ...queuedFollowUp], [['tool-1', 'One'], ['tool-2', 'Two']]],
+  // Claude Code places a call beside the chain after the response's last record on it.
+  ['tool calls sharing one reply', 'b-prompt', [readOne, readTwo, ...queuedFollowUp], [['tool-2', 'Two'], ['tool-1', 'One']]],
+  // Claude Code matches a result to its call wherever it was recorded, so the resumed model sees it too.
+  ['a result recorded after the rewound prompt', 'read-1', [readTwo, queuedFollowUp[0], readOne, queuedFollowUp[1]], [['tool-1', 'One'], ['tool-2', 'Two']]],
+])('reloads parallel tool calls before a resume point with %s', async (_case, secondParent, tail, results) => {
+  const records: SDKNativeMessage[] = [...completed,
+    { type: 'user', uuid: 'b-prompt', parentUuid: 'a-snapshot', message: { content: 'Read both' } },
+    { type: 'assistant', uuid: 'read-1', parentUuid: 'b-prompt', message: { id: 'response', content: [{ type: 'tool_use', id: 'tool-1', name: 'Read', input: { file_path: 'one.md' } }] } },
+    { type: 'assistant', uuid: 'read-2', parentUuid: secondParent, message: { id: 'response', content: [{ type: 'tool_use', id: 'tool-2', name: 'Read', input: { file_path: 'two.md' } }] } },
+    ...tail,
+  ];
+  const anchor = await anchorOf(records, 'follow-up');
+
+  const { messages } = await loadSDKSessionMessages(vaultPath, 'session', anchor ?? undefined, sessionFile);
+
+  expect(anchor).toBe('result-2');
+  expect(messages.flatMap(message => message.toolCalls ?? []).map(tool => [tool.id, tool.result])).toEqual(results);
+  expect(messages.map(message => message.content)).not.toContain('Follow up');
+});
