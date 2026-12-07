@@ -1,3 +1,5 @@
+import { firstTrimmedStringField } from '@/utils/plainData';
+
 import type { ProviderSubagentLifecycleAdapter } from '../../../core/providers/types';
 import {
   TOOL_CLOSE_AGENT,
@@ -16,12 +18,10 @@ interface CodexSpawnResult {
 interface CodexWaitStatus {
   completed?: string;
   error?: string;
-  failed?: string;
 }
 
 interface CodexWaitResult {
   statuses: Record<string, CodexWaitStatus>;
-  timedOut: boolean;
 }
 
 interface CodexAgentSnapshot {
@@ -80,7 +80,7 @@ export function extractCodexSpawnResult(
 export function extractCodexWaitResult(raw: string | undefined): CodexWaitResult {
   const parsed = parseJSONObject(raw);
   if (!parsed) {
-    return { statuses: {}, timedOut: false };
+    return { statuses: {} };
   }
 
   const statuses: Record<string, CodexWaitStatus> = {};
@@ -93,17 +93,14 @@ export function extractCodexWaitResult(raw: string | undefined): CodexWaitResult
     }
   }
 
-  return {
-    statuses,
-    timedOut: parsed.timed_out === true,
-  };
+  return { statuses };
 }
 
 function extractCodexAgentSnapshots(parsed: Record<string, unknown>): CodexAgentSnapshot[] {
   const snapshots = (Array.isArray(parsed.agents) ? parsed.agents : []).flatMap((value): CodexAgentSnapshot[] => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
     const agent = value as Record<string, unknown>;
-    const agentId = firstString(agent, ['agent_name', 'task_name', 'agent_id', 'name']);
+    const agentId = firstTrimmedStringField(agent, ['agent_name', 'task_name', 'agent_id', 'name']);
     const status = normalizeCodexAgentStatus(agent.agent_status ?? agent.status);
     return agentId && status ? [{ agentId, ...status }] : [];
   });
@@ -148,28 +145,17 @@ function normalizeCodexAgentStatus(
   if (typeof status.errored === 'string') {
     return { result: status.errored || 'Agent stopped', status: 'error' };
   }
-  const failure = firstString(status, ['error', 'failed']);
+  const failure = firstTrimmedStringField(status, ['error', 'failed']);
   if (failure) return { result: failure, status: 'error' };
-  const interrupted = firstString(status, ['interrupted']);
+  const interrupted = firstTrimmedStringField(status, ['interrupted']);
   if (interrupted) return { result: interrupted, status: 'cancelled' };
 
-  const state = firstString(status, ['state', 'status']);
-  const result = firstString(status, ['output', 'result', 'message']);
+  const state = firstTrimmedStringField(status, ['state', 'status']);
+  const result = firstTrimmedStringField(status, ['output', 'result', 'message']);
   const normalizedState = state ? normalizeCodexAgentStatus(state) : null;
   return normalizedState
     ? { ...normalizedState, ...(result ? { result } : {}) }
     : null;
-}
-
-function firstString(
-  record: Record<string, unknown>,
-  keys: readonly string[],
-): string | undefined {
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === 'string' && value.trim()) return value.trim();
-  }
-  return undefined;
 }
 
 export function isCodexEncryptedMessage(value: unknown): boolean {
@@ -190,8 +176,8 @@ function getCodexSubagentDescription(
   model: string,
   input: Record<string, unknown>,
 ): string {
-  const role = firstString(input, ['agent_type']);
-  const effort = firstString(input, ['reasoning_effort']);
+  const role = firstTrimmedStringField(input, ['agent_type']);
+  const effort = firstTrimmedStringField(input, ['reasoning_effort']);
   const label = nickname ?? role ?? 'Codex subagent';
   const details = [nickname ? role : undefined, model, effort].filter(Boolean);
   return details.length ? `${label} (${details.join(', ')})` : label;
@@ -389,8 +375,5 @@ export const codexSubagentLifecycleAdapter: ProviderSubagentLifecycleAdapter = {
   },
   extractSpawnResult(raw: string | undefined, toolCall?: ToolCallInfo) {
     return extractCodexSpawnResult(raw, toolCall);
-  },
-  extractWaitResult(raw: string | undefined) {
-    return extractCodexWaitResult(raw);
   },
 };

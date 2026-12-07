@@ -12,6 +12,7 @@ import {
   terminateSpawnedProcess,
   type WindowsCmdShimSpawnSpec,
 } from '@/core/process/windowsCmdShim';
+import { asError } from '@/utils/error';
 
 const DEFAULT_SIGKILL_TIMEOUT_MS = 3_000;
 const DEFAULT_FINAL_SHUTDOWN_TIMEOUT_MS = 3_000;
@@ -114,7 +115,7 @@ export class ManagedStdioProcess {
         ...(this.options.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
       });
     } catch (error) {
-      const spawnError = toError(error);
+      const spawnError = asError(error);
       this.state = { kind: 'ended', proc: null, exit: { closed: true, code: null, error: spawnError, signal: null } };
       this.#notifyError(spawnError);
       this.#clearLifecycleListeners();
@@ -411,6 +412,8 @@ function safelyNotify(callback: () => void): void {
   }
 }
 
-function toError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
+export function formatProcessExit(code: number | null, signal: string | null): string {
+  if (signal) return `signal ${signal}`;
+  if (code === null) return 'unknown';
+  return `code ${code}`;
 }

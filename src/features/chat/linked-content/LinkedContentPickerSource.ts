@@ -3,6 +3,8 @@ import type { TFile } from 'obsidian';
 import { normalizeLinkedContentPath } from '@/core/path/LinkedContentPath';
 import { t } from '@/i18n/i18n';
 
+import { fileLabel } from './LinkedContentPresentation';
+
 export type LinkedContentPickerItemKind = 'none' | 'file' | 'folder';
 
 export interface LinkedContentPickerItem {
@@ -26,10 +28,6 @@ export interface LinkedContentPickerSourceOptions {
 
 function isVisiblePath(path: string): boolean {
   return !path.split('/').some(segment => segment.startsWith('.'));
-}
-
-function fileLabel(file: TFile): string {
-  return file.extension.toLocaleLowerCase() === 'md' ? file.basename : file.name;
 }
 
 function pickerItem(item: Omit<LinkedContentPickerItem, 'searchLabel' | 'searchDetail'>): LinkedContentPickerItem {

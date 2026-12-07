@@ -2,6 +2,7 @@ import { TEST_CODEX_CATALOG, TEST_CODEX_MODEL } from '@test/helpers/codexModels'
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
 import { createObsidianPlugin } from '@test/helpers/ObsidianSettingsHost';
+import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFingerprint';
 import { createWSLDistroFixture } from '@test/helpers/WSLProcessFixture';
 import { App } from 'obsidian';
 
@@ -11,7 +12,6 @@ import { getInstallationKey } from '@/core/device/InstallationKey';
 import { resolveExecutionTarget } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
-import { isVersionedRuntimeInputFingerprint } from '@/core/providers/settings/RuntimeInputFingerprint';
 import type { ClaudianSettings } from '@/core/types';
 import * as sdkSession from '@/providers/claude/history/ClaudeHistoryStore';
 import { getClaudeProviderSettings } from '@/providers/claude/settings';
@@ -390,9 +390,7 @@ describe('startApplication', () => {
         sessionId: sessionMetadata.sessionId,
         providerState: sessionMetadata.providerState,
       });
-      expect(isVersionedRuntimeInputFingerprint(
-        getCodexProviderSettings(domains.settings.getCommittedSettings()).environmentHash,
-      )).toBe(true);
+      expect(getCodexProviderSettings(domains.settings.getCommittedSettings()).environmentHash).toMatch(RUNTIME_INPUT_FINGERPRINT_PATTERN);
       expect(mockApp.vault.adapter.write).not.toHaveBeenCalledWith(
         metadataPath,
         expect.any(String),

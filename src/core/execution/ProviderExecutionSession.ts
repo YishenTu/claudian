@@ -7,10 +7,7 @@ import type {
 } from './ProviderExecutionEvent';
 import type { ProviderExecutionRequest } from './ProviderExecutionRequest';
 import type { ProviderActionSummary, ProviderApprovalDecisionOption } from './ProviderInteractionPort';
-import type {
-  ProviderSessionSnapshot,
-  ProviderSessionStatus,
-} from './ProviderSessionSnapshot';
+import type { ProviderSessionSnapshot } from './ProviderSessionSnapshot';
 
 export interface ProviderExecutionRun {
   /** Claudian-local identities shared by every requested event envelope. */
@@ -42,7 +39,6 @@ export interface ProviderExecutionSession {
   execute(request: ProviderExecutionRequest): ProviderExecutionRun;
   cancel(): void;
   getSnapshot(): ProviderSessionSnapshot;
-  getStatus(): ProviderSessionStatus;
   /** Native work that outlives a requested turn prevents idle session release. */
   hasBackgroundWork?(): boolean;
   /** Native work that dies with the session, such as a background shell, prevents idle release without making the conversation busy. */

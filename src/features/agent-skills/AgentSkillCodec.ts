@@ -2,8 +2,9 @@ import { parseYaml, stringifyYaml } from 'obsidian';
 
 import type { AgentSkillInput } from '@/features/agent-skills/AgentSkill';
 import { AgentSkillValidationError, validateAgentSkillInput } from '@/features/agent-skills/validateAgentSkill';
+import { isRecord } from '@/utils/plainData';
 
-const FRONTMATTER_PATTERN = /^\uFEFF?---\r?\n([\s\S]*?)(?:\r?\n|(?<=\r?\n))---[ \t]*(?:\r?\n|$)([\s\S]*)$/;
+import { FRONTMATTER_PATTERN } from './frontmatter';
 
 export interface ParsedAgentSkill {
   name: string;
@@ -25,10 +26,6 @@ export class AgentSkillCodecError extends Error {
     super(message, options);
     this.name = 'AgentSkillCodecError';
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function parseFrontmatter(source: string): Record<string, unknown> {

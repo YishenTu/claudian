@@ -1,8 +1,8 @@
 import { grokEnvironmentHash } from '@test/helpers/providers/grokSettings';
+import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFingerprint';
 
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { getProviderConfig, setProviderConfig } from '@/core/providers/providerConfig';
-import { isVersionedRuntimeInputFingerprint } from '@/core/providers/settings/RuntimeInputFingerprint';
 import { grokSettingsReconciler } from '@/providers/grok/env/GrokSettingsReconciler';
 import { getGrokProviderSettings } from '@/providers/grok/settings';
 
@@ -39,7 +39,7 @@ describe('GrokSettingsReconciler', () => {
       sharedEnvironmentVariables: 'HTTPS_PROXY=https://proxy.example.com',
     });
 
-    expect(isVersionedRuntimeInputFingerprint(first)).toBe(true);
+    expect(first).toMatch(RUNTIME_INPUT_FINGERPRINT_PATTERN);
     expect(first).toBe(reordered);
     expect(first).not.toContain('super-secret');
     expect(first).not.toContain('/tmp/grok');

@@ -1,3 +1,5 @@
+import { isRecord } from '@/utils/plainData';
+
 import { mergeToolResultDetails } from '../../core/tools/toolResultDetails';
 import type { SlashCommand, StreamChunk, ToolResultDetails } from '../../core/types';
 import { extractACPDiffResultDetails } from './ACPToolResultNormalization';
@@ -82,7 +84,7 @@ const ANONYMOUS_MESSAGE_KEY = '\u0000anonymous';
 
 /** Whether an update is one of the ACP session update kinds this client understands. */
 export function isKnownACPSessionUpdate(update: unknown): boolean {
-  return isPlainObject(update) && typeof update.sessionUpdate === 'string' && KNOWN_SESSION_UPDATES.has(update.sessionUpdate);
+  return isRecord(update) && typeof update.sessionUpdate === 'string' && KNOWN_SESSION_UPDATES.has(update.sessionUpdate);
 }
 
 export class ACPSessionUpdateNormalizer {
@@ -329,8 +331,8 @@ function normalizeToolName(title?: string | null, kind?: string | null): string 
   return title?.trim() || kind?.trim() || 'tool';
 }
 
-function normalizeToolInput(rawInput: unknown): Record<string, unknown> {
-  if (isPlainObject(rawInput)) {
+export function normalizeToolInput(rawInput: unknown): Record<string, unknown> {
+  if (isRecord(rawInput)) {
     return rawInput;
   }
   if (rawInput === undefined) {
@@ -415,10 +417,6 @@ function formatUnknownValue(value: unknown): string {
   } catch {
     return '[unserializable]';
   }
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 // Tri-state: undefined when the field is absent, null when present but unparseable, number on success.

@@ -1,3 +1,5 @@
+import { isPositiveFiniteNumber, isRecord, trimmedString } from '@/utils/plainData';
+
 import {
   DEFAULT_REASONING_VALUE,
   formatReasoningValueLabel,
@@ -161,7 +163,7 @@ export function normalizeGrokReasoningMetadata(value: unknown): Pick<
   const reasoningEfforts = explicitEfforts.length > 0
     ? explicitEfforts
     : sessionOptions.efforts;
-  const defaultReasoningEffort = readTrimmedString(
+  const defaultReasoningEffort = trimmedString(
     value.reasoningEffort
       ?? value.reasoning_effort
       ?? value.defaultReasoningEffort
@@ -185,21 +187,21 @@ function normalizeGrokDiscoveredModel(value: unknown): GrokDiscoveredModel | nul
     return null;
   }
 
-  const rawId = readTrimmedString(value.rawId ?? value.modelId ?? value.id);
+  const rawId = trimmedString(value.rawId ?? value.modelId ?? value.id);
   if (!rawId) {
     return null;
   }
 
   const reasoning = normalizeGrokReasoningMetadata(value);
-  const agentType = readTrimmedString(value.agentType ?? value.agent_type);
+  const agentType = trimmedString(value.agentType ?? value.agent_type);
   const contextWindow = readPositiveFiniteNumber(
     value.contextWindow
       ?? value.context_window
       ?? value.totalContextTokens
       ?? value.total_context_tokens,
   );
-  const description = readTrimmedString(value.description);
-  const displayName = readTrimmedString(
+  const description = trimmedString(value.description);
+  const displayName = trimmedString(
     value.displayName ?? value.display_name ?? value.name ?? value.label,
   ) || rawId;
   return {
@@ -241,7 +243,7 @@ function normalizeGrokSessionReasoningOptions(value: unknown): {
   const selected = rows.find(row => row.selected === true);
   return {
     efforts,
-    ...(selected ? { selected: readTrimmedString(selected.id ?? selected.value) } : {}),
+    ...(selected ? { selected: trimmedString(selected.id ?? selected.value) } : {}),
   };
 }
 
@@ -254,14 +256,14 @@ function normalizeGrokReasoningEfforts(value: unknown): GrokReasoningEffort[] {
   const seen = new Set<string>();
   for (const entry of value) {
     const record = isRecord(entry) ? entry : null;
-    const effortValue = readTrimmedString(record?.value ?? record?.id ?? entry);
+    const effortValue = trimmedString(record?.value ?? record?.id ?? entry);
     if (!effortValue || seen.has(effortValue)) {
       continue;
     }
     seen.add(effortValue);
-    const label = readTrimmedString(record?.label ?? record?.name)
+    const label = trimmedString(record?.label ?? record?.name)
       || formatReasoningValueLabel(effortValue);
-    const description = readTrimmedString(record?.description);
+    const description = trimmedString(record?.description);
     efforts.push({
       ...(description ? { description } : {}),
       label,
@@ -313,18 +315,6 @@ function mergeGrokModelMetadata(
   };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
-function readTrimmedString(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
 function readPositiveFiniteNumber(value: unknown): number | undefined {
   return isPositiveFiniteNumber(value) ? Math.floor(value) : undefined;
-}
-
-function isPositiveFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }

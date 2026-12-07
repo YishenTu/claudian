@@ -8,7 +8,8 @@ import { existsSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
-import { createFixture as createDraftFixture, deferred } from '@test/helpers/ChatInputHarness';
+import { deferred } from '@test/helpers/async';
+import { createFixture as createDraftFixture } from '@test/helpers/ChatInputHarness';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
 import { testDate } from '@test/helpers/testClock';

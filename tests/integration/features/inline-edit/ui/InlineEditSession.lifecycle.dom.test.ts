@@ -74,10 +74,10 @@ it('settles inline editing and releases provider work when its editor is destroy
   expect(on).toHaveBeenCalledTimes(3);
   const refs = on.mock.results.map(result => result.value);
   submitInstruction();
-  await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+  await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
   h.editorView.destroy();
   expect(offref.mock.calls).toEqual(refs.map(ref => [ref]));
-  expect(h.backend.sessions[0].getStatus()).toBe('disposed');
+  expect(h.backend.sessions[0].getSnapshot().status).toBe('disposed');
   expect(h.settled.mock.calls).toEqual([[{ decision: 'reject' }]]);
 });
 
@@ -108,7 +108,7 @@ it('retains clarification when CodeMirror releases and later recreates the input
   });
   session.show();
   submitInstruction();
-  await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+  await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
   // WidgetType.destroy/toDOM are CodeMirror's viewport resource callbacks.
   const oldContainer = input().closest<HTMLElement>('.claudian-inline-input-container')!;
   session.destroyInputDOM(oldContainer);
@@ -214,13 +214,13 @@ it('closes a visible edit on plugin unload without refocusing its editor', async
   expect(on).toHaveBeenCalledTimes(3);
   const refs = on.mock.results.map(result => result.value);
   submitInstruction();
-  await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+  await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
   const outside = document.body.appendChild(document.createElement('button'));
   outside.focus();
   h.owner.dispose();
   await expect(result).resolves.toEqual({ decision: 'reject' });
   expect(offref.mock.calls).toEqual(refs.map(ref => [ref]));
-  expect(h.backend.sessions[0].getStatus()).toBe('disposed');
+  expect(h.backend.sessions[0].getSnapshot().status).toBe('disposed');
   expect(document.activeElement).toBe(outside);
   expect(screen.queryByRole('textbox', { name: 'Edit instructions' })).toBeNull();
   await expect(h.createModal().openAndWait()).resolves.toEqual({ decision: 'reject' });
@@ -239,7 +239,7 @@ it.each([
   expect(on).toHaveBeenCalledTimes(3);
   const refs = on.mock.results.map(result => result.value);
   submitInstruction();
-  await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+  await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
   h.backend.sessions[0].emitText('<replacement>Hi</replacement>');
   h.backend.sessions[0].complete();
   const control = await screen.findByRole('button', { name: `${action} inline edit` });
@@ -258,7 +258,7 @@ it.each([
     ? { decision: 'accept', editedText: 'Hi' }
     : { decision: 'reject' });
   expect(h.editorView.state.doc.toString()).toBe(action === 'Accept' ? 'Hi world' : 'hello world');
-  expect(h.backend.sessions[0].getStatus()).toBe('disposed');
+  expect(h.backend.sessions[0].getSnapshot().status).toBe('disposed');
   expect(offref.mock.calls).toEqual(refs.map(ref => [ref]));
 });
 
@@ -373,7 +373,7 @@ it('continues provider execution when vault mentions cannot load and reports one
   h.app.vault.getFiles = () => { throw new Error('vault unavailable'); };
   h.createSession().show();
   submitInstruction('Improve @missing');
-  await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+  await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
   expect((Notice as unknown as Mock).mock.calls).toEqual([
     ['Failed to load vault files. Vault @-mentions may be unavailable.'],
   ]);
@@ -388,7 +388,7 @@ it('reads the vault only once an instruction needs a mention', async () => {
   // Bounds a background enumeration queued during open.
   await new Promise(resolve => window.setTimeout(resolve, 0));
   submitInstruction('Make this clearer');
-  await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+  await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
   expect(getFiles).not.toHaveBeenCalled();
   expect(getAllLoadedFiles).not.toHaveBeenCalled();
   expect(Notice).not.toHaveBeenCalled();
@@ -425,7 +425,7 @@ describe('Vault paths that resemble environment variables', () => {
     // The trailing mention is still an open trigger, so Enter first accepts its suggestion.
     fireEvent.click(await screen.findByRole('option', { name: dollarPath }));
     fireEvent.keyDown(input(), { key: 'Enter' });
-    await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+    await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
     const prompt = h.backend.sessions[0].requests[0].input
       .map(block => block.type === 'text' ? block.text : '')
       .join('\n');
@@ -511,7 +511,7 @@ describe('Vault mentions whose literal path ends in punctuation', () => {
     // A trailing mention that names a file is still an open trigger; accepting it keeps the literal path.
     if (openSuggestion) fireEvent.click(await screen.findByRole('option', { name: openSuggestion }));
     fireEvent.keyDown(input(), { key: 'Enter' });
-    await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+    await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
     const prompt = h.backend.sessions[0].requests[0].input
       .map(block => block.type === 'text' ? block.text : '')
       .join('\n');
@@ -527,12 +527,11 @@ it('uses provider-scoped hidden commands and cancels widget-owned discovery on r
   const signals: AbortSignal[] = [];
   const entries = ['analyze', 'visible'].map(name => ({
     name, id: name, providerId: 'claude', kind: 'command', scope: 'runtime', source: 'user',
-    content: '', displayPrefix: '/', insertPrefix: '/', isEditable: false, isDeletable: false,
+    content: '', displayPrefix: '/', insertPrefix: '/',
   } satisfies ProviderCommandEntry));
   const catalog: ProviderCommandCatalog = {
-    getDropdownConfig: () => ({ providerId: 'claude', triggerChars: ['/'], builtInPrefix: '/', skillPrefix: '/', commandPrefix: '/' }),
+    getDropdownConfig: () => ({ providerId: 'claude', triggerChars: ['/'] }),
     async listDropdownEntries({ signal }) { signals.push(signal!); return entries; },
-    refresh: async () => {},
   };
   ProviderWorkspaceRegistry.setServices('claude', { commandCatalog: catalog });
   await h.plugin.mutateSettings(settings => { settings.hiddenCommands = ['analyze']; });
@@ -558,9 +557,9 @@ it('discovers commands as a blank chat tab does when the provider reports them t
   const h = await createHarness();
   // A runtime catalog lists only what a session or loader reported; nothing has chatted in this run.
   const catalog = new RuntimeCommandCatalog({
-    dropdownConfig: { providerId: 'claude', triggerChars: ['/'], builtInPrefix: '/', skillPrefix: '/', commandPrefix: '/' },
+    dropdownConfig: { providerId: 'claude', triggerChars: ['/'] },
     projectEntry: command => ({ ...command, providerId: 'claude', kind: command.kind ?? 'command', scope: 'runtime',
-      source: 'sdk', isEditable: false, isDeletable: false, displayPrefix: '/', insertPrefix: '/' }),
+      source: 'sdk', displayPrefix: '/', insertPrefix: '/' }),
   });
   const loadCommands = vi.fn(async () => ({ status: 'ready' as const, items: [
     { id: 'skill:summarize', name: 'summarize', description: 'Summarize', content: '', kind: 'skill' as const },
@@ -595,7 +594,7 @@ it('rejects changed source before clarification reply without continuing stale e
   const h = await createHarness();
   h.createSession().show();
   submitInstruction();
-  await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+  await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
   h.backend.sessions[0].emitText('Which tone?');
   h.backend.sessions[0].complete();
   await waitFor(() => expect(input().placeholder).toBe('Reply to continue...'));
@@ -610,7 +609,7 @@ it.each(['while the provider runs', 'before the preview is accepted'] as const)(
     const h = await createHarness();
     h.createSession().show();
     submitInstruction();
-    await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+    await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
     const changeSource = () => h.editorView.dispatch({ changes: { from: h.editorView.state.doc.length, insert: '!' } });
     if (timing === 'while the provider runs') changeSource();
     h.backend.sessions[0].emitText('<replacement>Hi</replacement>');
@@ -644,7 +643,7 @@ it('never previews a provider result that resolves after the edit is rejected', 
   const session = h.createSession();
   session.show();
   submitInstruction();
-  await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+  await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
   // The run finishes before rejection, so its result is already on its way to the session.
   h.backend.sessions[0].emitText('<replacement>Hi</replacement>');
   h.backend.sessions[0].complete();

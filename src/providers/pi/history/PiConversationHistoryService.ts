@@ -1,7 +1,6 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
-import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import { copyProviderHistoryState } from '@/core/providers/providerHistory';
 import { readFileRevision } from '@/utils/fileRevision';
 
@@ -111,7 +110,6 @@ export class PiConversationHistoryService implements ProviderConversationHistory
     const state = getPiState(conversation.providerState);
     if (!state.sessionId && !conversation.sessionId && !state.sessionFile && !state.forkSource && !state.previousSessions?.length) return conversation;
     if (pathContext) pathContext = await this.contextResolver.resolve(vaultPath, pathContext);
-    const executionTarget = pathContext ? resolvePiHistoryTarget(vaultPath, pathContext) : undefined;
     if (this.isPendingForkConversation(conversation)) {
       const sourceSessionFile = await this.#resolvePreviousSessionFile(
         {
@@ -128,7 +126,6 @@ export class PiConversationHistoryService implements ProviderConversationHistory
         'forkSourceSessionFile',
         state.forkSourceSessionFile,
         sourceSessionFile,
-        executionTarget,
       );
       if (conversation.messages.length > 0) {
         return conversation;
@@ -202,7 +199,6 @@ export class PiConversationHistoryService implements ProviderConversationHistory
           'sessionFile',
           item.source.sessionFile,
           sessionFile,
-          executionTarget,
         );
       }
       if (sessionFile) {
@@ -396,7 +392,6 @@ export class PiConversationHistoryService implements ProviderConversationHistory
     field: 'forkSourceSessionFile' | 'sessionFile',
     persistedPath: string | undefined,
     resolvedPath: string | null,
-    executionTarget?: ExecutionTarget,
   ): void {
     // An unresolved path stays recorded: history reads never change the binding.
     if (!persistedPath || !resolvedPath || persistedPath === resolvedPath) {

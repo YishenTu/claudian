@@ -2,7 +2,8 @@
 import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
-import { createFixture, deferred } from '@test/helpers/ChatInputHarness';
+import { deferred } from '@test/helpers/async';
+import { createFixture } from '@test/helpers/ChatInputHarness';
 import { createTabSession } from '@test/helpers/ConversationPorts';
 import { useTranscriptGeometry } from '@test/helpers/dom/transcriptGeometry';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
@@ -518,10 +519,10 @@ it('retains a successful edit diff when no tool card was created', async () => {
   try {
     await stream.handleStreamChunk({ type: 'tool_use', id: 'edit', name: 'Edit', input: { file_path: '/outside/note.md', old_string: 'old', new_string: 'new' } }, message);
     await stream.handleStreamChunk({ type: 'tool_result', id: 'edit', content: 'Updated.', resultDetails: {
-      diff: { filePath: '/outside/note.md', diffLines: [{ type: 'delete', text: 'old', oldLineNum: 1 }, { type: 'insert', text: 'new', newLineNum: 1 }], stats: { added: 1, removed: 1 } },
+      diff: { filePath: '/outside/note.md', diffLines: [{ type: 'delete', text: 'old'}, { type: 'insert', text: 'new'}], stats: { added: 1, removed: 1 } },
     } }, message);
     expect(message.toolCalls?.[0].diffData).toEqual({ filePath: '/outside/note.md',
-      diffLines: [{ type: 'delete', text: 'old', oldLineNum: 1 }, { type: 'insert', text: 'new', newLineNum: 1 }], stats: { added: 1, removed: 1 } });
+      diffLines: [{ type: 'delete', text: 'old'}, { type: 'insert', text: 'new'}], stats: { added: 1, removed: 1 } });
     expect(messagesEl.childElementCount).toBe(0);
   } finally { stream.dispose(); manager.clear(); renderer.dispose(); }
 });

@@ -12,9 +12,6 @@ import { t } from '@/i18n/i18n';
 export interface WriteEditState {
   wrapperEl: HTMLElement;
   contentEl: HTMLElement;
-  headerEl: HTMLElement;
-  nameEl: HTMLElement;
-  summaryEl: HTMLElement;
   statsEl: HTMLElement;
   statusEl: HTMLElement;
   toolCall: ToolCallInfo;
@@ -93,9 +90,6 @@ export function createWriteEditBlock(
   const state: WriteEditState = {
     wrapperEl,
     contentEl,
-    headerEl,
-    nameEl,
-    summaryEl,
     statsEl,
     statusEl,
     toolCall,

@@ -64,7 +64,6 @@ export async function createHarness(options: {
       ...claudeProviderRegistration.historyService,
       buildForkProviderState: options.buildForkProviderState ?? (() => forkState),
       hydrateConversationHistory: async () => ({}),
-      isPendingForkConversation: () => false,
       resolveSessionIdForConversation: () => 'main-session',
     },
     isEnabled: () => true,

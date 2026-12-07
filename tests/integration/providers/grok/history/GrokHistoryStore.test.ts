@@ -165,11 +165,6 @@ describe('GrokHistoryStore', () => {
     expect(parsed.messages[3].completedAt).toBeUndefined();
     expect(parsed.messages[1].isInterrupt).toBeUndefined();
     expect(parsed.messages.some(message => message.content.includes('Incomplete'))).toBe(false);
-    expect(parsed.lastUsage).toEqual(expect.objectContaining({
-      inputTokens: 10,
-      outputTokens: 4,
-      totalTokens: 16,
-    }));
   });
 
   it.each([
@@ -308,7 +303,6 @@ describe('GrokHistoryStore', () => {
     expect(parsed.messages.map(message => message.id)).not.toContain('assistant-abandoned');
     expect(parsed.messages.filter(message => message.role === 'assistant').map(message => message.durationSeconds))
       .toEqual([2, 2]);
-    expect(parsed.lastUsage).toEqual({ totalTokens: 15 });
   });
 
   it('handles repeated rewinds to zero without resurrecting abandoned turns', () => {

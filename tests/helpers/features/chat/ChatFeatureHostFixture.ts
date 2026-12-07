@@ -30,7 +30,6 @@ Promise<ChatFeatureHost & { settings: ClaudianSettings }> {
     get projects() { return unconfiguredCapability(); },
     bindSessionTools: unconfiguredCapability,
     createConversation: unconfiguredCapability,
-    switchConversation: unconfiguredCapability,
     assignConversationToCurrentDevice: unconfiguredCapability,
     deleteConversation: unconfiguredCapability,
     renameConversation: unconfiguredCapability,

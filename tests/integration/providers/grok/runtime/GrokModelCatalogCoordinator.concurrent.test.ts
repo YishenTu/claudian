@@ -351,8 +351,8 @@ describe('GrokModelCatalogCoordinator', () => {
     await deferred.execute(0);
     await deferred.execute(1);
     await expect(Promise.all([first, second])).resolves.toEqual([
-      { changed: true, persistedSettingsChanged: true },
-      { changed: false, persistedSettingsChanged: false },
+      { changed: true},
+      { changed: false},
     ]);
 
     expect(readGrokCatalog(host.settings)?.models).toEqual([
@@ -525,7 +525,7 @@ describe('GrokModelCatalogCoordinator', () => {
 
     await deferred.execute();
 
-    await expect(merge).resolves.toEqual({ changed: false, persistedSettingsChanged: false });
+    await expect(merge).resolves.toEqual({ changed: false});
     expect(readGrokCatalog(host.settings)?.models[0].rawId).toBe('kimi-coding');
   });
 
@@ -547,7 +547,6 @@ describe('GrokModelCatalogCoordinator', () => {
 
     await expect(refresh).resolves.toMatchObject({
       changed: false,
-      persistedSettingsChanged: false,
     });
     expect(readGrokCatalog(host.settings)?.models[0].rawId).toBe('kimi-coding');
   });
@@ -566,7 +565,6 @@ describe('GrokModelCatalogCoordinator', () => {
       catalog: cached,
       changed: false,
       diagnostics: 'Grok Build models command timed out',
-      persistedSettingsChanged: false,
     });
     expect(readGrokCatalog(host.settings)).toEqual(cached);
     expect(getGrokProviderSettings(host.settings).catalogsByHost['device:other']).toEqual(other);
@@ -583,7 +581,6 @@ describe('GrokModelCatalogCoordinator', () => {
 
     await expect(coordinator.refresh()).resolves.toMatchObject({
       changed: false,
-      persistedSettingsChanged: true,
     });
   });
 

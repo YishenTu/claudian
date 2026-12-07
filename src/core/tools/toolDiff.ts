@@ -1,5 +1,6 @@
 import type { DiffLine, DiffStats, StructuredPatchHunk } from '@/core/types/diff';
 import type { ToolCallInfo, ToolDiffData, ToolResultDiff } from '@/core/types/tools';
+import { nonBlankStringOrNull, stringOrNull } from '@/utils/plainData';
 
 export interface ApplyPatchFileDiff extends ToolDiffData {
   operation: 'add' | 'update' | 'delete';
@@ -19,8 +20,6 @@ function structuredPatchToDiffLines(hunks: readonly StructuredPatchHunk[]): Diff
   const result: DiffLine[] = [];
 
   for (const hunk of hunks) {
-    let oldLineNum = hunk.oldStart;
-    let newLineNum = hunk.newStart;
     const hunkStart = result.length;
 
     for (const line of hunk.lines) {
@@ -31,11 +30,11 @@ function structuredPatchToDiffLines(hunks: readonly StructuredPatchHunk[]): Diff
       if (prefix === '\\') continue;
 
       if (prefix === '+') {
-        result.push({ type: 'insert', text, newLineNum: newLineNum++ });
+        result.push({ type: 'insert', text });
       } else if (prefix === '-') {
-        result.push({ type: 'delete', text, oldLineNum: oldLineNum++ });
+        result.push({ type: 'delete', text });
       } else {
-        result.push({ type: 'equal', text, oldLineNum: oldLineNum++, newLineNum: newLineNum++ });
+        result.push({ type: 'equal', text });
       }
     }
     markHunkBreak(result, hunkStart);
@@ -162,8 +161,8 @@ export function diffFromReplacements(pairs: readonly ReplacementPair[], filePath
  * uses the input's path.
  */
 export function resolveToolDiffData(diff: ToolResultDiff | undefined, toolCall: ToolCallInfo): ToolDiffData | undefined {
-  const filePath = getNonEmptyStringValue(toolCall.input.file_path)
-    ?? getNonEmptyStringValue(toolCall.input.path)
+  const filePath = nonBlankStringOrNull(toolCall.input.file_path)
+    ?? nonBlankStringOrNull(toolCall.input.path)
     ?? 'file';
   if (diff) {
     return { filePath: diff.filePath || filePath, diffLines: diff.diffLines, stats: diff.stats };
@@ -195,10 +194,9 @@ function diffFromToolInput(toolCall: ToolCallInfo, filePath: string): ToolDiffDa
     const content = toolCall.input.content;
     if (typeof content === 'string') {
       const newLines = splitReplacementLines(content);
-      const diffLines: DiffLine[] = newLines.map((text, i) => ({
+      const diffLines: DiffLine[] = newLines.map(text => ({
         type: 'insert',
         text,
-        newLineNum: i + 1,
       }));
       return { filePath, diffLines, stats: { added: newLines.length, removed: 0 } };
     }
@@ -234,31 +232,21 @@ function getReplacementPair(value: unknown): ReplacementPair | null {
   }
 
   const record = value as Record<string, unknown>;
-  const oldText = getStringValue(record.oldText ?? record.old_text ?? record.old_string);
-  const newText = getStringValue(record.newText ?? record.new_text ?? record.new_string);
+  const oldText = stringOrNull(record.oldText ?? record.old_text ?? record.old_string);
+  const newText = stringOrNull(record.newText ?? record.new_text ?? record.new_string);
   return oldText !== null && newText !== null ? { oldText, newText } : null;
-}
-
-function getStringValue(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
-}
-
-function getNonEmptyStringValue(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value : null;
 }
 
 function buildReplacementDiffLines(pairs: readonly ReplacementPair[]): DiffLine[] {
   const diffLines: DiffLine[] = [];
-  let oldLineNum = 1;
-  let newLineNum = 1;
 
   for (const pair of pairs) {
     const hunkStart = diffLines.length;
     for (const line of splitReplacementLines(pair.oldText)) {
-      diffLines.push({ type: 'delete', text: line, oldLineNum: oldLineNum++ });
+      diffLines.push({ type: 'delete', text: line });
     }
     for (const line of splitReplacementLines(pair.newText)) {
-      diffLines.push({ type: 'insert', text: line, newLineNum: newLineNum++ });
+      diffLines.push({ type: 'insert', text: line });
     }
     markHunkBreak(diffLines, hunkStart);
   }
@@ -282,8 +270,6 @@ function buildApplyPatchFileDiff(current: {
   rawLines: readonly string[];
 }): ApplyPatchFileDiff {
   const diffLines: DiffLine[] = [];
-  let oldLineNum = 1;
-  let newLineNum = 1;
 
   let hunkStart = 0;
 
@@ -298,16 +284,16 @@ function buildApplyPatchFileDiff(current: {
     const text = line.slice(1);
 
     if (prefix === '+') {
-      diffLines.push({ type: 'insert', text, newLineNum: newLineNum++ });
+      diffLines.push({ type: 'insert', text });
       continue;
     }
 
     if (prefix === '-') {
-      diffLines.push({ type: 'delete', text, oldLineNum: oldLineNum++ });
+      diffLines.push({ type: 'delete', text });
       continue;
     }
 
-    diffLines.push({ type: 'equal', text, oldLineNum: oldLineNum++, newLineNum: newLineNum++ });
+    diffLines.push({ type: 'equal', text });
   }
   markHunkBreak(diffLines, hunkStart);
 
@@ -375,8 +361,6 @@ function normalizePatchOperation(value: string): ApplyPatchFileDiff['operation']
 
 function parseUnifiedDiffLines(diffText: string): DiffLine[] {
   const diffLines: DiffLine[] = [];
-  let oldLineNum = 1;
-  let newLineNum = 1;
   // Hunk headers declare line counts; content lines may themselves start with `--- ` or `+++ `.
   let oldRemaining = 0;
   let newRemaining = 0;
@@ -387,18 +371,18 @@ function parseUnifiedDiffLines(diffText: string): DiffLine[] {
     if (oldRemaining > 0 || newRemaining > 0) {
       const prefix = line[0];
       if (prefix === '+') {
-        diffLines.push({ type: 'insert', text: line.slice(1), newLineNum: newLineNum++ });
+        diffLines.push({ type: 'insert', text: line.slice(1) });
         newRemaining--;
         continue;
       }
       if (prefix === '-') {
-        diffLines.push({ type: 'delete', text: line.slice(1), oldLineNum: oldLineNum++ });
+        diffLines.push({ type: 'delete', text: line.slice(1) });
         oldRemaining--;
         continue;
       }
       // Some generators trim the space from blank context lines.
       if (prefix === ' ' || (line === '' && oldRemaining > 0 && newRemaining > 0)) {
-        diffLines.push({ type: 'equal', text: line.slice(1), oldLineNum: oldLineNum++, newLineNum: newLineNum++ });
+        diffLines.push({ type: 'equal', text: line.slice(1) });
         oldRemaining--;
         newRemaining--;
         continue;
@@ -410,12 +394,10 @@ function parseUnifiedDiffLines(diffText: string): DiffLine[] {
     }
 
     if (line.startsWith('@@')) {
-      const match = line.match(/^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@/);
+      const match = line.match(/^@@\s+-\d+(?:,(\d+))?\s+\+\d+(?:,(\d+))?\s+@@/);
       if (match) {
-        oldLineNum = Number(match[1]);
-        oldRemaining = match[2] === undefined ? 1 : Number(match[2]);
-        newLineNum = Number(match[3]);
-        newRemaining = match[4] === undefined ? 1 : Number(match[4]);
+        oldRemaining = match[1] === undefined ? 1 : Number(match[1]);
+        newRemaining = match[2] === undefined ? 1 : Number(match[2]);
         hunkStarts.push(diffLines.length);
       }
       continue;
@@ -427,11 +409,11 @@ function parseUnifiedDiffLines(diffText: string): DiffLine[] {
     const prefix = line[0];
     const text = line.slice(1);
     if (prefix === '+') {
-      diffLines.push({ type: 'insert', text, newLineNum: newLineNum++ });
+      diffLines.push({ type: 'insert', text });
     } else if (prefix === '-') {
-      diffLines.push({ type: 'delete', text, oldLineNum: oldLineNum++ });
+      diffLines.push({ type: 'delete', text });
     } else if (prefix === ' ') {
-      diffLines.push({ type: 'equal', text, oldLineNum: oldLineNum++, newLineNum: newLineNum++ });
+      diffLines.push({ type: 'equal', text });
     }
   }
 

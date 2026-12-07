@@ -21,13 +21,6 @@ export interface ProviderCommandEntry {
   hooks?: Record<string, unknown>;
   scope: ProviderCommandScope;
   source: SlashCommandSource;
-  isEditable: boolean;
-  isDeletable: boolean;
   displayPrefix: string;
   insertPrefix: string;
-  /**
-   * Opaque provider-owned persistence token used to preserve storage location
-   * across edits, renames, and deletes in shared settings UIs.
-   */
-  persistenceKey?: string;
 }

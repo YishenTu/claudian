@@ -4,9 +4,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { PassThrough } from 'node:stream';
 
+import { collect } from '@test/helpers/async';
 import { capturedSelections } from '@test/helpers/capturedSelections';
 import { createProviderRecoveryTestHarness } from '@test/helpers/features/chat/ProviderRecoveryTestHarness';
-import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { createConfig, createHost, createRequest } from '@test/helpers/providers/pi/PiExecutionFixture';
 import { testDate, testTime } from '@test/helpers/testClock';
 import { createWindowsHostFS } from '@test/helpers/WindowsHostFS';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
@@ -15,10 +16,7 @@ import spawn from 'cross-spawn';
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import type {
   ProviderExecutionEvent,
-  ProviderExecutionRequest,
   ProviderExecutionRun,
-  ProviderInteractionPort,
-  ProviderSessionConfig,
   ProviderSessionEvent,
 } from '@/core/execution';
 import {
@@ -120,80 +118,6 @@ class FakeKernel implements PiExecutionKernel {
   send(record: Record<string, unknown>): void {
     this.sent.push(record);
   }
-}
-
-async function createHost(resolveCliPath: () => string = () => '/bin/pi') {
-  return (await createProviderHostFixture({
-    overrides: { workingDirectory: '/vault', getResolvedProviderCliPath: async () => resolveCliPath() },
-    settings: {
-      effortLevel: 'off',
-      mediaFolder: 'media',
-      model: 'pi:anthropic/claude-sonnet-4',
-      providerConfigs: {
-        pi: {
-          discoveredModels: [{
-            encodedId: 'pi:anthropic/claude-sonnet-4',
-            id: 'claude-sonnet-4',
-            input: ['text', 'image'],
-            label: 'Claude Sonnet 4',
-            provider: 'anthropic',
-            reasoning: true,
-            thinkingLevels: ['off', 'high'],
-          }],
-          enabled: true,
-          visibleModels: ['pi:anthropic/claude-sonnet-4'],
-        },
-      },
-      systemPrompt: '',
-      userName: '',
-    },
-  })).host;
-}
-
-function createConfig(
-  overrides: Partial<ProviderSessionConfig> = {},
-): ProviderSessionConfig {
-  return {
-    interactionPort: createInteractionPort(),
-    lifecycle: 'persistent',
-    nativePersistence: 'enabled',
-    workingDirectory: '/vault',
-    ...overrides,
-  };
-}
-
-function createInteractionPort(): ProviderInteractionPort {
-  return {
-    askUserQuestion: vi.fn(),
-    dismissInteraction: vi.fn(),
-    requestApproval: vi.fn(),
-  };
-}
-
-function createRequest(
-  overrides: Partial<ProviderExecutionRequest> = {},
-): ProviderExecutionRequest {
-  return {
-    configuration: {
-      model: 'pi:anthropic/claude-sonnet-4',
-      reasoning: 'high',
-      systemInstructions: { kind: 'main-agent' as const, instructions: 'Main Agent prompt.' },
-    },
-    input: [{ text: 'Hello Pi', type: 'text' }],
-    signal: new AbortController().signal,
-    toolPolicy: { kind: 'provider-default' },
-    ...overrides,
-  };
-}
-
-async function collect(
-  events: AsyncIterable<ProviderExecutionEvent>,
-): Promise<ProviderExecutionEvent[]> {
-  const collected: ProviderExecutionEvent[] = [];
-  for await (const event of events) {
-    collected.push(event);
-  }
-  return collected;
 }
 
 async function flush(): Promise<void> {
@@ -499,7 +423,7 @@ describe('PiExecutionBackend', () => {
     harness.responses.set('claudian_tree', { cancelled: false, leafId: null, sessionId: 'pi-session-1', sessionFile });
     try {
       const events = collect(harness.session.execute(createRequest()).events);
-      await waitFor(() => (harness.kernels[0]?.requests.some(r => r.type === 'prompt') ?? false) || harness.session.getStatus() !== 'executing');
+      await waitFor(() => (harness.kernels[0]?.requests.some(r => r.type === 'prompt') ?? false) || harness.session.getSnapshot().status !== 'executing');
       if (!harness.kernels[0]?.requests.some(r => r.type === 'prompt')) {
         throw new Error(JSON.stringify(await events));
       }
@@ -2223,7 +2147,7 @@ describe('PiExecutionBackend', () => {
       ['pi'],
       async () => undefined,
     );
-    await waitFor(() => session.getStatus() === 'disposed');
+    await waitFor(() => session.getSnapshot().status === 'disposed');
     nativeSteer.reject(new Error('Pi steer response was lost during disposal'));
 
     await expect(steerPromise).rejects.toThrow(
@@ -2347,7 +2271,7 @@ describe('PiExecutionBackend', () => {
     expect(harness.kernels).toHaveLength(1);
     expect(oldKernel.start).toHaveBeenCalledTimes(1);
     expect(oldKernel.shutdown).toHaveBeenCalledTimes(1);
-    expect(harness.session.getStatus()).toBe('disposed');
+    expect(harness.session.getSnapshot().status).toBe('disposed');
   });
 
   it('shuts down a replacement kernel when cancellation occurs during startup', async () => {
@@ -2767,7 +2691,7 @@ describe('PiExecutionBackend', () => {
     expect(createForkSessionFile).toHaveBeenCalledTimes(2);
     const sessionTargetIndex = harness.kernels[0].launchSpec.args.indexOf('--session') + 1;
     expect(harness.kernels[0].launchSpec.args[sessionTargetIndex]).toBe('/tmp/fork-b.jsonl');
-    expect(harness.session.getStatus()).toBe('idle');
+    expect(harness.session.getSnapshot().status).toBe('idle');
     await expect(harness.session.dispose()).resolves.toBeUndefined();
   });
 
@@ -2819,7 +2743,7 @@ describe('PiExecutionBackend', () => {
 
     expect(retryEvents.at(-1)).toMatchObject({ type: 'turn_completed' });
     expect(rollbackForkSessionFile).not.toHaveBeenCalled();
-    expect(harness.session.getStatus()).toBe('idle');
+    expect(harness.session.getSnapshot().status).toBe('idle');
     await harness.session.dispose();
   });
 
@@ -3045,7 +2969,7 @@ describe('PiExecutionBackend', () => {
         emitWake(kernel);
         kernel.emit({ toolCall: { arguments: { path: 'note.md' }, id: 'tool-bg', name: 'read' }, type: 'tool_execution_start' });
         kernel.emit({ id: 'tool-bg', result: { content: 'note' }, type: 'tool_execution_end' });
-        expect(harness.session.getStatus()).toBe('executing');
+        expect(harness.session.getSnapshot().status).toBe('executing');
         await fs.appendFile(sessionFile, `\n${[
           { type: 'custom_message', id: 'c1', parentId: 'a1', customType: 'peeps-result', display: true, content: 'Child answer' },
           { type: 'message', id: 'a2', parentId: 'c1', message: { role: 'assistant', content: 'Parent reply', stopReason: 'stop' } },
@@ -3101,7 +3025,7 @@ describe('PiExecutionBackend', () => {
       harness.kernels[0].emit({ type: 'agent_end', willRetry: false });
       await waitFor(() => events.some(event => event.type === 'background_turn_completed'));
       expect(backgroundEvents(events).filter(event => event.type === 'background_turn_started')).toHaveLength(1);
-      expect(harness.session.getStatus()).toBe('idle');
+      expect(harness.session.getSnapshot().status).toBe('idle');
       await harness.session.dispose();
     });
 
@@ -3213,7 +3137,7 @@ describe('PiExecutionBackend', () => {
           nativeCheckpointId: 'a1',
           type: 'turn_completed',
         });
-        expect(harness.session.getStatus()).toBe('executing');
+        expect(harness.session.getSnapshot().status).toBe('executing');
 
         kernel.emit({ message: { role: 'assistant', stopReason: 'stop', timestamp: repliedAt }, type: 'message_end' });
         kernel.emit({ type: 'agent_end' });
@@ -3294,7 +3218,7 @@ describe('PiExecutionBackend', () => {
         ['Child answer', 'Parent reply'],
         ['Second result', 'Second reply'],
       ]);
-      expect(harness.session.getStatus()).toBe('idle');
+      expect(harness.session.getSnapshot().status).toBe('idle');
       await harness.session.dispose();
     });
 
@@ -3334,7 +3258,7 @@ describe('PiExecutionBackend', () => {
       expect(backgroundText).toEqual(['Parent reply', ' continues']);
       expect(requestedText).toEqual(['Requested answer']);
       expect(requested.at(-1)?.type).toBe('turn_completed');
-      expect(harness.session.getStatus()).toBe('idle');
+      expect(harness.session.getSnapshot().status).toBe('idle');
       await harness.session.dispose();
     });
 
@@ -3386,7 +3310,7 @@ describe('PiExecutionBackend', () => {
 
       harness.session.cancel();
       expect(kernel.sent).toContainEqual({ type: 'abort' });
-      expect(harness.session.getStatus()).toBe('cancelling');
+      expect(harness.session.getSnapshot().status).toBe('cancelling');
       // Pi persists the stopped reply as `stopReason: aborted`, which history replays as interrupted.
       kernel.emit({ type: 'message_end', message: { role: 'assistant', content: [], stopReason: 'aborted', errorMessage: 'Operation aborted' } });
       kernel.emit({ type: 'agent_end' });
@@ -3394,7 +3318,7 @@ describe('PiExecutionBackend', () => {
       await waitFor(() => events.some(event => event.type === 'background_turn_completed'));
 
       expect(backgroundEvents(events).at(-1)).toMatchObject({ reason: 'interrupted', type: 'background_turn_completed' });
-      expect(harness.session.getStatus()).toBe('idle');
+      expect(harness.session.getSnapshot().status).toBe('idle');
       expect(kernel.shutdown).not.toHaveBeenCalled();
       await harness.session.dispose();
     });
@@ -3452,7 +3376,7 @@ describe('PiExecutionBackend', () => {
       const background = backgroundEvents(events);
       expect(background.at(-1)).toMatchObject({ reason: 'provider-ended', type: 'background_turn_completed' });
       expect(background).toContainEqual(expect.objectContaining({ text: 'Parent reply', type: 'text_delta' }));
-      expect(harness.session.getStatus()).toBe(status);
+      expect(harness.session.getSnapshot().status).toBe(status);
       expect(events.at(-1)).toMatchObject({ scope: { kind: 'session' }, type: lastEvent });
       await harness.session.dispose();
     });

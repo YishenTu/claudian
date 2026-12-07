@@ -118,7 +118,8 @@ it('attaches localized queued follow-ups above the input and preserves composer 
     const strip = tab.dom.queueIndicatorEl;
     expect(strip.parentElement).toBe(tab.dom.inputWrapper);
     expect(tab.dom.inputWrapper.firstElementChild).toBe(strip);
-    expect(tab.dom.navRowEl.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const navRowEl = tab.dom.inputContainerEl.querySelector('.claudian-input-nav-row')!;
+    expect(navRowEl.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(strip.classList.contains('claudian-hidden')).toBe(false);
     expect(within(strip).getByText('Queued')).toBeDefined();
     expect(within(strip).getByText('also add a created date')).toBeDefined();
@@ -171,7 +172,7 @@ it('attaches localized queued follow-ups above the input and preserves composer 
     fireEvent.click(queue.getByRole('button', { name: t('chat.queue.discard') }));
     expect(tab.state.queuedMessage).toBeNull();
     expect(strip.classList.contains('claudian-hidden')).toBe(true);
-    expect(backend.latest.getStatus()).toBe('executing');
+    expect(backend.latest.getSnapshot().status).toBe('executing');
     expect(backend.latest.cancelCalls).toBe(0);
   } finally {
     setLocale('en');

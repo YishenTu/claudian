@@ -1,3 +1,4 @@
+import { createFile, createFolder } from '@test/helpers/vaultEntries';
 import { TFile, TFolder } from 'obsidian';
 import type { Mock } from 'vitest';
 
@@ -7,23 +8,6 @@ import {
 } from '@/features/chat/linked-content/LinkedContentController';
 
 
-
-function createFile(path: string): TFile {
-  const file = new TFile();
-  Object.assign(file, {
-    path,
-    name: path.split('/').pop() ?? '',
-    basename: (path.split('/').pop() ?? '').replace(/\.[^.]+$/, ''),
-    extension: path.split('.').pop() ?? '',
-  });
-  return file;
-}
-
-function createFolder(path: string): TFolder {
-  const folder = new TFolder();
-  Object.assign(folder, { path, name: path.split('/').pop() ?? '' });
-  return folder;
-}
 
 function createHarness(initialFiles: Array<TFile | TFolder> = []) {
   const entries = new Map(initialFiles.map(entry => [entry.path || '.', entry]));

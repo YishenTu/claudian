@@ -10,8 +10,9 @@ import type { ManagedStdioProcessOptions } from '@/core/process/ManagedStdioProc
 import type * as ProcessProbe from '@/core/process/ProcessProbe';
 import type { AskUserAnswers } from '@/core/types';
 import { OpencodeExecutionBackend } from '@/providers/opencode/execution/OpencodeExecutionBackend';
-import { isRecord, OpencodeHTTPClient } from '@/providers/opencode/http/OpencodeHTTPClient';
+import { OpencodeHTTPClient } from '@/providers/opencode/http/OpencodeHTTPClient';
 import { OpencodeServerService } from '@/providers/opencode/http/OpencodeServerService';
+import { isRecord } from '@/utils/plainData';
 
 // Real CLI probing, server startup and cleanup can exceed the default test timeout on Windows runners.
 vi.setConfig({ testTimeout: 45_000 });

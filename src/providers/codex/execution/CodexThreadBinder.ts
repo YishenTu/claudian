@@ -17,6 +17,7 @@ import {
   CODEX_WORKSPACE_DEPENDENCY_TOOL_VERSION,
 } from '@/providers/codex/runtime/CodexWorkspaceDependencyTool';
 import type { CodexPendingForkTarget, CodexProviderState } from '@/providers/codex/types';
+import { trimmedStringOrNull } from '@/utils/plainData';
 
 import type { CodexActiveRun } from './CodexActiveRun';
 import type { CodexSessionConnection } from './CodexSessionConnection';
@@ -379,7 +380,7 @@ export class CodexThreadBinder {
     ).then((forkResult) => {
       this.#recordApprovalReviewer(forkResult, overrides.approvalsReviewer);
       this.#setLoadedThreadSandbox(sandboxModeOf(forkResult.sandbox));
-      const threadId = normalizeString(forkResult.thread.id);
+      const threadId = trimmedStringOrNull(forkResult.thread.id);
       if (!threadId) {
         throw new Error('Codex fork did not return a child thread ID.');
       }
@@ -468,8 +469,4 @@ function withLegacyToolInstructions(baseInstructions: string): string {
 
 function shouldExposeDynamicTools(policy: ProviderToolPolicy): boolean {
   return policy.kind === 'provider-default';
-}
-
-function normalizeString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }

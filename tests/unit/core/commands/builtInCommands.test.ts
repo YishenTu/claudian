@@ -22,7 +22,6 @@ describe('builtInCommands', () => {
       expect(result).not.toBeNull();
       expect(result?.command.name).toBe('new');
       expect(result?.command.action).toBe('clear');
-      expect(result?.args).toBe('');
     });
 
     it('detects /clear command as alias for new', () => {
@@ -42,14 +41,12 @@ describe('builtInCommands', () => {
       const result = detectBuiltInCommand('/clear ');
       expect(result).not.toBeNull();
       expect(result?.command.name).toBe('new');
-      expect(result?.args).toBe('');
     });
 
     it('detects command with arguments', () => {
       const result = detectBuiltInCommand('/clear some arguments');
       expect(result).not.toBeNull();
       expect(result?.command.name).toBe('new');
-      expect(result?.args).toBe('some arguments');
     });
 
     it('returns null for non-slash input', () => {
@@ -82,7 +79,6 @@ describe('builtInCommands', () => {
       expect(result).not.toBeNull();
       expect(result?.command.name).toBe('sessions');
       expect(result?.command.action).toBe('resume');
-      expect(result?.args).toBe('');
     });
 
     it('detects /resume command as alias for sessions', () => {
@@ -97,7 +93,6 @@ describe('builtInCommands', () => {
       expect(result).not.toBeNull();
       expect(result?.command.name).toBe('fast');
       expect(result?.command.action).toBe('fast');
-      expect(result?.args).toBe('');
     });
 
     it.each(['/compact', '/COMPACT keep recent edits', '/compact line one\nline two'])(

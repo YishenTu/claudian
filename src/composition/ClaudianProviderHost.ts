@@ -45,7 +45,6 @@ export interface ClaudianProviderHostDeps {
     | 'applyEnvironmentVariables'
     | 'applyEnvironmentVariablesBatch'
     | 'applyProviderRuntimeSettings'
-    | 'getActiveEnvironmentVariables'
     | 'getEnvironmentVariablesForScope'
   >;
   notifyProviderChatOptionsChanged(providerId: ProviderId): Promise<void>;
@@ -89,10 +88,6 @@ export class ClaudianProviderHost implements ProviderHost {
     mutation: (settings: ClaudianSettings) => boolean | Promise<boolean>,
   ): Promise<void> {
     return this.deps.settings.mutateConditionally(mutation);
-  }
-
-  getActiveEnvironmentVariables(providerId: ProviderId): string {
-    return this.deps.environment.getActiveEnvironmentVariables(providerId);
   }
 
   getEnvironmentVariablesForScope(scope: EnvironmentScope): string {

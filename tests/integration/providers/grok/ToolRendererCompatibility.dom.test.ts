@@ -285,11 +285,11 @@ describe.each(['live', 'history'] as const)('%s Grok tool presentation', mode =>
     expect(tool).toMatchObject({ name: 'Edit', status: 'completed' });
     expect(tool.diffData?.stats).toEqual({ added: 1, removed: 1 });
     expect(tool.diffData?.diffLines).toEqual([
-      { type: 'equal', text: 'alpha', oldLineNum: 1, newLineNum: 1 },
-      { type: 'delete', text: 'beta', oldLineNum: 2 },
-      { type: 'insert', text: 'BETA', newLineNum: 2 },
-      { type: 'equal', text: 'gamma', oldLineNum: 3, newLineNum: 3 },
-      { type: 'equal', text: '-- sql comment', oldLineNum: 4, newLineNum: 4 },
+      { type: 'equal', text: 'alpha'},
+      { type: 'delete', text: 'beta'},
+      { type: 'insert', text: 'BETA'},
+      { type: 'equal', text: 'gamma'},
+      { type: 'equal', text: '-- sql comment'},
     ]);
   });
 
@@ -308,8 +308,8 @@ describe.each(['live', 'history'] as const)('%s Grok tool presentation', mode =>
 
     expect(tool).toMatchObject({ name: 'Write', status: 'completed' });
     expect(tool.diffData?.diffLines).toEqual([
-      { type: 'insert', text: 'first', newLineNum: 1 },
-      { type: 'insert', text: 'second', newLineNum: 2 },
+      { type: 'insert', text: 'first'},
+      { type: 'insert', text: 'second'},
     ]);
   });
 

@@ -80,18 +80,17 @@ test('creates normalized Linked content that survives storage and repository rel
 
 test('rejects invalid creation before writing and removes a failed creation before retry', async () => {
   await expect(repository.create({ linkedContentPath: '../outside' })).rejects.toThrow('Invalid Linked content path');
-  expect(repository.getAll()).toEqual([]);
+  expect(repository.list()).toEqual([]);
   expect(await vault.snapshot()).toEqual(new Map());
 
   failWritesUnder(vault.resolve(devicePath));
   const input = { sessionId: 'retry', linkedContentPath: 'Projects/Plan.md' };
   await expect(repository.create(input)).rejects.toThrow('ENOSPC');
-  expect(repository.getAll()).toEqual([]);
   expect(repository.list()).toEqual([]);
   expect(await vault.exists(`${devicePath}/retry.meta.json`)).toBe(false);
   clearWriteFaults();
   await expect(repository.create(input)).resolves.toMatchObject({ id: 'retry', linkedContentPath: 'Projects/Plan.md' });
-  expect(repository.getAll().filter(({ id }) => id === 'retry')).toHaveLength(1);
+  expect(repository.list().filter(({ id }) => id === 'retry')).toHaveLength(1);
   expect(await readMetadata('retry')).toMatchObject({ linkedContentPath: 'Projects/Plan.md' });
 });
 
@@ -134,11 +133,11 @@ test('keeps Linked content immutable through patches and detached snapshots', as
   }
   expect(write).not.toHaveBeenCalled();
   expect(repository.getMetadataSync(id)).toMatchObject({ linkedContentPath: 'Projects/Authoritative', lastActivityAt });
-  const snapshot = repository.getMetadataSync(id)! as { linkedContentPath?: string };
-  snapshot.linkedContentPath = 'Projects/Leaked';
-  await repository.persistConversations(repository.getAll());
+  const snapshot = repository.getMetadataSync(id)!;
+  (snapshot as { linkedContentPath?: string }).linkedContentPath = 'Projects/Leaked';
+  await repository.persistConversations([snapshot]);
   expect(await readMetadata(id)).toMatchObject({ linkedContentPath: 'Projects/Authoritative', lastActivityAt });
-  snapshot.linkedContentPath = undefined;
+  (snapshot as { linkedContentPath?: string }).linkedContentPath = undefined;
   expect(repository.list()[0].linkedContentPath).toBe('Projects/Authoritative');
   expect(repository.getMetadataSync(id)!.linkedContentPath).toBe('Projects/Authoritative');
 });

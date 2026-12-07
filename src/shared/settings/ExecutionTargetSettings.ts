@@ -1,9 +1,11 @@
 import * as fs from 'fs';
 import { Setting } from 'obsidian';
+import * as path from 'path';
 
-import { isWindowsStyleCLIReference, normalizeConfiguredCLIPath, stripSurroundingQuotes } from '@/core/process/cliPath';
+import { isWindowsStyleCLIReference, normalizeConfiguredCLIPath } from '@/core/process/cliPath';
 import { type InstallationSettings, normalizeInstallationMethod } from '@/core/providers/settings/InstallationSettings';
 import { t } from '@/i18n/i18n';
+import { stripSurroundingQuotes } from '@/utils/strings';
 
 interface ExecutionTargetSettingsOptions {
   container: HTMLElement;
@@ -66,5 +68,24 @@ export function validateExecutionTargetCLIPath(value: string, settings: Installa
   const expandedPath = normalizeConfiguredCLIPath(trimmed);
   if (!fs.existsSync(expandedPath)) return t('settings.cliPath.validation.notExist');
   if (!fs.statSync(expandedPath).isFile()) return t('settings.cliPath.validation.isDirectory');
+  return null;
+}
+
+export function validateExecutableCLIPath(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const expandedPath = normalizeConfiguredCLIPath(trimmed);
+  if (!path.posix.isAbsolute(expandedPath) && !path.win32.isAbsolute(expandedPath)) {
+    return t('settings.cliPath.validation.mustBeAbsolute');
+  }
+  try {
+    if (!fs.existsSync(expandedPath)) return t('settings.cliPath.validation.notExist');
+    if (!fs.statSync(expandedPath).isFile()) return t('settings.cliPath.validation.notFile');
+    if (process.platform !== 'win32') fs.accessSync(expandedPath, fs.constants.X_OK);
+  } catch {
+    return process.platform === 'win32'
+      ? t('settings.cliPath.validation.notAccessible')
+      : t('settings.cliPath.validation.notExecutable');
+  }
   return null;
 }

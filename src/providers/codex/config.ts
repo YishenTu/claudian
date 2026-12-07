@@ -1,6 +1,10 @@
 import { getInstallationKey } from '@/core/device/InstallationKey';
-import { decodeInstallationSettings,
-  DEFAULT_INSTALLATION_SETTINGS, type InstallationMethod,selectInstallationSettings, updateInstallationSettings } from '@/core/providers/settings/InstallationSettings';
+import {
+  decodeInstallationSettings,
+  type InstallationMethod,
+  selectInstallationSettings,
+  updateInstallationSettings,
+} from '@/core/providers/settings/InstallationSettings';
 
 import { replaceProviderConfig } from '../../core/providers/providerConfig';
 import { normalizeHostnameStringMap } from '../../core/providers/settings/HostnameStringMap';
@@ -86,11 +90,6 @@ export const DEFAULT_CODEX_PROVIDER_CONFIG: Readonly<CodexProviderConfig> = Obje
   catalogFingerprint: '',
   installationMethodsByHost: {},
   wslDistroOverridesByHost: {},
-});
-
-export const DEFAULT_CODEX_PROVIDER_SETTINGS: Readonly<CodexProviderSettings> = Object.freeze({
-  ...DEFAULT_CODEX_PROVIDER_CONFIG,
-  ...DEFAULT_INSTALLATION_SETTINGS,
 });
 
 function readStoredCodexSafeMode(

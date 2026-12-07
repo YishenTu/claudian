@@ -75,51 +75,13 @@ function normalizeOpencodeVisibleModels(
 export function normalizeOpencodeModelAliases(
   value: unknown,
 ): Record<string, string> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return {};
-  }
-
-  const normalized: Record<string, string> = {};
-  for (const [rawId, alias] of Object.entries(value as Record<string, unknown>)) {
-    if (typeof alias !== 'string') {
-      continue;
-    }
-
-    const normalizedRawId = rawId.trim();
-    const normalizedAlias = alias.trim();
-    if (!normalizedRawId || !normalizedAlias) {
-      continue;
-    }
-
-    Object.defineProperty(normalized, normalizedRawId, { value: normalizedAlias, enumerable: true, writable: true, configurable: true });
-  }
-
-  return normalized;
+  return normalizeHostnameStringMap(value);
 }
 
 export function normalizeOpencodePreferredThinkingByModel(
   value: unknown,
 ): Record<string, string> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return {};
-  }
-
-  const normalized: Record<string, string> = {};
-  for (const [rawId, thinkingLevel] of Object.entries(value as Record<string, unknown>)) {
-    if (typeof thinkingLevel !== 'string') {
-      continue;
-    }
-
-    const normalizedRawId = rawId.trim();
-    const normalizedThinkingLevel = thinkingLevel.trim();
-    if (!normalizedRawId || !normalizedThinkingLevel) {
-      continue;
-    }
-
-    Object.defineProperty(normalized, normalizedRawId, { value: normalizedThinkingLevel, enumerable: true, writable: true, configurable: true });
-  }
-
-  return normalized;
+  return normalizeHostnameStringMap(value);
 }
 
 /** Decodes a stored OpenCode configuration. */

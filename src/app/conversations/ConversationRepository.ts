@@ -1,4 +1,5 @@
-import { equalPlainData } from '@/utils/plainData';
+import { asError } from '@/utils/error';
+import { equalPlainData, trimmedString } from '@/utils/plainData';
 
 import type { ProviderSessionSnapshot } from '../../core/execution';
 import {
@@ -41,7 +42,6 @@ import {
 import {
   cloneModelRecoverySource,
   ConversationModelRecovery,
-  getStoredModelSelection,
 } from './ConversationModelRecovery';
 import type {
   ConversationProviderCatalog,
@@ -157,7 +157,6 @@ export class ConversationRepository {
         !this.#getRecord(id)
         && !this.deletedConversations.has(id)
       ),
-      invalidate: id => this.#invalidateConversation(id),
       enqueuePersistence: (id, operation) => this.#enqueuePersistence(id, operation),
       writeMetadata: conversation => this.#writeMetadata(conversation),
       getSettings: () => this.deps.getSettings(),
@@ -351,10 +350,6 @@ export class ConversationRepository {
     }
   }
 
-  getAll(): Conversation[] {
-    return this.conversations.map(record => this.#snapshot(record));
-  }
-
   async create(options?: {
     providerId?: ProviderId;
     sessionId?: string;
@@ -412,10 +407,6 @@ export class ConversationRepository {
       throw error;
     }
     return this.#snapshot(conversation);
-  }
-
-  async switchTo(id: string): Promise<Conversation | null> {
-    return this.loadHistory(id);
   }
 
   async assignToCurrentDevice(id: string): Promise<boolean> {
@@ -504,12 +495,6 @@ export class ConversationRepository {
       throw error;
     }
     await this.#finalizeDeletedConversation(id);
-  }
-
-  async retryDeletedConversationCleanup(id: string): Promise<void> {
-    const inFlight = this.deletions.get(id);
-    if (inFlight) return inFlight;
-    await this.#retryDeletedConversationCleanup(id);
   }
 
   async #retryDeletedConversationCleanup(id: string): Promise<void> {
@@ -1334,7 +1319,7 @@ export class ConversationRepository {
     const providerState = historyService.buildPersistedProviderState
       ? historyService.buildPersistedProviderState(conversation, { getNativeHistory })
       : conversation.providerState;
-    const modelRecoverySource = !getStoredModelSelection(conversation.selectedModel)
+    const modelRecoverySource = !trimmedString(conversation.selectedModel)
       && conversation.modelRecoverySource
       ? cloneModelRecoverySource(conversation.modelRecoverySource)
       : undefined;
@@ -1391,7 +1376,7 @@ export class ConversationRepository {
     }
 
     if (callbackError !== undefined) {
-      throw toError(callbackError);
+      throw asError(callbackError);
     }
     this.metadataTargets.delete(id);
   }
@@ -1465,8 +1450,4 @@ export class ConversationRepository {
       minute: '2-digit',
     });
   }
-}
-
-function toError(value: unknown): Error {
-  return value instanceof Error ? value : new Error(String(value));
 }

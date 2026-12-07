@@ -28,8 +28,6 @@ function listedSkillToProviderEntry(skill: SkillMetadata): ProviderCommandEntry 
     content: '',
     scope: skill.scope === 'repo' ? 'vault' : 'user',
     source: 'user',
-    isEditable: false,
-    isDeletable: false,
     displayPrefix: '$',
     insertPrefix: '$',
   };
@@ -52,9 +50,6 @@ export class CodexCommandCatalog implements ProviderCommandCatalog {
       providerId: 'codex',
       refreshOnOpen: true,
       triggerChars: ['/', '$'],
-      builtInPrefix: '/',
-      skillPrefix: '$',
-      commandPrefix: '/',
     };
   }
 

@@ -1,5 +1,7 @@
 /** Provider-owned discovery and generation-fenced catalog publication. */
 
+import { equalSerializedJSON } from '@/utils/plainData';
+
 import { StartupProfiler } from '../../../core/performance/StartupProfiler';
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
 import type {
@@ -19,7 +21,6 @@ export interface CodexCatalogResult {
   kind: 'completed' | 'skipped';
   models: CodexDiscoveredModel[];
   refreshed: boolean;
-  retryable?: boolean;
   diagnostics?: string;
 }
 
@@ -38,10 +39,6 @@ export type CodexCatalogConfigUpdate = (config: Record<string, unknown>) => Prom
 export type CodexModelCatalogCommit = (
   update: CodexCatalogConfigUpdate,
 ) => Promise<{ selectionChanged: boolean } | null>;
-
-function sameCatalog(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
 
 export class CodexModelCatalogCoordinator {
   private inFlightRefresh: {
@@ -211,7 +208,6 @@ export class CodexModelCatalogCoordinator {
           kind: 'completed',
           models: discoveryResult.models,
           refreshed: false,
-          retryable: true,
         };
       }
       if (persistedResult.changed) {
@@ -249,7 +245,6 @@ export class CodexModelCatalogCoordinator {
   ): Promise<{
     accepted: boolean;
     changed: boolean;
-    persistedSettingsChanged: boolean;
   }> {
     const timestamp = Date.now();
 
@@ -273,7 +268,7 @@ export class CodexModelCatalogCoordinator {
       }
       const currentSettings = decodeCodexConfig(config);
       const currentModels = currentSettings.discoveredModels;
-      catalogChanged = !sameCatalog(currentModels, models);
+      catalogChanged = !equalSerializedJSON(currentModels, models);
       const fingerprintChanged = currentSettings.catalogFingerprint !== fingerprint;
       const timestampChanged = currentSettings.catalogTimestamp !== timestamp;
       configChanged = catalogChanged || fingerprintChanged || timestampChanged;
@@ -289,12 +284,11 @@ export class CodexModelCatalogCoordinator {
       return configChanged;
     });
     if (!committed) {
-      return { accepted: false, changed: false, persistedSettingsChanged: false };
+      return { accepted: false, changed: false };
     }
     return {
       accepted: true,
       changed: catalogChanged || committed.selectionChanged,
-      persistedSettingsChanged: configChanged || committed.selectionChanged,
     };
   }
 

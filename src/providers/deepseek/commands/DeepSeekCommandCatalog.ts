@@ -1,14 +1,13 @@
 import { RuntimeCommandCatalog } from '@/core/providers/commands/RuntimeCommandCatalog';
 import type { SlashCommand } from '@/core/types';
+import { isRecord } from '@/utils/plainData';
 
-import { type DeepSeekReader, isRecord } from '../remote/DeepSeekRemoteClient';
+import type { DeepSeekReader } from '../remote/DeepSeekRemoteClient';
 
 export class DeepSeekCommandCatalog extends RuntimeCommandCatalog {
   constructor() {
     super({
-      dropdownConfig: { providerId: 'deepseek', triggerChars: ['/'], builtInPrefix: '/', commandPrefix: '/', skillPrefix: '/' },
-      projectEntry: command => ({ ...command, providerId: 'deepseek', kind: command.kind ?? 'command', scope: 'runtime',
-        source: 'sdk', isEditable: false, isDeletable: false, displayPrefix: '/', insertPrefix: '/' }),
+      dropdownConfig: { providerId: 'deepseek', triggerChars: ['/'] },
     });
   }
 }

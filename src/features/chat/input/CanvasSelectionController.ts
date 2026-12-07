@@ -115,10 +115,6 @@ export class CanvasSelectionController {
     return this.storedSelection;
   }
 
-  hasSelection(): boolean {
-    return this.storedSelection !== null;
-  }
-
   #clearSelection(): void {
     if (!this.storedSelection) return;
     this.clear();

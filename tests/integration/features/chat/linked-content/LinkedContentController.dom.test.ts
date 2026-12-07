@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { createFile, createFolder } from '@test/helpers/vaultEntries';
 import { createEvent, fireEvent } from '@testing-library/dom';
 import { FileView, Notice, TFile, TFolder } from 'obsidian';
 import type { Mock } from 'vitest';
@@ -9,23 +10,6 @@ import { createWelcomeElement, renderWelcomeContent } from '@/features/chat/rend
 
 
 
-
-function createFile(path: string): TFile {
-  const file = new TFile();
-  Object.assign(file, {
-    path,
-    name: path.split('/').pop() ?? '',
-    basename: (path.split('/').pop() ?? '').replace(/\.[^.]+$/, ''),
-    extension: path.split('.').pop() ?? '',
-  });
-  return file;
-}
-
-function createFolder(path: string): TFolder {
-  const folder = new TFolder();
-  Object.assign(folder, { path, name: path.split('/').pop() ?? '' });
-  return folder;
-}
 
 function createFileView(file: TFile): FileView {
   const view = Object.create(FileView.prototype) as FileView;

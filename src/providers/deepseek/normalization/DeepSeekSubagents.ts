@@ -2,8 +2,8 @@ import type { ProviderSubagentLifecycleAdapter } from '@/core/providers/types';
 import { applyToolCallEvent } from '@/core/tools/toolCallEvents';
 import { TOOL_SPAWN_AGENT } from '@/core/tools/toolNames';
 import type { SubagentInfo, ToolCallInfo } from '@/core/types';
+import { isRecord } from '@/utils/plainData';
 
-import { isRecord } from '../remote/DeepSeekRemoteClient';
 import { DeepSeekOutput, type DeepSeekOutputEvent, deepseekText } from './DeepSeekOutput';
 
 interface Child {
@@ -118,7 +118,7 @@ function childId(result?: string): string | undefined { return /^started subagen
 export const deepseekSubagentAdapter: ProviderSubagentLifecycleAdapter = {
   protocol: 'lifecycle', isSpawnTool: name => name === TOOL_SPAWN_AGENT,
   isHiddenTool: () => false, isToolCallFullyOwned: () => false, isWaitTool: () => false, isCloseTool: () => false,
-  resolveSpawnToolIds: () => [], extractWaitResult: () => ({ statuses: {}, timedOut: false }),
+  resolveSpawnToolIds: () => [],
   extractSpawnResult: raw => ({ agentId: childId(raw) }),
   buildSubagentInfo: call => call.subagent ?? ({ id: call.id, agentId: childId(call.result),
     description: typeof call.input.description === 'string' ? call.input.description : 'DeepSeek subagent',

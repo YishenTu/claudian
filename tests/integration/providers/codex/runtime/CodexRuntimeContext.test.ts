@@ -52,9 +52,6 @@ describe('createCodexRuntimeContext', () => {
         platformOs: 'linux',
       },
     );
-
-    expect(context.codexHomeHost).toBe('\\\\wsl$\\Ubuntu\\home\\user\\.codex');
-    expect(context.sessionsDirTarget).toBe('/home/user/.codex/sessions');
     expect(context.sessionsDirHost).toBe('\\\\wsl$\\Ubuntu\\home\\user\\.codex\\sessions');
   });
 
@@ -81,8 +78,6 @@ describe('createCodexRuntimeContext', () => {
     );
 
     expect(context.codexHomeTarget).toBe('/Users/test/.codex');
-    expect(context.codexHomeHost).toBe('/Users/test/.codex');
-    expect(context.sessionsDirTarget).toBe('/Users/test/.codex/sessions');
     expect(context.sessionsDirHost).toBe('/Users/test/.codex/sessions');
   });
 
@@ -97,8 +92,6 @@ describe('createCodexRuntimeContext', () => {
     );
 
     expect(context.codexHomeTarget).toBeNull();
-    expect(context.codexHomeHost).toBeNull();
-    expect(context.sessionsDirTarget).toBeNull();
     expect(context.sessionsDirHost).toBeNull();
   });
 });

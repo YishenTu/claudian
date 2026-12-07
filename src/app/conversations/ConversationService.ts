@@ -58,10 +58,6 @@ export class ConversationService {
     return conversation;
   }
 
-  switchConversation(id: string): Promise<Conversation | null> {
-    return this.deps.repository.switchTo(id);
-  }
-
   async assignConversationToCurrentDevice(id: string): Promise<boolean> {
     const assigned = await this.deps.repository.assignToCurrentDevice(id);
     if (assigned) this.notifyConversationListChanged();
@@ -105,13 +101,11 @@ export class ConversationService {
     }
   }
 
-  async setConversationArchived(id: string, isArchived: boolean): Promise<void> {
-    const changed = isArchived
-      ? await this.deps.repository.setArchived(id, true)
-      : await this.#orderMutation(async () => {
-          await this.#restoreProjectsOf([id]);
-          return this.deps.repository.setArchived(id, false);
-        });
+  async restoreConversation(id: string): Promise<void> {
+    const changed = await this.#orderMutation(async () => {
+      await this.#restoreProjectsOf([id]);
+      return this.deps.repository.setArchived(id, false);
+    });
     this.notifyConversationListChanged();
     if (changed) await this.deps.nativeSessionArchives.sync([id]);
   }

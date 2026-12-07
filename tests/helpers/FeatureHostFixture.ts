@@ -19,7 +19,7 @@ export async function createFeatureHostFixture({ providerOverrides, overrides, .
     app: providerHost.app, providerHost, settings: fixture.settings, storage: fixture.storage,
     getCommittedSettings: fixture.coordinator.getCommittedSettings.bind(fixture.coordinator),
     mutateSettings: fixture.coordinator.mutate.bind(fixture.coordinator),
-    getActiveEnvironmentVariables: id => providerHost.getActiveEnvironmentVariables(id ?? ProviderRegistry.resolveSettingsProviderId(fixture.settings)),
+    getActiveEnvironmentVariables: id => fixture.getActiveEnvironmentVariables(id ?? ProviderRegistry.resolveSettingsProviderId(fixture.settings)),
     notifyAgentSkillsChanged: () => agentSkills.notifyChanged(),
     notifyProviderChatOptionsChanged: id => providerHost.notifyProviderChatOptionsChanged(id),
     getActiveModelSelection: () => null,

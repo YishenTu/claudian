@@ -1,7 +1,8 @@
+import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFingerprint';
+
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
-import { isVersionedRuntimeInputFingerprint } from '@/core/providers/settings/RuntimeInputFingerprint';
 import { claudeSettingsReconciler } from '@/providers/claude/env/ClaudeSettingsReconciler';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { getClaudeProviderSettings } from '@/providers/claude/settings';
@@ -82,7 +83,7 @@ describe('claudeSettingsReconciler', () => {
       expect(result).toEqual({ changed: true });
       expect(settings.model).toBe('claude-opus-4-6');
       const fingerprint = getClaudeProviderSettings(settings).environmentHash;
-      expect(isVersionedRuntimeInputFingerprint(fingerprint)).toBe(true);
+      expect(fingerprint).toMatch(RUNTIME_INPUT_FINGERPRINT_PATTERN);
       expect(fingerprint).not.toContain('https://api.example.com');
     });
   });

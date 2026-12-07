@@ -94,10 +94,6 @@ export class AntigravityNativeConnection {
     this.client.cancel({ sessionId });
   }
 
-  flush(): Promise<void> {
-    return this.native.flush();
-  }
-
   isAlive(): boolean {
     return this.native.isAlive();
   }

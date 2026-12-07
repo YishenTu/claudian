@@ -339,7 +339,7 @@ it.each(['running', 'idle'] as const)('uses the target session runtime to guard 
       deleteConversation,
       ensureAllConversationMetadataLoaded: async () => undefined,
       getConversationList: () => [...conversations.values()],
-      setConversationArchived: async () => undefined,
+      restoreConversation: async () => undefined,
       setConversationsPlacement: async () => undefined,
       restoreConversations: async () => undefined,
       archiveProjectIfEmpty: async () => undefined,

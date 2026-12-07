@@ -1,13 +1,6 @@
-export type LinkedContentPathSource =
-  | 'canonical'
-  | 'legacy'
-  | 'absent'
-  | 'invalid';
-
 export interface LinkedContentPathDecodeResult {
   path: string | undefined;
   needsMigration: boolean;
-  source: LinkedContentPathSource;
 }
 
 const WINDOWS_DRIVE_PATTERN = /^[A-Za-z]:[\\/]/;
@@ -63,21 +56,20 @@ export function decodeLinkedContentPathFields(
     const raw = value[canonicalKey];
     const path = normalizeLinkedContentPath(raw);
     if (path === null) {
-      return { path: undefined, needsMigration: true, source: 'invalid' };
+      return { path: undefined, needsMigration: true };
     }
     return {
       path,
       needsMigration: hasLegacy || path !== raw,
-      source: 'canonical',
     };
   }
 
   if (hasLegacy) {
     const path = normalizeLinkedContentPath(value[legacyKey]);
     return path === null
-      ? { path: undefined, needsMigration: true, source: 'invalid' }
-      : { path, needsMigration: true, source: 'legacy' };
+      ? { path: undefined, needsMigration: true }
+      : { path, needsMigration: true };
   }
 
-  return { path: undefined, needsMigration: false, source: 'absent' };
+  return { path: undefined, needsMigration: false };
 }

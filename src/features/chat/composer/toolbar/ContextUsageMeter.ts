@@ -18,10 +18,6 @@ export class ContextUsageMeter {
     this.container.addClass('claudian-hidden');
   }
 
-  setVisible(visible: boolean): void {
-    this.container.toggleClass('claudian-hidden', !visible);
-  }
-
   private render() {
     const size = 16;
     const strokeWidth = 2;

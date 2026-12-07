@@ -1,14 +1,14 @@
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-
-import { normalizeConfiguredCLIPath } from '@/core/process/cliPath';
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { probeTargetCLIInstallation } from '@/core/providers/cli/TargetCLIInstallationProbe';
 import { getRuntimeEnvironmentText } from '@/core/providers/providerEnvironment';
 import { GROK_PROVIDER_ICON } from '@/shared/icons';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
-import { renderExecutionTargetSettings, validateExecutionTargetCLIPath } from '@/shared/settings/ExecutionTargetSettings';
+import {
+  renderExecutionTargetSettings,
+  validateExecutableCLIPath,
+  validateExecutionTargetCLIPath,
+} from '@/shared/settings/ExecutionTargetSettings';
 
 import { ProviderSettingsCoordinator } from '../../../core/providers/ProviderSettingsCoordinator';
 import { ProviderWorkspaceRegistry } from '../../../core/providers/ProviderWorkspaceRegistry';
@@ -166,7 +166,7 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
       },
       placeholder: getGrokCLIPathPlaceholder(getGrokProviderSettings(settingsBag).installationMethod),
       validate: value => process.platform === 'win32' && getGrokProviderSettings(settingsBag).installationMethod === 'wsl'
-        ? validateExecutionTargetCLIPath(value, getGrokProviderSettings(settingsBag)) : validateCLIPath(value),
+        ? validateExecutionTargetCLIPath(value, getGrokProviderSettings(settingsBag)) : validateExecutableCLIPath(value),
     });
 
     renderExecutionTargetSettings({
@@ -201,33 +201,6 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
     return modelPicker;
   },
 };
-
-function validateCLIPath(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return null;
-  }
-  const expandedPath = normalizeConfiguredCLIPath(trimmed);
-  if (!path.posix.isAbsolute(expandedPath) && !path.win32.isAbsolute(expandedPath)) {
-    return t('settings.cliPath.validation.mustBeAbsolute');
-  }
-  try {
-    if (!fs.existsSync(expandedPath)) {
-      return t('settings.cliPath.validation.notExist');
-    }
-    if (!fs.statSync(expandedPath).isFile()) {
-      return t('settings.cliPath.validation.notFile');
-    }
-    if (process.platform !== 'win32') {
-      fs.accessSync(expandedPath, fs.constants.X_OK);
-    }
-  } catch {
-    return process.platform === 'win32'
-      ? t('settings.cliPath.validation.notAccessible')
-      : t('settings.cliPath.validation.notExecutable');
-  }
-  return null;
-}
 
 function getGrokWorkspaceServices(): GrokWorkspaceServices {
   return ProviderWorkspaceRegistry.requireServices(GROK_PROVIDER_ID) as GrokWorkspaceServices;

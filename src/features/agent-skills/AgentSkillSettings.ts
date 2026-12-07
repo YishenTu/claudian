@@ -284,10 +284,6 @@ export class AgentSkillSettings {
     this.renderGeneration += 1;
   }
 
-  async refresh(): Promise<void> {
-    await this.render();
-  }
-
   async render(): Promise<void> {
     if (this.disposed) return;
     const generation = ++this.renderGeneration;

@@ -1,3 +1,5 @@
+import { trimmedStringOrNull } from '@/utils/plainData';
+
 import type { StreamChunk } from '../../../core/types';
 import type { PiRPCRecord, PiRPCTransport } from './PiRPCTransport';
 
@@ -42,7 +44,7 @@ export class PiExtensionUIBridge {
       return false;
     }
 
-    const method = getString(request.method) ?? getString(request.action) ?? getString(request.uiType);
+    const method = trimmedStringOrNull(request.method) ?? trimmedStringOrNull(request.action) ?? trimmedStringOrNull(request.uiType);
     switch (method) {
       case 'select':
         this.#handleDialog(request, (renderer, signal) =>
@@ -64,7 +66,7 @@ export class PiExtensionUIBridge {
         this.renderer?.notify(request);
         this.emit?.({
           type: 'notice',
-          content: getString(request.message) ?? getString(request.title) ?? 'Pi extension notification.',
+          content: trimmedStringOrNull(request.message) ?? trimmedStringOrNull(request.title) ?? 'Pi extension notification.',
           level: request.notifyType === 'warning' || request.notifyType === 'error' ? 'warning' : 'info',
         });
         return true;
@@ -99,7 +101,7 @@ export class PiExtensionUIBridge {
       signal: AbortSignal,
     ) => Promise<Record<string, unknown>>,
   ): void {
-    const id = getString(request.id);
+    const id = trimmedStringOrNull(request.id);
     if (!id || !this.renderer || !this.admitDialog(request)) {
       this.#sendCancellation(request);
       return;
@@ -128,7 +130,7 @@ export class PiExtensionUIBridge {
   }
 
   #sendCancellation(request: PiRPCRecord): void {
-    const id = getString(request.id);
+    const id = trimmedStringOrNull(request.id);
     if (id) {
       this.#sendResponse(id, { cancelled: true });
     }
@@ -145,8 +147,4 @@ export class PiExtensionUIBridge {
 
 function requireDialogRequest<T extends PiRPCRecord & { id: string }>(request: PiRPCRecord): T {
   return request as T;
-}
-
-function getString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }

@@ -5,6 +5,7 @@ import {
 import type { ProviderConversationHistoryService, ProviderId } from '@/core/providers/types';
 import type { Conversation, ConversationModelRecoverySource } from '@/core/types';
 import { mapWithConcurrency } from '@/utils/concurrency';
+import { trimmedString } from '@/utils/plainData';
 
 import type { ConversationProviderCatalog, ConversationRecordFence } from './ConversationRecordFence';
 
@@ -18,10 +19,6 @@ type HistoricalModelRecovery = NonNullable<
 >;
 
 const HISTORICAL_MODEL_RECOVERY_CONCURRENCY = 2;
-
-export function getStoredModelSelection(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
 
 export function cloneModelRecoverySource(
   source: ConversationModelRecoverySource,
@@ -119,8 +116,8 @@ export class ConversationModelRecovery {
       const target = this.fence.getRecord(source.id);
       if (
         !target
-        || getStoredModelSelection(target.selectedModel)
-        || getStoredModelSelection(source.selectedModel)
+        || trimmedString(target.selectedModel)
+        || trimmedString(source.selectedModel)
         || this.recoverySources.has(source.id)
       ) {
         continue;
@@ -140,7 +137,7 @@ export class ConversationModelRecovery {
   /** Resolves the records whose model was recovered and is still current. */
   async recoverMissing(conversations: readonly Conversation[]): Promise<Conversation[]> {
     const candidates = conversations.filter(conversation => (
-      !getStoredModelSelection(conversation.selectedModel)
+      !trimmedString(conversation.selectedModel)
     ));
     const recovered = await mapWithConcurrency(
       candidates,
@@ -168,7 +165,7 @@ export class ConversationModelRecovery {
     for (const conversation of conversations) {
       if (
         conversation.providerId !== providerId
-        || !getStoredModelSelection(conversation.selectedModel)
+        || !trimmedString(conversation.selectedModel)
       ) {
         continue;
       }
@@ -183,7 +180,7 @@ export class ConversationModelRecovery {
   }
 
   isPublicationSafe(conversation: Conversation): boolean {
-    const storedModel = getStoredModelSelection(conversation.selectedModel);
+    const storedModel = trimmedString(conversation.selectedModel);
     if (
       !storedModel
       || !this.providers.getRegisteredProviderIds().includes(conversation.providerId)
@@ -216,7 +213,7 @@ export class ConversationModelRecovery {
   ): Promise<void> {
     const mutationVersion = this.#getSelectedModelMutationVersion(conversation);
     let recoveryResult: HistoricalModelRecoveryResult | 'unsupported' = 'unsupported';
-    if (!getStoredModelSelection(conversation.selectedModel)) {
+    if (!trimmedString(conversation.selectedModel)) {
       const recovery = this.#recover(conversation);
       if (recovery) recoveryResult = await recovery;
     }
@@ -246,7 +243,7 @@ export class ConversationModelRecovery {
   /** Persists availability reconciliation for a metadata shell before it is adopted. */
   async reconcileIncoming(conversation: Conversation): Promise<void> {
     if (
-      !getStoredModelSelection(conversation.selectedModel)
+      !trimmedString(conversation.selectedModel)
     ) {
       return;
     }
@@ -281,7 +278,7 @@ export class ConversationModelRecovery {
   #recover(
     conversation: Conversation,
   ): Promise<HistoricalModelRecoveryResult> | null {
-    if (getStoredModelSelection(conversation.selectedModel)) {
+    if (trimmedString(conversation.selectedModel)) {
       return null;
     }
 
@@ -341,7 +338,7 @@ export class ConversationModelRecovery {
     if (
       !this.fence.isCurrent(conversation, generation)
       || this.#getSelectedModelMutationVersion(conversation) !== mutationVersion
-      || getStoredModelSelection(conversation.selectedModel)
+      || trimmedString(conversation.selectedModel)
     ) {
       return 'superseded';
     }

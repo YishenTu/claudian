@@ -3,7 +3,7 @@ import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { StartupProfiler } from '@/core/performance/StartupProfiler';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import { createCodexModelCatalogCommit } from '@/providers/codex/app/CodexWorkspaceServices';
-import { DEFAULT_CODEX_PROVIDER_SETTINGS } from '@/providers/codex/config';
+import { DEFAULT_CODEX_PROVIDER_CONFIG } from '@/providers/codex/config';
 import type { CodexDiscoveredModel } from '@/providers/codex/models';
 import { CodexModelCatalogCoordinator } from '@/providers/codex/runtime/CodexModelCatalogCoordinator';
 import type {
@@ -56,7 +56,7 @@ describe('Startup optimization', () => {
     });
 
     const { host } = await createProviderHostFixture({
-      settings: { providerConfigs: { codex: { ...DEFAULT_CODEX_PROVIDER_SETTINGS, enabled: true } } },
+      settings: { providerConfigs: { codex: { ...DEFAULT_CODEX_PROVIDER_CONFIG, enabled: true } } },
       overrides: { getResolvedProviderCliPath: async () => '/usr/bin/codex' },
     });
     const initPromise = ProviderWorkspaceRegistry.ensureInitialized(host, 'codex', 'startup-test');

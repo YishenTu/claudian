@@ -199,10 +199,10 @@ describe.each(['live', 'history'] as const)('%s Pi tool presentation', mode => {
     expect(getToolIcon(tool.name)).toBe('file-pen');
     expect(tool.diffData?.stats).toEqual({ added: 3, removed: 1 });
     expect(tool.diffData?.diffLines.slice(0, 4)).toEqual([
-      { type: 'equal', text: '## Status', oldLineNum: 41, newLineNum: 41 },
-      { type: 'equal', text: '', oldLineNum: 42, newLineNum: 42 },
-      { type: 'delete', text: 'Draft', oldLineNum: 43 },
-      { type: 'insert', text: 'Final', newLineNum: 43 },
+      { type: 'equal', text: '## Status'},
+      { type: 'equal', text: ''},
+      { type: 'delete', text: 'Draft'},
+      { type: 'insert', text: 'Final'},
     ]);
   });
 

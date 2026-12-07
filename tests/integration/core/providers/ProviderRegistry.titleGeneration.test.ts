@@ -68,8 +68,8 @@ it('replaces a running title without publishing its cancellation or affecting an
   await waitFor(() => backend.sessions.length === 2 && backend.sessions.every(session => session.requests.length > 0));
   const replacement = service.generateTitle('conversation', 'replacement request', results);
   await waitFor(() => backend.sessions[2]?.requests.length === 1);
-  expect(backend.sessions[0].getStatus()).toBe('disposed');
-  expect(backend.sessions[1].getStatus()).toBe('executing');
+  expect(backend.sessions[0].getSnapshot().status).toBe('disposed');
+  expect(backend.sessions[1].getSnapshot().status).toBe('executing');
   backend.sessions[1].emitText('Other title');
   backend.sessions[1].complete();
   backend.sessions[2].emitText('Replacement title');

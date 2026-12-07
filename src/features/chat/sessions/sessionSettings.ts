@@ -7,7 +7,7 @@ import { resolvePermissionMode } from '@/core/providers/permissionModes';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import type { ProviderCapabilities, ProviderChatUIConfig, ProviderId } from '@/core/providers/types';
-import type { ClaudianSettings, Conversation, ConversationSummary } from '@/core/types';
+import type { ClaudianSettings, ConversationSummary } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { type ChatSettings, getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import type { SessionIdentity } from '@/features/chat/sessions/ChatSessionRuntime';
@@ -46,9 +46,8 @@ export type SessionSettingsSnapshot = Record<string, unknown> & {
 export function getSessionCapabilities(
   tab: Readonly<SessionIdentity>,
   plugin: ChatFeatureHost,
-  conversation?: Conversation | null,
 ): ProviderCapabilities {
-  const providerId = getSessionProviderId(tab, plugin, conversation);
+  const providerId = getSessionProviderId(tab, plugin);
   return providerId && ProviderRegistry.getRegisteredProviderIds().includes(providerId)
     ? ProviderRegistry.getCapabilities(providerId)
     : UNRESOLVED_TAB_CAPABILITIES;
@@ -57,9 +56,8 @@ export function getSessionCapabilities(
 export function getSessionChatUIConfig(
   tab: Readonly<SessionIdentity>,
   plugin: ChatFeatureHost,
-  conversation?: Conversation | null,
 ): ProviderChatUIConfig {
-  const providerId = getSessionProviderId(tab, plugin, conversation);
+  const providerId = getSessionProviderId(tab, plugin);
   return providerId ? ProviderRegistry.getChatUIConfig(providerId) : UNRESOLVED_TAB_UI;
 }
 
@@ -80,8 +78,8 @@ function readProviderServiceTierIntent(
 export function getSessionSettingsSnapshot(
   tab: Readonly<SessionIdentity> & Pick<ChatSessionRuntime, 'reasoningSelections' | 'providerSelections' | 'identityRevision' | 'admitsConversationOperations'>,
   plugin: ChatFeatureHost,
-  conversation: ConversationSummary | null = tab.conversationId ? plugin.getConversationSummary(tab.conversationId) : null,
 ): SessionSettingsSnapshot & ChatSettings {
+  const conversation = tab.conversationId ? plugin.getConversationSummary(tab.conversationId) : null;
   const settings = plugin.getCommittedSettings();
   const providerId = conversation?.providerId ?? tab.providerId;
   if (!providerId) return { ...settings, model: tab.draftModel ?? '', reasoning: null };

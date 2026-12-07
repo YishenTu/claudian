@@ -66,7 +66,6 @@ export interface InputControllerDeps {
   inlinePrompts: SessionInteractions;
   getInputEl: () => ComposerInputElement | null;
   getWelcomeEl: () => HTMLElement | null;
-  getMessagesEl: () => HTMLElement | null;
   getLinkedContentController: () => LinkedContentController;
   getTitleGenerationService: () => TitleGenerationService | null;
   generateId: () => string;
@@ -188,7 +187,6 @@ export class InputController {
         getTitleGenerationService: () => this.deps.getTitleGenerationService(),
       }),
       getWelcomeEl: () => this.deps.getWelcomeEl(),
-      getMessagesEl: () => this.deps.getMessagesEl(),
       generateId: () => this.deps.generateId(),
       getSettings: () => this.deps.getSettings(),
       getExecutionCoordinator: () => this.deps.getExecutionCoordinator(),

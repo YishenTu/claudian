@@ -1,7 +1,8 @@
+import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFingerprint';
+
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
-import { isVersionedRuntimeInputFingerprint } from '@/core/providers/settings/RuntimeInputFingerprint';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { piSettingsReconciler } from '@/providers/pi/env/PiSettingsReconciler';
 import { piProviderRegistration } from '@/providers/pi/registration';
@@ -52,7 +53,7 @@ describe('piSettingsReconciler', () => {
     expect(ProviderSettingsCoordinator.reconcileProviders(settings, ['pi']))
       .toEqual({ changed: true, environmentChangedProviderIds: ['pi'], deferredProviderIds: [] });
     const fingerprint = getPiProviderSettings(settings).environmentHash;
-    expect(isVersionedRuntimeInputFingerprint(fingerprint)).toBe(true);
+    expect(fingerprint).toMatch(RUNTIME_INPUT_FINGERPRINT_PATTERN);
     expect(fingerprint).not.toBe(saved);
     expect(fingerprint).not.toContain('/agent');
     expect(piSettingsReconciler.reconcileModelWithEnvironment(settings)).toEqual({ changed: false });

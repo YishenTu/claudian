@@ -1,7 +1,8 @@
 import { getInstallationKey } from '@/core/device/InstallationKey';
-import { isWindowsStyleCLIReference, stripSurroundingQuotes } from '@/core/process/cliPath';
+import { isWindowsStyleCLIReference } from '@/core/process/cliPath';
 import { CachedProviderCLIResolver } from '@/core/providers/cli/CachedProviderCLIResolver';
 import { getRuntimeEnvironmentText } from '@/core/providers/providerEnvironment';
+import { stripSurroundingQuotes } from '@/utils/strings';
 
 import { getDeepSeekProviderSettings } from '../settings';
 import { findDeepSeekDesktopCLI, resolveDeepSeekCLIPath } from './DeepSeekInstallation';

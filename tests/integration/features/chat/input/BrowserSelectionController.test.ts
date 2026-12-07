@@ -161,13 +161,13 @@ describe('BrowserSelectionController', () => {
     startPolling(controller);
     vi.advanceTimersByTime(250);
     await flushMicrotasks();
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
 
     selectionText = '';
     vi.advanceTimersByTime(250);
     await flushMicrotasks();
 
-    expect(controller.hasSelection()).toBe(false);
+    expect(controller.getContext()).toBeNull();
     expect(contextTray.clearItems).toHaveBeenCalledWith('browser-selection');
   });
 
@@ -175,25 +175,25 @@ describe('BrowserSelectionController', () => {
     startPolling(controller);
     vi.advanceTimersByTime(250);
     await flushMicrotasks();
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
 
     selectionText = '';
     inputEl.focus();
     vi.advanceTimersByTime(250);
     await flushMicrotasks();
 
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
   });
 
   it('clears selection when clear is called', async () => {
     startPolling(controller);
     vi.advanceTimersByTime(250);
     await flushMicrotasks();
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
 
     controller.clear();
 
-    expect(controller.hasSelection()).toBe(false);
+    expect(controller.getContext()).toBeNull();
     expect(contextTray.clearItems).toHaveBeenCalledWith('browser-selection');
   });
 
@@ -205,7 +205,7 @@ describe('BrowserSelectionController', () => {
     const items = contextTray.setItems.mock.calls[0][1];
     items[0].onRemove!();
 
-    expect(controller.hasSelection()).toBe(false);
+    expect(controller.getContext()).toBeNull();
     expect(contextTray.clearItems).toHaveBeenCalledWith('browser-selection');
   });
 
@@ -220,7 +220,7 @@ describe('BrowserSelectionController', () => {
     await flushMicrotasks();
 
     expect(extractSpy).toHaveBeenCalled();
-    expect(controller.hasSelection()).toBe(false);
+    expect(controller.getContext()).toBeNull();
   });
 });
 

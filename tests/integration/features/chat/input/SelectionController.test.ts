@@ -60,7 +60,7 @@ describe('SelectionController', () => {
 
   afterEach(() => {
     stopPolling();
-    controller.dispose();
+    controller.stop();
     contextTray.destroy();
     editorView.destroy();
     document.body.replaceChildren();
@@ -72,7 +72,7 @@ describe('SelectionController', () => {
     startPolling(controller);
     vi.advanceTimersByTime(250);
 
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
     expect(controller.getContext()).toEqual({
       notePath: 'notes/test.md',
       mode: 'selection',
@@ -132,7 +132,7 @@ describe('SelectionController', () => {
     (document.activeElement as HTMLElement)?.blur();
     vi.advanceTimersByTime(250);
 
-    expect(controller.hasSelection()).toBe(false);
+    expect(controller.getContext()).toBeNull();
     expect(contextTray.clearItems).toHaveBeenCalledWith('editor-selection');
     expect(highlighting.hideSelectionHighlight).toHaveBeenCalledWith(editorView);
   });
@@ -143,14 +143,14 @@ describe('SelectionController', () => {
 
     fireEvent.click(within(trayEl).getByRole('button', { name: 'Remove 1 line selected' }));
 
-    expect(controller.hasSelection()).toBe(false);
+    expect(controller.getContext()).toBeNull();
     expect(contextTray.clearItems).toHaveBeenCalledWith('editor-selection');
   });
 
   it('preserves selection when focus moves into the chat sidebar', () => {
     startPolling(controller);
     vi.advanceTimersByTime(250);
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
 
     vi.mocked(app.workspace.getActiveViewOfType).mockReturnValue(null);
     const sidebarButton = document.createElement('button');
@@ -158,7 +158,7 @@ describe('SelectionController', () => {
     sidebarButton.focus();
     vi.advanceTimersByTime(250);
 
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
     expect(contextTray.clearItems).not.toHaveBeenCalledWith('editor-selection');
   });
 
@@ -175,14 +175,14 @@ describe('SelectionController', () => {
     );
     startPolling(controller);
     vi.advanceTimersByTime(250);
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
 
     vi.mocked(app.workspace.getActiveViewOfType).mockReturnValue(null);
     (document.activeElement as HTMLElement)?.blur();
     vi.advanceTimersByTime(250);
 
     expect(app.workspace.getMostRecentLeaf).toHaveBeenCalled();
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
     expect(contextTray.clearItems).not.toHaveBeenCalledWith('editor-selection');
   });
 
@@ -199,13 +199,13 @@ describe('SelectionController', () => {
     );
     startPolling(controller);
     vi.advanceTimersByTime(250);
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
 
     vi.mocked(app.workspace.getActiveViewOfType).mockReturnValue(null);
     (document.activeElement as HTMLElement)?.blur();
     vi.advanceTimersByTime(250);
 
-    expect(controller.hasSelection()).toBe(false);
+    expect(controller.getContext()).toBeNull();
     expect(contextTray.clearItems).toHaveBeenCalledWith('editor-selection');
   });
 
@@ -222,13 +222,13 @@ describe('SelectionController', () => {
 
     startPolling(controller);
     vi.advanceTimersByTime(250);
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
 
     vi.mocked(app.workspace.getActiveViewOfType).mockReturnValue(null);
     inputEl.focus();
     vi.advanceTimersByTime(250);
 
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
     expect(contextTray.clearItems).not.toHaveBeenCalledWith('editor-selection');
   });
 
@@ -247,13 +247,13 @@ describe('SelectionController', () => {
 
     startPolling(controller);
     vi.advanceTimersByTime(250);
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
 
     vi.mocked(app.workspace.getActiveViewOfType).mockReturnValue(null);
     historyButton.focus();
     vi.advanceTimersByTime(250);
 
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
     expect(contextTray.clearItems).not.toHaveBeenCalledWith('editor-selection');
   });
 
@@ -310,13 +310,13 @@ describe('SelectionController', () => {
   it('clears selection when focus leaves markdown and the chat sidebar is not focused', () => {
     startPolling(controller);
     vi.advanceTimersByTime(250);
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
 
     vi.mocked(app.workspace.getActiveViewOfType).mockReturnValue(null);
     (document.activeElement as HTMLElement)?.blur();
     vi.advanceTimersByTime(250);
 
-    expect(controller.hasSelection()).toBe(false);
+    expect(controller.getContext()).toBeNull();
     expect(contextTray.clearItems).toHaveBeenCalledWith('editor-selection');
     expect(highlighting.hideSelectionHighlight).toHaveBeenCalledWith(editorView);
   });
@@ -331,12 +331,12 @@ describe('SelectionController', () => {
 
     // Simulate delayed focus handoff under UI load.
     vi.advanceTimersByTime(1250);
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
 
     inputEl.focus();
     vi.advanceTimersByTime(250);
 
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
     expect(highlighting.hideSelectionHighlight).not.toHaveBeenCalled();
   });
 
@@ -349,10 +349,10 @@ describe('SelectionController', () => {
     (document.activeElement as HTMLElement)?.blur();
 
     vi.advanceTimersByTime(1250);
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
 
     vi.advanceTimersByTime(750);
-    expect(controller.hasSelection()).toBe(false);
+    expect(controller.getContext()).toBeNull();
     expect(highlighting.hideSelectionHighlight).toHaveBeenCalledWith(editorView);
   });
 
@@ -394,7 +394,7 @@ describe('SelectionController preview ranges', () => {
   });
 
   afterEach(() => {
-    controller.dispose();
+    controller.stop();
     tray.destroy();
     document.getSelection()!.removeAllRanges();
     document.body.replaceChildren();
@@ -437,7 +437,7 @@ describe('SelectionController preview ranges', () => {
     // Zen moves only the composer next to a pop-out note; the tab content stays in the main window.
     const composer = document.body.createDiv();
     const composerInput = composer.createEl('textarea', { attr: { 'aria-label': 'Message' } });
-    controller.dispose();
+    controller.stop();
     controller = new SelectionController(app, tray, composerInput, [sidebar, composer]);
     controller.start();
     const popout = createPopoutDocument();
@@ -494,7 +494,7 @@ describe('SelectionController preview ranges', () => {
     if (reverse) document.getSelection()!.setBaseAndExtent(source, 2, outside, 7);
     else document.getSelection()!.setBaseAndExtent(outside, 0, source, 2);
     controller.poll();
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
     expect(controller.getContext()?.selectedText).toContain('reading selection');
   });
 

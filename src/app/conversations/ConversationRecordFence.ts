@@ -30,8 +30,6 @@ export interface ConversationRecordFence {
   canWrite(conversation: Conversation): boolean;
   /** No live, deleting, or deleted record owns this id. */
   canAdopt(id: string): boolean;
-  /** Advances the record generation, superseding in-flight provider reads and recovery. */
-  invalidate(id: string): void;
   enqueuePersistence<T>(id: string, operation: () => Promise<T>): Promise<T>;
   writeMetadata(conversation: Conversation): Promise<void>;
   getSettings(): Record<string, unknown>;

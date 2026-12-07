@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 
 import {
@@ -19,6 +18,8 @@ import {
 } from '@/features/agent-skills/AgentSkillCodec';
 import { AgentSkillValidationError, validateAgentSkillInput, validateAgentSkillName } from '@/features/agent-skills/validateAgentSkill';
 import { mapWithConcurrency } from '@/utils/concurrency';
+import { contentDigest } from '@/utils/contentDigest';
+import { asError } from '@/utils/error';
 import { SerialQueue } from '@/utils/SerialQueue';
 
 export const AGENT_SKILLS_ROOT = '.agents/skills';
@@ -66,14 +67,6 @@ export class AgentSkillRollbackError extends AgentSkillRepositoryError {
     this.name = 'AgentSkillRollbackError';
     this.rollbackErrors = rollbackErrors;
   }
-}
-
-function digest(content: string): string {
-  return createHash('sha256').update(content, 'utf8').digest('hex');
-}
-
-function toError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }
 
 export class AgentSkillRepository {
@@ -158,12 +151,12 @@ export class AgentSkillRepository {
         try {
           await this.files.removeManagedFile(filePath);
         } catch (rollbackError) {
-          rollbackErrors.push(toError(rollbackError));
+          rollbackErrors.push(asError(rollbackError));
         }
         try {
           await this.files.removeManagedFolderIfEmpty(directory);
         } catch (rollbackError) {
-          rollbackErrors.push(toError(rollbackError));
+          rollbackErrors.push(asError(rollbackError));
         }
         if (rollbackErrors.length > 0) {
           throw new AgentSkillRollbackError(
@@ -215,7 +208,7 @@ export class AgentSkillRepository {
     return {
       input: { name, description: parsed.description, instructions: parsed.instructions },
       frontmatter: parsed.frontmatter,
-      revision: digest(raw),
+      revision: contentDigest(raw),
     };
   }
 
@@ -281,7 +274,7 @@ export class AgentSkillRepository {
         throw new AgentSkillRollbackError(
           `Could not rename skill "${previousName}" and rollback was incomplete`,
           error,
-          [toError(rollbackError)],
+          [asError(rollbackError)],
         );
       }
       throw error;
@@ -362,7 +355,7 @@ export class AgentSkillRepository {
       ...parsed,
       directoryPath: this.#packagePath(name),
       filePath: this.#skillFilePath(name),
-      revision: digest(raw),
+      revision: contentDigest(raw),
     };
   }
 

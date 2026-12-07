@@ -1,3 +1,5 @@
+import { firstString, isRecord } from '@/utils/plainData';
+
 import {
   DEFAULT_REASONING_VALUE,
 } from '../../core/providers/reasoning';
@@ -83,7 +85,7 @@ export function normalizePiThinkingLevel(value: unknown): PiThinkingLevel | null
 }
 
 export function getPiSupportedThinkingLevels(value: unknown): PiThinkingLevel[] {
-  const record = isPlainObject(value) ? value : {};
+  const record = isRecord(value) ? value : {};
   // Pi offers only `off` to a model it marks non-reasoning, even when the model has a level map.
   if (record.reasoning === false) return ['off'];
   const explicitLevels = collectExplicitThinkingLevels(record);
@@ -126,7 +128,7 @@ export function normalizePiDiscoveredModels(value: unknown): PiDiscoveredModel[]
   const normalized: PiDiscoveredModel[] = [];
   const seen = new Set<string>();
   for (const entry of value) {
-    if (!isPlainObject(entry)) {
+    if (!isRecord(entry)) {
       continue;
     }
 
@@ -210,8 +212,8 @@ function collectExplicitThinkingLevels(record: Record<string, unknown>): Array<P
     record.thinking_levels,
     record.reasoningLevels,
     record.reasoning_levels,
-    isPlainObject(record.thinking) ? record.thinking.levels : undefined,
-    isPlainObject(record.reasoning) ? record.reasoning.levels : undefined,
+    isRecord(record.thinking) ? record.thinking.levels : undefined,
+    isRecord(record.reasoning) ? record.reasoning.levels : undefined,
   ].find(Array.isArray);
 
   if (!Array.isArray(rawLevels)) {
@@ -232,9 +234,9 @@ function collectThinkingLevelMapLevels(record: Record<string, unknown>): {
   disabledLevels: Set<PiThinkingLevel>;
   levels: PiThinkingLevel[];
 } {
-  const rawMap = isPlainObject(record.thinkingLevelMap)
+  const rawMap = isRecord(record.thinkingLevelMap)
     ? record.thinkingLevelMap
-    : isPlainObject(record.thinking_level_map)
+    : isRecord(record.thinking_level_map)
     ? record.thinking_level_map
     : null;
   if (!rawMap) {
@@ -283,15 +285,6 @@ function normalizeModelInputs(value: unknown): Array<'text' | 'image'> {
   return inputs.length > 0 ? inputs : ['text'];
 }
 
-function firstString(...values: unknown[]): string | undefined {
-  for (const value of values) {
-    if (typeof value === 'string') {
-      return value;
-    }
-  }
-  return undefined;
-}
-
 function firstFinitePositiveNumber(...values: unknown[]): number | undefined {
   for (const value of values) {
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
@@ -299,8 +292,4 @@ function firstFinitePositiveNumber(...values: unknown[]): number | undefined {
     }
   }
   return undefined;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

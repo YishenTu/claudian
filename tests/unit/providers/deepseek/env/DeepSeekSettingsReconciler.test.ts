@@ -1,6 +1,7 @@
+import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFingerprint';
+
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { getProviderConfig, setProviderConfig } from '@/core/providers/providerConfig';
-import { isVersionedRuntimeInputFingerprint } from '@/core/providers/settings/RuntimeInputFingerprint';
 import { deepseekSettingsReconciler } from '@/providers/deepseek/env/DeepSeekSettingsReconciler';
 import { getDeepSeekProviderSettings, updateDeepSeekProviderSettings } from '@/providers/deepseek/settings';
 
@@ -24,7 +25,7 @@ describe('DeepSeekSettingsReconciler', () => {
 
     expect(reconcile(settings)).toEqual(changed);
     const first = getDeepSeekProviderSettings(settings).environmentHash;
-    expect(isVersionedRuntimeInputFingerprint(first)).toBe(true);
+    expect(first).toMatch(RUNTIME_INPUT_FINGERPRINT_PATTERN);
     expect(first).not.toContain('super-secret');
     expect(reconcile(settings)).toEqual(unchanged);
 

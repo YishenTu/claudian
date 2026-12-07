@@ -37,7 +37,6 @@ export interface ChatViewRefreshHost {
   /** Session status (open, running, attention) changed without changing the sessions listed. */
   notifySessionStatusChanged(): void;
   refreshModelSelector(providerId?: ProviderId): void;
-  refreshTabControls(): void;
   refreshDualPaneLayout(): void;
   updateHiddenCommands(): void;
   /** Re-renders shortcut hints that depend on the send-key setting. */
@@ -108,7 +107,6 @@ export interface ChatFeatureHost extends FeatureHost {
     projectId?: string;
     origin?: ConversationOrigin;
   }): Promise<Conversation>;
-  switchConversation(id: string): Promise<Conversation | null>;
   assignConversationToCurrentDevice(id: string): Promise<boolean>;
   /** Removes a record without tab policy; only for rolling back a conversation the caller created. */
   deleteConversation(id: string): Promise<void>;

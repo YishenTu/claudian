@@ -1,4 +1,5 @@
 import { getInstallationKey, getLegacyDeviceSettingsKey } from '@/core/device/InstallationKey';
+import { trimmedString } from '@/utils/plainData';
 
 import {
   CLAUDIAN_SETTINGS_PATH,
@@ -330,10 +331,6 @@ function normalizeEnvSnippets(value: unknown): EnvSnippet[] {
   return snippets;
 }
 
-function trimStoredString(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
 function normalizeStoredChatModelSelection(
   value: unknown,
 ): StoredChatModelSelection | null {
@@ -342,8 +339,8 @@ function normalizeStoredChatModelSelection(
   }
 
   const candidate = value as Record<string, unknown>;
-  const providerId = trimStoredString(candidate.providerId);
-  const model = trimStoredString(candidate.model);
+  const providerId = trimmedString(candidate.providerId);
+  const model = trimmedString(candidate.model);
   if (
     !providerId
     || !model
@@ -360,7 +357,7 @@ function normalizeStoredInlineEditModelSelection(
 ): StoredInlineEditModelSelection | null {
   const selection = normalizeStoredChatModelSelection(value);
   if (!selection) return null;
-  const reasoning = trimStoredString((value as Record<string, unknown>).reasoning);
+  const reasoning = trimmedString((value as Record<string, unknown>).reasoning);
   return reasoning ? { ...selection, reasoning } : selection;
 }
 
@@ -368,7 +365,7 @@ function migrateLegacyChatModelSelection(
   stored: Record<string, unknown>,
 ): StoredChatModelSelection | null {
   const registeredProviderIds = new Set(ProviderRegistry.getRegisteredProviderIds());
-  const storedProviderId = trimStoredString(stored.settingsProvider);
+  const storedProviderId = trimmedString(stored.settingsProvider);
   const providerId = registeredProviderIds.has(storedProviderId)
     ? storedProviderId
     : 'claude';
@@ -376,12 +373,12 @@ function migrateLegacyChatModelSelection(
     return null;
   }
 
-  const projectedModel = trimStoredString(stored.model);
+  const projectedModel = trimmedString(stored.model);
   const savedProviderModels = stored.savedProviderModel;
   const savedModel = savedProviderModels
     && typeof savedProviderModels === 'object'
     && !Array.isArray(savedProviderModels)
-    ? trimStoredString((savedProviderModels as Record<string, unknown>)[providerId])
+    ? trimmedString((savedProviderModels as Record<string, unknown>)[providerId])
     : '';
   const model = projectedModel || savedModel;
   return model ? { providerId, model } : null;

@@ -8,7 +8,6 @@ import {
   type ProviderSessionConfig,
   type ProviderSessionEvent,
   type ProviderSessionSnapshot,
-  type ProviderSessionStatus,
 } from '@/core/execution';
 import {
   ExecutionSessionSupervisor,
@@ -30,9 +29,6 @@ class SupervisorSession implements ProviderExecutionSession {
     return { providerId: 'claude', revision: 0, status: 'idle' };
   }
 
-  getStatus(): ProviderSessionStatus {
-    return 'idle';
-  }
 
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void {
     this.listeners.add(listener);

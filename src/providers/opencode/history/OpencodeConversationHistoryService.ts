@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { copyProviderHistoryState } from '@/core/providers/providerHistory';
+import { isRecord } from '@/utils/plainData';
 
 import { mergePersistedProviderState } from '../../../core/providers/providerState';
 import type {
@@ -12,7 +13,6 @@ import type {
   ProviderSessionBinding,
 } from '../../../core/providers/types';
 import type { ChatMessage } from '../../../core/types';
-import { isRecord } from '../http/OpencodeHTTPClient';
 import { readOpencodeHTTPMessages } from '../http/OpencodeHTTPHistory';
 import { type OpencodeServerLease, type OpencodeServerService, withOpencodeServerLease } from '../http/OpencodeServerService';
 import { encodeOpencodeModelId } from '../models';

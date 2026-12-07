@@ -1,3 +1,5 @@
+import { isRecord } from '@/utils/plainData';
+
 import type {
   ProviderModelPolicy,
   ProviderUIOption,
@@ -17,7 +19,6 @@ import {
   getGrokProviderSettings,
   updateGrokProviderSettings,
 } from './settings';
-
 
 export const grokModelPolicy: ProviderModelPolicy = {
   permissionModes: GROK_PERMISSION_MODE_POLICY,
@@ -192,8 +193,4 @@ function clearSavedGrokEffortProjection(settings: Record<string, unknown>): void
   if (isRecord(settings.savedProviderEffort)) {
     delete settings.savedProviderEffort.grok;
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

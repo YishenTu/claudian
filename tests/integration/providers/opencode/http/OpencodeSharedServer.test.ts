@@ -44,10 +44,10 @@ it('coalesces command discovery and reads command changes from the retained serv
   const discovery = new ProviderCommandDiscoveryStore(async () => {
     const result = await load();
     if (result.status !== 'ready' && result.status !== 'empty') return result;
-    return normalizeProviderCommandDiscoveryItems(await f.workspace.commandCatalog.listDropdownEntries({ includeBuiltIns: false, commandSnapshot: result.status === 'ready' ? result.items : [] }));
+    return normalizeProviderCommandDiscoveryItems(await f.workspace.commandCatalog.listDropdownEntries({ commandSnapshot: result.status === 'ready' ? result.items : [] }));
   });
   const pickerConfig = f.workspace.commandCatalog.getDropdownConfig();
-  const picker = new SlashCommandSource({ providerConfig: pickerConfig, providerDiscovery: discovery, includeBuiltIns: false });
+  const picker = new SlashCommandSource({ includeBuiltIns: false, providerConfig: pickerConfig, providerDiscovery: discovery });
   try {
     writeFileSync(f.log + '.commands', JSON.stringify([{ name: 'before' }]));
     const results = await Promise.all([discovery.load(), load()]);

@@ -131,7 +131,7 @@ export class ZenComposerLayout {
   }
 }
 
-function pixels(value: string | undefined): number {
+export function pixels(value: string | undefined): number {
   const parsed = Number.parseFloat(value ?? '');
   return Number.isFinite(parsed) ? parsed : 0;
 }

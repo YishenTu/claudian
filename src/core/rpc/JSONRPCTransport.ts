@@ -1,4 +1,6 @@
+import { asError } from '@/utils/error';
 import { subscribeJSONLLines } from '@/utils/jsonlLines';
+import { isRecord } from '@/utils/plainData';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -49,7 +51,6 @@ export interface JSONRPCTransportOptions {
 }
 
 export interface JSONRPCRequestHandlerContext {
-  method: string;
   requestId: JSONRPCRequestId;
 }
 
@@ -86,7 +87,6 @@ export class JSONRPCErrorResponse extends Error {
 }
 
 export class JSONRPCTransport {
-  private readonly abortController = new AbortController();
   private readonly closeListeners = new Set<(error?: Error) => void>();
   private disposed = false;
   private nextId = 1;
@@ -103,14 +103,6 @@ export class JSONRPCTransport {
     private readonly defaultTimeoutMs = DEFAULT_TIMEOUT_MS,
     private readonly options: JSONRPCTransportOptions = {},
   ) {}
-
-  get signal(): AbortSignal {
-    return this.abortController.signal;
-  }
-
-  get isClosed(): boolean {
-    return this.disposed;
-  }
 
   start(): void {
     if (this.unsubscribeInputLines || this.disposed) return;
@@ -232,7 +224,7 @@ export class JSONRPCTransport {
       } catch (error) {
         this.pending.delete(id);
         cleanup();
-        const transportError = toError(error);
+        const transportError = asError(error);
         this.dispose(transportError);
         reject(transportError);
       }
@@ -254,7 +246,7 @@ export class JSONRPCTransport {
           else resolve();
         });
       } catch (error) {
-        reject(toError(error));
+        reject(asError(error));
       }
     });
   }
@@ -262,7 +254,6 @@ export class JSONRPCTransport {
   dispose(error: Error = new JSONRPCTransportClosedError('JSON-RPC transport disposed')): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.abortController.abort();
 
     if (this.streamCloseTimer !== null) {
       window.clearTimeout(this.streamCloseTimer);
@@ -384,7 +375,6 @@ export class JSONRPCTransport {
     }
 
     const context: JSONRPCRequestHandlerContext = {
-      method: message.method,
       requestId: message.id,
     };
     void Promise.resolve().then(() => handler(message.params, context)).then(
@@ -409,7 +399,7 @@ export class JSONRPCTransport {
     try {
       this.#sendRaw(message);
     } catch (error) {
-      this.dispose(toError(error));
+      this.dispose(asError(error));
     }
   }
 }
@@ -423,12 +413,4 @@ function subscribeStreamEvent(
   return () => {
     stream.off(eventName, listener);
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function toError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }

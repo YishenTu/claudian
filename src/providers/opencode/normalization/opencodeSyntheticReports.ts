@@ -1,4 +1,4 @@
-import { isRecord } from '../http/OpencodeHTTPClient';
+import { isRecord } from '@/utils/plainData';
 
 /**
  * OpenCode reports finished background work to the session that started it as a synthetic inbox

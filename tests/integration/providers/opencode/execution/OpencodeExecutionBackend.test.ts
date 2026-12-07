@@ -1,9 +1,9 @@
 import { EventEmitter, once } from 'node:events';
 
+import { collect, deferred as createDeferred } from '@test/helpers/async';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 
 import {
-  type ProviderExecutionEvent,
   type ProviderExecutionRequest,
   type ProviderInteractionPort,
   type ProviderSessionConfig,
@@ -21,14 +21,6 @@ import type { OpencodePrompt } from '@/providers/opencode/runtime/buildOpencodeP
 interface Deferred<T> {
   readonly promise: Promise<T>;
   resolve(value: T): void;
-}
-
-function createDeferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((nextResolve) => {
-    resolve = nextResolve;
-  });
-  return { promise, resolve };
 }
 
 const lifecycleEvents = new EventEmitter();
@@ -166,12 +158,6 @@ function createRequest(overrides: Partial<ProviderExecutionRequest> = {}): Provi
     toolPolicy: { kind: 'provider-default' },
     ...overrides,
   };
-}
-
-async function collect(events: AsyncIterable<ProviderExecutionEvent>): Promise<ProviderExecutionEvent[]> {
-  const values: ProviderExecutionEvent[] = [];
-  for await (const event of events) values.push(event);
-  return values;
 }
 
 async function waitForPrompt(kernel: FakeKernel, count = 1): Promise<void> {

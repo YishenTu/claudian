@@ -118,7 +118,7 @@ export class SubagentStreamRouter {
     }
 
     if (
-      await this.#handleAsyncTaskResult(chunk, msg)
+      await this.#handleAsyncTaskResult(chunk)
       || await this.#handleAgentOutputResult(chunk)
       || this.#handleLifecycleResult(chunk, msg)
     ) {
@@ -331,7 +331,7 @@ export class SubagentStreamRouter {
     this.deps.indicator.show();
   }
 
-  async #handleAsyncTaskResult(chunk: ToolResultChunk, msg: ChatMessage): Promise<boolean> {
+  async #handleAsyncTaskResult(chunk: ToolResultChunk): Promise<boolean> {
     const { subagentManager } = this.deps;
     if (
       !subagentManager.isPendingAsyncTask(chunk.id)

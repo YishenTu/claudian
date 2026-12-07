@@ -4,7 +4,7 @@ import { splitIntoHunks } from '@/features/chat/rendering/tools/DiffRenderer';
 
 describe('DiffRenderer', () => {
   describe('splitIntoHunks', () => {
-    it('numbers separated insert/delete hunks with linear line visits', () => {
+    it('splits separated insert/delete hunks with linear line visits', () => {
       let visits = 0;
       const lines: DiffLine[] = Array.from({ length: 1000 }, (_, index) => ({
         text: `${index}`,
@@ -15,19 +15,17 @@ describe('DiffRenderer', () => {
       }));
       const hunks = splitIntoHunks(lines);
       expect(hunks).toHaveLength(50);
-      expect(hunks.map(hunk => [hunk.oldStart, hunk.newStart, hunk.lines.map(line => line.text)]))
-        .toEqual(Array.from({ length: 50 }, (_, index) => [
-          8 + 20 * index - Math.ceil(index / 2),
-          8 + 20 * index - Math.floor(index / 2),
-          Array.from({ length: 7 }, (_, offset) => `${7 + 20 * index + offset}`),
-        ]));
+      expect(hunks.map(hunk => hunk.lines.map(line => line.text)))
+        .toEqual(Array.from({ length: 50 }, (_, index) => (
+          Array.from({ length: 7 }, (_, offset) => `${7 + 20 * index + offset}`)
+        )));
       expect(visits).toBeLessThanOrEqual(5 * lines.length);
     });
 
     it('should return empty array for no changes', () => {
       const diffLines: DiffLine[] = [
-        { type: 'equal', text: 'line1', oldLineNum: 1, newLineNum: 1 },
-        { type: 'equal', text: 'line2', oldLineNum: 2, newLineNum: 2 },
+        { type: 'equal', text: 'line1'},
+        { type: 'equal', text: 'line2'},
       ];
       const hunks = splitIntoHunks(diffLines);
       expect(hunks).toEqual([]);
@@ -40,10 +38,10 @@ describe('DiffRenderer', () => {
 
     it('should create single hunk for adjacent changes', () => {
       const diffLines: DiffLine[] = [
-        { type: 'equal', text: 'line1', oldLineNum: 1, newLineNum: 1 },
-        { type: 'delete', text: 'old', oldLineNum: 2 },
-        { type: 'insert', text: 'new', newLineNum: 2 },
-        { type: 'equal', text: 'line2', oldLineNum: 3, newLineNum: 3 },
+        { type: 'equal', text: 'line1'},
+        { type: 'delete', text: 'old'},
+        { type: 'insert', text: 'new'},
+        { type: 'equal', text: 'line2'},
       ];
       const hunks = splitIntoHunks(diffLines, 3);
 
@@ -55,11 +53,11 @@ describe('DiffRenderer', () => {
       const lines: DiffLine[] = [];
       // 10 equal lines, then 1 change, then 10 equal lines
       for (let i = 1; i <= 10; i++) {
-        lines.push({ type: 'equal', text: `line${i}`, oldLineNum: i, newLineNum: i });
+        lines.push({ type: 'equal', text: `line${i}`});
       }
-      lines.push({ type: 'insert', text: 'inserted', newLineNum: 11 });
+      lines.push({ type: 'insert', text: 'inserted'});
       for (let i = 11; i <= 20; i++) {
-        lines.push({ type: 'equal', text: `line${i}`, oldLineNum: i, newLineNum: i + 1 });
+        lines.push({ type: 'equal', text: `line${i}`});
       }
 
       const hunks = splitIntoHunks(lines, 3);
@@ -73,19 +71,19 @@ describe('DiffRenderer', () => {
       const lines: DiffLine[] = [];
       // 10 equal lines
       for (let i = 1; i <= 10; i++) {
-        lines.push({ type: 'equal', text: `line${i}`, oldLineNum: i, newLineNum: i });
+        lines.push({ type: 'equal', text: `line${i}`});
       }
       // 1 change
-      lines.push({ type: 'insert', text: 'change1', newLineNum: 11 });
+      lines.push({ type: 'insert', text: 'change1'});
       // 20 equal lines (more than 2*context, so hunks will be separate)
       for (let i = 11; i <= 30; i++) {
-        lines.push({ type: 'equal', text: `line${i}`, oldLineNum: i, newLineNum: i + 1 });
+        lines.push({ type: 'equal', text: `line${i}`});
       }
       // Another change
-      lines.push({ type: 'insert', text: 'change2', newLineNum: 32 });
+      lines.push({ type: 'insert', text: 'change2'});
       // 10 more equal lines
       for (let i = 31; i <= 40; i++) {
-        lines.push({ type: 'equal', text: `line${i}`, oldLineNum: i, newLineNum: i + 2 });
+        lines.push({ type: 'equal', text: `line${i}`});
       }
 
       const hunks = splitIntoHunks(lines, 3);
@@ -97,42 +95,25 @@ describe('DiffRenderer', () => {
       const lines: DiffLine[] = [];
       // 3 equal lines
       for (let i = 1; i <= 3; i++) {
-        lines.push({ type: 'equal', text: `line${i}`, oldLineNum: i, newLineNum: i });
+        lines.push({ type: 'equal', text: `line${i}`});
       }
       // Change 1
-      lines.push({ type: 'insert', text: 'change1', newLineNum: 4 });
+      lines.push({ type: 'insert', text: 'change1'});
       // 4 equal lines (less than 2*3=6, so contexts overlap)
       for (let i = 4; i <= 7; i++) {
-        lines.push({ type: 'equal', text: `line${i}`, oldLineNum: i, newLineNum: i + 1 });
+        lines.push({ type: 'equal', text: `line${i}`});
       }
       // Change 2
-      lines.push({ type: 'insert', text: 'change2', newLineNum: 9 });
+      lines.push({ type: 'insert', text: 'change2'});
       // 3 equal lines
       for (let i = 8; i <= 10; i++) {
-        lines.push({ type: 'equal', text: `line${i}`, oldLineNum: i, newLineNum: i + 2 });
+        lines.push({ type: 'equal', text: `line${i}`});
       }
 
       const hunks = splitIntoHunks(lines, 3);
 
       // Should merge into single hunk since context regions overlap
       expect(hunks).toHaveLength(1);
-    });
-
-    it('should calculate correct starting line numbers for hunks', () => {
-      const lines: DiffLine[] = [
-        { type: 'equal', text: 'line1', oldLineNum: 1, newLineNum: 1 },
-        { type: 'equal', text: 'line2', oldLineNum: 2, newLineNum: 2 },
-        { type: 'equal', text: 'line3', oldLineNum: 3, newLineNum: 3 },
-        { type: 'delete', text: 'old', oldLineNum: 4 },
-        { type: 'insert', text: 'new', newLineNum: 4 },
-        { type: 'equal', text: 'line5', oldLineNum: 5, newLineNum: 5 },
-      ];
-
-      const hunks = splitIntoHunks(lines, 2);
-
-      expect(hunks).toHaveLength(1);
-      expect(hunks[0].oldStart).toBe(2); // Context starts at line 2
-      expect(hunks[0].newStart).toBe(2);
     });
   });
 

@@ -37,7 +37,6 @@ export interface ProviderHost {
     mutation: (settings: ClaudianSettings) => boolean | Promise<boolean>,
   ): Promise<void>;
 
-  getActiveEnvironmentVariables(providerId: ProviderId): string;
   getEnvironmentVariablesForScope(scope: EnvironmentScope): string;
   applyEnvironmentVariables(scope: EnvironmentScope, envText: string): Promise<void>;
   applyEnvironmentVariablesBatch(

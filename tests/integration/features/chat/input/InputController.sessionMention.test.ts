@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import '@/providers';
 
+import { deferred } from '@test/helpers/async';
 import { createHarness, FakeSession, requestedScope } from '@test/helpers/ChatExecutionHarness';
-import { createFixture, deferred, waitForCall } from '@test/helpers/ChatInputHarness';
+import { createFixture, waitForCall } from '@test/helpers/ChatInputHarness';
 import { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
 import { testDate } from '@test/helpers/testClock';
 import { Notice } from 'obsidian';

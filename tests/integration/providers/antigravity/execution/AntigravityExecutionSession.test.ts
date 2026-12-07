@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises';
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { deferred } from '@test/helpers/ChatInputHarness';
+import { collect, deferred } from '@test/helpers/async';
 import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { AntigravityNativeProcess,type CapturedAntigravityAgent } from '@test/helpers/providers/antigravity/AntigravityNativeProcess';
@@ -180,12 +180,6 @@ function titleRequest(instructions = 'Title only.'): ProviderExecutionRequest {
 /** The ACP session `_meta` agy 1.5.7 reads as a system-prompt append. */
 function appendMeta(append: string) {
   return { antigravity: { systemPrompt: { append } } };
-}
-
-async function collect(events: AsyncIterable<ProviderExecutionEvent>): Promise<ProviderExecutionEvent[]> {
-  const collected: ProviderExecutionEvent[] = [];
-  for await (const event of events) collected.push(event);
-  return collected;
 }
 
 /** Resolves when the session has spawned its `count`-th agy process. */
@@ -842,7 +836,7 @@ describe('AntigravityExecutionSession', () => {
 
     expect((await collect(run.events)).at(-1)).toMatchObject({ type: 'cancelled' });
     expect(spawn).not.toHaveBeenCalled();
-    expect(session.getStatus()).toBe('idle');
+    expect(session.getSnapshot().status).toBe('idle');
   });
 
   it('publishes the live session command list without the hidden built-ins', async () => {
@@ -1004,8 +998,8 @@ describe('AntigravityExecutionSession', () => {
     peer.finishPrompt();
     const events = await collect(run.events);
 
-    expect(port.requestApproval.mock.calls.map(([approval]) => [approval.toolName, approval.nativeContext]))
-      .toEqual([['Bash', { sessionId: 'session-new', toolCallId: 'sub-1:call-1' }]]);
+    expect(port.requestApproval.mock.calls.map(([approval]) => approval.toolName))
+      .toEqual(['Bash']);
     // The question came after the denial, inside the same run, and both calls completed there before the turn did.
     expect(events.filter(event => event.type === 'tool_completed' || event.type === 'turn_completed')
       .map(event => (event.type === 'tool_completed' ? [event.toolCallId, event.isError ?? false] : event.type)))
@@ -1035,7 +1029,7 @@ describe('AntigravityExecutionSession', () => {
     await background.reached('usage_updated');
     // Releasing the session would end agy's process mid-reply.
     expect(session.blocksIdleRelease?.()).toBe(true);
-    expect(session.getStatus()).toBe('executing');
+    expect(session.getSnapshot().status).toBe('executing');
     await vi.advanceTimersByTimeAsync(1_000);
     const events = await background.completed;
 
@@ -1048,7 +1042,7 @@ describe('AntigravityExecutionSession', () => {
     expect(events[4]).toMatchObject({ text: 'The build finished.' });
     expect(events.at(-1)).toMatchObject({ providerSessionId: 'session-new', reason: 'completed' });
     expect(session.blocksIdleRelease?.()).toBe(false);
-    expect(session.getStatus()).toBe('idle');
+    expect(session.getSnapshot().status).toBe('idle');
   });
 
   it('keeps a background turn open across a model call that continues with a tool', async () => {
@@ -1344,7 +1338,7 @@ describe('AntigravityExecutionSession', () => {
     peer.emit({ availableCommands: [{ description: 'Review', name: 'review' }], sessionUpdate: 'available_commands_update' }, 'session-new');
     await commandsChanged;
     expect(later.events).toEqual([]);
-    expect(session.getStatus()).toBe('idle');
+    expect(session.getSnapshot().status).toBe('idle');
     expect(session.blocksIdleRelease?.()).toBe(false);
   });
 
@@ -1631,7 +1625,7 @@ describe('AntigravityExecutionSession', () => {
     await vi.waitFor(() => expect(session.getCommandSnapshot?.()?.map(command => command.name)).toContain('barrier'));
 
     expect(session.blocksIdleRelease?.()).toBe(false);
-    expect(session.getStatus()).not.toBe('executing');
+    expect(session.getSnapshot().status).not.toBe('executing');
   });
 
   it('keeps agy\'s failure of a call the cancel ended out of the run sent right after the stop', async () => {
@@ -1687,7 +1681,7 @@ describe('AntigravityExecutionSession', () => {
     await barrier('reported');
 
     expect(session.blocksIdleRelease?.()).toBe(false);
-    expect(session.getStatus()).not.toBe('executing');
+    expect(session.getSnapshot().status).not.toBe('executing');
   });
 
   it('cancels the native turn and keeps the process when agy settles it', async () => {

@@ -1,3 +1,4 @@
+import { deferred } from '@test/helpers/async';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 
 import type { OpencodeNativeModel } from '@/providers/opencode/http/OpencodeNativeModelCatalog';
@@ -20,12 +21,6 @@ async function createPlugin(beforePersist?: () => Promise<void>) {
     updateConfig: vi.fn(runtime.updateConfig), settings, notifyProviderChatOptionsChanged,
     executionLifecycleRegistry: lifecycle,
   });
-}
-
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>(done => { resolve = done; });
-  return { promise, resolve };
 }
 
 async function holdTransition(host: Awaited<ReturnType<typeof createPlugin>>) {

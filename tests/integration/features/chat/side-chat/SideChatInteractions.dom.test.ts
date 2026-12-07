@@ -2,7 +2,7 @@
 import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
-import { deferred } from '@test/helpers/ChatInputHarness';
+import { deferred } from '@test/helpers/async';
 import { createTestSession } from '@test/helpers/ConversationPorts';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createHarness, releaseSideChatHarnesses, startSideChat } from '@test/helpers/features/chat/SideChatDOMHarness';

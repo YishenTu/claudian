@@ -1,3 +1,4 @@
+import { deferred } from '@test/helpers/async';
 import { createHarness as createExecutionHarness, createSubmission, type FakeRun, FakeSession, type UnscopedExecutionEvent } from '@test/helpers/ChatExecutionHarness';
 import { createConversationPorts, createTestSession } from '@test/helpers/ConversationPorts';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
@@ -26,20 +27,6 @@ import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 function createInput(): ComposerInputElement {
   const input = document.createElement('textarea');
   return input;
-}
-
-export function deferred<T>(): {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (error: unknown) => void;
-} {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, reject, resolve };
 }
 
 export async function waitForCall(mock: Mock): Promise<void> {
@@ -83,6 +70,7 @@ function createSelectionSources() {
 type ChatInputFixtureOptions = Partial<Omit<InputControllerDeps, 'session' | 'renderer'>> & {
   session?: ChatSessionRuntime;
   renderer?: MessageRenderer;
+  getMessagesEl?: () => HTMLElement | null;
   getInputContainerEl?: () => HTMLElement;
   getImageContextManager?: () => ImageContextManager | null;
   onReviewableSettlement?: () => void;
@@ -157,7 +145,7 @@ export async function createFixture(overrides: ChatInputFixtureOptions = {}) {
     onQuestionToolChanged: tool => controller.updateAsyncQuestion(tool),
   });
   const deps: Omit<InputControllerDeps, 'conversationController' | 'drafts' | 'session' | 'builtInCommands' | 'inlinePrompts'> & {
-    renderer: MessageRenderer; getImageContextManager: () => ImageContextManager | null;
+    renderer: MessageRenderer; getImageContextManager: () => ImageContextManager | null; getMessagesEl: () => HTMLElement | null;
   } = {
     plugin,
     state,
@@ -195,8 +183,7 @@ export async function createFixture(overrides: ChatInputFixtureOptions = {}) {
   // Conversation creation stays real; persistence and reset are observed at their boundary.
   const conversationController = new ConversationController({
     plugin, state, renderer: deps.renderer, drafts: ports.drafts, session,
-    subagentManager: new SubagentManager(() => undefined),
-    getWelcomeEl: () => null, setWelcomeEl: () => undefined, getMessagesEl: deps.getMessagesEl,
+    getWelcomeEl: () => null, setWelcomeEl: () => undefined,
     getLinkedContentController: () => deps.getLinkedContentController(),
     ensureExecutionInitialized: () => deps.ensureExecutionInitialized(),
     getExecutionCoordinator: () => deps.getExecutionCoordinator(),

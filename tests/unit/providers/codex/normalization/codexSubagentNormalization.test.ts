@@ -107,7 +107,7 @@ describe('codexSubagentNormalization', () => {
       .toMatchObject({ status: 'completed', result: 'First answer' });
   });
 
-  it('extracts wait statuses and timeout flag', () => {
+  it('extracts wait statuses', () => {
     expect(
       extractCodexWaitResult(
         '{"status":{"agent-1":{"completed":"done"}},"timed_out":false}'
@@ -116,7 +116,6 @@ describe('codexSubagentNormalization', () => {
       statuses: {
         'agent-1': { completed: 'done' },
       },
-      timedOut: false,
     });
   });
 

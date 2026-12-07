@@ -1,10 +1,11 @@
 // @test-ci {"native":true}
+import { collect } from '@test/helpers/async';
 import { TEST_CODEX_CATALOG, TEST_CODEX_MODEL } from '@test/helpers/codexModels';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { CodexRuntimeHarness } from '@test/helpers/providers/codex/CodexRuntimeHarness';
 
-import type { ProviderExecutionEvent, ProviderExecutionRequest, ProviderSessionEvent } from '@/core/execution';
+import type { ProviderExecutionRequest, ProviderSessionEvent } from '@/core/execution';
 import { CodexExecutionBackend } from '@/providers/codex/execution/CodexExecutionBackend';
 import { CodexAppServerRuntime } from '@/providers/codex/runtime/CodexAppServerRuntime';
 
@@ -47,12 +48,6 @@ function createSession() {
   });
   sessions.push(session);
   return session;
-}
-
-async function collect(events: AsyncIterable<ProviderExecutionEvent>) {
-  const result: ProviderExecutionEvent[] = [];
-  for await (const event of events) result.push(event);
-  return result;
 }
 
 /** Runs one turn in which the model leaves a shell running, and lets the turn end. */

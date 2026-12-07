@@ -22,8 +22,6 @@ export interface SideChatSource {
   readonly sessionId: string;
   readonly resumeAt: string;
   readonly providerState?: Record<string, unknown>;
-  readonly selectedModel?: string;
-  readonly linkedContentPath?: string;
   readonly messages: readonly ChatMessage[];
   /** Side-chat project instructions rendered from the parent's live project at start; never re-resolved. */
   readonly sessionInstructions?: string;

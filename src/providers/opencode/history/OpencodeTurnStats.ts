@@ -1,4 +1,5 @@
 import { createTurnStats, isTokenCount, type TurnStats } from '@/core/types';
+import { finiteNumberOrNull } from '@/utils/plainData';
 
 import { readOpencodeHTTPMessagesBackward } from '../http/OpencodeHTTPHistory';
 import type { OpencodeServerLease } from '../http/OpencodeServerService';
@@ -86,17 +87,13 @@ export async function readOpencodeTurnStats(
 }
 
 export function getMessageCreatedAt(info: NativeRecord): number | null {
-  return number(object(info.time)?.created) ?? number(info.time_created);
+  return finiteNumberOrNull(object(info.time)?.created) ?? finiteNumberOrNull(info.time_created);
 }
 
 export function getMessageCompletedAt(info: NativeRecord): number | null {
-  return number(object(info.time)?.completed);
+  return finiteNumberOrNull(object(info.time)?.completed);
 }
 
 function object(value: unknown): NativeRecord | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as NativeRecord : undefined;
-}
-
-function number(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }

@@ -8,6 +8,7 @@ import { parse, type ParseError } from 'jsonc-parser';
 
 import { probeTargetEnvironment } from '@/core/process/execution-target/TargetEnvironmentProbe';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
+import { isRecord } from '@/utils/plainData';
 
 import { CLAUDIAN_STORAGE_PATH } from '../../../core/bootstrap/storagePaths';
 import { expandHomePath } from '../../../utils/path';
@@ -87,7 +88,7 @@ export function buildOpencodeManagedConfig(
       ? baseConfig.$schema
       : 'https://opencode.ai/config.json',
   };
-  const existingAgents = isPlainObject(baseConfig.agent)
+  const existingAgents = isRecord(baseConfig.agent)
     ? { ...baseConfig.agent }
     : {};
   const nextAgents: Record<string, unknown> = { ...existingAgents };
@@ -97,27 +98,27 @@ export function buildOpencodeManagedConfig(
 
   for (const agentConfig of agentConfigs) {
     const existingAgentValue = existingAgents[agentConfig.id];
-    const existingAgent = isPlainObject(existingAgentValue)
+    const existingAgent = isRecord(existingAgentValue)
       ? { ...existingAgentValue }
       : {};
     nextAgents[agentConfig.id] = {
       ...existingAgent,
-      ...(isPlainObject(agentConfig.definition) ? agentConfig.definition : {}),
+      ...(isRecord(agentConfig.definition) ? agentConfig.definition : {}),
       ...(agentConfig.prompt === undefined ? {} : { prompt: agentConfig.prompt }),
     };
   }
 
   nextAgents.plan = {
-    ...(isPlainObject(nextAgents.plan) ? nextAgents.plan : {}),
+    ...(isRecord(nextAgents.plan) ? nextAgents.plan : {}),
     disable: true,
   };
   config.agent = nextAgents;
-  const nativeAgents = isPlainObject(baseConfig.agents) ? { ...baseConfig.agents } : {};
+  const nativeAgents = isRecord(baseConfig.agents) ? { ...baseConfig.agents } : {};
   for (const { id, definition, prompt } of agentConfigs) {
     // A native entry replaces the entire migrated legacy entry within a document.
     // Only override an existing native entry; otherwise let OpenCode migrate agent[id].
     const existing = nativeAgents[id];
-    if (!isPlainObject(existing)) continue;
+    if (!isRecord(existing)) continue;
     const managed = definition ?? {};
     const permissions = nativePermissionRules(managed.permission);
     nativeAgents[id] = {
@@ -130,7 +131,7 @@ export function buildOpencodeManagedConfig(
       ] } : {}),
     };
   }
-  if (isPlainObject(nativeAgents.plan)) {
+  if (isRecord(nativeAgents.plan)) {
     nativeAgents.plan = { ...nativeAgents.plan, disabled: true };
   }
   if (Object.keys(nativeAgents).length) config.agents = nativeAgents;
@@ -212,22 +213,18 @@ export async function parseOpencodeConfig(
   expanded += substituted.slice(cursor);
   const errors: ParseError[] = [];
   const config: unknown = parse(expanded, errors, { allowTrailingComma: true });
-  if (errors.length || !isPlainObject(config)) {
+  if (errors.length || !isRecord(config)) {
     throw new Error(`Invalid OpenCode config: ${source}. Expected a JSON or JSONC object.`);
   }
   return config;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function nativePermissionRules(value: unknown): Array<{ action: string; resource: string; effect: string }> {
-  if (!isPlainObject(value)) return [];
+  if (!isRecord(value)) return [];
   const aliases: Record<string, string> = { bash: 'shell', task: 'subagent', write: 'edit', patch: 'edit' };
   return Object.entries(value).flatMap(([tool, permissions]) => {
     const action = aliases[tool] ?? tool;
-    return Object.entries(isPlainObject(permissions) ? permissions : { '*': permissions })
+    return Object.entries(isRecord(permissions) ? permissions : { '*': permissions })
       .flatMap(([resource, effect]) => effect === 'allow' || effect === 'deny' || effect === 'ask'
         ? [{ action, resource, effect }]
         : []);
@@ -255,7 +252,7 @@ export function resolveOpencodePluginReferences(config: Record<string, unknown>,
   for (const key of ['plugin', 'plugins']) {
     if (!Array.isArray(config[key])) continue;
     config[key] = config[key].map(value => {
-      if (isPlainObject(value)) return { ...value, package: resolve(value.package) };
+      if (isRecord(value)) return { ...value, package: resolve(value.package) };
       return Array.isArray(value) ? [resolve(value[0]), ...(value as unknown[]).slice(1)] : resolve(value);
     });
   }

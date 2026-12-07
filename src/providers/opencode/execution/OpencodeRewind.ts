@@ -1,8 +1,8 @@
 import type { ChatRewindMode, ChatRewindResult } from '@/core/execution';
 import { t } from '@/i18n/i18n';
+import { isRecord } from '@/utils/plainData';
 
 import { findOpencodeCheckpoint } from '../history/OpencodeSessionFork';
-import { isRecord } from '../http/OpencodeHTTPClient';
 import { readOpencodeHTTPMessages } from '../http/OpencodeHTTPHistory';
 import type { OpencodeServerLease } from '../http/OpencodeServerService';
 

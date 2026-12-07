@@ -66,7 +66,7 @@ describe('CanvasSelectionController', () => {
     startPolling(controller);
     vi.advanceTimersByTime(250);
 
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
     expect(controller.getContext()).toEqual({
       canvasPath: 'my-canvas.canvas',
       nodeIds: expect.arrayContaining(['abc123', 'def456']),
@@ -93,28 +93,28 @@ describe('CanvasSelectionController', () => {
   it('clears selection when no nodes selected and input not focused', () => {
     startPolling(controller);
     vi.advanceTimersByTime(250);
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
 
     canvasView.canvas.selection = new Set();
     inputEl.blur();
 
     vi.advanceTimersByTime(250);
 
-    expect(controller.hasSelection()).toBe(false);
+    expect(controller.getContext()).toBeNull();
     expect(contextTray.clearItems).toHaveBeenCalledWith('canvas-selection');
   });
 
   it('preserves selection when input is focused (sticky)', () => {
     startPolling(controller);
     vi.advanceTimersByTime(250);
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
 
     canvasView.canvas.selection = new Set();
     inputEl.focus();
 
     vi.advanceTimersByTime(250);
 
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
     expect(contextTray.clearItems).not.toHaveBeenCalledWith('canvas-selection');
   });
 
@@ -162,18 +162,18 @@ describe('CanvasSelectionController', () => {
     startPolling(controller);
     vi.advanceTimersByTime(250);
 
-    expect(controller.hasSelection()).toBe(false);
+    expect(controller.getContext()).toBeNull();
     expect(controller.getContext()).toBeNull();
   });
 
   it('clear() resets state and indicator', () => {
     startPolling(controller);
     vi.advanceTimersByTime(250);
-    expect(controller.hasSelection()).toBe(true);
+    expect(controller.getContext()).not.toBeNull();
 
     controller.clear();
 
-    expect(controller.hasSelection()).toBe(false);
+    expect(controller.getContext()).toBeNull();
     expect(contextTray.clearItems).toHaveBeenCalledWith('canvas-selection');
   });
 
@@ -183,7 +183,7 @@ describe('CanvasSelectionController', () => {
 
     fireEvent.click(within(trayEl).getByRole('button', { name: 'Remove 2 nodes selected' }));
 
-    expect(controller.hasSelection()).toBe(false);
+    expect(controller.getContext()).toBeNull();
     expect(contextTray.clearItems).toHaveBeenCalledWith('canvas-selection');
   });
 });

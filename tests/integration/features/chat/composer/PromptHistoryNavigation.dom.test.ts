@@ -145,7 +145,7 @@ function accessibilityFingerprints(result: Awaited<ReturnType<typeof axe>>): str
 async function completeTurn(view: View, text: string): Promise<string> {
   type(view, text);
   const pending = view.tab.controllers.inputController.sendMessage();
-  await waitFor(() => expect(view.backend.latest.getStatus()).toBe('executing'));
+  await waitFor(() => expect(view.backend.latest.getSnapshot().status).toBe('executing'));
   const turnId = view.backend.latest.activeTurnId;
   view.backend.latest.emitText('Completed answer'); view.backend.latest.complete();
   await pending;
@@ -195,7 +195,7 @@ it.each([false, true])('restores history before the actual View Scope consumes E
       type(view, 'Running prompt');
       pending = view.tab.controllers.inputController.sendMessage();
     }
-    await waitFor(() => expect(view.backend.latest.getStatus()).toBe(busy ? 'executing' : 'idle'));
+    await waitFor(() => expect(view.backend.latest.getSnapshot().status).toBe(busy ? 'executing' : 'idle'));
     expect(view.tab.state.isStreaming).toBe(busy);
     key(view, 'ArrowUp');
     expect(view.tab.dom.inputEl.value).toBe(busy ? 'Running prompt' : 'Previous prompt');
@@ -214,7 +214,7 @@ it.each([false, true])('restores history before the actual View Scope consumes E
     textbox(view).dispatchEvent(event);
     expect(view.tab.dom.inputEl.value).toBe('');
     expect(native.cancelCalls).toBe(cancellations);
-    expect(native.getStatus()).toBe(busy ? 'executing' : 'idle');
+    expect(native.getSnapshot().status).toBe(busy ? 'executing' : 'idle');
     if (busy) {
       native.emitText('Completed answer'); native.complete();
       await pending;
@@ -312,13 +312,13 @@ it.each(['loading', 'empty', 'ready', 'error'] as const)(
         keydown: event => { editorKeys.push(event.key); return false; },
       }))) });
       view.tab.ui.composerDropdown.setProviderCatalog({
-        providerId: 'claude', triggerChars: ['/'], builtInPrefix: '/', commandPrefix: '/', skillPrefix: '/',
+        providerId: 'claude', triggerChars: ['/'],
       }, discovery);
       type(view, 'First paragraph\n/zxy');
       await waitFor(() => expect(discovery.getSnapshot().status).toBe('loading'));
       const command = (name: string): ProviderCommandEntry => ({
         id: name, name, providerId: 'claude', kind: 'command', content: '', scope: 'runtime', source: 'sdk',
-        isEditable: false, isDeletable: false, displayPrefix: '/', insertPrefix: '/',
+        displayPrefix: '/', insertPrefix: '/',
       });
       const result: ProviderCommandDiscoveryResult<ProviderCommandEntry> = status === 'ready'
         ? { status: 'ready', items: [command('zxy-one'), command('zxy-two')] }

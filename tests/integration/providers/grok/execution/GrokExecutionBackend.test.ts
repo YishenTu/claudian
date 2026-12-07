@@ -7,6 +7,7 @@ import askUserQuestion from '@test/fixtures/providers/grok/extensions/ask-user-q
 import compactCompleted from '@test/fixtures/providers/grok/runtime/compaction-completed.json';
 import stopHookBlocked from '@test/fixtures/providers/grok/runtime/stop-hook-blocked.json';
 import turnCompleted from '@test/fixtures/providers/grok/runtime/turn-completed.json';
+import { collect } from '@test/helpers/async';
 import { capturedSelectionPrompt, capturedSelections } from '@test/helpers/capturedSelections';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { GrokNativeProcess } from '@test/helpers/providers/grok/GrokNativeProcess';
@@ -94,12 +95,6 @@ function executionRequest(text = 'hello'): ProviderExecutionRequest {
     signal: new AbortController().signal,
     toolPolicy: { kind: 'provider-default' },
   };
-}
-
-async function collect(events: AsyncIterable<ProviderExecutionEvent>): Promise<ProviderExecutionEvent[]> {
-  const collected: ProviderExecutionEvent[] = [];
-  for await (const event of events) collected.push(event);
-  return collected;
 }
 
 it('dismisses a pending native question when its requesting turn loses the transport', async () => {
@@ -937,8 +932,8 @@ it('preserves native overwrite diffs in live Grok tool results', async () => {
       diff: {
         filePath: 'src/write.ts',
         diffLines: [
-          { type: 'delete', text: 'old text', oldLineNum: 1 },
-          { type: 'insert', text: 'new text', newLineNum: 1 },
+          { type: 'delete', text: 'old text'},
+          { type: 'insert', text: 'new text'},
         ],
         stats: { added: 1, removed: 1 },
       },

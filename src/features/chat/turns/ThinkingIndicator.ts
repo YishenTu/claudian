@@ -5,7 +5,6 @@ import { formatDurationMmSs } from '@/utils/date';
 
 export interface ThinkingIndicatorDeps {
   state: ChatState;
-  getMessagesEl: () => HTMLElement | null;
   updateQueueIndicator: () => void;
   /** False pins the plain thinking status instead of a random flavor text; read at each show. */
   getFlavorTextsEnabled: () => boolean;

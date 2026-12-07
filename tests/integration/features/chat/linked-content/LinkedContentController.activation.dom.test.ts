@@ -2,8 +2,10 @@
 
 
 import { axe } from '@test/helpers/accessibility';
+import { createFolder } from '@test/helpers/vaultEntries';
 import { fireEvent, within } from '@testing-library/dom';
-import { Notice, TFolder } from 'obsidian';
+import type { TFolder } from 'obsidian';
+import { Notice } from 'obsidian';
 import type { Mock, MockInstance } from 'vitest';
 
 import { ComposerInfoRow } from '@/features/chat/composer/ComposerInfoRow';
@@ -40,12 +42,6 @@ interface MountResult {
 
 function noticeMessages(): string[] {
   return vi.mocked(Notice).mock.calls.map(call => String(call[0]));
-}
-
-function createFolder(path: string): TFolder {
-  const folder = new TFolder();
-  Object.assign(folder, { path, name: path.split('/').pop() ?? '' });
-  return folder;
 }
 
 function mount(

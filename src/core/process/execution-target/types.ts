@@ -15,8 +15,6 @@ export interface ExecutionPathMapper {
   target: ExecutionTarget;
   toTargetPath(hostPath: string): string | null;
   toHostPath(targetPath: string): string | null;
-  mapTargetPathList(hostPaths: string[]): string[];
-  canRepresentHostPath(hostPath: string): boolean;
 }
 
 export interface TargetLaunchSpec {

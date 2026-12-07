@@ -10,7 +10,7 @@ describe('GrokCommandCatalog', () => {
       { id: 'commit', name: 'commit', content: '', source: 'sdk', kind: 'skill' },
     ] as const;
 
-    await expect(catalog.listDropdownEntries({ commandSnapshot, includeBuiltIns: true })).resolves.toEqual([
+    await expect(catalog.listDropdownEntries({ commandSnapshot })).resolves.toEqual([
       expect.objectContaining({ id: 'first', name: 'local:review', kind: 'command' }),
       expect.objectContaining({ id: 'duplicate', name: 'REVIEW' }),
       expect.objectContaining({ id: 'help', name: 'help', argumentHint: '[topic]', kind: 'command' }),
@@ -22,7 +22,6 @@ describe('GrokCommandCatalog', () => {
     const catalog = new GrokCommandCatalog();
     const entries = await catalog.listDropdownEntries({
       commandSnapshot: [{ id: 'acp:compact', name: 'compact', description: 'Compact context', content: '' }],
-      includeBuiltIns: false,
     });
     expect(entries).toEqual([{
       id: 'acp:compact',
@@ -41,17 +40,12 @@ describe('GrokCommandCatalog', () => {
       hooks: undefined,
       scope: 'runtime',
       source: 'sdk',
-      isEditable: false,
-      isDeletable: false,
       displayPrefix: '/',
       insertPrefix: '/',
     }]);
     expect(catalog.getDropdownConfig()).toEqual({
       providerId: 'grok',
       triggerChars: ['/'],
-      builtInPrefix: '/',
-      skillPrefix: '/',
-      commandPrefix: '/',
     });
   });
 
@@ -62,6 +56,5 @@ describe('GrokCommandCatalog', () => {
     expect(catalog).not.toHaveProperty('saveVaultEntry');
     expect(catalog).not.toHaveProperty('deleteVaultEntry');
     expect(catalog).not.toHaveProperty('inspect');
-    await expect(catalog.refresh()).resolves.toBeUndefined();
   });
 });

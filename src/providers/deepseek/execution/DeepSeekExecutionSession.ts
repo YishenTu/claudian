@@ -23,6 +23,7 @@ import type { SessionToolRoutedCallRequest } from '@/core/session-tools/SessionT
 import type { SessionToolResult } from '@/core/session-tools/sessionToolSpecs';
 import type { SlashCommand } from '@/core/types';
 import { t } from '@/i18n/i18n';
+import { isRecord } from '@/utils/plainData';
 
 import { readDeepSeekCommands } from '../commands/DeepSeekCommandCatalog';
 import { decodeDeepSeekConfig } from '../config';
@@ -31,7 +32,7 @@ import { readDeepSeekJournal, readDeepSeekProjection } from '../history/DeepSeek
 import { decodeDeepSeekModelId } from '../models';
 import { DeepSeekOutput, type DeepSeekOutputEvent, DeepSeekReplayError, deepseekText, type DeepSeekToolCall, deepseekToolName } from '../normalization/DeepSeekOutput';
 import { DeepSeekSubagents } from '../normalization/DeepSeekSubagents';
-import { DeepSeekRemoteError, isRecord } from '../remote/DeepSeekRemoteClient';
+import { DeepSeekRemoteError } from '../remote/DeepSeekRemoteClient';
 import { toDeepSeekHostPath } from '../runtime/DeepSeekExecutionContext';
 import { isSameDeepSeekHome } from '../runtime/DeepSeekHome';
 import type { DeepSeekHost, DeepSeekHostLease } from '../runtime/DeepSeekHost';
@@ -169,7 +170,6 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
 
   getCommandSnapshot(): readonly SlashCommand[] | undefined { return this.commands?.map(command => ({ ...command })); }
   getSnapshot() { return this.snapshots.getSnapshot(); }
-  getStatus() { return this.snapshots.status; }
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void { return this.snapshots.onEvent(listener); }
   hasBackgroundWork(): boolean { return !!this.stopTask || !!this.detaching || (this.observer?.hasWork() ?? false); }
 

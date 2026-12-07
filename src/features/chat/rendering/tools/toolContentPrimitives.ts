@@ -3,6 +3,7 @@ import { setIcon } from 'obsidian';
 import { getToolIcon, MCP_ICON_MARKER } from '@/core/tools/toolIcons';
 import { t } from '@/i18n/i18n';
 import { appendMCPIcon } from '@/shared/icons';
+import { stringifyToolValue } from '@/utils/stringify';
 
 export function setToolIcon(el: HTMLElement, name: string): void {
   const icon = getToolIcon(name);
@@ -10,18 +11,6 @@ export function setToolIcon(el: HTMLElement, name: string): void {
     appendMCPIcon(el);
   } else {
     setIcon(el, icon);
-  }
-}
-
-export function stringifyToolValue(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (value === null || value === undefined) return '';
-
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return '';
   }
 }
 

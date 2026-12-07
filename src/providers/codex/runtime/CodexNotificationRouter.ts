@@ -12,6 +12,7 @@ import {
   getCodexStopHookFeedback,
   joinCodexUserTextParts,
 } from '@/providers/codex/normalization/codexUserText';
+import { asRecord } from '@/utils/plainData';
 
 import type {
   AgentMessageItem,
@@ -55,7 +56,7 @@ import {
   projectTokenUsage,
   projectWebSearchToolResult,
 } from './notifications/codexItemToolProjection';
-import { asRecord, firstString, getItemId } from './notifications/codexNotificationValues';
+import { firstString, getItemId } from './notifications/codexNotificationValues';
 import { CodexRawToolCallTracker } from './notifications/CodexRawToolCallTracker';
 import {
   type CodexToolChunkSink,

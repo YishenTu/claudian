@@ -711,16 +711,6 @@ export interface PermissionsApprovalResponse {
 
 // -- MCP elicitation (mcpServer/elicitation/request) -------------------------
 
-export type MCPElicitationRequest = {
-  threadId: string;
-  turnId: string | null;
-  serverName: string;
-  mode: 'openai/userVerification';
-  title: string;
-  description: string;
-  challenge: string;
-} | MCPMessageElicitationRequest;
-
 export interface MCPMessageElicitationRequest {
   threadId: string;
   turnId: string | null;

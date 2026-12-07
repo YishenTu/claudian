@@ -13,7 +13,6 @@ import {
   type ProviderSessionEvent,
   type ProviderSessionInvalidationReason,
   type ProviderSessionSnapshot,
-  type ProviderSessionStatus,
   RequestedRunChannel,
   type RewindableExecutionSession,
   SessionSnapshotState,
@@ -22,6 +21,7 @@ import {
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import type { ChatMessage } from '@/core/types';
 import { t } from '@/i18n/i18n';
+import { errorMessage } from '@/utils/error';
 
 import { ProviderModelUnavailableError } from '../../../core/providers/models/ProviderModelUnavailableError';
 import { listOpencodeThinkingLevels } from '../http/OpencodeNativeModelCatalog';
@@ -271,10 +271,6 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     return this.getBackgroundTasks().length > 0;
   }
 
-  getStatus(): ProviderSessionStatus {
-    return this.state.status;
-  }
-
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void {
     return this.state.onEvent(listener);
   }
@@ -488,7 +484,7 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       this.#emitRunSnapshot(active);
       run.finish({
         category: error instanceof ProviderModelUnavailableError ? 'configuration' : missing ? 'provider-session-missing' : 'provider',
-        message: formatError(error),
+        message: errorMessage(error),
         recoverable: true,
         type: 'execution_error',
       });
@@ -637,7 +633,7 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       ? { reason: 'completed', type: 'turn_completed' }
       : {
           category: 'process-exited',
-          message: formatError(error),
+          message: errorMessage(error),
           recoverable: true,
           type: 'execution_error',
         });
@@ -780,7 +776,7 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     error: unknown,
   ): void {
     this.state.invalidate({
-      message: formatError(error),
+      message: errorMessage(error),
       reason,
       recoverable,
     });
@@ -822,8 +818,4 @@ function buildPrompt(
   }, bootstrapHistory
     ? [...(request.conversationHistory ?? [])] as ChatMessage[]
     : []);
-}
-
-function formatError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

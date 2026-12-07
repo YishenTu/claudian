@@ -1,6 +1,7 @@
 import type { SlashCommand } from '@/core/types';
+import { isRecord } from '@/utils/plainData';
 
-import { isRecord, OpencodeHTTPError } from '../http/OpencodeHTTPClient';
+import { OpencodeHTTPError } from '../http/OpencodeHTTPClient';
 import { listOpencodeThinkingLevels, loadOpencodeNativeModels, type OpencodeNativeModel } from '../http/OpencodeNativeModelCatalog';
 import type { OpencodeServerLease } from '../http/OpencodeServerService';
 import type {

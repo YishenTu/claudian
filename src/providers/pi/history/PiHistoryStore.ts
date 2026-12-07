@@ -12,6 +12,7 @@ import { resolveToolDiffData } from '@/core/tools/toolDiff';
 import { isSessionTool } from '@/core/tools/toolNames';
 import { forEachJSONLLine } from '@/utils/jsonlFile';
 import { findLastJSONLLine } from '@/utils/jsonlTail';
+import { asRecord, isRecord, trimmedStringOrNull } from '@/utils/plainData';
 
 import { isWriteEditTool } from '../../../core/tools/toolNames';
 import type { ChatMessage, ContentBlock, ImageAttachment, ToolCallInfo, TurnStats } from '../../../core/types';
@@ -154,7 +155,7 @@ export function getPiConversationBranches(entries: readonly PiSessionEntry[]): R
       visited.add(parent);
       const ancestor = byId.get(parent);
       // System messages patch the prompt or tools between prompts; like model changes, they are configuration.
-      const conversation = ancestor?.message && getString(ancestor.message.role) !== 'system';
+      const conversation = ancestor?.message && trimmedStringOrNull(ancestor.message.role) !== 'system';
       if (!ancestor || conversation || ancestor.type === 'branch_summary') break;
       parent = ancestor.parentId;
     }
@@ -210,11 +211,11 @@ export function parsePiSessionModel(
   let modelChange: string | null = null;
   for (const entry of entries) {
     // A failed routing leaves the virtual model on its response, which names no physical model.
-    if (getString(entry.message?.api) === PI_VIRTUAL_MODEL_API) continue;
-    const provider = getString(entry.raw.provider)
-      ?? getString(entry.message?.provider);
-    const modelId = getString(entry.raw.modelId)
-      ?? getString(entry.message?.model);
+    if (trimmedStringOrNull(entry.message?.api) === PI_VIRTUAL_MODEL_API) continue;
+    const provider = trimmedStringOrNull(entry.raw.provider)
+      ?? trimmedStringOrNull(entry.message?.provider);
+    const modelId = trimmedStringOrNull(entry.raw.modelId)
+      ?? trimmedStringOrNull(entry.message?.model);
     if (provider && modelId) {
       const model = encodePiModelId(provider, modelId);
       if (entry.type === 'model_change') modelChange = model;
@@ -255,7 +256,7 @@ export async function hasPiSessionEntry(sessionFile: string, entryId: string): P
   const isEntry = (line: string): boolean => {
     if (verbatim && !line.includes(entryId)) return false;
     const record = parsePiSessionRecord(line);
-    return !!record && getPiRecordType(record) !== 'session' && getString(record.id) === entryId;
+    return !!record && getPiRecordType(record) !== 'session' && trimmedStringOrNull(record.id) === entryId;
   };
   // Compressed files only stream forward.
   if (!sessionFile.endsWith('.zst')) {
@@ -276,14 +277,14 @@ function parsePiSessionRecord(line: string): Record<string, unknown> | null {
   if (!line.trim()) return null;
   try {
     const value = JSON.parse(line) as unknown;
-    return isPlainObject(value) ? value : null;
+    return isRecord(value) ? value : null;
   } catch {
     return null;
   }
 }
 
 function getPiRecordType(record: Record<string, unknown>): string {
-  return getString(record.type) ?? getString(record.kind) ?? '';
+  return trimmedStringOrNull(record.type) ?? trimmedStringOrNull(record.kind) ?? '';
 }
 
 function addPiSessionLine(parsed: ParsedPiSessionEntries, line: string): void {
@@ -299,14 +300,14 @@ function addPiSessionLine(parsed: ParsedPiSessionEntries, line: string): void {
   }
 
   // A custom entry's `data` is extension state, never part of the conversation.
-  const message = getRecord(record.message)
-    ?? (type === 'custom' ? undefined : getRecord(record.data))
+  const message = asRecord(record.message)
+    ?? (type === 'custom' ? undefined : asRecord(record.data))
     ?? inferMessageRecord(record);
   parsed.entries.push({
-    ...(getString(record.id) ? { id: getString(record.id)! } : {}),
+    ...(trimmedStringOrNull(record.id) ? { id: trimmedStringOrNull(record.id)! } : {}),
     ...(message ? { message } : {}),
-    ...(getString(record.parentId) ?? getString(record.parent_id)
-      ? { parentId: (getString(record.parentId) ?? getString(record.parent_id))! }
+    ...(trimmedStringOrNull(record.parentId) ?? trimmedStringOrNull(record.parent_id)
+      ? { parentId: (trimmedStringOrNull(record.parentId) ?? trimmedStringOrNull(record.parent_id))! }
       : {}),
     raw: record,
     type,
@@ -329,7 +330,7 @@ export async function readPiSessionHeader(
     }
     const firstLine = newlineIndex === -1 ? content : content.slice(0, newlineIndex);
     const parsed = JSON.parse(firstLine) as unknown;
-    if (!isPlainObject(parsed) || getString(parsed.type) !== 'session') {
+    if (!isRecord(parsed) || trimmedStringOrNull(parsed.type) !== 'session') {
       return null;
     }
     return parsed;
@@ -703,7 +704,7 @@ function mapPiSessionEntries(
         promptedTurnOpen = false;
         turnStartedAt = undefined;
       } else if (isAssistantMessageEntry(entry)) {
-        const stopReason = getString(nativeMessage.stopReason);
+        const stopReason = trimmedStringOrNull(nativeMessage.stopReason);
         const error = getPiTerminalErrorMessage({ type: 'message_end', message: nativeMessage });
         if (error) {
           pendingError = { message: messages[messages.length - 1], text: error };
@@ -782,7 +783,7 @@ class PiTurnStats {
 
   add(entry: PiSessionEntry): TurnStats | undefined {
     const message = entry.message ?? entry.raw;
-    const role = getString(message.role) ?? inferRole(entry.type);
+    const role = trimmedStringOrNull(message.role) ?? inferRole(entry.type);
     if (role === 'user') {
       if (isHiddenPiRecoveryInput(message)) return undefined;
       this.startedAt = parseTimestamp(message.timestamp) ?? parseTimestamp(entry.raw.timestamp);
@@ -790,10 +791,10 @@ class PiTurnStats {
     } else if (entry.type === 'compaction') {
       this.startedAt = undefined;
     } else if (role === 'assistant') {
-      const output = getRecord(message.usage)?.output;
+      const output = asRecord(message.usage)?.output;
       this.outputTokens = this.outputTokens !== undefined && isTokenCount(output)
         ? this.outputTokens + output : undefined;
-      const stopReason = getString(message.stopReason);
+      const stopReason = trimmedStringOrNull(message.stopReason);
       const completedAt = parseTimestamp(entry.raw.timestamp);
       const stats = (stopReason === 'stop' || stopReason === 'length')
         && this.startedAt !== undefined && completedAt !== undefined
@@ -826,7 +827,7 @@ export function findPiReplyCheckpointId(entries: readonly PiSessionEntry[]): str
 
 function isAssistantMessageEntry(entry: PiSessionEntry): boolean {
   const message = entry.message ?? entry.raw;
-  return (getString(message.role) ?? inferRole(entry.type)) === 'assistant';
+  return (trimmedStringOrNull(message.role) ?? inferRole(entry.type)) === 'assistant';
 }
 
 function isBoundaryMessage(message: ChatMessage): boolean {
@@ -894,7 +895,7 @@ function mapPiSessionEntry(
   syntheticIdNamespace?: string,
 ): ChatMessage | null {
   const message = entry.message ?? entry.raw;
-  const role = getString(message.role) ?? inferRole(entry.type);
+  const role = trimmedStringOrNull(message.role) ?? inferRole(entry.type);
   const timestamp = getTimestamp(message.timestamp ?? entry.raw.timestamp);
 
   if (role === 'user') {
@@ -1047,11 +1048,11 @@ function extractAssistantContentBlocks(value: unknown): ContentBlock[] {
   const parts = Array.isArray(value) ? value : [{ type: 'text', text: extractTextContent(value) }];
 
   for (const part of parts) {
-    if (!isPlainObject(part)) {
+    if (!isRecord(part)) {
       continue;
     }
 
-    const type = getString(part.type);
+    const type = trimmedStringOrNull(part.type);
     if (type === 'thinking' || type === 'reasoning') {
       const content = extractTextContent(part.thinking ?? part.text ?? part.content);
       if (content) {
@@ -1061,7 +1062,7 @@ function extractAssistantContentBlocks(value: unknown): ContentBlock[] {
     }
 
     if (type === 'toolCall' || type === 'tool_call' || type === 'toolUse' || type === 'tool_use') {
-      const toolId = getString(part.id) ?? getString(part.toolCallId) ?? getString(part.callId);
+      const toolId = trimmedStringOrNull(part.id) ?? trimmedStringOrNull(part.toolCallId) ?? trimmedStringOrNull(part.callId);
       if (toolId) {
         blocks.push({ type: 'tool_use', toolId });
       }
@@ -1082,17 +1083,17 @@ function extractUserImages(value: unknown, messageId: string): ImageAttachment[]
   const images: ImageAttachment[] = [];
 
   for (const part of parts) {
-    if (!isPlainObject(part)) {
+    if (!isRecord(part)) {
       continue;
     }
 
-    const type = getString(part.type);
+    const type = trimmedStringOrNull(part.type);
     if (type !== 'image') {
       continue;
     }
 
-    const data = getString(part.data);
-    const mediaType = getString(part.mimeType) ?? getString(part.mime_type) ?? getString(part.mediaType);
+    const data = trimmedStringOrNull(part.data);
+    const mediaType = trimmedStringOrNull(part.mimeType) ?? trimmedStringOrNull(part.mime_type) ?? trimmedStringOrNull(part.mediaType);
     if (!data || !mediaType) {
       continue;
     }
@@ -1101,7 +1102,7 @@ function extractUserImages(value: unknown, messageId: string): ImageAttachment[]
       data,
       id: `pi-img-${messageId}-${images.length}`,
       mediaType,
-      name: getString(part.name) ?? getString(part.filename) ?? `image-${images.length + 1}.${mediaType.split('/')[1] ?? 'img'}`,
+      name: trimmedStringOrNull(part.name) ?? trimmedStringOrNull(part.filename) ?? `image-${images.length + 1}.${mediaType.split('/')[1] ?? 'img'}`,
     });
     if (image) {
       images.push(image);
@@ -1114,17 +1115,17 @@ function extractUserImages(value: unknown, messageId: string): ImageAttachment[]
 function extractAssistantToolCalls(value: unknown): ToolCallInfo[] {
   const parts = Array.isArray(value) ? value : [];
   return parts.flatMap((part): ToolCallInfo[] => {
-    if (!isPlainObject(part)) {
+    if (!isRecord(part)) {
       return [];
     }
 
-    const type = getString(part.type);
+    const type = trimmedStringOrNull(part.type);
     if (type !== 'toolCall' && type !== 'tool_call' && type !== 'toolUse' && type !== 'tool_use') {
       return [];
     }
 
-    const id = getString(part.id) ?? getString(part.toolCallId) ?? getString(part.callId);
-    const rawName = getString(part.name) ?? getString(part.tool) ?? getString(part.toolName);
+    const id = trimmedStringOrNull(part.id) ?? trimmedStringOrNull(part.toolCallId) ?? trimmedStringOrNull(part.callId);
+    const rawName = trimmedStringOrNull(part.name) ?? trimmedStringOrNull(part.tool) ?? trimmedStringOrNull(part.toolName);
     if (!id || !rawName) {
       return [];
     }
@@ -1156,18 +1157,18 @@ function isToolResultEntry(entry: PiSessionEntry): boolean {
   const message = entry.message ?? entry.raw;
   return entry.type === 'toolResult'
     || entry.type === 'tool_result'
-    || getString(message.role) === 'toolResult'
-    || getString(message.role) === 'tool_result';
+    || trimmedStringOrNull(message.role) === 'toolResult'
+    || trimmedStringOrNull(message.role) === 'tool_result';
 }
 
 function getToolResultCallId(entry: PiSessionEntry): string | null {
   const message = entry.message ?? entry.raw;
-  return getString(message.toolCallId)
-    ?? getString(message.tool_call_id)
-    ?? getString(message.id)
-    ?? getString(entry.raw.toolCallId)
-    ?? getString(entry.raw.tool_call_id)
-    ?? getString(entry.raw.id);
+  return trimmedStringOrNull(message.toolCallId)
+    ?? trimmedStringOrNull(message.tool_call_id)
+    ?? trimmedStringOrNull(message.id)
+    ?? trimmedStringOrNull(entry.raw.toolCallId)
+    ?? trimmedStringOrNull(entry.raw.tool_call_id)
+    ?? trimmedStringOrNull(entry.raw.id);
 }
 
 function applyToolResult(toolCalls: PiReplayToolCalls, entry: PiSessionEntry): void {
@@ -1214,7 +1215,7 @@ function getNestedCallArguments(resultMessage: Record<string, unknown>): Map<str
 }
 
 function inferMessageRecord(record: Record<string, unknown>): Record<string, unknown> | undefined {
-  return getString(record.role) ? record : undefined;
+  return trimmedStringOrNull(record.role) ? record : undefined;
 }
 
 function inferRole(type: string): string | null {
@@ -1233,7 +1234,7 @@ function extractTextContent(value: unknown): string {
     return value.map(extractTextContent).filter(Boolean).join('');
   }
 
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return '';
   }
 
@@ -1317,16 +1318,4 @@ function parseTimestamp(value: unknown): number | undefined {
     }
   }
   return undefined;
-}
-
-function getRecord(value: unknown): Record<string, unknown> | null {
-  return isPlainObject(value) ? value : null;
-}
-
-function getString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

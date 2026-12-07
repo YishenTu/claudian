@@ -3,8 +3,9 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { findBinaryInDirectories, findCLIBinaryPath, isExistingFile, parseCLIPathEntries } from '@/core/process/cliBinaryLocator';
-import { isWindowsStyleCLIReference, stripSurroundingQuotes } from '@/core/process/cliPath';
+import { isWindowsStyleCLIReference } from '@/core/process/cliPath';
 import { expandHomePath } from '@/utils/path';
+import { stripSurroundingQuotes } from '@/utils/strings';
 
 export function findCodexBinaryPath(
   additionalPath?: string,

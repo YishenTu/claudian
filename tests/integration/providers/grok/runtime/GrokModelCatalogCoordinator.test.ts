@@ -72,7 +72,6 @@ it('merges richer live ACP metadata by raw id and preserves CLI-only models', as
       supportsReasoning: true,
     }])).resolves.toEqual({
       changed: true,
-      persistedSettingsChanged: true,
     });
 
     expect(readGrokCatalog(host.settings)?.models).toEqual([

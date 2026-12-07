@@ -1,7 +1,8 @@
 import { normalizeImageMediaType } from '@/core/execution/imageAttachment';
 import type { ImageAttachment } from '@/core/types';
+import { isRecord } from '@/utils/plainData';
 
-import { type DeepSeekReader,isRecord } from '../remote/DeepSeekRemoteClient';
+import type { DeepSeekReader } from '../remote/DeepSeekRemoteClient';
 
 export async function readDeepSeekImages(client: DeepSeekReader, sessionId: string, content: unknown): Promise<ImageAttachment[]> {
   if (!Array.isArray(content)) return [];

@@ -1,3 +1,4 @@
+import { trimmedStringOrUndefined } from '@/utils/plainData';
 /** Steps before `endStep` of an ancestor session; a fork's own transcript holds only steps from that index on. */
 export interface AntigravityInheritedHistory {
   readonly endStep: number;
@@ -22,16 +23,12 @@ export const ANTIGRAVITY_PROVIDER_STATE_KEYS = [
   'nativeConversationContextEstablished',
 ] as const;
 
-function readSessionId(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-}
-
 function parseInheritedHistory(value: unknown): AntigravityInheritedHistory[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const segments: AntigravityInheritedHistory[] = [];
   for (const entry of value) {
     if (!entry || typeof entry !== 'object') return undefined;
-    const sessionId = readSessionId((entry as Record<string, unknown>).sessionId);
+    const sessionId = trimmedStringOrUndefined((entry as Record<string, unknown>).sessionId);
     const endStep = (entry as Record<string, unknown>).endStep;
     if (!sessionId || typeof endStep !== 'number' || !Number.isInteger(endStep) || endStep < 0) return undefined;
     segments.push({ endStep, sessionId });
@@ -42,8 +39,8 @@ function parseInheritedHistory(value: unknown): AntigravityInheritedHistory[] | 
 export function parseAntigravityProviderState(value: unknown): AntigravityProviderState {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const record = value as Record<string, unknown>;
-  const forkSessionId = readSessionId(record.forkSessionId);
-  const historySessionId = readSessionId(record.historySessionId);
+  const forkSessionId = trimmedStringOrUndefined(record.forkSessionId);
+  const historySessionId = trimmedStringOrUndefined(record.historySessionId);
   const inheritedHistory = parseInheritedHistory(record.inheritedHistory);
   return {
     ...(forkSessionId ? { forkSessionId } : {}),

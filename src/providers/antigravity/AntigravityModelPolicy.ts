@@ -1,3 +1,5 @@
+import { isRecord } from '@/utils/plainData';
+
 import type {
   ProviderModelPolicy,
   ProviderUIOption,
@@ -129,8 +131,4 @@ function normalizeSelection(model: string): string {
 
 function clearSavedEffortProjection(settings: Record<string, unknown>): void {
   if (isRecord(settings.savedProviderEffort)) delete settings.savedProviderEffort[ANTIGRAVITY_PROVIDER_ID];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

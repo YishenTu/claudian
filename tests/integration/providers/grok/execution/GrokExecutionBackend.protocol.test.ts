@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { collect, deferred } from '@test/helpers/async';
 import { capturedSelectionPrompt, capturedSelections } from '@test/helpers/capturedSelections';
 import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
@@ -11,7 +12,6 @@ import { readGrokCatalog, writeGrokCatalog } from '@test/helpers/providers/grokS
 import { testDate } from '@test/helpers/testClock';
 
 import type {
-  ProviderExecutionEvent,
   ProviderExecutionRequest,
   ProviderInteractionPort,
   ProviderSessionConfig,
@@ -167,28 +167,6 @@ function featurePermissionRequest(permissionMode: string): ProviderExecutionRequ
       systemInstructions: base.configuration.systemInstructions,
     },
   };
-}
-
-async function collect(events: AsyncIterable<ProviderExecutionEvent>): Promise<ProviderExecutionEvent[]> {
-  const collected: ProviderExecutionEvent[] = [];
-  for await (const event of events) collected.push(event);
-  return collected;
-}
-
-interface Deferred<T> {
-  readonly promise: Promise<T>;
-  reject(reason: unknown): void;
-  resolve(value: T): void;
-}
-
-function createDeferred<T>(): Deferred<T> {
-  let reject!: (reason: unknown) => void;
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    reject = rejectPromise;
-    resolve = resolvePromise;
-  });
-  return { promise, reject, resolve };
 }
 
 /** Bounds absence checks while the native operation is deliberately held. */
@@ -459,8 +437,8 @@ describe('GrokExecutionBackend', () => {
 
   it.each(['cancel', 'dispose'] as const)('does not bind a native session when %s wins delayed route registration', async ending => {
     const fixture = (await sessionToolFixture());
-    const registration = createDeferred<typeof fixture.route>();
-    const registrationStarted = createDeferred<void>();
+    const registration = deferred<typeof fixture.route>();
+    const registrationStarted = deferred<void>();
     fixture.registerMCPRoute.mockImplementation(() => { registrationStarted.resolve(); return registration.promise; });
     const native = new FakeNativeConnection();
     const session = createBackend(fixture.host, { nativeFactory: { create: () => native } })
@@ -519,7 +497,7 @@ describe('GrokExecutionBackend', () => {
     'revokes the owning call signal on %s and denies idle calls', async ending => {
       const fixture = (await sessionToolFixture());
       const native = new FakeNativeConnection();
-      const prompt = createDeferred<{ stopReason: string }>();
+      const prompt = deferred<{ stopReason: string }>();
       native.promptImplementation = () => prompt.promise;
       const session = createBackend(fixture.host, { nativeFactory: { create: () => native } })
         .createSession({ ...sessionConfig, sessionTools: fixture.port });
@@ -808,7 +786,7 @@ describe('GrokExecutionBackend', () => {
     const runtime = host.getRuntimeHost('grok');
     const coordinator = new GrokModelCatalogCoordinator(runtime, new GrokModelDiscoveryService(runtime));
     const merge = coordinator.mergeLiveModels.bind(coordinator);
-    const merged = createDeferred<void>();
+    const merged = deferred<void>();
     const mergeLiveModels = vi.spyOn(coordinator, 'mergeLiveModels').mockImplementation(async (...args) => {
       const result = await merge(...args);
       merged.resolve();
@@ -1343,8 +1321,8 @@ describe('GrokExecutionBackend', () => {
   it('cleans failed initialization before retrying with a fresh native generation', async () => {
     const failedNative = new FakeNativeConnection();
     const retryNative = new FakeNativeConnection();
-    const failedCleanup = createDeferred<void>();
-    const retryPrompt = createDeferred<{ stopReason: string }>();
+    const failedCleanup = deferred<void>();
+    const retryPrompt = deferred<{ stopReason: string }>();
     failedNative.initializeImplementation = async () => {
       throw new Error('authentication handshake failed');
     };
@@ -1408,8 +1386,8 @@ describe('GrokExecutionBackend', () => {
     'joins failed initialization cleanup when %s races teardown',
     async (teardown) => {
       const native = new FakeNativeConnection();
-      const initialize = createDeferred<void>();
-      const cleanup = createDeferred<void>();
+      const initialize = deferred<void>();
+      const cleanup = deferred<void>();
       native.initializeImplementation = () => initialize.promise;
       native.shutdownImplementation = () => cleanup.promise;
       const session = createBackend(
@@ -1492,15 +1470,15 @@ describe('GrokExecutionBackend', () => {
       expect.objectContaining({ reason: 'session-disposed', type: 'cancelled' }),
     ]);
     expect(sessionEvents).not.toHaveBeenCalled();
-    expect(session.getStatus()).toBe('disposed');
+    expect(session.getSnapshot().status).toBe('disposed');
   });
 
   it.each(['before', 'after'] as const)(
     'keeps steered output when native interjection arrives %s the original completion',
     async order => {
       const native = new FakeNativeConnection();
-      const prompt = createDeferred<{ stopReason: string }>();
-      const interjection = createDeferred<void>();
+      const prompt = deferred<{ stopReason: string }>();
+      const interjection = deferred<void>();
       native.promptImplementation = () => prompt.promise;
       native.interjectImplementation = () => interjection.promise;
       const session = createBackend((await createGrokHost()), {
@@ -1549,8 +1527,8 @@ describe('GrokExecutionBackend', () => {
     ['Grok 1.x, which runs a steer under the prompt it interrupts', GROK_LEGACY_VERSION, false],
   ])('names prompts and steers by the ids Claudian sent on %s', async (_label, version, named) => {
     const native = new FakeNativeConnection();
-    const prompt = createDeferred<{ stopReason: string }>();
-    const interjection = createDeferred<void>();
+    const prompt = deferred<{ stopReason: string }>();
+    const interjection = deferred<void>();
     native.promptImplementation = () => prompt.promise;
     native.interjectImplementation = () => interjection.promise;
     const host = await createGrokHost();
@@ -1646,7 +1624,7 @@ describe('GrokExecutionBackend', () => {
 
   it('reports no speed for a reply Grok completes over several native turns', async () => {
     const native = new FakeNativeConnection();
-    const prompt = createDeferred<{ stopReason: string; _meta: { outputTokens: number } }>();
+    const prompt = deferred<{ stopReason: string; _meta: { outputTokens: number } }>();
     native.promptImplementation = () => prompt.promise;
     const host = await createGrokHost();
     const session = createBackend(host, {
@@ -1676,7 +1654,7 @@ describe('GrokExecutionBackend', () => {
 
   it('keeps successive queued interjections visible until both native turns finish', async () => {
     const native = new FakeNativeConnection();
-    const prompt = createDeferred<{ stopReason: string }>();
+    const prompt = deferred<{ stopReason: string }>();
     native.promptImplementation = () => prompt.promise;
     const session = createBackend((await createGrokHost()), {
       nativeFactory: { create: () => native },
@@ -1717,8 +1695,8 @@ describe('GrokExecutionBackend', () => {
 
   it('settles the original turn when a pending interjection is rejected before application', async () => {
     const native = new FakeNativeConnection();
-    const prompt = createDeferred<{ stopReason: string }>();
-    const interjection = createDeferred<void>();
+    const prompt = deferred<{ stopReason: string }>();
+    const interjection = deferred<void>();
     native.promptImplementation = () => prompt.promise;
     native.interjectImplementation = () => interjection.promise;
     const session = createBackend((await createGrokHost()), {
@@ -1742,7 +1720,7 @@ describe('GrokExecutionBackend', () => {
 
   it('honors abort while waiting for queued steering after the original prompt returns', async () => {
     const native = new FakeNativeConnection();
-    const prompt = createDeferred<{ stopReason: string }>();
+    const prompt = deferred<{ stopReason: string }>();
     native.promptImplementation = () => prompt.promise;
     const session = createBackend((await createGrokHost()), {
       nativeFactory: { create: () => native },
@@ -1958,7 +1936,7 @@ describe('GrokExecutionBackend', () => {
   it('adopts a deferred fork before cancellation quiesces and reloads that child on retry', async () => {
     const first = new FakeNativeConnection();
     const second = new FakeNativeConnection();
-    const fork = createDeferred<{
+    const fork = deferred<{
       newCwd: string;
       newSessionId: string;
       parentSessionId: string;
@@ -2023,7 +2001,7 @@ describe('GrokExecutionBackend', () => {
 
   it('joins a deferred fork during disposal and retains the exact child ownership snapshot', async () => {
     const native = new FakeNativeConnection();
-    const fork = createDeferred<{
+    const fork = deferred<{
       newCwd: string;
       newSessionId: string;
       parentSessionId: string;

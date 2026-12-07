@@ -1,24 +1,13 @@
 /** @vitest-environment jsdom */
 
+import { createToolCall } from '@test/helpers/features/chat/toolCall';
 import { fireEvent, within } from '@testing-library/dom';
 
 import { getToolIcon } from '@/core/tools/toolIcons';
-import type { ToolCallInfo } from '@/core/types';
 import { renderStoredToolCall } from '@/features/chat/rendering/tools/ToolCallRenderer';
 import {
   getToolLabel,
 } from '@/features/chat/rendering/tools/toolPresentation';
-
-// Helper to create a basic tool call
-function createToolCall(overrides: Partial<ToolCallInfo> = {}): ToolCallInfo {
-  return {
-    id: 'tool-123',
-    name: 'Read',
-    input: { file_path: '/test/file.md' },
-    status: 'running',
-    ...overrides,
-  };
-}
 
   describe('script tool rendering', () => {
     it.each([

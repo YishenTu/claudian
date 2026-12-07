@@ -1,6 +1,6 @@
 import { FakeSession } from '@test/helpers/ChatExecutionHarness';
 
-import type { ProviderExecutionBackend, ProviderSessionConfig } from '@/core/execution';
+import type { ProviderExecutionBackend } from '@/core/execution';
 import { RuntimeCommandCatalog } from '@/core/providers/commands/RuntimeCommandCatalog';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
@@ -21,7 +21,7 @@ export interface ChatTestProviderOptions {
 export function registerChatTestProvider(providerId: ProviderId, options: ChatTestProviderOptions = {}) {
   const base = BUILT_IN_PROVIDER_MODULES.find(provider => provider.id === providerId)!;
   const sessions: FakeSession[] = [];
-  const createSession = vi.fn((config: ProviderSessionConfig) => {
+  const createSession = vi.fn<ProviderExecutionBackend['createSession']>(() => {
     const session = new FakeSession(providerId, `${providerId}-session-${sessions.length + 1}`);
     sessions.push(session);
     return session;
@@ -45,14 +45,13 @@ export function registerChatTestProvider(providerId: ProviderId, options: ChatTe
       throw new Error('Supply native history hydration for this test.');
     }),
     resolveSessionIdForConversation: base.historyService.resolveSessionIdForConversation.bind(base.historyService),
-    isPendingForkConversation: base.historyService.isPendingForkConversation.bind(base.historyService),
     ...options.historyService,
   } satisfies ProviderConversationHistoryService;
   const catalog = new RuntimeCommandCatalog({
-    dropdownConfig: { providerId, triggerChars: ['/'], builtInPrefix: '/', skillPrefix: '/', commandPrefix: '/' },
+    dropdownConfig: { providerId, triggerChars: ['/'] },
     projectEntry: command => ({
       ...command, providerId, kind: 'command', scope: 'runtime', source: 'sdk',
-      isEditable: false, isDeletable: false, displayPrefix: '/', insertPrefix: '/',
+      displayPrefix: '/', insertPrefix: '/',
     }),
   });
   const loadCommands = vi.fn<ProviderCommandLoader['loadCommands']>(async () => ({

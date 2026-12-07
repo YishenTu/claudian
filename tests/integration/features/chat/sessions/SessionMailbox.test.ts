@@ -1,4 +1,4 @@
-import { deferred } from '@test/helpers/ChatExecutionHarness';
+import { deferred } from '@test/helpers/async';
 import { createSessionModelStub } from '@test/helpers/ConversationPorts';
 
 import type { SessionMessage } from '@/core/session-tools/sessionMessageEnvelope';

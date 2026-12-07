@@ -1,4 +1,5 @@
 import { resolveExecutionTarget } from '@/core/process/execution-target/ExecutionTargetResolver';
+import { equalSerializedJSON } from '@/utils/plainData';
 
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
 import type {
@@ -26,7 +27,6 @@ export interface GrokCatalogResult {
   changed: boolean;
   diagnostics?: string;
   kind: 'completed' | 'skipped';
-  persistedSettingsChanged: boolean;
 }
 
 export class GrokModelCatalogCoordinator {
@@ -332,7 +332,7 @@ export class GrokModelCatalogCoordinator {
     pendingLiveRevisionsAtStart: ReadonlySet<number>,
     expectedContextKey: string,
     expectedGeneration: number,
-  ): Promise<{ changed: boolean; persistedSettingsChanged: boolean }> {
+  ): Promise<{ changed: boolean }> {
     return this.#persistCatalog(expectedContextKey, (current) => {
       const isApplicableLiveRevision = (revision: number): boolean => (
         revision > refreshStartRevision
@@ -360,7 +360,7 @@ export class GrokModelCatalogCoordinator {
     liveModels: GrokDiscoveredModel[],
     revision: number,
     expectedContextKey: string,
-  ): Promise<{ changed: boolean; persistedSettingsChanged: boolean }> {
+  ): Promise<{ changed: boolean }> {
     return this.#persistCatalog(expectedContextKey, (current) => {
       const latestModels = liveModels.map((model) => {
         const latest = this.liveContextKey === expectedContextKey
@@ -385,8 +385,8 @@ export class GrokModelCatalogCoordinator {
     expectedContextKey: string,
     buildSnapshot: (current: GrokCatalogSnapshot | null) => GrokCatalogSnapshot,
     expectedGeneration?: number,
-  ): Promise<{ changed: boolean; persistedSettingsChanged: boolean }> {
-    let result = { changed: false, persistedSettingsChanged: false };
+  ): Promise<{ changed: boolean }> {
+    let result = { changed: false };
     await this.host.updateConfig((config, selection) => {
       const settings = decodeGrokConfig(config, selection);
       if (
@@ -403,11 +403,11 @@ export class GrokModelCatalogCoordinator {
       const current = settings.currentCatalog;
       const snapshot = buildSnapshot(current);
       const changed = !sameCatalogContent(current, snapshot);
-      const persistedSettingsChanged = !sameValue(current, snapshot);
+      const persistedSettingsChanged = !equalSerializedJSON(current, snapshot);
       if (persistedSettingsChanged) {
         updateCurrentGrokCatalogConfig(config, selection, snapshot);
       }
-      result = { changed, persistedSettingsChanged };
+      result = { changed };
       return persistedSettingsChanged;
     });
     return result;
@@ -439,7 +439,6 @@ export class GrokModelCatalogCoordinator {
       catalog: this.getCachedCatalog(),
       changed: false,
       kind: 'completed',
-      persistedSettingsChanged: false,
     };
   }
 
@@ -448,7 +447,6 @@ export class GrokModelCatalogCoordinator {
       catalog: this.getCachedCatalog(),
       changed: false,
       kind: 'skipped',
-      persistedSettingsChanged: false,
     };
   }
 }
@@ -479,12 +477,8 @@ function sameCatalogContent(
   current: GrokCatalogSnapshot | null,
   next: GrokCatalogSnapshot,
 ): boolean {
-  return current !== null && sameValue(
+  return current !== null && equalSerializedJSON(
     { defaultModelId: current.defaultModelId, models: current.models },
     { defaultModelId: next.defaultModelId, models: next.models },
   );
-}
-
-function sameValue(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
 }

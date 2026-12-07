@@ -4,6 +4,7 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 
 import { t } from '@/i18n/i18n';
+import { isRecord } from '@/utils/plainData';
 
 import {
   type PendingInteraction,
@@ -73,11 +74,6 @@ export class ClaudeExecutionInteractionRouter {
         interactionId,
         sessionInstanceId: this.deps.sessionInstanceId,
         turnId,
-        nativeContext: {
-          toolUseId: options.toolUseID,
-          requestId: options.requestId,
-          agentId: options.agentID,
-        },
       };
 
       if (toolName === TOOL_ASK_USER_QUESTION) {
@@ -221,8 +217,4 @@ function addCustomAnswerSupport(
       : question
   ));
   return copy;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

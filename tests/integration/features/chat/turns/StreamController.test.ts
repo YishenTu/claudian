@@ -1431,8 +1431,8 @@ describe('StreamController - Text Content', () => {
           diff: {
             filePath: 'notes/test.md',
             diffLines: [
-              { type: 'delete', text: 'old', oldLineNum: 1 },
-              { type: 'insert', text: 'new', newLineNum: 1 },
+              { type: 'delete', text: 'old'},
+              { type: 'insert', text: 'new'},
             ],
             stats: { added: 1, removed: 1 },
           },
@@ -1482,7 +1482,7 @@ describe('StreamController - Text Content', () => {
       const toolCall = msg.toolCalls![0];
       const diffData = {
         filePath: 'notes/test.md',
-        diffLines: [{ type: 'insert' as const, text: 'draft', newLineNum: 1 }],
+        diffLines: [{ type: 'insert' as const, text: 'draft'}],
         stats: { added: 1, removed: 0 },
       };
       const subagent = {

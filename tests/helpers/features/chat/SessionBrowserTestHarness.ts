@@ -30,9 +30,9 @@ export async function createSessionBrowserHost(options: Options = {}) {
       const index = live.findIndex(record => record.id === id);
       if (index >= 0) live.splice(index, 1);
     }),
-    setConversationArchived: vi.fn(async (id: string, isArchived: boolean) => {
+    restoreConversation: vi.fn(async (id: string) => {
       const record = find(id);
-      if (record) record.isArchived = isArchived;
+      if (record) record.isArchived = false;
     }),
     setConversationsPlacement: vi.fn<ConversationLifecycleStore['setConversationsPlacement']>(async (ids, placement) => {
       for (const id of ids) {

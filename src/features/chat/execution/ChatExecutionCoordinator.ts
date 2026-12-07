@@ -118,7 +118,6 @@ export interface ChatExecutionEventContext {
   readonly bindingId: string;
   readonly providerGeneration: number;
   readonly session: ProviderExecutionSession;
-  readonly submissionId?: string;
 }
 
 export interface ChatExecutionCoordinatorDeps {
@@ -963,7 +962,7 @@ export class ChatExecutionCoordinator {
         try {
           await this.deps.onRequestedEvent?.(
             event,
-            this.#createEventContext(active.binding, active.submission.submissionId),
+            this.#createEventContext(active.binding),
           );
         } catch (error) {
           if (!isExecutionTerminalEvent(event)) throw error;
@@ -1249,14 +1248,12 @@ export class ChatExecutionCoordinator {
 
   #createEventContext(
     binding: SessionBinding,
-    submissionId?: string,
   ): ChatExecutionEventContext {
     return {
       conversationId: binding.conversation.conversationId,
       bindingId: binding.bindingId,
       providerGeneration: binding.generation,
       session: binding.session,
-      submissionId,
     };
   }
 

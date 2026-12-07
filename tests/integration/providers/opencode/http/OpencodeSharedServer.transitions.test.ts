@@ -176,7 +176,7 @@ it.each(['same instructions', 'changed instructions'])('keeps retired background
     await f.plugin.executionLifecycleRegistry.runTransition(['opencode'], async () => {
       updateOpencodeProviderSettings(f.plugin.settings, { environmentVariables: getOpencodeProviderSettings(f.plugin.settings).environmentVariables + '\nGENERATION=background' });
     });
-    expect(session.getStatus()).toBe('executing');
+    expect(session.getSnapshot().status).toBe('executing');
     const nextRequest = turn(instructions === 'same instructions' ? 'hold' : 'replacement');
     const continued = (async () => {
       const events: ProviderExecutionEvent[] = [];
@@ -230,7 +230,7 @@ it('cancelling a turn waiting on retired background work leaves that work draini
     waiting.cancel();
     await consumed;
     expect(events.at(-1)).toMatchObject({ type: 'cancelled', reason: 'cancelled' });
-    expect(session.getStatus()).toBe('executing');
+    expect(session.getSnapshot().status).toBe('executing');
     await emit('session.text.ended', { sessionID: 'child', assistantMessageID: 'child-reply', ordinal: 0, text: 'Still working' });
     await emit('session.execution.succeeded', { sessionID: 'child' });
     await emit('session.inbox.enqueued', { sessionID: 'ses_1', inboxID: 'report', item: { type: 'synthetic', delivery: 'steer', payload: { text: '<subagent sessionID="child" state="completed" description="worker">\nStill working\n</subagent>', description: 'worker', metadata: { source: 'subagent', childID: 'child', state: 'completed' } } } });
@@ -241,7 +241,7 @@ it('cancelling a turn waiting on retired background work leaves that work draini
       expect.objectContaining({ type: 'async_subagent_completed', subagentId: 'child', result: 'Still working' }),
     ]));
     expect(background).not.toContainEqual(expect.objectContaining({ type: 'background_turn_completed', reason: 'provider-ended' }));
-    expect(session.getStatus()).toBe('idle');
+    expect(session.getSnapshot().status).toBe('idle');
     expect(isAlive(pid)).toBe(false);
     expect(f.processes()).toHaveLength(1);
   } finally { await control.dispose(); await session.dispose(); await parent; await f.dispose(); }

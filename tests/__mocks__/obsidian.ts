@@ -200,7 +200,6 @@ export class ItemView extends View {
 }
 
 export class FileView extends ItemView {
-  allowNoFile = false;
   file: import('obsidian').TFile | null = null;
   navigation = true;
 }
@@ -291,8 +290,6 @@ export class Vault extends Events {
 }
 
 export class MetadataCache extends Events {
-  resolvedLinks: Record<string, Record<string, number>> = {};
-  unresolvedLinks: Record<string, Record<string, number>> = {};
   getFileCache(_file: TFile): import('obsidian').CachedMetadata | null { return null; }
   getFirstLinkpathDest(_linkpath: string, _sourcePath: string): TFile | null { return null; }
 }
@@ -771,28 +768,16 @@ export function getFrontMatterInfo(content: string): import('obsidian').FrontMat
 
 // TFile class for instanceof checks
 export class TFile {
-  path: string;
-  name: string;
-  basename: string;
-  extension: string;
-
-  constructor(path: string = '') {
-    this.path = path;
-    this.name = path.split('/').pop() || '';
-    this.basename = this.name.replace(/\.[^.]+$/, '');
-    this.extension = this.name.split('.').pop() || '';
-  }
+  path = '';
+  name = '';
+  basename = '';
+  extension = '';
 }
 
 export class TFolder {
-  path: string;
-  name: string;
+  path = '';
+  name = '';
   children: Array<TFile | TFolder> = [];
-
-  constructor(path: string = '') {
-    this.path = path;
-    this.name = path.split('/').pop() || '';
-  }
 }
 
 // The host serializer is optional; retain the existing fallback exercised by tests.
@@ -820,7 +805,6 @@ export class Modal {
   private title: HTMLDivElement | undefined;
   private content: HTMLDivElement | undefined;
   readonly scope = new Scope();
-  private closeCallback: (() => void) | undefined;
   constructor(readonly app: App) {
     this.scope.register([], 'Escape', event => {
       if (!event.defaultPrevented) { event.preventDefault(); this.close(); }
@@ -843,12 +827,6 @@ export class Modal {
   get titleEl(): HTMLDivElement { if (!this.title) void this.containerEl; return this.title!; }
   get contentEl(): HTMLDivElement { if (!this.content) void this.containerEl; return this.content!; }
   setTitle(title: string): this { this.titleEl.textContent = title; return this; }
-  setContent(content: string | DocumentFragment): this {
-    if (typeof content === 'string') this.contentEl.textContent = content;
-    else this.contentEl.appendChild(content);
-    return this;
-  }
-  setCloseCallback(callback: () => void): this { this.closeCallback = callback; return this; }
   open(): void {
     if (this.containerEl.parentNode) return;
     this.app.keymap.pushScope(this.scope);
@@ -859,7 +837,6 @@ export class Modal {
     this.app.keymap.popScope(this.scope);
     this.container?.remove();
     this.onClose();
-    this.closeCallback?.();
   }
   onOpen(): void {}
   onClose(): void {}

@@ -298,9 +298,8 @@ function findMatchingBacktickRun(
   line: string,
   start: number,
   runLength: number,
-  end = line.length,
 ): number | null {
-  for (let index = start + runLength; index < end; index += 1) {
+  for (let index = start + runLength; index < line.length; index += 1) {
     if (line[index] !== '`') {
       continue;
     }

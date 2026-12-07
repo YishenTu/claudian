@@ -11,6 +11,8 @@ import {
 import { appendExecutionContext } from '@/core/prompt/promptContext';
 import { buildRecoveryPrompt } from '@/core/prompt/recoveryPrompt';
 import { t } from '@/i18n/i18n';
+import { asError } from '@/utils/error';
+import { isRecord, recordOrEmpty, trimmedStringOrNull } from '@/utils/plainData';
 
 import {
   type ConversationBranchRecoveryRequest,
@@ -28,7 +30,6 @@ import {
   type ProviderSessionConfig,
   type ProviderSessionEvent,
   type ProviderSessionSnapshot,
-  type ProviderSessionStatus,
   type ProviderToolPolicy,
   RequestedRunChannel,
   type RequestedRunEvent,
@@ -108,7 +109,6 @@ interface PiExecutionSessionOptions {
   readonly extensionUiRenderer: PiExtensionUIRenderer | null;
   readonly rollbackForkSessionFile: typeof rollbackCreatedPiForkSessionFile;
 }
-
 
 interface EncodedPiRequest {
   readonly input:
@@ -648,10 +648,6 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     if (response?.disposition !== 'handled') throw new Error(`Peeps did not handle the interrupt (${response?.disposition ?? 'no disposition'})`);
   }
 
-  getStatus(): ProviderSessionStatus {
-    return this.state.status;
-  }
-
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void {
     if (this.disposed) return () => undefined;
     return this.state.onEvent(listener);
@@ -670,7 +666,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       try {
         await this.#shutdownKernel();
       } catch (error) {
-        lifecycleError ??= toError(error);
+        lifecycleError ??= asError(error);
       }
       await Promise.allSettled([...this.#settlingBackgroundTurns].map(background => background.completed.promise));
       this.state.setStatus('disposed');
@@ -747,7 +743,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         this.#ensureAccepted(active);
         this.#emitRequested(active, { type: 'context_compacted' });
         // Pi reports no context tokens until a fresh response; its compaction result estimates them.
-        const estimate = getRecord(compaction).estimatedTokensAfter;
+        const estimate = recordOrEmpty(compaction).estimatedTokensAfter;
         if (typeof estimate === 'number' && Number.isFinite(estimate) && estimate >= 0) estimatedContextTokens = estimate;
       } else {
         active.phase = 'dispatched';
@@ -819,7 +815,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         try {
           if (shouldShutdown) await this.#shutdownKernel();
         } catch (cleanupError) {
-          this.lifecycleError ??= toError(cleanupError);
+          this.lifecycleError ??= asError(cleanupError);
         }
       }
     }
@@ -1129,7 +1125,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
 
   #trackAnswer(target: TurnTarget, event: PiRPCRecord): void {
     if (event.type !== 'message_start' && event.type !== 'message_end') return;
-    const message = getRecord(event.message);
+    const message = recordOrEmpty(event.message);
     if (message.role === 'user' || (message.role === 'assistant' && event.type === 'message_start')) {
       target.answered = false;
     } else if (message.role === 'assistant') {
@@ -1172,12 +1168,12 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     }
     if (event.type === 'error') {
       active.terminalSignal.reject(new Error(
-        getString(event.error) ?? 'Pi runtime error.',
+        trimmedStringOrNull(event.error) ?? 'Pi runtime error.',
       ));
       return;
     }
     // With no background turn open, Pi delivers the queued prompt here, at its user boundary.
-    if (active.promptQueued && event.type === 'message_start' && getRecord(event.message).role === 'user') {
+    if (active.promptQueued && event.type === 'message_start' && recordOrEmpty(event.message).role === 'user') {
       active.promptQueued = false;
     }
 
@@ -1224,7 +1220,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       return;
     }
     if (event.type === 'error') {
-      background.pendingTerminalError = getString(event.error) ?? 'Pi runtime error.';
+      background.pendingTerminalError = trimmedStringOrNull(event.error) ?? 'Pi runtime error.';
       this.#settleBackgroundTurn(background);
       return;
     }
@@ -1239,7 +1235,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     const active = this.activeRun;
     if (
       event.type === 'message_start'
-      && getRecord(event.message).role === 'user'
+      && recordOrEmpty(event.message).role === 'user'
       && active
       && this.isActive(active)
       && isUnsettledDispatch(active)
@@ -1645,10 +1641,10 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     const reported = extractReportedPiSessionIdentity(response, this.kernel.launchSpec);
     const sessionId = reported.sessionId ?? getPiState(this.state.providerState).sessionId;
     const sessionFile = reported.sessionFile ?? getPiState(this.state.providerState).sessionFile;
-    const leafEntryId = getString(state.leafEntryId)
-      ?? getString(state.leaf_entry_id)
+    const leafEntryId = trimmedStringOrNull(state.leafEntryId)
+      ?? trimmedStringOrNull(state.leaf_entry_id)
       ?? getPiState(this.state.providerState).leafEntryId;
-    const reportedParent = getString(state.parentSession) ?? getString(state.parent_session);
+    const reportedParent = trimmedStringOrNull(state.parentSession) ?? trimmedStringOrNull(state.parent_session);
     const parentSession = (reportedParent && isPiSessionPathReference(reportedParent)
       ? resolvePiReportedPath(reportedParent, this.kernel.launchSpec)
       : reportedParent) ?? getPiState(this.state.providerState).parentSession;
@@ -2029,7 +2025,7 @@ function resolveSelectedModel(
   selection: ProviderSelectionDefaults,
 ): string {
   const model = request.configuration.model
-    ?? getString(selection.model);
+    ?? trimmedStringOrNull(selection.model);
   if (
     !model
     || !decodePiModelId(model)
@@ -2050,7 +2046,7 @@ function resolveThinkingLevel(
 ): string | null {
   if (request.configuration.reasoning === null) return null;
   const requested = request.configuration.reasoning
-    ?? getString(selection.effortLevel)
+    ?? trimmedStringOrNull(selection.effortLevel)
     ?? settings.preferredThinkingByModel[model];
   const discovered = findPiModel(settings, model);
   if (request.configuration.reasoning !== undefined && discovered) {
@@ -2139,11 +2135,7 @@ function getFirstRejectedError(
   const rejected = results.find(
     (result): result is PromiseRejectedResult => result.status === 'rejected',
   );
-  return rejected ? toError(rejected.reason) : null;
-}
-
-function toError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
+  return rejected ? asError(rejected.reason) : null;
 }
 
 function classifyError(
@@ -2191,8 +2183,8 @@ function getPiMissingSessionTarget(
 }
 
 function extractStateRecord(response: unknown): Record<string, unknown> {
-  const record = getRecord(response);
-  return getRecord(record.state ?? record.session ?? response);
+  const record = recordOrEmpty(response);
+  return recordOrEmpty(record.state ?? record.session ?? response);
 }
 
 interface ReportedPiSessionIdentity {
@@ -2202,16 +2194,16 @@ interface ReportedPiSessionIdentity {
 
 function extractReportedPiSessionIdentity(response: unknown, launch: PiLaunchSpec): ReportedPiSessionIdentity {
   const state = extractStateRecord(response);
-  const sessionFile = getString(state.sessionFile)
-    ?? getString(state.session_file)
-    ?? getString(state.sessionPath)
-    ?? getString(state.session_path)
-    ?? getString(state.path);
+  const sessionFile = trimmedStringOrNull(state.sessionFile)
+    ?? trimmedStringOrNull(state.session_file)
+    ?? trimmedStringOrNull(state.sessionPath)
+    ?? trimmedStringOrNull(state.session_path)
+    ?? trimmedStringOrNull(state.path);
   return {
     sessionFile: sessionFile ? resolvePiReportedPath(sessionFile, launch) : null,
-    sessionId: getString(state.sessionId)
-      ?? getString(state.session_id)
-      ?? getString(getRecord(state.session).id),
+    sessionId: trimmedStringOrNull(state.sessionId)
+      ?? trimmedStringOrNull(state.session_id)
+      ?? trimmedStringOrNull(recordOrEmpty(state.session).id),
   };
 }
 
@@ -2251,23 +2243,11 @@ function findLastRoleId(
   role: string,
 ): string | null {
   for (let index = entries.length - 1; index >= 0; index -= 1) {
-    if (getString(entries[index].message?.role) === role) {
+    if (trimmedStringOrNull(entries[index].message?.role) === role) {
       return entries[index].id ?? null;
     }
   }
   return null;
-}
-
-function getRecord(value: unknown): Record<string, unknown> {
-  return isRecord(value) ? value : {};
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function getString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
 function cloneRecord(

@@ -2,9 +2,9 @@ import type { ProviderBackgroundOutputEvent, WithoutEventScope } from '@/core/ex
 import { normalizeResolvedAnswers } from '@/core/tools/toolInput';
 import * as ToolNames from '@/core/tools/toolNames';
 import type { AskUserAnswers, DiffLine, ScriptToolCallItem, ToolResultDiff, ToolResultImage } from '@/core/types';
+import { isRecord } from '@/utils/plainData';
 
 import { encodeDeepSeekModelId } from '../models';
-import { isRecord } from '../remote/DeepSeekRemoteClient';
 
 export type DeepSeekOutputEvent = WithoutEventScope<ProviderBackgroundOutputEvent>;
 

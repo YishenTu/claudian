@@ -5,6 +5,7 @@ import type {
   TurnStartedNotification,
 } from '@/providers/codex/runtime/codexAppServerTypes';
 import type { CodexNotificationRouter } from '@/providers/codex/runtime/CodexNotificationRouter';
+import { trimmedStringOrNull } from '@/utils/plainData';
 
 import type { CodexActiveRun, TurnCompletion } from './CodexActiveRun';
 import type { CodexCompletionRecovery } from './CodexCompletionRecovery';
@@ -152,17 +153,17 @@ export function extractNotificationScope(
     return null;
   }
   const notification = params as Record<string, unknown>;
-  const threadId = normalizeId(notification.threadId);
+  const threadId = trimmedStringOrNull(notification.threadId);
   if (!threadId) return null;
   if (method === 'turn/completed' || method === 'turn/started') {
     const turn = notification.turn;
     const turnId = turn && typeof turn === 'object' && !Array.isArray(turn)
-      ? normalizeId((turn as Record<string, unknown>).id)
+      ? trimmedStringOrNull((turn as Record<string, unknown>).id)
       : null;
     return turnId ? { threadId, turnId } : null;
   }
-  const turnId = normalizeId(notification.turnId)
-    ?? normalizeId(notification.turn_id);
+  const turnId = trimmedStringOrNull(notification.turnId)
+    ?? trimmedStringOrNull(notification.turn_id);
   return turnId ? { threadId, turnId } : null;
 }
 
@@ -184,8 +185,4 @@ function captureResponseUsage(active: CodexActiveRun, method: string, params: un
   const response = params as { threadId?: string; turnId?: string; responseId?: string; usage?: { outputTokens?: unknown } };
   if (response.threadId !== active.nativeThreadId || response.turnId !== active.nativeTurnId || !response.responseId) return;
   active.responseTokens.set(response.responseId, isTokenCount(response.usage?.outputTokens) ? response.usage.outputTokens : undefined);
-}
-
-function normalizeId(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }

@@ -1,12 +1,12 @@
 import { CODEX_SPARK_MODEL, TEST_CODEX_CATALOG } from '@test/helpers/codexModels';
 
 import { getInstallationKey } from '@/core/device/InstallationKey';
-import { resolveCodexReasoningSummary } from '@/providers/codex/config';
+import { DEFAULT_INSTALLATION_SETTINGS } from '@/core/providers/settings/InstallationSettings';
 import {
-  DEFAULT_CODEX_PROVIDER_SETTINGS,
   getVisibleCodexModelIds,
   normalizeCodexModelAliases,
   normalizeCodexVisibleModels,
+  resolveCodexReasoningSummary,
 } from '@/providers/codex/config';
 import {
   applyCodexModelDefaults,
@@ -61,8 +61,8 @@ describe('codex settings', () => {
     expect(settings.enableUltraEffort).toBe(false);
     expect(settings.installationMethod).toBe('native-windows');
     expect(settings.wslDistroOverride).toBe('');
-    expect(settings.installationMethod).toBe(DEFAULT_CODEX_PROVIDER_SETTINGS.installationMethod);
-    expect(settings.wslDistroOverride).toBe(DEFAULT_CODEX_PROVIDER_SETTINGS.wslDistroOverride);
+    expect(settings.installationMethod).toBe(DEFAULT_INSTALLATION_SETTINGS.installationMethod);
+    expect(settings.wslDistroOverride).toBe(DEFAULT_INSTALLATION_SETTINGS.wslDistroOverride);
   });
 
   it('rejects arrays and filters mixed hostname string maps', () => {
@@ -444,11 +444,11 @@ describe('codex settings', () => {
       getCodexProviderSettings(settingsBag),
     );
 
-    expect(next.installationMethod).toBe(DEFAULT_CODEX_PROVIDER_SETTINGS.installationMethod);
+    expect(next.installationMethod).toBe('native-windows');
     expect(next.installationMethodsByHost).toEqual({
       'host-b': 'wsl',
     });
-    expect(next.wslDistroOverride).toBe(DEFAULT_CODEX_PROVIDER_SETTINGS.wslDistroOverride);
+    expect(next.wslDistroOverride).toBe('');
     expect(next.wslDistroOverridesByHost).toEqual({
       'host-b': 'Debian',
     });

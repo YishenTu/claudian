@@ -42,7 +42,6 @@ function createNativeClaude() {
       interrupt: async () => undefined,
       setModel: async () => undefined,
       setPermissionMode: async () => undefined,
-      setMaxThinkingTokens: async () => undefined,
       applyFlagSettings: async () => undefined,
       setMcpServers: async () => ({ added: [], removed: [], errors: {} }),
       supportedCommands: async () => [],

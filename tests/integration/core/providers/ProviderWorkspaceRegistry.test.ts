@@ -36,8 +36,7 @@ describe('ProviderWorkspaceRegistry', () => {
   it('returns the assigned catalog for a provider', () => {
     const mockCatalog: ProviderCommandCatalog = {
       listDropdownEntries: vi.fn(async () => []),
-      getDropdownConfig: () => ({ providerId: 'claude', triggerChars: ['/'], builtInPrefix: '/', skillPrefix: '/', commandPrefix: '/' }),
-      refresh: vi.fn(async () => {}),
+      getDropdownConfig: () => ({ providerId: 'claude', triggerChars: ['/'] }),
     };
 
     ProviderWorkspaceRegistry.setServices('claude', {

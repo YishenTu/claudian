@@ -104,14 +104,6 @@ function createIdentityMapper(target: ExecutionTarget): ExecutionPathMapper {
     target,
     toTargetPath,
     toHostPath,
-    mapTargetPathList(hostPaths: string[]): string[] {
-      return hostPaths
-        .map(toTargetPath)
-        .filter((value): value is string => typeof value === 'string' && value.length > 0);
-    },
-    canRepresentHostPath(hostPath: string): boolean {
-      return toTargetPath(hostPath) !== null;
-    },
   };
 }
 
@@ -137,14 +129,6 @@ function createWSLPathMapper(target: ExecutionTarget): ExecutionPathMapper {
     target,
     toTargetPath,
     toHostPath,
-    mapTargetPathList(hostPaths: string[]): string[] {
-      return hostPaths
-        .map(toTargetPath)
-        .filter((value): value is string => typeof value === 'string' && value.length > 0);
-    },
-    canRepresentHostPath(hostPath: string): boolean {
-      return toTargetPath(hostPath) !== null;
-    },
   };
 }
 

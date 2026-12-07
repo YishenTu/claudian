@@ -50,7 +50,7 @@ export function renderAgentToolCard(
 /** A call's own status cannot say a stop ended its agent, so the card says so over it. */
 function showCancelled(cardEl: HTMLElement, info: SubagentInfo): void {
   const statusEl = cardEl.querySelector<HTMLElement>(':scope > .claudian-tool-header .claudian-tool-status');
-  if (statusEl && info.status === 'cancelled') setToolStatus(statusEl, 'cancelled', 'claudian-tool-status');
+  if (statusEl && info.status === 'cancelled') setToolStatus(statusEl, 'cancelled');
 }
 
 /** Applies a newer record to a card `renderAgentToolCard` made. */

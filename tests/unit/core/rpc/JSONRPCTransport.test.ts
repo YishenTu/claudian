@@ -141,7 +141,10 @@ describe('JSONRPCTransport', () => {
     await expect(request).rejects.toThrow('Request timeout: slow (500ms)');
 
     harness.sendInbound({ id: outbound.id, jsonrpc: '2.0', result: 'late' });
-    expect(harness.transport.isClosed).toBe(false);
+
+    const next = harness.transport.request('next');
+    harness.sendInbound({ id: (await harness.nextOutbound()).id, jsonrpc: '2.0', result: 'ok' });
+    await expect(next).resolves.toBe('ok');
   });
 
   it('supports cancellation before and during a request', async () => {
@@ -210,7 +213,7 @@ describe('JSONRPCTransport', () => {
     });
     expect(handler).toHaveBeenCalledWith(
       { command: 'echo ok' },
-      { method: 'approval/request', requestId: 'native-request-7' },
+      { requestId: 'native-request-7' },
     );
   });
 
@@ -245,7 +248,6 @@ describe('JSONRPCTransport', () => {
     terminate(harness);
 
     await expect(request).rejects.toThrow(expectedMessage);
-    expect(harness.transport.isClosed).toBe(true);
   });
 
   it('rejects pending requests with the provider process-death error', async () => {
@@ -270,7 +272,6 @@ describe('JSONRPCTransport', () => {
 
       deferred.input.end();
       await new Promise(resolve => setImmediate(resolve));
-      expect(deferred.transport.isClosed).toBe(false);
 
       deferred.closeProcess(new Error('provider exited with late diagnostics'));
       await expect(outcome).resolves.toEqual(expect.objectContaining({
@@ -294,13 +295,11 @@ describe('JSONRPCTransport', () => {
       await deferred.nextOutbound();
 
       deferred.input.emit('end');
-      expect(deferred.transport.isClosed).toBe(false);
       vi.advanceTimersByTime(1_000);
 
       await expect(outcome).resolves.toEqual(expect.objectContaining({
         message: 'JSON-RPC input closed',
       }));
-      expect(deferred.transport.isClosed).toBe(true);
     } finally {
       deferred.transport.dispose();
       deferred.close();
@@ -325,7 +324,6 @@ describe('JSONRPCTransport', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledWith(expect.objectContaining({ message: 'first close' }));
     expect(harness.unregisterClose).toHaveBeenCalledTimes(1);
-    expect(harness.transport.signal.aborted).toBe(true);
     expect(harness.input.listenerCount('error')).toBe(baseline.inputError);
     expect(harness.input.listenerCount('end')).toBe(baseline.inputEnd);
     expect(harness.input.listenerCount('close')).toBe(baseline.inputClose);

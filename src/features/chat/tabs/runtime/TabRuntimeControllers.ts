@@ -228,7 +228,7 @@ export function buildTabRuntimeControllers(
   return {
     renderer,
     controllers: { drafts, composerSelections, inlinePrompts, conversationController, streamController,
-      inputController, builtInCommandController, navigationController, promptHistoryNavigation, sideChatController, backgroundTasks, fullHeight },
+      inputController, builtInCommandController, promptHistoryNavigation, sideChatController, backgroundTasks, fullHeight },
     presentation: {
       renderer, messagesEl: dom.messagesEl, queueIndicatorEl: dom.queueIndicatorEl,
       drafts, selections: composerSelections, builtInCommands: builtInCommandController,

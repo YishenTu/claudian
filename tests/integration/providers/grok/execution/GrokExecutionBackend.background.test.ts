@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import backgroundWork from '@test/fixtures/providers/grok/runtime/background-work.json';
 import unifiedBackgroundWork from '@test/fixtures/providers/grok/runtime/background-work-unified.json';
 import subagentActivity from '@test/fixtures/providers/grok/runtime/subagent-activity-unified.json';
+import { collect } from '@test/helpers/async';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { GrokNativeProcess } from '@test/helpers/providers/grok/GrokNativeProcess';
 import { legacyGrokCLIBuild } from '@test/helpers/providers/grok/GrokVersionRunner';
@@ -62,12 +63,6 @@ function request(text = 'Start the work', permissionMode = 'normal'): ProviderEx
     signal: new AbortController().signal,
     toolPolicy: { kind: 'provider-default' },
   };
-}
-
-async function collect(events: AsyncIterable<ProviderExecutionEvent>): Promise<ProviderExecutionEvent[]> {
-  const collected: ProviderExecutionEvent[] = [];
-  for await (const event of events) collected.push(event);
-  return collected;
 }
 
 type Frame = { method: string; params: unknown };
@@ -155,7 +150,7 @@ it('renders the turn Grok starts on its own once background work completes', asy
   replay(native, completions);
   replay(native, wakeTurn.slice(0, 3));
   await background.reached('tool_started');
-  expect(session.getStatus()).toBe('executing');
+  expect(session.getSnapshot().status).toBe('executing');
   expect(session.blocksIdleRelease?.()).toBe(true);
   replay(native, wakeTurn.slice(3));
   await background.completed;
@@ -165,7 +160,7 @@ it('renders the turn Grok starts on its own once background work completes', asy
   expect(types[0]).toBe('background_turn_started');
   expect(textOf(background.events)).toContain('Probe test finished.');
   expect(background.events.at(-1)).toMatchObject({ providerSessionId: 'session-existing', reason: 'completed' });
-  expect(session.getStatus()).toBe('idle');
+  expect(session.getSnapshot().status).toBe('idle');
   expect(session.blocksIdleRelease?.()).toBe(false);
 });
 
@@ -246,7 +241,7 @@ it('stops only the turn and keeps the work earlier turns left running', async ()
   expect(native.cancelNotifications).toEqual([{ sessionId: 'session-existing' }]);
   // Ending Grok's process would end the shell, monitor and subagent the first turn started.
   expect(native.shutdownCalls).toBe(0);
-  expect(session.getStatus()).toBe('idle');
+  expect(session.getSnapshot().status).toBe('idle');
   expect(session.blocksIdleRelease?.()).toBe(true);
   // Grok may complete a turn of its own the Stop cancelled before it streamed anything.
   native.emit({ prompt_id: 'task-completed-cancelled', sessionUpdate: 'turn_completed', stop_reason: 'cancelled' }, 'notification');
@@ -284,10 +279,10 @@ it('stays executing when Grok starts its own turn while a Stop of the prompt set
   await collect(run.events);
   await background.reached('text_delta');
 
-  expect(session.getStatus()).toBe('executing');
+  expect(session.getSnapshot().status).toBe('executing');
   replay(native, wakeTurn.slice(firstReply + 1));
   await background.completed;
-  expect(session.getStatus()).toBe('idle');
+  expect(session.getSnapshot().status).toBe('idle');
 });
 
 it('stops the turn Grok runs on its own and keeps its late output out of a new one', async () => {
@@ -304,7 +299,7 @@ it('stops the turn Grok runs on its own and keeps its late output out of a new o
   expect(background.events.at(-1)).toMatchObject({ reason: 'interrupted', type: 'background_turn_completed' });
   await native.whenNotified('session/cancel');
   expect(native.cancelNotifications).toEqual([{ sessionId: 'session-existing' }]);
-  expect(session.getStatus()).toBe('idle');
+  expect(session.getSnapshot().status).toBe('idle');
 
   const count = background.events.length;
   replay(native, wakeTurn.slice(3));
@@ -415,7 +410,7 @@ it('ends the turn Grok runs on its own when its process exits', async () => {
   await background.completed;
 
   expect(background.events.at(-1)).toMatchObject({ reason: 'interrupted', type: 'background_turn_completed' });
-  expect(session.getStatus()).not.toBe('executing');
+  expect(session.getSnapshot().status).not.toBe('executing');
   // Nothing outlives Grok's process.
   expect(session.blocksIdleRelease?.()).toBe(false);
 });

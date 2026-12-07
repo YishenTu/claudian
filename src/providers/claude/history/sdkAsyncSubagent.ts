@@ -1,13 +1,11 @@
 import type { AgentOutput } from '@anthropic-ai/claude-agent-sdk/sdk-tools';
 
+import { isRecord } from '@/utils/plainData';
+
 import type { SubagentInfo, ToolCallInfo } from '../../../core/types';
 import type { AsyncSubagentResult, ResolvedAsyncStatus } from './sdkHistoryTypes';
 
 type CompletedAgentOutput = Extract<AgentOutput, { status: 'completed' }>;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
 
 /**
  * Completed Agent/Task `toolUseResult`. The SDK documents `content` as the subagent's final report

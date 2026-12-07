@@ -540,7 +540,7 @@ it('clears a pending waiting status when provider invalidation ends the turn', a
   session.emitText('Partial response');
   await waitFor(() => expect(preview()).toBe('Partial response'));
   await view['plugin'].providerHost.executionLifecycleRegistry.runTransition(['claude'], async () => undefined);
-  await tab.session.turns.drain();
+  await tab.session.runtime.turns.drain();
   expect(session.cancelCalls).toBeGreaterThan(0);
 
   // Past the text-pause delay, the ended turn must not bring its indicator back.

@@ -3,8 +3,9 @@
 import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
+import { deferred } from '@test/helpers/async';
 import { createHarness, FakeSession, requestedScope } from '@test/helpers/ChatExecutionHarness';
-import { createFixture, deferred } from '@test/helpers/ChatInputHarness';
+import { createFixture } from '@test/helpers/ChatInputHarness';
 import { within } from '@testing-library/dom';
 import type { App } from 'obsidian';
 import type { Mock } from 'vitest';

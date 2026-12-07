@@ -1,7 +1,8 @@
 import '@/providers';
 
+import { deferred } from '@test/helpers/async';
 // @vitest-environment jsdom
-import { createFixture, deferred, waitForCall } from '@test/helpers/ChatInputHarness';
+import { createFixture, waitForCall } from '@test/helpers/ChatInputHarness';
 import { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
 import { createProjectsFake } from '@test/helpers/features/chat/ProjectsFake';
 

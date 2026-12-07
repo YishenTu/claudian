@@ -27,6 +27,7 @@ import {
   type ACPSessionNotification,
   ACPToolStreamAdapter,
 } from '@/providers/acp';
+import { isRecord } from '@/utils/plainData';
 
 /** Tool names as agy reports them over ACP (its internal names such as `view_file` never appear). */
 const ANTIGRAVITY_TOOL_NAME_MAP: Readonly<Record<string, string>> = {
@@ -282,8 +283,4 @@ export function antigravityPermissionWarning(option: ACPPermissionOption): strin
     if (typeof text === 'string' && text.trim()) return text.trim();
   }
   return undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

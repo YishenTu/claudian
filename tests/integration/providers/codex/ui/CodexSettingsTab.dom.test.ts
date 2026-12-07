@@ -193,7 +193,7 @@ it('commits provider enablement within the runtime transition and publishes with
   });
   await toggle(h.container, 'Enable Codex', true);
   expect(getCodexProviderSettings(h.saves.at(-1)!).enabled).toBe(true);
-  expect(lease.session.getStatus()).toBe('disposed');
+  expect(lease.session.getSnapshot().status).toBe('disposed');
   expect(h.registry.getProviderGeneration('codex')).toBe(1);
   expect(mockNative.processes).toHaveLength(0);
   expect(h.notify).toHaveBeenCalledWith('codex');

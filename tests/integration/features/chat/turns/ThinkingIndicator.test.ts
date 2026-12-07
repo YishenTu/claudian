@@ -27,7 +27,6 @@ describe('ThinkingIndicator', () => {
     updateQueueIndicator = vi.fn();
     indicator = new ThinkingIndicator({
       state,
-      getMessagesEl: () => messagesEl,
       updateQueueIndicator,
       getFlavorTextsEnabled: () => true,
     });

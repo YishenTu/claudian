@@ -1,7 +1,7 @@
 // @test-ci {"native":true}
+import { collect as collectEvents, deferred } from '@test/helpers/async';
 import { buildSDKMessage } from '@test/helpers/sdkMessages';
-const actualModule0 = await import('node:fs/promises');
-const actualModule1 = await import('node:fs/promises');
+const mockFS = await import('node:fs/promises');
 
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
@@ -44,44 +44,13 @@ import { codexProviderRegistration } from '@/providers/codex/registration';
 // Codex is registered so another provider can own the active settings.
 registerProviderModules([claudeProviderRegistration, codexProviderRegistration]);
 
+const sdkMock = sdkModule as unknown as typeof import('@test/__mocks__/claude-agent-sdk');
 const {
   createFailingPersistentQuery, createIdlePersistentQuery, createInputDrivenQuery,
   createPromptDrivenPersistentQuery, createScriptedPersistentQuery, createThrowingPersistentQuery,
   getNativePromptText, receiveInput,
-} = sdkModule as unknown as typeof import('@test/__mocks__/claude-agent-sdk');
+} = sdkMock;
 type ScriptedQuery = import('@test/__mocks__/claude-agent-sdk').ScriptedQuery;
-
-const sdkMock = sdkModule as unknown as {
-  getLastOptions: () => sdkModule.Options | undefined;
-  getReceivedMessages: () => readonly sdkModule.SDKUserMessage[];
-  getLastResponse: () => {
-    applyFlagSettings: Mock;
-    interrupt: Mock;
-    setModel: Mock;
-    setPermissionMode: Mock;
-    setMcpServers: Mock;
-    supportedCommands: Mock;
-    getContextUsage: Mock;
-  } | null;
-  getQueryCallCount: () => number;
-  resetMockMessages: () => void;
-  setMockMessages: (
-    messages: unknown[],
-    options?: { appendResult?: boolean },
-  ) => void;
-  setMockSupportedCommands: (
-    commands: Array<{
-      name: string;
-      description: string;
-      argumentHint?: string;
-    }>,
-  ) => void;
-  setMockSupportedModels: (models: sdkModule.ModelInfo[]) => void;
-  setMockOutputStyles: (styles: string[]) => void;
-  setMockContextUsage: (
-    contextUsage: { rawMaxTokens: number } | null,
-  ) => void;
-};
 
 function createInteractionPort(): Mocked<ProviderInteractionPort> {
   return {
@@ -157,16 +126,6 @@ function createRequest(
   };
 }
 
-async function collectEvents(
-  events: AsyncIterable<ProviderExecutionEvent>,
-): Promise<ProviderExecutionEvent[]> {
-  const collected: ProviderExecutionEvent[] = [];
-  for await (const event of events) {
-    collected.push(event);
-  }
-  return collected;
-}
-
 beforeEach(() => {
   sdkMock.resetMockMessages();
 });
@@ -208,7 +167,7 @@ describe('ClaudeExecutionBackend', () => {
         : { type: 'turn_completed' });
       expect(events.filter(event => event.type === 'execution_error')).toHaveLength(expectedError ? 1 : 0);
       expect(events.filter(event => event.type === 'turn_completed')).toHaveLength(expectedError ? 0 : 1);
-      expect(session.getStatus()).not.toBe('executing');
+      expect(session.getSnapshot().status).not.toBe('executing');
     } finally {
       await session.dispose();
     }
@@ -411,10 +370,10 @@ describe('ClaudeExecutionBackend', () => {
       { type: 'result', subtype: 'success', duration_ms: 3000, usage: { output_tokens: 125 } },
     ], { appendResult: false });
     const session = new ClaudeExecutionBackend(host.getRuntimeHost('claude')).createSession(createConfig());
-    const readStarted = createDeferred<void>();
-    const releaseRead = createDeferred<void>();
+    const readStarted = deferred<void>();
+    const releaseRead = deferred<void>();
     const nativeRead = fs.readFile;
-    vi.spyOn(actualModule0, 'readFile').mockImplementation((async (...args: Parameters<typeof fs.readFile>) => {
+    vi.spyOn(mockFS, 'readFile').mockImplementation((async (...args: Parameters<typeof fs.readFile>) => {
       if (String(args[0]) === sessionFile) {
         readStarted.resolve();
         await releaseRead.promise;
@@ -422,7 +381,7 @@ describe('ClaudeExecutionBackend', () => {
       return nativeRead(...args);
     }) as typeof fs.readFile);
     const nativeOpen = fs.open;
-    vi.spyOn(actualModule1, 'open').mockImplementation(async (...args) => {
+    vi.spyOn(mockFS, 'open').mockImplementation(async (...args) => {
       if (String(args[0]) === sessionFile) {
         readStarted.resolve();
         await releaseRead.promise;
@@ -536,8 +495,8 @@ describe('ClaudeExecutionBackend', () => {
   it.each(['persistent', 'ephemeral'] as const)(
     'keeps pushed commands over delayed initialization metadata in a %s session',
     async (lifecycle) => {
-      const metadata = createDeferred<sdkModule.SlashCommand[]>();
-      const finish = createDeferred<unknown>();
+      const metadata = deferred<sdkModule.SlashCommand[]>();
+      const finish = deferred<unknown>();
       const query = createScriptedPersistentQuery([[
         { type: 'system', subtype: 'init', session_id: 'session-1' },
         {
@@ -916,7 +875,7 @@ describe('ClaudeExecutionBackend', () => {
         expect(first.at(-1)).toMatchObject({ type: 'turn_completed' });
         if (closedQuery) {
           await closedQuery.finished;
-          await waitFor(() => session.getStatus() === 'invalidated');
+          await waitFor(() => session.getSnapshot().status === 'invalidated');
         }
 
         const continuation = await collectEvents(session.execute({
@@ -964,7 +923,7 @@ describe('ClaudeExecutionBackend', () => {
         await collectEvents(session.execute(createRequest()).events);
         if (closedQuery) {
           await closedQuery.finished;
-          await waitFor(() => session.getStatus() === 'invalidated');
+          await waitFor(() => session.getSnapshot().status === 'invalidated');
         }
         const request = createRequest({
           conversationHistory: [
@@ -1531,9 +1490,9 @@ describe('ClaudeExecutionBackend', () => {
       await collectEvents(session.execute(createRequest()).events);
       expect(sdkMock.getLastOptions()?.persistSession).toBe(nativePersistence === 'enabled');
       const query = sdkMock.getLastResponse()!;
-      const native = { model: 'claude-sonnet-4-5', effortLevel: 'medium', outputStyle: 'Concise' };
-      query.setModel.mockImplementation(async (model: string) => { native.model = model; });
-      query.applyFlagSettings.mockImplementation(async (flags: Partial<typeof native>) => { Object.assign(native, flags); });
+      const native: Partial<sdkModule.Settings> = { model: 'claude-sonnet-4-5', effortLevel: 'medium', outputStyle: 'Concise' };
+      query.setModel.mockImplementation(async model => { native.model = model; });
+      query.applyFlagSettings.mockImplementation(async flags => { Object.assign(native, flags); });
       query[failingSetter].mockRejectedValueOnce(new Error('Native setting rejected'));
       settings.providerConfigs = withStyle('Explanatory');
       const request = createRequest();
@@ -1726,7 +1685,7 @@ describe('ClaudeExecutionBackend', () => {
     ];
     await collectEvents(session.execute(createRequest({ conversationHistory })).events);
 
-    const encodingBarrier = createDeferred<void>();
+    const encodingBarrier = deferred<void>();
     (host.getResolvedProviderCliPath as Mock)
       .mockImplementationOnce(() => encodingBarrier.promise.then(() => '/bin/claude'))
       .mockResolvedValue('/bin/claude');
@@ -1750,7 +1709,7 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it('retains amnesia recovery history when an enqueued turn fails before acceptance', async () => {
-    const failureBarrier = createDeferred<null>();
+    const failureBarrier = deferred<null>();
     const failedQuery = createFailingPersistentQuery(
       [failureBarrier.promise],
       new Error('Authentication failed before acceptance'),
@@ -1807,7 +1766,7 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it('does not accept startup init before the user message is enqueued', async () => {
-    const queryEndBarrier = createDeferred<null>();
+    const queryEndBarrier = deferred<null>();
     const query = createScriptedPersistentQuery([[
       {
         type: 'system',
@@ -1883,7 +1842,7 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it('retains a pending fork when an enqueued turn fails before session init', async () => {
-    const failureBarrier = createDeferred<null>();
+    const failureBarrier = deferred<null>();
     const failedQuery = createFailingPersistentQuery(
       [failureBarrier.promise],
       new Error('Authentication failed before fork init'),
@@ -2305,9 +2264,9 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it.each([false, true])('keeps main execution available around a text-only async child with streaming=%s', async childStreaming => {
-    const childReached = createDeferred<null>();
-    const resume = createDeferred<unknown>();
-    const keepOpen = createDeferred<unknown>();
+    const childReached = deferred<null>();
+    const resume = deferred<unknown>();
+    const keepOpen = deferred<unknown>();
     const childEnd = [
       { type: 'stream_event', parent_tool_use_id: 'async-agent', event: { type: 'message_stop' } },
       { type: 'assistant', uuid: 'child-checkpoint', parent_tool_use_id: 'async-agent',
@@ -2343,7 +2302,7 @@ describe('ClaudeExecutionBackend', () => {
     try {
       await collectEvents(session.execute(createRequest()).events);
       await childReached.promise;
-      expect(session.getStatus()).toBe('idle');
+      expect(session.getSnapshot().status).toBe('idle');
       expect(background.filter(event => event.type === 'background_turn_started')).toEqual([]);
       next = collectEvents(session.execute(createRequest({ input: [{ type: 'text', text: 'Next request' }] })).events);
       await waitFor(() => getEncodedPrompts().includes('Next request'));
@@ -2353,7 +2312,7 @@ describe('ClaudeExecutionBackend', () => {
         expect.objectContaining({ text: 'Next answer' }),
       ]);
       expect(events.at(-1)?.type).toBe('turn_completed');
-      expect(session.getStatus()).toBe('idle');
+      expect(session.getSnapshot().status).toBe('idle');
     } finally {
       resume.resolve(null); keepOpen.resolve(null);
       await next; await session.dispose();
@@ -2362,7 +2321,7 @@ describe('ClaudeExecutionBackend', () => {
 
   it.each(['requested', 'idle', 'background'] as const)(
     'publishes task notifications independently while %s', async (phase) => {
-      const pause = createDeferred<unknown>();
+      const pause = deferred<unknown>();
       const query = createScriptedPersistentQuery([[
         { type: 'system', subtype: 'init', session_id: 'session-1' },
         ...(phase === 'requested' ? [] : [{ type: 'result', subtype: 'success' }]),
@@ -2394,7 +2353,7 @@ describe('ClaudeExecutionBackend', () => {
   );
 
   it('requests progress summaries and publishes subagent progress while the turn is running', async () => {
-    const pause = createDeferred<unknown>();
+    const pause = deferred<unknown>();
     const query = createScriptedPersistentQuery([[
       { type: 'system', subtype: 'init', session_id: 'session-1' },
       { type: 'system', subtype: 'task_progress', session_id: 'session-1', task_id: 'agent-1',
@@ -2437,8 +2396,8 @@ describe('ClaudeExecutionBackend', () => {
 
   it.each(['before-tool', 'during-input'] as const)(
     'keeps an automatic native message and tool round together when input arrives %s', async (phase) => {
-      const continuation = createDeferred<unknown>();
-      const keepOpen = createDeferred<unknown>();
+      const continuation = deferred<unknown>();
+      const keepOpen = deferred<unknown>();
       const toolStart = { type: 'stream_event', parent_tool_use_id: null, event: {
         type: 'content_block_start', index: 0,
         content_block: { type: 'tool_use', id: 'read-background', name: 'Read', input: {} },
@@ -2521,7 +2480,7 @@ describe('ClaudeExecutionBackend', () => {
         expect(events.at(-1)).toEqual(expect.objectContaining({
           type: 'turn_completed', nativeAssistantId: 'requested-checkpoint',
         }));
-        expect(session.getStatus()).toBe('idle');
+        expect(session.getSnapshot().status).toBe('idle');
       } finally {
         continuation.resolve(null);
         keepOpen.resolve(null);
@@ -2532,9 +2491,9 @@ describe('ClaudeExecutionBackend', () => {
   );
 
   it.each(['single', 'batch'] as const)('uses the native %s input echo while earlier tools still own their results', async echo => {
-    const resume = createDeferred<unknown>();
-    const echoed = createDeferred<unknown>();
-    const keepOpen = createDeferred<unknown>();
+    const resume = deferred<unknown>();
+    const echoed = deferred<unknown>();
+    const keepOpen = deferred<unknown>();
     let options: sdkModule.Options | undefined;
     const query = createScriptedPersistentQuery([[
       { type: 'system', subtype: 'init', session_id: 'session-1' },
@@ -2591,9 +2550,9 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it.each(['echo', 'queued-count'] as const)('retains a queued request across automatic output identified by %s', async evidence => {
-    const resume = createDeferred<unknown>();
-    const answer = createDeferred<unknown>();
-    const keepOpen = createDeferred<unknown>();
+    const resume = deferred<unknown>();
+    const answer = deferred<unknown>();
+    const keepOpen = deferred<unknown>();
     const query = createScriptedPersistentQuery([[
       { type: 'system', subtype: 'init', session_id: 'session-1' },
       { type: 'result', subtype: 'success' },
@@ -2625,7 +2584,7 @@ describe('ClaudeExecutionBackend', () => {
       const nativeInput = getNativeInputs().at(-1)!;
       resume.resolve(null);
       await waitFor(() => background.some(event => event.type === 'background_turn_completed'));
-      expect(session.getStatus()).toBe('executing');
+      expect(session.getSnapshot().status).toBe('executing');
       answer.resolve({ type: 'assistant', user_message_uuid: nativeInput.uuid,
         message: { id: 'requested', content: [{ type: 'text', text: 'Requested response.' }] },
       });
@@ -2641,7 +2600,7 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it.each(['cancel', 'end', 'failure'] as const)('settles retained background ownership on %s', async ending => {
-    const resume = createDeferred<unknown>();
+    const resume = deferred<unknown>();
     const messages = [
       { type: 'system', subtype: 'init', session_id: 'session-1' },
       { type: 'result', subtype: 'success' },
@@ -2675,8 +2634,8 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it('settles prior automatic output when a user request is absorbed into its continuation', async () => {
-    const continuation = createDeferred<unknown>();
-    const keepQueryOpen = createDeferred<unknown>();
+    const continuation = deferred<unknown>();
+    const keepQueryOpen = deferred<unknown>();
     const query = createScriptedPersistentQuery([[
       { type: 'system', subtype: 'init', session_id: 'session-1' },
       { type: 'result', subtype: 'success' },
@@ -2700,7 +2659,7 @@ describe('ClaudeExecutionBackend', () => {
       const requested = await followup;
       expect(events).toContainEqual(expect.objectContaining({ type: 'background_turn_completed' }));
       expect(requested).toContainEqual(expect.objectContaining({ type: 'text_delta', text: 'Task finished; follow-up received.' }));
-      expect(session.getStatus()).toBe('idle');
+      expect(session.getSnapshot().status).toBe('idle');
     } finally {
       continuation.resolve(null);
       keepQueryOpen.resolve(null);
@@ -2797,8 +2756,8 @@ describe('ClaudeExecutionBackend', () => {
 
   it.each(['ends', 'stopped-then-sent'] as const)(
     'settles an open background turn whose native stream ends without a result (%s)', async (scenario) => {
-      const streamEnd = createDeferred<null>();
-      const keepFreshOpen = createDeferred<null>();
+      const streamEnd = deferred<null>();
+      const keepFreshOpen = deferred<null>();
       const query = createScriptedPersistentQuery([[
         { type: 'system', subtype: 'init', session_id: 'session-1' },
         { type: 'result', subtype: 'success' },
@@ -2987,7 +2946,7 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it('restarts a cancelled persistent query without swallowing the replacement run', async () => {
-    const cancelledTurnBarrier = createDeferred<null>();
+    const cancelledTurnBarrier = deferred<null>();
     const cancelledQuery = createScriptedPersistentQuery([[
       { type: 'system', subtype: 'init', session_id: 'session-1' },
       cancelledTurnBarrier.promise,
@@ -3048,7 +3007,7 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it('never submits a cancelled retry that is waiting for the prior native boundary', async () => {
-    const cancelledTurnBarrier = createDeferred<null>();
+    const cancelledTurnBarrier = deferred<null>();
     let query: ScriptedQuery | null = null;
     const queryFactory = vi.fn((request: {
       prompt: AsyncIterable<sdkModule.SDKUserMessage>;
@@ -3188,7 +3147,7 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it('does not quarantine an immediate retry when cancellation happens before native handoff', async () => {
-    const encodingBarrier = createDeferred<void>();
+    const encodingBarrier = deferred<void>();
     const query = createScriptedPersistentQuery([[
       { type: 'system', subtype: 'init', session_id: 'session-1' },
       {
@@ -3235,8 +3194,8 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it('detaches an opened persistent query when cancellation happens before enqueue', async () => {
-    const oldTerminalBarrier = createDeferred<null>();
-    const updateBarrier = createDeferred<void>();
+    const oldTerminalBarrier = deferred<null>();
+    const updateBarrier = deferred<void>();
     const staleQuery = createScriptedPersistentQuery([[
       { type: 'system', subtype: 'init', session_id: 'session-1' },
       { type: 'result', subtype: 'success' },
@@ -3305,8 +3264,8 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it('does not adopt a persistent query whose loader resolves after local cancellation', async () => {
-    const staleLoader = createDeferred<typeof sdkModule.query>();
-    const retryLoader = createDeferred<typeof sdkModule.query>();
+    const staleLoader = deferred<typeof sdkModule.query>();
+    const retryLoader = deferred<typeof sdkModule.query>();
     const staleQuery = createIdlePersistentQuery();
     const retryQuery = createScriptedPersistentQuery([[
       { type: 'system', subtype: 'init', session_id: 'session-2' },
@@ -3358,7 +3317,7 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it('fails an immediate retry when the cancelled persistent query ends without a result', async () => {
-    const nativeEndBarrier = createDeferred<null>();
+    const nativeEndBarrier = deferred<null>();
     const query = createScriptedPersistentQuery([[
       { type: 'system', subtype: 'init', session_id: 'session-1' },
       nativeEndBarrier.promise,
@@ -3398,7 +3357,7 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it('fails an immediate retry when the cancelled persistent query fails without a result', async () => {
-    const nativeFailureBarrier = createDeferred<null>();
+    const nativeFailureBarrier = deferred<null>();
     const query = createFailingPersistentQuery([
       { type: 'system', subtype: 'init', session_id: 'session-1' },
       nativeFailureBarrier.promise,
@@ -3451,7 +3410,7 @@ describe('ClaudeExecutionSession steering', () => {
     ) => AsyncGenerator<unknown>,
     config: Partial<ProviderSessionConfig> = {},
   ) {
-    const keepOpen = createDeferred<unknown>();
+    const keepOpen = deferred<unknown>();
     let query: ScriptedQuery | null = null;
     const loadQuery = vi.spyOn(await import('@/providers/claude/loadClaudeAgentSDK'), 'loadClaudeAgentQuery')
       .mockResolvedValueOnce((({ prompt }: { prompt: AsyncIterable<sdkModule.SDKUserMessage> }) => {
@@ -3484,7 +3443,7 @@ describe('ClaudeExecutionSession steering', () => {
   }
 
   it('sends the next turn only after a cancelled background turn reports its interruption', async () => {
-    const interruptRequested = createDeferred<null>();
+    const interruptRequested = deferred<null>();
     const { session, done, sessionEvents, getQuery } = await startSteerableSession(async function* (nextInput, keepOpen) {
       const prompt = await nextInput();
       yield { type: 'system', subtype: 'init', session_id: 'session-1' };
@@ -3519,7 +3478,7 @@ describe('ClaudeExecutionSession steering', () => {
   });
 
   it('folds a steer into the running native turn at its replay acknowledgement', async () => {
-    const steerReceived = createDeferred<sdkModule.SDKUserMessage>();
+    const steerReceived = deferred<sdkModule.SDKUserMessage>();
     const { session, events, done, sessionEvents } = await startSteerableSession(async function* (nextInput, keepOpen) {
       const prompt = await nextInput();
       yield { type: 'system', subtype: 'init', session_id: 'session-1' };
@@ -3588,7 +3547,7 @@ describe('ClaudeExecutionSession steering', () => {
         expect.objectContaining({ nativeAssistantId: 'assistant-2' }),
       ]);
       expect(sessionEvents.some(event => event.type === 'background_turn_started')).toBe(false);
-      expect(session.getStatus()).toBe('idle');
+      expect(session.getSnapshot().status).toBe('idle');
     } finally {
       await session.dispose();
     }
@@ -3663,7 +3622,7 @@ describe('ClaudeExecutionSession steering', () => {
       assistantText('assistant-retry', 'Fresh process.'),
       { type: 'result', subtype: 'success' },
     ]]);
-    const steerQueued = createDeferred<null>();
+    const steerQueued = deferred<null>();
     const { session, run, events, sessionEvents, done, loadQuery, getQuery } = await startSteerableSession(async function* (nextInput, keepOpen) {
       await nextInput();
       yield { type: 'system', subtype: 'init', session_id: 'session-1' };
@@ -3749,17 +3708,6 @@ function releaseDeferredMessage(): void {
   deferredRelease = null;
 }
 
-function createDeferred<T>(): {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-} {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((innerResolve) => {
-    resolve = innerResolve;
-  });
-  return { promise, resolve };
-}
-
 function applyProviderStateProjection(
   current: Readonly<Record<string, unknown>>,
   snapshot: ProviderSessionSnapshot,
@@ -3793,7 +3741,7 @@ async function waitFor(predicate: () => boolean): Promise<void> {
 
 
 it('preserves the main checkpoint when an async child finishes during automatic output', async () => {
-  const keepOpen = createDeferred<unknown>();
+  const keepOpen = deferred<unknown>();
   const query = createScriptedPersistentQuery([[
     { type: 'system', subtype: 'init', session_id: 'session-1' },
     { type: 'result', subtype: 'success' },
@@ -3822,7 +3770,7 @@ it('preserves the main checkpoint when an async child finishes during automatic 
 });
 
 it.each([false, true])('anchors session notifications after emitted events with native turn completed=%s', async completed => {
-  const keepOpen = createDeferred<unknown>();
+  const keepOpen = deferred<unknown>();
   const query = createScriptedPersistentQuery([[
     { type: 'system', subtype: 'init', session_id: 'session-1' },
     { type: 'assistant', uuid: 'before-checkpoint', message: { id: 'before', content: [{ type: 'text', text: 'Before notification' }] } },
@@ -3852,7 +3800,7 @@ it.each([false, true])('anchors session notifications after emitted events with 
 });
 
 it.each([false, true])('anchors notifications after automatic events with native turn completed=%s', async completed => {
-  const keepOpen = createDeferred<unknown>();
+  const keepOpen = deferred<unknown>();
   const query = createScriptedPersistentQuery([[
     { type: 'system', subtype: 'init', session_id: 'session-1' },
     { type: 'result', subtype: 'success' },
@@ -3884,8 +3832,8 @@ it.each([false, true])('anchors notifications after automatic events with native
 it.each(['mid-turn', 'next-turn-echo', 'next-turn-no-echo'])('places a consumed task notification at its native boundary (%s)', async delivery => {
   const midTurn = delivery === 'mid-turn';
   const historyDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'claudian-notification-order-'));
-  const completed = createDeferred<unknown>();
-  const keepOpen = createDeferred<unknown>();
+  const completed = deferred<unknown>();
+  const keepOpen = deferred<unknown>();
   const notification = '<task-notification><task-id>task</task-id><status>completed</status><summary>Task finished</summary></task-notification>';
   const answer = { type: 'assistant', uuid: 'answer', message: { id: 'answer', content: [{ type: 'text', text: 'Requested answer' }] } };
   const consumed = { type: 'user', uuid: 'consumed', parent_tool_use_id: null, isSynthetic: true,
@@ -4034,9 +3982,9 @@ it('blocks idle release while Claude Code reports a live background task', async
 });
 
 it('settles a background agent that the interrupt of its requested turn kills', async () => {
-  const interrupted = createDeferred<null>();
-  const nextTurn = createDeferred<null>();
-  const keepOpen = createDeferred<null>();
+  const interrupted = deferred<null>();
+  const nextTurn = deferred<null>();
+  const keepOpen = deferred<null>();
   // Claude Code 2.1.337 kills the agent inside the interrupt and reports it before the turn's result,
   // then folds the queued notification into the next user turn.
   const queued = '<task-notification>\n<task-id>agent</task-id>\n<tool-use-id>spawn</tool-use-id>\n<status>killed</status>\n'
@@ -4100,7 +4048,7 @@ it.each([
   // A side chat keeps no resume id, so only the native messages name its session.
   { name: 'a side chat', config: { lifecycle: 'ephemeral', nativePersistence: 'disabled-if-supported' } as const },
 ])('ends the background agents of a Claude Code process that exits on its own as failed in $name', async ({ config }) => {
-  const crash = createDeferred<null>();
+  const crash = deferred<null>();
   vi.spyOn(await import('@/providers/claude/loadClaudeAgentSDK'), 'loadClaudeAgentQuery')
     .mockResolvedValueOnce((({ prompt }: { prompt: AsyncIterable<sdkModule.SDKUserMessage> }) => createInputDrivenQuery(prompt, async function* (nextInput) {
       await nextInput();
@@ -4270,8 +4218,8 @@ it('keeps a completion during automatic request startup for the following turn',
 });
 
 it.each(['result', 'ends', 'throws'] as const)('settles a notification turn stopped before its first token at its own boundary (native %s)', async ending => {
-  const stopped = createDeferred<null>();
-  const keepOpen = createDeferred<null>();
+  const stopped = deferred<null>();
+  const keepOpen = deferred<null>();
   const messages = [
     { type: 'system', subtype: 'init', session_id: 'session-1' },
     { type: 'result', subtype: 'success' },
@@ -4320,8 +4268,8 @@ it.each(['result', 'ends', 'throws'] as const)('settles a notification turn stop
 });
 
 it('ends a notification turn opened at init when a cancelled send replaces its process', async () => {
-  const updateBarrier = createDeferred<void>();
-  const keepOpen = createDeferred<unknown>();
+  const updateBarrier = deferred<void>();
+  const keepOpen = deferred<unknown>();
   const query = createScriptedPersistentQuery([[
     { type: 'system', subtype: 'init', session_id: 'session-1' },
     { type: 'result', subtype: 'success' },
@@ -4349,7 +4297,7 @@ it('ends a notification turn opened at init when a cancelled send replaces its p
     // The detached process can no longer report the turn's result; the turn still owns its notification.
     expect(background.flatMap(event => event.type === 'task_notification' ? [event.content]
       : event.type === 'background_turn_completed' ? [`turn ${event.reason}`] : [])).toEqual(['Task finished', 'turn provider-ended']);
-    expect(session.getStatus()).toBe('idle');
+    expect(session.getSnapshot().status).toBe('idle');
   } finally {
     updateBarrier.resolve(undefined);
     keepOpen.resolve(null);
@@ -4358,9 +4306,9 @@ it('ends a notification turn opened at init when a cancelled send replaces its p
 });
 
 it('publishes a notification turn at its init, so a send before its first token joins work already in progress', async () => {
-  const atInit = createDeferred<null>();
-  const continuation = createDeferred<unknown>();
-  const keepOpen = createDeferred<unknown>();
+  const atInit = deferred<null>();
+  const continuation = deferred<unknown>();
+  const keepOpen = deferred<unknown>();
   const query = createScriptedPersistentQuery([[
     { type: 'system', subtype: 'init', session_id: 'session-1' },
     { type: 'assistant', message: { id: 'first', content: [{ type: 'text', text: 'Started the task' }] } },
@@ -4397,7 +4345,7 @@ it('publishes a notification turn at its init, so a send before its first token 
     expect(events.at(-1)?.type).toBe('turn_completed');
     expect(background.filter(event => event.type === 'background_turn_started')).toHaveLength(1);
     expect(background.filter(event => event.type === 'background_turn_completed')).toHaveLength(1);
-    expect(session.getStatus()).toBe('idle');
+    expect(session.getSnapshot().status).toBe('idle');
   } finally {
     continuation.resolve(null);
     keepOpen.resolve(null);
@@ -4475,8 +4423,8 @@ vi.mock('node:fs/promises', async () => ({ ...await vi.importActual<typeof impor
 
 it.each(['allow', 'deny', 'question'] as const)('routes a native %s interaction and publishes its tool result in the requesting turn', async decision => {
   const nativeAbort = new AbortController();
-  const toolStarted = createDeferred<void>();
-  const answered = createDeferred<null>();
+  const toolStarted = deferred<void>();
+  const answered = deferred<null>();
   const toolName = decision === 'question' ? 'AskUserQuestion' : 'Bash';
   const input = decision === 'question'
     ? { questions: [{ question: 'Continue?', header: 'Choice', options: [], multiSelect: false }] }
@@ -4515,7 +4463,7 @@ it.each(['allow', 'deny', 'question'] as const)('routes a native %s interaction 
       sessionInstanceId: scope.sessionInstanceId, turnId: scope.turnId,
     });
     const questionShape = { kind: 'question', input: expect.objectContaining({ questions: [expect.objectContaining({ isOther: true })] }) };
-    const approvalShape = { toolName: 'Bash', nativeContext: expect.objectContaining({ toolUseId: 'native-tool-1' }) };
+    const approvalShape = { toolName: 'Bash' };
     const invocation = decision === 'question' ? port.askUserQuestion.mock.calls[0] : port.requestApproval.mock.calls[0];
     expect(invocation).toEqual([expect.objectContaining(decision === 'question' ? questionShape : approvalShape), nativeAbort.signal]);
     const questionInput = expect.objectContaining({ answers: { answer: 'yes' } });

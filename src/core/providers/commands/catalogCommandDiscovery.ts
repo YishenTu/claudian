@@ -50,7 +50,6 @@ export async function listDiscoveredCommandEntries(
   const { result, commandSnapshot } = discovery;
   if (result.status === 'error' || result.status === 'requires-session') return result;
   return normalizeProviderCommandDiscoveryItems(await catalog.listDropdownEntries({
-    includeBuiltIns: false,
     ...(signal ? { signal } : {}),
     ...(commandSnapshot !== undefined ? { commandSnapshot } : {}),
   }));

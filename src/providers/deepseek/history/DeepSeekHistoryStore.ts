@@ -4,10 +4,11 @@ import { isWriteEditTool } from '@/core/tools/toolNames';
 import { applyToolResultPresentation } from '@/core/tools/toolResultDetails';
 import type { ChatMessage, ImageAttachment, SubagentInfo, ToolCallInfo } from '@/core/types';
 import { mapWithConcurrency } from '@/utils/concurrency';
+import { isRecord } from '@/utils/plainData';
 
 import { DeepSeekOutput, type DeepSeekOutputEvent, deepseekText } from '../normalization/DeepSeekOutput';
 import { DeepSeekSubagents } from '../normalization/DeepSeekSubagents';
-import { type DeepSeekReader,isRecord } from '../remote/DeepSeekRemoteClient';
+import type { DeepSeekReader } from '../remote/DeepSeekRemoteClient';
 import { encodeDeepSeekCheckpoint } from '../types';
 import { materializeDeepSeekToolImages, readDeepSeekImages } from './DeepSeekImages';
 import { type DeepSeekRecord, readDeepSeekJournal, readDeepSeekProjection } from './DeepSeekJournal';

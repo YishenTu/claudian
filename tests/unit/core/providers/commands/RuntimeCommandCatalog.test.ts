@@ -4,10 +4,7 @@ import type { SlashCommand } from '@/core/types';
 function createCatalog(): RuntimeCommandCatalog {
   return new RuntimeCommandCatalog({
     dropdownConfig: {
-      builtInPrefix: '/',
-      commandPrefix: '/',
       providerId: 'pi',
-      skillPrefix: '/',
       triggerChars: ['/'],
     },
     projectEntry: (command) => ({
@@ -16,8 +13,6 @@ function createCatalog(): RuntimeCommandCatalog {
       hooks: command.hooks,
       id: command.id,
       insertPrefix: '/',
-      isDeletable: false,
-      isEditable: false,
       kind: command.kind ?? 'command',
       name: command.name,
       providerId: 'pi',
@@ -40,7 +35,7 @@ describe('RuntimeCommandCatalog', () => {
       source: 'sdk',
     };
     const snapshot = [command];
-    const first = await catalog.listDropdownEntries({ commandSnapshot: snapshot, includeBuiltIns: false });
+    const first = await catalog.listDropdownEntries({ commandSnapshot: snapshot });
     command.name = 'mutated input';
     command.allowedTools?.push('Write');
     (command.hooks?.nested as { value: string }).value = 'mutated input';
@@ -63,30 +58,25 @@ describe('RuntimeCommandCatalog', () => {
     const second = { content: '', id: 'second', name: 'second' };
 
     // Runtime commands have no discovery of their own.
-    await expect(catalog.listDropdownEntries({ includeBuiltIns: false })).resolves.toEqual([]);
+    await expect(catalog.listDropdownEntries({})).resolves.toEqual([]);
     await expect(catalog.listDropdownEntries({
       commandSnapshot: [second, first],
-      includeBuiltIns: false,
     })).resolves.toEqual([
       expect.objectContaining({ id: 'second' }),
       expect.objectContaining({ id: 'first' }),
     ]);
 
-    await expect(catalog.listDropdownEntries({ commandSnapshot: [], includeBuiltIns: false })).resolves.toEqual([]);
+    await expect(catalog.listDropdownEntries({ commandSnapshot: [] })).resolves.toEqual([]);
   });
 
-  it('returns a defensive dropdown configuration and keeps refresh a no-op', async () => {
+  it('returns a defensive dropdown configuration', async () => {
     const catalog = createCatalog();
     const config = catalog.getDropdownConfig();
     config.triggerChars.push('@');
 
     expect(catalog.getDropdownConfig()).toEqual({
-      builtInPrefix: '/',
-      commandPrefix: '/',
       providerId: 'pi',
-      skillPrefix: '/',
       triggerChars: ['/'],
     });
-    await expect(catalog.refresh()).resolves.toBeUndefined();
   });
 });

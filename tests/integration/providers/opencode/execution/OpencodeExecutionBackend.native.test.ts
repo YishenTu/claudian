@@ -322,7 +322,7 @@ it('reports native stream death during configuration as a terminal process error
       status: 'invalidated', invalidation: { reason: 'process-exited', recoverable: true },
     } });
     expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'process-exited', recoverable: true });
-    expect(session.getStatus()).toBe('invalidated');
+    expect(session.getSnapshot().status).toBe('invalidated');
     await Promise.all([session.dispose(), session.dispose()]);
     expect(() => session.execute(turn('again'))).toThrow('OpenCode execution session is disposed');
   } finally { await session.dispose(); }

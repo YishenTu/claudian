@@ -783,7 +783,7 @@ it('renders known commands and skills as chips while unknown tokens stay text', 
   const editor = createEditor(parent);
   const entry = (kind: 'command' | 'skill', name: string, prefix: string): ProviderCommandEntry => ({
     content: '', id: `codex:${kind}:${name}`, providerId: 'codex', kind, name, scope: 'runtime',
-    source: 'sdk', isEditable: false, isDeletable: false, displayPrefix: prefix, insertPrefix: prefix,
+    source: 'sdk', displayPrefix: prefix, insertPrefix: prefix,
   });
   const listeners = new Set<() => void>();
   let snapshot: ProviderCommandDiscoveryResult<ProviderCommandEntry> = {
@@ -1141,7 +1141,7 @@ it('localizes the linked content removal button through the info row', async () 
   try {
     const removeLabel = t('chat.removeItem', { item: t('chat.linkedContent.path', { path: 'Notes/A.md' }) });
     expect(removeLabel).not.toBe(englishRemoveLabel);
-    chip.render({ path: 'Notes/A.md', kind: 'file', label: 'A', icon: 'file-text', missing: false, target: null }, true);
+    chip.render({ path: 'Notes/A.md', label: 'A', icon: 'file-text', missing: false, target: null }, true);
     const button = within(parent).getByRole('button', { name: removeLabel });
     expect(await axe(parent)).toHaveNoViolations();
     fireEvent.click(button);

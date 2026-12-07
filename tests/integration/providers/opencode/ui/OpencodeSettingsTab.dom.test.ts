@@ -103,7 +103,7 @@ it('commits enablement through the real lifecycle and refreshes model options wi
     expect(spawn).not.toHaveBeenCalled();
     expect(getOpencodeProviderSettings(f.host.settings).enabled).toBe(true);
     // The enablement transition ends the session it supersedes.
-    expect(session.getStatus()).toBe('disposed');
+    expect(session.getSnapshot().status).toBe('disposed');
     expect(f.registry.getProviderGeneration('opencode')).toBe(1);
     expect(existsSync(f.fixture.environment.ENDPOINT_FILE!)).toBe(false);
     expect((await axe(f.container)).violations).toEqual([]);

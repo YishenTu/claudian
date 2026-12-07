@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import { PROJECTS_PATH } from '@/core/bootstrap/storagePaths';
 import { normalizeProjectMemoryPath, projectMemoryFolderOf } from '@/core/path/ProjectMemoryPath';
@@ -16,6 +16,7 @@ import {
   type ProjectRecord,
   type ProjectUpdatePatch,
 } from '@/core/types';
+import { contentDigest } from '@/utils/contentDigest';
 import { SerialQueue } from '@/utils/SerialQueue';
 
 import type { ProjectStore } from './ProjectStore';
@@ -312,7 +313,7 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
     const stat = await this.deps.memory.stat(memoryPath);
     return {
       content,
-      revision: createHash('sha256').update(content, 'utf8').digest('hex'),
+      revision: contentDigest(content),
       modifiedAt: stat?.mtime ?? null,
     };
   }

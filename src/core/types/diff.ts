@@ -5,8 +5,6 @@
 export interface DiffLine {
   type: 'equal' | 'insert' | 'delete';
   text: string;
-  oldLineNum?: number;
-  newLineNum?: number;
   /** Marks the first line of a new source hunk when directly adjacent to a prior hunk's changes. */
   hunkBreak?: true;
 }

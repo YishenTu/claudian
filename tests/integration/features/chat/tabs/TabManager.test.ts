@@ -1,9 +1,10 @@
 /** @vitest-environment jsdom */
+import { deferred } from '@test/helpers/async';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
-import { conversationRecord, createManager, createPlugin, deferred, forkRequestFrom, holdHistory, navigationOwner } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
+import { conversationRecord, createManager, createPlugin, forkRequestFrom, holdHistory, navigationOwner } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Notice } from 'obsidian';
@@ -45,7 +46,7 @@ beforeEach(() => {
     const tab = (await manager.createTab())!;
     const navigation = deferred<void>();
     const pending = tab.session.runtime.runConversationNavigation(() => navigation.promise);
-    expect(tab.session.turns.isActive).toBe(true);
+    expect(tab.session.runtime.turns.isActive).toBe(true);
     expect(tab.session.canNavigateConversation).toBe(false);
     expect(manager.isTabWorking(tab.id)).toBe(false);
     expect(manager.getTabBarItems()).toEqual([
@@ -53,7 +54,7 @@ beforeEach(() => {
     ]);
     navigation.resolve();
     await pending;
-    expect(tab.session.turns.isActive).toBe(false);
+    expect(tab.session.runtime.turns.isActive).toBe(false);
     expect(manager.isTabWorking(tab.id)).toBe(false);
   });
 
@@ -172,7 +173,7 @@ beforeEach(() => {
     expect(manager.getAllTabs()).toEqual([closing, successor]);
     expect(manager.getActiveTab()).toBe(closing);
     expect(closing!.lifecycleState).toBe('open');
-    expect(closing!.session.acceptsIntents).toBe(true);
+    expect(closing!.session.runtime.acceptsIntents).toBe(true);
     expect(closing!.dom.contentEl.isConnected).toBe(true);
     expect(onTabClosed).not.toHaveBeenCalled();
     expect(onActiveTabChanged.mock.calls).toEqual([
@@ -203,17 +204,17 @@ beforeEach(() => {
     const tab = await manager.createTab();
     const release = deferred<void>();
     let turnSignal: AbortSignal | null = null;
-    const turn = tab!.session.turns.run(async signal => {
+    const turn = tab!.session.runtime.turns.run(async signal => {
       turnSignal = signal;
       await release.promise;
     });
-    const generation = tab!.session.turns.streamGeneration;
+    const generation = tab!.session.runtime.turns.streamGeneration;
 
     manager.beginShutdown();
 
     expect(turnSignal!.aborted).toBe(false);
-    expect(tab!.session.turns.cancelRequested).toBe(false);
-    expect(tab!.session.turns.streamGeneration).toBe(generation);
+    expect(tab!.session.runtime.turns.cancelRequested).toBe(false);
+    expect(tab!.session.runtime.turns.streamGeneration).toBe(generation);
     release.resolve();
     await turn;
     await manager.destroy();
@@ -709,7 +710,7 @@ it('retains one original when concurrent-close replacement assembly fails', asyn
   await expect(firstClose).resolves.toBe(true);
   expect(manager.getAllTabs()).toEqual([second]);
   expect(manager.getActiveTab()).toBe(second);
-  expect(second.session.acceptsIntents).toBe(true);
+  expect(second.session.runtime.acceptsIntents).toBe(true);
   expect(second.dom.contentEl.isConnected).toBe(true);
 });
 
@@ -722,7 +723,7 @@ it('keeps the final tab live when replacement assembly fails', async () => {
   await expect(manager.discardTab(retained.id)).rejects.toBe(error);
   expect(manager.getAllTabs()).toEqual([retained]);
   expect(manager.getActiveTab()).toBe(retained);
-  expect(retained.session.acceptsIntents).toBe(true);
+  expect(retained.session.runtime.acceptsIntents).toBe(true);
   expect(retained.dom.contentEl.isConnected).toBe(true);
   expect(onTabClosed).not.toHaveBeenCalled();
 });
@@ -740,7 +741,7 @@ it('keeps identity publication live during reversible final-tab replacement', as
   expect(retained.conversationId).toBe('created-during-close');
   expect(onTabConversationChanged.mock.calls).toEqual([[retained.id, 'created-during-close']]);
   expect(manager.getAllTabs()).toEqual([retained]);
-  expect(retained.session.acceptsIntents).toBe(true);
+  expect(retained.session.runtime.acceptsIntents).toBe(true);
 });
 
 it('does not emit close callbacks after manager destruction begins', async () => {
@@ -833,7 +834,7 @@ it('drains every admitted conversation creation before sealing the shutdown snap
   expect(drained).toBe(false);
   shells[1].resolve(conversationRecord('second-created'));
   await Promise.all([...creations, drain]);
-  expect(tabs.every(tab => tab.session.acceptsIntents)).toBe(true);
+  expect(tabs.every(tab => tab.session.runtime.acceptsIntents)).toBe(true);
   manager.sealShutdownSnapshot();
   expect(manager.getPersistedState().openTabs.map(tab => tab.conversationId)).toEqual(['first-created', 'second-created']);
 });
@@ -1092,7 +1093,7 @@ it('keeps the active source reversible when an inactive successor fails assembly
   vi.spyOn(root, 'createDiv').mockImplementationOnce(() => { throw new Error('Assembly failed'); });
   await expect(manager.closeTab('active')).rejects.toThrow('Assembly failed');
   expect(manager.getActiveTab()).toBe(source);
-  expect(source.session.acceptsIntents).toBe(true);
+  expect(source.session.runtime.acceptsIntents).toBe(true);
   expect(source.dom.contentEl.isConnected).toBe(true);
   expect(manager.getPersistedState()).toEqual(before);
   await expect(manager.closeTab('active')).resolves.toBe(true);

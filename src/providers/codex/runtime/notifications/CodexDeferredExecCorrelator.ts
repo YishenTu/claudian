@@ -9,13 +9,14 @@ import {
   stableValueKey,
   stringifyCodexToolOutput,
 } from '@/providers/codex/normalization/codexToolNormalization';
+import { asRecord } from '@/utils/plainData';
 
 import {
   type CanonicalToolProjection,
   normalizeRawToolOutput,
   resolveToolWorkingDirectory,
 } from './codexItemToolProjection';
-import { asRecord, firstString } from './codexNotificationValues';
+import { firstString } from './codexNotificationValues';
 import type { CodexToolChunkSink, CodexToolLedger } from './CodexToolLedger';
 
 interface ExpectedCall {

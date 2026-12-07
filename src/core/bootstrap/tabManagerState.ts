@@ -1,3 +1,5 @@
+import { isRecord } from '@/utils/plainData';
+
 import type { ProviderId } from '../types/provider';
 import { isValidSessionMetadataId } from './storagePaths';
 
@@ -31,10 +33,6 @@ export const TAB_WORKSPACE_VIEW_STATE_VERSION = 1;
 export type TabWorkspaceViewState = AppTabManagerState & {
   version: typeof TAB_WORKSPACE_VIEW_STATE_VERSION;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
 
 function isNonBlankString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;

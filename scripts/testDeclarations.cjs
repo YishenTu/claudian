@@ -1,7 +1,7 @@
 const { globSync, readFileSync } = require('node:fs');
 const path = require('node:path');
 
-const isTestFile = file => /^tests\/(?:unit|integration)\/.*\.test\.ts$/.test(file);
+const isVitestTest = file => /^tests\/(?:unit|integration)\/.*\.test\.ts$/.test(file);
 
 // Read comments only: test modules are never imported or executed by CI selection.
 function declarationIn(file, source) {
@@ -10,7 +10,7 @@ function declarationIn(file, source) {
   for (const [index, line] of header.split(/\r?\n/).entries()) {
     if (!line.includes('@test-ci')) continue;
     const fail = message => { throw new Error(`${file}:${index + 1}: ${message}`); };
-    if (!isTestFile(file)) fail('@test-ci is only allowed in unit/integration test files');
+    if (!isVitestTest(file)) fail('@test-ci is only allowed in unit/integration test files');
     if (declaration) fail('duplicate @test-ci declaration');
     const match = line.match(/^\s*\/\/ @test-ci (.+)$/);
     if (!match) fail('expected // @test-ci followed by one JSON object');
@@ -67,4 +67,4 @@ function readTestDeclarations(root, { validateNonTests = false } = {}) {
   return { crossPlatformTests, fileConsumers: [...consumers] };
 }
 
-module.exports = { readTestDeclarations };
+module.exports = { isVitestTest, readTestDeclarations };

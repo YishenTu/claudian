@@ -1,4 +1,5 @@
 import { diffFromUnifiedText } from '@/core/tools/toolDiff';
+import { isRecord } from '@/utils/plainData';
 
 import {
   TOOL_BASH,
@@ -48,7 +49,7 @@ export function extractPiToolTextContent(value: unknown): string {
       .join('\n');
   }
 
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return '';
   }
 
@@ -61,10 +62,10 @@ export function extractPiToolTextContent(value: unknown): string {
   if (Array.isArray(value.content)) {
     return extractPiToolTextContent(value.content);
   }
-  if (isPlainObject(value.partialResult)) {
+  if (isRecord(value.partialResult)) {
     return extractPiToolTextContent(value.partialResult.content);
   }
-  if (isPlainObject(value.result)) {
+  if (isRecord(value.result)) {
     return extractPiToolTextContent(value.result.content ?? value.result);
   }
 
@@ -76,12 +77,12 @@ const CODEMODE_RESULT_HEADER = /^Script (?:completed|failed)\nWall time [\d.]+ s
 
 /** Result text for display, given a result object or its content parts. */
 export function extractPiToolResultText(toolName: string, value: unknown): string {
-  const parts = Array.isArray(value) ? value : isPlainObject(value) && Array.isArray(value.content) ? value.content : null;
+  const parts = Array.isArray(value) ? value : isRecord(value) && Array.isArray(value.content) ? value.content : null;
   const first: unknown = parts?.[0];
   if (
     parts
     && normalizePiToolName(toolName) === TOOL_EXEC
-    && isPlainObject(first)
+    && isRecord(first)
     && typeof first.text === 'string'
     && CODEMODE_RESULT_HEADER.test(first.text)
   ) {
@@ -91,7 +92,7 @@ export function extractPiToolResultText(toolName: string, value: unknown): strin
 }
 
 export function normalizePiToolInput(value: unknown, toolName?: string): Record<string, unknown> {
-  const input = isPlainObject(value) ? { ...value } : {};
+  const input = isRecord(value) ? { ...value } : {};
   const normalizedToolName = toolName ? normalizePiToolName(toolName) : '';
 
   if (
@@ -116,10 +117,10 @@ export function normalizePiToolResultDetails(
   nestedArguments?: ReadonlyMap<string, unknown>,
 ): ToolResultDetails | undefined {
   const details = normalizePiToolDetails(toolName, result, nestedArguments);
-  const content = Array.isArray(result) ? result : isPlainObject(result) ? result.content : undefined;
+  const content = Array.isArray(result) ? result : isRecord(result) ? result.content : undefined;
   const resultImages = Array.isArray(content) ? content.flatMap((part): ToolResultImage[] => {
     if (
-      !isPlainObject(part) || part.type !== 'image'
+      !isRecord(part) || part.type !== 'image'
       || typeof part.data !== 'string' || !part.data
       || typeof part.mimeType !== 'string' || !part.mimeType.startsWith('image/')
     ) return [];
@@ -133,7 +134,7 @@ function normalizePiToolDetails(
   result: unknown,
   nestedArguments?: ReadonlyMap<string, unknown>,
 ): ToolResultDetails | undefined {
-  const details = isPlainObject(result) && isPlainObject(result.details) ? result.details : null;
+  const details = isRecord(result) && isRecord(result.details) ? result.details : null;
   switch (normalizePiToolName(toolName)) {
     case TOOL_READ:
       return { resultFormat: 'plain' };
@@ -172,7 +173,7 @@ const SCRIPT_TOOL_CALL_STATUSES: Record<string, ScriptToolCallItem['status']> = 
  * nested call itself when known, and a cut-off preview stays display text.
  */
 function toScriptToolCallItem(value: unknown, nestedArguments?: ReadonlyMap<string, unknown>): ScriptToolCallItem[] {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return [];
   }
   const rawName = firstString(value.name);
@@ -188,7 +189,7 @@ function toScriptToolCallItem(value: unknown, nestedArguments?: ReadonlyMap<stri
   return [{
     name,
     status,
-    ...(isPlainObject(fullArguments) ? { input: normalizePiToolInput(fullArguments, name) } : args ? { args } : {}),
+    ...(isRecord(fullArguments) ? { input: normalizePiToolInput(fullArguments, name) } : args ? { args } : {}),
     ...(typeof value.durationMs === 'number' ? { durationMs: value.durationMs } : {}),
     ...(error ? { error } : {}),
   }];
@@ -196,7 +197,7 @@ function toScriptToolCallItem(value: unknown, nestedArguments?: ReadonlyMap<stri
 
 /** Reads one `{ title, url, description, age }` search hit. */
 function toWebSearchResultItem(value: unknown): WebSearchResultItem[] {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return [];
   }
   const url = firstString(value.url);
@@ -233,7 +234,7 @@ function parseJSONObject(text: string | undefined): Record<string, unknown> | un
   }
   try {
     const parsed: unknown = JSON.parse(text);
-    return isPlainObject(parsed) ? parsed : undefined;
+    return isRecord(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
@@ -249,8 +250,4 @@ function firstString(...values: unknown[]): string | undefined {
     }
   }
   return undefined;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

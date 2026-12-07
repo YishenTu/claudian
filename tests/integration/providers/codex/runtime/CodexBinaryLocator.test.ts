@@ -1,7 +1,5 @@
 // @test-ci {"native":true}
-const actualModule0 = await import('fs');
-const actualModule1 = await import('fs');
-const actualModule2 = await import('fs');
+const mockFS = await import('fs');
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -137,7 +135,7 @@ describe('CodexBinaryLocator', () => {
     fs.utimesSync(second, timestamp, timestamp);
     const entries = fs.readdirSync(root, { withFileTypes: true });
     entries.sort((left, right) => right.name.localeCompare(left.name));
-    vi.spyOn(actualModule0, 'readdirSync').mockReturnValueOnce(entries as never);
+    vi.spyOn(mockFS, 'readdirSync').mockReturnValueOnce(entries as never);
 
     expect(findCodexBinaryPath('', 'win32')).toBe(first);
   });
@@ -195,12 +193,12 @@ describe('CodexBinaryLocator', () => {
     const nativeFile = path.join(tempDir, 'codex');
     fs.writeFileSync(nativeFile, '', { mode: 0o755 });
     const fileStat = fs.statSync(nativeFile);
-    vi.spyOn(actualModule1, 'statSync').mockImplementation(candidate => {
+    vi.spyOn(mockFS, 'statSync').mockImplementation(candidate => {
       if ([pathBinary, path.join(automaticDir, 'codex')].includes(path.normalize(String(candidate)))) return fileStat;
       throw Object.assign(new Error('No fixture'), { code: 'ENOENT' });
     });
     // This case supplies virtual files; real execute-permission behavior has filesystem integration coverage.
-    vi.spyOn(actualModule2, 'accessSync').mockImplementation(() => undefined);
+    vi.spyOn(mockFS, 'accessSync').mockImplementation(() => undefined);
     process.env.PATH = pathDir;
 
     expect(findCodexBinaryPath('', platform)).toBe(pathBinary);

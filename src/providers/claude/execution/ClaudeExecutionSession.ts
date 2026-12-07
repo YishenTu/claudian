@@ -24,7 +24,6 @@ import {
   type ProviderSessionConfig,
   type ProviderSessionEvent,
   type ProviderSessionSnapshot,
-  type ProviderSessionStatus,
   RequestedRunChannel,
   type RequestedRunEvent,
   type RequestedRunTerminalEvent,
@@ -321,10 +320,6 @@ ClaudeExecutionStrategySink {
 
   getSnapshot(): ProviderSessionSnapshot {
     return this.state.getSnapshot();
-  }
-
-  getStatus(): ProviderSessionStatus {
-    return this.state.status;
   }
 
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void {

@@ -38,7 +38,7 @@ it.each(['marked', 'legacy'] as const)('preserves command ownership through the 
   const host = providerHost.getRuntimeHost('claude');
   const catalog = new ClaudeCommandCatalog();
   expect(catalog.getDropdownConfig()).toMatchObject({
-    triggerChars: ['/'], builtInPrefix: '/', skillPrefix: '/', commandPrefix: '/',
+    triggerChars: ['/'],
   });
   const discovery = createCatalogCommandDiscoveryStore(catalog, async signal =>
     toLoaderDiscovery(normalizeProviderCommandDiscoveryItems(await probeRuntimeCommands(host, signal))),
@@ -74,7 +74,7 @@ it.each(['marked', 'legacy'] as const)('preserves command ownership through the 
         .map(([name, description, argumentHint, kind]) => ({
           id: `sdk:${name}`, name, description, argumentHint, kind, content: '',
           providerId: 'claude', source: 'sdk', scope: 'runtime',
-          isEditable: false, isDeletable: false, displayPrefix: '/', insertPrefix: '/',
+          displayPrefix: '/', insertPrefix: '/',
         })));
     for (const name of provenance === 'marked' ? ['commit', 'pdf'] : ['commit', 'pdf', 'review']) {
       const item = items.find(item => item.id === `sdk:${name}`);
@@ -86,8 +86,7 @@ it.each(['marked', 'legacy'] as const)('preserves command ownership through the 
     expect(newItem?.kind === 'value' ? source.select(newItem, trigger) : undefined)
       .toEqual({ kind: 'replace', text: '/new ' });
     const debugEntry = snapshot.items.find(entry => entry.name === 'debug');
-    expect(debugEntry && { source: debugEntry.source, isEditable: debugEntry.isEditable, isDeletable: debugEntry.isDeletable })
-      .toEqual({ source: 'sdk', isEditable: false, isDeletable: false });
+    expect(debugEntry?.source).toBe('sdk');
     const debug = items.find(item => item.id === 'sdk:debug');
     expect(debug?.kind === 'value' ? source.select(debug, trigger) : undefined)
       .toEqual({ kind: 'replace', text: '/debug ' });

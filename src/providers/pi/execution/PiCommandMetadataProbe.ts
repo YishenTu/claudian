@@ -4,6 +4,7 @@ import { OwnedProbeRegistry } from '@/core/providers/metadata/OwnedProbeRegistry
 import { ProviderTransitionFence } from '@/core/providers/metadata/ProviderTransitionFence';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import type { SlashCommand } from '@/core/types';
+import { recordOrEmpty, trimmedStringOrNull } from '@/utils/plainData';
 
 import { decodePiConfig } from '../config';
 import { buildPiLaunchSpec } from '../runtime/PiLaunchSpecBuilder';
@@ -74,7 +75,7 @@ export class PiCommandMetadataProbe {
           {
             onClose: () => undefined,
             onEvent: (event) => {
-              const record = getRecord(event);
+              const record = recordOrEmpty(event);
               if (record.type !== 'available_commands_update') return;
               pushedCommands = normalizePiRuntimeCommands(
                 Array.isArray(record.commands) ? record : record.data,
@@ -130,7 +131,7 @@ export class PiCommandMetadataProbe {
 }
 
 export function normalizePiRuntimeCommands(response: unknown): SlashCommand[] {
-  const record = getRecord(response);
+  const record = recordOrEmpty(response);
   const entries = Array.isArray(response)
     ? response
     : Array.isArray(record.commands)
@@ -139,14 +140,14 @@ export function normalizePiRuntimeCommands(response: unknown): SlashCommand[] {
   const commands: SlashCommand[] = [];
   const seen = new Set<string>();
   for (const value of entries) {
-    const entry = getRecord(value);
-    const name = getString(entry.name);
+    const entry = recordOrEmpty(value);
+    const name = trimmedStringOrNull(entry.name);
     if (!name || seen.has(name)) continue;
     seen.add(name);
-    const source = getString(entry.source);
+    const source = trimmedStringOrNull(entry.source);
     commands.push({
       content: '',
-      description: getString(entry.description) ?? undefined,
+      description: trimmedStringOrNull(entry.description) ?? undefined,
       id: `pi:${source ?? 'runtime'}:${name}`,
       kind: source === 'skill' ? 'skill' : 'command',
       name,
@@ -154,14 +155,4 @@ export function normalizePiRuntimeCommands(response: unknown): SlashCommand[] {
     });
   }
   return commands;
-}
-
-function getRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
-}
-
-function getString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }

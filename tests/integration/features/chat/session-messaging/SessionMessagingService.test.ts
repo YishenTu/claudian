@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import '@/providers';
 
-import { deferred } from '@test/helpers/ChatInputHarness';
+import { deferred } from '@test/helpers/async';
 import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';

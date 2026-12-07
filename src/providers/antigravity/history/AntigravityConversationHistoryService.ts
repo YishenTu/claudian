@@ -81,11 +81,6 @@ export class AntigravityConversationHistoryService implements ProviderConversati
     return conversation?.sessionId ?? parseAntigravityProviderState(conversation?.providerState).forkSessionId ?? null;
   }
 
-  /** Forks are created natively before the conversation exists, so none is pending. */
-  isPendingForkConversation(): boolean {
-    return false;
-  }
-
   /**
    * agy forks the whole session, so forking is offered only on the latest reply and happens now, before the source
    * can take another turn. The fork point is where the source's transcript ends.

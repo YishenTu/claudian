@@ -10,7 +10,7 @@ import {
 } from '@/core/process/env';
 import { buildTargetLaunchSpec } from '@/core/process/execution-target/TargetLaunchSpec';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
-import { ManagedStdioProcess } from '@/core/process/ManagedStdioProcess';
+import { formatProcessExit,ManagedStdioProcess } from '@/core/process/ManagedStdioProcess';
 import {
   readPackageBin,
   readWindowsCommandShimTarget,
@@ -101,10 +101,6 @@ export class PiSubprocess {
     this.process.start();
   }
 
-  isAlive(): boolean {
-    return this.process.isAlive();
-  }
-
   getStderrSnapshot(): string {
     return this.process.getStderrSnapshot();
   }
@@ -112,7 +108,7 @@ export class PiSubprocess {
   onClose(listener: CloseListener): () => void {
     return this.process.onTerminated(
       listener,
-      (code, signal) => new Error(`Pi subprocess exited (${formatExit(code, signal)})`),
+      (code, signal) => new Error(`Pi subprocess exited (${formatProcessExit(code, signal)})`),
     );
   }
 
@@ -236,10 +232,4 @@ function resolveManagedPiReleaseBin(launcher: string): string | null {
   } catch {
     return null;
   }
-}
-
-function formatExit(code: number | null, signal: string | null): string {
-  if (signal) return `signal ${signal}`;
-  if (code === null) return 'unknown';
-  return `code ${code}`;
 }

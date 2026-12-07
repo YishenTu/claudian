@@ -1,6 +1,7 @@
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPathMapper';
 import { diffFromUnifiedText } from '@/core/tools/toolDiff';
+import { firstString, isRecord } from '@/utils/plainData';
 
 import {
   TOOL_APPLY_PATCH,
@@ -49,10 +50,6 @@ const TOOL_NAME_MAP: Record<string, string> = {
 
 type OpencodeKnownToolName = keyof typeof TOOL_NAME_MAP;
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function isKnownToolName(value: unknown): value is OpencodeKnownToolName {
   if (typeof value !== 'string') {
     return false;
@@ -71,16 +68,6 @@ function toKnownToolName(value: string | undefined): OpencodeKnownToolName | nul
   return isKnownToolName(normalized)
     ? normalized
     : null;
-}
-
-function firstString(...values: unknown[]): string | undefined {
-  for (const value of values) {
-    if (typeof value === 'string') {
-      return value;
-    }
-  }
-
-  return undefined;
 }
 
 function firstTrimmedString(...values: unknown[]): string | undefined {
@@ -135,7 +122,7 @@ function normalizeQuestionOptions(value: unknown): Array<{ description: string; 
       return label ? [{ description: '', label }] : [];
     }
 
-    if (!isPlainObject(option)) {
+    if (!isRecord(option)) {
       return [];
     }
 
@@ -157,7 +144,7 @@ function normalizeQuestionItems(value: unknown): AskUserQuestionItem[] {
   }
 
   return value.map((item, index) => {
-    const record = isPlainObject(item) ? item : {};
+    const record = isRecord(item) ? item : {};
     const question = firstTrimmedString(record.question) ?? `Question ${index + 1}`;
     const header = firstTrimmedString(record.header) ?? `Q${index + 1}`;
 
@@ -191,7 +178,7 @@ function normalizeTodos(value: unknown): Array<Record<string, unknown>> {
   }
 
   return value.flatMap((item) => {
-    if (!isPlainObject(item)) {
+    if (!isRecord(item)) {
       return [];
     }
 
@@ -258,15 +245,15 @@ function normalizeQuestionAnswers(
 }
 
 function extractToolMetadata(rawOutput: unknown): Record<string, unknown> | null {
-  if (!isPlainObject(rawOutput)) {
+  if (!isRecord(rawOutput)) {
     return null;
   }
 
-  return isPlainObject(rawOutput.metadata) ? rawOutput.metadata : null;
+  return isRecord(rawOutput.metadata) ? rawOutput.metadata : null;
 }
 
 function normalizeWebSearchInput(input: Record<string, unknown>): Record<string, unknown> {
-  const action = isPlainObject(input.action)
+  const action = isRecord(input.action)
     ? input.action
     : {};
 
@@ -427,7 +414,7 @@ export function normalizeOpencodeToolResultDetails(
   }
 
   if (knownName === 'edit') {
-    const files = Array.isArray(metadata?.files) ? metadata.files.filter(isPlainObject) : [];
+    const files = Array.isArray(metadata?.files) ? metadata.files.filter(isRecord) : [];
     const patch = firstTrimmedString(files[0]?.patch);
     const filePath = firstString(input.file_path, input.filePath, input.path, metadata?.filepath, metadata?.filePath);
     const diff = patch ? diffFromUnifiedText(patch, filePath) : undefined;
@@ -437,7 +424,7 @@ export function normalizeOpencodeToolResultDetails(
   }
 
   if (knownName === 'websearch') {
-    const output = isPlainObject(rawOutput) ? firstString(rawOutput.output) : undefined;
+    const output = isRecord(rawOutput) ? firstString(rawOutput.output) : undefined;
     const results = output ? parseWebSearchResults(output) : [];
     if (results.length > 0) {
       normalized.webSearchResults = results;

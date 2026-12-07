@@ -6,7 +6,6 @@ export interface ProviderTransitionFenceOptions {
 
 interface TransitionWaiter {
   readonly onAbort?: () => void;
-  readonly reject: (error: unknown) => void;
   readonly resolve: () => void;
   readonly signal?: AbortSignal;
 }
@@ -62,7 +61,6 @@ export class ProviderTransitionFence {
         reject(toAbortError(signal!, this.abortMessage));
       };
       const waiter: TransitionWaiter = {
-        reject,
         resolve,
         ...(signal ? { onAbort, signal } : {}),
       };

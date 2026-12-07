@@ -123,7 +123,6 @@ function readFirstLine(subprocess: PiSubprocess, launch: Record<string, unknown>
       cleanup();
       reject(new Error(`Timed out waiting for the Pi argv fixture: ${JSON.stringify({
         ...launch,
-        alive: subprocess.isAlive(),
         stdout: buffered,
         stderr: subprocess.getStderrSnapshot(),
       })}`));

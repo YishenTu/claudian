@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 
 import type { FolderLinkState, VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
@@ -17,6 +16,8 @@ import {
 } from '@/features/agent-skills/AgentSkillRepository';
 import { ClaudeCommandRepository, commandNameFromPath, commandSkillName } from '@/features/agent-skills/ClaudeCommandRepository';
 import { collectAgentSkillInputErrors } from '@/features/agent-skills/validateAgentSkill';
+import { contentDigest } from '@/utils/contentDigest';
+import { errorMessage } from '@/utils/error';
 
 const SKILL_FILENAME = 'SKILL.md';
 const FRONTMATTER_START = /^\uFEFF?---\r?\n/;
@@ -98,10 +99,6 @@ const CLAUDE_SYNTAX_PATTERNS = [
   /(?<=^|\s)@[\w.\-/]*[./][\w.\-/]*/gm,
 ];
 
-function digest(content: string): string {
-  return createHash('sha256').update(content, 'utf8').digest('hex');
-}
-
 function findClaudeSyntax(body: string): string[] {
   const matches = new Set<string>();
   for (const pattern of CLAUDE_SYNTAX_PATTERNS) {
@@ -112,10 +109,6 @@ function findClaudeSyntax(body: string): string[] {
 
 function fileChanged(): Error {
   return new Error('Changed since the preview');
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function isMovable(item: SkillSyncItem): boolean {
@@ -267,7 +260,7 @@ export class ClaudeSkillSync {
     const input = this.#resolveInput(item, resolution);
     if (item.kind === 'package') {
       const skillFile = `${item.id}/${SKILL_FILENAME}`;
-      if (digest(await this.files.readManagedFile(skillFile)) !== item.fingerprint) {
+      if (contentDigest(await this.files.readManagedFile(skillFile)) !== item.fingerprint) {
         throw fileChanged();
       }
       await this.files.ensureManagedFolder(AGENT_SKILLS_ROOT);
@@ -395,7 +388,7 @@ export class ClaudeSkillSync {
       // Frontmatter the user meant to write but YAML rejects: never trash it without asking.
       return {
         ...this.#simpleItem(directory, 'unreadable', directoryName),
-        fingerprint: digest(raw),
+        fingerprint: contentDigest(raw),
         issues: [{ code: 'unreadable', message: error.message }],
       };
     }
@@ -406,7 +399,7 @@ export class ClaudeSkillSync {
       proposedName: frontmatterName || directoryName,
       description: parsed.description,
       instructions: parsed.instructions,
-      fingerprint: digest(raw),
+      fingerprint: contentDigest(raw),
       issues: [],
     };
     this.#addContentIssues(item, parsed.frontmatter);

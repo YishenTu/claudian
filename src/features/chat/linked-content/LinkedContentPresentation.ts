@@ -1,11 +1,8 @@
 import type { App, TAbstractFile } from 'obsidian';
 import { TFile, TFolder } from 'obsidian';
 
-export type LinkedContentKind = 'file' | 'folder' | 'missing';
-
 export interface LinkedContentPresentation {
   readonly path: string;
-  readonly kind: LinkedContentKind;
   readonly label: string;
   readonly icon: string;
   readonly missing: boolean;
@@ -17,7 +14,7 @@ function finalPathSegment(path: string): string {
   return segments[segments.length - 1] || path;
 }
 
-function fileLabel(file: TFile): string {
+export function fileLabel(file: TFile): string {
   return file.extension.toLocaleLowerCase() === 'md' ? file.basename : file.name;
 }
 
@@ -29,7 +26,6 @@ export function deriveLinkedContentPresentation(
   if (target instanceof TFile) {
     return {
       path,
-      kind: 'file',
       label: fileLabel(target),
       icon: target.extension.toLocaleLowerCase() === 'md' ? 'file-text' : 'file',
       missing: false,
@@ -39,7 +35,6 @@ export function deriveLinkedContentPresentation(
   if (target instanceof TFolder) {
     return {
       path,
-      kind: 'folder',
       label: target.name,
       icon: 'folder',
       missing: false,
@@ -48,7 +43,6 @@ export function deriveLinkedContentPresentation(
   }
   return {
     path,
-    kind: 'missing',
     label: finalPathSegment(path),
     icon: 'file-question',
     missing: true,

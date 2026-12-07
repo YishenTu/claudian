@@ -1,6 +1,9 @@
+import { isRecord, trimmedStringOrUndefined } from '@/utils/plainData';
+
 import type { ProviderBackgroundTask } from '../../../core/execution';
 import type { ProviderSubagentLifecycleAdapter } from '../../../core/providers/types';
 import type { SubagentInfo, ToolCallInfo } from '../../../core/types';
+import { piMessageText } from './piMessageText';
 import { extractPiToolTextContent, getPiToolId, getPiToolName } from './piToolNormalization';
 
 /**
@@ -39,7 +42,7 @@ interface PeepsCall {
 /** One report notice per child; a batched notice joins several, each with its own header. */
 export function parsePiPeepsResults(message: Record<string, unknown>): PiPeepsResult[] | null {
   if (message.customType !== PEEPS_RESULT_TYPE) return null;
-  const content = getText(message.content);
+  const content = piMessageText(message.content);
   const headers = [...content.matchAll(/^\[Peeps automated result — ([^\]\n]+?) — ([^\]\n]+)\]\n?/gm)];
   if (headers.length === 0 || headers[0].index !== 0) return null;
   const items = getDetailItems(message.details);
@@ -131,10 +134,10 @@ export class PiPeepsSubagents {
     const entry = getRecord(event.entry);
     if (event.type === 'entry_appended' && entry?.customType === PI_PEEPS_RUN_ENTRY_TYPE) {
       const run = getRecord(getRecord(entry.data)?.run);
-      const runId = getString(run?.id);
-      const status = getString(run?.status);
+      const runId = trimmedStringOrUndefined(run?.id);
+      const status = trimmedStringOrUndefined(run?.status);
       if (runId && status) {
-        const label = getString(run?.label);
+        const label = trimmedStringOrUndefined(run?.label);
         const previous = this.#runs.get(runId);
         const recordedAt = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : NaN;
         this.#runs.set(runId, {
@@ -157,11 +160,11 @@ export class PiPeepsSubagents {
     if (!isPeepsTool(name) || this.#calls.has(id)) return [];
     this.#calls.set(id, { name, input });
     if (name !== PEEPS_SPAWN && name !== PEEPS_SEND) return [];
-    const runId = name === PEEPS_SEND ? getString(input.id) : undefined;
+    const runId = name === PEEPS_SEND ? trimmedStringOrUndefined(input.id) : undefined;
     const card: SubagentInfo = {
       id,
-      description: getString(input.label) ?? (runId && this.#labels.get(runId)) ?? DEFAULT_DESCRIPTION,
-      prompt: getString(name === PEEPS_SPAWN ? input.task : input.message) ?? '',
+      description: trimmedStringOrUndefined(input.label) ?? (runId && this.#labels.get(runId)) ?? DEFAULT_DESCRIPTION,
+      prompt: trimmedStringOrUndefined(name === PEEPS_SPAWN ? input.task : input.message) ?? '',
       isExpanded: false,
       lifecycleSource: 'session',
       status: 'running',
@@ -181,7 +184,7 @@ export class PiPeepsSubagents {
     if (call.name === PEEPS_CLOSE) {
       if (result.isError) return [];
       // A closed child no longer reports back, so its work would otherwise stay running.
-      const target = getString(call.input.id);
+      const target = trimmedStringOrUndefined(call.input.id);
       return this.#finishRunning(card => target === 'all' || card.agentId === target, 'cancelled', 'Closed');
     }
     const card = this.#cards.get(id);
@@ -190,9 +193,9 @@ export class PiPeepsSubagents {
       return [this.#update(card, { status: 'error', result: result.text })];
     }
     const launched = getRecord(result.details) ?? parseJSONObject(result.text);
-    const runId = card.agentId ?? getString(launched?.id);
+    const runId = card.agentId ?? trimmedStringOrUndefined(launched?.id);
     if (!runId) return [];
-    const label = getString(launched?.label);
+    const label = trimmedStringOrUndefined(launched?.label);
     if (label && card.description === DEFAULT_DESCRIPTION) card.description = label;
     this.#labels.set(runId, label ?? card.description);
     // Pi announces a call before Peeps accepts it; only an accepted one joins the child's work.
@@ -224,9 +227,9 @@ export class PiPeepsSubagents {
    */
   runEntry(data: unknown, live = false): SubagentInfo[] {
     const run = getRecord(getRecord(data)?.run);
-    const runId = getString(run?.id);
+    const runId = trimmedStringOrUndefined(run?.id);
     if (!run || !runId) return [];
-    const label = getString(run.label);
+    const label = trimmedStringOrUndefined(run.label);
     if (label) this.#labels.set(runId, label);
     const working = run.status === 'starting' || run.status === 'working';
     // Returning to work starts new work even before its receipt: history saves a parallel batch's results last.
@@ -241,7 +244,7 @@ export class PiPeepsSubagents {
     return this.#finishRunning(
       card => card.agentId === runId,
       run.status === 'closed' ? 'cancelled' : 'error',
-      getString(run.error) ?? (run.status === 'closed' ? 'Closed' : 'Failed'),
+      trimmedStringOrUndefined(run.error) ?? (run.status === 'closed' ? 'Closed' : 'Failed'),
     );
   }
 
@@ -284,8 +287,8 @@ function isPeepsTool(name: string): boolean {
 }
 
 function launchedRunId(toolCall: ToolCallInfo, raw = toolCall.result): string | undefined {
-  if (toolCall.name === PEEPS_SEND) return getString(toolCall.input.id);
-  return toolCall.subagent?.agentId ?? getString(parseJSONObject(raw)?.id);
+  if (toolCall.name === PEEPS_SEND) return trimmedStringOrUndefined(toolCall.input.id);
+  return toolCall.subagent?.agentId ?? trimmedStringOrUndefined(parseJSONObject(raw)?.id);
 }
 
 export const piPeepsSubagentAdapter: ProviderSubagentLifecycleAdapter = {
@@ -294,7 +297,7 @@ export const piPeepsSubagentAdapter: ProviderSubagentLifecycleAdapter = {
   // A spawn may pick its child's model as `{ provider, id }`.
   describeSpawn: toolCall => {
     const model = toolCall.input.model;
-    const id = model && typeof model === 'object' ? getString((model as Record<string, unknown>).id) : undefined;
+    const id = model && typeof model === 'object' ? trimmedStringOrUndefined((model as Record<string, unknown>).id) : undefined;
     return id ? [id] : [];
   },
   // Status tools stay ordinary tool cards; their effects reach cards through session updates.
@@ -310,8 +313,8 @@ export const piPeepsSubagentAdapter: ProviderSubagentLifecycleAdapter = {
     const failed = toolCall.status === 'error' || toolCall.status === 'blocked';
     return {
       id: toolCall.id,
-      description: getString(toolCall.input.label) ?? DEFAULT_DESCRIPTION,
-      prompt: getString(toolCall.name === PEEPS_SPAWN ? toolCall.input.task : toolCall.input.message) ?? '',
+      description: trimmedStringOrUndefined(toolCall.input.label) ?? DEFAULT_DESCRIPTION,
+      prompt: trimmedStringOrUndefined(toolCall.name === PEEPS_SPAWN ? toolCall.input.task : toolCall.input.message) ?? '',
       isExpanded: false,
       status: failed ? 'error' : 'running',
       toolCalls: [],
@@ -320,10 +323,9 @@ export const piPeepsSubagentAdapter: ProviderSubagentLifecycleAdapter = {
     };
   },
   extractSpawnResult(raw, toolCall) {
-    const agentId = toolCall ? launchedRunId(toolCall, raw) : getString(parseJSONObject(raw)?.id);
+    const agentId = toolCall ? launchedRunId(toolCall, raw) : trimmedStringOrUndefined(parseJSONObject(raw)?.id);
     return agentId ? { agentId } : {};
   },
-  extractWaitResult: () => ({ statuses: {}, timedOut: false }),
 };
 
 function getDetailItems(details: unknown): Array<{ runId?: unknown; seq?: unknown }> {
@@ -331,14 +333,6 @@ function getDetailItems(details: unknown): Array<{ runId?: unknown; seq?: unknow
   if (!record) return [];
   // Peeps before batched notices put one result's fields directly on details.
   return Array.isArray(record.results) ? record.results.filter(isRecord) : [record];
-}
-
-function getText(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .map(block => isRecord(block) && block.type === 'text' && typeof block.text === 'string' ? block.text : '')
-    .join('');
 }
 
 function parseJSONObject(text: string | undefined): Record<string, unknown> | undefined {
@@ -352,12 +346,4 @@ function parseJSONObject(text: string | undefined): Record<string, unknown> | un
 
 function getRecord(value: unknown): Record<string, unknown> | undefined {
   return isRecord(value) ? value : undefined;
-}
-
-function getString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

@@ -1,4 +1,6 @@
-import { type DeepSeekReader, DeepSeekRemoteError, isRecord } from '../remote/DeepSeekRemoteClient';
+import { isRecord } from '@/utils/plainData';
+
+import { type DeepSeekReader, DeepSeekRemoteError } from '../remote/DeepSeekRemoteClient';
 import { isCheckpoint } from '../types';
 
 export type DeepSeekAddress = { kind: 'session'; sessionId: string } | { kind: 'subagent'; childSessionId: string; parentSessionId: string; mode: 'one-shot' | 'continuable' };

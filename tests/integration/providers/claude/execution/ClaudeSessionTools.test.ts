@@ -1,6 +1,7 @@
 import * as sdkModule from '@anthropic-ai/claude-agent-sdk';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { deferred } from '@test/helpers/async';
 import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
@@ -24,11 +25,6 @@ const sdk = sdkModule as unknown as {
 };
 const nativeName = 'mcp__claudian_sessions__claudian_list_destinations';
 const result = { type: 'result', subtype: 'success' };
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(r => { resolve = r; });
-  return { promise, resolve };
-}
 function request(toolPolicy: ProviderExecutionRequest['toolPolicy'] = { kind: 'provider-default' }): ProviderExecutionRequest {
   return {
     input: [{ type: 'text', text: 'Hello' }],

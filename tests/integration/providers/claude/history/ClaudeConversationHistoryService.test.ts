@@ -1,6 +1,5 @@
-const actualModule0 = await import('node:fs');
+const mockFS = await import('node:fs');
 const actualModule1 = await import('fs/promises');
-const actualModule2 = await import('node:fs');
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -41,7 +40,7 @@ it.each([false, true])('parses the transcript once unless it changes before hydr
           message: { model: 'claude-opus-4-6', content: [{ type: 'text', text: 'Answer' }] } }),
       ].join('\n'));
       // Spy on the module object that the streaming history reader calls through.
-      const readSpy = vi.spyOn(actualModule0, 'createReadStream');
+      const readSpy = vi.spyOn(mockFS, 'createReadStream');
       const service = new ClaudeConversationHistoryService();
       const conversation = createConversation();
 
@@ -136,7 +135,7 @@ it('shares relocated session lookups between copies of the same session state on
       await writeSession('other-project', 'session-2', 'Replacement');
       const actualFs = actualModule1;
       const readdirSpy = vi.spyOn(actualFs, 'readdir');
-      const readSpy = vi.spyOn(actualModule2, 'createReadStream');
+      const readSpy = vi.spyOn(mockFS, 'createReadStream');
       const rootScans = () => readdirSpy.mock.calls.filter(([directory]) => directory === projectsPath).length;
       const service = new ClaudeConversationHistoryService();
       const conversation = createConversation();
@@ -394,7 +393,7 @@ it('replays a summary-only async completion from one read of its sidecar', async
     ] } },
   ], `${project}/session-1/subagents/agent-reviewer.jsonl`);
   const pathContext = { environment: { CLAUDE_CONFIG_DIR: path.dirname(path.dirname(path.dirname(sessionPath))) } };
-  const readSpy = vi.spyOn(actualModule0, 'createReadStream');
+  const readSpy = vi.spyOn(mockFS, 'createReadStream');
   try {
     const history = await new ClaudeConversationHistoryService()
       .hydrateConversationHistory(createConversation(), vaultPath, pathContext);
@@ -433,7 +432,7 @@ it.each([
     providerState: { previousProviderSessionIds: [...previousIds], providerSessionId: currentId },
   });
   const sessionIdByPath = new Map([...paths].map(([sessionId, sessionPath]) => [sessionPath, sessionId]));
-  const readSpy = vi.spyOn(actualModule0, 'createReadStream');
+  const readSpy = vi.spyOn(mockFS, 'createReadStream');
   try {
     await expect(new ClaudeConversationHistoryService().recoverConversationModelSelection(conversation, vaultPath, pathContext))
       .resolves.toBe(expected);

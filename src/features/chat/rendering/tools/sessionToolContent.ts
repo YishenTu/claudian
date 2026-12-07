@@ -2,6 +2,7 @@ import type { ToolCallInfo } from '@/core/types';
 import { createSessionLink } from '@/features/chat/rendering/sessionLinks';
 import { getInputText, renderLinesExpanded } from '@/features/chat/rendering/tools/toolContentPrimitives';
 import { t } from '@/i18n/i18n';
+import { asRecord } from '@/utils/plainData';
 
 /**
  * Session tool cards read the neutral JSON result stored on the tool call, so live cards and
@@ -27,10 +28,6 @@ interface SendResult {
   sessionId: string;
   title?: string;
   provider?: string;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
 function optionalString(value: unknown): string | undefined {

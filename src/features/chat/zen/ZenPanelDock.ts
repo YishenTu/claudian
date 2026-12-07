@@ -1,6 +1,8 @@
 import type { ZenModePosition } from '@/core/types';
 import { dockOutlinePath, type OutlineBox } from '@/features/chat/zen/dockOutline';
 
+import { pixels } from './ZenComposerLayout';
+
 const DRAGGING_CLASS = 'claudian-zen--dragging';
 const SNAPPED_CLASS = 'claudian-zen--snapped';
 const HINT_CLASS = 'claudian-zen-dock-hint';
@@ -331,11 +333,6 @@ const KEY_DELTAS: Partial<Record<string, Offset>> = {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
-}
-
-function pixels(value: string | undefined): number {
-  const parsed = Number.parseFloat(value ?? '');
-  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function roundFraction(value: number): number {

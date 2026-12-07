@@ -84,10 +84,6 @@ export class ImageContextManager {
     return Array.from(this.attachedImages.values());
   }
 
-  hasImages(): boolean {
-    return this.attachedImages.size > 0;
-  }
-
   clearImages() {
     this.attachmentGeneration += 1;
     this.attachedImages.clear();

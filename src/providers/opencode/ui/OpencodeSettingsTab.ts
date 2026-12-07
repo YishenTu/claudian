@@ -94,7 +94,7 @@ export function createOpencodeSettingsTabRenderer(
           const target = await resolveExecutionTargetAsync({ settings: config, hostVaultPath: hostCwd });
           const command = target.method === 'wsl' ? resolveOpencodeWSLCLIPath(config) : await context.plugin.getResolvedProviderCliPath('opencode');
           const environmentText = getRuntimeEnvironmentText(settings, 'opencode');
-          const env = opencodeEnvironment(buildOpencodeRuntimeEnv(environmentText, command ?? '', undefined, undefined, target));
+          const env = opencodeEnvironment(buildOpencodeRuntimeEnv(environmentText, command ?? '', undefined, target));
           const installation = await probeTargetCLIInstallation({
             target, hostCwd, command,
             forwardEnvironment: getOpencodeWSLForwardedEnvironment(env, environmentText),

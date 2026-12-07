@@ -8,6 +8,7 @@ import type { ACPSessionNotification } from '@/providers/acp';
 import { extractACPDiffResultDetails } from '@/providers/acp/ACPToolResultNormalization';
 import { readFileRevision } from '@/utils/fileRevision';
 import { forEachJSONLLine } from '@/utils/jsonlFile';
+import { asRecord, trimmedStringOrUndefined } from '@/utils/plainData';
 
 import { isWriteEditTool, TOOL_ASK_USER_QUESTION } from '../../../core/tools/toolNames';
 import { mergeToolResultDetails } from '../../../core/tools/toolResultDetails';
@@ -43,16 +44,7 @@ const HISTORY_METHODS = new Set([
   'x.ai/session/update',
 ]);
 
-export interface GrokHistoryUsage {
-  inputTokens?: number;
-  outputTokens?: number;
-  reasoningTokens?: number;
-  totalTokens?: number;
-  [key: string]: unknown;
-}
-
 export interface ParsedGrokHistory {
-  lastUsage?: GrokHistoryUsage;
   messages: ChatMessage[];
 }
 
@@ -104,7 +96,6 @@ interface CompletedTurn {
   messages: ChatMessage[];
   promptId?: string;
   promptIndex: number;
-  usage?: GrokHistoryUsage;
 }
 
 /** Consumes native `updates.jsonl` lines one at a time; a false `pushLine` result means done. */
@@ -164,7 +155,7 @@ function readGrokReplay<T extends Pick<GrokHistoryRecordParser, 'pushRecord'>>(
 ): T {
   for (const notification of replay) {
     const params = notification as unknown as Record<string, unknown>;
-    const timestamp = readRecord(params._meta)?.agentTimestampMs;
+    const timestamp = asRecord(params._meta)?.agentTimestampMs;
     parser.pushRecord({ method: 'session/update', params, timestamp: typeof timestamp === 'number' ? timestamp : 0 });
   }
   return parser;
@@ -207,7 +198,6 @@ function createGrokHistoryRecordParser(
   const commitPending = (
     turn: PendingTurn,
     promptId?: string,
-    usage?: GrokHistoryUsage,
   ): boolean => {
     // A replay gives replies no id; one named after its prompt cannot resolve to another prompt that reuses its place.
     if (source === 'replay' && turn.userId) turn.assistantId ??= nameGrokReplyAfterPrompt(turn.userId);
@@ -218,7 +208,6 @@ function createGrokHistoryRecordParser(
       messages,
       promptId,
       promptIndex: turn.timelinePromptIndex,
-      ...(usage ? { usage } : {}),
     });
     if (turn.interrupted) {
       // Steers split one native prompt into several displayed replies.
@@ -239,15 +228,15 @@ function createGrokHistoryRecordParser(
     if (!record || !HISTORY_METHODS.has(record.method)) {
       return;
     }
-    if (readString(record.params.sessionId) !== sessionId) {
+    if (trimmedStringOrUndefined(record.params.sessionId) !== sessionId) {
       return;
     }
-    const update = mapGrokNativePaths(readRecord(record.params.update), pathMapper);
+    const update = mapGrokNativePaths(asRecord(record.params.update), pathMapper);
     if (!update) {
       return;
     }
 
-    const updateType = readString(update.sessionUpdate) ?? readString(update.type);
+    const updateType = trimmedStringOrUndefined(update.sessionUpdate) ?? trimmedStringOrUndefined(update.type);
     const subagentFinish = readGrokSubagentFinish(update);
     if (subagentFinish) {
       subagentFinishes.set(subagentFinish.subagentId, { at: position, finish: subagentFinish });
@@ -260,7 +249,7 @@ function createGrokHistoryRecordParser(
       } else {
         // Manual compaction has no native user turn. Keep it at the next prompt's
         // rewind boundary without consuming that prompt index or creating a checkpoint.
-        const eventId = readString(readRecord(record.params._meta)?.eventId);
+        const eventId = trimmedStringOrUndefined(asRecord(record.params._meta)?.eventId);
         completedTurns.push({
           endedAt: position,
           messages: [{
@@ -295,7 +284,7 @@ function createGrokHistoryRecordParser(
       }
       return;
     }
-    if (source === 'replay' && updateType === 'user_message_chunk' && readRecord(update._meta)?.hostTurn === true) {
+    if (source === 'replay' && updateType === 'user_message_chunk' && asRecord(update._meta)?.hostTurn === true) {
       // A host command such as `/compact`: no prompt of the conversation, and it takes no prompt index.
       if (pending) commitPending(pending);
       pending = null;
@@ -304,7 +293,7 @@ function createGrokHistoryRecordParser(
     if (source === 'replay' && updateType === 'user_message_chunk' && isHiddenGrokUserChunk(update)) {
       // The reminder Grok Build unified opens its own turn with; it takes no prompt index. A replay has no turn
       // completion, so a reminder of another id starts the next of Grok's own turns.
-      const reminderId = readString(readRecord(update._meta)?.messageId);
+      const reminderId = trimmedStringOrUndefined(asRecord(update._meta)?.messageId);
       if (!pending?.isWake || pending.userId !== reminderId) {
         if (pending) commitPending(pending);
         pending = createPendingTurn(turnIndex, record.timestamp);
@@ -331,7 +320,7 @@ function createGrokHistoryRecordParser(
     }
     if (updateType === 'user_message_chunk') {
       // A replayed prompt reports the id Claudian sent it with.
-      const incomingUserId = (source === 'replay' ? readString(readRecord(update._meta)?.messageId) : undefined)
+      const incomingUserId = (source === 'replay' ? trimmedStringOrUndefined(asRecord(update._meta)?.messageId) : undefined)
         ?? resolveGrokUpdateMessageId(update, 'user', record.params._meta);
       const incomingPromptIndex = readPromptIndex(update);
       const hasPendingUserContent = Boolean(
@@ -435,7 +424,7 @@ function createGrokHistoryRecordParser(
 
     if (updateType === 'turn_completed') {
       const completedAt = normalizeTimestamp(record.timestamp);
-      const stopReason = readString(update.stop_reason) ?? readString(update.stopReason);
+      const stopReason = trimmedStringOrUndefined(update.stop_reason) ?? trimmedStringOrUndefined(update.stopReason);
       pending.interrupted = stopReason === 'cancelled';
       if (stopReason !== 'cancelled' && stopReason !== 'error'
         && Number.isFinite(pending.startedAt) && pending.startedAt > 0
@@ -443,9 +432,8 @@ function createGrokHistoryRecordParser(
         pending.completedAt = completedAt;
         pending.durationSeconds = Math.floor((completedAt - pending.startedAt) / 1_000);
       }
-      const promptId = readString(update.prompt_id) ?? readString(update.promptId);
-      const usage = normalizeUsage(update.usage);
-      commitPending(pending, promptId, usage);
+      const promptId = trimmedStringOrUndefined(update.prompt_id) ?? trimmedStringOrUndefined(update.promptId);
+      commitPending(pending, promptId);
       pending = null;
     }
   };
@@ -478,17 +466,7 @@ function createGrokHistoryRecordParser(
       const saved = agentId ? subagentFinishes.get(agentId) : undefined;
       if (saved && saved.at < cutoff) tool.subagent = settleGrokSubagent(buildGrokSubagentInfo(tool), saved.finish);
     }
-    let lastUsage: GrokHistoryUsage | undefined;
-    for (let index = completedTurns.length - 1; index >= 0; index -= 1) {
-      if (completedTurns[index].usage) {
-        lastUsage = completedTurns[index].usage;
-        break;
-      }
-    }
-    return {
-      ...(lastUsage ? { lastUsage } : {}),
-      messages,
-    };
+    return { messages };
   };
 
   return { finish, locate, pushRecord };
@@ -505,10 +483,10 @@ export function createGrokPromptIndexResolver(
   const pushLine = (line: string): boolean => {
     const record = parseRecord(line);
     if (!record || !HISTORY_METHODS.has(record.method)) return true;
-    if (readString(record.params.sessionId) !== sessionId) return true;
-    const update = readRecord(record.params.update);
+    if (trimmedStringOrUndefined(record.params.sessionId) !== sessionId) return true;
+    const update = asRecord(record.params.update);
     if (!update) return true;
-    const updateType = readString(update.sessionUpdate) ?? readString(update.type);
+    const updateType = trimmedStringOrUndefined(update.sessionUpdate) ?? trimmedStringOrUndefined(update.type);
 
     if (updateType === 'rewind_marker') {
       const target = readNonNegativeInteger(update.target_prompt_index)
@@ -540,7 +518,7 @@ export function createGrokPromptIndexResolver(
       return false;
     }
     if (updateType === 'turn_completed') {
-      const promptId = readString(update.prompt_id) ?? readString(update.promptId);
+      const promptId = trimmedStringOrUndefined(update.prompt_id) ?? trimmedStringOrUndefined(update.promptId);
       if (promptId === resumeAt && activePromptIndex !== null) {
         resolved = activePromptIndex + 1;
       return false;
@@ -626,7 +604,7 @@ function createPendingTurn(
 }
 
 function reconcileToolUpdate(turn: PendingTurn, update: Record<string, unknown>): void {
-  const id = readString(update.toolCallId);
+  const id = trimmedStringOrUndefined(update.toolCallId);
   if (!id) {
     return;
   }
@@ -634,7 +612,7 @@ function reconcileToolUpdate(turn: PendingTurn, update: Record<string, unknown>)
   // A backgrounded command completes its call, then reports task output on the same id.
   if (
     (current?.status === 'completed' || current?.status === 'error')
-    && normalizeToolStatus(readString(update.status), undefined) === 'running'
+    && normalizeToolStatus(trimmedStringOrUndefined(update.status), undefined) === 'running'
   ) {
     return;
   }
@@ -643,8 +621,8 @@ function reconcileToolUpdate(turn: PendingTurn, update: Record<string, unknown>)
     rawName: current.rawName,
   } : undefined, {
     _meta: update._meta,
-    kind: readString(update.kind),
-    title: readString(update.title),
+    kind: trimmedStringOrUndefined(update.kind),
+    title: trimmedStringOrUndefined(update.title),
   });
   const rawName = rawNameResolution.rawName;
   // ACP v1 treats null raw fields like omitted updates; an initial null remains native payload.
@@ -655,12 +633,12 @@ function reconcileToolUpdate(turn: PendingTurn, update: Record<string, unknown>)
     ? update.rawOutput
     : current?.rawOutput;
   const normalized = normalizeGrokToolCall({
-    kind: readString(update.kind),
+    kind: trimmedStringOrUndefined(update.kind),
     rawInput,
     rawOutput,
     title: rawName,
   }, rawNameResolution);
-  const status = normalizeToolStatus(readString(update.status), current?.status);
+  const status = normalizeToolStatus(trimmedStringOrUndefined(update.status), current?.status);
   const acpResultDetails = extractACPDiffResultDetails(update.content)
     ?? current?.acpResultDetails;
   // Explicit text content is the presentation, even when empty (e.g. an image-only MCP result).
@@ -771,13 +749,13 @@ function finalizeTurn(
 
 /** The reminder Grok Build unified opens a turn of its own with, which it hides from scrollback. */
 export function isHiddenGrokUserChunk(update: unknown): boolean {
-  const record = readRecord(update);
-  return record?.sessionUpdate === 'user_message_chunk' && readRecord(record._meta)?.hideFromScrollback === true;
+  const record = asRecord(update);
+  return record?.sessionUpdate === 'user_message_chunk' && asRecord(record._meta)?.hideFromScrollback === true;
 }
 
 /** The id of the reminder that opens Grok Build unified's own turn, which a load replays it under. */
 export function readHiddenGrokPromptId(update: unknown): string | undefined {
-  return isHiddenGrokUserChunk(update) ? readString(readRecord(readRecord(update)?._meta)?.messageId) : undefined;
+  return isHiddenGrokUserChunk(update) ? trimmedStringOrUndefined(asRecord(asRecord(update)?._meta)?.messageId) : undefined;
 }
 
 /**
@@ -785,11 +763,11 @@ export function readHiddenGrokPromptId(update: unknown): string | undefined {
  * hidden from scrollback, and 1.x saves it as a synthetic prompt.
  */
 export function readGrokTaskReminder(update: unknown): string | undefined {
-  const record = readRecord(update);
+  const record = asRecord(update);
   if (record?.sessionUpdate !== 'user_message_chunk' || (!isHiddenGrokUserChunk(record) && !isSyntheticPrompt(record))) {
     return undefined;
   }
-  const text = readString(readRecord(record.content)?.text)?.trim()
+  const text = trimmedStringOrUndefined(asRecord(record.content)?.text)?.trim()
     .replace(/^<system-reminder>\s*([\s\S]*?)\s*<\/system-reminder>$/u, '$1');
   return text || undefined;
 }
@@ -805,7 +783,7 @@ export function nameGrokReplyAfterPrompt(promptMessageId: string): string {
 }
 
 function isSyntheticPrompt(update: Record<string, unknown>): boolean {
-  return readRecord(update._meta)?.syntheticPrompt === true;
+  return asRecord(update._meta)?.syntheticPrompt === true;
 }
 
 function appendContentBlock(
@@ -835,19 +813,19 @@ function normalizeToolStatus(
 }
 
 function extractContentText(value: unknown): string {
-  const content = readRecord(value);
+  const content = asRecord(value);
   if (!content) {
     return '';
   }
   if (content.type === 'text') {
     return typeof content.text === 'string' ? content.text : '';
   }
-  const resource = readRecord(content.resource);
+  const resource = asRecord(content.resource);
   return resource && typeof resource.text === 'string' ? resource.text : '';
 }
 
 function isTextContent(value: unknown): boolean {
-  return readRecord(value)?.type === 'text';
+  return asRecord(value)?.type === 'text';
 }
 
 function extractImageAttachment(
@@ -856,9 +834,9 @@ function extractImageAttachment(
   turnIndex: number,
   imageIndex: number,
 ): ImageAttachment | null {
-  const content = readRecord(value);
+  const content = asRecord(value);
   if (!content || content.type !== 'image') return null;
-  const data = readString(content.data);
+  const data = trimmedStringOrUndefined(content.data);
   const mediaType = normalizeImageMediaType(content.mimeType);
   if (!data || !mediaType) return null;
   const extension = mediaType === 'image/jpeg' ? 'jpg' : mediaType.slice('image/'.length);
@@ -873,7 +851,7 @@ function extractImageAttachment(
 }
 
 function hasTextContent(value: unknown): boolean {
-  return Array.isArray(value) && value.some(entry => readRecord(entry)?.type === 'content');
+  return Array.isArray(value) && value.some(entry => asRecord(entry)?.type === 'content');
 }
 
 function renderToolContent(value: unknown): string {
@@ -881,7 +859,7 @@ function renderToolContent(value: unknown): string {
     return '';
   }
   return value.flatMap((entry) => {
-    const record = readRecord(entry);
+    const record = asRecord(entry);
     if (!record) {
       return [];
     }
@@ -890,11 +868,11 @@ function renderToolContent(value: unknown): string {
       return text ? [text] : [];
     }
     if (record.type === 'diff') {
-      const targetPath = readString(record.path);
+      const targetPath = trimmedStringOrUndefined(record.path);
       return targetPath ? [`Diff: ${targetPath}`] : [];
     }
     if (record.type === 'terminal') {
-      const terminalId = readString(record.terminalId);
+      const terminalId = trimmedStringOrUndefined(record.terminalId);
       return terminalId ? [`Terminal: ${terminalId}`] : [];
     }
     return [];
@@ -906,13 +884,13 @@ export function resolveGrokUpdateMessageId(
   role: 'assistant' | 'user',
   notificationMetadata?: unknown,
 ): string | undefined {
-  const update = readRecord(value);
+  const update = asRecord(value);
   if (!update) return undefined;
-  const updateMetadata = readRecord(update._meta);
-  const outerMetadata = readRecord(notificationMetadata);
-  return readString(update.messageId)
-    ?? readString(updateMetadata?.eventId)
-    ?? readString(outerMetadata?.eventId)
+  const updateMetadata = asRecord(update._meta);
+  const outerMetadata = asRecord(notificationMetadata);
+  return trimmedStringOrUndefined(update.messageId)
+    ?? trimmedStringOrUndefined(updateMetadata?.eventId)
+    ?? trimmedStringOrUndefined(outerMetadata?.eventId)
     ?? readTurnMessageId(role, updateMetadata, outerMetadata);
 }
 
@@ -925,14 +903,14 @@ export function resolveGrokLiveMessageId(
   role: 'assistant' | 'user',
   notificationMetadata?: unknown,
 ): string | undefined {
-  const update = readRecord(value);
+  const update = asRecord(value);
   if (!update) return undefined;
-  const updateMetadata = readRecord(update._meta);
-  const outerMetadata = readRecord(notificationMetadata);
-  return readString(update.messageId)
+  const updateMetadata = asRecord(update._meta);
+  const outerMetadata = asRecord(notificationMetadata);
+  return trimmedStringOrUndefined(update.messageId)
     ?? readTurnMessageId(role, updateMetadata, outerMetadata)
-    ?? readString(updateMetadata?.eventId)
-    ?? readString(outerMetadata?.eventId);
+    ?? trimmedStringOrUndefined(updateMetadata?.eventId)
+    ?? trimmedStringOrUndefined(outerMetadata?.eventId);
 }
 
 function readTurnMessageId(
@@ -940,34 +918,20 @@ function readTurnMessageId(
   updateMetadata: Record<string, unknown> | null,
   outerMetadata: Record<string, unknown> | null,
 ): string | undefined {
-  return readString(updateMetadata?.promptId)
-    ?? readString(outerMetadata?.promptId)
+  return trimmedStringOrUndefined(updateMetadata?.promptId)
+    ?? trimmedStringOrUndefined(outerMetadata?.promptId)
     ?? (typeof updateMetadata?.promptIndex === 'number'
       ? `${role}-${updateMetadata.promptIndex}`
       : undefined);
 }
 
 function readPromptIndex(update: Record<string, unknown>): number | null {
-  const metadata = readRecord(update._meta);
+  const metadata = asRecord(update._meta);
   return readNonNegativeInteger(metadata?.promptIndex);
 }
 
 function readNonNegativeInteger(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
-}
-
-function normalizeUsage(value: unknown): GrokHistoryUsage | undefined {
-  const usage = readRecord(value);
-  if (!usage) {
-    return undefined;
-  }
-  const normalized: GrokHistoryUsage = {};
-  for (const key of ['inputTokens', 'outputTokens', 'reasoningTokens', 'totalTokens'] as const) {
-    if (typeof usage[key] === 'number' && Number.isFinite(usage[key])) {
-      normalized[key] = usage[key];
-    }
-  }
-  return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
 function parseRecord(line: string): GrokHistoryRecord | null {
@@ -976,9 +940,9 @@ function parseRecord(line: string): GrokHistoryRecord | null {
   }
   try {
     const parsed = JSON.parse(line) as unknown;
-    const record = readRecord(parsed);
-    const params = readRecord(record?.params);
-    const method = readString(record?.method);
+    const record = asRecord(parsed);
+    const params = asRecord(record?.params);
+    const method = trimmedStringOrUndefined(record?.method);
     if (!record || !params || !method) {
       return null;
     }
@@ -998,14 +962,4 @@ function normalizeTimestamp(value: number): number {
 
 function sanitizeId(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 120) || 'session';
-}
-
-function readRecord(value: unknown): Record<string, unknown> | null {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
-}
-
-function readString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }

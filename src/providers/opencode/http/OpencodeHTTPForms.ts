@@ -1,6 +1,5 @@
 import type { AskUserQuestionItem } from '@/core/types';
-
-import { isRecord } from './OpencodeHTTPClient';
+import { isRecord } from '@/utils/plainData';
 
 /** Native question-tool titles are tab headers; descriptions contain the question. */
 export function projectOpencodeFormQuestions(form: Record<string, unknown>): AskUserQuestionItem[] {

@@ -29,8 +29,6 @@ function slashCommandToEntry(cmd: SlashCommand): ProviderCommandEntry {
     hooks: cmd.hooks,
     scope: cmd.source === 'builtin' ? 'builtin' : native ? 'runtime' : 'vault',
     source: cmd.source ?? 'user',
-    isEditable: !native,
-    isDeletable: !native,
     displayPrefix: '/',
     insertPrefix: '/',
   };
@@ -141,15 +139,8 @@ export class ClaudeCommandCatalog implements ProviderCommandCatalog {
     return {
       providerId: 'claude',
       triggerChars: ['/'],
-      builtInPrefix: '/',
-      skillPrefix: '/',
-      commandPrefix: '/',
       discoveryTimeoutMs: CLAUDE_COMMAND_DISCOVERY_TIMEOUT_MS,
     };
-  }
-
-  async refresh(): Promise<void> {
-    await this.quiesceForEnvironmentChange();
   }
 
   async quiesceForEnvironmentChange(): Promise<void> {

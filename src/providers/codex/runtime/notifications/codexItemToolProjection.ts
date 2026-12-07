@@ -28,8 +28,9 @@ import type {
   TurnPlanUpdatedNotification,
   WebSearchItem,
 } from '@/providers/codex/runtime/codexAppServerTypes';
+import { asRecord } from '@/utils/plainData';
 
-import { asRecord, firstString } from './codexNotificationValues';
+import { firstString } from './codexNotificationValues';
 import type { RawToolResult } from './CodexToolLedger';
 
 /** Pure projections from app-server items to visible tool calls and results. */

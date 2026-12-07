@@ -15,7 +15,6 @@ import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExe
 import { resolveSessionInstructions } from '@/features/chat/execution/projectInstructions';
 import type { LinkedContentController, LinkedContentSubmissionToken } from '@/features/chat/linked-content';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
-import type { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
 import {
   pickWelcomeGreeting,
   renderWelcomeContent,
@@ -47,10 +46,8 @@ export interface ConversationControllerDeps {
   plugin: ChatFeatureHost;
   state: ChatState;
   renderer: MessageRenderer | null;
-  subagentManager: SubagentManager;
   getWelcomeEl: () => HTMLElement | null;
   setWelcomeEl: (el: HTMLElement | null) => void;
-  getMessagesEl: () => HTMLElement | null;
   drafts: SessionComposerPort;
   session: ConversationSession;
   getLinkedContentController: () => LinkedContentController;

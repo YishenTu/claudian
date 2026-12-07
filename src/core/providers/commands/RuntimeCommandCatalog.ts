@@ -8,7 +8,33 @@ import type { ProviderCommandEntry } from './ProviderCommandEntry';
 
 export interface RuntimeCommandCatalogOptions {
   readonly dropdownConfig: ProviderCommandDropdownConfig;
-  readonly projectEntry: (command: SlashCommand) => ProviderCommandEntry;
+  readonly projectEntry?: (command: SlashCommand) => ProviderCommandEntry;
+}
+
+function projectDefaultRuntimeEntry(
+  command: SlashCommand,
+  providerId: ProviderCommandDropdownConfig['providerId'],
+): ProviderCommandEntry {
+  return {
+    agent: command.agent,
+    allowedTools: command.allowedTools,
+    argumentHint: command.argumentHint,
+    content: command.content,
+    context: command.context,
+    description: command.description,
+    disableModelInvocation: command.disableModelInvocation,
+    displayPrefix: '/',
+    hooks: command.hooks,
+    id: command.id,
+    insertPrefix: '/',
+    kind: command.kind ?? 'command',
+    model: command.model,
+    name: command.name,
+    providerId,
+    scope: 'runtime',
+    source: command.source ?? 'sdk',
+    userInvocable: command.userInvocable,
+  };
 }
 
 export class RuntimeCommandCatalog implements ProviderCommandCatalog {
@@ -23,16 +49,16 @@ export class RuntimeCommandCatalog implements ProviderCommandCatalog {
   ): Promise<ProviderCommandEntry[]> {
     // Runtime commands exist only as reported by a session or loader.
     const commands = context.commandSnapshot ?? [];
+    const projectEntry = this.options.projectEntry
+      ?? ((command: SlashCommand) => projectDefaultRuntimeEntry(command, this.dropdownConfig.providerId));
     return commands.map((command) => cloneProviderCommandEntry(
-      this.options.projectEntry(cloneSlashCommand(command)),
+      projectEntry(cloneSlashCommand(command)),
     ));
   }
 
   getDropdownConfig(): ProviderCommandDropdownConfig {
     return cloneDropdownConfig(this.dropdownConfig);
   }
-
-  async refresh(): Promise<void> {}
 }
 
 function cloneDropdownConfig(

@@ -1,3 +1,5 @@
+import { isRecord } from '@/utils/plainData';
+
 import {
   type PendingInteraction,
   PendingInteractionLedger,
@@ -76,7 +78,6 @@ export class GrokExecutionInteractionRouter {
         },
         interactionId,
         kind: 'question',
-        nativeContext: { sessionId: request.sessionId, toolCallId: request.toolCallId },
         sessionInstanceId: this.sessionInstanceId,
         turnId,
       }, pending.signal);
@@ -186,8 +187,4 @@ function setOwn<T>(record: Record<string, T>, key: string, value: T): void {
 
 function matchesSession(value: unknown, sessionId: string | undefined): boolean {
   return isRecord(value) && typeof value.sessionId === 'string' && value.sessionId === sessionId;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

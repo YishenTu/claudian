@@ -1,4 +1,6 @@
-import { App, TFile, TFolder } from 'obsidian';
+import { createFolder } from '@test/helpers/vaultEntries';
+import type { TFolder } from 'obsidian';
+import { App, TFile } from 'obsidian';
 
 import { FileContextManager } from '@/features/chat/composer/FileContextManager';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
@@ -13,12 +15,6 @@ function createFile(path: string): TFile {
     stat: { ctime: 0, mtime: 0, size: 0 },
   });
   return file;
-}
-
-function createFolder(path: string): TFolder {
-  const folder = new TFolder();
-  Object.assign(folder, { path, name: path.split('/').pop() ?? '' });
-  return folder;
 }
 
 function createMockApp(entries: Array<TFile | TFolder> = []) {

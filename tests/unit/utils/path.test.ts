@@ -2,7 +2,6 @@ import { App } from 'obsidian';
 const actualModule0 = await import('fs');
 const actualModule1 = await import('os');
 const actualModule2 = await import('path');
-import type * as fsType from 'fs';
 
 const fs = actualModule0;
 const os = actualModule1;
@@ -11,16 +10,9 @@ const path = actualModule2;
 import {
   expandHomePath,
   getVaultPath,
-  isPathWithinDirectory,
-  isPathWithinVault,
-  normalizePathForComparison,
-  normalizePathForFilesystem,
   normalizePathForVault,
   translateMsysPath,
 } from '@/utils/path';
-
-
-const isWindows = process.platform === 'win32';
 
 // Adapter shape is deliberately variable: these cases exercise wrapped/malformed host adapters.
 function appWithAdapter(adapter: unknown): App {
@@ -136,148 +128,6 @@ describe('expandHomePath', () => {
   it('expands ~\\ backslash prefix', () => {
     const result = expandHomePath('~\\Documents');
     expect(result).toBe(path.join(os.homedir(), 'Documents'));
-  });
-});
-
-describe('normalizePathForFilesystem', () => {
-  it('returns empty string for empty input', () => {
-    expect(normalizePathForFilesystem('')).toBe('');
-  });
-
-  it('returns empty string for null-like input', () => {
-    expect(normalizePathForFilesystem(null as unknown as string)).toBe('');
-    expect(normalizePathForFilesystem(undefined as unknown as string)).toBe('');
-  });
-
-  it('returns empty string for non-string input', () => {
-    expect(normalizePathForFilesystem(123 as unknown as string)).toBe('');
-  });
-
-  it('normalizes a regular path', () => {
-    const result = normalizePathForFilesystem('/usr/local/bin');
-    expect(result).toBe(path.join('/', 'usr', 'local', 'bin'));
-  });
-
-  it('normalizes path with redundant separators', () => {
-    const result = normalizePathForFilesystem('/usr//local///bin');
-    expect(result).toBe(path.join('/', 'usr', 'local', 'bin'));
-  });
-
-  it('normalizes path with . segments', () => {
-    const result = normalizePathForFilesystem('/usr/./local/./bin');
-    expect(result).toBe(path.join('/', 'usr', 'local', 'bin'));
-  });
-
-  it('normalizes path with .. segments', () => {
-    const result = normalizePathForFilesystem('/usr/local/../bin');
-    expect(result).toBe(path.join('/', 'usr', 'bin'));
-  });
-
-  it('expands ~ in path', () => {
-    const result = normalizePathForFilesystem('~/Documents');
-    expect(result).toBe(path.normalize(path.join(os.homedir(), 'Documents')));
-  });
-
-  it('expands environment variables', () => {
-    const original = process.env.TEST_NORM_VAR;
-    process.env.TEST_NORM_VAR = '/test/val';
-    try {
-      const result = normalizePathForFilesystem('$TEST_NORM_VAR/sub');
-      expect(result).toBe(path.normalize('/test/val/sub'));
-    } finally {
-      if (original === undefined) delete process.env.TEST_NORM_VAR;
-      else process.env.TEST_NORM_VAR = original;
-    }
-  });
-});
-
-describe('normalizePathForComparison', () => {
-  it('returns empty string for empty input', () => {
-    expect(normalizePathForComparison('')).toBe('');
-  });
-
-  it('returns empty string for null-like input', () => {
-    expect(normalizePathForComparison(null as unknown as string)).toBe('');
-    expect(normalizePathForComparison(undefined as unknown as string)).toBe('');
-  });
-
-  it('removes trailing slash', () => {
-    const result = normalizePathForComparison('/usr/local/bin/');
-    expect(result).toBe('/usr/local/bin');
-  });
-
-  it('removes multiple trailing slashes', () => {
-    const result = normalizePathForComparison('/usr/local/bin///');
-    expect(result).toBe('/usr/local/bin');
-  });
-
-  if (isWindows) {
-    it('lowercases on Windows for case-insensitive comparison', () => {
-      const result = normalizePathForComparison('C:\\Users\\Test');
-      expect(result).toBe('c:/users/test');
-    });
-  }
-
-  if (!isWindows) {
-    it('preserves case on Unix', () => {
-      const result = normalizePathForComparison('/Users/Test');
-      expect(result).toContain('Test');
-    });
-  }
-
-  it('normalizes redundant separators', () => {
-    const result = normalizePathForComparison('/usr//local///bin');
-    expect(result).toBe('/usr/local/bin');
-  });
-});
-
-describe('isPathWithinVault', () => {
-  const vaultPath = path.resolve('/tmp/test-vault');
-
-  it('returns true for path within vault', () => {
-    expect(isPathWithinVault(path.join(vaultPath, 'notes', 'file.md'), vaultPath)).toBe(true);
-  });
-
-  it('returns true for vault path itself', () => {
-    expect(isPathWithinVault(vaultPath, vaultPath)).toBe(true);
-  });
-
-  it('returns false for path outside vault', () => {
-    expect(isPathWithinVault('/completely/different/path', vaultPath)).toBe(false);
-  });
-
-  it('returns false for sibling directory', () => {
-    expect(isPathWithinVault(path.resolve('/tmp/other-vault'), vaultPath)).toBe(false);
-  });
-
-  it('handles relative paths resolved against vault', () => {
-    expect(isPathWithinVault('notes/file.md', vaultPath)).toBe(true);
-  });
-});
-
-describe('isPathWithinDirectory', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('expands home paths before checking containment', () => {
-    vi.spyOn(os, 'homedir').mockReturnValue('/home/test');
-
-    expect(isPathWithinDirectory('~/.claude/settings.json', '/home/test/.claude', '/vault')).toBe(true);
-  });
-
-  it('blocks symlink escapes from the allowed directory', () => {
-    const realpathMock = vi.fn((input: fsType.PathLike) => {
-      const value = String(input);
-      if (value === '/home/test/.claude') return '/home/test/.claude';
-      if (value === '/home/test/.claude/skills/link') return '/home/test/.ssh';
-      return path.resolve(value);
-    });
-
-    const realpathSpy = vi.spyOn(fs, 'realpathSync').mockImplementation(realpathMock);
-    Object.assign(realpathSpy, { native: realpathMock });
-
-    expect(isPathWithinDirectory('/home/test/.claude/skills/link', '/home/test/.claude', '/vault')).toBe(false);
   });
 });
 
@@ -407,19 +257,18 @@ describe('filesystem path expansion and Windows prefixes', () => {
 
   it('strips Windows device prefixes when platform is win32', () => {
     Object.defineProperty(process, 'platform', { value: 'win32' });
-    expect(normalizePathForFilesystem('\\\\?\\C:\\Users\\test\\file.txt')).toBe('C:\\Users\\test\\file.txt');
-    expect(normalizePathForFilesystem('\\\\?\\UNC\\server\\share\\file.txt')).toBe('\\\\server\\share\\file.txt');
+    expect(normalizePathForVault('\\\\?\\C:\\Users\\test\\file.txt', null)).toBe('C:/Users/test/file.txt');
+    expect(normalizePathForVault('\\\\?\\UNC\\server\\share\\file.txt', null)).toBe('//server/share/file.txt');
   });
 
   it('translates MSYS paths when platform is win32', () => {
     Object.defineProperty(process, 'platform', { value: 'win32' });
-    expect(normalizePathForFilesystem('/c/Users/test/file.txt')).toBe('C:\\Users\\test\\file.txt');
+    expect(normalizePathForVault('/c/Users/test/file.txt', null)).toBe('C:/Users/test/file.txt');
   });
 
   it('handles non-existent environment variables', () => {
-    // Non-existent env vars should be left as-is
-    expect(normalizePathForFilesystem('$NONEXISTENT/path')).toBe(path.join('$NONEXISTENT', 'path'));
-    expect(normalizePathForFilesystem('%NONEXISTENT%/path')).toBe(path.join('%NONEXISTENT%', 'path'));
+    expect(expandHomePath('$NONEXISTENT/path')).toBe('$NONEXISTENT/path');
+    expect(expandHomePath('%NONEXISTENT%/path')).toBe('%NONEXISTENT%/path');
   });
 
   it('handles chained home and environment variable expansions', () => {
@@ -428,7 +277,7 @@ describe('filesystem path expansion and Windows prefixes', () => {
     process.env[envKey] = 'project';
 
     try {
-      const result = normalizePathForFilesystem(`~/$${envKey}/file.md`);
+      const result = expandHomePath(`~/$${envKey}/file.md`);
       const expected = path.join(os.homedir(), 'project', 'file.md');
       expect(result).toBe(expected);
     } finally {
@@ -447,8 +296,8 @@ describe('filesystem path expansion and Windows prefixes', () => {
 
     try {
       process.env['ProgramFiles(x86)'] = 'C:\\Program Files (x86)';
-      const result = normalizePathForFilesystem('%ProgramFiles(x86)%/app/file.txt');
-      expect(result).toBe('C:\\Program Files (x86)\\app\\file.txt');
+      const result = expandHomePath('%ProgramFiles(x86)%/app/file.txt');
+      expect(result).toBe('C:\\Program Files (x86)/app/file.txt');
     } finally {
       if (originalPFx86 === undefined) {
         delete process.env['ProgramFiles(x86)'];
@@ -472,30 +321,18 @@ describe('Vault boundary edge cases', () => {
     vi.restoreAllMocks();
   });
 
-  it('should block path traversal escaping vault', () => {
-    expect(isPathWithinVault('../secrets.txt', '/vault')).toBe(false);
+  it('keeps a path that traverses out of the vault absolute', () => {
+    expect(normalizePathForVault('/vault/../secrets.txt', '/vault')).toBe('/secrets.txt');
   });
 
-  it('should expand tilde and still enforce vault boundary', () => {
-    vi.spyOn(os, 'homedir').mockReturnValue('/home/test');
-    expect(isPathWithinVault('~/vault/notes/a.md', '/vault')).toBe(false);
-  });
-
-  it('should allow exact vault path', () => {
-    expect(isPathWithinVault('/vault', '/vault')).toBe(true);
-    expect(isPathWithinVault('.', '/vault')).toBe(true);
-  });
-
-  it('should handle non-existent paths via fallback resolution', () => {
-    // When fs.realpathSync throws (file doesn't exist), path.resolve is used
+  it('handles non-existent paths via fallback resolution', () => {
     vi.spyOn(fs, 'realpathSync').mockImplementation(() => {
       throw new Error('ENOENT');
     });
-    // Even with mock throwing, function should still work via fallback
-    expect(isPathWithinVault('nonexistent/path.md', '/vault')).toBe(true);
+    expect(normalizePathForVault('/vault/nonexistent/path.md', '/vault')).toBe('nonexistent/path.md');
   });
 
-  it('should block symlink escapes for non-existent targets', () => {
+  it('does not treat symlink escapes for non-existent targets as inside the vault', () => {
     vi.spyOn(fs, 'existsSync').mockImplementation((p) => {
       const s = String(p);
       return s === '/' || s === '/vault' || s === '/vault/export';
@@ -510,7 +347,7 @@ describe('Vault boundary edge cases', () => {
     });
     Object.assign(fs.realpathSync, { native: realpathSpy });
 
-    expect(isPathWithinVault('export/newfile.txt', '/vault')).toBe(false);
+    expect(normalizePathForVault('/vault/export/newfile.txt', '/vault')).toBe('/vault/export/newfile.txt');
   });
 });
 
@@ -521,12 +358,12 @@ describe('Windows separator normalization', () => {
 
   beforeEach(() => {
     Object.defineProperty(process, 'platform', { value: 'win32' });
-    // Force Windows-style separator to detect regressions when comparisons rely on path.sep.
     Object.defineProperty(path, 'sep', { value: '\\', writable: true });
     vi.spyOn(path, 'isAbsolute').mockImplementation((p) => {
       const value = String(p);
       return /^[A-Za-z]:[\\/]/.test(value) || originalIsAbsolute(value);
     });
+    vi.spyOn(path, 'relative').mockImplementation((from, to) => path.win32.relative(from, to));
 
     const realpathSpy = vi.spyOn(fs, 'realpathSync').mockImplementation((p) => String(p));
     Object.assign(fs.realpathSync, { native: realpathSpy });
@@ -538,10 +375,13 @@ describe('Windows separator normalization', () => {
     vi.restoreAllMocks();
   });
 
-  it('allows vault paths after slash normalization', () => {
-    expect(isPathWithinVault('C:\\Users\\test\\vault\\note.md', 'C:\\Users\\test\\vault')).toBe(true);
+  it('resolves vault-relative paths after slash normalization', () => {
+    expect(normalizePathForVault('C:\\Users\\test\\vault\\note.md', 'C:\\Users\\test\\vault')).toBe('note.md');
   });
 
+  it('matches the vault case-insensitively', () => {
+    expect(normalizePathForVault('c:\\users\\test\\vault\\note.md', 'C:\\Users\\test\\vault')).toBe('note.md');
+  });
 });
 
 describe('MSYS translation across simulated platforms', () => {

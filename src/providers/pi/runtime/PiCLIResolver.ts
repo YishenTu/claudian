@@ -1,6 +1,7 @@
-import { isWindowsStyleCLIReference, stripSurroundingQuotes } from '@/core/process/cliPath';
+import { isWindowsStyleCLIReference } from '@/core/process/cliPath';
 import { resolveExecutionTarget } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { ProviderCLIResolutionContext } from '@/core/providers/types';
+import { stripSurroundingQuotes } from '@/utils/strings';
 
 import { CachedProviderCLIResolver } from '../../../core/providers/cli/CachedProviderCLIResolver';
 import { getRuntimeEnvironmentText } from '../../../core/providers/providerEnvironment';

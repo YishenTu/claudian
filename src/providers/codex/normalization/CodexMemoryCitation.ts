@@ -1,13 +1,9 @@
+import { asRecord } from '@/utils/plainData';
+
 import type { CitationEntry, CitationGroup } from '../../../core/types';
 
 const MEMORY_CITATION_OPEN = '<oai-mem-citation>';
 const MEMORY_CITATION_CLOSE = '</oai-mem-citation>';
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
-}
 
 function readLineNumber(...values: unknown[]): number | null {
   for (const value of values) {

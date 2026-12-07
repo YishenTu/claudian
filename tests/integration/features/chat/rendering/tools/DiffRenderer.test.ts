@@ -13,7 +13,6 @@ function makeInsertLines(n: number): DiffLine[] {
   return Array.from({ length: n }, (_, i) => ({
     type: 'insert' as const,
     text: `line ${i + 1}`,
-    newLineNum: i + 1,
   }));
 }
 
@@ -48,7 +47,7 @@ function makeInsertLines(n: number): DiffLine[] {
       const container = document.createElement('div');
       // Build a diff with equal + insert lines — not all-inserts
       const lines: DiffLine[] = [
-        { type: 'equal', text: 'ctx', oldLineNum: 1, newLineNum: 1 },
+        { type: 'equal', text: 'ctx'},
         ...makeInsertLines(30),
       ];
 
@@ -62,13 +61,13 @@ function makeInsertLines(n: number): DiffLine[] {
       const lines: DiffLine[] = [];
       for (let i = 0; i < 400; i++) {
         lines.push(
-          { type: 'equal', text: `context ${i}`, oldLineNum: i * 2 + 1, newLineNum: i * 2 + 1 },
-          { type: 'delete', text: `value ${i} old`, oldLineNum: i * 2 + 2 },
-          { type: 'insert', text: `value ${i} new`, newLineNum: i * 2 + 2 },
+          { type: 'equal', text: `context ${i}`},
+          { type: 'delete', text: `value ${i} old`},
+          { type: 'insert', text: `value ${i} new`},
         );
       }
-      for (let i = 0; i < 10; i++) lines.push({ type: 'equal', text: `tail ${i}`, oldLineNum: 801 + i, newLineNum: 801 + i });
-      lines.push({ type: 'delete', text: 'last old', oldLineNum: 811 }, { type: 'insert', text: 'last new', newLineNum: 811 });
+      for (let i = 0; i < 10; i++) lines.push({ type: 'equal', text: `tail ${i}`});
+      lines.push({ type: 'delete', text: 'last old'}, { type: 'insert', text: 'last new'});
       // Hunks: the 1,200 edit rows plus 3 trailing context rows, then 3 leading context rows and the last edit.
       const expectedRows = [...lines.slice(0, 1203), ...lines.slice(1207)].map(line => line.text);
       const container = document.createElement('div');
@@ -110,11 +109,11 @@ function makeInsertLines(n: number): DiffLine[] {
     it('highlights only the changed CJK character on single-character insertion and modification', () => {
       const container = document.createElement('div');
       const lines: DiffLine[] = [
-        { type: 'delete', text: '这是一段文字', oldLineNum: 1 },
-        { type: 'insert', text: '这不是一段文字', newLineNum: 1 },
-        { type: 'equal', text: '保持不变', oldLineNum: 2, newLineNum: 2 },
-        { type: 'delete', text: '这是一段文字', oldLineNum: 3 },
-        { type: 'insert', text: '这是一句文字', newLineNum: 3 },
+        { type: 'delete', text: '这是一段文字'},
+        { type: 'insert', text: '这不是一段文字'},
+        { type: 'equal', text: '保持不变'},
+        { type: 'delete', text: '这是一段文字'},
+        { type: 'insert', text: '这是一句文字'},
       ];
 
       renderDiffContent(container, lines);
@@ -144,14 +143,14 @@ function makeInsertLines(n: number): DiffLine[] {
     it('uses character-level diffing for Japanese/Korean and word-level for Latin in mixed lines', () => {
       const container = document.createElement('div');
       const lines: DiffLine[] = [
-        { type: 'delete', text: 'これはテストです。', oldLineNum: 1 },
-        { type: 'insert', text: 'これはベストです。', newLineNum: 1 },
-        { type: 'equal', text: '---', oldLineNum: 2, newLineNum: 2 },
-        { type: 'delete', text: '이것은 테스트 문장입니다.', oldLineNum: 3 },
-        { type: 'insert', text: '이것은 좋은 테스트 문장입니다.', newLineNum: 3 },
-        { type: 'equal', text: '---', oldLineNum: 4, newLineNum: 4 },
-        { type: 'delete', text: '在 Obsidian 中使用 Claudian 插件', oldLineNum: 5 },
-        { type: 'insert', text: '在 Notion 中使用 Claudian 工具', newLineNum: 5 },
+        { type: 'delete', text: 'これはテストです。'},
+        { type: 'insert', text: 'これはベストです。'},
+        { type: 'equal', text: '---'},
+        { type: 'delete', text: '이것은 테스트 문장입니다.'},
+        { type: 'insert', text: '이것은 좋은 테스트 문장입니다.'},
+        { type: 'equal', text: '---'},
+        { type: 'delete', text: '在 Obsidian 中使用 Claudian 插件'},
+        { type: 'insert', text: '在 Notion 中使用 Claudian 工具'},
       ];
 
       renderDiffContent(container, lines);
@@ -172,12 +171,12 @@ function makeInsertLines(n: number): DiffLine[] {
     it('pairs modified CJK lines across asymmetric multi-line hunks and skips unrelated replacements', () => {
       const container = document.createElement('div');
       const lines: DiffLine[] = [
-        { type: 'delete', text: '这是一段文字', oldLineNum: 1 },
-        { type: 'insert', text: '新增加的标题行', newLineNum: 1 },
-        { type: 'insert', text: '这不是一段文字', newLineNum: 2 },
-        { type: 'equal', text: 'ctx', oldLineNum: 2, newLineNum: 3 },
-        { type: 'delete', text: 'const alpha = 1;', oldLineNum: 3 },
-        { type: 'insert', text: 'return false;', newLineNum: 4 },
+        { type: 'delete', text: '这是一段文字'},
+        { type: 'insert', text: '新增加的标题行'},
+        { type: 'insert', text: '这不是一段文字'},
+        { type: 'equal', text: 'ctx'},
+        { type: 'delete', text: 'const alpha = 1;'},
+        { type: 'insert', text: 'return false;'},
       ];
 
       renderDiffContent(container, lines);
@@ -248,9 +247,9 @@ function makeInsertLines(n: number): DiffLine[] {
       const manyRuns: DiffLine[] = [];
       for (let i = 0; i < 6; i++) {
         manyRuns.push(
-          { type: 'delete', text: `这是一段文字${i}`, oldLineNum: i * 2 + 1 },
-          { type: 'insert', text: `这不是一段文字${i}`, newLineNum: i * 2 + 1 },
-          { type: 'equal', text: `context ${i}`, oldLineNum: i * 2 + 2, newLineNum: i * 2 + 2 },
+          { type: 'delete', text: `这是一段文字${i}`},
+          { type: 'insert', text: `这不是一段文字${i}`},
+          { type: 'equal', text: `context ${i}`},
         );
       }
 
@@ -268,12 +267,10 @@ function makeInsertLines(n: number): DiffLine[] {
         ...Array.from({ length: 20 }, (_, i) => ({
           type: 'delete' as const,
           text: `前段甲乙丙丁旧${i}后段`,
-          oldLineNum: i + 1,
         })),
         ...Array.from({ length: 20 }, (_, i) => ({
           type: 'insert' as const,
           text: `前段甲乙丙丁新${i}后段`,
-          newLineNum: i + 1,
         })),
       ];
 
@@ -289,11 +286,11 @@ function makeInsertLines(n: number): DiffLine[] {
       // Each pair has 16-char lines with changes at both ends -> tokenization=32, matrix=16*16=256.
       // Budget 330 leaves 42 after pair 1 (288) and 10 after tokenizing pair 2 (32), exhausting on pair 2's matrix.
       const lcsExhaustionLines: DiffLine[] = [
-        { type: 'delete', text: '甲今天天气很好，我们去公园散步乙', oldLineNum: 1 },
-        { type: 'insert', text: '丙今天天气很好，我们去公园散步丁', newLineNum: 1 },
-        { type: 'equal', text: 'ctx', oldLineNum: 2, newLineNum: 2 },
-        { type: 'delete', text: '甲今天天气很好，我们去公园散步乙', oldLineNum: 3 },
-        { type: 'insert', text: '丙今天天气很好，我们去公园散步丁', newLineNum: 3 },
+        { type: 'delete', text: '甲今天天气很好，我们去公园散步乙'},
+        { type: 'insert', text: '丙今天天气很好，我们去公园散步丁'},
+        { type: 'equal', text: 'ctx'},
+        { type: 'delete', text: '甲今天天气很好，我们去公园散步乙'},
+        { type: 'insert', text: '丙今天天气很好，我们去公园散步丁'},
       ];
       const lcsContainer = document.createElement('div');
       renderDiffContent(lcsContainer, lcsExhaustionLines, 3, createInlineDiffBudget(330));

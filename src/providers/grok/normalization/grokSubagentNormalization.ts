@@ -1,9 +1,7 @@
+import { firstTrimmedStringField, isRecord } from '@/utils/plainData';
+
 import { spawnInputFacts } from '../../../core/providers/spawnInputFacts';
-import type {
-  ProviderSubagentLifecycleAdapter,
-  ProviderSubagentWaitResult,
-  ProviderSubagentWaitStatus,
-} from '../../../core/providers/types';
+import type { ProviderSubagentLifecycleAdapter } from '../../../core/providers/types';
 import type { SubagentInfo, ToolCallInfo } from '../../../core/types';
 import {
   GROK_SUBAGENT_CLOSE_TOOL_NAMES,
@@ -25,10 +23,6 @@ function normalizedName(name: string): string {
   return name.trim().toLowerCase();
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
 function parseJSON(raw: string | undefined): unknown {
   if (!raw) return undefined;
   try {
@@ -36,14 +30,6 @@ function parseJSON(raw: string | undefined): unknown {
   } catch {
     return raw;
   }
-}
-
-function firstString(record: Record<string, unknown>, keys: readonly string[]): string | undefined {
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === 'string' && value.trim()) return value.trim();
-  }
-  return undefined;
 }
 
 function getRawOutput(toolCall: ToolCallInfo | undefined, raw: string | undefined): unknown {
@@ -62,7 +48,7 @@ function extractTaskId(value: unknown): string | undefined {
     return undefined;
   }
   if (!isRecord(value)) return undefined;
-  const direct = firstString(value, ['task_id', 'subagent_id', 'agent_id', 'id']);
+  const direct = firstTrimmedStringField(value, ['task_id', 'subagent_id', 'agent_id', 'id']);
   if (direct) return direct;
   for (const key of ['text', 'output', 'message', 'result', 'Result'] as const) {
     const id = extractTaskId(value[key]);
@@ -79,7 +65,7 @@ function extractText(value: unknown): string | undefined {
   }
   if (!isRecord(value)) return undefined;
 
-  const direct = firstString(value, ['output', 'text', 'error', 'message', 'result']);
+  const direct = firstTrimmedStringField(value, ['output', 'text', 'error', 'message', 'result']);
   if (direct) return direct;
   if (value.Result !== undefined) return extractText(value.Result);
   return undefined;
@@ -87,7 +73,7 @@ function extractText(value: unknown): string | undefined {
 
 function classifyTaskState(value: unknown): GrokTaskResult['state'] {
   if (!isRecord(value)) return 'unknown';
-  const status = firstString(value, ['status', 'state', 'type'])?.toLowerCase();
+  const status = firstTrimmedStringField(value, ['status', 'state', 'type'])?.toLowerCase();
   if (!status) return 'unknown';
   if (/cancel|error|fail|kill/.test(status)) return 'error';
   if (/complete|success|finish|done/.test(status)) return 'completed';
@@ -150,11 +136,20 @@ export function extractGrokSpawnResult(
   return { ...(inputId || outputId ? { agentId: inputId || outputId } : {}) };
 }
 
+interface GrokWaitStatus {
+  completed?: string;
+  error?: string;
+}
+
+interface GrokWaitResult {
+  statuses: Record<string, GrokWaitStatus>;
+}
+
 export function extractGrokWaitResult(
   raw: string | undefined,
   toolCall?: ToolCallInfo,
-): ProviderSubagentWaitResult {
-  const statuses: Record<string, ProviderSubagentWaitStatus> = {};
+): GrokWaitResult {
+  const statuses: Record<string, GrokWaitStatus> = {};
   const rawOutput = getRawOutput(toolCall, raw);
   const targets = toolCall ? getTargetIds(toolCall) : [];
   const parsedResults = parseTaskResults(rawOutput);
@@ -181,7 +176,7 @@ export function extractGrokWaitResult(
     }
   }
 
-  return { statuses, timedOut };
+  return { statuses };
 }
 
 function isBackgroundSpawn(spawnToolCall: ToolCallInfo): boolean {
@@ -219,7 +214,7 @@ export function readGrokSubagentFinish(update: unknown): GrokSubagentFinish | nu
   if (!isRecord(update) || update.sessionUpdate !== 'subagent_finished') return null;
   if (typeof update.subagent_id !== 'string' || !update.subagent_id) return null;
   const status = update.status === 'completed' || update.status === 'cancelled' ? update.status : 'error';
-  const result = firstString(update, [status === 'completed' ? 'output' : 'error']);
+  const result = firstTrimmedStringField(update, [status === 'completed' ? 'output' : 'error']);
   return { ...(result ? { result } : {}), status, subagentId: update.subagent_id };
 }
 
@@ -309,7 +304,7 @@ export function buildGrokSubagentInfo(
         status: 'completed',
       };
     }
-    const failure = taskStatus?.error ?? taskStatus?.failed;
+    const failure = taskStatus?.error;
     if (failure) {
       return { ...base, asyncStatus: 'error', result: failure, status: 'error' };
     }
@@ -355,5 +350,4 @@ export const grokSubagentLifecycleAdapter: ProviderSubagentLifecycleAdapter = {
   },
   buildSubagentInfo: buildGrokSubagentInfo,
   extractSpawnResult: extractGrokSpawnResult,
-  extractWaitResult: extractGrokWaitResult,
 };

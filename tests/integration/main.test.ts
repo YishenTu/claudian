@@ -4,9 +4,10 @@ import '@/providers';
 import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 
-import { deferred } from '@test/helpers/ChatInputHarness';
+import { deferred } from '@test/helpers/async';
 import { DEFAULT_CLAUDIAN_SETTINGS as DEFAULT_SETTINGS } from '@test/helpers/defaultSettings';
 import { grokEnvironmentHash, writeGrokCatalog } from '@test/helpers/providers/grokSettings';
+import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFingerprint';
 import { testClock } from '@test/helpers/testClock';
 import { createWSLDistroFixture } from '@test/helpers/WSLProcessFixture';
 import { App, Events, Notice, type PluginManifest, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
@@ -26,7 +27,6 @@ import { ProviderModelCatalogController } from '@/core/providers/models/Provider
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
-import { isVersionedRuntimeInputFingerprint } from '@/core/providers/settings/RuntimeInputFingerprint';
 import { LoopbackSessionToolServer } from '@/core/session-tools/LoopbackSessionToolServer';
 import { TOOL_SUBAGENT } from '@/core/tools/toolNames';
 import { type ClaudianSettings, type Conversation, type SessionMetadata, VIEW_TYPE_CLAUDIAN } from '@/core/types';
@@ -971,7 +971,6 @@ describe('ClaudianPlugin', () => {
         hydrateConversationHistory: hydrate,
         readNativeHistoryRevision: async () => null,
         resolveSessionIdForConversation: conversation => conversation?.sessionId ?? null,
-        isPendingForkConversation: () => false,
         buildForkProviderState: () => ({}),
       });
       const ids = Array.from({ length: 5 }, (_, index) => `history-read-${index}`);
@@ -1815,7 +1814,7 @@ describe('ClaudianPlugin', () => {
         });
         const persistedBefore = files.get(settingsPath);
 
-        await expect(coordinator.refresh()).resolves.toMatchObject({ refreshed: false, retryable: true });
+        await expect(coordinator.refresh()).resolves.toMatchObject({ refreshed: false });
 
         expect(writes()).toHaveLength(writesBefore);
         expect(files.get(settingsPath)).toBe(persistedBefore);
@@ -2162,7 +2161,7 @@ describe('ClaudianPlugin', () => {
       expect(firstRunSettings.providerConfigs.codex.cliPathsByHost).toEqual({
         [hostnameKey]: '/custom/codex',
       });
-      expect(isVersionedRuntimeInputFingerprint(fingerprint)).toBe(true);
+      expect(fingerprint).toMatch(RUNTIME_INPUT_FINGERPRINT_PATTERN);
 
       plugin.onunload();
       const restartedPlugin = createPlugin();
@@ -2250,9 +2249,7 @@ describe('ClaudianPlugin', () => {
       expect(codexSettings.cliPathsByHost).toEqual({
         [hostnameKey]: '/custom/post-commit-codex',
       });
-      expect(isVersionedRuntimeInputFingerprint(
-        codexSettings.environmentHash,
-      )).toBe(true);
+      expect(codexSettings.environmentHash).toMatch(RUNTIME_INPUT_FINGERPRINT_PATTERN);
     });
   });
 
@@ -2615,7 +2612,7 @@ describe('ClaudianPlugin', () => {
       const conv1 = await chatHostOf(plugin).createConversation();
       await chatHostOf(plugin).createConversation(); // Create second conversation to switch from
 
-      const result = await chatHostOf(plugin).switchConversation(conv1.id);
+      const result = await chatHostOf(plugin).getConversationById(conv1.id);
 
       expect(result?.id).toBe(conv1.id);
     });
@@ -2625,7 +2622,7 @@ describe('ClaudianPlugin', () => {
     it('should return null for non-existent conversation', async () => {
       await plugin.onload();
 
-      const result = await chatHostOf(plugin).switchConversation('non-existent-id');
+      const result = await chatHostOf(plugin).getConversationById('non-existent-id');
 
       expect(result).toBeNull();
     });
@@ -2638,7 +2635,7 @@ describe('ClaudianPlugin', () => {
       const availabilitySpy = vi.mocked(sdkSession.locateSDKSession)
         .mockResolvedValue({ availability: 'missing' });
 
-      const result = await chatHostOf(plugin).switchConversation(conversation.id);
+      const result = await chatHostOf(plugin).getConversationById(conversation.id);
 
       expect(result?.id).toBe(conversation.id);
       expect(chatHostOf(plugin).getConversationList()).toHaveLength(1);
@@ -2661,7 +2658,7 @@ describe('ClaudianPlugin', () => {
       const loadSpy = vi.spyOn(sdkSession, 'loadSDKSessionMessages')
         .mockResolvedValue({ messages: [], skippedLines: 0 });
 
-      const result = await chatHostOf(plugin).switchConversation(conversation.id);
+      const result = await chatHostOf(plugin).getConversationById(conversation.id);
 
       expect(result?.id).toBe(conversation.id);
       expect(chatHostOf(plugin).getConversationList()).toHaveLength(1);
@@ -2691,7 +2688,7 @@ describe('ClaudianPlugin', () => {
       const saveSpy = vi.spyOn(getConversationPersistence(plugin), 'saveMetadata')
         .mockRejectedValueOnce(new Error('Write failed'));
 
-      const result = await chatHostOf(plugin).switchConversation(conversation.id);
+      const result = await chatHostOf(plugin).getConversationById(conversation.id);
 
       expect(result?.sessionId).toBe('session-relocation-save-failure');
       expect(result?.providerState).toBeUndefined();

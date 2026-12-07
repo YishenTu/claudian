@@ -38,7 +38,6 @@ describe('decodeLinkedContentPathFields', () => {
     })).toEqual({
       path: 'Projects/Current',
       needsMigration: true,
-      source: 'canonical',
     });
   });
 
@@ -49,7 +48,6 @@ describe('decodeLinkedContentPathFields', () => {
     })).toEqual({
       path: undefined,
       needsMigration: true,
-      source: 'invalid',
     });
   });
 
@@ -57,7 +55,6 @@ describe('decodeLinkedContentPathFields', () => {
     expect(decodeLinkedContentPathFields({ linkedContentPath: '.' })).toEqual({
       path: undefined,
       needsMigration: true,
-      source: 'invalid',
     });
   });
 
@@ -66,7 +63,6 @@ describe('decodeLinkedContentPathFields', () => {
       .toEqual({
         path: 'Notes/Legacy.md',
         needsMigration: true,
-        source: 'legacy',
       });
   });
 
@@ -75,7 +71,6 @@ describe('decodeLinkedContentPathFields', () => {
       .toEqual({
         path: undefined,
         needsMigration: true,
-        source: 'invalid',
       });
   });
 
@@ -83,7 +78,6 @@ describe('decodeLinkedContentPathFields', () => {
     expect(decodeLinkedContentPathFields({})).toEqual({
       path: undefined,
       needsMigration: false,
-      source: 'absent',
     });
   });
 });

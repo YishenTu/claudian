@@ -5,6 +5,7 @@ import {
   type ACPSessionModelState,
   extractACPSessionModelState,
 } from '@/providers/acp';
+import { isRecord } from '@/utils/plainData';
 
 import {
   type GrokDiscoveredModel,
@@ -99,10 +100,6 @@ function readModelId(value: Record<string, unknown>): string | null {
       ? value.id
       : '';
   return id.trim() || null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 /** Omitted reasoning fields are a partial update, not an empty capability list. */
