@@ -1149,6 +1149,62 @@ describe('on Grok Build unified', () => {
     }
   });
 
+  it('sends the chat history again after a rewind to the first prompt leaves Grok none', async () => {
+    const native = unifiedGrok();
+    const backend = createUnifiedBackend(await createUnifiedHost(['session-existing']), [native]);
+    const session = backend.createSession({ ...sessionConfig, workingDirectory: root });
+    try {
+      await collect(session.execute(executionRequest()).events);
+      const published: number[] = [];
+      const unsubscribe = session.onEvent(event => {
+        if (event.type === 'session_state_changed') published.push(event.snapshot.revision);
+      });
+      await expect(rewindable(session).rewind(prompts[0], undefined)).resolves.toMatchObject({ canRewind: true });
+      unsubscribe();
+      // Persistence keeps only a newer revision than any snapshot the rewind's reload published, so
+      // the next prompt carries the history after a reload too.
+      expect(published.length).toBeGreaterThan(0);
+      expect(session.getSnapshot()).toMatchObject({
+        providerState: { nativeConversationContextEstablished: false },
+        revision: expect.toSatisfy((revision: number) => revision > Math.max(...published)),
+      });
+
+      await collect(session.execute({
+        ...executionRequest('next'),
+        conversationHistory: [{ content: 'earlier chat', id: 'user-earlier', role: 'user', timestamp: 1 }],
+      }).events);
+
+      expect(JSON.stringify(native.promptRequests.at(-1)?.prompt)).toContain('earlier chat');
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it('gives a prompt stopped before any output its id once Grok answers it cancelled, as Grok keeps it', async () => {
+    const native = unifiedGrok();
+    const backend = createUnifiedBackend(await createUnifiedHost(['session-existing']), [native]);
+    const session = backend.createSession({ ...sessionConfig, workingDirectory: root });
+    try {
+      let answerCancelled!: () => void;
+      native.promptImplementation = () => new Promise(resolve => { answerCancelled = () => resolve({ stopReason: 'cancelled' }); });
+      native.onCancel = () => answerCancelled();
+      const run = session.execute(executionRequest());
+      await native.whenPrompted(1);
+      run.cancel();
+      const events = await collect(run.events);
+
+      const promptId = (native.promptRequests[0]._meta as { promptId: string }).promptId;
+      expect(events.filter(event => event.type === 'turn_started' || event.type === 'user_message_started')).toEqual([
+        expect.objectContaining({ type: 'turn_started', accepted: true, nativeUserMessageId: promptId }),
+        expect.objectContaining({ type: 'user_message_started', nativeUserMessageId: promptId }),
+      ]);
+      expect(events.at(-1)).toMatchObject({ type: 'cancelled' });
+      expect(native.shutdownCalls).toBe(0);
+    } finally {
+      await session.dispose();
+    }
+  });
+
   interface Refusal {
     backgroundTask?: boolean;
     disposition?: string;

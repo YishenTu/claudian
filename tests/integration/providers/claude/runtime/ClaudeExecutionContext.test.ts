@@ -15,6 +15,7 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import { resolveChatSystemInstructions } from '@/features/chat/execution/chatExecutionConfiguration';
 import { ClaudeExecutionBackend } from '@/providers/claude/execution/ClaudeExecutionBackend';
+import { invalidateClaudeHistoryContext } from '@/providers/claude/history/ClaudeHistoryContext';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 
 registerProviderModules([claudeProviderRegistration]);
@@ -34,6 +35,8 @@ const unexpectedInteraction = () => { throw new Error('No interaction expected')
 const interactionPort = { requestApproval: unexpectedInteraction, askUserQuestion: unexpectedInteraction, dismissInteraction: () => {} };
 let native: WSLProcessFixture;
 beforeEach(() => {
+  // The resolved Claude store is process-lifetime module state; each case is another distro state.
+  invalidateClaudeHistoryContext();
   native = new WSLProcessFixture();
   vi.mocked(spawn).mockReset().mockImplementation(native.spawn);
 });
@@ -159,6 +162,10 @@ it.skipIf(process.platform === 'win32')('reports live WSL tool paths and rewind 
   ]);
   // The CLI reports checkpointed files at their Linux paths.
   sdkMock.setMockRewindFiles(async () => ({ canRewind: true, filesChanged: ['/mnt/c/Vault/note.md'] }));
+  // Rewind finds the prompt in the session file Claude Code saved inside the distro.
+  native.environment = { HOME: '/home/linux-user' };
+  await files.write('\\\\wsl$\\Ubuntu\\home\\linux-user\\.claude\\projects\\-mnt-c-Vault\\wsl-session.jsonl',
+    JSON.stringify({ type: 'user', uuid: 'user-1', parentUuid: null, message: { content: 'Read note.md' } }) + '\n');
   const session = new ClaudeExecutionBackend(host.getRuntimeHost('claude')).createSession({
     lifecycle: 'persistent', nativePersistence: 'enabled', workingDirectory: 'C:\\Vault', interactionPort,
   });

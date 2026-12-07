@@ -2649,6 +2649,27 @@ describe('CodexExecutionBackend', () => {
     } finally { await session.dispose(); }
   });
 
+  it('declines to rewind a saved thread whose history format cannot revert in place', async () => {
+    const threadId = 'thread-legacy';
+    nativeRequest.mockImplementation(async method => {
+      if (method === 'initialize') return { userAgent: 'codex/0.174.0', platformFamily: 'unix', platformOs: 'macos' };
+      if (method === 'thread/resume' || method === 'thread/read') {
+        const result = createThreadResult(threadId);
+        return { ...result, thread: { ...result.thread, historyMode: 'legacy' } };
+      }
+      throw new Error('Unexpected method: ' + method);
+    });
+    const session = createBackend(await createPlugin()).createSession(createSessionConfig({
+      resumeSeed: { providerSessionId: threadId, providerState: { sessionFilePath: '/tmp/original.jsonl' } },
+    }));
+    try {
+      if (!isRewindableExecutionSession(session)) throw new Error('Missing Codex rewind');
+      await expect(session.rewind('first', undefined, 'conversation'))
+        .resolves.toEqual({ canRewind: false, error: t('chat.rewind.legacyCodex') });
+      expect(nativeRequest.mock.calls.map(([method]) => method)).not.toContain('thread/revert');
+    } finally { await session.dispose(); }
+  });
+
   it('forks, resumes, and reverts an adopted child to the requested checkpoint before executing', async () => {
     let turnAttempt = 0;
     nativeRequest.mockImplementation(async (method: string) => {

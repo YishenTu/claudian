@@ -1,14 +1,22 @@
 import type { ProviderExecutionRequest } from './ProviderExecutionRequest';
 import type { ProviderExecutionSession } from './ProviderExecutionSession';
 
-export interface ChatRewindResult {
+interface ChatRewindOutcome {
   readonly canRewind: boolean;
   readonly error?: string;
   readonly filesChanged?: readonly string[];
   readonly insertions?: number;
   readonly deletions?: number;
-  readonly sessionStrategy?: ChatRewindSessionStrategy;
 }
+
+/**
+ * A checkpoint resume names the native entry the next turn resumes at: the one before the rewound
+ * prompt, or null to start a fresh session. Omitted strategy means the session was rewound in place.
+ */
+export type ChatRewindResult = ChatRewindOutcome & (
+  | { readonly sessionStrategy?: 'preserve-provider-session'; readonly resumeAtMessageId?: undefined }
+  | { readonly sessionStrategy: 'checkpoint-resume'; readonly resumeAtMessageId: string | null }
+);
 
 export interface ChatRewindConflict {
   readonly conflictType: string;

@@ -25,7 +25,7 @@ describe('Claude rewind filesystem recovery', () => {
     await fs.symlink(path.join(root, 'missing-target.md'), path.join(root, 'dangling.md'));
     let closeCount = 0;
     const rewind = executeClaudeRewind('user-1', {
-      assistantMessageId: 'assistant-1', mode: 'code-and-conversation', vaultPath: root,
+      resumeAt: 'assistant-1', mode: 'code-and-conversation', vaultPath: root,
       closePersistentQuery: () => { closeCount += 1; },
       rewindFiles: async (_id, dryRun) => {
         // Dry runs do not apply the SDK's link-safety refusal, so a linked path can be reported but stays untouched.
@@ -58,7 +58,7 @@ describe('Claude rewind filesystem recovery', () => {
     await fs.writeFile(path.join(root, 'other.txt'), 'Original other file');
     let closed = false;
     const rewind = executeClaudeRewind('user-1', {
-      assistantMessageId: 'assistant-1', mode: 'code-and-conversation', vaultPath: root,
+      resumeAt: 'assistant-1', mode: 'code-and-conversation', vaultPath: root,
       closePersistentQuery: () => { closed = true; },
       rewindFiles: async (_id, dryRun) => {
         if (dryRun) return { canRewind: true, filesChanged: ['blocked/note.txt', 'other.txt'] };
@@ -100,7 +100,7 @@ describe('Claude rewind filesystem recovery', () => {
     for (const hostPath of Object.values(files)) await host.write(hostPath, `Original ${hostPath}`);
     const executionTarget = { method: 'wsl', platformFamily: 'unix', platformOs: 'linux', distroName: 'Ubuntu' } as const;
     await expect(executeClaudeRewind('user-1', {
-      executionTarget, vaultPath: 'C:\\Vault', assistantMessageId: 'assistant-1', mode: 'code-and-conversation',
+      executionTarget, vaultPath: 'C:\\Vault', resumeAt: 'assistant-1', mode: 'code-and-conversation',
       closePersistentQuery: () => {},
       rewindFiles: async (_id, dryRun) => {
         if (dryRun) return { canRewind: true, filesChanged: Object.keys(files) };
@@ -115,7 +115,7 @@ describe('Claude rewind filesystem recovery', () => {
     createWindowsHostFS({ fs: nodeFS, fsPromises: fs });
     const executionTarget = { method: 'wsl', platformFamily: 'unix', platformOs: 'linux', distroName: 'Ubuntu' } as const;
     await expect(executeClaudeRewind('user-1', {
-      executionTarget, vaultPath: '\\\\wsl.localhost\\Ubuntu\\home\\me\\vault', assistantMessageId: undefined, mode: 'code-and-conversation',
+      executionTarget, vaultPath: '\\\\wsl.localhost\\Ubuntu\\home\\me\\vault', resumeAt: null, mode: 'code-and-conversation',
       closePersistentQuery: () => {},
       rewindFiles: async () => ({ canRewind: true, filesChanged: ['note.md', '/mnt/d/shared.md'] }),
     })).resolves.toMatchObject({ canRewind: true, filesChanged: ['\\\\wsl$\\Ubuntu\\home\\me\\vault\\note.md', 'D:\\shared.md'] });

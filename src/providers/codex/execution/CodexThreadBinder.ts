@@ -129,16 +129,21 @@ export class CodexThreadBinder {
     this.#supportsApprovalReviewer = false;
   }
 
-  /** Resume by id: after a revert the original rollout still exists but is no longer current. */
-  async rewindTurn(threadId: string, userId: string, isCurrent: () => boolean) {
+  /**
+   * Resume by id: after a revert the original rollout still exists but is no longer current. A check
+   * that fails before the revert declines with its reason; a throw means Codex may have reverted.
+   */
+  async rewindTurn(
+    threadId: string, userId: string, isCurrent: () => boolean,
+  ): Promise<{ path: string; emptied: boolean } | { error: string }> {
     const scope = this.connection.scope!;
     const transport = this.connection.transport!;
     const { thread } = this.#loadedThread?.threadId === threadId
       ? await transport.request<{ thread: Thread }>('thread/read', { threadId, includeTurns: false })
       : await scope.open<ThreadResumeResult>('thread/resume', { threadId, excludeTurns: true });
-    if (thread.id !== threadId || !isCurrent()) throw new Error(t('chat.rewind.targetMissing'));
-    if (thread.historyMode !== 'paginated') throw new Error(t('chat.rewind.legacyCodex'));
-    if (thread.status.type === 'active') throw new Error(t('chat.rewind.busy'));
+    if (thread.id !== threadId || !isCurrent()) return { error: t('chat.rewind.targetMissing') };
+    if (thread.historyMode !== 'paginated') return { error: t('chat.rewind.legacyCodex') };
+    if (thread.status.type === 'active') return { error: t('chat.rewind.busy') };
 
     let cursor: string | null = null;
     let first = true;
@@ -151,14 +156,14 @@ export class CodexThreadBinder {
         // Live prompts carry item IDs. Earlier saved prompts can carry the enclosing turn ID.
         // A turn ID alone cannot distinguish the original prompt from a steer in that turn.
         if (users[0]?.id === userId || (turn.id === userId && users.length === 1)) {
-          if (!isCurrent()) throw new Error(t('chat.rewind.busy'));
+          if (!isCurrent()) return { error: t('chat.rewind.busy') };
           return { path: await this.#revertBeforeTurn(transport, threadId, turn.id), emptied: first };
         }
         first = false;
       }
       cursor = page.nextCursor ?? null;
     } while (cursor && isCurrent());
-    return null;
+    return { error: t('chat.rewind.targetMissing') };
   }
 
   async ensureThread(

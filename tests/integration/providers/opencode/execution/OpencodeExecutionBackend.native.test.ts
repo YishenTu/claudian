@@ -7,6 +7,7 @@ import { createFixture, turn } from '@test/helpers/providers/opencode/OpencodeSh
 import type { ProviderExecutionEvent, ProviderExecutionRun, ProviderExecutionSession, ProviderSessionEvent } from '@/core/execution';
 import { isRewindableExecutionSession } from '@/core/execution';
 import { decodeRecoveryPrompt } from '@/core/prompt/recoveryPrompt';
+import { t } from '@/i18n/i18n';
 import type { OpencodeServerLease } from '@/providers/opencode/http/OpencodeServerService';
 import { updateOpencodeProviderSettings } from '@/providers/opencode/settings';
 
@@ -99,6 +100,25 @@ it.each(['conversation', 'code-and-conversation'] as const)('rewinds a saved Ope
     });
     expect((await read()).data.context).toEqual(['first', 'Reply to first']);
     expect(session.getSnapshot().providerSessionId).toBe('ses_1');
+  } finally { await session.dispose(); }
+});
+
+it.each([
+  ['a prompt the session does not hold', 'msg_gone', false, 'chat.rewind.targetMissing'],
+  ['a session with a revert already staged', 'msg_one', true, 'chat.rewind.existingStage'],
+] as const)('declines to rewind %s without changing it', async (_case, target, staged, error) => {
+  const f = await setup();
+  const route = '/api/session/ses_1';
+  await post(f.control, '/api/session');
+  await post(f.control, route + '/prompt', { id: 'msg_one', text: 'first' });
+  if (staged) await post(f.control, route + '/revert/stage', { messageID: 'msg_one' });
+  const session = f.createSession({ resumeSeed: { providerSessionId: 'ses_1', providerState: { databasePath: f.environment.OPENCODE_DB } } });
+  try {
+    if (!isRewindableExecutionSession(session)) throw new Error('Missing OpenCode rewind');
+    await expect(session.rewind(target, undefined, 'conversation')).resolves.toEqual({ canRewind: false, error: t(error) });
+    const { data } = await f.control.request<{ data: { context: string[]; revert?: unknown } }>(route);
+    expect(data.context).toEqual(['first', 'Reply to first']);
+    expect(Boolean(data.revert)).toBe(staged);
   } finally { await session.dispose(); }
 });
 

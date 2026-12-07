@@ -595,11 +595,17 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       this.#releaseRetiredKernel();
       return;
     }
+    // A prompt OpenCode admitted but had not started keeps its id natively, so a rewind can still find it.
+    const admittedPromptId = this.#currentKernel()?.unannouncedPromptId;
     this.#interruptKernel();
     this.#invalidate('cancelled', true, new Error('Cancelled'));
     this.#emitRunSnapshot(active);
     void this.#disposeKernel().finally(() => {
       if (this.disposed || generation !== this.lifecycleGeneration) return;
+      if (admittedPromptId) {
+        this.#acceptRun(active);
+        active.run.emit({ type: 'user_message_started', nativeUserMessageId: admittedPromptId });
+      }
       active.run.finish({
         reason: 'cancelled',
         type: 'cancelled',

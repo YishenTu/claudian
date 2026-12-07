@@ -1,12 +1,15 @@
 import type { ChatRewindMode, ChatRewindResult } from '@/core/execution';
 import { t } from '@/i18n/i18n';
 
-import { readOpencodeCheckpoint } from '../history/OpencodeSessionFork';
+import { findOpencodeCheckpoint } from '../history/OpencodeSessionFork';
 import { isRecord } from '../http/OpencodeHTTPClient';
 import { readOpencodeHTTPMessages } from '../http/OpencodeHTTPHistory';
 import type { OpencodeServerLease } from '../http/OpencodeServerService';
 
-/** Staging with files changes the workspace immediately, so only execution may stage. */
+/**
+ * Staging with files changes the workspace immediately, so only execution may stage. A check that
+ * fails before staging declines; a throw means OpenCode may have changed the session.
+ */
 export async function rewindOpencodeSession(
   client: OpencodeServerLease,
   sessionId: string,
@@ -17,11 +20,12 @@ export async function rewindOpencodeSession(
 ): Promise<ChatRewindResult & { emptied?: boolean }> {
   const route = `/api/session/${encodeURIComponent(sessionId)}`;
   const session = await client.request<{ data: { id: string; revert?: unknown } }>(route);
-  if (session.data.id !== sessionId) throw new Error(t('chat.rewind.targetMissing'));
-  if (session.data.revert) throw new Error(t('chat.rewind.existingStage'));
-  const { rows, index } = await readOpencodeCheckpoint(client, sessionId, userMessageId, 'user');
-  const messageID = rows[index].id;
-  if (typeof messageID !== 'string' || !messageID) throw new Error(t('chat.rewind.targetMissing'));
+  if (session.data.id !== sessionId) return { canRewind: false, error: t('chat.rewind.targetMissing') };
+  if (session.data.revert) return { canRewind: false, error: t('chat.rewind.existingStage') };
+  const checkpoint = await findOpencodeCheckpoint(client, sessionId, userMessageId, 'user');
+  const messageID = checkpoint?.rows[checkpoint.index].id;
+  if (!checkpoint || typeof messageID !== 'string' || !messageID) return { canRewind: false, error: t('chat.rewind.targetMissing') };
+  const { rows, index } = checkpoint;
   const files = mode === 'code-and-conversation';
   const replies = rows.slice(index).filter(row => row.type === 'assistant');
   if (files && (!replies.length || replies.some(row => !isRecord(row.snapshot) || !row.snapshot.start))) {

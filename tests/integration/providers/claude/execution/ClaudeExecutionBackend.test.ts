@@ -31,6 +31,7 @@ import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { Conversation } from '@/core/types';
+import { t } from '@/i18n/i18n';
 import { createClaudeWorkspaceServices } from '@/providers/claude/app/ClaudeWorkspaceServices';
 import { ClaudeExecutionBackend } from '@/providers/claude/execution/ClaudeExecutionBackend';
 import { ClaudeExecutionSession } from '@/providers/claude/execution/ClaudeExecutionSession';
@@ -2233,34 +2234,65 @@ describe('ClaudeExecutionBackend', () => {
   });
 
   it('previews and performs checkpoint rewind only from a resumable persistent seed', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'claude-rewind-'));
+    const directory = path.join(home, 'projects', path.resolve('/vault').replace(/[^a-zA-Z0-9]/g, '-'));
+    await fs.mkdir(directory, { recursive: true });
+    // The prompt follows a stopped turn whose reply never reached chat with an id.
+    await fs.writeFile(path.join(directory, 'session-1.jsonl'), [
+      { type: 'user', uuid: 'user-0', parentUuid: null, message: { content: 'Stop me' } },
+      { type: 'user', uuid: 'marker-0', parentUuid: 'user-0', message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } },
+      { type: 'user', uuid: 'user-1', parentUuid: 'marker-0', message: { content: 'Rewind me' } },
+      { type: 'assistant', uuid: 'assistant-1', parentUuid: 'user-1', message: { content: [{ type: 'text', text: 'Done' }] } },
+    ].map(record => JSON.stringify(record)).join('\n') + '\n');
     const query = createIdlePersistentQuery();
     vi.spyOn(
       await import('@/providers/claude/loadClaudeAgentSDK'),
       'loadClaudeAgentQuery',
     ).mockResolvedValueOnce(receiveInput(query) as never);
-    const session = new ClaudeExecutionBackend((await createHost()).host.getRuntimeHost('claude'))
+    const { host } = await createHost();
+    updateClaudeProviderSettings(host.settings, { environmentVariables: `CLAUDE_CONFIG_DIR=${home}` });
+    const session = new ClaudeExecutionBackend(host.getRuntimeHost('claude'))
       .createSession(createConfig({
         resumeSeed: { providerSessionId: 'session-1' },
       }));
+    onTestFinished(() => fs.rm(home, { recursive: true, force: true }));
 
     await expect(session.previewRewind(
       'user-1',
-      'assistant-1',
+      undefined,
     )).resolves.toEqual(expect.objectContaining({
       canRewind: true,
       filesChanged: [],
     }));
+    // Claude resumes at the entry before the prompt, which keeps the stopped turn.
     await expect(session.rewind(
       'user-1',
-      'assistant-1',
+      undefined,
     )).resolves.toEqual(expect.objectContaining({
       canRewind: true,
       sessionStrategy: 'checkpoint-resume',
+      resumeAtMessageId: 'marker-0',
     }));
     expect(query.rewindFiles).toHaveBeenCalledWith(
       'user-1',
       { dryRun: true },
     );
+    await expect(session.rewind('user-0', undefined, 'conversation')).resolves.toEqual(expect.objectContaining({
+      canRewind: true, sessionStrategy: 'checkpoint-resume', resumeAtMessageId: null,
+    }));
+    for (const preview of [true, false]) {
+      await expect(preview ? session.previewRewind('gone', undefined, 'conversation') : session.rewind('gone', undefined, 'conversation'))
+        .resolves.toEqual({ canRewind: false, error: t('chat.rewind.targetMissing') });
+    }
+
+    // History before this session file lives in earlier sessions only a resumed binding keeps.
+    const continued = new ClaudeExecutionBackend(host.getRuntimeHost('claude')).createSession(createConfig({
+      resumeSeed: { providerSessionId: 'session-1', providerState: { previousProviderSessionIds: ['session-0'] } },
+    }));
+    onTestFinished(() => continued.dispose());
+    await expect(continued.rewind('user-0', undefined, 'conversation'))
+      .resolves.toEqual({ canRewind: false, error: t('chat.rewind.targetMissing') });
+    await expect(continued.rewind('user-1', undefined, 'conversation')).resolves.toMatchObject({ canRewind: true, resumeAtMessageId: 'marker-0' });
 
     const withoutSeed = new ClaudeExecutionBackend((await createHost()).host.getRuntimeHost('claude'))
       .createSession(createConfig());

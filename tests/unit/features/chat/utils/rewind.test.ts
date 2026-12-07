@@ -52,5 +52,37 @@ describe('findRewindContext', () => {
     expect(ctx.prevAssistantUuid).toBe('prev-a');
     expect(ctx.hasResponse).toBe(false);
   });
-});
 
+  it.each<[string, ChatMessage]>([
+    ['a reply stopped before any native id', { id: 'a1', role: 'assistant', content: 'partial', timestamp: 2, isInterrupt: true }],
+    ['a replayed interrupt record', { id: 'i1', role: 'user', content: '[Request interrupted by user]', timestamp: 2, isInterrupt: true }],
+  ])('binds a stopped prompt followed by %s', (_case, stopped) => {
+    const messages: ChatMessage[] = [
+      { id: 'u1', role: 'user', content: 'user', timestamp: 1, userMessageId: 'user-u' },
+      stopped,
+    ];
+
+    expect(findRewindContext(messages, 0).hasResponse).toBe(true);
+  });
+
+  it.each<[string, ChatMessage[], string | undefined]>([
+    ['the reply before it has a native id', [
+      { id: 'u0', role: 'user', content: 'earlier', timestamp: 1, userMessageId: 'user-u0' },
+      { id: 'a0', role: 'assistant', content: 'answer', timestamp: 2, assistantMessageId: 'prev-a' },
+    ], 'prev-a'],
+    ['only a replayed interrupt record follows that reply', [
+      { id: 'u0', role: 'user', content: 'earlier', timestamp: 1, userMessageId: 'user-u0' },
+      { id: 'a0', role: 'assistant', content: 'partial', timestamp: 2, assistantMessageId: 'prev-a' },
+      { id: 'i0', role: 'user', content: '[Request interrupted by user]', timestamp: 3, isInterrupt: true },
+    ], 'prev-a'],
+    ['the turn before it has no native reply id', [
+      { id: 'a', role: 'assistant', content: 'answer', timestamp: 1, assistantMessageId: 'prev-a' },
+      { id: 'u0', role: 'user', content: 'earlier', timestamp: 2, userMessageId: 'user-u0' },
+      { id: 'a0', role: 'assistant', content: 'partial', timestamp: 3, isInterrupt: true },
+    ], undefined],
+  ])('takes the previous reply only from the turn right before the prompt when %s', (_case, earlier, previous) => {
+    const messages: ChatMessage[] = [...earlier, { id: 'u1', role: 'user', content: 'user', timestamp: 9, userMessageId: 'user-u1' }];
+
+    expect(findRewindContext(messages, earlier.length).prevAssistantUuid).toBe(previous);
+  });
+});

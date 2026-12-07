@@ -12,6 +12,7 @@ import {
   isQueuedPromptAttachment,
   isSystemInjectedMessage,
 } from './sdkMessageParsing';
+import { readSDKRecordsBackwards } from './sdkSessionReverseReader';
 
 /** Finalized JSONL response IDs may occur in several content-block records. */
 export class ClaudeTurnStats {
@@ -49,7 +50,7 @@ export async function loadClaudeTurnStats(
     let measure: ((followedAt: string | undefined) => TurnStats | undefined) | null = null;
     // A folded queued prompt is timed from the record it follows, through any consecutive folds.
     const queuedPrompts: SDKNativeMessage[] = [];
-    for await (const record of readBackwards(file)) {
+    for await (const record of readSDKRecordsBackwards(file)) {
       if (record.isSidechain) continue;
       if (measure) {
         if (record.uuid !== queuedPrompts.at(-1)?.parentUuid) continue;
@@ -88,29 +89,6 @@ export async function loadClaudeTurnStats(
   } finally {
     await file.close();
   }
-}
-
-async function* readBackwards(file: fs.FileHandle): AsyncGenerator<SDKNativeMessage> {
-  let position = (await file.stat()).size;
-  let fragments: Buffer[] = [];
-  while (position > 0) {
-    const length = Math.min(position, 16 * 1024);
-    position -= length;
-    const chunk = Buffer.alloc(length);
-    const { bytesRead } = await file.read(chunk, 0, length, position);
-    if (bytesRead !== length) return;
-    let end = chunk.length;
-    for (let index = chunk.lastIndexOf(10, end - 1); index >= 0; index = chunk.lastIndexOf(10, end - 1)) {
-      const line = Buffer.concat([chunk.subarray(index + 1, end), ...fragments.reverse()]).toString('utf8').trim();
-      fragments = [];
-      if (line) yield JSON.parse(line) as SDKNativeMessage;
-      end = index;
-      if (end === 0) break;
-    }
-    if (end > 0) fragments.push(chunk.subarray(0, end));
-  }
-  const line = Buffer.concat(fragments.reverse()).toString('utf8').trim();
-  if (line) yield JSON.parse(line) as SDKNativeMessage;
 }
 
 function timestamp(value: string | undefined): number | undefined {

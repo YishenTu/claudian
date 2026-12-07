@@ -14,7 +14,7 @@ export const GROK_PROVIDER_CAPABILITIES: Readonly<ProviderCapabilities> = Object
   reasoningControl: 'effort',
 });
 
-/** Grok Build unified rewinds only the conversation. */
+/** Grok Build unified rewinds only the conversation, at the prompt it locates by id. */
 export const GROK_UNIFIED_PROVIDER_CAPABILITIES: Readonly<ProviderCapabilities> = Object.freeze({
   ...GROK_PROVIDER_CAPABILITIES,
   rewindModes: Object.freeze(['conversation'] as const),

@@ -55,6 +55,26 @@ function releaseSteeringEventsOnAdmission(): void {
   });
 }
 
+/** Resolves with the id of the next prompt OpenCode admits, once its admission response arrives. */
+function nextPromptAdmission(): Promise<unknown> {
+  const nativeRequest = OpencodeHTTPClient.prototype.request;
+  let admitted!: (id: unknown) => void;
+  const admission = new Promise<unknown>(resolve => { admitted = resolve; });
+  const observer = vi.spyOn(OpencodeHTTPClient.prototype, 'request').mockImplementation(function<T>(
+    this: OpencodeHTTPClient, route: string, options: Parameters<OpencodeHTTPClient['request']>[1],
+  ): Promise<T> {
+    const response = nativeRequest.bind(this)<T>(route, options);
+    const body = options?.body;
+    if (route.endsWith('/prompt') && isRecord(body)) {
+      observer.mockRestore();
+      void response.then(() => admitted(body.id), () => undefined);
+    }
+    return response;
+  });
+  onTestFinished(() => observer.mockRestore());
+  return admission;
+}
+
 async function createFixture(resume = false, approval?: (signal: AbortSignal) => Promise<void>, environmentVariables = '', resolveAnswers?: (questions: unknown) => AskUserAnswers) {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'claudian-http-execution-')));
   const cliPath = path.join(root, 'opencode.cjs');
@@ -88,4 +108,4 @@ function request(text = '/review changes'): ProviderExecutionRequest {
 
 const writingSkill = { skills: [{ id: 'writing', mention: { start: 0, end: 8, text: '/writing' } }] };
 
-export { createFixture, NATIVE_STARTUP_TIMEOUT_MS, releaseSteeringEventsOnAdmission, request, writingSkill };
+export { createFixture, NATIVE_STARTUP_TIMEOUT_MS, nextPromptAdmission, releaseSteeringEventsOnAdmission, request, writingSkill };

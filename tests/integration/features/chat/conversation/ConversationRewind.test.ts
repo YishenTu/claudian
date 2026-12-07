@@ -37,7 +37,9 @@ describe('ConversationRewind', () => {
     vi.clearAllMocks();
     mockCoordinator = {
       previewRewind: vi.fn().mockResolvedValue({ canRewind: true }),
-      rewind: vi.fn().mockResolvedValue({ canRewind: true, filesChanged: ['a.ts'] }),
+      rewind: vi.fn().mockResolvedValue({
+        canRewind: true, filesChanged: ['a.ts'], sessionStrategy: 'checkpoint-resume', resumeAtMessageId: 'prev-a',
+      }),
     };
     deps = (await createConversationControllerDeps({
       getExecutionCoordinator: () => mockCoordinator,
@@ -177,6 +179,60 @@ describe('ConversationRewind', () => {
     expect(mockCoordinator.rewind).not.toHaveBeenCalled();
   });
 
+  it('should rewind a prompt whose live response stopped without a native reply id', async () => {
+    deps.state.currentConversationId = 'conv-1';
+    deps.state.messages = [
+      { id: 'm1', role: 'assistant', content: '', timestamp: 1, assistantMessageId: 'prev-a' },
+      { id: 'm2', role: 'user', content: 'stop me', timestamp: 2, userMessageId: 'user-uuid' },
+      { id: 'm3', role: 'assistant', content: '', timestamp: 3, isInterrupt: true },
+    ];
+
+    await controller.rewind('m2');
+
+    expect(mockCoordinator.rewind).toHaveBeenCalledWith('user-uuid', 'prev-a', 'code-and-conversation');
+    expect(deps.getInputEl().value).toBe('stop me');
+    expect(deps.renderer.renderMessages).toHaveBeenCalled();
+  });
+
+  it('should rewind a prompt recorded with only a replayed interrupt marker', async () => {
+    deps.state.currentConversationId = 'conv-1';
+    deps.state.messages = [
+      { id: 'm1', role: 'assistant', content: '', timestamp: 1, assistantMessageId: 'prev-a' },
+      { id: 'm2', role: 'user', content: 'stop me', timestamp: 2, userMessageId: 'user-uuid' },
+      { id: 'm3', role: 'user', content: '[Request interrupted by user]', timestamp: 3, isInterrupt: true },
+    ];
+
+    await controller.rewind('m2');
+
+    expect(mockCoordinator.rewind).toHaveBeenCalledWith('user-uuid', 'prev-a', 'code-and-conversation');
+    expect(deps.getInputEl().value).toBe('stop me');
+  });
+
+  it('should resume where the provider places the rewound prompt, keeping an earlier stopped turn', async () => {
+    deps.state.currentConversationId = 'conv-1';
+    deps.state.messages = [
+      { id: 'm1', role: 'assistant', content: 'answer', timestamp: 1, assistantMessageId: 'prev-a' },
+      { id: 'm2', role: 'user', content: 'stopped earlier', timestamp: 2, userMessageId: 'user-1' },
+      { id: 'm3', role: 'assistant', content: 'partial', timestamp: 3, isInterrupt: true },
+      { id: 'm4', role: 'user', content: 'later', timestamp: 4, userMessageId: 'user-2' },
+      { id: 'm5', role: 'assistant', content: 'reply', timestamp: 5, assistantMessageId: 'resp-a' },
+    ];
+    // The stopped turn's own interrupt record, which never reached chat with an id.
+    mockCoordinator.rewind.mockResolvedValueOnce({
+      canRewind: true, filesChanged: [], sessionStrategy: 'checkpoint-resume', resumeAtMessageId: 'marker-1',
+    });
+
+    await controller.rewind('m4', 'conversation');
+
+    // `prev-a` precedes the stopped turn, so a provider cutting after the previous reply must not get it.
+    expect(mockCoordinator.rewind).toHaveBeenCalledWith('user-2', undefined, 'conversation');
+    expect(deps.state.messages.map(message => message.id)).toEqual(['m1', 'm2', 'm3']);
+    expect(deps.plugin.updateConversation).toHaveBeenCalledWith(
+      'conv-1',
+      expect.objectContaining({ resumeAtMessageId: 'marker-1' }),
+    );
+  });
+
   it('should show i18n Notice on coordinator rewind exception', async () => {
     deps.state.currentConversationId = 'conv-1';
     deps.state.messages = [
@@ -286,6 +342,10 @@ describe('ConversationRewind', () => {
       { id: 'm1', role: 'user', content: 'first prompt', timestamp: 1, userMessageId: 'user-uuid' },
       { id: 'm2', role: 'assistant', content: 'resp', timestamp: 2, assistantMessageId: 'resp-a' },
     ];
+
+    mockCoordinator.rewind.mockResolvedValueOnce({
+      canRewind: true, filesChanged: [], sessionStrategy: 'checkpoint-resume', resumeAtMessageId: null,
+    });
 
     await controller.rewind('m1');
 

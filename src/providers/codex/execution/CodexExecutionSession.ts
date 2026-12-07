@@ -285,7 +285,7 @@ export class CodexExecutionSession
       && !this.activeRun && !this.connection.scope?.hasWork && !this.blocksIdleRelease();
     if (!isCurrent()) return { canRewind: false, error: t('chat.rewind.busy') };
     const result = await this.threads.rewindTurn(threadId, userId, isCurrent);
-    if (!result) return { canRewind: false, error: t('chat.rewind.targetMissing') };
+    if ('error' in result) return { canRewind: false, error: result.error };
     this.sessionFilePath = result.path;
     this.nativeConversationContextEstablished = !result.emptied;
     this.recentDenials = [];

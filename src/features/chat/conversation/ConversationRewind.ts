@@ -1,6 +1,6 @@
 import { Notice } from 'obsidian';
 
-import type { ChatRewindConflict, ChatRewindMode } from '@/core/execution';
+import type { ChatRewindConflict, ChatRewindMode, ChatRewindResult } from '@/core/execution';
 import { extractUserDisplayContent } from '@/core/prompt/promptContext';
 import type { ChatMessage } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
@@ -49,6 +49,14 @@ function failed(error: string): void {
   new Notice(t('chat.rewind.failed', { error }));
 }
 
+/** A prompt a rewind can target, with the check that it still can after each await. */
+interface RewindTarget {
+  readonly userMessage: ChatMessage;
+  readonly nativeUserMessageId: string;
+  readonly prevAssistantUuid: string | undefined;
+  readonly isCurrent: () => boolean;
+}
+
 /**
  * Rewinds a conversation to before one of its user prompts, restoring that prompt to the
  * composer. The target is revalidated after every await, so a switch, edit, or execution
@@ -72,62 +80,22 @@ export class ConversationRewind {
       return;
     }
 
-    const msgs = state.messages;
-    const userIdx = msgs.findIndex(m => m.id === userMessageId);
-    if (userIdx === -1) {
+    const target = this.#resolveTarget(userMessageId);
+    if (target === 'missing') {
       failed('Message not found');
       return;
     }
-    const userMsg = msgs[userIdx];
-    const nativeUserMessageId = userMsg.userMessageId;
-    if (!nativeUserMessageId) {
+    if (!target) {
       new Notice(t('chat.rewind.unavailableNoUuid'));
       return;
     }
-
-    const rewindCtx = findRewindContext(msgs, userIdx);
-    if (!rewindCtx.hasResponse) {
-      new Notice(t('chat.rewind.unavailableNoUuid'));
-      return;
-    }
-    const prevAssistantUuid = rewindCtx.prevAssistantUuid;
-
-    const conversationId = state.currentConversationId;
-    const isTargetCurrent = (): boolean => {
-      if (state.currentConversationId !== conversationId) return false;
-      const currentMessages = state.messages;
-      const currentUserIdx = currentMessages.findIndex(message => message.id === userMessageId);
-      if (currentUserIdx < 0) return false;
-      const currentUser = currentMessages[currentUserIdx];
-      if (currentUser.userMessageId !== nativeUserMessageId) return false;
-      const currentContext = findRewindContext(currentMessages, currentUserIdx);
-      return currentContext.hasResponse
-        && currentContext.prevAssistantUuid === prevAssistantUuid;
-    };
+    const { userMessage: userMsg, nativeUserMessageId, prevAssistantUuid } = target;
 
     this.deps.setRewinding(true);
     try {
-      if (this.deps.ensureExecutionInitialized) {
-        let initialized = false;
-        try {
-          initialized = await this.deps.ensureExecutionInitialized();
-        } catch (e) {
-          failed(e instanceof Error ? e.message : 'Failed to initialize agent service');
-          return;
-        }
-        if (this.deps.isClosing?.()) return;
-        if (!initialized) {
-          failed('Agent service not available');
-          return;
-        }
-      }
-
-      const coordinator = this.deps.getExecutionCoordinator();
-      if (!coordinator) {
-        failed('Agent execution not available');
-        return;
-      }
-      if (!isTargetCurrent()) {
+      const coordinator = await this.#prepareExecution(failed);
+      if (!coordinator) return;
+      if (!target.isCurrent()) {
         failed('Conversation changed while rewinding.');
         return;
       }
@@ -137,7 +105,7 @@ export class ConversationRewind {
           new Notice(t('chat.rewind.unavailableStreaming'));
           return false;
         }
-        if (!isTargetCurrent() || this.deps.getExecutionCoordinator() !== coordinator) {
+        if (!target.isCurrent() || this.deps.getExecutionCoordinator() !== coordinator) {
           failed('Conversation changed while rewinding.');
           return false;
         }
@@ -184,37 +152,19 @@ export class ConversationRewind {
         new Notice(t('chat.rewind.cannot', { error: result.error ?? 'Unknown error' }));
         return;
       }
-      if (!isTargetCurrent() || this.deps.getExecutionCoordinator() !== coordinator) {
+      if (!target.isCurrent() || this.deps.getExecutionCoordinator() !== coordinator) {
         failed('Conversation changed while rewinding.');
         return;
       }
 
-      state.truncateAt(userMessageId);
-      state.usage = null;
-
       const restoredContent = userMsg.displayContent
         ?? extractUserDisplayContent(userMsg.content)
         ?? userMsg.content;
-      this.deps.drafts.restore('main', { content: restoredContent, images: userMsg.images }, { focus: true, notify: true });
-
-      this.deps.renderTranscript(state.messages);
+      const saveError = await this.#truncate(target, result, () => {
+        this.deps.drafts.restore('main', { content: restoredContent, images: userMsg.images }, { focus: true, notify: true });
+      });
 
       const filesChanged = result.filesChanged?.length ?? 0;
-      let saveError: string | null = null;
-      try {
-        await this.deps.save(
-          true,
-          result.sessionStrategy === 'preserve-provider-session'
-            ? { resumeAtMessageId: undefined }
-            : {
-              resumeAtMessageId: prevAssistantUuid,
-              resetProviderSession: !prevAssistantUuid,
-            },
-        );
-      } catch (e) {
-        saveError = e instanceof Error ? e.message : 'Failed to save';
-      }
-
       if (saveError) {
         new Notice(
           mode === 'conversation'
@@ -231,6 +181,109 @@ export class ConversationRewind {
       );
     } finally {
       this.deps.setRewinding(false);
+    }
+  }
+
+  /**
+   * Withdraws a just-stopped prompt that got nothing back: a conversation-only rewind without
+   * confirmation, so the provider drops the prompt too. The stopped turn calls this while it
+   * settles, so neither another turn nor an interactive rewind can start meanwhile, and input sent
+   * meanwhile queues as usual. `restoreDraft` runs once the transcript no longer holds the prompt.
+   * Returns false, leaving everything as it was, when the prompt cannot be withdrawn alone. Only a
+   * rewind that fails outright is reported.
+   */
+  async withdraw(userMessageId: string, restoreDraft: () => void): Promise<boolean> {
+    if (this.deps.state.isRewinding) return false;
+    const target = this.#resolveTarget(userMessageId);
+    if (!target || target === 'missing') return false;
+
+    const coordinator = await this.#prepareExecution(() => {});
+    if (!coordinator || !target.isCurrent()) return false;
+    let result: ChatRewindResult;
+    try {
+      result = await coordinator.rewind(target.nativeUserMessageId, target.prevAssistantUuid, 'conversation');
+    } catch (e) {
+      // The provider may have dropped the prompt before failing, so its fate is reported, not hidden.
+      failed(e instanceof Error ? e.message : 'Unknown error');
+      return false;
+    }
+    if (!result.canRewind || !target.isCurrent() || this.deps.getExecutionCoordinator() !== coordinator) return false;
+    const saveError = await this.#truncate(target, result, restoreDraft);
+    if (saveError) new Notice(t('chat.rewind.noticeConversationOnlySaveFailed', { error: saveError }));
+    return true;
+  }
+
+  /** The rewindable prompt with this id, null when it is not rewindable, or `missing`. */
+  #resolveTarget(userMessageId: string): RewindTarget | null | 'missing' {
+    const { state } = this.deps;
+    const msgs = state.messages;
+    const userIdx = msgs.findIndex(m => m.id === userMessageId);
+    if (userIdx === -1) return 'missing';
+    const userMessage = msgs[userIdx];
+    const nativeUserMessageId = userMessage.userMessageId;
+    if (!nativeUserMessageId) return null;
+    const rewindCtx = findRewindContext(msgs, userIdx);
+    if (!rewindCtx.hasResponse) return null;
+    const { prevAssistantUuid } = rewindCtx;
+    const conversationId = state.currentConversationId;
+    return {
+      userMessage,
+      nativeUserMessageId,
+      prevAssistantUuid,
+      isCurrent: () => {
+        if (state.currentConversationId !== conversationId) return false;
+        const currentMessages = state.messages;
+        const currentUserIdx = currentMessages.findIndex(message => message.id === userMessageId);
+        if (currentUserIdx < 0) return false;
+        if (currentMessages[currentUserIdx].userMessageId !== nativeUserMessageId) return false;
+        const currentContext = findRewindContext(currentMessages, currentUserIdx);
+        return currentContext.hasResponse
+          && currentContext.prevAssistantUuid === prevAssistantUuid;
+      },
+    };
+  }
+
+  /** The bound execution coordinator once execution is initialized; null after reporting why not. */
+  async #prepareExecution(report: (error: string) => void): Promise<ChatExecutionCoordinator | null> {
+    if (this.deps.ensureExecutionInitialized) {
+      let initialized: boolean;
+      try {
+        initialized = await this.deps.ensureExecutionInitialized();
+      } catch (e) {
+        report(e instanceof Error ? e.message : 'Failed to initialize agent service');
+        return null;
+      }
+      if (this.deps.isClosing?.()) return null;
+      if (!initialized) {
+        report('Agent service not available');
+        return null;
+      }
+    }
+    const coordinator = this.deps.getExecutionCoordinator();
+    if (!coordinator) report('Agent execution not available');
+    return coordinator;
+  }
+
+  /** Drops the rewound prompt and everything after it, then saves; returns the save error, if any. */
+  async #truncate(target: RewindTarget, result: ChatRewindResult, restoreDraft: () => void): Promise<string | null> {
+    const { state } = this.deps;
+    state.truncateAt(target.userMessage.id);
+    state.usage = null;
+    restoreDraft();
+    this.deps.renderTranscript(state.messages);
+    try {
+      await this.deps.save(
+        true,
+        result.sessionStrategy === 'checkpoint-resume'
+          ? {
+            resumeAtMessageId: result.resumeAtMessageId ?? undefined,
+            resetProviderSession: !result.resumeAtMessageId,
+          }
+          : { resumeAtMessageId: undefined },
+      );
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : 'Failed to save';
     }
   }
 }

@@ -126,6 +126,8 @@ it.each(['priority', 'ultrafast', 'default'])('correlates a persistent turn from
   expect(events.find(event => event.type === 'turn_started')).toMatchObject({
     accepted: true, nativeTurnId: 'turn-thread-1', scope: { kind: 'requested', executionId: run.executionId, turnId: run.turnId },
   });
+  // A rewind finds the prompt by its user item id.
+  expect(events.find(event => event.type === 'user_message_started')).toMatchObject({ nativeUserMessageId: 'user' });
   expect(session.getSnapshot()).toMatchObject({ providerSessionId: 'thread-1', status: 'idle', revision: expect.any(Number) });
 });
 

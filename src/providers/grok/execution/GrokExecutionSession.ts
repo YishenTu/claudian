@@ -149,6 +149,8 @@ interface ApprovalPolicy {
 interface SentPrompt {
   readonly settled: Promise<void>;
   response?: ACPPromptResponse;
+  /** Grok answered the prompt as cancelled, so it took the prompt even if nothing streamed. */
+  answeredCancelled?: boolean;
 }
 
 interface ActiveExecution {
@@ -509,7 +511,9 @@ GrokSessionLeaseHolder {
           : buildPromptBlocks(active.request, !this.nativeConversationContextEstablished),
         sessionId,
       });
-      const sent: SentPrompt = { settled: prompt.then(() => {}, () => {}) };
+      const sent: SentPrompt = {
+        settled: prompt.then(response => { sent.answeredCancelled = response.stopReason === 'cancelled'; }, () => {}),
+      };
       active.sent = sent;
       const response = await Promise.race([closed, prompt]);
       if (this.#isCancellationRequested(active)) return;
@@ -1135,8 +1139,8 @@ GrokSessionLeaseHolder {
   }
 
   /**
-   * Grok's first live output proves it took the prompt. The prompt keeps the id Claudian sent it with, which
-   * Grok reports for it on a load and which rewinds and forks find it by.
+   * Grok's first live output, or its cancelled answer to a Stop, proves it took the prompt. The prompt keeps the
+   * id Claudian sent it with, which Grok reports for it on a load and which rewinds and forks find it by.
    */
   #acceptPrompt(active: ActiveExecution): void {
     if (!active.turn.acceptingLiveOutput || active.turn.accepted) return;
@@ -1228,6 +1232,8 @@ GrokSessionLeaseHolder {
           });
           this.#emitCurrentSnapshot();
         } else {
+          // Unified keeps a started prompt Stop cancelled before any output under its id, so a rewind finds it.
+          if (active.sent?.answeredCancelled && this.nativeSlot.current?.build === 'unified') this.#acceptPrompt(active);
           this.#publishSettled();
         }
         this.#endRun(active, {
@@ -1451,6 +1457,12 @@ GrokSessionLeaseHolder {
       sessionId: checkpointSessionId,
       targetPromptIndex: target.promptIndex,
     });
+    // Without a prompt left, Grok holds none of the chat; the next prompt carries it again.
+    if (force && response.success && target.promptIndex === 0) {
+      this.#setNativeConversationContextEstablished(false);
+      // The reload that located the prompt already published this revision with the old value.
+      this.state.bumpRevision();
+    }
     return {
       canRewind: response.success,
       ...(response.error ? { error: response.error } : {}),

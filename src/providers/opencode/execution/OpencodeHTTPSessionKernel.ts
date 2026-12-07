@@ -124,6 +124,12 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
 
   stopBackgroundTask(taskId: string): Promise<void> { return this.backgroundJobs.stop(taskId); }
 
+  /** The submitted prompt's id once OpenCode admitted it, before its user boundary was announced. OpenCode keeps an admitted prompt even when an interrupt stops it before its turn starts. */
+  get unannouncedPromptId(): string | undefined {
+    const pending = this.pending;
+    return pending?.kind === 'prompt' && !pending.announced ? pending.userMessageId : undefined;
+  }
+
   get hasNativeWork(): boolean {
     return !this.disposed && (!!this.pending || this.children.size > 0 || this.interactions.size > 0
       || this.globalForms.size > 0 || this.inboxInputs.size > 0 || this.cancellation !== null);

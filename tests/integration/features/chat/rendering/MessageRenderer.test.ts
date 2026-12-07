@@ -466,6 +466,68 @@ describe('MessageRenderer', () => {
     expect(messagesEl.querySelector('.claudian-message-fork-btn')).toBeNull();
   });
 
+  // A turn stopped before any native reply id leaves only its interrupt record: the stopped
+  // anchor a live Stop keeps (also Grok's replay), or Claude's replayed user-role marker.
+  const stoppedTurns: [string, ChatMessage][] = [
+    ['stopped anchor', { id: 'a2', role: 'assistant', content: '', timestamp: 3, isInterrupt: true }],
+    ['replayed interrupt marker', { id: 'm2', role: 'user', content: '[Request interrupted by user]', timestamp: 3, isInterrupt: true }],
+  ];
+
+  it.each(stoppedTurns)('offers rewind on a replayed prompt whose turn left only a %s', (_shape, stopped) => {
+    const messagesEl = document.body.createDiv();
+    const renderer = trackRenderer(new MessageRenderer(
+      plugin, createMockComponent(), messagesEl, vi.fn().mockResolvedValue(undefined), undefined, mockCapabilities(),
+    ));
+    const allMessages: ChatMessage[] = [
+      { id: 'a1', role: 'assistant', content: 'earlier', timestamp: 1, assistantMessageId: 'prev-a' },
+      { id: 'u1', role: 'user', content: 'stop me', timestamp: 2, userMessageId: 'user-u' },
+      stopped,
+    ];
+
+    renderer.renderStoredMessage(allMessages[1], allMessages, 1);
+
+    expect(within(messagesEl).getByRole('button', { name: 'Rewind to here' })).toBeDefined();
+  });
+
+  it.each(stoppedTurns)('adds rewind to a live prompt once its turn leaves only a %s', (_shape, stopped) => {
+    const messagesEl = document.body.createDiv();
+    const renderer = trackRenderer(new MessageRenderer(
+      plugin, createMockComponent(), messagesEl, vi.fn().mockResolvedValue(undefined), undefined, mockCapabilities(),
+    ));
+    const userMsg: ChatMessage = { id: 'u1', role: 'user', content: 'stop me', timestamp: 2, userMessageId: 'user-u' };
+    renderer.addMessage(userMsg);
+    expect(within(messagesEl).queryByRole('button', { name: 'Rewind to here' })).toBeNull();
+
+    renderer.refreshActionButtons(userMsg, [
+      { id: 'a1', role: 'assistant', content: 'earlier', timestamp: 1, assistantMessageId: 'prev-a' },
+      userMsg,
+      stopped,
+    ], 1);
+
+    expect(within(messagesEl).getByRole('button', { name: 'Rewind to here' })).toBeDefined();
+  });
+
+  it('offers rewind on a prompt after a turn with no native reply id', () => {
+    const messagesEl = document.body.createDiv();
+    const renderer = trackRenderer(new MessageRenderer(
+      plugin, createMockComponent(), messagesEl, vi.fn().mockResolvedValue(undefined), undefined, mockCapabilities(),
+    ));
+    const allMessages: ChatMessage[] = [
+      { id: 'a1', role: 'assistant', content: 'earlier', timestamp: 1, assistantMessageId: 'prev-a' },
+      { id: 'u1', role: 'user', content: 'stopped earlier', timestamp: 2, userMessageId: 'user-u1' },
+      { id: 'a2', role: 'assistant', content: 'partial', timestamp: 3, isInterrupt: true },
+      { id: 'u2', role: 'user', content: 'later', timestamp: 4, userMessageId: 'user-u2' },
+      { id: 'a3', role: 'assistant', content: 'reply', timestamp: 5, assistantMessageId: 'resp-a' },
+    ];
+
+    renderer.renderStoredMessage(allMessages[1], allMessages, 1);
+    renderer.renderStoredMessage(allMessages[3], allMessages, 3);
+
+    const offered = ['stopped earlier', 'later'].filter(text => within(messagesEl).getByText(text).closest('.claudian-message')
+      ?.querySelector('.claudian-message-rewind-btn'));
+    expect(offered).toEqual(['stopped earlier', 'later']);
+  });
+
   // ============================================
   // renderAssistantContent
   // ============================================
