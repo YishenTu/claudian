@@ -63,7 +63,7 @@ function mockCapabilities(providerId: 'claude' | 'codex' | 'grok' = 'claude') {
     providerId,
     supportsEphemeralSessions: false,
     supportsNativeHistory: providerId === 'claude',
-    supportsRewind: true,
+    rewindModes: ['conversation', 'code-and-conversation'] as const,
     supportsFork: true,
     supportsProviderCommands: true,
     supportsImageAttachments: true,

@@ -65,7 +65,7 @@ export function registerFakeInlineEditProvider(
     displayName: providerId,
     capabilities: {
       providerId, supportsEphemeralSessions: true, supportsProviderCommands: true, reasoningControl: 'effort',
-      supportsNativeHistory: false, supportsRewind: false, supportsFork: false, supportsImageAttachments: false,
+      supportsNativeHistory: false, supportsFork: false, supportsImageAttachments: false,
     },
     chatUIConfig: { ...fakeModelPolicy, getProviderIcon: () => CLAUDE_PROVIDER_ICON, ...ui },
     modelPolicy: fakeModelPolicy,

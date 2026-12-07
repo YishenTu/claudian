@@ -5,7 +5,7 @@ export const CLAUDE_PROVIDER_CAPABILITIES: Readonly<ProviderCapabilities> = Obje
   supportsResponseThroughput: true,
   supportsNativeHistory: true,
   supportsEphemeralSessions: true,
-  supportsRewind: true,
+  rewindModes: Object.freeze(['conversation', 'code-and-conversation'] as const),
   supportsFork: true,
   supportsProviderCommands: true,
   supportsImageAttachments: true,

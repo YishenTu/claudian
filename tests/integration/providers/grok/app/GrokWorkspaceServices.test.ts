@@ -242,7 +242,7 @@ it('fences command and model discovery throughout the real workspace transition'
 
 it.each([
   ['Grok Build unified', GROK_UNIFIED_VERSION, ['conversation']],
-  ['Grok 1.x', GROK_LEGACY_VERSION, undefined],
+  ['Grok 1.x', GROK_LEGACY_VERSION, ['conversation', 'code-and-conversation']],
   ['a CLI that does not report its version', null, ['conversation']],
 ])('offers the rewinds %s supports, from its detected build', async (_label, version, modes) => {
   const { host, lifecycle } = await createFixture();
@@ -271,7 +271,7 @@ it('forgets a build once the CLI no longer reports its version', async () => {
   ProviderWorkspaceRegistry.setServices('grok', services);
   try {
     expect(await cliBuild.detect()).toBe('legacy');
-    expect(grokProviderRegistration.capabilities.rewindModes).toBeUndefined();
+    expect(grokProviderRegistration.capabilities.rewindModes).toEqual(['conversation', 'code-and-conversation']);
     // Replaced in place by a CLI that cannot run.
     runner.stdout = null;
     expect(await cliBuild.detect({ fresh: true })).toBeNull();

@@ -6,7 +6,7 @@ export const OPENCODE_PROVIDER_CAPABILITIES: Readonly<ProviderCapabilities> = Ob
   supportsNativeHistory: true,
   startsSharedRuntimeOnTabPresence: true,
   supportsEphemeralSessions: true,
-  supportsRewind: false,
+  rewindModes: Object.freeze(['conversation', 'code-and-conversation'] as const),
   supportsFork: true,
   supportsEphemeralFork: true,
   supportsProviderCommands: true,

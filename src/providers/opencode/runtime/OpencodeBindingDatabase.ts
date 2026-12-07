@@ -4,9 +4,11 @@ import * as path from 'node:path';
 
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPathMapper';
+import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 
 import { isPathWithinRoot, isSamePath } from '../../../core/storage/pathContainment';
-import { opencodeTargetPath } from './OpencodeExecutionTarget';
+import type { OpencodeServerService } from '../http/OpencodeServerService';
+import { opencodeTargetPath, resolveOpencodeTarget } from './OpencodeExecutionTarget';
 import { resolveOpencodeDatabasePath, resolveOpencodeDataDir } from './OpencodePaths';
 
 /** A native session locator's database: recorded identity kept apart from current permission to open it. */
@@ -52,4 +54,15 @@ export function resolveOpencodeBindingDatabase(
     || trustedRoots.some(root => isPathWithinRoot(recorded, root));
   const exists = recorded === ':memory:' || fs.existsSync(recorded);
   return { recorded, accessible: trusted && exists ? recorded : null };
+}
+
+/** Execution and rewind use the same trusted database, including after idle release. */
+export async function resolveOpencodeSessionLaunch(
+  host: ProviderRuntimeHost, service: OpencodeServerService, cwd: string, recordedPath?: string | null,
+) {
+  const cliPath = await host.resolveCliPath() ?? 'opencode';
+  const target = await resolveOpencodeTarget(host.config, cwd);
+  const environment = await service.targetEnvironment.resolve(target, cwd, host.environmentText, cliPath);
+  const database = resolveOpencodeBindingDatabase(recordedPath, environment, target);
+  return { database, launch: { cliPath, target, environment: { ...environment, ...(database.accessible ? { OPENCODE_DB: database.accessible } : {}) } } };
 }

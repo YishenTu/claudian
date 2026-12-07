@@ -53,6 +53,40 @@ describe('CodexConversationHistoryService', () => {
     expect(await findCodexSessionFileAsync('thread')).toBe(file);
   });
 
+  it('reads only the retained prefix of a reverted rollout after reload and model recovery', async () => {
+    const root = path.join(tempHome, '.codex', 'sessions');
+    fs.mkdirSync(root, { recursive: true });
+    const threadId = '11111111-1111-7111-8111-111111111111';
+    const generation = '22222222-2222-7222-8222-222222222222';
+    const original = path.join(root, `rollout-old-${threadId}.jsonl`);
+    const replaced = path.join(root, `rollout-new-${threadId}_${generation}.jsonl`);
+    const records = [
+      { type: 'session_meta', payload: { id: threadId } },
+      { type: 'turn_context', payload: { turn_id: 'kept-turn', model: 'kept-model' } },
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Keep this' }] } },
+      { type: 'turn_context', payload: { turn_id: 'removed-turn', model: 'removed-model' } },
+    ].map((record, ordinal) => JSON.stringify({ ordinal, ...record }) + '\n');
+    fs.writeFileSync(original, records.join(''));
+    fs.writeFileSync(replaced, JSON.stringify({ ordinal: 3, type: 'session_meta', payload: {
+      id: threadId, history_base: { thread_id: threadId, end_ordinal_exclusive: 3, end_byte_offset: Buffer.byteLength(records.slice(0, 3).join('')) },
+    } }));
+    const service = new CodexConversationHistoryService();
+    const conversation = { sessionId: threadId, providerState: { threadId, sessionFilePath: replaced }, messages: [] };
+    expect((await service.hydrateConversationHistory(conversation, null)).messages?.map(message => message.content)).toEqual(['Keep this']);
+    expect(await service.recoverConversationModelSelection(conversation, null)).toContain('kept-model');
+
+    // A first-turn rewind has no base. The old rollout can survive in the archive.
+    const archive = path.join(tempHome, '.codex', 'archived_sessions');
+    fs.mkdirSync(archive);
+    fs.renameSync(original, path.join(archive, path.basename(original)));
+    fs.writeFileSync(replaced, JSON.stringify({ ordinal: 0, type: 'session_meta', payload: { id: threadId } }));
+    expect(await service.recoverConversationModelSelection(conversation, null)).toBeNull();
+    const retired = await service.hydrateConversationHistory({
+      sessionId: null, messages: [], providerState: { previousSegments: [{ threadId, sessionFilePath: replaced }] },
+    }, null);
+    expect(retired.messages).toEqual([]);
+  });
+
   it('preserves visible history around native file-backed image references', async () => {
     const root = path.join(tempHome, '.codex', 'sessions');
     fs.mkdirSync(root, { recursive: true });

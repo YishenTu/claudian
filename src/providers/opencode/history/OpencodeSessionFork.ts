@@ -1,3 +1,5 @@
+import { t } from '@/i18n/i18n';
+
 import { isRecord } from '../http/OpencodeHTTPClient';
 import { readOpencodeHTTPMessages } from '../http/OpencodeHTTPHistory';
 import type { OpencodeServerLease } from '../http/OpencodeServerService';
@@ -8,28 +10,29 @@ type OpencodeReader = Pick<OpencodeServerLease, 'request'>;
 const CHECKPOINT_NOT_FOUND = 'OpenCode fork checkpoint not found. Reload the conversation and try again.';
 
 /**
- * Reads a session's rows and the index of the assistant reply `resumeAt` names. Until a fork reloads, its transcript
+ * Resolves a prompt or reply in the current session for rewind or fork. Until a fork reloads, its transcript
  * keeps its ancestors' ids for inherited replies. Native fork copies rows in order under new ids and keeps their
  * creation time, so an ancestor's reply is the row at its index that was created with it; a row the fork added or
  * replaced natively (a revert in another OpenCode client) was created later and is refused.
  */
-export async function readOpencodeForkCheckpoint(
+export async function readOpencodeCheckpoint(
   client: OpencodeReader,
   sessionId: string,
-  resumeAt: string,
+  messageId: string,
+  role: 'assistant' | 'user',
 ): Promise<{ rows: NativeRow[]; index: number }> {
   const rows = await readOpencodeHTTPMessages(client, sessionId);
-  let index = rows.findIndex(row => row.id === resumeAt);
+  let index = rows.findIndex(row => row.id === messageId);
   for (let session = sessionId; index === -1;) {
     const parent = await readForkParent(client, session);
     const ancestor = parent ? await readOpencodeHTTPMessages(client, parent).catch(() => null) : null;
     if (!parent || !ancestor) break;
-    const original = ancestor.findIndex(row => row.id === resumeAt);
-    if (original !== -1 && createdAt(ancestor[original]) !== createdAt(rows[original])) break;
+    const original = ancestor.findIndex(row => row.id === messageId);
+    if (original !== -1 && (typeof createdAt(ancestor[original]) !== 'number' || createdAt(ancestor[original]) !== createdAt(rows[original]))) break;
     index = original;
     session = parent;
   }
-  if (index === -1 || rows[index]?.type !== 'assistant') throw new Error(CHECKPOINT_NOT_FOUND);
+  if (index === -1 || rows[index]?.type !== role) throw new Error(role === 'assistant' ? CHECKPOINT_NOT_FOUND : t('chat.rewind.targetMissing'));
   return { rows, index };
 }
 
@@ -38,7 +41,7 @@ export async function forkOpencodeHTTPSession(client: OpencodeServerLease, sourc
   if (!resumeAt) return requestOpencodeHTTPFork(client, sourceSessionId);
   // The source may be running: a turn admitted after an unbounded read would enter that fork, so one reread bounds it.
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const { rows, index } = await readOpencodeForkCheckpoint(client, sourceSessionId, resumeAt);
+    const { rows, index } = await readOpencodeCheckpoint(client, sourceSessionId, resumeAt, 'assistant');
     // The native boundary is exclusive; retain the selected assistant reply.
     const next = rows[index + 1];
     if (next) {

@@ -1,6 +1,6 @@
 import type { Mock } from 'vitest';
 
-import { forkOpencodeHTTPSession, readOpencodeForkCheckpoint } from '@/providers/opencode/history/OpencodeSessionFork';
+import { forkOpencodeHTTPSession, readOpencodeCheckpoint } from '@/providers/opencode/history/OpencodeSessionFork';
 import type { OpencodeServerLease } from '@/providers/opencode/http/OpencodeServerService';
 
 type Row = { id: string; type: string; time?: { created: number } };
@@ -75,7 +75,7 @@ describe('a fork whose transcript still carries its ancestors\' ids', () => {
   const createSource = () => createServer(undefined, [...exchange('u1', 'a1', 10), ...exchange('u2', 'a2', 20)]);
   const ownTurn = (rows: Row[], name: string, created: number) => rows.push(...exchange(`${name}_user`, `${name}_reply`, created));
   const resolve = (server: ReturnType<typeof createServer>, sessionId: string, resumeAt: string) =>
-    readOpencodeForkCheckpoint(server.client, sessionId, resumeAt).then(({ rows, index }) => rows[index].id);
+    readOpencodeCheckpoint(server.client, sessionId, resumeAt, 'assistant').then(({ rows, index }) => rows[index].id);
 
   it('resolves an inherited reply to its copy, and refuses a source reply past the fork\'s boundary', async () => {
     const server = createSource();

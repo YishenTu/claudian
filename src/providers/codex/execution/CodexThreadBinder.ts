@@ -1,10 +1,12 @@
 import type { ProviderToolPolicy } from '@/core/execution';
+import { t } from '@/i18n/i18n';
 import type {
   Thread,
   ThreadForkResult,
   ThreadResumeResult,
   ThreadRevertResult,
   ThreadStartResult,
+  Turn,
 } from '@/providers/codex/runtime/codexAppServerTypes';
 import type { CodexRPCTransport } from '@/providers/codex/runtime/CodexRPCTransport';
 import { CODEX_SESSION_TOOL_VERSION, isCodexSessionTool } from '@/providers/codex/runtime/CodexSessionTools';
@@ -125,6 +127,38 @@ export class CodexThreadBinder {
     this.#loadedThread = null;
     this.#setLoadedThreadSandbox(null);
     this.#supportsApprovalReviewer = false;
+  }
+
+  /** Resume by id: after a revert the original rollout still exists but is no longer current. */
+  async rewindTurn(threadId: string, userId: string, isCurrent: () => boolean) {
+    const scope = this.connection.scope!;
+    const transport = this.connection.transport!;
+    const { thread } = this.#loadedThread?.threadId === threadId
+      ? await transport.request<{ thread: Thread }>('thread/read', { threadId, includeTurns: false })
+      : await scope.open<ThreadResumeResult>('thread/resume', { threadId, excludeTurns: true });
+    if (thread.id !== threadId || !isCurrent()) throw new Error(t('chat.rewind.targetMissing'));
+    if (thread.historyMode !== 'paginated') throw new Error(t('chat.rewind.legacyCodex'));
+    if (thread.status.type === 'active') throw new Error(t('chat.rewind.busy'));
+
+    let cursor: string | null = null;
+    let first = true;
+    do {
+      const page: { data: Turn[]; nextCursor?: string | null } = await transport.request('thread/turns/list', {
+        threadId, sortDirection: 'asc', itemsView: 'full', limit: 32, cursor,
+      });
+      for (const turn of page.data) {
+        const users = turn.items.filter(item => item.type === 'userMessage');
+        // Live prompts carry item IDs. Earlier saved prompts can carry the enclosing turn ID.
+        // A turn ID alone cannot distinguish the original prompt from a steer in that turn.
+        if (users[0]?.id === userId || (turn.id === userId && users.length === 1)) {
+          if (!isCurrent()) throw new Error(t('chat.rewind.busy'));
+          return { path: await this.#revertBeforeTurn(transport, threadId, turn.id), emptied: first };
+        }
+        first = false;
+      }
+      cursor = page.nextCursor ?? null;
+    } while (cursor && isCurrent());
+    return null;
   }
 
   async ensureThread(
@@ -304,28 +338,25 @@ export class CodexThreadBinder {
     }
     // Children adopted before thread/fork received lastTurnId still carry later turns.
     const firstLaterTurn = resumeResult.thread.turns[checkpointIndex + 1];
+    let sessionFilePath = this.connection.toHostPath(resumeResult.thread.path) ?? target.sessionFilePath ?? null;
     if (firstLaterTurn) {
-      const revertResult = await transport.request<ThreadRevertResult>(
-        'thread/revert',
-        {
-          threadId: target.threadId,
-          beforeTurnId: firstLaterTurn.id,
-        },
-      );
-      if (!isCurrent()) {
-        throw new Error('Codex fork setup was interrupted while reverting the child.');
-      }
-      if (revertResult.thread.id !== target.threadId) {
-        throw new Error('Codex reverted a different thread than the owned fork target.');
-      }
+      sessionFilePath = await this.#revertBeforeTurn(transport, target.threadId, firstLaterTurn.id);
+      if (!isCurrent()) throw new Error('Codex fork setup was interrupted while reverting the child.');
     }
 
     this.#consumePendingFork(run);
     return {
       threadId: target.threadId,
-      sessionFilePath: target.sessionFilePath ?? null,
+      sessionFilePath,
       forkCheckpoint: fork.resumeAt,
     };
+  }
+
+  async #revertBeforeTurn(transport: CodexRPCTransport, threadId: string, beforeTurnId: string): Promise<string> {
+    const { thread } = await transport.request<ThreadRevertResult>('thread/revert', { threadId, beforeTurnId });
+    const path = this.connection.toHostPath(thread.path);
+    if (thread.id !== threadId || !path) throw new Error(t('chat.rewind.targetMissing'));
+    return path;
   }
 
   #resolveForkIdentity(

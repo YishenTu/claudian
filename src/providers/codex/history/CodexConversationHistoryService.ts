@@ -23,6 +23,7 @@ import {
 } from './CodexHistoryPathResolver';
 import {
   type CodexParsedTurn,
+  codexRewindGeneration,
   deriveCodexSessionsRootFromSessionPath,
   findCodexSessionFileAsync,
   parseCodexSessionFileAsync,
@@ -126,7 +127,7 @@ export class CodexConversationHistoryService implements ProviderConversationHist
       : conversation.resumeAtMessageId;
     let model = await readSessionModel(resolvedPath, resumeAt);
 
-    if (!model && threadId) {
+    if (!model && threadId && !codexRewindGeneration(persistedPath ?? '')) {
       const archivedRoots = getCodexArchivedTranscriptRoots(
         pathContext,
         transcriptRootPath ? [transcriptRootPath] : [],
@@ -185,7 +186,7 @@ export class CodexConversationHistoryService implements ProviderConversationHist
     }
 
     conversation.messages = [...previousMessages, ...(currentMessages ?? [])];
-    if (currentMessages && !this.isPendingForkConversation(conversation)) {
+    if (currentMessages?.length && !this.isPendingForkConversation(conversation)) {
       this.#markNativeConversationContextEstablished(conversation);
     }
     return conversation;
@@ -301,7 +302,7 @@ export class CodexConversationHistoryService implements ProviderConversationHist
 
     const sdkMessages = await parseCodexSessionFileAsync(sessionFilePath);
     if (sdkMessages.length === 0) {
-      return null;
+      return codexRewindGeneration(sessionFilePath) ? [] : null;
     }
 
     await this.#hydrateSubagents(sdkMessages, sessionFilePath, resolvedTranscriptRootPath, pathContext);
@@ -437,7 +438,7 @@ export class CodexConversationHistoryService implements ProviderConversationHist
     );
     const resolvedTurns = resolved ? await readSessionTurns(resolved) : [];
     if (resolved && resolvedTurns.length > 0) return { sessionFile: resolved, turns: resolvedTurns };
-    if (!segment.threadId) return null;
+    if (!segment.threadId || codexRewindGeneration(segment.sessionFilePath ?? '')) return null;
 
     for (const root of getCodexArchivedTranscriptRoots(
       pathContext,

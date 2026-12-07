@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createFixture, turn } from '@test/helpers/providers/opencode/OpencodeSharedServerFixture';
 
 import type { ProviderExecutionEvent, ProviderExecutionRun, ProviderExecutionSession, ProviderSessionEvent } from '@/core/execution';
+import { isRewindableExecutionSession } from '@/core/execution';
 import { decodeRecoveryPrompt } from '@/core/prompt/recoveryPrompt';
 import type { OpencodeServerLease } from '@/providers/opencode/http/OpencodeServerService';
 import { updateOpencodeProviderSettings } from '@/providers/opencode/settings';
@@ -78,6 +79,43 @@ it('reports native interruption as provider cancellation without a caller Stop',
     expect(output.events.some(event => event.type === 'turn_completed')).toBe(false);
     await nativeEvent(f.control, 'session.execution.interrupted', { sessionID: session.getSnapshot().providerSessionId });
     expect((await output.done).at(-1)).toMatchObject({ type: 'cancelled', reason: 'provider-cancelled' });
+  } finally { await session.dispose(); }
+});
+
+it.each(['conversation', 'code-and-conversation'] as const)('rewinds a saved OpenCode session with %s', async mode => {
+  const f = await setup();
+  await post(f.control, '/api/session');
+  await post(f.control, '/api/session/ses_1/prompt', { id: 'msg_one', text: 'first' });
+  await post(f.control, '/api/session/ses_1/prompt', { id: 'msg_two', text: 'second' });
+  const session = f.createSession({ resumeSeed: { providerSessionId: 'ses_1', providerState: { databasePath: f.environment.OPENCODE_DB } } });
+  try {
+    if (!isRewindableExecutionSession(session)) throw new Error('Missing OpenCode rewind');
+    expect((await session.previewRewind('msg_two', undefined, mode)).canRewind).toBe(true);
+    const read = () => f.control.request<{ data: { context: string[]; revert?: unknown } }>('/api/session/ses_1');
+    expect((await read()).data.revert).toBeUndefined();
+    expect(await session.rewind('msg_two', undefined, mode)).toMatchObject({
+      canRewind: true, sessionStrategy: 'preserve-provider-session',
+      filesChanged: mode === 'conversation' ? [] : ['note.md'],
+    });
+    expect((await read()).data.context).toEqual(['first', 'Reply to first']);
+    expect(session.getSnapshot().providerSessionId).toBe('ses_1');
+  } finally { await session.dispose(); }
+});
+
+it.each(['stage', 'commit'])('clears its staged OpenCode rewind after a %s failure', async failure => {
+  const f = await setup();
+  const route = '/api/session/ses_1';
+  await post(f.control, '/api/session');
+  await post(f.control, route + '/prompt', { id: 'msg_one', text: 'first' });
+  const session = f.createSession({ resumeSeed: { providerSessionId: 'ses_1', providerState: { databasePath: f.environment.OPENCODE_DB } } });
+  try {
+    if (!isRewindableExecutionSession(session)) throw new Error('Missing OpenCode rewind');
+    if (failure === 'stage') await post(f.control, '/fixture/drop-stage-response');
+    else await fault(f.control, route + '/revert/commit', 500);
+    await expect(session.rewind('msg_one', undefined, 'code-and-conversation')).rejects.toThrow();
+    const { data } = await f.control.request<{ data: { context: string[]; revert?: unknown } }>(route);
+    expect(data.context).toEqual(['first', 'Reply to first']);
+    expect(data.revert).toBeUndefined();
   } finally { await session.dispose(); }
 });
 

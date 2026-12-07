@@ -30,7 +30,7 @@ import type {
   ProviderSessionConfig,
   ProviderSessionEvent,
 } from '@/core/execution';
-import { isSteerableExecutionSession } from '@/core/execution';
+import { isRewindableExecutionSession, isSteerableExecutionSession } from '@/core/execution';
 import { ProviderExecutionLifecycleRegistry } from '@/core/execution/ProviderExecutionLifecycleRegistry';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -2612,6 +2612,41 @@ describe('CodexExecutionBackend', () => {
 
       await session.dispose();
     });
+  });
+
+  it('rewinds a saved thread at a prompt and retains its replacement rollout', async () => {
+    const threadId = 'thread-rewind';
+    const turns = [
+      { id: 'turn-one', items: [{ type: 'userMessage', id: 'first' }] },
+      { id: 'turn-two', items: [{ type: 'userMessage', id: 'second' }, { type: 'userMessage', id: 'steer' }] },
+    ];
+    nativeRequest.mockImplementation(async (method, params) => {
+      if (method === 'initialize') return { userAgent: 'codex/0.174.0', platformFamily: 'unix', platformOs: 'macos' };
+      if (method === 'thread/turns/list') return { data: turns, nextCursor: null };
+      if (method === 'thread/resume' || method === 'thread/read') {
+        const result = createThreadResult(threadId);
+        return { ...result, thread: { ...result.thread, historyMode: 'paginated' } };
+      }
+      if (method === 'thread/revert') {
+        if (params.beforeTurnId !== 'turn-two') throw new Error('Invalid turn boundary');
+        turns.pop();
+        return { thread: { ...createThreadResult(threadId).thread, path: '/tmp/replaced.jsonl' } };
+      }
+      throw new Error('Unexpected method: ' + method);
+    });
+    const session = createBackend(await createPlugin()).createSession(createSessionConfig({
+      resumeSeed: { providerSessionId: threadId, providerState: { sessionFilePath: '/tmp/original.jsonl' } },
+    }));
+    try {
+      if (!isRewindableExecutionSession(session)) throw new Error('Missing Codex rewind');
+      expect((await session.rewind('steer', undefined, 'conversation')).canRewind).toBe(false);
+      expect(turns).toHaveLength(2);
+      expect(await session.rewind('second', undefined, 'conversation')).toMatchObject({
+        canRewind: true, sessionStrategy: 'preserve-provider-session',
+      });
+      expect(turns.map(turn => turn.id)).toEqual(['turn-one']);
+      expect(session.getSnapshot()).toMatchObject({ providerSessionId: threadId, providerState: { sessionFilePath: '/tmp/replaced.jsonl' } });
+    } finally { await session.dispose(); }
   });
 
   it('forks, resumes, and reverts an adopted child to the requested checkpoint before executing', async () => {

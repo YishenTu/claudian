@@ -6,7 +6,7 @@ export const CODEX_PROVIDER_CAPABILITIES: Readonly<ProviderCapabilities> = Objec
   supportsResponseThroughput: true,
   supportsNativeHistory: true,
   supportsEphemeralSessions: true,
-  supportsRewind: false,
+  rewindModes: Object.freeze(['conversation'] as const),
   supportsFastMode: true,
   supportsAutoReviewOverride: true,
   supportsFork: true,

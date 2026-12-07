@@ -8,7 +8,7 @@ import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPa
 import type { ProviderHistoryEnvironment } from '../../../core/providers/types';
 import { isPathWithinRoot } from '../../../core/storage/pathContainment';
 import type { CodexProviderSettings } from '../config';
-import { CodexHistoryDeadlineError, findCodexSessionFileAsync, runBeforeDeadline } from './CodexHistoryStore';
+import { CodexHistoryDeadlineError, codexRewindGeneration, findCodexSessionFileAsync, runBeforeDeadline } from './CodexHistoryStore';
 
 export const CODEX_HISTORY_LOOKUP_TIMEOUT_MS = 10_000;
 
@@ -221,7 +221,9 @@ export async function resolveCodexRolloutFile(
     if (present === null) return null;
     if (present) return trusted;
   }
-  if (!threadId) return null;
+  // The old generation still exists and contains turns dropped by a rewind.
+  const rolloutId = codexRewindGeneration(persistedPath ?? '') ?? threadId;
+  if (!rolloutId) return null;
 
   const rootHints = transcriptRootPath ? [transcriptRootPath] : [];
   const roots = new Set([
@@ -230,19 +232,19 @@ export async function resolveCodexRolloutFile(
     ...getCodexArchivedTranscriptRoots(context, rootHints),
   ]);
   const rootsKey = [...roots].join('\n');
-  const searched = searchedRollouts.get(threadId)?.get(rootsKey);
+  const searched = searchedRollouts.get(rolloutId)?.get(rootsKey);
   if (searched && searched.expiresAt > Date.now()) {
     const present = await isPresentOrUnreadable(searched.filePath, deadline);
     if (present === null) return null;
     if (present) return searched.filePath;
-    searchedRollouts.get(threadId)?.delete(rootsKey);
+    searchedRollouts.get(rolloutId)?.delete(rootsKey);
   }
   for (const root of roots) {
     const remainingMs = Math.max(0, deadline - Date.now());
     if (remainingMs === 0) return null;
-    const found = await findCodexSessionFileAsync(threadId, root, remainingMs);
+    const found = await findCodexSessionFileAsync(rolloutId, root, remainingMs);
     if (found) {
-      rememberSearchedRollout(threadId, rootsKey, found);
+      rememberSearchedRollout(rolloutId, rootsKey, found);
       return found;
     }
   }

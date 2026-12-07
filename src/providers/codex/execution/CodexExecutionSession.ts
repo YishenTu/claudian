@@ -2,6 +2,8 @@ import { randomUUID } from 'crypto';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import {
+  type ChatRewindMode,
+  type ChatRewindResult,
   type ProviderBackgroundTask,
   type ProviderExecutionErrorCategory,
   type ProviderExecutionRequest,
@@ -13,6 +15,7 @@ import {
   type ProviderSessionSnapshot,
   type ProviderSessionStatus,
   RequestedRunChannel,
+  type RewindableExecutionSession,
   SessionSnapshotState,
   type SteerableExecutionSession,
 } from '@/core/execution';
@@ -86,7 +89,7 @@ const JSON_RPC_PRE_HANDOFF_REJECTION_CODES = new Set([
 ]);
 
 export class CodexExecutionSession
-  implements ProviderExecutionSession, SteerableExecutionSession {
+  implements ProviderExecutionSession, SteerableExecutionSession, RewindableExecutionSession {
   readonly providerId = 'codex' as const;
   readonly sessionInstanceId = randomUUID();
 
@@ -259,6 +262,36 @@ export class CodexExecutionSession
       },
       this.completionRecovery,
     );
+  }
+
+  async previewRewind(_userId: string, _assistantId: string | undefined, mode: ChatRewindMode = 'conversation') {
+    if (mode !== 'conversation') return { canRewind: false, error: t('chat.rewind.conversationOnly') };
+    if (!this.threadId || this.threads.pendingFork || !this.#resolveNativePersistence() || this.unacceptedThreadId) {
+      return { canRewind: false, error: t('chat.rewind.targetMissing') };
+    }
+    if (this.disposed || this.activeRun || this.connection.hasBackgroundWork || this.blocksIdleRelease()) {
+      return { canRewind: false, error: t('chat.rewind.busy') };
+    }
+    return { canRewind: true };
+  }
+
+  async rewind(userId: string, assistantId: string | undefined, mode: ChatRewindMode = 'conversation'): Promise<ChatRewindResult> {
+    const preview = await this.previewRewind(userId, assistantId, mode);
+    if (!preview.canRewind || !this.threadId) return preview;
+    const threadId = this.threadId;
+    const generation = this.lifecycleGeneration;
+    await this.#ensureConnection(generation, new AbortController().signal);
+    const isCurrent = () => this.#isLifecycleCurrent(generation) && this.threadId === threadId
+      && !this.activeRun && !this.connection.scope?.hasWork && !this.blocksIdleRelease();
+    if (!isCurrent()) return { canRewind: false, error: t('chat.rewind.busy') };
+    const result = await this.threads.rewindTurn(threadId, userId, isCurrent);
+    if (!result) return { canRewind: false, error: t('chat.rewind.targetMissing') };
+    this.sessionFilePath = result.path;
+    this.nativeConversationContextEstablished = !result.emptied;
+    this.recentDenials = [];
+    this.subagents.clear();
+    this.state.bumpRevision();
+    return { canRewind: true, sessionStrategy: 'preserve-provider-session' };
   }
 
   execute(request: ProviderExecutionRequest): ProviderExecutionRun {
