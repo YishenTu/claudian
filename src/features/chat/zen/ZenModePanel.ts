@@ -26,6 +26,8 @@ export interface ZenModePanelOptions {
 const HOST_CLASS = 'claudian-zen-host';
 // Body-level surfaces that zen controls open; interacting with them is not leaving zen.
 const OWNED_OVERLAY_SELECTOR = '.menu, .modal-container, .suggestion-container';
+// Embedded documents consume their own pointer events and report entry through window blur.
+const EMBEDDED_FRAME_SELECTOR = 'iframe, webview';
 
 let panelSequence = 0;
 
@@ -121,6 +123,7 @@ export class ZenModePanel {
     });
 
     hostEl.ownerDocument.addEventListener('pointerdown', this.#handleOutsidePointerDown, true);
+    hostEl.ownerDocument.defaultView?.addEventListener('blur', this.#handleWindowBlur);
 
     this.slots = { historyEl: this.#historyEl, composerEl, sideChatChipEl };
     this.#composerLayout = new ZenComposerLayout(composerEl);
@@ -178,6 +181,7 @@ export class ZenModePanel {
     this.#composerLayout.destroy();
     this.#dock.destroy();
     this.hostEl.ownerDocument.removeEventListener('pointerdown', this.#handleOutsidePointerDown, true);
+    this.hostEl.ownerDocument.defaultView?.removeEventListener('blur', this.#handleWindowBlur);
     this.#rootEl.remove();
     this.hostEl.removeClass(HOST_CLASS);
   }
@@ -201,6 +205,11 @@ export class ZenModePanel {
   readonly #handleOutsidePointerDown = (event: PointerEvent): void => {
     const target = event.target as Node | null;
     if (target) this.#collapseOnLeave(target);
+  };
+
+  readonly #handleWindowBlur = (): void => {
+    const active = this.hostEl.ownerDocument.activeElement;
+    if (active?.matches(EMBEDDED_FRAME_SELECTOR)) this.#collapseOnLeave(active);
   };
 
   /** Collapses visible history when interaction moves outside zen and the overlays its controls open. */

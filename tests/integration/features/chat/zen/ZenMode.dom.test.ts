@@ -900,6 +900,44 @@ it('collapses the expanded transcript on a click or focus move elsewhere in Obsi
   expect(hide.getAttribute('aria-expanded')).toBe('true');
   fireEvent.focusOut(inputEl, { relatedTarget: noteEditor });
   expect(hide.getAttribute('aria-expanded')).toBe('false');
+
+  // Embedded frames swallow pointerdown events; window blur collapses only when focus enters one.
+  const webview = document.createElement('webview');
+  webview.tabIndex = -1;
+  const iframe = document.createElement('iframe');
+  document.body.append(webview, iframe);
+  cleanups.push(() => {
+    webview.remove();
+    iframe.remove();
+  });
+
+  // Switching to another desktop app blurs the window without focusing an embedded frame.
+  fireEvent.click(hide);
+  inputEl.focus();
+  fireEvent.blur(window);
+  expect(hide.getAttribute('aria-expanded')).toBe('true');
+  // The history command can expand it while a note keeps focus; leaving the app still keeps it open.
+  fireEvent.click(hide);
+  noteEditor.focus();
+  fireEvent.click(hide);
+  fireEvent.blur(window);
+  expect(hide.getAttribute('aria-expanded')).toBe('true');
+
+  // Focus moving into a webview or iframe blurs the host window and collapses the transcript.
+  (document.activeElement as HTMLElement | null)?.blur();
+  webview.focus();
+  expect(document.activeElement).toBe(webview);
+  fireEvent.blur(window);
+  expect(hide.getAttribute('aria-expanded')).toBe('false');
+  expect(history.classList.contains('claudian-hidden')).toBe(true);
+
+  webview.blur();
+  fireEvent.click(hide);
+  iframe.focus();
+  expect(document.activeElement).toBe(iframe);
+  fireEvent.blur(window);
+  expect(hide.getAttribute('aria-expanded')).toBe('false');
+  expect(history.classList.contains('claudian-hidden')).toBe(true);
 });
 
 it('moves the panel by its grip, docks it magnetically, and remembers where it was left', async () => {
