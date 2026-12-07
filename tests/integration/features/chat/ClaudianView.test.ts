@@ -1115,6 +1115,26 @@ describe('ClaudianView composer and scoped keys', () => {
     expect(tab.state.isStreaming).toBe(false);
   });
 
+  it('closes the outgoing tab\'s composer menu so the new tab owns Escape', async () => {
+    const { manager } = await openView({}, workspaceState());
+    const first = manager.getActiveTab()!;
+    const button = first.dom.inputWrapper.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!;
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+
+    const second = (await manager.createTab())!;
+    await manager.switchToTab(second.id);
+    expect(manager.getActiveTab()).toBe(second);
+
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    second.dom.inputEl.value = '/';
+    second.dom.inputEl.selectionStart = 1;
+    second.ui.composerDropdown.handleInputChange();
+    await waitFor(() => expect(second.ui.composerDropdown.isVisible()).toBe(true));
+    fireEvent.keyDown(second.dom.inputEl as unknown as HTMLElement, { key: 'Escape' });
+    expect(second.ui.composerDropdown.isVisible()).toBe(false);
+  });
+
   it.each(['toolbar', 'resume', 'composer', 'tab rename'] as const)('dismisses the real %s surface before stopping a turn', async surface => {
     const { view, manager, contentEl } = await openView({}, workspaceState());
     const tab = manager.getActiveTab()!;

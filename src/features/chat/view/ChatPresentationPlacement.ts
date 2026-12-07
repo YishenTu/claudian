@@ -74,11 +74,13 @@ export class ChatPresentationPlacement {
     }
 
     if (this.activeInputTab && this.activeInputTab !== activeTab) {
+      this.#closeComposerPopups(this.activeInputTab);
       this.activeInputTab.placement.restoreComposer();
     }
 
     if (this.activeInputTab === activeTab) {
       if (!activeTab.placement.isComposerPlacedIn(inputSlotEl)) {
+        this.#closeComposerPopups(activeTab);
         activeTab.placement.placeComposer(inputSlotEl);
       }
       return;
@@ -127,12 +129,23 @@ export class ChatPresentationPlacement {
     };
   }
 
+  /**
+   * Open menus and suggestions listen in the window they opened in and keep their keys while
+   * open; a composer leaving its host (tab switch, or zen moving it, possibly to another window)
+   * closes them first.
+   */
+  #closeComposerPopups(tab: ChatTab): void {
+    tab.composer.closeOpenMenu();
+    tab.composer.dismissDropdownFor(null);
+  }
+
   /** Returns the chip row, panel, and the active composer to their tab-owned locations. */
   restoreAll(): void {
     this.#releaseHosts(this.sideChatChipTab);
     this.sideChatChipTab = null;
     if (!this.activeInputTab) return;
 
+    this.#closeComposerPopups(this.activeInputTab);
     this.activeInputTab.placement.restoreComposer();
     this.activeInputSlotEl?.empty();
     this.activeInputTab = null;

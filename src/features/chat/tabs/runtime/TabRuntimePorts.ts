@@ -87,7 +87,7 @@ export function createTabComposerPort(
     closeOpenMenu: () => ui.toolbarMenus.closeOpenMenu(),
     dismissDropdownFor: (target) => {
       const dropdown = ui.composerDropdown;
-      if (!dropdown.containsElement(target as Node) && target !== inputEl) dropdown.hide();
+      if (!dropdown.containsElement(target as Node) && !inputEl.contains(target as Node)) dropdown.hide();
     },
     setHiddenCommands: commands => ui.composerDropdown.setHiddenCommands(commands),
     invalidateSessionMentions: () => ui.fileContextManager.getMentionSource().invalidate(),

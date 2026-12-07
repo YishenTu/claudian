@@ -2,6 +2,7 @@
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { installBrowserHighlights } from '@test/helpers/BrowserHighlights';
+import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { createObsidianEditor } from '@test/helpers/ObsidianEditor';
 import { fireEvent, within } from '@testing-library/dom';
 import { App, MarkdownView, TFile, WorkspaceLeaf } from 'obsidian';
@@ -430,6 +431,37 @@ describe('SelectionController preview ranges', () => {
     controller.poll();
     expect(controller.getContext()?.selectedText).toBe('reading selection');
     expect(highlights.get('claudian-selection')!.ranges[0].toString()).toBe('reading selection');
+  });
+
+  it('keeps the preview selection while a composer moved into the note\'s pop-out window has focus', () => {
+    // Zen moves only the composer next to a pop-out note; the tab content stays in the main window.
+    const composer = document.body.createDiv();
+    const composerInput = composer.createEl('textarea', { attr: { 'aria-label': 'Message' } });
+    controller.dispose();
+    controller = new SelectionController(app, tray, composerInput, [sidebar, composer]);
+    controller.start();
+    const popout = createPopoutDocument();
+    const popoutHighlights = installBrowserHighlights(popout.defaultView!);
+    popout.body.append(view.containerEl, composer);
+    popout.getSelection()!.setBaseAndExtent(source, 2, source, 19);
+    controller.poll();
+    expect(controller.getContext()?.selectedText).toBe('reading selection');
+    // The pop-out still shows its own native selection, so no stand-in highlight is drawn.
+    controller.showHighlight();
+    expect(popoutHighlights.size).toBe(0);
+    expect(highlights.size).toBe(0);
+
+    fireEvent.pointerDown(composerInput);
+    popout.getSelection()!.removeAllRanges();
+    composerInput.focus();
+    expect(popout.activeElement).toBe(composerInput);
+    vi.advanceTimersByTime(2000);
+    controller.poll();
+
+    expect(controller.getContext()?.selectedText).toBe('reading selection');
+    // While typing, the stand-in highlight paints in the note's own window.
+    expect(popoutHighlights.get('claudian-selection')?.ranges[0].toString()).toBe('reading selection');
+    expect(highlights.has('claudian-selection')).toBe(false);
   });
 
   it('clears selection, the tray and the highlight when deselected outside the chat', () => {

@@ -3,7 +3,7 @@ import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
 import { ControlledResizeObserver, triggerResize } from '@test/helpers/dom/ResizeObserver';
-import { useTranscriptGeometry } from '@test/helpers/dom/transcriptGeometry';
+import { followsGrowth, useTranscriptGeometry } from '@test/helpers/dom/transcriptGeometry';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import {
   cleanups,
@@ -74,6 +74,150 @@ it('moves the existing composer and transcript into the central workspace while 
   expect(composer.parentElement).toBe(activeInputSlotEl);
   expect(transcript.parentElement).toBe(tab.dom.contentEl);
   expect(tab.dom.contentEl.firstElementChild).toBe(transcript);
+});
+
+it('follows the window of the focused note into a pop-out and back, keeping the draft and running turn', async () => {
+  const fixture = await createChatWorkspaceFixture();
+  const { tab, sessions, rootEl } = fixture;
+  const composer = tab.dom.inputComposerEl;
+  const transcript = tab.dom.messagesWrapperEl;
+  fixture.setCollapsed(fixture.rightSplit, true);
+  const session = await sendFromZen(tab, sessions, 'Keep working');
+  tab.dom.inputEl.value = 'Unsent draft';
+
+  const popout = fixture.openPopout();
+  const popoutPanel = () => popout.doc.querySelector<HTMLElement>('.claudian-zen');
+
+  expect(popoutPanel()?.parentElement).toBe(popout.rootEl);
+  expect(popoutPanel()!.contains(composer)).toBe(true);
+  expect(popoutPanel()!.contains(transcript)).toBe(true);
+  expect(zenPanel()).toBeNull();
+  expect(rootEl.classList.contains('claudian-zen-host')).toBe(false);
+
+  fixture.focusLeaf(fixture.noteLeaf);
+
+  expect(popoutPanel()).toBeNull();
+  expect(popout.rootEl.classList.contains('claudian-zen-host')).toBe(false);
+  expect(zenPanel()?.parentElement).toBe(rootEl);
+  expect(zenPanel()!.contains(composer)).toBe(true);
+
+  // Closing the pop-out that hosts the panel returns it to the main window, and a reply render
+  // still pending in the closed window finishes there before the turn ends.
+  fixture.focusLeaf(popout.leaf);
+  expect(popoutPanel()!.contains(composer)).toBe(true);
+  // Hold the pop-out's frames so the reply's render is still pending when it closes.
+  const popoutFrame = vi.spyOn(popout.doc.defaultView!, 'requestAnimationFrame').mockReturnValue(1);
+  session.emitText('Streamed while away');
+  await waitFor(() => expect(tab.state.messages.at(-1)?.content).toContain('Streamed while away'));
+  expect(popoutFrame).toHaveBeenCalled();
+  expect(transcript.textContent).not.toContain('Streamed while away');
+  popout.close();
+
+  expect(zenPanel()?.parentElement).toBe(rootEl);
+  await waitFor(() => expect(transcript.textContent).toContain('Streamed while away'));
+  expect(zenPanel()!.contains(composer)).toBe(true);
+  expect(zenPanel()!.contains(transcript)).toBe(true);
+  expect(tab.dom.inputEl.value).toBe('Unsent draft');
+  expect(tab.state.isStreaming).toBe(true);
+  expect(sessions).toHaveLength(1);
+  expect(session.cancelCalls).toBe(0);
+  session.complete();
+});
+
+it('dismisses composer suggestions on an outside click in whichever window hosts the panel', async () => {
+  const fixture = await createChatWorkspaceFixture();
+  const { tab } = fixture;
+  const dropdown = tab.ui.composerDropdown;
+  fixture.setCollapsed(fixture.rightSplit, true);
+  const openSuggestions = async () => {
+    tab.dom.inputEl.value = '/';
+    tab.dom.inputEl.selectionStart = 1;
+    dropdown.handleInputChange();
+    await waitFor(() => expect(dropdown.isVisible()).toBe(true));
+  };
+
+  await openSuggestions();
+  fireEvent.click(fixture.noteEditor);
+  expect(dropdown.isVisible()).toBe(false);
+
+  // Moving to another window closes them first, since the click that focused it may arrive
+  // before the composer's listeners follow.
+  await openSuggestions();
+  const popout = fixture.openPopout();
+  expect(dropdown.isVisible()).toBe(false);
+
+  await openSuggestions();
+  (tab.dom.inputEl as unknown as HTMLElement).focus();
+  const textbox = within(popout.doc.body).getByRole('textbox', { name: 'Message' });
+  // The mounted editor's text, not its host, receives the click.
+  expect(textbox).not.toBe(tab.dom.inputEl);
+  fireEvent.click(textbox);
+  expect(dropdown.isVisible()).toBe(true);
+  fireEvent.click(popout.noteEditor);
+  expect(dropdown.isVisible()).toBe(false);
+});
+
+it('closes an open composer menu before the panel moves to another window', async () => {
+  const fixture = await createChatWorkspaceFixture();
+  const { tab } = fixture;
+  fixture.setCollapsed(fixture.rightSplit, true);
+  const menuButton = tab.dom.inputComposerEl.querySelector<HTMLButtonElement>('button[aria-haspopup][aria-expanded]')!;
+  fireEvent.click(menuButton);
+  expect(menuButton.getAttribute('aria-expanded')).toBe('true');
+
+  const popout = fixture.openPopout();
+
+  expect(menuButton.getAttribute('aria-expanded')).toBe('false');
+  // Reopened there, a press elsewhere in that window closes it.
+  fireEvent.click(menuButton);
+  expect(menuButton.getAttribute('aria-expanded')).toBe('true');
+  fireEvent.pointerDown(popout.noteEditor);
+  expect(menuButton.getAttribute('aria-expanded')).toBe('false');
+});
+
+it('closes the conversation directory on a click elsewhere in the pop-out', async () => {
+  const fixture = await createChatWorkspaceFixture();
+  const { tab } = fixture;
+  seedHistory(tab);
+  tab.renderer.renderMessages(tab.state.messages, () => 'Welcome');
+  fixture.setCollapsed(fixture.rightSplit, true);
+  fireEvent.click(within(zenPanel()!).getByRole('button', { name: 'Show conversation' }));
+  const popout = fixture.openPopout();
+  const directory = within(popout.doc.body).getByRole('button', { name: 'Conversation directory' });
+  fireEvent.click(directory);
+  expect(directory.getAttribute('aria-expanded')).toBe('true');
+
+  fireEvent.click(tab.dom.messagesEl.querySelector('.claudian-message')!);
+
+  expect(directory.getAttribute('aria-expanded')).toBe('false');
+});
+
+it('releases a transcript press in a pop-out, so layout scrolls keep following', async () => {
+  const fixture = await createChatWorkspaceFixture();
+  const { tab } = fixture;
+  const messagesEl = tab.dom.messagesEl;
+  seedHistory(tab);
+  tab.renderer.renderMessages(tab.state.messages, () => 'Welcome');
+  fixture.setCollapsed(fixture.rightSplit, true);
+  fireEvent.click(within(zenPanel()!).getByRole('button', { name: 'Show conversation' }));
+  const popout = fixture.openPopout();
+  expect(popout.doc.contains(messagesEl)).toBe(true);
+  // jsdom has no layout; a reader at the bottom of a 1000px transcript in a 400px viewport.
+  Object.defineProperty(messagesEl, 'clientHeight', { configurable: true, value: 400 });
+  Object.defineProperty(messagesEl, 'scrollHeight', { configurable: true, value: 1000 });
+  messagesEl.scrollTop = 600;
+  fireEvent.scroll(messagesEl);
+  expect(followsGrowth(messagesEl)).toBe(true);
+
+  // A drag selection that ends anywhere in the pop-out releases the press.
+  fireEvent(messagesEl.querySelector('.claudian-message')!, new MouseEvent('pointerdown', { button: 0, bubbles: true }));
+  fireEvent(popout.doc, new MouseEvent('pointerup', { bubbles: true }));
+  // Content then grows past the reader, and the layout scroll arrives without any input of theirs.
+  Object.defineProperty(messagesEl, 'scrollHeight', { configurable: true, value: 1036 });
+  messagesEl.scrollTop += 1;
+  fireEvent.scroll(messagesEl);
+
+  expect(followsGrowth(messagesEl)).toBe(true);
 });
 
 it('follows the view brand provider after it changes while zen is open', async () => {

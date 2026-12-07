@@ -724,11 +724,6 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         this.handleLinkedContentMetadataChanged(null);
       })
     );
-
-    // Click outside to close the unified composer dropdown.
-    this.registerDomEvent(activeDocument, 'click', (e) => {
-      this.tabManager?.getActiveTab()?.composer.dismissDropdownFor(e.target);
-    });
   }
 
   // ============================================

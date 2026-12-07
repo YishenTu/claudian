@@ -1,4 +1,5 @@
 import type { KeyboardNavigationSettings } from '@/core/types/settings';
+import { bindToOwnerDocument } from '@/features/chat/utils/ownerDocument';
 
 /** The distance from the bottom that still counts as reading the latest message. */
 const AT_BOTTOM_THRESHOLD = 20;
@@ -54,14 +55,13 @@ export class TranscriptFollow {
   #disposed = false;
   readonly #resizeObserver: ResizeObserver | null;
   readonly #childObserver: MutationObserver | null;
-  readonly #pointerDocument: Document;
+  readonly #unbindPointerRelease: () => void;
 
   constructor(
     private readonly messagesEl: HTMLElement,
     private readonly getSettings: () => TranscriptFollowSettings,
   ) {
     this.#viewportHeight = messagesEl.clientHeight;
-    this.#pointerDocument = messagesEl.ownerDocument;
     const view = messagesEl.ownerDocument.defaultView;
     const Resize = view?.ResizeObserver;
     this.#resizeObserver = Resize ? new Resize(() => this.#onResize()) : null;
@@ -77,9 +77,16 @@ export class TranscriptFollow {
     }) : null;
     this.#childObserver?.observe(messagesEl, { childList: true });
     for (const name of USER_SCROLL_EVENTS) messagesEl.addEventListener(name, this.#onUserScrollIntent, { passive: true });
-    for (const name of POINTER_RELEASE_EVENTS) {
-      this.#pointerDocument.addEventListener(name, this.#onPointerRelease, { capture: true, passive: true });
-    }
+    // A press can end anywhere in the window holding the transcript, which zen can change.
+    this.#unbindPointerRelease = bindToOwnerDocument(messagesEl, (doc) => {
+      for (const name of POINTER_RELEASE_EVENTS) {
+        doc.addEventListener(name, this.#onPointerRelease, { capture: true, passive: true });
+      }
+      return () => {
+        this.#pointerHeld = false;
+        for (const name of POINTER_RELEASE_EVENTS) doc.removeEventListener(name, this.#onPointerRelease, { capture: true });
+      };
+    });
     messagesEl.addEventListener('scroll', this.#onScroll, { passive: true });
   }
 
@@ -141,9 +148,7 @@ export class TranscriptFollow {
     this.#resizeObserver?.disconnect();
     this.#childObserver?.disconnect();
     for (const name of USER_SCROLL_EVENTS) this.messagesEl.removeEventListener(name, this.#onUserScrollIntent);
-    for (const name of POINTER_RELEASE_EVENTS) {
-      this.#pointerDocument.removeEventListener(name, this.#onPointerRelease, { capture: true });
-    }
+    this.#unbindPointerRelease();
     this.messagesEl.removeEventListener('scroll', this.#onScroll);
   }
 

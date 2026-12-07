@@ -1,3 +1,4 @@
+import { bindToOwnerDocument } from '@/features/chat/utils/ownerDocument';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 
 const MESSAGE_SELECTOR = '.claudian-message';
@@ -49,6 +50,7 @@ export class MessageQuoteController {
   readonly #messagesEl: HTMLElement;
   readonly #label: string;
   readonly #onQuote: (text: string) => void;
+  readonly #unbindDocument: () => void;
   #buttonEl: HTMLButtonElement | null = null;
   #disposed = false;
 
@@ -73,21 +75,26 @@ export class MessageQuoteController {
     this.#label = options.label;
     this.#onQuote = options.onQuote;
 
-    const doc = this.#messagesEl.ownerDocument;
     this.#messagesEl.addEventListener('mouseup', this.#onMouseUp);
     this.#messagesEl.addEventListener('scroll', this.#onScroll, { passive: true });
-    doc.addEventListener('selectionchange', this.#onSelectionChange);
-    doc.addEventListener('keydown', this.#onKeyDown);
+    // Zen can move the transcript into a pop-out window; its selection changes arrive there.
+    this.#unbindDocument = bindToOwnerDocument(this.#messagesEl, (doc) => {
+      doc.addEventListener('selectionchange', this.#onSelectionChange);
+      doc.addEventListener('keydown', this.#onKeyDown);
+      return () => {
+        this.#hide();
+        doc.removeEventListener('selectionchange', this.#onSelectionChange);
+        doc.removeEventListener('keydown', this.#onKeyDown);
+      };
+    });
   }
 
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
-    const doc = this.#messagesEl.ownerDocument;
     this.#messagesEl.removeEventListener('mouseup', this.#onMouseUp);
     this.#messagesEl.removeEventListener('scroll', this.#onScroll);
-    doc.removeEventListener('selectionchange', this.#onSelectionChange);
-    doc.removeEventListener('keydown', this.#onKeyDown);
+    this.#unbindDocument();
     this.#buttonEl?.remove();
     this.#buttonEl = null;
   }
