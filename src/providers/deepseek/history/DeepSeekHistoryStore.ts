@@ -16,15 +16,18 @@ import { type DeepSeekRecord, readDeepSeekJournal, readDeepSeekProjection } from
 const HISTORY_READ_CONCURRENCY = 4;
 
 /**
- * Starts reads a few at a time in item order, for a consumer that awaits them in that order and stops at the
- * first failure. Once an item's read fails, reads of later items issue no further native requests, so no work
- * continues past the error the consumer reports; earlier reads still finish, since their errors come first.
+ * Starts reads a few at a time in item order, for a consumer that awaits every item's read in that order and
+ * stops at the first failure. Each settled read starts the next before the consumer resumes, so the read the
+ * consumer asks for next has always started. Once an item's read fails, reads of later items issue no further
+ * native requests, so no work continues past the error the consumer reports; earlier reads still finish, since
+ * their errors come first.
  */
 function readInOrder<T, U>(
   client: DeepSeekReader,
   items: readonly T[],
   read: (client: DeepSeekReader, item: T) => Promise<U>,
-): (index: number) => Promise<U> {
+): (item: T) => Promise<U> {
+  const positions = new Map(items.map((item, index) => [item, index]));
   const reads: Array<Promise<U>> = [];
   let failedAt = Infinity;
   let next = 0;
@@ -53,7 +56,7 @@ function readInOrder<T, U>(
     }
   };
   start();
-  return index => reads[index] ?? Promise.reject(new Error('DeepSeek history read was not started.'));
+  return item => reads[positions.get(item) ?? -1] ?? Promise.reject(new Error('DeepSeek history read was not started.'));
 }
 
 /** Fixed-cut pages arrive newest first, each in sequence order. */
@@ -76,19 +79,23 @@ function isOutputRecord(record: DeepSeekRecord): boolean {
   return record.type.startsWith('assistant/') || record.type.startsWith('tool/') || record.type === 'compaction/end' || record.type === 'request/context';
 }
 
-/** The native image reads a replayed record needs: its input images, or its output with tool images materialized. */
-type RecordImages = { kind: 'input'; images: ImageAttachment[] } | { kind: 'output'; record: DeepSeekRecord } | null;
+/** Replayed user input and output: the records whose native image reads replay awaits, each in record order. */
+function readsImages(record: DeepSeekRecord): boolean {
+  return isReplayed(record) && (isUserInput(record) || isOutputRecord(record));
+}
+
+/** The native image reads a record needs: its input images, or its output with tool images materialized. */
+type RecordImages = { kind: 'input'; images: ImageAttachment[] } | { kind: 'output'; record: DeepSeekRecord };
 
 async function readRecordImages(client: DeepSeekReader, sessionId: string, record: DeepSeekRecord): Promise<RecordImages> {
-  if (!isReplayed(record)) return null;
   if (isUserInput(record)) return { kind: 'input', images: await readDeepSeekImages(client, sessionId, record.data.content) };
-  if (isOutputRecord(record)) return { kind: 'output', record: await materializeDeepSeekToolImages(client, sessionId, record) };
-  return null;
+  return { kind: 'output', record: await materializeDeepSeekToolImages(client, sessionId, record) };
 }
 
 export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: string, throughSeq: number, hostPath: (path: string) => string = path => path): Promise<ChatMessage[]> {
   const records = await readJournalRecords(readDeepSeekJournal(client, sessionId, throughSeq));
-  const recordImages = readInOrder(client, records, (reader, record) => readRecordImages(reader, sessionId, record));
+  // Only records that read images take read slots: replay passes the rest without waiting, ahead of the reads.
+  const recordImages = readInOrder(client, records.filter(readsImages), (reader, record) => readRecordImages(reader, sessionId, record));
   const messages: ChatMessage[] = [];
   let assistant: ChatMessage | undefined;
   let turnStart = 0;
@@ -110,7 +117,7 @@ export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: str
     }
     return assistant;
   };
-  for (const [index, record] of records.entries()) {
+  for (const record of records) {
     current = record;
     if (!isReplayed(record)) continue;
     if (record.type === 'turn/start') {
@@ -125,8 +132,8 @@ export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: str
         automatic = false;
         // User input claimed mid-turn is a steer: what follows is a new reply, as live steering renders it.
         assistant = undefined;
-        const read = await recordImages(index);
-        const images = read?.kind === 'input' ? read.images : [];
+        const read = await recordImages(record);
+        const images = read.kind === 'input' ? read.images : [];
         const sender = decodeSessionMessage(deepseekText(record.data.content));
         messages.push({ id: `deepseek:${sessionId}:user:${record.seq}`, role: 'user', timestamp: record.time,
           content: deepseekText(record.data.content), userMessageId: typeof record.data.id === 'string' ? record.data.id : undefined,
@@ -173,8 +180,8 @@ export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: str
     }
     if (isOutputRecord(record)) {
       output ??= new DeepSeekOutput(event => applyOutput(ensureAssistant(current!), tools, event), hostPath);
-      const read = await recordImages(index);
-      output.record(read?.kind === 'output' ? read.record : record);
+      const read = await recordImages(record);
+      output.record(read.kind === 'output' ? read.record : record);
     }
   }
   if (pendingNotices.length && records.length) ensureAssistant(records.at(-1)!);
