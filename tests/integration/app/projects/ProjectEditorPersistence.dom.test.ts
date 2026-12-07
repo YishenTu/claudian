@@ -8,7 +8,7 @@ import { fireEvent, waitFor, within } from '@testing-library/dom';
 
 import { ProjectService } from '@/app/projects/ProjectService';
 import { ProjectStore } from '@/app/projects/ProjectStore';
-import { editProject } from '@/features/chat/projects/projectActions';
+import { createProject, editProject } from '@/features/chat/projects/projectActions';
 import { t } from '@/i18n/i18n';
 
 afterEach(() => { setObsidianActiveDocument(); document.body.replaceChildren(); });
@@ -38,9 +38,10 @@ it.each([
     fireEvent.input(field(first, t('chat.projects.editor.name')), { target: { value: 'Launch revised' } });
     fireEvent.input(field(first, t('chat.projects.editor.memoryPath')), { target: { value: 'Projects/Revised.md' } });
     fireEvent.input(field(first, t('chat.projects.editor.instructions')), { target: { value: 'From the first editor' } });
+    fireEvent.click(within(first).getByRole('radio', { name: t('chat.projects.editor.colors.green') }));
     fireEvent.click(within(first).getByRole('button', { name: t('common.save') }));
     await waitFor(() => expect(first.isConnected).toBe(false));
-    expect(projects.get(original.id)).toMatchObject({ name: 'Launch revised', memoryPath: 'Projects/Revised.md' });
+    expect(projects.get(original.id)).toMatchObject({ name: 'Launch revised', memoryPath: 'Projects/Revised.md', color: 'green' });
     if (instructions !== undefined) {
       fireEvent.input(field(second, t('chat.projects.editor.instructions')), { target: { value: instructions } });
     }
@@ -51,10 +52,12 @@ it.each([
       oldMemoryExists: await vault.exists('Projects/Original.md'),
       newMemoryExists: await vault.exists('Projects/Revised.md'),
     }).toMatchObject({
-      project: { name: 'Launch revised', instructions: expected, memoryPath: 'Projects/Revised.md' },
+      project: { name: 'Launch revised', instructions: expected, memoryPath: 'Projects/Revised.md', color: 'green' },
       oldMemoryExists: false, newMemoryExists: true,
     });
-    expect((await store.load()).records[0]).toMatchObject({ name: 'Launch revised', instructions: expected, memoryPath: 'Projects/Revised.md' });
+    expect((await store.load()).records[0]).toMatchObject({
+      name: 'Launch revised', instructions: expected, memoryPath: 'Projects/Revised.md', color: 'green',
+    });
     expect(await vault.read('Projects/Revised.md')).toBe('# Durable work\nKeep these decisions.\n');
   } finally { await projects.dispose(); await vault.dispose(); }
 });
@@ -116,6 +119,45 @@ it('picks a project icon from the icon panel by mouse and keyboard, and restores
     await saveAndClose();
     expect(projects.get(original.id)?.icon).toBeUndefined();
     expect((await store.load()).records[0]).not.toHaveProperty('icon');
+  } finally { await projects.dispose(); await vault.dispose(); }
+});
+
+it.each(['green', 'gray'] as const)('creates a project colored %s, restores it when editing, and clears it with No color', async (picked) => {
+  const vault = await DesktopVault.create();
+  const store = new ProjectStore(vault.files);
+  const projects = new ProjectService([], { store, memory: vault.files });
+  const host = { app: vault.app, projects };
+  const dialog = (title: string) => within(document.body).getByRole('dialog', { name: title });
+  const color = (open: HTMLElement, name: string) => within(within(open).getByRole('radiogroup', {
+    name: t('chat.projects.editor.color'),
+  })).getByRole<HTMLInputElement>('radio', { name });
+  const saveAndClose = async (open: HTMLElement) => {
+    fireEvent.click(within(open).getByRole('button', { name: t('common.save') }));
+    await waitFor(() => expect(open.isConnected).toBe(false));
+  };
+  const noColor = t('chat.projects.editor.colorNone');
+  const pickedName = t(`chat.projects.editor.colors.${picked}`);
+  try {
+    // A new project starts without a color until one is picked.
+    createProject(host);
+    const created = dialog(t('chat.projects.editor.titleNew'));
+    expect(color(created, noColor).checked).toBe(true);
+    expect(await axe(created, { runOnly: ['label', 'aria-valid-attr-value', 'aria-allowed-attr'] })).toHaveNoViolations();
+    fireEvent.input(within(created).getByRole('textbox', { name: t('chat.projects.editor.name') }), { target: { value: 'Launch' } });
+    fireEvent.click(color(created, pickedName));
+    expect(color(created, noColor).checked).toBe(false);
+    await saveAndClose(created);
+    const [record] = projects.list();
+    expect(record?.color).toBe(picked);
+    expect((await store.load()).records[0]?.color).toBe(picked);
+
+    editProject(host, record!);
+    const edited = dialog(t('chat.projects.editor.titleEdit'));
+    expect(color(edited, pickedName).checked).toBe(true);
+    fireEvent.click(color(edited, noColor));
+    await saveAndClose(edited);
+    expect(projects.get(record!.id)).not.toHaveProperty('color');
+    expect((await store.load()).records[0]).not.toHaveProperty('color');
   } finally { await projects.dispose(); await vault.dispose(); }
 });
 

@@ -9,7 +9,7 @@ import { ProjectStore } from '@/app/projects/ProjectStore';
 import { PROJECTS_PATH } from '@/core/bootstrap/storagePaths';
 import { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 
-it('loads valid projects beside dangling record links without following or deleting them', async () => {
+it('loads valid projects beside dangling record links, dropping an unknown color, without rewriting or deleting files', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'claudian-project-list-'));
   const resolve = (relative: string) => path.join(root, ...relative.split('/'));
   const adapter = {
@@ -35,13 +35,15 @@ it('loads valid projects beside dangling record links without following or delet
   const brokenLink = `${PROJECTS_PATH}/broken-project.json`;
   try {
     await fs.mkdir(resolve(PROJECTS_PATH), { recursive: true });
-    await fs.writeFile(resolve(`${PROJECTS_PATH}/${record.id}.json`), JSON.stringify(record));
+    // A color outside the theme palette, as a hand edit or a newer version could leave, loads as no color.
+    const stored = JSON.stringify({ ...record, color: 'chartreuse' });
+    await fs.writeFile(resolve(`${PROJECTS_PATH}/${record.id}.json`), stored);
     await fs.symlink(resolve('missing-project.json'), resolve(brokenLink), 'file');
 
     const loaded = await new ProjectStore(files).load();
     expect(loaded).toEqual({ records: [record], invalidCount: 1 });
     expect((await fs.lstat(resolve(brokenLink))).isSymbolicLink()).toBe(true);
-    expect(JSON.parse(await fs.readFile(resolve(`${PROJECTS_PATH}/${record.id}.json`), 'utf8'))).toEqual(record);
+    expect(await fs.readFile(resolve(`${PROJECTS_PATH}/${record.id}.json`), 'utf8')).toBe(stored);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

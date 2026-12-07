@@ -72,6 +72,7 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
       instructions: input.instructions,
       memoryPath: requireMemoryPath(input.memoryPath),
       ...(input.icon?.trim() ? { icon: input.icon.trim() } : {}),
+      ...(input.color ? { color: input.color } : {}),
       isPinned: false,
       isArchived: false,
       createdAt: Date.now(),
@@ -101,20 +102,23 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
     return this.#enqueue(async () => {
       const record = this.#records.get(id);
       if (!record) return;
-      const { icon: currentIcon, ...rest } = record;
+      const { icon: currentIcon, color: currentColor, ...rest } = record;
       const nextIcon = icon !== undefined ? icon : currentIcon;
+      const nextColor = patch.color !== undefined ? patch.color : currentColor;
       const updated: ProjectRecord = {
         ...rest,
         ...(name !== undefined ? { name } : {}),
         ...(patch.instructions !== undefined ? { instructions: patch.instructions } : {}),
         ...(requestedPath !== undefined ? { memoryPath: requestedPath } : {}),
         ...(nextIcon ? { icon: nextIcon } : {}),
+        ...(nextColor ? { color: nextColor } : {}),
       };
       if (
         updated.name === record.name
         && updated.instructions === record.instructions
         && updated.memoryPath === record.memoryPath
         && updated.icon === record.icon
+        && updated.color === record.color
       ) {
         return;
       }

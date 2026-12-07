@@ -4,6 +4,7 @@ import type { TitleGenerationService } from '@/core/providers/types';
 import type { ConversationMeta, SessionManagerOrganization, SessionManagerSort } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { ConversationTitleGeneration } from '@/features/chat/conversation/ConversationTitleGeneration';
+import { projectColorClasses } from '@/features/chat/projects/projectColor';
 import { projectIconId } from '@/features/chat/projects/projectIcon';
 import { moveProject, savedProjectOrder } from '@/features/chat/projects/projectOrder';
 import { renderProjectsHeaderActions } from '@/features/chat/session-manager/ProjectsHeaderActions';
@@ -807,7 +808,12 @@ export class SessionBrowser {
       section,
       isCollapsed,
       options,
-      ['claudian-session-group-header--project'],
+      [
+        'claudian-session-group-header--project',
+        // An expanded colored project draws its header and members as one card.
+        ...(isCollapsed ? [] : ['claudian-session-group-header--expanded']),
+        ...projectColorClasses(project.color),
+      ],
     );
     groupHeader.setAttribute('data-project-id', project.id);
     const dropTarget = { kind: 'project', projectId: project.id } as const;
@@ -880,7 +886,9 @@ export class SessionBrowser {
       if (canDrag) this.projectSorter.attach([groupHeader], projectSortRow);
       return;
     }
-    const groupBody = list.createDiv({ cls: 'claudian-session-group-body' });
+    const groupBody = list.createDiv({
+      cls: ['claudian-session-group-body', 'claudian-session-group-body--project', ...projectColorClasses(project.color)],
+    });
     groupBody.setAttribute('data-group-key', section.key);
     if (canDrag) {
       this.drag.attachTarget(groupBody, dropTarget);

@@ -53,3 +53,112 @@
 :is(.claudian-session-sidebar, .claudian-history-menu) .claudian-session-group-header .claudian-session-group-toggle:focus-visible {
   outline-offset: -2px;
 }
+
+/* Project names stand out from the session titles under them. */
+:is(.claudian-session-sidebar, .claudian-history-menu) .claudian-session-group-header--project .claudian-session-group-label {
+  font-weight: 600;
+}
+
+/*
+ * Project colors are Obsidian's theme colors, plus a neutral gray from the theme's muted text, so a tint follows
+ * the active theme. The class sets the color; `.claudian-project-tinted` marks the elements that draw it (the
+ * session manager and the editor).
+ */
+.claudian-project-color--red { --claudian-project-color: var(--color-red); }
+.claudian-project-color--orange { --claudian-project-color: var(--color-orange); }
+.claudian-project-color--yellow { --claudian-project-color: var(--color-yellow); }
+.claudian-project-color--green { --claudian-project-color: var(--color-green); }
+.claudian-project-color--cyan { --claudian-project-color: var(--color-cyan); }
+.claudian-project-color--blue { --claudian-project-color: var(--color-blue); }
+.claudian-project-color--purple { --claudian-project-color: var(--color-purple); }
+.claudian-project-color--pink { --claudian-project-color: var(--color-pink); }
+.claudian-project-color--gray { --claudian-project-color: var(--text-muted); }
+
+:is(.claudian-session-sidebar, .claudian-history-menu) .claudian-session-group-header.claudian-project-tinted .claudian-session-group-icon {
+  color: var(--claudian-project-color);
+}
+
+/* Only the default folder is filled; a chosen icon's open strokes would fill unevenly. */
+:is(.claudian-session-sidebar, .claudian-history-menu) .claudian-session-group-header.claudian-project-tinted
+  .claudian-session-group-icon:not(.claudian-session-group-icon--custom) svg {
+  fill: color-mix(in srgb, var(--claudian-project-color) 20%, transparent);
+}
+
+.claudian-session-sidebar .claudian-session-group-header.claudian-project-tinted .claudian-session-group-label {
+  color: var(--text-normal);
+}
+
+/*
+ * Every project in the sidebar (Projects and Pinned), colored or not, is spaced from the next by the same gap (the
+ * vertical margins collapse into one), so the cards breathe and project drag-sorting, which measures one gap for the
+ * whole list, moves rows by the distance they really are apart.
+ */
+.claudian-session-sidebar .claudian-session-group-header--project {
+  margin-block: 4px;
+}
+
+.claudian-session-sidebar .claudian-session-group-header--project.claudian-session-group-header--expanded {
+  margin-bottom: 0;
+}
+
+.claudian-session-sidebar .claudian-session-group-body--project {
+  margin-bottom: 4px;
+}
+
+/*
+ * In the sidebar a colored project is a bordered, tinted card: the header alone while collapsed, the header and
+ * its members while expanded. The card's inset, border and padding come out of the row insets, so icons, titles
+ * and actions keep the sidebar's columns.
+ */
+.claudian-session-sidebar .claudian-session-group-header.claudian-project-tinted,
+.claudian-session-sidebar .claudian-session-group-body.claudian-project-tinted {
+  --claudian-project-card-inset: 3px;
+  --claudian-project-card-border: 1px solid color-mix(in srgb, var(--claudian-project-color) 35%, transparent);
+  --claudian-project-card-fill: color-mix(in srgb, var(--claudian-project-color) 10%, transparent);
+  --claudian-project-card-radius: 12px;
+  margin-inline: var(--claudian-project-card-inset);
+  border: var(--claudian-project-card-border);
+  background: var(--claudian-project-card-fill);
+}
+
+.claudian-session-sidebar .claudian-session-group-header.claudian-project-tinted {
+  padding-block: 3px;
+  /*
+   * The toggle's own 8px start padding already puts the icon at the inset; the end padding takes the card inset and
+   * border out of the inset, so the actions keep their column.
+   */
+  padding-inline: 0 calc(var(--claudian-session-inline-inset) - var(--claudian-project-card-inset) - 1px);
+  border-radius: var(--claudian-project-card-radius);
+}
+
+.claudian-session-sidebar .claudian-session-group-header.claudian-project-tinted.claudian-session-group-header--expanded {
+  border-bottom: 0;
+  border-radius: var(--claudian-project-card-radius) var(--claudian-project-card-radius) 0 0;
+}
+
+.claudian-session-sidebar .claudian-session-group-body.claudian-project-tinted {
+  --claudian-project-card-padding: 3px;
+  padding: 0 var(--claudian-project-card-padding) 6px;
+  border-top: 0;
+  border-radius: 0 0 var(--claudian-project-card-radius) var(--claudian-project-card-radius);
+  /* Rows sit inside the card's padding without moving their titles. */
+  --claudian-session-inline-inset: calc(12px - var(--claudian-project-card-inset) - 1px - var(--claudian-project-card-padding));
+}
+
+/*
+ * Hover, a drop target and a lifted drag lay their own look over the tint instead of replacing it; the card's
+ * corners above already outrank the drop target's.
+ */
+.claudian-session-sidebar .claudian-session-group-header.claudian-project-tinted:is(:hover, :focus-visible),
+.claudian-session-sidebar .claudian-session-group-header.claudian-project-tinted.claudian-session-drop-target--active,
+.claudian-session-sidebar .claudian-live-sorting > .claudian-session-group-header.claudian-project-tinted.claudian-live-sort-lifted {
+  background:
+    linear-gradient(var(--background-modifier-hover), var(--background-modifier-hover)),
+    var(--claudian-project-card-fill);
+}
+
+/* A lifted expanded project folds its members away, so its header closes the card. */
+.claudian-session-sidebar .claudian-live-sorting > .claudian-session-group-header.claudian-project-tinted.claudian-live-sort-lifted {
+  border-bottom: var(--claudian-project-card-border);
+  border-radius: var(--claudian-project-card-radius);
+}
