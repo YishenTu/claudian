@@ -40,13 +40,14 @@ describe('ProviderRegistry', () => {
     const caps = ProviderRegistry.getCapabilities('codex');
     expect(caps.providerId).toBe('codex');
     expect(caps.supportsFork).toBe(true);
-    expect(caps.supportsRewind).toBe(false);
+    expect(caps.rewindModes).toEqual(['conversation']);
     expect(caps.reasoningControl).toBe('effort');
   });
 
   it('returns OpenCode capabilities', () => {
     const caps = ProviderRegistry.getCapabilities('opencode');
     expect(caps.providerId).toBe('opencode');
+    expect(caps.rewindModes).toEqual(['conversation', 'code-and-conversation']);
     expect(caps.supportsProviderCommands).toBe(true);
     expect(caps.supportsFork).toBe(true);
   });

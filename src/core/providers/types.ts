@@ -31,8 +31,7 @@ export interface ProviderCapabilities {
   startsSharedRuntimeOnTabPresence?: boolean;
   /** Can execute without saving native conversation history, including clarification turns. */
   supportsEphemeralSessions: boolean;
-  supportsRewind: boolean;
-  /** The rewinds chat offers; omitted means every mode. */
+  /** Rewinds offered for this provider or detected build. Omitted or empty disables rewind. */
   rewindModes?: readonly ChatRewindMode[];
   supportsFork: boolean;
   supportsConversationBranches?: boolean;

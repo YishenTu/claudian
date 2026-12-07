@@ -11,13 +11,15 @@ async function createKernel() {
   const { host } = await createProviderHostFixture({ overrides: { getResolvedProviderCliPath: async () => '/bin/opencode' } });
   const { lease, service, acquire } = createOpencodeKernelLease('/db/opencode.db');
   vi.mocked(lease.request).mockImplementation(async (route: string) => route === '/api/model' ? { data: [{ id: 'model', providerID: 'test', enabled: true }] } : { data: {} });
-  acquire.mockImplementation(async () => { await admitted; return lease; });
+  let notifyAcquiring!: () => void;
+  const acquiring = new Promise<void>(resolve => { notifyAcquiring = resolve; });
+  acquire.mockImplementation(async () => { notifyAcquiring(); await admitted; return lease; });
   const config: ProviderSessionConfig = { workingDirectory: '/workspace', lifecycle: 'persistent', nativePersistence: 'provider-default', interactionPort: { dismissInteraction: vi.fn(), requestApproval: vi.fn(() => { throw new Error('Unexpected approval'); }), askUserQuestion: vi.fn(() => { throw new Error('Unexpected question'); }) } };
   const kernel = new OpencodeHTTPSessionKernel({
     config, databasePath: '/db/opencode.db', getActiveTurnId: () => null, onClosed: vi.fn(),
     host: host.getRuntimeHost('opencode'), sessionInstanceId: 'kernel',
   }, service, new OpencodeSessionPersistence(config));
-  return { kernel, lease, acquire, release };
+  return { kernel, lease, acquire, release, acquiring };
 }
 
 const connectOptions = { profile: 'managed', systemPrompt: '' } as const;
@@ -44,10 +46,10 @@ it('settles calls before connection without native work', async () => {
 });
 
 it('releases a lease admitted after disposal before disposal resolves', async () => {
-  const { kernel, lease, release } = await createKernel();
+  const { kernel, lease, release, acquiring } = await createKernel();
   const connection = kernel.connect(connectOptions);
   void connection.catch(() => undefined);
-  await Promise.resolve();
+  await acquiring;
   let disposed = false;
   const disposal = kernel.dispose().then(() => { disposed = true; });
   await new Promise(resolve => setTimeout(resolve, 0));

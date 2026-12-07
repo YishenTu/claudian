@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import {
+  type ChatRewindMode,
   type ProviderBackgroundTask,
   type ProviderBackgroundTurnCompletedEvent,
   type ProviderBackgroundTurnStartedEvent,
@@ -14,22 +15,26 @@ import {
   type ProviderSessionSnapshot,
   type ProviderSessionStatus,
   RequestedRunChannel,
+  type RewindableExecutionSession,
   SessionSnapshotState,
   type SteerableExecutionSession,
 } from '@/core/execution';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import type { ChatMessage } from '@/core/types';
+import { t } from '@/i18n/i18n';
 
 import { ProviderModelUnavailableError } from '../../../core/providers/models/ProviderModelUnavailableError';
 import { listOpencodeThinkingLevels } from '../http/OpencodeNativeModelCatalog';
-import type { OpencodeServerService } from '../http/OpencodeServerService';
+import { type OpencodeServerService, withOpencodeServerLease } from '../http/OpencodeServerService';
 import { projectOpencodeMetadata } from '../metadata/OpencodeMetadataProjection';
 import { decodeOpencodeModelId, OPENCODE_DEFAULT_THINKING_LEVEL } from '../models';
 import { buildOpencodePrompt } from '../runtime/buildOpencodePrompt';
+import { resolveOpencodeSessionLaunch } from '../runtime/OpencodeBindingDatabase';
 import { AUX_AGENT_IDS, OPENCODE_BUILD_AGENT_ID } from '../runtime/OpencodeExecutionAgents';
 import { assertOpencodeModelAvailable } from '../runtime/OpencodeModelAvailability';
 import { getOpencodeState } from '../types';
 import { OpencodeHTTPSessionKernel } from './OpencodeHTTPSessionKernel';
+import { rewindOpencodeSession } from './OpencodeRewind';
 import {
   type OpencodeExecutionProfile,
   type OpencodeNativeOutput,
@@ -92,7 +97,7 @@ interface OpencodeActiveRun {
   ownsNativeWork: boolean;
 }
 
-export class OpencodeExecutionSession implements ProviderExecutionSession, SteerableExecutionSession {
+export class OpencodeExecutionSession implements ProviderExecutionSession, SteerableExecutionSession, RewindableExecutionSession {
   readonly providerId = 'opencode' as const;
   readonly sessionInstanceId = randomUUID();
 
@@ -155,6 +160,32 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       }),
       sessionInstanceId: this.sessionInstanceId,
     });
+  }
+
+  previewRewind(userId: string, _assistantId: string | undefined, mode: ChatRewindMode = 'code-and-conversation') {
+    return this.#rewind(userId, mode, true);
+  }
+
+  rewind(userId: string, _assistantId: string | undefined, mode: ChatRewindMode = 'code-and-conversation') {
+    return this.#rewind(userId, mode, false);
+  }
+
+  async #rewind(userId: string, mode: ChatRewindMode, preview: boolean) {
+    const sessionId = this.nativeSessionId;
+    const idle = () => !this.disposed && !this.activeRun && !this.backgroundTurn && !this.blocksIdleRelease() && !this.#currentKernel()?.hasNativeWork;
+    if (!sessionId || this.state.hasProviderStateValue('forkSource')) return { canRewind: false, error: t('chat.rewind.targetMissing') };
+    if (!idle()) return { canRewind: false, error: t('chat.rewind.busy') };
+    const cwd = this.config.workingDirectory;
+    const service = this.options.serverService;
+    const { launch, database } = await resolveOpencodeSessionLaunch(this.host, service, cwd, this.databasePath);
+    if (!database.accessible) return { canRewind: false, error: t('chat.rewind.targetMissing') };
+    const result = await withOpencodeServerLease(service, launch.cliPath, cwd, launch.environment,
+      client => rewindOpencodeSession(client, sessionId, userId, mode, preview, idle), launch.target);
+    if (result.emptied) {
+      this.nativeConversationContextEstablished = false;
+      this.state.bumpRevision();
+    }
+    return result;
   }
 
   execute(request: ProviderExecutionRequest): ProviderExecutionRun {

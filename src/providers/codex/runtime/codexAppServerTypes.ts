@@ -25,6 +25,7 @@ export interface InitializeResult {
 // ---------------------------------------------------------------------------
 
 export interface Thread {
+  historyMode?: 'legacy' | 'paginated';
   id: string;
   preview: string;
   ephemeral: boolean;

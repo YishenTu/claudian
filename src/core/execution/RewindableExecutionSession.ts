@@ -48,6 +48,8 @@ export interface SteerableExecutionSession {
 /**
  * Independent capability contracts intentionally omit unsupported operations
  * from base sessions instead of requiring provider parity no-ops.
+ * The target is immediately before the selected user prompt. Preview leaves history and files untouched.
+ * A successful in-place operation returns preserve-provider-session and exposes its updated binding in getSnapshot().
  */
 export interface RewindableExecutionSession {
   previewRewind(

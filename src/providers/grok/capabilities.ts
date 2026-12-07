@@ -6,7 +6,7 @@ export const GROK_PROVIDER_CAPABILITIES: Readonly<ProviderCapabilities> = Object
   supportsNativeHistory: true,
   // Grok saves every session; one Claudian does not keep is deleted once its execution session is disposed.
   supportsEphemeralSessions: true,
-  supportsRewind: true,
+  rewindModes: Object.freeze(['conversation', 'code-and-conversation'] as const),
   supportsFork: true,
   supportsProviderCommands: true,
   supportsImageAttachments: true,

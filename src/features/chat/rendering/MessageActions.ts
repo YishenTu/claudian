@@ -10,8 +10,6 @@ import { findRewindContext } from '@/features/chat/utils/rewind';
 import { t } from '@/i18n/i18n';
 import { bindCopyFeedback } from '@/shared/components/CopyableCodeFence';
 
-const REWIND_MODES: readonly ChatRewindMode[] = ['conversation', 'code-and-conversation'];
-
 export interface MessageActionCallbacks {
   rewind?: (messageId: string, mode?: ChatRewindMode) => Promise<void>;
   fork?: (messageId: string) => Promise<void>;
@@ -304,7 +302,7 @@ export class MessageActions {
   }
 
   #addRewindButton(msgEl: HTMLElement, messageId: string): void {
-    if (!this.getCapabilities().supportsRewind) return;
+    if (!this.getCapabilities().rewindModes?.length) return;
     const toolbar = this.#getOrCreateToolbar(msgEl);
     const btn = toolbar.createEl('button', {
       cls: 'claudian-message-rewind-btn',
@@ -325,7 +323,7 @@ export class MessageActions {
     anchor: HTMLButtonElement,
   ): void {
     const menu = new Menu();
-    for (const mode of this.getCapabilities().rewindModes ?? REWIND_MODES) this.#addRewindMenuItem(menu, messageId, mode);
+    for (const mode of this.getCapabilities().rewindModes ?? []) this.#addRewindMenuItem(menu, messageId, mode);
     if (event.detail > 0) {
       menu.showAtMouseEvent(event);
       return;

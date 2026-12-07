@@ -19,9 +19,8 @@ import { OpencodeShellOutput } from '../http/OpencodeShellOutput';
 import { formatOpencodeShellReport, readOpencodeSubagentReport } from '../normalization/opencodeSyntheticReports';
 import { normalizeOpencodeToolInput, normalizeOpencodeToolName, normalizeOpencodeToolResult, normalizeOpencodeToolResultDetails } from '../normalization/opencodeToolNormalization';
 import type { OpencodePrompt } from '../runtime/buildOpencodePrompt';
-import { resolveOpencodeBindingDatabase } from '../runtime/OpencodeBindingDatabase';
+import { resolveOpencodeSessionLaunch } from '../runtime/OpencodeBindingDatabase';
 import { AUX_AGENT_IDS, OPENCODE_BUILD_AGENT_ID } from '../runtime/OpencodeExecutionAgents';
-import { resolveOpencodeTarget } from '../runtime/OpencodeExecutionTarget';
 import { opencodeTaskResultInterpreter } from '../runtime/OpencodeTaskResultInterpreter';
 import { classifyOpencodeLaunch, OpencodeChildLedger } from '../subagents/OpencodeChildLedger';
 import { OpencodeBackgroundJobs } from './OpencodeBackgroundJobs';
@@ -151,20 +150,16 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
 
   private async connectInternal(options: OpencodeKernelConnectOptions): Promise<void> {
     this.profile = options.profile;
-    const cliPath = await this.options.host.resolveCliPath() ?? 'opencode';
+    const { launch, database } = await resolveOpencodeSessionLaunch(
+      this.options.host, this.serverService, this.options.config.workingDirectory, this.options.databasePath,
+    );
     if (this.disposed) throw new Error('OpenCode session is disposed');
-    const environmentText = this.options.host.environmentText;
-    // A session to resume or fork is refused before any launch while its recorded database is
-    // inaccessible; only a fresh session starts on the current database.
-    const target = await resolveOpencodeTarget(this.options.host.config, this.options.config.workingDirectory);
-    const environment = await this.serverService.targetEnvironment.resolve(target, this.options.config.workingDirectory, environmentText, cliPath);
-    const database = resolveOpencodeBindingDatabase(this.options.databasePath, environment, target);
     if (!database.accessible && database.recorded) {
       const refusal = new Error(`OpenCode database ${database.recorded} is not accessible with the current settings.`);
       if (options.resumeSessionId) throw new OpencodeSessionMissingError(options.resumeSessionId, refusal);
       if (this.options.forkSource) throw refusal;
     }
-    const launch = { cliPath, target, environment: { ...environment, ...(database.accessible ? { OPENCODE_DB: database.accessible } : {}) } };
+
     if (!this.disposed) this.connection = { phase: 'acquiring', launch };
     const client = await this.serverService.acquire(launch.cliPath, this.options.config.workingDirectory, launch.environment, this.controller.signal, launch.target);
     if (this.disposed) await client.dispose();

@@ -159,7 +159,6 @@ export class MessageRenderer {
       providerId: DEFAULT_CHAT_PROVIDER_ID,
       supportsNativeHistory: false,
       supportsEphemeralSessions: false,
-      supportsRewind: false,
       supportsFork: false,
       supportsProviderCommands: false,
       supportsImageAttachments: false,

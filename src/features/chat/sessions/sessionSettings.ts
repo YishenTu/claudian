@@ -19,7 +19,6 @@ const UNRESOLVED_TAB_CAPABILITIES: ProviderCapabilities = {
   providerId: '',
   supportsNativeHistory: false,
   supportsEphemeralSessions: false,
-  supportsRewind: false,
   supportsFork: false,
   supportsProviderCommands: false,
   supportsImageAttachments: false,

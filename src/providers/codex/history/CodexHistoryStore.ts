@@ -1491,7 +1491,7 @@ export async function findCodexSessionFileAsync(
   }
 
   // Codex compresses older rollouts in place.
-  const rolloutNames = [`-${threadId}.jsonl`, `-${threadId}.jsonl.zst`];
+  const rolloutNames = [`-${threadId}.jsonl`, `_${threadId}.jsonl`, `-${threadId}.jsonl.zst`, `_${threadId}.jsonl.zst`];
   const deadline = Date.now() + Math.max(0, timeoutMs);
   const pathExists = dependencies.pathExists ?? defaultPathExists;
   const readDirectory = dependencies.readDirectory
@@ -1587,6 +1587,57 @@ async function defaultPathExists(value: string): Promise<boolean> {
   }
 }
 
+/** A replacement rollout ends in its immutable generation ID, following the stable thread ID. */
+export function codexRewindGeneration(file: string): string | undefined {
+  return /_([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\.jsonl(?:\.zst)?$/i.exec(path.basename(file))?.[1];
+}
+
+type RolloutSegment = { file: string; end?: number };
+
+/** Native history_base points to a physical rollout generation and an exclusive byte offset within it. */
+async function readRevertedRollout(file: string, accept: (line: string) => boolean | void): Promise<void> {
+  const segments: RolloutSegment[] = [{ file }];
+  const visited = new Set([file]);
+  const root = deriveCodexSessionsRootFromSessionPath(file);
+  const archived = path.dirname(file);
+  const roots = root ? [root, path.join(path.dirname(root), 'archived_sessions')]
+    : path.basename(archived) === 'archived_sessions' ? [archived, path.join(path.dirname(archived), 'sessions')] : [archived];
+  const deadline = Date.now() + 10_000;
+  for (let current = file; ; ) {
+    let base: { thread_id: string; end_byte_offset: number } | undefined;
+    await forEachJSONLLine(current, line => {
+      const header = JSON.parse(line) as { type?: string; payload?: { history_base?: typeof base } };
+      if (header.type !== 'session_meta') throw new Error('Invalid Codex rollout header');
+      base = header.payload?.history_base;
+      return false;
+    }, { chunkBytes: MODEL_RECOVERY_CHUNK_BYTES });
+    if (!base) break;
+    if (!Number.isSafeInteger(base.end_byte_offset) || base.end_byte_offset < 0) throw new Error('Invalid Codex history boundary');
+    let parent: string | null = null;
+    for (const location of [path.dirname(current), ...roots]) {
+      parent = await findCodexSessionFileAsync(base.thread_id, location, deadline - Date.now());
+      if (parent) break;
+    }
+    if (!parent || visited.has(parent)) throw new Error('Cannot resolve Codex rollout ancestry');
+    segments.push({ file: parent, end: base.end_byte_offset });
+    visited.add(parent);
+    current = parent;
+  }
+  for (const segment of segments.reverse()) {
+    let bytes = 0;
+    let stopped = false;
+    await forEachJSONLLine(segment.file, line => {
+      if (segment.end !== undefined && bytes >= segment.end) return false;
+      bytes += Buffer.byteLength(line) + 1;
+      if (segment.end !== undefined && bytes > segment.end) throw new Error('Invalid Codex history boundary');
+      stopped = accept(line) === false;
+      return !stopped && bytes !== segment.end;
+    });
+    if (stopped) return;
+    if (segment.end !== undefined && bytes !== segment.end) throw new Error('Incomplete Codex rollout ancestry');
+  }
+}
+
 /**
  * Streams a native transcript into records without materializing the whole file as one string.
  * Returns null when the file is missing; every other read failure rejects so callers never mistake
@@ -1595,7 +1646,8 @@ async function defaultPathExists(value: string): Promise<boolean> {
 export async function readCodexSessionRecords(filePath: string): Promise<CodexSessionRecord[] | null> {
   const records: CodexSessionRecord[] = [];
   try {
-    await forEachJSONLLine(filePath, (line) => {
+    const read = codexRewindGeneration(filePath) ? readRevertedRollout : forEachJSONLLine;
+    await read(filePath, (line) => {
       const record = parseSessionRecord(line);
       if (record) records.push(record);
     });
@@ -1660,6 +1712,11 @@ class SessionModelReader {
  * because it ends at the checkpoint's first turn context, and does not read the remainder of the file.
  */
 export async function readCodexSessionModel(file: string, resumeAtTurnId?: string): Promise<string | null> {
+  if (codexRewindGeneration(file)) {
+    const reader = new SessionModelReader(resumeAtTurnId);
+    await readRevertedRollout(file, line => { reader.accept(line); return !reader.reached; });
+    return reader.result();
+  }
   if (!resumeAtTurnId && !file.endsWith('.zst')) {
     const search = await findLastJSONLLine(file, (line) => {
       const record = parseTurnContext(line);

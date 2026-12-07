@@ -16,6 +16,8 @@
 - Environment/CLI fingerprint changes fence discovery publication; keep model catalog rows until explicit refresh. They keep every binding and let old native work and cleanup drain before retiring its server; a binding without a recorded database resumes against the current one. Previous sessions written by earlier versions stay recovery-only.
 - OpenCode keeps saved credentials in its native database, so executions that request in-memory storage run against the native database and delete their native session on disposal.
 
+- Revert staging can write workspace files immediately, including when replacing an existing stage. Preview must be read-only and a pending native revert belongs to its caller. Check native assistant snapshots before a combined rewind: OpenCode can acknowledge a file revert in a non-Git directory while leaving its edits on disk.
+
 ## Runtime, turns, and tools
 
 - Managed launch artifacts may layer over user configuration, never replace it.

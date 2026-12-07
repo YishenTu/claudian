@@ -5,7 +5,6 @@ export const PI_PROVIDER_CAPABILITIES: Readonly<ProviderCapabilities> = Object.f
   supportsResponseThroughput: true,
   supportsNativeHistory: true,
   supportsEphemeralSessions: true,
-  supportsRewind: false,
   supportsFork: true,
   supportsConversationBranches: true,
   supportsProviderCommands: true,

@@ -728,6 +728,7 @@ return { handle };
 function workspaceScenario(context) {
 const forms = context.forms, feeds = context.feeds, emit = context.emit;
 let sequence = 0, commandReads = 0;
+let dropStageResponse = false;
 /** @type {Array<() => void> | null} */
 let heldCommands = null;
 const store = env.OPENCODE_DB + '.sessions.json';
@@ -808,6 +809,7 @@ const handle = async (req, res, url, body, route) => {
  if (route === '/api/command') { commandReads++; const send = () => reply(fs.existsSync(env.PROCESS_LOG + '.commands') ? JSON.parse(fs.readFileSync(env.PROCESS_LOG + '.commands','utf8')) : [{ name: 'init' }]); if (heldCommands) heldCommands.push(send); else send(); return; }
  if (route === '/api/agent') return reply(agents());
  if (route === '/fixture/sessions') return reply({ ids:[...sessions.keys()], held:held?.length ?? 0, deleted });
+ if (route === '/fixture/drop-stage-response') { dropStageResponse = true; res.writeHead(204).end(); return; }
  if (route === '/fixture/system') return reply({ sessions:Object.fromEntries([...sessions].map(([id,s]) => [id, agents().find(a => a.id === s.agent)?.system ?? null])), agents:agents().map(a => a.id) });
  if (route === '/fixture/hold-sessions') { held = []; res.writeHead(204).end(); return; }
  if (route === '/fixture/release-sessions') { const pending = held ?? []; held = null; for (const send of pending) send(); res.writeHead(204).end(); return; }
@@ -818,7 +820,22 @@ const handle = async (req, res, url, body, route) => {
  if (parts.length === 4) return reply(session);
  // A native fork copies the source's stored context into an independent child.
  if (parts[4] === 'fork') { const child={...session,id:'ses_'+(++sequence),context:[...(session.context||[])]}; sessions.set(child.id,child); save(); if (held) { held.push(() => reply(child)); return; } return reply(child); }
- if (parts[4] === 'message') { replyHistoryPage(res, url, [{id:'msg_source',type:'assistant',content:[{type:'text',text:'Source reply'}]}]); return; }
+ if (parts[4] === 'message') { replyHistoryPage(res, url, session.rows ?? [{id:'msg_source',type:'assistant',content:[{type:'text',text:'Source reply'}]}]); return; }
+ if (parts[4] === 'revert') {
+  if (parts[5] === 'stage') {
+   session.revert = { messageID:body.messageID, files:body.files ? [{ file:'note.md' }] : [] };
+   if (dropStageResponse) { dropStageResponse = false; res.destroy(); return; }
+   return reply(session.revert);
+  }
+  if (parts[5] === 'commit' && session.revert) {
+   const index = session.rows.findIndex((/** @type {NativeMessage} */ row) => row.id === session.revert.messageID);
+   session.rows.splice(index);
+   session.context.splice(index);
+  }
+  delete session.revert;
+  save();
+  res.writeHead(204).end(); return;
+ }
  if (parts[4] === 'agent') { session.agent=body.agent; res.writeHead(204).end(); return; }
  if (parts[4] === 'model') { session.model=body.model; save(); res.writeHead(204).end(); return; }
  if (parts[4] === 'interrupt') { emit('session.execution.interrupted',{sessionID:id}); res.writeHead(204).end(); return; }
@@ -827,6 +844,8 @@ const handle = async (req, res, url, body, route) => {
    // Record the native context each prompt sees before the turn joins it.
    const context = session.context = session.context || [];
    fs.appendFileSync(env.PROCESS_LOG + '.prompts', JSON.stringify({sessionID:id,context:[...context],text:body.text}) + '\n');
+   session.rows ??= [];
+   session.rows.push({ id:body.id, type:'user' }, { id:session.rows.length === 0 ? 'msg_source' : 'reply_' + body.id, type:'assistant', snapshot:{start:'base'} });
    context.push(body.text, 'Reply to ' + body.text); save();
   }
   reply({id:'msg_user'});

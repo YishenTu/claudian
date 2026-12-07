@@ -29,7 +29,7 @@ import {
   isOpencodeSessionHydrationDiagnosticMessage,
   mapOpencodeNativeMessages,
 } from './OpencodeHistoryStore';
-import { readOpencodeForkCheckpoint } from './OpencodeSessionFork';
+import { readOpencodeCheckpoint } from './OpencodeSessionFork';
 import { hydrateOpencodeSubagents } from './OpencodeSubagentHistory';
 
 export interface OpencodeConversationHistoryServiceOptions {
@@ -165,7 +165,7 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
         const rows = await readOpencodeHTTPMessages(client, id);
         return { rows, messages: mapOpencodeNativeMessages(rows, client.target) };
       };
-      const session = throughReply === undefined ? await read(sessionId) : await readOpencodeForkCheckpoint(client, sessionId, throughReply)
+      const session = throughReply === undefined ? await read(sessionId) : await readOpencodeCheckpoint(client, sessionId, throughReply, 'assistant')
         .then(({ rows, index }) => ({ rows: rows.slice(0, index + 1), messages: mapOpencodeNativeMessages(rows.slice(0, index + 1), client.target) }));
       await hydrateOpencodeSubagents(session, read);
       return session.messages;

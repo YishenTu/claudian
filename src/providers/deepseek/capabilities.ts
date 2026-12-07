@@ -6,7 +6,6 @@ export const DEEPSEEK_PROVIDER_CAPABILITIES: Readonly<ProviderCapabilities> = Ob
   supportsNativeHistory: true,
   supportsEphemeralSessions: true,
   supportsEphemeralFork: true,
-  supportsRewind: false,
   supportsFork: true,
   supportsConversationBranches: false,
   supportsProviderCommands: true,
