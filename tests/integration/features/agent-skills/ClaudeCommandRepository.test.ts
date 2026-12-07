@@ -112,6 +112,21 @@ describe('ClaudeCommandRepository', () => {
     expect(reloaded.instructions).toBe('Updated body');
   });
 
+  it('keeps an unquoted multi-bracket argument hint as a string when editing a command', async () => {
+    await addCommand('triage.md', '---\ndescription: Triage\nargument-hint: [pr-number] [priority] [assignee]\n---\nTriage $1.\n');
+    const repository = new ClaudeCommandRepository(files);
+    const [loaded] = (await repository.list()).commands;
+
+    await repository.update(loaded.name, loaded.revision, {
+      name: loaded.name, description: 'Triage a PR', instructions: loaded.instructions,
+    });
+    const [reloaded] = (await new ClaudeCommandRepository(files).list()).commands;
+    expect(reloaded.frontmatter).toEqual({
+      description: 'Triage a PR',
+      'argument-hint': '[pr-number] [priority] [assignee]',
+    });
+  });
+
   it('keeps unedited frontmatter under the preserve policy', async () => {
     await addCommand('review.md', REVIEW_COMMAND);
     const repository = new ClaudeCommandRepository(files);

@@ -23,7 +23,8 @@ function parseScalarValue(rawValue: string): unknown {
   if (value === 'false') return false;
   if (value === 'null' || value === '') return null;
   if (!Number.isNaN(Number(value))) return Number(value);
-  if (value.startsWith('[') && value.endsWith(']')) {
+  // Only a single flow sequence is a list; `[a] [b]` (e.g. an argument hint) stays a string.
+  if (value.startsWith('[') && value.endsWith(']') && !/[[\]]/.test(value.slice(1, -1))) {
     return value
       .slice(1, -1)
       .split(',')
