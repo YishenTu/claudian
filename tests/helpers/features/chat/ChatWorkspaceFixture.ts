@@ -1,5 +1,7 @@
 import { deserialize, serialize } from 'node:v8';
 
+import { startNodeInsertAnimations } from '@test/helpers/dom/nodeInsertion';
+import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createClaudianView } from '@test/helpers/features/chat/ClaudianViewHarness';
@@ -62,9 +64,12 @@ export async function waitFor<T>(callback: () => T | Promise<T>, options?: Param
 
 type Split = { collapsed: boolean; containerEl: HTMLElement; collapse: () => void };
 type Tabs = { selected: Leaf | null; readonly contents: Map<Leaf, HTMLElement> };
+/** The main window's root split or a pop-out window: the container whose central area hosts zen. */
+type WindowContainer = { readonly doc: Document; readonly win: Window; readonly containerEl: HTMLElement };
 export type Leaf = {
   view: unknown;
   getRoot: () => unknown;
+  getContainer?: () => WindowContainer;
   parent?: Tabs;
   isDeferred?: boolean;
   loadIfDeferred?: () => Promise<void>;
@@ -80,10 +85,13 @@ function createWorkspace() {
   const leftSplit = createSplit('workspace-split mod-left-split');
   const rootEl = containerEl.createDiv({ cls: 'workspace-split mod-vertical mod-root' });
   const rightSplit = createSplit('workspace-split mod-right-split');
-  const rootSplit = {};
+  const rootSplit: WindowContainer = { doc: document, win: window, containerEl: rootEl };
   const noteEditor = rootEl.createDiv({ cls: 'workspace-leaf' }).createEl('textarea', {
     attr: { 'aria-label': 'Note editor' },
   }) as HTMLTextAreaElement;
+  const noteLeaf: Leaf = { view: {}, getRoot: () => rootSplit, getContainer: () => rootSplit };
+  // Obsidian searches the main area and pop-outs, never sidebars, for the most recent leaf.
+  let mostRecentLeaf: Leaf | null = noteLeaf;
   const leaves: Leaf[] = [];
   // Non-chat leaves sharing a sidebar's tab group, such as Outline.
   const otherLeaves: Leaf[] = [];
@@ -98,6 +106,7 @@ function createWorkspace() {
     iterateAllLeaves: (callback: (leaf: Leaf) => void) => [...leaves, ...otherLeaves].forEach(callback),
     getActiveViewOfType: vi.fn(),
     getActiveFile: () => null,
+    getMostRecentLeaf: () => mostRecentLeaf,
     revealLeaf: vi.fn(async (leaf: Leaf) => {
       const root = leaf.getRoot() as Split;
       root.collapsed = false;
@@ -110,7 +119,55 @@ function createWorkspace() {
     split.containerEl.hidden = collapsed;
     workspace.trigger('resize');
   };
-  return { workspace, rootEl, rootSplit, leftSplit, rightSplit, noteEditor, leaves, otherLeaves, setCollapsed };
+  const openDocuments = new Set<Document>([document]);
+  // The browser starts insertion animations on whatever the step rendered, including moved nodes.
+  const render = () => { for (const doc of openDocuments) startNodeInsertAnimations(doc.body); };
+  /** Activates a main-area leaf, as clicking a note in its window does. */
+  const focusLeaf = (leaf: Leaf) => {
+    mostRecentLeaf = leaf;
+    workspace.trigger('active-leaf-change', leaf);
+    render();
+  };
+  /** Opens a pop-out window holding one note and activates it, as Obsidian's "Open in new window" does. */
+  const openPopout = () => {
+    const doc = createPopoutDocument();
+    openDocuments.add(doc);
+    const popoutRootEl = doc.body.createDiv({ cls: 'workspace' })
+      .createDiv({ cls: 'workspace-split mod-vertical mod-root workspace-window' });
+    const popoutNoteEditor = popoutRootEl.createDiv({ cls: 'workspace-leaf' }).createEl('textarea', {
+      attr: { 'aria-label': 'Pop-out note editor' },
+    }) as HTMLTextAreaElement;
+    const container: WindowContainer = { doc, win: doc.defaultView!, containerEl: popoutRootEl };
+    const leaf: Leaf = { view: {}, getRoot: () => container, getContainer: () => container };
+    workspace.trigger('window-open', container, container.win);
+    workspace.trigger('layout-change');
+    focusLeaf(leaf);
+    return {
+      doc,
+      rootEl: popoutRootEl,
+      noteEditor: popoutNoteEditor,
+      leaf,
+      /**
+       * Obsidian detaches the window's leaves and announces the close and the resulting layout
+       * while the window's DOM is still connected; the window then unloads and its pending
+       * frames and timers never run.
+       */
+      close: () => {
+        if (mostRecentLeaf === leaf) mostRecentLeaf = noteLeaf;
+        workspace.trigger('window-close', container, container.win);
+        workspace.trigger('active-leaf-change', mostRecentLeaf);
+        workspace.trigger('layout-change');
+        openDocuments.delete(doc);
+        render();
+        container.win.dispatchEvent(new Event('pagehide'));
+        container.win.frameElement!.remove();
+      },
+    };
+  };
+  return {
+    workspace, rootEl, rootSplit, leftSplit, rightSplit, noteEditor, noteLeaf, leaves, otherLeaves,
+    setCollapsed, focusLeaf, openPopout,
+  };
 }
 
 function createSettings(enabled: boolean): ClaudianSettings {

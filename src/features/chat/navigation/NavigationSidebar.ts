@@ -7,6 +7,7 @@ import {
   type ScheduledAnimationFrame,
 } from '@/features/chat/utils/animationFrame';
 import { type ConversationDirectoryEntry, getRenderedConversationDirectory } from '@/features/chat/utils/conversationDirectoryTitle';
+import { bindToOwnerDocument } from '@/features/chat/utils/ownerDocument';
 import { t } from '@/i18n/i18n';
 
 /**
@@ -22,7 +23,7 @@ export class NavigationSidebar {
   private bottomBtn!: HTMLButtonElement;
   private tocPopover: HTMLElement | null = null;
   private scrollHandler: () => void = () => {};
-  private outsideClickHandler: ((event: MouseEvent) => void) | null = null;
+  private unbindOutsideClick: (() => void) | null = null;
   /** Direct transcript children only: prompts are direct children, and reply rendering stays unobserved. */
   private mutationObserver: MutationObserver | null = null;
   private titleObserver: MutationObserver | null = null;
@@ -89,7 +90,7 @@ export class NavigationSidebar {
       this.#toggleDirectory();
     });
 
-    this.outsideClickHandler = (event: MouseEvent) => {
+    const outsideClickHandler = (event: MouseEvent) => {
       const target = event.target as Node | null;
       if (!target) return;
       const containerContainsTarget = typeof this.container.contains === 'function'
@@ -100,7 +101,11 @@ export class NavigationSidebar {
         this.#closeDirectory();
       }
     };
-    this.parentEl.ownerDocument?.addEventListener?.('click', this.outsideClickHandler);
+    // Zen can move the transcript and this sidebar into a pop-out window.
+    this.unbindOutsideClick = bindToOwnerDocument(this.parentEl, (doc) => {
+      doc.addEventListener('click', outsideClickHandler);
+      return () => doc.removeEventListener('click', outsideClickHandler);
+    });
 
     const ResizeObserverConstructor = this.messagesEl.ownerDocument.defaultView?.ResizeObserver;
     if (typeof ResizeObserverConstructor === 'function') {
@@ -305,10 +310,8 @@ export class NavigationSidebar {
       this.pendingVisibilityFrame = null;
     }
     this.#closeDirectory();
-    if (this.outsideClickHandler) {
-      this.parentEl.ownerDocument?.removeEventListener?.('click', this.outsideClickHandler);
-      this.outsideClickHandler = null;
-    }
+    this.unbindOutsideClick?.();
+    this.unbindOutsideClick = null;
     this.mutationObserver?.disconnect();
     this.mutationObserver = null;
     this.titleObserver?.disconnect();

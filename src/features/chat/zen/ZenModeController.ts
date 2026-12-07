@@ -18,6 +18,7 @@ export interface ZenModeControllerDeps {
 
 interface ZenAttachment {
   readonly source: ZenModeSource;
+  readonly hostEl: HTMLElement;
   readonly panel: ZenModePanel;
   readonly release: () => void;
 }
@@ -25,19 +26,23 @@ interface ZenAttachment {
 type CollapsibleSplit = { collapsed?: unknown };
 
 /**
- * Locates Obsidian's central workspace split. Its element is not in the public
+ * Locates the central workspace split of the window holding the most recently
+ * focused note, the main window or a pop-out. Its element is not in the public
  * typings, so this is the single guarded host lookup; unsupported markup skips zen.
  */
 function findCentralWorkspaceHost(app: App): HTMLElement | null {
-  const containerEl = (app.workspace as { containerEl?: HTMLElement }).containerEl;
-  return containerEl?.querySelector<HTMLElement>(':scope > .workspace-split.mod-root') ?? null;
+  const { workspace } = app;
+  const container = workspace.getMostRecentLeaf()?.getContainer() ?? workspace.rootSplit;
+  const hostEl = (container as { containerEl?: HTMLElement }).containerEl;
+  return hostEl?.matches('.workspace-split.mod-root') ? hostEl : null;
 }
 
 /**
  * Single workspace owner for zen mode: selects at most one eligible chat view
  * whose containing sidebar is collapsed and hosts its live presentation in the
- * central workspace. It never creates or reveals views to supply itself; it only
- * loads a chat that Obsidian deferred inside a collapsed sidebar.
+ * central workspace of the window holding the most recently focused note. It
+ * never creates or reveals views to supply itself; it only loads a chat that
+ * Obsidian deferred inside a collapsed sidebar.
  */
 export class ZenModeController {
   readonly #sources = new Map<ZenModeSource, () => void>();
@@ -135,15 +140,19 @@ export class ZenModeController {
   #reconcileOnce(): void {
     if (this.#hiddenSidebar?.collapsed !== true) this.#hiddenSidebar = null;
     const target = this.#hiddenSidebar ? null : this.#selectSource();
+    const hostEl = target ? findCentralWorkspaceHost(this.deps.app) : null;
     const attachment = this.#attachment;
-    if (attachment && attachment.source === target) {
+    if (attachment && attachment.source === target && attachment.hostEl === hostEl) {
       // The source already placed a replaced runtime; only the bound state changes.
       attachment.panel.bind(target.getZenPresentation(), target.getZenProviderId());
       return;
     }
+    // A host in another window gets a new panel; only the source's nodes move between them.
+    // Obsidian keeps a closing pop-out's DOM connected through window-close and the layout
+    // events that follow, so the move back to the main window happens before teardown.
     this.#detach();
-    if (target) this.#attach(target);
-    else this.#loadDeferredSource();
+    if (!target) this.#loadDeferredSource();
+    else if (hostEl) this.#attach(target, hostEl);
   }
 
   dispose(): void {
@@ -228,10 +237,9 @@ export class ZenModeController {
     void leaf.loadIfDeferred().catch(() => undefined);
   }
 
-  #attach(source: ZenModeSource): void {
+  #attach(source: ZenModeSource, hostEl: HTMLElement): void {
     const runtime = source.getZenPresentation();
-    const hostEl = findCentralWorkspaceHost(this.deps.app);
-    if (!runtime || !hostEl) return;
+    if (!runtime) return;
 
     const panel = new ZenModePanel(hostEl, {
       keymap: this.deps.app.keymap ?? null,
@@ -241,7 +249,7 @@ export class ZenModeController {
       position: this.deps.getPosition(),
       onPositionChange: position => this.deps.savePosition(position),
     });
-    this.#attachment = { source, panel, release: source.attachZenPresentation(panel.slots) };
+    this.#attachment = { source, hostEl, panel, release: source.attachZenPresentation(panel.slots) };
     panel.bind(runtime, source.getZenProviderId());
   }
 

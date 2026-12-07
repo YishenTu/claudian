@@ -1,6 +1,8 @@
 /** @vitest-environment jsdom */
 
 import { axe } from '@test/helpers/accessibility';
+import { startNodeInsertAnimations } from '@test/helpers/dom/nodeInsertion';
+import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { within } from '@testing-library/dom';
 import type { Mock } from 'vitest';
 
@@ -166,6 +168,23 @@ describe('MessageQuoteController', () => {
     getQuoteButton(dom.wrapperEl)!.click();
 
     expect(onQuote).toHaveBeenCalledWith('Start with');
+  });
+
+  it('hides when the selection clears in the pop-out window its transcript moved to', () => {
+    const popout = createPopoutDocument();
+    popout.body.append(dom.wrapperEl);
+    startNodeInsertAnimations(dom.wrapperEl);
+    const range = popout.createRange();
+    range.setStart(dom.assistantText, 0);
+    range.setEnd(dom.assistantText, 5);
+    popout.getSelection()!.addRange(range);
+    releaseMouse(dom.assistantText.parentElement!);
+    expect(getQuoteButton(dom.wrapperEl)).not.toBeNull();
+
+    popout.getSelection()!.removeAllRanges();
+    popout.dispatchEvent(new Event('selectionchange'));
+
+    expect(getQuoteButton(dom.wrapperEl)).toBeNull();
   });
 
   it('hides when the selection moves outside messages', () => {

@@ -20,7 +20,9 @@ function createPlacedTab(id: string) {
     messagesWrapperEl,
     inputEl: inputComposerEl.createEl('textarea'),
   };
-  const tab = { id, dom, placement: createTabPlacementPort(dom, { setChipHost, setBackgroundTasksPanelHost, setBackgroundTasksPresented, setFullHeightHost }) };
+  // These tabs open no menus or suggestions, so there is nothing for a zen move to close.
+  const composer = { closeOpenMenu: () => false, dismissDropdownFor: () => undefined };
+  const tab = { id, dom, composer, placement: createTabPlacementPort(dom, { setChipHost, setBackgroundTasksPanelHost, setBackgroundTasksPresented, setFullHeightHost }) };
   return { dom, setChipHost, setBackgroundTasksPanelHost, setBackgroundTasksPresented, setFullHeightHost, tab: tab as unknown as ChatTab };
 }
 

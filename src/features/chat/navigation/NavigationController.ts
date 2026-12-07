@@ -4,6 +4,7 @@ import {
   scheduleAnimationFrame,
   type ScheduledAnimationFrame,
 } from '@/features/chat/utils/animationFrame';
+import { bindToOwnerDocument } from '@/features/chat/utils/ownerDocument';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 
 /** Scroll speed in pixels per frame (~60fps = 480px/sec). */
@@ -22,7 +23,7 @@ export class NavigationController {
   private deps: NavigationControllerDeps;
   private scrollDirection: 'up' | 'down' | null = null;
   private animationFrame: ScheduledAnimationFrame | null = null;
-  private keyboardDocument: Document | null = null;
+  private unbindKeyboardDocument: (() => void) | null = null;
   private initialized = false;
   private disposed = false;
 
@@ -54,9 +55,17 @@ export class NavigationController {
 
     // Attach event listeners
     messagesEl.addEventListener('keydown', this.boundMessagesKeydown);
-    this.keyboardDocument = messagesEl.ownerDocument;
-    this.keyboardDocument.addEventListener('keyup', this.boundKeyup);
-    this.keyboardDocument.defaultView?.addEventListener('blur', this.boundWindowBlur);
+    // Release and blur arrive through the window that holds the transcript, which zen can change.
+    this.unbindKeyboardDocument = bindToOwnerDocument(messagesEl, (doc) => {
+      const view = doc.defaultView;
+      doc.addEventListener('keyup', this.boundKeyup);
+      view?.addEventListener('blur', this.boundWindowBlur);
+      return () => {
+        this.stopScrolling();
+        doc.removeEventListener('keyup', this.boundKeyup);
+        view?.removeEventListener('blur', this.boundWindowBlur);
+      };
+    });
 
     // Use capture phase to run before other handlers
     inputEl.addEventListener('keydown', this.boundInputKeydown, { capture: true });
@@ -72,9 +81,8 @@ export class NavigationController {
     this.stopScrolling();
 
     // Always clean up document listener first (most important for preventing leaks)
-    this.keyboardDocument?.removeEventListener('keyup', this.boundKeyup);
-    this.keyboardDocument?.defaultView?.removeEventListener('blur', this.boundWindowBlur);
-    this.keyboardDocument = null;
+    this.unbindKeyboardDocument?.();
+    this.unbindKeyboardDocument = null;
 
     // Element cleanup - may already be destroyed during view teardown
     const messagesEl = this.deps.getMessagesEl();

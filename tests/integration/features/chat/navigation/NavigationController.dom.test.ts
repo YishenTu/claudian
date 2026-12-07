@@ -1,6 +1,8 @@
 /** @vitest-environment jsdom */
 
 import { axe } from '@test/helpers/accessibility';
+import { startNodeInsertAnimations } from '@test/helpers/dom/nodeInsertion';
+import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { fireEvent, within } from '@testing-library/dom';
 
 import { NavigationController } from '@/features/chat/navigation/NavigationController';
@@ -66,6 +68,51 @@ it('stops held-key scrolling when its window blurs and waits for another keydown
     advanceFrame();
     expect(messages.scrollTop).toBe(beforeRelease);
   } finally { controller.dispose(); }
+});
+
+it('stops held-key scrolling on key release and blur in the pop-out window the transcript moves to', () => {
+  const host = document.body.createDiv();
+  const messages = host.createDiv();
+  messages.tabIndex = -1;
+  const input = host.createEl('textarea');
+  const popout = createPopoutDocument();
+  const popoutWindow = popout.defaultView!;
+  const frames = new Map<number, FrameRequestCallback>();
+  let frameId = 0;
+  vi.spyOn(popoutWindow, 'requestAnimationFrame').mockImplementation(callback => {
+    frames.set(++frameId, callback); return frameId;
+  });
+  vi.spyOn(popoutWindow, 'cancelAnimationFrame').mockImplementation(id => { frames.delete(id); });
+  const advanceFrame = () => {
+    const pending = [...frames.values()]; frames.clear();
+    for (const frame of pending) frame(performance.now());
+  };
+  const controller = new NavigationController({ getMessagesEl: () => messages, getInputEl: () => input,
+    getSettings: () => ({ scrollUpKey: 'w', scrollDownKey: 's', focusInputKey: 'i' }), isStreaming: () => false });
+  try {
+    controller.initialize();
+    popout.body.append(host);
+    startNodeInsertAnimations(host);
+
+    fireEvent.keyDown(messages, { key: 's' });
+    advanceFrame();
+    const beforeRelease = messages.scrollTop;
+    expect(beforeRelease).toBeGreaterThan(0);
+    fireEvent.keyUp(popout, { key: 's' });
+    advanceFrame(); advanceFrame();
+    expect(messages.scrollTop).toBe(beforeRelease);
+
+    fireEvent.keyDown(messages, { key: 's' });
+    advanceFrame();
+    const beforeBlur = messages.scrollTop;
+    expect(beforeBlur).toBeGreaterThan(beforeRelease);
+    popoutWindow.dispatchEvent(new popoutWindow.Event('blur'));
+    advanceFrame(); advanceFrame();
+    expect(messages.scrollTop).toBe(beforeBlur);
+  } finally {
+    controller.dispose();
+    popoutWindow.frameElement!.remove();
+  }
 });
 
 it('keeps one scroll loop when the held direction reverses', () => {

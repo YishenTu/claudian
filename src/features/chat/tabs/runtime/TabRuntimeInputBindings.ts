@@ -10,6 +10,7 @@ import {
   sendTabInputMessageFromExplicitEnterShortcut,
 } from '@/features/chat/tabs/TabInputEvents';
 import type { TabControllers, TabUIComponents } from '@/features/chat/tabs/types';
+import { bindToOwnerDocument } from '@/features/chat/utils/ownerDocument';
 
 export function buildTabRuntimeInputBindings(
   core: TabRuntimeCore,
@@ -70,6 +71,16 @@ export function buildTabRuntimeInputBindings(
   options.registerCleanup('tab branch draft focus binding', () => {
     dom.inputComposerEl.removeEventListener('focusout', composerFocusOut);
   });
+
+  // Clicks outside close the composer's suggestions in whichever window holds the composer.
+  const dismissOnOutsideClick = (event: MouseEvent) => {
+    runtimeRef.current()?.composer.dismissDropdownFor(event.target);
+  };
+  const unbindOutsideClick = bindToOwnerDocument(dom.inputComposerEl, (doc) => {
+    doc.addEventListener('click', dismissOnOutsideClick);
+    return () => doc.removeEventListener('click', dismissOnOutsideClick);
+  });
+  options.registerCleanup('tab composer outside click binding', unbindOutsideClick);
 
   // The transcript's follow owner interprets navigation; geometry-only scroll events cannot override it.
   ui.navigationSidebar.setOnScrollIntent(intent => runtimeRef.current()?.renderer.follow.setNavigationIntent(intent));

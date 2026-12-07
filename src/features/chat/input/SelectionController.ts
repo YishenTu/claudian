@@ -245,21 +245,16 @@ export class SelectionController {
     return undefined;
   }
 
-  private get cssHighlights(): CustomHighlightRegistry | null {
-    const css = typeof CSS === 'undefined'
-      ? null
-      : CSS as unknown as { highlights?: CustomHighlightRegistry };
-    return css?.highlights ?? null;
-  }
-
-  private get highlightConstructor(): CustomHighlightConstructor | null {
-    const ownerWindow = this.inputEl.ownerDocument.defaultView as unknown as {
+  /** A pop-out note's ranges only paint through its own window's highlight registry. */
+  #highlightApi(doc: Document | null | undefined): {
+    highlights: CustomHighlightRegistry | null;
+    Highlight: CustomHighlightConstructor | null;
+  } {
+    const view = doc?.defaultView as unknown as {
+      CSS?: { highlights?: CustomHighlightRegistry };
       Highlight?: CustomHighlightConstructor;
     } | null;
-    const rendererWindow = typeof window === 'undefined'
-      ? null
-      : window as unknown as { Highlight?: CustomHighlightConstructor };
-    return ownerWindow?.Highlight ?? rendererWindow?.Highlight ?? null;
+    return { highlights: view?.CSS?.highlights ?? null, Highlight: view?.Highlight ?? null };
   }
 
   #rangesMatch(a: Range, b: Range): boolean {
@@ -318,10 +313,6 @@ export class SelectionController {
     return Array.from(new Set(focusScopes.filter(Boolean)));
   }
 
-  #getFocusScopeOwnerDocument(): Document | null {
-    return this.focusScopeEls[0]?.ownerDocument ?? this.inputEl.ownerDocument ?? null;
-  }
-
   #isNodeWithinFocusScopes(node: Node): boolean {
     return this.focusScopeEls.some((focusScopeEl) =>
       node === focusScopeEl || focusScopeEl.contains(node)
@@ -329,10 +320,13 @@ export class SelectionController {
   }
 
   #isFocusWithinChatSidebar(): boolean {
-    const activeElement = this.#getActiveElement(this.#getFocusScopeOwnerDocument()) as Node | null;
-    if (activeElement !== null && this.#isNodeWithinFocusScopes(activeElement)) {
-      return true;
-    }
+    // Zen can move the composer into another window than the tab content, so each scope
+    // reads focus from its own document.
+    const focused = this.focusScopeEls.some((focusScopeEl) => {
+      const activeElement = focusScopeEl.ownerDocument.activeElement;
+      return activeElement !== null && this.#isNodeWithinFocusScopes(activeElement);
+    });
+    if (focused) return true;
 
     return this.owningLeaf !== null
       && this.app.workspace.getMostRecentLeaf() === this.owningLeaf;
@@ -357,7 +351,7 @@ export class SelectionController {
       return false;
     }
 
-    return this.#selectionMatchesRanges(this.#getDocumentSelection(this.#getFocusScopeOwnerDocument()), ranges);
+    return this.#selectionMatchesRanges(this.#getDocumentSelection(ranges[0]?.startContainer.ownerDocument), ranges);
   }
 
   /** Drops the stored selection the user left, unless focus is moving into the chat input. */
@@ -404,19 +398,20 @@ export class SelectionController {
       }
       // Native selection not visible (e.g., input has focus) — show mock
       const validRanges = sel.domRanges.filter(r => r.startContainer.isConnected);
-      const HighlightCtor = this.highlightConstructor;
-      const highlights = this.cssHighlights;
-      if (validRanges.length && HighlightCtor && highlights) {
-        highlights.set(HIGHLIGHT_KEY, new HighlightCtor(...validRanges));
-        this.highlightGateEl?.removeClass(HIGHLIGHT_ACTIVE_CLASS);
-        this.highlightGateEl = validRanges[0].startContainer.ownerDocument?.body ?? null;
+      const doc = validRanges[0]?.startContainer.ownerDocument;
+      const { highlights, Highlight } = this.#highlightApi(doc);
+      if (validRanges.length && Highlight && highlights) {
+        this.#deletePreviewHighlight();
+        highlights.set(HIGHLIGHT_KEY, new Highlight(...validRanges));
+        this.highlightGateEl = doc?.body ?? null;
         this.highlightGateEl?.addClass(HIGHLIGHT_ACTIVE_CLASS);
       }
     }
   }
 
   #deletePreviewHighlight(): void {
-    this.cssHighlights?.delete(HIGHLIGHT_KEY);
+    // The gate is the body of the document whose registry holds the highlight.
+    this.#highlightApi(this.highlightGateEl?.ownerDocument).highlights?.delete(HIGHLIGHT_KEY);
     this.highlightGateEl?.removeClass(HIGHLIGHT_ACTIVE_CLASS);
     this.highlightGateEl = null;
   }
