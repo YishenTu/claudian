@@ -208,7 +208,6 @@ export class ZenModePanel {
   };
 
   readonly #handleWindowBlur = (): void => {
-    if (!this.#historyExpanded || !this.#hasHistory) return;
     const active = this.hostEl.ownerDocument.activeElement;
     if (active?.matches(EMBEDDED_FRAME_SELECTOR)) this.#collapseOnLeave(active);
   };

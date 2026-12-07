@@ -772,6 +772,12 @@ it('collapses the expanded transcript on a click or focus move elsewhere in Obsi
   inputEl.focus();
   fireEvent.blur(window);
   expect(hide.getAttribute('aria-expanded')).toBe('true');
+  // The history command can expand it while a note keeps focus; leaving the app still keeps it open.
+  fireEvent.click(hide);
+  noteEditor.focus();
+  fireEvent.click(hide);
+  fireEvent.blur(window);
+  expect(hide.getAttribute('aria-expanded')).toBe('true');
 
   // Focus moving into a webview or iframe blurs the host window and collapses the transcript.
   (document.activeElement as HTMLElement | null)?.blur();
