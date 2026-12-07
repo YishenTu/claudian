@@ -29,6 +29,9 @@ export {
   VIEW_TYPE_CLAUDIAN,
 } from './chat';
 export {
+  isProjectColor,
+  PROJECT_COLORS,
+  type ProjectColor,
   type ProjectCreateInput,
   ProjectMemoryConflictError,
   type ProjectMemoryContent,

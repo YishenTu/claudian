@@ -1,7 +1,7 @@
 import { isValidSessionMetadataId, PROJECTS_PATH } from '@/core/bootstrap/storagePaths';
 import { normalizeProjectMemoryPath } from '@/core/path/ProjectMemoryPath';
 import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
-import type { ProjectRecord } from '@/core/types';
+import { isProjectColor, type ProjectRecord } from '@/core/types';
 import { mapWithConcurrency } from '@/utils/concurrency';
 
 export type ProjectFileAdapter = Pick<
@@ -56,6 +56,7 @@ export class ProjectStore {
       instructions: record.instructions,
       memoryPath: record.memoryPath,
       ...(record.icon ? { icon: record.icon } : {}),
+      ...(record.color ? { color: record.color } : {}),
       isPinned: record.isPinned,
       isArchived: record.isArchived,
       createdAt: record.createdAt,
@@ -102,6 +103,7 @@ function decodeProjectRecord(value: unknown, expectedId: string): ProjectRecord 
     instructions: raw.instructions,
     memoryPath,
     ...(typeof raw.icon === 'string' && raw.icon ? { icon: raw.icon } : {}),
+    ...(isProjectColor(raw.color) ? { color: raw.color } : {}),
     isPinned: raw.isPinned === true,
     isArchived: raw.isArchived === true,
     createdAt: raw.createdAt,

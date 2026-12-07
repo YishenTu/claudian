@@ -296,7 +296,7 @@ describe('projects section', () => {
       fixture,
       projects: createProjectsFake([
         projectRecord({ id: 'launch', name: 'Launch', createdAt: testDate({ days: -10 }).getTime() }),
-        projectRecord({ id: 'empty', name: 'Empty', icon: 'lucide-rocket', createdAt: testDate({ days: -2 }).getTime() }),
+        projectRecord({ id: 'empty', name: 'Empty', icon: 'lucide-rocket', color: 'green', createdAt: testDate({ days: -2 }).getTime() }),
       ]),
     } });
     vi.spyOn(plugin, 'mutateSettings');
@@ -517,13 +517,22 @@ describe('projects section', () => {
     const { host, plugin, region, surface, view } = await createProjectSurface();
 
     const emptyToggle = () => within(region()).getByRole('button', { name: sectionName('Empty', 0) });
+    const emptyHeader = () => region().querySelector<HTMLElement>('[data-project-id="empty"]')!;
+    const launchHeader = () => region().querySelector<HTMLElement>('[data-project-id="launch"]')!;
     // A chosen icon stays in both states; the default folder swaps (Launch, below).
     expect(folderIcon(emptyToggle())).toBe('lucide-rocket');
+    // A colored project is tinted with its color as one card: the collapsed header alone, then header and members.
+    expect(emptyHeader().classList).toContain('claudian-project-color--green');
+    expect(emptyHeader().classList).not.toContain('claudian-session-group-header--expanded');
+    expect(launchHeader().className).not.toMatch(/claudian-project-color--/);
     fireEvent.click(emptyToggle());
     await vi.mocked(plugin.mutateSettings).mock.results.at(-1)!.value;
     await nextAnimationFrame();
     expect(within(region()).getByText(t('chat.projects.noSessions'))).toBeTruthy();
     expect(folderIcon(emptyToggle())).toBe('lucide-rocket');
+    expect(emptyHeader().classList).toContain('claudian-session-group-header--expanded');
+    expect(within(region()).getByText(t('chat.projects.noSessions')).closest('.claudian-session-group-body')!.classList)
+      .toContain('claudian-project-color--green');
     surface.invalidate();
     await nextAnimationFrame();
     expect(emptyToggle().getAttribute('aria-expanded')).toBe('true');

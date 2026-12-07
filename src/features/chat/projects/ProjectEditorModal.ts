@@ -2,6 +2,8 @@ import { type App, Notice } from 'obsidian';
 
 import { defaultProjectMemoryPath, normalizeProjectMemoryPath } from '@/core/path/ProjectMemoryPath';
 import { type ProjectCreateInput, ProjectMemoryPathTakenError, type ProjectRecord } from '@/core/types';
+import { applyProjectColor } from '@/features/chat/projects/projectColor';
+import { ProjectColorPicker } from '@/features/chat/projects/ProjectColorPicker';
 import { ProjectIconPicker } from '@/features/chat/projects/ProjectIconPicker';
 import { t } from '@/i18n/i18n';
 import { AccessibleModal } from '@/shared/modals/AccessibleModal';
@@ -19,12 +21,13 @@ export interface ProjectEditorOptions {
 }
 
 /**
- * Edits a project's name, icon, instructions and memory file path; instructions have no length limit. A new
+ * Edits a project's name, icon, color, instructions and memory file path; instructions have no length limit. A new
  * project's path follows the name until the user edits the path.
  */
 export class ProjectEditorModal extends AccessibleModal {
   private nameInput!: HTMLInputElement;
   private iconPicker!: ProjectIconPicker;
+  private colorPicker!: ProjectColorPicker;
   private instructionsArea!: HTMLTextAreaElement;
   private memoryPathInput!: HTMLInputElement;
   private memoryPathError!: HTMLElement;
@@ -65,6 +68,17 @@ export class ProjectEditorModal extends AccessibleModal {
     nameSetting.settingEl.addClass('claudian-project-name-setting');
     this.iconPicker = new ProjectIconPicker(nameSetting.controlEl, { keymap: this.app.keymap, value: project?.icon });
     nameSetting.controlEl.prepend(this.iconPicker.el);
+
+    const colorSetting = new AccessibleSetting(this.contentEl)
+      .setName(t('chat.projects.editor.color'))
+      .setDesc(t('chat.projects.editor.colorDesc'));
+    // The icon previews the picked color, as the project's header will show it.
+    applyProjectColor(this.iconPicker.el, project?.color);
+    this.colorPicker = new ProjectColorPicker(colorSetting.controlEl, {
+      value: project?.color,
+      labelEl: colorSetting.nameEl,
+      onChange: color => applyProjectColor(this.iconPicker.el, color),
+    });
 
     new AccessibleSetting(this.contentEl)
       .setName(t('chat.projects.editor.instructions'))
@@ -143,6 +157,7 @@ export class ProjectEditorModal extends AccessibleModal {
       return;
     }
     const icon = this.iconPicker.value;
+    const color = this.colorPicker.value;
     const memoryPath = normalizeProjectMemoryPath(this.memoryPathInput.value);
     if (memoryPath === null) {
       this.showMemoryPathError(t('chat.projects.editor.memoryPathInvalid'));
@@ -152,7 +167,13 @@ export class ProjectEditorModal extends AccessibleModal {
     // The saved input is captured now, so the fields stay locked until the write settles.
     this.setSaving(true);
     try {
-      await this.options.save({ name, instructions: this.instructionsArea.value, memoryPath, ...(icon ? { icon } : {}) });
+      await this.options.save({
+        name,
+        instructions: this.instructionsArea.value,
+        memoryPath,
+        ...(icon ? { icon } : {}),
+        ...(color ? { color } : {}),
+      });
       this.close();
     } catch (error) {
       this.setSaving(false);
@@ -184,6 +205,7 @@ export class ProjectEditorModal extends AccessibleModal {
     this.saving = saving;
     this.nameInput.disabled = saving;
     this.iconPicker.setDisabled(saving);
+    this.colorPicker.setDisabled(saving);
     this.instructionsArea.disabled = saving;
     this.memoryPathInput.disabled = saving;
     this.saveButton.disabled = saving;
