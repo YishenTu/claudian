@@ -277,6 +277,20 @@ describe('concurrent image reads', () => {
     expect(messages?.map(message => message.images?.map(image => image.id))).toEqual(ids.map(id => [id]));
   });
 
+  it('attaches images to input that follows four records needing no native read', async () => {
+    // Read slots belong only to records that read images; four leading records fill the slots a read-per-record load starts.
+    records = [
+      wire(1, 'turn/start', { turn: 1 }),
+      wire(2, 'user/message', { source: { kind: 'tool-jobs' }, content: [{ type: 'text', text: 'job settled' }] }),
+      wire(3, 'user/message', { source: { kind: 'subagent-settled' }, content: [{ type: 'text', text: 'agent settled' }] }),
+      wire(4, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'context copy' }] }, { op: 'replace', startSeq: 2, endSeq: 3 }),
+      imageInput(5, { attachmentId: 'first' }),
+      imageInput(6, { attachmentId: 'second' }),
+    ];
+    const { messages } = await history.hydrateConversationHistory(input, '/vault');
+    expect(messages?.filter(message => message.role === 'user').map(message => message.images?.map(image => image.id))).toEqual([['first'], ['second']]);
+  });
+
   it('reports an earlier record\'s error without waiting on, or adding to, later records\' reads', async () => {
     const twoImages = wire(1, 'user/message', { source: { kind: 'user' }, content: [
       { type: 'image', attachment: { attachmentId: 'later-1' } }, { type: 'image', attachment: { attachmentId: 'later-2' } },
