@@ -7,8 +7,6 @@ export interface ProviderInteractionIdentity {
   readonly interactionId: string;
   readonly sessionInstanceId: string;
   readonly turnId: string;
-  /** Provider-native request/session/thread identity, opaque to feature code. */
-  readonly nativeContext?: unknown;
 }
 
 export type ProviderActionKind = 'command' | 'file-change' | 'network' | 'tool' | 'terminal-input' | 'permissions';

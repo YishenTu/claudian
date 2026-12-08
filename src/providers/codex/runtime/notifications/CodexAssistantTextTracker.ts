@@ -4,8 +4,9 @@ import {
   stripCodexMemoryCitationMarkup,
 } from '@/providers/codex/normalization/CodexMemoryCitation';
 import type { AgentMessageItem } from '@/providers/codex/runtime/codexAppServerTypes';
+import { asRecord } from '@/utils/plainData';
 
-import { asRecord, firstString } from './codexNotificationValues';
+import { firstString } from './codexNotificationValues';
 
 /**
  * Deduplicates assistant text that arrives as deltas, completed agent messages,

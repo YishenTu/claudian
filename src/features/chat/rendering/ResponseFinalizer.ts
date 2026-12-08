@@ -95,7 +95,7 @@ export class ResponseFinalizer {
         }
       } else {
         const segments = splitAtStopHooks([...earlierEls, ...children], msg.durationSeconds);
-        segments.forEach((segment, index) => {
+        segments.forEach(segment => {
           // A reply that ended the turn before a Stop hook stays visible, as the final answer does.
           const answers = segment.next ? trailingAnswers(segment.els) : answerEls;
           const folded = segment.els.filter(el => !answers.has(el));

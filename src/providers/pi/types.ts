@@ -1,3 +1,4 @@
+import { trimmedStringOrUndefined } from '@/utils/plainData';
 export interface PiForkSource {
   resumeAt: string;
   sessionId: string;
@@ -113,22 +114,16 @@ function getPiPreviousSessions(value: unknown): PiPreviousSession[] {
       return [];
     }
     const record = item as Record<string, unknown>;
-    const sessionFile = getNonEmptyString(record.sessionFile);
-    const sessionId = getNonEmptyString(record.sessionId);
+    const sessionFile = trimmedStringOrUndefined(record.sessionFile);
+    const sessionId = trimmedStringOrUndefined(record.sessionId);
     if (!sessionFile && !sessionId) {
       return [];
     }
-    const leafEntryId = getNonEmptyString(record.leafEntryId);
+    const leafEntryId = trimmedStringOrUndefined(record.leafEntryId);
     return [{
       ...(leafEntryId ? { leafEntryId } : {}),
       ...(sessionFile ? { sessionFile } : {}),
       ...(sessionId ? { sessionId } : {}),
     }];
   });
-}
-
-function getNonEmptyString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim()
-    ? value.trim()
-    : undefined;
 }

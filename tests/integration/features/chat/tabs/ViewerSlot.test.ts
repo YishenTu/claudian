@@ -1,9 +1,10 @@
 /** @vitest-environment jsdom */
+import { deferred } from '@test/helpers/async';
 import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import type { ChatFeatureHostOverrides } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
-import { conversationRecord, createManager, createPlugin, deferred, holdHistory } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
+import { conversationRecord, createManager, createPlugin, holdHistory } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
 import { App, TFile } from 'obsidian';
 
 import { BUILT_IN_COMMANDS } from '@/core/commands/builtInCommands';
@@ -622,7 +623,7 @@ it('clears the source tab in place for /new in the compact layout', async () => 
 async function makeBusy(tab: AssembledTabRuntime, kind: 'turn' | 'background' | 'interaction'): Promise<() => Promise<void>> {
   if (kind === 'turn') {
     const release = deferred<void>();
-    const pending = tab.session.turns.run(() => release.promise);
+    const pending = tab.session.runtime.turns.run(() => release.promise);
     return async () => { release.resolve(); await pending; };
   }
   if (kind === 'interaction') {

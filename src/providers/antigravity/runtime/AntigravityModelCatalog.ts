@@ -86,7 +86,7 @@ export class AntigravityModelCatalog {
       updateAntigravityConfig(config, selection, {
         catalogsByHost: { ...current.catalogsByHost, [getInstallationKey()]: next },
       });
-      result = { changed: true, persistedSettingsChanged: true };
+      result = { changed: true };
       return true;
     });
     if (result.changed) this.host.notifyChatOptionsChanged();

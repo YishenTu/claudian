@@ -6,7 +6,7 @@ describe('ClaudeCommandCatalog', () => {
     it('returns empty when no runtime commands and no probe', async () => {
       const catalog = new ClaudeCommandCatalog();
 
-      const entries = await catalog.listDropdownEntries({ includeBuiltIns: false });
+      const entries = await catalog.listDropdownEntries({});
 
       expect(entries).toHaveLength(0);
     });
@@ -14,7 +14,7 @@ describe('ClaudeCommandCatalog', () => {
     it('hides Claude Code built-ins except /goal and custom rows their names shadow, keeping skills and custom commands', async () => {
       const catalog = new ClaudeCommandCatalog();
 
-      const entries = await catalog.listDropdownEntries({ includeBuiltIns: false, commandSnapshot: [
+      const entries = await catalog.listDropdownEntries({ commandSnapshot: [
         { id: 'sdk:commit', name: 'commit', description: 'Commit', content: '', source: 'sdk', kind: 'skill' },
         { id: 'sdk:agents', name: 'agents', description: 'Agents', content: '', source: 'builtin' },
         { id: 'sdk:review', name: 'review', description: 'Review', content: '', source: 'builtin' },
@@ -30,7 +30,7 @@ describe('ClaudeCommandCatalog', () => {
     it('keeps every row of a snapshot without built-in provenance', async () => {
       const catalog = new ClaudeCommandCatalog();
 
-      const entries = await catalog.listDropdownEntries({ includeBuiltIns: false, commandSnapshot: [
+      const entries = await catalog.listDropdownEntries({ commandSnapshot: [
         { id: 'sdk:cost', name: 'cost', description: 'Cost', content: '', source: 'sdk' },
         { id: 'sdk:init', name: 'init', description: 'Init', content: '', source: 'sdk' },
       ] });
@@ -44,7 +44,7 @@ describe('ClaudeCommandCatalog', () => {
       ]);
       const catalog = new ClaudeCommandCatalog(probe);
 
-      const entries = await catalog.listDropdownEntries({ includeBuiltIns: false });
+      const entries = await catalog.listDropdownEntries({});
 
       expect(probe).toHaveBeenCalledTimes(1);
       expect(entries).toHaveLength(1);
@@ -61,10 +61,10 @@ describe('ClaudeCommandCatalog', () => {
       const catalog = new ClaudeCommandCatalog(probe);
 
       await expect(
-        catalog.listDropdownEntries({ includeBuiltIns: false }),
+        catalog.listDropdownEntries({}),
       ).rejects.toThrow('Claude CLI exited');
       await expect(
-        catalog.listDropdownEntries({ includeBuiltIns: false }),
+        catalog.listDropdownEntries({}),
       ).resolves.toEqual([
         expect.objectContaining({ name: 'user-skill', scope: 'runtime' }),
       ]);
@@ -74,7 +74,7 @@ describe('ClaudeCommandCatalog', () => {
       const probe = vi.fn().mockResolvedValue([]);
       const catalog = new ClaudeCommandCatalog(probe);
 
-      await catalog.listDropdownEntries({ includeBuiltIns: false, commandSnapshot: [
+      await catalog.listDropdownEntries({ commandSnapshot: [
         { id: 'sdk:commit', name: 'commit', description: 'Commit', content: '', source: 'sdk' },
       ] });
 
@@ -96,7 +96,7 @@ describe('ClaudeCommandCatalog', () => {
         ]);
       const catalog = new ClaudeCommandCatalog(probe);
 
-      const oldRequest = catalog.listDropdownEntries({ includeBuiltIns: false });
+      const oldRequest = catalog.listDropdownEntries({});
       await Promise.resolve();
 
       let quiesced = false;
@@ -109,7 +109,6 @@ describe('ClaudeCommandCatalog', () => {
       expect(quiesced).toBe(false);
 
       await expect(catalog.listDropdownEntries({
-        includeBuiltIns: false,
         signal: new AbortController().signal,
       })).resolves.toEqual([]);
       expect(probe).toHaveBeenCalledTimes(1);
@@ -121,7 +120,7 @@ describe('ClaudeCommandCatalog', () => {
       await quiescence;
 
       await expect(
-        catalog.listDropdownEntries({ includeBuiltIns: false }),
+        catalog.listDropdownEntries({}),
       ).resolves.toEqual([
         expect.objectContaining({ name: 'fresh' }),
       ]);
@@ -139,7 +138,7 @@ describe('ClaudeCommandCatalog', () => {
       const catalog = new ClaudeCommandCatalog(probe);
 
       await expect(
-        catalog.listDropdownEntries({ includeBuiltIns: false }),
+        catalog.listDropdownEntries({}),
       ).resolves.toEqual([
         expect.objectContaining({ name: 'old' }),
       ]);
@@ -147,7 +146,7 @@ describe('ClaudeCommandCatalog', () => {
       await catalog.quiesceForEnvironmentChange();
 
       await expect(
-        catalog.listDropdownEntries({ includeBuiltIns: false }),
+        catalog.listDropdownEntries({}),
       ).resolves.toEqual([
         expect.objectContaining({ name: 'fresh' }),
       ]);
@@ -174,12 +173,10 @@ describe('ClaudeCommandCatalog', () => {
       const secondController = new AbortController();
 
       const abandoned = catalog.listDropdownEntries({
-        includeBuiltIns: false,
         signal: firstController.signal,
       });
       firstController.abort();
       const retry = catalog.listDropdownEntries({
-        includeBuiltIns: false,
         signal: secondController.signal,
       });
       resolveFirst([]);

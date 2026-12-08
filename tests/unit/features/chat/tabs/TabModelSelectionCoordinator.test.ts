@@ -1,3 +1,5 @@
+import { deferred } from '@test/helpers/async';
+
 import {
   TabModelSelectionCoordinator,
   type TabModelSelectionDraft,
@@ -7,16 +9,6 @@ interface Deferred {
   promise: Promise<void>;
   reject(error: Error): void;
   resolve(): void;
-}
-
-function deferred(): Deferred {
-  let reject!: (error: Error) => void;
-  let resolve!: () => void;
-  const promise = new Promise<void>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, reject, resolve };
 }
 
 function createHarness() {

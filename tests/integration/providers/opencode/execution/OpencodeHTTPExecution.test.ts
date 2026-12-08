@@ -64,7 +64,7 @@ it.each([
     await consumed;
     expect(events.at(-1)).toEqual({ type: 'turn_completed', reason: 'completed', ...stats, scope: expect.any(Object) });
     expect(readFileSync(log, 'utf8')).not.toContain('/interrupt');
-    expect(f.session.getStatus()).toBe(status);
+    expect(f.session.getSnapshot().status).toBe(status);
   } finally { await f.dispose(); rmSync(root, { recursive: true, force: true }); }
 }, 15000);
 
@@ -148,7 +148,7 @@ it('reports a disconnected event stream as a failed turn instead of successful c
     for await (const event of f.session.execute(request('disconnect')).events) events.push(event);
     expect(events.at(-2)).toMatchObject({ type: 'session_state_changed', snapshot: expect.objectContaining({ status: 'invalidated', invalidation: expect.objectContaining({ reason: 'provider-error', recoverable: true }) }) });
     expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'provider', recoverable: true });
-    expect(f.session.getStatus()).toBe('invalidated');
+    expect(f.session.getSnapshot().status).toBe('invalidated');
   } finally { await f.dispose(); }
 });
 

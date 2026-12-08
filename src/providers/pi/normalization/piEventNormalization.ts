@@ -1,5 +1,6 @@
 import { isSessionTool } from '@/core/tools/toolNames';
 import { t } from '@/i18n/i18n';
+import { stringOrNull } from '@/utils/plainData';
 
 import type { StreamChunk } from '../../../core/types';
 import { getPiCustomMessageDisplayText } from './piCustomMessageNormalization';
@@ -61,7 +62,7 @@ export function normalizePiRPCEvent(
       return normalizeTerminalError(event);
     case 'compaction_end': {
       if (event.aborted === true) return [];
-      const errorMessage = getString(event.errorMessage);
+      const errorMessage = stringOrNull(event.errorMessage);
       return errorMessage
         ? [{ type: 'notice', content: errorMessage, level: 'warning' }]
         : [{ type: 'context_compacted' }];
@@ -77,7 +78,7 @@ export function normalizePiRPCEvent(
       // A failed final attempt reaches the transcript through its terminal error.
       return event.success === false ? [] : [{ type: 'notice', content: t('chat.pi.retryFinished'), level: 'info' }];
     case 'extension_error':
-      return [{ type: 'notice', content: getString(event.error) ?? 'Pi extension error.', level: 'warning' }];
+      return [{ type: 'notice', content: stringOrNull(event.error) ?? 'Pi extension error.', level: 'warning' }];
     default:
       return [];
   }
@@ -87,7 +88,7 @@ function formatPiRetryNotice(event: Record<string, unknown>): string {
   const attempt = event.attempt;
   const maxAttempts = event.maxAttempts;
   if (typeof attempt !== 'number' || typeof maxAttempts !== 'number') return t('chat.pi.retryingUnknownAttempt');
-  const reason = getString(event.errorMessage);
+  const reason = stringOrNull(event.errorMessage);
   const notice = t('chat.pi.retrying', { attempt, maxAttempts });
   return reason ? `${notice} ${reason}` : notice;
 }
@@ -164,22 +165,22 @@ function normalizeMessageUpdate(event: Record<string, unknown>, state: PiEventNo
     const toolCall = getNestedRecord(assistantEvent, 'toolCall');
     return toolCall ? normalizeToolUse(toolCall, state, 'streamed') : [];
   }
-  const textDelta = getString(assistantEvent.text_delta)
-    ?? getString(assistantEvent.textDelta)
+  const textDelta = stringOrNull(assistantEvent.text_delta)
+    ?? stringOrNull(assistantEvent.textDelta)
     ?? (
       assistantEvent.type === 'text_delta'
-        ? getString(assistantEvent.delta)
+        ? stringOrNull(assistantEvent.delta)
         : null
     );
   if (textDelta) {
     return [{ type: 'text', content: textDelta }];
   }
 
-  const thinkingDelta = getString(assistantEvent.thinking_delta)
-    ?? getString(assistantEvent.thinkingDelta)
+  const thinkingDelta = stringOrNull(assistantEvent.thinking_delta)
+    ?? stringOrNull(assistantEvent.thinkingDelta)
     ?? (
       assistantEvent.type === 'thinking_delta'
-        ? getString(assistantEvent.delta)
+        ? stringOrNull(assistantEvent.delta)
         : null
     );
   if (thinkingDelta) {
@@ -199,7 +200,7 @@ function normalizeTerminalError(event: Record<string, unknown>): StreamChunk[] {
  * calls show, or null when they may run. A stopped reply is an interruption, so only an error explains it.
  */
 export function getPiUnrunToolResult(message: Record<string, unknown>): string | null {
-  if (message.stopReason === 'error') return getString(message.errorMessage) ?? '';
+  if (message.stopReason === 'error') return stringOrNull(message.errorMessage) ?? '';
   return message.stopReason === 'aborted' ? '' : null;
 }
 
@@ -329,17 +330,13 @@ function getNestedRecord(
     : null;
 }
 
-function getString(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
-}
-
 function getStringField(
   records: Array<Record<string, unknown>>,
   keys: string[],
 ): string | null {
   for (const record of records) {
     for (const key of keys) {
-      const value = getString(record[key]);
+      const value = stringOrNull(record[key]);
       if (value) {
         return value;
       }

@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/OpencodeNativePeer';
 
+import { getInstallationKey } from '@/core/device/InstallationKey';
 import type { ProviderExecutionRequest, ProviderSessionConfig } from '@/core/execution';
 import { findNodeExecutable, getEnhancedPath } from '@/core/process/env';
 import type { ManagedStdioProcessOptions } from '@/core/process/ManagedStdioProcess';
@@ -53,7 +54,7 @@ async function createFixture(version = '2.0.14') {
   writeOpencodeNativePeer(cli, { scenario: 'workspace', version });
   writeFileSync(path.join(root, 'native.db'), '');
   const hostFixture = await createProviderHostFixture({
-    settings: { providerConfigs: { opencode: { enabled: true, cliPath: cli, visibleModels: ['local/chat'], environmentVariables: `OPENCODE_DB=${path.join(root, 'native.db')}\nPROCESS_LOG=${log}\nOPENCODE_CONFIG_CONTENT={}` } } },
+    settings: { providerConfigs: { opencode: { enabled: true, cliPathsByHost: { [getInstallationKey()]: cli }, visibleModels: ['local/chat'], environmentVariables: `OPENCODE_DB=${path.join(root, 'native.db')}\nPROCESS_LOG=${log}\nOPENCODE_CONFIG_CONTENT={}` } } },
     overrides: { workingDirectory: root, getResolvedProviderCliPath: async () => cli },
   });
   const plugin = hostFixture.host;

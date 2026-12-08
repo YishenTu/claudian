@@ -310,10 +310,6 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     return this.lateWork.phase === 'replying' || (!!owner?.native.isAlive() && owner.daemons.size > 0);
   }
 
-  getStatus(): ProviderSessionStatus {
-    return this.state.status;
-  }
-
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void {
     return this.state.onEvent(listener);
   }

@@ -2,6 +2,7 @@
 import { EventEmitter, once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 
+import { collect } from '@test/helpers/async';
 import { TEST_CODEX_CATALOG, TEST_CODEX_MODEL } from '@test/helpers/codexModels';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOptions';
@@ -10,7 +11,7 @@ import { type CodexNativeRequest, type CodexNativeTestProcess as FakeProcess,Cod
 import { testClock } from '@test/helpers/testClock';
 import spawn from 'cross-spawn';
 
-import type { ProviderExecutionEvent, ProviderExecutionRequest, ProviderInteractionPort, ProviderSessionConfig, ProviderSessionToolPort, ProviderToolPolicy } from '@/core/execution';
+import type { ProviderExecutionRequest, ProviderInteractionPort, ProviderSessionConfig, ProviderSessionToolPort, ProviderToolPolicy } from '@/core/execution';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import { createCodexWorkspaceServices } from '@/providers/codex/app/CodexWorkspaceServices';
@@ -94,7 +95,7 @@ describe('Codex shared runtime', () => {
       ] }] });
       return true;
     };
-    const listing = catalog.listDropdownEntries({ includeBuiltIns: false });
+    const listing = catalog.listDropdownEntries({});
     const process = await waitForRequest('plugin/reconcile');
     expect(process.requests.filter(rpc => rpc.method === 'skills/list')).toHaveLength(0);
     process.completeReconcile();
@@ -106,9 +107,8 @@ describe('Codex shared runtime', () => {
       for (const entry of entries) {
         expect(entry).toMatchObject({
           scope: entry.name === 'home-skill' ? 'user' : 'vault',
-          isEditable: false, isDeletable: false, displayPrefix: '$', insertPrefix: '$',
+          displayPrefix: '$', insertPrefix: '$',
         });
-        expect(entry.persistenceKey).toBeUndefined();
       }
       expect(process.requests.filter(rpc => rpc.method === 'thread/start')).toHaveLength(0);
     } finally {
@@ -126,8 +126,8 @@ describe('Codex shared runtime', () => {
     const skills = new CodexSkillListingService(createRuntime());
     const catalog = new CodexCommandCatalog(skills);
     try {
-      await expect(catalog.listDropdownEntries({ includeBuiltIns: true })).resolves.toEqual([]);
-      await expect(catalog.listDropdownEntries({ includeBuiltIns: false })).resolves.toEqual([]);
+      await expect(catalog.listDropdownEntries({})).resolves.toEqual([]);
+      await expect(catalog.listDropdownEntries({})).resolves.toEqual([]);
     } finally {
       await skills.dispose();
     }
@@ -138,7 +138,7 @@ describe('Codex shared runtime', () => {
     const skills = new CodexSkillListingService(runtime);
     const abort = new AbortController();
     const catalog = new CodexCommandCatalog(skills);
-    const cancelled = catalog.listDropdownEntries({ includeBuiltIns: false, signal: abort.signal });
+    const cancelled = catalog.listDropdownEntries({ signal: abort.signal });
     const surviving = skills.listSkills();
     const process = await waitForRequest('plugin/reconcile');
     abort.abort(new Error('Caller cancelled'));
@@ -248,11 +248,6 @@ describe('Codex shared runtime', () => {
     configuration: { model: TEST_CODEX_MODEL, permissionMode: 'yolo', systemInstructions: { kind: 'explicit', purpose: 'title', instructions: 'Be concise.' } },
     toolPolicy: { kind: 'provider-default' }, signal: new AbortController().signal,
   };
-  async function collect(events: AsyncIterable<ProviderExecutionEvent>): Promise<ProviderExecutionEvent[]> {
-    const result: ProviderExecutionEvent[] = [];
-    for await (const event of events) result.push(event);
-    return result;
-  }
   function complete(process: FakeProcess, threadId: string): void {
     process.notify('turn/completed', { threadId, turn: { id: process.turns.get(threadId)?.id ?? `turn-${threadId}`, status: 'completed', items: [] } });
   }
@@ -1056,10 +1051,10 @@ describe('Codex shared runtime', () => {
     };
     const skills = new CodexSkillListingService(createRuntime());
     const catalog = new CodexCommandCatalog(skills);
-    expect(await catalog.listDropdownEntries({ includeBuiltIns: false }))
+    expect(await catalog.listDropdownEntries({}))
       .toEqual([expect.objectContaining({ name: 'first-skill' })]);
     diskSkill = 'second-skill';
-    expect(await catalog.listDropdownEntries({ includeBuiltIns: false }))
+    expect(await catalog.listDropdownEntries({}))
       .toEqual([expect.objectContaining({ name: 'second-skill' })]);
     const process = mockNative.processes[0];
     expect(process.requests.filter(rpc => rpc.method === 'skills/list')).toHaveLength(2);
@@ -1068,7 +1063,7 @@ describe('Codex shared runtime', () => {
     await catalog.refresh();
     expect(process.requests.filter(rpc => rpc.method === 'skills/list')).toHaveLength(3);
     expect(process.requests.filter(rpc => rpc.method === 'plugin/reconcile')).toHaveLength(2);
-    expect(await catalog.listDropdownEntries({ includeBuiltIns: false }))
+    expect(await catalog.listDropdownEntries({}))
       .toEqual([expect.objectContaining({ name: 'refreshed-skill' })]);
     expect(mockNative.processes).toHaveLength(1);
     expect(mockNative.processes[0].requests.filter(r => r.method === 'thread/start')).toHaveLength(0);

@@ -48,7 +48,6 @@ describe('OpenCode settings normalization', () => {
     expect(getOpencodeProviderSettings({
       providerConfigs: {
         opencode: {
-          cliPath: '/legacy/opencode',
           cliPathsByHost: {
             'host-a': '/host-a/opencode',
             'host-b': '/host-b/opencode',
@@ -67,7 +66,6 @@ describe('OpenCode settings normalization', () => {
       preferredThinkingByModel: {
         'anthropic/claude-sonnet-4/high': 'high',
       },
-      cliPath: '/legacy/opencode',
       cliPathsByHost: {
         'host-a': '/host-a/opencode',
         'host-b': '/host-b/opencode',
@@ -343,30 +341,10 @@ describe('OpenCode settings normalization', () => {
     });
   });
 
-  it('preserves legacy cliPath when no host-scoped path exists', () => {
-    expect(getOpencodeProviderSettings({
-      providerConfigs: {
-        opencode: {
-          cliPath: '/legacy/opencode',
-          cliPathsByHost: {
-            'host-b': '/other-host/opencode',
-          },
-        },
-      },
-    })).toMatchObject({
-      cliPath: '/legacy/opencode',
-      cliPathsByHost: {
-        'host-b': '/other-host/opencode',
-      },
-    });
-  });
-
-  it('writes host-scoped cli paths when updating provider settings', () => {
+  it('writes and clears host-scoped cli paths when updating provider settings', () => {
     const settings: Record<string, unknown> = {
       providerConfigs: {
-        opencode: {
-          cliPath: '/legacy/opencode',
-        },
+        opencode: {},
       },
     };
 
@@ -382,58 +360,13 @@ describe('OpenCode settings normalization', () => {
     expect(getProviderConfig(settings, 'opencode').cliPathsByHost).toEqual({
       'host-a': '/custom/opencode',
     });
-  });
-
-  it('preserves legacy cliPath when applying a full settings snapshot', () => {
-    const settings: Record<string, unknown> = {
-      providerConfigs: {
-        opencode: {
-          cliPath: '/legacy/opencode',
-          cliPathsByHost: {
-            'host-b': '/other-host/opencode',
-          },
-        },
-      },
-    };
-
-    const snapshot = getOpencodeProviderSettings(settings);
-    const next = updateOpencodeProviderSettings(settings, snapshot);
-
-    expect(next.cliPath).toBe('/legacy/opencode');
-    expect(getProviderConfig(settings, 'opencode')).toMatchObject({
-      cliPath: '/legacy/opencode',
-      cliPathsByHost: {
-        'host-b': '/other-host/opencode',
-      },
-    });
-  });
-
-  it('drops the legacy cliPath once host-scoped paths are explicitly edited', () => {
-    const settings: Record<string, unknown> = {
-      providerConfigs: {
-        opencode: {
-          cliPath: '/legacy/opencode',
-        },
-      },
-    };
-
-    const next = updateOpencodeProviderSettings(settings, {
-      cliPathsByHost: {
-        'host-a': '/custom/opencode',
-      },
-    });
-
-    expect(next.cliPath).toBe('');
-    expect(getProviderConfig(settings, 'opencode').cliPath).toBe('');
 
     const cleared = updateOpencodeProviderSettings(settings, {
       cliPathsByHost: {},
     });
 
-    expect(cleared.cliPath).toBe('');
     expect(cleared.cliPathsByHost).toEqual({});
     expect(getProviderConfig(settings, 'opencode')).toMatchObject({
-      cliPath: '',
       cliPathsByHost: {},
     });
   });

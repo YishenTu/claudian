@@ -67,10 +67,6 @@ describe('ACPInteractionController', () => {
         input: { path: 'README.md' },
         interactionId: 'session-instance-1:approval:1',
         kind: 'approval',
-        nativeContext: {
-          sessionId: 'native-session-1',
-          toolCallId: 'tool-1',
-        },
         sessionInstanceId: 'session-instance-1',
         toolName: 'Read file',
         turnId: 'turn-1',

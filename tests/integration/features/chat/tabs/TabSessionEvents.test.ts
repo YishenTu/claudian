@@ -53,7 +53,6 @@ async function createCodexChildTab() {
     updateConversation: vi.fn(async (_id: string, patch: ConversationMutablePatch) => {
       saves.push(structuredClone(patch.messages ?? []));
     }),
-    switchConversation: vi.fn(async (id: string) => ({ id, providerId: 'codex', title: id, createdAt: testDate().getTime(), lastActivityAt: testDate().getTime(), messages: [], sessionId: null })),
   });
   const renderer = new MessageRenderer(plugin,
     new Component(), messagesEl,
@@ -79,10 +78,10 @@ async function createCodexChildTab() {
   const linkedContent = new LinkedContentController({ app: plugin.app, getExcludedTags: () => [],
     getCachedVaultFiles: () => [], getCachedVaultFolders: () => [] });
   const conversationController = new ConversationController({
-    plugin, state, renderer, subagentManager: subagents,
+    plugin, state, renderer,
     session: session.runtime, drafts: new ComposerDraftController({ getInput: () => inputEl, getImages: () => null, getDestination: () => 'main' }),
     getLinkedContentController: () => linkedContent,
-    getWelcomeEl: () => null, setWelcomeEl: () => undefined, getMessagesEl: () => messagesEl,
+    getWelcomeEl: () => null, setWelcomeEl: () => undefined,
     getExecutionCoordinator: () => coordinator,
     ensureExecutionForConversation: async conversation => {
       await coordinator.bindConversation(conversation && { conversationId: conversation.id, providerId: conversation.providerId });

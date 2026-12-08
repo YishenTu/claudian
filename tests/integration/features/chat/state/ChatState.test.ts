@@ -171,8 +171,7 @@ describe('ChatState', () => {
       const chatState = new ChatState();
       const state: WriteEditState = {
         wrapperEl: document.createElement('div'), contentEl: document.createElement('div'),
-        headerEl: document.createElement('div'), nameEl: document.createElement('span'),
-        summaryEl: document.createElement('span'), statsEl: document.createElement('span'),
+        statsEl: document.createElement('span'),
         statusEl: document.createElement('span'),
         toolCall: { id: 'write', name: 'Write', input: {}, status: 'running' },
         isExpanded: false, refreshHeader: () => undefined,

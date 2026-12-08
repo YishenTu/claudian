@@ -1,8 +1,8 @@
+import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFingerprint';
+
 import {
   createEnvironmentRuntimeInputFingerprint,
   createRuntimeInputFingerprint,
-  isVersionedRuntimeInputFingerprint,
-  RUNTIME_INPUT_FINGERPRINT_VERSION,
 } from '@/core/providers/settings/RuntimeInputFingerprint';
 
 describe('RuntimeInputFingerprint', () => {
@@ -29,11 +29,7 @@ describe('RuntimeInputFingerprint', () => {
     );
 
     expect(left).toBe(right);
-    expect(left).toMatch(new RegExp(
-      `^runtime-input:v${RUNTIME_INPUT_FINGERPRINT_VERSION}:[0-9a-f]{64}$`,
-    ));
-    expect(isVersionedRuntimeInputFingerprint(left)).toBe(true);
-    expect(isVersionedRuntimeInputFingerprint('MODEL=model-a')).toBe(false);
+    expect(left).toMatch(RUNTIME_INPUT_FINGERPRINT_PATTERN);
   });
 
   it('changes for selected environment and additional launch inputs', () => {

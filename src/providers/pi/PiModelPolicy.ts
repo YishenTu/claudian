@@ -27,10 +27,9 @@ export const piModelPolicy: ProviderModelPolicy = {
       buildModelOption(model, piSettings.modelAliases[model.encodedId]),
     ]));
     const options: ProviderUIOption[] = [];
-    const seen = new Set<string>();
-    for (const encodedId of [...piSettings.visibleModels]) {
+    for (const encodedId of piSettings.visibleModels) {
       const option = discoveredModels.get(encodedId);
-      if (option) pushOption(options, seen, encodedId, option);
+      if (option) options.push(option);
     }
 
     return options;
@@ -166,18 +165,4 @@ function buildModelOption(model: PiDiscoveredModel, alias: string | undefined): 
     label: alias ?? model.label,
     value: model.encodedId,
   };
-}
-
-function pushOption(
-  target: ProviderUIOption[],
-  seenValues: Set<string>,
-  value: string,
-  option: ProviderUIOption,
-): void {
-  if (seenValues.has(value)) {
-    return;
-  }
-
-  seenValues.add(value);
-  target.push(option);
 }

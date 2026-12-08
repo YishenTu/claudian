@@ -28,7 +28,7 @@ describe('OpencodeCommandCatalog', () => {
       },
     ] as const;
 
-    await expect(catalog.listDropdownEntries({ commandSnapshot, includeBuiltIns: false })).resolves.toEqual([
+    await expect(catalog.listDropdownEntries({ commandSnapshot })).resolves.toEqual([
       {
         id: 'opencode-command:review',
         providerId: 'opencode',
@@ -39,8 +39,6 @@ describe('OpencodeCommandCatalog', () => {
         argumentHint: '$1',
         scope: 'runtime',
         source: 'sdk',
-        isEditable: false,
-        isDeletable: false,
         displayPrefix: '/',
         insertPrefix: '/',
       },
@@ -53,8 +51,6 @@ describe('OpencodeCommandCatalog', () => {
         content: '',
         scope: 'runtime',
         source: 'sdk',
-        isEditable: false,
-        isDeletable: false,
         displayPrefix: '/',
         insertPrefix: '/',
       },
@@ -67,8 +63,6 @@ describe('OpencodeCommandCatalog', () => {
         content: '',
         scope: 'runtime',
         source: 'sdk',
-        isEditable: false,
-        isDeletable: false,
         displayPrefix: '/',
         insertPrefix: '/',
       },
@@ -81,9 +75,6 @@ describe('OpencodeCommandCatalog', () => {
     expect(catalog.getDropdownConfig()).toEqual({
       providerId: 'opencode',
       triggerChars: ['/'],
-      builtInPrefix: '/',
-      skillPrefix: '/',
-      commandPrefix: '/',
       discoveryTimeoutMs: 'provider-owned',
       refreshOnOpen: true,
     });

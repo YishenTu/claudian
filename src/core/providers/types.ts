@@ -387,8 +387,6 @@ export interface ProviderModelCatalogRefreshResult {
   /** Whether runtime catalog or persisted selection state changed. */
   changed: boolean;
   diagnostics?: string;
-  /** Whether the provider-owned refresh persisted selection settings. */
-  persistedSettingsChanged?: boolean;
 }
 
 export interface ProviderSettingsTabRendererContext {
@@ -491,7 +489,6 @@ export interface ProviderConversationHistoryService {
     pathContext?: ProviderHistoryPathContext,
   ): Promise<string | null>;
   resolveSessionIdForConversation(conversation: ProviderSessionBinding | null): string | null;
-  isPendingForkConversation(conversation: ProviderHistoryInput): boolean;
   /** Builds opaque fork state; the provider may create the native fork now or defer it to the child's first send. */
   buildForkProviderState(
     sourceSessionId: string,
@@ -605,20 +602,8 @@ export interface ProviderTaskResultInterpreter {
 
 export interface ProviderSubagentLaunchResult {
   agentId?: string;
-  nickname?: string;
   /** Other native identifiers that refer to this same agent. */
   aliases?: string[];
-}
-
-export interface ProviderSubagentWaitStatus {
-  completed?: string;
-  error?: string;
-  failed?: string;
-}
-
-export interface ProviderSubagentWaitResult {
-  statuses: Record<string, ProviderSubagentWaitStatus>;
-  timedOut: boolean;
 }
 
 export interface ProviderManagedSubagentAdapter {
@@ -664,10 +649,6 @@ export interface ProviderSubagentLifecycleAdapter {
     raw: string | undefined,
     toolCall?: ToolCallInfo,
   ): ProviderSubagentLaunchResult;
-  extractWaitResult(
-    raw: string | undefined,
-    toolCall?: ToolCallInfo,
-  ): ProviderSubagentWaitResult;
 }
 
 export type ProviderSubagentAdapter =

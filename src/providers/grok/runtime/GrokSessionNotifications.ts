@@ -1,4 +1,5 @@
 import type { ACPSessionNotification } from '@/providers/acp';
+import { isRecord } from '@/utils/plainData';
 
 export const GROK_SESSION_UPDATE_NOTIFICATION_METHODS = [
   'x.ai/session/update',
@@ -41,8 +42,4 @@ function parseSessionNotification(value: unknown): ACPSessionNotification | null
     return null;
   }
   return value as unknown as ACPSessionNotification;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

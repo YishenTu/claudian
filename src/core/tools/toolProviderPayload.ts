@@ -1,3 +1,5 @@
+import { isRecord } from '@/utils/plainData';
+
 import type { ToolProviderPayload } from '../types';
 
 export function normalizeToolProviderPayload(value: unknown): ToolProviderPayload | null {
@@ -13,8 +15,4 @@ export function normalizeToolProviderPayload(value: unknown): ToolProviderPayloa
     ...(rawName ? { rawName } : {}),
     ...(hasRawOutput ? { rawOutput: value.rawOutput } : {}),
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
+import { deferred } from '@test/helpers/async';
 import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
-import { conversationRecord, createManager, createPlugin, deferred, holdHistory, navigationOwner } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
+import { conversationRecord, createManager, createPlugin, holdHistory, navigationOwner } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
 import { fireEvent, within } from '@testing-library/dom';
 
 import { BUILT_IN_COMMANDS } from '@/core/commands/builtInCommands';
@@ -256,5 +257,5 @@ it('does not join its own close while a duplicate cold successor tries to reveal
   ], activeTabId: 'one' });
   await expect(manager.closeTab('one')).resolves.toBe(false);
   expect(manager.getActiveTabId()).toBe('one');
-  expect(manager.getTab('one')?.session.acceptsIntents).toBe(true);
+  expect(manager.getTab('one')?.session.runtime.acceptsIntents).toBe(true);
 });

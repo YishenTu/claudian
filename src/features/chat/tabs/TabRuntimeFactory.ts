@@ -1,4 +1,3 @@
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type {
   PublishedTabRuntimeRef,
   TabRuntimeCleanup,
@@ -99,9 +98,8 @@ function composeTabRuntime(
   core: TabRuntimeCore,
   ui: TabUIComponents,
   controllerBundle: TabRuntimeControllerBundle,
-  plugin: ChatFeatureHost,
 ): AssembledTabRuntime {
-  const ports = buildTabRuntimePorts(core.dom, ui, controllerBundle, plugin, () => runtime);
+  const ports = buildTabRuntimePorts(core.dom, ui, controllerBundle, () => runtime);
   const runtime: AssembledTabRuntime = {
     session: core.session,
     get id() {
@@ -152,7 +150,7 @@ function assembleTabRuntime(
   const ui = buildTabRuntimeUI(core, context, runtimeRef);
   const controllerBundle = buildTabRuntimeControllers(core, ui, context, runtimeRef);
   buildTabRuntimeInputBindings(core, ui, controllerBundle.controllers, context, runtimeRef);
-  const runtime = composeTabRuntime(core, ui, controllerBundle, options.plugin);
+  const runtime = composeTabRuntime(core, ui, controllerBundle);
   registerTabRuntimeResourceOwner(runtime, resourceOwner);
   runtimeRef.publish(runtime);
   core.session.runtime.model.attach(controllerBundle.presentation);

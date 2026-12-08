@@ -1,14 +1,10 @@
+import { deferred } from '@test/helpers/async';
+
 import { ACPNativeOwnerSlot } from '@/providers/acp';
 
 interface Owner {
   readonly id: number;
   ready: boolean;
-}
-
-function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve!: () => void;
-  const promise = new Promise<void>(settle => { resolve = settle; });
-  return { promise, resolve };
 }
 
 describe('ACPNativeOwnerSlot', () => {

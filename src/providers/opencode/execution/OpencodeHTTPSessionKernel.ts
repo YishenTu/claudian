@@ -8,10 +8,11 @@ import { isSessionTool } from '@/core/tools/toolNames';
 import type { TurnStats } from '@/core/types';
 import { t } from '@/i18n/i18n';
 import { filterMarkdownTextTokens } from '@/utils/markdownTextTokens';
+import { isRecord } from '@/utils/plainData';
 
 import { forkOpencodeHTTPSession } from '../history/OpencodeSessionFork';
 import { type OpencodeTurnSelector, readOpencodeTurnStats } from '../history/OpencodeTurnStats';
-import { isRecord, OpencodeHTTPError, type OpencodeHTTPEvent, pollOpencodeUntil } from '../http/OpencodeHTTPClient';
+import { OpencodeHTTPError, type OpencodeHTTPEvent, pollOpencodeUntil } from '../http/OpencodeHTTPClient';
 import { projectOpencodeFormQuestions } from '../http/OpencodeHTTPForms';
 import { loadOpencodeNativeModels, type OpencodeNativeModel } from '../http/OpencodeNativeModelCatalog';
 import type { OpencodeServerLease, OpencodeServerService } from '../http/OpencodeServerService';

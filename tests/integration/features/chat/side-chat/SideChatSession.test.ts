@@ -1,6 +1,6 @@
 import '@/providers';
 
-import { deferred } from '@test/helpers/ChatInputHarness';
+import { deferred } from '@test/helpers/async';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { FakeSideBackend, waitFor } from '@test/helpers/features/chat/SideChatSessionHarness';
 

@@ -1,3 +1,4 @@
+import { deferred } from '@test/helpers/async';
 import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOptions';
 import type { Mocked } from 'vitest';
 
@@ -192,9 +193,6 @@ export class FakeSession implements ProviderExecutionSession,
     return this.snapshot;
   }
 
-  getStatus(): ProviderSessionStatus {
-    return this.status;
-  }
 
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void {
     this.listeners.add(listener);
@@ -377,20 +375,6 @@ export function createHarness(options: {
     sessionEventContexts,
     coordinator,
   };
-}
-
-export function deferred<T>(): {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (error: unknown) => void;
-} {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, reject, resolve };
 }
 
 export async function beginExecution(

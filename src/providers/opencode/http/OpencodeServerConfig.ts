@@ -4,11 +4,11 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
+import { isRecord } from '@/utils/plainData';
 
 import { opencodeHostPath, opencodeTargetPath } from '../runtime/OpencodeExecutionTarget';
 import { parseOpencodeConfig, resolveOpencodeConfigPath, resolveOpencodePluginReferences, writeIfChanged } from '../runtime/OpencodeLaunchArtifacts';
 import { OPENCODE_SESSION_TOOLS_PLUGIN_SOURCE } from '../runtime/OpencodeSessionToolsPlugin';
-import { isRecord } from './OpencodeHTTPClient';
 
 /** Writable explicit-config layer; user files are read, never edited. */
 export class OpencodeServerConfig {

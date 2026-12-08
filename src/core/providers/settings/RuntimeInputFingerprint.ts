@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { parseEnvironmentVariables } from '@/core/process/env';
 
-export const RUNTIME_INPUT_FINGERPRINT_VERSION = 1;
+const RUNTIME_INPUT_FINGERPRINT_VERSION = 1;
 
 const FINGERPRINT_PREFIX = `runtime-input:v${RUNTIME_INPUT_FINGERPRINT_VERSION}:`;
 const MISSING_VALUE = Object.freeze({ missing: true });
@@ -37,11 +37,6 @@ export function createRuntimeInputFingerprint(
   });
   const digest = createHash('sha256').update(canonicalInput, 'utf8').digest('hex');
   return `${FINGERPRINT_PREFIX}${digest}`;
-}
-
-export function isVersionedRuntimeInputFingerprint(value: unknown): boolean {
-  return typeof value === 'string'
-    && new RegExp(`^${FINGERPRINT_PREFIX}[0-9a-f]{64}$`).test(value);
 }
 
 /** Fingerprint of the whole configured environment plus launch inputs (CLI path, execution target). */

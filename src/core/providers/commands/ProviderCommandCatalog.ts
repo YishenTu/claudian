@@ -5,9 +5,6 @@ import type { ProviderCommandEntry } from './ProviderCommandEntry';
 export interface ProviderCommandDropdownConfig {
   providerId: ProviderId;
   triggerChars: string[];
-  builtInPrefix: string;
-  skillPrefix: string;
-  commandPrefix: string;
   /** Fetch current entries on each picker opening; filtering retains the open snapshot. */
   refreshOnOpen?: boolean;
   /**
@@ -18,7 +15,6 @@ export interface ProviderCommandDropdownConfig {
 }
 
 export interface ProviderCommandListContext {
-  includeBuiltIns: boolean;
   /** Cancels provider-owned work when the requesting discovery is abandoned. */
   signal?: AbortSignal;
   /** What a live session or command loader reported; the catalog lists exactly these. Undefined lets the catalog discover. */
@@ -28,5 +24,4 @@ export interface ProviderCommandListContext {
 export interface ProviderCommandCatalog {
   listDropdownEntries(context: ProviderCommandListContext): Promise<ProviderCommandEntry[]>;
   getDropdownConfig(): ProviderCommandDropdownConfig;
-  refresh(): Promise<void>;
 }

@@ -109,18 +109,18 @@ test('isolates device metadata and preserves unscoped authority across read-only
 });
 
 test.each([
-  { name: 'legacy currentNote', stored: { currentNote: 'Notes\\Legacy.md' }, linkedContentPath: 'Notes/Legacy.md' },
-  { name: 'canonical precedence', stored: { linkedContentPath: './Projects//Current', currentNote: 'Notes/Legacy.md' }, linkedContentPath: 'Projects/Current' },
-  { name: 'invalid canonical path', stored: { linkedContentPath: '../escape', currentNote: 'Notes/Legacy.md' }, linkedContentPath: undefined },
-])('decodes $name without rewriting the stored metadata', async ({ stored, linkedContentPath }) => {
+  { name: 'a retired currentNote', stored: { currentNote: 'Notes\\Legacy.md' }, extra: { currentNote: 'Notes\\Legacy.md' }, linkedContentPath: undefined, needsMigration: false },
+  { name: 'an unnormalized path', stored: { linkedContentPath: './Projects//Current' }, extra: {}, linkedContentPath: 'Projects/Current', needsMigration: true },
+  { name: 'an invalid path', stored: { linkedContentPath: '../escape' }, extra: {}, linkedContentPath: undefined, needsMigration: true },
+])('decodes $name without rewriting the stored metadata', async ({ stored, extra, linkedContentPath, needsMigration }) => {
   const file = `${DEVICE_PATH}/${metadata.id}.meta.json`;
   const original = JSON.stringify({ ...metadata, ...stored });
   await adapter.write(file, original);
   const writes = vi.spyOn(adapter, 'write');
 
   expect(await store.metadataReader.load(metadata.id)).toEqual({
-    metadata: { ...metadata, ...(linkedContentPath ? { linkedContentPath } : {}) },
-    needsMigration: true,
+    metadata: { ...metadata, ...extra, ...(linkedContentPath ? { linkedContentPath } : {}) },
+    needsMigration,
     source: 'device',
   });
   expect(writes).not.toHaveBeenCalled();

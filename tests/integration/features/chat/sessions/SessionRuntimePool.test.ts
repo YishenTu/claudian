@@ -1,4 +1,5 @@
-import { createHarness, deferred } from '@test/helpers/ChatExecutionHarness';
+import { deferred } from '@test/helpers/async';
+import { createHarness } from '@test/helpers/ChatExecutionHarness';
 import { createSessionModelStub } from '@test/helpers/ConversationPorts';
 
 import { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
@@ -50,7 +51,7 @@ describe('session ownership across presentations', () => {
     const store = {
       getConversationList: () => [],
       deleteConversation: vi.fn(async () => undefined),
-      setConversationArchived: vi.fn(async () => undefined),
+      restoreConversation: vi.fn(async () => undefined),
       setConversationsPlacement: vi.fn(async () => undefined),
       restoreConversations: vi.fn(async () => undefined),
       ensureAllConversationMetadataLoaded: vi.fn().mockResolvedValue(undefined),

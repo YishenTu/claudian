@@ -13,7 +13,6 @@ import {
   type ProviderSessionEvent,
   type ProviderSessionInvalidation,
   type ProviderSessionSnapshot,
-  type ProviderSessionStatus,
   RequestedRunChannel,
   type RewindableExecutionSession,
   SessionSnapshotState,
@@ -53,6 +52,7 @@ import {
   type CodexProviderState,
   getCodexState,
 } from '@/providers/codex/types';
+import { trimmedStringOrNull } from '@/utils/plainData';
 
 import type { CodexActiveRun } from './CodexActiveRun';
 import { CodexBackgroundTasks } from './CodexBackgroundTasks';
@@ -337,10 +337,6 @@ export class CodexExecutionSession
 
   getSnapshot(): ProviderSessionSnapshot {
     return this.state.getSnapshot();
-  }
-
-  getStatus(): ProviderSessionStatus {
-    return this.state.status;
   }
 
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void {
@@ -1109,10 +1105,6 @@ export class CodexExecutionSession
   }
 }
 
-function normalizeString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
-}
-
 function normalizePendingForkTarget(
   value: unknown,
 ): CodexPendingForkTarget | undefined {
@@ -1120,9 +1112,9 @@ function normalizePendingForkTarget(
     return undefined;
   }
   const record = value as Record<string, unknown>;
-  const threadId = normalizeString(record.threadId);
+  const threadId = trimmedStringOrNull(record.threadId);
   if (!threadId) return undefined;
-  const sessionFilePath = normalizeString(record.sessionFilePath);
+  const sessionFilePath = trimmedStringOrNull(record.sessionFilePath);
   return {
     threadId,
     ...(sessionFilePath ? { sessionFilePath } : {}),

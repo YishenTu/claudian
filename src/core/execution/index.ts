@@ -20,46 +20,30 @@ export {
   type ProviderNativePersistence,
   type ProviderNativeResumeSeed,
   type ProviderSessionConfig,
-  type ProviderSessionLifecycle,
 } from './ProviderExecutionBackend';
 export {
   type ProviderAssistantMessageStartedEvent,
   type ProviderAsyncSubagentCompletedEvent,
   type ProviderBackgroundEventScope,
   type ProviderBackgroundOutputEvent,
-  type ProviderBackgroundTasksChangedEvent,
   type ProviderBackgroundTurnCompletedEvent,
   type ProviderBackgroundTurnCompletionReason,
   type ProviderBackgroundTurnStartedEvent,
-  type ProviderCancelledEvent,
   type ProviderCitationsEvent,
-  type ProviderCommandsChangedEvent,
   type ProviderContextCompactedEvent,
   type ProviderExecutionErrorCategory,
   type ProviderExecutionErrorEvent,
   type ProviderExecutionEvent,
-  type ProviderExecutionEventScope,
   type ProviderNoticeEvent,
-  type ProviderPermissionModeChangedEvent,
   type ProviderRequestedEventScope,
-  type ProviderRequestedExecutionEvent,
-  type ProviderSessionErrorEvent,
   type ProviderSessionEvent,
-  type ProviderSessionEventScope,
-  type ProviderSessionStateChangedEvent,
   type ProviderStopHookEvent,
-  type ProviderSubagentProgressEvent,
-  type ProviderSubagentUpdatedEvent,
-  type ProviderTaskNotificationEvent,
   type ProviderTextDeltaEvent,
   type ProviderThinkingDeltaEvent,
   type ProviderToolCompletedEvent,
   type ProviderToolOutputEvent,
   type ProviderToolStartedEvent,
-  type ProviderTurnCompletedEvent,
-  type ProviderTurnCompletionReason,
   type ProviderTurnEventScope,
-  type ProviderTurnStartedEvent,
   type ProviderUsageUpdatedEvent,
   type ProviderUserMessageStartedEvent,
   type ToolExecutionScope,
@@ -68,10 +52,8 @@ export {
 export {
   type ProviderExecutionInvalidationReason,
   ProviderExecutionLifecycleRegistry,
-  type ProviderExecutionOwnerKind,
   ProviderExecutionRegistryDisposedError,
   type ProviderExecutionSessionLease,
-  type ProviderExecutionTransitionContext,
   ProviderExecutionTransitionError,
   type ProviderExecutionTransitionHook,
   type ProviderExecutionTransitionScope,
@@ -79,10 +61,8 @@ export {
 export {
   type ProviderExecutionConfiguration,
   type ProviderExecutionContext,
-  type ProviderExecutionInputBlock,
   type ProviderExecutionRequest,
   type ProviderExplicitInstructionPurpose,
-  type ProviderLinkedContentContext,
   type ProviderSystemInstructions,
   type ProviderToolPolicy,
 } from './ProviderExecutionRequest';
@@ -110,14 +90,9 @@ export {
   type ProviderSessionSnapshot,
   type ProviderSessionStatus,
 } from './ProviderSessionSnapshot';
+export { type ProviderSessionToolPort } from './ProviderSessionToolPort';
 export {
-  isSessionToolPolicyAllowed,
-  type ProviderSessionToolPort,
-} from './ProviderSessionToolPort';
-export {
-  type RequestedRunCancelSource,
   RequestedRunChannel,
-  type RequestedRunChannelOptions,
   type RequestedRunEvent,
   type RequestedRunTerminalEvent,
 } from './RequestedRunChannel';
@@ -126,13 +101,9 @@ export {
   type ChatRewindMode,
   type ChatRewindPreview,
   type ChatRewindResult,
-  type ChatRewindSessionStrategy,
   isRewindableExecutionSession,
   isSteerableExecutionSession,
   type RewindableExecutionSession,
   type SteerableExecutionSession,
 } from './RewindableExecutionSession';
-export {
-  SessionSnapshotState,
-  type SessionSnapshotStateOptions,
-} from './SessionSnapshotState';
+export { SessionSnapshotState } from './SessionSnapshotState';

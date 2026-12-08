@@ -1,4 +1,5 @@
-import { createHarness as createExecutionHarness, createSubmission, deferred } from '@test/helpers/ChatExecutionHarness';
+import { deferred } from '@test/helpers/async';
+import { createHarness as createExecutionHarness, createSubmission } from '@test/helpers/ChatExecutionHarness';
 
 import { ChatState } from '@/features/chat/state/ChatState';
 import type { QueuedMessage } from '@/features/chat/state/types';

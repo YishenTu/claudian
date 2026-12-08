@@ -30,7 +30,7 @@ it.each(modelCatalogCases)('$id keeps native selection, aliases and metadata beh
   const { settings } = fixture;
   populate(settings);
   const host = fixture.host.getRuntimeHost(id);
-  const discovery = vi.fn(async () => ({ changed: true, refreshed: true, kind: 'completed' as const, catalog: null, models: [], persistedSettingsChanged: false }));
+  const discovery = vi.fn(async () => ({ changed: true, refreshed: true, kind: 'completed' as const, catalog: null, models: []}));
   const warmModelsMetadata = vi.fn(async () => true);
   const peers: PiNativeProcess[] = [];
   vi.mocked(spawn).mockImplementation(() => {

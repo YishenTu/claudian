@@ -1,6 +1,6 @@
 import '@/providers';
 
-import { deferred } from '@test/helpers/ChatInputHarness';
+import { deferred } from '@test/helpers/async';
 import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { testDate } from '@test/helpers/testClock';
 

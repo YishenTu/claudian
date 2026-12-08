@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { ProviderTransitionFence } from '@/core/providers/metadata/ProviderTransitionFence';
 import type { SessionToolEndpoint } from '@/core/session-tools/SessionToolEndpoint';
 import { createWSLSessionToolRelay } from '@/core/session-tools/WSLSessionToolRelay';
+import { isRecord } from '@/utils/plainData';
 
-import { type DeepSeekReader, type DeepSeekRemoteClient, DeepSeekRemoteError, isRecord } from '../remote/DeepSeekRemoteClient';
+import { type DeepSeekReader, type DeepSeekRemoteClient, DeepSeekRemoteError } from '../remote/DeepSeekRemoteClient';
 import type { DeepSeekProfile } from '../types';
 import { DEEPSEEK_EPHEMERAL_PREFIX } from './DeepSeekCompatibility';
 import type { DeepSeekExecutionContext } from './DeepSeekExecutionContext';

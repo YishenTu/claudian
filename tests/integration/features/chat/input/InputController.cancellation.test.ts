@@ -1,7 +1,8 @@
 import '@/providers';
 
+import { deferred } from '@test/helpers/async';
 // @vitest-environment jsdom
-import { createHarness, deferred, FakeSession, requestedScope } from '@test/helpers/ChatExecutionHarness';
+import { createHarness, FakeSession, requestedScope } from '@test/helpers/ChatExecutionHarness';
 import { createFixture } from '@test/helpers/ChatInputHarness';
 import { createTabSession } from '@test/helpers/ConversationPorts';
 

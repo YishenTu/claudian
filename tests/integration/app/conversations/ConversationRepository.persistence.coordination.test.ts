@@ -1,5 +1,6 @@
 import '@/providers';
 
+import { deferred } from '@test/helpers/async';
 import type { MockedFunction } from 'vitest';
 
 import { ConversationRepository } from '@/app/conversations/ConversationRepository';
@@ -60,20 +61,6 @@ function createRepository(
   });
   repository.replaceAll([conversation]);
   return { repository, persistence, onConversationDeleted };
-}
-
-function deferred<T = void>(): {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (error: unknown) => void;
-} {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
 }
 
 describe('ConversationRepository provider state', () => {
@@ -714,7 +701,7 @@ describe('ConversationRepository deletion persistence', () => {
       createConversation(conversation.id),
     ])).toEqual([]);
 
-    await repository.retryDeletedConversationCleanup(conversation.id);
+    await repository.delete(conversation.id);
 
     expect(calls).toEqual(['current', 'callback', 'callback']);
     expect(persistence.deleteCurrentMetadata).toHaveBeenCalledTimes(1);

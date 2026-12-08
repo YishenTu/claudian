@@ -40,7 +40,6 @@ describePosix('native Codex paths containing literal backslashes', () => {
     const runtime = await context();
     expect(runtime.launchSpec.targetCwd).toBe(vault);
     expect((await fs.stat(runtime.launchSpec.targetCwd)).isDirectory()).toBe(true);
-    expect(runtime.codexHomeHost).toBe(path.join(home, '.codex'));
     expect(runtime.sessionsDirHost).toBe(path.join(home, '.codex', 'sessions'));
   });
 

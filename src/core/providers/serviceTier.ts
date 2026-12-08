@@ -49,9 +49,8 @@ export function createServiceTierPolicy(params: {
 export function resolveServiceTier(
   policy: Pick<ProviderModelPolicy, 'getServiceTierPolicy'>,
   settings: Record<string, unknown>,
-  fallback = 'default',
 ): string {
-  return policy.getServiceTierPolicy?.(settings)?.selection.option.value ?? fallback;
+  return policy.getServiceTierPolicy?.(settings)?.selection.option.value ?? 'default';
 }
 
 /** Next tier for `/fast` or a Fast switch: Standard -> Fast (if offered), any accelerated tier -> Standard. */

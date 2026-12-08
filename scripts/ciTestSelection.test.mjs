@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 
@@ -379,27 +380,29 @@ test('Vitest shards scale with the selection and script checks run in their own 
   assert.deepEqual(ciTestLanes({ testFiles: null, scriptTests: null }), ['1/4', '2/4', '3/4', '4/4', 'scripts']);
 });
 
+function setupSelectionFixture(root, extraScripts = []) {
+  for (const directory of ['scripts', 'src', 'tests/unit']) mkdirSync(path.join(root, directory), { recursive: true });
+  for (const file of ['ciTestSelection.mjs', 'testSuites.cjs', 'testDeclarations.cjs', ...extraScripts]) copyFileSync(`scripts/${file}`, path.join(root, 'scripts', file));
+  writeFileSync(path.join(root, 'scripts/run-vitest.js'), `require(${JSON.stringify(path.resolve('scripts/run-vitest.js'))});`);
+  writeFileSync(path.join(root, 'scripts/list-related-tests.mjs'), `import ${JSON.stringify(pathToFileURL(path.resolve('scripts/list-related-tests.mjs')).href)};`);
+  writeFileSync(path.join(root, 'vitest.config.mjs'), `export default { test: { globals: true, maxWorkers: 1, include: ['tests/unit/**/*.test.ts'] } };`);
+  writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n');
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('init');
+  git('config', 'user.name', 'CI fixture');
+  git('config', 'user.email', 'ci@example.test');
+  git('config', 'commit.gpgsign', 'false');
+  return git;
+}
+
 test('the CI entry point handles real Git ranges, renames, missing bases and release tags', async () => {
-  const { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const path = await import('node:path');
   const root = mkdtempSync(path.join(tmpdir(), 'claudian-ci-scope-'));
   try {
-    for (const directory of ['scripts', 'src', 'tests/unit']) mkdirSync(path.join(root, directory), { recursive: true });
-    for (const file of ['ciTestSelection.mjs', 'testSuites.cjs', 'testDeclarations.cjs']) copyFileSync(`scripts/${file}`, path.join(root, 'scripts', file));
-    writeFileSync(path.join(root, 'scripts/run-vitest.js'), `require(${JSON.stringify(path.resolve('scripts/run-vitest.js'))});`);
-    writeFileSync(path.join(root, 'scripts/list-related-tests.mjs'), `import ${JSON.stringify(pathToFileURL(path.resolve('scripts/list-related-tests.mjs')).href)};`);
-    writeFileSync(path.join(root, 'vitest.config.mjs'), `export default { test: { globals: true, maxWorkers: 1, include: ['tests/unit/**/*.test.ts'] } };`);
+    const git = setupSelectionFixture(root);
     writeFileSync(path.join(root, 'src/value.ts'), 'export const value = 1;');
     writeFileSync(path.join(root, 'src/value.css'), 'body {}');
     writeFileSync(path.join(root, 'tests/unit/types.test.ts'), "import type { value } from '../../src/value'; const example: typeof value = 1; test('type-only', () => expect(example).toBe(1));");
     writeFileSync(path.join(root, 'tests/unit/value.test.ts'), "// @test-ci {\"native\":true,\"inputs\":[\"src/value.css\"]}\nimport { value } from '../../src/value'; test('value', () => expect(value).toBe(1));");
-    writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n');
-    const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-    git('init');
-    git('config', 'user.name', 'CI fixture');
-    git('config', 'user.email', 'ci@example.test');
-    git('config', 'commit.gpgsign', 'false');
     git('add', '.');
     git('commit', '-m', 'Initial fixture');
     const base = git('rev-parse', 'HEAD');
@@ -464,23 +467,13 @@ test('locale changes retain the dependency envelope and lazy CommonJS loader cov
 });
 
 test('local selection includes committed, staged, unstaged and untracked edits with safe fallbacks', async () => {
-  const { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const path = await import('node:path');
   const root = mkdtempSync(path.join(tmpdir(), 'claudian-local-scope-'));
   try {
-    for (const directory of ['scripts', 'src', 'tests/unit']) mkdirSync(path.join(root, directory), { recursive: true });
-    for (const file of ['ciTestSelection.mjs', 'testSuites.cjs', 'testDeclarations.cjs', 'run-affected-tests.mjs']) copyFileSync(`scripts/${file}`, path.join(root, 'scripts', file));
-    writeFileSync(path.join(root, 'scripts/run-vitest.js'), `require(${JSON.stringify(path.resolve('scripts/run-vitest.js'))});`);
-    writeFileSync(path.join(root, 'scripts/list-related-tests.mjs'), `import ${JSON.stringify(pathToFileURL(path.resolve('scripts/list-related-tests.mjs')).href)};`);
-    writeFileSync(path.join(root, 'vitest.config.mjs'), `export default { test: { globals: true, maxWorkers: 1, include: ['tests/unit/**/*.test.ts'] } };`);
+    const git = setupSelectionFixture(root, ['run-affected-tests.mjs']);
     for (const name of ['committed', 'staged', 'unstaged', 'deleted']) {
       writeFileSync(path.join(root, `tests/unit/${name}.test.ts`), "test('example', () => {});");
     }
-    writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n');
-    const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-    git('init'); git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.test');
-    git('config', 'commit.gpgsign', 'false'); git('add', '.'); git('commit', '-m', 'Baseline');
+    git('add', '.'); git('commit', '-m', 'Baseline');
     const base = git('rev-parse', 'HEAD');
     const scope = (...args) => JSON.parse(execFileSync(process.execPath, [
       'scripts/run-affected-tests.mjs', '--base', base, '--list', ...args,

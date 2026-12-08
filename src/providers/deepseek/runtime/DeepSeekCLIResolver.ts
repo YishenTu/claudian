@@ -1,7 +1,8 @@
 import { getInstallationKey } from '@/core/device/InstallationKey';
-import { isWindowsStyleCLIReference, stripSurroundingQuotes } from '@/core/process/cliPath';
+import { isWindowsStyleCLIReference } from '@/core/process/cliPath';
 import { CachedProviderCLIResolver } from '@/core/providers/cli/CachedProviderCLIResolver';
 import { getRuntimeEnvironmentText } from '@/core/providers/providerEnvironment';
+import { stripSurroundingQuotes } from '@/utils/strings';
 
 import { getDeepSeekProviderSettings } from '../settings';
 import { findDeepSeekDesktopCLI, resolveDeepSeekCLIPath } from './DeepSeekInstallation';
@@ -11,11 +12,10 @@ export class DeepSeekCLIResolver {
     providerId: 'deepseek', binaryName: 'dsh',
     getSettingsProjection: settings => {
       const current = getDeepSeekProviderSettings(settings);
-      return { cliPathsByHost: current.cliPathsByHost, legacyCliPath: current.cliPath, environmentText: getRuntimeEnvironmentText(settings, 'deepseek') };
+      return { cliPathsByHost: current.cliPathsByHost, environmentText: getRuntimeEnvironmentText(settings, 'deepseek') };
     },
     resolve: (context, resolveDefault) => {
-      const configured = context.hostnamePath || context.legacyCliPath;
-      if (configured) return resolveDeepSeekCLIPath(configured);
+      if (context.hostnamePath) return resolveDeepSeekCLIPath(context.hostnamePath);
       const cli = resolveDefault();
       return cli ? resolveDeepSeekCLIPath(cli) : findDeepSeekDesktopCLI();
     },
@@ -33,8 +33,7 @@ export class DeepSeekCLIResolver {
 
 
 /** A host Desktop/npm locator cannot establish a Linux installation. Probe dsh inside the distro instead. */
-export function resolveDeepSeekWSLCLIPath(config: { cliPath: string; cliPathsByHost: Record<string, string> }): string {
-  return [config.cliPathsByHost[getInstallationKey()], config.cliPath]
-    .map(value => stripSurroundingQuotes((value ?? '').trim()))
-    .find(value => value && !isWindowsStyleCLIReference(value)) || 'dsh';
+export function resolveDeepSeekWSLCLIPath(config: { cliPathsByHost: Record<string, string> }): string {
+  const configured = stripSurroundingQuotes((config.cliPathsByHost[getInstallationKey()] ?? '').trim());
+  return configured && !isWindowsStyleCLIReference(configured) ? configured : 'dsh';
 }

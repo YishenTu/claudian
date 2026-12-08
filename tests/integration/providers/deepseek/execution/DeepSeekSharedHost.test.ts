@@ -177,7 +177,7 @@ it('ends an ephemeral auxiliary task with the process that held it instead of re
   await run(task, request('Inline edit prompt', { kind: 'read-only' }), 'first edit');
   const { sessionId } = nativeRequest(peer.calls.find(c => c.method === 'session/create')!.args);
   lifecycle.exit();
-  await until(() => task.getStatus() === 'invalidated' && lifecycle.disposed === 1);
+  await until(() => task.getSnapshot().status === 'invalidated' && lifecycle.disposed === 1);
   const calls = peer.calls.length;
   const events = await run(task, request('Inline edit prompt', { kind: 'read-only' }));
   expect(events.at(-1)).toMatchObject({ type: 'execution_error', recoverable: true, message: expect.stringMatching(/temporary DeepSeek session ended when DeepSeek restarted/) });
@@ -329,7 +329,7 @@ it('waits for a reloaded Host to release the writer, then names the other proces
   expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'configuration', recoverable: true, message: expect.stringContaining('another DeepSeek Harness process') });
   // Backoff 100, 200, 400, 800, 1000, 1000, 1000 ms; the next 1000 ms wait would pass the 5 s handoff window.
   expect(Date.now() - started).toBe(4_500);
-  expect(blocked.getStatus()).not.toBe('invalidated');
+  expect(blocked.getSnapshot().status).not.toBe('invalidated');
 });
 
 it('points a chat preset that native cannot mount at the additional preset plugins setting', async () => {
@@ -342,7 +342,7 @@ it('points a chat preset that native cannot mount at the additional preset plugi
     const events = await run(chat, request('Prompt'));
     expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'configuration', recoverable: true,
       message: expect.stringMatching(/nope \(@example\/missing\): never started.*Additional preset plugins/) });
-    expect(chat.getStatus()).not.toBe('invalidated');
+    expect(chat.getSnapshot().status).not.toBe('invalidated');
     expect(peer.calls.some(c => c.method === 'session/prompt')).toBe(false);
     // Auxiliary tasks never mount the user's rows, so they keep working.
     expect(texts(await run(open(), request('Title prompt', { kind: 'passive' }), 'title'))).toBe('title');
@@ -377,7 +377,7 @@ it.each([
   await run(alpha, request('Prompt'), 'alpha ready');
   await run(beta, request('Prompt'), 'beta ready');
   lose();
-  await until(() => alpha.getStatus() === 'invalidated' && beta.getStatus() === 'invalidated');
+  await until(() => alpha.getSnapshot().status === 'invalidated' && beta.getSnapshot().status === 'invalidated');
   await until(() => lifecycle.disposed === 1);
   // Retiring the process ends all native work; nothing is left to stop before a retry can rebind.
   await until(() => !alpha.hasBackgroundWork?.() && !beta.hasBackgroundWork?.());
@@ -403,7 +403,7 @@ it.each([
     await until(() => peer.calls.filter(c => c.method === 'session/list').length === reconnected);
   }
   vi.advanceTimersByTime(10_000);
-  expect(alpha.getStatus()).toBe(status);
+  expect(alpha.getSnapshot().status).toBe(status);
 });
 
 it('stops the idle process after its last attachment and history read', async () => {

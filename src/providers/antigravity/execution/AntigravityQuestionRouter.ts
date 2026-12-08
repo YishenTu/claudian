@@ -66,7 +66,6 @@ export class AntigravityQuestionRouter {
         },
         interactionId: pending.interactionId,
         kind: 'question',
-        nativeContext: { sessionId: request.sessionId, ...(request.toolCallId ? { toolCallId: request.toolCallId } : {}) },
         sessionInstanceId: this.sessionInstanceId,
         turnId,
       }, pending.signal);

@@ -555,11 +555,6 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     this.layout.refresh();
   }
 
-  /** Refreshes tab controls after settings that affect tab availability change. */
-  refreshTabControls(): void {
-    this.updateTabBarVisibility();
-  }
-
   // ============================================
   // Tab Management
   // ============================================

@@ -73,15 +73,14 @@ function editCLI(ui: ReturnType<typeof within>, value: string): HTMLInputElement
 
 afterEach(() => { vi.restoreAllMocks(); document.body.replaceChildren(); });
 
-it.each([false, true])('restores automatic CLI detection without losing another computer override (host override: %s)', async hasHostOverride => {
-  const f = await setup({ cliPath: '/legacy/opencode', cliPathsByHost: { 'other-host': '/keep/opencode', ...(hasHostOverride ? { [deviceKey]: '/host/opencode' } : {}) } });
+it('restores automatic CLI detection without losing another computer override', async () => {
+  const f = await setup({ cliPathsByHost: { 'other-host': '/keep/opencode', [deviceKey]: '/host/opencode' } });
   try {
     fireEvent.click(f.ui.getByRole('button', { name: 'OpenCode installation' }));
     const input = f.ui.getByRole('textbox', { name: 'CLI path' }) as HTMLInputElement;
-    expect(input.value).toBe(hasHostOverride ? '/host/opencode' : '/legacy/opencode');
+    expect(input.value).toBe('/host/opencode');
     fireEvent.input(input, { target: { value: '' } }); fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(f.resets).toHaveLength(1));
-    expect(getOpencodeProviderSettings(f.host.settings).cliPath).toBe('');
     expect(getOpencodeProviderSettings(f.host.settings).cliPathsByHost).toEqual({ 'other-host': '/keep/opencode' });
     expect(f.registry.getProviderGeneration('opencode')).toBe(1);
   } finally { await f.dispose(); }
@@ -103,7 +102,7 @@ it('commits enablement through the real lifecycle and refreshes model options wi
     expect(spawn).not.toHaveBeenCalled();
     expect(getOpencodeProviderSettings(f.host.settings).enabled).toBe(true);
     // The enablement transition ends the session it supersedes.
-    expect(session.getStatus()).toBe('disposed');
+    expect(session.getSnapshot().status).toBe('disposed');
     expect(f.registry.getProviderGeneration('opencode')).toBe(1);
     expect(existsSync(f.fixture.environment.ENDPOINT_FILE!)).toBe(false);
     expect((await axe(f.container)).violations).toEqual([]);

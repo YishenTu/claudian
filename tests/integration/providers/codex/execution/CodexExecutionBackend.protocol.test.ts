@@ -1,5 +1,6 @@
 // @test-ci {"native":true}
 // @vitest-environment jsdom
+import { deferred } from '@test/helpers/async';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { testDate } from '@test/helpers/testClock';
@@ -95,22 +96,6 @@ function latestSubagentUpdate(updates: ProviderSessionEvent[]) {
   const update = updates.filter(event => event.type !== 'background_tasks_changed').at(-1);
   if (update?.type !== 'subagent_updated') throw new Error('Expected a subagent update');
   return update;
-}
-
-interface Deferred<T> {
-  readonly promise: Promise<T>;
-  reject(reason: unknown): void;
-  resolve(value: T): void;
-}
-
-function createDeferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((nextResolve, nextReject) => {
-    resolve = nextResolve;
-    reject = nextReject;
-  });
-  return { promise, reject, resolve };
 }
 
 function emitNotification(method: string, params: unknown): void {
@@ -389,7 +374,7 @@ function configureNativeTurn(
 async function createActiveSteerSession() {
   const session = createBackend(await createPlugin()).createSession(createSessionConfig());
   const run = session.execute(createRequest());
-  const started = createDeferred<ProviderExecutionEvent>();
+  const started = deferred<ProviderExecutionEvent>();
   const runEvents = collectEvents(run.events, event => {
     if (event.type === 'turn_started' || event.type === 'execution_error') started.resolve(event);
   });
@@ -696,7 +681,7 @@ describe('CodexExecutionBackend', () => {
 
   it.each(['late', 'lost'])('does not trust the prior sandbox after an override response is %s', async outcome => {
     if (outcome === 'lost') vi.useFakeTimers();
-    const yoloResponse = createDeferred<unknown>();
+    const yoloResponse = deferred<unknown>();
     let turn = 0;
     nativeRequest.mockImplementation(async (method: string) => {
       if (method === 'initialize') return {
@@ -941,7 +926,7 @@ describe('CodexExecutionBackend', () => {
 
   it('keeps a denial consumed when the server receives the approval but its reply times out', async () => {
     vi.useFakeTimers();
-    const reply = createDeferred<unknown>();
+    const reply = deferred<unknown>();
     configureNativeTurn('parent', 'turn', () => ({}));
     const base = nativeRequest.getMockImplementation()!;
     nativeRequest.mockImplementation((method, params) => {
@@ -1106,7 +1091,7 @@ describe('CodexExecutionBackend', () => {
   it.each(['completion', 'failure', 'cancellation', 'disposal'] as const)(
     'sends image bytes through a temporary file and removes it on %s',
     async outcome => {
-      const startResult = createDeferred<ReturnType<typeof createTurnResult>>();
+      const startResult = deferred<ReturnType<typeof createTurnResult>>();
       configureNativeTurn('thread-image', 'turn-image', () => ({}));
       const transport = nativeRequest.getMockImplementation()!;
       nativeRequest.mockImplementation((method: string, params: CodexNativeRequest['params']) => (
@@ -1189,7 +1174,7 @@ describe('CodexExecutionBackend', () => {
   });
 
   it.each([true, false])('retains steering image bytes until native acknowledgement (accepted: %s)', async accepted => {
-    const steerResult = createDeferred<{ turnId: string }>();
+    const steerResult = deferred<{ turnId: string }>();
     configureNativeTurn('thread-image', 'turn-image', () => steerResult.promise);
     const { run, session, runEvents } = await createActiveSteerSession();
     try {
@@ -1336,7 +1321,7 @@ describe('CodexExecutionBackend', () => {
     vi.useFakeTimers();
     const threadId = 'thread-idle-before-ack';
     const turnId = 'turn-idle-before-ack';
-    const turnStart = createDeferred<ReturnType<typeof createTurnResult>>();
+    const turnStart = deferred<ReturnType<typeof createTurnResult>>();
     nativeRequest.mockImplementation(async (method: string) => {
       if (method === 'initialize') {
         return {
@@ -1485,7 +1470,7 @@ describe('CodexExecutionBackend', () => {
     vi.useFakeTimers();
     const threadId = 'thread-repeated-idle';
     const turnId = 'turn-repeated-idle';
-    const threadRead = createDeferred<ReturnType<typeof createThreadResult>>();
+    const threadRead = deferred<ReturnType<typeof createThreadResult>>();
     let readAttempt = 0;
     nativeRequest.mockImplementation(async (method: string) => {
       if (method === 'initialize') {
@@ -1577,7 +1562,7 @@ describe('CodexExecutionBackend', () => {
       });
       await vi.advanceTimersByTimeAsync(10_000);
 
-      expect(session.getStatus()).toBe('idle');
+      expect(session.getSnapshot().status).toBe('idle');
       expect(readAttempt).toBe(3);
       expect((await eventsPromise).at(-1)).toMatchObject({
         category: 'provider',
@@ -2072,7 +2057,7 @@ describe('CodexExecutionBackend', () => {
     const firstTurnId = 'turn-previous';
     const secondTurnId = 'turn-current';
     let turnAttempt = 0;
-    const secondTurnStart = createDeferred<ReturnType<typeof createTurnResult>>();
+    const secondTurnStart = deferred<ReturnType<typeof createTurnResult>>();
     nativeRequest.mockImplementation(async (method: string) => {
       if (method === 'initialize') {
         return {
@@ -2214,7 +2199,7 @@ describe('CodexExecutionBackend', () => {
   });
 
   it('publishes a late turn-start acknowledgement without resurrecting cancelled status', async () => {
-    const turnStart = createDeferred<ReturnType<typeof createTurnResult>>();
+    const turnStart = deferred<ReturnType<typeof createTurnResult>>();
     nativeRequest.mockImplementation(async (method: string) => {
       if (method === 'initialize') {
         return {
@@ -2336,7 +2321,7 @@ describe('CodexExecutionBackend', () => {
 
   it('binds the started thread once a turn whose acknowledgement was lost reports it started', async () => {
     vi.useFakeTimers();
-    const turnStart = createDeferred<ReturnType<typeof createTurnResult>>();
+    const turnStart = deferred<ReturnType<typeof createTurnResult>>();
     nativeRequest.mockImplementation(async (method: string) => {
       if (method === 'initialize') {
         return {
@@ -2378,7 +2363,7 @@ describe('CodexExecutionBackend', () => {
   });
 
   it('keeps a late thread-start acknowledgement unbound without resurrecting cancelled status', async () => {
-    const threadStart = createDeferred<ReturnType<typeof createThreadResult>>();
+    const threadStart = deferred<ReturnType<typeof createThreadResult>>();
     nativeRequest.mockImplementation(async (method: string) => {
       if (method === 'initialize') {
         return {
@@ -2927,7 +2912,7 @@ describe('CodexExecutionBackend', () => {
   );
 
   it('keeps a process exit reported while cancellation joins fork setup', async () => {
-    const firstResume = createDeferred<ReturnType<typeof createThreadResult>>();
+    const firstResume = deferred<ReturnType<typeof createThreadResult>>();
     nativeRequest.mockImplementation(async (method: string) => {
       if (method === 'initialize') {
         return {
@@ -2962,7 +2947,7 @@ describe('CodexExecutionBackend', () => {
   });
 
   it('joins fork setup through cancellation and retries the adopted child immediately', async () => {
-    const firstResume = createDeferred<ReturnType<typeof createThreadResult>>();
+    const firstResume = deferred<ReturnType<typeof createThreadResult>>();
     let resumeCount = 0;
     let forkCount = 0;
     nativeRequest.mockImplementation(async (method: string) => {
@@ -3033,7 +3018,7 @@ describe('CodexExecutionBackend', () => {
   });
 
   it('joins fork setup through disposal and publishes the adopted child for recreation', async () => {
-    const firstResume = createDeferred<ReturnType<typeof createThreadResult>>();
+    const firstResume = deferred<ReturnType<typeof createThreadResult>>();
     let resumeCount = 0;
     let forkCount = 0;
     nativeRequest.mockImplementation(async (method: string) => {
@@ -3113,8 +3098,8 @@ describe('CodexExecutionBackend', () => {
   });
 
   it('joins a decoded resume continuation across process exit before retrying the adopted child', async () => {
-    const resumeDecoded = createDeferred<void>();
-    const releaseContinuation = createDeferred<void>();
+    const resumeDecoded = deferred<void>();
+    const releaseContinuation = deferred<void>();
     const request = CodexRPCTransport.prototype.request;
     let holdResume = true;
     // Internal seam: hold a decoded request continuation, not an impossible wire reply after exit.
@@ -3199,7 +3184,7 @@ describe('CodexExecutionBackend', () => {
   it.each(['cancellation', 'disposal'] as const)(
     'resolves an unknown fork identity before %s releases its thread binding',
     async (lifecycle) => {
-      const forkResult = createDeferred<ReturnType<typeof createThreadResult>>();
+      const forkResult = deferred<ReturnType<typeof createThreadResult>>();
       let forkResponseDelivered = false;
       let forkCount = 0;
       let resumeCount = 0;
@@ -3374,8 +3359,8 @@ describe('CodexExecutionBackend', () => {
   );
 
   it('quarantines a cancelled turn before its start response and fences its late events from retry', async () => {
-    const firstTurnStart = createDeferred<ReturnType<typeof createTurnResult>>();
-    const secondTurnStart = createDeferred<ReturnType<typeof createTurnResult>>();
+    const firstTurnStart = deferred<ReturnType<typeof createTurnResult>>();
+    const secondTurnStart = deferred<ReturnType<typeof createTurnResult>>();
     let initializeCount = 0;
     let turnStartCount = 0;
     nativeRequest.mockImplementation(async (method: string) => {
@@ -3783,7 +3768,7 @@ describe('CodexExecutionBackend', () => {
   });
 
   it('rejects an ambiguous steer failure after native handoff during lifecycle disposal', async () => {
-    const steerResult = createDeferred<{ turnId: string }>();
+    const steerResult = deferred<{ turnId: string }>();
     configureNativeTurn(
       'thread-steer-dispose',
       'turn-steer-dispose',
@@ -3808,7 +3793,7 @@ describe('CodexExecutionBackend', () => {
   });
 
   it('keeps a matching native steer acknowledgement after the session becomes stale', async () => {
-    const steerResult = createDeferred<{ turnId: string }>();
+    const steerResult = deferred<{ turnId: string }>();
     configureNativeTurn(
       'thread-steer-stale',
       'turn-steer-stale',

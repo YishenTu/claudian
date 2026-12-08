@@ -1,5 +1,7 @@
 import * as path from 'path';
 
+import { trimmedStringOrUndefined } from '@/utils/plainData';
+
 export interface GrokProviderState {
   historySessionId?: string;
   historyResumeAt?: string;
@@ -28,8 +30,8 @@ export function parseGrokProviderState(value: unknown): GrokProviderState {
     : undefined;
   const sessionDirectory = parseAbsolutePath(record.sessionDirectory);
   return {
-    ...(normalizeOpaqueString(record.historySessionId) ? { historySessionId: normalizeOpaqueString(record.historySessionId) } : {}),
-    ...(normalizeOpaqueString(record.historyResumeAt) ? { historyResumeAt: normalizeOpaqueString(record.historyResumeAt) } : {}),
+    ...(trimmedStringOrUndefined(record.historySessionId) ? { historySessionId: trimmedStringOrUndefined(record.historySessionId) } : {}),
+    ...(trimmedStringOrUndefined(record.historyResumeAt) ? { historyResumeAt: trimmedStringOrUndefined(record.historyResumeAt) } : {}),
     ...(forkSource ? { forkSource } : {}),
     ...(forkSourceSessionDirectory ? { forkSourceSessionDirectory } : {}),
     ...(nativeConversationContextEstablished !== undefined
@@ -49,8 +51,8 @@ export function buildPersistedGrokProviderState(
 function parseForkSource(value: unknown): GrokForkSource | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const record = value as Record<string, unknown>;
-  const sessionId = normalizeOpaqueString(record.sessionId);
-  const resumeAt = normalizeOpaqueString(record.resumeAt);
+  const sessionId = trimmedStringOrUndefined(record.sessionId);
+  const resumeAt = trimmedStringOrUndefined(record.resumeAt);
   return sessionId && resumeAt ? { resumeAt, sessionId } : undefined;
 }
 
@@ -58,10 +60,6 @@ function parseAbsolutePath(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const normalized = value.trim();
   return isAbsolutePath(normalized) ? normalized : undefined;
-}
-
-function normalizeOpaqueString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
 function isAbsolutePath(value: string): boolean {

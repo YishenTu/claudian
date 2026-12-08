@@ -78,7 +78,7 @@ it.each([false, true])('restores file edits using the conversation expansion set
     id: name, name, status: 'completed', input: { file_path: `${name}.md` },
     diffData: {
       filePath: `${name}.md`,
-      diffLines: [{ type: 'insert', text: `${name} content`, newLineNum: 1 }],
+      diffLines: [{ type: 'insert', text: `${name} content`}],
       stats: { added: 1, removed: 0 },
     },
   }));

@@ -1,7 +1,8 @@
+import { isRecord } from '@/utils/plainData';
+
 import { NOOP_TASK_RESULT_INTERPRETER } from '../../../core/providers/NoopTaskResultInterpreter';
 import type { ProviderTaskResultInterpreter } from '../../../core/providers/types';
 import { extractToolResultContent } from '../../../core/tools/toolResultContent';
-import { isRecord } from '../http/OpencodeHTTPClient';
 
 /** Native session IDs correlate OpenCode background launches with completion events. */
 export const opencodeTaskResultInterpreter: ProviderTaskResultInterpreter = {

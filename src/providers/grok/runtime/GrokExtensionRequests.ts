@@ -1,4 +1,5 @@
 import type { ACPContentBlock, ACPJSONRPCTransport } from '@/providers/acp';
+import { isRecord, nonBlankStringOrNull, stringOrNull } from '@/utils/plainData';
 
 const GROK_REWIND_TIMEOUT_MS = 120_000;
 
@@ -74,10 +75,10 @@ export async function requestGrokSessionFork(
   if (!isRecord(response)) {
     throw new Error('Grok Build returned a malformed fork response.');
   }
-  const newCwd = readString(response.newCwd);
-  const newSessionId = readString(response.newSessionId);
-  const parentSessionId = readString(response.parentSessionId);
-  const newModelId = readString(response.newModelId);
+  const newCwd = nonBlankStringOrNull(response.newCwd);
+  const newSessionId = nonBlankStringOrNull(response.newSessionId);
+  const parentSessionId = nonBlankStringOrNull(response.parentSessionId);
+  const newModelId = nonBlankStringOrNull(response.newModelId);
   if (!newCwd || !newSessionId || !parentSessionId) {
     throw new Error('Grok Build returned a malformed fork response.');
   }
@@ -115,9 +116,9 @@ export async function requestGrokRewind(
   return {
     cleanFiles: readStringArray(response.clean_files ?? response.cleanFiles) ?? [],
     conflicts,
-    error: readOptionalString(response.error),
+    error: stringOrNull(response.error),
     mode,
-    promptText: readOptionalString(response.prompt_text ?? response.promptText),
+    promptText: stringOrNull(response.prompt_text ?? response.promptText),
     revertedFiles: readStringArray(response.reverted_files ?? response.revertedFiles) ?? [],
     success: response.success,
     targetPromptIndex,
@@ -132,8 +133,8 @@ function normalizeConflicts(
   const normalized: Array<{ conflictType: string; path: string }> = [];
   for (const entry of conflicts) {
     if (!isRecord(entry)) return null;
-    const conflictType = readString(entry.conflict_type ?? entry.conflictType);
-    const conflictPath = readString(entry.path);
+    const conflictType = nonBlankStringOrNull(entry.conflict_type ?? entry.conflictType);
+    const conflictPath = nonBlankStringOrNull(entry.path);
     if (!conflictType || !conflictPath) return null;
     normalized.push({ conflictType, path: conflictPath });
   }
@@ -148,10 +149,6 @@ function readNonNegativeInteger(value: unknown): number | null {
   return Number.isInteger(value) && Number(value) >= 0 ? Number(value) : null;
 }
 
-function readOptionalString(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
-}
-
 function readRewindMode(value: unknown): GrokRewindMode | null {
   return value === 'all' || value === 'conversation_only' || value === 'files_only'
     ? value
@@ -162,12 +159,4 @@ function readStringArray(value: unknown): string[] | null {
   const array = readArray(value);
   if (!array || array.some(entry => typeof entry !== 'string')) return null;
   return array as string[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
-function readString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value : null;
 }

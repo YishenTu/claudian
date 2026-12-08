@@ -10,8 +10,6 @@ import {
 
 export interface DiffHunk {
   lines: DiffLine[];
-  oldStart: number;
-  newStart: number;
 }
 
 export function renderDiffStats(statsEl: HTMLElement, stats: DiffStats): void {
@@ -58,23 +56,9 @@ export function splitIntoHunks(diffLines: DiffLine[], contextLines = 3): DiffHun
   }
 
   // Convert ranges to hunks
-  const hunks: DiffHunk[] = [];
-
-  let oldStart = 1;
-  let newStart = 1;
-  let cursor = 0;
-  for (const range of ranges) {
-    const lines = diffLines.slice(range.start, range.end + 1);
-    while (cursor < range.start) {
-      const type = diffLines[cursor++].type;
-      if (type === 'equal' || type === 'delete') oldStart++;
-      if (type === 'equal' || type === 'insert') newStart++;
-    }
-
-    hunks.push({ lines, oldStart, newStart });
-  }
-
-  return hunks;
+  return ranges.map(range => ({
+    lines: diffLines.slice(range.start, range.end + 1),
+  }));
 }
 
 /** Max lines to render for all-inserts diffs (new file creation). */
@@ -172,7 +156,7 @@ export function renderDiffContent(
   const allInserts = diffLines.length > 0 && diffLines.every(l => l.type === 'insert');
   const previewed = allInserts && diffLines.length > NEW_FILE_DISPLAY_CAP;
   const hunks = previewed
-    ? [{ lines: diffLines.slice(0, NEW_FILE_DISPLAY_CAP), oldStart: 1, newStart: 1 }]
+    ? [{ lines: diffLines.slice(0, NEW_FILE_DISPLAY_CAP) }]
     : splitIntoHunks(diffLines, contextLines);
 
   if (hunks.length === 0) {

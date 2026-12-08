@@ -79,7 +79,7 @@ describe('AgentSkillSettings', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect((await repository.list()).skills).toEqual([expect.objectContaining({ name: 'shared-skill', instructions: 'Shared instructions' })]);
     expect(await screen.findByText('shared-skill')).toBeTruthy();
-    await settings.refresh();
+    await settings.render();
     expect(screen.getByText('Provider setup remains visible')).toBe(sibling);
   });
 
@@ -138,7 +138,7 @@ describe('AgentSkillSettings', () => {
   it('preserves the draft if a loaded skill changes elsewhere', async () => {
     const { repository, settings } = await setup();
     const skill = await repository.create({ name: 'shared-skill', description: 'Shared description', instructions: 'Original' });
-    await settings.refresh();
+    await settings.render();
     fireEvent.click(screen.getByRole('button', { name: t('common.edit') }));
     const dialog = screen.getByRole('dialog');
     fill(dialog);
@@ -178,7 +178,7 @@ describe('AgentSkillSettings', () => {
   it('confirms a skill deletion once while its trash operation is pending', async () => {
     const { vault, repository, settings, coordinator } = await setup();
     await repository.create({ name: 'shared-skill', description: 'Shared', instructions: 'Instructions' });
-    await settings.refresh();
+    await settings.render();
     const trash = vi.spyOn(coordinator, 'trash');
     const adapter = vault.app.vault.adapter;
     const actualTrash = adapter.trashSystem.bind(adapter);
@@ -214,7 +214,7 @@ describe('AgentSkillSettings', () => {
   it('keeps the deletion confirmation retryable after trash fails', async () => {
     const { vault, repository, settings } = await setup();
     await repository.create({ name: 'shared-skill', description: 'Shared', instructions: 'Instructions' });
-    await settings.refresh();
+    await settings.render();
     vi.spyOn(vault.app.vault.adapter, 'trashSystem').mockRejectedValueOnce(new Error('Trash unavailable'));
     vi.spyOn(vault.app.vault.adapter, 'trashLocal').mockRejectedValueOnce(new Error('Trash unavailable'));
     fireEvent.click(screen.getByRole('button', { name: t('common.delete') }));
@@ -238,7 +238,7 @@ describe('AgentSkillSettings', () => {
     await repository.create({ name: 'shared-skill', description: 'Shared', instructions: 'Instructions' });
     await vault.write('.agents/skills/broken/SKILL.md', '---\nname: broken\n---\nNo description\n');
     await vault.write('.agents/skills/shared-skill/scripts/run.py', 'example');
-    await settings.refresh();
+    await settings.render();
     expect(screen.getByText('.agents/skills/broken')).toBeTruthy();
     const skillRow = screen.getByText('shared-skill').closest('.claudian-sp-item') as HTMLElement;
     fireEvent.click(within(skillRow).getByRole('button', { name: t('common.delete') }));
@@ -256,7 +256,7 @@ describe('AgentSkillSettings repair of flagged packages', () => {
   it('fixes a flagged package from a prefilled dialog', async () => {
     const { vault, repository, settings } = await setup();
     await vault.write('.agents/skills/no-description/SKILL.md', '---\nname: no-description\n---\nExisting instructions\n');
-    await settings.refresh();
+    await settings.render();
 
     const row = screen.getByText('.agents/skills/no-description').closest('.claudian-agent-skills-diagnostic') as HTMLElement;
     fireEvent.click(within(row).getByRole('button', { name: t('settings.agentSkills.fix') }));
@@ -279,7 +279,7 @@ describe('AgentSkillSettings repair of flagged packages', () => {
   it.each([false, true])('only opens a loaded repair editor while its settings panel is active (disposed: %s)', async disposed => {
     const { vault, settings, coordinator } = await setup();
     await vault.write('.agents/skills/no-description/SKILL.md', '---\nname: no-description\n---\nExisting instructions\n');
-    await settings.refresh();
+    await settings.render();
     let entered!: () => void;
     const reading = new Promise<void>(resolve => { entered = resolve; });
     let release!: () => void;
@@ -317,7 +317,7 @@ describe('AgentSkillSettings repair of flagged packages', () => {
     await vault.mkdir('.agents/skills/odd/SKILL.md');
     await vault.write('.agents/skills/plain/SKILL.md', 'No frontmatter\n');
     await vault.mkdir('.agents/skills/empty');
-    await settings.refresh();
+    await settings.render();
 
     expect(screen.getByText('.agents/skills/fixable')).toBeTruthy();
     expect(screen.queryByText('.agents/skills/odd')).toBeNull();
@@ -325,7 +325,7 @@ describe('AgentSkillSettings repair of flagged packages', () => {
     expect(screen.queryByText('.agents/skills/empty')).toBeNull();
 
     await vault.remove('.agents/skills/fixable');
-    await settings.refresh();
+    await settings.render();
 
     expect(screen.queryByText(t('settings.agentSkills.diagnosticsTitle'))).toBeNull();
   });
@@ -333,7 +333,7 @@ describe('AgentSkillSettings repair of flagged packages', () => {
   it('keeps an externally repaired package when an older diagnostic is confirmed for deletion', async () => {
     const { vault, repository, settings } = await setup();
     await vault.write('.agents/skills/broken/SKILL.md', '---\nname: broken\n---\nBody\n');
-    await settings.refresh();
+    await settings.render();
 
     const row = screen.getByText('.agents/skills/broken').closest('.claudian-agent-skills-diagnostic') as HTMLElement;
     fireEvent.click(within(row).getByRole('button', { name: t('common.delete') }));
@@ -351,7 +351,7 @@ describe('AgentSkillSettings repair of flagged packages', () => {
   it('moves a flagged package to trash after confirmation', async () => {
     const { vault, settings } = await setup();
     await vault.write('.agents/skills/broken/SKILL.md', '---\nname: broken\n---\nBody\n');
-    await settings.refresh();
+    await settings.render();
 
     const row = screen.getByText('.agents/skills/broken').closest('.claudian-agent-skills-diagnostic') as HTMLElement;
     fireEvent.click(within(row).getByRole('button', { name: t('common.delete') }));
@@ -393,7 +393,7 @@ describe('AgentSkillSettings with Claude commands and frontmatter policies', () 
   it('keeps unedited frontmatter when saving before sync', async () => {
     const { vault, repository, settings } = await setupClaude('preserve');
     await addSkillWithTools(vault);
-    await settings.refresh();
+    await settings.render();
 
     fireEvent.click(screen.getByRole('button', { name: t('common.edit') }));
     const dialog = screen.getByRole('dialog');
@@ -407,7 +407,7 @@ describe('AgentSkillSettings with Claude commands and frontmatter policies', () 
   it('warns and removes other frontmatter when saving after sync', async () => {
     const { vault, repository, settings } = await setupClaude('portable');
     await addSkillWithTools(vault);
-    await settings.refresh();
+    await settings.render();
 
     fireEvent.click(screen.getByRole('button', { name: t('common.edit') }));
     const dialog = screen.getByRole('dialog');
@@ -422,7 +422,7 @@ describe('AgentSkillSettings with Claude commands and frontmatter policies', () 
   it('lists commands and converts one into a skill that keeps its frontmatter before sync', async () => {
     const { vault, repository, commands, settings } = await setupClaude('preserve');
     await vault.write(`${CLAUDE_COMMANDS_ROOT}/ops/Deploy.md`, commandSource);
-    await settings.refresh();
+    await settings.render();
 
     expect(screen.getByText('/ops/Deploy')).toBeTruthy();
     expect((await axe(document.querySelector('main')!)).violations).toEqual([]);
@@ -445,7 +445,7 @@ describe('AgentSkillSettings with Claude commands and frontmatter policies', () 
   it('strips command frontmatter when converting after sync', async () => {
     const { vault, repository, settings } = await setupClaude('portable');
     await vault.write(`${CLAUDE_COMMANDS_ROOT}/deploy.md`, commandSource);
-    await settings.refresh();
+    await settings.render();
 
     fireEvent.click(screen.getByRole('button', { name: t('settings.skills.commands.convert') }));
     const dialog = screen.getByRole('dialog');
@@ -460,7 +460,7 @@ describe('AgentSkillSettings with Claude commands and frontmatter policies', () 
     const { vault, commands, settings } = await setupClaude('preserve');
     await addSkillWithTools(vault);
     await vault.write(`${CLAUDE_COMMANDS_ROOT}/reviewer.md`, commandSource);
-    await settings.refresh();
+    await settings.render();
 
     fireEvent.click(screen.getByRole('button', { name: t('settings.skills.commands.convert') }));
     const dialog = screen.getByRole('dialog');
@@ -474,7 +474,7 @@ describe('AgentSkillSettings with Claude commands and frontmatter policies', () 
   it('edits a command description without touching its other frontmatter before sync', async () => {
     const { vault, commands, settings } = await setupClaude('preserve');
     await vault.write(`${CLAUDE_COMMANDS_ROOT}/deploy.md`, commandSource);
-    await settings.refresh();
+    await settings.render();
 
     fireEvent.click(screen.getAllByRole('button', { name: t('common.edit') })[0]);
     const dialog = screen.getByRole('dialog');

@@ -1,6 +1,7 @@
 // @test-ci {"native":true}
 import { normalize } from 'node:path';
 
+import { collect } from '@test/helpers/async';
 import { capturedSelections } from '@test/helpers/capturedSelections';
 import { TEST_CODEX_CATALOG, TEST_CODEX_MODEL } from '@test/helpers/codexModels';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
@@ -11,7 +12,7 @@ import { parseCodexSessionContent } from '@test/helpers/providers/codex/parseCod
 import { testDate } from '@test/helpers/testClock';
 import spawn from 'cross-spawn';
 
-import type { ProviderExecutionEvent, ProviderExecutionRequest, ProviderInteractionPort, ProviderSessionConfig } from '@/core/execution';
+import type { ProviderExecutionRequest, ProviderInteractionPort, ProviderSessionConfig } from '@/core/execution';
 import { isSteerableExecutionSession } from '@/core/execution';
 import { CodexExecutionBackend } from '@/providers/codex/execution/CodexExecutionBackend';
 import { CodexAppServerProcess } from '@/providers/codex/runtime/CodexAppServerProcess';
@@ -41,11 +42,6 @@ function createSession(overrides: Partial<ProviderSessionConfig> = {}) {
   });
   sessions.push(session);
   return session;
-}
-async function collect(events: AsyncIterable<ProviderExecutionEvent>) {
-  const result: ProviderExecutionEvent[] = [];
-  for await (const event of events) result.push(event);
-  return result;
 }
 function complete(threadId = 'thread-1') {
   const process = mockNative.processes[0];
@@ -233,7 +229,7 @@ it.each(['cancel', 'dispose'] as const)('rejects concurrent runs and %s interrup
   await session.dispose();
   expect(process.requests.filter(rpc => rpc.method === 'thread/unsubscribe')).toHaveLength(1);
   expect(process.isAlive()).toBe(true);
-  expect(session.getStatus()).toBe('disposed');
+  expect(session.getSnapshot().status).toBe('disposed');
   expect(() => session.execute(request)).toThrow(/disposed/i);
 });
 
@@ -257,8 +253,8 @@ it('routes approvals, questions and MCP confirmations with local identities and 
   expect(await serverRequest('mcp', 'mcpServer/elicitation/request', { ...scope, serverName: 'cua_repl', mode: 'form', message: 'Allow Computer Use to use Obsidian?', requestedSchema: { type: 'object', properties: {} } })).toEqual({ action: 'accept', content: {} });
   const approval = interactionPort.requestApproval.mock.calls[0][0];
   const question = interactionPort.askUserQuestion.mock.calls[0][0];
-  expect(approval).toMatchObject({ interactionId: expect.any(String), sessionInstanceId: session.sessionInstanceId, kind: 'approval', nativeContext: { requestId: 'approval' } });
-  expect(question).toMatchObject({ interactionId: expect.any(String), sessionInstanceId: session.sessionInstanceId, kind: 'question', nativeContext: { requestId: 'question' } });
+  expect(approval).toMatchObject({ interactionId: expect.any(String), sessionInstanceId: session.sessionInstanceId, kind: 'approval' });
+  expect(question).toMatchObject({ interactionId: expect.any(String), sessionInstanceId: session.sessionInstanceId, kind: 'question' });
   expect(question.interactionId).not.toBe(approval.interactionId);
   complete();
   expect((await output).at(-1)?.type).toBe('turn_completed');

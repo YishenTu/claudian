@@ -1,3 +1,5 @@
+import { isRecord, trimmedStringOrNull } from '@/utils/plainData';
+
 import {
   DEFAULT_REASONING_VALUE,
 } from '../../core/providers/reasoning';
@@ -39,19 +41,6 @@ const DEFAULT_INPUT_MODALITIES: Array<'text' | 'image'> = ['text', 'image'];
 const ULTRA_REASONING_EFFORT = 'ultra';
 export const CODEX_DEFAULT_SERVICE_TIER = 'default';
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-function normalizeNonEmptyString(value: unknown): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-
-  const normalized = value.trim();
-  return normalized || null;
-}
-
 function normalizeReasoningEfforts(value: unknown): CodexReasoningEffortOption[] {
   if (!Array.isArray(value)) {
     return [];
@@ -64,7 +53,7 @@ function normalizeReasoningEfforts(value: unknown): CodexReasoningEffortOption[]
       continue;
     }
 
-    const effort = normalizeNonEmptyString(entry.value ?? entry.reasoningEffort);
+    const effort = trimmedStringOrNull(entry.value ?? entry.reasoningEffort);
     if (!effort || seen.has(effort)) {
       continue;
     }
@@ -72,7 +61,7 @@ function normalizeReasoningEfforts(value: unknown): CodexReasoningEffortOption[]
     seen.add(effort);
     efforts.push({
       value: effort,
-      description: normalizeNonEmptyString(entry.description) ?? '',
+      description: trimmedStringOrNull(entry.description) ?? '',
     });
   }
 
@@ -91,7 +80,7 @@ function normalizeServiceTiers(value: unknown): CodexModelServiceTier[] {
       continue;
     }
 
-    const id = normalizeNonEmptyString(entry.id);
+    const id = trimmedStringOrNull(entry.id);
     if (!id || seen.has(id)) {
       continue;
     }
@@ -99,8 +88,8 @@ function normalizeServiceTiers(value: unknown): CodexModelServiceTier[] {
     seen.add(id);
     tiers.push({
       id,
-      name: normalizeNonEmptyString(entry.name) ?? id,
-      description: normalizeNonEmptyString(entry.description) ?? '',
+      name: trimmedStringOrNull(entry.name) ?? id,
+      description: trimmedStringOrNull(entry.description) ?? '',
     });
   }
 
@@ -136,13 +125,13 @@ export function normalizeCodexDiscoveredModels(value: unknown): CodexDiscoveredM
       continue;
     }
 
-    const model = normalizeNonEmptyString(entry.model ?? entry.id);
+    const model = trimmedStringOrNull(entry.model ?? entry.id);
     if (!model || seen.has(model)) {
       continue;
     }
 
     const supportedReasoningEfforts = normalizeReasoningEfforts(entry.supportedReasoningEfforts);
-    const defaultReasoningEffort = normalizeNonEmptyString(entry.defaultReasoningEffort);
+    const defaultReasoningEffort = trimmedStringOrNull(entry.defaultReasoningEffort);
     if (
       !defaultReasoningEffort
       || !supportedReasoningEfforts.some(option => option.value === defaultReasoningEffort)
@@ -151,13 +140,13 @@ export function normalizeCodexDiscoveredModels(value: unknown): CodexDiscoveredM
     }
 
     const serviceTiers = normalizeServiceTiers(entry.serviceTiers);
-    const defaultServiceTier = normalizeNonEmptyString(entry.defaultServiceTier);
+    const defaultServiceTier = trimmedStringOrNull(entry.defaultServiceTier);
 
     seen.add(model);
     models.push({
       model,
-      displayName: formatCodexModelLabel(normalizeNonEmptyString(entry.displayName) ?? model),
-      description: normalizeNonEmptyString(entry.description) ?? '',
+      displayName: formatCodexModelLabel(trimmedStringOrNull(entry.displayName) ?? model),
+      description: trimmedStringOrNull(entry.description) ?? '',
       supportedReasoningEfforts,
       defaultReasoningEffort,
       serviceTiers,

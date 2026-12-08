@@ -15,7 +15,7 @@ export interface ConversationLifecycleStore {
   ensureAllConversationMetadataLoaded(): Promise<void>;
   getConversationList(): readonly Pick<ConversationMeta, 'id' | 'isArchived' | 'projectId'>[];
   deleteConversation(id: string): Promise<void>;
-  setConversationArchived(id: string, isArchived: boolean): Promise<void>;
+  restoreConversation(id: string): Promise<void>;
   setConversationsPlacement(ids: readonly string[], placement: ConversationPlacement): Promise<void>;
   restoreConversations(ids: readonly string[]): Promise<void>;
   archiveProjectIfEmpty(projectId: string): Promise<void>;
@@ -77,7 +77,7 @@ export class ConversationLifecycle {
   /** Archives after closing the session's idle tabs, or restores it without opening one. */
   async setArchived(conversationId: string, isArchived: boolean): Promise<void> {
     if (!isArchived) {
-      await this.deps.conversations.setConversationArchived(conversationId, false);
+      await this.deps.conversations.restoreConversation(conversationId);
       return;
     }
     if (!await this.#closeTabsBeforeArchive(conversationId)) {

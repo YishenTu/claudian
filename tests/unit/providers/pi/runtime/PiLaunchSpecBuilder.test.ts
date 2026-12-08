@@ -3,7 +3,6 @@ import { buildPiLaunchSpec } from '@/providers/pi/runtime/PiLaunchSpecBuilder';
 
 const baseSettings: PiProviderSettings = {
   ...DEFAULT_PI_PROVIDER_SETTINGS,
-  cliPath: '',
   cliPathsByHost: {},
   discoveredModels: [],
   enabled: true,

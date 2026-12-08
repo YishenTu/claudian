@@ -177,12 +177,6 @@ export class CodexExecutionServerRequestRouter {
         description: describeCommandApproval(params),
         ...(params.reason ? { decisionReason: params.reason } : {}),
         decisionOptions: choices.map(choice => choice.option),
-        nativeContext: {
-          requestId,
-          threadId: params.threadId,
-          nativeTurnId: params.turnId,
-          itemId: params.itemId,
-        },
       }, pending.interaction.signal);
       return {
         decision: response.interactionId === pending.interaction.interactionId
@@ -218,12 +212,6 @@ export class CodexExecutionServerRequestRouter {
         },
         description: params.reason ? t('chat.approval.fileChangeReason', { reason: params.reason }) : t('chat.approval.fileChange'),
         decisionOptions: choices.map(choice => choice.option),
-        nativeContext: {
-          requestId,
-          threadId: params.threadId,
-          nativeTurnId: params.turnId,
-          itemId: params.itemId,
-        },
       }, pending.interaction.signal);
       return {
         decision: response.interactionId === pending.interaction.interactionId
@@ -257,12 +245,6 @@ export class CodexExecutionServerRequestRouter {
         description: describePermissionsApproval(params),
         ...(params.reason ? { decisionReason: params.reason } : {}),
         decisionOptions: choices.map(choice => choice.option),
-        nativeContext: {
-          requestId,
-          threadId: params.threadId,
-          nativeTurnId: params.turnId,
-          itemId: params.itemId,
-        },
       }, pending.interaction.signal);
       const granted = response.interactionId === pending.interaction.interactionId
         ? resolveApprovalChoice(choices, response.value)
@@ -289,12 +271,6 @@ export class CodexExecutionServerRequestRouter {
         turnId: turn.localTurnId,
         kind: 'question',
         input: { questions: params.questions ?? [] },
-        nativeContext: {
-          requestId,
-          threadId: params.threadId,
-          nativeTurnId: params.turnId,
-          itemId: params.itemId,
-        },
       }, pending.interaction.signal);
       if (
         response.interactionId !== pending.interaction.interactionId
@@ -362,12 +338,6 @@ export class CodexExecutionServerRequestRouter {
             isOther: false,
             isSecret: false,
           }],
-        },
-        nativeContext: {
-          requestId,
-          threadId: params.threadId,
-          nativeTurnId: params.turnId,
-          serverName: params.serverName,
         },
       }, pending.interaction.signal);
       if (

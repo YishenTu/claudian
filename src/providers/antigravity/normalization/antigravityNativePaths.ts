@@ -1,4 +1,5 @@
 import type { ExecutionPathMapper } from '@/core/process/execution-target/types';
+import { isRecord } from '@/utils/plainData';
 
 /** agy's own filesystem arguments: `Path` (file tools), `AbsolutePath` (view_file) and `Cwd` (run_command). */
 const ARGUMENT_PATH_FIELDS = ['AbsolutePath', 'Cwd', 'Path'] as const;
@@ -43,8 +44,4 @@ function mapPathField(value: unknown, mapper: ExecutionPathMapper): unknown {
 
 function toHostPath(value: string, mapper: ExecutionPathMapper): string {
   return value.startsWith('/') ? mapper.toHostPath(value) ?? value : value;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

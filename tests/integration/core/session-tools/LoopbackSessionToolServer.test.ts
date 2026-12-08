@@ -3,6 +3,7 @@ import * as http from 'node:http';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { deferred } from '@test/helpers/async';
 
 import { LoopbackSessionToolServer } from '@/core/session-tools/LoopbackSessionToolServer';
 import type { SessionToolRoute, SessionToolRoutedCallRequest } from '@/core/session-tools/SessionToolEndpoint';
@@ -51,12 +52,6 @@ function routeRequest(route: SessionToolRoute, request: RawRequest = {}): Promis
     req.on('error', reject);
     req.end(request.body);
   });
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(next => { resolve = next; });
-  return { promise, resolve };
 }
 
 function waitForAbort(signal: AbortSignal): Promise<void> {

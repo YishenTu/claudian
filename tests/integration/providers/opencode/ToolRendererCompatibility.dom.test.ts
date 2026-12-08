@@ -170,7 +170,7 @@ describe.each(['live', 'history'] as const)('%s OpenCode V2 tool presentation', 
     });
     expect(tool.name).toBe('Edit');
     expect(tool.diffData?.stats).toEqual({ added: 2, removed: 0 });
-    expect(tool.diffData?.diffLines[0]).toEqual({ type: 'equal', text: '| Callout | Colored box with title |', oldLineNum: 87, newLineNum: 87 });
+    expect(tool.diffData?.diffLines[0]).toEqual({ type: 'equal', text: '| Callout | Colored box with title |'});
   });
 
   it('renders the patch tool as per-file apply_patch diffs', async () => {

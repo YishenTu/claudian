@@ -6,6 +6,7 @@ import {
   type StoredInstallationSettings,
   updateInstallationSettings,
 } from '@/core/providers/settings/InstallationSettings';
+import { isRecord, trimmedString } from '@/utils/plainData';
 
 import { replaceProviderConfig } from '../../core/providers/providerConfig';
 import type { ProviderSelectionInputs } from '../../core/providers/ProviderRuntimeHost';
@@ -25,7 +26,6 @@ export interface AntigravityCatalogSnapshot {
 
 export interface PersistedAntigravityProviderSettings extends StoredInstallationSettings {
   catalogsByHost: Record<string, AntigravityCatalogSnapshot>;
-  cliPath: string;
   cliPathsByHost: HostnameCLIPaths;
   enabled: boolean;
   environmentHash: string;
@@ -41,7 +41,6 @@ export interface AntigravityProviderSettings extends PersistedAntigravityProvide
 
 export const DEFAULT_ANTIGRAVITY_PROVIDER_SETTINGS: Readonly<PersistedAntigravityProviderSettings> = Object.freeze({
   catalogsByHost: {},
-  cliPath: '',
   cliPathsByHost: {},
   enabled: false,
   environmentHash: '',
@@ -84,11 +83,10 @@ export function decodeAntigravityConfig(
     ...installation,
     ...selectInstallationSettings(installation, getInstallationKey()),
     catalogsByHost,
-    cliPath: readTrimmedString(config.cliPath),
     cliPathsByHost: normalizeHostnameStringMap(config.cliPathsByHost),
     currentCatalog,
     enabled: typeof config.enabled === 'boolean' ? config.enabled : DEFAULT_ANTIGRAVITY_PROVIDER_SETTINGS.enabled,
-    environmentHash: readTrimmedString(config.environmentHash),
+    environmentHash: trimmedString(config.environmentHash),
     environmentVariables: typeof config.environmentVariables === 'string' ? config.environmentVariables : '',
     modelAliases: normalizeModelStringMap(config.modelAliases, allowed),
     preferredReasoningByModel: normalizeModelStringMap(config.preferredReasoningByModel, allowed),
@@ -104,19 +102,9 @@ export function updateAntigravityConfig(
 ): AntigravityProviderSettings {
   const current = decodeAntigravityConfig(config, selection);
   const hostKey = getInstallationKey();
-  let cliPathsByHost = updates.cliPathsByHost !== undefined
+  const cliPathsByHost = updates.cliPathsByHost !== undefined
     ? normalizeHostnameStringMap(updates.cliPathsByHost)
     : { ...current.cliPathsByHost };
-  let cliPath = current.cliPath;
-  if ('cliPath' in updates && updates.cliPathsByHost === undefined) {
-    const hostCliPath = readTrimmedString(updates.cliPath);
-    cliPathsByHost = { ...cliPathsByHost };
-    if (hostCliPath) cliPathsByHost[hostKey] = hostCliPath;
-    else delete cliPathsByHost[hostKey];
-    cliPath = '';
-  } else if (updates.cliPathsByHost !== undefined) {
-    cliPath = readTrimmedString(updates.cliPath);
-  }
   const catalogsByHost = updates.catalogsByHost !== undefined
     ? normalizeCatalogsByHost(updates.catalogsByHost)
     : { ...current.catalogsByHost };
@@ -128,11 +116,10 @@ export function updateAntigravityConfig(
   const installation = updateInstallationSettings(current, updates, hostKey);
   const next: PersistedAntigravityProviderSettings = {
     catalogsByHost,
-    cliPath,
     cliPathsByHost,
     enabled: updates.enabled ?? current.enabled,
     environmentHash: updates.environmentHash !== undefined
-      ? readTrimmedString(updates.environmentHash)
+      ? trimmedString(updates.environmentHash)
       : current.environmentHash,
     environmentVariables: updates.environmentVariables ?? current.environmentVariables,
     installationMethodsByHost: installation.installationMethodsByHost,
@@ -204,7 +191,7 @@ function normalizeModelStringMap(value: unknown, allowed: ReadonlySet<string> | 
   const normalized: Record<string, string> = {};
   for (const [modelId, entry] of Object.entries(value)) {
     const rawId = normalizeRawModelId(modelId);
-    const text = readTrimmedString(entry);
+    const text = trimmedString(entry);
     if (!rawId || !text || (allowed && !allowed.has(rawId))) continue;
     Object.defineProperty(normalized, rawId, { value: text, enumerable: true, writable: true, configurable: true });
   }
@@ -216,12 +203,4 @@ function normalizeRawModelId(value: unknown): string | null {
   const normalized = value.trim();
   if (!normalized) return null;
   return decodeAntigravityModelId(normalized) ?? normalized;
-}
-
-function readTrimmedString(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

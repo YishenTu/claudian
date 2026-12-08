@@ -262,18 +262,13 @@ export class SessionStorage implements SessionMetadataReader {
     }
     const lastActivityAt = this.getFirstFiniteTimestamp(
       rawMetadata.lastActivityAt,
-      rawMetadata.lastResponseAt,
-      rawMetadata.updatedAt,
       rawMetadata.createdAt,
     ) ?? 0;
     const {
       externalContextPaths: _externalContextPaths,
-      updatedAt: _updatedAt,
-      lastResponseAt: _lastResponseAt,
       selectedModel: rawSelectedModel,
       modelRecoverySource: rawModelRecoverySource,
       linkedContentPath: _rawLinkedContentPath,
-      currentNote: _rawCurrentNote,
       projectId: rawProjectId,
       origin: rawOrigin,
       ...metadataFields
@@ -298,8 +293,6 @@ export class SessionStorage implements SessionMetadataReader {
     } as unknown as SessionMetadata;
     const needsMigration = !Number.isFinite(rawMetadata.lastActivityAt)
       || 'externalContextPaths' in rawMetadata
-      || 'updatedAt' in rawMetadata
-      || 'lastResponseAt' in rawMetadata
       || linkedContent.needsMigration
       || (rawSelectedModel !== undefined && selectedModel === undefined)
       || (rawModelRecoverySource !== undefined && modelRecoverySource === undefined)

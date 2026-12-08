@@ -1,3 +1,5 @@
+import { isRecord } from '@/utils/plainData';
+
 import type {
   ScriptToolCallItem,
   ToolCallInfo,
@@ -111,8 +113,4 @@ export function applyToolResultPresentation(toolCall: ToolCallInfo, details: Too
   toolCall.webSearchSummary = details?.webSearchSummary ?? toolCall.webSearchSummary;
   toolCall.resultImages = details?.resultImages ?? toolCall.resultImages;
   toolCall.scriptToolCalls = details?.scriptToolCalls ?? toolCall.scriptToolCalls;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
 }

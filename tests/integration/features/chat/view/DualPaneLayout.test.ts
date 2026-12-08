@@ -1,21 +1,12 @@
 /** @vitest-environment jsdom */
 import { axe } from '@test/helpers/accessibility';
+import { deferred } from '@test/helpers/async';
 import { createEvent, fireEvent, waitFor, within } from '@testing-library/dom';
 import { Notice } from 'obsidian';
 import type { Mock } from 'vitest';
 
 import { DualPaneLayout, type DualPaneLayoutSettings } from '@/features/chat/view/DualPaneLayout';
 import { setLocale, t } from '@/i18n/i18n';
-function deferred<T = void>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, reject, resolve };
-}
-
 async function flushPromises(): Promise<void> {
   for (let attempt = 0; attempt < 5; attempt += 1) await Promise.resolve();
 }

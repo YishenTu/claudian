@@ -29,16 +29,15 @@ describe('OpencodeCLIResolver', () => {
           'other-host': '/other/opencode',
           [getInstallationKey()]: '/current/opencode',
         },
-        cliPath: '/legacy/opencode',
       } },
     });
 
     expect(resolved).toBe('/current/opencode');
   });
 
-  it('falls back to the legacy path when the current host has no custom path', () => {
+  it('ignores a stored single path and other hosts when the current host has no custom path', () => {
     mockedStat.mockImplementation((filePath: string) => {
-      if (filePath === '/legacy/opencode') {
+      if (filePath === '/stored/opencode' || filePath === '/other/opencode') {
         return { isFile: () => true };
       }
       throw new Error(`ENOENT: ${filePath}`);
@@ -48,23 +47,8 @@ describe('OpencodeCLIResolver', () => {
     const resolved = resolver.resolveFromSettings({
       providerConfigs: { opencode: {
         cliPathsByHost: { 'other-host': '/other/opencode' },
-        cliPath: '/legacy/opencode',
-      } },
-    });
-
-    expect(resolved).toBe('/legacy/opencode');
-  });
-
-  it('returns null when neither the current host nor the legacy path resolve to a file', () => {
-    mockedStat.mockImplementation(() => {
-      throw new Error('ENOENT');
-    });
-
-    const resolver = new OpencodeCLIResolver();
-    const resolved = resolver.resolveFromSettings({
-      providerConfigs: { opencode: {
-        cliPathsByHost: { 'other-host': '/other/opencode' },
-        cliPath: '/legacy/opencode',
+        cliPath: '/stored/opencode',
+        environmentVariables: 'PATH=/empty/bin',
       } },
     });
 
@@ -117,8 +101,8 @@ it('uses Linux command references without touching host files for a Windows WSL 
     const key = getInstallationKey();
     const config = { installationMethodsByHost: { [key]: 'wsl' }, cliPathsByHost: { [key]: '/home/alice/bin/open code' } };
     expect(resolver.resolveFromSettings({ providerConfigs: { opencode: config } })).toBe('/home/alice/bin/open code');
-    // A stored legacy path keeps pasted whitespace and quotes; neither reaches the Linux command.
-    expect(resolver.resolveFromSettings({ providerConfigs: { opencode: { installationMethodsByHost: { [key]: 'wsl' }, cliPath: '  "/home/alice/bin/legacy"  ' } } })).toBe('/home/alice/bin/legacy');
+    // A stored path keeps pasted whitespace and quotes; neither reaches the Linux command.
+    expect(resolver.resolveFromSettings({ providerConfigs: { opencode: { installationMethodsByHost: { [key]: 'wsl' }, cliPathsByHost: { [key]: '  "/home/alice/bin/quoted"  ' } } } })).toBe('/home/alice/bin/quoted');
     config.cliPathsByHost[key] = 'C:\\Tools\\opencode.cmd';
     expect(resolver.resolveFromSettings({ providerConfigs: { opencode: config } })).toBe('opencode');
     expect(mockedStat).not.toHaveBeenCalled();

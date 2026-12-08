@@ -14,9 +14,9 @@ describe('GrokCLIResolver', () => {
     (fs.existsSync as Mock).mockReturnValue(false);
   });
 
-  it('prefers the current host path over synced paths and the legacy path', () => {
+  it('prefers the current host path over synced paths', () => {
     mockedStat.mockImplementation((filePath: string) => {
-      if (filePath === '/current/grok' || filePath === '/legacy/grok') {
+      if (filePath === '/current/grok') {
         return { isFile: () => true };
       }
       throw new Error(`ENOENT: ${filePath}`);
@@ -28,22 +28,11 @@ describe('GrokCLIResolver', () => {
           [getInstallationKey()]: '/current/grok',
           'other-host': '/other/grok',
         },
-        cliPath: '/legacy/grok',
       } },
     })).toBe('/current/grok');
   });
 
-  it('falls back through the legacy path and the PATH binary named grok, then agent-host', () => {
-    mockedStat.mockImplementation((filePath: string) => {
-      if (filePath === '/legacy/grok') {
-        return { isFile: () => true };
-      }
-      throw new Error(`ENOENT: ${filePath}`);
-    });
-    expect(new GrokCLIResolver().resolveFromSettings({
-      providerConfigs: { grok: { cliPath: '/legacy/grok' } },
-    })).toBe('/legacy/grok');
-
+  it('falls back through the PATH binary named grok, then agent-host', () => {
     const pathBinary = path.join('/provider/bin', 'grok');
     mockedStat.mockImplementation((filePath: string) => {
       if (filePath === pathBinary) {
@@ -132,15 +121,10 @@ describe('GrokCLIResolver', () => {
       } } })).toBe('~/grok cli');
       expect(mockedStat).not.toHaveBeenCalled();
       expect(resolver.resolveFromSettings({ providerConfigs: { grok: {
-        installationMethodsByHost: { [getInstallationKey()]: 'wsl' }, cliPath: 'C:\\grok.cmd',
+        installationMethodsByHost: { [getInstallationKey()]: 'wsl' }, cliPathsByHost: { [getInstallationKey()]: 'C:\\grok.cmd' },
       } } })).toBe('grok');
-      // A Windows reference on this device falls through to a Linux legacy path.
       expect(resolver.resolveFromSettings({ providerConfigs: { grok: {
-        installationMethodsByHost: { [getInstallationKey()]: 'wsl' },
-        cliPathsByHost: { [getInstallationKey()]: 'C:\\grok.exe' }, cliPath: '  /opt/grok  ',
-      } } })).toBe('/opt/grok');
-      expect(resolver.resolveFromSettings({ providerConfigs: { grok: {
-        installationMethodsByHost: { [getInstallationKey()]: 'wsl' }, cliPath: ' "/opt/my grok" ',
+        installationMethodsByHost: { [getInstallationKey()]: 'wsl' }, cliPathsByHost: { [getInstallationKey()]: ' "/opt/my grok" ' },
       } } })).toBe('/opt/my grok');
     } finally { vi.unstubAllGlobals(); }
   });

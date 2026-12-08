@@ -22,15 +22,6 @@ export function getConversationModelPersistenceTarget(
   return resolution.modelToPersist ?? resolution.model;
 }
 
-export type NewConversationModelSource =
-  | 'last-selected'
-  | 'provider-default'
-  | 'provider-fallback';
-
-export interface NewConversationModelResolution extends StoredChatModelSelection {
-  source: NewConversationModelSource;
-}
-
 function trimModel(model: unknown): string {
   return typeof model === 'string' ? model.trim() : '';
 }
@@ -81,7 +72,7 @@ function readStoredChatModelSelection(value: unknown): StoredChatModelSelection 
 
 export function resolveNewConversationModel(
   settings: Record<string, unknown>,
-): NewConversationModelResolution | null {
+): StoredChatModelSelection | null {
   const registeredProviderIds = new Set(ProviderRegistry.getRegisteredProviderIds());
   const lastSelected = readStoredChatModelSelection(settings.lastSelectedChatModel);
   if (
@@ -98,16 +89,15 @@ export function resolveNewConversationModel(
       return {
         providerId: lastSelected.providerId,
         model: selectedModel,
-        source: 'last-selected',
       };
     }
     // A disabled model yields to its provider's first enabled model; with none, it stays.
     const providerDefault = resolveProviderDefaultModel(lastSelected.providerId, settings);
     if (providerDefault) {
-      return { providerId: lastSelected.providerId, model: providerDefault, source: 'provider-default' };
+      return { providerId: lastSelected.providerId, model: providerDefault };
     }
 
-    return { ...lastSelected, source: 'last-selected' };
+    return lastSelected;
   }
 
   for (const providerId of ProviderRegistry.getBlankTabProviderIds(settings)) {
@@ -116,7 +106,6 @@ export function resolveNewConversationModel(
       return {
         providerId,
         model: providerDefault,
-        source: 'provider-fallback',
       };
     }
   }

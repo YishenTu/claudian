@@ -31,7 +31,7 @@ function createStore(): Mocked<ConversationLifecycleStore> {
   return {
     getConversationList: vi.fn(() => []),
     deleteConversation: vi.fn().mockResolvedValue(undefined),
-    setConversationArchived: vi.fn().mockResolvedValue(undefined),
+    restoreConversation: vi.fn().mockResolvedValue(undefined),
     setConversationsPlacement: vi.fn().mockResolvedValue(undefined),
     restoreConversations: vi.fn().mockResolvedValue(undefined),
     ensureAllConversationMetadataLoaded: vi.fn().mockResolvedValue(undefined),
@@ -206,7 +206,7 @@ describe('ConversationLifecycle', () => {
 
       expect(idle.closeTab).not.toHaveBeenCalled();
       expect(running.closeTab).not.toHaveBeenCalled();
-      expect(conversations.setConversationArchived).not.toHaveBeenCalled();
+      expect(conversations.restoreConversation).not.toHaveBeenCalled();
       expect(Notice).toHaveBeenCalledWith('Running sessions cannot be archived');
     });
 
@@ -216,7 +216,7 @@ describe('ConversationLifecycle', () => {
 
       await lifecycle.setArchived('conversation-1', false);
 
-      expect(conversations.setConversationArchived).toHaveBeenCalledWith('conversation-1', false);
+      expect(conversations.restoreConversation).toHaveBeenCalledWith('conversation-1');
       expect(manager.closeTab).not.toHaveBeenCalled();
     });
 

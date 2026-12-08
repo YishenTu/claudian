@@ -1,8 +1,6 @@
-const BLOCKED_STOP_PREFIX = 'blocked stop: ';
+import { isRecord } from '@/utils/plainData';
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+const BLOCKED_STOP_PREFIX = 'blocked stop: ';
 
 /**
  * The feedback of the Stop hooks that blocked a prompt's end, from a Grok `hook_execution`

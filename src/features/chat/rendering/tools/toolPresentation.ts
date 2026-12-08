@@ -54,7 +54,6 @@ import {
   renderEmptyResult,
   renderLinesExpanded,
   shortenPath,
-  stringifyToolValue,
   truncateText,
 } from '@/features/chat/rendering/tools/toolContentPrimitives';
 import {
@@ -69,6 +68,7 @@ import {
 import { setToolStatus } from '@/features/chat/rendering/tools/toolStatus';
 import { getWebSearchLabel, getWebSearchSummary, renderWebSearchExpanded } from '@/features/chat/rendering/tools/webSearchContent';
 import { t } from '@/i18n/i18n';
+import { stringifyToolValue } from '@/utils/stringify';
 
 /** Neutral tool fields the expanded view can present. */
 export type ExpandedToolContent = Pick<
@@ -102,8 +102,8 @@ interface ToolPresentation {
   headerDetail?: (input: ToolInput) => string;
 }
 
-function inputText(key: string, fallback = ''): (input: ToolInput) => string {
-  return input => getInputText(input, key, fallback);
+function inputText(key: string): (input: ToolInput) => string {
+  return input => getInputText(input, key);
 }
 
 function filePresentation(displayName: string): ToolPresentation {
@@ -244,7 +244,7 @@ const TOOL_PRESENTATIONS: ReadonlyMap<string, ToolPresentation> = new Map<string
     headerDetail: getCurrentTaskText,
     // A live card shows its run status until the first result settles the task list.
     status: (statusEl, tool, pending) => pending
-      ? setToolStatus(statusEl, tool.status, 'claudian-tool-status')
+      ? setToolStatus(statusEl, tool.status)
       : setTodoWriteStatus(statusEl, tool.input),
     cardBody: (container, tool) => renderTodoWriteContent(container, tool.input),
   }],

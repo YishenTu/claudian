@@ -37,8 +37,6 @@ function createLaunchSpec(overrides: Partial<TargetLaunchSpec> = {}): TargetLaun
       },
       toTargetPath: vi.fn(),
       toHostPath: vi.fn(),
-      mapTargetPathList: vi.fn(),
-      canRepresentHostPath: vi.fn(),
     },
     ...overrides,
   };

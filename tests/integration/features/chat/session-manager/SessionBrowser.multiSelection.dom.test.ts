@@ -3,88 +3,14 @@
 import { axe } from '@test/helpers/accessibility';
 import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
-import { testDate } from '@test/helpers/testClock';
+import { conversations, lastMenu, type MockMenu, renderList, selectedCount } from '@test/helpers/features/chat/SessionSelectionFixture';
 import { fireEvent, within } from '@testing-library/dom';
 import { Menu } from 'obsidian';
-import type { Mock } from 'vitest';
 
-import type { ConversationMeta } from '@/core/types';
 import { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
-import type { HistoryConversationStatus } from '@/features/chat/session-manager/SessionStatusPresentation';
-
-
-
-
-type MockMenu = {
-  items: Array<{ title: string; icon: string; disabled: boolean; clickHandler: (() => void) | null }>;
-};
-
-function lastMenu(): MockMenu {
-  return (Menu as unknown as { instances: MockMenu[] }).instances.at(-1)!;
-}
-
-function session(id: string, title: string, extra: Partial<ConversationMeta> = {}): ConversationMeta {
-  return {
-    id, providerId: 'claude', title,
-    createdAt: testDate({ days: -3 }).getTime(), lastActivityAt: testDate({ days: -1 }).getTime(), ...extra,
-  };
-}
-
-function selectedCount(container: HTMLElement): number {
-  return within(container).queryAllByText('Selected').length;
-}
 
 function expectButton(container: HTMLElement, name: string): void {
   expect(within(container).queryByRole('button', { name })).not.toBeNull();
-}
-
-const conversations = [
-  session('alpha', 'Alpha session'),
-  session('beta', 'Beta session'),
-  session('gamma', 'Gamma session'),
-  session('running', 'Running session'),
-  session('pinned', 'Pinned session', { isPinned: true }),
-  session('pinned-too', 'Second pinned session', { isPinned: true }),
-];
-
-async function renderList(options: {
-  onSelectConversation?: Mock;
-  onSetConversationsArchived?: Mock;
-} = {}) {
-  const { plugin, lifecycle } = await createSessionBrowserHost({ conversations: structuredClone(conversations) });
-  const onSetConversationsPinned = vi.spyOn(lifecycle, 'setPinned');
-  const onSetConversationsArchived = vi.spyOn(lifecycle, 'archive');
-  const controller = new SessionBrowser({
-    plugin,
-    getCurrentConversationId: () => null,
-    getTitleGenerationService: () => null,
-    onListChanged: () => undefined,
-  });
-  onTestFinished(() => controller.dispose());
-  onTestFinished(() => controller.dispose());
-  const container = document.createElement('div');
-  document.body.append(container);
-  const onSelectConversation = options.onSelectConversation ?? vi.fn().mockResolvedValue(undefined);
-  const render = (): void => controller.renderHistoryDropdown(container, {
-    onSelectConversation,
-
-
-
-    onRerender: render,
-    showMetadataPopover: true,
-    sessionActionMode: 'active',
-    getConversationStatus: (id): HistoryConversationStatus => ({
-      openState: 'closed',
-      isRunning: id === 'running',
-    }),
-  });
-  render();
-  const button = (name: string): HTMLElement => within(container).getByRole('button', {
-    name: new RegExp(`^${name}`),
-  });
-  return {
-    controller, container, button, onSelectConversation, onSetConversationsArchived, onSetConversationsPinned, render,
-  };
 }
 
 describe('SessionBrowser multi-select archive', () => {

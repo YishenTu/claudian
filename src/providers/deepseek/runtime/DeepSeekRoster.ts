@@ -1,7 +1,8 @@
 import type { SessionToolRoutedCallRequest } from '@/core/session-tools/SessionToolEndpoint';
 import type { SessionToolResult } from '@/core/session-tools/sessionToolSpecs';
+import { isRecord } from '@/utils/plainData';
 
-import { type DeepSeekRemoteClient, isRecord } from '../remote/DeepSeekRemoteClient';
+import type { DeepSeekRemoteClient } from '../remote/DeepSeekRemoteClient';
 
 export interface DeepSeekAgentRow {
   readonly id: string;

@@ -144,8 +144,8 @@ describe('ACPSessionUpdateNormalizer', () => {
       diff: {
         filePath: 'src/write.ts',
         diffLines: [
-          { type: 'delete', text: 'old text', oldLineNum: 1 },
-          { type: 'insert', text: 'new text', newLineNum: 1 },
+          { type: 'delete', text: 'old text'},
+          { type: 'insert', text: 'new text'},
         ],
         stats: { added: 1, removed: 1 },
       },

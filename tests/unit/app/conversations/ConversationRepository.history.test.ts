@@ -112,7 +112,6 @@ test('does not publish a relocated identity after concurrent deletion', async ()
     hydrateConversationHistory: async () => ({}),
     readNativeHistoryRevision: async () => null,
     resolveSessionIdForConversation: value => value?.sessionId ?? null,
-    isPendingForkConversation: () => false,
     buildForkProviderState: () => ({}),
     getConversationSessionAvailability: async () => 'relocated',
     prepareRelocatedConversationSession: async () => {

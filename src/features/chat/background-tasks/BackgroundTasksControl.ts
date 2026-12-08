@@ -397,7 +397,7 @@ export class BackgroundTasksControl {
       back: () => this.#back(),
       openNested: toolCallId => {
         const detail = this.#panel.phase === 'open' ? this.#panel.detail : null;
-        if (detail) this.#setPath([...detail.path, toolCallId], true);
+        if (detail) this.#setPath([...detail.path, toolCallId]);
       },
       attachContent: rootEl => this.source.attachContent(rootEl),
       resolveAgentCall: (toolCall, siblings) => this.source.resolveAgentCall(toolCall, siblings),
@@ -415,7 +415,7 @@ export class BackgroundTasksControl {
   /** Goes back one level: a nested agent to the one that started it, a listed agent to the list. */
   #back(): void {
     const detail = this.#panel.phase === 'open' ? this.#panel.detail : null;
-    if (detail?.path.length) this.#setPath(detail.path.slice(0, -1), true);
+    if (detail?.path.length) this.#setPath(detail.path.slice(0, -1));
     else this.#closeDetail(true);
   }
 
@@ -436,13 +436,12 @@ export class BackgroundTasksControl {
     (row ?? this.#pillEl).focus({ preventScroll: true });
   }
 
-  /** Shows another agent along the open history's path; focus moves to the history's heading when asked. */
-  #setPath(path: readonly string[], focus = false): void {
+  #setPath(path: readonly string[]): void {
     const panel = this.#panel;
     if (panel.phase !== 'open' || !panel.detail) return;
     this.#panel = { ...panel, detail: { ...panel.detail, path } };
     this.#refreshDetail();
-    if (focus && this.#panel.phase === 'open') this.#panel.detail?.view.el.focus({ preventScroll: true });
+    if (this.#panel.phase === 'open') this.#panel.detail?.view.el.focus({ preventScroll: true });
   }
 
   /**

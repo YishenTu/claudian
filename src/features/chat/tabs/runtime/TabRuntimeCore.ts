@@ -54,7 +54,7 @@ function buildTabDOM(contentEl: HTMLElement, options: TabRuntimeConstructionCont
   const welcomeEl = createWelcomeElement(messagesEl);
   const inputComposerEl = contentEl.createDiv({ cls: 'claudian-input-composer' });
   const inputContainerEl = inputComposerEl.createDiv({ cls: 'claudian-input-container' });
-  const navRowEl = inputContainerEl.createDiv({ cls: 'claudian-input-nav-row' });
+  inputContainerEl.createDiv({ cls: 'claudian-input-nav-row' });
   const inputWrapper = inputContainerEl.createDiv({ cls: 'claudian-input-wrapper' });
   // A queued follow-up is attached to the top of the box it will be sent from.
   const queueIndicatorEl = inputWrapper.createDiv({ cls: 'claudian-input-queue-strip claudian-hidden' });
@@ -84,7 +84,6 @@ function buildTabDOM(contentEl: HTMLElement, options: TabRuntimeConstructionCont
     queueIndicatorEl,
     inputWrapper,
     inputEl,
-    navRowEl,
     contextRowEl,
     infoRowEl,
   };

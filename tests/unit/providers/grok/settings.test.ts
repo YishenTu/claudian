@@ -223,14 +223,13 @@ describe('Grok settings', () => {
     };
 
     const next = updateGrokProviderSettings(settings, {
-      cliPath: ' /opt/bin/grok ',
+      cliPathsByHost: { [getInstallationKey()]: ' /opt/bin/grok ' },
       enabled: true,
       modelAliases: { 'kimi-coding': ' Kimi ' },
       visibleModels: ['kimi-coding'],
     });
 
     expect(next).toMatchObject({
-      cliPath: '',
       cliPathsByHost: { [getInstallationKey()]: '/opt/bin/grok' },
       enabled: true,
       modelAliases: { 'kimi-coding': 'Kimi' },

@@ -59,7 +59,7 @@ describe('mapOpencodeNativeMessages', () => {
       {
         id: 'msg-user',
         type: 'user',
-        text: 'Summarize this\n\n<current_note>\nnotes/today.md\n</current_note>',
+        text: 'Summarize this\n\n<linked_content path="notes/today.md" />',
         time: { created: 1_000 },
       },
       {
@@ -480,7 +480,7 @@ it('keeps a shell report body intact when its command contains a redirection or 
 it('decodes v2 session-message attribution before stripping prompt tags and preserves neutral tool names', () => {
   const text = encodeSessionMessage({ from: 'Research', sessionId: 'source', text: 'The result' });
   const messages = mapOpencodeNativeMessages([
-    { id: 'user', type: 'user', text: text + '\n\n<current_note>note.md</current_note>' },
+    { id: 'user', type: 'user', text: text + '\n\n<linked_content path="note.md" />' },
     { id: 'assistant', type: 'assistant', content: [{ type: 'tool', id: 'call', name: 'claudian_send_message', state: { status: 'completed', input: {text:'Hello'}, content: [{type:'text',text:'{}'}] } }] },
   ]);
   expect(messages[0]).toMatchObject({content:'The result',sessionMessage:{from:'Research',sessionId:'source'}});
@@ -488,7 +488,7 @@ it('decodes v2 session-message attribution before stripping prompt tags and pres
 });
 
 it('hides replayed history in user prompts', () => {
-  const replayed = encodeRecoveryPrompt('User: Earlier\n\nAssistant: Reply', 'Follow up\n\n<current_note>note.md</current_note>');
+  const replayed = encodeRecoveryPrompt('User: Earlier\n\nAssistant: Reply', 'Follow up\n\n<linked_content path="note.md" />');
   const replayOnly = encodeRecoveryPrompt('User: Earlier', null);
   const messages = mapOpencodeNativeMessages([replayed, replayOnly].map((text, index) => ({
     id: `user-${index}`, type: 'user', text, time: { created: 1_000 + index },

@@ -5,6 +5,7 @@ import * as path from 'node:path';
 
 import turnUsage from '@test/fixtures/providers/grok/history/turn-usage-unified.json';
 import unifiedReplay from '@test/fixtures/providers/grok/history/unified-replay.json';
+import { collect } from '@test/helpers/async';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { GrokNativeProcess } from '@test/helpers/providers/grok/GrokNativeProcess';
 import { createGrokVersionRunner, GROK_UNIFIED_VERSION, legacyGrokHistoryWorkspace } from '@test/helpers/providers/grok/GrokVersionRunner';
@@ -12,7 +13,7 @@ import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { NativeRPCError } from '@test/helpers/providers/NativeRPCTestProcess';
 import spawn from 'cross-spawn';
 
-import type { ProviderExecutionEvent, ProviderExecutionRequest } from '@/core/execution';
+import type { ProviderExecutionRequest } from '@/core/execution';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { Conversation } from '@/core/types';
 import { GrokExecutionBackend } from '@/providers/grok/execution/GrokExecutionBackend';
@@ -501,12 +502,6 @@ describe('GrokConversationHistoryService on Grok Build unified', () => {
         signal: new AbortController().signal,
         toolPolicy: { kind: 'provider-default' },
       };
-    }
-
-    async function collect(events: AsyncIterable<ProviderExecutionEvent>): Promise<ProviderExecutionEvent[]> {
-      const collected: ProviderExecutionEvent[] = [];
-      for await (const event of events) collected.push(event);
-      return collected;
     }
 
     /** A chat that has loaded the session in its process, and a history service whose reader shares its leases. */

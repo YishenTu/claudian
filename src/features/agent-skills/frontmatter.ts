@@ -1,20 +1,12 @@
 import { parseYaml } from 'obsidian';
 
-const FRONTMATTER_PATTERN = /^\uFEFF?---\r?\n([\s\S]*?)(?:\r?\n|(?<=\r?\n))---[ \t]*(?:\r?\n|$)([\s\S]*)$/;
+import { stripSurroundingQuotes } from '@/utils/strings';
+
+export const FRONTMATTER_PATTERN = /^\uFEFF?---\r?\n([\s\S]*?)(?:\r?\n|(?<=\r?\n))---[ \t]*(?:\r?\n|$)([\s\S]*)$/;
 const VALID_KEY_PATTERN = /^[\w-]+$/;
 
 function isValidKey(key: string): boolean {
   return key.length > 0 && VALID_KEY_PATTERN.test(key);
-}
-
-function unquote(value: string): string {
-  if (
-    (value.startsWith('"') && value.endsWith('"')) ||
-    (value.startsWith("'") && value.endsWith("'"))
-  ) {
-    return value.slice(1, -1);
-  }
-  return value;
 }
 
 function parseScalarValue(rawValue: string): unknown {
@@ -29,9 +21,9 @@ function parseScalarValue(rawValue: string): unknown {
       .split(',')
       .map(item => item.trim())
       .filter(Boolean)
-      .map(item => unquote(item));
+      .map(item => stripSurroundingQuotes(item));
   }
-  return unquote(value);
+  return stripSurroundingQuotes(value);
 }
 
 /** Handles malformed YAML (e.g. unquoted values with colons) by line-by-line key:value extraction. */

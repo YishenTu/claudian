@@ -1,7 +1,7 @@
 import { TEST_CODEX_CATALOG, TEST_CODEX_MODEL } from '@test/helpers/codexModels';
+import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFingerprint';
 
 import { getInstallationKey } from '@/core/device/InstallationKey';
-import { isVersionedRuntimeInputFingerprint } from '@/core/providers/settings/RuntimeInputFingerprint';
 import { codexSettingsReconciler } from '@/providers/codex/env/CodexSettingsReconciler';
 import { computeCodexEnvHash } from '@/providers/codex/runtime/codexEnvironmentHash';
 
@@ -35,7 +35,6 @@ describe('codexSettingsReconciler', () => {
     ['CODEX_HOME being removed', { environmentVariables: 'SOME_CUSTOM_FLAG=1' }],
     ['HOME moving the default store', { environmentVariables: 'CODEX_HOME=/data/codex\nSOME_CUSTOM_FLAG=1\nHOME=/home/other' }],
     ['an arbitrary key', { environmentVariables: 'CODEX_HOME=/data/codex\nSOME_CUSTOM_FLAG=2' }],
-    ['the CLI path', { cliPath: '/opt/codex/bin/codex' }],
     ['the host CLI path', { cliPathsByHost: { [getInstallationKey()]: '/opt/host/codex' } }],
     ['the installation method', { installationMethodsByHost: { [getInstallationKey()]: 'wsl' } }],
     ['the WSL distro', { wslDistroOverridesByHost: { [getInstallationKey()]: 'Ubuntu' } }],
@@ -59,7 +58,7 @@ describe('codexSettingsReconciler', () => {
 
   it.each([
     ['OPENAI_MODEL', { environmentVariables: `OPENAI_MODEL=${TEST_CODEX_MODEL}` }],
-    ['CLI path', { cliPath: '/opt/codex/bin/codex' }],
+    ['CLI path', { cliPathsByHost: { [getInstallationKey()]: '/opt/codex/bin/codex' } }],
   ])('re-resolves the model selection on a first %s input', (_input, inputs) => {
     const settings = codexSettings({ environmentVariables: '', ...inputs });
 
@@ -103,7 +102,7 @@ describe('codexSettingsReconciler', () => {
     expect(result).toEqual({ changed: true });
     expect(settings.model).toBe('my-custom-model');
     const fingerprint = settings.providerConfigs.codex.environmentHash;
-    expect(isVersionedRuntimeInputFingerprint(fingerprint)).toBe(true);
+    expect(fingerprint).toMatch(RUNTIME_INPUT_FINGERPRINT_PATTERN);
     expect(fingerprint).not.toContain('https://api.example.com/v1');
   });
 
@@ -125,16 +124,14 @@ describe('codexSettingsReconciler', () => {
 
     expect(result.changed).toBe(true);
     expect(settings.model).toBe('my-custom-model');
-    expect(isVersionedRuntimeInputFingerprint(
-      settings.providerConfigs.codex.environmentHash,
-    )).toBe(true);
+    expect(settings.providerConfigs.codex.environmentHash).toMatch(RUNTIME_INPUT_FINGERPRINT_PATTERN);
   });
 
   it('persists an opaque API-key-sensitive fingerprint without exposing the key', () => {
     const secret = 'codex-test-secret-value';
     const fingerprint = computeCodexEnvHash(`OPENAI_API_KEY=${secret}`);
 
-    expect(isVersionedRuntimeInputFingerprint(fingerprint)).toBe(true);
+    expect(fingerprint).toMatch(RUNTIME_INPUT_FINGERPRINT_PATTERN);
     expect(fingerprint).not.toContain(secret);
     expect(fingerprint).not.toContain(Buffer.from(secret, 'utf8').toString('base64'));
     expect(fingerprint).not.toContain(Buffer.from(secret, 'utf8').toString('hex'));

@@ -14,7 +14,7 @@ export async function inspectPiInstallation(host: ProviderRuntimeHost): Promise<
   const target = await resolveExecutionTargetAsync({ settings: config, hostVaultPath: hostCwd });
   const command = await host.resolveCliPath({ executionTarget: target });
   const env = { ...process.env, ...parseEnvironmentVariables(host.environmentText) };
-  const configuredPath = config.cliPathsByHost[host.storage.installationKey] || config.cliPath;
+  const configuredPath = config.cliPathsByHost[host.storage.installationKey] ?? '';
   if (target.method !== 'wsl') {
     return probeCLIInstallation({
       path: command, configuredPath, args: ['--version'], env,

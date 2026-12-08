@@ -62,7 +62,7 @@ export function setApplyPatchStatus(statusEl: HTMLElement, toolCall: ToolCallInf
   const isError = toolCall.status === 'error' || toolCall.status === 'blocked';
   const stats = isError ? undefined : getApplyPatchDiffStats(toolCall.input);
   if (!stats) {
-    setToolStatus(statusEl, toolCall.status, 'claudian-tool-status');
+    setToolStatus(statusEl, toolCall.status);
     return;
   }
 

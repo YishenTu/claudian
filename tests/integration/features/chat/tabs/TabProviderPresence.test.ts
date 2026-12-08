@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
+import { deferred } from '@test/helpers/async';
 import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
-import { conversationRecord, createManager, createPlugin, deferred } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
+import { conversationRecord, createManager, createPlugin } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
 import { Notice } from 'obsidian';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';

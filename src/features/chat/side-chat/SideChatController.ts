@@ -276,12 +276,10 @@ export class SideChatController {
       if (!providerId) return false;
       const source: SideChatSource = {
         conversationId: capture.context.sourceConversationId,
-        linkedContentPath: capture.context.linkedContentPath,
         messages: capture.context.messages,
         providerId,
         providerState: capture.context.sourceProviderState,
         resumeAt: capture.context.resumeAt,
-        selectedModel: capture.context.sourceSelectedModel,
         sessionId: capture.context.sourceSessionId,
         sessionInstructions: resolveSessionInstructions(this.deps.plugin.projects, capture.context),
       };

@@ -1,6 +1,7 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
+import { isPositiveFiniteNumber } from '@/utils/plainData';
 
 import type {
   ProviderAssistantMessageStartedEvent,
@@ -187,7 +188,7 @@ export class ClaudeExecutionEventNormalizer {
   ): UsageInfo | null {
     const state = this.states[channel];
     if (!state.lastUsage || state.lastUsage.model !== model
-      || !isFinitePositiveNumber(reportedContextWindow)) {
+      || !isPositiveFiniteNumber(reportedContextWindow)) {
       return null;
     }
     const correctedUsage = withReportedContextWindow(
@@ -341,10 +342,6 @@ function toOutputEvent(
 function sameUsageWindow(current: UsageInfo, next: UsageInfo): boolean {
   return current.contextWindow === next.contextWindow
     && current.percentage === next.percentage;
-}
-
-function isFinitePositiveNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
 function normalizeToolStarted(

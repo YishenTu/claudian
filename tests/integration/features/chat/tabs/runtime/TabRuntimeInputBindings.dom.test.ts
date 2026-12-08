@@ -62,7 +62,7 @@ beforeEach(async () => {
     openConversation: async () => {}, startNewConversation: async () => {},
   });
   vi.useFakeTimers();
-  releaseResponse = holdResponse(tab.session.turns);
+  releaseResponse = holdResponse(tab.session.runtime.turns);
   Object.defineProperties(tab.dom.messagesEl, {
     clientHeight: { configurable: true, value: 500 },
     scrollHeight: { configurable: true, writable: true, value: 1000 },
@@ -104,7 +104,7 @@ it('routes Escape through the selected main session for published jobs-only work
   Object.assign(native, { hasBackgroundWork: () => working });
   native.emitSessionEvent({ type: 'session_state_changed', snapshot: native.getSnapshot() });
   expect(tab.state.isStreaming).toBe(false);
-  expect(tab.session.isWorking).toBe(true);
+  expect(tab.session.runtime.isWorking).toBe(true);
   expect(tab.session.hasMainBackgroundWork).toBe(true);
   const input = getByRole(tab.dom.inputComposerEl, 'textbox');
   expect(tab.controllers.sideChatController.destination).toBe('main');
@@ -136,22 +136,22 @@ it('stops main background work with Escape without aborting a settling foregroun
   native.emitSessionEvent({ type: 'session_state_changed', snapshot: native.getSnapshot() });
   let releaseSettlement!: () => void;
   let settlementSignal!: AbortSignal;
-  const settling = tab.session.turns.run(async signal => {
+  const settling = tab.session.runtime.turns.run(async signal => {
     settlementSignal = signal;
-    tab.session.turns.beginResponse();
-    tab.session.turns.settle();
+    tab.session.runtime.turns.beginResponse();
+    tab.session.runtime.turns.settle();
     await new Promise<void>(resolve => { releaseSettlement = resolve; });
   });
   try {
-    expect(tab.session.turns.isActive).toBe(true);
-    expect(tab.session.turns.isInFlight).toBe(false);
+    expect(tab.session.runtime.turns.isActive).toBe(true);
+    expect(tab.session.runtime.turns.isInFlight).toBe(false);
     expect(tab.session.hasMainBackgroundWork).toBe(true);
 
     fireEvent.keyDown(getByRole(tab.dom.inputComposerEl, 'textbox'), { key: 'Escape' });
 
     expect(native.cancelCalls).toBe(1);
     expect(settlementSignal.aborted).toBe(false);
-    expect(tab.session.turns.cancelRequested).toBe(false);
+    expect(tab.session.runtime.turns.cancelRequested).toBe(false);
   } finally {
     releaseSettlement();
     await settling;
@@ -310,7 +310,7 @@ it.each([
   expect(tab.dom.inputEl.value).toBe('');
   await releaseResponse();
   vi.useRealTimers();
-  expect(tab.session.turns.isActive).toBe(false);
+  expect(tab.session.runtime.turns.isActive).toBe(false);
   await tab.executionCoordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'claude' });
   await tab.executionCoordinator.prepare();
   const native = harness.backend.latest;
@@ -327,7 +327,7 @@ it.each([
   try {
     await waitFor(() => expect(load).toHaveBeenCalled());
     expect(tab.controllers.inputController.isPreparingMainTurn).toBe(true);
-    expect(tab.session.turns.isInFlight).toBe(!queueFirst);
+    expect(tab.session.runtime.turns.isInFlight).toBe(!queueFirst);
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(native.cancelCalls).toBe(0);
     finishLoad(); await sending;
@@ -350,7 +350,7 @@ it('lets Escape Stop discard a pending mailbox while no response is active', asy
   let finishNavigation!: () => void;
   const navigation = tab.session.runtime.runConversationNavigation(() => new Promise<void>(resolve => { finishNavigation = resolve; }));
   expect(await mailbox.deliver({ message: { from: 'Other session', sessionId: 'other', text: 'Pending request' }, signal: new AbortController().signal })).toBe('queued');
-  expect(tab.session.isWorking).toBe(false);
+  expect(tab.session.runtime.isWorking).toBe(false);
   expect(mailbox.hasPending).toBe(true);
   const input = getByRole(tab.dom.inputComposerEl, 'textbox');
   expect(await axe(input)).toHaveNoViolations();
@@ -378,7 +378,7 @@ it('dispatches pending mailbox work after the last busy-main reference preparati
   expect(await mailbox.deliver({ message: { from: 'Other session', sessionId: 'other', text: 'Mailbox request' }, signal: new AbortController().signal })).toBe('queued');
   await releaseResponse();
   vi.useRealTimers();
-  expect(tab.session.turns.isActive).toBe(false);
+  expect(tab.session.runtime.turns.isActive).toBe(false);
   expect(mailbox.hasPending).toBe(true);
   failLoad(new Error('Reference unavailable'));
   await preparing;
@@ -389,7 +389,7 @@ it('dispatches pending mailbox work after the last busy-main reference preparati
   } finally {
     mailbox.clear();
     harness.backend.sessions.forEach(session => session.complete());
-    await tab.session.turns.drain();
+    await tab.session.runtime.turns.drain();
   }
 });
 
@@ -404,7 +404,7 @@ it('wakes the mailbox when the user withdraws their queued input', async () => {
   expect(await mailbox.deliver({ message: { from: 'Other session', sessionId: 'other', text: 'Mailbox request' }, signal: new AbortController().signal })).toBe('queued');
   await releaseResponse();
   vi.useRealTimers();
-  expect(tab.session.turns.isActive).toBe(false);
+  expect(tab.session.runtime.turns.isActive).toBe(false);
   expect(mailbox.hasPending).toBe(true);
   expect(harness.backend.sessions.flatMap(session => session.requests)).toHaveLength(0);
   tab.controllers.inputController.queue.withdrawToComposer();
@@ -415,7 +415,7 @@ it('wakes the mailbox when the user withdraws their queued input', async () => {
   } finally {
     mailbox.clear();
     harness.backend.sessions.forEach(session => session.complete());
-    await tab.session.turns.drain();
+    await tab.session.runtime.turns.drain();
   }
 });
 

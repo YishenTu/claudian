@@ -57,7 +57,7 @@ export class OpencodeTargetEnvironment {
   reset(): void { this.cached = undefined; }
 
   async resolve(target: ExecutionTarget, cwd: string, environmentText: string, cliPath: string, inherited?: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> {
-    const env = buildOpencodeRuntimeEnv(environmentText, cliPath, undefined, inherited, target);
+    const env = buildOpencodeRuntimeEnv(environmentText, cliPath, inherited, target);
     if (target.method !== 'wsl') return env;
     const forwarded = forwardWSLEnvironment(opencodeEnvironment(env), getOpencodeWSLForwardedEnvironment(env, environmentText));
     const key = JSON.stringify([target, cwd, forwarded]);

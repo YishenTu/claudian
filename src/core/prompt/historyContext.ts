@@ -5,23 +5,13 @@
  */
 
 import type { ChatMessage, ImageAttachment, ToolCallInfo } from '@/core/types';
+import { sliceAtCodeUnitLimit } from '@/utils/strings';
 
 import { appendExecutionContext, extractUserPromptContext, extractUserQuery, formatLinkedContent } from './promptContext';
 
 // ============================================
 // History Reconstruction
 // ============================================
-
-function sliceAtCodeUnitLimit(value: string, limit: number): string {
-  const cut = value.slice(0, limit);
-  if (
-    /[\uD800-\uDBFF]$/.test(cut)
-    && /^[\uDC00-\uDFFF]/.test(value.slice(limit))
-  ) {
-    return cut.slice(0, -1);
-  }
-  return cut;
-}
 
 /**
  * Formats tool input for inclusion in rebuilt context.
@@ -103,7 +93,7 @@ function truncateToolResult(result: string): string {
 }
 
 function formatContextLine(message: ChatMessage): string | null {
-  const linkedContentPath = message.linkedContentPath ?? message.currentNote;
+  const linkedContentPath = message.linkedContentPath;
   if (!linkedContentPath) {
     return null;
   }

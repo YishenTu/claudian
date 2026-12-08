@@ -307,9 +307,9 @@ describe('Claude native history replay', () => {
       expect(edit.diffData).toEqual({
         filePath: '/vault/notes/a.md',
         diffLines: [
-          { type: 'equal', text: 'keep', oldLineNum: 3, newLineNum: 3 },
-          { type: 'delete', text: 'old', oldLineNum: 4 },
-          { type: 'insert', text: 'new', newLineNum: 4 },
+          { type: 'equal', text: 'keep'},
+          { type: 'delete', text: 'old'},
+          { type: 'insert', text: 'new'},
         ],
         stats: { added: 1, removed: 1 },
       });

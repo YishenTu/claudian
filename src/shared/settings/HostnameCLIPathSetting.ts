@@ -1,4 +1,4 @@
-import { type Setting, type TextComponent } from 'obsidian';
+import type { TextComponent } from 'obsidian';
 
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 
@@ -15,10 +15,8 @@ export interface HostnameCLIPathSettingOptions {
 
 export interface HostnameCLIPathSettingControl {
   revalidate: () => boolean;
-  setDescription: (description: string) => void;
   setDisabled: (disabled: boolean) => void;
   setPlaceholder: (placeholder: string) => void;
-  setting: Setting;
   text: TextComponent;
   validationEl: HTMLElement;
 }
@@ -89,9 +87,6 @@ export function renderHostnameCLIPathSetting(
     text.inputEl.disabled = nextDisabled;
     text.inputEl.setAttribute('aria-disabled', String(nextDisabled));
   };
-  const setDescription = (description: string): void => {
-    setting.setDesc(description);
-  };
   const setPlaceholder = (placeholder: string): void => {
     text.inputEl.placeholder = placeholder;
   };
@@ -101,10 +96,8 @@ export function renderHostnameCLIPathSetting(
 
   return {
     revalidate,
-    setDescription,
     setDisabled,
     setPlaceholder,
-    setting,
     text,
     validationEl,
   };

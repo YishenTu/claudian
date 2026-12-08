@@ -1,5 +1,5 @@
 import type { DeepSeekAddress } from '@/providers/deepseek/history/DeepSeekJournal';
-import { isRecord } from '@/providers/deepseek/remote/DeepSeekRemoteClient';
+import { isRecord } from '@/utils/plainData';
 
 type NativeAddress = DeepSeekAddress & { sessionId?: string; childSessionId?: string };
 

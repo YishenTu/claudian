@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { deferred } from '@test/helpers/async';
 import { FakeSession, requestedScope } from '@test/helpers/ChatExecutionHarness';
 import { holdResponse } from '@test/helpers/ConversationPorts';
 import { followsGrowth } from '@test/helpers/dom/transcriptGeometry';
@@ -167,20 +168,6 @@ function createTrackedTabContainer(): {
   return { containerEl, removeTabRoot, tabRoot };
 }
 
-function deferred<T>(): {
-  promise: Promise<T>;
-  reject: (error: unknown) => void;
-  resolve: (value: T) => void;
-} {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((resolver, rejecter) => {
-    resolve = resolver;
-    reject = rejecter;
-  });
-  return { promise, reject, resolve };
-}
-
 async function waitForCondition(condition: () => boolean): Promise<void> {
   for (let attempt = 0; attempt < 50 && !condition(); attempt += 1) {
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -300,7 +287,7 @@ describe('Tab provider execution ownership', () => {
     const byId = (id: string) => id === first.id ? first : second;
     const plugin = await createPlugin({
       getConversationMetadata: vi.fn(byId),
-      getConversationById: vi.fn(async (id: string) => byId(id)), switchConversation: vi.fn(async (id: string) => byId(id)),
+      getConversationById: vi.fn(async (id: string) => byId(id)),
     });
     const manager = createTabManager(plugin);
     const original = (await manager.createTab(first.id))!;
@@ -441,7 +428,7 @@ describe('Tab provider execution ownership', () => {
       onWorkChanged,
     });
 
-    await tab.session.turns.run(async () => undefined);
+    await tab.session.runtime.turns.run(async () => undefined);
     expect(onWorkChanged).toHaveBeenCalledWith(tab);
     onWorkChanged.mockClear();
     await emitSessionEvent({ type: 'background_turn_started', scope: { kind: 'background', sessionInstanceId: 'native', turnId: 'background', sequence: 1 } });
@@ -483,12 +470,12 @@ describe('Tab provider execution ownership', () => {
 
   it('counts detached async subagent work as tab work outside the foreground turn', async () => {
     const tab = await createTestTab({ plugin: await createPlugin(), containerEl: document.createElement('div') });
-    expect(tab.session.isWorking).toBe(false);
+    expect(tab.session.runtime.isWorking).toBe(false);
 
     vi.spyOn(tab.services.subagentManager, 'hasActiveAsyncSubagents').mockReturnValue(true);
 
-    expect(tab.session.hasActiveTurn).toBe(false);
-    expect(tab.session.isWorking).toBe(true);
+    expect(tab.session.runtime.hasActiveTurn).toBe(false);
+    expect(tab.session.runtime.isWorking).toBe(true);
   });
 
   it('blocks branch admission until the main turn has finished its finalization', async () => {
@@ -500,8 +487,8 @@ describe('Tab provider execution ownership', () => {
     ];
     const render = vi.spyOn(tab.renderer, 'renderMessages');
     const refresh = vi.spyOn(tab.renderer, 'refreshBranchButtonState');
-    await tab.session.turns.run(async () => {
-      tab.session.turns.settle();
+    await tab.session.runtime.turns.run(async () => {
+      tab.session.runtime.turns.settle();
       expect(tab.state.isStreaming).toBe(false);
       await tab.controllers.conversationController.navigateBranch('second');
       expect(tab.dom.inputEl.value).toBe('');
@@ -512,7 +499,7 @@ describe('Tab provider execution ownership', () => {
     expect(tab.dom.inputEl.value).toBe('Second');
     expect(render).toHaveBeenCalledTimes(1);
     tab.session.runtime.beginShutdown();
-    await expect(tab.session.turns.run(async () => undefined)).rejects.toThrow('admission is closed');
+    await expect(tab.session.runtime.turns.run(async () => undefined)).rejects.toThrow('admission is closed');
   });
 
   it('leaves Enter on a composer link available for native link activation', async () => {
@@ -647,10 +634,10 @@ describe('Tab provider execution ownership', () => {
       const tab = await createTestTab({ plugin: await createPlugin(), containerEl: document.createElement('div') });
       tab.state.currentContentEl = document.createElement('div');
       document.createElement('div').appendChild(tab.dom.inputContainerEl);
-      const finishAsking = holdResponse(tab.session.turns);
+      const finishAsking = holdResponse(tab.session.runtime.turns);
       tab.controllers.inputController.updateAsyncQuestion(question);
       await finishAsking();
-      const finishLater = holdResponse(tab.session.turns);
+      const finishLater = holdResponse(tab.session.runtime.turns);
       tab.controllers.streamController.thinkingIndicator.show();
       await vi.advanceTimersByTimeAsync(500);
       expect(tab.state.requiresAction).toBe(true);
@@ -713,7 +700,7 @@ describe('Tab provider execution ownership', () => {
         plugin: await createPlugin(),
         containerEl: document.createElement('div'),
       });
-      holdResponse(tab.session.turns);
+      holdResponse(tab.session.runtime.turns);
       Object.defineProperty(tab.dom.messagesEl, 'scrollHeight', { configurable: true, value: 1_000 });
       Object.defineProperty(tab.dom.messagesEl, 'clientHeight', { configurable: true, value: 500 });
       tab.dom.messagesEl.scrollTop = 500;
@@ -740,7 +727,7 @@ describe('Tab provider execution ownership', () => {
         plugin: await createPlugin(),
         containerEl: document.createElement('div'),
       });
-      holdResponse(tab.session.turns);
+      holdResponse(tab.session.runtime.turns);
       Object.defineProperty(tab.dom.messagesEl, 'scrollHeight', { configurable: true, value: 1_000 });
       Object.defineProperty(tab.dom.messagesEl, 'clientHeight', { configurable: true, value: 500 });
       tab.dom.messagesEl.scrollTop = 250;
@@ -885,7 +872,6 @@ describe('Tab provider execution ownership', () => {
     const plugin = await createPlugin({
       getConversationMetadata: vi.fn().mockReturnValue(conversation),
       getConversationById: vi.fn().mockResolvedValue(conversation),
-      switchConversation: vi.fn().mockResolvedValue(conversation),
       updateConversation: vi.fn().mockResolvedValue(undefined),
     });
     const manager = createTabManager(plugin);
@@ -1692,7 +1678,6 @@ describe('Tab provider execution ownership', () => {
     const plugin = await createPlugin({
     getConversationMetadata: vi.fn().mockReturnValue(conversation),
       getConversationById: vi.fn().mockResolvedValue(conversation),
-      switchConversation: vi.fn().mockResolvedValue(conversation),
       updateConversation: vi.fn().mockResolvedValue(undefined),
     });
     const tab = await createTestTab({
@@ -1801,7 +1786,7 @@ describe('Tab provider execution ownership', () => {
   it.each([
     // An admitted turn that has not reached provider handoff; like a real turn, it unwinds on cancellation.
     ['a foreground turn', (tab: AssembledTabRuntime) => {
-      void tab.session.turns.run(signal => new Promise(resolve => {
+      void tab.session.runtime.turns.run(signal => new Promise(resolve => {
         signal.addEventListener('abort', () => resolve(), { once: true });
       }));
     }],
@@ -1925,7 +1910,7 @@ describe('Tab provider execution ownership', () => {
     const handleSubagentProgress = vi.spyOn(tab.controllers.streamController.subagents, 'handleSubagentProgress');
     let releaseBackground!: () => void;
     const release = new Promise<void>((resolve) => { releaseBackground = resolve; });
-    const blocked = tab.session.enqueueBackgroundWork(() => release);
+    const blocked = tab.session.runtime.enqueueBackgroundWork(() => release);
     const progress = { toolCallId: 'task-1', summary: 'Reading the auth module' };
 
     try {
@@ -2030,7 +2015,7 @@ describe('Tab provider execution ownership', () => {
     const failedDispose = vi.fn(() => {
       throw cleanupError;
     });
-    tab.controllers.navigationController.dispose = failedDispose;
+    tab.controllers.promptHistoryNavigation.destroy = failedDispose;
 
     const firstError = await destroyTab(tab).catch(error => error);
     const secondError = await destroyTab(tab).catch(error => error);
@@ -2038,7 +2023,7 @@ describe('Tab provider execution ownership', () => {
     expect(firstError).toBeInstanceOf(TabRuntimeTeardownError);
     expect(secondError).toBe(firstError);
     expect(firstError.cleanupFailures).toEqual([
-      { error: cleanupError, resource: 'tab navigation controller' },
+      { error: cleanupError, resource: 'tab prompt history' },
     ]);
     expect(failedDispose).toHaveBeenCalledTimes(1);
     expect(disconnects.length).toBeGreaterThan(0);
@@ -2053,7 +2038,7 @@ describe('Tab provider execution ownership', () => {
     tab.state.currentConversationId = 'active-conversation';
     const finished = deferred<void>();
     let turnSignal: AbortSignal | undefined;
-    const turn = tab.session.turns.run((signal: AbortSignal) => {
+    const turn = tab.session.runtime.turns.run((signal: AbortSignal) => {
       turnSignal = signal;
       return finished.promise;
     });
@@ -2105,10 +2090,10 @@ describe('Tab provider execution ownership', () => {
   it('snapshots a bound session without cancelling or waiting for its response', async () => {
     const tab = await createTestTab({ plugin: await createPlugin(), containerEl: document.createElement('div') });
     tab.state.currentConversationId = 'active-conversation';
-    const release = holdResponse(tab.session.turns);
+    const release = holdResponse(tab.session.runtime.turns);
     try {
       await expect(drainTabForShutdownSnapshot(tab)).resolves.toEqual({ cleanupFailures: [] });
-      expect(tab.session.turns.isActive).toBe(true);
+      expect(tab.session.runtime.turns.isActive).toBe(true);
       expect(coordinatorInstances[0].cancel).not.toHaveBeenCalled();
       expect(coordinatorInstances[0].dispose).not.toHaveBeenCalled();
     } finally { await release(); }

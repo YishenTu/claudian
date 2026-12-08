@@ -13,8 +13,6 @@ const ENTRY: ProviderCommandEntry = {
   displayPrefix: '$',
   id: 'codex:skill:review',
   insertPrefix: '$',
-  isDeletable: false,
-  isEditable: false,
   kind: 'skill',
   name: 'review',
   providerId: 'codex',
@@ -120,10 +118,7 @@ describe('SlashCommandSource', () => {
     const source = new SlashCommandSource({
       includeBuiltIns: false,
       providerConfig: {
-        builtInPrefix: '/',
-        commandPrefix: '/',
         providerId: 'codex',
-        skillPrefix: '$',
         triggerChars: ['/', '$'],
       },
       providerDiscovery: discovery(),

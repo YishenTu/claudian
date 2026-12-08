@@ -24,9 +24,9 @@ describe('resolveToolDiffData with decoded result diffs', () => {
     expect(extracted!.stats).toEqual({ added: 1, removed: 0 });
 
     expect(result).toHaveLength(3);
-    expect(result[0]).toEqual({ type: 'equal', text: 'line1', oldLineNum: 1, newLineNum: 1 });
-    expect(result[1]).toEqual({ type: 'insert', text: 'inserted', newLineNum: 2 });
-    expect(result[2]).toEqual({ type: 'equal', text: 'line2', oldLineNum: 2, newLineNum: 3 });
+    expect(result[0]).toEqual({ type: 'equal', text: 'line1'});
+    expect(result[1]).toEqual({ type: 'insert', text: 'inserted'});
+    expect(result[2]).toEqual({ type: 'equal', text: 'line2'});
   });
 
   it('should convert a simple deletion hunk', () => {
@@ -39,9 +39,9 @@ describe('resolveToolDiffData with decoded result diffs', () => {
     expect(extracted!.stats).toEqual({ added: 0, removed: 1 });
 
     expect(result).toHaveLength(3);
-    expect(result[0]).toEqual({ type: 'equal', text: 'line1', oldLineNum: 1, newLineNum: 1 });
-    expect(result[1]).toEqual({ type: 'delete', text: 'deleted', oldLineNum: 2 });
-    expect(result[2]).toEqual({ type: 'equal', text: 'line2', oldLineNum: 3, newLineNum: 2 });
+    expect(result[0]).toEqual({ type: 'equal', text: 'line1'});
+    expect(result[1]).toEqual({ type: 'delete', text: 'deleted'});
+    expect(result[2]).toEqual({ type: 'equal', text: 'line2'});
   });
 
   it('should convert a replacement (delete + insert)', () => {
@@ -54,10 +54,10 @@ describe('resolveToolDiffData with decoded result diffs', () => {
     expect(extracted!.stats).toEqual({ added: 1, removed: 1 });
 
     expect(result).toHaveLength(4);
-    expect(result[0]).toEqual({ type: 'equal', text: 'line1', oldLineNum: 1, newLineNum: 1 });
-    expect(result[1]).toEqual({ type: 'delete', text: 'old', oldLineNum: 2 });
-    expect(result[2]).toEqual({ type: 'insert', text: 'new', newLineNum: 2 });
-    expect(result[3]).toEqual({ type: 'equal', text: 'line3', oldLineNum: 3, newLineNum: 3 });
+    expect(result[0]).toEqual({ type: 'equal', text: 'line1'});
+    expect(result[1]).toEqual({ type: 'delete', text: 'old'});
+    expect(result[2]).toEqual({ type: 'insert', text: 'new'});
+    expect(result[3]).toEqual({ type: 'equal', text: 'line3'});
   });
 
   it('should handle multiple hunks', () => {
@@ -77,13 +77,13 @@ describe('resolveToolDiffData with decoded result diffs', () => {
 
     expect(result).toHaveLength(6);
     // First hunk
-    expect(result[0]).toEqual({ type: 'equal', text: 'ctx', oldLineNum: 1, newLineNum: 1 });
-    expect(result[1]).toEqual({ type: 'delete', text: 'old1', oldLineNum: 2 });
-    expect(result[2]).toEqual({ type: 'insert', text: 'new1', newLineNum: 2 });
+    expect(result[0]).toEqual({ type: 'equal', text: 'ctx'});
+    expect(result[1]).toEqual({ type: 'delete', text: 'old1'});
+    expect(result[2]).toEqual({ type: 'insert', text: 'new1'});
     // Second hunk
-    expect(result[3]).toEqual({ type: 'equal', text: 'ctx2', oldLineNum: 10, newLineNum: 10 });
-    expect(result[4]).toEqual({ type: 'delete', text: 'old2', oldLineNum: 11 });
-    expect(result[5]).toEqual({ type: 'insert', text: 'new2', newLineNum: 11 });
+    expect(result[3]).toEqual({ type: 'equal', text: 'ctx2'});
+    expect(result[4]).toEqual({ type: 'delete', text: 'old2'});
+    expect(result[5]).toEqual({ type: 'insert', text: 'new2'});
   });
 
   it('should handle hunk with only insertions (new file)', () => {
@@ -97,9 +97,9 @@ describe('resolveToolDiffData with decoded result diffs', () => {
 
     expect(result).toHaveLength(3);
     expect(result.every(l => l.type === 'insert')).toBe(true);
-    expect(result[0]).toEqual({ type: 'insert', text: 'line1', newLineNum: 1 });
-    expect(result[1]).toEqual({ type: 'insert', text: 'line2', newLineNum: 2 });
-    expect(result[2]).toEqual({ type: 'insert', text: 'line3', newLineNum: 3 });
+    expect(result[0]).toEqual({ type: 'insert', text: 'line1'});
+    expect(result[1]).toEqual({ type: 'insert', text: 'line2'});
+    expect(result[2]).toEqual({ type: 'insert', text: 'line3'});
   });
 
   it('should handle lines with special characters', () => {
@@ -124,8 +124,8 @@ describe('resolveToolDiffData with decoded result diffs', () => {
     const result = extracted!.diffLines;
     expect(extracted!.stats).toEqual({ added: 1, removed: 1 });
 
-    expect(result[0]).toEqual({ type: 'delete', text: 'こんにちは', oldLineNum: 1 });
-    expect(result[1]).toEqual({ type: 'insert', text: 'さようなら', newLineNum: 1 });
+    expect(result[0]).toEqual({ type: 'delete', text: 'こんにちは'});
+    expect(result[1]).toEqual({ type: 'insert', text: 'さようなら'});
   });
 
   it('should track line numbers correctly across mixed operations', () => {
@@ -138,23 +138,23 @@ describe('resolveToolDiffData with decoded result diffs', () => {
     expect(extracted!.stats).toEqual({ added: 3, removed: 2 });
 
     // Context: oldLine=5, newLine=5
-    expect(result[0]).toEqual({ type: 'equal', text: 'ctx', oldLineNum: 5, newLineNum: 5 });
+    expect(result[0]).toEqual({ type: 'equal', text: 'ctx'});
     // Deletes: oldLine 6,7
-    expect(result[1]).toEqual({ type: 'delete', text: 'del1', oldLineNum: 6 });
-    expect(result[2]).toEqual({ type: 'delete', text: 'del2', oldLineNum: 7 });
+    expect(result[1]).toEqual({ type: 'delete', text: 'del1'});
+    expect(result[2]).toEqual({ type: 'delete', text: 'del2'});
     // Inserts: newLine 6,7,8
-    expect(result[3]).toEqual({ type: 'insert', text: 'ins1', newLineNum: 6 });
-    expect(result[4]).toEqual({ type: 'insert', text: 'ins2', newLineNum: 7 });
-    expect(result[5]).toEqual({ type: 'insert', text: 'ins3', newLineNum: 8 });
+    expect(result[3]).toEqual({ type: 'insert', text: 'ins1'});
+    expect(result[4]).toEqual({ type: 'insert', text: 'ins2'});
+    expect(result[5]).toEqual({ type: 'insert', text: 'ins3'});
     // Context: oldLine=8, newLine=9
-    expect(result[6]).toEqual({ type: 'equal', text: 'ctx2', oldLineNum: 8, newLineNum: 9 });
+    expect(result[6]).toEqual({ type: 'equal', text: 'ctx2'});
   });
 
   it.each<[string, string[], DiffLine[]]>([
     ['empty hunk', [], []],
     ['unchanged lines', [' line1', ' line2'], [
-      { type: 'equal', text: 'line1', oldLineNum: 1, newLineNum: 1 },
-      { type: 'equal', text: 'line2', oldLineNum: 2, newLineNum: 2 },
+      { type: 'equal', text: 'line1'},
+      { type: 'equal', text: 'line2'},
     ]],
   ])('returns zero changes for %s', (_name, lines, expected) => {
     expect(resolveToolDiffData(diffFromStructuredPatch([{
@@ -175,8 +175,8 @@ describe('resolveToolDiffData with decoded result diffs', () => {
     expect(result).toBeDefined();
     expect(result!.filePath).toBe('src/foo.ts');
     expect(result!.diffLines).toHaveLength(2);
-    expect(result!.diffLines[0]).toEqual({ type: 'delete', text: 'old', oldLineNum: 1 });
-    expect(result!.diffLines[1]).toEqual({ type: 'insert', text: 'new', newLineNum: 1 });
+    expect(result!.diffLines[0]).toEqual({ type: 'delete', text: 'old'});
+    expect(result!.diffLines[1]).toEqual({ type: 'insert', text: 'new'});
     expect(result!.stats).toEqual({ added: 1, removed: 1 });
   });
 
@@ -196,9 +196,9 @@ describe('resolveToolDiffData with decoded result diffs', () => {
     expect(result).toBeDefined();
     expect(result!.filePath).toBe('src/pi.ts');
     expect(result!.diffLines).toEqual([
-      { type: 'equal', text: 'keep', oldLineNum: 2, newLineNum: 2 },
-      { type: 'delete', text: 'old', oldLineNum: 3 },
-      { type: 'insert', text: 'new', newLineNum: 3 },
+      { type: 'equal', text: 'keep'},
+      { type: 'delete', text: 'old'},
+      { type: 'insert', text: 'new'},
     ]);
     expect(result!.stats).toEqual({ added: 1, removed: 1 });
   });
@@ -221,9 +221,9 @@ describe('resolveToolDiffData with decoded result diffs', () => {
     const result = resolveToolDiffData(diffFromUnifiedText(diff), toolCall);
 
     expect(result!.diffLines).toEqual([
-      { type: 'delete', text: '-- old comment', oldLineNum: 1 },
-      { type: 'insert', text: '++ new comment', newLineNum: 1 },
-      { type: 'equal', text: 'SELECT 1;', oldLineNum: 2, newLineNum: 2 },
+      { type: 'delete', text: '-- old comment'},
+      { type: 'insert', text: '++ new comment'},
+      { type: 'equal', text: 'SELECT 1;'},
     ]);
     expect(result!.stats).toEqual({ added: 1, removed: 1 });
   });
@@ -272,11 +272,11 @@ describe('resolveToolDiffData with decoded result diffs', () => {
 
     expect(created?.stats).toEqual({ added: 1, removed: 0 });
     expect(created?.diffLines).toEqual([
-      { newLineNum: 1, text: 'created', type: 'insert' },
+      { text: 'created', type: 'insert' },
     ]);
     expect(cleared?.stats).toEqual({ added: 0, removed: 1 });
     expect(cleared?.diffLines).toEqual([
-      { oldLineNum: 1, text: 'removed', type: 'delete' },
+      { text: 'removed', type: 'delete' },
     ]);
   });
 
@@ -442,7 +442,6 @@ describe('resolveToolDiffData input fallback', () => {
     expect(result).toBeDefined();
     expect(result!.diffLines.map(line => line.text)).toEqual(texts);
     expect(result!.diffLines.map(line => line.type)).toEqual(texts.map(() => 'insert'));
-    expect(result!.diffLines.map(line => line.newLineNum)).toEqual(texts.map((_text, index) => index + 1));
     expect(result!.stats).toEqual({ added: texts.length, removed: 0 });
   });
 

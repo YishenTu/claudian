@@ -17,10 +17,9 @@ const STATUS_ICONS: Partial<Record<ToolStatusShown, string>> = {
 export function setToolStatus(
   statusEl: HTMLElement,
   status: ToolStatusShown,
-  baseClass: string,
   ariaLabel = t(`chat.tools.status.${status}`),
 ): void {
-  statusEl.className = baseClass;
+  statusEl.className = 'claudian-tool-status';
   statusEl.empty();
   statusEl.addClass(`status-${status}`);
   statusEl.setAttribute('aria-label', ariaLabel);

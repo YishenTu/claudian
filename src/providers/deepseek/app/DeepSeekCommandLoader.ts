@@ -1,9 +1,10 @@
 import { normalizeProviderCommandDiscoveryItems } from '@/core/providers/commands/ProviderCommandDiscoveryResult';
 import type { ProviderCommandLoader } from '@/core/providers/types';
+import { isRecord } from '@/utils/plainData';
 
 import { readDeepSeekSkills } from '../commands/DeepSeekCommandCatalog';
 import { readDeepSeekProjection } from '../history/DeepSeekJournal';
-import { type DeepSeekReader, isRecord } from '../remote/DeepSeekRemoteClient';
+import type { DeepSeekReader } from '../remote/DeepSeekRemoteClient';
 import { isSameDeepSeekHome } from '../runtime/DeepSeekHome';
 import type { DeepSeekHost } from '../runtime/DeepSeekHost';
 import { getDeepSeekProviderSettings } from '../settings';

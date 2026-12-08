@@ -1,4 +1,5 @@
-import { App, TFile, TFolder } from 'obsidian';
+import { createFolder } from '@test/helpers/vaultEntries';
+import { App, TFile } from 'obsidian';
 
 import { LinkedContentPickerSource } from '@/features/chat/linked-content/LinkedContentPickerSource';
 import { resolveContextFiles } from '@/features/inline-edit/ui/contextMentionResolver';
@@ -9,10 +10,6 @@ function createFile(path: string): TFile {
   const file = Object.assign(new TFile(), { path, name: path.split('/').pop() ?? '', extension: path.split('.').pop() ?? '' });
   (file).stat = { mtime: Date.now(), ctime: Date.now(), size: 0 };
   return file;
-}
-
-function createFolder(path: string): TFolder {
-  return Object.assign(new TFolder(), { path, name: path.split('/').pop() ?? '' });
 }
 
 describe('VaultMentionDataProvider', () => {

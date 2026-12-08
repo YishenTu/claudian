@@ -3,14 +3,12 @@ import { type IncomingHttpHeaders,request as httpRequest } from 'node:http';
 
 import WebSocket from 'ws';
 
+import { isRecord } from '@/utils/plainData';
+
 const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 const RPC_TIMEOUT_MS = 30_000;
 
 type StreamListener = { value: (value: unknown) => void; error: (error: Error) => void };
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 /** Unary native reads; cold readers and live clients both satisfy it. */
 export type DeepSeekReader = Pick<DeepSeekRemoteClient, 'call'>;

@@ -2,10 +2,6 @@ import { getInstallationKey } from '@/core/device/InstallationKey';
 import { parseEnvironmentVariables } from '@/core/process/env';
 import { resolveExecutionTarget } from '@/core/process/execution-target/ExecutionTargetResolver';
 
-import {
-  createCLIPathFingerprintInputs,
-  hasCLIPathFingerprintInputs,
-} from '../../../core/providers/cli/CLIPathFingerprintInputs';
 import { getRuntimeEnvironmentText } from '../../../core/providers/providerEnvironment';
 import { createEnvironmentRuntimeInputFingerprint } from '../../../core/providers/settings/RuntimeInputFingerprint';
 import type {
@@ -20,23 +16,20 @@ export const claudeSettingsReconciler = {
   reconcileModelWithEnvironment(settings: Record<string, unknown>, context?: ProviderSettingsReconciliationContext): ProviderEnvironmentReconciliation {
     const environmentText = getRuntimeEnvironmentText(settings, 'claude');
     const claudeSettings = getClaudeProviderSettings(settings);
-    const cliPathInputs = createCLIPathFingerprintInputs(
-      claudeSettings.cliPathsByHost[getInstallationKey()],
-      claudeSettings.cliPath,
-    );
+    const hostnameCliPath = (claudeSettings.cliPathsByHost[getInstallationKey()] ?? '').trim();
     const targetInputs = process.platform === 'win32' && claudeSettings.installationMethod === 'wsl'
       ? { ...resolveExecutionTarget({
         settings: claudeSettings, hostVaultPath: context?.vaultPath, resolveDefaultWSLDistro: context?.resolveDefaultWSLDistro,
       }) }
       : undefined;
     const hasFingerprintInputs = Boolean(targetInputs)
-      || hasCLIPathFingerprintInputs(cliPathInputs)
+      || Boolean(hostnameCliPath)
       || Object.keys(parseEnvironmentVariables(environmentText)).length > 0;
     if (!claudeSettings.environmentHash && !hasFingerprintInputs) {
       return { changed: false };
     }
     const environmentHash = createEnvironmentRuntimeInputFingerprint(environmentText, {
-      ...cliPathInputs,
+      hostnameCliPath,
       ...targetInputs,
     });
     if (environmentHash === claudeSettings.environmentHash) {

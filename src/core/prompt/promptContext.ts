@@ -19,11 +19,10 @@ const LINKED_CONTENT_TAG = 'linked_content';
 /**
  * Pattern to match XML context tags appended to prompts.
  * These tags are always preceded by \n\n separator.
- * Matches: linked_note/current_note, editor_selection (with attributes), editor_cursor (with attributes),
- * context_files, canvas_selection, browser_selection
+ * Matches: linked_content, editor_selection (with attributes), editor_cursor (with attributes),
+ * context_files, context_sessions, canvas_selection, browser_selection
  */
-const XML_CONTEXT_PATTERN = /\n\n<(?:linked_content|linked_note|current_note|editor_selection|editor_cursor|context_files|context_sessions|canvas_selection|browser_selection)[\s>]/;
-const BRACKET_CONTEXT_PATTERN = /\n\[(?:Current note|Editor selection from|Browser selection from|Canvas selection from)\b/;
+const XML_CONTEXT_PATTERN = /\n\n<(?:linked_content|editor_selection|editor_cursor|context_files|context_sessions|canvas_selection|browser_selection)[\s>]/;
 
 /** Indented code and closed inline/fenced literals protect examples; unclosed fences stay unchanged. */
 function getCodeLiteralRanges(text: string): Array<{ from: number; to: number }> {
@@ -38,9 +37,9 @@ function getCodeLiteralRanges(text: string): Array<{ from: number; to: number }>
   return ranges;
 }
 
-function findContextBoundary(text: string, pattern: RegExp): number {
+function findContextBoundary(text: string): number {
   let ranges: ReturnType<typeof getCodeLiteralRanges> | undefined;
-  for (const match of text.matchAll(new RegExp(pattern.source, 'g'))) {
+  for (const match of text.matchAll(new RegExp(XML_CONTEXT_PATTERN.source, 'g'))) {
     ranges ??= getCodeLiteralRanges(text);
     if (!ranges.some(range => match.index < range.to && match.index + match[0].length > range.from)) return match.index;
   }
@@ -74,7 +73,7 @@ export function formatLinkedContent(contentPath: string): string {
 
 /** Captured context suffix of a native prompt, using the same boundary as its user text. */
 export function extractUserPromptContext(text: string): string {
-  const boundary = findContextBoundary(text, XML_CONTEXT_PATTERN);
+  const boundary = findContextBoundary(text);
   return boundary < 0 ? '' : text.slice(boundary).trim();
 }
 
@@ -87,7 +86,7 @@ function extractContentBeforeXMLContext(text: string): string | undefined {
 
   // Current format: user content before any XML context tags
   // Context tags are always appended with \n\n separator
-  const boundary = findContextBoundary(text, XML_CONTEXT_PATTERN);
+  const boundary = findContextBoundary(text);
   if (boundary >= 0) return text.substring(0, boundary).trim();
 
   return undefined;
@@ -104,15 +103,7 @@ export function extractUserDisplayContent(text: string): string | undefined {
   const sessionMessage = decodeSessionMessage(text);
   if (sessionMessage) return sessionMessage.text;
 
-  const xmlDisplayContent = extractContentBeforeXMLContext(text);
-  if (xmlDisplayContent !== undefined) {
-    return xmlDisplayContent;
-  }
-
-  const boundary = findContextBoundary(text, BRACKET_CONTEXT_PATTERN);
-  if (boundary >= 0) return text.substring(0, boundary).trim();
-
-  return undefined;
+  return extractContentBeforeXMLContext(text);
 }
 
 /**
@@ -138,8 +129,8 @@ export function extractUserQuery(prompt: string): string {
   // No XML context - return the whole prompt stripped of any remaining tags
   let query = prompt;
   for (const pattern of [
-    /<(?:linked_content|linked_note|current_note)(?:\s[^>]*)?\s*\/>\s*/g,
-    /<(linked_content|linked_note|current_note)(?:\s[^>]*)?>[\s\S]*?<\/\1>\s*/g,
+    /<linked_content(?:\s[^>]*)?\s*\/>\s*/g,
+    /<linked_content(?:\s[^>]*)?>[\s\S]*?<\/linked_content>\s*/g,
     /<editor_selection[\s\S]*?<\/editor_selection>\s*/g,
     /<editor_cursor[\s\S]*?<\/editor_cursor>\s*/g,
     /<context_sessions>[\s\S]*?<\/context_sessions>\s*/g,

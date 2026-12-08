@@ -1,5 +1,6 @@
+import { isRecord } from '@/utils/plainData';
+
 import { OPENCODE_DEFAULT_THINKING_LEVEL } from '../models';
-import { isRecord } from './OpencodeHTTPClient';
 import type { OpencodeServerLease } from './OpencodeServerService';
 
 /** One enabled entry of OpenCode's native `/api/model` catalog. */

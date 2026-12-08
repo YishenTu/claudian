@@ -1,16 +1,7 @@
+import { deferred } from '@test/helpers/async';
+
 import type { ProviderCommandDiscoveryResult } from '@/core/providers/commands/ProviderCommandDiscoveryResult';
 import { ProviderCommandDiscoveryStore } from '@/core/providers/commands/ProviderCommandDiscoveryStore';
-
-function deferred<T>(): {
-  promise: Promise<T>;
-  resolve(value: T): void;
-} {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(finish => {
-    resolve = finish;
-  });
-  return { promise, resolve };
-}
 
 describe('ProviderCommandDiscoveryStore', () => {
   it('shares an in-flight load and caches its terminal result', async () => {

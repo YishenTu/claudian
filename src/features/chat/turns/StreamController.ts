@@ -71,7 +71,6 @@ export class StreamController {
     this.deps = deps;
     this.thinkingIndicator = new ThinkingIndicator({
       state: deps.state,
-      getMessagesEl: deps.getMessagesEl,
       updateQueueIndicator: deps.updateQueueIndicator,
       getFlavorTextsEnabled: () => this.deps.plugin.settings.enableFlavorTexts,
     });

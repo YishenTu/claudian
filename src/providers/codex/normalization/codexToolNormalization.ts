@@ -1,7 +1,7 @@
 import { isSessionTool } from '@/core/tools/toolNames';
 import { extractToolResultContent } from '@/core/tools/toolResultContent';
 import type { ToolProviderPayload } from '@/core/types';
-import { stringifyUnknown } from '@/utils/stringify';
+import { stringifyToolValue, stringifyUnknown } from '@/utils/stringify';
 
 import { isCodexEncryptedMessage } from './codexSubagentNormalization';
 
@@ -532,7 +532,7 @@ export function normalizeCodexToolInput(
     case 'view_image':
       return {
         ...input,
-        file_path: stringifyCodexValue(input.path ?? input.file_path),
+        file_path: stringifyToolValue(input.path ?? input.file_path),
       };
 
     case 'web_search':
@@ -554,12 +554,12 @@ function normalizeUpdatePlanTodos(input: Record<string, unknown>): Array<Record<
   return plan.map((entry: unknown) => {
     if (!entry || typeof entry !== 'object') return { id: '', title: '', status: 'pending' };
     const item = entry as Record<string, unknown>;
-    const text = stringifyCodexValue(item.step ?? item.title ?? item.content);
+    const text = stringifyToolValue(item.step ?? item.title ?? item.content);
     return {
-      id: stringifyCodexValue(item.id),
+      id: stringifyToolValue(item.id),
       content: text,
       activeForm: text,
-      status: stringifyCodexValue(item.status) || 'pending',
+      status: stringifyToolValue(item.status) || 'pending',
     };
   });
 }
@@ -598,7 +598,7 @@ function normalizeQuestions(input: Record<string, unknown>): Array<Record<string
 
     return {
       question: firstNonEmptyString(item.question, item.title) || `Question ${index + 1}`,
-      ...(item.id ? { id: stringifyCodexValue(item.id) } : {}),
+      ...(item.id ? { id: stringifyToolValue(item.id) } : {}),
       header: typeof item.header === 'string' && item.header.trim()
         ? String(item.header)
         : `Q${index + 1}`,
@@ -613,24 +613,12 @@ function normalizeCommandValue(value: unknown): string {
   if (typeof value === 'string') return value;
   if (Array.isArray(value)) {
     return value
-      .map(stringifyCodexValue)
+      .map(stringifyToolValue)
       .filter(Boolean)
       .join(' ')
       .trim();
   }
-  return stringifyCodexValue(value);
-}
-
-function stringifyCodexValue(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (value === null || value === undefined) return '';
-
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return '';
-  }
+  return stringifyToolValue(value);
 }
 
 function normalizeWebRunInput(input: Record<string, unknown>): Record<string, unknown> {
@@ -656,7 +644,7 @@ function normalizeWebRunInput(input: Record<string, unknown>): Record<string, un
   }
   for (const request of records('click')) {
     const url = firstNonEmptyString(request.ref_id, request.url);
-    if (url) actions.push({ actionType: 'click', url, linkId: stringifyCodexValue(request.id) });
+    if (url) actions.push({ actionType: 'click', url, linkId: stringifyToolValue(request.id) });
   }
   for (const [operation, requests] of Object.entries(input)) {
     if (!['search_query', 'image_query', 'open', 'find', 'click'].includes(operation)
@@ -767,7 +755,6 @@ export function isCodexFailedToolStatus(status: unknown): boolean {
 // ---------------------------------------------------------------------------
 
 interface CodexMCPResultPart {
-  type?: string;
   text?: string;
 }
 
@@ -777,9 +764,7 @@ interface CodexMCPResultPayload {
 }
 
 export interface NormalizedCodexMCPToolState {
-  isTerminal: boolean;
   isError: boolean;
-  status: 'running' | 'completed' | 'error';
   result?: string;
 }
 
@@ -821,7 +806,6 @@ export function normalizeCodexMCPToolState(
       : '';
   const resultText = extractCodexMCPResultText(resultPayload);
   const isTerminalStatus = status === 'completed' || isCodexFailedToolStatus(status);
-  const isTerminal = isTerminalStatus || Boolean(error) || Boolean(resultText);
   const isError = Boolean(error) || isCodexFailedToolStatus(status);
 
   let result = error || resultText;
@@ -830,9 +814,7 @@ export function normalizeCodexMCPToolState(
   }
 
   return {
-    isTerminal,
     isError,
-    status: isTerminal ? (isError ? 'error' : 'completed') : 'running',
     ...(result ? { result } : {}),
   };
 }

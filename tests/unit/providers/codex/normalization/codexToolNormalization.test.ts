@@ -389,9 +389,7 @@ describe('Codex MCP normalization helpers', () => {
       { content: [{ text: 'line 1' }, { text: 'line 2' }] },
       undefined,
     )).toEqual({
-      isTerminal: true,
       isError: false,
-      status: 'completed',
       result: 'line 1\nline 2',
     });
   });
@@ -405,9 +403,7 @@ describe('Codex MCP normalization helpers', () => {
       },
       undefined,
     )).toEqual({
-      isTerminal: true,
       isError: false,
-      status: 'completed',
       result: 'Action completed.\n\n{\n  "content": "use std::collections::HashMap;\\n"\n}',
     });
   });
@@ -438,9 +434,7 @@ describe('Codex MCP normalization helpers', () => {
       undefined,
       'Permission denied',
     )).toEqual({
-      isTerminal: true,
       isError: true,
-      status: 'error',
       result: 'Permission denied',
     });
   });

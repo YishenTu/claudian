@@ -33,12 +33,11 @@ export const opencodeModelPolicy: ProviderModelPolicy = {
       };
       return [option.value, option];
     }));
-    const seenValues = new Set<string>();
     const options: ProviderUIOption[] = [];
-    for (const rawModelId of [...opencodeSettings.visibleModels]) {
+    for (const rawModelId of opencodeSettings.visibleModels) {
       const encodedModelId = encodeOpencodeModelId(rawModelId);
       const option = discoveredModels.get(encodedModelId);
-      if (option) pushOption(options, seenValues, encodedModelId, option);
+      if (option) options.push(option);
     }
 
     return options;
@@ -162,20 +161,6 @@ function getOpencodeThinkingOptions(
 
   const opencodeSettings = getOpencodeProviderSettings(settings);
   return Object.hasOwn(opencodeSettings.thinkingOptionsByModel, rawModelId) ? opencodeSettings.thinkingOptionsByModel[rawModelId] : [];
-}
-
-function pushOption(
-  target: ProviderUIOption[],
-  seenValues: Set<string>,
-  value: string,
-  option: ProviderUIOption,
-): void {
-  if (seenValues.has(value)) {
-    return;
-  }
-
-  seenValues.add(value);
-  target.push(option);
 }
 
 /**

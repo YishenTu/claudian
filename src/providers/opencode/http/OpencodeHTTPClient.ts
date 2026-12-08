@@ -8,6 +8,7 @@ import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import { ManagedStdioProcess } from '@/core/process/ManagedStdioProcess';
 import { toAbortError } from '@/utils/abort';
 import { LineBuffer } from '@/utils/LineBuffer';
+import { isRecord } from '@/utils/plainData';
 
 import { getOpencodeWSLForwardedEnvironment, opencodeEnvironment } from '../runtime/OpencodeExecutionTarget';
 
@@ -209,10 +210,6 @@ export class OpencodeHTTPClient {
       } catch { finish(new Error('Could not start the OpenCode server.')); }
     });
   }
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /** Re-reads native state that initializes asynchronously; returns the last value after the deadline. */

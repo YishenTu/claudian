@@ -1,17 +1,6 @@
+import { deferred } from '@test/helpers/async';
+
 import { StreamingRenderCoordinator } from '@/features/chat/turns/StreamingRenderCoordinator';
-
-interface Deferred {
-  promise: Promise<void>;
-  resolve: () => void;
-}
-
-function createDeferred(): Deferred {
-  let resolve!: () => void;
-  const promise = new Promise<void>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-}
 
 async function flushMicrotasks(): Promise<void> {
   await Promise.resolve();
@@ -28,8 +17,8 @@ describe('StreamingRenderCoordinator', () => {
   });
 
   it('coalesces requests and never overlaps asynchronous renders', async () => {
-    const firstRender = createDeferred();
-    const secondRender = createDeferred();
+    const firstRender = deferred();
+    const secondRender = deferred();
     let activeRenders = 0;
     let maxActiveRenders = 0;
     const render = vi.fn(async (_content: string) => {
@@ -137,7 +126,7 @@ describe('StreamingRenderCoordinator', () => {
   });
 
   it('runs a forced trailing render without waiting for a hidden animation frame', async () => {
-    const firstRender = createDeferred();
+    const firstRender = deferred();
     const render = vi.fn((content: string) => (
       content === 'streaming' ? firstRender.promise : Promise.resolve()
     ));

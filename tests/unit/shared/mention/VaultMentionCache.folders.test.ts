@@ -1,10 +1,8 @@
-import { App, TFile, TFolder } from 'obsidian';
+import { createFolder } from '@test/helpers/vaultEntries';
+import type { TFolder } from 'obsidian';
+import { App, TFile } from 'obsidian';
 
 import { VaultFolderCache } from '@/shared/mention/VaultMentionCache';
-
-function createFolder(path: string): TFolder {
-  return Object.assign(new TFolder(), { path, name: path.split('/').pop() ?? '' });
-}
 
 function createFile(path: string): TFile {
   return Object.assign(new TFile(), { path, name: path.split('/').pop() ?? '', extension: path.split('.').pop() ?? '' });

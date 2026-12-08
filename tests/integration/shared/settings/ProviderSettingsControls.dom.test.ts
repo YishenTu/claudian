@@ -13,7 +13,7 @@ describe('provider settings controls', () => {
     const events: string[] = [];
     let persisted = true;
     const container = document.body.createDiv();
-    const control = renderProviderEnablementSetting({
+    renderProviderEnablementSetting({
       container,
       description: 'Provider-specific description',
       getValue: () => {
@@ -37,33 +37,7 @@ describe('provider settings controls', () => {
 
     expect(events).toEqual(['change:false', 'read']);
     expect(toggle.checked).toBe(false);
-    expect(control.toggle.getValue()).toBe(false);
     expect(toggle.getAttribute('aria-checked')).toBe('false');
-  });
-
-  it('does not invoke enablement callbacks while disabled', async () => {
-    const onChange = vi.fn();
-    const container = document.body.createDiv();
-    const control = renderProviderEnablementSetting({
-      container,
-      description: 'Description',
-      disabled: true,
-      getValue: () => true,
-      name: 'Enable Test Provider',
-      onChange,
-    });
-    const toggle = within(container).getByRole<HTMLInputElement>('switch', { name: 'Enable Test Provider' });
-
-    expect(toggle.disabled).toBe(true);
-    expect(toggle.getAttribute('aria-disabled')).toBe('true');
-    toggle.click();
-    await controlChangeSettled(toggle);
-    // Programmatic host updates also reach the disabled callback guard.
-    control.toggle.setValue(false);
-    await controlChangeSettled(toggle);
-    expect(onChange).not.toHaveBeenCalled();
-    expect(toggle.checked).toBe(true);
-    expect(control.toggle.getValue()).toBe(true);
   });
 
   it('renders and edits the current-host CLI path, including clearing', async () => {
@@ -153,12 +127,11 @@ describe('provider settings controls', () => {
     expect(onChange).not.toHaveBeenCalled();
 
     control.setDisabled(false);
-    control.setDescription('Updated description');
     control.setPlaceholder('/updated/provider');
 
     expect(text.disabled).toBe(false);
     expect(text.getAttribute('aria-disabled')).toBe('false');
     expect(text.placeholder).toBe('/updated/provider');
-    expect(within(container).getByText('Updated description')).toBeDefined();
+    expect(within(container).getByText('Initial description')).toBeDefined();
   });
 });

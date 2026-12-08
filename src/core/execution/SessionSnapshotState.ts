@@ -57,10 +57,6 @@ export class SessionSnapshotState {
     return this.#state.status;
   }
 
-  get invalidation(): ProviderSessionInvalidation | undefined {
-    return this.#state.status === 'invalidated' ? this.#state.invalidation : undefined;
-  }
-
   get revision(): number {
     return this.#revision;
   }

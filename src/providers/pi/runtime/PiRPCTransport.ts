@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream';
 
 import { subscribeJSONLLines } from '@/utils/jsonlLines';
+import { isRecord } from '@/utils/plainData';
 
 import { writePiJSONL } from './PiJSONL';
 
@@ -216,7 +217,7 @@ export class PiRPCTransport {
     let record: PiRPCRecord;
     try {
       const parsed = JSON.parse(line) as unknown;
-      if (!isPlainObject(parsed)) {
+      if (!isRecord(parsed)) {
         return;
       }
       record = parsed;
@@ -268,8 +269,4 @@ export class PiRPCTransport {
     }
     this.pending.clear();
   }
-}
-
-function isPlainObject(value: unknown): value is PiRPCRecord {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

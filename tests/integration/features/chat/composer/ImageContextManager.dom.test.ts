@@ -119,7 +119,7 @@ function attachment(overrides: Partial<ImageAttachment> = {}): ImageAttachment {
 }
 
 it('replaces, deduplicates and clears queued attachments through the rendered tray', () => {
-  expect(manager.hasImages()).toBe(false);
+  expect(manager.getAttachedImages()).toEqual([]);
   expect(manager.getAttachedImages()).toEqual([]);
   manager.setImages([attachment({ id: 'old' })]);
   manager.setImages([
@@ -130,7 +130,7 @@ it('replaces, deduplicates and clears queued attachments through the rendered tr
   expect(within(host).queryByRole('button', { name: /^Image attachment: photo.png/ })).toBeNull();
   expect(within(host).getAllByRole('button', { name: /^Image attachment:/ })).toHaveLength(2);
   manager.setImages([]);
-  expect(manager.hasImages()).toBe(false);
+  expect(manager.getAttachedImages()).toEqual([]);
   expect(within(host).queryByRole('button', { name: /^Image attachment:/ })).toBeNull();
   manager.setImages([attachment()]);
   manager.clearImages();

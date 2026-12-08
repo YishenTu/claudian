@@ -1,5 +1,6 @@
+import { deferred } from '@test/helpers/async';
 import type { FakeRun } from '@test/helpers/ChatExecutionHarness';
-import { beginExecution, createHarness, createSubmission, deferred, FakeSession, requestedScope } from '@test/helpers/ChatExecutionHarness';
+import { beginExecution, createHarness, createSubmission, FakeSession, requestedScope } from '@test/helpers/ChatExecutionHarness';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { testDate } from '@test/helpers/testClock';
 import type { Mock, MockedFunction } from 'vitest';

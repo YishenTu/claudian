@@ -180,7 +180,7 @@ it('refreshes an expanded specialized Edit filename while preserving its state a
     const loadingBody = edit.contentEl.firstElementChild;
 
     stream.use({ type: 'tool_use', id: 'refined-edit', name: 'Edit', input: { file_path: 'project/refined.md' } }, message);
-    expect(edit.summaryEl.textContent).toBe('refined.md');
+    expect(edit.wrapperEl.querySelector('.claudian-write-edit-summary')?.textContent).toBe('refined.md');
     expect(within(edit.wrapperEl).getByRole('button', { name: 'Edit: project/refined.md - click to collapse' })).toBe(header);
     expect(state.writeEditStates.get('refined-edit')).toBe(edit);
     expect(state.toolCallElements.get('refined-edit')).toBe(edit.wrapperEl);
@@ -191,7 +191,7 @@ it('refreshes an expanded specialized Edit filename while preserving its state a
     expect(edit.toolCall.input).toEqual({ file_path: 'project/refined.md' });
     updateWriteEditWithDiff(edit, {
       filePath: 'project/refined.md',
-      diffLines: [{ type: 'insert', text: 'Refined line', newLineNum: 1 }],
+      diffLines: [{ type: 'insert', text: 'Refined line'}],
       stats: { added: 1, removed: 0 },
     });
     expect(edit.contentEl.textContent).toContain('Refined line');
@@ -266,8 +266,8 @@ it('restores an Edit summary without mounting diff rows until keyboard expansion
     diffData: {
       filePath: 'fixture.md',
       diffLines: [
-        { type: 'delete', text: 'old fixture', oldLineNum: 1 },
-        { type: 'insert', text: 'new fixture', newLineNum: 1 },
+        { type: 'delete', text: 'old fixture'},
+        { type: 'insert', text: 'new fixture'},
       ],
       stats: { added: 1, removed: 1 },
     },
@@ -368,8 +368,8 @@ it('keeps default-expanded Edit diffs available immediately', async () => {
     diffData: {
       filePath: 'fixture.md',
       diffLines: [
-        { type: 'delete', text: 'before', oldLineNum: 1 },
-        { type: 'insert', text: 'after', newLineNum: 1 },
+        { type: 'delete', text: 'before'},
+        { type: 'insert', text: 'after'},
       ],
       stats: { added: 1, removed: 1 },
     },
@@ -431,18 +431,19 @@ it('renders only the latest live output when expanded and keeps expanded updates
 it('defers live diff rows while keeping statistics and final status current', () => {
   const tool: ToolCallInfo = { id: 'live-edit', name: 'Edit', input: { file_path: 'fixture.md' }, status: 'running' };
   const state = createWriteEditBlock(document.body.createDiv(), tool);
-  const diff = { filePath: 'fixture.md', diffLines: [{ type: 'insert' as const, text: 'first', newLineNum: 1 }], stats: { added: 1, removed: 0 } };
+  const diff = { filePath: 'fixture.md', diffLines: [{ type: 'insert' as const, text: 'first'}], stats: { added: 1, removed: 0 } };
   updateWriteEditWithDiff(state, diff);
   expect(state.statsEl.textContent).toContain('+1');
   expect(state.contentEl.querySelector('.claudian-diff-text')).toBeNull();
-  fireEvent.click(state.headerEl);
+  const headerEl = state.wrapperEl.querySelector<HTMLElement>('.claudian-write-edit-header')!;
+  fireEvent.click(headerEl);
   expect(state.contentEl.textContent).toContain('first');
-  fireEvent.click(state.headerEl);
-  updateWriteEditWithDiff(state, { ...diff, diffLines: [{ type: 'insert', text: 'latest', newLineNum: 1 }] });
+  fireEvent.click(headerEl);
+  updateWriteEditWithDiff(state, { ...diff, diffLines: [{ type: 'insert', text: 'latest'}] });
   finalizeWriteEditBlock(state, true);
   expect(state.wrapperEl.classList.contains('error')).toBe(true);
   expect(state.contentEl.textContent).not.toContain('latest');
-  fireEvent.keyDown(state.headerEl, { key: 'Enter' });
+  fireEvent.keyDown(headerEl, { key: 'Enter' });
   expect(state.contentEl.textContent).toContain('latest');
 });
 

@@ -41,7 +41,7 @@ export function createDeepSeekSettingsTabRenderer(workspace: { cliResolver: Deep
       let detailsText: HTMLElement;
       const refreshDetails = (): void => { detailsText.setText(t(isWSL() ? 'settings.deepseek.installation.wslDesc' : 'settings.deepseek.installation.desc')); };
       const cliControl = renderCLIInstallationSetting({ container: installation, cliName: 'DeepSeek Harness', icon: DEEPSEEK_PROVIDER_ICON, name: t('settings.cliPath.genericName'),
-        placeholder: placeholder(), getValue: () => settings().cliPathsByHost[host.storage.installationKey] ?? settings().cliPath,
+        placeholder: placeholder(), getValue: () => settings().cliPathsByHost[host.storage.installationKey] ?? '',
         validate: value => isWSL() ? validateExecutionTargetCLIPath(value, settings()) : null,
         inspect: async () => {
           if (isWSL()) {
@@ -51,20 +51,25 @@ export function createDeepSeekSettingsTabRenderer(workspace: { cliResolver: Deep
             const env = Object.fromEntries(Object.entries({ ...process.env, ...getRuntimeEnvironmentVariables(host.settings, 'deepseek') })
               .filter((entry): entry is [string, string] => entry[1] !== undefined));
             return (await probeDeepSeekWSLInstallation({ target, hostCwd, env,
-              command: resolveDeepSeekWSLCLIPath(current), configuredPath: current.cliPathsByHost[host.storage.installationKey] ?? current.cliPath,
+              command: resolveDeepSeekWSLCLIPath(current), configuredPath: current.cliPathsByHost[host.storage.installationKey] ?? '',
               forwardEnvironment: getDeepSeekWSLForwardedEnvironment(env, getRuntimeEnvironmentText(host.settings, 'deepseek')),
             })).installation;
           }
           const path = await host.getResolvedProviderCliPath('deepseek');
-          const configuredPath = settings().cliPathsByHost[host.storage.installationKey] ?? settings().cliPath;
+          const configuredPath = settings().cliPathsByHost[host.storage.installationKey] ?? '';
           const result = await probeCLIInstallation({ path, configuredPath,
             args: ['--version'], env: { ...process.env, ...getRuntimeEnvironmentVariables(host.settings, 'deepseek') },
             prepareLaunch: prepareDeepSeekVersionProbe,
           });
           return { ...result, source: configuredPath.trim() ? 'custom' as const : 'auto' as const };
         },
-        onChange: async cliPath => {
-          await host.applyProviderRuntimeSettings(['deepseek'], settings => { updateDeepSeekProviderSettings(settings, { cliPath }); }, () => workspace.cliResolver.reset());
+        onChange: async value => {
+          await host.applyProviderRuntimeSettings(['deepseek'], next => {
+            const cliPathsByHost = { ...getDeepSeekProviderSettings(next).cliPathsByHost };
+            if (value) cliPathsByHost[host.storage.installationKey] = value;
+            else delete cliPathsByHost[host.storage.installationKey];
+            updateDeepSeekProviderSettings(next, { cliPathsByHost });
+          }, () => workspace.cliResolver.reset());
         },
         renderDetails: (details) => {
           detailsText = details.createEl('p', { cls: 'setting-item-description' });

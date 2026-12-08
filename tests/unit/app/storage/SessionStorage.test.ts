@@ -92,7 +92,7 @@ describe('SessionStorage', () => {
       });
     });
 
-    it('normalizes legacy timestamps to a single activity timestamp', async () => {
+    it('ignores retired activity timestamps and falls back to creation time', async () => {
       mockAdapter.exists.mockImplementation(async (path: string) => (
         path === `${SESSIONS_PATH}/session-legacy-time.meta.json`
       ));
@@ -111,7 +111,9 @@ describe('SessionStorage', () => {
           id: 'session-legacy-time',
           title: 'Legacy Session',
           createdAt: 100,
-          lastActivityAt: 700,
+          updatedAt: 900,
+          lastResponseAt: 700,
+          lastActivityAt: 100,
         },
         needsMigration: true,
         source: 'unscoped',

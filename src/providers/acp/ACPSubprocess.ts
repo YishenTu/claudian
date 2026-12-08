@@ -1,6 +1,6 @@
 import type { Readable, Writable } from 'node:stream';
 
-import { ManagedStdioProcess } from '@/core/process/ManagedStdioProcess';
+import { formatProcessExit,ManagedStdioProcess } from '@/core/process/ManagedStdioProcess';
 
 const STDERR_BUFFER_LIMIT = 8_000;
 
@@ -45,7 +45,7 @@ export class ACPSubprocess {
   onClose(listener: CloseListener): () => void {
     return this.process.onTerminated(
       listener,
-      (code, signal) => new Error(`ACP subprocess exited (${formatExit(code, signal)})`),
+      (code, signal) => new Error(`ACP subprocess exited (${formatProcessExit(code, signal)})`),
     );
   }
 
@@ -58,10 +58,4 @@ export class ACPSubprocess {
       throw new Error('ACP subprocess is not started');
     }
   }
-}
-
-function formatExit(code: number | null, signal: string | null): string {
-  if (signal) return `signal ${signal}`;
-  if (code === null) return 'unknown';
-  return `code ${code}`;
 }

@@ -1,13 +1,8 @@
+import { collect } from '@test/helpers/async';
+
 import {
-  type ProviderExecutionEvent,
   RequestedRunChannel,
 } from '@/core/execution';
-
-async function collect(events: AsyncIterable<ProviderExecutionEvent>): Promise<ProviderExecutionEvent[]> {
-  const collected: ProviderExecutionEvent[] = [];
-  for await (const event of events) collected.push(event);
-  return collected;
-}
 
 function createChannel(onCancel = vi.fn()) {
   return {

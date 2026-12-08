@@ -271,10 +271,6 @@ export class BrowserSelectionController {
     return this.storedSelection;
   }
 
-  hasSelection(): boolean {
-    return this.storedSelection !== null;
-  }
-
   clear(): void {
     this.pollGeneration += 1;
     this.storedSelection = null;

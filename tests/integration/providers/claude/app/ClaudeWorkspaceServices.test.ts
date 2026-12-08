@@ -7,6 +7,7 @@ import type { SlashCommand } from '@/core/types';
 import {
   createClaudeWorkspaceServices,
 } from '@/providers/claude/app/ClaudeWorkspaceServices';
+import type { ClaudeCommandCatalog } from '@/providers/claude/commands/ClaudeCommandCatalog';
 import { getClaudeProviderSettings } from '@/providers/claude/settings';
 
 /** A host whose Claude runtime probes reach the native SDK port, which counts Claude Code launches. */
@@ -51,7 +52,7 @@ describe('ClaudeWorkspaceServices', () => {
     await services.modelCatalog!.refresh({ force: true });
     expect(native.getQueryCallCount()).toBe(1);
     const entries = await services.commandCatalog.listDropdownEntries({
-      includeBuiltIns: false, signal: new AbortController().signal,
+      signal: new AbortController().signal,
     });
 
     expect(entries.map(entry => entry.name)).toEqual(['review']);
@@ -74,12 +75,12 @@ describe('ClaudeWorkspaceServices', () => {
     const discovery = services.modelCatalog!.refresh({ force: true });
     await probing;
 
-    await services.commandCatalog.refresh();
+    await (services.commandCatalog as ClaudeCommandCatalog).quiesceForEnvironmentChange();
     answer();
     await discovery;
     nativeRuntime([{ name: 'fresh', description: 'Reported after the refresh' }]);
     const entries = await services.commandCatalog.listDropdownEntries({
-      includeBuiltIns: false, signal: new AbortController().signal,
+      signal: new AbortController().signal,
     });
 
     expect(entries.map(entry => entry.name)).toEqual(['fresh']);
@@ -160,7 +161,7 @@ describe('ClaudeWorkspaceServices', () => {
       plugin,
       { commandProbe },
     );
-    const load = services.commandCatalog.listDropdownEntries({ includeBuiltIns: false });
+    const load = services.commandCatalog.listDropdownEntries({});
     await Promise.resolve();
 
     let mutationStarted = false;
@@ -182,14 +183,14 @@ describe('ClaudeWorkspaceServices', () => {
     expect(mutationStarted).toBe(true);
 
     await expect(
-      services.commandCatalog.listDropdownEntries({ includeBuiltIns: false }),
+      services.commandCatalog.listDropdownEntries({}),
     ).resolves.toEqual([]);
     expect(commandProbe).toHaveBeenCalledTimes(1);
 
     releaseMutation();
     await transition;
     await expect(
-      services.commandCatalog.listDropdownEntries({ includeBuiltIns: false }),
+      services.commandCatalog.listDropdownEntries({}),
     ).resolves.toEqual([
       expect.objectContaining({ name: 'fresh' }),
     ]);
@@ -214,7 +215,7 @@ describe('ClaudeWorkspaceServices', () => {
       plugin,
       { commandProbe },
     );
-    const load = services.commandCatalog.listDropdownEntries({ includeBuiltIns: false });
+    const load = services.commandCatalog.listDropdownEntries({});
     await Promise.resolve();
 
     let disposed = false;

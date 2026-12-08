@@ -83,7 +83,7 @@ it('retains the initial prompt fallback if the title request fails', async () =>
   const { started } = await startSideChat(harness, 'Explore storage. Consider a log.');
   await waitFor(() => expect(titles.sessions[0]?.requests).toHaveLength(1));
   titles.sessions[0].fail('Title provider unavailable');
-  await waitFor(() => expect(titles.sessions[0].getStatus()).toBe('disposed'));
+  await waitFor(() => expect(titles.sessions[0].getSnapshot().status).toBe('disposed'));
   expect(screen.getByRole('heading', { name: 'Explore storage' })).toBeTruthy();
   harness.backend.latest.complete();
   await started;
@@ -104,7 +104,7 @@ it('cancels a discarded side title without disturbing its replacement', async ()
   await waitFor(() => expect(titles.sessions[0]?.requests).toHaveLength(1));
   await harness.controller.discard();
   await started;
-  await waitFor(() => expect(titles.sessions[0].getStatus()).toBe('disposed'));
+  await waitFor(() => expect(titles.sessions[0].getSnapshot().status).toBe('disposed'));
   const next = harness.controller.handleCommandSubmission('Replacement question', []);
   await waitFor(() => expect(titles.sessions[1]?.requests).toHaveLength(1));
   titles.sessions[0].emitText('Obsolete title');

@@ -73,12 +73,9 @@ it('localizes the context meter name and hint while preserving reported values a
   const meter = new ContextUsageMeter(host);
   const usage = { contextTokens: 170000, contextWindow: 200000, percentage: 85 } as UsageInfo;
   expect(within(host).queryByRole('progressbar')).toBeNull();
-  meter.setVisible(true);
-  const gauge = within(host).getByRole('progressbar', { name: label });
-
   const warningName = detailsName(`85% · 170k / 200k${nearLimit}`);
   meter.update(usage);
-  expect(within(host).getByRole('progressbar', { name: warningName })).toBe(gauge);
+  const gauge = within(host).getByRole('progressbar', { name: warningName });
   expect(gauge.hasAttribute('data-tooltip')).toBe(false);
   expect(gauge.hasAttribute('title')).toBe(false);
   expect(gauge.getAttribute('aria-valuenow')).toBe('85');

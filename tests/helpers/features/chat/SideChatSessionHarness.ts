@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { FakeExecutionRun, type WithoutScope } from '@test/helpers/core/FakeExecutionRun';
+
 import type {
   ProviderBackgroundEventScope,
   ProviderBackgroundTask,
@@ -15,8 +17,6 @@ import type {
   SteerableExecutionSession,
 } from '@/core/execution';
 
-type WithoutScope<T> = T extends unknown ? Omit<T, 'scope'> : never;
-
 /** Narrow provider boundary with controllable snapshots and session-level events. */
 export class FakeSideSession implements ProviderExecutionSession {
   readonly providerId = 'claude' as const;
@@ -31,9 +31,9 @@ export class FakeSideSession implements ProviderExecutionSession {
   /** Stop requests in order; each settles through `stopResults` when one is queued. */
   readonly stoppedTasks: string[] = [];
   readonly stopResults: Array<Promise<void>> = [];
-  private active: FakeRun | null = null;
+  private active: FakeExecutionRun | null = null;
   private lastBackgroundScope?: ProviderBackgroundEventScope;
-  private latestRun: FakeRun | null = null;
+  private latestRun: FakeExecutionRun | null = null;
   private status: Exclude<ProviderSessionStatus, 'invalidated'> = 'idle';
   private revision = 0;
   private providerSessionId: string | undefined;
@@ -60,7 +60,7 @@ export class FakeSideSession implements ProviderExecutionSession {
     if (this.active) throw new Error('A side execution is already active');
     this.requests.push(request);
     this.status = 'executing';
-    const run = new FakeRun(this.sessionInstanceId, () => this.cancel());
+    const run = new FakeExecutionRun(this.sessionInstanceId, () => this.cancel());
     this.active = run;
     this.latestRun = run;
     run.emit({ accepted: true, type: 'turn_started' });
@@ -147,9 +147,6 @@ export class FakeSideSession implements ProviderExecutionSession {
     return this.active.turnId;
   }
 
-  getStatus(): ProviderSessionStatus {
-    return this.status;
-  }
 
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void {
     this.listeners.add(listener);
@@ -237,77 +234,4 @@ export async function waitFor(
     await new Promise(resolve => setImmediate(resolve));
   }
   throw new Error(`Timed out waiting for ${message}`);
-}
-
-class FakeRun implements ProviderExecutionRun {
-  readonly executionId = randomUUID();
-  readonly turnId = randomUUID();
-  readonly events: AsyncIterable<ProviderExecutionEvent>;
-  private readonly queue = new EventQueue<ProviderExecutionEvent>();
-  private sequence = 0;
-
-  constructor(
-    private readonly sessionInstanceId: string,
-    private readonly onCancel: () => void,
-  ) {
-    this.events = this.queue;
-  }
-
-  emit(event: WithoutScope<ProviderExecutionEvent>): void {
-    this.queue.push({ ...event, scope: this.scope() } as ProviderExecutionEvent);
-  }
-
-  finish(event: WithoutScope<ProviderExecutionEvent>): void {
-    this.emit(event);
-    this.queue.close();
-  }
-
-  cancel(): void {
-    this.onCancel();
-  }
-
-  private scope() {
-    this.sequence++;
-    return this.currentScope();
-  }
-
-  currentScope() {
-    return {
-      executionId: this.executionId,
-      kind: 'requested' as const,
-      sequence: this.sequence,
-      sessionInstanceId: this.sessionInstanceId,
-      turnId: this.turnId,
-    };
-  }
-}
-
-class EventQueue<T> implements AsyncIterable<T>, AsyncIterator<T> {
-  private closed = false;
-  private readonly values: T[] = [];
-  private readonly waiters: Array<(result: IteratorResult<T>) => void> = [];
-
-  [Symbol.asyncIterator](): AsyncIterator<T> {
-    return this;
-  }
-
-  next(): Promise<IteratorResult<T>> {
-    const value = this.values.shift();
-    if (value !== undefined) return Promise.resolve({ done: false, value });
-    if (this.closed) return Promise.resolve({ done: true, value: undefined });
-    return new Promise(resolve => this.waiters.push(resolve));
-  }
-
-  push(value: T): void {
-    const waiter = this.waiters.shift();
-    if (waiter) waiter({ done: false, value });
-    else this.values.push(value);
-  }
-
-  close(): void {
-    this.closed = true;
-    for (const waiter of this.waiters.splice(0)) {
-      waiter({ done: true, value: undefined });
-    }
-  }
 }

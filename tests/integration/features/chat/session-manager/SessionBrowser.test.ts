@@ -20,7 +20,6 @@ async function createMockDeps(overrides: { getTitleGenerationService?: () => Tit
   const historyDropdown: HTMLElement = document.createElement('div');
   return {
     plugin: (await createSessionBrowserHost({ host: {
-      switchConversation: vi.fn().mockResolvedValue(undefined),
       getConversationById: vi.fn().mockResolvedValue(null),
       getConversationSummary: vi.fn().mockReturnValue(null),
       getConversationList: vi.fn().mockReturnValue([]),
@@ -35,6 +34,7 @@ async function createMockDeps(overrides: { getTitleGenerationService?: () => Tit
       },
     } })).plugin,
     state: { currentConversationId: null as string | null },
+    onSelectConversation: vi.fn().mockResolvedValue(undefined),
     getHistoryDropdown: () => historyDropdown,
     getTitleGenerationService: (): TitleGenerationService | null => null,
     ...overrides,
@@ -54,7 +54,7 @@ const sessionList = (container: HTMLElement): HTMLElement => container.querySele
 
 function renderDropdown(browser: SessionBrowser, deps: Awaited<ReturnType<typeof createMockDeps>>): void {
   browser.renderHistoryDropdown(deps.getHistoryDropdown(), {
-    onSelectConversation: async (id) => { await deps.plugin.switchConversation(id); },
+    onSelectConversation: async (id) => { await deps.onSelectConversation(id); },
   });
 }
 
@@ -1293,13 +1293,13 @@ describe('SessionBrowser', () => {
       const currentItem = list.children[0];
       expect(currentItem.hasClass('active')).toBe(true);
       fireEvent.click(currentItem.querySelector<HTMLElement>('.claudian-history-item-content')!);
-      expect(deps.plugin.switchConversation).not.toHaveBeenCalled();
+      expect(deps.onSelectConversation).not.toHaveBeenCalled();
       const otherItem = list.children[1];
       const content = otherItem.querySelector<HTMLElement>('.claudian-history-item-content')!;
       expect(otherItem.hasClass('active')).toBe(false);
 
       fireEvent.click(content!);
-      await waitFor(() => expect(deps.plugin.switchConversation).toHaveBeenCalledWith('conv-2'));
+      await waitFor(() => expect(deps.onSelectConversation).toHaveBeenCalledWith('conv-2'));
     });
 
     it('should call regenerateTitle when clicking regenerate button on failed item', async () => {
@@ -1438,7 +1438,7 @@ describe('SessionBrowser', () => {
 
       expect(deps.plugin.conversationLifecycle.delete).toHaveBeenCalledWith(['conv-2']);
       expect(deps.plugin.getConversationById).not.toHaveBeenCalled();
-      expect(deps.plugin.switchConversation).not.toHaveBeenCalled();
+      expect(deps.onSelectConversation).not.toHaveBeenCalled();
     });
   });
 });

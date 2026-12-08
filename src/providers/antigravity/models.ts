@@ -1,3 +1,5 @@
+import { isRecord, trimmedString } from '@/utils/plainData';
+
 import {
   DEFAULT_REASONING_VALUE,
   formatReasoningValueLabel,
@@ -153,10 +155,10 @@ export function normalizeAntigravityModels(value: unknown): AntigravityModel[] {
   const byId = new Map<string, AntigravityModel>();
   for (const entry of value) {
     if (!isRecord(entry)) continue;
-    const rawId = readTrimmedString(entry.rawId);
+    const rawId = trimmedString(entry.rawId);
     if (!rawId || byId.has(rawId)) continue;
     byId.set(rawId, {
-      displayName: readTrimmedString(entry.displayName) || rawId,
+      displayName: trimmedString(entry.displayName) || rawId,
       rawId,
       reasoningEfforts: normalizeEfforts(entry.reasoningEfforts),
     });
@@ -169,11 +171,11 @@ function normalizeEfforts(value: unknown): AntigravityReasoningEffort[] {
   const seen = new Set<string>();
   const efforts: AntigravityReasoningEffort[] = [];
   for (const entry of value) {
-    const effort = isRecord(entry) ? readTrimmedString(entry.value) : '';
+    const effort = isRecord(entry) ? trimmedString(entry.value) : '';
     if (!effort || seen.has(effort)) continue;
     seen.add(effort);
     efforts.push({
-      label: (isRecord(entry) && readTrimmedString(entry.label)) || formatReasoningValueLabel(effort),
+      label: (isRecord(entry) && trimmedString(entry.label)) || formatReasoningValueLabel(effort),
       value: effort,
     });
   }
@@ -192,12 +194,4 @@ function flattenSelectOptions(
   options: Extract<ACPSessionConfigOption, { type: 'select' }>['options'] | undefined,
 ): ACPSessionConfigSelectOption[] {
   return (options ?? []).flatMap(option => ('options' in option ? option.options : [option]));
-}
-
-function readTrimmedString(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

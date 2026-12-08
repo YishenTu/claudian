@@ -1,6 +1,7 @@
+import { isRecord } from '@/utils/plainData';
+
 import { TOOL_SUBAGENT } from '../../../core/tools/toolNames';
 import type { ChatMessage, SubagentInfo, ToolCallInfo } from '../../../core/types';
-import { isRecord } from '../http/OpencodeHTTPClient';
 import { type OpencodeSubagentReport, readOpencodeSubagentReport } from '../normalization/opencodeSyntheticReports';
 import { normalizeOpencodeToolName } from '../normalization/opencodeToolNormalization';
 import { opencodeTaskResultInterpreter } from '../runtime/OpencodeTaskResultInterpreter';

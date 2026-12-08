@@ -1,24 +1,8 @@
-import { TFile, TFolder } from 'obsidian';
+
+import { createFile, createFolder } from '@test/helpers/vaultEntries';
 
 import { LinkedContentPickerSource } from '@/features/chat/linked-content/LinkedContentPickerSource';
 import { setLocale, t } from '@/i18n/i18n';
-
-function createFile(path: string): TFile {
-  const file = new TFile();
-  Object.assign(file, {
-    path,
-    name: path.split('/').pop() ?? '',
-    basename: (path.split('/').pop() ?? '').replace(/\.[^.]+$/, ''),
-    extension: path.split('.').pop() ?? '',
-  });
-  return file;
-}
-
-function createFolder(path: string): TFolder {
-  const folder = new TFolder();
-  Object.assign(folder, { path, name: path.split('/').pop() ?? '' });
-  return folder;
-}
 
 describe('LinkedContentPickerSource', () => {
   it('synchronously combines None, visible folders, Markdown Notes, and other files', () => {

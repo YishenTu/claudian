@@ -11,7 +11,6 @@ import type { Locale } from './types';
  */
 export interface LocaleInfo {
   code: Locale;
-  name: string;           // Native name
   englishName: string;    // English name
 }
 
@@ -19,16 +18,16 @@ export interface LocaleInfo {
  * All supported locales with display information
  */
 export const SUPPORTED_LOCALES: LocaleInfo[] = [
-  { code: 'en', name: 'English', englishName: 'English' },
-  { code: 'zh-CN', name: '简体中文', englishName: 'Simplified Chinese' },
-  { code: 'zh-TW', name: '繁體中文', englishName: 'Traditional Chinese' },
-  { code: 'ja', name: '日本語', englishName: 'Japanese' },
-  { code: 'ko', name: '한국어', englishName: 'Korean' },
-  { code: 'de', name: 'Deutsch', englishName: 'German' },
-  { code: 'fr', name: 'Français', englishName: 'French' },
-  { code: 'es', name: 'Español', englishName: 'Spanish' },
-  { code: 'ru', name: 'Русский', englishName: 'Russian' },
-  { code: 'pt', name: 'Português', englishName: 'Portuguese' },
+  { code: 'en', englishName: 'English' },
+  { code: 'zh-CN', englishName: 'Simplified Chinese' },
+  { code: 'zh-TW', englishName: 'Traditional Chinese' },
+  { code: 'ja', englishName: 'Japanese' },
+  { code: 'ko', englishName: 'Korean' },
+  { code: 'de', englishName: 'German' },
+  { code: 'fr', englishName: 'French' },
+  { code: 'es', englishName: 'Spanish' },
+  { code: 'ru', englishName: 'Russian' },
+  { code: 'pt', englishName: 'Portuguese' },
 ];
 
 /**

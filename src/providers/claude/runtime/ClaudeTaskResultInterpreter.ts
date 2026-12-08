@@ -4,6 +4,7 @@ import { isAbsolute, sep } from 'path';
 
 import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPathMapper';
 import { isPathWithinRoot } from '@/core/storage/pathContainment';
+import { isRecord } from '@/utils/plainData';
 
 import type {
   ProviderTaskDescription,
@@ -70,10 +71,6 @@ function isLegacyTaskOutputPayload(payload: string): boolean {
   return parsed
     ? 'retrieval_status' in parsed || isRecord(parsed.agents) || isRecord(parsed.task)
     : extractXMLTag(payload, 'retrieval_status') !== null || extractXMLTag(payload, 'task_id') !== null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
 function parseJSONRecord(value: string): Record<string, unknown> | null {

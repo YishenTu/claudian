@@ -1,5 +1,6 @@
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { decodeInstallationSettings, type InstallationSettings, selectInstallationSettings, type StoredInstallationSettings,updateInstallationSettings } from '@/core/providers/settings/InstallationSettings';
+import { isRecord, trimmedString } from '@/utils/plainData';
 
 import { replaceProviderConfig } from '../../core/providers/providerConfig';
 import type { ProviderSelectionInputs } from '../../core/providers/ProviderRuntimeHost';
@@ -21,7 +22,6 @@ export interface GrokCatalogSnapshot {
 
 export interface PersistedGrokProviderSettings extends StoredInstallationSettings {
   enabled: boolean;
-  cliPath: string;
   cliPathsByHost: HostnameCLIPaths;
   catalogsByHost: Record<string, GrokCatalogSnapshot>;
   environmentVariables: string;
@@ -39,7 +39,6 @@ export const DEFAULT_GROK_PROVIDER_SETTINGS: Readonly<PersistedGrokProviderSetti
   installationMethodsByHost: {},
   wslDistroOverridesByHost: {},
   catalogsByHost: {},
-  cliPath: '',
   cliPathsByHost: {},
   enabled: false,
   environmentHash: '',
@@ -74,7 +73,7 @@ export function normalizeGrokCatalogSnapshot(value: unknown): GrokCatalogSnapsho
   }
 
   const defaultModelId = normalizeRawModelId(value.defaultModelId);
-  const fingerprint = readTrimmedString(value.fingerprint);
+  const fingerprint = trimmedString(value.fingerprint);
   const refreshedAt = typeof value.refreshedAt === 'number'
     && Number.isFinite(value.refreshedAt)
     && value.refreshedAt >= 0
@@ -115,14 +114,12 @@ export function decodeGrokConfig(
     ...installation,
     ...selectInstallationSettings(installation, currentHostKey),
     catalogsByHost,
-    cliPath: readTrimmedString(config.cliPath)
-      || DEFAULT_GROK_PROVIDER_SETTINGS.cliPath,
     cliPathsByHost,
     currentCatalog,
     enabled: typeof config.enabled === 'boolean'
       ? config.enabled
       : DEFAULT_GROK_PROVIDER_SETTINGS.enabled,
-    environmentHash: readTrimmedString(config.environmentHash),
+    environmentHash: trimmedString(config.environmentHash),
     environmentVariables: typeof config.environmentVariables === 'string'
       ? config.environmentVariables
       : DEFAULT_GROK_PROVIDER_SETTINGS.environmentVariables,
@@ -135,7 +132,6 @@ export function decodeGrokConfig(
       config.preferredReasoningByModel,
       enabledModelIds,
       catalogModels,
-      true,
     ),
     visibleModels,
   };
@@ -152,20 +148,6 @@ export function updateGrokConfig(
   const cliPathsByHost = updates.cliPathsByHost !== undefined
     ? normalizeHostnameStringMap(updates.cliPathsByHost)
     : { ...current.cliPathsByHost };
-  let cliPath = updates.cliPathsByHost !== undefined
-    ? readTrimmedString(updates.cliPath)
-    : current.cliPath;
-
-  if ('cliPath' in updates && updates.cliPathsByHost === undefined) {
-    const hostCliPath = readTrimmedString(updates.cliPath);
-    if (hostCliPath) {
-      cliPathsByHost[currentHostKey] = hostCliPath;
-    } else {
-      delete cliPathsByHost[currentHostKey];
-    }
-    cliPath = DEFAULT_GROK_PROVIDER_SETTINGS.cliPath;
-  }
-
   const catalogsByHost = updates.catalogsByHost !== undefined
     ? normalizeGrokCatalogsByHost(updates.catalogsByHost)
     : { ...current.catalogsByHost };
@@ -189,11 +171,10 @@ export function updateGrokConfig(
     installationMethodsByHost: installation.installationMethodsByHost,
     wslDistroOverridesByHost: installation.wslDistroOverridesByHost,
     catalogsByHost,
-    cliPath,
     cliPathsByHost,
     enabled: updates.enabled ?? current.enabled,
     environmentHash: updates.environmentHash !== undefined
-      ? readTrimmedString(updates.environmentHash)
+      ? trimmedString(updates.environmentHash)
       : current.environmentHash,
     environmentVariables: updates.environmentVariables ?? current.environmentVariables,
     modelAliases: normalizeGrokModelAliases(
@@ -205,7 +186,6 @@ export function updateGrokConfig(
       updates.preferredReasoningByModel ?? current.preferredReasoningByModel,
       enabledModelIds,
       catalogModels,
-      true,
     ),
     visibleModels,
   };
@@ -269,7 +249,7 @@ function normalizeGrokModelAliases(
   const normalized: Record<string, string> = {};
   for (const [modelId, aliasValue] of Object.entries(value)) {
     const rawModelId = normalizeRawModelId(modelId);
-    const alias = readTrimmedString(aliasValue);
+    const alias = trimmedString(aliasValue);
     if (
       !rawModelId
       || !alias
@@ -286,7 +266,6 @@ function normalizeGrokPreferredReasoningByModel(
   value: unknown,
   allowedModelIds: ReadonlySet<string> = new Set(),
   catalogModels: GrokDiscoveredModel[] = [],
-  restrictToAllowed = catalogModels.length > 0,
 ): Record<string, string> {
   if (!isRecord(value)) {
     return {};
@@ -296,11 +275,11 @@ function normalizeGrokPreferredReasoningByModel(
   const normalized: Record<string, string> = {};
   for (const [modelId, effortValue] of Object.entries(value)) {
     const rawModelId = normalizeRawModelId(modelId);
-    const effort = readTrimmedString(effortValue);
+    const effort = trimmedString(effortValue);
     if (
       !rawModelId
       || !effort
-      || (restrictToAllowed && !allowedModelIds.has(rawModelId))
+      || !allowedModelIds.has(rawModelId)
     ) {
       continue;
     }
@@ -353,14 +332,6 @@ function normalizeRawModelId(value: unknown): string | null {
     return null;
   }
   return decodeGrokModelId(normalized) ?? normalized;
-}
-
-function readTrimmedString(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 export function getGrokMigratedVisibleModelIds(current: GrokProviderSettings): string[] {

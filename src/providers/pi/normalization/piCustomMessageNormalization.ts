@@ -1,3 +1,4 @@
+import { piMessageText } from './piMessageText';
 import { parsePiPeepsResults } from './PiPeepsSubagents';
 
 /**
@@ -6,21 +7,8 @@ import { parsePiPeepsResults } from './PiPeepsSubagents';
  */
 export function getPiCustomMessageDisplayText(message: Record<string, unknown>): string {
   if (message.display === false) return '';
-  const text = getCustomMessageText(message.content);
+  const text = piMessageText(message.content);
   // Peeps prefixes each result with a model-facing `[Peeps automated result — <runId> — <status>]` line.
   const body = parsePiPeepsResults(message)?.map(result => result.text).join('\n\n');
   return body?.trim() ? body : text;
-}
-
-/** Text of a string or block content, joined as session history joins it. */
-function getCustomMessageText(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .map(block => isRecord(block) && block.type === 'text' && typeof block.text === 'string' ? block.text : '')
-    .join('');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

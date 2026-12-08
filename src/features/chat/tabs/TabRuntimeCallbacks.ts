@@ -76,20 +76,6 @@ export function createTabRuntimeCallbacks(
     onAttentionChanged: (runtime, attention) => {
       if (membership.isTabStateMutable(runtime)) callbacks.onTabAttentionChanged?.(runtime.id, attention);
     },
-    captureReviewableSettlement: (runtime, outcome) => {
-      const shouldReport = membership.isTabStateMutable(runtime) && membership.getActiveTabId() !== runtime.id;
-      // Activation (or a new turn) acknowledges review; a settlement captured before it is stale.
-      const reviewEpoch = runtime.state.reviewEpoch;
-      return () => {
-        if (
-          shouldReport
-          && membership.isTabStateMutable(runtime)
-          && runtime.state.reviewEpoch === reviewEpoch
-        ) {
-          runtime.state.markReviewRequired(outcome);
-        }
-      };
-    },
     onConversationIdChanged: (runtime, conversationId) => {
       if (!membership.isOwned(runtime)) return;
       const destroyed = membership.isDestroyed();

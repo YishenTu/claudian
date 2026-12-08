@@ -70,7 +70,6 @@ export interface MainTurnExecutionDeps {
   queue: TurnQueue;
   firstTurn: FirstTurnAdmission;
   getWelcomeEl: () => HTMLElement | null;
-  getMessagesEl: () => HTMLElement | null;
   generateId: () => string;
   getSettings: () => Readonly<ChatSettings>;
   getExecutionCoordinator: () => ChatExecutionCoordinator | null;

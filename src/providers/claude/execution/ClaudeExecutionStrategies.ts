@@ -25,7 +25,6 @@ export interface ClaudeCommandUpdate {
 }
 
 export interface ClaudeExecutionStrategySink {
-  readonly sessionInstanceId: string;
   getSessionToolHandler(signal: AbortSignal): SessionToolCallHandler | undefined;
   getProviderSessionId(): string | null;
   assertModelAvailable(model: string): void;

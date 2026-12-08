@@ -1,95 +1,6 @@
-import type { Query, SDKControlInitializeResponse, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { ModelInfo, Options, Query, SDKControlInitializeResponse, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { deferred } from '@test/helpers/async';
 import type { Mock } from 'vitest';
-
-// Mock for @anthropic-ai/claude-agent-sdk
-
-export type { HookCallbackMatcher, SpawnedProcess,SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
-import type { HookCallbackMatcher, SpawnedProcess,SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
-
-export interface Options {
-  cwd?: string;
-  permissionMode?: string;
-  allowDangerouslySkipPermissions?: boolean;
-  model?: string;
-  tools?: string[];
-  allowedTools?: string[];
-  disallowedTools?: string[];
-  abortController?: AbortController;
-  pathToClaudeCodeExecutable?: string;
-  resume?: string;
-  maxThinkingTokens?: number;
-  thinking?: { type: string; budgetTokens?: number };
-  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-  canUseTool?: CanUseTool;
-  systemPrompt?: string | { content: string; cacheControl?: { type: string } };
-  mcpServers?: Record<string, unknown>;
-  settingSources?: ('user' | 'project' | 'local')[];
-  spawnClaudeCodeProcess?: (options: SpawnOptions) => SpawnedProcess;
-  hooks?: {
-    PreToolUse?: HookCallbackMatcher[];
-    PostToolUse?: HookCallbackMatcher[];
-    Stop?: HookCallbackMatcher[];
-  };
-  agents?: Record<string, AgentDefinition>;
-  persistSession?: boolean;
-}
-
-export interface Settings {
-  effortLevel?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-}
-
-// Type exports that match the real SDK
-export type AgentDefinition = {
-  description: string;
-  tools?: string[];
-  disallowedTools?: string[];
-  prompt: string;
-  model?: 'sonnet' | 'opus' | 'haiku' | 'inherit';
-  mcpServers?: unknown[];
-  skills?: string[];
-  maxTurns?: number;
-  hooks?: Record<string, unknown>;
-};
-
-export type PermissionBehavior = 'allow' | 'deny' | 'ask';
-
-export type PermissionRuleValue = {
-  toolName: string;
-  ruleContent?: string;
-};
-
-export type PermissionUpdateDestination = 'userSettings' | 'projectSettings' | 'localSettings' | 'session' | 'cliArg';
-
-export type PermissionMode = 'acceptEdits' | 'auto' | 'bypassPermissions' | 'default' | 'delegate' | 'dontAsk' | 'plan';
-
-export type PermissionUpdate =
-  | { type: 'addRules'; rules: PermissionRuleValue[]; behavior: PermissionBehavior; destination: PermissionUpdateDestination }
-  | { type: 'replaceRules'; rules: PermissionRuleValue[]; behavior: PermissionBehavior; destination: PermissionUpdateDestination }
-  | { type: 'removeRules'; rules: PermissionRuleValue[]; behavior: PermissionBehavior; destination: PermissionUpdateDestination }
-  | { type: 'setMode'; mode: PermissionMode; destination: PermissionUpdateDestination }
-  | { type: 'addDirectories'; directories: string[]; destination: PermissionUpdateDestination }
-  | { type: 'removeDirectories'; directories: string[]; destination: PermissionUpdateDestination };
-
-export type CanUseTool = (toolName: string, input: Record<string, unknown>, options: {
-  signal: AbortSignal;
-  suggestions?: PermissionUpdate[];
-  blockedPath?: string;
-  decisionReason?: string;
-  toolUseID: string;
-  agentID?: string;
-}) => Promise<PermissionResult>;
-
-export type PermissionResult =
-  | { behavior: 'allow'; updatedInput?: Record<string, unknown>; updatedPermissions?: PermissionUpdate[]; toolUseID?: string }
-  | { behavior: 'deny'; message: string; interrupt?: boolean; toolUseID?: string };
-
-export type ModelInfo = {
-  value: string;
-  displayName: string;
-  description: string;
-  resolvedModel?: string;
-  supportedEffortLevels?: string[];
-};
 
 // Default mock messages for testing
 const mockMessages = [
@@ -113,10 +24,9 @@ let mockSupportedModels: ModelInfo[] = [];
 let mockOutputStyles: string[] = [];
 let mockContextUsage: { rawMaxTokens: number } | null = null;
 let mockRewindFiles: Query['rewindFiles'] = async () => ({ canRewind: true, filesChanged: [] });
-let lastResponse: (AsyncGenerator<unknown> & {
+type MockQueryResponse = AsyncGenerator<unknown> & {
   interrupt: Mock<Query['interrupt']>;
   setModel: Mock<Query['setModel']>;
-  setMaxThinkingTokens: Mock;
   setPermissionMode: Mock<Query['setPermissionMode']>;
   applyFlagSettings: Mock<Query['applyFlagSettings']>;
   setMcpServers: Mock<Query['setMcpServers']>;
@@ -125,10 +35,11 @@ let lastResponse: (AsyncGenerator<unknown> & {
   close: Mock<Query['close']>;
   getContextUsage: Mock;
   rewindFiles: Mock<Query['rewindFiles']>;
-}) | null = null;
+};
+let lastResponse: MockQueryResponse | null = null;
 
 let queryCallCount = 0;
-let receivedMessages: unknown[] = [];
+let receivedMessages: SDKUserMessage[] = [];
 
 // Allow tests to set custom mock messages
 export function setMockMessages(messages: unknown[], options?: { appendResult?: boolean }) {
@@ -194,7 +105,7 @@ export function getQueryCallCount(): number {
 }
 
 /** Native inputs actually consumed by the SDK query port. */
-export function getReceivedMessages(): readonly unknown[] {
+export function getReceivedMessages(): readonly SDKUserMessage[] {
   return receivedMessages;
 }
 
@@ -256,23 +167,10 @@ export function query({ prompt, options }: { prompt: string | AsyncIterable<SDKU
     yield* emitMessages(messages);
   };
 
-  const gen = generator() as AsyncGenerator<unknown> & {
-    interrupt: Mock<Query['interrupt']>;
-    setModel: Mock<Query['setModel']>;
-    setMaxThinkingTokens: Mock;
-    setPermissionMode: Mock<Query['setPermissionMode']>;
-    applyFlagSettings: Mock<Query['applyFlagSettings']>;
-    setMcpServers: Mock<Query['setMcpServers']>;
-    supportedCommands: Mock<Query['supportedCommands']>;
-    initializationResult: Mock<Query['initializationResult']>;
-    close: Mock<Query['close']>;
-    getContextUsage: Mock;
-    rewindFiles: Mock<Query['rewindFiles']>;
-  };
+  const gen = generator() as MockQueryResponse;
   gen.interrupt = vi.fn().mockResolvedValue(undefined);
   // Dynamic update methods for persistent queries
   gen.setModel = vi.fn().mockResolvedValue(undefined);
-  gen.setMaxThinkingTokens = vi.fn().mockResolvedValue(undefined);
   gen.setPermissionMode = vi.fn().mockResolvedValue(undefined);
   gen.applyFlagSettings = vi.fn().mockResolvedValue(undefined);
   gen.setMcpServers = vi.fn().mockResolvedValue({ added: [], removed: [], errors: {} });
@@ -314,10 +212,7 @@ export function createInputDrivenQuery(
   prompt: AsyncIterable<SDKUserMessage>,
   script: (nextInput: () => Promise<SDKUserMessage>) => AsyncGenerator<unknown>,
 ): ScriptedQuery {
-  let resolveFinished!: () => void;
-  const finished = new Promise<void>((resolve) => {
-    resolveFinished = resolve;
-  });
+  const finished = deferred();
   const input = prompt[Symbol.asyncIterator]();
   const nextInput = async () => {
     const next = await input.next();
@@ -328,19 +223,16 @@ export function createInputDrivenQuery(
     try {
       yield* script(nextInput);
     } finally {
-      resolveFinished();
+      finished.resolve();
     }
   })();
-  return attachQueryMethods(query, finished);
+  return attachQueryMethods(query, finished.promise);
 }
 
 export function createScriptedPersistentQuery(
   turns: Array<Array<unknown | Promise<unknown>>>,
 ): ScriptedQuery {
-  let resolveFinished!: () => void;
-  const finished = new Promise<void>((resolve) => {
-    resolveFinished = resolve;
-  });
+  const finished = deferred();
   const query = (async function* () {
     try {
       for (const turn of turns) {
@@ -352,20 +244,17 @@ export function createScriptedPersistentQuery(
         }
       }
     } finally {
-      resolveFinished();
+      finished.resolve();
     }
   })();
-  return attachQueryMethods(query, finished);
+  return attachQueryMethods(query, finished.promise);
 }
 
 export function createFailingPersistentQuery(
   messages: Array<unknown | Promise<unknown>>,
   error: Error,
 ): ScriptedQuery {
-  let resolveFinished!: () => void;
-  const finished = new Promise<void>((resolve) => {
-    resolveFinished = resolve;
-  });
+  const finished = deferred();
   const query = (async function* () {
     try {
       for (const message of messages) {
@@ -376,10 +265,10 @@ export function createFailingPersistentQuery(
       }
       throw error;
     } finally {
-      resolveFinished();
+      finished.resolve();
     }
   })();
-  return attachQueryMethods(query, finished);
+  return attachQueryMethods(query, finished.promise);
 }
 
 export function createPromptDrivenPersistentQuery(
@@ -388,10 +277,7 @@ export function createPromptDrivenPersistentQuery(
     promptText: string,
   ) => Array<unknown | Promise<unknown>>,
 ): ScriptedQuery {
-  let resolveFinished!: () => void;
-  const finished = new Promise<void>((resolve) => {
-    resolveFinished = resolve;
-  });
+  const finished = deferred();
   const query = (async function* () {
     try {
       for await (const message of prompt) {
@@ -403,10 +289,10 @@ export function createPromptDrivenPersistentQuery(
         }
       }
     } finally {
-      resolveFinished();
+      finished.resolve();
     }
   })();
-  return attachQueryMethods(query, finished);
+  return attachQueryMethods(query, finished.promise);
 }
 
 export function getNativePromptText(message: SDKUserMessage): string {

@@ -2,6 +2,7 @@ import { SESSION_TOOL_MCP_SERVER_NAME } from '@/core/session-tools/sessionToolMC
 import { diffFromStructuredPatch } from '@/core/tools/toolDiff';
 import { isSessionTool, type SessionToolName } from '@/core/tools/toolNames';
 import { type ACPToolRawNameProvenance, ACPToolStreamAdapter } from '@/providers/acp/ACPToolStreamAdapter';
+import { isRecord } from '@/utils/plainData';
 import { stringifyUnknown } from '@/utils/stringify';
 
 import { extractResolvedAnswersFromResultText } from '../../../core/tools/toolInput';
@@ -751,10 +752,6 @@ function formatToolOutput(value: unknown): string {
     return value;
   }
   return stringifyUnknown(value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 /** Grok's tool normalization, for one stream of tool calls. */

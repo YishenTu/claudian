@@ -3,7 +3,8 @@
  * @vitest-environment-options {"customExportConditions":["node","node-addons"]}
  */
 
-import { createHarness as createCoordinator, deferred } from '@test/helpers/ChatExecutionHarness';
+import { deferred } from '@test/helpers/async';
+import { createHarness as createCoordinator } from '@test/helpers/ChatExecutionHarness';
 import { createFixture } from '@test/helpers/ChatInputHarness';
 import { nativeDefaults } from '@test/helpers/deepseek/NativeDefaults';
 import { jobsOf, NATIVE_RESET, NativePeer, type NativePeerHostOptions, type NativePeerLifecycle, rootFollow } from '@test/helpers/deepseek/NativePeer';
@@ -22,9 +23,9 @@ import type { ChatSettings } from '@/features/chat/ChatSettings';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { DeepSeekExecutionBackend } from '@/providers/deepseek/execution/DeepSeekExecutionBackend';
 import { deepseekProviderRegistration } from '@/providers/deepseek/registration';
-import { isRecord } from '@/providers/deepseek/remote/DeepSeekRemoteClient';
 import { getDeepSeekHome } from '@/providers/deepseek/runtime/DeepSeekHome';
 import type { DeepSeekHost } from '@/providers/deepseek/runtime/DeepSeekHost';
+import { isRecord } from '@/utils/plainData';
 
 registerProviderModules([claudeProviderRegistration, deepseekProviderRegistration]);
 
@@ -312,7 +313,7 @@ it('gives back a steer its turn ended without claiming, before any later Stop', 
   ]);
   // Stop finds nothing left to remove for it.
   session.cancel();
-  await until(() => session.getStatus() === 'idle');
+  await until(() => session.getSnapshot().status === 'idle');
   expect(peer.calls.filter(c => c.method === 'session/updateQueue')).toHaveLength(1);
 });
 
@@ -332,7 +333,7 @@ it('gives back a steer native claimed but discarded when a prompt hook blocked i
   expect(await steering).toBe(false);
   expect(peer.calls.some(c => c.method === 'session/updateQueue')).toBe(false);
   expect(sessionEvents.some(e => e.type === 'session_error')).toBe(false);
-  await until(() => session.getStatus() === 'idle');
+  await until(() => session.getSnapshot().status === 'idle');
 });
 
 it('treats a removal native did not confirm as unknown, not as a steer it gave back', async () => {
@@ -489,7 +490,7 @@ it('admits the next request sent from the previous request\'s terminal event', a
   await collect(next!.events, events);
   expect(events.at(-1)?.type).toBe('turn_completed');
   expect(peer.calls.filter(c => c.method === 'session/prompt').map(c => nativeRequest(c.args).requestId!)).toEqual([first.executionId, next!.executionId]);
-  await until(() => session.getStatus() === 'idle');
+  await until(() => session.getSnapshot().status === 'idle');
 });
 
 it('removes only a cancelled queued request and preserves the automatic turn', async () => {
@@ -551,7 +552,7 @@ it('stops owned jobs after a requested turn and drains their automatic wakeup', 
   expect(peer.calls.filter(c => c.method === 'job/kill')).toEqual([{ method: 'job/kill', args: { request: { sessionId: 'root', jobId: 'job' } } }]);
   expect(peer.calls.filter(c => c.method === 'session/cancel')).toHaveLength(1);
   expect(sessionEvents.filter(e => e.type === 'background_turn_completed')).toHaveLength(1);
-  expect(session.getStatus()).toBe('idle');
+  expect(session.getSnapshot().status).toBe('idle');
 });
 
 it('routes automatic questions under their background turn and fences late answers', async () => {
@@ -600,7 +601,7 @@ it('buffers an early child question until its native turn is observed while the 
   await until(() => peer.calls.some(c => c.method === '$events/result'));
   childFollow({ type: 'event', event: { type: 'turn/end', seq: 1, time, data: { turn: 0, reason: { kind: 'completed' } } } });
   await until(() => !session.hasBackgroundWork?.());
-  expect(session.getStatus()).toBe('idle');
+  expect(session.getSnapshot().status).toBe('idle');
   expect(sessionEvents.filter(e => e.type === 'background_turn_completed')).toHaveLength(1);
 });
 
@@ -662,7 +663,7 @@ it.each(['error', 'blocked', 'aborted'])('withdraws a queued request retained af
   // A stopped automatic turn ends interrupted, as its history replays it.
   expect(sessionEvents.filter(e => e.type === 'background_turn_completed'))
     .toMatchObject([{ reason: kind === 'aborted' ? 'interrupted' : 'provider-ended' }]);
-  await until(() => session.getStatus() === 'idle');
+  await until(() => session.getSnapshot().status === 'idle');
   expect(session.hasBackgroundWork?.()).toBe(true);
   const retry = session.execute(request('retry')); const retried: ProviderExecutionEvent[] = [];
   const retryDone = collect(retry.events, retried);
@@ -693,7 +694,7 @@ it.each([
   expect(events.some(e => e.type === 'turn_started')).toBe(false);
   expect(sessionEvents.some(e => e.type === 'background_turn_started' || e.type === 'session_error')).toBe(false);
   expect(peer.calls.some(c => c.method === 'session/updateQueue' || c.method === 'session/cancel')).toBe(false);
-  await until(() => session.getStatus() === 'idle');
+  await until(() => session.getSnapshot().status === 'idle');
   await completeRequest('retry');
   expect(peer.calls.filter(c => c.method === 'session/create')).toHaveLength(1);
 });
@@ -726,7 +727,7 @@ it('lets a request claimed during recovery run, then stops it on a later Stop', 
   await done;
   expect(events.at(-1)?.type).toBe('cancelled');
   expect(peer.calls.filter(c => c.method === 'session/updateQueue')).toHaveLength(1);
-  expect(session.getStatus()).toBe('idle');
+  expect(session.getSnapshot().status).toBe('idle');
 });
 
 it('completes a request claimed during recovery when Stop was not requested', async () => {
@@ -808,7 +809,7 @@ it.each(['completes', 'stops'])('keeps a native compaction slower than the RPC d
   // Stop aborts the native HTTP request, which is native's cancellation for the command.
   await until(() => outcome === 'completes' || peer.abandoned.includes('commands/execute'));
   expect(peer.abandoned.includes('commands/execute')).toBe(outcome === 'stops');
-  expect(session.getStatus()).not.toBe('invalidated');
+  expect(session.getSnapshot().status).not.toBe('invalidated');
   expect(peer.calls.some(c => c.method === 'session/cancel' || c.method === 'job/kill')).toBe(false);
   const next = session.execute(request('after compaction')); const nextEvents: ProviderExecutionEvent[] = [];
   const nextDone = collect(next.events, nextEvents);
@@ -904,7 +905,7 @@ it('fails a conversation whose reconnect replay read fails without stopping the 
   await done;
   expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'transport', recoverable: true, message: 'DeepSeek HTTP transport failed.' });
   // The failed conversation retains its binding, so the work it keeps stays visible and stoppable.
-  await until(() => session.getStatus() === 'invalidated' && !!session.hasBackgroundWork?.());
+  await until(() => session.getSnapshot().status === 'invalidated' && !!session.hasBackgroundWork?.());
   expect(peer.calls.some(c => c.method === 'session/cancel' || c.method === 'job/kill')).toBe(false);
   expect(lifecycle.disposed).toBe(0);
 });
@@ -919,7 +920,7 @@ it('keeps native work when withdrawing a request queued behind a failed automati
   await done;
   expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'transport', recoverable: true, message: 'DeepSeek HTTP transport failed.' });
   // The failed conversation retains its binding, so the work it keeps stays visible and stoppable.
-  await until(() => session.getStatus() === 'invalidated' && !!session.hasBackgroundWork?.());
+  await until(() => session.getSnapshot().status === 'invalidated' && !!session.hasBackgroundWork?.());
   // Only the withdrawal itself reached native; no cleanup removed queued input, cancelled or killed anything.
   expect(peer.calls.filter(c => c.method === 'session/updateQueue')).toHaveLength(1);
   expect(peer.calls.some(c => c.method === 'session/cancel' || c.method === 'job/kill')).toBe(false);
@@ -976,7 +977,7 @@ it('finishes a Stop requested before its prompt fails on the transport', async (
   run.cancel();
   reset();
   await done;
-  await until(() => session.getStatus() === 'invalidated' && !session.hasBackgroundWork?.());
+  await until(() => session.getSnapshot().status === 'invalidated' && !session.hasBackgroundWork?.());
   expect(peer.calls.some(c => c.method === 'session/cancel')).toBe(true);
   expect(peer.calls.some(c => c.method === 'job/kill')).toBe(true);
   expect(jobs).toEqual([]);
@@ -995,7 +996,7 @@ it.each([false, true])('rebinds a send after a retained transport failure withou
   begin(run.executionId);
   peer.send('$events', { type: 'waterfall', eventId: 'question', event: 'user-questions/request', agentId: 'root', request: { questions: [{ id: 'q', question: 'Continue?', options: [{ label: 'Yes' }] }] } });
   await done;
-  await until(() => session.getStatus() === 'invalidated' && !!session.hasBackgroundWork?.());
+  await until(() => session.getSnapshot().status === 'invalidated' && !!session.hasBackgroundWork?.());
   const retry = session.execute(request('retry')); const retried: ProviderExecutionEvent[] = [];
   // The retained binding's process ends after the send is requested but before it rebinds.
   if (hostLost) lifecycle.exit();
@@ -1073,7 +1074,7 @@ it('finishes a background Stop once a Host recovery longer than its deadline com
   } finally { vi.useRealTimers(); }
   await observed(listener => session.onEvent(listener), () => kills() === 1 && !session.hasBackgroundWork?.());
   expect(jobs).toEqual([]);
-  expect(session.getStatus()).toBe('idle');
+  expect(session.getSnapshot().status).toBe('idle');
   expect(lifecycle.disposed).toBe(0);
 });
 
@@ -1101,7 +1102,7 @@ it('keeps background work when a request cancelled before sending still holds it
   announceChild('continuable', true);
   peer.send('$events', { type: 'waterfall', eventId: 'approval', event: 'approval/request', agentId: 'child', request: {} });
   // The failed conversation retains its binding, so the work it keeps stays visible and stoppable.
-  await until(() => session.getStatus() === 'invalidated' && !!session.hasBackgroundWork?.());
+  await until(() => session.getSnapshot().status === 'invalidated' && !!session.hasBackgroundWork?.());
   expect(peer.calls.some(c => c.method === '$events/result')).toBe(true);
   expect(peer.calls.some(c => c.method === 'session/cancel' || c.method === 'subagents/interruptByUser' || c.method === 'job/kill')).toBe(false);
   expect(peer.calls.filter(c => c.method === 'session/prompt')).toHaveLength(1);
@@ -1131,7 +1132,7 @@ it('finishes an explicit Stop whose job cleanup the transport interrupted', asyn
   session.cancel();
   await until(() => kills === 2 && !session.hasBackgroundWork?.());
   expect(jobs).toEqual([{ id: 'job', owner: 'root', status: 'killed' }]);
-  expect(session.getStatus()).toBe('invalidated');
+  expect(session.getSnapshot().status).toBe('invalidated');
   expect(lifecycle.disposed).toBe(0);
 });
 
@@ -1153,7 +1154,7 @@ it('fails the conversation on a transport failure without stopping the native wo
   await done;
   expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'transport', recoverable: true, message: 'DeepSeek HTTP transport failed.' });
   // The failed conversation retains its binding, so the work it keeps stays visible and stoppable.
-  await until(() => session.getStatus() === 'invalidated' && !!session.hasBackgroundWork?.());
+  await until(() => session.getSnapshot().status === 'invalidated' && !!session.hasBackgroundWork?.());
   expect(peer.calls.some(c => c.method === 'session/cancel' || c.method === 'job/kill')).toBe(false);
   expect(lifecycle.disposed).toBe(0);
   // Closing the failed conversation still stops the work it retained.
@@ -1265,7 +1266,7 @@ it('cancels admission during shared Host startup without binding a native sessio
   await until(() => lifecycle.starts === 1);
   run.cancel(); await done;
   expect(events.at(-1)?.type).toBe('cancelled');
-  await until(() => session.getStatus() === 'idle');
+  await until(() => session.getSnapshot().status === 'idle');
   release();
   const retry = session.execute(request('replacement')); const retried: ProviderExecutionEvent[] = []; const retryDone = collect(retry.events, retried);
   await until(() => peer.calls.some(c => c.method === 'session/prompt'));
@@ -1284,7 +1285,7 @@ it('reports a failed shared Host startup as a request error and keeps the sessio
   const events: ProviderExecutionEvent[] = [];
   await collect(session.execute(request()).events, events);
   expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'configuration', message: 'DeepSeek Harness CLI was not found.' });
-  await until(() => session.getStatus() === 'idle');
+  await until(() => session.getSnapshot().status === 'idle');
   expect(sessionEvents).not.toContain('session_error');
   const retry = session.execute(request('replacement')); const retried: ProviderExecutionEvent[] = []; const retryDone = collect(retry.events, retried);
   await until(() => peer.calls.some(c => c.method === 'session/prompt'));
@@ -1476,7 +1477,7 @@ it('keeps an unknown prompt failure ambiguous and invalidates the session', asyn
   create(); const events: ProviderExecutionEvent[] = [];
   await collect(session.execute(request()).events, events);
   expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'transport' });
-  expect(session.getStatus()).toBe('invalidated');
+  expect(session.getSnapshot().status).toBe('invalidated');
 });
 
 it.each<Partial<ProviderExecutionRequest>>([
@@ -1596,10 +1597,10 @@ it('fails promptly without stopping owned work when a follow failure races a pen
   const { childSnapshot, rootJobs } = await holdChildSnapshot();
   // Root frame processing fails (overlapping turns) while the child's snapshot is still in flight.
   nativeTurn++; event('turn/start', { turn: nativeTurn }); event('turn/start', { turn: nativeTurn + 1 });
-  await until(() => session.getStatus() === 'invalidated');
+  await until(() => session.getSnapshot().status === 'invalidated');
   childSnapshot();
   // No Stop is in progress, so the failure releases the binding and the live process keeps the root job and child.
-  await until(() => session.getStatus() === 'invalidated' && !!session.hasBackgroundWork?.());
+  await until(() => session.getSnapshot().status === 'invalidated' && !!session.hasBackgroundWork?.());
   expect(peer.calls.some(c => c.method === 'job/kill' || c.method === 'subagents/interruptByUser' || c.method === 'session/cancel')).toBe(false);
   expect(rootJobs).toHaveLength(1);
 });
@@ -1647,14 +1648,14 @@ it('keeps reload guidance after transcript divergence instead of rebinding or re
   event('assistant/message', { turn: nativeTurn, step: 0, message: { content: [{ type: 'text', text: 'Contradictory answer' }] } });
   await done;
   expect(events.at(-1)).toMatchObject({ type: 'execution_error', message: expect.stringMatching(/reload.*reopen/i) });
-  await until(() => session.getStatus() === 'invalidated');
+  await until(() => session.getSnapshot().status === 'invalidated');
   // The shared Host stays up for other conversations.
   expect(lifecycle.disposed).toBe(0);
   const retry: ProviderExecutionEvent[] = [];
   await collect(session.execute(request('try again')).events, retry);
   expect(retry.at(-1)).toMatchObject({ type: 'execution_error', category: 'configuration', message: expect.stringMatching(/reload.*reopen/i) });
   expect(peer.calls.filter(c => c.method === 'session/prompt')).toHaveLength(1);
-  expect(session.getStatus()).toBe('invalidated');
+  expect(session.getSnapshot().status).toBe('invalidated');
 });
 
 it('verifies permission once per binding and after mode changes rather than reading history on every turn', async () => {
@@ -1778,7 +1779,7 @@ it.each<AdmissionCase>([
   await collect(session.execute(input(request())).events, events);
   expect(events.at(-1)).toMatchObject({ type: 'execution_error', recoverable: true, ...error });
   expect(nativeSends() - before).toBe(sends);
-  await until(() => session.getStatus() === status);
+  await until(() => session.getSnapshot().status === status);
   // A failed resume never drops the conversation's native binding.
   expect(resume && session.getSnapshot().providerSessionId).toBe(resume?.providerSessionId);
 });
@@ -1827,13 +1828,13 @@ it('rejects a send while background Stop is running and admits after Stop settle
   for await (const e of first.events) if (e.type === 'turn_completed') session.cancel();
   acknowledge();
   await until(() => peer.calls.some(c => c.method === 'job/kill'));
-  await until(() => session.getStatus() !== 'executing');
-  expect(session.getStatus()).toBe('cancelling');
+  await until(() => session.getSnapshot().status !== 'executing');
+  expect(session.getSnapshot().status).toBe('cancelling');
   const events: ProviderExecutionEvent[] = [];
   await collect(session.execute(request('during stop')).events, events);
   expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'configuration', recoverable: true, message: expect.stringContaining('Wait for Stop to finish') });
   expect(peer.calls.filter(c => c.method === 'session/prompt')).toHaveLength(1);
-  expect(session.getStatus()).toBe('cancelling');
+  expect(session.getSnapshot().status).toBe('cancelling');
   release();
   await until(() => !session.hasBackgroundWork?.());
   await completeRequest('after stop');
@@ -1899,7 +1900,7 @@ it.each(['continuable', 'one-shot'] as const)('stops a running %s child through 
   expect(peer.calls.filter(c => c.method === 'subagents/interruptByUser')).toEqual(mode === 'continuable'
     ? [{ method: 'subagents/interruptByUser', args: { childSessionId: 'child' } }] : []);
   expect(peer.calls.filter(c => c.method === 'session/cancel')).toHaveLength(mode === 'one-shot' ? 1 : 0);
-  expect(session.getStatus()).toBe('idle');
+  expect(session.getSnapshot().status).toBe('idle');
 });
 
 /**
@@ -1972,7 +1973,7 @@ it.each([false, true])('stops the turn an interrupted child\'s notice starts in 
     await client.answered('session/updateQueue');
   }
   // The child has ended, but Stop still waits for the notice native queues for its parent (dsh 0.13: ~17 ms later).
-  expect(session.getStatus()).toBe('cancelling');
+  expect(session.getSnapshot().status).toBe('cancelling');
   inbox = [{ id: 'notice', content: [{ type: 'text', text: 'Background subagent agent-1 was stopped before it finished.' }],
     source: { kind: 'subagent-settled', senderSessionId: 'child' } }];
   peer.send('session/control', { type: 'projection', sessionId: 'root', seq: ++seq, changes: [{ key: 'inbox', val: { 'next-turn': inbox } }] });
@@ -1980,7 +1981,7 @@ it.each([false, true])('stops the turn an interrupted child\'s notice starts in 
   inbox = [];
   begin(undefined, 'subagent-settled');
   peer.send('session/control', { type: 'projection', sessionId: 'root', seq: ++seq, changes: [{ key: 'inbox', val: { 'next-turn': inbox } }] });
-  await until(() => session.getStatus() === 'idle' && !session.hasBackgroundWork?.());
+  await until(() => session.getSnapshot().status === 'idle' && !session.hasBackgroundWork?.());
 
   // The parent's turn started after Stop interrupted the child; Stop cancels it rather than letting it run tools.
   expect(peer.calls.filter(c => c.method === 'session/cancel')).toHaveLength(1);
@@ -2016,13 +2017,13 @@ it('waits for the interrupted child\'s own notice when another wake starts its p
   await client.answered('session/cancel');
   await client.reanchored('root', mark);
   // Stop cancelled the wake but still waits for the child's own notice (dsh 0.13: ~17 ms after its end).
-  expect(session.getStatus()).toBe('cancelling');
+  expect(session.getSnapshot().status).toBe('cancelling');
   event('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [{ id: 'notice', role: 'user',
     content: [{ type: 'text', text: 'Background subagent agent-1 was stopped before it finished.' }],
     source: { kind: 'subagent-settled', senderSessionId: 'child' } }] });
   begin(undefined, 'subagent-settled');
   await client.answered('session/cancel', 2);
-  await until(() => session.getStatus() === 'idle' && !session.hasBackgroundWork?.());
+  await until(() => session.getSnapshot().status === 'idle' && !session.hasBackgroundWork?.());
 
   // Stop cancels both the independent wake and the turn the child's notice starts.
   expect(cancels).toBe(2);
@@ -2048,10 +2049,10 @@ it('fails the session recoverably when background Stop does not settle before it
     const kill = calls.mock.calls.findIndex(([method]) => method === 'job/kill');
     await calls.mock.results[kill].value;
     await vi.advanceTimersByTimeAsync(9_000);
-    expect(session.getStatus()).toBe('cancelling');
+    expect(session.getSnapshot().status).toBe('cancelling');
     await vi.advanceTimersByTimeAsync(1_001);
-    await observed(listener => session.onEvent(listener), () => session.getStatus() === 'invalidated');
-    expect(session.getStatus()).toBe('invalidated');
+    await observed(listener => session.onEvent(listener), () => session.getSnapshot().status === 'invalidated');
+    expect(session.getSnapshot().status).toBe('invalidated');
     expect(sessionEvents.filter(e => e.type === 'session_error')).toMatchObject([{ category: 'transport', recoverable: true, message: expect.stringContaining('did not settle') }]);
     // The job ends natively; the failed binding's own stop then settles and releases the Host.
     jobs = [{ id: 'job', owner: 'root', status: 'killed' }];

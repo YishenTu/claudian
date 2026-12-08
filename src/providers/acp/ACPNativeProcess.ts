@@ -1,8 +1,9 @@
+import { JSONRPCTransport } from '@/core/rpc/JSONRPCTransport';
+
 import {
   ACPClientConnection,
   type ACPClientConnectionDelegate,
 } from './ACPClientConnection';
-import { ACPJSONRPCTransport } from './ACPJSONRPCTransport';
 import { ACPSubprocess, type ACPSubprocessLaunchSpec } from './ACPSubprocess';
 import type { ACPClientCapabilities } from './types';
 
@@ -20,14 +21,14 @@ export interface ACPNativeProcessOptions {
  */
 export class ACPNativeProcess {
   readonly client: ACPClientConnection;
-  readonly transport: ACPJSONRPCTransport;
+  readonly transport: JSONRPCTransport;
   private readonly process: ACPSubprocess;
   private shutdownFlight: Promise<void> | null = null;
 
   constructor(options: ACPNativeProcessOptions) {
     this.process = new ACPSubprocess(options.launch);
     this.process.start();
-    this.transport = new ACPJSONRPCTransport({
+    this.transport = new JSONRPCTransport({
       input: this.process.stdout,
       onClose: listener => this.process.onClose(listener),
       output: this.process.stdin,

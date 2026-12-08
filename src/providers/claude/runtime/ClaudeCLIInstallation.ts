@@ -15,7 +15,7 @@ export async function inspectClaudeInstallation(host: ProviderRuntimeHost) {
   const environment = env as Record<string, string>;
   return probeTargetCLIInstallation({
     target, hostCwd, command, args: ['--version'], env: environment,
-    configuredPath: config.cliPathsByHost[host.storage.installationKey] || config.cliPath,
+    configuredPath: config.cliPathsByHost[host.storage.installationKey] ?? '',
     forwardEnvironment: getClaudeWSLForwardedEnvironment(environment, host.environmentText),
   });
 }

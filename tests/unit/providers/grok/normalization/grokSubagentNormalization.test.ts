@@ -103,7 +103,6 @@ describe('grokSubagentNormalization', () => {
 
     expect(extractGrokWaitResult(output.result, output)).toEqual({
       statuses: { 'task-7': { completed: 'Focused tests passed.' } },
-      timedOut: false,
     });
     expect(buildGrokSubagentInfo(spawn, [spawn, output])).toEqual(expect.objectContaining({
       asyncStatus: 'completed',

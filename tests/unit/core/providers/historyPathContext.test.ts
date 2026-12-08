@@ -1,18 +1,19 @@
+import { getInstallationKey } from '@/core/device/InstallationKey';
 import { createProviderHistoryPathContext } from '@/core/providers/historyPathContext';
 
 it('scopes a history path context to the provider configuration and its environment', () => {
   const settings = {
     sharedEnvironmentVariables: 'SHARED=1',
     providerConfigs: {
-      opencode: { cliPath: '/bin/opencode', environmentVariables: 'OPENCODE_DB=/tmp/native.db' },
-      codex: { cliPath: '/bin/codex', environmentVariables: 'CODEX_HOME=/tmp/claudian-test-codex-home' },
+      opencode: { cliPathsByHost: { [getInstallationKey()]: '/bin/opencode' }, environmentVariables: 'OPENCODE_DB=/tmp/native.db' },
+      codex: { cliPathsByHost: { [getInstallationKey()]: '/bin/codex' }, environmentVariables: 'CODEX_HOME=/tmp/claudian-test-codex-home' },
     },
   };
 
   const context = createProviderHistoryPathContext(settings, 'opencode', '/vault');
 
   expect(context).toMatchObject({
-    config: { cliPath: '/bin/opencode', environmentVariables: 'OPENCODE_DB=/tmp/native.db' },
+    config: { cliPathsByHost: { [getInstallationKey()]: '/bin/opencode' }, environmentVariables: 'OPENCODE_DB=/tmp/native.db' },
     environmentText: 'SHARED=1\nOPENCODE_DB=/tmp/native.db',
     hostPlatform: process.platform,
     vaultPath: '/vault',

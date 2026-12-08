@@ -44,14 +44,6 @@ export async function createConversationControllerDeps(
         createdAt: Date.now(),
         lastActivityAt: Date.now(),
       }),
-      switchConversation: vi.fn().mockResolvedValue({
-        id: 'switched-conv',
-        title: 'Switched Conversation',
-        messages: [],
-        sessionId: null,
-        createdAt: Date.now(),
-        lastActivityAt: Date.now(),
-      }),
       getConversationById: vi.fn().mockResolvedValue(null),
       getConversationSummary: vi.fn().mockReturnValue(null),
       projects: createProjectsFake([]),
@@ -71,14 +63,13 @@ export async function createConversationControllerDeps(
   vi.spyOn(linkedContentController, 'resetAutoDraft');
   vi.spyOn(linkedContentController, 'lock');
   const images = new ImageContextManager(plugin.app.keymap, messagesEl, inputEl, {});
-  for (const method of ['clearImages', 'hasImages', 'getAttachedImages', 'setImages'] as const) vi.spyOn(images, method);
+  for (const method of ['clearImages', 'getAttachedImages', 'setImages'] as const) vi.spyOn(images, method);
   onTestFinished(() => { images.destroy(); linkedContentController.destroy(); subagentManager.clear(); renderer.dispose(); component.unload(); });
   const deps: Omit<FixtureDeps, 'drafts'> = {
     plugin, state, session,
-    renderer, subagentManager,
+    renderer,
     getWelcomeEl: () => welcomeEl,
     setWelcomeEl: (el: HTMLElement | null) => { welcomeEl = el; },
-    getMessagesEl: () => messagesEl,
     getInputEl: () => inputEl,
     getLinkedContentController: () => linkedContentController,
     getImageContextManager: () => images,

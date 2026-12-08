@@ -24,10 +24,9 @@ describe('antigravitySettingsReconciler', () => {
     ['HOME moving the store', { environmentVariables: 'HOME=/home/second\nSOME_CUSTOM_FLAG=1' }],
     ['HOME being removed', { environmentVariables: 'SOME_CUSTOM_FLAG=1' }],
     ['an arbitrary key', { environmentVariables: 'HOME=/home/first\nSOME_CUSTOM_FLAG=2' }],
-    ['the CLI path', { cliPath: '/new/agy' }],
     ['the host CLI path', { cliPathsByHost: { [getInstallationKey()]: '/host/agy' } }],
   ])('restarts the runtime when %s changes', (_label, change) => {
-    const settings = settingsWith({ enabled: true, cliPath: '/old/agy', environmentVariables: 'HOME=/home/first\nSOME_CUSTOM_FLAG=1' });
+    const settings = settingsWith({ enabled: true, cliPathsByHost: { [getInstallationKey()]: '/old/agy' }, environmentVariables: 'HOME=/home/first\nSOME_CUSTOM_FLAG=1' });
     expect(reconcile(settings)).toEqual({ changed: true });
     expect(reconcile(settings)).toEqual({ changed: false });
     Object.assign(settings.providerConfigs.antigravity, change);

@@ -334,7 +334,6 @@ it('honors provider lifecycle state and ignores late progress after completion',
       return id ? [id] : [];
     },
     extractSpawnResult: () => ({ agentId: 'child', aliases: ['alias'] }),
-    extractWaitResult: () => ({ statuses: {}, timedOut: false }),
     buildSubagentInfo: () => ({
       id: 'spawn', description: 'Provider task', agentId: 'child', isExpanded: false, toolCalls: [],
       status: close.status === 'completed' ? 'completed' : 'running',

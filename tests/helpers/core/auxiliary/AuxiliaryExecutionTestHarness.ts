@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
+import { FakeExecutionRun } from '@test/helpers/core/FakeExecutionRun';
+
 import type {
   ProviderExecutionBackend,
   ProviderExecutionErrorCategory,
-  ProviderExecutionEvent,
   ProviderExecutionRequest,
   ProviderExecutionRun,
   ProviderExecutionSession,
@@ -13,22 +14,20 @@ import type {
   ProviderSessionStatus,
 } from '@/core/execution';
 
-type WithoutScope<T> = T extends unknown ? Omit<T, 'scope'> : never;
-
 export class FakeAuxiliarySession implements ProviderExecutionSession {
   readonly providerId = 'claude' as const;
   readonly sessionInstanceId = randomUUID();
   readonly requests: ProviderExecutionRequest[] = [];
   cancelCalls = 0;
   disposeCalls = 0;
-  private active: FakeRun | null = null;
+  private active: FakeExecutionRun | null = null;
   private status: ProviderSessionStatus = 'idle';
 
   execute(request: ProviderExecutionRequest): ProviderExecutionRun {
     if (this.active) throw new Error('active');
     this.requests.push(request);
     this.status = 'executing';
-    const run = new FakeRun(this.sessionInstanceId, () => this.cancel());
+    const run = new FakeExecutionRun(this.sessionInstanceId, () => this.cancel());
     this.active = run;
     return run;
   }
@@ -76,9 +75,6 @@ export class FakeAuxiliarySession implements ProviderExecutionSession {
       };
   }
 
-  getStatus(): ProviderSessionStatus {
-    return this.status;
-  }
 
   onEvent(_listener: (event: ProviderSessionEvent) => void): () => void {
     return () => undefined;
@@ -113,75 +109,4 @@ export async function waitFor(
     await new Promise(resolve => setImmediate(resolve));
   }
   throw new Error(`Timed out waiting for ${message}`);
-}
-
-class FakeRun implements ProviderExecutionRun {
-  readonly executionId = randomUUID();
-  readonly turnId = randomUUID();
-  readonly events: AsyncIterable<ProviderExecutionEvent>;
-  private readonly queue = new EventQueue<ProviderExecutionEvent>();
-  private sequence = 0;
-
-  constructor(
-    private readonly sessionInstanceId: string,
-    private readonly onCancel: () => void,
-  ) {
-    this.events = this.queue;
-  }
-
-  emit(event: WithoutScope<ProviderExecutionEvent>): void {
-    this.queue.push({
-      ...event,
-      scope: this.scope(),
-    } as ProviderExecutionEvent);
-  }
-
-  finish(event: WithoutScope<ProviderExecutionEvent>): void {
-    this.emit(event);
-    this.queue.close();
-  }
-
-  cancel(): void {
-    this.onCancel();
-  }
-
-  private scope() {
-    return {
-      executionId: this.executionId,
-      kind: 'requested' as const,
-      sequence: ++this.sequence,
-      sessionInstanceId: this.sessionInstanceId,
-      turnId: this.turnId,
-    };
-  }
-}
-
-class EventQueue<T> implements AsyncIterable<T>, AsyncIterator<T> {
-  private closed = false;
-  private readonly values: T[] = [];
-  private readonly waiters: Array<(result: IteratorResult<T>) => void> = [];
-
-  [Symbol.asyncIterator](): AsyncIterator<T> {
-    return this;
-  }
-
-  next(): Promise<IteratorResult<T>> {
-    const value = this.values.shift();
-    if (value !== undefined) return Promise.resolve({ done: false, value });
-    if (this.closed) return Promise.resolve({ done: true, value: undefined });
-    return new Promise(resolve => this.waiters.push(resolve));
-  }
-
-  push(value: T): void {
-    const waiter = this.waiters.shift();
-    if (waiter) waiter({ done: false, value });
-    else this.values.push(value);
-  }
-
-  close(): void {
-    this.closed = true;
-    for (const waiter of this.waiters.splice(0)) {
-      waiter({ done: true, value: undefined });
-    }
-  }
 }

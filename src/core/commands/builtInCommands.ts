@@ -40,8 +40,6 @@ export interface BuiltInCommand {
 
 export interface BuiltInCommandResult {
   command: BuiltInCommand;
-  /** Arguments passed to the command (trimmed, after command name). */
-  args: string;
 }
 
 export const BUILT_IN_COMMANDS: BuiltInCommand[] = [
@@ -144,14 +142,11 @@ export function detectBuiltInCommand(
   const { command } = parsed;
   if (command.action === 'compact') return null;
   if (!isBuiltInCommandSupported(command, context)) return null;
-  const args = parsed.rawArguments.trim();
 
-  return { command, args };
+  return { command };
 }
 
 export interface SideChatCommandMatch {
-  /** Alias exactly as typed, lowercased. */
-  readonly alias: string;
   /** Trimmed argument; empty when the alias was submitted on its own. */
   readonly argument: string;
 }
@@ -163,7 +158,7 @@ export interface SideChatCommandMatch {
 export function detectSideChatCommand(input: string): SideChatCommandMatch | null {
   const parsed = parseLeadingBuiltInCommand(input);
   if (!parsed || parsed.command.action !== 'side') return null;
-  return { alias: parsed.alias, argument: parsed.rawArguments.trim() };
+  return { argument: parsed.rawArguments.trim() };
 }
 
 /**
@@ -214,12 +209,10 @@ export function getBuiltInCommandsForDropdown(context?: BuiltInCommandSupportCon
 /** One token boundary for preview, reservation, and submitted command dispatch. */
 function parseLeadingBuiltInCommand(input: string): {
   command: BuiltInCommand;
-  alias: string;
   rawArguments: string;
 } | null {
   const match = /^\/([a-zA-Z0-9_-]+)(?:\s([\s\S]*))?$/.exec(input.trim());
   if (!match) return null;
-  const alias = match[1].toLowerCase();
-  const command = commandMap.get(alias);
-  return command ? { command, alias, rawArguments: match[2] ?? '' } : null;
+  const command = commandMap.get(match[1].toLowerCase());
+  return command ? { command, rawArguments: match[2] ?? '' } : null;
 }

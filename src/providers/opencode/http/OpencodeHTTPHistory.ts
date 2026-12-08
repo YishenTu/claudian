@@ -1,4 +1,5 @@
-import { isRecord } from './OpencodeHTTPClient';
+import { isRecord } from '@/utils/plainData';
+
 import type { OpencodeServerLease } from './OpencodeServerService';
 
 type NativeMessage = Record<string, unknown>;

@@ -1,7 +1,6 @@
 export * from './ACPClientConnection';
 export * from './ACPExecutionEventNormalizer';
 export * from './ACPInteractionController';
-export * from './ACPJSONRPCTransport';
 export * from './ACPNativeOwnerSlot';
 export * from './ACPNativeProcess';
 export * from './ACPPermissionAdapter';
@@ -14,3 +13,4 @@ export * from './ACPToolStreamAdapter';
 export * from './buildACPUsageInfo';
 export * from './methodNames';
 export * from './types';
+export { JSONRPCTransport as ACPJSONRPCTransport, type JSONRPCRequestOptions } from '@/core/rpc/JSONRPCTransport';

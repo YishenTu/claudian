@@ -21,7 +21,6 @@ export interface TabConversationNavigationHost {
   /** Creates a retained tab; previews are created only by the viewer slot. */
   createTab(conversationId: string, activate: boolean): Promise<AssembledTabRuntime | null>;
   discardTab(tabId: TabId): Promise<boolean>;
-  canCreateTab(): boolean;
   rebind(tab: AssembledTabRuntime, conversationId: string | null, isCurrent: NavigationRequestCheck): Promise<AssembledTabRuntime | null>;
 }
 

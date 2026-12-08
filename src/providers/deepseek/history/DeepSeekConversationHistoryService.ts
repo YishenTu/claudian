@@ -6,9 +6,10 @@ import type {
   ProviderHistoryUpdate,
   ProviderSessionBinding,
 } from '@/core/providers/types';
+import { isRecord } from '@/utils/plainData';
 
 import { encodeDeepSeekModelId } from '../models';
-import { type DeepSeekReader,DeepSeekRemoteError, isRecord } from '../remote/DeepSeekRemoteClient';
+import { type DeepSeekReader, DeepSeekRemoteError } from '../remote/DeepSeekRemoteClient';
 import { type DeepSeekExecutionContext, toDeepSeekHostPath } from '../runtime/DeepSeekExecutionContext';
 import { isSameDeepSeekHome } from '../runtime/DeepSeekHome';
 import type { DeepSeekHost } from '../runtime/DeepSeekHost';

@@ -1,6 +1,6 @@
 import { t } from '@/i18n/i18n';
+import { isRecord } from '@/utils/plainData';
 
-import { isRecord } from '../http/OpencodeHTTPClient';
 import { readOpencodeHTTPMessages } from '../http/OpencodeHTTPHistory';
 import type { OpencodeServerLease } from '../http/OpencodeServerService';
 

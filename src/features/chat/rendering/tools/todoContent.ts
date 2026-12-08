@@ -32,9 +32,9 @@ export function getCurrentTaskText(input: Record<string, unknown>): string {
 export function setTodoWriteStatus(statusEl: HTMLElement, input: Record<string, unknown>): void {
   const isComplete = getTodos(input)?.every(t => t.status === 'completed') ?? false;
   if (isComplete) {
-    setToolStatus(statusEl, 'completed', 'claudian-tool-status');
+    setToolStatus(statusEl, 'completed');
   } else {
-    setToolStatus(statusEl, 'running', 'claudian-tool-status', t('chat.tools.inProgress'));
+    setToolStatus(statusEl, 'running', t('chat.tools.inProgress'));
   }
 }
 

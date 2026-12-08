@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
+import { deferred } from '@test/helpers/async';
 
 import {
   createSessionToolMCPDispatcher,
@@ -11,12 +12,6 @@ import {
   type SessionToolCallHandler,
   type SessionToolCallRequest,
 } from '@/core/session-tools/sessionToolSpecs';
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(next => { resolve = next; });
-  return { promise, resolve };
-}
 
 async function connect(handler: SessionToolCallHandler) {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();

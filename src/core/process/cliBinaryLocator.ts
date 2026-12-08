@@ -2,8 +2,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { expandHomePath } from '@/utils/path';
+import { stripSurroundingQuotes } from '@/utils/strings';
 
-import { normalizeConfiguredCLIPath, parsePathEntries, stripSurroundingQuotes } from './cliPath';
+import { normalizeConfiguredCLIPath, parsePathEntries } from './cliPath';
 import { getEnhancedPath } from './env';
 
 export function isExistingFile(filePath: string): boolean {

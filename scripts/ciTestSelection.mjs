@@ -3,6 +3,7 @@ import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import declarations from './testDeclarations.cjs';
 import suites from './testSuites.cjs';
 
 const docsTest = 'tests/unit/docs/Documentation.test.ts';
@@ -26,7 +27,7 @@ const piTest = 'tests/integration/providers/pi/runtime/PiSubprocess.windows.test
 // Node's `**` skips dot directories while GitHub's does not, so `.github/*.md` is listed explicitly.
 export const documentationPaths = ['**/*.md', '.github/*.md', '.github/ISSUE_TEMPLATE/**', 'assets/**', 'docs/**', 'LICENSE'];
 const isDocumentation = file => documentationPaths.some(pattern => path.posix.matchesGlob(file, pattern));
-const isVitestTest = file => /^tests\/(?:unit|integration)\/.*\.test\.ts$/.test(file);
+const { isVitestTest } = declarations;
 const isGraphInput = file => /^(?:src|tests)\/.*\.(?:[cm]?[jt]sx?|json)$/.test(file);
 // Repository automation (`.github/`) is never bundled; ci.yml itself is a global input.
 const isAutomation = file => file.startsWith('.github/');

@@ -168,7 +168,6 @@ export class TabManager implements TabManagerInterface {
       switchToTab: tabId => this.switchToTab(tabId),
       createTab: (conversationId, activate) => this.createTab(conversationId, undefined, { activate }),
       discardTab: tabId => this.discardTab(tabId),
-      canCreateTab: () => this.canCreateTab(),
       rebind: (tab, id, isCurrent) => this.rebindTab(tab, id, isCurrent),
     });
     this.closePolicy = new TabClosePolicy({

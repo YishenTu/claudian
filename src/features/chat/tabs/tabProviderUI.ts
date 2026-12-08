@@ -1,5 +1,4 @@
 import { getHiddenCommandSet } from '@/core/providers/commands/hiddenCommands';
-import type { Conversation } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { toggleServiceTier } from '@/features/chat/composer/toggleServiceTier';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
@@ -14,14 +13,13 @@ export function syncComposerDropdownForProvider(
   tab: AssembledTabRuntime,
   plugin: ChatFeatureHost,
   getProviderCatalogConfig?: ProviderCatalogResolver,
-  conversation?: Conversation | null,
 ): void {
   const dropdown = tab.ui.composerDropdown;
   if (!dropdown) {
     return;
   }
 
-  const providerId = getSessionProviderId(tab, plugin, conversation);
+  const providerId = getSessionProviderId(tab, plugin);
   const catalogInfo = (getProviderCatalogConfig ?? tab.providerCatalogResolver)?.() ?? null;
 
   dropdown.setProviderId(providerId);

@@ -1,6 +1,10 @@
 import { getInstallationKey } from '@/core/device/InstallationKey';
-import { decodeInstallationSettings,
-  DEFAULT_INSTALLATION_SETTINGS, type InstallationMethod,selectInstallationSettings, updateInstallationSettings } from '@/core/providers/settings/InstallationSettings';
+import {
+  decodeInstallationSettings,
+  type InstallationMethod,
+  selectInstallationSettings,
+  updateInstallationSettings,
+} from '@/core/providers/settings/InstallationSettings';
 
 import { replaceProviderConfig } from '../../core/providers/providerConfig';
 import { normalizeHostnameStringMap } from '../../core/providers/settings/HostnameStringMap';
@@ -29,7 +33,6 @@ const CODEX_REASONING_SUMMARIES = ['auto', 'concise', 'detailed', 'none'] as con
 export interface CodexProviderConfig {
   enabled: boolean;
   safeMode: CodexSafeMode;
-  cliPath: string;
   cliPathsByHost: HostnameCLIPaths;
   discoveredModels: CodexDiscoveredModel[];
   modelAliases: Record<string, string>;
@@ -49,7 +52,6 @@ export interface CodexProviderConfig {
 export interface CodexProviderSettings {
   enabled: CodexProviderConfig['enabled'];
   safeMode: CodexProviderConfig['safeMode'];
-  cliPath: CodexProviderConfig['cliPath'];
   cliPathsByHost: CodexProviderConfig['cliPathsByHost'];
   discoveredModels: CodexProviderConfig['discoveredModels'];
   modelAliases: CodexProviderConfig['modelAliases'];
@@ -71,7 +73,6 @@ export interface CodexProviderSettings {
 export const DEFAULT_CODEX_PROVIDER_CONFIG: Readonly<CodexProviderConfig> = Object.freeze({
   enabled: false,
   safeMode: 'workspace-write',
-  cliPath: '',
   cliPathsByHost: {},
   discoveredModels: [],
   modelAliases: {},
@@ -86,11 +87,6 @@ export const DEFAULT_CODEX_PROVIDER_CONFIG: Readonly<CodexProviderConfig> = Obje
   catalogFingerprint: '',
   installationMethodsByHost: {},
   wslDistroOverridesByHost: {},
-});
-
-export const DEFAULT_CODEX_PROVIDER_SETTINGS: Readonly<CodexProviderSettings> = Object.freeze({
-  ...DEFAULT_CODEX_PROVIDER_CONFIG,
-  ...DEFAULT_INSTALLATION_SETTINGS,
 });
 
 function readStoredCodexSafeMode(
@@ -241,10 +237,6 @@ export function decodeCodexStoredConfig(
       config.safeMode,
       DEFAULT_CODEX_PROVIDER_CONFIG.safeMode,
     ),
-    cliPath: readStoredString(
-      config.cliPath,
-      DEFAULT_CODEX_PROVIDER_CONFIG.cliPath,
-    ),
     cliPathsByHost,
     discoveredModels,
     modelAliases: pruneCodexModelAliases(
@@ -322,7 +314,6 @@ export function updateCodexConfig(
   replaceProviderConfig(config, {
     enabled: next.enabled,
     safeMode: next.safeMode,
-    cliPath: next.cliPath,
     cliPathsByHost: next.cliPathsByHost,
     discoveredModels: next.discoveredModels,
     modelAliases: next.modelAliases,

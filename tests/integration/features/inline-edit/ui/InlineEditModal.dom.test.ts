@@ -372,7 +372,7 @@ it('shows only the newest clarification when an older render finishes last', asy
   });
   h.createSession().show();
   submitInstruction('Improve');
-  await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+  await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
   h.backend.sessions[0].emitText('First question?');
   h.backend.sessions[0].complete();
   await waitFor(() => expect(renders).toHaveLength(1));
@@ -403,7 +403,7 @@ it.each(['replacement', 'insertion'] as const)(
   h.createSession().show();
   // A selection is always replaced on accept, whichever wrapper the model chose, so the preview must show that.
   submitInstruction();
-  await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+  await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
   h.backend.sessions[0].emitText(`<${wrapper}>Hi</${wrapper}>`);
   h.backend.sessions[0].complete();
   await screen.findByRole('button', { name: 'Accept inline edit' });
@@ -489,7 +489,7 @@ it('releases Markdown resources when clarification previews are replaced and the
   const session = h.createSession();
   session.show();
   submitInstruction('Improve');
-  await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+  await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
   h.backend.sessions[0].emitText('First question?');
   h.backend.sessions[0].complete();
   await screen.findByText('First question?');
@@ -520,7 +520,7 @@ it('releases late Markdown registrations after a preview is rejected', async () 
   const session = h.createSession();
   session.show();
   submitInstruction();
-  await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+  await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
   h.backend.sessions[0].emitText('Which tone?');
   h.backend.sessions[0].complete();
   await waitFor(() => expect(finishRender).toBeDefined());
@@ -649,7 +649,7 @@ it.each([false, true].flatMap(alreadyOpen => [
   try {
     session.show();
     submitInstruction();
-    await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+    await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
     h.backend.sessions[0].emitText(`Check \`[[${target}|${label}]]\`.`);
     h.backend.sessions[0].complete();
     const link = await screen.findByRole('link', { name: label });

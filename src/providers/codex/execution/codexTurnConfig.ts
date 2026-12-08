@@ -18,6 +18,7 @@ import {
 import { toCodexRuntimeModelId } from '@/providers/codex/modelSelection';
 import { CODEX_PERMISSION_MODE_POLICY } from '@/providers/codex/permissionModes';
 import type { ConfigReadResult, SandboxPolicy } from '@/providers/codex/runtime/codexAppServerTypes';
+import { trimmedStringOrNull } from '@/utils/plainData';
 
 const PASSIVE_INSTRUCTIONS =
   'Do not invoke tools. Complete the request only from the supplied input and context.';
@@ -59,8 +60,8 @@ export function resolveCodexTurnModel(
   request: ProviderExecutionRequest,
   settings: CodexTurnSettings,
 ): string | null {
-  const selected = normalizeString(request.configuration.model)
-    ?? normalizeString(settings.selection.model);
+  const selected = trimmedStringOrNull(request.configuration.model)
+    ?? trimmedStringOrNull(settings.selection.model);
   if (!selected) return null;
   const runtimeModel = toCodexRuntimeModelId(selected);
   const enabled = getCodexModelOptions(settings.codex).some(
@@ -80,8 +81,8 @@ export function resolveCodexTurnReasoningEffort(
   const effort = resolveCodexReasoningEffort(
     modelMetadata,
     codexSettings.enableUltraEffort,
-    normalizeString(request.configuration.reasoning)
-      ?? normalizeString(settings.selection.effortLevel),
+    trimmedStringOrNull(request.configuration.reasoning)
+      ?? trimmedStringOrNull(settings.selection.effortLevel),
   );
   if (request.configuration.reasoning !== undefined && (effort !== request.configuration.reasoning
     || (modelMetadata && !getCodexReasoningEffortOptions(modelMetadata, codexSettings.enableUltraEffort)
@@ -126,7 +127,7 @@ export function resolveCodexTurnPolicy(
 
   const permissionMode = resolvePermissionMode(
     CODEX_PERMISSION_MODE_POLICY,
-    normalizeString(request.configuration.permissionMode) ?? settings.selection.permissionMode,
+    trimmedStringOrNull(request.configuration.permissionMode) ?? settings.selection.permissionMode,
   );
   // Keep the sandbox fields: the alternative named 'permissions' profile is exclusive with
   // sandboxPolicy, and a built-in profile can replace the user's workspace roots and network settings.
@@ -227,8 +228,4 @@ function strictReadOnlySandbox(): SandboxPolicy {
     access: { type: 'fullAccess' },
     networkAccess: false,
   };
-}
-
-function normalizeString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }

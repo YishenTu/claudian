@@ -1,3 +1,5 @@
+import { sliceAtCodeUnitLimit } from '@/utils/strings';
+
 import { DEFAULT_LOCALE, getLocaleInfo } from '../../i18n/constants';
 import type { Locale } from '../../i18n/types';
 
@@ -17,17 +19,6 @@ const TITLE_GENERATION_SYSTEM_PROMPT_BASE = `You are a specialist in summarizing
 interface TitleGenerationLocaleSettings {
   locale?: string;
   titleGenerationLocale?: string;
-}
-
-function sliceAtCodeUnitLimit(value: string, limit: number): string {
-  const cut = value.slice(0, limit);
-  if (
-    /[\uD800-\uDBFF]$/.test(cut)
-    && /^[\uDC00-\uDFFF]/.test(value.slice(limit))
-  ) {
-    return cut.slice(0, -1);
-  }
-  return cut;
 }
 
 export function resolveTitleGenerationLocale(

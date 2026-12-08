@@ -135,11 +135,6 @@ export function translateMsysPath(value: string): string {
   return value;
 }
 
-function normalizePathBeforeResolution(p: string, expandConfiguration: boolean): string {
-  const expanded = expandConfiguration ? expandHomePath(p) : p;
-  return translateMsysPath(expanded);
-}
-
 function normalizeWindowsPathPrefix(value: string): string {
   if (process.platform !== 'win32') {
     return value;
@@ -158,40 +153,32 @@ function normalizeWindowsPathPrefix(value: string): string {
   return normalized;
 }
 
-function normalizeFilesystemPath(value: string, expandConfiguration: boolean): string {
+function normalizeFilesystemPath(value: string): string {
   if (!value || typeof value !== 'string') {
     return '';
   }
-  const expanded = normalizePathBeforeResolution(value, expandConfiguration);
+  const translated = translateMsysPath(value);
   const normalized = (() => {
     try {
       return process.platform === 'win32'
-        ? path.win32.normalize(expanded)
-        : path.normalize(expanded);
+        ? path.win32.normalize(translated)
+        : path.normalize(translated);
     } catch {
-      return expanded;
+      return translated;
     }
   })();
 
   return normalizeWindowsPathPrefix(normalized);
 }
 
-export function normalizePathForFilesystem(value: string): string {
-  return normalizeFilesystemPath(value, true);
-}
-
-function normalizeComparisonPath(value: string, expandConfiguration: boolean): string {
-  const normalizedWithPrefix = normalizeFilesystemPath(value, expandConfiguration)
+function normalizeComparisonPath(value: string): string {
+  const normalizedWithPrefix = normalizeFilesystemPath(value)
     .replace(/\\/g, '/')
     .replace(/\/+$/, '');
 
   return process.platform === 'win32'
     ? normalizedWithPrefix.toLowerCase()
     : normalizedWithPrefix;
-}
-
-export function normalizePathForComparison(value: string): string {
-  return normalizeComparisonPath(value, true);
 }
 
 function normalizeVaultEventPath(value: string): string {
@@ -224,18 +211,17 @@ export function rewriteVaultPathAfterRename(
   return null;
 }
 
-function isPathWithinDirectoryWithMode(
+function isPathWithinDirectory(
   candidatePath: string,
   directoryPath: string,
-  relativeBasePath: string | undefined,
-  expandConfiguration: boolean,
+  relativeBasePath?: string,
 ): boolean {
   if (!candidatePath || !directoryPath) {
     return false;
   }
 
-  const directoryReal = normalizeComparisonPath(resolveRealPath(directoryPath), expandConfiguration);
-  const normalizedCandidate = normalizeFilesystemPath(candidatePath, expandConfiguration);
+  const directoryReal = normalizeComparisonPath(resolveRealPath(directoryPath));
+  const normalizedCandidate = normalizeFilesystemPath(candidatePath);
   if (!normalizedCandidate) {
     return false;
   }
@@ -244,20 +230,8 @@ function isPathWithinDirectoryWithMode(
     ? normalizedCandidate
     : path.resolve(relativeBasePath ?? directoryPath, normalizedCandidate);
 
-  const resolvedCandidate = normalizeComparisonPath(resolveRealPath(absCandidate), expandConfiguration);
+  const resolvedCandidate = normalizeComparisonPath(resolveRealPath(absCandidate));
   return resolvedCandidate === directoryReal || resolvedCandidate.startsWith(directoryReal + '/');
-}
-
-export function isPathWithinDirectory(
-  candidatePath: string,
-  directoryPath: string,
-  relativeBasePath?: string,
-): boolean {
-  return isPathWithinDirectoryWithMode(candidatePath, directoryPath, relativeBasePath, true);
-}
-
-export function isPathWithinVault(candidatePath: string, vaultPath: string): boolean {
-  return isPathWithinDirectory(candidatePath, vaultPath, vaultPath);
 }
 
 export function normalizePathForVault(
@@ -266,10 +240,10 @@ export function normalizePathForVault(
 ): string | null {
   if (!rawPath) return null;
 
-  const normalizedRaw = normalizeFilesystemPath(rawPath, false);
+  const normalizedRaw = normalizeFilesystemPath(rawPath);
   if (!normalizedRaw) return null;
 
-  if (vaultPath && isPathWithinDirectoryWithMode(normalizedRaw, vaultPath, vaultPath, false)) {
+  if (vaultPath && isPathWithinDirectory(normalizedRaw, vaultPath, vaultPath)) {
     const absolute = path.isAbsolute(normalizedRaw)
       ? normalizedRaw
       : path.resolve(vaultPath, normalizedRaw);

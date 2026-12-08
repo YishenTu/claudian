@@ -1,6 +1,6 @@
 import '@/providers';
 
-import { deferred } from '@test/helpers/ChatInputHarness';
+import { deferred } from '@test/helpers/async';
 import { modelCatalogCases as cases } from '@test/helpers/providerModelCatalogs';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';

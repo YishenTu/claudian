@@ -2,8 +2,9 @@
 import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
+import { deferred } from '@test/helpers/async';
 import { createHarness as createExecutionHarness, requestedScope } from '@test/helpers/ChatExecutionHarness';
-import { createFixture, deferred } from '@test/helpers/ChatInputHarness';
+import { createFixture } from '@test/helpers/ChatInputHarness';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 

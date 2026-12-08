@@ -64,7 +64,6 @@ export async function createProviderHostFixture(options: ProviderHostFixtureOpti
     app: options.app ?? vault.app, settings: coordinator, executionLifecycleRegistry: lifecycle,
     storage, sessionToolEndpoint: endpoint,
     environment: {
-      getActiveEnvironmentVariables: id => environment().getActiveEnvironmentVariables(id),
       getEnvironmentVariablesForScope: scope => environment().getEnvironmentVariablesForScope(scope),
       applyEnvironmentVariables: (scope, value) => environment().applyEnvironmentVariables(scope, value),
       applyEnvironmentVariablesBatch: updates => environment().applyEnvironmentVariablesBatch(updates),
@@ -89,5 +88,9 @@ export async function createProviderHostFixture(options: ProviderHostFixtureOpti
     return disposal;
   }
   onTestFinished(dispose);
-  return { host, settings, coordinator, lifecycle, vault, settingsStorage, storage, notifications, dispose };
+  return {
+    host, settings, coordinator, lifecycle, vault, settingsStorage, storage, notifications,
+    getActiveEnvironmentVariables: (id?: string) => environment().getActiveEnvironmentVariables(id),
+    dispose,
+  };
 }

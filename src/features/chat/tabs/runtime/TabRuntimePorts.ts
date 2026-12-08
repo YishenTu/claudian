@@ -1,9 +1,8 @@
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { TranscriptFollow } from '@/features/chat/rendering/TranscriptFollow';
 import type { ChatState } from '@/features/chat/state/ChatState';
 import type { TabComposerPort, TabLinkedContentPort, TabPlacementPort, TabTranscriptPlacement } from '@/features/chat/tabs/ChatTab';
 import type { TabRuntimeControllerBundle } from '@/features/chat/tabs/runtime/TabRuntimeConstruction';
-import { refreshTabContextUsage } from '@/features/chat/tabs/tabProviderUI';
+import { refreshTabContextUsage, refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
 import type { AssembledTabRuntime, TabDOMElements, TabUIComponents } from '@/features/chat/tabs/types';
 import type { ZenPresentationPort } from '@/features/chat/zen/types';
 
@@ -20,7 +19,6 @@ export function buildTabRuntimePorts(
   dom: TabDOMElements,
   ui: TabUIComponents,
   controllerBundle: Pick<TabRuntimeControllerBundle, 'controllers' | 'renderer'>,
-  plugin: ChatFeatureHost,
   getRuntime: () => AssembledTabRuntime,
 ): TabRuntimePorts {
   const { controllers, renderer } = controllerBundle;
@@ -38,12 +36,9 @@ export function buildTabRuntimePorts(
       setFullHeightHost: hostEl => controllers.fullHeight.setHost(hostEl),
     }),
     refreshProviderControls: () => {
-      refreshTabContextUsage(getRuntime());
-      ui.modelSelector.updateDisplay();
-      ui.modelSelector.renderOptions();
-      ui.effortSelector.updateDisplay();
-      ui.permissionToggle.updateDisplay();
-      ui.serviceTierToggle.updateDisplay();
+      const runtime = getRuntime();
+      refreshTabContextUsage(runtime);
+      refreshTabProviderUI(runtime);
     },
   };
 }

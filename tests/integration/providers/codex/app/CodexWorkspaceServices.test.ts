@@ -96,7 +96,7 @@ it('refreshes native skills on an agent-skill change without eagerly listing dur
   await h.services.onAgentSkillsChanged?.();
   const process = mockNative.processes[0];
   expect(process.requests.filter(rpc => rpc.method === 'skills/list').map(rpc => rpc.params)).toEqual([{ cwds: [h.vault.root], forceReload: true }]);
-  expect(await h.services.commandCatalog.listDropdownEntries({ includeBuiltIns: false })).toEqual([expect.objectContaining({ name: 'remote-skill' })]);
+  expect(await h.services.commandCatalog.listDropdownEntries({})).toEqual([expect.objectContaining({ name: 'remote-skill' })]);
   expect(process.requests.filter(rpc => rpc.method === 'thread/start')).toEqual([]);
 });
 
@@ -109,7 +109,7 @@ it('blocks metadata during a workspace transition and reads only the new native 
   const transition = h.registry.runTransition(['codex'], async () => { startMutation(); await held; h.settings.providerConfigs.codex!.environmentVariables = 'KEY=new'; });
   await entered;
   const modelRefresh = h.services.modelCatalogCoordinator.refresh();
-  const skillListing = h.services.commandCatalog.listDropdownEntries({ includeBuiltIns: false });
+  const skillListing = h.services.commandCatalog.listDropdownEntries({});
   let settled = false;
   void Promise.all([modelRefresh, skillListing]).then(() => { settled = true; });
   try {
@@ -135,7 +135,7 @@ async function startHeldMetadata() {
   mockNative.requestOverride = (_process, rpc) => rpc.method === 'model/list' || rpc.method === 'skills/list';
   const settled = { models: false, skills: false };
   const models = h.services.modelCatalogCoordinator.refresh().finally(() => { settled.models = true; });
-  const skills = h.services.commandCatalog.listDropdownEntries({ includeBuiltIns: false }).catch(() => []).finally(() => { settled.skills = true; });
+  const skills = h.services.commandCatalog.listDropdownEntries({}).catch(() => []).finally(() => { settled.skills = true; });
   const process = await mockNative.waitForRequest('model/list');
   await mockNative.waitForRequest('skills/list');
   expect(settled).toEqual({ models: false, skills: false });
@@ -149,7 +149,7 @@ it('joins native model and skill cancellation before admitting a workspace trans
   });
   await h.outcome;
   mockNative.requestOverride = null;
-  expect(await h.services.commandCatalog.listDropdownEntries({ includeBuiltIns: false })).toEqual([expect.objectContaining({ name: 'remote-skill' })]);
+  expect(await h.services.commandCatalog.listDropdownEntries({})).toEqual([expect.objectContaining({ name: 'remote-skill' })]);
 });
 
 it('joins metadata disposal once and unregisters its transition hook without restarting the server', async () => {

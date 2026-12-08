@@ -34,7 +34,7 @@ const toolCardUpdates = new WeakMap<HTMLElement, ToolCardUpdate>();
 function setCardStatus(statusEl: HTMLElement, tool: ToolCallInfo, pending: boolean): void {
   const setStatus = getToolPresentation(tool.name).status;
   if (setStatus) setStatus(statusEl, tool, pending);
-  else setToolStatus(statusEl, tool.status, 'claudian-tool-status');
+  else setToolStatus(statusEl, tool.status);
 }
 
 /** One collapsible tool card for live and stored tools; later results replace its tool snapshot. */

@@ -1,7 +1,8 @@
+import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFingerprint';
+
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
-import { isVersionedRuntimeInputFingerprint } from '@/core/providers/settings/RuntimeInputFingerprint';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { piSettingsReconciler } from '@/providers/pi/env/PiSettingsReconciler';
 import { piProviderRegistration } from '@/providers/pi/registration';
@@ -17,8 +18,7 @@ function piSettings(inputs: Record<string, unknown> = {}): PiSettingsDocument {
     providerConfigs: {
       pi: {
         enabled: true,
-        cliPath: '/old/pi',
-        cliPathsByHost: {},
+        cliPathsByHost: { [getInstallationKey()]: '/old/pi' },
         environmentVariables: 'PI_CODING_AGENT_DIR=/agent\nSOME_CUSTOM_FLAG=1',
         ...inputs,
       },
@@ -28,7 +28,7 @@ function piSettings(inputs: Record<string, unknown> = {}): PiSettingsDocument {
 
 describe('piSettingsReconciler', () => {
   it('leaves a fresh install without runtime inputs unchanged', () => {
-    const settings = piSettings({ cliPath: '', environmentVariables: '' });
+    const settings = piSettings({ cliPathsByHost: {}, environmentVariables: '' });
 
     expect(ProviderSettingsCoordinator.reconcileProviders(settings, ['pi']))
       .toEqual({ changed: false, environmentChangedProviderIds: [], deferredProviderIds: [] });
@@ -40,7 +40,6 @@ describe('piSettingsReconciler', () => {
     ['PI_CODING_AGENT_DIR being removed', { environmentVariables: 'SOME_CUSTOM_FLAG=1' }],
     ['PI_CODING_AGENT_SESSION_DIR moving sessions', { environmentVariables: 'PI_CODING_AGENT_DIR=/agent\nSOME_CUSTOM_FLAG=1\nPI_CODING_AGENT_SESSION_DIR=/sessions' }],
     ['an arbitrary key', { environmentVariables: 'PI_CODING_AGENT_DIR=/agent\nSOME_CUSTOM_FLAG=2' }],
-    ['the CLI path', { cliPath: '/new/pi' }],
     ['the host CLI path', { cliPathsByHost: { [getInstallationKey()]: '/host/pi' } }],
   ])('restarts the runtime when %s changes', (_label, change) => {
     const settings = piSettings();
@@ -52,7 +51,7 @@ describe('piSettingsReconciler', () => {
     expect(ProviderSettingsCoordinator.reconcileProviders(settings, ['pi']))
       .toEqual({ changed: true, environmentChangedProviderIds: ['pi'], deferredProviderIds: [] });
     const fingerprint = getPiProviderSettings(settings).environmentHash;
-    expect(isVersionedRuntimeInputFingerprint(fingerprint)).toBe(true);
+    expect(fingerprint).toMatch(RUNTIME_INPUT_FINGERPRINT_PATTERN);
     expect(fingerprint).not.toBe(saved);
     expect(fingerprint).not.toContain('/agent');
     expect(piSettingsReconciler.reconcileModelWithEnvironment(settings)).toEqual({ changed: false });

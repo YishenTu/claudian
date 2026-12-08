@@ -15,12 +15,11 @@ export class CodexCLIResolver {
       return {
         cliPathsByHost: providerSettings.cliPathsByHost,
         environmentText: getRuntimeEnvironmentText(settings, 'codex'),
-        legacyCliPath: providerSettings.cliPath,
       };
     },
     providerId: 'codex',
     resolve: (context, resolveDefault) => context.resolutionInputs?.method === 'wsl'
-      ? resolveCodexWSLCLIPath(context.hostnamePath, context.legacyCliPath)
+      ? resolveCodexWSLCLIPath(context.hostnamePath)
       : resolveDefault(),
     // Native Windows runtimes can move without a settings change; retry missing installs too.
     shouldCache: (result, context) => result !== null && context.resolutionInputs?.method !== 'native-windows',

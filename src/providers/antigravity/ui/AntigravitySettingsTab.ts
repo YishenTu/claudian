@@ -1,14 +1,14 @@
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-
-import { normalizeConfiguredCLIPath } from '@/core/process/cliPath';
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { probeTargetCLIInstallation } from '@/core/providers/cli/TargetCLIInstallationProbe';
 import { getRuntimeEnvironmentText } from '@/core/providers/providerEnvironment';
 import { ANTIGRAVITY_PROVIDER_ICON } from '@/shared/icons';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
-import { renderExecutionTargetSettings, validateExecutionTargetCLIPath } from '@/shared/settings/ExecutionTargetSettings';
+import {
+  renderExecutionTargetSettings,
+  validateExecutableCLIPath,
+  validateExecutionTargetCLIPath,
+} from '@/shared/settings/ExecutionTargetSettings';
 
 import { ProviderSettingsCoordinator } from '../../../core/providers/ProviderSettingsCoordinator';
 import { ProviderWorkspaceRegistry } from '../../../core/providers/ProviderWorkspaceRegistry';
@@ -87,7 +87,7 @@ export const antigravitySettingsTabRenderer: ProviderSettingsTabRenderer = {
       enablement,
       getValue: () => {
         const current = getAntigravityProviderSettings(settingsBag);
-        return current.cliPathsByHost[hostnameKey] ?? current.cliPath ?? '';
+        return current.cliPathsByHost[hostnameKey] ?? '';
       },
       icon: ANTIGRAVITY_PROVIDER_ICON,
       inspect: async () => {
@@ -103,7 +103,7 @@ export const antigravitySettingsTabRenderer: ProviderSettingsTabRenderer = {
         return probeTargetCLIInstallation({
           args: ['--version'],
           command,
-          configuredPath: config.cliPathsByHost[hostnameKey] || config.cliPath,
+          configuredPath: config.cliPathsByHost[hostnameKey] ?? '',
           env,
           forwardEnvironment: getAntigravityWSLForwardedEnvironment(env, environmentText),
           hostCwd,
@@ -117,7 +117,7 @@ export const antigravitySettingsTabRenderer: ProviderSettingsTabRenderer = {
         else delete cliPathsByHost[hostnameKey];
         await context.plugin.applyProviderRuntimeSettings(
           [ANTIGRAVITY_PROVIDER_ID],
-          (settings: ClaudianSettings) => { updateAntigravityProviderSettings(settings, { cliPath: '', cliPathsByHost }); },
+          (settings: ClaudianSettings) => { updateAntigravityProviderSettings(settings, { cliPathsByHost }); },
           () => workspace.cliResolver.reset(),
         );
         modelWarning.context.notifyProviderModelOptionsChanged(ANTIGRAVITY_PROVIDER_ID);
@@ -130,7 +130,7 @@ export const antigravitySettingsTabRenderer: ProviderSettingsTabRenderer = {
       },
       validate: value => usesWSL()
         ? validateExecutionTargetCLIPath(value, getAntigravityProviderSettings(settingsBag))
-        : validateCLIPath(value),
+        : validateExecutableCLIPath(value),
     });
 
     renderExecutionTargetSettings({
@@ -168,25 +168,6 @@ export const antigravitySettingsTabRenderer: ProviderSettingsTabRenderer = {
     return modelPicker;
   },
 };
-
-function validateCLIPath(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const expandedPath = normalizeConfiguredCLIPath(trimmed);
-  if (!path.posix.isAbsolute(expandedPath) && !path.win32.isAbsolute(expandedPath)) {
-    return t('settings.cliPath.validation.mustBeAbsolute');
-  }
-  try {
-    if (!fs.existsSync(expandedPath)) return t('settings.cliPath.validation.notExist');
-    if (!fs.statSync(expandedPath).isFile()) return t('settings.cliPath.validation.notFile');
-    if (process.platform !== 'win32') fs.accessSync(expandedPath, fs.constants.X_OK);
-  } catch {
-    return process.platform === 'win32'
-      ? t('settings.cliPath.validation.notAccessible')
-      : t('settings.cliPath.validation.notExecutable');
-  }
-  return null;
-}
 
 function getAntigravityWorkspaceServices(): AntigravityWorkspaceServices {
   return ProviderWorkspaceRegistry.requireServices(ANTIGRAVITY_PROVIDER_ID) as AntigravityWorkspaceServices;

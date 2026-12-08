@@ -1,3 +1,4 @@
+import { deferred } from '@test/helpers/async';
 import { CodexRuntimeHarness } from '@test/helpers/providers/codex/CodexRuntimeHarness';
 import { createCodexWorkspaceHarness } from '@test/helpers/providers/codex/CodexWorkspaceHarness';
 
@@ -25,11 +26,6 @@ beforeEach(async () => {
 });
 afterEach(async () => { await fixture.dispose(); vi.restoreAllMocks(); });
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(finish => { resolve = finish; });
-  return { promise, resolve };
-}
 function wireModel(id: string) {
   return { id, model: id, displayName: `${id} name`, description: `${id} description`,
     supportedReasoningEfforts: [{ reasoningEffort: 'medium', description: 'Balanced' }], defaultReasoningEffort: 'medium',

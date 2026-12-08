@@ -1,8 +1,9 @@
+import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFingerprint';
+
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { getProviderConfig, setProviderConfig } from '@/core/providers/providerConfig';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
-import { isVersionedRuntimeInputFingerprint } from '@/core/providers/settings/RuntimeInputFingerprint';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { getOpencodeDiscoveryState, updateOpencodeDiscoveryState } from '@/providers/opencode/discoveryState';
 import { opencodeSettingsReconciler } from '@/providers/opencode/env/OpencodeSettingsReconciler';
@@ -38,11 +39,10 @@ describe('opencodeSettingsReconciler.reconcileModelWithEnvironment', () => {
     ['OPENCODE_DB moving the database', { environmentVariables: 'OPENCODE_DB=/new/opencode.db\nSOME_CUSTOM_FLAG=1' }],
     ['OPENCODE_DB being removed', { environmentVariables: 'SOME_CUSTOM_FLAG=1' }],
     ['an arbitrary key', { environmentVariables: 'OPENCODE_DB=/old/opencode.db\nSOME_CUSTOM_FLAG=2' }],
-    ['the CLI path', { cliPath: '/new/opencode' }],
     ['the host CLI path', { cliPathsByHost: { [getInstallationKey()]: '/host/opencode' } }],
   ])('restarts the runtime when %s changes', (_label, change) => {
     const settings: Record<string, unknown> = { providerConfigs: { opencode: {
-      enabled: true, cliPath: '/old/opencode', environmentVariables: 'OPENCODE_DB=/old/opencode.db\nSOME_CUSTOM_FLAG=1',
+      enabled: true, cliPathsByHost: { [getInstallationKey()]: '/old/opencode' }, environmentVariables: 'OPENCODE_DB=/old/opencode.db\nSOME_CUSTOM_FLAG=1',
     } } };
     expect(opencodeSettingsReconciler.reconcileModelWithEnvironment(settings)).toEqual({ changed: true });
     expect(opencodeSettingsReconciler.reconcileModelWithEnvironment(settings)).toEqual({ changed: false });
@@ -50,7 +50,7 @@ describe('opencodeSettingsReconciler.reconcileModelWithEnvironment', () => {
 
     expect(opencodeSettingsReconciler.reconcileModelWithEnvironment(settings)).toEqual({ changed: true });
     const fingerprint = getProviderConfig(settings, 'opencode').environmentHash;
-    expect(isVersionedRuntimeInputFingerprint(fingerprint)).toBe(true);
+    expect(fingerprint).toMatch(RUNTIME_INPUT_FINGERPRINT_PATTERN);
     expect(fingerprint).not.toContain('opencode.db');
     expect(opencodeSettingsReconciler.reconcileModelWithEnvironment(settings)).toEqual({ changed: false });
   });

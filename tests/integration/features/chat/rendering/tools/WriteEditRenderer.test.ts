@@ -27,9 +27,9 @@ function createDiffData(overrides: Partial<ToolDiffData> = {}): ToolDiffData {
   return {
     filePath: 'test.md',
     diffLines: [
-      { type: 'equal', text: 'line1', oldLineNum: 1, newLineNum: 1 },
-      { type: 'delete', text: 'old', oldLineNum: 2 },
-      { type: 'insert', text: 'new', newLineNum: 2 },
+      { type: 'equal', text: 'line1'},
+      { type: 'delete', text: 'old'},
+      { type: 'insert', text: 'new'},
     ],
     stats: { added: 1, removed: 1 },
     ...overrides,
@@ -58,8 +58,8 @@ describe('WriteEditRenderer', () => {
 
       const state = createWriteEditBlock(parentEl, toolCall);
 
-      expect(state.nameEl.textContent).toBe('Edit');
-      expect(state.summaryEl.textContent).toBe('test.md');
+      expect(state.wrapperEl.querySelector('.claudian-write-edit-name')?.textContent).toBe('Edit');
+      expect(state.wrapperEl.querySelector('.claudian-write-edit-summary')?.textContent).toBe('test.md');
     });
 
     it('should show spinner status while running', () => {
@@ -77,7 +77,7 @@ describe('WriteEditRenderer', () => {
 
       const state = createWriteEditBlock(parentEl, toolCall);
 
-      expect(state.summaryEl.textContent).toBe('file');
+      expect(state.wrapperEl.querySelector('.claudian-write-edit-summary')?.textContent).toBe('file');
     });
 
     it('should start collapsed by default', () => {
@@ -89,8 +89,9 @@ describe('WriteEditRenderer', () => {
       expect(state.isExpanded).toBe(false);
       expect(state.wrapperEl.hasClass('expanded')).toBe(false);
       expect(state.contentEl.hasClass('claudian-hidden')).toBe(true);
-      expect(state.headerEl.getAttribute('aria-expanded')).toBe('false');
-      expect(state.headerEl.getAttribute('aria-label')).toContain('click to expand');
+      const headerEl = state.wrapperEl.querySelector<HTMLElement>('.claudian-write-edit-header')!;
+      expect(headerEl.getAttribute('aria-expanded')).toBe('false');
+      expect(headerEl.getAttribute('aria-label')).toContain('click to expand');
     });
 
     it('should start expanded when requested', () => {
@@ -102,8 +103,9 @@ describe('WriteEditRenderer', () => {
       expect(state.isExpanded).toBe(true);
       expect(state.wrapperEl.hasClass('expanded')).toBe(true);
       expect(state.contentEl.hasClass('claudian-hidden')).toBe(false);
-      expect(state.headerEl.getAttribute('aria-expanded')).toBe('true');
-      expect(state.headerEl.getAttribute('aria-label')).toContain('click to collapse');
+      const headerEl = state.wrapperEl.querySelector<HTMLElement>('.claudian-write-edit-header')!;
+      expect(headerEl.getAttribute('aria-expanded')).toBe('true');
+      expect(headerEl.getAttribute('aria-label')).toContain('click to collapse');
     });
   });
 
@@ -283,8 +285,8 @@ describe('WriteEditRenderer', () => {
   describe('long diff reveal', () => {
     const longDiff = (label: string) => createDiffData({
       diffLines: Array.from({ length: 300 }, (_, i) => [
-        { type: 'delete' as const, text: `${label} old ${i}`, oldLineNum: i + 1 },
-        { type: 'insert' as const, text: `${label} new ${i}`, newLineNum: i + 1 },
+        { type: 'delete' as const, text: `${label} old ${i}`},
+        { type: 'insert' as const, text: `${label} new ${i}`},
       ]).flat(),
       stats: { added: 300, removed: 300 },
     });
@@ -322,7 +324,7 @@ describe('WriteEditRenderer', () => {
 
       const state = createWriteEditBlock(parentEl, toolCall);
 
-      expect(state.summaryEl.textContent).toBe('ConfirmationDialog.tsx');
+      expect(state.wrapperEl.querySelector('.claudian-write-edit-summary')?.textContent).toBe('ConfirmationDialog.tsx');
     });
 
     it('should handle paths with only filename', () => {
@@ -333,7 +335,7 @@ describe('WriteEditRenderer', () => {
 
       const state = createWriteEditBlock(parentEl, toolCall);
 
-      expect(state.summaryEl.textContent).toBe('README.md');
+      expect(state.wrapperEl.querySelector('.claudian-write-edit-summary')?.textContent).toBe('README.md');
     });
   });
 
@@ -346,8 +348,8 @@ describe('WriteEditRenderer', () => {
       const diffData: ToolDiffData = {
         filePath: 'test.md',
         diffLines: [
-          { type: 'insert', text: 'new content', newLineNum: 1 },
-          { type: 'insert', text: 'line 2', newLineNum: 2 },
+          { type: 'insert', text: 'new content'},
+          { type: 'insert', text: 'line 2'},
         ],
         stats: { added: 2, removed: 0 },
       };
@@ -370,7 +372,7 @@ describe('WriteEditRenderer', () => {
       const diffData: ToolDiffData = {
         filePath: 'test.md',
         diffLines: [
-          { type: 'delete', text: 'content', oldLineNum: 1 },
+          { type: 'delete', text: 'content'},
         ],
         stats: { added: 0, removed: 1 },
       };
@@ -392,11 +394,11 @@ describe('WriteEditRenderer', () => {
       const diffData: ToolDiffData = {
         filePath: 'test.md',
         diffLines: [
-          { type: 'equal', text: 'line1', oldLineNum: 1, newLineNum: 1 },
-          { type: 'delete', text: 'old', oldLineNum: 2 },
-          { type: 'insert', text: 'new1', newLineNum: 2 },
-          { type: 'insert', text: 'new2', newLineNum: 3 },
-          { type: 'equal', text: 'line3', oldLineNum: 3, newLineNum: 4 },
+          { type: 'equal', text: 'line1'},
+          { type: 'delete', text: 'old'},
+          { type: 'insert', text: 'new1'},
+          { type: 'insert', text: 'new2'},
+          { type: 'equal', text: 'line3'},
         ],
         stats: { added: 2, removed: 1 },
       };

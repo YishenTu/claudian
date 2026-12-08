@@ -1,4 +1,5 @@
 import { diffFromStructuredPatch } from '@/core/tools/toolDiff';
+import { isRecord } from '@/utils/plainData';
 
 import { extractResolvedAnswers } from '../../../core/tools/toolInput';
 import { normalizeToolResultDetails } from '../../../core/tools/toolResultDetails';
@@ -23,8 +24,4 @@ export function normalizeClaudeToolResultDetails(toolUseResult: unknown): ToolRe
     ...(diff ? { diff } : {}),
     ...(resolvedAnswers ? { resolvedAnswers } : {}),
   });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
 }

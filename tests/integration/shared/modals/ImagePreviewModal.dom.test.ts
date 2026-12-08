@@ -156,13 +156,13 @@ interface ActiveWork {
 async function startSelectedMainWork(view: View): Promise<ActiveWork> {
   type(view, 'Running prompt');
   const pending = view.tab.controllers.inputController.sendMessage();
-  await waitFor(() => expect(view.backend.latest.getStatus()).toBe('executing'));
+  await waitFor(() => expect(view.backend.latest.getSnapshot().status).toBe('executing'));
   const session = view.backend.latest;
   return {
     session, pending,
     assertWorking: () => {
       expect(view.tab.state.isStreaming).toBe(true);
-      expect(session.getStatus()).toBe('executing');
+      expect(session.getSnapshot().status).toBe('executing');
     },
   };
 }
@@ -170,7 +170,7 @@ async function startSelectedMainWork(view: View): Promise<ActiveWork> {
 async function startSelectedSideWork(view: View): Promise<ActiveWork> {
   type(view, 'Parent prompt');
   const parentTurn = view.tab.controllers.inputController.sendMessage();
-  await waitFor(() => expect(view.backend.latest.getStatus()).toBe('executing'));
+  await waitFor(() => expect(view.backend.latest.getSnapshot().status).toBe('executing'));
   const parent = view.backend.latest;
   parent.emitText('Parent answer');
   parent.complete();
@@ -179,13 +179,13 @@ async function startSelectedSideWork(view: View): Promise<ActiveWork> {
   const pending = view.tab.controllers.inputController.sendMessage();
   await waitFor(() => expect(view.backend.sessions).toHaveLength(2));
   const session = view.backend.sessions[1];
-  await waitFor(() => expect(session.getStatus()).toBe('executing'));
+  await waitFor(() => expect(session.getSnapshot().status).toBe('executing'));
   expect(view.tab.controllers.sideChatController.destination).toBe('side');
   return {
     session, pending,
     assertWorking: () => {
       expect(view.tab.controllers.sideChatController.destination).toBe('side');
-      expect(session.getStatus()).toBe('executing');
+      expect(session.getSnapshot().status).toBe('executing');
     },
   };
 }
@@ -193,7 +193,7 @@ async function startSelectedSideWork(view: View): Promise<ActiveWork> {
 async function startMainBackgroundWork(view: View): Promise<ActiveWork> {
   type(view, 'Running prompt');
   const sent = view.tab.controllers.inputController.sendMessage();
-  await waitFor(() => expect(view.backend.latest.getStatus()).toBe('executing'));
+  await waitFor(() => expect(view.backend.latest.getSnapshot().status).toBe('executing'));
   const session = view.backend.latest;
   session.emitText('Completed answer');
   session.complete();
@@ -282,7 +282,7 @@ it('opens from the composer attachment action and closes with its owner on destr
   try {
     type(view, 'Running prompt');
     const pending = view.tab.controllers.inputController.sendMessage();
-    await waitFor(() => expect(view.backend.latest.getStatus()).toBe('executing'));
+    await waitFor(() => expect(view.backend.latest.getSnapshot().status).toBe('executing'));
     const session = view.backend.latest;
     view.tab.ui.imageContextManager.setImages([IMAGE]);
     const attachment = within(view.tab.dom.contentEl)

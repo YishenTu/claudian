@@ -6,6 +6,7 @@ import * as path from 'node:path';
 
 import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/OpencodeNativePeer';
 
+import { getInstallationKey } from '@/core/device/InstallationKey';
 import { OpencodeConversationHistoryService } from '@/providers/opencode/history/OpencodeConversationHistoryService';
 
 function writeNativeOpencode(root: string, options: { version: string }): string {
@@ -42,7 +43,7 @@ describe('OpenCode fork integration', () => {
       { id: 'msg-assistant', type: 'assistant', time: { created: 2 }, content: [{ type: 'text', text: 'Reply' }] },
     ] } }));
     const history = new OpencodeConversationHistoryService();
-    const context = { config: { cliPath }, environmentText: '', environment: { ...environment, OPENCODE_DB: databasePath } };
+    const context = { config: { cliPathsByHost: { [getInstallationKey()]: cliPath } }, environmentText: '', environment: { ...environment, OPENCODE_DB: databasePath } };
     const providerState = await history.buildForkProviderState('ses-source', resumeAt, { databasePath }, root, context);
     // Building the fork starts no native server; the fork is created at its first send.
     expect(readNativeLog(root)).toEqual([]);

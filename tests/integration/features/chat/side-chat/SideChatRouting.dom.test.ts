@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
 import '@/providers';
 
+import { deferred } from '@test/helpers/async';
 import { createHarness as createExecutionHarness, FakeBranchSession } from '@test/helpers/ChatExecutionHarness';
-import { deferred } from '@test/helpers/ChatInputHarness';
 import { createTestSession } from '@test/helpers/ConversationPorts';
 import { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
 import {
@@ -94,8 +94,8 @@ function createRouting(
     } catch { return false; }
   };
   const conversationController = new ConversationController({
-    plugin: harness.plugin, state, session, renderer, drafts: harness.drafts, subagentManager,
-    getMessagesEl: () => messagesEl, getWelcomeEl: () => null, setWelcomeEl: () => undefined,
+    plugin: harness.plugin, state, session, renderer, drafts: harness.drafts,
+    getWelcomeEl: () => null, setWelcomeEl: () => undefined,
     getLinkedContentController: () => linkedContent, getExecutionCoordinator, ensureExecutionInitialized,
   });
   let nextId = 0;
@@ -121,7 +121,7 @@ function createRouting(
     conversationController, ensureExecutionInitialized, historyRefresh: () => null, getExecutionCoordinator,
     getInputEl: () => harness.inputEl, getSideChatController: () => harness.controller,
     getTabProviderId: () => 'claude', generateId: () => `main-${++nextId}`,
-    getMessagesEl: () => messagesEl, getLinkedContentController: () => linkedContent,
+    getLinkedContentController: () => linkedContent,
     getWelcomeEl: () => null, plugin: harness.plugin, renderer, session, state, streamController,
   };
   const controller = new InputController(deps);

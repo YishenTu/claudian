@@ -1,3 +1,5 @@
+import { deferred } from '@test/helpers/async';
+
 import {
 type ProviderExecutionBackend,
 ProviderExecutionLifecycleRegistry,
@@ -10,8 +12,7 @@ type ProviderExecutionTransitionHook,
 type ProviderExecutionTransitionScope,
 type ProviderSessionConfig,
 type ProviderSessionEvent,
-type ProviderSessionSnapshot,
-type ProviderSessionStatus
+type ProviderSessionSnapshot
 } from '@/core/execution';
 
 class TestSession implements ProviderExecutionSession {
@@ -46,9 +47,6 @@ class TestSession implements ProviderExecutionSession {
     };
   }
 
-  getStatus(): ProviderSessionStatus {
-    return this.disposed ? 'disposed' : 'idle';
-  }
 
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void {
     this.listeners.add(listener);
@@ -151,17 +149,6 @@ function createSessionConfig(
       dismissInteraction: vi.fn(),
     },
   };
-}
-
-function deferred(): {
-  promise: Promise<void>;
-  resolve: () => void;
-} {
-  let resolve!: () => void;
-  const promise = new Promise<void>((resolver) => {
-    resolve = resolver;
-  });
-  return { promise, resolve };
 }
 
 async function flushTransitionStart(): Promise<void> {

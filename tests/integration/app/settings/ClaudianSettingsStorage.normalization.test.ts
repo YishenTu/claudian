@@ -149,7 +149,7 @@ describe('ClaudianSettingsStorage', () => {
       expect((await storage.load()).inlineEditModel).toEqual(expected);
     });
 
-    it('migrates the live top-level model for the stored settings provider', async () => {
+    it('does not seed the last chat model from the top-level projection and keeps that projection', async () => {
       mockAdapter.exists.mockResolvedValue(true);
       mockAdapter.read.mockResolvedValue(JSON.stringify({
         settingsProvider: 'codex',
@@ -164,77 +164,9 @@ describe('ClaudianSettingsStorage', () => {
 
       const result = await storage.load();
 
-      expect(result.lastSelectedChatModel).toEqual({
-        providerId: 'codex',
-        model: 'codex/gpt-5.7',
-      });
-      expect(mockAdapter.write).toHaveBeenCalled();
-    });
-
-    it('uses the saved provider model when the legacy live projection is empty', async () => {
-      mockAdapter.exists.mockResolvedValue(true);
-      mockAdapter.read.mockResolvedValue(JSON.stringify({
-        settingsProvider: 'codex',
-        model: '',
-        savedProviderModel: {
-          codex: 'codex/gpt-5.6',
-        },
-      }));
-
-      const result = await storage.load();
-
-      expect(result.lastSelectedChatModel).toEqual({
-        providerId: 'codex',
-        model: 'codex/gpt-5.6',
-      });
-    });
-
-    it('preserves a legacy seed for a disabled registered provider', async () => {
-      mockAdapter.exists.mockResolvedValue(true);
-      mockAdapter.read.mockResolvedValue(JSON.stringify({
-        settingsProvider: 'grok',
-        model: 'grok/kimi-coding',
-        providerConfigs: {
-          grok: { enabled: false },
-        },
-      }));
-
-      const result = await storage.load();
-
-      expect(result.lastSelectedChatModel).toEqual({
-        providerId: 'grok',
-        model: 'grok/kimi-coding',
-      });
-    });
-
-    it('preserves a Claude environment-tier alias during legacy migration', async () => {
-      mockAdapter.exists.mockResolvedValue(true);
-      mockAdapter.read.mockResolvedValue(JSON.stringify({
-        settingsProvider: 'claude',
-        model: 'opus',
-      }));
-
-      const result = await storage.load();
-
-      expect(result.lastSelectedChatModel).toEqual({
-        providerId: 'claude',
-        model: 'opus',
-      });
-    });
-
-    it('uses Claude for an unknown legacy provider only when a top-level model exists', async () => {
-      mockAdapter.exists.mockResolvedValue(true);
-      mockAdapter.read.mockResolvedValue(JSON.stringify({
-        settingsProvider: 'unknown-provider',
-        model: 'haiku',
-      }));
-
-      const result = await storage.load();
-
-      expect(result.lastSelectedChatModel).toEqual({
-        providerId: 'claude',
-        model: 'haiku',
-      });
+      expect(result.lastSelectedChatModel).toBeNull();
+      expect(result.settingsProvider).toBe('codex');
+      expect(result.model).toBe('codex/gpt-5.7');
     });
 
     it('ignores retired placement and flat provider settings', async () => {
@@ -242,8 +174,8 @@ describe('ClaudianSettingsStorage', () => {
       mockAdapter.read.mockResolvedValue(JSON.stringify({ openInMainTab: true, claudeCliPath: '/retired', codexCliPath: '/retired', environmentVariables: 'ANTHROPIC_API_KEY=retired\nHTTP_PROXY=retired', hiddenSlashCommands: ['retired'] }));
       const result = await storage.load();
       expect(result.chatViewPlacement).toBe(DEFAULT_SETTINGS.chatViewPlacement);
-      expect(getClaudeProviderSettings(result).cliPath).toBe('');
-      expect(getCodexProviderSettings(result).cliPath).toBe('');
+      expect(getClaudeProviderSettings(result).cliPathsByHost).toEqual({});
+      expect(getCodexProviderSettings(result).cliPathsByHost).toEqual({});
       expect(getClaudeProviderSettings(result).environmentVariables).toBe('');
       expect(result.sharedEnvironmentVariables).toBe('');
       expect(result.hiddenCommands).toEqual([]);
@@ -970,8 +902,8 @@ function createAdapter(
   } as unknown as Mocked<VaultFileAdapter>;
 }
 
-describe('ClaudianSettingsStorage Linked content migration', () => {
-  it('imports legacy organization and pinned paths before defaults and awaits canonical persistence', async () => {
+describe('ClaudianSettingsStorage Linked content pins', () => {
+  it('does not import the retired organization or pinned-path field and awaits the cleaned persistence', async () => {
     const adapter = createAdapter({
       sessionManagerOrganization: 'linked-note',
       pinnedLinkedNotePaths: [
@@ -1004,45 +936,22 @@ describe('ClaudianSettingsStorage Linked content migration', () => {
     releaseWrite();
 
     await expect(load).resolves.toMatchObject({
-      sessionManagerOrganization: 'linked-content',
-      pinnedLinkedContentPaths: [
-        'Notes/Plan.md',
-        'Projects/Research',
-      ],
-    });
-    const persisted = JSON.parse(adapter.write.mock.calls[0][1]);
-    expect(persisted.sessionManagerOrganization).toBe('linked-content');
-    expect(persisted.pinnedLinkedContentPaths).toEqual([
-      'Notes/Plan.md',
-      'Projects/Research',
-    ]);
-    expect(persisted).not.toHaveProperty('pinnedLinkedNotePaths');
-  });
-
-  it('lets an explicitly stored canonical empty list win over legacy pins', async () => {
-    const adapter = createAdapter({
+      sessionManagerOrganization: 'list',
       pinnedLinkedContentPaths: [],
-      pinnedLinkedNotePaths: ['Notes/Legacy.md'],
     });
-    const storage = new ClaudianSettingsStorage(adapter, DEFAULT_SETTINGS);
-
-    const settings = await storage.load();
-
-    expect(settings.pinnedLinkedContentPaths).toEqual([]);
-    expect(adapter.write).toHaveBeenCalledTimes(1);
     const persisted = JSON.parse(adapter.write.mock.calls[0][1]);
+    expect(persisted.sessionManagerOrganization).toBe('list');
     expect(persisted.pinnedLinkedContentPaths).toEqual([]);
     expect(persisted).not.toHaveProperty('pinnedLinkedNotePaths');
   });
 
-  it('normalizes canonical pins without falling back to the legacy field', async () => {
+  it('normalizes stored pinned paths', async () => {
     const adapter = createAdapter({
       pinnedLinkedContentPaths: [
         'Projects\\Current',
         './Projects/Current',
         '../invalid',
       ],
-      pinnedLinkedNotePaths: ['Notes/Legacy.md'],
     });
     const storage = new ClaudianSettingsStorage(adapter, DEFAULT_SETTINGS);
 
@@ -1054,7 +963,7 @@ describe('ClaudianSettingsStorage Linked content migration', () => {
     expect(persisted).not.toHaveProperty('pinnedLinkedNotePaths');
   });
 
-  it('omits legacy pinned paths from future writes', async () => {
+  it('omits the retired pinned-path field from future writes', async () => {
     const adapter = createAdapter({});
     const storage = new ClaudianSettingsStorage(adapter, DEFAULT_SETTINGS);
 

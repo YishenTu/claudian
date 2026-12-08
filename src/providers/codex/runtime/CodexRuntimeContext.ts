@@ -8,8 +8,6 @@ export interface CodexRuntimeContext {
   launchSpec: TargetLaunchSpec;
   initializeResult: InitializeResult;
   codexHomeTarget: string | null;
-  codexHomeHost: string | null;
-  sessionsDirTarget: string | null;
   sessionsDirHost: string | null;
 }
 
@@ -98,8 +96,6 @@ export function createCodexRuntimeContext(
     launchSpec,
     initializeResult,
     codexHomeTarget,
-    codexHomeHost: codexHomeTarget ? launchSpec.pathMapper.toHostPath(codexHomeTarget) : null,
-    sessionsDirTarget,
     sessionsDirHost: sessionsDirTarget ? launchSpec.pathMapper.toHostPath(sessionsDirTarget) : null,
   };
 }

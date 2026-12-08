@@ -1,8 +1,9 @@
 import '@/providers';
 
+import { deferred } from '@test/helpers/async';
 // @vitest-environment jsdom
 import type { FakeRun } from '@test/helpers/ChatExecutionHarness';
-import { createFixture, deferred } from '@test/helpers/ChatInputHarness';
+import { createFixture } from '@test/helpers/ChatInputHarness';
 import { Notice } from 'obsidian';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';

@@ -145,7 +145,7 @@ it.each([false, true])('shows a session notification immediately with streaming=
     const current = state.currentContentEl;
     let release!: () => void;
     const blocked = new Promise<void>(resolve => { release = resolve; });
-    void session.enqueueBackgroundWork(() => blocked);
+    void session.runtime.enqueueBackgroundWork(() => blocked);
     backend.latest.emitBackgroundEvent({ type: 'background_turn_started' });
     backend.latest.emitBackgroundEvent({ type: 'text_delta', text: 'Earlier background response' });
     backend.latest.emitSessionEvent({ type: 'task_notification', content: 'Task finished independently.' });

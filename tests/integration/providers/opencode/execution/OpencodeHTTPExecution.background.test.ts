@@ -300,7 +300,7 @@ it('cancels a background child waiting for approval and can continue the native 
     expect(parent.at(-1)?.type).toBe('turn_completed');
     await asked;
     f.session.cancel();
-    expect(f.session.getStatus()).toBe('invalidated');
+    expect(f.session.getSnapshot().status).toBe('invalidated');
     await dismissal;
     expect(events).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'background_turn_completed', reason: 'provider-ended' })]));
     const continued: ProviderExecutionEvent[] = [];

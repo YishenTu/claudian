@@ -2,7 +2,7 @@
 import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
-import { deferred } from '@test/helpers/ChatInputHarness';
+import { deferred } from '@test/helpers/async';
 import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
 import { triggerResize } from '@test/helpers/dom/ResizeObserver';
@@ -1356,7 +1356,7 @@ it('joins a first-turn title request admitted while the plugin shutdown drain be
     await disposing;
     const titleSession = h.backend.sessions.find(session => session.config.lifecycle === 'ephemeral');
     expect(titleSession).toBeDefined();
-    expect(titleSession?.getStatus()).not.toBe('executing');
+    expect(titleSession?.getSnapshot().status).not.toBe('executing');
   } finally {
     await sending;
     await h.plugin.providerHost.executionLifecycleRegistry.dispose();

@@ -2,16 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { expandHomePath, translateMsysPath } from '@/utils/path';
-
-export function stripSurroundingQuotes(value: string): string {
-  if (
-    (value.startsWith('"') && value.endsWith('"')) ||
-    (value.startsWith("'") && value.endsWith("'"))
-  ) {
-    return value.slice(1, -1);
-  }
-  return value;
-}
+import { stripSurroundingQuotes } from '@/utils/strings';
 
 /**
  * Normalizes a user-configured CLI path. Windows Explorer's "Copy as path" wraps the

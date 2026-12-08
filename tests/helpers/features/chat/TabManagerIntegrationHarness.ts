@@ -1,3 +1,4 @@
+import { deferred } from '@test/helpers/async';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { type ChatFeatureHostOptions,createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
@@ -21,13 +22,6 @@ import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvi
 
 let sharedVault: Promise<DesktopVault> | undefined;
 afterAll(async () => { await (await sharedVault)?.dispose(); });
-
-export function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((a, b) => { resolve = a; reject = b; });
-  return { promise, resolve, reject };
-}
 
 export async function createPlugin(overrides: ChatFeatureHostOptions = {}, poolOptions: RuntimePoolFixtureOptions = {}) {
   const fixture = overrides.fixture ?? await createFeatureHostFixture({
@@ -88,7 +82,7 @@ export async function createManager(
     canReopenClosedTab: () => { throw new Error('canReopenClosedTab is not modeled by the manager harness'); },
     reopenClosedTab: () => { throw new Error('reopenClosedTab is not modeled by the manager harness'); },
     notifyConversationListChanged: () => undefined, notifySessionStatusChanged: () => undefined, refreshModelSelector: () => undefined,
-    refreshTabControls: () => undefined, refreshDualPaneLayout: () => undefined,
+    refreshDualPaneLayout: () => undefined,
     updateHiddenCommands: () => undefined,
     refreshSendKeyHints: () => undefined,
     invalidateProviderCommandCaches: () => undefined, invalidateProviderResources: () => undefined,

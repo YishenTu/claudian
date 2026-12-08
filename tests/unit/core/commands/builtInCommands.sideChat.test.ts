@@ -19,10 +19,7 @@ describe('detectSideChatCommand', () => {
     ['/btw\r\nquestion\nsecond line', 'question\nsecond line'],
     ['  /side leading whitespace', 'leading whitespace'],
   ])('recognizes %j with argument %j', (input, argument) => {
-    expect(detectSideChatCommand(input)).toEqual({
-      alias: input.trim().slice(1).split(/[\s]/)[0].toLowerCase(),
-      argument,
-    });
+    expect(detectSideChatCommand(input)).toEqual({ argument });
   });
 
   it.each([
@@ -37,17 +34,14 @@ describe('detectSideChatCommand', () => {
   });
 
   it('stays reserved for providers without fork support so it never reaches provider chat', () => {
-    expect(detectSideChatCommand('/side explore')).toEqual({
-      alias: 'side',
-      argument: 'explore',
-    });
+    expect(detectSideChatCommand('/side explore')).toEqual({ argument: 'explore' });
     expect(isSideChatCommandSupported(forkIncapable)).toBe(false);
     expect(isSideChatCommandSupported(forkCapable)).toBe(true);
   });
 
   it.each(['\n', '\r', '\u2028', '\u2029'])('keeps the built-in matcher single-line for %j', separator => {
     expect(detectBuiltInCommand('/side explore', forkCapable))
-      .toMatchObject({ args: 'explore', command: { action: 'side' } });
+      .toMatchObject({ command: { action: 'side' } });
     expect(detectBuiltInCommand('/side line one\nline two', forkCapable)).toBeNull();
     expect(detectBuiltInCommand(`/clear line one${separator}line two`, forkCapable)).toBeNull();
     expect(detectBuiltInCommand(`/clear${separator}Explain this command`, forkCapable)).toBeNull();
@@ -55,10 +49,10 @@ describe('detectSideChatCommand', () => {
 
   it('admits a command whose separator is ordinary whitespace and tolerates outer line breaks', () => {
     expect(detectBuiltInCommand('/clear Explain this command', forkCapable))
-      .toMatchObject({ args: 'Explain this command', command: { action: 'clear' } });
+      .toMatchObject({ command: { action: 'clear' } });
     expect(detectBuiltInCommand('/clear\tExplain this command', forkCapable))
-      .toMatchObject({ args: 'Explain this command', command: { action: 'clear' } });
+      .toMatchObject({ command: { action: 'clear' } });
     expect(detectBuiltInCommand('\n/clear\n'))
-      .toMatchObject({ args: '', command: { action: 'clear' } });
+      .toMatchObject({ command: { action: 'clear' } });
   });
 });

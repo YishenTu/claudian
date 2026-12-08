@@ -21,7 +21,6 @@ import type { ComposerSelections } from '@/features/chat/input/ComposerSelection
 import type { InputController } from '@/features/chat/input/InputController';
 import type { SessionInteractions } from '@/features/chat/interactions/SessionInteractions';
 import type { LinkedContentController } from '@/features/chat/linked-content';
-import type { NavigationController } from '@/features/chat/navigation/NavigationController';
 import type { NavigationSidebar } from '@/features/chat/navigation/NavigationSidebar';
 import type { ProjectChip } from '@/features/chat/projects/ProjectChip';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
@@ -82,7 +81,6 @@ export interface TabControllers {
   readonly streamController: StreamController;
   readonly inputController: InputController;
   readonly builtInCommandController: BuiltInCommandController;
-  readonly navigationController: NavigationController;
   readonly promptHistoryNavigation: PromptHistoryNavigation;
   /** Owner of this tab's single temporary side chat and composer destination. */
   readonly sideChatController: SideChatController;
@@ -138,9 +136,6 @@ export interface TabDOMElements {
   readonly queueIndicatorEl: HTMLElement;
   readonly inputWrapper: HTMLElement;
   readonly inputEl: ComposerInputElement;
-
-  /** Nav row for tab badges and header icons (above input wrapper). */
-  readonly navRowEl: HTMLElement;
 
   /** Composer-owned context tray container inside the input wrapper, for per-turn context. */
   readonly contextRowEl: HTMLElement;

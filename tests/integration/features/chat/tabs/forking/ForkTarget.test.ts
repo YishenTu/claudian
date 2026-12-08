@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
+import { deferred } from '@test/helpers/async';
 import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
-import { createManager, createPlugin, deferred, forkRequestFrom, holdHistory } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
+import { createManager, createPlugin, forkRequestFrom, holdHistory } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
 import { testClock } from '@test/helpers/testClock';
 import { fireEvent, screen, within } from '@testing-library/dom';
 import { Notice } from 'obsidian';
@@ -260,7 +261,7 @@ it('discards an uncommitted fork while its source has a reversible close claim',
   rollback.resolve();
   expect(await closeResult).toBe(replacementError);
   expect(manager.getActiveTab()?.conversationId).toBe('source-conversation');
-  expect(source.session.acceptsIntents).toBe(true);
+  expect(source.session.runtime.acceptsIntents).toBe(true);
   expect(plugin.deleteConversation).toHaveBeenCalledWith('forked');
 });
 

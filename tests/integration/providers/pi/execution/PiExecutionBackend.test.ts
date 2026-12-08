@@ -3,14 +3,17 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { capturedSelectionPrompt, capturedSelections } from '@test/helpers/capturedSelections';
-import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { createConfig, createHost, createRequest } from '@test/helpers/providers/pi/PiExecutionFixture';
 import { PiNativeProcess } from '@test/helpers/providers/pi/PiNativeProcess';
 import { testTime } from '@test/helpers/testClock';
 import spawn from 'cross-spawn';
 
-import { isSteerableExecutionSession,   type ProviderExecutionEvent,
-type ProviderExecutionRequest, type ProviderExecutionSession,type ProviderInteractionPort,
-  type ProviderSessionConfig, type ProviderSessionEvent } from '@/core/execution';
+import {
+  isSteerableExecutionSession,
+  type ProviderExecutionEvent,
+  type ProviderExecutionSession,
+  type ProviderSessionEvent,
+} from '@/core/execution';
 import type { Conversation, SubagentInfo } from '@/core/types';
 import { PiExecutionBackend } from '@/providers/pi/execution/PiExecutionBackend';
 import { PiConversationHistoryService } from '@/providers/pi/history/PiConversationHistoryService';
@@ -22,71 +25,6 @@ afterEach(async () => {
   await Promise.all(sessions.splice(0).map(session => session.dispose()));
   vi.mocked(spawn).mockReset();
 });
-
-async function createHost() {
-  return (await createProviderHostFixture({
-    overrides: { workingDirectory: '/vault',
-    getResolvedProviderCliPath: vi.fn(async () => '/bin/pi') },
-    settings: {
-      effortLevel: 'off',
-      mediaFolder: 'media',
-      model: 'pi:anthropic/claude-sonnet-4',
-      providerConfigs: {
-        pi: {
-          discoveredModels: [{
-            encodedId: 'pi:anthropic/claude-sonnet-4',
-            id: 'claude-sonnet-4',
-            input: ['text', 'image'],
-            label: 'Claude Sonnet 4',
-            provider: 'anthropic',
-            reasoning: true,
-            thinkingLevels: ['off', 'high'],
-          }],
-          enabled: true,
-          visibleModels: ['pi:anthropic/claude-sonnet-4'],
-        },
-      },
-      systemPrompt: '',
-      userName: '',
-    },
-  })).host;
-}
-
-function createConfig(
-  overrides: Partial<ProviderSessionConfig> = {},
-): ProviderSessionConfig {
-  return {
-    interactionPort: createInteractionPort(),
-    lifecycle: 'persistent',
-    nativePersistence: 'enabled',
-    workingDirectory: '/vault',
-    ...overrides,
-  };
-}
-
-function createInteractionPort(): ProviderInteractionPort {
-  return {
-    askUserQuestion: vi.fn(),
-    dismissInteraction: vi.fn(),
-    requestApproval: vi.fn(),
-  };
-}
-
-function createRequest(
-  overrides: Partial<ProviderExecutionRequest> = {},
-): ProviderExecutionRequest {
-  return {
-    configuration: {
-      model: 'pi:anthropic/claude-sonnet-4',
-      reasoning: 'high',
-      systemInstructions: { kind: 'main-agent' as const, instructions: 'Main Agent prompt.' },
-    },
-    input: [{ text: 'Hello Pi', type: 'text' }],
-    signal: new AbortController().signal,
-    toolPolicy: { kind: 'provider-default' },
-    ...overrides,
-  };
-}
 
 async function collect(
   events: AsyncIterable<ProviderExecutionEvent>,
@@ -874,7 +812,7 @@ it.each([
   expect(events.filter(event => event.type === 'notice').map(({ type, message, level }) => ({ type, message, level }))).toEqual(notices);
   expect(events).toContainEqual(expect.objectContaining({ type: 'text_delta', text: 'The ordinary reply continues.' }));
   expect(events.at(-1)?.type).toBe('turn_completed');
-  expect(harness.session.getStatus()).toBe('idle');
+  expect(harness.session.getSnapshot().status).toBe('idle');
   await harness.session.dispose();
 });
 

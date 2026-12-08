@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 
 import { axe } from '@test/helpers/accessibility';
-import { createHarness as createExecutionHarness, deferred } from '@test/helpers/ChatExecutionHarness';
+import { deferred } from '@test/helpers/async';
+import { createHarness as createExecutionHarness } from '@test/helpers/ChatExecutionHarness';
 import { holdResponse } from '@test/helpers/ConversationPorts';
 import { nextAnimationFrame, useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { triggerResize } from '@test/helpers/dom/ResizeObserver';
@@ -178,7 +179,7 @@ describe('ClaudianView real tab lifecycle', () => {
     const turn = tab.session.runtime.turns.run(async () => {
       started.resolve();
       await release.promise;
-      tab.session.setConversationId('one');
+      tab.session.runtime.setConversationId('one');
     });
     await started.promise;
     const first = view.prepareForPluginUnload();
@@ -263,7 +264,7 @@ describe('ClaudianView real tab lifecycle', () => {
     const turning = tab.session.runtime.turns.run(async () => {
       started.resolve();
       await release.promise;
-      tab.session.setConversationId('one');
+      tab.session.runtime.setConversationId('one');
     });
     await started.promise;
     const closing = view.onClose();
@@ -531,7 +532,6 @@ describe('ClaudianView tab controls and layout', () => {
     expect(manager.getActiveTabId()).toBe(active.id);
 
     await manager.closeTab('restored-1');
-    view.refreshTabControls();
     expect(rename.checkCallback!(true)).toBe(false);
     expect(contentEl.querySelector('.claudian-tab-bar-container')?.classList.contains('claudian-hidden')).toBe(true);
     setLocale('en');
@@ -1028,7 +1028,7 @@ describe('ClaudianView composer and scoped keys', () => {
   it('handles Escape in the view scope and cancels an active real turn only once', async () => {
     const { view, manager } = await openView();
     const tab = manager.getActiveTab()!;
-    const cancel = vi.spyOn(tab.session.turns, 'cancel');
+    const cancel = vi.spyOn(tab.session.runtime.turns, 'cancel');
     const release = holdResponse(tab.session.runtime.turns);
     expect(view.scope).toBeInstanceOf(Scope);
     assert(view.scope instanceof HostScope);
@@ -1036,10 +1036,10 @@ describe('ClaudianView composer and scoped keys', () => {
     expect(view.registerDomEvent).not.toHaveBeenCalledWith(expect.anything(), 'keydown', expect.any(Function), { capture: true });
     expect(scoped(view, 'Escape', { defaultPrevented: true })).toBe(false);
     expect(tab.state.isStreaming).toBe(true);
-    expect(tab.session.turns.cancelRequested).toBe(false);
+    expect(tab.session.runtime.turns.cancelRequested).toBe(false);
     expect(cancel).not.toHaveBeenCalled();
     expect(scoped(view, 'Escape')).toBe(false);
-    expect(tab.session.turns.cancelRequested).toBe(true);
+    expect(tab.session.runtime.turns.cancelRequested).toBe(true);
     expect(cancel).toHaveBeenCalledTimes(1);
     await release();
     expect(tab.state.isStreaming).toBe(false);
@@ -1063,11 +1063,11 @@ describe('ClaudianView composer and scoped keys', () => {
     try {
       fireEvent.keyDown(detail()!, { key: 'Escape' });
       expect(detail()).toBeNull();
-      expect(tab.session.turns.cancelRequested).toBe(false);
+      expect(tab.session.runtime.turns.cancelRequested).toBe(false);
       // From the list, Escape puts the panel away; only then does it reach the turn.
       fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
       expect(document.querySelector('.claudian-background-tasks-panel:not([hidden])')).toBeNull();
-      expect(tab.session.turns.cancelRequested).toBe(false);
+      expect(tab.session.runtime.turns.cancelRequested).toBe(false);
     } finally {
       view.app.keymap.popScope(view.scope!);
     }
@@ -1104,13 +1104,13 @@ describe('ClaudianView composer and scoped keys', () => {
     expect(escapes).toEqual([]);
     expect(contentEl.querySelector('.claudian-session-sidebar .claudian-session-search-input')).not.toBeNull();
     expect(tab.state.isStreaming).toBe(true);
-    expect(tab.session.turns.cancelRequested).toBe(false);
+    expect(tab.session.runtime.turns.cancelRequested).toBe(false);
     expect(scoped(view, 'Escape')).toBe(false);
     expect(contentEl.querySelector('.claudian-session-sidebar .claudian-session-search-input')).toBeNull();
     expect(tab.state.isStreaming).toBe(true);
-    expect(tab.session.turns.cancelRequested).toBe(false);
+    expect(tab.session.runtime.turns.cancelRequested).toBe(false);
     scoped(view, 'Escape');
-    expect(tab.session.turns.cancelRequested).toBe(true);
+    expect(tab.session.runtime.turns.cancelRequested).toBe(true);
     await release();
     expect(tab.state.isStreaming).toBe(false);
   });
@@ -1162,9 +1162,9 @@ describe('ClaudianView composer and scoped keys', () => {
     expect(scoped(view, 'Escape')).toBe(false);
     expect(isOpen()).toBe(false);
     expect(tab.state.isStreaming).toBe(true);
-    expect(tab.session.turns.cancelRequested).toBe(false);
+    expect(tab.session.runtime.turns.cancelRequested).toBe(false);
     scoped(view, 'Escape');
-    expect(tab.session.turns.cancelRequested).toBe(true);
+    expect(tab.session.runtime.turns.cancelRequested).toBe(true);
     await release();
     expect(tab.state.isStreaming).toBe(false);
   });
@@ -1189,9 +1189,9 @@ describe('ClaudianView composer and scoped keys', () => {
       fireEvent.keyDown(entry, { key: 'Escape' });
       expect(toggle.getAttribute('aria-expanded')).toBe('false');
       expect(document.activeElement).toBe(toggle);
-      expect(tab.session.turns.cancelRequested).toBe(false);
+      expect(tab.session.runtime.turns.cancelRequested).toBe(false);
       fireEvent.keyDown(toggle, { key: 'Escape' });
-      expect(tab.session.turns.cancelRequested).toBe(true);
+      expect(tab.session.runtime.turns.cancelRequested).toBe(true);
     } finally {
       view.app.keymap.popScope(view.scope!);
       await release();
@@ -1212,7 +1212,7 @@ describe('ClaudianView composer and scoped keys', () => {
     expect(scoped(view, 'Escape')).toBe(false);
     expect(within(contentEl).queryByRole('textbox', { name: 'Conversation title' })).toBeNull();
     expect(tab.state.isStreaming).toBe(true);
-    expect(tab.session.turns.cancelRequested).toBe(false);
+    expect(tab.session.runtime.turns.cancelRequested).toBe(false);
     await release();
   });
 

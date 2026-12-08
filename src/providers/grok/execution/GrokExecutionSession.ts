@@ -345,10 +345,6 @@ GrokSessionLeaseHolder {
     return this.state.getSnapshot();
   }
 
-  getStatus(): ProviderSessionStatus {
-    return this.state.status;
-  }
-
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void {
     return this.state.onEvent(listener);
   }

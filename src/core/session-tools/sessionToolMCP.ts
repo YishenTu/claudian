@@ -5,6 +5,7 @@
  */
 
 import { isSessionTool } from '@/core/tools/toolNames';
+import { isRecord } from '@/utils/plainData';
 
 import {
   SESSION_TOOL_SPECS,
@@ -179,8 +180,4 @@ export function createSessionToolMCPServer(handler: SessionToolCallHandler): Ses
 
 function errorResponse(id: JSONRPCId | null, code: number, message: string): SessionToolMCPResponse {
   return { jsonrpc: '2.0', id, error: { code, message } };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

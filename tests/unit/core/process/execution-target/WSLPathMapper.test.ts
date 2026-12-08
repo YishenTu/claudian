@@ -67,11 +67,10 @@ it('maps extended UNC roots case-insensitively and distinguishes drive mounts fr
   expect(mapper.toHostPath('')).toBeNull();
 });
 
-it('filters unrepresentable paths and reports the same admission through the WSL mapper', () => {
+it('rejects unrepresentable paths and maps valid host paths through the WSL mapper', () => {
   const mapper = createExecutionPathMapper({ method: 'wsl', platformFamily: 'unix', platformOs: 'linux', distroName: 'Ubuntu' });
   const paths = ['', 'prefixC:\\notes', 'C:notes', String.raw`\\server\share`, String.raw`\\wsl$\Debian\home`, 'C:\\notes', String.raw`\\wsl$\Ubuntu\home`];
-  expect(paths.map(value => mapper.canRepresentHostPath(value))).toEqual([false, false, false, false, false, true, true]);
-  expect(mapper.mapTargetPathList(paths)).toEqual(['/mnt/c/notes', '/home']);
+  expect(paths.map(value => mapper.toTargetPath(value))).toEqual([null, null, null, null, null, '/mnt/c/notes', '/home']);
 });
 
 it('maps drives without a distro but requires a distro for Linux-only host paths', () => {
@@ -89,9 +88,6 @@ it.each([
   expect(mapper.toHostPath(path)).toBe(expected);
   expect(mapper.toTargetPath('')).toBeNull();
   expect(mapper.toHostPath('')).toBeNull();
-  expect(mapper.canRepresentHostPath('')).toBe(false);
-  expect(mapper.canRepresentHostPath(path)).toBe(true);
-  expect(mapper.mapTargetPathList(['', path])).toEqual([expected]);
 });
 
 it('preserves backslashes in absolute POSIX filenames and the root directory', () => {

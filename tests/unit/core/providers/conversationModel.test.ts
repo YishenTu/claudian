@@ -61,7 +61,7 @@ describe('conversation model resolution', () => {
     expect(resolveNewConversationModel({
       enabledProviders: ['codex', 'claude'], displayOrder: ['codex', 'claude'],
       lastSelectedChatModel: { providerId: 'claude', model: 'retired' },
-    })).toEqual({ providerId: 'claude', model: 'opus', source: 'provider-default' });
+    })).toEqual({ providerId: 'claude', model: 'opus' });
   });
 
   afterEach(() => {
@@ -79,7 +79,6 @@ describe('conversation model resolution', () => {
       expect(result).toEqual({
         model: 'codex/gpt-5-mini',
         providerId: 'codex',
-        source: 'last-selected',
       });
     });
 
@@ -96,7 +95,6 @@ describe('conversation model resolution', () => {
       })).toEqual({
         model: 'claude-code/claude-opus-enterprise',
         providerId: 'claude',
-        source: 'last-selected',
       });
 
       providers.claude.options = ['haiku', 'opus'];
@@ -113,7 +111,6 @@ describe('conversation model resolution', () => {
       expect(result).toEqual({
         model: 'empty/retired',
         providerId: 'empty',
-        source: 'last-selected',
       });
     });
 
@@ -129,7 +126,6 @@ describe('conversation model resolution', () => {
       })).toEqual({
         model: 'codex/gpt-ordered',
         providerId: 'codex',
-        source: 'provider-default',
       });
     });
 
@@ -143,7 +139,6 @@ describe('conversation model resolution', () => {
       expect(result).toEqual({
         model: 'opus',
         providerId: 'claude',
-        source: 'provider-fallback',
       });
     });
 
@@ -157,7 +152,6 @@ describe('conversation model resolution', () => {
       expect(result).toEqual({
         model: 'empty/model',
         providerId: 'empty',
-        source: 'last-selected',
       });
     });
 

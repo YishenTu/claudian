@@ -45,16 +45,14 @@ describe('extractUserDisplayContent', () => {
 
   describe('current format with user content first', () => {
     it.each([
-      '<linked_note>\ntest.md\n</linked_note>',
-      '<linked_note path="test.md" />',
-    ])('extracts content before linked_note context: %s', (context) => {
-      const prompt = `User query\n\n${context}`;
-      expect(extractUserDisplayContent(prompt)).toBe('User query');
-    });
-
-    it('extracts content before legacy current_note tag', () => {
-      const prompt = 'User query\n\n<current_note>\ntest.md\n</current_note>';
-      expect(extractUserDisplayContent(prompt)).toBe('User query');
+      'User query\n\n<linked_note>\ntest.md\n</linked_note>',
+      'User query\n\n<linked_note path="test.md" />',
+      'User query\n\n<current_note>\ntest.md\n</current_note>',
+      'User query\n[Current note: test.md]',
+      'User query\n[Editor selection from test.md:\nselected\n]',
+    ])('does not interpret retired context markers as structured context: %s', (prompt) => {
+      expect(extractUserDisplayContent(prompt)).toBeUndefined();
+      expect(extractUserQuery(prompt)).toBe(prompt);
     });
 
     it('extracts content before editor_selection tag', () => {
@@ -73,7 +71,7 @@ describe('extractUserDisplayContent', () => {
     });
 
     it('handles multiple context tags - extracts before first one', () => {
-      const prompt = 'Query\n\n<linked_note>\ntest.md\n</linked_note>\n\n<editor_selection path="x">\ny\n</editor_selection>';
+      const prompt = 'Query\n\n<linked_content path="test.md" />\n\n<editor_selection path="x">\ny\n</editor_selection>';
       expect(extractUserDisplayContent(prompt)).toBe('Query');
     });
 
@@ -83,7 +81,7 @@ describe('extractUserDisplayContent', () => {
     });
 
     it('trims whitespace from extracted content', () => {
-      const prompt = '  spaced query  \n\n<linked_note>\ntest.md\n</linked_note>';
+      const prompt = '  spaced query  \n\n<linked_content path="test.md" />';
       expect(extractUserDisplayContent(prompt)).toBe('spaced query');
     });
   });
@@ -114,18 +112,13 @@ describe('extractUserDisplayContent', () => {
   });
 
   it('does not extract context without a double newline separator', () => {
-    const text = 'Query\n<linked_note>\ntest.md\n</linked_note>';
+    const text = 'Query\n<linked_content path="test.md" />';
     expect(extractUserDisplayContent(text)).toBeUndefined();
   });
 
   it('does not extract unrelated XML tags', () => {
     const text = 'Query\n\n<other_tag>\ncontent\n</other_tag>';
     expect(extractUserDisplayContent(text)).toBeUndefined();
-  });
-
-  it('extracts display content before bracket context tags', () => {
-    expect(extractUserDisplayContent('Fix the bug\n[Current note: notes/bug.md]'))
-      .toBe('Fix the bug');
   });
 
   it('does not hide ordinary XML-like user text', () => {
@@ -140,25 +133,16 @@ describe('extractUserQuery', () => {
     });
 
     it('extracts content before XML context tags', () => {
-      const prompt = 'User query\n\n<linked_note>\ntest.md\n</linked_note>';
+      const prompt = 'User query\n\n<linked_content path="test.md" />';
       expect(extractUserQuery(prompt)).toBe('User query');
     });
   });
 
   describe('fallback tag stripping', () => {
-    it('strips canonical self-closing linked_note tags', () => {
-      const prompt = 'Query <linked_note path="test.md" /> continues';
-      expect(extractUserQuery(prompt)).toBe('Query continues');
-    });
-
-    it('strips linked_note tags without structured format', () => {
-      const prompt = 'Query <linked_note>test.md</linked_note> continues';
-      expect(extractUserQuery(prompt)).toBe('Query continues');
-    });
-
-    it('strips legacy current_note tags without structured format', () => {
-      // Tag and trailing whitespace are replaced, leaving single space
-      const prompt = 'Query <current_note>test.md</current_note> continues';
+    it.each([
+      'Query <linked_content path="test.md" /> continues',
+      'Query <linked_content>test.md</linked_content> continues',
+    ])('strips linked_content tags without structured format: %s', (prompt) => {
       expect(extractUserQuery(prompt)).toBe('Query continues');
     });
 
@@ -188,7 +172,7 @@ describe('extractUserQuery', () => {
     });
 
     it('strips multiple tag types', () => {
-      const prompt = '<linked_note>a.md</linked_note>Query<context_files>b.md</context_files>';
+      const prompt = '<linked_content>a.md</linked_content>Query<context_files>b.md</context_files>';
       expect(extractUserQuery(prompt)).toBe('Query');
     });
   });
@@ -231,7 +215,7 @@ describe('session message envelope in history display', () => {
   });
 
   it('compares a live display body and its native envelope equally', () => {
-    const body = 'Check <linked_note path="x.md" /> please';
+    const body = 'Check <linked_content path="x.md" /> please';
     expect(extractUserQuery(envelope(body))).toBe(extractUserQuery(body));
   });
 
@@ -331,15 +315,6 @@ describe('Markdown code context examples', () => {
     expect(getUserDisplayText({ content: prompt })).toBe(body);
     expect(extractUserQuery(prompt)).toBe(body);
     expect(extractUserPromptContext(prompt)).toBe('<linked_content path="Real.md" />');
-  });
-
-  it('skips a literal legacy marker and finds a later real bracket suffix', () => {
-    const body = 'Explain legacy:\n\n```text\n[Current note: Notes/example.md]\n```\nKeep the final instruction.';
-    expect(getUserDisplayText({ content: body })).toBe(body);
-    const prompt = body + '\n[Current note: Real.md]';
-    expect(getUserDisplayText({ content: prompt })).toBe(body);
-    // Query deduplication has never stripped legacy bracket suffixes.
-    expect(extractUserQuery(prompt)).toBe(prompt);
   });
 
   it('still strips real outside-code context containing a closed code payload', () => {

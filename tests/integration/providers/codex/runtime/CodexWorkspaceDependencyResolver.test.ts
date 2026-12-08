@@ -65,8 +65,6 @@ function createHostRuntimeContext(
         target,
         toTargetPath: value => value,
         toHostPath: value => value,
-        mapTargetPathList: values => values,
-        canRepresentHostPath: () => true,
       },
     },
     initializeResult: {
@@ -76,8 +74,6 @@ function createHostRuntimeContext(
       platformOs: target.platformOs,
     },
     codexHomeTarget: path.join(home, '.codex'),
-    codexHomeHost: path.join(home, '.codex'),
-    sessionsDirTarget: path.join(home, '.codex', 'sessions'),
     sessionsDirHost: path.join(home, '.codex', 'sessions'),
   };
 }
@@ -188,7 +184,6 @@ describe('CodexWorkspaceDependencyResolver', () => {
       platformOs: 'linux',
     };
     context.codexHomeTarget = `${targetHome}/.codex`;
-    context.codexHomeHost = path.join(tempDir, '.codex');
     fs.writeFileSync(path.join(runtimeRoot, 'runtime.json'), JSON.stringify({
       bundleFormatVersion: 2,
       bundleVersion: '26.715.12143',

@@ -24,7 +24,7 @@ describe('SessionSnapshotState', () => {
       status: 'invalidated',
     });
     expect(state.getSnapshot()).toEqual({ providerId: 'claude', providerSessionId: 'native-1', revision: 4, status: 'idle' });
-    expect(state.invalidation).toBeUndefined();
+    expect(state.getSnapshot().invalidation).toBeUndefined();
   });
 
   it('settles activity to idle or executing while keeping an invalidation once work ends', () => {
@@ -45,7 +45,7 @@ describe('SessionSnapshotState', () => {
 
     state.settleActivity(true);
     expect(state.status).toBe('executing');
-    expect(state.invalidation).toBeUndefined();
+    expect(state.getSnapshot().invalidation).toBeUndefined();
   });
 
   it('publishes immutable provider-state copies with recorded deletions', () => {

@@ -20,9 +20,6 @@ function createPendingCatalog(
       getDropdownConfig: () => ({
         providerId: 'claude',
         triggerChars: ['/'],
-        builtInPrefix: '/',
-        skillPrefix: '/',
-        commandPrefix: '/',
         ...(discoveryTimeoutMs !== undefined ? { discoveryTimeoutMs } : {}),
       }),
       listDropdownEntries: vi.fn(() => pending),
@@ -40,8 +37,6 @@ const reviewEntry = {
   content: '',
   scope: 'runtime',
   source: 'sdk',
-  isEditable: false,
-  isDeletable: false,
   displayPrefix: '/',
   insertPrefix: '/',
 } satisfies ProviderCommandEntry;

@@ -155,11 +155,10 @@ export class SessionModel {
       onPendingChanged: (interactionId, pending) => session.signal({ type: 'interaction', interactionId, pending }),
     });
     this.conversationController = new ConversationController({
-      plugin, state: this.state, session, drafts: this.composer, subagentManager: this.subagentManager,
+      plugin, state: this.state, session, drafts: this.composer,
       get renderer() { return getRenderer(); },
       getWelcomeEl: () => this.presentation?.getWelcomeEl() ?? null,
       setWelcomeEl: element => this.presentation?.setWelcomeEl(element),
-      getMessagesEl: () => this.transcript.messagesEl,
       getLinkedContentController: () => this.linkedContentController,
       getExecutionCoordinator: () => session.executionCoordinator,
       ensureExecutionInitialized: () => this.ensureExecutionInitialized(),
@@ -194,7 +193,6 @@ export class SessionModel {
       builtInCommands: { execute: async (command, capabilities) => { await this.presentation?.builtInCommands.execute(command, capabilities); } },
       getInputEl: () => this.presentation?.getInputEl() ?? null,
       getWelcomeEl: () => this.presentation?.getWelcomeEl() ?? null,
-      getMessagesEl: () => this.transcript.messagesEl,
       getLinkedContentController: () => this.linkedContentController,
       getTitleGenerationService: () => this.titleGenerationService,
       generateId: createSessionMessageId,

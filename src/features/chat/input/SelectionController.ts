@@ -89,10 +89,6 @@ export class SelectionController {
     this.clear();
   }
 
-  dispose(): void {
-    this.stop();
-  }
-
   // ============================================
   // Selection Polling
   // ============================================
@@ -460,10 +456,6 @@ export class SelectionController {
       lineCount: this.storedSelection.lineCount,
       ...(this.storedSelection.startLine !== undefined && { startLine: this.storedSelection.startLine }),
     };
-  }
-
-  hasSelection(): boolean {
-    return this.storedSelection !== null;
   }
 
   // ============================================

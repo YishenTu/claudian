@@ -1,8 +1,5 @@
 import type { UsageInfo } from '@/core/types';
-
-export function isValidContextWindow(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0;
-}
+import { isPositiveFiniteNumber } from '@/utils/plainData';
 
 export function calculateUsagePercentage(contextTokens: number, contextWindow: number): number {
   return contextWindow > 0
@@ -23,7 +20,7 @@ function withContextWindow(usage: UsageInfo, contextWindow: number): UsageInfo {
  * provider-reported window is shown; returns null when the meter should stay hidden.
  */
 export function projectContextUsageDisplay(usage: UsageInfo | null): UsageInfo | null {
-  if (!usage || usage.contextTokens <= 0 || !isValidContextWindow(usage.contextWindow)) return null;
+  if (!usage || usage.contextTokens <= 0 || !isPositiveFiniteNumber(usage.contextWindow)) return null;
   return withContextWindow(usage, usage.contextWindow);
 }
 
@@ -33,15 +30,15 @@ export function projectContextUsageDisplay(usage: UsageInfo | null): UsageInfo |
  * previous report until a complete report arrives, so counts and windows agree.
  */
 export function mergeReportedUsage(previous: UsageInfo | null, next: UsageInfo): UsageInfo {
-  if (isValidContextWindow(next.contextWindow)) return next;
+  if (isPositiveFiniteNumber(next.contextWindow)) return next;
 
-  if (previous && previous.model !== next.model && isValidContextWindow(previous.contextWindow)) {
+  if (previous && previous.model !== next.model && isPositiveFiniteNumber(previous.contextWindow)) {
     return previous;
   }
 
   const retainedWindow = previous
     && previous.model === next.model
-    && isValidContextWindow(previous.contextWindow)
+    && isPositiveFiniteNumber(previous.contextWindow)
     ? previous.contextWindow
     : 0;
   return withContextWindow(next, retainedWindow);

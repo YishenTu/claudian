@@ -1,4 +1,5 @@
-import type { ACPJSONRPCTransport, JSONRPCRequestOptions } from './ACPJSONRPCTransport';
+import type { JSONRPCRequestOptions,JSONRPCTransport } from '@/core/rpc/JSONRPCTransport';
+
 import {
   ACP_METHOD_NAMES,
   ACP_SERVER_NOTIFICATION_METHODS,
@@ -59,7 +60,7 @@ export interface ACPClientConnectionOptions {
   clientCapabilities?: ACPClientCapabilities;
   clientInfo?: ACPImplementation | null;
   delegate?: ACPClientConnectionDelegate;
-  transport: ACPJSONRPCTransport;
+  transport: JSONRPCTransport;
 }
 
 export class ACPClientConnection {

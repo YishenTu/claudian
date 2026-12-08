@@ -57,10 +57,11 @@ describe('DeepSeek installation selection', () => {
     for (const name of ['dsh', 'dsh.cmd', 'dsh.exe']) writeFileSync(join(root, name), '');
     const key = getInstallationKey();
     const config = { providerConfigs: { deepseek: { installationMethodsByHost: { [key]: 'wsl' },
-      cliPath: '', cliPathsByHost: { [key]: 'C:\\Users\\me\\AppData\\Local\\Programs\\DeepSeek Harness' } } } };
+      cliPathsByHost: { [key]: 'C:\\Users\\me\\AppData\\Local\\Programs\\DeepSeek Harness' } } } };
     expect(resolver.resolveFromSettings(config)).toBe('dsh');
     config.providerConfigs.deepseek.cliPathsByHost[key] = 'C:\\Users\\me\\AppData\\Roaming\\npm\\dsh.cmd';
-    config.providerConfigs.deepseek.cliPath = ' "/opt/DeepSeek Linux/bin/dsh" ';
+    expect(resolver.resolveFromSettings(config)).toBe('dsh');
+    config.providerConfigs.deepseek.cliPathsByHost[key] = ' "/opt/DeepSeek Linux/bin/dsh" ';
     expect(resolver.resolveFromSettings(config)).toBe('/opt/DeepSeek Linux/bin/dsh');
     config.providerConfigs.deepseek.cliPathsByHost[key] = '/home/me/.npm-global/bin/dsh';
     expect(resolver.resolveFromSettings(config)).toBe('/home/me/.npm-global/bin/dsh');

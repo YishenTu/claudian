@@ -293,7 +293,6 @@ describe('PiSubprocess', () => {
     const error = Object.assign(new Error('spawn node ENOENT'), { code: 'ENOENT' });
     proc.emit('error', error);
     expect(onClose).toHaveBeenCalledWith(error);
-    expect(subprocess.isAlive()).toBe(false);
   });
 
   it('fails closed when a Windows Pi shim targets an unowned script', () => {

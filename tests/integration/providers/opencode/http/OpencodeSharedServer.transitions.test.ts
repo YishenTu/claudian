@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/OpencodeNativePeer';
 import { createFixture, isAlive, turn, waitFor } from '@test/helpers/providers/opencode/OpencodeSharedServerFixture';
 
+import { getInstallationKey } from '@/core/device/InstallationKey';
 import { type ProviderExecutionEvent, type ProviderSessionConfig } from '@/core/execution';
 import { getOpencodeProviderSettings, updateOpencodeProviderSettings } from '@/providers/opencode/settings';
 
@@ -111,7 +112,7 @@ it('rejects an installed OpenCode v1 CLI for chat, discovery and forks while the
     await f.workspace.metadataService.loadCatalog();
     await f.plugin.executionLifecycleRegistry.runTransition(['opencode'], async () => {
       f.plugin.getResolvedProviderCliPath = async () => cliV1;
-      updateOpencodeProviderSettings(f.plugin.settings, { cliPath: cliV1 });
+      updateOpencodeProviderSettings(f.plugin.settings, { cliPathsByHost: { [getInstallationKey()]: cliV1 } });
     });
     owned = f.plugin.executionLifecycleRegistry.acquire(f.backend, {
       workingDirectory: f.root, lifecycle: 'persistent', nativePersistence: 'provider-default',
@@ -176,7 +177,7 @@ it.each(['same instructions', 'changed instructions'])('keeps retired background
     await f.plugin.executionLifecycleRegistry.runTransition(['opencode'], async () => {
       updateOpencodeProviderSettings(f.plugin.settings, { environmentVariables: getOpencodeProviderSettings(f.plugin.settings).environmentVariables + '\nGENERATION=background' });
     });
-    expect(session.getStatus()).toBe('executing');
+    expect(session.getSnapshot().status).toBe('executing');
     const nextRequest = turn(instructions === 'same instructions' ? 'hold' : 'replacement');
     const continued = (async () => {
       const events: ProviderExecutionEvent[] = [];
@@ -230,7 +231,7 @@ it('cancelling a turn waiting on retired background work leaves that work draini
     waiting.cancel();
     await consumed;
     expect(events.at(-1)).toMatchObject({ type: 'cancelled', reason: 'cancelled' });
-    expect(session.getStatus()).toBe('executing');
+    expect(session.getSnapshot().status).toBe('executing');
     await emit('session.text.ended', { sessionID: 'child', assistantMessageID: 'child-reply', ordinal: 0, text: 'Still working' });
     await emit('session.execution.succeeded', { sessionID: 'child' });
     await emit('session.inbox.enqueued', { sessionID: 'ses_1', inboxID: 'report', item: { type: 'synthetic', delivery: 'steer', payload: { text: '<subagent sessionID="child" state="completed" description="worker">\nStill working\n</subagent>', description: 'worker', metadata: { source: 'subagent', childID: 'child', state: 'completed' } } } });
@@ -241,7 +242,7 @@ it('cancelling a turn waiting on retired background work leaves that work draini
       expect.objectContaining({ type: 'async_subagent_completed', subagentId: 'child', result: 'Still working' }),
     ]));
     expect(background).not.toContainEqual(expect.objectContaining({ type: 'background_turn_completed', reason: 'provider-ended' }));
-    expect(session.getStatus()).toBe('idle');
+    expect(session.getSnapshot().status).toBe('idle');
     expect(isAlive(pid)).toBe(false);
     expect(f.processes()).toHaveLength(1);
   } finally { await control.dispose(); await session.dispose(); await parent; await f.dispose(); }
@@ -249,7 +250,7 @@ it('cancelling a turn waiting on retired background work leaves that work draini
 
 it('drains a server launched for execution before a transition even when version detection finishes afterward', async () => {
   const f = await createFixture();
-  f.plugin.getResolvedProviderCliPath = async () => getOpencodeProviderSettings(f.plugin.settings).cliPath;
+  f.plugin.getResolvedProviderCliPath = async () => getOpencodeProviderSettings(f.plugin.settings).cliPathsByHost[getInstallationKey()];
   const replacementCLI = path.join(f.root, 'replacement.cjs');
   writeOpencodeNativePeer(replacementCLI, { scenario: 'workspace' });
   const session = f.createSession();
@@ -262,7 +263,7 @@ it('drains a server launched for execution before a transition even when version
     const deadline = Date.now() + 3000;
     while (!existsSync(f.log + '.version-started') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     expect(existsSync(f.log + '.version-started')).toBe(true);
-    await f.plugin.executionLifecycleRegistry.runTransition(['opencode'], async () => { updateOpencodeProviderSettings(f.plugin.settings, { cliPath: replacementCLI }); });
+    await f.plugin.executionLifecycleRegistry.runTransition(['opencode'], async () => { updateOpencodeProviderSettings(f.plugin.settings, { cliPathsByHost: { [getInstallationKey()]: replacementCLI } }); });
     rmSync(f.log + '.version-hold');
     expect((await run).at(-1)?.type).toBe('turn_completed');
     const pid = f.processes().at(-1)!.pid;

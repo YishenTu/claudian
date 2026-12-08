@@ -1,10 +1,10 @@
 import { createConfigCatalogStore, ProviderModelCatalogController } from '@/core/providers/models/ProviderModelCatalog';
 import { ProviderModelUnavailableError } from '@/core/providers/models/ProviderModelUnavailableError';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
+import { isRecord } from '@/utils/plainData';
 
 import { decodeDeepSeekConfig, isDeepSeekModelSelectable, updateDeepSeekConfig } from '../config';
 import { type DeepSeekModel, encodeDeepSeekModelId } from '../models';
-import { isRecord } from '../remote/DeepSeekRemoteClient';
 
 export function assertDeepSeekModelAvailable(
   host: Pick<ProviderRuntimeHost, 'config' | 'selection'>, requestedModel: string | undefined,

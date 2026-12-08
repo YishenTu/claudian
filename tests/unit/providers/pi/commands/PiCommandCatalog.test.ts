@@ -30,15 +30,13 @@ describe('PiCommandCatalog', () => {
       { content: '', id: 'two', name: 'scope:qualified', source: 'sdk' },
     ] as const;
 
-    await expect(catalog.listDropdownEntries({ commandSnapshot, includeBuiltIns: false })).resolves.toEqual([
+    await expect(catalog.listDropdownEntries({ commandSnapshot })).resolves.toEqual([
       expect.objectContaining({
         argumentHint: '<topic>',
         description: 'Review changes',
         displayPrefix: '/',
         id: 'pi:prompt:review',
         insertPrefix: '/',
-        isDeletable: false,
-        isEditable: false,
         kind: 'command',
         name: 'skill:shared-review',
         providerId: 'pi',
@@ -68,11 +66,8 @@ describe('PiCommandCatalog', () => {
     const catalog = new PiCommandCatalog();
 
     expect(catalog.getDropdownConfig()).toEqual({
-      builtInPrefix: '/',
-      commandPrefix: '/',
       discoveryTimeoutMs: 'provider-owned',
       providerId: 'pi',
-      skillPrefix: '/',
       triggerChars: ['/'],
     });
     expect('listVaultEntries' in catalog).toBe(false);

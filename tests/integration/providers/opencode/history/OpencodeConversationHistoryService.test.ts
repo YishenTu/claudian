@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { seedFakeOpencodeSession, writeFakeOpencodeHistoryCLI } from '@test/helpers/providers/opencode/FakeOpencodeHistoryServer';
 import { testDate } from '@test/helpers/testClock';
 
+import { getInstallationKey } from '@/core/device/InstallationKey';
 import { createProviderHistoryPathContext } from '@/core/providers/historyPathContext';
 import type { ProviderHistoryPathContext } from '@/core/providers/types';
 import type { Conversation } from '@/core/types';
@@ -19,7 +20,7 @@ describe('OpencodeConversationHistoryService', () => {
 
   beforeEach(() => {
     tmpRoot = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'claudian-opencode-conversation-history-')));
-    settings = { providerConfigs: { opencode: { cliPath: writeFakeOpencodeHistoryCLI(tmpRoot) } } };
+    settings = { providerConfigs: { opencode: { cliPathsByHost: { [getInstallationKey()]: writeFakeOpencodeHistoryCLI(tmpRoot) } } } };
   });
 
   function context(environment: NodeJS.ProcessEnv): ProviderHistoryPathContext {
@@ -200,14 +201,12 @@ describe('OpencodeConversationHistoryService', () => {
     const history = new OpencodeConversationHistoryService();
     const forkSource = { sessionId: 'ses_source', resumeAt: 'msg_reply' };
     const pending = { ...createConversation('unused', '/tmp/opencode.db'), sessionId: null, providerState: { databasePath: '/tmp/opencode.db', forkSource } };
-    expect(history.isPendingForkConversation(pending)).toBe(true);
     // Its transcript carries the source's ids, so a fork of it targets the source.
     expect(history.resolveSessionIdForConversation(pending)).toBe('ses_source');
     expect(history.buildPersistedProviderState(pending)).toMatchObject({ forkSource });
 
     // The first send deletes the spent source (OpencodeSharedServer.history covers that).
     const bound = { ...pending, sessionId: 'ses_child', providerState: { databasePath: '/tmp/opencode.db', sessionId: 'ses_child' } };
-    expect(history.isPendingForkConversation(bound)).toBe(false);
     expect(history.resolveSessionIdForConversation(bound)).toBe('ses_child');
   });
 

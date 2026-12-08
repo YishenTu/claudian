@@ -13,14 +13,10 @@ export {
   type ConversationOriginKind,
   type ConversationPlacement,
   type ConversationSummary,
-  type ExecutionInputContextSnapshot,
-  type ExecutionInputLinkedContentSnapshot,
-  type ExecutionInputSnapshot,
   type ForkSource,
   type ImageAttachment,
   type ImageMediaType,
   isCanonicalUserMessage,
-  type SessionMessageSender,
   type SessionMetadata,
   settleInterruptedTurn,
   type StreamChunk,
@@ -52,21 +48,18 @@ export {
   type ClaudianSettings,
   type EnvironmentScope,
   type EnvSnippet,
-  type HostnameCLIPaths,
   type KeyboardNavigationSettings,
   type SessionAutoArchiveAfter,
   type SessionManagerOrganization,
   type SessionManagerSort,
   type SlashCommand,
   type StoredChatModelSelection,
-  type StoredInlineEditModelSelection,
   type ZenModePosition,
 } from './settings';
 
 // Diff types
 export {
   type DiffLine,
-  type DiffStats,
   type StructuredPatchHunk,
 } from './diff';
 
@@ -78,7 +71,6 @@ export {
   type AsyncSubagentStatus,
   type ScriptToolCallItem,
   type SubagentInfo,
-  type SubagentMode,
   type SubagentProgress,
   type ToolCallInfo,
   type ToolDiffData,

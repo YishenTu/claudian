@@ -335,7 +335,7 @@ test('conversation reads and update inputs are detached from repository records'
   const snapshot = repository.getMetadataSync(conversation.id)!;
   expect(snapshot.providerState).toEqual({ native: 'original' });
   (snapshot.providerState as { native: string }).native = 'reader edit';
-  repository.getAll().splice(0);
+  repository.list().splice(0);
   expect(repository.getMetadataSync(conversation.id)?.providerState).toEqual({ native: 'original' });
 
   // Metadata readers get a detached copy that leaves the message history behind.

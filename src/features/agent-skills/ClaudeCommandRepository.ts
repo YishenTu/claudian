@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 
 import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
@@ -12,6 +11,7 @@ import {
 } from '@/features/agent-skills/AgentSkillRepository';
 import { parseFrontmatter } from '@/features/agent-skills/frontmatter';
 import { AgentSkillValidationError, validateAgentSkillName } from '@/features/agent-skills/validateAgentSkill';
+import { contentDigest } from '@/utils/contentDigest';
 import { SerialQueue } from '@/utils/SerialQueue';
 
 const COMMAND_EXTENSION = '.md';
@@ -57,10 +57,6 @@ export function commandNameFromPath(filePath: string): string {
 /** The skill name a command converts to: nested segments joined by `-`, lowercased. */
 export function commandSkillName(commandName: string): string {
   return commandName.replace(/\//g, '-').toLowerCase();
-}
-
-function digest(content: string): string {
-  return createHash('sha256').update(content, 'utf8').digest('hex');
 }
 
 /**
@@ -261,7 +257,7 @@ export class ClaudeCommandRepository {
       ...parseClaudeCommandMarkdown(raw),
       name: commandNameFromPath(filePath),
       filePath,
-      revision: digest(raw),
+      revision: contentDigest(raw),
     };
   }
 

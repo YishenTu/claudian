@@ -78,7 +78,6 @@ export function registerFakeInlineEditProvider(
       hydrateConversationHistory: unsupported,
       readNativeHistoryRevision: unsupported,
       resolveSessionIdForConversation: unsupported,
-      isPendingForkConversation: unsupported,
       buildForkProviderState: unsupported,
     },
     taskResultInterpreter: {
@@ -160,7 +159,7 @@ export function submitInstruction(text = 'Make this clearer'): void {
 /** Submits an instruction and completes it with a replacement, returning the preview's Accept control. */
 export async function showReplacementPreview(h: InlineEditHarness, replacement = 'Hi'): Promise<HTMLElement> {
   submitInstruction();
-  await waitFor(() => expect(h.backend.sessions[0]?.getStatus()).toBe('executing'));
+  await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
   h.backend.sessions[0].emitText(`<replacement>${replacement}</replacement>`);
   h.backend.sessions[0].complete();
   return screen.findByRole('button', { name: 'Accept inline edit' });

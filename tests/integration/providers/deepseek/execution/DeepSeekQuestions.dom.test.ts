@@ -312,7 +312,7 @@ it.each([
     if (chinese) fireEvent.click(within(document.body).getByRole('button', { name: allowName }));
     else decide();
     expect((await peer.waitForCall('$events/result')).args).toEqual({ clientId: expect.any(String), eventId: 'approval', outcome: { kind: 'result', value: sent } });
-    expect(session.getStatus()).not.toBe('invalidated');
+    expect(session.getSnapshot().status).not.toBe('invalidated');
   } finally {
     answer('Done');
     await done;
@@ -333,7 +333,7 @@ it('declines a subagent approval natively without presenting it', async () => {
     expect((await peer.waitForCall('$events/result')).args).toEqual({ clientId: expect.any(String), eventId: 'approval', outcome: { kind: 'result', value: 'rejected' } });
     expect(requestApproval).not.toHaveBeenCalled();
     expect(within(document.body).queryByRole('region', { name: /approval details/ })).toBeNull();
-    expect(session.getStatus()).not.toBe('invalidated');
+    expect(session.getSnapshot().status).not.toBe('invalidated');
   } finally {
     answer('Done');
     await done;
@@ -377,7 +377,7 @@ it('falls back to the native reason at the deadline when owned call details neve
     } finally { vi.useRealTimers(); }
     const details = await waitFor(() => within(document.body).getByRole('region', { name: 'Bash approval details' }));
     expect(details.textContent).toBe(nativeReason.displayReason.en);
-    expect(session.getStatus()).not.toBe('invalidated');
+    expect(session.getSnapshot().status).not.toBe('invalidated');
   } finally {
     answer('Done');
     await done;
@@ -413,7 +413,7 @@ it('gives each approval its own wait for call details', async () => {
     await settle();
   } finally { vi.useRealTimers(); }
   expect(requests.map(r => [r.interactionId, r.description])).toEqual([['first', nativeReason.displayReason.en], ['second', 'Run command: ls']]);
-  expect(session.getStatus()).not.toBe('invalidated');
+  expect(session.getSnapshot().status).not.toBe('invalidated');
   answer('Done');
   await done;
 });

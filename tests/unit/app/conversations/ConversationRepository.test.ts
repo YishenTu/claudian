@@ -261,7 +261,7 @@ describe('ConversationRepository hydration', () => {
 
     firstRun.repository.registerHistoricalModelRecoverySources([recoverySource]);
     await expect(firstRun.repository.recoverMissingSelectedModels()).resolves.toEqual([]);
-    await firstRun.repository.persistConversations(firstRun.repository.getAll());
+    await firstRun.repository.persistConversations([firstRun.repository.getMetadataSync(invalidated.id)!]);
 
     const persisted = firstRun.persistence.saveMetadata.mock.calls.at(-1)?.[0];
     expect(persisted).toMatchObject({
@@ -779,7 +779,7 @@ describe('ConversationRepository hydration', () => {
     ]);
     const added = repository.mergeMetadataConversations([first, second, third, { ...first }], targets);
     expect(added).toEqual([first, second, third]);
-    expect(repository.getAll().map(({ id }) => id)).toEqual(['first', 'second', 'third']);
+    expect(repository.list().map(({ id }) => id)).toEqual(['first', 'second', 'third']);
     await repository.persistConversations(added);
     expect(persistence.saveMetadata.mock.calls.map(([, target]) => target)).toEqual(['unscoped', undefined, 'unscoped']);
   });
@@ -797,7 +797,7 @@ describe('ConversationRepository hydration', () => {
     expect(merged).toEqual([added]);
     expect(repository.getMetadataSync('existing')).toEqual(metadataOf(existing));
     await expect(repository.loadHistory('existing')).resolves.toMatchObject({ messages: existing.messages });
-    expect(repository.getAll().map(conversation => conversation.id)).toEqual(['added', 'existing']);
+    expect(repository.list().map(conversation => conversation.id)).toEqual(['added', 'existing']);
   });
 
   it('does not resurrect a deleted conversation from a late background metadata batch', async () => {

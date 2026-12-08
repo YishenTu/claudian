@@ -458,7 +458,6 @@ it.each([
   const catalog = new GrokCommandCatalog();
   const discovery = new ProviderCommandDiscoveryStore(async () => {
     const items = await catalog.listDropdownEntries({
-      includeBuiltIns: false,
       commandSnapshot: normalizeGrokCommands([{ name, description: 'Native command' }]),
     });
     if (!items.length) throw new Error('Expected a native command');

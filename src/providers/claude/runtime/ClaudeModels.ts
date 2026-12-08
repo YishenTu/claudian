@@ -76,7 +76,7 @@ export async function discoverClaudeModels(
   });
   if (!current()) return { changed: false };
   host.notifyChatOptionsChanged();
-  return { changed: true, persistedSettingsChanged: true };
+  return { changed: true };
 }
 
 /**

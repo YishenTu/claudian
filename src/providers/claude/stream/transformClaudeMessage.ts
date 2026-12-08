@@ -185,7 +185,6 @@ interface ContextWindowEntry {
 }
 
 interface ClaudeModelSignature {
-  normalizedModel: string;
   family: ClaudeModelTier;
   is1M: boolean;
   major?: string;
@@ -208,7 +207,7 @@ function parseClaudeModelSignature(model: string): ClaudeModelSignature | null {
     if (hasOneMillionSuffix && !getClaudeModelTierDefinition(family).supportsOneMillionSuffix) {
       return null;
     }
-    return { normalizedModel: normalized, family, is1M: hasOneMillionSuffix };
+    return { family, is1M: hasOneMillionSuffix };
   }
 
   const versionedMatch = normalized.match(new RegExp(
@@ -219,7 +218,6 @@ function parseClaudeModelSignature(model: string): ClaudeModelSignature | null {
     const [, familyMatch, major, minor, date, oneMillionSuffix] = versionedMatch;
     const family = familyMatch as ClaudeModelTier;
     return {
-      normalizedModel: normalized,
       family,
       is1M: oneMillionSuffix === '[1m]',
       major,

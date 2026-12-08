@@ -1,10 +1,10 @@
 /** @vitest-environment jsdom */
 
 import { axe } from '@test/helpers/accessibility';
+import { createToolCall } from '@test/helpers/features/chat/toolCall';
 import { fireEvent, within } from '@testing-library/dom';
 import { setIcon } from 'obsidian';
 
-import type { ToolCallInfo } from '@/core/types';
 import { renderApplyPatchExpanded } from '@/features/chat/rendering/tools/applyPatchContent';
 import {
   renderStoredToolCall,
@@ -12,17 +12,6 @@ import {
   updateToolCallResult,
 } from '@/features/chat/rendering/tools/ToolCallRenderer';
 import { createInlineDiffBudget } from '@/utils/inlineLineDiff';
-
-// Helper to create a basic tool call
-function createToolCall(overrides: Partial<ToolCallInfo> = {}): ToolCallInfo {
-  return {
-    id: 'tool-123',
-    name: 'Read',
-    input: { file_path: '/test/file.md' },
-    status: 'running',
-    ...overrides,
-  };
-}
 
 describe('applyPatchContent', () => {
   beforeEach(() => {

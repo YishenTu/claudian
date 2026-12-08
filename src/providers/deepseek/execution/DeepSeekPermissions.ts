@@ -1,5 +1,7 @@
+import { isRecord } from '@/utils/plainData';
+
 import { readDeepSeekJournal, readDeepSeekProjection } from '../history/DeepSeekJournal';
-import { type DeepSeekReader,isRecord } from '../remote/DeepSeekRemoteClient';
+import type { DeepSeekReader } from '../remote/DeepSeekRemoteClient';
 
 export type DeepSeekPermission = 'normal' | 'yolo' | 'read-only';
 const PRESETS = { normal: 'workspace-write', yolo: 'danger-full-access', 'read-only': 'read-only' } as const;

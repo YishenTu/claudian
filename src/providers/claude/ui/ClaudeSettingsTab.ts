@@ -90,7 +90,7 @@ export function createClaudeSettingsTabRenderer(
         enablement,
         getValue: () => {
           const config = getClaudeProviderSettings(settingsBag);
-          return config.cliPathsByHost[hostnameKey] || config.cliPath;
+          return config.cliPathsByHost[hostnameKey] ?? '';
         },
         name: t('settings.cliPath.name'),
         onChange: async (value) => {
@@ -106,7 +106,7 @@ export function createClaudeSettingsTabRenderer(
           await context.plugin.applyProviderRuntimeSettings(
             ['claude'],
             (settings) => {
-              updateClaudeProviderSettings(settings, { cliPathsByHost, cliPath: '' });
+              updateClaudeProviderSettings(settings, { cliPathsByHost });
             },
             async () => {
               claudeWorkspace.cliResolver.reset();

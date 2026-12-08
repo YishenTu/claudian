@@ -8,6 +8,7 @@ import * as path from 'path';
 import { ConversationRepository } from '@/app/conversations/ConversationRepository';
 import { RuntimeSettingsCoordinator } from '@/app/settings/RuntimeSettingsCoordinator';
 import { ConversationPersistenceStore } from '@/app/storage/ConversationPersistenceStore';
+import { getInstallationKey } from '@/core/device/InstallationKey';
 import type { ProviderSessionEvent } from '@/core/execution';
 import { SessionSnapshotState } from '@/core/execution/SessionSnapshotState';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -119,7 +120,7 @@ type CodexConfigChange = (codex: Record<string, unknown>) => void;
 // Each change with whether the recorded rollouts stay readable: history is read only under
 // the configured CODEX_HOME, so moving it hides them while the binding is kept.
 const runtimeInputChanges: Array<[string, CodexConfigChange, boolean]> = [
-  ['a CLI path change', (codex) => { codex.cliPath = '/opt/codex/bin/codex'; }, true],
+  ['a CLI path change', (codex) => { codex.cliPathsByHost = { [getInstallationKey()]: '/opt/codex/bin/codex' }; }, true],
   ['an endpoint change', (codex) => {
     codex.environmentVariables = `CODEX_HOME=${codexHome}\nOPENAI_BASE_URL=https://new.example.com/v1`;
   }, true],

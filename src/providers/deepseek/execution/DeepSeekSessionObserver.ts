@@ -1,6 +1,7 @@
 import type { ProviderBackgroundTask, ProviderBackgroundTaskKind } from '@/core/execution';
+import { isRecord } from '@/utils/plainData';
 
-import { type DeepSeekRemoteClient, isRecord } from '../remote/DeepSeekRemoteClient';
+import type { DeepSeekRemoteClient } from '../remote/DeepSeekRemoteClient';
 import type { DeepSeekRoster } from '../runtime/DeepSeekRoster';
 
 export interface DeepSeekQueueItem {

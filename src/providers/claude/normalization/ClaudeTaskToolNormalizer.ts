@@ -1,3 +1,5 @@
+import { asRecord, nonBlankStringOrNull } from '@/utils/plainData';
+
 import type { TodoItem } from '../../../core/tools/todo';
 import { TOOL_TODO_WRITE } from '../../../core/tools/toolNames';
 import type { ToolProviderPayload } from '../../../core/types';
@@ -82,7 +84,7 @@ export class ClaudeTaskToolNormalizer {
     if (!call) return null;
 
     const effectiveOutput = rawOutput ?? options.fallbackContent;
-    const outputRecord = toRecord(effectiveOutput);
+    const outputRecord = asRecord(effectiveOutput);
     const failed = options.isError === true || outputRecord?.success === false;
 
     switch (call.rawName) {
@@ -129,7 +131,7 @@ export class ClaudeTaskToolNormalizer {
     call: TaskCallState,
     input: Record<string, unknown>,
   ): void {
-    const subject = readNonEmptyString(input.subject);
+    const subject = nonBlankStringOrNull(input.subject);
     if (!subject) return;
 
     const taskKey = call.taskKey ?? `pending:${toolCallId}`;
@@ -138,13 +140,13 @@ export class ClaudeTaskToolNormalizer {
     this.tasks.set(taskKey, {
       ...(current?.id ? { id: current.id } : {}),
       content: subject,
-      activeForm: readNonEmptyString(input.activeForm) ?? subject,
+      activeForm: nonBlankStringOrNull(input.activeForm) ?? subject,
       status: current?.status ?? 'pending',
     });
   }
 
   #applyUpdate(call: TaskCallState, input: Record<string, unknown>): void {
-    const taskId = readNonEmptyString(input.taskId);
+    const taskId = nonBlankStringOrNull(input.taskId);
     if (!taskId) return;
 
     if (call.updateTaskId !== taskId) {
@@ -162,8 +164,8 @@ export class ClaudeTaskToolNormalizer {
       return;
     }
 
-    const subject = readNonEmptyString(input.subject);
-    const activeForm = readNonEmptyString(input.activeForm);
+    const subject = nonBlankStringOrNull(input.subject);
+    const activeForm = nonBlankStringOrNull(input.activeForm);
     const updated = {
       ...before,
       ...(subject ? { content: subject } : {}),
@@ -181,8 +183,8 @@ export class ClaudeTaskToolNormalizer {
   ): void {
     if (!call.taskKey) return;
 
-    const taskRecord = toRecord(toRecord(output)?.task);
-    const taskId = readNonEmptyString(taskRecord?.id)
+    const taskRecord = asRecord(asRecord(output)?.task);
+    const taskId = nonBlankStringOrNull(taskRecord?.id)
       ?? extractCreatedTaskId(fallbackContent)
       ?? extractCreatedTaskId(typeof output === 'string' ? output : undefined);
     if (!taskId) return;
@@ -190,7 +192,7 @@ export class ClaudeTaskToolNormalizer {
     const pendingTask = this.tasks.get(call.taskKey);
     if (!pendingTask) return;
 
-    const subject = readNonEmptyString(taskRecord?.subject);
+    const subject = nonBlankStringOrNull(taskRecord?.subject);
     const createdTask: StoredTask = {
       ...pendingTask,
       id: taskId,
@@ -213,10 +215,10 @@ export class ClaudeTaskToolNormalizer {
     call: TaskCallState,
     output: Record<string, unknown> | null,
   ): void {
-    const taskId = readNonEmptyString(output?.taskId) ?? call.updateTaskId;
+    const taskId = nonBlankStringOrNull(output?.taskId) ?? call.updateTaskId;
     if (!taskId) return;
 
-    const statusChange = toRecord(output?.statusChange);
+    const statusChange = asRecord(output?.statusChange);
     const status = readTaskUpdateStatus(statusChange?.to);
     if (status === 'deleted' || (status === null && output?.success === true && call.rawInput.status === 'deleted')) {
       this.tasks.delete(taskId);
@@ -232,9 +234,9 @@ export class ClaudeTaskToolNormalizer {
 
     const nextTasks = new Map<string, StoredTask>();
     for (const value of output.tasks) {
-      const record = toRecord(value);
-      const taskId = readNonEmptyString(record?.id);
-      const subject = readNonEmptyString(record?.subject);
+      const record = asRecord(value);
+      const taskId = nonBlankStringOrNull(record?.id);
+      const subject = nonBlankStringOrNull(record?.subject);
       const status = readTaskStatus(record?.status);
       if (!taskId || !subject || !status) continue;
 
@@ -258,7 +260,7 @@ export class ClaudeTaskToolNormalizer {
   ): void {
     if (!output || !Object.prototype.hasOwnProperty.call(output, 'task')) return;
 
-    const requestedTaskId = readNonEmptyString(call.rawInput.taskId);
+    const requestedTaskId = nonBlankStringOrNull(call.rawInput.taskId);
     if (output.task === null) {
       if (requestedTaskId) {
         this.tasks.delete(requestedTaskId);
@@ -267,9 +269,9 @@ export class ClaudeTaskToolNormalizer {
       return;
     }
 
-    const taskRecord = toRecord(output.task);
-    const taskId = readNonEmptyString(taskRecord?.id) ?? requestedTaskId;
-    const subject = readNonEmptyString(taskRecord?.subject);
+    const taskRecord = asRecord(output.task);
+    const taskId = nonBlankStringOrNull(taskRecord?.id) ?? requestedTaskId;
+    const subject = nonBlankStringOrNull(taskRecord?.subject);
     const status = readTaskStatus(taskRecord?.status);
     if (!taskId || !subject || !status) return;
 
@@ -333,16 +335,6 @@ function readTaskUpdateStatus(value: unknown): TaskStatus | 'deleted' | null {
   return value === 'deleted' ? value : readTaskStatus(value);
 }
 
-function readNonEmptyString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim().length > 0 ? value : null;
-}
-
 function extractCreatedTaskId(content: string | undefined): string | null {
   return content?.match(/Task #([^\s]+) created successfully/i)?.[1] ?? null;
-}
-
-function toRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
 }

@@ -1,9 +1,9 @@
 import * as path from 'node:path';
 
-import { stripSurroundingQuotes } from '@/core/process/cliPath';
 import { buildTargetLaunchSpec, type BuildTargetLaunchSpecOptions } from '@/core/process/execution-target/TargetLaunchSpec';
 import { runProcessProbe, WSL_PROCESS_PROBE_TIMEOUT_MS } from '@/core/process/ProcessProbe';
 import { type CLIInstallation, parseCLIVersion, probeCLIInstallation } from '@/core/providers/cli/CLIInstallationProbe';
+import { stripSurroundingQuotes } from '@/utils/strings';
 
 export interface TargetCLIInstallationProbeOptions extends Omit<BuildTargetLaunchSpecOptions, 'command'> {
   command: string | null;

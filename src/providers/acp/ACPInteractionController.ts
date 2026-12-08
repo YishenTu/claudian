@@ -8,6 +8,7 @@ import {
   buildACPApprovalChoices,
   CANCELLED_ACP_PERMISSION_RESPONSE,
 } from './ACPPermissionAdapter';
+import { normalizeToolInput } from './ACPSessionUpdateNormalizer';
 import type {
   ACPPermissionOption,
   ACPRequestPermissionRequest,
@@ -69,10 +70,6 @@ export class ACPInteractionController {
         input,
         interactionId,
         kind: 'approval',
-        nativeContext: {
-          sessionId: request.sessionId,
-          toolCallId: request.toolCall.toolCallId,
-        },
         sessionInstanceId: this.options.sessionInstanceId,
         toolName: presentation.toolName,
         turnId,
@@ -107,11 +104,4 @@ export class ACPInteractionController {
     this.disposed = true;
     this.dismissAll('session-disposed');
   }
-}
-
-function normalizeToolInput(value: unknown): Record<string, unknown> {
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-  return value === undefined ? {} : { value };
 }

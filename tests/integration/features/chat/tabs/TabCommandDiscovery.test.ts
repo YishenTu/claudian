@@ -1,9 +1,10 @@
 /** @vitest-environment jsdom */
+import { deferred } from '@test/helpers/async';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
-import { conversationRecord, createManager, createPlugin, deferred } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
+import { conversationRecord, createManager, createPlugin } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
 
 import { RuntimeCommandCatalog } from '@/core/providers/commands/RuntimeCommandCatalog';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
@@ -97,8 +98,7 @@ it('does not admit command observation after its tab becomes inactive during ini
 
 it('lets provider-owned command discovery outlive the shared deadline', async () => {
   const catalog = new RuntimeCommandCatalog({
-    dropdownConfig: { providerId: 'claude', triggerChars: ['/'], builtInPrefix: '/', skillPrefix: '/', commandPrefix: '/', discoveryTimeoutMs: 'provider-owned' },
-    projectEntry: entry => ({ ...entry, providerId: 'claude', kind: 'command', scope: 'runtime', source: 'sdk', isEditable: false, isDeletable: false, displayPrefix: '/', insertPrefix: '/' }),
+    dropdownConfig: { providerId: 'claude', triggerChars: ['/'], discoveryTimeoutMs: 'provider-owned' },
   });
   provider.workspace.commandCatalog = catalog;
   const { manager } = await createManager();

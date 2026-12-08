@@ -100,7 +100,7 @@ export function createCodexSettingsTabRenderer(
         enablement,
         getValue: () => {
           const config = getCodexProviderSettings(settingsBag);
-          return config.cliPathsByHost[hostnameKey] || config.cliPath;
+          return config.cliPathsByHost[hostnameKey] ?? '';
         },
         name: t('settings.codex.cliPath.name'),
         onChange: async (value) => {
@@ -116,7 +116,7 @@ export function createCodexSettingsTabRenderer(
           await context.plugin.applyProviderRuntimeSettings(
             ['codex'],
             (settings) => {
-              updateCodexProviderSettings(settings, { cliPathsByHost, cliPath: '' });
+              updateCodexProviderSettings(settings, { cliPathsByHost });
             },
             () => codexWorkspace.cliResolver.reset(),
           );
