@@ -8,23 +8,22 @@ import type { ProviderCommandEntry } from './ProviderCommandEntry';
 
 export interface RuntimeCommandCatalogOptions {
   readonly dropdownConfig: ProviderCommandDropdownConfig;
-  readonly projectEntry?: (command: SlashCommand) => ProviderCommandEntry;
 }
 
-function projectDefaultRuntimeEntry(
+function projectRuntimeEntry(
   command: SlashCommand,
   providerId: ProviderCommandDropdownConfig['providerId'],
 ): ProviderCommandEntry {
   return {
     agent: command.agent,
-    allowedTools: command.allowedTools,
+    allowedTools: command.allowedTools && [...command.allowedTools],
     argumentHint: command.argumentHint,
     content: command.content,
     context: command.context,
     description: command.description,
     disableModelInvocation: command.disableModelInvocation,
     displayPrefix: '/',
-    hooks: command.hooks,
+    hooks: command.hooks && cloneRecord(command.hooks),
     id: command.id,
     insertPrefix: '/',
     kind: command.kind ?? 'command',
@@ -40,7 +39,7 @@ function projectDefaultRuntimeEntry(
 export class RuntimeCommandCatalog implements ProviderCommandCatalog {
   private readonly dropdownConfig: ProviderCommandDropdownConfig;
 
-  constructor(private readonly options: RuntimeCommandCatalogOptions) {
+  constructor(options: RuntimeCommandCatalogOptions) {
     this.dropdownConfig = cloneDropdownConfig(options.dropdownConfig);
   }
 
@@ -49,11 +48,7 @@ export class RuntimeCommandCatalog implements ProviderCommandCatalog {
   ): Promise<ProviderCommandEntry[]> {
     // Runtime commands exist only as reported by a session or loader.
     const commands = context.commandSnapshot ?? [];
-    const projectEntry = this.options.projectEntry
-      ?? ((command: SlashCommand) => projectDefaultRuntimeEntry(command, this.dropdownConfig.providerId));
-    return commands.map((command) => cloneProviderCommandEntry(
-      projectEntry(cloneSlashCommand(command)),
-    ));
+    return commands.map(command => projectRuntimeEntry(command, this.dropdownConfig.providerId));
   }
 
   getDropdownConfig(): ProviderCommandDropdownConfig {
@@ -67,22 +62,6 @@ function cloneDropdownConfig(
   return {
     ...config,
     triggerChars: [...config.triggerChars],
-  };
-}
-
-function cloneSlashCommand(command: SlashCommand): SlashCommand {
-  return {
-    ...command,
-    ...(command.allowedTools ? { allowedTools: [...command.allowedTools] } : {}),
-    ...(command.hooks ? { hooks: cloneRecord(command.hooks) } : {}),
-  };
-}
-
-function cloneProviderCommandEntry(entry: ProviderCommandEntry): ProviderCommandEntry {
-  return {
-    ...entry,
-    ...(entry.allowedTools ? { allowedTools: [...entry.allowedTools] } : {}),
-    ...(entry.hooks ? { hooks: cloneRecord(entry.hooks) } : {}),
   };
 }
 

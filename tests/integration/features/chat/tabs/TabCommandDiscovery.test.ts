@@ -99,7 +99,6 @@ it('does not admit command observation after its tab becomes inactive during ini
 it('lets provider-owned command discovery outlive the shared deadline', async () => {
   const catalog = new RuntimeCommandCatalog({
     dropdownConfig: { providerId: 'claude', triggerChars: ['/'], discoveryTimeoutMs: 'provider-owned' },
-    projectEntry: entry => ({ ...entry, providerId: 'claude', kind: 'command', scope: 'runtime', source: 'sdk', displayPrefix: '/', insertPrefix: '/' }),
   });
   provider.workspace.commandCatalog = catalog;
   const { manager } = await createManager();

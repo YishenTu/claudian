@@ -558,8 +558,6 @@ it('discovers commands as a blank chat tab does when the provider reports them t
   // A runtime catalog lists only what a session or loader reported; nothing has chatted in this run.
   const catalog = new RuntimeCommandCatalog({
     dropdownConfig: { providerId: 'claude', triggerChars: ['/'] },
-    projectEntry: command => ({ ...command, providerId: 'claude', kind: command.kind ?? 'command', scope: 'runtime',
-      source: 'sdk', displayPrefix: '/', insertPrefix: '/' }),
   });
   const loadCommands = vi.fn(async () => ({ status: 'ready' as const, items: [
     { id: 'skill:summarize', name: 'summarize', description: 'Summarize', content: '', kind: 'skill' as const },

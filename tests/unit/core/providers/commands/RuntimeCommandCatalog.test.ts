@@ -7,18 +7,6 @@ function createCatalog(): RuntimeCommandCatalog {
       providerId: 'pi',
       triggerChars: ['/'],
     },
-    projectEntry: (command) => ({
-      content: command.content,
-      displayPrefix: '/',
-      hooks: command.hooks,
-      id: command.id,
-      insertPrefix: '/',
-      kind: command.kind ?? 'command',
-      name: command.name,
-      providerId: 'pi',
-      scope: 'runtime',
-      source: command.source ?? 'sdk',
-    }),
   });
 }
 
@@ -42,6 +30,7 @@ describe('RuntimeCommandCatalog', () => {
 
     expect(first).toEqual([
       expect.objectContaining({
+        allowedTools: ['Read'],
         hooks: { nested: { value: 'original' } },
         kind: 'skill',
         name: 'test',

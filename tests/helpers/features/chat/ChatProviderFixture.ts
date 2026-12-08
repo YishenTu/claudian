@@ -49,10 +49,6 @@ export function registerChatTestProvider(providerId: ProviderId, options: ChatTe
   } satisfies ProviderConversationHistoryService;
   const catalog = new RuntimeCommandCatalog({
     dropdownConfig: { providerId, triggerChars: ['/'] },
-    projectEntry: command => ({
-      ...command, providerId, kind: 'command', scope: 'runtime', source: 'sdk',
-      displayPrefix: '/', insertPrefix: '/',
-    }),
   });
   const loadCommands = vi.fn<ProviderCommandLoader['loadCommands']>(async () => ({
     status: 'ready', items: [{ id: 'review', name: 'review', description: 'Review changes', content: '', source: 'sdk' }],

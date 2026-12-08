@@ -55,6 +55,18 @@ describe('getInstallationKey', () => {
     }
   });
 
+  it('keeps the historical installation key for a persisted device: seed', async () => {
+    storedValues.set('claudian.deviceSettingsKey', 'device:legacy');
+    vi.resetModules();
+    try {
+      const identity = await import('@/core/device/InstallationKey');
+      expect(identity.getInstallationKey()).toBe('device-4f4ce3d74445ceee8c159e76a40da475ce1db9742019ba1d6f35f0142b99671b');
+    } finally {
+      storedValues.delete('claudian.deviceSettingsKey');
+      vi.resetModules();
+    }
+  });
+
   it('returns an opaque device key instead of the system hostname', () => {
     const key = getInstallationKey();
     expect(key).toMatch(/^device-[a-f0-9]{64}$/);
