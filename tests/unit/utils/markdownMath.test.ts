@@ -2,6 +2,7 @@ import { parser } from '@lezer/markdown';
 
 import {
   escapeMathDelimitersForStreaming,
+  extractMarkdownMath,
   normalizeLatexMathDelimiters,
 } from '@/utils/markdownMath';
 
@@ -174,6 +175,81 @@ describe('markdownMath', () => {
       expect(escapeMathDelimitersForStreaming('<span title="$x$">value $y$</span>')).toBe(
         '<span title="$x$">value \\$y\\$</span>'
       );
+    });
+  });
+
+  describe('extractMarkdownMath', () => {
+    it('extracts inline and display math in source order while ignoring currency and escaped dollars', () => {
+      const markdown = [
+        'Cost is $10 and $20 (or $10-$20).',
+        '',
+        String.raw`Escaped \$5 stays text, while $a + b$ and $c = \text{\$1}$ hold.`,
+        '',
+        '$$',
+        String.raw`\sum_{i=1}^n i = \frac{n(n+1)}{2}`,
+        '$$',
+      ].join('\n');
+
+      expect(extractMarkdownMath(markdown)).toEqual([
+        { source: '$a + b$', display: false, inFootnote: false },
+        { source: String.raw`$c = \text{\$1}$`, display: false, inFootnote: false },
+        { source: '$$\n\\sum_{i=1}^n i = \\frac{n(n+1)}{2}\n$$', display: true, inFootnote: false },
+      ]);
+    });
+
+    it('skips code, links, images, wikilinks, raw HTML, and Obsidian comments', () => {
+      const markdown = [
+        '`$inline_code$` and [label $in_link$](https://host/$url1/$url2 "title $t1$ $t2$")',
+        '![alt $in_img$](https://host/img.png) and [[note $wiki$]] and <span title="$attr$">$visible$</span>',
+        '<!-- $html_comment$ --> and %% $obsidian_comment$ %%',
+        '```tex',
+        '$fenced$',
+        '```',
+        '    $indented$',
+      ].join('\n');
+
+      expect(extractMarkdownMath(markdown)).toEqual([
+        { source: '$in_link$', display: false, inFootnote: false },
+        { source: '$visible$', display: false, inFootnote: false },
+      ]);
+    });
+
+    it('strips blockquote and list continuation prefixes from multiline display math', () => {
+      const markdown = [
+        '> [!note] Proof',
+        '> $$',
+        '> a^2 + b^2 = c^2',
+        '>',
+        '> d = 0',
+        '> $$',
+        '',
+        '- Item:',
+        '  $$',
+        '  x + y = z',
+        '  $$',
+      ].join('\n');
+
+      expect(extractMarkdownMath(markdown)).toEqual([
+        { source: '$$\na^2 + b^2 = c^2\n\nd = 0\n$$', display: true, inFootnote: false },
+        { source: '$$\nx + y = z\n$$', display: true, inFootnote: false },
+      ]);
+    });
+
+    it('tags math inside block and inline footnotes', () => {
+      const markdown = [
+        '[^1]: Footnote with $f_1$',
+        '    and continuation $f_2$.',
+        '',
+        'Body $b_1$ and inline^[note $f_3$] and $b_2$.[^1]',
+      ].join('\n');
+
+      expect(extractMarkdownMath(markdown)).toEqual([
+        { source: '$f_1$', display: false, inFootnote: true },
+        { source: '$f_2$', display: false, inFootnote: true },
+        { source: '$b_1$', display: false, inFootnote: false },
+        { source: '$f_3$', display: false, inFootnote: true },
+        { source: '$b_2$', display: false, inFootnote: false },
+      ]);
     });
   });
 

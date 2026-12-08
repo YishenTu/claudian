@@ -14,11 +14,19 @@ interface ProtectedBlock {
 }
 
 /** The block parser owns code and reference-definition boundaries, including container endings. */
-function getProtectedBlocks(markdown: string, literalLinks: Array<{ from: number; to: number }>, preserveLiterals: boolean): Map<number, ProtectedBlock> {
+function getProtectedBlocks(
+  markdown: string,
+  literalLinks: Array<{ from: number; to: number }>,
+  preserveLiterals: boolean,
+  imageRanges?: Array<{ from: number; to: number }>,
+): Map<number, ProtectedBlock> {
   const blocks = new Map<number, ProtectedBlock>();
   parser.parse(markdown).iterate({
     enter(node) {
       if (node.name === 'Link' || node.name === 'Image') {
+        if (node.name === 'Image' && imageRanges) {
+          imageRanges.push({ from: node.from, to: node.to });
+        }
         if (preserveLiterals) {
           literalLinks.push({ from: node.from, to: node.to });
         } else {
@@ -91,6 +99,12 @@ function scannedUnquoted(scan: UnclosedTagScan, offset: number): boolean {
 
 type ActiveListContext = Pick<ParagraphContext, 'blockquoteDepth' | 'listIndents'>;
 
+export interface MarkdownMathMetadata {
+  display: boolean;
+  blockquoteDepth: number;
+  listIndent: number;
+}
+
 interface MarkdownSegment {
   text: string;
   transformable: boolean;
@@ -98,6 +112,7 @@ interface MarkdownSegment {
   rawHtml?: boolean;
   sealed?: boolean;
   wikilink?: MarkdownWikilink;
+  math?: MarkdownMathMetadata;
 }
 
 export interface MarkdownFenceOpening {
@@ -248,12 +263,35 @@ function appendSegment(
   if (
     previous?.transformable === transformable
     && previous.rawHtml === rawHtml
+    && !previous.math
     && !previous.sealed
   ) {
     previous.text += text;
   } else {
     segments.push({ text, transformable, rawHtml });
   }
+}
+
+function appendMathSegment(
+  segments: MarkdownSegment[],
+  text: string,
+  transformable: boolean,
+  math: MarkdownMathMetadata,
+  closed: boolean,
+): void {
+  const previous = segments[segments.length - 1];
+  if (previous?.math && !previous.sealed) {
+    previous.text += text;
+    if (closed) previous.sealed = true;
+    return;
+  }
+  segments.push({ text, transformable, math, sealed: closed });
+}
+
+function sumListIndent(indents: readonly number[]): number {
+  let total = 0;
+  for (const indent of indents) total += indent;
+  return total;
 }
 
 function appendFenceOpeningSegment(
@@ -636,10 +674,15 @@ function splitInlineMarkdown(
       const runLength = readDollarRun(line, index);
       if (runLength <= 2) {
         const sourceEnd = findIndexedDollarEnd(markdown, lineStart + index, runLength, scan);
+        const mathMetadata: MarkdownMathMetadata = {
+          display: runLength === 2,
+          blockquoteDepth: context.blockquoteDepth,
+          listIndent: sumListIndent(context.listIndents),
+        };
         if (sourceEnd !== null && sourceEnd < lineStart + line.length) {
           const end = sourceEnd - lineStart;
           appendSegment(segments, line.slice(segmentStart, index), true);
-          appendSegment(segments, line.slice(index, end + 1), !preserveLiterals);
+          appendMathSegment(segments, line.slice(index, end + 1), !preserveLiterals, mathMetadata, true);
           segmentStart = end + 1;
           index = end;
         } else {
@@ -648,7 +691,7 @@ function splitInlineMarkdown(
             : markdown.length;
           if (sourceEnd !== null && sourceEnd - runLength + 1 < mathEnd) {
             appendSegment(segments, line.slice(segmentStart, index), true);
-            appendSegment(segments, line.slice(index), !preserveLiterals);
+            appendMathSegment(segments, line.slice(index), !preserveLiterals, mathMetadata, false);
             return { mathRunLength: runLength };
           }
           index += runLength - 1;
@@ -726,9 +769,14 @@ function splitInlineMarkdown(
   return {};
 }
 
-function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to: number }>, preserveLiterals: boolean): MarkdownSegment[] {
+function splitMarkdown(
+  markdown: string,
+  literalLinks: Array<{ from: number; to: number }>,
+  preserveLiterals: boolean,
+  imageRanges?: Array<{ from: number; to: number }>,
+): MarkdownSegment[] {
   const segments: MarkdownSegment[] = [];
-  const codeBlocks = getProtectedBlocks(markdown, literalLinks, preserveLiterals);
+  const codeBlocks = getProtectedBlocks(markdown, literalLinks, preserveLiterals, imageRanges);
   const scan: InlineScan = { codeBlocks, paragraphEnds: new Map() };
   let rawHtmlTag: string | null = null;
   let inlineCodeRunLength: number | null = null;
@@ -776,10 +824,15 @@ function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to:
 
     if (inlineMathRunLength !== null) {
       const mathEnd = findMatchingDollarRun(line, -inlineMathRunLength, inlineMathRunLength);
+      const continuationMeta: MarkdownMathMetadata = {
+        display: inlineMathRunLength === 2,
+        blockquoteDepth: paragraphContext?.blockquoteDepth ?? 0,
+        listIndent: sumListIndent(paragraphContext?.listIndents ?? []),
+      };
       if (mathEnd === null) {
-        appendSegment(segments, line, !preserveLiterals);
+        appendMathSegment(segments, line, !preserveLiterals, continuationMeta, false);
       } else {
-        appendSegment(segments, line.slice(0, mathEnd + 1), !preserveLiterals);
+        appendMathSegment(segments, line.slice(0, mathEnd + 1), !preserveLiterals, continuationMeta, true);
         const remainder = line.slice(mathEnd + 1);
         const continuation = splitInlineMarkdown(
           markdown,
@@ -928,6 +981,167 @@ function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to:
   }
 
   return segments;
+}
+
+export interface MarkdownMathSegment {
+  readonly text: string;
+  readonly display: boolean;
+  readonly blockquoteDepth: number;
+  readonly listIndent: number;
+  readonly inFootnote: boolean;
+}
+
+interface TextRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+function overlapsAnyRange(from: number, to: number, ranges: readonly TextRange[]): boolean {
+  for (const range of ranges) {
+    if (range.from < to && from < range.to) return true;
+  }
+  return false;
+}
+
+function collectCommentRanges(
+  segments: readonly MarkdownSegment[],
+  excludedRanges: readonly TextRange[],
+): TextRange[] {
+  const markers: number[] = [];
+  let offset = 0;
+  for (const segment of segments) {
+    const start = offset;
+    offset += segment.text.length;
+    if (!segment.transformable || segment.math || !segment.text.includes('%%')) continue;
+    for (let index = segment.text.indexOf('%%'); index !== -1; index = segment.text.indexOf('%%', index + 2)) {
+      if (isBackslashEscaped(segment.text, index)) continue;
+      const absolute = start + index;
+      if (overlapsAnyRange(absolute, absolute + 2, excludedRanges)) continue;
+      markers.push(absolute);
+    }
+  }
+  const ranges: TextRange[] = [];
+  for (let index = 0; index + 1 < markers.length; index += 2) {
+    ranges.push({ from: markers[index], to: markers[index + 1] + 2 });
+  }
+  return ranges;
+}
+
+const FOOTNOTE_DEF_START = /^ {0,3}\[\^[^\]\s]+\]:/;
+const FOOTNOTE_INDENTED_LINE = /^(?: {2,}|\t)/;
+
+function collectFootnoteRanges(
+  markdown: string,
+  segments: readonly MarkdownSegment[],
+  excludedRanges: readonly TextRange[],
+): TextRange[] {
+  const ranges: TextRange[] = [];
+  if (markdown.includes('[^')) {
+    // Only lines whose start falls inside transformable prose can open a footnote definition.
+    const proseRanges: TextRange[] = [];
+    let offset = 0;
+    for (const segment of segments) {
+      const start = offset;
+      offset += segment.text.length;
+      if (segment.transformable && !segment.math) proseRanges.push({ from: start, to: offset });
+    }
+    let lineStart = 0;
+    let activeStart: number | null = null;
+    let lastContentEnd = 0;
+    let sawBlank = false;
+    while (lineStart < markdown.length) {
+      const newlineIndex = markdown.indexOf('\n', lineStart);
+      const lineEnd = newlineIndex === -1 ? markdown.length : newlineIndex + 1;
+      const line = markdown.slice(lineStart, lineEnd).replace(/\r?\n$/, '');
+      const isBlank = /^[ \t]*$/.test(line);
+      const startsDef = FOOTNOTE_DEF_START.test(line)
+        && overlapsAnyRange(lineStart, lineStart + 1, proseRanges)
+        && !overlapsAnyRange(lineStart, lineStart + 1, excludedRanges);
+      if (startsDef) {
+        if (activeStart !== null) ranges.push({ from: activeStart, to: lastContentEnd });
+        activeStart = lineStart;
+        lastContentEnd = lineEnd;
+        sawBlank = false;
+      } else if (activeStart !== null) {
+        if (isBlank) {
+          sawBlank = true;
+        } else if (!sawBlank || FOOTNOTE_INDENTED_LINE.test(line)) {
+          lastContentEnd = lineEnd;
+          sawBlank = false;
+        } else {
+          ranges.push({ from: activeStart, to: lastContentEnd });
+          activeStart = null;
+          sawBlank = false;
+        }
+      }
+      lineStart = lineEnd;
+    }
+    if (activeStart !== null) ranges.push({ from: activeStart, to: lastContentEnd });
+  }
+
+  if (markdown.includes('^[')) {
+    let openStart: number | null = null;
+    let depth = 0;
+    let offset = 0;
+    for (const segment of segments) {
+      const start = offset;
+      offset += segment.text.length;
+      if (!segment.transformable || segment.math) continue;
+      for (let index = 0; index < segment.text.length; index += 1) {
+        const absolute = start + index;
+        if (overlapsAnyRange(absolute, absolute + 1, excludedRanges)) continue;
+        const char = segment.text[index];
+        if (openStart === null) {
+          if (char === '^' && segment.text[index + 1] === '[' && !isBackslashEscaped(segment.text, index)) {
+            openStart = absolute;
+            depth = 1;
+            index += 1;
+          }
+        } else if (char === '[' && !isBackslashEscaped(segment.text, index)) {
+          depth += 1;
+        } else if (char === ']' && !isBackslashEscaped(segment.text, index)) {
+          depth -= 1;
+          if (depth === 0) {
+            ranges.push({ from: openStart, to: absolute + 1 });
+            openStart = null;
+          }
+        }
+      }
+    }
+  }
+  return ranges;
+}
+
+/** Collects visible dollar-delimited math segments in source order, skipping code, URLs, images, and comments. */
+export function collectMarkdownMathSegments(markdown: string): MarkdownMathSegment[] {
+  if (!markdown.includes('$')) return [];
+  const literalLinks: Array<{ from: number; to: number }> = [];
+  const imageRanges: Array<{ from: number; to: number }> = [];
+  const segments = splitMarkdown(markdown, literalLinks, false, imageRanges);
+  const excluded: TextRange[] = [...literalLinks, ...imageRanges];
+  if (markdown.includes('%%')) {
+    excluded.push(...collectCommentRanges(segments, excluded));
+  }
+  const footnoteRanges = markdown.includes('[^') || markdown.includes('^[')
+    ? collectFootnoteRanges(markdown, segments, excluded)
+    : [];
+
+  const result: MarkdownMathSegment[] = [];
+  let offset = 0;
+  for (const segment of segments) {
+    const start = offset;
+    offset += segment.text.length;
+    if (!segment.math) continue;
+    if (overlapsAnyRange(start, offset, excluded)) continue;
+    result.push({
+      text: segment.text,
+      display: segment.math.display,
+      blockquoteDepth: segment.math.blockquoteDepth,
+      listIndent: segment.math.listIndent,
+      inFootnote: footnoteRanges.length > 0 && overlapsAnyRange(start, offset, footnoteRanges),
+    });
+  }
+  return result;
 }
 
 interface MarkdownTransforms {

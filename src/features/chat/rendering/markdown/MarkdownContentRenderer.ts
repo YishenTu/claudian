@@ -9,6 +9,7 @@ import {
 import { escapeRawHTMLTags } from '@/features/chat/rendering/markdown/markdownHTML';
 import { renderMermaidDiagrams } from '@/features/chat/rendering/markdown/MermaidRenderer';
 import { makeImagesPreviewable } from '@/features/chat/rendering/markdown/previewableImages';
+import { annotateRenderedMath } from '@/features/chat/rendering/markdown/renderedMathCopy';
 import { t } from '@/i18n/i18n';
 import { enhanceRenderedCodeFence } from '@/shared/components/CopyableCodeFence';
 import { MarkdownRenderScope } from '@/shared/components/MarkdownRenderScope';
@@ -328,6 +329,7 @@ export class MarkdownContentRenderer {
       scope
     );
     if (!isCurrent()) return null;
+    if (!options?.deferMath) annotateRenderedMath(el, processedMarkdown);
     // A streaming fence that is still open changes on every update; highlight it once it closes.
     await restoreDisplayOnlyCodeFences(el, fences, { highlightOpenFences: !streaming });
 

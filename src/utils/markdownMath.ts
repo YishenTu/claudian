@@ -1,4 +1,5 @@
 import {
+  collectMarkdownMathSegments,
   isBackslashEscaped,
   transformMarkdownSegments,
 } from './markdownSegments';
@@ -118,4 +119,46 @@ export function escapeMathDelimitersForStreaming(markdown: string): string {
   }
 
   return transformMarkdownSegments(markdown, { text: escapeMathDelimitersInText });
+}
+
+export interface MarkdownMathExpression {
+  /** Delimited TeX source (`$...$` or `$$...$$`), with container prefixes removed from continuation lines. */
+  readonly source: string;
+  readonly display: boolean;
+  readonly inFootnote: boolean;
+}
+
+function stripContainerContinuationPrefixes(
+  text: string,
+  blockquoteDepth: number,
+  listIndent: number,
+): string {
+  const normalized = text.replace(/\r\n?/g, '\n');
+  if ((blockquoteDepth === 0 && listIndent === 0) || !normalized.includes('\n')) {
+    return normalized;
+  }
+  const lines = normalized.split('\n');
+  for (let index = 1; index < lines.length; index += 1) {
+    let line = lines[index];
+    for (let depth = 0; depth < blockquoteDepth; depth += 1) {
+      const quoteMatch = line.match(/^ {0,3}>[ \t]?/);
+      if (!quoteMatch) break;
+      line = line.slice(quoteMatch[0].length);
+    }
+    if (listIndent > 0) {
+      const leadingSpaces = line.match(/^ */)?.[0].length ?? 0;
+      line = line.slice(Math.min(leadingSpaces, listIndent));
+    }
+    lines[index] = line;
+  }
+  return lines.join('\n');
+}
+
+/** Extracts visible dollar-delimited math expressions in source order for copy/quote TeX restoration. */
+export function extractMarkdownMath(markdown: string): MarkdownMathExpression[] {
+  return collectMarkdownMathSegments(markdown).map(segment => ({
+    source: stripContainerContinuationPrefixes(segment.text, segment.blockquoteDepth, segment.listIndent),
+    display: segment.display,
+    inFootnote: segment.inFootnote,
+  }));
 }
