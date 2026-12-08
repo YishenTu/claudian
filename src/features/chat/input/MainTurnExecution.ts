@@ -23,6 +23,7 @@ import {
 } from '@/features/chat/execution/ChatExecutionCoordinator';
 import { resolveSessionInstructions } from '@/features/chat/execution/projectInstructions';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
+import { hasResponseOutput } from '@/features/chat/rendering/ResponseLayout';
 import type { ChatState } from '@/features/chat/state/ChatState';
 import { captureSelectionSnapshots, createQueuedMessage } from '@/features/chat/state/chatTurnRequest';
 import type { ChatTurnRequest, TabReviewOutcome } from '@/features/chat/state/types';
@@ -391,6 +392,13 @@ export class MainTurnExecution {
           });
           const userMsgIndex = state.messages.indexOf(userMsg);
           this.deps.renderer?.refreshActionButtons(userMsg, state.messages, userMsgIndex >= 0 ? userMsgIndex : undefined);
+          if (interrupted && this.#isUnansweredUserStop(turn, isCompact, userMsg, signal, turnConversationId)) {
+            // Stop restored queued input already; the withdrawn prompt goes back ahead of it, as unsent input does.
+            const draft = createQueuedMessage(displayContent, admittedTurnRequest);
+            await conversationController.withdrawStoppedPrompt(userMsg.id, () => {
+              this.deps.queue.returnMessageToComposer(draft, { merge: true });
+            });
+          }
           scheduledContinuation = this.deps.queue.scheduleContinuation();
         }
 
@@ -619,6 +627,30 @@ export class MainTurnExecution {
       && !message.content.trim()
       && (message.toolCalls?.length ?? 0) === 0
       && (message.contentBlocks?.length ?? 0) === 0;
+  }
+
+  /**
+   * The user's own prompt was stopped before anything came back: every message after it is an
+   * output-free reply (no text, thinking, tool, notification or steer) and no steer is pending, so
+   * withdrawing it loses nothing.
+   */
+  #isUnansweredUserStop(
+    turn: MainTurn,
+    isCompact: boolean,
+    userMsg: ChatMessage,
+    signal: AbortSignal,
+    conversationId: string | null,
+  ): boolean {
+    const { state } = this.deps;
+    if (turn.origin !== 'user' || turn.assertBeforeHandoff || isCompact || signal.reason !== 'user') return false;
+    if (this.deps.isClosing() || state.currentConversationId !== conversationId) return false;
+    // A steer the provider may have taken lands after the prompt, so a withdraw would drop it unseen.
+    const steer = this.deps.steering.current;
+    if (steer && steer.providerDisposition !== 'definitely-unsent') return false;
+    if (!ProviderRegistry.getCapabilities(this.deps.getProviderId()).rewindModes?.includes('conversation')) return false;
+    const replies = state.messages.slice(state.messages.indexOf(userMsg) + 1);
+    return state.messages.includes(userMsg) && replies.length > 0
+      && replies.every(message => message.role === 'assistant' && !hasResponseOutput(message));
   }
 
   // ============================================

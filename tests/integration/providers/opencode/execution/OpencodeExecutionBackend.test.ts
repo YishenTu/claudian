@@ -51,6 +51,7 @@ class FakeKernel implements OpencodeSessionKernel {
   };
 
   readonly hasNativeWork = false;
+  readonly unannouncedPromptId = undefined;
   readonly backgroundTasks = [];
 
   async stopBackgroundTask(): Promise<void> {}

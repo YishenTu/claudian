@@ -64,6 +64,8 @@ export interface OpencodePromptRun extends Pick<ProviderExecutionRequest, 'toolP
 
 export interface OpencodeSessionKernel {
   readonly hasNativeWork: boolean;
+  /** The submitted prompt's id once OpenCode admitted it, until its user boundary is announced. */
+  readonly unannouncedPromptId: string | undefined;
   /** Live subagents and shells of this session's tree, including ones earlier runs left running. */
   readonly backgroundTasks: readonly ProviderBackgroundTask[];
   stopBackgroundTask(taskId: string): Promise<void>;

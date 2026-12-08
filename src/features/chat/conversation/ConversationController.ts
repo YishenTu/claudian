@@ -174,6 +174,11 @@ export class ConversationController {
     return this.#rewind.run(userMessageId, mode);
   }
 
+  /** Withdraws a stopped prompt that got nothing back; see `ConversationRewind.withdraw`. */
+  withdrawStoppedPrompt(userMessageId: string, restoreDraft: () => void): Promise<boolean> {
+    return this.#rewind.withdraw(userMessageId, restoreDraft);
+  }
+
   navigateBranch(messageId: string, branchMessageId?: string): Promise<void> {
     return this.#branching.navigate(messageId, branchMessageId);
   }

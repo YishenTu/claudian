@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
-import { createFixture, request } from '@test/helpers/providers/opencode/OpencodeHTTPExecutionFixture';
+import { createFixture, nextPromptAdmission, request } from '@test/helpers/providers/opencode/OpencodeHTTPExecutionFixture';
 
 import { type ProviderExecutionEvent } from '@/core/execution';
 
@@ -84,6 +84,27 @@ it('interrupts HTTP execution and continues the same native session on the next 
     for await (const event of f.session.execute(request('continue')).events) continued.push(event);
     expect(continued.at(-1)?.type).toBe('turn_completed');
     expect(f.session.getSnapshot()).toMatchObject({ providerSessionId: 'ses_test' });
+  } finally { await f.dispose(); }
+});
+
+it('gives a prompt stopped after admission, before its native turn starts, the id OpenCode admitted it under', async () => {
+  const f = await createFixture();
+  try {
+    const admission = nextPromptAdmission();
+    // A `steer` prompt's native events wait for a release this case never sends: its turn never starts.
+    const run = f.session.execute(request('steer before start'));
+    const events: ProviderExecutionEvent[] = [];
+    const consumed = (async () => { for await (const event of run.events) events.push(event); })();
+    const promptId = await admission;
+    run.cancel();
+    await consumed;
+
+    expect(promptId).toEqual(expect.stringMatching(/^msg_/));
+    expect(events.filter(event => event.type === 'turn_started' || event.type === 'user_message_started')).toEqual([
+      expect.objectContaining({ type: 'turn_started', accepted: true }),
+      expect.objectContaining({ type: 'user_message_started', nativeUserMessageId: promptId }),
+    ]);
+    expect(events.at(-1)?.type).toBe('cancelled');
   } finally { await f.dispose(); }
 });
 

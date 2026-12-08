@@ -197,7 +197,7 @@ export interface Conversation {
   usage?: UsageInfo;
   /** Status of AI title generation. */
   titleGenerationStatus?: 'pending' | 'success' | 'failed';
-  /** Assistant checkpoint identifier for resumeAtMessageId after rewind. */
+  /** Native entry the next turn resumes at after a checkpoint-resume rewind. */
   resumeAtMessageId?: string;
 }
 
@@ -283,7 +283,7 @@ export interface SessionMetadata {
   isPinned?: boolean;
   isArchived?: boolean;
   usage?: UsageInfo;
-  /** Assistant checkpoint identifier for resumeAtMessageId after rewind. */
+  /** Native entry the next turn resumes at after a checkpoint-resume rewind. */
   resumeAtMessageId?: string;
 }
 

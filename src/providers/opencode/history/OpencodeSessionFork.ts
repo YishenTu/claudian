@@ -21,6 +21,18 @@ export async function readOpencodeCheckpoint(
   messageId: string,
   role: 'assistant' | 'user',
 ): Promise<{ rows: NativeRow[]; index: number }> {
+  const checkpoint = await findOpencodeCheckpoint(client, sessionId, messageId, role);
+  if (!checkpoint) throw new Error(role === 'assistant' ? CHECKPOINT_NOT_FOUND : t('chat.rewind.targetMissing'));
+  return checkpoint;
+}
+
+/** `readOpencodeCheckpoint`, with null when the session holds no such checkpoint. */
+export async function findOpencodeCheckpoint(
+  client: OpencodeReader,
+  sessionId: string,
+  messageId: string,
+  role: 'assistant' | 'user',
+): Promise<{ rows: NativeRow[]; index: number } | null> {
   const rows = await readOpencodeHTTPMessages(client, sessionId);
   let index = rows.findIndex(row => row.id === messageId);
   for (let session = sessionId; index === -1;) {
@@ -32,8 +44,7 @@ export async function readOpencodeCheckpoint(
     index = original;
     session = parent;
   }
-  if (index === -1 || rows[index]?.type !== role) throw new Error(role === 'assistant' ? CHECKPOINT_NOT_FOUND : t('chat.rewind.targetMissing'));
-  return { rows, index };
+  return index === -1 || rows[index]?.type !== role ? null : { rows, index };
 }
 
 /** Fork before the next native entry so the selected assistant reply is retained. */

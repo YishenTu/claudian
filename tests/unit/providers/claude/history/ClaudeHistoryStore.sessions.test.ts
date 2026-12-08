@@ -1322,6 +1322,192 @@ describe('sdkSession', () => {
       }, { timeout: 1000 });
     }
 
+    it('keeps a turn an earlier rewind discarded out of a later resume point before a compaction', () => {
+      // B was rewound and replaced by C, then the conversation compacted; the boundary links back past the fork.
+      const entries: SDKNativeMessage[] = [
+        { type: 'user', uuid: 'u-a', parentUuid: null },
+        { type: 'assistant', uuid: 'a-a', parentUuid: 'u-a' },
+        { type: 'user', uuid: 'u-b', parentUuid: 'a-a' },
+        { type: 'assistant', uuid: 'a-b', parentUuid: 'u-b' },
+        { type: 'user', uuid: 'u-c', parentUuid: 'a-a' },
+        { type: 'assistant', uuid: 'a-c', parentUuid: 'u-c' },
+        { type: 'user', uuid: 'u-d', parentUuid: 'a-c' },
+        { type: 'assistant', uuid: 'a-d', parentUuid: 'u-d' },
+        { type: 'system', subtype: 'compact_boundary', uuid: 'compact', parentUuid: null, logicalParentUuid: 'a-d' },
+        { type: 'user', uuid: 'summary', parentUuid: 'compact', isMeta: true },
+      ];
+
+      // Rewinding D resumes at the entry before it.
+      expect(filterActiveBranch(entries, 'a-c').map(entry => entry.uuid)).toEqual(['u-a', 'a-a', 'u-c', 'a-c']);
+    });
+
+    // Claude Code rebuilds a resumed conversation from the parent chain plus the records of each kept API response
+    // and the results answering its tool calls, placed after the response on the chain.
+    const resumedResponse: SDKNativeMessage[] = [
+      { type: 'user', uuid: 'u1', parentUuid: null },
+      { type: 'assistant', uuid: 'a1', parentUuid: 'u1', message: { id: 'response-1', content: [{ type: 'text', text: 'Reading' }] } },
+      { type: 'assistant', uuid: 'a1-tool', parentUuid: 'a1', message: { id: 'response-1', content: [{ type: 'tool_use', id: 'read', name: 'Read', input: {} }] } },
+      { type: 'user', uuid: 'tr1', parentUuid: 'a1-tool', toolUseResult: {}, message: { content: [{ type: 'tool_result', tool_use_id: 'read', content: 'Note' }] } },
+      { type: 'assistant', uuid: 'a2', parentUuid: 'tr1', message: { id: 'response-2', content: [{ type: 'text', text: 'Abandoned answer' }] } },
+      { type: 'user', uuid: 'u2-new', parentUuid: 'a1' },
+      { type: 'assistant', uuid: 'a3-new', parentUuid: 'u2-new', message: { id: 'response-3', content: [{ type: 'text', text: 'Kept' }] } },
+    ];
+    // A trailing boundary hides the fork from the latest branch; without it the fork is visible.
+    const hiddenFork: SDKNativeMessage = { type: 'system', subtype: 'compact_boundary', uuid: 'compact', parentUuid: null };
+
+    it.each([['hidden', [hiddenFork]], ['visible', []]])('adds back the rest of a resumed response, not a continuation a rewind abandoned, with the fork %s', (_case, tail) => {
+      expect(filterActiveBranch([...resumedResponse, ...tail], 'a3-new').map(entry => entry.uuid))
+        .toEqual(['u1', 'a1', 'a1-tool', 'tr1', 'u2-new', 'a3-new']);
+    });
+
+    it('adds back the result recorded under a resumed tool call over one matched only by its id', () => {
+      const entries: SDKNativeMessage[] = [
+        resumedResponse[0], resumedResponse[1], resumedResponse[2],
+        { type: 'user', uuid: 'tr-indirect', parentUuid: 'elsewhere', toolUseResult: {}, message: { content: [{ type: 'tool_result', tool_use_id: 'read', content: 'Indirect' }] } },
+        resumedResponse[3], resumedResponse[5], resumedResponse[6], hiddenFork,
+      ];
+
+      expect(filterActiveBranch(entries, 'a3-new').map(entry => entry.uuid)).toEqual(['u1', 'a1', 'a1-tool', 'tr1', 'u2-new', 'a3-new']);
+    });
+
+    it('keeps an id-only result for a resumed tool call out of a branched session', () => {
+      const stale: SDKNativeMessage = { type: 'user', uuid: 'tr-stale', parentUuid: 'u1', toolUseResult: {}, message: { content: [{ type: 'tool_result', tool_use_id: 'read', content: 'Stale' }] } };
+
+      expect(filterActiveBranch([...resumedResponse.slice(0, 5), stale, ...resumedResponse.slice(5)], 'a3-new').map(entry => entry.uuid))
+        .toEqual(['u1', 'a1', 'a1-tool', 'tr1', 'u2-new', 'a3-new']);
+    });
+
+    it('keeps a record without an id between records of a resumed response', () => {
+      const notification: SDKNativeMessage = { type: 'queue-operation', operation: 'enqueue', content: '<task-notification>' };
+      const entries = [...resumedResponse.slice(0, 3), notification, ...resumedResponse.slice(3), hiddenFork];
+
+      expect(filterActiveBranch(entries, 'a3-new')).toContain(notification);
+    });
+
+    it('adds back no result for a tool call id two responses share', () => {
+      const entries: SDKNativeMessage[] = [
+        resumedResponse[0], resumedResponse[1], resumedResponse[2],
+        { type: 'assistant', uuid: 'other-tool', parentUuid: 'elsewhere', message: { id: 'response-other', content: [{ type: 'tool_use', id: 'read', name: 'Read', input: {} }] } },
+        { type: 'user', uuid: 'other-result', parentUuid: 'other-tool', toolUseResult: {}, message: { content: [{ type: 'tool_result', tool_use_id: 'read', content: 'Other' }] } },
+        resumedResponse[5], resumedResponse[6], hiddenFork,
+      ];
+
+      expect(filterActiveBranch(entries, 'a3-new').map(entry => entry.uuid)).toEqual(['u1', 'a1', 'a1-tool', 'u2-new', 'a3-new']);
+    });
+
+    it('places a resumed response record written after the next prompt with its own response', () => {
+      const entries: SDKNativeMessage[] = [
+        resumedResponse[0], resumedResponse[1], resumedResponse[5],
+        { type: 'assistant', uuid: 'a1-late', parentUuid: 'a1', message: { id: 'response-1', content: [{ type: 'text', text: 'More' }] } },
+        resumedResponse[6], hiddenFork,
+      ];
+
+      expect(filterActiveBranch(entries, 'a3-new').map(entry => entry.uuid)).toEqual(['u1', 'a1', 'a1-late', 'u2-new', 'a3-new']);
+    });
+
+    it('skips a malformed content block while adding back a resumed response', () => {
+      const malformed = { type: 'user', uuid: 'malformed', parentUuid: 'a2', message: { content: [null] } } as unknown as SDKNativeMessage;
+
+      expect(filterActiveBranch([...resumedResponse.slice(0, 5), malformed, ...resumedResponse.slice(5), hiddenFork], 'a3-new').map(entry => entry.uuid))
+        .toEqual(['u1', 'a1', 'a1-tool', 'tr1', 'u2-new', 'a3-new']);
+    });
+
+    it.each([
+      ['messages', { preservedMessages: { anchorUuid: 'summary', uuids: ['kept'] } }],
+      ['segment', { preservedSegment: { headUuid: 'kept', anchorUuid: 'summary', tailUuid: 'kept' } }],
+    ])('keeps the %s a compaction preserved when resuming after a boundary that does not link back', (_case, compactMetadata) => {
+      const entries: SDKNativeMessage[] = [
+        { type: 'user', uuid: 'u1', parentUuid: null },
+        { type: 'assistant', uuid: 'kept', parentUuid: 'u1' },
+        { type: 'system', subtype: 'compact_boundary', uuid: 'compact', parentUuid: null, compactMetadata },
+        { type: 'user', uuid: 'summary', parentUuid: 'compact', isMeta: true },
+        { type: 'user', uuid: 'u2', parentUuid: 'summary' },
+        { type: 'assistant', uuid: 'a2', parentUuid: 'u2' },
+        { type: 'user', uuid: 'u3', parentUuid: 'a2' },
+      ];
+
+      expect(filterActiveBranch(entries, 'a2').map(entry => entry.uuid)).toEqual(['compact', 'summary', 'kept', 'u2', 'a2']);
+    });
+
+    it('keeps what two compactions preserved in turn when resuming after boundaries that do not link back', () => {
+      const entries: SDKNativeMessage[] = [
+        { type: 'user', uuid: 'u1', parentUuid: null },
+        { type: 'assistant', uuid: 'p', parentUuid: 'u1' },
+        { type: 'system', subtype: 'compact_boundary', uuid: 'c1', parentUuid: null, compactMetadata: { preservedMessages: { anchorUuid: 's1', uuids: ['p'] } } },
+        { type: 'user', uuid: 's1', parentUuid: 'c1', isMeta: true },
+        { type: 'user', uuid: 'u2', parentUuid: 's1' },
+        { type: 'assistant', uuid: 'x', parentUuid: 'u2' },
+        // The second compaction preserves from p, which only the first compaction linked to u2.
+        { type: 'system', subtype: 'compact_boundary', uuid: 'c2', parentUuid: null, compactMetadata: { preservedSegment: { headUuid: 'p', anchorUuid: 's2', tailUuid: 'x' } } },
+        { type: 'user', uuid: 's2', parentUuid: 'c2', isMeta: true },
+        { type: 'user', uuid: 'u3', parentUuid: 's2' },
+        { type: 'assistant', uuid: 'a3', parentUuid: 'u3' },
+        { type: 'user', uuid: 'u4', parentUuid: 'a3' },
+      ];
+
+      expect(filterActiveBranch(entries, 'a3').map(entry => entry.uuid)).toEqual(['c2', 's2', 'p', 'u2', 'x', 'u3', 'a3']);
+    });
+
+    it('keeps a turn a rewind abandoned out when a later compaction preserved it', () => {
+      const entries: SDKNativeMessage[] = [
+        { type: 'user', uuid: 'u1', parentUuid: null },
+        { type: 'assistant', uuid: 't', parentUuid: 'u1' },
+        { type: 'system', subtype: 'compact_boundary', uuid: 'c1', parentUuid: null, compactMetadata: { preservedSegment: { headUuid: 't', anchorUuid: 's1', tailUuid: 't' } } },
+        { type: 'user', uuid: 's1', parentUuid: 'c1', isMeta: true },
+        { type: 'user', uuid: 'u2', parentUuid: 's1' },
+        { type: 'assistant', uuid: 'z', parentUuid: 'u2' },
+        { type: 'user', uuid: 'd', parentUuid: 'z' },
+        { type: 'assistant', uuid: 'ad', parentUuid: 'd' },
+        { type: 'system', subtype: 'compact_boundary', uuid: 'c2', parentUuid: null, compactMetadata: { preservedSegment: { headUuid: 't', anchorUuid: 's2', tailUuid: 'ad' } } },
+        { type: 'user', uuid: 's2', parentUuid: 'c2', isMeta: true },
+        // Rewound to z, the prompt sent instead.
+        { type: 'user', uuid: 'd2', parentUuid: 'z' },
+        { type: 'assistant', uuid: 'ad2', parentUuid: 'd2' },
+      ];
+
+      // Neither boundary links back, so the conversation starts at the latest one, as Claude Code's does.
+      expect(filterActiveBranch(entries).map(entry => entry.uuid)).toEqual(['c2', 's2', 't', 'u2', 'z', 'd2', 'ad2']);
+    });
+
+    const branchedBeforeQueue: SDKNativeMessage[] = [
+      { type: 'user', uuid: 'u1', parentUuid: null },
+      { type: 'assistant', uuid: 'a1', parentUuid: 'u1' },
+      { type: 'user', uuid: 'u2-old', parentUuid: 'a1' },
+      { type: 'assistant', uuid: 'a2-old', parentUuid: 'u2-old' },
+      { type: 'user', uuid: 'u2', parentUuid: 'a1' },
+      { type: 'assistant', uuid: 'a2', parentUuid: 'u2' },
+    ];
+    const queued = (uuid: string, parentUuid: string, attachment: Partial<NonNullable<SDKNativeMessage['attachment']>> = {}): SDKNativeMessage =>
+      ({ type: 'attachment', uuid, parentUuid, attachment: { type: 'queued_command', prompt: 'Follow up', commandMode: 'prompt', ...attachment } });
+    const snapshot = (uuid: string, parentUuid: string): SDKNativeMessage => ({ type: 'attachment', uuid, parentUuid, attachment: { type: 'prompt_snapshot' } });
+
+    it.each<[string, SDKNativeMessage[], string[]]>([
+      ['beside the last snapshot', [queued('queued', 'a2'), snapshot('snapshot', 'a2')], ['snapshot', 'queued']],
+      ['under a snapshot another follows', [snapshot('snapshot', 'a2'), queued('queued', 'snapshot'), snapshot('later', 'snapshot')], ['snapshot', 'later', 'queued']],
+      ['that a teammate message follows', [queued('queued', 'a2'), { type: 'user', uuid: 'teammate', parentUuid: 'queued', teamName: 'team' }, snapshot('snapshot', 'a2')], ['snapshot', 'queued']],
+    ])('keeps a prompt queued after the last reply of a branched session %s', (_case, tail, expected) => {
+      expect(filterActiveBranch([...branchedBeforeQueue, ...tail]).map(entry => entry.uuid)).toEqual(['u1', 'a1', 'u2', 'a2', ...expected]);
+    });
+
+    it('keeps what an earlier compaction preserved when a later boundary links back past it', () => {
+      const entries: SDKNativeMessage[] = [
+        { type: 'user', uuid: 'u0', parentUuid: null },
+        { type: 'user', uuid: 'pu', parentUuid: 'u0' },
+        { type: 'assistant', uuid: 'pa', parentUuid: 'pu' },
+        { type: 'system', subtype: 'compact_boundary', uuid: 'c1', parentUuid: null, compactMetadata: { preservedMessages: { anchorUuid: 's1', uuids: ['pu', 'pa'] } } },
+        { type: 'user', uuid: 's1', parentUuid: 'c1', isMeta: true },
+        { type: 'user', uuid: 'u2', parentUuid: 's1' },
+        { type: 'assistant', uuid: 'a2', parentUuid: 'u2' },
+        { type: 'system', subtype: 'compact_boundary', uuid: 'c2', parentUuid: null, logicalParentUuid: 'a2' },
+        { type: 'user', uuid: 's2', parentUuid: 'c2', isMeta: true },
+        { type: 'user', uuid: 'u3', parentUuid: 's2' },
+        { type: 'assistant', uuid: 'a3', parentUuid: 'u3' },
+        { type: 'user', uuid: 'u4', parentUuid: 'a3' },
+      ];
+
+      expect(filterActiveBranch(entries, 'a3').map(entry => entry.uuid)).toEqual(['c1', 's1', 'pu', 'pa', 'u2', 'a2', 'c2', 's2', 'u3', 'a3']);
+    });
+
     it.each([undefined, 'after', 'tail'])('retains history across a compaction cycle when resuming at %s', resumeAt => {
       // Issue #1672: the preserved segment descends from the boundary, whose
       // logical parent points forward to the tail of that same segment.
@@ -1377,7 +1563,7 @@ describe('sdkSession', () => {
         { type: 'assistant', uuid: 'a-new', parentUuid: 'u-new' },
       ];
 
-      expect(filterCyclicBranch(entries).map(e => e.uuid)).toEqual(['one', 'two', 'u-new', 'a-new']);
+      expect(filterCyclicBranch(entries).map(e => e.uuid)).toEqual(['two', 'one', 'u-new', 'a-new']);
     });
 
     it('returns all entries for linear chain without resumeAtMessageId', () => {
@@ -1677,22 +1863,20 @@ describe('sdkSession', () => {
     });
 
     it('does not treat parallel tool calls as branches', () => {
-      // Assistant sends two tool_use blocks in parallel. SDK writes them as
-      // separate entries. Their tool results are parented to respective entries.
+      // Claude Code records each parallel tool call of one response, and its result, as separate records.
+      const call = (id: string) => ({ id: 'response-1', content: [{ type: 'tool_use' as const, id, name: 'Read', input: {} }] });
+      const result = (id: string) => ({ content: [{ type: 'tool_result' as const, tool_use_id: id, content: 'Done' }] });
       const entries: SDKNativeMessage[] = [
         { type: 'user', uuid: 'u1', parentUuid: null },
-        { type: 'assistant', uuid: 'a1-text', parentUuid: 'u1' },
-        { type: 'assistant', uuid: 'a1-tool1', parentUuid: 'a1-text' },  // first tool_use
-        { type: 'assistant', uuid: 'a1-tool2', parentUuid: 'a1-text' },  // second tool_use (parallel)
-        // Tool results:
-        { type: 'user', uuid: 'tr1', parentUuid: 'a1-tool1', toolUseResult: {} },
-        { type: 'user', uuid: 'tr2', parentUuid: 'a1-tool2', toolUseResult: {} },
-        // Assistant continues after both results:
-        { type: 'assistant', uuid: 'a2', parentUuid: 'tr2' },
+        { type: 'assistant', uuid: 'a1-text', parentUuid: 'u1', message: { id: 'response-1', content: [{ type: 'text', text: 'Reading' }] } },
+        { type: 'assistant', uuid: 'a1-tool1', parentUuid: 'a1-text', message: call('tool-1') },
+        { type: 'assistant', uuid: 'a1-tool2', parentUuid: 'a1-text', message: call('tool-2') },
+        { type: 'user', uuid: 'tr1', parentUuid: 'a1-tool1', toolUseResult: {}, message: result('tool-1') },
+        { type: 'user', uuid: 'tr2', parentUuid: 'a1-tool2', toolUseResult: {}, message: result('tool-2') },
+        { type: 'assistant', uuid: 'a2', parentUuid: 'tr2', message: { id: 'response-2' } },
       ];
 
-      const result = filterActiveBranch(entries);
-      const uuids = result.filter(e => e.uuid).map(e => e.uuid);
+      const uuids = filterActiveBranch(entries).filter(e => e.uuid).map(e => e.uuid);
 
       // Both tool calls and their results should be present
       expect(uuids).toContain('a1-tool1');
@@ -1743,33 +1927,25 @@ describe('sdkSession', () => {
     });
 
     it('preserves earlier parallel tool-result descendants when a later rewind exists', () => {
+      const call = (id: string) => ({ id: 'response-1', content: [{ type: 'tool_use' as const, id, name: 'Read', input: {} }] });
+      const result = (id: string) => ({ content: [{ type: 'tool_result' as const, tool_use_id: id, content: 'Done' }] });
       const entries: SDKNativeMessage[] = [
         { type: 'user', uuid: 'u1', parentUuid: null },
-        { type: 'assistant', uuid: 'a1-text', parentUuid: 'u1' },
-        { type: 'assistant', uuid: 'a1-tool1', parentUuid: 'a1-text' },
-        { type: 'assistant', uuid: 'a1-tool2', parentUuid: 'a1-text' },
-        { type: 'user', uuid: 'tr1', parentUuid: 'a1-tool1', toolUseResult: {} },
-        { type: 'user', uuid: 'tr2', parentUuid: 'a1-tool2', toolUseResult: {} },
-        { type: 'assistant', uuid: 'a2', parentUuid: 'tr2' },
+        { type: 'assistant', uuid: 'a1-text', parentUuid: 'u1', message: { id: 'response-1', content: [{ type: 'text', text: 'Reading' }] } },
+        { type: 'assistant', uuid: 'a1-tool1', parentUuid: 'a1-text', message: call('tool-1') },
+        { type: 'assistant', uuid: 'a1-tool2', parentUuid: 'a1-text', message: call('tool-2') },
+        { type: 'user', uuid: 'tr1', parentUuid: 'a1-tool1', toolUseResult: {}, message: result('tool-1') },
+        { type: 'user', uuid: 'tr2', parentUuid: 'a1-tool2', toolUseResult: {}, message: result('tool-2') },
+        { type: 'assistant', uuid: 'a2', parentUuid: 'tr2', message: { id: 'response-2' } },
         { type: 'user', uuid: 'u3-old', parentUuid: 'a2' },
-        { type: 'assistant', uuid: 'a3-old', parentUuid: 'u3-old' },
+        { type: 'assistant', uuid: 'a3-old', parentUuid: 'u3-old', message: { id: 'response-3' } },
         { type: 'user', uuid: 'u3-new', parentUuid: 'a2' },
-        { type: 'assistant', uuid: 'a3-new', parentUuid: 'u3-new' },
+        { type: 'assistant', uuid: 'a3-new', parentUuid: 'u3-new', message: { id: 'response-4' } },
       ];
 
-      const result = filterActiveBranch(entries);
-      const uuids = result.filter(e => e.uuid).map(e => e.uuid);
-
-      expect(uuids).toEqual([
-        'u1',
-        'a1-text',
-        'a1-tool1',
-        'a1-tool2',
-        'tr1',
-        'tr2',
-        'a2',
-        'u3-new',
-        'a3-new',
+      // Claude Code places the call beside the chain after its response's last record on the chain.
+      expect(filterActiveBranch(entries).map(e => e.uuid)).toEqual([
+        'u1', 'a1-text', 'a1-tool2', 'a1-tool1', 'tr1', 'tr2', 'a2', 'u3-new', 'a3-new',
       ]);
     });
   });

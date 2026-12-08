@@ -5,8 +5,10 @@ import type {
 import { randomUUID } from 'crypto';
 
 import type { ProviderBackgroundTask, ProviderToolPolicy } from '@/core/execution';
+import { parseEnvironmentVariables } from '@/core/process/env';
 import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
 import type { SessionToolCallHandler } from '@/core/session-tools/sessionToolSpecs';
+import { t } from '@/i18n/i18n';
 
 import {
   type ChatRewindMode,
@@ -36,7 +38,9 @@ import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntim
 import type { SlashCommand, TurnStats } from '../../../core/types';
 import { mapSDKCommands } from '../commands/probeRuntimeCommands';
 import { decodeClaudeConfig } from '../config';
+import type { ClaudeConfigDirContext } from '../config/ClaudeConfigDir';
 import { resolveClaudeHistoryContext } from '../history/ClaudeHistoryContext';
+import { findClaudePromptParent } from '../history/ClaudeRewindAnchor';
 import { loadClaudeTurnStats } from '../history/ClaudeTurnStats';
 import { type ClaudePermissionMode, fromClaudeSDKPermissionMode } from '../permissionModes';
 import { assertClaudeModelAvailable } from '../runtime/ClaudeModelAvailability';
@@ -45,6 +49,7 @@ import { buildClaudeSDKUserMessage } from '../runtime/ClaudeUserMessageFactory';
 import { type ClaudeRuntimeCatalog, toClaudeRuntimeCatalog } from '../runtime/probeClaudeModels';
 import type { ClaudeAsyncSubagentCompletionEvent } from '../sdk/types';
 import { transformTaskNotification } from '../stream/transformClaudeMessage';
+import { getClaudeState } from '../types/providerState';
 import { classifyClaudeError, getClaudeInvalidationReason } from './classifyClaudeError';
 import { ClaudeExecutionEventNormalizer } from './ClaudeExecutionEventNormalizer';
 import { ClaudeExecutionInteractionRouter } from './ClaudeExecutionInteractionRouter';
@@ -363,6 +368,9 @@ ClaudeExecutionStrategySink {
         error: 'No Claude Code session is available to rewind.',
       };
     }
+    if (await this.#findRewindAnchor(userMessageId) === undefined) {
+      return { canRewind: false, error: t('chat.rewind.targetMissing') };
+    }
     if (mode === 'conversation') {
       return {
         canRewind: true,
@@ -386,7 +394,7 @@ ClaudeExecutionStrategySink {
 
   async rewind(
     userMessageId: string,
-    assistantMessageId: string | undefined,
+    _assistantMessageId: string | undefined,
     mode: ChatRewindMode = 'code-and-conversation',
   ): Promise<ChatRewindResult> {
     if (!this.#hasRewindSeed()) {
@@ -395,6 +403,8 @@ ClaudeExecutionStrategySink {
         error: 'No Claude Code session is available to rewind.',
       };
     }
+    const resumeAt = await this.#findRewindAnchor(userMessageId);
+    if (resumeAt === undefined) return { canRewind: false, error: t('chat.rewind.targetMissing') };
     const query = mode === 'conversation'
       ? this.strategy.getRewindQuery()
       : await this.#getOrPrepareRewindQuery();
@@ -405,7 +415,7 @@ ClaudeExecutionStrategySink {
       };
     }
     const result = await executeClaudeRewind(userMessageId, {
-      assistantMessageId,
+      resumeAt,
       mode,
       rewindFiles: async (id, dryRun) => {
         if (!query) {
@@ -424,8 +434,32 @@ ClaudeExecutionStrategySink {
       ? {
         ...result,
         sessionStrategy: 'checkpoint-resume',
+        resumeAtMessageId: resumeAt,
       }
       : result;
+  }
+
+  /**
+   * The session entry before the prompt, null at the session's start, undefined when the session lacks
+   * it. A conversation continued from earlier sessions keeps its history only through their ids, which
+   * a fresh start would clear, so the start of a later session is not a rewind target.
+   */
+  async #findRewindAnchor(userMessageId: string): Promise<string | null | undefined> {
+    const anchor = await findClaudePromptParent(
+      this.config.workingDirectory, this.resume.providerSessionId!, userMessageId, this.#historyContext(),
+    );
+    return anchor === null && getClaudeState(this.state.providerState).previousProviderSessionIds?.length
+      ? undefined
+      : anchor;
+  }
+
+  /** Where Claude Code saves this session: the launched environment, else the configured one before any launch. */
+  #historyContext(): ClaudeConfigDirContext {
+    const environmentText = this.host.environmentText;
+    return {
+      config: this.host.config, environmentText,
+      environment: this.lastEncodedRequest?.options.env ?? { ...process.env, ...parseEnvironmentVariables(environmentText) },
+    };
   }
 
   assertModelAvailable(model: string): void {
@@ -678,13 +712,8 @@ ClaudeExecutionStrategySink {
       const sessionId = this.resume.providerSessionId;
       if (sessionId && active.nativeAssistantId) {
         try {
-          const context = await resolveClaudeHistoryContext({
-            config: this.host.config, environmentText: this.host.environmentText,
-            environment: this.lastEncodedRequest?.options.env ?? process.env,
-          }, this.config.workingDirectory);
-          turnStats = await loadClaudeTurnStats(
-            this.config.workingDirectory, sessionId, active.nativeAssistantId, context,
-          );
+          const context = await resolveClaudeHistoryContext(this.#historyContext(), this.config.workingDirectory);
+          turnStats = await loadClaudeTurnStats(this.config.workingDirectory, sessionId, active.nativeAssistantId, context);
         } catch {
           // Optional history-derived statistics cannot fail a completed native turn.
         }

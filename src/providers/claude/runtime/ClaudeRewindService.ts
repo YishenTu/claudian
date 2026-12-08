@@ -21,7 +21,8 @@ export interface ClaudeRewindBackup {
 
 export interface ExecuteClaudeRewindDeps {
   executionTarget?: ExecutionTarget;
-  assistantMessageId: string | undefined;
+  /** The session entry the next turn resumes at; null starts a fresh session. */
+  resumeAt: string | null;
   mode: ChatRewindMode;
   rewindFiles: (userMessageId: string, dryRun?: boolean) => Promise<RewindFilesResult>;
   closePersistentQuery: () => void;
@@ -119,7 +120,7 @@ export async function executeClaudeRewind(
   deps: ExecuteClaudeRewindDeps,
 ): Promise<ChatRewindResult> {
   if (deps.mode === 'conversation') {
-    if (deps.assistantMessageId) deps.closePersistentQuery();
+    if (deps.resumeAt) deps.closePersistentQuery();
     return { canRewind: true, filesChanged: [] };
   }
 
@@ -139,7 +140,7 @@ export async function executeClaudeRewind(
       return result;
     }
 
-    if (deps.assistantMessageId) deps.closePersistentQuery();
+    if (deps.resumeAt) deps.closePersistentQuery();
     return {
       ...result,
       filesChanged,

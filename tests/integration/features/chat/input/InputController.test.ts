@@ -1,6 +1,7 @@
 import '@/providers';
 
 // @vitest-environment jsdom
+import type { FakeRun } from '@test/helpers/ChatExecutionHarness';
 import { createFixture, deferred } from '@test/helpers/ChatInputHarness';
 import { Notice } from 'obsidian';
 
@@ -209,6 +210,207 @@ describe('InputController admission', () => {
     expect(fixture.native.requests).toHaveLength(1);
   });
 
+});
+
+describe('Stop before anything comes back', () => {
+  /** Sends a prompt the provider accepts as `native-u1`, emits `output`, then the user presses Stop. */
+  async function stopAccepted(output: Parameters<FakeRun['emit']>[0][], accepted: { nativeUserMessageId?: string } = { nativeUserMessageId: 'native-u1' }) {
+    const fixture = (await createFixture());
+    const rewind = vi.spyOn(fixture.native, 'rewind');
+    fixture.native.respond.mockImplementationOnce(() => undefined);
+    const sending = fixture.controller.sendMessage({ content: 'Stop me' });
+    const run = await fixture.native.waitForRun(0);
+    await fixture.emit(run, { type: 'turn_started', accepted: true, ...accepted });
+    for (const event of output) await fixture.emit(run, event);
+    await fixture.controller.sendMessage({ content: 'Queued meanwhile' });
+    fixture.controller.cancelStreaming();
+    await sending;
+    return { fixture, rewind };
+  }
+
+  it('withdraws the prompt from the provider and the transcript, and restores it ahead of the queued follow-up', async () => {
+    const { fixture, rewind } = await stopAccepted([]);
+
+    expect(rewind).toHaveBeenCalledWith('native-u1', undefined, 'conversation');
+    expect(fixture.state.messages).toEqual([]);
+    expect(fixture.input.value).toBe('Stop me\n\nQueued meanwhile');
+    expect(fixture.state.isRewinding).toBe(false);
+  });
+
+  it('withdraws only the stopped prompt, rewinding to the reply before it', async () => {
+    const fixture = (await createFixture());
+    const rewind = vi.spyOn(fixture.native, 'rewind');
+    fixture.native.respond.mockImplementationOnce(run => {
+      run.emit({ type: 'turn_started', accepted: true, nativeUserMessageId: 'native-u0' });
+      run.emit({ type: 'text_delta', text: 'Earlier answer' });
+      run.emit({ type: 'turn_completed', reason: 'completed', nativeAssistantId: 'native-a0' });
+    });
+    await fixture.controller.sendMessage({ content: 'Earlier prompt' });
+    fixture.native.respond.mockImplementationOnce(() => undefined);
+    const sending = fixture.controller.sendMessage({ content: 'Stop me' });
+    const run = await fixture.native.waitForRun(1);
+    await fixture.emit(run, { type: 'turn_started', accepted: true, nativeUserMessageId: 'native-u1' });
+    fixture.controller.cancelStreaming();
+    await sending;
+
+    expect(rewind).toHaveBeenCalledWith('native-u1', 'native-a0', 'conversation');
+    expect(fixture.state.messages.map(message => [message.role, message.content])).toEqual([
+      ['user', 'Earlier prompt'], ['assistant', 'Earlier answer'],
+    ]);
+    expect(fixture.input.value).toBe('Stop me');
+  });
+
+  it('withdraws a prompt the provider identifies only in its answer to Stop', async () => {
+    const fixture = (await createFixture());
+    const rewind = vi.spyOn(fixture.native, 'rewind');
+    fixture.native.respond.mockImplementationOnce(() => undefined);
+    const sending = fixture.controller.sendMessage({ content: 'Stop me' });
+    const run = await fixture.native.waitForRun(0);
+    run.holdCancellation = true;
+    fixture.controller.cancelStreaming();
+    await run.cancelled;
+    run.emit({ type: 'turn_started', accepted: true });
+    run.emit({ type: 'user_message_started', nativeUserMessageId: 'native-u1' });
+    run.emit({ type: 'cancelled', reason: 'cancelled' });
+    await sending;
+
+    expect(rewind).toHaveBeenCalledWith('native-u1', undefined, 'conversation');
+    expect(fixture.state.messages).toEqual([]);
+    expect(fixture.input.value).toBe('Stop me');
+  });
+
+  it.each([
+    ['text came back', [{ type: 'text_delta', text: 'Partial answer' }]],
+    ['thinking came back', [{ type: 'thinking_delta', text: 'Weighing it.' }]],
+    ['tool call came back', [{ type: 'tool_started', toolCallId: 'read-1', toolScope: { kind: 'main' }, name: 'Read', input: {} }]],
+  ] as const)('keeps a stopped prompt whose %s', async (_case, output) => {
+    const { fixture, rewind } = await stopAccepted([...output]);
+
+    expect(rewind).not.toHaveBeenCalled();
+    expect(fixture.state.messages[0]).toMatchObject({ role: 'user', content: 'Stop me', userMessageId: 'native-u1' });
+    expect(fixture.input.value).toBe('Queued meanwhile');
+  });
+
+  it('keeps a stopped prompt the provider never identified', async () => {
+    const { fixture, rewind } = await stopAccepted([], {});
+
+    expect(rewind).not.toHaveBeenCalled();
+    expect(fixture.state.messages[0]).toMatchObject({ role: 'user', content: 'Stop me' });
+    expect(fixture.input.value).toBe('Queued meanwhile');
+  });
+
+  it.each([
+    ['/compact', (fixture: Awaited<ReturnType<typeof createFixture>>) => fixture.controller.sendMessage({ content: '/compact' })],
+    ['a session message', (fixture: Awaited<ReturnType<typeof createFixture>>) => fixture.controller.sendSessionMessage(
+      { from: 'Sender', sessionId: 'sender', text: 'Please inspect this' }, { onUnsent: vi.fn(), assertBeforeHandoff: () => undefined },
+    )],
+  ] as const)('keeps %s stopped before anything comes back', async (_case, send) => {
+    const fixture = (await createFixture());
+    const rewind = vi.spyOn(fixture.native, 'rewind');
+    fixture.native.respond.mockImplementationOnce(() => undefined);
+    const sending = send(fixture);
+    const run = await fixture.native.waitForRun(0);
+    await fixture.emit(run, { type: 'turn_started', accepted: true, nativeUserMessageId: 'native-u1' });
+    fixture.controller.cancelStreaming();
+    await sending;
+
+    expect(rewind).not.toHaveBeenCalled();
+    expect(fixture.state.messages[0]).toMatchObject({ role: 'user', userMessageId: 'native-u1' });
+  });
+
+  it('withdraws a prompt stopped after a turn with no native reply id, without that reply', async () => {
+    const fixture = (await createFixture());
+    const rewind = vi.spyOn(fixture.native, 'rewind');
+    for (const [index, content] of ['Earlier prompt', 'Stop me'].entries()) {
+      fixture.native.respond.mockImplementationOnce(() => undefined);
+      const sending = fixture.controller.sendMessage({ content });
+      const run = await fixture.native.waitForRun(index);
+      await fixture.emit(run, { type: 'turn_started', accepted: true, nativeUserMessageId: `native-u${index}` });
+      if (index === 0) await fixture.emit(run, { type: 'text_delta', text: 'Partial answer' });
+      fixture.controller.cancelStreaming();
+      await sending;
+    }
+
+    // No previous reply id: the turn before the prompt has none, and an older one would drop that turn.
+    expect(rewind).toHaveBeenCalledWith('native-u1', undefined, 'conversation');
+    expect(fixture.state.messages.filter(message => message.role === 'user').map(message => message.content)).toEqual(['Earlier prompt']);
+  });
+
+  it('keeps a stopped prompt while a steer the provider may have taken is pending', async () => {
+    const fixture = (await createFixture());
+    const rewind = vi.spyOn(fixture.native, 'rewind');
+    fixture.native.respond.mockImplementationOnce(() => undefined);
+    const sending = fixture.controller.sendMessage({ content: 'Stop me' });
+    const run = await fixture.native.waitForRun(0);
+    await fixture.emit(run, { type: 'turn_started', accepted: true, nativeUserMessageId: 'native-u1' });
+    await fixture.controller.sendMessage({ content: 'Steer me', intent: 'steer' });
+    fixture.controller.cancelStreaming();
+    await sending;
+
+    expect(fixture.native.steerRequests).toHaveLength(1);
+    expect(rewind).not.toHaveBeenCalled();
+    expect(fixture.state.messages[0]).toMatchObject({ role: 'user', content: 'Stop me', userMessageId: 'native-u1' });
+  });
+
+  it('queues input sent while the prompt is being withdrawn', async () => {
+    const fixture = (await createFixture());
+    const withdrawStarted = deferred<void>();
+    const withdrawing = deferred<typeof fixture.native.rewindResult>();
+    vi.spyOn(fixture.native, 'rewind').mockImplementationOnce(() => {
+      withdrawStarted.resolve();
+      return withdrawing.promise;
+    });
+    fixture.native.respond.mockImplementationOnce(() => undefined);
+    const sending = fixture.controller.sendMessage({ content: 'Stop me' });
+    const run = await fixture.native.waitForRun(0);
+    await fixture.emit(run, { type: 'turn_started', accepted: true, nativeUserMessageId: 'native-u1' });
+    fixture.controller.cancelStreaming();
+    await withdrawStarted.promise;
+    const notices = vi.mocked(Notice).mock.calls.length;
+
+    await expect(fixture.controller.sendMessage({ content: 'Sent meanwhile' })).resolves.not.toBe('rejected');
+    expect(fixture.state.queuedMessage).toMatchObject({ content: 'Sent meanwhile' });
+    withdrawing.resolve(fixture.native.rewindResult);
+    await sending;
+
+    // The input sent meanwhile goes next, as input queued behind any settling turn does.
+    await fixture.native.waitForRun(1);
+    expect(fixture.native.requests[1].input).toEqual([{ type: 'text', text: 'Sent meanwhile' }]);
+    expect(vi.mocked(Notice).mock.calls.length).toBe(notices);
+    expect(fixture.input.value).toBe('Stop me');
+  });
+
+  it('reports a withdraw that fails outright and keeps the prompt', async () => {
+    const fixture = (await createFixture());
+    vi.spyOn(fixture.native, 'rewind').mockRejectedValueOnce(new Error('Could not persist the revert'));
+    fixture.native.respond.mockImplementationOnce(() => undefined);
+    const sending = fixture.controller.sendMessage({ content: 'Stop me' });
+    const run = await fixture.native.waitForRun(0);
+    await fixture.emit(run, { type: 'turn_started', accepted: true, nativeUserMessageId: 'native-u1' });
+    fixture.controller.cancelStreaming();
+    await sending;
+
+    expect(Notice).toHaveBeenLastCalledWith(t('chat.rewind.failed', { error: 'Could not persist the revert' }));
+    expect(fixture.state.messages[0]).toMatchObject({ role: 'user', content: 'Stop me', userMessageId: 'native-u1' });
+  });
+
+  it('keeps a stopped prompt silently when the provider refuses to withdraw it', async () => {
+    const fixture = (await createFixture());
+    fixture.native.rewindResult = { canRewind: false, sessionStrategy: 'preserve-provider-session' };
+    const rewind = vi.spyOn(fixture.native, 'rewind');
+    fixture.native.respond.mockImplementationOnce(() => undefined);
+    const sending = fixture.controller.sendMessage({ content: 'Stop me' });
+    const run = await fixture.native.waitForRun(0);
+    await fixture.emit(run, { type: 'turn_started', accepted: true, nativeUserMessageId: 'native-u1' });
+    const notices = vi.mocked(Notice).mock.calls.length;
+    fixture.controller.cancelStreaming();
+    await sending;
+
+    expect(rewind).toHaveBeenCalledOnce();
+    expect(fixture.state.messages[0]).toMatchObject({ role: 'user', content: 'Stop me', userMessageId: 'native-u1' });
+    expect(fixture.input.value).toBe('');
+    expect(vi.mocked(Notice).mock.calls.length).toBe(notices);
+  });
 });
 
 describe('async question answer submission', () => {
