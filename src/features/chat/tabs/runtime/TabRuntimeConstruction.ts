@@ -47,7 +47,6 @@ export interface TabRuntimeFactoryOptions {
   onDraftModelChanged?: (tab: AssembledTabRuntime, draftModel: string | null) => void;
   onProviderChanged?: (tab: AssembledTabRuntime, providerId: ProviderId) => void | Promise<void>;
   onCommandContextChanged?: (tab: AssembledTabRuntime) => void;
-  captureReviewableSettlement?: (tab: AssembledTabRuntime, outcome: TabReviewOutcome) => () => void;
 }
 
 /** Factory options plus the cleanup registry every assembly stage acquires resources through. */

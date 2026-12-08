@@ -190,10 +190,6 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
     return this.#liveSessionId(conversation) ?? getOpencodeState(conversation?.providerState).forkSource?.sessionId ?? null;
   }
 
-  isPendingForkConversation(conversation: ProviderHistoryInput): boolean {
-    return !this.#liveSessionId(conversation) && !!getOpencodeState(conversation.providerState).forkSource;
-  }
-
   #liveSessionId(conversation: ProviderSessionBinding | null): string | null {
     return conversation?.sessionId ?? getOpencodeState(conversation?.providerState).sessionId ?? null;
   }

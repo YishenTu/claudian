@@ -87,7 +87,6 @@ export class JSONRPCErrorResponse extends Error {
 }
 
 export class JSONRPCTransport {
-  private readonly closeListeners = new Set<(error?: Error) => void>();
   private disposed = false;
   private nextId = 1;
   private readonly notificationHandlers = new Map<string, Set<JSONRPCNotificationHandler>>();
@@ -131,14 +130,6 @@ export class JSONRPCTransport {
         this.dispose(error ?? new JSONRPCTransportClosedError());
       }
     });
-  }
-
-  onClose(listener: (error?: Error) => void): () => void {
-    if (this.disposed) return () => {};
-    this.closeListeners.add(listener);
-    return () => {
-      this.closeListeners.delete(listener);
-    };
   }
 
   onNotification(method: string, handler: JSONRPCNotificationHandler): () => void {
@@ -273,14 +264,6 @@ export class JSONRPCTransport {
     }
     this.pending.clear();
 
-    for (const listener of [...this.closeListeners]) {
-      try {
-        listener(error);
-      } catch {
-        // Close observers cannot interrupt transport cleanup.
-      }
-    }
-    this.closeListeners.clear();
     this.notificationHandlers.clear();
     this.requestHandlers.clear();
   }

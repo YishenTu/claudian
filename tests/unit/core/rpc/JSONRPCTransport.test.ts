@@ -306,8 +306,7 @@ describe('JSONRPCTransport', () => {
     }
   });
 
-  it('removes listeners and disposes exactly once', () => {
-    const onClose = vi.fn();
+  it('removes listeners and disposes exactly once', async () => {
     const baseline = {
       inputClose: harness.input.listenerCount('close'),
       inputEnd: harness.input.listenerCount('end'),
@@ -316,13 +315,13 @@ describe('JSONRPCTransport', () => {
       outputError: harness.output.listenerCount('error'),
     };
     harness.transport.start();
-    harness.transport.onClose(onClose);
+    const pending = harness.transport.request('pending');
+    await harness.nextOutbound();
 
     harness.transport.dispose(new Error('first close'));
     harness.transport.dispose(new Error('second close'));
 
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onClose).toHaveBeenCalledWith(expect.objectContaining({ message: 'first close' }));
+    await expect(pending).rejects.toThrow('first close');
     expect(harness.unregisterClose).toHaveBeenCalledTimes(1);
     expect(harness.input.listenerCount('error')).toBe(baseline.inputError);
     expect(harness.input.listenerCount('end')).toBe(baseline.inputEnd);
