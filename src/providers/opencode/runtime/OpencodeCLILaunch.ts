@@ -25,7 +25,6 @@ export function projectOpencodeCLIConfig(
   return {
     cliPathsByHost: providerSettings.cliPathsByHost,
     environmentText,
-    legacyCliPath: providerSettings.cliPath,
   };
 }
 

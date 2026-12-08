@@ -70,8 +70,3 @@ export function getInstallationKey(): InstallationKey {
   cachedDeviceSettingsKey = `device-${digest}` as InstallationKey;
   return cachedDeviceSettingsKey;
 }
-
-export function getLegacyDeviceSettingsKey(): string | null {
-  const seed = getDeviceSettingsSeed();
-  return seed.startsWith('device:') ? seed : null;
-}

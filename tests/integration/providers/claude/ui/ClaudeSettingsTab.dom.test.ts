@@ -90,15 +90,15 @@ it('offers default-off prompt suggestions in Responses and durably persists chan
   expect((await storedConfig()).promptSuggestions).toBe(true);
 });
 
-it.each([false, true])('clears legacy and host CLI overrides when restoring automatic detection (host override: %s)', async hasHostOverride => {
+it('clears the host CLI override when restoring automatic detection', async () => {
   const key = fixture.storage.installationKey;
   updateClaudeProviderSettings(fixture.settings, {
-    cliPath: '/legacy/claude', cliPathsByHost: { 'other-host': '/keep/claude', ...(hasHostOverride ? { [key]: '/host/claude' } : {}) },
+    cliPathsByHost: { 'other-host': '/keep/claude', [key]: '/host/claude' },
   });
   await render();
-  expect(cliInput().value).toBe(hasHostOverride ? '/host/claude' : '/legacy/claude');
+  expect(cliInput().value).toBe('/host/claude');
   await commitCLI('');
-  expect((await storedConfig()).cliPath).toBe('');
+  expect((await storedConfig()).cliPathsByHost).toEqual({ 'other-host': '/keep/claude' });
   expect(getClaudeProviderSettings(fixture.settings).cliPathsByHost).toEqual({ 'other-host': '/keep/claude' });
 });
 

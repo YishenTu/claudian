@@ -46,30 +46,14 @@ export function assertLinkedContentPath(value: unknown): string {
 
 export function decodeLinkedContentPathFields(
   value: Readonly<Record<string, unknown>>,
-  canonicalKey = 'linkedContentPath',
-  legacyKey = 'currentNote',
 ): LinkedContentPathDecodeResult {
-  const hasCanonical = Object.prototype.hasOwnProperty.call(value, canonicalKey);
-  const hasLegacy = Object.prototype.hasOwnProperty.call(value, legacyKey);
-
-  if (hasCanonical) {
-    const raw = value[canonicalKey];
-    const path = normalizeLinkedContentPath(raw);
-    if (path === null) {
-      return { path: undefined, needsMigration: true };
-    }
-    return {
-      path,
-      needsMigration: hasLegacy || path !== raw,
-    };
+  if (!Object.prototype.hasOwnProperty.call(value, 'linkedContentPath')) {
+    return { path: undefined, needsMigration: false };
   }
 
-  if (hasLegacy) {
-    const path = normalizeLinkedContentPath(value[legacyKey]);
-    return path === null
-      ? { path: undefined, needsMigration: true }
-      : { path, needsMigration: true };
-  }
-
-  return { path: undefined, needsMigration: false };
+  const raw = value.linkedContentPath;
+  const path = normalizeLinkedContentPath(raw);
+  return path === null
+    ? { path: undefined, needsMigration: true }
+    : { path, needsMigration: path !== raw };
 }

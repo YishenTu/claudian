@@ -39,11 +39,10 @@ describe('opencodeSettingsReconciler.reconcileModelWithEnvironment', () => {
     ['OPENCODE_DB moving the database', { environmentVariables: 'OPENCODE_DB=/new/opencode.db\nSOME_CUSTOM_FLAG=1' }],
     ['OPENCODE_DB being removed', { environmentVariables: 'SOME_CUSTOM_FLAG=1' }],
     ['an arbitrary key', { environmentVariables: 'OPENCODE_DB=/old/opencode.db\nSOME_CUSTOM_FLAG=2' }],
-    ['the CLI path', { cliPath: '/new/opencode' }],
     ['the host CLI path', { cliPathsByHost: { [getInstallationKey()]: '/host/opencode' } }],
   ])('restarts the runtime when %s changes', (_label, change) => {
     const settings: Record<string, unknown> = { providerConfigs: { opencode: {
-      enabled: true, cliPath: '/old/opencode', environmentVariables: 'OPENCODE_DB=/old/opencode.db\nSOME_CUSTOM_FLAG=1',
+      enabled: true, cliPathsByHost: { [getInstallationKey()]: '/old/opencode' }, environmentVariables: 'OPENCODE_DB=/old/opencode.db\nSOME_CUSTOM_FLAG=1',
     } } };
     expect(opencodeSettingsReconciler.reconcileModelWithEnvironment(settings)).toEqual({ changed: true });
     expect(opencodeSettingsReconciler.reconcileModelWithEnvironment(settings)).toEqual({ changed: false });

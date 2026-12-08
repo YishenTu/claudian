@@ -54,12 +54,12 @@ describe('WSL', () => {
   });
 
   it.each([
-    [{ cliPath: '/opt/pi/bin/pi' }, 'custom'],
-    [{}, 'auto'],
-  ] as const)('attributes a Linux CLI found from %j to its configuration source', async (paths, source) => {
-    const expected = 'cliPath' in paths ? paths.cliPath : '/usr/local/bin/pi';
-    native.binaries.set('cliPath' in paths ? paths.cliPath : 'pi', { path: expected, version: 'pi 1.2.3' });
-    const host = await piHost({ ...wsl, ...paths }, 'C:\\vault');
+    ['/opt/pi/bin/pi', 'custom'],
+    [undefined, 'auto'],
+  ] as const)('attributes a Linux CLI found from configured path %s to its configuration source', async (configured, source) => {
+    const expected = configured ?? '/usr/local/bin/pi';
+    native.binaries.set(configured ?? 'pi', { path: expected, version: 'pi 1.2.3' });
+    const host = await piHost({ ...wsl, ...(configured ? { cliPathsByHost: { [key]: configured } } : {}) }, 'C:\\vault');
     expect(await inspectPiInstallation(host)).toEqual({ path: expected, version: '1.2.3', source });
   });
 });

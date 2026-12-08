@@ -98,7 +98,7 @@ export function createOpencodeSettingsTabRenderer(
           const installation = await probeTargetCLIInstallation({
             target, hostCwd, command,
             forwardEnvironment: getOpencodeWSLForwardedEnvironment(env, environmentText),
-            configuredPath: config.cliPathsByHost[hostnameKey] || config.cliPath,
+            configuredPath: config.cliPathsByHost[hostnameKey] ?? '',
             args: ['--version'],
             env,
           });
@@ -109,7 +109,7 @@ export function createOpencodeSettingsTabRenderer(
         enablement,
         getValue: () => {
           const config = getOpencodeProviderSettings(settingsBag);
-          return config.cliPathsByHost[hostnameKey] || config.cliPath;
+          return config.cliPathsByHost[hostnameKey] ?? '';
         },
         name: t('settings.cliPath.genericName'),
         onChange: async (value) => {

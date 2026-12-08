@@ -75,13 +75,6 @@ it.each([
     visibleExample: '<editor_selection path="note.md">hello</editor_selection>',
     finalInstruction: 'Keep the example.',
   },
-  {
-    label: 'context-free legacy bracket example',
-    body: 'Explain legacy:\n\n```text\n[Current note: Notes/example.md]\n```\nKeep the final instruction.',
-    appendContext: false,
-    visibleExample: '[Current note: Notes/example.md]',
-    finalInstruction: 'Keep the final instruction.',
-  },
 ])('preserves $label through cold OpenCode history and the user bubble', async ({ body, appendContext, visibleExample, finalInstruction }) => {
   const nativePrompt = appendContext ? appendExecutionContext(body, { linkedContent: { path: 'Real.md' } }) : body;
   const rows = [{ id: 'u-code', type: 'user', time: { created: testDate().getTime() }, text: nativePrompt }];

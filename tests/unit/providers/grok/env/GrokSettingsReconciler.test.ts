@@ -45,22 +45,6 @@ describe('GrokSettingsReconciler', () => {
     expect(first).not.toContain('/tmp/grok');
   });
 
-  it('fingerprints the legacy CLI fallback independently from the hostname candidate', () => {
-    const createSettings = (legacyCliPath: string): Record<string, unknown> => ({
-      providerConfigs: {
-        grok: {
-          cliPath: legacyCliPath,
-          cliPathsByHost: { [getInstallationKey()]: '/missing/hostname-grok' },
-          environmentVariables: '',
-        },
-      },
-    });
-
-    expect(grokEnvironmentHash(createSettings('/bin/grok-a'))).not.toBe(
-      grokEnvironmentHash(createSettings('/bin/grok-b')),
-    );
-  });
-
   it('leaves pristine disabled defaults untouched during startup reconciliation', () => {
     const settings: Record<string, unknown> = {
       providerConfigs: {
@@ -174,7 +158,6 @@ describe('Grok runtime input changes', () => {
     ['GROK_HOME being removed', { environmentVariables: 'HOME=/home/a\nSOME_CUSTOM_FLAG=1' }],
     ['a HOME shadowed by GROK_HOME', { environmentVariables: 'GROK_HOME=/store\nHOME=/home/b\nSOME_CUSTOM_FLAG=1' }],
     ['an arbitrary key', { environmentVariables: 'GROK_HOME=/store\nHOME=/home/a\nSOME_CUSTOM_FLAG=2' }],
-    ['the CLI path', { cliPath: 'C:\\new-grok.exe' }],
     ['the host CLI path', { cliPathsByHost: { [getInstallationKey()]: 'C:\\host-grok.exe' } }],
     ['the installation method', { installationMethodsByHost: { [getInstallationKey()]: 'native-windows' } }],
     ['the WSL distro', { wslDistroOverridesByHost: { [getInstallationKey()]: 'Debian' } }],

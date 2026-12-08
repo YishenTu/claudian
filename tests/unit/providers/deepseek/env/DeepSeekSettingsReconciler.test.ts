@@ -35,28 +35,23 @@ describe('DeepSeekSettingsReconciler', () => {
     expect(reconcile(settings)).toEqual(unchanged);
   });
 
-  it('treats the CLI path for this computer, or the legacy fallback, as a runtime input', () => {
+  it('treats the CLI path for this computer as a runtime input', () => {
     const settings: Record<string, unknown> = {
-      providerConfigs: { deepseek: { cliPath: '/legacy/dsh', cliPathsByHost: { 'device:other': '/other/dsh' } } },
+      providerConfigs: { deepseek: { cliPathsByHost: { 'device:other': '/other/dsh' } } },
     };
-    expect(reconcile(settings)).toEqual(changed);
-    const legacy = getDeepSeekProviderSettings(settings).environmentHash;
-
-    setProviderConfig(settings, 'deepseek', { ...getProviderConfig(settings, 'deepseek'), cliPath: '/legacy/dsh-2' });
-    expect(reconcile(settings)).toEqual(changed);
-    const legacyChanged = getDeepSeekProviderSettings(settings).environmentHash;
-    expect(legacyChanged).not.toBe(legacy);
-
-    setProviderConfig(settings, 'deepseek', { ...getProviderConfig(settings, 'deepseek'), cliPathsByHost: { 'device:other': '/other/dsh-2' } });
     expect(reconcile(settings)).toEqual(unchanged);
 
-    updateDeepSeekProviderSettings(settings, { cliPath: '/opt/dsh' });
+    updateDeepSeekProviderSettings(settings, { cliPathsByHost: { 'device:other': '/other/dsh', [getInstallationKey()]: '/opt/dsh' } });
     expect(reconcile(settings)).toEqual(changed);
-    expect(getDeepSeekProviderSettings(settings).environmentHash).not.toBe(legacyChanged);
+    const configured = getDeepSeekProviderSettings(settings).environmentHash;
     expect(reconcile(settings)).toEqual(unchanged);
 
-    updateDeepSeekProviderSettings(settings, { cliPath: '' });
+    setProviderConfig(settings, 'deepseek', { ...getProviderConfig(settings, 'deepseek'), cliPathsByHost: { 'device:other': '/other/dsh-2', [getInstallationKey()]: '/opt/dsh' } });
+    expect(reconcile(settings)).toEqual(unchanged);
+
+    updateDeepSeekProviderSettings(settings, { cliPathsByHost: { 'device:other': '/other/dsh-2' } });
     expect(reconcile(settings)).toEqual(changed);
+    expect(getDeepSeekProviderSettings(settings).environmentHash).not.toBe(configured);
   });
 
   it.each([

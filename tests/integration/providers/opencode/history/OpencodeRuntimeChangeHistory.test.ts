@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { seedFakeOpencodeSession, writeFakeOpencodeHistoryCLI } from '@test/helpers/providers/opencode/FakeOpencodeHistoryServer';
 import { testDate } from '@test/helpers/testClock';
 
+import { getInstallationKey } from '@/core/device/InstallationKey';
 import { createProviderHistoryPathContext } from '@/core/providers/historyPathContext';
 import type { Conversation } from '@/core/types';
 import { opencodeSettingsReconciler } from '@/providers/opencode/env/OpencodeSettingsReconciler';
@@ -36,7 +37,7 @@ describe('OpenCode history across runtime changes', () => {
     environment = { HOME: root, XDG_DATA_HOME: xdgDataHome };
     settings = {
       providerConfigs: {
-        opencode: { enabled: true, cliPath: writeFakeOpencodeHistoryCLI(root), environmentVariables: `XDG_DATA_HOME=${xdgDataHome}` },
+        opencode: { enabled: true, cliPathsByHost: { [getInstallationKey()]: writeFakeOpencodeHistoryCLI(root) }, environmentVariables: `XDG_DATA_HOME=${xdgDataHome}` },
       },
     };
     // Record the starting runtime fingerprint.

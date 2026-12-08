@@ -17,19 +17,15 @@ describe('CachedProviderCLIResolver', () => {
     return path;
   }
 
-  it('preserves current-host, legacy, then runtime PATH lookup order', () => {
+  it('resolves the current-host path, then runtime PATH', () => {
     const current = binary('current');
-    const legacy = binary('legacy');
     const auto = binary('provider');
     const resolver = createResolver();
-    const projection = { cliPathsByHost: { current }, legacyCliPath: legacy, environmentText: `PATH=${root}` };
-    expect(resolver.resolve(projection)).toBe(current);
+    const settings = { cliPathsByHost: { current }, environmentText: `PATH=${root}` };
+    expect(resolver.resolveFromSettings(settings)).toBe(current);
     rmSync(current);
     resolver.reset();
-    expect(resolver.resolve(projection)).toBe(legacy);
-    rmSync(legacy);
-    resolver.reset();
-    expect(resolver.resolve(projection)).toBe(auto);
+    expect(resolver.resolveFromSettings(settings)).toBe(auto);
   });
 
   it('caches successful and null resolutions until reset', () => {
@@ -60,7 +56,6 @@ describe('CachedProviderCLIResolver', () => {
     const baseline = createProjection();
 
     resolver.resolve(baseline);
-    resolver.resolve({ ...baseline, legacyCliPath: '/other/legacy' });
     resolver.resolve({
       ...baseline,
       cliPathsByHost: { current: '/other/current' },
@@ -71,7 +66,7 @@ describe('CachedProviderCLIResolver', () => {
       resolutionInputs: { installationMethod: 'wsl' },
     });
 
-    expect(resolution).toHaveBeenCalledTimes(5);
+    expect(resolution).toHaveBeenCalledTimes(4);
   });
 
   it('uses provider discovery only after configured paths fail', () => {
@@ -154,7 +149,6 @@ function createProjection(): ProviderCLISettingsProjection {
   return {
     cliPathsByHost: { current: '/current/provider' },
     environmentText: 'PATH=/provider/bin',
-    legacyCliPath: '/legacy/provider',
     resolutionInputs: { installationMethod: 'native' },
   };
 }

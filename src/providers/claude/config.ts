@@ -27,7 +27,6 @@ export interface ClaudeProviderSettings extends InstallationSettings, StoredInst
   promptSuggestions: boolean;
   /** Output style names Claude Code last reported, built-in and custom. */
   discoveredOutputStyles: string[];
-  cliPath: string;
   cliPathsByHost: HostnameCLIPaths;
   loadUserSettings: boolean;
   enableChrome: boolean;
@@ -48,7 +47,6 @@ export const DEFAULT_CLAUDE_PROVIDER_SETTINGS: Readonly<ClaudeProviderSettings> 
   outputStyle: null,
   promptSuggestions: false,
   discoveredOutputStyles: [],
-  cliPath: '',
   cliPathsByHost: {},
   loadUserSettings: true,
   enableChrome: false,
@@ -77,10 +75,6 @@ export function decodeClaudeConfig(config: Readonly<Record<string, unknown>>): C
     outputStyle: readOutputStyle(config),
     promptSuggestions: readStoredBoolean(config.promptSuggestions, false),
     discoveredOutputStyles: decodeOutputStyles(config.discoveredOutputStyles),
-    cliPath: readStoredString(
-      config.cliPath,
-      DEFAULT_CLAUDE_PROVIDER_SETTINGS.cliPath,
-    ),
     cliPathsByHost,
     loadUserSettings: readStoredBoolean(
       config.loadUserSettings,

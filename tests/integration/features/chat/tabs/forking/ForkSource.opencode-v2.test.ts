@@ -8,6 +8,7 @@ import { createForkTestEnvironment, type ForkTestEnvironment } from '@test/helpe
 import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/OpencodeNativePeer';
 import { testDate } from '@test/helpers/testClock';
 
+import { getInstallationKey } from '@/core/device/InstallationKey';
 import { createProviderHistoryPathContext } from '@/core/providers/historyPathContext';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import { OpencodeExecutionBackend } from '@/providers/opencode/execution/OpencodeExecutionBackend';
@@ -46,7 +47,7 @@ describe('OpenCode v2 checkpoint forks', () => {
     cliPath = path.join(env.root, 'opencode.cjs');
     writeOpencodeNativePeer(cliPath, { scenario: 'history', version: '2.0.18', historyFormat: 'checkpoint', pageSize: 2 });
     writeFileSync(databasePath, JSON.stringify({ sessions: { source: nativeMessages }, requests: [] }));
-    env.host.settings.providerConfigs.opencode = { enabled: true, cliPath, environmentVariables: `OPENCODE_DB=${databasePath}` };
+    env.host.settings.providerConfigs.opencode = { enabled: true, cliPathsByHost: { [getInstallationKey()]: cliPath }, environmentVariables: `OPENCODE_DB=${databasePath}` };
   });
   afterEach(async () => { ProviderWorkspaceRegistry.setServices('opencode', undefined); await server.dispose(); await env.dispose(); });
 

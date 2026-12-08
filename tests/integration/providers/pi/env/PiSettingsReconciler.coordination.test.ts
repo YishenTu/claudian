@@ -18,8 +18,7 @@ function piSettings(inputs: Record<string, unknown> = {}): PiSettingsDocument {
     providerConfigs: {
       pi: {
         enabled: true,
-        cliPath: '/old/pi',
-        cliPathsByHost: {},
+        cliPathsByHost: { [getInstallationKey()]: '/old/pi' },
         environmentVariables: 'PI_CODING_AGENT_DIR=/agent\nSOME_CUSTOM_FLAG=1',
         ...inputs,
       },
@@ -29,7 +28,7 @@ function piSettings(inputs: Record<string, unknown> = {}): PiSettingsDocument {
 
 describe('piSettingsReconciler', () => {
   it('leaves a fresh install without runtime inputs unchanged', () => {
-    const settings = piSettings({ cliPath: '', environmentVariables: '' });
+    const settings = piSettings({ cliPathsByHost: {}, environmentVariables: '' });
 
     expect(ProviderSettingsCoordinator.reconcileProviders(settings, ['pi']))
       .toEqual({ changed: false, environmentChangedProviderIds: [], deferredProviderIds: [] });
@@ -41,7 +40,6 @@ describe('piSettingsReconciler', () => {
     ['PI_CODING_AGENT_DIR being removed', { environmentVariables: 'SOME_CUSTOM_FLAG=1' }],
     ['PI_CODING_AGENT_SESSION_DIR moving sessions', { environmentVariables: 'PI_CODING_AGENT_DIR=/agent\nSOME_CUSTOM_FLAG=1\nPI_CODING_AGENT_SESSION_DIR=/sessions' }],
     ['an arbitrary key', { environmentVariables: 'PI_CODING_AGENT_DIR=/agent\nSOME_CUSTOM_FLAG=2' }],
-    ['the CLI path', { cliPath: '/new/pi' }],
     ['the host CLI path', { cliPathsByHost: { [getInstallationKey()]: '/host/pi' } }],
   ])('restarts the runtime when %s changes', (_label, change) => {
     const settings = piSettings();

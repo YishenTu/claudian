@@ -64,7 +64,7 @@ describe('ClaudeCLIResolver', () => {
       }
       const cliPath = createExecutable(...segments, isWindows ? 'claude.exe' : 'claude');
 
-      expect(resolveClaudeCLIPath('', '', '')).toBe(cliPath);
+      expect(resolveClaudeCLIPath('', '')).toBe(cliPath);
     },
   );
 
@@ -72,7 +72,7 @@ describe('ClaudeCLIResolver', () => {
     'resolves the native npm package entrypoint from %s', configuration => {
       process.env[configuration] = path.join(tempDir, 'npm prefix');
       const cliPath = createExecutable('npm prefix', ...(isWindows ? [] : ['lib']), 'node_modules', '@anthropic-ai', 'claude-code', 'cli-wrapper.cjs');
-      expect(resolveClaudeCLIPath('', '', '')).toBe(cliPath);
+      expect(resolveClaudeCLIPath('', '')).toBe(cliPath);
     },
   );
 
@@ -81,7 +81,7 @@ describe('ClaudeCLIResolver', () => {
     process.env.npm_config_prefix = path.join(tempDir, 'script prefix');
     createExecutable('inherited prefix', 'lib', 'node_modules', '@anthropic-ai', 'claude-code', 'cli-wrapper.cjs');
     const expected = createExecutable('script prefix', 'lib', 'node_modules', '@anthropic-ai', 'claude-code', 'cli-wrapper.cjs');
-    expect(resolveClaudeCLIPath('', '', '')).toBe(expected);
+    expect(resolveClaudeCLIPath('', '')).toBe(expected);
   });
 
   it('selects a Linux reference without host filesystem lookup for WSL', () => {
@@ -90,7 +90,7 @@ describe('ClaudeCLIResolver', () => {
     expect(resolver.resolveFromSettings({ providerConfigs: { claude: {
       cliPathsByHost: { [getHostnameKey()]: '/home/me/Claude Code/claude' },
     } } }, { executionTarget: target })).toBe('/home/me/Claude Code/claude');
-    expect(resolver.resolveFromSettings({ providerConfigs: { claude: { cliPath: 'C:\\native\\claude.exe' } } }, { executionTarget: target })).toBe('claude');
+    expect(resolver.resolveFromSettings({ providerConfigs: { claude: { cliPathsByHost: { [getHostnameKey()]: 'C:\\native\\claude.exe' } } } }, { executionTarget: target })).toBe('claude');
     expect(fs.statSync).not.toHaveBeenCalled();
   });
 
@@ -98,14 +98,14 @@ describe('ClaudeCLIResolver', () => {
     createExecutable('.local', 'bin', isWindows ? 'claude.exe' : 'claude');
     const cliPath = createExecutable('custom bin', isWindows ? 'claude.exe' : 'claude');
 
-    expect(resolveClaudeCLIPath('', '', `PATH="${path.dirname(cliPath)}"`)).toBe(cliPath);
+    expect(resolveClaudeCLIPath('', `PATH="${path.dirname(cliPath)}"`)).toBe(cliPath);
   });
 
   it('resolves a configured CLI path that was pasted with surrounding quotes', () => {
     const cliPath = createExecutable('my tools', 'claude');
     fs.chmodSync(cliPath, 0o644); // Explicit configured paths retain their existing file-admission policy.
 
-    expect(resolveClaudeCLIPath(`"${cliPath}"`, '', '')).toBe(cliPath);
+    expect(resolveClaudeCLIPath(`"${cliPath}"`, '')).toBe(cliPath);
   });
 
   it('does not fall back to PATH discovery when the configured path is quoted', () => {
@@ -114,33 +114,25 @@ describe('ClaudeCLIResolver', () => {
     const discoverable = createExecutable('path dir', 'claude');
     const envText = `PATH=${path.dirname(discoverable)}`;
 
-    expect(resolveClaudeCLIPath(`"${configured}"`, '', envText)).toBe(configured);
-  });
-
-  it('resolves a quoted legacy CLI path when no host-scoped path is set', () => {
-    const cliPath = createExecutable('legacy dir', 'claude');
-    fs.chmodSync(cliPath, 0o644); // Explicit configured paths retain their existing file-admission policy.
-
-    expect(resolveClaudeCLIPath('', `"${cliPath}"`, '')).toBe(cliPath);
+    expect(resolveClaudeCLIPath(`"${configured}"`, envText)).toBe(configured);
   });
 
   it('still resolves an unquoted configured path', () => {
     const cliPath = createExecutable('plain', 'claude');
     fs.chmodSync(cliPath, 0o644); // Explicit configured paths retain their existing file-admission policy.
 
-    expect(resolveClaudeCLIPath(cliPath, '', '')).toBe(cliPath);
+    expect(resolveClaudeCLIPath(cliPath, '')).toBe(cliPath);
   });
 
-  it('prefers the current installation override over legacy and discovered paths', () => {
+  it('prefers the current installation override over discovered paths', () => {
     const preferred = createExecutable('host', 'claude');
-    const legacy = createExecutable('legacy', 'claude');
     const automatic = createExecutable('bin', isWindows ? 'claude.exe' : 'claude');
-    expect(resolveClaudeCLIPath(preferred, legacy, `PATH=${path.dirname(automatic)}`)).toBe(preferred);
+    expect(resolveClaudeCLIPath(preferred, `PATH=${path.dirname(automatic)}`)).toBe(preferred);
   });
 
   it.each(['undefined', 'empty', 'other-host', 'missing', 'directory', 'denied'] as const)(
-    'falls back to the legacy file for a %s host override', state => {
-      const legacy = createExecutable('legacy', 'claude');
+    'discovers the configured PATH after a %s host override', state => {
+      const automatic = createExecutable('custom bin', isWindows ? 'claude.exe' : 'claude');
       const hostPath = path.join(tempDir, 'host');
       if (state === 'directory') fs.mkdirSync(hostPath);
       if (state === 'denied') {
@@ -153,32 +145,16 @@ describe('ClaudeCLIResolver', () => {
       const cliPathsByHost = state === 'other-host' ? { 'other-installation': hostPath }
         : { [getHostnameKey()]: state === 'undefined' ? undefined : state === 'empty' ? '' : hostPath };
       expect(new ClaudeCLIResolver().resolveFromSettings({
-        providerConfigs: { claude: { cliPathsByHost, cliPath: legacy } },
-      })).toBe(legacy);
-    },
-  );
-
-  it.each(['undefined', 'empty', 'missing', 'directory', 'denied'] as const)(
-    'discovers the configured PATH after a %s legacy path', state => {
-      const automatic = createExecutable('custom bin', isWindows ? 'claude.exe' : 'claude');
-      const legacy = path.join(tempDir, 'legacy');
-      if (state === 'directory') fs.mkdirSync(legacy);
-      if (state === 'denied') {
-        const stat = vi.mocked(fs.statSync).getMockImplementation()!;
-        vi.spyOn(fs, 'statSync').mockImplementation(((file, options) => {
-          if (String(file) === legacy) throw Object.assign(new Error('Access denied'), { code: 'EACCES' });
-          return stat(file, options);
-        }) as typeof fs.statSync);
-      }
-      expect(resolveClaudeCLIPath('', state === 'undefined' ? undefined : state === 'empty' ? '' : legacy,
-        `PATH=${path.dirname(automatic)}`)).toBe(automatic);
+        providerConfigs: { claude: { cliPathsByHost } },
+        sharedEnvironmentVariables: `PATH=${path.dirname(automatic)}`,
+      })).toBe(automatic);
     },
   );
 
   it('trims a configured path without changing its file-admission policy', () => {
     const executable = createExecutable('configured', 'claude');
     fs.chmodSync(executable, 0o644);
-    expect(resolveClaudeCLIPath(`  ${executable}  `, '', '')).toBe(executable);
+    expect(resolveClaudeCLIPath(`  ${executable}  `, '')).toBe(executable);
   });
 
   it('retries a missing installation without a settings change', () => {
@@ -194,14 +170,13 @@ describe('ClaudeCLIResolver', () => {
 
   it('keeps a resolved configured path cached until reset and then rechecks the filesystem', () => {
     const executable = createExecutable('configured', 'claude');
-    const legacy = createExecutable('legacy', 'claude');
     const resolver = new ClaudeCLIResolver();
-    const settings = { providerConfigs: { claude: { cliPathsByHost: { [getHostnameKey()]: executable }, cliPath: legacy } } };
+    const settings = { providerConfigs: { claude: { cliPathsByHost: { [getHostnameKey()]: executable } } } };
     expect(resolver.resolveFromSettings(settings)).toBe(executable);
     fs.unlinkSync(executable);
     expect(resolver.resolveFromSettings(settings)).toBe(executable);
     resolver.reset();
-    expect(resolver.resolveFromSettings(settings)).toBe(legacy);
+    expect(resolver.resolveFromSettings(settings)).toBeNull();
   });
 
   it('invalidates the cached result when the installation override changes', () => {
@@ -216,9 +191,9 @@ describe('ClaudeCLIResolver', () => {
 
 });
 
-function resolveClaudeCLIPath(hostnamePath: string | undefined, legacyPath: string | undefined, envText: string): string | null {
+function resolveClaudeCLIPath(hostnamePath: string | undefined, envText: string): string | null {
   return new ClaudeCLIResolver().resolveFromSettings({
-    providerConfigs: { claude: { cliPathsByHost: { [getHostnameKey()]: hostnamePath }, cliPath: legacyPath } },
+    providerConfigs: { claude: { cliPathsByHost: { [getHostnameKey()]: hostnamePath } } },
     sharedEnvironmentVariables: envText,
   });
 }

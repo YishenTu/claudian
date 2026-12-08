@@ -132,15 +132,13 @@ it.each(['before', 'after'] as const)('resynchronizes the toggle to durable sett
   expect(spawn).not.toHaveBeenCalled();
 });
 
-it.each([false, true])('clears legacy and host CLI overrides when restoring automatic detection (host override: %s)', async hasHostOverride => {
+it('clears the host CLI override when restoring automatic detection', async () => {
   updatePiProviderSettings(settings, {
-    cliPath: '/legacy/pi',
-    cliPathsByHost: { 'other-host': '/keep/pi', ...(hasHostOverride ? { [installationKey]: '/host/pi' } : {}) },
+    cliPathsByHost: { 'other-host': '/keep/pi', [installationKey]: '/host/pi' },
   });
   await render();
-  expect(cliInput().value).toBe(hasHostOverride ? '/host/pi' : '/legacy/pi');
+  expect(cliInput().value).toBe('/host/pi');
   await setCLIPath('');
-  expect(getPiProviderSettings(settings).cliPath).toBe('');
   expect(getPiProviderSettings(settings).cliPathsByHost).toEqual({ 'other-host': '/keep/pi' });
 });
 

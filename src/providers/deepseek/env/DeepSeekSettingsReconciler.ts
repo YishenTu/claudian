@@ -12,7 +12,7 @@ export const deepseekSettingsReconciler: ProviderSettingsReconciler = {
     const current = getDeepSeekProviderSettings(settings);
     const environmentText = getRuntimeEnvironmentText(settings, 'deepseek');
     const environmentKeys = Object.keys(parseEnvironmentVariables(environmentText));
-    const cliPath = current.cliPathsByHost[getInstallationKey()] ?? current.cliPath;
+    const cliPath = current.cliPathsByHost[getInstallationKey()] ?? '';
     const target = resolveExecutionTarget({ settings: current, hostVaultPath: context?.vaultPath, resolveDefaultWSLDistro: context?.resolveDefaultWSLDistro });
     if (target.method !== 'wsl' && !current.environmentHash && !cliPath && !environmentKeys.length) return { changed: false };
     const environmentHash = createRuntimeInputFingerprint({ environmentText, environmentKeys,

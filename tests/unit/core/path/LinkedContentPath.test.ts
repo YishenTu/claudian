@@ -31,20 +31,23 @@ describe('normalizeLinkedContentPath', () => {
 });
 
 describe('decodeLinkedContentPathFields', () => {
-  it('prefers a valid canonical path over legacy', () => {
+  it('reads a normalized path without migration and ignores a retired currentNote', () => {
     expect(decodeLinkedContentPathFields({
       linkedContentPath: 'Projects/Current',
       currentNote: 'Notes/Legacy.md',
     })).toEqual({
       path: 'Projects/Current',
-      needsMigration: true,
+      needsMigration: false,
+    });
+    expect(decodeLinkedContentPathFields({ currentNote: 'Notes/Legacy.md' })).toEqual({
+      path: undefined,
+      needsMigration: false,
     });
   });
 
-  it('fails closed when canonical is present but invalid', () => {
+  it('fails closed when the path is present but invalid', () => {
     expect(decodeLinkedContentPathFields({
       linkedContentPath: '../escape',
-      currentNote: 'Notes/Legacy.md',
     })).toEqual({
       path: undefined,
       needsMigration: true,
@@ -56,22 +59,6 @@ describe('decodeLinkedContentPathFields', () => {
       path: undefined,
       needsMigration: true,
     });
-  });
-
-  it('uses legacy only when canonical is absent', () => {
-    expect(decodeLinkedContentPathFields({ currentNote: 'Notes\\Legacy.md' }))
-      .toEqual({
-        path: 'Notes/Legacy.md',
-        needsMigration: true,
-      });
-  });
-
-  it('omits invalid legacy paths and requests migration', () => {
-    expect(decodeLinkedContentPathFields({ currentNote: '/outside.md' }))
-      .toEqual({
-        path: undefined,
-        needsMigration: true,
-      });
   });
 
   it('reports an absent target without migration', () => {

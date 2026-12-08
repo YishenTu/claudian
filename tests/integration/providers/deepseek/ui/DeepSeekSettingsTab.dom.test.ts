@@ -352,6 +352,18 @@ describe('DeepSeekSettingsTab', () => {
     expect(getDeepSeekProviderSettings(host.settings).cliPathsByHost).toEqual({ [deviceKey]: '/opt/dsh' });
   });
 
+  it('restores automatic detection for this computer without touching other computers', async () => {
+    const { host, cliResolver, ui } = await render(true, null, '/opt/dsh');
+    updateDeepSeekProviderSettings(host.settings, { cliPathsByHost: { 'other-host': '/keep', [deviceKey]: '/opt/dsh' } });
+    fireEvent.click(ui.getByRole('button', { name: 'DeepSeek Harness installation' }));
+    const input = ui.getByRole('textbox', { name: 'CLI path' });
+    fireEvent.input(input, { target: { value: '' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => expect(cliResolver.reset).toHaveBeenCalledTimes(1));
+    expect(getDeepSeekProviderSettings(host.settings).cliPathsByHost).toEqual({ 'other-host': '/keep' });
+  });
+
   it('commits enablement inside the DeepSeek execution transition', async () => {
     const { host, transitions, mutationsInsideTransition, context, ui } = await render(false);
     const toggle = ui.getByRole('switch', { name: 'Enable DeepSeek Harness' }) as HTMLInputElement;

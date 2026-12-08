@@ -11,7 +11,6 @@ export class AntigravityCLIResolver {
       return {
         cliPathsByHost: providerSettings.cliPathsByHost,
         environmentText: getRuntimeEnvironmentText(settings, ANTIGRAVITY_PROVIDER_ID),
-        legacyCliPath: providerSettings.cliPath,
       };
     },
     providerId: ANTIGRAVITY_PROVIDER_ID,

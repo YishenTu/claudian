@@ -17,15 +17,13 @@ export class ClaudeCLIResolver {
       return {
         cliPathsByHost: providerSettings.cliPathsByHost,
         environmentText: getRuntimeEnvironmentText(settings, 'claude'),
-        legacyCliPath: providerSettings.cliPath,
       };
     },
     providerId: 'claude',
     resolve: (context, resolveDefault) => {
       if (context.resolutionInputs?.method !== 'wsl') return resolveDefault();
-      return [context.hostnamePath, context.legacyCliPath]
-        .map(value => stripSurroundingQuotes(value.trim()))
-        .find(value => value && !isWindowsStyleCLIReference(value)) ?? 'claude';
+      const configured = stripSurroundingQuotes(context.hostnamePath);
+      return configured && !isWindowsStyleCLIReference(configured) ? configured : 'claude';
     },
     // A missing installation can appear before the next settings change.
     shouldCache: result => result !== null,

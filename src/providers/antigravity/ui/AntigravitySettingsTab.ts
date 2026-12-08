@@ -87,7 +87,7 @@ export const antigravitySettingsTabRenderer: ProviderSettingsTabRenderer = {
       enablement,
       getValue: () => {
         const current = getAntigravityProviderSettings(settingsBag);
-        return current.cliPathsByHost[hostnameKey] ?? current.cliPath ?? '';
+        return current.cliPathsByHost[hostnameKey] ?? '';
       },
       icon: ANTIGRAVITY_PROVIDER_ICON,
       inspect: async () => {
@@ -103,7 +103,7 @@ export const antigravitySettingsTabRenderer: ProviderSettingsTabRenderer = {
         return probeTargetCLIInstallation({
           args: ['--version'],
           command,
-          configuredPath: config.cliPathsByHost[hostnameKey] || config.cliPath,
+          configuredPath: config.cliPathsByHost[hostnameKey] ?? '',
           env,
           forwardEnvironment: getAntigravityWSLForwardedEnvironment(env, environmentText),
           hostCwd,
@@ -117,7 +117,7 @@ export const antigravitySettingsTabRenderer: ProviderSettingsTabRenderer = {
         else delete cliPathsByHost[hostnameKey];
         await context.plugin.applyProviderRuntimeSettings(
           [ANTIGRAVITY_PROVIDER_ID],
-          (settings: ClaudianSettings) => { updateAntigravityProviderSettings(settings, { cliPath: '', cliPathsByHost }); },
+          (settings: ClaudianSettings) => { updateAntigravityProviderSettings(settings, { cliPathsByHost }); },
           () => workspace.cliResolver.reset(),
         );
         modelWarning.context.notifyProviderModelOptionsChanged(ANTIGRAVITY_PROVIDER_ID);

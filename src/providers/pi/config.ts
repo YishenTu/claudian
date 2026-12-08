@@ -20,7 +20,6 @@ import {
 } from './models';
 
 interface PersistedPiProviderSettings extends StoredInstallationSettings {
-  cliPath: string;
   cliPathsByHost: HostnameCLIPaths;
   discoveredModels: PiDiscoveredModel[];
   enabled: boolean;
@@ -38,7 +37,6 @@ export const DEFAULT_PI_PROVIDER_SETTINGS: Readonly<PiProviderSettings> = Object
   ...DEFAULT_INSTALLATION_SETTINGS,
   installationMethodsByHost: {},
   wslDistroOverridesByHost: {},
-  cliPath: '',
   cliPathsByHost: {},
   discoveredModels: [],
   enabled: false,
@@ -89,7 +87,6 @@ export function decodePiConfig(
   return {
     ...installation,
     ...selectInstallationSettings(installation, getInstallationKey()),
-    cliPath: readStoredString(config.cliPath, DEFAULT_PI_PROVIDER_SETTINGS.cliPath),
     cliPathsByHost,
     discoveredModels,
     enabled: readStoredBoolean(config.enabled, DEFAULT_PI_PROVIDER_SETTINGS.enabled),
@@ -145,29 +142,11 @@ export function updatePiConfig(
   const nextCliPathsByHost = 'cliPathsByHost' in updates
     ? normalizeHostnameStringMap(updates.cliPathsByHost)
     : { ...current.cliPathsByHost };
-  let nextCliPath = 'cliPathsByHost' in updates
-    ? (
-      typeof updates.cliPath === 'string'
-        ? updates.cliPath.trim()
-        : DEFAULT_PI_PROVIDER_SETTINGS.cliPath
-    )
-    : current.cliPath.trim();
-
-  if ('cliPath' in updates && !('cliPathsByHost' in updates)) {
-    const trimmedCliPath = typeof updates.cliPath === 'string' ? updates.cliPath.trim() : '';
-    if (trimmedCliPath) {
-      nextCliPathsByHost[hostnameKey] = trimmedCliPath;
-    } else {
-      delete nextCliPathsByHost[hostnameKey];
-    }
-    nextCliPath = DEFAULT_PI_PROVIDER_SETTINGS.cliPath;
-  }
 
   const next: PiProviderSettings = {
     ...current,
     ...updates,
     ...updateInstallationSettings(current, updates, hostnameKey),
-    cliPath: nextCliPath,
     cliPathsByHost: nextCliPathsByHost,
     discoveredModels: nextDiscoveredModels,
     modelAliases: nextModelAliases,
@@ -178,7 +157,6 @@ export function updatePiConfig(
   replaceProviderConfig(config, {
     installationMethodsByHost: next.installationMethodsByHost,
     wslDistroOverridesByHost: next.wslDistroOverridesByHost,
-    cliPath: next.cliPath,
     cliPathsByHost: next.cliPathsByHost,
     discoveredModels: next.discoveredModels,
     enabled: next.enabled,

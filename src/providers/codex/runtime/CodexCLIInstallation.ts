@@ -15,7 +15,7 @@ export async function inspectCodexInstallation(host: ProviderRuntimeHost): Promi
   return probeTargetCLIInstallation({
     target, hostCwd, env, args: ['--version'],
     command: await host.resolveCliPath({ executionTarget: target }),
-    configuredPath: config.cliPathsByHost[host.storage.installationKey] || config.cliPath,
+    configuredPath: config.cliPathsByHost[host.storage.installationKey] ?? '',
     forwardEnvironment: getCodexWSLForwardedEnvironment(env, host.environmentText),
   });
 }

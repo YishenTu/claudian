@@ -517,7 +517,7 @@ describe('SessionManagerSurface session header', () => {
     expect(h.notifyOtherViews).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back to last activity when a legacy title sort setting is present', async () => {
+  it('falls back to last activity when the stored sort setting is unrecognized', async () => {
     const h = await createHarness({
       conversations: [conversation('first')],
       settings: { sessionManagerSort: 'title' as never },

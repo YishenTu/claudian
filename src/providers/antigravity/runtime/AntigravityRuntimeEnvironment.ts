@@ -3,7 +3,6 @@ import { getEnhancedPath, parseEnvironmentVariables } from '@/core/process/env';
 import { resolveExecutionTarget } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 
-import { createCLIPathFingerprintInputs } from '../../../core/providers/cli/CLIPathFingerprintInputs';
 import { createRuntimeInputFingerprint } from '../../../core/providers/settings/RuntimeInputFingerprint';
 import type { AntigravityProviderSettings } from '../config';
 
@@ -24,7 +23,7 @@ export function buildAntigravityRuntimeEnv(
 
 /** Fingerprint of the launch inputs: this installation's CLI path, its execution target and the environment. */
 export function computeAntigravityRuntimeInputHash(
-  settings: Pick<AntigravityProviderSettings, 'cliPath' | 'cliPathsByHost' | 'installationMethod' | 'wslDistroOverride'>,
+  settings: Pick<AntigravityProviderSettings, 'cliPathsByHost' | 'installationMethod' | 'wslDistroOverride'>,
   environmentText: string,
   target = resolveExecutionTarget({ settings }),
 ): string {
@@ -32,7 +31,7 @@ export function computeAntigravityRuntimeInputHash(
     .sort(([left], [right]) => left.localeCompare(right));
   return createRuntimeInputFingerprint({
     additionalInputs: {
-      ...createCLIPathFingerprintInputs(settings.cliPathsByHost[getInstallationKey()], settings.cliPath),
+      hostnameCliPath: (settings.cliPathsByHost[getInstallationKey()] ?? '').trim(),
       target: JSON.stringify(target),
     },
     environmentKeys: environment.map(([key]) => key),

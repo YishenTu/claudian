@@ -16,7 +16,6 @@ export class GrokCLIResolver {
       return {
         cliPathsByHost: providerSettings.cliPathsByHost,
         environmentText: getRuntimeEnvironmentText(settings, 'grok'),
-        legacyCliPath: providerSettings.cliPath,
       };
     },
     providerId: 'grok',

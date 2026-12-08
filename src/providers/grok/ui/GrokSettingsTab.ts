@@ -111,7 +111,7 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
         const installation = await probeTargetCLIInstallation({
           target, hostCwd, command,
           forwardEnvironment: getGrokWSLForwardedEnvironment(env, environmentText),
-          configuredPath: config.cliPathsByHost[hostnameKey] || config.cliPath,
+          configuredPath: config.cliPathsByHost[hostnameKey] ?? '',
           args: ['--version'],
           env,
         });
@@ -139,7 +139,7 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
       },
       getValue: () => {
         const current = getGrokProviderSettings(settingsBag);
-        return current.cliPathsByHost[hostnameKey] ?? current.cliPath ?? '';
+        return current.cliPathsByHost[hostnameKey] ?? '';
       },
       name: t('settings.cliPath.genericName'),
       onChange: async (value) => {
@@ -152,10 +152,7 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
           delete cliPathsByHost[hostnameKey];
         }
         const mutation = (settings: ClaudianSettings): void => {
-          updateGrokProviderSettings(settings, {
-            cliPath: '',
-            cliPathsByHost,
-          });
+          updateGrokProviderSettings(settings, { cliPathsByHost });
         };
         await context.plugin.applyProviderRuntimeSettings(
           [GROK_PROVIDER_ID],

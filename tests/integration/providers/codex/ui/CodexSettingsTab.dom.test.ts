@@ -70,17 +70,17 @@ function commitText(input: HTMLInputElement, value: string) {
   fireEvent.keyDown(input, { key: 'Enter' });
 }
 
-it.each([false, true])('restores automatic CLI detection without retaining legacy paths (host override: %s)', async hasOverride => {
+it('restores automatic CLI detection by clearing the host override', async () => {
   const key = getInstallationKey();
-  const next = await render({ cliPath: '/legacy/codex', cliPathsByHost: { 'other-host': '/keep/codex', ...(hasOverride ? { [key]: '/host/codex' } : {}) } });
+  const next = await render({ cliPathsByHost: { 'other-host': '/keep/codex', [key]: '/host/codex' } });
   const input = cliInput(next.container);
-  expect(input.value).toBe(hasOverride ? '/host/codex' : '/legacy/codex');
+  expect(input.value).toBe('/host/codex');
   commitText(input, '');
   await waitFor(() => {
     expect(next.saves).toHaveLength(1);
     expect(input.disabled).toBe(false);
   });
-  expect(getCodexProviderSettings(next.saves[0]).cliPath).toBe('');
+  expect(getCodexProviderSettings(next.saves[0]).cliPathsByHost).toEqual({ 'other-host': '/keep/codex' });
   expect(getCodexProviderSettings(next.settings).cliPathsByHost).toEqual({ 'other-host': '/keep/codex' });
 });
 
@@ -105,13 +105,13 @@ it('checks the committed WSL distro and persists Linux CLI commands through a ru
 
 it.each(['C:\\Other\\codex.exe', '"C:\\Other\\codex.exe"'])('rejects Windows CLI reference %s in WSL without overwriting the previous path', async value => {
   Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
-  const h = await render({ installationMethodsByHost: { [getInstallationKey()]: 'wsl' }, wslDistroOverridesByHost: { [getInstallationKey()]: 'Ubuntu' }, cliPath: 'C:\\Previous\\codex.exe' });
+  const h = await render({ installationMethodsByHost: { [getInstallationKey()]: 'wsl' }, wslDistroOverridesByHost: { [getInstallationKey()]: 'Ubuntu' }, cliPathsByHost: { [getInstallationKey()]: 'C:\\Previous\\codex.exe' } });
   const input = cliInput(h.container);
   commitText(input, value);
   expect(input.getAttribute('aria-invalid')).toBe('true');
   expect(h.saves).toEqual([]);
   expect(h.registry.getProviderGeneration('codex')).toBe(0);
-  expect(getCodexProviderSettings(h.settings).cliPath).toBe('C:\\Previous\\codex.exe');
+  expect(getCodexProviderSettings(h.settings).cliPathsByHost[getInstallationKey()]).toBe('C:\\Previous\\codex.exe');
 });
 
 it('uses host-native validation despite saved WSL settings and accepts quoted existing paths', async () => {

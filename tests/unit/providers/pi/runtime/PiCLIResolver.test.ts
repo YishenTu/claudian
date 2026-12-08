@@ -17,13 +17,13 @@ describe('PiCLIResolver', () => {
   it('resolves a Linux CLI without inspecting Windows shims for WSL', () => {
     const resolver = new PiCLIResolver();
     expect(resolver.resolveFromSettings({ providerConfigs: { pi: {
-      cliPathsByHost: { [getInstallationKey()]: '/home/me/.local/bin/pi' }, cliPath: 'C:\\Tools\\pi.cmd',
+      cliPathsByHost: { [getInstallationKey()]: '/home/me/.local/bin/pi' },
     } } }, { executionTarget: { method: 'wsl', platformFamily: 'unix', platformOs: 'linux', distroName: 'Ubuntu' } }))
       .toBe('/home/me/.local/bin/pi');
     expect(mockedStat).not.toHaveBeenCalled();
   });
 
-  it('resolves the current host path before the legacy Pi CLI path', () => {
+  it('resolves the current host path instead of another host path', () => {
     mockedStat.mockImplementation((filePath: string) => {
       if (filePath === '/current/pi') {
         return { isFile: () => true };
@@ -40,15 +40,14 @@ describe('PiCLIResolver', () => {
             [getInstallationKey()]: '/current/pi',
             'other-host': '/other/pi',
           },
-          cliPath: '/legacy/pi',
         },
       },
     })).toBe('/current/pi');
   });
 
-  it('falls back to cliPath and returns null for invalid paths', () => {
+  it('returns null once the configured path is no longer a file', () => {
     mockedStat.mockImplementation((filePath: string) => {
-      if (filePath === '/legacy/pi') {
+      if (filePath === '/current/pi') {
         return { isFile: () => true };
       }
       throw new Error(`ENOENT: ${filePath}`);
@@ -58,12 +57,11 @@ describe('PiCLIResolver', () => {
     const settings = {
       providerConfigs: {
         pi: {
-          cliPathsByHost: { 'other-host': '/other/pi' },
-          cliPath: '/legacy/pi',
+          cliPathsByHost: { [getInstallationKey()]: '/current/pi', 'other-host': '/other/pi' },
         },
       },
     };
-    expect(resolver.resolveFromSettings(settings)).toBe('/legacy/pi');
+    expect(resolver.resolveFromSettings(settings)).toBe('/current/pi');
 
     mockedStat.mockImplementation(() => {
       throw new Error('ENOENT');

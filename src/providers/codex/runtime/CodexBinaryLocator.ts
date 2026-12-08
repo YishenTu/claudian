@@ -127,12 +127,7 @@ function getHomeDir(): string {
   return process.env.HOME || process.env.USERPROFILE || os.homedir();
 }
 
-export function resolveCodexWSLCLIPath(
-  hostnamePath: string | undefined,
-  legacyPath: string | undefined,
-): string {
-  const configuredCommand = [hostnamePath, legacyPath]
-    .map(value => stripSurroundingQuotes((value ?? '').trim()))
-    .find(value => value.length > 0 && !isWindowsStyleCLIReference(value));
-  return configuredCommand || 'codex';
+export function resolveCodexWSLCLIPath(hostnamePath: string | undefined): string {
+  const configuredCommand = stripSurroundingQuotes((hostnamePath ?? '').trim());
+  return configuredCommand && !isWindowsStyleCLIReference(configuredCommand) ? configuredCommand : 'codex';
 }

@@ -200,7 +200,7 @@ it.skipIf(onWindows)('reads history from the default distro that another provide
   const runtime = new RuntimeSettingsCoordinator({
     settings: new SettingsCoordinator(settings, async () => {}, () => {}), getSettings: () => settings, getVaultPath: () => vaultPath,
   });
-  await runtime.commit(['codex'], next => { next.providerConfigs.codex!.cliPath = '/bin/codex'; }, { failureMessage: 'failed' });
+  await runtime.commit(['codex'], next => { next.providerConfigs.codex!.cliPathsByHost = { [getInstallationKey()]: '/bin/codex' }; }, { failureMessage: 'failed' });
   await host.write(sessionPath('default-after').replace('Ubuntu', 'Fedora'), rows([
     { type: 'user', uuid: 'u1', timestamp, message: { role: 'user', content: 'Only in Fedora' } },
   ]));
@@ -225,7 +225,7 @@ it.skipIf(onWindows)('keeps history pinned to an explicit distro resolved across
   const runtime = new RuntimeSettingsCoordinator({
     settings: new SettingsCoordinator(settings, async () => {}, () => {}), getSettings: () => settings, getVaultPath: () => vaultPath,
   });
-  await runtime.commit(['codex'], next => { next.providerConfigs.codex!.cliPath = '/bin/codex'; }, { failureMessage: 'failed' });
+  await runtime.commit(['codex'], next => { next.providerConfigs.codex!.cliPathsByHost = { [getInstallationKey()]: '/bin/codex' }; }, { failureMessage: 'failed' });
   await host.write(sessionPath('pinned-after'), rows([
     { type: 'user', uuid: 'u1', timestamp, message: { role: 'user', content: 'Still Ubuntu' } },
   ]));
@@ -257,7 +257,7 @@ it.skipIf(onWindows)('does not let a probe that a Claude settings commit overtoo
   const runtime = new RuntimeSettingsCoordinator({
     settings: new SettingsCoordinator(settings, async () => {}, () => {}), getSettings: () => settings, getVaultPath: () => vaultPath,
   });
-  await runtime.commit(['claude'], next => { next.providerConfigs.claude!.cliPath = '/bin/claude'; }, { failureMessage: 'failed' });
+  await runtime.commit(['claude'], next => { next.providerConfigs.claude!.cliPathsByHost = { [getInstallationKey()]: '/bin/claude' }; }, { failureMessage: 'failed' });
   native.environment = { HOME: '/home/new-user' };
   await host.write(sessionPath('overtaken-after').replace('linux-user', 'new-user'), rows([
     { type: 'user', uuid: 'u1', timestamp, message: { role: 'user', content: 'In the new home' } },

@@ -370,7 +370,7 @@ describe('startApplication', () => {
           return JSON.stringify({
             providerConfigs: {
               codex: {
-                cliPath: 'C:\\Users\\tester\\codex.exe',
+                cliPathsByHost: { [getInstallationKey()]: 'C:\\Users\\tester\\codex.exe' },
                 enabled: true,
                 environmentHash: '',
                 environmentVariables: '',

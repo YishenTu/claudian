@@ -181,7 +181,7 @@ describe('synchronous projection', () => {
 
   it('forgets the store when Claude runtime inputs change', async () => {
     // A configured CLI makes the runtime inputs fingerprinted, as in a real installation.
-    const settings: { providerConfigs: { claude: Record<string, unknown> } } = { providerConfigs: { claude: { ...wslConfig(), cliPath: '/home/me/claude' } } };
+    const settings: { providerConfigs: { claude: Record<string, unknown> } } = { providerConfigs: { claude: { ...wslConfig(), cliPathsByHost: { [getInstallationKey()]: '/home/me/claude' } } } };
     claudeSettingsReconciler.reconcileModelWithEnvironment(settings);
     const context = { config: wslConfig(), hostPlatform: 'win32' as const, environment: {} };
     await resolveClaudeHistoryContext(context, vault);

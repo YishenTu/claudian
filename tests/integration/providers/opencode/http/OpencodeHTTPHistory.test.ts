@@ -7,6 +7,7 @@ import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { seedFakeOpencodeSession } from '@test/helpers/providers/opencode/FakeOpencodeHistoryServer';
 import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/OpencodeNativePeer';
 
+import { getInstallationKey } from '@/core/device/InstallationKey';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { Conversation } from '@/core/types';
 import { OpencodeConversationHistoryService } from '@/providers/opencode/history/OpencodeConversationHistoryService';
@@ -57,7 +58,7 @@ it.each(['standalone', 'registered before workspace initialization'])('loads V2 
      ] }]] });
   const history = kind === 'standalone' ? new OpencodeConversationHistoryService() : opencodeProviderRegistration.historyService!;
   const conversation = { id: 'local', sessionId: 'ses_parent', messages: [], providerState: { databasePath } } as unknown as Conversation;
-  const settings = { providerConfigs: { opencode: { cliPath } } };
+  const settings = { providerConfigs: { opencode: { cliPathsByHost: { [getInstallationKey()]: cliPath } } } };
   const context = { config: settings.providerConfigs.opencode, environmentText: '', vaultPath: root, environment: { ...process.env, XDG_DATA_HOME: path.join(root, 'data'), OPENCODE_DB: path.join(root, 'untrusted.db') } };
   const { host } = await createProviderHostFixture({ settings, overrides: {
     getResolvedProviderCliPath: async () => cliPath,

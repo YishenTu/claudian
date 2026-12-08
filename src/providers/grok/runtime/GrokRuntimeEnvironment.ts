@@ -3,7 +3,6 @@ import { getEnhancedPath, parseEnvironmentVariables } from '@/core/process/env';
 import { resolveExecutionTarget } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 
-import { createCLIPathFingerprintInputs } from '../../../core/providers/cli/CLIPathFingerprintInputs';
 import { createRuntimeInputFingerprint } from '../../../core/providers/settings/RuntimeInputFingerprint';
 import type { GrokProviderSettings } from '../config';
 
@@ -35,18 +34,14 @@ export function buildGrokRuntimeEnv(
 
 /** Fingerprint of Grok's runtime inputs: the CLI path for this installation and the environment. */
 export function computeGrokRuntimeInputHash(
-  settings: Pick<GrokProviderSettings, 'cliPath' | 'cliPathsByHost'> & Partial<Pick<GrokProviderSettings, 'installationMethod' | 'wslDistroOverride'>>,
+  settings: Pick<GrokProviderSettings, 'cliPathsByHost'> & Partial<Pick<GrokProviderSettings, 'installationMethod' | 'wslDistroOverride'>>,
   environmentText: string,
   target = resolveExecutionTarget({ settings: { installationMethod: settings.installationMethod ?? 'native-windows', wslDistroOverride: settings.wslDistroOverride ?? '' } }),
 ): string {
-  const cliPathInputs = createCLIPathFingerprintInputs(
-    settings.cliPathsByHost[getInstallationKey()],
-    settings.cliPath,
-  );
   const environment = Object.entries(parseEnvironmentVariables(environmentText))
     .sort(([left], [right]) => left.localeCompare(right));
   return createRuntimeInputFingerprint({
-    additionalInputs: { ...cliPathInputs, target: JSON.stringify(target) },
+    additionalInputs: { hostnameCliPath: (settings.cliPathsByHost[getInstallationKey()] ?? '').trim(), target: JSON.stringify(target) },
     environmentKeys: environment.map(([key]) => key),
     environmentText,
   });

@@ -16,7 +16,7 @@ it.skipIf(process.platform === 'win32')('keeps a UNC-inferred Pi target when the
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   Object.defineProperty(process, 'platform', { value: 'win32' });
   try {
-    const settings = { providerConfigs: { pi: { enabled: true, cliPath: '', cliPathsByHost: {}, environmentVariables: '',
+    const settings = { providerConfigs: { pi: { enabled: true, cliPathsByHost: {}, environmentVariables: '',
       installationMethodsByHost: { [getInstallationKey()]: 'wsl' } } } };
     const context = { vaultPath: String.raw`\\wsl$\Debian\home\alice\Vault` };
     ProviderSettingsCoordinator.reconcileProviders(settings, ['pi'], context);

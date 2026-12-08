@@ -165,20 +165,20 @@ describe('CodexBinaryLocator', () => {
     fs.writeFileSync(configured, '', { mode: 0o755 });
     const runtimePath = `"${path.join(tempDir, 'missing')}";"${explicitDir}"`;
 
-    expect(resolveCodexCLIPath(configured, '', `PATH='${runtimePath}'`, { method: 'native-windows' })).toBe(configured);
-    expect(resolveCodexCLIPath('', '', `PATH='${runtimePath}'`, { method: 'native-windows' })).toBe(shim);
-    expect(resolveCodexCLIPath('', '', '', { method: 'native-windows' })).toBe(override);
+    expect(resolveCodexCLIPath(configured, `PATH='${runtimePath}'`, { method: 'native-windows' })).toBe(configured);
+    expect(resolveCodexCLIPath('', `PATH='${runtimePath}'`, { method: 'native-windows' })).toBe(shim);
+    expect(resolveCodexCLIPath('', '', { method: 'native-windows' })).toBe(override);
 
     // An incomplete install override must not hide the user's PATH installation.
     fs.unlinkSync(path.join(overrideDir, 'codex-code-mode-host.exe'));
-    expect(resolveCodexCLIPath('', '', '', { method: 'native-windows' })).toBe(firstPathBinary);
+    expect(resolveCodexCLIPath('', '', { method: 'native-windows' })).toBe(firstPathBinary);
     process.env.PATH = `${secondPathDir};${firstPathDir}`;
-    expect(resolveCodexCLIPath('', '', '', { method: 'native-windows' })).toBe(secondPathBinary);
+    expect(resolveCodexCLIPath('', '', { method: 'native-windows' })).toBe(secondPathBinary);
 
     process.env.PATH = path.join(tempDir, 'missing');
-    expect(resolveCodexCLIPath('', '', '', { method: 'native-windows' })).toBe(standalone);
+    expect(resolveCodexCLIPath('', '', { method: 'native-windows' })).toBe(standalone);
     fs.unlinkSync(standalone);
-    expect(resolveCodexCLIPath('', '', '', { method: 'native-windows' })).toBe(desktop);
+    expect(resolveCodexCLIPath('', '', { method: 'native-windows' })).toBe(desktop);
   });
 
   it.each(['darwin', 'linux'] as const)('prefers inherited PATH over automatic %s installations', (platform) => {
@@ -284,20 +284,11 @@ describe('CodexBinaryLocator', () => {
     expect(findCodexBinaryPath('', 'linux')).toBe(localBinary);
   });
 
-  it('prefers a hostname-specific configured path', () => {
+  it('resolves a configured path for this host', () => {
     const hostnamePath = path.join(tempDir, 'hostname-codex');
-    const legacyPath = path.join(tempDir, 'legacy-codex');
     fs.writeFileSync(hostnamePath, '', { mode: 0o755 });
-    fs.writeFileSync(legacyPath, '', { mode: 0o755 });
 
-    expect(resolveCodexCLIPath(hostnamePath, legacyPath, '')).toBe(hostnamePath);
-  });
-
-  it('falls back to a legacy configured path', () => {
-    const legacyPath = path.join(tempDir, 'legacy-codex');
-    fs.writeFileSync(legacyPath, '', { mode: 0o755 });
-
-    expect(resolveCodexCLIPath('', legacyPath, '')).toBe(legacyPath);
+    expect(resolveCodexCLIPath(hostnamePath, '')).toBe(hostnamePath);
   });
 
   it('falls back to PATH lookup when no configured file exists', () => {
@@ -306,13 +297,12 @@ describe('CodexBinaryLocator', () => {
     fs.mkdirSync(pathDir, { recursive: true });
     fs.writeFileSync(pathBinary, '', { mode: 0o755 });
 
-    expect(resolveCodexCLIPath('', '', `PATH=${pathDir}`)).toBe(pathBinary);
+    expect(resolveCodexCLIPath('', `PATH=${pathDir}`)).toBe(pathBinary);
   });
 
   it('uses the configured Linux command directly in WSL mode', () => {
     expect(resolveCodexCLIPath(
       'codex',
-      '',
       '',
       { method: 'wsl' },
     )).toBe('codex');
@@ -322,12 +312,10 @@ describe('CodexBinaryLocator', () => {
     expect(resolveCodexCLIPath(
       '"/home/user/my tools/codex"',
       '',
-      '',
       { method: 'wsl' },
     )).toBe('/home/user/my tools/codex');
     expect(resolveCodexCLIPath(
       "'/home/user/codex'",
-      '',
       '',
       { method: 'wsl' },
     )).toBe('/home/user/codex');
@@ -340,12 +328,10 @@ describe('CodexBinaryLocator', () => {
       expect(resolveCodexCLIPath(
         '"~/tools/codex"',
         '',
-        '',
         { method: 'wsl' },
       )).toBe('~/tools/codex');
       expect(resolveCodexCLIPath(
         '"$TEST_WSL_CODEX_ROOT/bin/codex"',
-        '',
         '',
         { method: 'wsl' },
       )).toBe('$TEST_WSL_CODEX_ROOT/bin/codex');
@@ -362,7 +348,6 @@ describe('CodexBinaryLocator', () => {
     expect(resolveCodexCLIPath(
       '',
       '',
-      '',
       { method: 'wsl' },
     )).toBe('codex');
   });
@@ -371,24 +356,13 @@ describe('CodexBinaryLocator', () => {
     expect(resolveCodexCLIPath(
       'C:\\Users\\user\\AppData\\Roaming\\npm\\codex.exe',
       '',
-      '',
       { method: 'wsl' },
     )).toBe('codex');
-  });
-
-  it('ignores a quoted Windows path and selects a quoted legacy Linux command in WSL mode', () => {
-    expect(resolveCodexCLIPath(
-      '"C:\\Users\\user\\AppData\\Roaming\\npm\\codex.exe"',
-      '"/home/user/legacy tools/codex"',
-      '',
-      { method: 'wsl' },
-    )).toBe('/home/user/legacy tools/codex');
   });
 
   it('ignores a quoted Windows-native CLI path in WSL mode and uses the default command', () => {
     expect(resolveCodexCLIPath(
       '"C:\\Users\\user\\AppData\\Roaming\\npm\\codex.exe"',
-      '',
       '',
       { method: 'wsl' },
     )).toBe('codex');
@@ -397,12 +371,11 @@ describe('CodexBinaryLocator', () => {
 
 function resolveCodexCLIPath(
   hostnamePath: string,
-  legacyPath: string,
   envText: string,
   target: { method: 'host-native' | 'native-windows' | 'wsl' } = { method: 'host-native' },
 ): string | null | Promise<string | null> {
   return new CodexCLIResolver().resolveFromSettings({
-    providerConfigs: { codex: { cliPathsByHost: { [getHostnameKey()]: hostnamePath }, cliPath: legacyPath } },
+    providerConfigs: { codex: { cliPathsByHost: { [getHostnameKey()]: hostnamePath } } },
     sharedEnvironmentVariables: envText,
   }, { executionTarget: { ...target, platformFamily: 'unix', platformOs: 'linux' } });
 }

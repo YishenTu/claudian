@@ -25,13 +25,12 @@ describe('claudeSettingsReconciler', () => {
     ['CLAUDE_CONFIG_DIR being removed', { environmentVariables: 'SOME_CUSTOM_FLAG=1' }],
     ['HOME moving the default store', { environmentVariables: 'CLAUDE_CONFIG_DIR=/data/claude\nSOME_CUSTOM_FLAG=1\nHOME=/home/other' }],
     ['an arbitrary key', { environmentVariables: 'CLAUDE_CONFIG_DIR=/data/claude\nSOME_CUSTOM_FLAG=2' }],
-    ['the CLI path', { cliPath: '/new/claude' }],
     ['the host CLI path', { cliPathsByHost: { [getInstallationKey()]: '/host/claude' } }],
   ])('restarts the runtime when %s changes', (_label, change) => {
     const settings: ClaudeSettingsDocument = {
       settingsProvider: 'claude',
       providerConfigs: {
-        claude: { enabled: true, cliPath: '/old/claude', environmentVariables: 'CLAUDE_CONFIG_DIR=/data/claude\nSOME_CUSTOM_FLAG=1' },
+        claude: { enabled: true, cliPathsByHost: { [getInstallationKey()]: '/old/claude' }, environmentVariables: 'CLAUDE_CONFIG_DIR=/data/claude\nSOME_CUSTOM_FLAG=1' },
       },
     };
     ProviderSettingsCoordinator.reconcileProviders(settings, ['claude']);
@@ -49,7 +48,7 @@ describe('claudeSettingsReconciler', () => {
     try {
       const key = getInstallationKey();
       const config = {
-        cliPath: '/home/me/claude',
+        cliPathsByHost: { [key]: '/home/me/claude' },
         installationMethodsByHost: { [key]: 'native-windows' },
         wslDistroOverridesByHost: { [key]: 'Ubuntu' },
       };

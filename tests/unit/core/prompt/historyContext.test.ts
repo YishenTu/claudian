@@ -434,8 +434,8 @@ describe('history context', () => {
 
     describe('new format (user content before XML context)', () => {
       it('avoids duplication when actualPrompt matches last user message', () => {
-        const prompt = 'Explain this\n\n<linked_note>\ntest.md\n</linked_note>';
-        const actualPrompt = 'Explain this\n\n<linked_note>\ntest.md\n</linked_note>';
+        const prompt = 'Explain this\n\n<linked_content path="test.md" />';
+        const actualPrompt = 'Explain this\n\n<linked_content path="test.md" />';
         const messages: ChatMessage[] = [
           {
             id: 'msg-1',
@@ -453,8 +453,8 @@ describe('history context', () => {
       });
 
       it('appends prompt when actualPrompt differs from last user message', () => {
-        const oldPrompt = 'First question\n\n<linked_note>\nold.md\n</linked_note>';
-        const newPrompt = 'Second question\n\n<linked_note>\nnew.md\n</linked_note>';
+        const oldPrompt = 'First question\n\n<linked_content path="old.md" />';
+        const newPrompt = 'Second question\n\n<linked_content path="new.md" />';
         const messages: ChatMessage[] = [
           {
             id: 'msg-1',
@@ -491,7 +491,7 @@ describe('history context', () => {
       });
 
       it('extracts user query from content with multiple XML context tags', () => {
-        const prompt = 'Update code\n\n<linked_note>\ntest.md\n</linked_note>\n\n<editor_selection path="test.md">\nselected\n</editor_selection>';
+        const prompt = 'Update code\n\n<linked_content path="test.md" />\n\n<editor_selection path="test.md">\nselected\n</editor_selection>';
         const messages: ChatMessage[] = [
           {
             id: 'msg-1',
@@ -509,7 +509,7 @@ describe('history context', () => {
       });
 
       it('falls back to extractUserQuery when displayContent is not available', () => {
-        const prompt = 'Help me\n\n<linked_note>\nfile.md\n</linked_note>';
+        const prompt = 'Help me\n\n<linked_content path="file.md" />';
         const messages: ChatMessage[] = [
           {
             id: 'msg-1',
@@ -689,14 +689,14 @@ describe('history context', () => {
       expect(result).toContain('[Thinking: 1 block(s), 10.0s total]');
     });
 
-    it('handles user message with currentNote but no content', () => {
+    it('handles user message with linked content but no content', () => {
       const messages: ChatMessage[] = [
         {
           id: 'msg-1',
           role: 'user',
           content: '',
           timestamp: 1000,
-          currentNote: 'notes/active.md',
+          linkedContentPath: 'notes/active.md',
         },
       ];
 

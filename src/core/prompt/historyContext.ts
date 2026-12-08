@@ -93,7 +93,7 @@ function truncateToolResult(result: string): string {
 }
 
 function formatContextLine(message: ChatMessage): string | null {
-  const linkedContentPath = message.linkedContentPath ?? message.currentNote;
+  const linkedContentPath = message.linkedContentPath;
   if (!linkedContentPath) {
     return null;
   }

@@ -15,8 +15,7 @@ export class AntigravityCommandLoader implements ProviderCommandLoader {
 
   getCacheFingerprint(settings: Record<string, unknown>): string {
     const current = getAntigravityProviderSettings(settings);
-    const configuredCli = current.cliPath.length > 0
-      || Object.values(current.cliPathsByHost).some(path => path.trim().length > 0);
+    const configuredCli = Object.values(current.cliPathsByHost).some(path => path.trim().length > 0);
     return ['antigravity:commands:v1', current.enabled ? 'enabled' : 'disabled', configuredCli ? 'configured-cli' : 'auto-cli'].join(':');
   }
 

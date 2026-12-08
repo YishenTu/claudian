@@ -29,7 +29,6 @@ describe('CodexCLIResolver', () => {
             'other-host': '/other/codex',
             [getHostnameKey()]: '/current/codex',
           },
-          cliPath: '/legacy/codex',
         },
       },
     });
@@ -40,20 +39,20 @@ describe('CodexCLIResolver', () => {
   it.each(['host-native', 'native-windows'] as const)(
     'preserves the cache policy for %s installations',
     (method) => {
-      const files = new Set(['/current/codex', '/legacy/codex']);
+      const files = new Set(['/current/codex']);
       mockedStat.mockImplementation((filePath: string) => ({ isFile: () => files.has(filePath) }));
       const resolver = new CodexCLIResolver();
       const settings = {
-        providerConfigs: { codex: { cliPathsByHost: { [getHostnameKey()]: '/current/codex' }, cliPath: '/legacy/codex' } },
+        providerConfigs: { codex: { cliPathsByHost: { [getHostnameKey()]: '/current/codex' } } },
       };
       const context: ProviderCLIResolutionContext = { executionTarget: { method, platformFamily: 'windows', platformOs: 'windows' } };
 
       expect(resolver.resolveFromSettings(settings, context)).toBe('/current/codex');
       files.delete('/current/codex');
       expect(resolver.resolveFromSettings(settings, context))
-        .toBe(method === 'native-windows' ? '/legacy/codex' : '/current/codex');
+        .toBe(method === 'native-windows' ? null : '/current/codex');
       resolver.reset();
-      expect(resolver.resolveFromSettings(settings, context)).toBe('/legacy/codex');
+      expect(resolver.resolveFromSettings(settings, context)).toBeNull();
     },
   );
 
@@ -80,23 +79,6 @@ describe('CodexCLIResolver', () => {
     expect(resolver.resolveFromSettings(settings, {
       executionTarget: { method: 'wsl', platformFamily: 'unix', platformOs: 'linux', distroName: 'Ubuntu' },
     })).toBe('codex');
-  });
-
-  it('falls back to the legacy path when the current host has no custom path', async () => {
-    mockedExists.mockImplementation((filePath: string) => filePath === '/legacy/codex');
-    mockedStat.mockReturnValue({ isFile: () => true });
-
-    const resolver = new CodexCLIResolver();
-    const resolved = await resolver.resolveFromSettings({
-      providerConfigs: {
-        codex: {
-          cliPathsByHost: { 'other-host': '/other/codex' },
-          cliPath: '/legacy/codex',
-        },
-      },
-    });
-
-    expect(resolved).toBe('/legacy/codex');
   });
 
   it('auto-detects from the runtime PATH when no configured path is valid', async () => {

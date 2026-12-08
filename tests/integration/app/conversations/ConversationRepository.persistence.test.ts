@@ -205,21 +205,21 @@ test('retains unscoped write authority after a failed assignment and switches on
   expect(reloaded.list()[0]).toMatchObject({ title: 'Device owned', isLegacySession: false });
 });
 
-test('migrates timestamps and Linked content without losing unhydrated provider history', async () => {
+test('rewrites a record without an activity timestamp without losing unhydrated provider history', async () => {
   const providerState = { providerSessionId: 'native-session', subagentData: {
     'task-1': { id: 'task-1', description: 'Completed background task', status: 'completed',
       result: 'Recovered result', toolCalls: [], isExpanded: false },
   } };
-  const lastActivityAt = testDate({ minutes: -1 }).getTime();
+  const createdAt = testDate({ minutes: -2 }).getTime();
   await vault.write(`${devicePath}/legacy.meta.json`, JSON.stringify({
     id: 'legacy', providerId: 'claude', title: 'Legacy', selectedModel: 'sonnet',
-    createdAt: testDate({ minutes: -2 }).getTime(), lastResponseAt: lastActivityAt,
+    createdAt, lastResponseAt: testDate({ minutes: -1 }).getTime(),
     currentNote: 'Notes\\Architecture.md', providerState,
   }));
   await adoptStored();
   const written = await readMetadata('legacy');
-  expect(written).toMatchObject({ lastActivityAt, linkedContentPath: 'Notes/Architecture.md', providerState });
-  for (const field of ['updatedAt', 'lastResponseAt', 'currentNote']) expect(written).not.toHaveProperty(field);
+  expect(written).toMatchObject({ lastActivityAt: createdAt, providerState });
+  expect(written).not.toHaveProperty('linkedContentPath');
   expect((await store.metadataReader.load('legacy'))!.needsMigration).toBe(false);
 });
 

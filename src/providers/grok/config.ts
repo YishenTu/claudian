@@ -22,7 +22,6 @@ export interface GrokCatalogSnapshot {
 
 export interface PersistedGrokProviderSettings extends StoredInstallationSettings {
   enabled: boolean;
-  cliPath: string;
   cliPathsByHost: HostnameCLIPaths;
   catalogsByHost: Record<string, GrokCatalogSnapshot>;
   environmentVariables: string;
@@ -40,7 +39,6 @@ export const DEFAULT_GROK_PROVIDER_SETTINGS: Readonly<PersistedGrokProviderSetti
   installationMethodsByHost: {},
   wslDistroOverridesByHost: {},
   catalogsByHost: {},
-  cliPath: '',
   cliPathsByHost: {},
   enabled: false,
   environmentHash: '',
@@ -116,8 +114,6 @@ export function decodeGrokConfig(
     ...installation,
     ...selectInstallationSettings(installation, currentHostKey),
     catalogsByHost,
-    cliPath: trimmedString(config.cliPath)
-      || DEFAULT_GROK_PROVIDER_SETTINGS.cliPath,
     cliPathsByHost,
     currentCatalog,
     enabled: typeof config.enabled === 'boolean'
@@ -152,20 +148,6 @@ export function updateGrokConfig(
   const cliPathsByHost = updates.cliPathsByHost !== undefined
     ? normalizeHostnameStringMap(updates.cliPathsByHost)
     : { ...current.cliPathsByHost };
-  let cliPath = updates.cliPathsByHost !== undefined
-    ? trimmedString(updates.cliPath)
-    : current.cliPath;
-
-  if ('cliPath' in updates && updates.cliPathsByHost === undefined) {
-    const hostCliPath = trimmedString(updates.cliPath);
-    if (hostCliPath) {
-      cliPathsByHost[currentHostKey] = hostCliPath;
-    } else {
-      delete cliPathsByHost[currentHostKey];
-    }
-    cliPath = DEFAULT_GROK_PROVIDER_SETTINGS.cliPath;
-  }
-
   const catalogsByHost = updates.catalogsByHost !== undefined
     ? normalizeGrokCatalogsByHost(updates.catalogsByHost)
     : { ...current.catalogsByHost };
@@ -189,7 +171,6 @@ export function updateGrokConfig(
     installationMethodsByHost: installation.installationMethodsByHost,
     wslDistroOverridesByHost: installation.wslDistroOverridesByHost,
     catalogsByHost,
-    cliPath,
     cliPathsByHost,
     enabled: updates.enabled ?? current.enabled,
     environmentHash: updates.environmentHash !== undefined

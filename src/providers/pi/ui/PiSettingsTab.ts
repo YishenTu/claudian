@@ -84,7 +84,7 @@ export function createPiSettingsTabRenderer(
         enablement,
         getValue: () => {
           const config = getPiProviderSettings(settingsBag);
-          return config.cliPathsByHost[hostnameKey] || config.cliPath;
+          return config.cliPathsByHost[hostnameKey] ?? '';
         },
         name: t('settings.cliPath.genericName'),
         onChange: async (value) => {

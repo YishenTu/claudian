@@ -1,4 +1,3 @@
-import { getInstallationKey, getLegacyDeviceSettingsKey } from '@/core/device/InstallationKey';
 import { trimmedString } from '@/utils/plainData';
 
 import {
@@ -111,7 +110,6 @@ function normalizeRestoreTabsOnStartup(value: unknown): boolean {
 function normalizeSessionManagerOrganization(
   value: unknown,
 ): SessionManagerOrganization {
-  if (value === 'linked-note') return 'linked-content';
   return value === 'linked-content' || value === 'list'
     ? value
     : DEFAULT_CLAUDIAN_SETTINGS.sessionManagerOrganization ?? 'list';
@@ -165,39 +163,6 @@ function normalizeProviderConfigs(value: unknown): ProviderConfigMap {
     }
   }
   return result;
-}
-
-function migrateCurrentDeviceProviderConfigKeys(
-  providerConfigs: ProviderConfigMap,
-): { changed: boolean; providerConfigs: ProviderConfigMap } {
-  const currentKey = getInstallationKey();
-  const legacyKey = getLegacyDeviceSettingsKey();
-  if (!legacyKey || legacyKey === currentKey) {
-    return { changed: false, providerConfigs };
-  }
-
-  let changed = false;
-  for (const { adapter, providerId } of getProviderSettingsAdapters()) {
-    const config = providerConfigs[providerId];
-    if (!config) continue;
-
-    for (const field of adapter.hostScopedFields ?? []) {
-      const value = config[field];
-      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-      const entries = value as Record<string, unknown>;
-      if (!Object.prototype.hasOwnProperty.call(entries, legacyKey)) continue;
-
-      const migrated = Object.fromEntries(Object.entries(entries));
-      if (!Object.prototype.hasOwnProperty.call(migrated, currentKey)) {
-        migrated[currentKey] = entries[legacyKey];
-      }
-      delete migrated[legacyKey];
-      config[field] = migrated;
-      changed = true;
-    }
-  }
-
-  return { changed, providerConfigs };
 }
 
 function normalizeLoadedProviderConfigs(settings: Record<string, unknown>): {
@@ -361,29 +326,6 @@ function normalizeStoredInlineEditModelSelection(
   return reasoning ? { ...selection, reasoning } : selection;
 }
 
-function migrateLegacyChatModelSelection(
-  stored: Record<string, unknown>,
-): StoredChatModelSelection | null {
-  const registeredProviderIds = new Set(ProviderRegistry.getRegisteredProviderIds());
-  const storedProviderId = trimmedString(stored.settingsProvider);
-  const providerId = registeredProviderIds.has(storedProviderId)
-    ? storedProviderId
-    : 'claude';
-  if (!registeredProviderIds.has(providerId)) {
-    return null;
-  }
-
-  const projectedModel = trimmedString(stored.model);
-  const savedProviderModels = stored.savedProviderModel;
-  const savedModel = savedProviderModels
-    && typeof savedProviderModels === 'object'
-    && !Array.isArray(savedProviderModels)
-    ? trimmedString((savedProviderModels as Record<string, unknown>)[providerId])
-    : '';
-  const model = projectedModel || savedModel;
-  return model ? { providerId, model } : null;
-}
-
 export class ClaudianSettingsStorage {
   constructor(
     private readonly adapter: VaultFileAdapter,
@@ -397,25 +339,14 @@ export class ClaudianSettingsStorage {
 
     const content = await this.adapter.read(CLAUDIAN_SETTINGS_PATH);
     const stored = JSON.parse(content) as Record<string, unknown>;
-    const hasStoredChatModelSelection = Object.prototype.hasOwnProperty.call(
-      stored,
-      'lastSelectedChatModel',
-    );
-    const lastSelectedChatModel = hasStoredChatModelSelection
-      ? normalizeStoredChatModelSelection(stored.lastSelectedChatModel)
-      : migrateLegacyChatModelSelection(stored);
-    const didNormalizeChatModelSelection = !hasStoredChatModelSelection
-      || JSON.stringify(lastSelectedChatModel) !== JSON.stringify(stored.lastSelectedChatModel);
+    const lastSelectedChatModel = normalizeStoredChatModelSelection(stored.lastSelectedChatModel);
+    const didNormalizeChatModelSelection = JSON.stringify(lastSelectedChatModel) !== JSON.stringify(stored.lastSelectedChatModel);
     const hiddenCommands = migrateHiddenCommands(stored);
     const envSnippets = normalizeEnvSnippets(stored.envSnippets);
     const {
       changed: didStripRuntimeProviderConfig,
-      providerConfigs: projectedProviderConfigs,
-    } = normalizeLoadedProviderConfigs(stored);
-    const {
-      changed: didMigrateCurrentDeviceProviderConfigs,
       providerConfigs,
-    } = migrateCurrentDeviceProviderConfigKeys(projectedProviderConfigs);
+    } = normalizeLoadedProviderConfigs(stored);
     const chatViewPlacement = isChatViewPlacement(stored.chatViewPlacement)
       ? stored.chatViewPlacement
       : DEFAULT_CLAUDIAN_SETTINGS.chatViewPlacement;
@@ -428,14 +359,8 @@ export class ClaudianSettingsStorage {
     const restoreTabsOnStartup = normalizeRestoreTabsOnStartup(
       stored.restoreTabsOnStartup,
     );
-    const hasCanonicalPinnedPaths = Object.prototype.hasOwnProperty.call(
-      stored,
-      'pinnedLinkedContentPaths',
-    );
     const pinnedLinkedContentPaths = normalizePinnedLinkedContentPaths(
-      hasCanonicalPinnedPaths
-        ? stored.pinnedLinkedContentPaths
-        : stored.pinnedLinkedNotePaths,
+      stored.pinnedLinkedContentPaths,
     );
     const sessionManagerOrganization = normalizeSessionManagerOrganization(
       stored.sessionManagerOrganization,
@@ -518,7 +443,6 @@ export class ClaudianSettingsStorage {
       )
       || didNormalizeProviderSettings
       || didStripRuntimeProviderConfig
-      || didMigrateCurrentDeviceProviderConfigs
       || didNormalizeHostScopedProviderConfigs
       || didNormalizeChatModelSelection
       || didPruneDeselectedModels

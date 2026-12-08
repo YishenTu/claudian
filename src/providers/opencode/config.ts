@@ -17,7 +17,6 @@ import {
 } from './models';
 
 interface PersistedOpencodeProviderSettings extends StoredInstallationSettings {
-  cliPath: string;
   cliPathsByHost: HostnameCLIPaths;
   enabled: boolean;
   environmentHash: string;
@@ -35,7 +34,6 @@ export interface OpencodeProviderSettings extends PersistedOpencodeProviderSetti
 export const DEFAULT_OPENCODE_PROVIDER_SETTINGS: Readonly<PersistedOpencodeProviderSettings> = Object.freeze({
   installationMethodsByHost: {},
   wslDistroOverridesByHost: {},
-  cliPath: '',
   cliPathsByHost: {},
   enabled: false,
   environmentHash: '',
@@ -95,7 +93,6 @@ export function decodeOpencodeConfig(
   return {
     ...installation,
     ...selectInstallationSettings(installation, getInstallationKey()),
-    cliPath: readStoredString(config.cliPath, DEFAULT_OPENCODE_PROVIDER_SETTINGS.cliPath),
     cliPathsByHost,
     discoveredModels,
     enabled: readStoredBoolean(config.enabled, DEFAULT_OPENCODE_PROVIDER_SETTINGS.enabled),
@@ -149,29 +146,11 @@ export function updateOpencodeConfig(
   const nextCliPathsByHost = 'cliPathsByHost' in updates
     ? normalizeHostnameStringMap(updates.cliPathsByHost)
     : { ...current.cliPathsByHost };
-  let nextCliPath = 'cliPathsByHost' in updates
-    ? (
-      typeof updates.cliPath === 'string'
-        ? updates.cliPath.trim()
-        : DEFAULT_OPENCODE_PROVIDER_SETTINGS.cliPath
-    )
-    : current.cliPath.trim();
-
-  if ('cliPath' in updates && !('cliPathsByHost' in updates)) {
-    const trimmedCliPath = typeof updates.cliPath === 'string' ? updates.cliPath.trim() : '';
-    if (trimmedCliPath) {
-      nextCliPathsByHost[hostnameKey] = trimmedCliPath;
-    } else {
-      delete nextCliPathsByHost[hostnameKey];
-    }
-    nextCliPath = DEFAULT_OPENCODE_PROVIDER_SETTINGS.cliPath;
-  }
 
   const next: OpencodeProviderSettings = {
     ...current,
     ...updates,
     ...updateInstallationSettings(current, updates, hostnameKey),
-    cliPath: nextCliPath,
     cliPathsByHost: nextCliPathsByHost,
     discoveredModels: nextDiscoveredModels,
     modelAliases: nextModelAliases,
@@ -186,7 +165,6 @@ export function updateOpencodeConfig(
     installationMethodsByHost: next.installationMethodsByHost,
     wslDistroOverridesByHost: next.wslDistroOverridesByHost,
     discoveredModels: nextDiscoveredModels,
-    cliPath: next.cliPath,
     cliPathsByHost: next.cliPathsByHost,
     enabled: next.enabled,
     environmentHash: next.environmentHash,

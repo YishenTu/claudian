@@ -6,6 +6,7 @@ import * as path from 'node:path';
 
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 
+import { getInstallationKey } from '@/core/device/InstallationKey';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { inspectClaudeInstallation } from '@/providers/claude/runtime/ClaudeCLIInstallation';
@@ -21,7 +22,7 @@ it.skipIf(process.platform === 'win32')('inspects a script CLI with the Node bun
   await fs.writeFile(cli, "console.log('2.1.11');\n");
   await fs.writeFile(path.join(directory, 'node'), "#!/bin/sh\nprintf '2.1.99\\n'\n", { mode: 0o755 });
   const fixture = await createProviderHostFixture({
-    settings: { providerConfigs: { claude: { cliPath: cli } } },
+    settings: { providerConfigs: { claude: { cliPathsByHost: { [getInstallationKey()]: cli } } } },
     overrides: { getResolvedProviderCliPath: async () => cli },
   });
   onTestFinished(() => fixture.dispose());

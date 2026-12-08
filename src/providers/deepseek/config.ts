@@ -11,7 +11,6 @@ export interface DeepSeekProviderSettings extends StoredInstallationSettings, In
   codeMode: boolean;
   /** Raw YAML list of additional chat preset rows, validated before it is saved. */
   presetPlugins: string;
-  cliPath: string;
   cliPathsByHost: Record<string, string>;
   environmentVariables: string;
   environmentHash: string;
@@ -23,7 +22,7 @@ export interface DeepSeekProviderSettings extends StoredInstallationSettings, In
 
 export const DEFAULT_DEEPSEEK_PROVIDER_SETTINGS: Readonly<DeepSeekProviderSettings> = Object.freeze({
   installationMethodsByHost: {}, wslDistroOverridesByHost: {}, installationMethod: 'native-windows', wslDistroOverride: '',
-  enabled: false, codeMode: false, presetPlugins: '', cliPath: '', cliPathsByHost: {}, environmentVariables: '',
+  enabled: false, codeMode: false, presetPlugins: '', cliPathsByHost: {}, environmentVariables: '',
   environmentHash: '',
   discoveredModels: [], visibleModels: [], modelAliases: {}, preferredReasoningByModel: {},
 });
@@ -38,7 +37,6 @@ export function decodeDeepSeekConfig(config: Readonly<Record<string, unknown>>):
     enabled: readStoredBoolean(config.enabled, false),
     codeMode: readStoredBoolean(config.codeMode, false),
     presetPlugins: readStoredString(config.presetPlugins, ''),
-    cliPath: readStoredString(config.cliPath, ''),
     cliPathsByHost: normalizeHostnameStringMap(config.cliPathsByHost),
     environmentVariables: readStoredString(config.environmentVariables, ''),
     environmentHash: readStoredString(config.environmentHash, ''),
@@ -55,14 +53,6 @@ export function updateDeepSeekConfig(
 ): DeepSeekProviderSettings {
   const current = decodeDeepSeekConfig(config);
   const next = { ...current, ...updates, ...updateInstallationSettings(current, updates, getInstallationKey()) };
-  if ('cliPath' in updates && !('cliPathsByHost' in updates)) {
-    next.cliPathsByHost = { ...current.cliPathsByHost };
-    const key = getInstallationKey();
-    const path = typeof updates.cliPath === 'string' ? updates.cliPath.trim() : '';
-    if (path) next.cliPathsByHost[key] = path;
-    else delete next.cliPathsByHost[key];
-    next.cliPath = '';
-  }
   Object.assign(config, next);
   const normalized = decodeDeepSeekConfig(config);
   Object.assign(config, normalized);

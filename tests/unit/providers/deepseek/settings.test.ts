@@ -28,9 +28,11 @@ describe('DeepSeek saved configuration contracts', () => {
       visibleModels: ['deepseek:a/b', 'deepseek:a/b', false, 'pi:a/b'],
     } } };
     expect(getDeepSeekProviderSettings(settings)).toMatchObject({
-      enabled: false, codeMode: false, cliPath: '', presetPlugins: '',
+      enabled: false, codeMode: false, presetPlugins: '',
       cliPathsByHost: { other: '/native/dsh' }, visibleModels: ['deepseek:a/b'],
     });
+    // A single path stored by earlier versions is not read.
+    expect(getDeepSeekProviderSettings(settings)).not.toHaveProperty('cliPath');
   });
 
   it('preserves explicit full-list ordering, unavailable selections and reasoning across storage', () => {
@@ -44,7 +46,7 @@ describe('DeepSeek saved configuration contracts', () => {
     const order = [models[1].encodedId, missing, models[0].encodedId];
     updateDeepSeekProviderSettings(settings, {
       discoveredModels: models, visibleModels: order, codeMode: true,
-      preferredReasoningByModel: { [models[1].encodedId]: 'low' }, cliPath: '/custom/dsh',
+      preferredReasoningByModel: { [models[1].encodedId]: 'low' }, cliPathsByHost: { [getInstallationKey()]: '/custom/dsh' },
     });
     const config = projectDeepSeekModelSettings(settings);
     expect(config).not.toHaveProperty('discoveredModels');

@@ -3,19 +3,16 @@ import { findCLIBinaryPath, resolveConfiguredCLIPath } from '@/core/process/cliB
 import { parseEnvironmentVariables } from '@/core/process/env';
 
 import { createRuntimeInputFingerprint } from '../settings/RuntimeInputFingerprint';
-import { createCLIPathFingerprintInputs } from './CLIPathFingerprintInputs';
 
 export interface ProviderCLISettingsProjection {
   cliPathsByHost?: Readonly<Record<string, string>>;
   environmentText: string;
-  legacyCliPath?: string;
   resolutionInputs?: Readonly<Record<string, string | undefined>>;
 }
 
 export interface ProviderCLIResolutionContext extends ProviderCLISettingsProjection {
   environmentVariables: Readonly<Record<string, string>>;
   hostnamePath: string;
-  legacyCliPath: string;
 }
 
 type ProviderCLIResolution = (
@@ -63,7 +60,6 @@ export class CachedProviderCLIResolver {
 
     const resolveDefault = (): string | null => (
       resolveConfiguredCLIPath(context.hostnamePath)
-      ?? resolveConfiguredCLIPath(context.legacyCliPath)
       ?? (this.options.findBinaryPath
         ? this.options.findBinaryPath(context.environmentVariables.PATH)
         : findCLIBinaryPath(this.options.binaryName, context.environmentVariables.PATH))
@@ -92,7 +88,6 @@ export class CachedProviderCLIResolver {
       environmentText,
       environmentVariables: parseEnvironmentVariables(environmentText),
       hostnamePath: (projection.cliPathsByHost?.[this.hostnameKey] ?? '').trim(),
-      legacyCliPath: (projection.legacyCliPath ?? '').trim(),
     };
   }
 
@@ -100,7 +95,7 @@ export class CachedProviderCLIResolver {
     const additionalInputs: Record<string, string | undefined> = {
       binaryName: this.options.binaryName,
       environmentText: context.environmentText,
-      ...createCLIPathFingerprintInputs(context.hostnamePath, context.legacyCliPath),
+      hostnameCliPath: context.hostnamePath,
       providerId: this.options.providerId,
     };
     for (const [key, value] of Object.entries(context.resolutionInputs ?? {})) {

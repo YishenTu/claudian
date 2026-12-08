@@ -34,7 +34,7 @@ describe('resolveStoredTaskSubagent', () => {
       expect(resolveStoredTaskSubagent(taskCall({ status: toolStatus })).status).toBe(expected);
     });
 
-    it('treats a legacy pending status as running', () => {
+    it('treats an unrecognized status as running', () => {
       const status = 'pending' as unknown as ToolCallInfo['status'];
 
       expect(resolveStoredTaskSubagent(taskCall({ status })).status).toBe('running');

@@ -15,17 +15,13 @@ export class PiCLIResolver {
       return {
         cliPathsByHost: providerSettings.cliPathsByHost,
         environmentText: getRuntimeEnvironmentText(settings, 'pi'),
-        legacyCliPath: providerSettings.cliPath,
       };
     },
     providerId: 'pi',
     resolve: (context, resolveDefault) => {
       if (context.resolutionInputs?.method !== 'wsl') return resolveDefault();
-      for (const reference of [context.hostnamePath, context.legacyCliPath]) {
-        const candidate = stripSurroundingQuotes(reference.trim());
-        if (candidate && !isWindowsStyleCLIReference(candidate)) return candidate;
-      }
-      return 'pi';
+      const configured = stripSurroundingQuotes(context.hostnamePath);
+      return configured && !isWindowsStyleCLIReference(configured) ? configured : 'pi';
     },
   });
 

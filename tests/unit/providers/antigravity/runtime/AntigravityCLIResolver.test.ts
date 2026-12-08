@@ -22,11 +22,9 @@ describe('AntigravityCLIResolver', () => {
         ...wsl, cliPathsByHost: { [getInstallationKey()]: '"~/agy cli"' },
       } } })).toBe('~/agy cli');
       expect(mockedStat).not.toHaveBeenCalled();
-      expect(resolver.resolveFromSettings({ providerConfigs: { antigravity: { ...wsl, cliPath: 'C:\\agy.exe' } } })).toBe('agy');
-      // A Windows reference on this device falls through to a Linux legacy path.
       expect(resolver.resolveFromSettings({ providerConfigs: { antigravity: {
-        ...wsl, cliPathsByHost: { [getInstallationKey()]: 'C:\\agy.exe' }, cliPath: '  /opt/agy  ',
-      } } })).toBe('/opt/agy');
+        ...wsl, cliPathsByHost: { [getInstallationKey()]: 'C:\\agy.exe' },
+      } } })).toBe('agy');
     } finally { vi.unstubAllGlobals(); }
   });
 });

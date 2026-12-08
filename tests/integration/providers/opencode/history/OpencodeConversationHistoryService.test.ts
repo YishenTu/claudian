@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { seedFakeOpencodeSession, writeFakeOpencodeHistoryCLI } from '@test/helpers/providers/opencode/FakeOpencodeHistoryServer';
 import { testDate } from '@test/helpers/testClock';
 
+import { getInstallationKey } from '@/core/device/InstallationKey';
 import { createProviderHistoryPathContext } from '@/core/providers/historyPathContext';
 import type { ProviderHistoryPathContext } from '@/core/providers/types';
 import type { Conversation } from '@/core/types';
@@ -19,7 +20,7 @@ describe('OpencodeConversationHistoryService', () => {
 
   beforeEach(() => {
     tmpRoot = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'claudian-opencode-conversation-history-')));
-    settings = { providerConfigs: { opencode: { cliPath: writeFakeOpencodeHistoryCLI(tmpRoot) } } };
+    settings = { providerConfigs: { opencode: { cliPathsByHost: { [getInstallationKey()]: writeFakeOpencodeHistoryCLI(tmpRoot) } } } };
   });
 
   function context(environment: NodeJS.ProcessEnv): ProviderHistoryPathContext {
