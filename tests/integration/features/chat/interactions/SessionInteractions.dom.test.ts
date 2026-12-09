@@ -224,7 +224,7 @@ it.each([false, true])('localizes explicit Claude approval choices through the r
   const prompts = new SessionInteractions({ getPromptParentEl: () => parent });
   const router = new ClaudeExecutionInteractionRouter({
     interactionPort: createInteractionPromptPort(() => prompts),
-    sessionInstanceId: 'localized', getTurnId: () => 'turn', isToolAllowed: () => true, onToolBlocked: vi.fn(),
+    sessionInstanceId: 'localized', acquireInteractionScope: () => ({ owned: true, turnId: 'turn' }), isToolAllowed: () => true, onToolBlocked: vi.fn(),
   });
   // Construct the adapter before selecting the locale to catch eagerly translated option arrays.
   const englishTitle = t('chat.approval.title');

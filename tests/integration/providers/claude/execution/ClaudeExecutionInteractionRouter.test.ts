@@ -24,7 +24,7 @@ function createHandler(
   return new ClaudeExecutionInteractionRouter({
     interactionPort: port,
     sessionInstanceId: 'session-local',
-    getTurnId: () => 'turn-local',
+    acquireInteractionScope: () => ({ owned: true, turnId: 'turn-local' }),
     isToolAllowed: () => true,
     onToolBlocked,
   }).canUseTool;
@@ -40,7 +40,7 @@ describe('ClaudeExecutionInteractionRouter', () => {
   it('auto-allows Claudian session tools before ordinary policy and interaction routing', async () => {
     const port = createPort();
     const handler = new ClaudeExecutionInteractionRouter({
-      interactionPort: port, sessionInstanceId: 'session', getTurnId: () => null,
+      interactionPort: port, sessionInstanceId: 'session', acquireInteractionScope: () => ({ owned: false, interrupt: true }),
       isToolAllowed: () => false, onToolBlocked: vi.fn(),
     }).canUseTool;
     const input = { text: 'Hello' };
@@ -163,7 +163,7 @@ describe('ClaudeExecutionInteractionRouter', () => {
     const handler = new ClaudeExecutionInteractionRouter({
       interactionPort: port,
       sessionInstanceId: 'session-local',
-      getTurnId: () => 'turn-local',
+      acquireInteractionScope: () => ({ owned: true, turnId: 'turn-local' }),
       isToolAllowed: () => true,
       onToolBlocked: vi.fn(),
     });
@@ -207,5 +207,62 @@ describe('ClaudeExecutionInteractionRouter', () => {
       behavior: 'deny',
       message: expect.stringContaining('Stale interaction response'),
     }));
+  });
+
+  it('respects unowned interrupt policy and releases acquired scopes on settle or duplicate', async () => {
+    const port = createPort();
+    const unowned = new ClaudeExecutionInteractionRouter({
+      interactionPort: port,
+      sessionInstanceId: 'session-local',
+      acquireInteractionScope: ({ agentId }) => ({ owned: false, interrupt: !agentId }),
+      isToolAllowed: () => true,
+      onToolBlocked: vi.fn(),
+    }).canUseTool;
+
+    await expect(unowned('Bash', { command: 'ls' }, nativeOptions)).resolves.toEqual({
+      behavior: 'deny',
+      message: 'No current Claude Code turn owns this interaction.',
+      interrupt: true,
+    });
+    await expect(unowned('Bash', { command: 'ls' }, { ...nativeOptions, agentID: 'agent-1' })).resolves.toEqual({
+      behavior: 'deny',
+      message: 'No current Claude Code turn owns this interaction.',
+      interrupt: false,
+    });
+
+    const released: string[] = [];
+    let count = 0;
+    let resolveApproval!: (response: Awaited<ReturnType<ProviderInteractionPort['requestApproval']>>) => void;
+    port.requestApproval.mockReturnValue(new Promise((resolve) => { resolveApproval = resolve; }));
+    const scoped = new ClaudeExecutionInteractionRouter({
+      interactionPort: port,
+      sessionInstanceId: 'session-local',
+      acquireInteractionScope: () => {
+        const id = `scope-${++count}`;
+        return { owned: true, turnId: id, release: () => { released.push(id); } };
+      },
+      isToolAllowed: () => true,
+      onToolBlocked: vi.fn(),
+    }).canUseTool;
+
+    const first = scoped('Bash', { command: 'ls' }, nativeOptions);
+    await expect(scoped('Bash', { command: 'ls' }, nativeOptions)).resolves.toEqual(expect.objectContaining({
+      behavior: 'deny',
+      message: expect.stringContaining('already pending'),
+    }));
+    expect(released).toEqual(['scope-2']);
+
+    resolveApproval({ interactionId: 'claude:session-local:native-tool-1', value: 'allow' });
+    await first;
+    expect(released).toEqual(['scope-2', 'scope-1']);
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(scoped('Bash', { command: 'ls' }, { ...nativeOptions, signal: aborted.signal })).resolves.toEqual({
+      behavior: 'deny',
+      message: 'User interrupted.',
+      interrupt: true,
+    });
+    expect(count).toBe(2);
   });
 });

@@ -564,7 +564,7 @@ export class SideChatRuntime {
       this.#stream.subagents.handleSubagentProgress(event.progress);
       return Promise.resolve();
     }
-    if (event.type === 'background_turn_started') {
+    if (event.type === 'background_turn_started' && !event.interactionOnly) {
       this.#backgroundResponses.reserve(event.scope.sessionInstanceId, event.scope.turnId);
     }
     if (event.type === 'user_message_started' && event.scope.kind === 'background') {

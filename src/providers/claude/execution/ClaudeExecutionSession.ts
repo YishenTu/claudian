@@ -51,7 +51,10 @@ import { transformTaskNotification } from '../stream/transformClaudeMessage';
 import { getClaudeState } from '../types/providerState';
 import { classifyClaudeError, getClaudeInvalidationReason } from './classifyClaudeError';
 import { ClaudeExecutionEventNormalizer } from './ClaudeExecutionEventNormalizer';
-import { ClaudeExecutionInteractionRouter } from './ClaudeExecutionInteractionRouter';
+import {
+  ClaudeExecutionInteractionRouter,
+  type ClaudeInteractionScope,
+} from './ClaudeExecutionInteractionRouter';
 import {
   type ClaudeEncodedExecutionRequest,
   ClaudeExecutionRequestEncoder,
@@ -126,6 +129,7 @@ ClaudeExecutionStrategySink {
   private lastRequestedEventScope: ProviderRequestedEventScope | undefined;
   private lastBackgroundEventScope: ProviderBackgroundEventScope | undefined;
   private backgroundTurn: BackgroundTurn | null = null;
+  private readonly backgroundInteractionScopes = new Map<string, { readonly turnId: string; sequence: number }>();
   private nativeQueryToken = 0;
   /** A cancelled background turn until native reports its interruption; the next turn is sent only after it. */
   private backgroundCancellation: {
@@ -186,7 +190,7 @@ ClaudeExecutionStrategySink {
     this.interactionHandler = new ClaudeExecutionInteractionRouter({
       interactionPort: config.interactionPort,
       sessionInstanceId: this.sessionInstanceId,
-      getTurnId: toolId => this.#getInteractionTurnId(toolId),
+      acquireInteractionScope: options => this.#acquireInteractionScope(options),
       isToolAllowed: (toolName) => {
         const allowedTools = this.lastEncodedRequest?.allowedTools ?? null;
         return allowedTools === null || allowedTools.has(toolName);
@@ -244,28 +248,37 @@ ClaudeExecutionStrategySink {
     const active = this.activeRun;
     if (active?.nativeCompleted) return;
     if (!active || active.run.isTerminal) {
-      if (!this.backgroundTurn || this.backgroundCancellation) return;
-      this.backgroundTurn.abortController.abort();
-      let resolve!: () => void;
-      const settled = new Promise<void>((settle) => { resolve = settle; });
-      this.backgroundCancellation = { queryToken: this.backgroundTurn.queryToken, settled, resolve };
-      this.state.setStatus('cancelling');
-      this.#emitBackground(this.backgroundTurn, {
-        type: 'session_state_changed',
-        snapshot: this.getSnapshot(),
-      });
-      this.interactionHandler.dismissAll('cancelled');
-      this.strategy.cancel(null, true);
+      if (this.backgroundTurn && !this.backgroundCancellation) {
+        this.backgroundTurn.abortController.abort();
+        let resolve!: () => void;
+        const settled = new Promise<void>((settle) => { resolve = settle; });
+        this.backgroundCancellation = { queryToken: this.backgroundTurn.queryToken, settled, resolve };
+        this.state.setStatus('cancelling');
+        this.#emitBackground(this.backgroundTurn, {
+          type: 'session_state_changed',
+          snapshot: this.getSnapshot(),
+        });
+        this.interactionHandler.dismissAll('cancelled');
+        this.strategy.cancel(null, true);
+        return;
+      }
+      if (this.backgroundInteractionScopes.size > 0) {
+        this.interactionHandler.dismissAll('cancelled');
+        this.#closeAllBackgroundInteractionScopes('provider-ended');
+      }
       return;
     }
     this.state.setStatus('cancelling');
     this.#emitRequestedState(active);
     active.abortController.abort();
-    this.interactionHandler.dismissAll('cancelled');
-    if (active.nativeHandedOff) this.cancelledQueryTokens.add(active.queryToken);
+    if (active.nativeHandedOff) {
+      this.interactionHandler.dismissAll('cancelled');
+      this.#closeAllBackgroundInteractionScopes('provider-ended');
+      this.cancelledQueryTokens.add(active.queryToken);
+    }
     this.strategy.cancel(active.queryToken, active.nativeHandedOff);
     if (active.nativeHandedOff) this.#finishBackgroundTurn('provider-ended');
-    this.state.settleActivity(this.backgroundTurn !== null);
+    this.state.settleActivity(this.backgroundTurn !== null || this.backgroundInteractionScopes.size > 0);
     this.#emitRequestedState(active);
     this.#endActiveRun(active, {
       type: 'cancelled',
@@ -338,8 +351,9 @@ ClaudeExecutionStrategySink {
     }
     this.#finishBackgroundTurn('provider-ended');
     this.#releaseBackgroundCancellation();
-    this.disposed = true;
     this.interactionHandler.dismissAll('session-disposed');
+    this.#closeAllBackgroundInteractionScopes('provider-ended');
+    this.disposed = true;
     await this.strategy.dispose();
     this.state.setStatus('disposed');
     this.#emitSession({
@@ -732,7 +746,9 @@ ClaudeExecutionStrategySink {
       }
       return;
     }
+    if (this.backgroundInteractionScopes.size > 0) this.interactionHandler.dismissAll('native-rejected');
     this.#finishBackgroundTurn('provider-ended');
+    this.#closeAllBackgroundInteractionScopes('provider-ended');
     const active = this.activeRun;
     if (active) {
       this.#finishError(active, error);
@@ -768,7 +784,9 @@ ClaudeExecutionStrategySink {
       return;
     }
     const hadBackground = this.backgroundTurn !== null;
+    if (this.backgroundInteractionScopes.size > 0) this.interactionHandler.dismissAll('native-rejected');
     this.#finishBackgroundTurn('provider-ended');
+    this.#closeAllBackgroundInteractionScopes('provider-ended');
     const active = this.activeRun;
     if (active) {
       if (active.accepted) {
@@ -853,7 +871,8 @@ ClaudeExecutionStrategySink {
         const owner = nativeToolUseId
           ? await this.responseOwnership.waitForToolOwner(nativeToolUseId, controller.signal)
           : undefined;
-        if (owner) {
+        // A live background agent outlives its launching turn while keeping that turn's tool policy.
+        if (owner && (!nativeToolUseId || !this.#isLiveBackgroundTool(nativeToolUseId))) {
           signals.push(owner.signal);
           if (owner.signal.aborted) abort();
           else owner.signal.addEventListener('abort', abort, { once: true });
@@ -905,7 +924,9 @@ ClaudeExecutionStrategySink {
     this.knownContextWindow = null;
     if (endFollows) return;
     // No result or end will arrive, so the automatic turn and any Stop of it end here.
+    if (this.backgroundInteractionScopes.size > 0) this.interactionHandler.dismissAll('native-rejected');
     this.#finishBackgroundTurn('provider-ended');
+    this.#closeAllBackgroundInteractionScopes('provider-ended');
     this.#releaseBackgroundCancellation();
   }
 
@@ -993,18 +1014,96 @@ ClaudeExecutionStrategySink {
     return this.backgroundTurn;
   }
 
-  #getInteractionTurnId(toolId: string): string | null {
-    const owner = this.responseOwnership.toolOwner(toolId);
-    if (owner) return owner.signal.aborted ? null : owner.turnId;
-    const channel = this.responseOwnership.toolChannel(toolId) ?? this.#currentOutputChannel();
+  #isLiveBackgroundTool(toolId: string, agentId?: string): boolean {
+    if (agentId) {
+      const status = this.taskNotifications.getBackgroundAgentStatus(agentId);
+      if (status !== 'unknown') return status === 'live';
+    }
+    const seen = new Set<string>();
+    for (let current: string | undefined = toolId; current && !seen.has(current); current = this.responseOwnership.toolParent(current)) {
+      seen.add(current);
+      const status = this.taskNotifications.getBackgroundAgentStatusForTool(current);
+      if (status !== 'unknown') return status === 'live';
+    }
+    return false;
+  }
+
+  #openBackgroundInteractionScope(): ClaudeInteractionScope {
+    const turnId = `claude-background-${++this.backgroundCounter}`;
+    const scope = { turnId, sequence: 0 };
+    this.backgroundInteractionScopes.set(turnId, scope);
+    this.state.setStatus('executing');
+    this.#emitBackground(scope, {
+      type: 'background_turn_started',
+      providerSessionId: this.resume.providerSessionId ?? undefined,
+      snapshotRevision: this.state.revision,
+      interactionOnly: true,
+    }, false);
+    this.#emitBackground(scope, {
+      type: 'session_state_changed',
+      snapshot: this.getSnapshot(),
+    }, false);
+    return {
+      owned: true,
+      turnId,
+      release: () => this.#closeBackgroundInteractionScope(turnId, 'completed'),
+    };
+  }
+
+  #closeBackgroundInteractionScope(
+    turnId: string,
+    reason: ProviderBackgroundTurnCompletionReason,
+  ): void {
+    const scope = this.backgroundInteractionScopes.get(turnId);
+    if (!scope) return;
+    this.backgroundInteractionScopes.delete(turnId);
+    this.state.settleActivity(
+      this.activeRun !== null || this.backgroundTurn !== null || this.backgroundInteractionScopes.size > 0,
+    );
+    this.#emitBackground(scope, {
+      type: 'session_state_changed',
+      snapshot: this.getSnapshot(),
+    }, false);
+    this.#emitBackground(scope, {
+      type: 'background_turn_completed',
+      providerSessionId: this.resume.providerSessionId ?? undefined,
+      snapshotRevision: this.state.revision,
+      reason,
+    }, false);
+  }
+
+  #closeAllBackgroundInteractionScopes(reason: ProviderBackgroundTurnCompletionReason): void {
+    for (const turnId of [...this.backgroundInteractionScopes.keys()]) {
+      this.#closeBackgroundInteractionScope(turnId, reason);
+    }
+  }
+
+  #acquireInteractionScope({
+    toolUseId,
+    agentId,
+  }: {
+    readonly toolUseId: string;
+    readonly agentId?: string;
+  }): ClaudeInteractionScope {
+    const unowned = (): ClaudeInteractionScope => ({
+      owned: false,
+      interrupt: !agentId && !this.responseOwnership.toolParent(toolUseId),
+    });
+    if (this.disposed) return unowned();
+    if (this.#isLiveBackgroundTool(toolUseId, agentId)) {
+      return this.#openBackgroundInteractionScope();
+    }
+    const owner = this.responseOwnership.toolOwner(toolUseId);
+    if (owner) return owner.signal.aborted ? unowned() : { owned: true, turnId: owner.turnId };
+    const channel = this.responseOwnership.toolChannel(toolUseId) ?? this.#currentOutputChannel();
     if (channel === 'requested' && this.activeRun) {
       this.#ensureRequestedAccepted(this.activeRun);
     } else if (this.activeRun && !this.activeRun.nativeHandedOff && !this.backgroundTurn) {
-      return null;
+      return unowned();
     }
     const target = this.#getOutputTarget(channel);
-    if (!target) return null;
-    return 'run' in target ? target.run.turnId : target.turnId;
+    if (!target) return unowned();
+    return { owned: true, turnId: 'run' in target ? target.run.turnId : target.turnId };
   }
 
   #ensureRequestedAccepted(active: ActiveRequestedRun): void {
@@ -1066,14 +1165,15 @@ ClaudeExecutionStrategySink {
   }
 
   #emitBackground(
-    background: BackgroundTurn,
+    background: { readonly turnId: string; sequence: number },
     event: WithoutEventScope<ProviderSessionEvent>,
+    recordLast = true,
   ): void {
     const scope: ProviderBackgroundEventScope = {
       kind: 'background', sessionInstanceId: this.sessionInstanceId,
       turnId: background.turnId, sequence: ++background.sequence,
     };
-    this.lastBackgroundEventScope = scope;
+    if (recordLast) this.lastBackgroundEventScope = scope;
     this.state.notify({
       ...event,
       scope,
@@ -1131,7 +1231,7 @@ ClaudeExecutionStrategySink {
     turnStats?: TurnStats,
   ): void {
     if (active.run.isTerminal) return;
-    this.state.setStatus('idle');
+    this.state.settleActivity(this.backgroundTurn !== null || this.backgroundInteractionScopes.size > 0);
     this.#emitRequestedState(active);
     this.#endActiveRun(active, {
       type: 'turn_completed',
@@ -1156,7 +1256,7 @@ ClaudeExecutionStrategySink {
       details.category === 'configuration'
       || details.category === 'authentication'
     ) {
-      this.state.setStatus('idle');
+      this.state.settleActivity(this.backgroundTurn !== null || this.backgroundInteractionScopes.size > 0);
     } else {
       this.state.invalidate({
         reason: getClaudeInvalidationReason(details.category),
@@ -1172,7 +1272,7 @@ ClaudeExecutionStrategySink {
   }
 
   #completeTask(message: SDKMessage, event: ClaudeAsyncSubagentCompletionEvent): void {
-    this.taskNotifications.complete(message, event.result);
+    if (!this.taskNotifications.complete(message, event.result)) return;
     this.#emitTaskCompletion(event);
   }
 
@@ -1206,6 +1306,7 @@ ClaudeExecutionStrategySink {
     this.#publishTurnNotifications();
     // Native interrupt records `[Request interrupted by user]` after the reply, which history replays.
     this.#finishBackgroundTurn('interrupted');
+    this.#closeAllBackgroundInteractionScopes('provider-ended');
     return true;
   }
 
@@ -1221,7 +1322,7 @@ ClaudeExecutionStrategySink {
     const background = this.backgroundTurn;
     if (!background) return;
     background.abortController.abort();
-    this.state.settleActivity(this.activeRun !== null);
+    this.state.settleActivity(this.activeRun !== null || this.backgroundInteractionScopes.size > 0);
     this.#emitBackground(background, {
       type: 'session_state_changed',
       snapshot: this.getSnapshot(),

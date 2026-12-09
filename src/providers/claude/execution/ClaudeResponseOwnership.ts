@@ -19,6 +19,7 @@ export class ClaudeResponseOwnership {
   private readonly tools = new Map<string, {
     channel: ClaudeExecutionEventChannel | undefined;
     owner?: ClaudeToolCallOwner;
+    parent?: string;
     pending: boolean;
     main: boolean;
   }>();
@@ -49,6 +50,10 @@ export class ClaudeResponseOwnership {
 
   toolOwner(toolId: string): ClaudeToolCallOwner | undefined {
     return this.tools.get(toolId)?.owner;
+  }
+
+  toolParent(toolId: string): string | undefined {
+    return this.tools.get(toolId)?.parent;
   }
 
   waitForToolOwner(toolId: string, signal: AbortSignal): Promise<ClaudeToolCallOwner | undefined> {
@@ -137,9 +142,9 @@ export class ClaudeResponseOwnership {
       const existing = 'toolCallId' in event ? this.tools.get(event.toolCallId) : undefined;
       if (event.type === 'tool_started' && !existing?.channel) {
         const main = event.toolScope.kind === 'main';
-        const parent = event.parentToolCallId;
+        const parent = event.parentToolCallId ?? existing?.parent;
         const owner = existing ? existing.owner : parent ? this.toolOwner(parent) : getOwner?.();
-        this.tools.set(event.toolCallId, { channel, pending: true, main, owner });
+        this.tools.set(event.toolCallId, { channel, pending: true, main, owner, parent });
         for (const listener of this.ownerListeners) listener(event.toolCallId, owner);
         if (main) this.pendingMainTools[channel] += 1;
       } else if (event.type === 'tool_completed') {
