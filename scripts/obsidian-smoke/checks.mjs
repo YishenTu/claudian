@@ -235,6 +235,16 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     await modal(`pi-${method}-module`, () => evaluate(`__claudianSmokeProbe.pi(${JSON.stringify(method)});true`), `Pi smoke ${method}`);
     assert.deepEqual(await evaluate('__claudianSmokeProbe.pending.then(()=>__claudianSmokeProbe.result)'), { cancelled: true });
   }
+  await check('math-copy', async () => {
+    const result = await evaluate('__claudianSmokeProbe.mathCopy()');
+    assert.deepEqual(result, {
+      typeset: 3,
+      transcript: 'Question?\n\nFirst $a$.\n\nArea $x^2 < \\alpha$ here.\n\nconst a = 1;\n\n$$a % first term\n+ b$$\n\nAfter',
+      partial: 'Area $x^2 < \\alpha$',
+      plain: '',
+    }, 'Copied formulas yield their TeX without unselectable chrome; selections without one keep native copy');
+    return result;
+  });
   await check('host-component-lifecycle', async () => {
     const results = await evaluate('__claudianSmokeProbe.lifecycle()');
     for (const [contract, passed] of Object.entries(results)) assert.equal(passed, true, contract);

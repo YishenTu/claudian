@@ -2,6 +2,7 @@
 // Installed only in the temporary smoke vault, never bundled with Claudian.
 import { apiVersion, Component, ItemView, Plugin } from 'obsidian';
 import { MarkdownContentRenderer } from '../../src/features/chat/rendering/markdown/MarkdownContentRenderer';
+import { registerMathCopyHandler } from '../../src/features/chat/rendering/markdown/renderedMath';
 import { chooseForkTarget } from '../../src/features/chat/tabs/forking/ForkTargetModal';
 import { ObsidianPiExtensionUIRenderer } from '../../src/providers/pi/ui/ObsidianPiExtensionUIRenderer';
 
@@ -108,6 +109,42 @@ export default class SmokeProbe extends Plugin {
           }
           return results;
         } finally { markdown.dispose(); component.unload(); root.remove(); }
+      },
+      // The host typesets formulas into CHTML without their TeX, asynchronously while MathJax loads and before
+      // `render` returns afterwards; copying must still yield each formula's source, without unselectable chrome.
+      mathCopy: async () => {
+        const root = window.document.body.createDiv({ cls: 'claudian-messages' });
+        root.createDiv({ cls: 'claudian-message claudian-message-user' })
+          .createDiv({ cls: 'claudian-message-content', text: 'Question?' });
+        const message = root.createDiv({ cls: 'claudian-message claudian-message-assistant' });
+        message.createDiv({ cls: 'claudian-message-timestamp', text: '12:00' });
+        const first = message.createDiv({ cls: 'claudian-message-content' });
+        message.createDiv({ cls: 'claudian-tool-call' }).createDiv({ cls: 'claudian-tool-header', text: 'Read notes.md' });
+        const el = message.createDiv({ cls: 'claudian-message-content' });
+        const component = new Component(); component.load();
+        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const removeCopy = registerMathCopyHandler(root);
+        const selection = window.getSelection();
+        const copy = (start, end) => {
+          const range = window.document.createRange();
+          range.setStart(...start); range.setEnd(...end);
+          selection.removeAllRanges(); selection.addRange(range);
+          const data = new window.DataTransfer();
+          el.dispatchEvent(new window.ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
+          return data.getData('text/plain');
+        };
+        try {
+          await markdown.render(first, 'First $a$.');
+          await markdown.render(el, 'Area $x^2 < \\alpha$ here.\n\n```js\nconst a = 1;\n```\n\n$$\na % first term\n+ b\n$$\n\nAfter');
+          const inline = el.querySelector('.math');
+          const after = Array.from(el.querySelectorAll('p')).at(-1).firstChild;
+          return {
+            typeset: root.querySelectorAll('.math.is-loaded mjx-container').length,
+            transcript: copy([root, 0], [root, root.childNodes.length]),
+            partial: copy([el.querySelector('p').firstChild, 0], [inline.querySelector('mjx-math'), 0]),
+            plain: copy([after, 0], [after, 5]),
+          };
+        } finally { selection.removeAllRanges(); removeCopy(); markdown.dispose(); component.unload(); root.remove(); }
       },
       lifecycle: async () => {
         const component = new Component();

@@ -13,7 +13,12 @@ import type {
   ToggleComponent as ObsidianToggleComponent,
   ValueComponent as ObsidianValueComponent,
 } from 'obsidian';
-import type { MarkdownRenderer as ObsidianMarkdownRenderer, SettingDefinitionItem } from 'obsidian';
+import type {
+  MarkdownPostProcessor,
+  MarkdownPostProcessorContext,
+  MarkdownRenderer as ObsidianMarkdownRenderer,
+  SettingDefinitionItem,
+} from 'obsidian';
 import { parse as parseYAML } from 'yaml';
 
 export { Events };
@@ -725,10 +730,45 @@ const renderMarkdownMock = vi.fn<typeof ObsidianMarkdownRenderer.renderMarkdown>
 });
 
 
+const postProcessors: MarkdownPostProcessor[] = [];
+
+/** Obsidian's post-processor registry: processors run in ascending `sortOrder`, ties in registration order. */
+export class MarkdownPreviewRenderer {
+  static registerPostProcessor(postProcessor: MarkdownPostProcessor, sortOrder?: number): void {
+    postProcessor.sortOrder = sortOrder;
+    postProcessors.push(postProcessor);
+    postProcessors.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  }
+
+  static unregisterPostProcessor(postProcessor: MarkdownPostProcessor): void {
+    const index = postProcessors.indexOf(postProcessor);
+    if (index !== -1) postProcessors.splice(index, 1);
+  }
+}
+
+// Obsidian's math post-processor once MathJax has loaded: it typesets each formula before `render` returns,
+// replacing the TeX text the parser left in its `.math` element.
+MarkdownPreviewRenderer.registerPostProcessor((el) => {
+  for (const math of el.querySelectorAll('.math:not(.is-loaded)')) {
+    math.replaceChildren(el.ownerDocument.createElement('mjx-container'));
+    math.classList.add('is-loaded');
+  }
+});
+
 export const MarkdownRenderer = {
-  render: vi.fn<typeof ObsidianMarkdownRenderer.render>(
-    (_app, markdown, el, sourcePath, component) => renderMarkdownMock(markdown, el, sourcePath, component),
-  ),
+  render: vi.fn<typeof ObsidianMarkdownRenderer.render>((_app, markdown, el, sourcePath, component) => {
+    const rendering = renderMarkdownMock(markdown, el, sourcePath, component);
+    // Like Obsidian, post-processors run on the appended DOM before `render` returns.
+    const context: MarkdownPostProcessorContext = {
+      docId: '',
+      sourcePath,
+      frontmatter: null,
+      addChild: child => { component.addChild(child); },
+      getSectionInfo: () => null,
+    };
+    const processing = postProcessors.map(postProcessor => postProcessor(el, context));
+    return Promise.all([rendering, ...processing]).then(() => undefined);
+  }),
   renderMarkdown: renderMarkdownMock,
 };
 
