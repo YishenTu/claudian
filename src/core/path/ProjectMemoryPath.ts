@@ -20,7 +20,8 @@ export function normalizeProjectMemoryPath(value: string): string | null {
   const path = normalizeLinkedContentPath(trimmed.replace(/^[\\/](?![\\/])/, ''));
   if (path === null) return null;
   const segments = path.split('/');
-  if (segments.some(segment => INVALID_SEGMENT_CHARACTERS.test(segment))) return null;
+  if (segments.some(segment => INVALID_SEGMENT_CHARACTERS.test(segment)
+    || WINDOWS_DEVICE_NAME.test(segment))) return null;
   const fileName = segments[segments.length - 1].toLowerCase();
   if (fileName === MEMORY_EXTENSION) return null;
   return fileName.endsWith(MEMORY_EXTENSION) ? path : `${path}${MEMORY_EXTENSION}`;
