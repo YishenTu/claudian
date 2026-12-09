@@ -24,7 +24,12 @@ import { PROJECTS_PATH } from '@/core/bootstrap/storagePaths';
 import { defaultProjectMemoryPath, projectMemoryFolderOf } from '@/core/path/ProjectMemoryPath';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
-import { type Conversation, ProjectMemoryConflictError, ProjectMemoryPathTakenError } from '@/core/types';
+import {
+  type Conversation,
+  ProjectMemoryConflictError,
+  ProjectMemoryPathInvalidError,
+  ProjectMemoryPathTakenError,
+} from '@/core/types';
 import { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
 
 
@@ -170,7 +175,7 @@ describe('ProjectService', () => {
     expect(await readFile(vault, 'Root.md')).toBe('# Root Plan\n\nUpdated\n');
   });
 
-  it.each(['../outside.md', 'C:/Docs/MEMORY.md', 'Work/', ''])(
+  it.each(['../outside.md', 'C:/Docs/MEMORY.md', 'Work/', '', 'Work/con.md', 'COM1/notes.md', 'Work/NUL.txt'])(
     'rejects the invalid memory path %o without creating a project',
     async (memoryPath) => {
       const { vault, projects } = await fixture();
@@ -505,6 +510,29 @@ describe('ProjectService', () => {
     await expect(projects.update(record.id, { name: 'Renamed', memoryPath: '../Keep.md' })).rejects.toThrow('memory path');
 
     expect(projects.get(record.id)).toEqual(record);
+    expect(await vault.snapshot()).toEqual(before);
+  });
+
+  it('loads and edits a stored Windows device-name memory path, but refuses a move to one', async () => {
+    const vault = await createVault();
+    // A record created on macOS or Linux, where the device name is an ordinary file name.
+    const stored = {
+      id: 'posix', name: 'Aux', instructions: '', memoryPath: 'aux/notes.md', isPinned: false,
+      createdAt: testDate().getTime(),
+    };
+    await vault.write(`${PROJECTS_PATH}/posix.json`, JSON.stringify(stored));
+    await vault.write('aux/notes.md', '# Aux\n');
+
+    const { loaded, projects } = await fixture({ vault });
+    expect(loaded.invalidCount).toBe(0);
+    expect(projects.get('posix')?.memoryPath).toBe('aux/notes.md');
+
+    await projects.update('posix', { name: 'Aux v2', memoryPath: 'aux/notes.md' });
+    expect(projects.get('posix')).toMatchObject({ name: 'Aux v2', memoryPath: 'aux/notes.md' });
+
+    const before = await vault.snapshot();
+    await expect(projects.update('posix', { memoryPath: 'Work/con.md' })).rejects.toBeInstanceOf(ProjectMemoryPathInvalidError);
+    expect(projects.get('posix')).toMatchObject({ name: 'Aux v2', memoryPath: 'aux/notes.md' });
     expect(await vault.snapshot()).toEqual(before);
   });
 

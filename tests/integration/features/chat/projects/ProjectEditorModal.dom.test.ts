@@ -4,7 +4,7 @@ import { axe } from '@test/helpers/accessibility';
 import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
 import { App, getIconIds, Notice, setIcon } from 'obsidian';
 
-import { ProjectMemoryPathTakenError, type ProjectRecord } from '@/core/types';
+import { ProjectMemoryPathInvalidError, ProjectMemoryPathTakenError, type ProjectRecord } from '@/core/types';
 import { createProject, editProject, type ProjectUIHost } from '@/features/chat/projects/projectActions';
 import { t } from '@/i18n/i18n';
 
@@ -232,6 +232,24 @@ it('explains on the field that a file already exists at the new project memory p
 
   fireEvent.input(path, { target: { value: 'Work/Launch.md' } });
   expect(within(dialog).queryByRole('alert')).toBeNull();
+});
+
+it('explains on the field a memory path the project service refuses and keeps the editor open', async () => {
+  const projectHost = host();
+  projectHost.projects.update.mockRejectedValueOnce(new ProjectMemoryPathInvalidError('Work/con.md'));
+  editProject(projectHost.ui, record);
+  const dialog = screen.getByRole('dialog', { name: t('chat.projects.editor.titleEdit') });
+  const path = field(dialog, t('chat.projects.editor.memoryPath'));
+
+  fireEvent.input(path, { target: { value: 'Work/con.md' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: t('common.save') }));
+
+  const alert = await within(dialog).findByRole('alert');
+  expect(alert.textContent).toBe(t('chat.projects.editor.memoryPathInvalid'));
+  expect(path.getAttribute('aria-invalid')).toBe('true');
+  expect(path.getAttribute('aria-describedby')?.split(' ')).toContain(alert.id);
+  expect(Notice).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog')).toBe(dialog);
 });
 
 it('prefills the memory path on edit, keeps it when the name changes, and saves a new path as a move', async () => {

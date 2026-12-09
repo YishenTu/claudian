@@ -32,6 +32,7 @@ export {
   ProjectMemoryConflictError,
   type ProjectMemoryContent,
   type ProjectMemoryOperations,
+  ProjectMemoryPathInvalidError,
   ProjectMemoryPathTakenError,
   type ProjectMemoryReadResult,
   type ProjectMemorySaveOptions,

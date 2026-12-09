@@ -48,13 +48,6 @@ describe('normalizeProjectMemoryPath', () => {
   ])('rejects %o', (input) => {
     expect(normalizeProjectMemoryPath(input)).toBeNull();
   });
-
-  it('rejects Windows reserved device names in any path segment', () => {
-    expect(normalizeProjectMemoryPath('CON')).toBeNull();
-    expect(normalizeProjectMemoryPath('Work/con.md')).toBeNull();
-    expect(normalizeProjectMemoryPath('Work/NUL.txt')).toBeNull();
-    expect(normalizeProjectMemoryPath('COM1/notes.md')).toBeNull();
-  });
 });
 
 describe('defaultProjectMemoryPath', () => {

@@ -10,7 +10,8 @@ const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(
 /**
  * A vault-relative path to a project memory file. A leading `/` is read from the vault root, `\` separates like `/`,
  * and a missing `.md` extension is appended. Returns null for an empty path, a folder (trailing `/`), a path outside
- * the vault (`..`, drive letters, UNC paths), or an invalid file name.
+ * the vault (`..`, drive letters, UNC paths), or an invalid file name. Windows device names stay valid so records
+ * created where they are ordinary names keep loading; see `hasWindowsDeviceName` for paths chosen anew.
  */
 export function normalizeProjectMemoryPath(value: string): string | null {
   const trimmed = value.trim();
@@ -20,11 +21,15 @@ export function normalizeProjectMemoryPath(value: string): string | null {
   const path = normalizeLinkedContentPath(trimmed.replace(/^[\\/](?![\\/])/, ''));
   if (path === null) return null;
   const segments = path.split('/');
-  if (segments.some(segment => INVALID_SEGMENT_CHARACTERS.test(segment)
-    || WINDOWS_DEVICE_NAME.test(segment))) return null;
+  if (segments.some(segment => INVALID_SEGMENT_CHARACTERS.test(segment))) return null;
   const fileName = segments[segments.length - 1].toLowerCase();
   if (fileName === MEMORY_EXTENSION) return null;
   return fileName.endsWith(MEMORY_EXTENSION) ? path : `${path}${MEMORY_EXTENSION}`;
+}
+
+/** Whether a normalized path has a segment Windows reserves as a device name, so the file cannot be created there. */
+export function hasWindowsDeviceName(memoryPath: string): boolean {
+  return memoryPath.split('/').some(segment => WINDOWS_DEVICE_NAME.test(segment));
 }
 
 /** The memory path offered for a new project: `.claudian/projects/<name-slug>/MEMORY.md`. */
