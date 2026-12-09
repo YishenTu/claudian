@@ -241,4 +241,62 @@ describe('Claude session tools', () => {
       await client?.close(); await bound.dispose();
     }
   });
+
+  it.each([
+    { launchPolicy: { kind: 'provider-default' as const }, allowed: true },
+    { launchPolicy: { kind: 'read-only' as const }, allowed: false },
+  ])('lets a live background subagent run session tools on the same query after its launching turn ends under $launchPolicy.kind policy', async ({ launchPolicy, allowed }) => {
+    const launchResult = deferred<unknown>();
+    const afterIdleTool = deferred<unknown>();
+    const dropFromLevel = deferred<unknown>();
+    const keepOpen = deferred<unknown>();
+    sdk.setMockMessages([
+      { type: 'assistant', parent_tool_use_id: null, message: { id: 'launch', content: [
+        { type: 'tool_use', id: 'spawn', name: 'Agent', input: { prompt: 'Work', run_in_background: true } },
+      ] } },
+      { type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1',
+        tasks: [{ task_id: 'agent', run_id: 'run-1', task_type: 'local_agent', description: 'Work' }] },
+      { type: 'system', subtype: 'task_started', session_id: 'session-1', task_id: 'agent', run_id: 'run-1',
+        tool_use_id: 'spawn', task_type: 'local_agent', description: 'Work', is_backgrounded: true },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'spawn', content: 'Launched' }] } },
+      launchResult.promise,
+      afterIdleTool.promise,
+      dropFromLevel.promise,
+      keepOpen.promise,
+    ], { appendResult: false });
+    const list = vi.fn(async () => ({ sessions: [] }));
+    const bound = await session({ list, send: vi.fn(), read: vi.fn() });
+    const sessionEvents: unknown[] = [];
+    bound.onEvent(event => sessionEvents.push(event));
+    let client: Client | undefined;
+    try {
+      const launchConsume = drain(bound.execute(request(launchPolicy)).events);
+      launchResult.resolve(result);
+      await launchConsume;
+      const firstServer = sdk.getLastOptions()?.mcpServers?.claudian_sessions;
+      client = await connect();
+
+      // Run a background subagent session tool on the SAME live persistent query after Turn 1 completes.
+      afterIdleTool.resolve(tool('bg-session-tool', 'spawn'));
+      await until(() => sessionEvents.some(event => (event as { toolCallId?: string }).toolCallId === 'bg-session-tool'));
+      expect(sdk.getLastOptions()?.mcpServers?.claudian_sessions).toBe(firstServer);
+      const response = await call(client, 'bg-session-tool');
+      expect(response.isError).toBe(!allowed);
+      expect(list).toHaveBeenCalledTimes(allowed ? 1 : 0);
+      expect(JSON.stringify(response.content).includes('default tool policy')).toBe(!allowed);
+
+      // Removing the agent from background_tasks_changed revokes authority even without task_notification.
+      dropFromLevel.resolve({ type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1', tasks: [] });
+      await until(() => bound.getBackgroundTasks().length === 0);
+      const afterDrop = await call(client, 'bg-session-tool');
+      expect(afterDrop.isError).toBe(true);
+      expect(list).toHaveBeenCalledTimes(allowed ? 1 : 0);
+      expect(JSON.stringify(afterDrop.content)).toContain(allowed ? 'cancelled' : 'default tool policy');
+    } finally {
+      launchResult.resolve(result); afterIdleTool.resolve(null);
+      dropFromLevel.resolve(null); keepOpen.resolve(result);
+      await client?.close();
+      await bound.dispose();
+    }
+  });
 });

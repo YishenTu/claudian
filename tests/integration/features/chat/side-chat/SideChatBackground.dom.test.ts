@@ -415,3 +415,22 @@ it('accepts usage in the next side response after a subagent response', async ()
   await next;
   expect(harness.controller.runtime?.state.usage?.contextTokens).toBe(100);
 });
+
+it('admits an interaction-only background scope in side chat without reserving a transcript message', async () => {
+  const harness = await finishedSide();
+  const native = harness.backend.latest;
+  const messagesBefore = harness.controller.runtime!.state.messages.length;
+  native.emitBackgroundEvent({ type: 'background_turn_started', interactionOnly: true }, 'side-bg-approval');
+  expect(harness.controller.runtime!.state.messages).toHaveLength(messagesBefore);
+  const approval = native.config.interactionPort.requestApproval({
+    interactionId: 'side-approval', sessionInstanceId: native.sessionInstanceId, turnId: 'side-bg-approval',
+    kind: 'approval', toolName: 'Bash', input: { command: 'rm -rf ./*' }, description: 'Run command',
+    decisionOptions: [{ label: 'Allow', value: 'allow' }],
+  }, new AbortController().signal);
+  void approval.catch(() => undefined);
+  (await screen.findByRole('button', { name: 'Allow' })).click();
+  await expect(approval).resolves.toMatchObject({ value: 'allow' });
+  native.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'completed' }, 'side-bg-approval');
+  await waitFor(() => expect(harness.controller.runtime?.isWorking).toBe(false));
+  expect(harness.controller.runtime!.state.messages).toHaveLength(messagesBefore);
+});

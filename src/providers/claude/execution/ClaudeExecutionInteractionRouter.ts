@@ -20,10 +20,24 @@ import {
 } from '../../../core/tools/toolNames';
 import { CLAUDE_SESSION_TOOL_PREFIX } from '../normalization/claudeSessionToolNames';
 
+export type ClaudeInteractionScope =
+  | {
+    readonly owned: true;
+    readonly turnId: string;
+    readonly release?: () => void;
+  }
+  | {
+    readonly owned: false;
+    readonly interrupt: boolean;
+  };
+
 export interface ClaudeExecutionInteractionDeps {
   readonly interactionPort: ProviderInteractionPort;
   readonly sessionInstanceId: string;
-  readonly getTurnId: (toolId: string) => string | null;
+  readonly acquireInteractionScope: (options: {
+    readonly toolUseId: string;
+    readonly agentId?: string;
+  }) => ClaudeInteractionScope;
   readonly isToolAllowed: (toolName: string) => boolean;
   readonly onToolBlocked: (toolUseId: string) => void;
 }
@@ -50,18 +64,30 @@ export class ClaudeExecutionInteractionRouter {
       };
     }
 
-    const turnId = this.deps.getTurnId(options.toolUseID);
-    if (!turnId) {
+    if (options.signal.aborted) {
+      return {
+        behavior: 'deny',
+        message: 'User interrupted.',
+        interrupt: true,
+      };
+    }
+
+    const scope = this.deps.acquireInteractionScope({
+      toolUseId: options.toolUseID,
+      agentId: options.agentID,
+    });
+    if (!scope.owned) {
       return {
         behavior: 'deny',
         message: 'No current Claude Code turn owns this interaction.',
-        interrupt: true,
+        interrupt: scope.interrupt,
       };
     }
 
     const interactionId = this.#getInteractionId(options.toolUseID);
     const pending = this.pending.begin(interactionId);
     if (!pending) {
+      scope.release?.();
       return {
         behavior: 'deny',
         message: `Interaction "${interactionId}" is already pending.`,
@@ -73,7 +99,7 @@ export class ClaudeExecutionInteractionRouter {
       const identity = {
         interactionId,
         sessionInstanceId: this.deps.sessionInstanceId,
-        turnId,
+        turnId: scope.turnId,
       };
 
       if (toolName === TOOL_ASK_USER_QUESTION) {
@@ -167,13 +193,14 @@ export class ClaudeExecutionInteractionRouter {
         message: error instanceof Error
           ? `Interaction failed: ${error.message}`
           : 'Interaction failed.',
-        interrupt: options.signal.aborted,
+        interrupt: options.signal.aborted || pending.signal.aborted,
       };
     } finally {
       this.pending.settle(
         pending,
         options.signal.aborted ? 'cancelled' : dismissReason,
       );
+      scope.release?.();
     }
   };
 
