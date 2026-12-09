@@ -39,7 +39,7 @@ describe('session tool MCP server through the MCP SDK client', () => {
       name: spec.name,
       description: spec.description,
       inputSchema: spec.inputSchema,
-      _meta: { 'anthropic/alwaysLoad': true },
+      _meta: { 'anthropic/alwaysLoad': true, 'antigravity/alwaysLoad': true },
     })));
     await expect(client.ping()).resolves.toEqual({});
   });

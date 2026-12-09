@@ -289,9 +289,19 @@ export class AntigravityNativeProcess {
 
   /** Exercise the actual MCP route supplied by the client after resume. */
   async callMCP(sessionId: string, name: string, args: Record<string, unknown>): Promise<unknown> {
+    return this.#requestMCP(this.#sessionToolServer(sessionId), 'tools/call', { name, arguments: args });
+  }
+
+  /** agy 1.5.26+ loads a client MCP tool's schema into the prompt only when its `_meta` asks for eager loading. */
+  async listMCPTools(sessionId: string): Promise<Array<{ name: string; _meta?: Record<string, unknown> }>> {
+    const response = await this.#requestMCP(this.#sessionToolServer(sessionId), 'tools/list', {});
+    return (response as { result: { tools: Array<{ name: string; _meta?: Record<string, unknown> }> } }).result.tools;
+  }
+
+  #sessionToolServer(sessionId: string): ACPMCPServer {
     const server = this.readyMCPServers.get(sessionId)?.find(server => server.name === 'claudian_sessions');
     if (!server) throw new Error('MCP unavailable before resume');
-    return this.#requestMCP(server, 'tools/call', { name, arguments: args });
+    return server;
   }
 
   async #requestMCP(server: ACPMCPServer, method: string, params: Record<string, unknown>): Promise<unknown> {
