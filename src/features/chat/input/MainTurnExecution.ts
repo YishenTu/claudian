@@ -437,6 +437,7 @@ export class MainTurnExecution {
     const sessionInstructions = resolveSessionInstructions(
       plugin.projects,
       conversationId ? plugin.getConversationSummary(conversationId) : null,
+      plugin.roles,
     );
 
     const submission = this.#captureSubmission(displayContent, request, user, assistant);

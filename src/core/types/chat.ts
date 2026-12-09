@@ -9,7 +9,7 @@ export interface ForkSource {
 }
 
 /** How a conversation came to exist when another conversation started it. */
-export type ConversationOriginKind = 'fork' | 'session-tool';
+export type ConversationOriginKind = 'fork' | 'session-tool' | 'handoff';
 
 /**
  * The conversation that started this one, written once at creation: a fork records its source, and a session
@@ -185,6 +185,8 @@ export interface Conversation {
   readonly linkedContentPath?: string;
   /** Raw project membership; resolve it through `ProjectReader.get` before use. */
   readonly projectId?: string;
+  /** Raw role assignment; resolve it through `RoleReader.get` before use. */
+  readonly roleId?: string;
   /** Creation-only lineage; the named conversation may since have been deleted. */
   readonly origin?: ConversationOrigin;
   /** Whether the session is pinned in the dual-pane session manager. */
@@ -203,13 +205,13 @@ export interface Conversation {
 export type ConversationMetadataSnapshot = Omit<Conversation, 'messages'>;
 
 /** Detached metadata for controls that do not need transcript or native session state. */
-export type ConversationSummary = Readonly<Pick<Conversation, 'id' | 'providerId' | 'title' | 'selectedModel' | 'isPinned' | 'isArchived' | 'projectId'> & {
+export type ConversationSummary = Readonly<Pick<Conversation, 'id' | 'providerId' | 'title' | 'selectedModel' | 'isPinned' | 'isArchived' | 'projectId' | 'roleId'> & {
   usage?: Readonly<Pick<UsageInfo, 'model'>>;
 }>;
 
 export type ConversationMutablePatch = Partial<Omit<
   Conversation,
-  'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'projectId' | 'origin'
+  'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'projectId' | 'roleId' | 'origin'
 >>;
 
 /**
@@ -242,6 +244,8 @@ export interface ConversationMeta {
   linkedContentPath?: string;
   /** Raw project membership; resolve it through `ProjectReader.get` before use. */
   projectId?: string;
+  /** Raw role assignment; resolve it through `RoleReader.get` before use. */
+  roleId?: string;
   /** Creation-only lineage; the named conversation may since have been deleted. */
   origin?: ConversationOrigin;
   /** Whether the session is pinned in the dual-pane session manager. */
@@ -277,6 +281,7 @@ export interface SessionMetadata {
   modelRecoverySource?: ConversationModelRecoverySource;
   linkedContentPath?: string;
   projectId?: string;
+  roleId?: string;
   origin?: ConversationOrigin;
   isPinned?: boolean;
   isArchived?: boolean;

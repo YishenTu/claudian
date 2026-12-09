@@ -51,6 +51,8 @@ export class ConversationService {
     linkedContentPath?: string;
     /** Kept only when it names a live project at creation. */
     projectId?: string;
+    /** Kept only when it names a live role at creation. */
+    roleId?: string;
     origin?: ConversationOrigin;
   }): Promise<Conversation> {
     const conversation = await this.#orderMutation(() => this.deps.repository.create(options));
@@ -86,6 +88,12 @@ export class ConversationService {
     options?: { retainHistory?: boolean },
   ): Promise<void> {
     if (await this.deps.repository.update(id, updates, options)) this.notifyConversationListChanged();
+  }
+
+  /** Assigns or clears the conversation's role, then refreshes the conversation list. */
+  async setConversationRole(id: string, roleId: string | null): Promise<void> {
+    await this.#orderMutation(() => this.deps.repository.setRole(id, roleId));
+    this.notifyConversationListChanged();
   }
 
   /** One write per conversation and one list refresh; see `ConversationRepository.setPlacement`. */

@@ -3,7 +3,7 @@ import type { App } from 'obsidian';
 import type { TabId } from '@/features/chat/ChatFeatureHost';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { DraftSessionHold } from '@/features/chat/sessions/SessionRuntimePool';
-import { sessionProjectId } from '@/features/chat/tabs/draftSeed';
+import { sessionProjectId, sessionRoleId } from '@/features/chat/tabs/draftSeed';
 import type { ParkedDrafts } from '@/features/chat/tabs/ParkedDrafts';
 import type { NavigationRequestCheck, TabConversationNavigation } from '@/features/chat/tabs/TabConversationNavigation';
 import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';
@@ -83,12 +83,12 @@ export class ViewerSlot {
    * `projectId`. The project is validated when the draft creates its Conversation; an unknown one joins nothing.
    */
   async startDraft(options: ViewerSlotRequest & DraftSeed = {}): Promise<void> {
-    const { linkedContentPath, projectId, sourceTab = null } = options;
+    const { sourceTab = null, isValid: _isValid, ...seed } = options;
     if (sourceTab && !this.host.membership.isTabAlive(sourceTab)) return;
-    this.#assertLinkedContentExists(linkedContentPath);
+    this.#assertLinkedContentExists(seed.linkedContentPath);
 
     await this.host.navigation.enqueue(null, async (isCurrent) => {
-      await this.#startDraft(isCurrent, { linkedContentPath, projectId });
+      await this.#startDraft(isCurrent, seed);
     });
   }
 
@@ -192,10 +192,18 @@ export class ViewerSlot {
     source?: DraftSource,
   ): Promise<AssembledTabRuntime | null> {
     const { membership, parkedDrafts } = this.host;
-    const { linkedContentPath, projectId } = seed;
+    const { linkedContentPath, projectId, roleId } = seed;
     this.#assertLinkedContentExists(linkedContentPath);
     const matchesSeed = (runtime: ChatSessionRuntime): boolean => (
-      linkedContentPath === undefined && sessionProjectId(runtime) === projectId
+      linkedContentPath === undefined
+      && seed.providerId === undefined
+      && seed.model === undefined
+      && seed.draftText === undefined
+      && seed.reasoning === undefined
+      && seed.permissionMode === undefined
+      && seed.serviceTier === undefined
+      && sessionProjectId(runtime) === projectId
+      && sessionRoleId(runtime) === roleId
     );
     const active = this.#activePreview();
     // The shown blank draft already is the new session.

@@ -265,6 +265,82 @@ it('lists a new session\'s providers in their own column and shows one provider\
   expect(within(modelList()).getByRole('option', { name: 'GPT-5.5', selected: true })).toBe(document.activeElement);
 });
 
+it('omits the top unified launcher button unless onOpenUnifiedPicker is supplied', () => {
+  const host = document.body.createDiv();
+  new ModelSelector(host, {
+    getSettings: () => ({
+      model: 'opus',
+      providerConfigs: {
+        claude: {
+          enabled: true,
+          discoveredModels: [{ value: 'opus', label: 'opus', description: '' }],
+          visibleModels: ['opus'],
+        },
+      },
+    }),
+    getUIConfig: () => claudeChatUIConfig,
+  } as unknown as ToolbarCallbacks);
+
+  fireEvent.click(within(host).getByRole('button', { name: /^Model: opus/ }));
+  expect(within(host).getByRole('option', { name: 'opus' })).toBeTruthy();
+  expect(within(host).queryByRole('button', { name: t('chat.modelPicker.openUnified') })).toBeNull();
+});
+
+it.each([
+  { label: 'blank multi-provider session', multiProvider: true },
+  { label: 'bound single-provider session', multiProvider: false },
+])('renders the top unified launcher trigger for a $label and closes the popover on activation', async ({ multiProvider }) => {
+  const host = document.body.createDiv();
+  const menus = new ToolbarMenuGroup();
+  mountedMenus.push(menus);
+  const onOpenUnifiedPicker = vi.fn();
+  const settings = {
+    model: 'opus',
+    reasoning: 'high',
+    providerConfigs: {
+      claude: {
+        enabled: true,
+        discoveredModels: ['opus', 'sonnet'].map(value => ({ value, label: value, description: '' })),
+        visibleModels: ['opus', 'sonnet'],
+      },
+      codex: {
+        enabled: true,
+        discoveredModels: TEST_CODEX_CATALOG,
+        visibleModels: ['gpt-5.5'],
+      },
+    },
+  };
+  const callbacks = {
+    getSettings: () => settings,
+    getUIConfig: () => (multiProvider
+      ? {
+        ...claudeChatUIConfig,
+        getModelOptions: (opts: Record<string, unknown>) => getProviderPickerModelOptions(() => opts),
+      }
+      : claudeChatUIConfig),
+    getCapabilities: () => ({ reasoningControl: 'effort' }),
+    onOpenUnifiedPicker,
+  } as unknown as ToolbarCallbacks;
+  new EffortSelector(new ModelSelector(host, callbacks, menus), callbacks);
+
+  const chip = within(host).getByRole('button', { name: /^Model:/ });
+  fireEvent.click(chip);
+
+  const unifiedBtn = within(host).getByRole('button', { name: t('chat.modelPicker.openUnified') });
+  expect(unifiedBtn.getAttribute('type')).toBe('button');
+  const tablistEl = host.querySelector<HTMLElement>('.claudian-model-providers')!;
+  expect(tablistEl.classList.contains('claudian-hidden')).toBe(!multiProvider);
+  const providerLabels = within(tablistEl)
+    .queryAllByRole('tab')
+    .map(node => node.getAttribute('aria-label'));
+  expect(providerLabels).toEqual(multiProvider ? ['Claude Code', 'Codex'] : []);
+  expect(await axe(host)).toHaveNoViolations();
+
+  fireEvent.click(unifiedBtn);
+  expect(onOpenUnifiedPicker).toHaveBeenCalledTimes(1);
+  expect(host.querySelector('.claudian-toolbar-popover')?.hasAttribute('hidden')).toBe(true);
+});
+
 it.each([
   { levels: ['Low', 'High'], bars: [4, 2] },
   { levels: ['Low', 'Medium', 'High', 'X-High'], bars: [4, 3, 2, 1] },

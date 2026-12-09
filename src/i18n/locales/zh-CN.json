@@ -655,7 +655,8 @@
       "speed": "速度",
       "speedActive": "速度 {label}",
       "standard": "标准",
-      "changeTierFailed": "无法更改服务层级"
+      "changeTierFailed": "无法更改服务层级",
+      "openUnified": "总面板：全部 CLI、模型与角色"
     },
     "navigation": {
       "scrollToTop": "滚动到顶部",
@@ -699,7 +700,8 @@
       "commandReplace": "替换当前对话",
       "commandClose": "关闭当前标签页",
       "commandRename": "重命名当前标签页",
-      "commandReopen": "重新打开已关闭的标签页"
+      "commandReopen": "重新打开已关闭的标签页",
+      "commandUnifiedPicker": "打开统一 CLI、模型与角色总面板"
     },
     "projects": {
       "header": "项目",
@@ -791,6 +793,117 @@
         "discardConfirm": "放弃对项目记忆的未保存更改？",
         "discard": "放弃",
         "emptyHint": "Agent 会随着项目推进自动补充此处内容。"
+      }
+    },
+    "roles": {
+      "chipLabel": "角色：{name}",
+      "noRole": "无角色",
+      "newRole": "+ 新建角色",
+      "importPresets": "一键导入预设",
+      "presetsImported": "已导入 {count} 个常用角色预设。",
+      "presetsAllExist": "所有常用角色预设均已存在。",
+      "deleteConfirm": "确定删除角色“{name}”？已有对话将保留，仅解除角色绑定。",
+      "editNamed": "编辑角色 {name}",
+      "menu": {
+        "edit": "编辑角色"
+      },
+      "errors": {
+        "create": "创建角色失败",
+        "update": "更新角色失败",
+        "delete": "删除角色失败"
+      },
+      "editor": {
+        "titleNew": "新建角色",
+        "titleEdit": "编辑角色",
+        "name": "名称",
+        "nameDesc": "显示在总面板和输入框底部芯片中的角色名称。",
+        "namePlaceholder": "例如：后端大师",
+        "nameRequired": "请输入角色名称。",
+        "color": "颜色",
+        "colorDesc": "为角色图标徽章着色。",
+        "description": "职责简介",
+        "descriptionDesc": "在列表浏览时显示的简短说明。",
+        "descriptionPlaceholder": "负责 API、状态生命周期与系统可靠性设计",
+        "provider": "CLI 提供方",
+        "providerDesc": "选择该角色时默认启动的 CLI。",
+        "model": "模型",
+        "modelDesc": "与该角色绑定的默认模型。",
+        "modelRequired": "请为该角色选择一个可用模型。",
+        "reasoning": "思考深度",
+        "reasoningDesc": "模型支持时默认启用的推理深度。",
+        "permission": "权限模式",
+        "permissionDesc": "选择该角色时默认采用的审批权限模式。",
+        "providerDefault": "跟随 CLI 默认",
+        "instructions": "角色指令（System Prompt）",
+        "instructionsDesc": "在使用该角色的对话中，自动拼接到项目指令之前。",
+        "instructionsPlaceholder": "请说明该角色的工作视角、约束与输出要求..."
+      },
+      "presets": {
+        "ideator": {
+          "name": "点子王 / 总控",
+          "description": "多视角方案拆解、假设检验与跨模块协同",
+          "instructions": "先从第一性原理审视问题并列出关键权衡与隐含假设，在动手修改前先给出清晰可执行的方案。"
+        },
+        "frontend": {
+          "name": "前端设计师",
+          "description": "界面布局、响应式样式、无障碍与交互细节",
+          "instructions": "按 Obsidian 主题变量设计干净、易用且无障碍合规的界面，关注窄屏布局、键盘导航与对比度。"
+        },
+        "backend": {
+          "name": "后端大师",
+          "description": "数据结构、状态机、可靠性与边界契约",
+          "instructions": "优先保证正确性、职责边界清晰与异常恢复，避免跨模块重复逻辑。"
+        },
+        "reviewer": {
+          "name": "审查官",
+          "description": "只读规范审查、边界漏洞排查与门禁核验",
+          "instructions": "严格审查变更中的回归风险、边界条件、架构边界与测试缺口，引用真实文件路径与验证证据。"
+        },
+        "writer": {
+          "name": "文案主笔",
+          "description": "结构清晰、克制务实的教程与长文写作",
+          "instructions": "用具体事实与自然表达把事情讲清楚，避免空话与堆砌修辞。"
+        },
+        "scripter": {
+          "name": "沙盒脚本工程师",
+          "description": "自动化命令行脚本、批量处理与可复现校验",
+          "instructions": "编写幂等、快速失败且输出清晰的脚本，并附带可复现的验证检查。"
+        }
+      }
+    },
+    "unifiedPicker": {
+      "title": "总面板 · 全部 CLI、模型与角色",
+      "searchPlaceholder": "搜索角色、CLI、模型或路由备注（如 Kimi k3.1）...",
+      "allProviders": "全部 CLI",
+      "untitledSession": "上一轮会话",
+      "handoffPrompt": "请基于以上关联会话的上下文继续推进任务。",
+      "boundHint": "当前会话已绑定 {current}，切换到 {target} 将新建会话或带上下文交接。",
+      "routeNoteLabel": "路由 / 别名备注",
+      "routeNoteDesc": "可选备注，会直接显示在模型列表中（例如：本地中转映射说明）。",
+      "routeNotePlaceholder": "如：fable -> Kimi k3.1-pro[1M]",
+      "roleAssignLabel": "附带角色身份",
+      "instructionsPreview": "角色指令预览",
+      "emptyMatch": "没有匹配的角色、CLI 或模型。",
+      "emptyRoles": "暂无自定义角色，可在上方新建或一键导入预设。",
+      "tabs": {
+        "all": "全部",
+        "roles": "角色",
+        "models": "CLI 与模型"
+      },
+      "sections": {
+        "roles": "自定义角色",
+        "models": "CLI 与模型"
+      },
+      "inspector": {
+        "thinking": "思考深度",
+        "permission": "权限模式",
+        "fastMode": "服务速度"
+      },
+      "actions": {
+        "applyCurrent": "应用到当前对话",
+        "startNew": "新建空白对话",
+        "handoff": "带上下文切换新建",
+        "editRole": "编辑角色"
       }
     }
   },

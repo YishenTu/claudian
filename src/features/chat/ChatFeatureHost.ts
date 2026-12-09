@@ -9,6 +9,8 @@ import type {
   ProjectMemoryOperations,
   ProjectMutations,
   ProjectReader,
+  RoleMutations,
+  RoleReader,
   StoredChatModelSelection,
 } from '@/core/types';
 import type { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
@@ -91,6 +93,9 @@ export type ChatSessionRuntimes = Pick<SessionRuntimePool, 'awaitConversationCre
 /** Live project records, their mutations and memory; membership is written through `ConversationLifecycle`. */
 export type ChatProjects = ProjectReader & ProjectMutations & ProjectMemoryOperations;
 
+/** Live role records and mutations; conversation role assignment goes through `setConversationRole`. */
+export type ChatRoles = RoleReader & RoleMutations;
+
 /** Application capabilities chat needs on top of the feature-neutral `FeatureHost`. */
 export interface ChatFeatureHost extends FeatureHost {
   /** Advances when vault skills change, invalidating provider command caches. */
@@ -105,6 +110,8 @@ export interface ChatFeatureHost extends FeatureHost {
     linkedContentPath?: string;
     /** Kept only when it names a live project at creation. */
     projectId?: string;
+    /** Kept only when it names a live role at creation. */
+    roleId?: string;
     origin?: ConversationOrigin;
   }): Promise<Conversation>;
   assignConversationToCurrentDevice(id: string): Promise<boolean>;
@@ -138,6 +145,9 @@ export interface ChatFeatureHost extends FeatureHost {
   readonly executionPersistence: ChatExecutionPersistence;
   /** Resolve a conversation's raw `projectId` through `projects.get`; null means no project. */
   readonly projects: ChatProjects;
+  /** Resolve a conversation's raw `roleId` through `roles.get`; null means no role. */
+  readonly roles: ChatRoles;
+  setConversationRole(id: string, roleId: string | null): Promise<void>;
 
   /** Offers a view's presentation to the single zen workspace owner; returns its unregistration. */
   registerZenModeSource(source: ZenModeSource): () => void;

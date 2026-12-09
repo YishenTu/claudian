@@ -270,12 +270,16 @@ export class SessionStorage implements SessionMetadataReader {
       modelRecoverySource: rawModelRecoverySource,
       linkedContentPath: _rawLinkedContentPath,
       projectId: rawProjectId,
+      roleId: rawRoleId,
       origin: rawOrigin,
       ...metadataFields
     } = rawMetadata;
     const origin = parseConversationOrigin(rawOrigin);
     const projectId = typeof rawProjectId === 'string' && isValidSessionMetadataId(rawProjectId)
       ? rawProjectId
+      : undefined;
+    const roleId = typeof rawRoleId === 'string' && isValidSessionMetadataId(rawRoleId)
+      ? rawRoleId
       : undefined;
     const selectedModel = typeof rawSelectedModel === 'string'
       ? rawSelectedModel
@@ -288,6 +292,7 @@ export class SessionStorage implements SessionMetadataReader {
       ...(modelRecoverySource ? { modelRecoverySource } : {}),
       ...(linkedContent.path ? { linkedContentPath: linkedContent.path } : {}),
       ...(projectId !== undefined ? { projectId } : {}),
+      ...(roleId !== undefined ? { roleId } : {}),
       ...(origin ? { origin } : {}),
       lastActivityAt,
     } as unknown as SessionMetadata;
@@ -297,6 +302,7 @@ export class SessionStorage implements SessionMetadataReader {
       || (rawSelectedModel !== undefined && selectedModel === undefined)
       || (rawModelRecoverySource !== undefined && modelRecoverySource === undefined)
       || (rawProjectId !== undefined && projectId === undefined)
+      || (rawRoleId !== undefined && roleId === undefined)
       || (rawOrigin !== undefined && origin === undefined);
     const record = { metadata, needsMigration, source };
     if (version) this.readVersions.set(record, version);
@@ -378,7 +384,7 @@ export class SessionStorage implements SessionMetadataReader {
 function parseConversationOrigin(value: unknown): ConversationOrigin | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const { kind, conversationId } = value as Record<string, unknown>;
-  if (kind !== 'fork' && kind !== 'session-tool') return undefined;
+  if (kind !== 'fork' && kind !== 'session-tool' && kind !== 'handoff') return undefined;
   if (typeof conversationId !== 'string' || !isValidSessionMetadataId(conversationId)) return undefined;
   return { kind, conversationId };
 }

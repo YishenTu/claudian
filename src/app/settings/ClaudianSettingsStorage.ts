@@ -129,6 +129,17 @@ function normalizePinnedLinkedContentPaths(value: unknown): string[] {
   return normalizedPaths;
 }
 
+function normalizeModelNotes(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const result = Object.create(null) as Record<string, string>;
+  for (const [key, entryValue] of Object.entries(value as Record<string, unknown>)) {
+    if (key === '__proto__' || typeof entryValue !== 'string') continue;
+    const trimmed = entryValue.trim();
+    if (trimmed) result[key] = trimmed;
+  }
+  return { ...result };
+}
+
 function shouldPersistChatViewNormalization(
   stored: Record<string, unknown>,
   enableZenMode: boolean,
@@ -362,6 +373,7 @@ export class ClaudianSettingsStorage {
     const pinnedLinkedContentPaths = normalizePinnedLinkedContentPaths(
       stored.pinnedLinkedContentPaths,
     );
+    const modelNotes = normalizeModelNotes(stored.modelNotes);
     const sessionManagerOrganization = normalizeSessionManagerOrganization(
       stored.sessionManagerOrganization,
     );
@@ -390,6 +402,7 @@ export class ClaudianSettingsStorage {
       skillsSynced,
       sessionManagerOrganization,
       pinnedLinkedContentPaths,
+      modelNotes,
       lastSelectedChatModel,
       inlineEditModel: normalizeStoredInlineEditModelSelection(stored.inlineEditModel),
     };
@@ -465,6 +478,7 @@ export class ClaudianSettingsStorage {
         pinnedLinkedContentPaths: normalizePinnedLinkedContentPaths(
           settings.pinnedLinkedContentPaths,
         ),
+        modelNotes: normalizeModelNotes(settings.modelNotes),
       })),
       null,
       2,

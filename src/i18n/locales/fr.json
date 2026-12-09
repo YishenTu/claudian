@@ -655,7 +655,8 @@
       "speed": "Vitesse",
       "speedActive": "vitesse {label}",
       "standard": "Standard",
-      "changeTierFailed": "Impossible de modifier le niveau de service"
+      "changeTierFailed": "Impossible de modifier le niveau de service",
+      "openUnified": "Tous les CLI, modèles et rôles"
     },
     "navigation": {
       "scrollToTop": "Défiler vers le haut",
@@ -699,7 +700,8 @@
       "commandReplace": "Remplacer la conversation actuelle",
       "commandClose": "Fermer l’onglet actuel",
       "commandRename": "Renommer l’onglet actuel",
-      "commandReopen": "Rouvrir l’onglet fermé"
+      "commandReopen": "Rouvrir l’onglet fermé",
+      "commandUnifiedPicker": "Ouvrir le sélecteur unifié CLI, modèles et rôles"
     },
     "projects": {
       "header": "Projets",
@@ -791,6 +793,117 @@
         "discardConfirm": "Abandonner les modifications non enregistrées de la mémoire du projet ?",
         "discard": "Abandonner",
         "emptyHint": "Les Agents le complètent au fil du projet."
+      }
+    },
+    "roles": {
+      "chipLabel": "Rôle : {name}",
+      "noRole": "Aucun rôle",
+      "newRole": "+ Nouveau rôle",
+      "importPresets": "Importer des modèles",
+      "presetsImported": "{count} rôle(s) prédéfini(s) importé(s).",
+      "presetsAllExist": "Tous les rôles prédéfinis existent déjà.",
+      "deleteConfirm": "Supprimer le rôle « {name} » ? Les discussions existantes restent intactes sans rôle.",
+      "editNamed": "Modifier le rôle {name}",
+      "menu": {
+        "edit": "Modifier le rôle"
+      },
+      "errors": {
+        "create": "Échec de la création du rôle",
+        "update": "Échec de la mise à jour du rôle",
+        "delete": "Échec de la suppression du rôle"
+      },
+      "editor": {
+        "titleNew": "Nouveau rôle",
+        "titleEdit": "Modifier le rôle",
+        "name": "Nom",
+        "nameDesc": "Nom affiché dans le sélecteur et la puce de saisie.",
+        "namePlaceholder": "Architecte backend",
+        "nameRequired": "Saisissez un nom de rôle.",
+        "color": "Couleur",
+        "colorDesc": "Teinte l’icône du rôle.",
+        "description": "Résumé",
+        "descriptionDesc": "Courte description affichée dans la liste.",
+        "descriptionPlaceholder": "Conçoit les API, schémas et services fiables",
+        "provider": "Fournisseur CLI",
+        "providerDesc": "CLI lancé par défaut avec ce rôle.",
+        "model": "Modèle",
+        "modelDesc": "Modèle associé par défaut à ce rôle.",
+        "modelRequired": "Sélectionnez un modèle disponible.",
+        "reasoning": "Niveau de réflexion",
+        "reasoningDesc": "Profondeur de raisonnement par défaut si prise en charge.",
+        "permission": "Mode d’autorisation",
+        "permissionDesc": "Mode d’approbation par défaut pour ce rôle.",
+        "providerDefault": "Défaut du CLI",
+        "instructions": "Instructions du rôle",
+        "instructionsDesc": "Ajoutées avant les instructions du projet pour les sessions utilisant ce rôle.",
+        "instructionsPlaceholder": "Vous êtes responsable de..."
+      },
+      "presets": {
+        "ideator": {
+          "name": "Idéateur & Coordinateur",
+          "description": "Analyse multi-angles, compromis et découpage de plan",
+          "instructions": "Analysez le problème à partir des principes fondamentaux et proposez un plan clair avant toute modification."
+        },
+        "frontend": {
+          "name": "Designer Frontend",
+          "description": "Mise en page UI, CSS réactif et accessibilité",
+          "instructions": "Concevez des interfaces sobres et accessibles conformes au thème et testées au clavier."
+        },
+        "backend": {
+          "name": "Architecte Backend",
+          "description": "Structures de données, cycle de vie et contrats API",
+          "instructions": "Privilégiez la justesse, des responsabilités nettes et la gestion d’erreurs sans duplication."
+        },
+        "reviewer": {
+          "name": "Relecteur de code",
+          "description": "Audit en lecture seule des cas limites et régressions",
+          "instructions": "Inspectez les changements pour repérer régressions, cas limites et tests manquants."
+        },
+        "writer": {
+          "name": "Rédacteur éditorial",
+          "description": "Textes clairs et concrets pour guides et articles",
+          "instructions": "Rédigez de manière directe et factuelle sans remplissage inutile."
+        },
+        "scripter": {
+          "name": "Scripteur d’automatisation",
+          "description": "Scripts CLI rapides, traitement par lots et vérification",
+          "instructions": "Écrivez des scripts idempotents dotés de vérifications claires."
+        }
+      }
+    },
+    "unifiedPicker": {
+      "title": "Tous les CLI, modèles et rôles",
+      "searchPlaceholder": "Rechercher rôles, CLI, modèles ou notes de route...",
+      "allProviders": "Tous les CLI",
+      "untitledSession": "Session précédente",
+      "handoffPrompt": "Poursuivez à partir de la conversation liée ci-dessus.",
+      "boundHint": "Cette session est liée à {current}. Passer à {target} ouvre une nouvelle discussion ou transfère le contexte.",
+      "routeNoteLabel": "Note de route / alias",
+      "routeNoteDesc": "Note facultative affichée dans la liste des modèles.",
+      "routeNotePlaceholder": "ex. relais -> Kimi k3.1-pro[1M]",
+      "roleAssignLabel": "Rôle associé",
+      "instructionsPreview": "Instructions du rôle",
+      "emptyMatch": "Aucun rôle, CLI ou modèle ne correspond à la recherche.",
+      "emptyRoles": "Aucun rôle personnalisé. Créez-en un ou importez les préréglages ci-dessus.",
+      "tabs": {
+        "all": "Tout",
+        "roles": "Rôles",
+        "models": "CLI & Modèles"
+      },
+      "sections": {
+        "roles": "Rôles personnalisés",
+        "models": "CLI & Modèles"
+      },
+      "inspector": {
+        "thinking": "Réflexion",
+        "permission": "Autorisations",
+        "fastMode": "Niveau de service"
+      },
+      "actions": {
+        "applyCurrent": "Appliquer à cette session",
+        "startNew": "Nouvelle discussion",
+        "handoff": "Transférer avec le contexte",
+        "editRole": "Modifier le rôle"
       }
     }
   },

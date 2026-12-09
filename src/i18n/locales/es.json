@@ -655,7 +655,8 @@
       "speed": "Velocidad",
       "speedActive": "velocidad {label}",
       "standard": "Estándar",
-      "changeTierFailed": "No se pudo cambiar el nivel de servicio"
+      "changeTierFailed": "No se pudo cambiar el nivel de servicio",
+      "openUnified": "Todos los CLI, modelos y roles"
     },
     "navigation": {
       "scrollToTop": "Desplazarse al principio",
@@ -699,7 +700,8 @@
       "commandReplace": "Reemplazar conversación actual",
       "commandClose": "Cerrar pestaña actual",
       "commandRename": "Cambiar nombre de la pestaña actual",
-      "commandReopen": "Reabrir pestaña cerrada"
+      "commandReopen": "Reabrir pestaña cerrada",
+      "commandUnifiedPicker": "Abrir selector unificado de CLI, modelos y roles"
     },
     "projects": {
       "header": "Proyectos",
@@ -791,6 +793,117 @@
         "discardConfirm": "¿Descartar los cambios sin guardar en la memoria del proyecto?",
         "discard": "Descartar",
         "emptyHint": "Los Agents lo completan a medida que avanza el proyecto."
+      }
+    },
+    "roles": {
+      "chipLabel": "Rol: {name}",
+      "noRole": "Sin rol",
+      "newRole": "+ Nuevo rol",
+      "importPresets": "Importar preajustes",
+      "presetsImported": "Se importaron {count} roles predefinidos.",
+      "presetsAllExist": "Todos los roles predefinidos ya están agregados.",
+      "deleteConfirm": "¿Eliminar el rol «{name}»? Los chats existentes se conservarán sin rol.",
+      "editNamed": "Editar rol {name}",
+      "menu": {
+        "edit": "Editar rol"
+      },
+      "errors": {
+        "create": "Error al crear el rol",
+        "update": "Error al actualizar el rol",
+        "delete": "Error al eliminar el rol"
+      },
+      "editor": {
+        "titleNew": "Nuevo rol",
+        "titleEdit": "Editar rol",
+        "name": "Nombre",
+        "nameDesc": "Nombre mostrado en el selector y en la ficha inferior.",
+        "namePlaceholder": "Arquitecto backend",
+        "nameRequired": "Introduce un nombre para el rol.",
+        "color": "Color",
+        "colorDesc": "Tiñe el icono del rol.",
+        "description": "Resumen",
+        "descriptionDesc": "Breve descripción mostrada al explorar roles.",
+        "descriptionPlaceholder": "Diseña APIs, esquemas y servicios confiables",
+        "provider": "Proveedor CLI",
+        "providerDesc": "CLI predeterminado al elegir este rol.",
+        "model": "Modelo",
+        "modelDesc": "Modelo predeterminado de este rol.",
+        "modelRequired": "Selecciona un modelo disponible.",
+        "reasoning": "Esfuerzo de pensamiento",
+        "reasoningDesc": "Nivel de razonamiento predeterminado si es compatible.",
+        "permission": "Modo de permisos",
+        "permissionDesc": "Modo de aprobación predeterminado para este rol.",
+        "providerDefault": "Usar predeterminado del CLI",
+        "instructions": "Instrucciones del rol",
+        "instructionsDesc": "Se añaden antes de las instrucciones del proyecto en chats con este rol.",
+        "instructionsPlaceholder": "Describe responsabilidades y límites..."
+      },
+      "presets": {
+        "ideator": {
+          "name": "Ideador y Coordinador",
+          "description": "Síntesis multiángulo, análisis de supuestos y planificación",
+          "instructions": "Analiza desde principios básicos, muestra supuestos ocultos y propón un plan claro antes de editar archivos."
+        },
+        "frontend": {
+          "name": "Diseñador Frontend",
+          "description": "Diseño UI, CSS adaptable, accesibilidad e interacción",
+          "instructions": "Crea interfaces limpias y accesibles alineadas con el tema, verificando teclado y anchos estrechos."
+        },
+        "backend": {
+          "name": "Arquitecto Backend",
+          "description": "Estructuras de datos, estados, fiabilidad y contratos API",
+          "instructions": "Prioriza la corrección, límites claros entre módulos y manejo de fallos sin duplicar lógica."
+        },
+        "reviewer": {
+          "name": "Revisor de código",
+          "description": "Auditoría de solo lectura, casos límite y compuertas",
+          "instructions": "Revisa cambios buscando regresiones, casos límite, violaciones de arquitectura y falta de pruebas."
+        },
+        "writer": {
+          "name": "Redactor editorial",
+          "description": "Prosa clara y directa para guías y artículos",
+          "instructions": "Escribe con hechos concretos, estructura limpia y cero relleno."
+        },
+        "scripter": {
+          "name": "Ingeniero de scripts",
+          "description": "Automatización CLI rápida y verificación reproducible",
+          "instructions": "Construye scripts idempotentes con validaciones claras y salidas verificables."
+        }
+      }
+    },
+    "unifiedPicker": {
+      "title": "Todos los CLI, modelos y roles",
+      "searchPlaceholder": "Buscar roles, CLI, modelos o notas de ruta...",
+      "allProviders": "Todos",
+      "untitledSession": "Sesión anterior",
+      "handoffPrompt": "Continúa desde la conversación vinculada manteniendo el contexto.",
+      "boundHint": "Este chat está vinculado a {current}. Cambiar a {target} abre un chat nuevo o transfiere el contexto.",
+      "routeNoteLabel": "Nota de ruta / alias",
+      "routeNoteDesc": "Etiqueta opcional mostrada junto al modelo en la lista.",
+      "routeNotePlaceholder": "ej. relay -> Kimi k3.1-pro[1M]",
+      "roleAssignLabel": "Rol asignado",
+      "instructionsPreview": "Instrucciones del rol",
+      "emptyMatch": "No hay roles, CLI ni modelos que coincidan.",
+      "emptyRoles": "Aún no hay roles personalizados. Crea uno o importa preajustes arriba.",
+      "tabs": {
+        "all": "Todo",
+        "roles": "Roles",
+        "models": "CLI y Modelos"
+      },
+      "sections": {
+        "roles": "Roles personalizados",
+        "models": "CLI y Modelos"
+      },
+      "inspector": {
+        "thinking": "Pensamiento",
+        "permission": "Permisos",
+        "fastMode": "Nivel de servicio"
+      },
+      "actions": {
+        "applyCurrent": "Aplicar al chat actual",
+        "startNew": "Iniciar chat nuevo",
+        "handoff": "Transferir con contexto",
+        "editRole": "Editar rol"
       }
     }
   },

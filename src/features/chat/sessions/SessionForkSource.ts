@@ -34,6 +34,7 @@ interface ForkSource {
   sourceTitle?: string;
   linkedContentPath?: string;
   projectId?: string;
+  roleId?: string;
 }
 
 /**
@@ -100,6 +101,7 @@ async function resolveForkSource(
     sourceTitle: conversation?.title,
     linkedContentPath: conversation?.linkedContentPath,
     projectId: conversation?.projectId,
+    roleId: conversation?.roleId,
   };
 }
 
@@ -156,6 +158,7 @@ export async function captureLatestCompletedForkSource<T extends LiveForkSourceO
       linkedContentPath: source.linkedContentPath,
       messages,
       projectId: source.projectId,
+      roleId: source.roleId,
       providerId: source.providerId,
       resumeAt: lastAssistantUuid,
       sourceConversationId,
@@ -234,5 +237,6 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
     forkAtUserMessage: msgs.slice(0, assistantIdx + 1).filter(isCanonicalUserMessage).length + 1,
     linkedContentPath: source.linkedContentPath,
     projectId: source.projectId,
+    roleId: source.roleId,
   });
 }

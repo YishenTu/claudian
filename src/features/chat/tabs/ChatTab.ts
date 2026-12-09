@@ -1,6 +1,7 @@
 import type { Component, TFile, WorkspaceLeaf } from 'obsidian';
 
 import type { ProviderId, TitleGenerationService } from '@/core/providers/types';
+import type { RoleRecord } from '@/core/types';
 import type { TabId } from '@/features/chat/ChatFeatureHost';
 import type { TabAttention } from '@/features/chat/state/types';
 import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';
@@ -20,6 +21,12 @@ export interface TabManagerViewHost extends Component {
 
   /** Gets view-owned elements that should preserve active tab selection context. */
   getSharedSelectionFocusScopeEls?(): HTMLElement[];
+
+  /** Opens the unified launcher / role picker modal anchored to `sourceTab` (or active tab). */
+  openUnifiedPicker?(sourceTab?: ChatTab): void;
+
+  /** Opens the role editor modal for an existing role. */
+  openRoleEditor?(role: RoleRecord): void;
 }
 
 /**
@@ -76,6 +83,8 @@ export interface TabComposerPort {
   invalidateSessionMentions(): void;
   /** Re-reads the project chip after membership, the project records, or the draft seed change. */
   refreshProject(): void;
+  /** Re-reads the role chip after assignment, the role records, or the draft seed change. */
+  refreshRole(): void;
 }
 
 /** Restores a transcript moved by `TabPlacementPort.placeTranscript`. */

@@ -655,7 +655,8 @@
       "speed": "Velocidade",
       "speedActive": "velocidade {label}",
       "standard": "Padrão",
-      "changeTierFailed": "Não foi possível alterar o nível de serviço"
+      "changeTierFailed": "Não foi possível alterar o nível de serviço",
+      "openUnified": "Todos os CLIs, modelos e papéis"
     },
     "navigation": {
       "scrollToTop": "Rolar até o topo",
@@ -699,7 +700,8 @@
       "commandReplace": "Substituir conversa atual",
       "commandClose": "Fechar aba atual",
       "commandRename": "Renomear aba atual",
-      "commandReopen": "Reabrir aba fechada"
+      "commandReopen": "Reabrir aba fechada",
+      "commandUnifiedPicker": "Abrir seletor unificado de CLI, modelos e papéis"
     },
     "projects": {
       "header": "Projetos",
@@ -791,6 +793,117 @@
         "discardConfirm": "Descartar as alterações não salvas na memória do projeto?",
         "discard": "Descartar",
         "emptyHint": "Os Agents preenchem este arquivo conforme o projeto avança."
+      }
+    },
+    "roles": {
+      "chipLabel": "Papel: {name}",
+      "noRole": "Sem papel",
+      "newRole": "+ Novo papel",
+      "importPresets": "Importar predefinições",
+      "presetsImported": "{count} papel(éis) predefinido(s) importado(s).",
+      "presetsAllExist": "Todos os papéis predefinidos já existem.",
+      "deleteConfirm": "Excluir o papel “{name}”? As conversas existentes permanecem sem papel.",
+      "editNamed": "Editar papel {name}",
+      "menu": {
+        "edit": "Editar papel"
+      },
+      "errors": {
+        "create": "Falha ao criar papel",
+        "update": "Falha ao atualizar papel",
+        "delete": "Falha ao excluir papel"
+      },
+      "editor": {
+        "titleNew": "Novo papel",
+        "titleEdit": "Editar papel",
+        "name": "Nome",
+        "nameDesc": "Nome exibido no painel unificado e na barra inferior.",
+        "namePlaceholder": "Arquiteto backend",
+        "nameRequired": "Informe um nome para o papel.",
+        "color": "Cor",
+        "colorDesc": "Colore o ícone do papel.",
+        "description": "Resumo",
+        "descriptionDesc": "Breve descrição exibida na lista de papéis.",
+        "descriptionPlaceholder": "Projeta APIs, esquemas e serviços confiáveis",
+        "provider": "Provedor CLI",
+        "providerDesc": "CLI padrão ao selecionar este papel.",
+        "model": "Modelo",
+        "modelDesc": "Modelo padrão associado a este papel.",
+        "modelRequired": "Selecione um modelo disponível.",
+        "reasoning": "Nível de raciocínio",
+        "reasoningDesc": "Profundidade padrão para modelos compatíveis.",
+        "permission": "Modo de permissão",
+        "permissionDesc": "Modo padrão de aprovação deste papel.",
+        "providerDefault": "Usar padrão do CLI",
+        "instructions": "Instruções do papel",
+        "instructionsDesc": "Adicionadas antes das instruções do projeto nas sessões com este papel.",
+        "instructionsPlaceholder": "Descreva responsabilidades e restrições..."
+      },
+      "presets": {
+        "ideator": {
+          "name": "Idealizador e Coordenador",
+          "description": "Planejamento multiângulo, análise de trade-offs e divisão",
+          "instructions": "Analise a partir dos princípios básicos e proponha um plano claro antes de editar arquivos."
+        },
+        "frontend": {
+          "name": "Designer Frontend",
+          "description": "Layout de UI, CSS responsivo e acessibilidade",
+          "instructions": "Construa interfaces limpas e acessíveis alinhadas ao tema, com navegação por teclado."
+        },
+        "backend": {
+          "name": "Arquiteto Backend",
+          "description": "Estruturas de dados, ciclo de vida e contratos de API",
+          "instructions": "Priorize corretude, limites claros entre módulos e tratamento de falhas sem duplicação."
+        },
+        "reviewer": {
+          "name": "Revisor de Código",
+          "description": "Auditoria somente leitura de casos de borda e regressões",
+          "instructions": "Inspecione alterações buscando regressões, casos extremos e falhas de cobertura de testes."
+        },
+        "writer": {
+          "name": "Redator Editorial",
+          "description": "Texto claro e direto para guias e artigos",
+          "instructions": "Escreva com fatos concretos e estrutura limpa, sem enchimento."
+        },
+        "scripter": {
+          "name": "Engenheiro de Scripts",
+          "description": "Automação CLI e scripts de verificação reproduzíveis",
+          "instructions": "Crie scripts idempotentes com verificações claras."
+        }
+      }
+    },
+    "unifiedPicker": {
+      "title": "Todos os CLIs, modelos e papéis",
+      "searchPlaceholder": "Buscar papéis, CLIs, modelos ou notas de rota...",
+      "allProviders": "Todos",
+      "untitledSession": "Sessão anterior",
+      "handoffPrompt": "Continue a partir da conversa vinculada acima com todo o contexto.",
+      "boundHint": "Este chat está vinculado a {current}. Mudar para {target} inicia um novo chat ou transfere o contexto.",
+      "routeNoteLabel": "Nota de rota / alias",
+      "routeNoteDesc": "Rótulo opcional exibido ao lado do modelo na lista.",
+      "routeNotePlaceholder": "ex. relay -> Kimi k3.1-pro[1M]",
+      "roleAssignLabel": "Papel associado",
+      "instructionsPreview": "Instruções do papel",
+      "emptyMatch": "Nenhum papel, CLI ou modelo corresponde à busca.",
+      "emptyRoles": "Ainda não há papéis personalizados. Crie um ou importe predefinições acima.",
+      "tabs": {
+        "all": "Tudo",
+        "roles": "Papéis",
+        "models": "CLIs e Modelos"
+      },
+      "sections": {
+        "roles": "Papéis personalizados",
+        "models": "CLIs e Modelos"
+      },
+      "inspector": {
+        "thinking": "Raciocínio",
+        "permission": "Permissões",
+        "fastMode": "Nível de serviço"
+      },
+      "actions": {
+        "applyCurrent": "Aplicar ao chat atual",
+        "startNew": "Iniciar novo chat",
+        "handoff": "Transferir com contexto",
+        "editRole": "Editar papel"
       }
     }
   },

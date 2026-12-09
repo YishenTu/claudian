@@ -25,9 +25,13 @@ export interface ComposerInfoItem {
 export class ComposerInfoRow {
   private readonly linkedSlotEl: HTMLElement;
   private readonly projectSlotEl: HTMLElement;
+  private readonly roleSlotEl: HTMLElement;
 
   constructor(private readonly containerEl: HTMLElement) {
     this.containerEl.addClass('claudian-input-info-row');
+    this.roleSlotEl = this.containerEl.createDiv({
+      cls: 'claudian-input-info-linked claudian-input-info-role',
+    });
     this.projectSlotEl = this.containerEl.createDiv({
       cls: 'claudian-input-info-linked claudian-input-info-project',
     });
@@ -42,9 +46,14 @@ export class ComposerInfoRow {
     this.#renderSlot(this.projectSlotEl, item);
   }
 
+  setRole(item: ComposerInfoItem | null): void {
+    this.#renderSlot(this.roleSlotEl, item);
+  }
+
   destroy(): void {
     this.linkedSlotEl.empty();
     this.projectSlotEl.empty();
+    this.roleSlotEl.empty();
   }
 
   #renderSlot(slotEl: HTMLElement, item: ComposerInfoItem | null): void {

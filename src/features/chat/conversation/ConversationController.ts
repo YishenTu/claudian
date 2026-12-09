@@ -29,6 +29,8 @@ export interface ConversationCreationOptions {
   selectedModel?: string;
   /** The frozen draft seed; the repository drops it if it no longer names a live project at creation. */
   projectId?: string;
+  /** The frozen draft seed; the repository drops it if it no longer names a live role at creation. */
+  roleId?: string;
 }
 
 export interface ConversationCallbacks {
@@ -64,6 +66,8 @@ export interface ConversationControllerDeps {
   onBranchPreviewCancelled?: () => void;
   /** The blank draft's project seed or its freeze changed; its presentation re-reads them. */
   onDraftProjectChanged?: () => void;
+  /** The blank draft's role seed or its freeze changed; its presentation re-reads them. */
+  onDraftRoleChanged?: () => void;
 }
 
 export class ConversationController {
@@ -77,6 +81,7 @@ export class ConversationController {
    * First-turn admission freezes it until creation settles, so the captured seed and the shown seed cannot diverge.
    */
   #draftProject: { readonly projectId: string | null; readonly frozen: boolean } = { projectId: null, frozen: false };
+  #draftRole: { readonly roleId: string | null; readonly frozen: boolean } = { roleId: null, frozen: false };
   get hasPendingPersistence(): boolean { return this.pendingSaves > 0 || !!this.pendingProgressSave || !!this.creation; }
   awaitCreation(): Promise<void> { return this.creation ?? Promise.resolve(); }
   readonly #setTransition: ReturnType<ChatState['claimTransitionWriter']>;
@@ -105,7 +110,7 @@ export class ConversationController {
         const conversation = id ? plugin.getConversationSummary(id) : null;
         if (!conversation) throw new Error('Conversation is missing.');
         const promptSettings = { ...plugin.settings };
-        const sessionInstructions = resolveSessionInstructions(plugin.projects, conversation);
+        const sessionInstructions = resolveSessionInstructions(plugin.projects, conversation, plugin.roles);
         const executionWorkingDirectory = await ProviderRegistry.resolveExecutionWorkingDirectory(plugin.providerHost, conversation.providerId, workingDirectory);
         return resolveChatSystemInstructions(promptSettings, executionWorkingDirectory, sessionInstructions);
       },
@@ -247,6 +252,46 @@ export class ConversationController {
     this.deps.onDraftProjectChanged?.();
   }
 
+  /**
+   * The role the composer shows: the bound conversation's raw roleId, or the blank draft's seed.
+   * A draft's role can change until first-turn admission freezes it; bound sessions change role via host.
+   */
+  get role(): { roleId: string | undefined; isDraft: boolean; changeable: boolean } {
+    const { plugin, state } = this.deps;
+    const conversationId = state.currentConversationId;
+    if (conversationId) {
+      return { roleId: plugin.getConversationSummary(conversationId)?.roleId, isDraft: false, changeable: true };
+    }
+    return { roleId: this.#draftRole.roleId ?? undefined, isDraft: true, changeable: !this.#draftRole.frozen };
+  }
+
+  selectRole(roleId: string | null): void {
+    if (this.deps.state.currentConversationId || this.#draftRole.frozen) return;
+    this.seedDraftRole(roleId);
+  }
+
+  seedDraftRole(roleId: string | null): void {
+    if (this.deps.state.currentConversationId) throw new Error('Only a blank draft can be seeded with a role');
+    if (this.#draftRole.frozen) throw new Error('The role seed cannot change while the Conversation is being created');
+    this.#setDraftRole({ roleId, frozen: false });
+  }
+
+  freezeDraftRole(): string | null {
+    this.#setDraftRole({ roleId: this.#draftRole.roleId, frozen: true });
+    return this.#draftRole.roleId;
+  }
+
+  releaseDraftRole(): void {
+    this.#setDraftRole({ roleId: this.#draftRole.roleId, frozen: false });
+  }
+
+  #setDraftRole(next: { roleId: string | null; frozen: boolean }): void {
+    const current = this.#draftRole;
+    if (current.roleId === next.roleId && current.frozen === next.frozen) return;
+    this.#draftRole = next;
+    this.deps.onDraftRoleChanged?.();
+  }
+
   /** Creates the Conversation for its first admitted turn and freezes that turn's Linked content and project. */
   async createConversation(
     token: LinkedContentSubmissionToken,
@@ -268,9 +313,11 @@ export class ConversationController {
       ...(options.selectedModel ? { selectedModel: options.selectedModel } : {}),
       ...(token.path ? { linkedContentPath: token.path } : {}),
       ...(options.projectId ? { projectId: options.projectId } : {}),
+      ...(options.roleId ? { roleId: options.roleId } : {}),
     });
     state.currentConversationId = conversation.id;
     this.#setDraftProject({ projectId: null, frozen: false });
+    this.#setDraftRole({ roleId: null, frozen: false });
 
     this.deps.getLinkedContentController().commitSubmission(token);
   }

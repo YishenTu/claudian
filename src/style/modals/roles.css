@@ -1,0 +1,32 @@
+/* Role editor modal and role chips. */
+.claudian-role-modal {
+  width: min(600px, 92vw);
+}
+
+.claudian-role-modal .claudian-project-name-setting {
+  position: relative;
+}
+
+.claudian-role-instructions {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 150px;
+  max-height: 42vh;
+  margin-top: 8px;
+  font-family: var(--font-monospace);
+  resize: vertical;
+}
+
+.claudian-role-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.claudian-role-modal-actions-right {
+  display: flex;
+  gap: 8px;
+  margin-inline-start: auto;
+}

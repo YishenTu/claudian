@@ -251,6 +251,7 @@ export class SessionMetadataLoader {
       messages: [],
       linkedContentPath: meta.linkedContentPath,
       projectId: meta.projectId,
+      ...(meta.roleId ? { roleId: meta.roleId } : {}),
       ...(meta.origin ? { origin: meta.origin } : {}),
       isPinned: meta.isPinned,
       isArchived: meta.isArchived,

@@ -42,6 +42,13 @@ export {
   type ProjectUpdatePatch,
 } from './project';
 export { type ProviderId } from './provider';
+export {
+  type RoleCreateInput,
+  type RoleMutations,
+  type RoleReader,
+  type RoleRecord,
+  type RoleUpdatePatch,
+} from './role';
 
 // Settings and command types
 export {

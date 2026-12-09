@@ -202,10 +202,12 @@ export function buildTabRuntimeControllers(
         break;
       case 'settings':
         refreshTabProviderUI(tab);
+        ui.roleChip.refresh();
         applyProviderUIGating(tab, plugin);
         syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
         break;
       case 'project': ui.projectChip.refresh(); break;
+      case 'role': ui.roleChip.refresh(); break;
       case 'tasks': backgroundTasks.refresh(); break;
       case 'agentActivity': backgroundTasks.refreshActivity(); break;
       case 'destination':

@@ -9,6 +9,7 @@ export interface ModelPickerSettings extends Record<string, unknown> {
 export interface ModelPickerCallbacks {
   onModelChange: (model: string) => Promise<void>;
   onEffortLevelChange: (effort: string) => Promise<void>;
+  onOpenUnifiedPicker?: () => void;
   getSettings: () => ModelPickerSettings;
   getEnvironmentVariables?: () => string;
   getUIConfig: () => ProviderChatUIConfig;

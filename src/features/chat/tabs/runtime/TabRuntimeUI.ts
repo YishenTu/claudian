@@ -25,6 +25,7 @@ import { installTextareaSizing } from '@/features/chat/composer/textareaSizing';
 import { createInputToolbar } from '@/features/chat/composer/toolbar/InputToolbar';
 import { NavigationSidebar } from '@/features/chat/navigation/NavigationSidebar';
 import { ProjectChip } from '@/features/chat/projects/ProjectChip';
+import { RoleChip } from '@/features/chat/roles/RoleChip';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import { getSessionCapabilities, getSessionChatUIConfig, getSessionSelectedModel, getSessionSettingsSnapshot, type SessionSettingsSnapshot, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
@@ -39,6 +40,7 @@ import { applyProviderUIGating, refreshTabProviderUI, syncComposerDropdownForPro
 import type {
   ProviderCatalogInfo,
   TabUIComponents,
+  UnifiedTabSelection,
 } from '@/features/chat/tabs/types';
 import { getProviderPickerModelOptions } from '@/shared/toolbar/providerPickerModelOptions';
 
@@ -110,7 +112,9 @@ function buildInputToolbar(
   options: TabRuntimeConstructionContext,
   runtimeRef: PublishedTabRuntimeRef,
   onUserModified: () => void,
-): ReturnType<typeof createInputToolbar> {
+): ReturnType<typeof createInputToolbar> & {
+  applyUnifiedSelection: (selection: UnifiedTabSelection) => Promise<boolean>;
+} {
   const { dom } = core;
   const { plugin } = options;
 
@@ -177,6 +181,171 @@ function buildInputToolbar(
     return true;
   };
 
+  const selectModelWithProvider = async (
+    targetProviderId: ProviderId,
+    model: string,
+  ): Promise<boolean> => {
+    const tab = runtimeRef.requirePublished();
+    if (!options.isRuntimeLive(tab)) return false;
+
+    const sideChat = getSelectedSideChat();
+    if (sideChat) {
+      if (targetProviderId !== sideChat.runtime?.providerId) {
+        new Notice('Cannot switch provider inside a side chat.');
+        tab.ui.modelSelector.updateDisplay();
+        return false;
+      }
+      const next = getChatSettingsSnapshot(plugin.settings, sideChat.runtime.providerId, model);
+      applySideSetting({ model: next.model, reasoning: next.reasoning });
+      return true;
+    }
+
+    if (tab.conversationId === null) {
+      if (!ProviderRegistry.isEnabled(targetProviderId, plugin.settings)) {
+        new Notice('Select an available model in Claudian settings.');
+        tab.ui.modelSelector.updateDisplay();
+        return false;
+      }
+      const selectionIntent = plugin.chatModelSelection.beginIntent();
+      const request = modelSelection.beginRequest();
+      const result = await modelSelection.selectBlank(request, {
+        providerId: targetProviderId,
+        model,
+      });
+      if (result.status === 'superseded') return false;
+
+      const isSelectionTargetCurrent = (): boolean => (
+        result.isCurrent()
+        && options.isRuntimeLive(tab)
+        && tab.conversationId === null
+        && tab.providerId === targetProviderId
+        && tab.draftModel === model
+      );
+      if (!isSelectionTargetCurrent()) return false;
+
+      const uiConfig = ProviderRegistry.getChatUIConfig(targetProviderId);
+      const didCommit = await plugin.chatModelSelection.commitIntent(
+        selectionIntent,
+        { providerId: targetProviderId, model },
+        isSelectionTargetCurrent,
+      );
+      if (!didCommit || !isSelectionTargetCurrent()) return false;
+
+      syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
+      onUserModified();
+      options.onDraftModelChanged?.(tab, tab.draftModel);
+      await uiConfig.prepareModelMetadata?.(
+        model,
+        getProviderSettingsSnapshotWithModel(plugin.settings, targetProviderId, model),
+        { plugin: plugin.providerHost },
+      );
+      if (!isSelectionTargetCurrent()) return false;
+      tab.ui.effortSelector.updateDisplay();
+      tab.ui.serviceTierToggle.updateDisplay();
+      tab.ui.modelSelector.updateDisplay();
+      tab.ui.modelSelector.renderOptions();
+      applyProviderUIGating(tab, plugin);
+      return true;
+    }
+
+    const boundProvider = tab.providerId;
+    if (!boundProvider || targetProviderId !== boundProvider) {
+      new Notice('Cannot switch provider on a bound session. Start a new conversation instead.');
+      tab.ui.modelSelector.updateDisplay();
+      return false;
+    }
+
+    const selectionIntent = plugin.chatModelSelection.beginIntent();
+    const request = modelSelection.beginRequest();
+    const conversationId = tab.conversationId;
+
+    const uiConfig: ProviderChatUIConfig = getSessionChatUIConfig(tab, plugin);
+    const normalizedModel = normalizeProviderModelSelection(
+      boundProvider,
+      plugin.settings,
+      model,
+    ) ?? model;
+    const providerSettings = getChatSettingsSnapshot(
+      plugin.settings,
+      boundProvider,
+      normalizedModel,
+    ) as SessionSettingsSnapshot;
+
+    const isSelectionTargetCurrent = (): boolean => (
+      options.isRuntimeLive(tab)
+      && tab.conversationId === conversationId
+      && tab.providerId === boundProvider
+      && modelSelection.isCurrent(request)
+    );
+    if (!isSelectionTargetCurrent()) return false;
+
+    // A bound conversation's model is its persisted selectedModel (also switched by session messages); blank-tab models change through session identity.
+    if (normalizedModel !== getSessionSelectedModel(tab, plugin)) tab.ui.promptSuggestion.discard();
+    await plugin.updateConversation(conversationId, {
+      selectedModel: normalizedModel,
+    });
+    if (!isSelectionTargetCurrent()) return false;
+
+    onUserModified();
+    const didCommit = await plugin.chatModelSelection.commitIntent(
+      selectionIntent,
+      { providerId: boundProvider, model: normalizedModel },
+      isSelectionTargetCurrent,
+    );
+    if (!didCommit || !isSelectionTargetCurrent()) return false;
+
+    await uiConfig.prepareModelMetadata?.(
+      normalizedModel,
+      providerSettings,
+      { plugin: plugin.providerHost },
+    );
+    if (!isSelectionTargetCurrent()) return false;
+    tab.ui.effortSelector.updateDisplay();
+    tab.ui.serviceTierToggle.updateDisplay();
+    tab.ui.modelSelector.updateDisplay();
+    tab.ui.modelSelector.renderOptions();
+    return true;
+  };
+
+  const applyUnifiedSelection = async (selection: UnifiedTabSelection): Promise<boolean> => {
+    const modelApplied = await selectModelWithProvider(selection.providerId, selection.model);
+    if (!modelApplied) return false;
+    const tab = runtimeRef.current();
+    if (!tab || !options.isRuntimeLive(tab)) return false;
+
+    const isSideChat = getSelectedSideChat() !== null;
+    if (selection.reasoning) {
+      if (isSideChat) applySideSetting({ reasoning: selection.reasoning });
+      else await updateSessionReasoning(tab.session.runtime, plugin, selection.reasoning);
+    }
+    if (!options.isRuntimeLive(tab)) return false;
+
+    if (selection.permissionMode) {
+      if (isSideChat) applySideSetting({ permissionMode: selection.permissionMode });
+      else await updateTabPermissionMode(tab, plugin, selection.permissionMode);
+    }
+    if (!options.isRuntimeLive(tab)) return false;
+
+    if (selection.serviceTier) {
+      if (isSideChat) applySideSetting({ serviceTier: selection.serviceTier });
+      else await updateTabServiceTier(tab, plugin, selection.serviceTier);
+    }
+    if (!options.isRuntimeLive(tab)) return false;
+
+    if (selection.roleId !== undefined && !isSideChat) {
+      if (tab.conversationId !== null) {
+        await plugin.setConversationRole(tab.conversationId, selection.roleId);
+      } else {
+        tab.controllers.conversationController.selectRole(selection.roleId);
+      }
+      tab.ui.roleChip.refresh();
+    }
+
+    refreshTabProviderUI(tab);
+    applyProviderUIGating(tab, plugin);
+    return true;
+  };
+
   const toolbarComponents = createInputToolbar(inputToolbar, {
     getUIConfig: () => {
       if (core.conversationId === null) {
@@ -192,6 +361,12 @@ function buildInputToolbar(
       return { ...base, ...sideSettings };
     },
     getEnvironmentVariables: () => plugin.getActiveEnvironmentVariables(),
+    onOpenUnifiedPicker: options.openUnifiedPicker
+      ? () => {
+        const tab = runtimeRef.current();
+        if (tab && options.isRuntimeLive(tab)) options.openUnifiedPicker?.(tab);
+      }
+      : undefined,
     onModelChange: async (model: string) => {
       const tab = runtimeRef.requirePublished();
       if (!options.isRuntimeLive(tab)) return;
@@ -203,13 +378,10 @@ function buildInputToolbar(
           tab.ui.modelSelector.updateDisplay();
           return;
         }
-        const next = getChatSettingsSnapshot(plugin.settings, sideChat.runtime.providerId, model);
-        applySideSetting({ model: next.model, reasoning: next.reasoning });
+        await selectModelWithProvider(sideChat.runtime.providerId, model);
         return;
       }
       if (tab.conversationId === null) {
-        const selectionIntent = plugin.chatModelSelection.beginIntent();
-        const request = modelSelection.beginRequest();
         const newProvider = getEnabledProviderForModel(
           model,
           plugin.settings,
@@ -219,43 +391,7 @@ function buildInputToolbar(
           tab.ui.modelSelector.updateDisplay();
           return;
         }
-        const result = await modelSelection.selectBlank(request, {
-          providerId: newProvider,
-          model,
-        });
-        if (result.status === 'superseded') return;
-
-        const isSelectionTargetCurrent = (): boolean => (
-          result.isCurrent()
-          && options.isRuntimeLive(tab)
-          && tab.conversationId === null
-          && tab.providerId === newProvider
-          && tab.draftModel === model
-        );
-        if (!isSelectionTargetCurrent()) return;
-
-        const uiConfig = ProviderRegistry.getChatUIConfig(newProvider);
-        const didCommit = await plugin.chatModelSelection.commitIntent(
-          selectionIntent,
-          { providerId: newProvider, model },
-          isSelectionTargetCurrent,
-        );
-        if (!didCommit || !isSelectionTargetCurrent()) return;
-
-        syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
-        onUserModified();
-        options.onDraftModelChanged?.(tab, tab.draftModel);
-        await uiConfig.prepareModelMetadata?.(
-          model,
-          getProviderSettingsSnapshotWithModel(plugin.settings, newProvider, model),
-          { plugin: plugin.providerHost },
-        );
-        if (!isSelectionTargetCurrent()) return;
-        tab.ui.effortSelector.updateDisplay();
-        tab.ui.serviceTierToggle.updateDisplay();
-        tab.ui.modelSelector.updateDisplay();
-        tab.ui.modelSelector.renderOptions();
-        applyProviderUIGating(tab, plugin);
+        await selectModelWithProvider(newProvider, model);
         return;
       }
 
@@ -266,55 +402,7 @@ function buildInputToolbar(
         tab.ui.modelSelector.updateDisplay();
         return;
       }
-      const selectionIntent = plugin.chatModelSelection.beginIntent();
-      const request = modelSelection.beginRequest();
-      const conversationId = tab.conversationId;
-
-      const uiConfig: ProviderChatUIConfig = getSessionChatUIConfig(tab, plugin);
-      const normalizedModel = normalizeProviderModelSelection(
-        boundProvider,
-        plugin.settings,
-        model,
-      ) ?? model;
-      const providerSettings = getChatSettingsSnapshot(
-        plugin.settings,
-        boundProvider,
-        normalizedModel,
-      ) as SessionSettingsSnapshot;
-
-      const isSelectionTargetCurrent = (): boolean => (
-        options.isRuntimeLive(tab)
-        && tab.conversationId === conversationId
-        && tab.providerId === boundProvider
-        && modelSelection.isCurrent(request)
-      );
-      if (!isSelectionTargetCurrent()) return;
-
-      // A bound conversation's model is its persisted selectedModel (also switched by session messages); blank-tab models change through session identity.
-      if (normalizedModel !== getSessionSelectedModel(tab, plugin)) tab.ui.promptSuggestion.discard();
-      await plugin.updateConversation(conversationId, {
-        selectedModel: normalizedModel,
-      });
-      if (!isSelectionTargetCurrent()) return;
-
-      onUserModified();
-      const didCommit = await plugin.chatModelSelection.commitIntent(
-        selectionIntent,
-        { providerId: boundProvider, model: normalizedModel },
-        isSelectionTargetCurrent,
-      );
-      if (!didCommit || !isSelectionTargetCurrent()) return;
-
-      await uiConfig.prepareModelMetadata?.(
-        normalizedModel,
-        providerSettings,
-        { plugin: plugin.providerHost },
-      );
-      if (!isSelectionTargetCurrent()) return;
-      tab.ui.effortSelector.updateDisplay();
-      tab.ui.serviceTierToggle.updateDisplay();
-      tab.ui.modelSelector.updateDisplay();
-      tab.ui.modelSelector.renderOptions();
+      await selectModelWithProvider(boundProvider, model);
     },
     onEffortLevelChange: async (effort: string) => {
       if (applySideSetting({ reasoning: effort })) return;
@@ -339,7 +427,7 @@ function buildInputToolbar(
     'tab input toolbar menus',
     () => toolbarComponents.menus.destroy(),
   );
-  return toolbarComponents;
+  return { ...toolbarComponents, applyUnifiedSelection };
 }
 
 export function buildTabRuntimeUI(
@@ -371,6 +459,52 @@ export function buildTabRuntimeUI(
   });
   options.registerCleanup('tab project chip', () => projectChip.destroy());
   projectChip.refresh();
+
+  const roleChip = new RoleChip(infoRow, {
+    roles: plugin.roles,
+    conversation: core.session.runtime.model.conversationController,
+    getProviderId: () => getSessionProviderId(core, plugin),
+    onSelectRole: async (role) => {
+      const tab = runtimeRef.current();
+      if (!tab || !options.isRuntimeLive(tab)) return;
+      if (!role) {
+        if (tab.conversationId !== null) {
+          await plugin.setConversationRole(tab.conversationId, null);
+        } else {
+          core.session.runtime.model.conversationController.selectRole(null);
+        }
+        roleChip.refresh();
+        onUserModified();
+        return;
+      }
+      const canApplyModel = !tab.state.isStreaming
+        && (tab.conversationId === null || tab.providerId === role.providerId)
+        && ProviderRegistry.isEnabled(role.providerId, plugin.settings);
+      if (canApplyModel && role.model) {
+        await tab.ui.applyUnifiedSelection({
+          providerId: role.providerId,
+          model: role.model,
+          ...(role.reasoning ? { reasoning: role.reasoning } : {}),
+          ...(role.permissionMode ? { permissionMode: role.permissionMode } : {}),
+          roleId: role.id,
+        });
+        return;
+      }
+      if (tab.conversationId !== null) {
+        await plugin.setConversationRole(tab.conversationId, role.id);
+      } else {
+        core.session.runtime.model.conversationController.selectRole(role.id);
+      }
+      roleChip.refresh();
+      onUserModified();
+    },
+    onEditRole: (role) => {
+      const tab = runtimeRef.current();
+      if (tab && options.isRuntimeLive(tab)) options.openRoleEditor?.(role);
+    },
+  });
+  options.registerCleanup('tab role chip', () => roleChip.destroy());
+  roleChip.refresh();
 
   const toolbar = buildInputToolbar(core, options, runtimeRef, onUserModified);
   const contextManagers = buildContextManagers(
@@ -417,6 +551,8 @@ export function buildTabRuntimeUI(
     toolbarMenus: toolbar.menus,
     navigationSidebar,
     projectChip,
+    roleChip,
+    applyUnifiedSelection: toolbar.applyUnifiedSelection,
   };
   options.registerCleanup('tab prompt suggestion', () => ui.promptSuggestion.destroy());
 

@@ -315,15 +315,66 @@
   padding-bottom: 0;
 }
 
-.claudian-model-providers {
+.claudian-model-rail {
+  display: flex;
   flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  border-inline-end: 1px solid var(--background-modifier-border);
+}
+
+.claudian-toolbar-popover button.claudian-model-unified-btn,
+.claudian-toolbar-popover button.claudian-model-unified-btn:is(:hover, :focus, :focus-visible, :active) {
+  appearance: none;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.claudian-toolbar-popover button.claudian-model-unified-btn:is(:hover, :focus-visible) {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.claudian-toolbar-popover button.claudian-model-unified-btn:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -1px;
+}
+
+.claudian-toolbar-popover button.claudian-model-unified-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.claudian-model-rail-divider {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 1px;
+  margin: 3px 0 4px;
+  background: var(--background-modifier-border);
+}
+
+.claudian-model-providers {
+  flex: 1 1 auto;
   align-items: center;
   justify-content: flex-start;
   gap: var(--claudian-model-provider-gap);
+  width: 100%;
 
-  /* Icons stack from the top of the column. */
+  /* Icons stack from the top of the column; padding preserves room for the active indicator bar. */
   padding: 0 8px 2px;
-  border-inline-end: 1px solid var(--background-modifier-border);
 }
 
 .claudian-model-options {

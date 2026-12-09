@@ -655,7 +655,8 @@
       "speed": "速度",
       "speedActive": "速度 {label}",
       "standard": "標準",
-      "changeTierFailed": "無法變更服務層級"
+      "changeTierFailed": "無法變更服務層級",
+      "openUnified": "總面板：全部 CLI、模型與角色"
     },
     "navigation": {
       "scrollToTop": "捲動至頂端",
@@ -699,7 +700,8 @@
       "commandReplace": "取代目前的對話",
       "commandClose": "關閉目前的分頁",
       "commandRename": "重新命名目前的分頁",
-      "commandReopen": "重新開啟已關閉的分頁"
+      "commandReopen": "重新開啟已關閉的分頁",
+      "commandUnifiedPicker": "開啟統一 CLI、模型與角色總面板"
     },
     "projects": {
       "header": "專案",
@@ -791,6 +793,117 @@
         "discardConfirm": "要捨棄專案記憶中未儲存的變更嗎？",
         "discard": "捨棄",
         "emptyHint": "Agent 會隨著專案進展自動填寫此處。"
+      }
+    },
+    "roles": {
+      "chipLabel": "角色：{name}",
+      "noRole": "無角色",
+      "newRole": "+ 新增角色",
+      "importPresets": "一鍵匯入預設",
+      "presetsImported": "已匯入 {count} 個常用角色預設。",
+      "presetsAllExist": "所有常用角色預設皆已存在。",
+      "deleteConfirm": "確定刪除角色「{name}」？現有對話將保留並解除角色綁定。",
+      "editNamed": "編輯角色 {name}",
+      "menu": {
+        "edit": "編輯角色"
+      },
+      "errors": {
+        "create": "建立角色失敗",
+        "update": "更新角色失敗",
+        "delete": "刪除角色失敗"
+      },
+      "editor": {
+        "titleNew": "新增角色",
+        "titleEdit": "編輯角色",
+        "name": "名稱",
+        "nameDesc": "顯示於總面板與輸入框底部標籤的角色名稱。",
+        "namePlaceholder": "例如：後端架構師",
+        "nameRequired": "請輸入角色名稱。",
+        "color": "顏色",
+        "colorDesc": "為角色圖示徽章著色。",
+        "description": "職責簡介",
+        "descriptionDesc": "在列表瀏覽時顯示的簡短說明。",
+        "descriptionPlaceholder": "負責 API、狀態生命週期與系統可靠性設計",
+        "provider": "CLI 提供者",
+        "providerDesc": "選擇該角色時預設啟動的 CLI。",
+        "model": "模型",
+        "modelDesc": "與該角色綁定的預設模型。",
+        "modelRequired": "請為該角色選擇可用模型。",
+        "reasoning": "思考深度",
+        "reasoningDesc": "模型支援時預設採用的推理深度。",
+        "permission": "權限模式",
+        "permissionDesc": "選擇該角色時預設採用的核准模式。",
+        "providerDefault": "跟隨 CLI 預設",
+        "instructions": "角色指令（System Prompt）",
+        "instructionsDesc": "在使用該角色的對話中，自動置於專案指令之前。",
+        "instructionsPlaceholder": "請說明該角色的工作視角、限制與輸出規範..."
+      },
+      "presets": {
+        "ideator": {
+          "name": "點子王 / 總控",
+          "description": "多視角方案拆解、假設檢驗與跨模組協作",
+          "instructions": "先從第一性原理檢視問題並列出關鍵權衡與隱含假設，修改檔案前先給出明確可行的計畫。"
+        },
+        "frontend": {
+          "name": "前端設計師",
+          "description": "介面版面配置、響應式樣式、無障礙與互動細節",
+          "instructions": "使用 Obsidian 主題變數設計簡潔且具無障礙相容性的介面，並驗證窄螢幕與鍵盤操作。"
+        },
+        "backend": {
+          "name": "後端大師",
+          "description": "資料結構、狀態機、可靠性與邊界契約",
+          "instructions": "優先確保正確性、清楚的職責邊界與錯誤處理，避免跨模組重複邏輯。"
+        },
+        "reviewer": {
+          "name": "審查官",
+          "description": "唯讀規範審查、邊界漏失排查與門禁驗證",
+          "instructions": "嚴格審查變更的回歸風險、邊界條件、架構邊界與測試涵蓋率，並標註檔案路徑與實測證據。"
+        },
+        "writer": {
+          "name": "文案主筆",
+          "description": "結構明確、自然克制的指南與長文撰寫",
+          "instructions": "以具體事實與清晰結構直接表達核心內容，避免空泛套話。"
+        },
+        "scripter": {
+          "name": "自動化腳本工程師",
+          "description": "CLI 自動化腳本、批次處理與可重現驗證",
+          "instructions": "編寫冪等且具清楚檢查機制的腳本，確保結果可重現驗證。"
+        }
+      }
+    },
+    "unifiedPicker": {
+      "title": "總面板 · 全部 CLI、模型與角色",
+      "searchPlaceholder": "搜尋角色、CLI、模型或路由備註...",
+      "allProviders": "全部 CLI",
+      "untitledSession": "先前工作階段",
+      "handoffPrompt": "請根據上方關聯對話的上下文繼續處理。",
+      "boundHint": "目前對話已綁定 {current}，切換至 {target} 將開啟新對話或攜帶上下文交接。",
+      "routeNoteLabel": "路由 / 別名備註",
+      "routeNoteDesc": "顯示於此模型旁的可選備註（例如中轉映射目標）。",
+      "routeNotePlaceholder": "例如：fable -> Kimi k3.1-pro[1M]",
+      "roleAssignLabel": "搭配角色",
+      "instructionsPreview": "角色指令預覽",
+      "emptyMatch": "沒有符合條件的角色、CLI 或模型。",
+      "emptyRoles": "尚無自訂角色，可於上方新增或匯入預設。",
+      "tabs": {
+        "all": "全部",
+        "roles": "角色",
+        "models": "CLI 與模型"
+      },
+      "sections": {
+        "roles": "自訂角色",
+        "models": "CLI 與模型"
+      },
+      "inspector": {
+        "thinking": "思考深度",
+        "permission": "權限模式",
+        "fastMode": "服務層級"
+      },
+      "actions": {
+        "applyCurrent": "套用至目前對話",
+        "startNew": "開啟新對話",
+        "handoff": "攜帶上下文交接新建",
+        "editRole": "編輯角色"
       }
     }
   },

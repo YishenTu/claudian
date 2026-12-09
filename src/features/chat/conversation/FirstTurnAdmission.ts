@@ -12,7 +12,7 @@ export interface FirstTurnAdmissionDeps {
   state: ChatState;
   conversationController: Pick<
     ConversationController, 'createConversation' | 'freezeDraftProject' | 'releaseDraftProject'
-  >;
+  > & Partial<Pick<ConversationController, 'freezeDraftRole' | 'releaseDraftRole'>>;
   getLinkedContentController: () => LinkedContentController;
   getTitleGenerationService: () => TitleGenerationService | null;
 }
@@ -50,8 +50,9 @@ export class FirstTurnAdmission {
     const { state } = this.deps;
     const linkedContent = this.deps.getLinkedContentController();
     const creation = state.currentConversationId ? null : linkedContent.beginSubmission();
-    // The project seed freezes with the Linked content at first input.
+    // The project and role seeds freeze with the Linked content at first input.
     const projectId = creation ? this.deps.conversationController.freezeDraftProject() : null;
+    const roleId = creation ? (this.deps.conversationController.freezeDraftRole?.() ?? null) : null;
 
     return {
       ensureConversation: async resolveTarget => {
@@ -64,6 +65,7 @@ export class FirstTurnAdmission {
           providerId,
           selectedModel: model,
           ...(projectId ? { projectId } : {}),
+          ...(roleId ? { roleId } : {}),
         });
       },
       titleFirstTurn: async () => {
@@ -76,6 +78,7 @@ export class FirstTurnAdmission {
         if (creation && !state.currentConversationId) {
           linkedContent.rollbackSubmission(creation);
           this.deps.conversationController.releaseDraftProject();
+          this.deps.conversationController.releaseDraftRole?.();
         }
       },
       bind: request => this.#bindLinkedContent(request, { isCompact, creation, transcriptBeforeTurn }),

@@ -29,8 +29,10 @@ interface OpenPanel {
 
 export interface ProjectIconPickerOptions {
   keymap: Pick<Keymap, 'pushScope' | 'popScope'>;
-  /** The chosen icon id; undefined is the default folder. */
+  /** The chosen icon id; undefined uses `defaultIcon` or the default folder. */
   value: string | undefined;
+  /** Fallback icon id when `value` is omitted. */
+  defaultIcon?: string;
 }
 
 /**
@@ -91,7 +93,7 @@ export class ProjectIconPicker {
   #renderTrigger(): void {
     const label = this.#value ? projectIconLabel(this.#value) : t('chat.projects.editor.iconDefault');
     this.#trigger.setAttribute('aria-label', t('chat.projects.editor.iconButton', { icon: label }));
-    setIcon(this.#trigger, this.#value ?? DEFAULT_PROJECT_ICON);
+    setIcon(this.#trigger, this.#value ?? this.options.defaultIcon ?? DEFAULT_PROJECT_ICON);
   }
 
   #openPanel(): void {
@@ -186,7 +188,7 @@ export class ProjectIconPicker {
           tabindex: open.shownCount === 0 && iconId === tabStop ? '0' : '-1',
         },
       });
-      setIcon(cell, iconId ?? DEFAULT_PROJECT_ICON);
+      setIcon(cell, iconId ?? this.options.defaultIcon ?? DEFAULT_PROJECT_ICON);
       cell.addEventListener('click', () => this.#pick(iconId));
     }
     open.shownCount = end;

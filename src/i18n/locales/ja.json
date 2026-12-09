@@ -655,7 +655,8 @@
       "speed": "速度",
       "speedActive": "速度 {label}",
       "standard": "標準",
-      "changeTierFailed": "サービスティアを変更できませんでした"
+      "changeTierFailed": "サービスティアを変更できませんでした",
+      "openUnified": "すべての CLI・モデル・ロール"
     },
     "navigation": {
       "scrollToTop": "最上部へスクロール",
@@ -699,7 +700,8 @@
       "commandReplace": "現在の会話を置き換える",
       "commandClose": "現在のタブを閉じる",
       "commandRename": "現在のタブ名を変更",
-      "commandReopen": "閉じたタブを再度開く"
+      "commandReopen": "閉じたタブを再度開く",
+      "commandUnifiedPicker": "統合 CLI・モデル・ロールピッカーを開く"
     },
     "projects": {
       "header": "プロジェクト",
@@ -791,6 +793,117 @@
         "discardConfirm": "プロジェクトメモリへの未保存の変更を破棄しますか？",
         "discard": "破棄",
         "emptyHint": "プロジェクトの進行に合わせて Agent が記入します。"
+      }
+    },
+    "roles": {
+      "chipLabel": "ロール: {name}",
+      "noRole": "ロールなし",
+      "newRole": "+ 新規ロール",
+      "importPresets": "プリセットを導入",
+      "presetsImported": "{count} 件のスターターロールを導入しました。",
+      "presetsAllExist": "すべてのスターターロールは既に登録されています。",
+      "deleteConfirm": "ロール「{name}」を削除しますか？既存の会話はロールなしで保持されます。",
+      "editNamed": "ロール {name} を編集",
+      "menu": {
+        "edit": "ロールを編集"
+      },
+      "errors": {
+        "create": "ロールの作成に失敗しました",
+        "update": "ロールの更新に失敗しました",
+        "delete": "ロールの削除に失敗しました"
+      },
+      "editor": {
+        "titleNew": "新しいロール",
+        "titleEdit": "ロールを編集",
+        "name": "名前",
+        "nameDesc": "ランチャーと下部チップに表示されるロール名。",
+        "namePlaceholder": "例: バックエンド設計者",
+        "nameRequired": "ロール名を入力してください。",
+        "color": "カラー",
+        "colorDesc": "ロールアイコンに色を付けます。",
+        "description": "概要",
+        "descriptionDesc": "一覧表示時の短い説明。",
+        "descriptionPlaceholder": "API・状態設計と高信頼アーキテクチャを担当",
+        "provider": "CLI プロバイダー",
+        "providerDesc": "このロール選択時に使う既定 CLI。",
+        "model": "モデル",
+        "modelDesc": "このロールに紐づく既定モデル。",
+        "modelRequired": "利用可能なモデルを選択してください。",
+        "reasoning": "思考レベル",
+        "reasoningDesc": "対応モデルでの既定推論レベル。",
+        "permission": "権限モード",
+        "permissionDesc": "このロールの既定承認モード。",
+        "providerDefault": "CLI の既定値を使用",
+        "instructions": "ロール指示",
+        "instructionsDesc": "このロールを使用する会話のシステムプロンプト先頭に追加されます。",
+        "instructionsPlaceholder": "このロールの責務や制約を記述してください..."
+      },
+      "presets": {
+        "ideator": {
+          "name": "アイデア・統括",
+          "description": "多角的な構想整理・トレードオフ分析・実行計画立案",
+          "instructions": "第一原理から課題を整理し、前提やトレードオフを明示したうえで実行計画を提示してください。"
+        },
+        "frontend": {
+          "name": "フロントエンド設計",
+          "description": "UI レイアウト、レスポンシブ CSS、アクセシビリティ改善",
+          "instructions": "テーマ変数に沿ってクリーンで操作しやすい UI を構築し、キーボード操作と狭い幅の表示を確認してください。"
+        },
+        "backend": {
+          "name": "バックエンド設計",
+          "description": "データ構造、状態遷移、信頼性と API 契約設計",
+          "instructions": "正確性・明確な責務境界・障害処理を最優先し、重複ロジックを避けて実装してください。"
+        },
+        "reviewer": {
+          "name": "コードレビュー担当",
+          "description": "読み取り専用の仕様監査・境界ケース検証・ゲート確認",
+          "instructions": "リグレッションやエッジケース、アーキテクチャ境界、テスト不足を厳密に検査し、具体的な根拠を示してください。"
+        },
+        "writer": {
+          "name": "編集ライター",
+          "description": "誇張のない明快な技術解説・記事・ドキュメント執筆",
+          "instructions": "具体的な事実と明確な構成で簡潔に記述し、冗長な表現を避けてください。"
+        },
+        "scripter": {
+          "name": "自動化スクリプト担当",
+          "description": "CLI 自動化、バッチ変換、再現可能な検証スクリプト作成",
+          "instructions": "冪等で検証出力が明確なスクリプトを作成してください。"
+        }
+      }
+    },
+    "unifiedPicker": {
+      "title": "すべての CLI・モデル・ロール",
+      "searchPlaceholder": "ロール、CLI、モデル、ルートメモを検索...",
+      "allProviders": "すべて",
+      "untitledSession": "前のセッション",
+      "handoffPrompt": "リンクされた前の会話の文脈を引き継いで続行してください。",
+      "boundHint": "現在のチャットは {current} に紐づいています。{target} へ切り替えるには新規作成または引き継ぎを行います。",
+      "routeNoteLabel": "ルート / 別名メモ",
+      "routeNoteDesc": "モデル行に表示されるメモ（例: プロキシ転送先）。",
+      "routeNotePlaceholder": "例: relay -> Kimi k3.1-pro[1M]",
+      "roleAssignLabel": "割り当てロール",
+      "instructionsPreview": "ロール指示プレビュー",
+      "emptyMatch": "一致するロール・CLI・モデルがありません。",
+      "emptyRoles": "カスタムロールがまだありません。上から新規作成またはプリセット導入できます。",
+      "tabs": {
+        "all": "すべて",
+        "roles": "ロール",
+        "models": "CLI とモデル"
+      },
+      "sections": {
+        "roles": "カスタムロール",
+        "models": "CLI とモデル"
+      },
+      "inspector": {
+        "thinking": "思考レベル",
+        "permission": "権限モード",
+        "fastMode": "サービス層"
+      },
+      "actions": {
+        "applyCurrent": "現在のチャットに適用",
+        "startNew": "新しいチャットを開始",
+        "handoff": "文脈を引き継いで新規作成",
+        "editRole": "ロールを編集"
       }
     }
   },

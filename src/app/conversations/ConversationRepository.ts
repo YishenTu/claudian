@@ -27,6 +27,7 @@ import {
   type ConversationPlacement,
   type ConversationSummary,
   type ProjectReader,
+  type RoleReader,
   type SessionMetadata,
 } from '../../core/types';
 import { rewriteVaultPathAfterRename } from '../../utils/path';
@@ -59,6 +60,8 @@ export interface ConversationRepositoryDeps {
   providerSettings: ConversationProviderSettings;
   /** Membership writes accept only existing, unarchived projects. Without it no project is live. */
   projects?: Pick<ProjectReader, 'get'>;
+  /** Role assignments accept only existing, unarchived roles. Without it no role is live. */
+  roles?: Pick<RoleReader, 'get'>;
 }
 
 interface ConversationDeletionState {
@@ -87,11 +90,12 @@ const IMMUTABLE_CONVERSATION_PATCH_FIELDS = [
   'createdAt',
   'linkedContentPath',
   'projectId',
+  'roleId',
   'origin',
 ] as const;
 
 /** Mutable fields plus repository-owned membership, which only dedicated methods write. */
-type ConversationMetadataPatch = ConversationMutablePatch & { projectId?: string };
+type ConversationMetadataPatch = ConversationMutablePatch & { projectId?: string; roleId?: string };
 
 type MutableLinkedContentConversation = Omit<
   Conversation,
@@ -356,6 +360,7 @@ export class ConversationRepository {
     selectedModel?: string;
     linkedContentPath?: string;
     projectId?: string;
+    roleId?: string;
     origin?: ConversationOrigin;
   }): Promise<Conversation> {
     const settings = this.deps.getSettings();
@@ -389,6 +394,9 @@ export class ConversationRepository {
         : assertLinkedContentPath(options.linkedContentPath),
       ...(options?.projectId !== undefined && this.#isLiveProject(options.projectId)
         ? { projectId: options.projectId }
+        : {}),
+      ...(options?.roleId !== undefined && this.#isLiveRole(options.roleId)
+        ? { roleId: options.roleId }
         : {}),
       ...(options?.origin ? { origin: { kind: options.origin.kind, conversationId: options.origin.conversationId } } : {}),
     };
@@ -624,9 +632,26 @@ export class ConversationRepository {
     });
   }
 
+  /** Sets or clears a conversation's role assignment at the serialized write. */
+  async setRole(id: string, roleId: string | null): Promise<void> {
+    await this.#mutateMetadata(id, (conversation) => {
+      if (typeof roleId === 'string' && !this.#isLiveRole(roleId)) {
+        throw new Error(`Unknown role: ${roleId}`);
+      }
+      const nextRoleId = roleId ?? undefined;
+      if (conversation.roleId === nextRoleId) return null;
+      return { roleId: nextRoleId };
+    });
+  }
+
   #isLiveProject(projectId: string): boolean {
     const project = this.deps.projects?.get(projectId);
     return project != null && !project.isArchived;
+  }
+
+  #isLiveRole(roleId: string): boolean {
+    const role = this.deps.roles?.get(roleId);
+    return role != null && !role.isArchived;
   }
 
   /**
@@ -992,6 +1017,7 @@ export class ConversationRepository {
       selectedModel: record.selectedModel, isPinned: record.isPinned,
       ...(record.isArchived ? { isArchived: true } : {}),
       ...(record.projectId ? { projectId: record.projectId } : {}),
+      ...(record.roleId ? { roleId: record.roleId } : {}),
       ...(record.usage ? { usage: { model: record.usage.model } } : {}),
     } : null;
   }
@@ -1053,6 +1079,7 @@ export class ConversationRepository {
       lastActivityAt: conversation.lastActivityAt,
       linkedContentPath: conversation.linkedContentPath,
       projectId: conversation.projectId,
+      roleId: conversation.roleId,
       ...(conversation.origin ? { origin: { ...conversation.origin } } : {}),
       isPinned: conversation.isPinned,
       isArchived: conversation.isArchived,
@@ -1345,6 +1372,7 @@ export class ConversationRepository {
       ...(modelRecoverySource ? { modelRecoverySource } : {}),
       linkedContentPath,
       projectId: conversation.projectId,
+      roleId: conversation.roleId,
       ...(conversation.origin ? { origin: { ...conversation.origin } } : {}),
       isPinned: conversation.isPinned,
       isArchived: conversation.isArchived,

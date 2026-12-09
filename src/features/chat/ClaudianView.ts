@@ -4,11 +4,13 @@ import { ItemView, Notice, Scope, setIcon } from 'obsidian';
 import { StartupProfiler } from '@/core/performance/StartupProfiler';
 import { getHiddenCommandSet } from '@/core/providers/commands/hiddenCommands';
 import { DEFAULT_CHAT_PROVIDER_ID, type ProviderId } from '@/core/providers/types';
-import { VIEW_TYPE_CLAUDIAN } from '@/core/types';
+import { type RoleRecord, VIEW_TYPE_CLAUDIAN } from '@/core/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
+import { openEditRoleModal } from '@/features/chat/roles/roleActions';
 import { SessionManagerSurface, setControlAvailability } from '@/features/chat/session-manager/SessionManagerSurface';
 import { SessionNavigation } from '@/features/chat/session-manager/SessionNavigation';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
+import { getSessionSelectedModel, getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSettings';
 import type { ChatTab } from '@/features/chat/tabs/ChatTab';
 import { inheritedDraftSeed } from '@/features/chat/tabs/draftSeed';
 import { TabWorkspaceLifecycle } from '@/features/chat/tabs/persistence/TabWorkspaceLifecycle';
@@ -21,6 +23,7 @@ import {
 } from '@/features/chat/tabs/TabInputEvents';
 import { TabManager } from '@/features/chat/tabs/TabManager';
 import type { AssembledTabRuntime, DraftSeed, TabLayoutPolicy } from '@/features/chat/tabs/types';
+import { UnifiedLauncherModal } from '@/features/chat/ui/UnifiedLauncherModal';
 import {
   cancelScheduledAnimationFrame,
   scheduleAnimationFrame,
@@ -537,7 +540,85 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   private inheritedDraftSeed(): DraftSeed {
-    return inheritedDraftSeed(this.plugin.projects, this.tabManager?.getActiveTab());
+    return inheritedDraftSeed(this.plugin.projects, this.tabManager?.getActiveTab(), this.plugin.roles);
+  }
+
+  openRoleEditor(role: RoleRecord): void {
+    openEditRoleModal(this.plugin, role);
+  }
+
+  openUnifiedPicker(sourceTab?: ChatTab): void {
+    const tab = (sourceTab ? this.tabManager?.getTab(sourceTab.id) : null)
+      ?? this.tabManager?.getActiveTab()
+      ?? null;
+    if (!tab) return;
+
+    const sideChat = tab.controllers.sideChatController;
+    const isSideChat = sideChat.destination === 'side';
+    const baseSnapshot = getSessionSettingsSnapshot(tab.session.runtime, this.plugin);
+    const sideSettings = isSideChat ? sideChat.runtime?.settings : null;
+    const snapshot = sideSettings ? { ...baseSnapshot, ...sideSettings } : baseSnapshot;
+    const providerId = isSideChat
+      ? (sideChat.runtime?.providerId ?? getSessionProviderId(tab, this.plugin))
+      : getSessionProviderId(tab, this.plugin);
+    const model = isSideChat
+      ? (sideSettings?.model ?? snapshot.model)
+      : (getSessionSelectedModel(tab, this.plugin) ?? snapshot.model);
+    const summary = tab.conversationId ? this.plugin.getConversationSummary(tab.conversationId) : null;
+
+    new UnifiedLauncherModal(this.plugin.app, {
+      host: this.plugin,
+      activeSession: {
+        conversationId: tab.conversationId,
+        conversationTitle: summary?.title,
+        providerId,
+        model: model || null,
+        reasoning: snapshot.reasoning,
+        permissionMode: snapshot.permissionMode,
+        serviceTier: snapshot.serviceTier,
+        roleId: tab.controllers.conversationController.role.roleId ?? null,
+        isStreaming: tab.state.isStreaming,
+        isSideChat,
+      },
+      applyToCurrent: async (selection) => {
+        const applied = await tab.ui.applyUnifiedSelection(selection);
+        if (applied) {
+          this.updateTabBar();
+          this.syncProviderBrandColor();
+          tab.composer.focus();
+        }
+        return applied;
+      },
+      startNewChat: seed => this.startConfiguredConversation(seed, tab),
+      handOffChat: seed => this.startConfiguredConversation(seed, tab),
+    }).open();
+  }
+
+  private async startConfiguredConversation(
+    seed: DraftSeed,
+    sourceTab: AssembledTabRuntime | null,
+  ): Promise<void> {
+    const inherited = inheritedDraftSeed(this.plugin.projects, sourceTab);
+    const finalSeed: DraftSeed = {
+      ...(inherited.projectId ? { projectId: inherited.projectId } : {}),
+      ...seed,
+    };
+    if (this.layout.isWide) {
+      await this.tabManager?.viewerSlot.startDraft({
+        ...(sourceTab ? { sourceTab } : {}),
+        ...finalSeed,
+      });
+      return;
+    }
+    const created = await this.tabManager?.createTab(null, undefined, {
+      ...(finalSeed.model ? { draftModel: finalSeed.model } : {}),
+      ...(finalSeed.providerId ? { providerId: finalSeed.providerId } : {}),
+      seed: finalSeed,
+    });
+    if (created) {
+      this.updateTabBarVisibility();
+      created.composer.focus();
+    }
   }
 
   getCompactTabManager(): TabManager | null {
@@ -751,6 +832,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     for (const tab of this.tabManager?.getAllTabs() ?? []) {
       tab.composer.invalidateSessionMentions();
       tab.composer.refreshProject();
+      tab.composer.refreshRole();
     }
     // A held draft session may have created its conversation while its blank tab was unloaded.
     this.tabManager?.reconcileUnloadedSessions();

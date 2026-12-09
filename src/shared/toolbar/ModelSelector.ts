@@ -1,3 +1,5 @@
+import { setIcon } from 'obsidian';
+
 import type { ProviderUIOption } from '@/core/providers/types';
 import { t } from '@/i18n/i18n';
 import { createProviderIconSvg } from '@/shared/icons';
@@ -26,6 +28,9 @@ export class ModelSelector {
   private readonly menu: ToolbarMenu;
   private readonly iconSlotEl: HTMLElement;
   private readonly labelEl: HTMLElement;
+  private readonly railEl: HTMLElement;
+  private readonly unifiedBtnEl: HTMLButtonElement | null;
+  private readonly railDividerEl: HTMLElement | null;
   private readonly providersEl: HTMLElement;
   private readonly optionsEl: HTMLElement;
   private readonly partsEl: HTMLElement;
@@ -65,7 +70,27 @@ export class ModelSelector {
     this.menu.menuEl.addClass('claudian-model-popover');
     this.iconSlotEl = this.menu.createChipPart('claudian-toolbar-chip-icon');
     this.labelEl = this.menu.createChipPart('claudian-toolbar-chip-primary claudian-model-label');
-    this.providersEl = this.menu.menuEl.createDiv({
+    this.railEl = this.menu.menuEl.createDiv({ cls: 'claudian-model-rail' });
+    if (this.callbacks.onOpenUnifiedPicker) {
+      this.unifiedBtnEl = this.railEl.createEl('button', {
+        cls: 'claudian-model-unified-btn',
+        attr: {
+          type: 'button',
+          'aria-label': t('chat.modelPicker.openUnified'),
+          title: t('chat.modelPicker.openUnified'),
+        },
+      });
+      setIcon(this.unifiedBtnEl, 'layout-grid');
+      this.unifiedBtnEl.addEventListener('click', () => {
+        this.menu.close(false);
+        this.callbacks.onOpenUnifiedPicker?.();
+      });
+      this.railDividerEl = this.railEl.createDiv({ cls: 'claudian-model-rail-divider claudian-hidden' });
+    } else {
+      this.unifiedBtnEl = null;
+      this.railDividerEl = null;
+    }
+    this.providersEl = this.railEl.createDiv({
       cls: 'claudian-model-column claudian-model-providers',
       attr: { role: 'tablist', 'aria-label': t('chat.modelPicker.provider'), 'aria-orientation': 'vertical' },
     });
@@ -240,7 +265,11 @@ export class ModelSelector {
   /** One icon tab per provider, each named by its provider's display name. */
   #renderProviders(providers: ReadonlyMap<string, ProviderUIOption>): void {
     this.providersEl.empty();
-    this.providersEl.toggleClass('claudian-hidden', providers.size === 0);
+    const hasProviders = providers.size > 0;
+    this.providersEl.toggleClass('claudian-hidden', !hasProviders);
+    this.railDividerEl?.toggleClass('claudian-hidden', !hasProviders);
+    this.railEl.toggleClass('claudian-model-rail--with-providers', hasProviders);
+    this.railEl.toggleClass('claudian-hidden', !hasProviders && !this.unifiedBtnEl);
     for (const [providerId, model] of providers) {
       const selected = providerId === this.#browsedProviderId;
       const name = model.providerLabel ?? providerId;
