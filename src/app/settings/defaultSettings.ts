@@ -66,6 +66,7 @@ export const DEFAULT_CLAUDIAN_SETTINGS: ClaudianSettings = {
   sessionManagerOrganization: 'list',
   sessionManagerSort: 'last-updated',
   sessionAutoArchiveAfter: 'off',
+  sessionAutoArchiveProjectSessions: false,
   pinnedLinkedContentPaths: [],
 
   hiddenCommands: [],

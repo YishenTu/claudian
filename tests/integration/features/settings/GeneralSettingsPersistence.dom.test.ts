@@ -30,6 +30,7 @@ const cases = [
   ['titleGenerationModel', 'settings.titleModel.name', '', 'sonnet'],
   ['titleGenerationLocale', 'settings.titleLanguage.name', '', 'zh-CN'],
   ['sessionAutoArchiveAfter', 'settings.sessionAutoArchiveAfter.name', 'off', '7d'],
+  ['sessionAutoArchiveProjectSessions', 'settings.sessionAutoArchiveProjectSessions.name', false, true],
   ['requireCommandOrControlEnterToSend', 'settings.requireCommandOrControlEnterToSend.name', false, true],
   ['allowPluginAPIActions', 'settings.allowPluginAPIActions.name', false, true],
 ] as const;

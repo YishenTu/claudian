@@ -957,6 +957,10 @@
       "days14": "14 天後",
       "days30": "30 天後"
     },
+    "sessionAutoArchiveProjectSessions": {
+      "name": "自動封存專案工作階段",
+      "desc": "同時自動封存屬於專案的閒置工作階段。關閉時，專案工作階段會保留，直到你手動封存。"
+    },
     "dualPaneSide": {
       "name": "雙欄位置",
       "desc": "選擇工作階段管理員顯示在聊天的哪一側。",

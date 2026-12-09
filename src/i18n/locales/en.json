@@ -957,6 +957,10 @@
       "days14": "After 14 days",
       "days30": "After 30 days"
     },
+    "sessionAutoArchiveProjectSessions": {
+      "name": "Auto-archive project sessions",
+      "desc": "Also auto-archive inactive sessions that belong to a project. Off keeps project sessions until you archive them yourself."
+    },
     "dualPaneSide": {
       "name": "Dual-pane side",
       "desc": "Choose which side of the chat the session manager appears on.",

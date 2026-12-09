@@ -957,6 +957,10 @@
       "days14": "Nach 14 Tagen",
       "days30": "Nach 30 Tagen"
     },
+    "sessionAutoArchiveProjectSessions": {
+      "name": "Projektsitzungen automatisch archivieren",
+      "desc": "Inaktive Sitzungen in einem Projekt ebenfalls automatisch archivieren. Wenn deaktiviert, bleiben Projektsitzungen erhalten, bis du sie selbst archivierst."
+    },
     "dualPaneSide": {
       "name": "Seite der zweiten Spalte",
       "desc": "Auswählen, auf welcher Seite des Chats die Sitzungsverwaltung angezeigt wird.",

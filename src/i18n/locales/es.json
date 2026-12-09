@@ -957,6 +957,10 @@
       "days14": "Después de 14 días",
       "days30": "Después de 30 días"
     },
+    "sessionAutoArchiveProjectSessions": {
+      "name": "Archivar automáticamente las sesiones de proyecto",
+      "desc": "También archiva automáticamente las sesiones inactivas que pertenecen a un proyecto. Si está desactivado, las sesiones de proyecto se conservan hasta que las archives tú."
+    },
     "dualPaneSide": {
       "name": "Lado del panel doble",
       "desc": "Elegir en qué lado del chat aparece el gestor de sesiones.",
