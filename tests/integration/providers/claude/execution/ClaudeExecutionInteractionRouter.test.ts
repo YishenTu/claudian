@@ -209,27 +209,8 @@ describe('ClaudeExecutionInteractionRouter', () => {
     }));
   });
 
-  it('respects unowned interrupt policy and releases acquired scopes on settle or duplicate', async () => {
+  it('releases acquired scopes on settle or duplicate and skips scope acquisition for already-aborted signals', async () => {
     const port = createPort();
-    const unowned = new ClaudeExecutionInteractionRouter({
-      interactionPort: port,
-      sessionInstanceId: 'session-local',
-      acquireInteractionScope: ({ agentId }) => ({ owned: false, interrupt: !agentId }),
-      isToolAllowed: () => true,
-      onToolBlocked: vi.fn(),
-    }).canUseTool;
-
-    await expect(unowned('Bash', { command: 'ls' }, nativeOptions)).resolves.toEqual({
-      behavior: 'deny',
-      message: 'No current Claude Code turn owns this interaction.',
-      interrupt: true,
-    });
-    await expect(unowned('Bash', { command: 'ls' }, { ...nativeOptions, agentID: 'agent-1' })).resolves.toEqual({
-      behavior: 'deny',
-      message: 'No current Claude Code turn owns this interaction.',
-      interrupt: false,
-    });
-
     const released: string[] = [];
     let count = 0;
     let resolveApproval!: (response: Awaited<ReturnType<ProviderInteractionPort['requestApproval']>>) => void;

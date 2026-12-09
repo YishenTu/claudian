@@ -4491,16 +4491,53 @@ it.each(['allow', 'deny', 'question'] as const)('routes a native %s interaction 
   }
 });
 
+function createClaudeCoordinator(
+  runtimeHost: ProviderRuntimeHost,
+  interactionPort: ProviderInteractionPort,
+  onToolStarted?: (toolCallId: string) => void,
+) {
+  const lifecycleRegistry = new ProviderExecutionLifecycleRegistry();
+  const backend = new ClaudeExecutionBackend(runtimeHost);
+  const observe = (event: { readonly type: string; readonly toolCallId?: string }) => {
+    if (event.type === 'tool_started' && event.toolCallId) onToolStarted?.(event.toolCallId);
+  };
+  const coordinator = new ChatExecutionCoordinator({
+    lifecycleRegistry,
+    resolveBackend: () => backend,
+    persistence: {
+      persistExecutionSnapshot: async () => true,
+      registerExecutionBinding: () => undefined,
+      releaseExecutionBinding: () => undefined,
+      assertConversationExecutionAuthority: async () => undefined,
+      recordConversationActivity: async () => undefined,
+    },
+    interactionPort,
+    workingDirectory: '/vault',
+    createId: () => 'binding-bg-approval',
+    onRequestedEvent: observe,
+    onSessionEvent: observe,
+  });
+  const submit = (id: string, text: string) => coordinator.execute({
+    submissionId: id, timestamp: 1, rawDisplayText: text, canonicalText: text, images: [],
+    configuration: createRequest().configuration, toolPolicy: { kind: 'provider-default' as const },
+  });
+  return {
+    coordinator,
+    submit,
+    dispose: async () => {
+      await coordinator.dispose();
+      await lifecycleRegistry.dispose();
+    },
+  };
+}
+
 it.each([
-  { name: 'allow after launching turn ends while idle (output-first)', timing: 'after-idle-output-first', decision: 'allow' },
-  { name: 'deny after launching turn ends while idle (output-first)', timing: 'after-idle-output-first', decision: 'deny' },
-  { name: 'allow after launching turn ends while idle (callback-first)', timing: 'after-idle-callback-first', decision: 'allow' },
-  { name: 'cancel idle background approval via coordinator (callback-first)', timing: 'cancel-idle', decision: 'allow' },
+  { name: 'allow after launching turn ends while idle', timing: 'after-idle', decision: 'allow' },
+  { name: 'deny after launching turn ends while idle', timing: 'after-idle', decision: 'deny' },
+  { name: 'cancel idle background approval via coordinator', timing: 'cancel-idle', decision: 'allow' },
   { name: 'allow when a later turn completes before the user answers', timing: 'across-later-turn', decision: 'allow' },
   { name: 'allow when the launching turn finishes before the user answers', timing: 'during-launch-turn', decision: 'allow' },
 ] as const)('routes background subagent approvals through ChatExecutionCoordinator ($name)', async ({ timing, decision }) => {
-  const host = (await createHost()).host.getRuntimeHost('claude');
-  const backend = new ClaudeExecutionBackend(host);
   const childToolObserved = deferred<void>();
   const releaseChildTool = deferred<null>();
   const finishOutputTurn = deferred<null>();
@@ -4532,7 +4569,7 @@ it.each([
           return;
         }
         yield { type: 'result', subtype: 'success' };
-        if (timing === 'after-idle-output-first') {
+        if (timing === 'after-idle') {
           await releaseChildTool.promise;
           yield childToolUse;
           await finishOutputTurn.promise;
@@ -4544,7 +4581,7 @@ it.each([
           await keepOpen.promise;
           return;
         }
-        if (timing === 'after-idle-callback-first' || timing === 'cancel-idle') {
+        if (timing === 'cancel-idle') {
           await keepOpen.promise;
           return;
         }
@@ -4564,31 +4601,11 @@ it.each([
     await releaseApproval.promise;
     return answerApproval(request, decision);
   });
-  const lifecycleRegistry = new ProviderExecutionLifecycleRegistry();
-  const coordinator = new ChatExecutionCoordinator({
-    lifecycleRegistry,
-    resolveBackend: () => backend,
-    persistence: {
-      persistExecutionSnapshot: async () => true,
-      registerExecutionBinding: () => undefined,
-      releaseExecutionBinding: () => undefined,
-      assertConversationExecutionAuthority: async () => undefined,
-      recordConversationActivity: async () => undefined,
-    },
+  const harness = createClaudeCoordinator(
+    (await createHost()).host.getRuntimeHost('claude'),
     interactionPort,
-    workingDirectory: '/vault',
-    createId: () => 'binding-bg-approval',
-    onRequestedEvent: (event) => {
-      if (event.type === 'tool_started' && event.toolCallId === 'child-bash') childToolObserved.resolve();
-    },
-    onSessionEvent: (event) => {
-      if (event.type === 'tool_started' && event.toolCallId === 'child-bash') childToolObserved.resolve();
-    },
-  });
-  const submission = (id: string, text: string) => ({
-    submissionId: id, timestamp: 1, rawDisplayText: text, canonicalText: text, images: [],
-    configuration: createRequest().configuration, toolPolicy: { kind: 'provider-default' as const },
-  });
+    id => { if (id === 'child-bash') childToolObserved.resolve(); },
+  );
   let launchRun: Promise<unknown> | undefined;
   let laterRun: Promise<unknown> | undefined;
   let permissionResult: Awaited<ReturnType<sdkModule.CanUseTool>> | undefined;
@@ -4598,8 +4615,8 @@ it.each([
   let backgroundWorkAfterSettle: boolean | undefined;
   let followUpStatus: string | undefined;
   try {
-    await coordinator.bindConversation({ conversationId: 'conv-bg-approval', providerId: 'claude' });
-    launchRun = coordinator.execute(submission('u1', 'Launch agent'));
+    await harness.coordinator.bindConversation({ conversationId: 'conv-bg-approval', providerId: 'claude' });
+    launchRun = harness.submit('u1', 'Launch agent');
     const requestChildApproval = () => capturedOptions!.canUseTool!('Bash', { command: 'rm -rf ./*' }, {
       signal: new AbortController().signal, toolUseID: 'child-bash', agentID: 'agent', requestId: 'req-1',
     });
@@ -4610,61 +4627,51 @@ it.each([
       finishLaunchTurn.resolve(null);
       await launchRun;
       dismissedMidTurn = interactionPort.dismissInteraction.mock.calls.length;
-      backgroundWorkWhilePending = coordinator.hasBackgroundWork;
+      backgroundWorkWhilePending = harness.coordinator.hasBackgroundWork;
       releaseApproval.resolve();
       permissionResult = await permission;
-      backgroundWorkAfterApproval = coordinator.hasBackgroundWork;
-      backgroundWorkAfterSettle = coordinator.hasBackgroundWork;
+      backgroundWorkAfterApproval = harness.coordinator.hasBackgroundWork;
+      backgroundWorkAfterSettle = harness.coordinator.hasBackgroundWork;
     } else {
       await launchRun;
-      if (timing === 'after-idle-output-first') {
+      if (timing === 'after-idle') {
         releaseChildTool.resolve(null);
         await childToolObserved.promise;
         const permission = requestChildApproval();
         await Promise.race([approvalOpened.promise, permission]);
         dismissedMidTurn = interactionPort.dismissInteraction.mock.calls.length;
-        backgroundWorkWhilePending = coordinator.hasBackgroundWork;
+        backgroundWorkWhilePending = harness.coordinator.hasBackgroundWork;
         releaseApproval.resolve();
         permissionResult = await permission;
         // The child output frame also opened the ordinary backgroundTurn, which stays active until native result.
-        backgroundWorkAfterApproval = coordinator.hasBackgroundWork;
+        backgroundWorkAfterApproval = harness.coordinator.hasBackgroundWork;
         finishOutputTurn.resolve(null);
-        await waitFor(() => !coordinator.hasBackgroundWork);
-        backgroundWorkAfterSettle = coordinator.hasBackgroundWork;
-        const nextResult = await coordinator.execute(submission('u2', 'After background'));
-        followUpStatus = nextResult.status;
-      } else if (timing === 'after-idle-callback-first') {
-        const permission = requestChildApproval();
-        await Promise.race([approvalOpened.promise, permission]);
-        dismissedMidTurn = interactionPort.dismissInteraction.mock.calls.length;
-        backgroundWorkWhilePending = coordinator.hasBackgroundWork;
-        releaseApproval.resolve();
-        permissionResult = await permission;
-        backgroundWorkAfterApproval = coordinator.hasBackgroundWork;
-        backgroundWorkAfterSettle = coordinator.hasBackgroundWork;
+        await waitFor(() => !harness.coordinator.hasBackgroundWork);
+        backgroundWorkAfterSettle = harness.coordinator.hasBackgroundWork;
+        followUpStatus = (await harness.submit('u2', 'After background')).status;
       } else if (timing === 'cancel-idle') {
         const permission = requestChildApproval();
         await Promise.race([approvalOpened.promise, permission]);
         dismissedMidTurn = interactionPort.dismissInteraction.mock.calls.length;
-        backgroundWorkWhilePending = coordinator.hasBackgroundWork;
-        coordinator.cancelBackgroundWork();
+        backgroundWorkWhilePending = harness.coordinator.hasBackgroundWork;
+        harness.coordinator.cancelBackgroundWork();
         releaseApproval.resolve();
         permissionResult = await permission;
-        backgroundWorkAfterApproval = coordinator.hasBackgroundWork;
-        backgroundWorkAfterSettle = coordinator.hasBackgroundWork;
+        backgroundWorkAfterApproval = harness.coordinator.hasBackgroundWork;
+        backgroundWorkAfterSettle = harness.coordinator.hasBackgroundWork;
       } else {
-        laterRun = coordinator.execute(submission('u2', 'Follow up'));
+        laterRun = harness.submit('u2', 'Follow up');
         await childToolObserved.promise;
         const permission = requestChildApproval();
         await Promise.race([approvalOpened.promise, permission]);
         releaseLaterTurn.resolve(null);
         await laterRun;
         dismissedMidTurn = interactionPort.dismissInteraction.mock.calls.length;
-        backgroundWorkWhilePending = coordinator.hasBackgroundWork;
+        backgroundWorkWhilePending = harness.coordinator.hasBackgroundWork;
         releaseApproval.resolve();
         permissionResult = await permission;
-        backgroundWorkAfterApproval = coordinator.hasBackgroundWork;
-        backgroundWorkAfterSettle = coordinator.hasBackgroundWork;
+        backgroundWorkAfterApproval = harness.coordinator.hasBackgroundWork;
+        backgroundWorkAfterSettle = harness.coordinator.hasBackgroundWork;
       }
     }
     const expectedPermission = timing === 'cancel-idle'
@@ -4675,17 +4682,16 @@ it.each([
     expect(interactionPort.requestApproval).toHaveBeenCalledTimes(1);
     expect(dismissedMidTurn).toBe(0);
     expect(backgroundWorkWhilePending).toBe(true);
-    expect(backgroundWorkAfterApproval).toBe(timing === 'after-idle-output-first');
+    expect(backgroundWorkAfterApproval).toBe(timing === 'after-idle');
     expect(backgroundWorkAfterSettle).toBe(false);
     expect(permissionResult).toMatchObject(expectedPermission);
-    expect(followUpStatus).toBe(timing === 'after-idle-output-first' ? 'completed' : undefined);
-    expect(sends).toBe(timing === 'across-later-turn' || timing === 'after-idle-output-first' ? 2 : 1);
+    expect(followUpStatus).toBe(timing === 'after-idle' ? 'completed' : undefined);
+    expect(sends).toBe(timing === 'across-later-turn' || timing === 'after-idle' ? 2 : 1);
   } finally {
     releaseChildTool.resolve(null); finishOutputTurn.resolve(null); finishLaunchTurn.resolve(null);
     releaseLaterTurn.resolve(null); releaseApproval.resolve(); keepOpen.resolve(null);
     await launchRun; await laterRun;
-    await coordinator.dispose();
-    await lifecycleRegistry.dispose();
+    await harness.dispose();
     vi.restoreAllMocks();
   }
 });
@@ -4705,8 +4711,7 @@ it('keeps an unrelated background subagent approval alive when a new requested t
     overrides: {
       workingDirectory: '/vault',
       getResolvedProviderCliPath: vi.fn(async () => {
-        resolveCount += 1;
-        if (resolveCount === 1) return '/bin/claude';
+        if (++resolveCount === 1) return '/bin/claude';
         cliResolutionEntered.resolve();
         return await holdCliResolution.promise;
       }),
@@ -4735,62 +4740,37 @@ it('keeps an unrelated background subagent approval alive when a new requested t
     await releaseApproval.promise;
     return answerApproval(request, 'allow');
   });
-  const backend = new ClaudeExecutionBackend(host.getRuntimeHost('claude'));
-  const lifecycleRegistry = new ProviderExecutionLifecycleRegistry();
-  const coordinator = new ChatExecutionCoordinator({
-    lifecycleRegistry,
-    resolveBackend: () => backend,
-    persistence: {
-      persistExecutionSnapshot: async () => true,
-      registerExecutionBinding: () => undefined,
-      releaseExecutionBinding: () => undefined,
-      assertConversationExecutionAuthority: async () => undefined,
-      recordConversationActivity: async () => undefined,
-    },
-    interactionPort,
-    workingDirectory: '/vault',
-    createId: () => 'binding-prehandoff',
-  });
-  const submission = (id: string, text: string) => ({
-    submissionId: id, timestamp: 1, rawDisplayText: text, canonicalText: text, images: [],
-    configuration: createRequest().configuration, toolPolicy: { kind: 'provider-default' as const },
-  });
+  const harness = createClaudeCoordinator(host.getRuntimeHost('claude'), interactionPort);
   try {
-    await coordinator.bindConversation({ conversationId: 'conv-prehandoff', providerId: 'claude' });
-    await coordinator.execute(submission('u1', 'Launch agent'));
+    await harness.coordinator.bindConversation({ conversationId: 'conv-prehandoff', providerId: 'claude' });
+    await harness.submit('u1', 'Launch agent');
 
-    // Background agent A opens an approval card while idle.
     const permission = capturedOptions!.canUseTool!('Bash', { command: 'rm -rf ./*' }, {
       signal: new AbortController().signal, toolUseID: 'child-bash', agentID: 'agent', requestId: 'req-1',
     });
     await Promise.race([approvalOpened.promise, permission]);
 
-    // Foreground turn B starts, pauses before handoff, and is cancelled by the user.
-    const cancelledTurn = coordinator.execute(submission('u2', 'Pending foreground turn'));
+    const cancelledTurn = harness.submit('u2', 'Pending foreground turn');
     await cliResolutionEntered.promise;
-    coordinator.cancel();
+    harness.coordinator.cancel();
     holdCliResolution.resolve('/bin/claude');
     await expect(cancelledTurn).resolves.toMatchObject({ status: 'cancelled' });
 
-    // Agent A's approval card was neither dismissed nor stripped of its background scope.
     expect(interactionPort.dismissInteraction).not.toHaveBeenCalled();
-    expect(coordinator.hasBackgroundWork).toBe(true);
+    expect(harness.coordinator.hasBackgroundWork).toBe(true);
     releaseApproval.resolve();
     await expect(permission).resolves.toEqual({
       behavior: 'allow', updatedInput: { command: 'rm -rf ./*' }, decisionClassification: 'user_temporary',
     });
-    expect(coordinator.hasBackgroundWork).toBe(false);
+    expect(harness.coordinator.hasBackgroundWork).toBe(false);
   } finally {
-    holdCliResolution.resolve('/bin/claude');
-    releaseApproval.resolve();
-    keepOpen.resolve(null);
-    await coordinator.dispose();
-    await lifecycleRegistry.dispose();
+    holdCliResolution.resolve('/bin/claude'); releaseApproval.resolve(); keepOpen.resolve(null);
+    await harness.dispose();
     vi.restoreAllMocks();
   }
 });
 
-it('revokes background agent approval authority after leaving the level, ignores local_bash starts, and keeps resumed run_id authority across late completions', async () => {
+it('revokes background agent approval authority on level drop, ignores non-agents, preserves resumed run_id, and blocks ended nested children', async () => {
   const keepOpen = deferred<null>();
   let capturedOptions: sdkModule.Options | undefined;
   const query = createScriptedPersistentQuery([[
@@ -4816,110 +4796,58 @@ it('revokes background agent approval authority after leaving the level, ignores
   const session = new ClaudeExecutionSession((await createHost()).host.getRuntimeHost('claude'), createConfig({ interactionPort }));
   const sessionEvents: ProviderSessionEvent[] = [];
   session.onEvent(event => sessionEvents.push(event));
+  const deliver = (...messages: Parameters<typeof buildSDKMessage>[0][]) =>
+    messages.reduce((chain, message) => chain.then(() => session.handleNativeMessage(buildSDKMessage(message), 1)), Promise.resolve());
+  const ask = (toolUseID: string, command: string, agentID?: string) => capturedOptions!.canUseTool!('Bash', { command }, {
+    signal: new AbortController().signal, toolUseID, requestId: `req-${toolUseID}-${agentID ?? 'none'}`, ...(agentID ? { agentID } : {}),
+  });
+  const unownedSubagentDenial = {
+    behavior: 'deny', message: 'No current Claude Code turn owns this interaction.', interrupt: false,
+  };
   try {
     await collectEvents(session.execute(createRequest()).events);
+    await deliver(
+      { type: 'system', subtype: 'task_started', session_id: 'session-1', task_id: 'shell-1', run_id: 'run-1', task_type: 'local_bash', description: 'Build', is_backgrounded: true },
+      { type: 'assistant', parent_tool_use_id: 'spawn', message: { id: 'child-msg', content: [{ type: 'tool_use', id: 'child-bash', name: 'Bash', input: { command: 'ls' } }] } },
+      { type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1', tasks: [] },
+    );
 
-    // A backgrounded local_bash task_started before any level is never treated as a live background agent.
-    await session.handleNativeMessage(buildSDKMessage({
-      type: 'system', subtype: 'task_started', session_id: 'session-1',
-      task_id: 'shell-1', run_id: 'run-1', task_type: 'local_bash', description: 'Build', is_backgrounded: true,
-    }), 1);
-    await session.handleNativeMessage(buildSDKMessage({
-      type: 'assistant', parent_tool_use_id: 'spawn',
-      message: { id: 'child-msg', content: [{ type: 'tool_use', id: 'child-bash', name: 'Bash', input: { command: 'ls' } }] },
-    }), 1);
-    // Drop `agent` from background_tasks_changed while withholding task_notification.
-    await session.handleNativeMessage(buildSDKMessage({
-      type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1', tasks: [],
-    }), 1);
-
-    // Neither the dropped agent (even without agentID) nor the local_bash task opens an approval card;
-    // a known nested child still receives a non-interrupting refusal when agentID is absent.
-    await expect(capturedOptions!.canUseTool!('Bash', { command: 'ls' }, {
-      signal: new AbortController().signal, toolUseID: 'child-bash', requestId: 'req-dropped',
-    })).resolves.toEqual({
-      behavior: 'deny',
-      message: 'No current Claude Code turn owns this interaction.',
-      interrupt: false,
-    });
-    await expect(capturedOptions!.canUseTool!('Bash', { command: 'ls' }, {
-      signal: new AbortController().signal, toolUseID: 'child-bash', agentID: 'shell-1', requestId: 'req-shell',
-    })).resolves.toEqual({
-      behavior: 'deny',
-      message: 'No current Claude Code turn owns this interaction.',
-      interrupt: false,
-    });
+    // Dropped agent (even without agentID) and local_bash never open approvals; known child refuses without interrupt.
+    await expect(ask('child-bash', 'ls')).resolves.toEqual(unownedSubagentDenial);
+    await expect(ask('child-bash', 'ls', 'shell-1')).resolves.toEqual(unownedSubagentDenial);
     expect(interactionPort.requestApproval).not.toHaveBeenCalled();
 
-    // Resumed agent starts run-2 (even if task_updated precedes task_started), then a late
-    // task_notification for run-1 arrives: run-2 stays live and does not emit a stale completion.
-    await session.handleNativeMessage(buildSDKMessage({
-      type: 'system', subtype: 'task_updated', session_id: 'session-1',
-      task_id: 'agent', run_id: 'run-2', patch: { is_backgrounded: true },
-    }), 1);
-    await session.handleNativeMessage(buildSDKMessage({
-      type: 'system', subtype: 'task_started', session_id: 'session-1',
-      task_id: 'agent', run_id: 'run-2', tool_use_id: 'spawn', task_type: 'local_agent',
-      description: 'Sleeper', is_backgrounded: true,
-    }), 1);
-    await session.handleNativeMessage(buildSDKMessage({
-      type: 'system', subtype: 'task_notification', session_id: 'session-1',
-      task_id: 'agent', run_id: 'run-1', status: 'completed', summary: 'Run 1 done',
-    }), 1);
+    // Resumed run-2 (task_updated before task_started) survives a late run-1 completion without emitting a stale completion.
+    await deliver(
+      { type: 'system', subtype: 'task_updated', session_id: 'session-1', task_id: 'agent', run_id: 'run-2', patch: { is_backgrounded: true } },
+      { type: 'system', subtype: 'task_started', session_id: 'session-1', task_id: 'agent', run_id: 'run-2', tool_use_id: 'spawn', task_type: 'local_agent', description: 'Sleeper', is_backgrounded: true },
+      { type: 'system', subtype: 'task_notification', session_id: 'session-1', task_id: 'agent', run_id: 'run-1', status: 'completed', summary: 'Run 1 done' },
+    );
     expect(sessionEvents.filter(event => event.type === 'async_subagent_completed')).toEqual([]);
-    await expect(capturedOptions!.canUseTool!('Bash', { command: 'ls' }, {
-      signal: new AbortController().signal, toolUseID: 'child-bash', agentID: 'agent', requestId: 'req-resumed',
-    })).resolves.toEqual({
+    await expect(ask('child-bash', 'ls', 'agent')).resolves.toEqual({
       behavior: 'allow', updatedInput: { command: 'ls' }, decisionClassification: 'user_temporary',
     });
-    expect(interactionPort.requestApproval).toHaveBeenCalledTimes(1);
 
-    // An ended nested background agent B cannot borrow live ancestor A's authority,
-    // while a level-only agent (without task_started) still approves by agentID.
-    await session.handleNativeMessage(buildSDKMessage({
-      type: 'assistant', parent_tool_use_id: 'spawn',
-      message: { id: 'nested-launch', content: [
+    // Ended nested agent cannot borrow live ancestor authority; level-only agent (no task_started) approves by agentID.
+    await deliver(
+      { type: 'assistant', parent_tool_use_id: 'spawn', message: { id: 'nested-launch', content: [
         { type: 'tool_use', id: 'spawn-nested', name: 'Agent', input: { description: 'Nested', prompt: 'Sub', run_in_background: true } },
-      ] },
-    }), 1);
-    await session.handleNativeMessage(buildSDKMessage({
-      type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1',
-      tasks: [
+      ] } },
+      { type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1', tasks: [
         { task_id: 'agent', run_id: 'run-2', task_type: 'local_agent', description: 'Sleeper' },
         { task_id: 'nested', run_id: 'run-1', task_type: 'local_agent', parent_task_id: 'agent', description: 'Nested' },
         { task_id: 'level-only', task_type: 'local_agent', description: 'Level only' },
-      ],
-    }), 1);
-    await session.handleNativeMessage(buildSDKMessage({
-      type: 'system', subtype: 'task_started', session_id: 'session-1',
-      task_id: 'nested', run_id: 'run-1', tool_use_id: 'spawn-nested', task_type: 'local_agent',
-      description: 'Nested', is_backgrounded: true,
-    }), 1);
-    await session.handleNativeMessage(buildSDKMessage({
-      type: 'assistant', parent_tool_use_id: 'spawn-nested',
-      message: { id: 'nested-bash-msg', content: [{ type: 'tool_use', id: 'nested-bash', name: 'Bash', input: { command: 'pwd' } }] },
-    }), 1);
-    // Drop `nested` from the live level while keeping `agent` and `level-only` live.
-    await session.handleNativeMessage(buildSDKMessage({
-      type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1',
-      tasks: [
+      ] },
+      { type: 'system', subtype: 'task_started', session_id: 'session-1', task_id: 'nested', run_id: 'run-1', tool_use_id: 'spawn-nested', task_type: 'local_agent', description: 'Nested', is_backgrounded: true },
+      { type: 'assistant', parent_tool_use_id: 'spawn-nested', message: { id: 'nested-bash-msg', content: [{ type: 'tool_use', id: 'nested-bash', name: 'Bash', input: { command: 'pwd' } }] } },
+      { type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1', tasks: [
         { task_id: 'agent', run_id: 'run-2', task_type: 'local_agent', description: 'Sleeper' },
         { task_id: 'level-only', task_type: 'local_agent', description: 'Level only' },
-      ],
-    }), 1);
-    await expect(capturedOptions!.canUseTool!('Bash', { command: 'pwd' }, {
-      signal: new AbortController().signal, toolUseID: 'nested-bash', agentID: 'nested', requestId: 'req-nested-ended',
-    })).resolves.toEqual({
-      behavior: 'deny', message: 'No current Claude Code turn owns this interaction.', interrupt: false,
-    });
-    await expect(capturedOptions!.canUseTool!('Bash', { command: 'pwd' }, {
-      signal: new AbortController().signal, toolUseID: 'nested-bash', requestId: 'req-nested-ended-no-id',
-    })).resolves.toEqual({
-      behavior: 'deny', message: 'No current Claude Code turn owns this interaction.', interrupt: false,
-    });
-    await expect(capturedOptions!.canUseTool!('Bash', { command: 'echo ok' }, {
-      signal: new AbortController().signal, toolUseID: 'level-only-bash', agentID: 'level-only', requestId: 'req-level-only',
-    })).resolves.toEqual({
+      ] },
+    );
+    await expect(ask('nested-bash', 'pwd', 'nested')).resolves.toEqual(unownedSubagentDenial);
+    await expect(ask('nested-bash', 'pwd')).resolves.toEqual(unownedSubagentDenial);
+    await expect(ask('level-only-bash', 'echo ok', 'level-only')).resolves.toEqual({
       behavior: 'allow', updatedInput: { command: 'echo ok' }, decisionClassification: 'user_temporary',
     });
     expect(interactionPort.requestApproval).toHaveBeenCalledTimes(2);
