@@ -103,7 +103,7 @@ export class ClaudeTaskNotificationQueue {
 
   /** Records a main-thread assistant message, a point the transcript can be resumed or forked at. */
   observeCheckpoint(uuid: string): void {
-    if (!this.checkpoints.has(uuid)) this.checkpoints.set(uuid, this.checkpoints.size);
+    this.checkpoints.set(uuid, this.checkpoints.size);
   }
 
   /** The CLI process runs a non-ambient background task (shell, monitor or agent). */
