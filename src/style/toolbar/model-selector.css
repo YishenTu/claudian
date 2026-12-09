@@ -367,7 +367,10 @@
 }
 
 .claudian-model-providers {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
   align-items: center;
   justify-content: flex-start;
   gap: var(--claudian-model-provider-gap);
@@ -375,6 +378,10 @@
 
   /* Icons stack from the top of the column; padding preserves room for the active indicator bar. */
   padding: 0 8px 2px;
+}
+
+.claudian-model-providers::-webkit-scrollbar {
+  display: none;
 }
 
 .claudian-model-options {

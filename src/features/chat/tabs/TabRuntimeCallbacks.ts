@@ -94,6 +94,10 @@ export function createTabRuntimeCallbacks(
     },
     onCommandContextChanged: (runtime) => {
       commandDiscovery.invalidateTab(runtime.id);
+      if (membership.isTabStateMutable(runtime)) callbacks.onTabControlsChanged?.(runtime.id);
+    },
+    onControlsChanged: (runtime) => {
+      if (membership.isTabStateMutable(runtime)) callbacks.onTabControlsChanged?.(runtime.id);
     },
     openUnifiedPicker: host.openUnifiedPicker,
     openRoleEditor: host.openRoleEditor,

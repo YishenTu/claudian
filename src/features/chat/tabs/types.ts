@@ -247,6 +247,9 @@ export interface TabManagerCallbacks {
 
   /** Called when the active provider changes within a tab (blank tab model selection). */
   onTabProviderChanged?: (tabId: TabId, providerId: ProviderId | null) => void;
+
+  /** Called when a tab's model, role, effort, permission, project, usage, or destination controls change. */
+  onTabControlsChanged?: (tabId: TabId) => void;
 }
 
 /**

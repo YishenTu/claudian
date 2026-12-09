@@ -50,6 +50,7 @@ import { ChatViewPublisher } from './features/chat/workspace/ChatViewPublisher';
 import { registerFileMenu } from './features/chat/workspace/fileMenu';
 import { createUnifiedPickerCommand } from './features/chat/workspace/UnifiedPickerCommand';
 import { VaultContentEvents } from './features/chat/workspace/VaultContentEvents';
+import { createWorkbenchCommand } from './features/chat/workspace/WorkbenchCommand';
 import { ZenModeController } from './features/chat/zen/ZenModeController';
 import { createInlineEditCommand } from './features/inline-edit/inlineEditCommand';
 import { InlineEditSessionOwner } from './features/inline-edit/InlineEditSessionOwner';
@@ -174,6 +175,7 @@ export default class ClaudianPlugin extends Plugin {
         this.addCommand(command);
       }
       this.addCommand(createUnifiedPickerCommand({ views: this.views }));
+      this.addCommand(createWorkbenchCommand({ views: this.views }));
       this.addCommand(createChatFocusCommand({
         getComposer: () => this.views.getInputFocusView(this.zenMode.getActiveLeaf())?.getActiveTab()?.composer ?? null,
         getBackgroundChat: () => this.views.getBackgroundSidebarLeaf(),

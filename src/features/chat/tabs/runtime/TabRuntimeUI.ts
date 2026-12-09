@@ -342,6 +342,7 @@ function buildInputToolbar(
       tab.ui.modelSelector.updateDisplay();
       tab.ui.modelSelector.renderOptions();
       applyProviderUIGating(tab, plugin);
+      options.onControlsChanged?.(tab);
       return true;
     }
 
@@ -504,6 +505,7 @@ function buildInputToolbar(
     tab.ui.serviceTierToggle.updateDisplay();
     tab.ui.modelSelector.updateDisplay();
     tab.ui.modelSelector.renderOptions();
+    options.onControlsChanged?.(tab);
     return true;
   };
 
@@ -558,6 +560,7 @@ function buildInputToolbar(
 
     refreshTabProviderUI(tab);
     applyProviderUIGating(tab, plugin);
+    options.onControlsChanged?.(tab);
     return true;
   };
 
@@ -629,22 +632,34 @@ function buildInputToolbar(
     onModelChange: model => handleModelSelection(model),
     onProviderModelChange: (providerId, model) => handleModelSelection(model, providerId),
     onEffortLevelChange: async (effort: string) => {
-      if (applySideSetting({ reasoning: effort })) return;
+      if (applySideSetting({ reasoning: effort })) {
+        options.onControlsChanged?.(runtimeRef.requirePublished());
+        return;
+      }
       const tab = runtimeRef.requirePublished();
       await updateSessionReasoning(tab.session.runtime, plugin, effort);
       onUserModified();
+      options.onControlsChanged?.(tab);
     },
     onServiceTierChange: async (serviceTier: string) => {
-      if (applySideSetting({ serviceTier })) return;
+      if (applySideSetting({ serviceTier })) {
+        options.onControlsChanged?.(runtimeRef.requirePublished());
+        return;
+      }
       const tab = runtimeRef.requirePublished();
       await updateTabServiceTier(tab, plugin, serviceTier);
       onUserModified();
+      options.onControlsChanged?.(tab);
     },
     onPermissionModeChange: async (mode: string) => {
-      if (applySideSetting({ permissionMode: mode })) return;
+      if (applySideSetting({ permissionMode: mode })) {
+        options.onControlsChanged?.(runtimeRef.requirePublished());
+        return;
+      }
       const tab = runtimeRef.requirePublished();
       await updateTabPermissionMode(tab, plugin, mode);
       onUserModified();
+      options.onControlsChanged?.(tab);
     },
   });
   options.registerCleanup(
@@ -700,6 +715,7 @@ export function buildTabRuntimeUI(
         roleChip.refresh();
         syncTabComposerPlaceholder(tab, plugin);
         onUserModified();
+        options.onControlsChanged?.(tab);
         return;
       }
       const canApplyModel = !tab.state.isStreaming
@@ -723,6 +739,7 @@ export function buildTabRuntimeUI(
       roleChip.refresh();
       syncTabComposerPlaceholder(tab, plugin);
       onUserModified();
+      options.onControlsChanged?.(tab);
     },
     onEditRole: (role) => {
       const tab = runtimeRef.current();

@@ -57,6 +57,7 @@ export class ChatState {
   #activity: ChatActivity | null = null;
   #waitingStatus: string | null = null;
   readonly #activityListeners = new Set<() => void>();
+  readonly #usageListeners = new Set<() => void>();
   /**
    * The transcript's calls by id, the first in transcript order winning, derived from `messages`.
    * Replacing messages drops it; a miss rebuilds it, which takes in calls a stream appended to a
@@ -347,6 +348,15 @@ export class ChatState {
   set usage(value: UsageInfo | null) {
     this.state.usage = value;
     this._callbacks.onUsageChanged?.(value);
+    for (const listener of [...this.#usageListeners]) listener();
+  }
+
+  /** Subscribes to context token usage updates on this tab session. */
+  subscribeUsage(listener: () => void): () => void {
+    this.#usageListeners.add(listener);
+    return () => {
+      this.#usageListeners.delete(listener);
+    };
   }
 
   reportUsage(next: UsageInfo): void {
@@ -384,6 +394,7 @@ export class ChatState {
     this.detachPresentation();
     for (const unsubscribe of this.subscriptions.splice(0)) unsubscribe();
     this.#activityListeners.clear();
+    this.#usageListeners.clear();
   }
 
   /** Releases the current view without ending or discarding an open response. */

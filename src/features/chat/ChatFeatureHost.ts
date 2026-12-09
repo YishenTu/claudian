@@ -85,6 +85,10 @@ export interface ChatViewHost extends ChatViewRefreshHost, TabManagerViewHost {
   reopenClosedTab(): void;
   /** Starts inline renaming of the active tab's badge; false when no badge is shown for it. */
   renameActiveTab(): boolean;
+  /** Toggles the right-hand session workbench drawer. */
+  toggleWorkbench?(): void;
+  /** Whether the right-hand session workbench drawer is currently open. */
+  isWorkbenchOpen?(): boolean;
 }
 
 /** Session attachment and lookup; retirement and shutdown stay with the pool's main-owned callers. */

@@ -423,6 +423,11 @@
   padding-inline-start: 20px;
 }
 
+/* Obsidian task-list checkboxes use negative inline-start margin (~1.5em); keep them clear of overflow-x: auto clipping. */
+.claudian-message-content ul.contains-task-list {
+  padding-inline-start: calc(1.6em + 6px);
+}
+
 /* Full-width tables */
 .claudian-message-content table {
   width: 100%;

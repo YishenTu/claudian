@@ -3,7 +3,8 @@
   display: flex;
   flex-direction: column;
   width: min(880px, 94vw);
-  max-height: 84vh;
+  max-height: 86vh;
+  overflow: hidden;
 }
 
 .claudian-unified-picker-modal .modal-content {
@@ -11,7 +12,10 @@
   flex: 1 1 auto;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
   min-height: 0;
+  max-height: 100%;
+  overflow: hidden;
 }
 
 .claudian-unified-header {
@@ -53,6 +57,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .claudian-unified-tabs,
@@ -61,6 +67,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .claudian-unified-picker-modal button.claudian-unified-tab,
@@ -103,8 +111,10 @@
   display: grid;
   flex: 1 1 auto;
   grid-template-columns: minmax(260px, 1.15fr) minmax(240px, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 12px;
-  min-height: 320px;
+  height: min(54vh, 520px);
+  min-height: 260px;
   max-height: 54vh;
   overflow: hidden;
 }
@@ -114,9 +124,13 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  box-sizing: border-box;
   min-width: 0;
   min-height: 0;
+  height: 100%;
+  max-height: 100%;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px;
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
@@ -597,7 +611,9 @@
 
 @media (max-width: 680px) {
   .claudian-unified-body {
-    grid-template-columns: 1fr;
-    max-height: 58vh;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(170px, 1.2fr) minmax(150px, 1fr);
+    height: min(62vh, 580px);
+    max-height: 62vh;
   }
 }

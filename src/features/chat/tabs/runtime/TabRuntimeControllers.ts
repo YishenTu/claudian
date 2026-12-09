@@ -198,7 +198,10 @@ export function buildTabRuntimeControllers(
         options.onDraftModelChanged?.(tab, tab.draftModel);
         syncTabComposerPlaceholder(tab, plugin);
         break;
-      case 'usage': refreshTabContextUsage(tab); break;
+      case 'usage':
+        refreshTabContextUsage(tab);
+        options.onControlsChanged?.(tab);
+        break;
       case 'work':
         renderer.refreshBranchButtonState();
         options.onWorkChanged?.(tab);
@@ -212,11 +215,16 @@ export function buildTabRuntimeControllers(
         ui.roleChip.refresh();
         applyProviderUIGating(tab, plugin);
         syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
+        options.onControlsChanged?.(tab);
         break;
-      case 'project': ui.projectChip.refresh(); break;
+      case 'project':
+        ui.projectChip.refresh();
+        options.onControlsChanged?.(tab);
+        break;
       case 'role':
         ui.roleChip.refresh();
         syncTabComposerPlaceholder(tab, plugin);
+        options.onControlsChanged?.(tab);
         break;
       case 'tasks': backgroundTasks.refresh(); break;
       case 'agentActivity': backgroundTasks.refreshActivity(); break;
@@ -226,6 +234,7 @@ export function buildTabRuntimeControllers(
         refreshTabProviderUI(tab);
         syncTabComposerPlaceholder(tab, plugin);
         ui.promptSuggestion.refresh();
+        options.onControlsChanged?.(tab);
         break;
     }
   };

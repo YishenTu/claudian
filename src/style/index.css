@@ -29,6 +29,7 @@
 @import url("./components/side-chat.css");
 @import url("./components/background-tasks.css");
 @import url("./components/zen-mode.css");
+@import url("./components/workbench-drawer.css");
 
 /* Toolbar */
 @import url("./toolbar/model-selector.css");

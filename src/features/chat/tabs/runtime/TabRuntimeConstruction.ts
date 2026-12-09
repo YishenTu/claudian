@@ -47,6 +47,7 @@ export interface TabRuntimeFactoryOptions {
   onDraftModelChanged?: (tab: AssembledTabRuntime, draftModel: string | null) => void;
   onProviderChanged?: (tab: AssembledTabRuntime, providerId: ProviderId) => void | Promise<void>;
   onCommandContextChanged?: (tab: AssembledTabRuntime) => void;
+  onControlsChanged?: (tab: AssembledTabRuntime) => void;
   openUnifiedPicker?: (tab: AssembledTabRuntime) => void;
   openRoleEditor?: (role: RoleRecord) => void;
 }

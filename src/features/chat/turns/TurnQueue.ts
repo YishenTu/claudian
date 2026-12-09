@@ -59,6 +59,13 @@ export class TurnQueue {
     return this.#pipelineStages.length > 0 || this.#inFlightPipelineStage !== null;
   }
 
+  /** Ordered auto-relay stages still waiting or currently switching roles. */
+  get pendingPipelineStages(): readonly QueuedRelayStage[] {
+    return this.#inFlightPipelineStage
+      ? [this.#inFlightPipelineStage, ...this.#pipelineStages]
+      : [...this.#pipelineStages];
+  }
+
   get isBusy(): boolean {
     return this.message !== null || this.hasPendingPipeline;
   }
