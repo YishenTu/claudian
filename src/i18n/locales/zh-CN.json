@@ -877,7 +877,7 @@
       "allProviders": "全部 CLI",
       "untitledSession": "上一轮会话",
       "handoffPrompt": "请基于以上关联会话的上下文继续推进任务。",
-      "boundHint": "当前会话已绑定 {current}，切换到 {target} 将新建会话或带上下文交接。",
+      "boundHint": "从 {current} 切换到 {target} 将在当前对话内直接衔接，并自动携带前序上下文。",
       "routeNoteLabel": "路由 / 别名备注",
       "routeNoteDesc": "可选备注，会直接显示在模型列表中（例如：本地中转映射说明）。",
       "routeNotePlaceholder": "如：fable -> Kimi k3.1-pro[1M]",
@@ -902,9 +902,14 @@
       "actions": {
         "applyCurrent": "应用到当前对话",
         "startNew": "新建空白对话",
-        "handoff": "带上下文切换新建",
+        "handoff": "在新标签页交接",
         "editRole": "编辑角色"
       }
+    },
+    "relay": {
+      "pendingBanner": "下一轮将切换由 {target} 继续（已自动携带前序上下文）",
+      "switchedDivider": "已切换至 {target}",
+      "cannotSwitchStreaming": "请等待当前回复完成后再切换 CLI。"
     }
   },
   "inlineEdit": {

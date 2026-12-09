@@ -2,6 +2,7 @@ import { Notice } from 'obsidian';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import type { ProviderExecutionEvent, ProviderTurnEventScope } from '@/core/execution';
+import { formatPriorConversationRelay } from '@/core/prompt/priorConversationRelay';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
@@ -27,7 +28,7 @@ import { hasResponseOutput } from '@/features/chat/rendering/ResponseLayout';
 import type { ChatState } from '@/features/chat/state/ChatState';
 import { captureSelectionSnapshots, createQueuedMessage } from '@/features/chat/state/chatTurnRequest';
 import type { ChatTurnRequest, TabReviewOutcome } from '@/features/chat/state/types';
-import { ResponseStream } from '@/features/chat/turns/ResponseStream';
+import { type MessageProvenance, ResponseStream } from '@/features/chat/turns/ResponseStream';
 import type { StreamController } from '@/features/chat/turns/StreamController';
 import type { TurnCancelReason, TurnCoordinator } from '@/features/chat/turns/TurnCoordinator';
 import type { TurnQueue } from '@/features/chat/turns/TurnQueue';
@@ -201,10 +202,12 @@ export class MainTurnExecution {
     const hadPendingConversationSave = state.hasPendingConversationSave;
 
     const sender = turn.origin === 'session-message' ? decodeSessionMessage(turnRequest.text) : null;
+    const initialProvenance = this.#resolveActiveProvenance();
     const userMsg: ChatMessage = {
       id: this.deps.generateId(),
       role: 'user',
       ...(sender ? { sessionMessage: { from: sender.from, sessionId: sender.sessionId } } : {}),
+      ...initialProvenance,
       content: displayContent,
       displayContent,                // Original user input (for UI display)
       timestamp: Date.now(),
@@ -259,8 +262,10 @@ export class MainTurnExecution {
     }
     turnConversationId = state.currentConversationId;
     const admittedTurnRequest = admission.bind(turnRequest);
+    const activeProvenance = this.#resolveActiveProvenance();
+    Object.assign(userMsg, activeProvenance);
 
-    const assistantMsg = this.responseStream.start();
+    const assistantMsg = this.responseStream.start(undefined, activeProvenance);
     this.sawInitialProviderUserMessage = false;
     this.awaitingProviderAssistantStart = true;
 
@@ -462,6 +467,20 @@ export class MainTurnExecution {
     };
   }
 
+  #resolveActiveProvenance(): MessageProvenance {
+    const { plugin, state, conversationController } = this.deps;
+    const meta = state.currentConversationId ? plugin.getConversationMetadata(state.currentConversationId) : null;
+    const providerId = this.deps.getProviderId();
+    const model = meta?.selectedModel || this.deps.getSettings().model || undefined;
+    const roleId = meta ? meta.roleId : (conversationController.role.roleId ?? undefined);
+    return {
+      segmentIndex: meta?.segments?.length ?? 0,
+      responderProviderId: providerId,
+      ...(model ? { responderModel: model } : {}),
+      ...(roleId ? { responderRoleId: roleId } : {}),
+    };
+  }
+
   #captureSubmission(
     displayContent: string,
     request: ChatTurnRequest,
@@ -470,6 +489,29 @@ export class MainTurnExecution {
   ): Omit<ChatTurnSubmission, 'configuration'> {
     const images = [...(request.images ?? [])];
     const selections = captureSelectionSnapshots(request);
+    const allPrior = user && assistant
+      ? this.deps.state.messages.slice(0, -2)
+      : [...this.deps.state.messages];
+    const activeSegIdx = this.#resolveActiveProvenance().segmentIndex ?? 0;
+    const currentSegmentMessages = activeSegIdx > 0
+      ? allPrior.filter(message => (message.segmentIndex ?? 0) >= activeSegIdx)
+      : allPrior;
+    const priorSegmentMessages = activeSegIdx > 0
+      ? allPrior.filter(message => (message.segmentIndex ?? 0) < activeSegIdx)
+      : [];
+    const priorConversationContext = activeSegIdx > 0
+      && currentSegmentMessages.length === 0
+      && priorSegmentMessages.length > 0
+      ? formatPriorConversationRelay(priorSegmentMessages, {
+        resolveRoleName: id => (id ? this.deps.plugin.roles.get(id)?.name : undefined),
+        resolveProviderName: pid => (
+          pid && ProviderRegistry.getRegisteredProviderIds().includes(pid)
+            ? ProviderRegistry.getProviderDisplayName(pid)
+            : pid
+        ),
+      })
+      : undefined;
+
     return {
       canonicalText: request.text,
       context: {
@@ -478,10 +520,9 @@ export class MainTurnExecution {
         ...(request.linkedContentPath
           ? { linkedContent: { path: request.linkedContentPath } }
           : {}),
+        ...(priorConversationContext ? { priorConversationContext } : {}),
       },
-      conversationHistory: user && assistant
-        ? this.deps.state.messages.slice(0, -2)
-        : [...this.deps.state.messages],
+      conversationHistory: currentSegmentMessages,
       images,
       submissionId: this.deps.generateId(),
       ...(user && assistant ? { messages: { assistant, user } } : {}),

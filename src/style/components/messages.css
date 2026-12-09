@@ -892,3 +892,91 @@ button.claudian-session-link:focus-visible {
 .claudian-math-copy-measure .math {
   white-space: pre-wrap;
 }
+
+/* Multi-CLI segmented relay attribution, dividers, and pending switch banner. */
+.claudian-message-responder {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin-bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: calc(11 * var(--claudian-font-px));
+  line-height: 1.4;
+}
+
+.claudian-message-responder-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.claudian-message-responder-role {
+  color: var(--text-accent);
+  font-weight: var(--font-semibold);
+}
+
+.claudian-message-responder-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claudian-segment-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 8px;
+  color: var(--text-faint);
+  font-size: calc(11 * var(--claudian-font-px));
+}
+
+.claudian-segment-divider::before,
+.claudian-segment-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--background-modifier-border);
+}
+
+.claudian-segment-divider-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--background-secondary-alt);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.claudian-segment-divider-icon,
+.claudian-segment-relay-banner-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.claudian-segment-divider-icon svg,
+.claudian-segment-relay-banner-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.claudian-segment-relay-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 4px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--background-modifier-border-hover);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
+}

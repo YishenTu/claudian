@@ -877,7 +877,7 @@
       "allProviders": "전체 CLI",
       "untitledSession": "이전 세션",
       "handoffPrompt": "위에 연결된 대화의 맥락을 이어서 계속 진행해 주세요.",
-      "boundHint": "현재 채팅은 {current}에 바인딩되어 있습니다. {target}(으)로 전환하면 새 채팅을 시작하거나 맥락을 인계합니다.",
+      "boundHint": "{current}에서 {target}(으)로 전환하면 이 대화에서 컨텍스트가 자동으로 이어집니다.",
       "routeNoteLabel": "라우트 / 별칭 메모",
       "routeNoteDesc": "모델 항목 옆에 표시되는 선택적 메모입니다.",
       "routeNotePlaceholder": "예: relay -> Kimi k3.1-pro[1M]",
@@ -902,9 +902,14 @@
       "actions": {
         "applyCurrent": "현재 대화에 적용",
         "startNew": "새 대화 시작",
-        "handoff": "맥락 인계 후 새 대화",
+        "handoff": "새 탭에서 인계",
         "editRole": "역할 편집"
       }
+    },
+    "relay": {
+      "pendingBanner": "다음 턴부터 {target}(으)로 계속됩니다 (컨텍스트 자동 전달)",
+      "switchedDivider": "{target}(으)로 전환됨",
+      "cannotSwitchStreaming": "CLI를 전환하기 전에 현재 응답이 완료될 때까지 기다려 주세요."
     }
   },
   "inlineEdit": {

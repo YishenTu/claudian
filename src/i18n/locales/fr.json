@@ -877,7 +877,7 @@
       "allProviders": "Tous les CLI",
       "untitledSession": "Session précédente",
       "handoffPrompt": "Poursuivez à partir de la conversation liée ci-dessus.",
-      "boundHint": "Cette session est liée à {current}. Passer à {target} ouvre une nouvelle discussion ou transfère le contexte.",
+      "boundHint": "Le passage de {current} à {target} se poursuit dans cette conversation avec relais automatique du contexte.",
       "routeNoteLabel": "Note de route / alias",
       "routeNoteDesc": "Note facultative affichée dans la liste des modèles.",
       "routeNotePlaceholder": "ex. relais -> Kimi k3.1-pro[1M]",
@@ -902,9 +902,14 @@
       "actions": {
         "applyCurrent": "Appliquer à cette session",
         "startNew": "Nouvelle discussion",
-        "handoff": "Transférer avec le contexte",
+        "handoff": "Transférer dans un nouvel onglet",
         "editRole": "Modifier le rôle"
       }
+    },
+    "relay": {
+      "pendingBanner": "Le prochain tour continuera avec {target} (contexte transmis automatiquement)",
+      "switchedDivider": "Basculé vers {target}",
+      "cannotSwitchStreaming": "Attendez la fin de la réponse actuelle avant de changer de CLI."
     }
   },
   "inlineEdit": {

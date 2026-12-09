@@ -1,6 +1,9 @@
 import type { Component } from 'obsidian';
 
+import { normalizeProviderModelSelection } from '@/core/providers/conversationModel';
+import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
+import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { PromptHistoryNavigation } from '@/features/chat/composer/PromptHistoryNavigation';
 import { BrowserSelectionController } from '@/features/chat/input/BrowserSelectionController';
@@ -249,6 +252,25 @@ export function buildTabRuntimeControllers(
       isVisible: () => dom.messagesEl.isConnected && dom.messagesEl.getClientRects().length > 0
         && dom.messagesEl.ownerDocument.visibilityState !== 'hidden',
       onChanged,
+      applyInlineRole: async (roleId: string): Promise<boolean> => {
+        const role = plugin.roles.get(roleId);
+        if (!role || role.isArchived || !ProviderRegistry.isEnabled(role.providerId, plugin.settings)) {
+          return false;
+        }
+        const snapshot = getChatSettingsSnapshot(plugin.getCommittedSettings(), role.providerId);
+        const model = normalizeProviderModelSelection(
+          role.providerId,
+          plugin.settings,
+          role.model,
+        ) ?? (role.model || snapshot.model);
+        return await ui.applyUnifiedSelection({
+          providerId: role.providerId,
+          model,
+          ...(role.reasoning ? { reasoning: role.reasoning } : {}),
+          ...(role.permissionMode ? { permissionMode: role.permissionMode } : {}),
+          roleId: role.id,
+        });
+      },
     },
   };
 }

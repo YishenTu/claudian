@@ -48,11 +48,7 @@ export class RoleChip {
   }
 
   private showMenu(anchorEl: HTMLElement, currentRole: RoleRecord): void {
-    const { isDraft } = this.deps.conversation.role;
-    const boundProviderId = this.deps.getProviderId();
-    const candidates = this.deps.roles.list().filter(role => (
-      !role.isArchived && (isDraft || !boundProviderId || role.providerId === boundProviderId)
-    ));
+    const candidates = this.deps.roles.list().filter(role => !role.isArchived);
     const menu = new Menu().setUseNativeMenu(false);
     for (const role of candidates) {
       menu.addItem((item) => {

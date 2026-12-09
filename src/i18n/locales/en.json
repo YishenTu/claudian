@@ -877,7 +877,7 @@
       "allProviders": "All CLIs",
       "untitledSession": "Previous session",
       "handoffPrompt": "Continue from the linked conversation above with full context awareness.",
-      "boundHint": "Current chat is bound to {current}. Switching to {target} starts a new chat or hands off context.",
+      "boundHint": "Switching from {current} to {target} continues seamlessly in this chat with automatic context relay.",
       "routeNoteLabel": "Route / alias note",
       "routeNoteDesc": "Optional label shown alongside this CLI model (for example, external gateway target).",
       "routeNotePlaceholder": "e.g. relay -> Kimi k3.1-pro[1M]",
@@ -902,9 +902,14 @@
       "actions": {
         "applyCurrent": "Apply to current chat",
         "startNew": "Start new chat",
-        "handoff": "Hand off with context",
+        "handoff": "Hand off in new tab",
         "editRole": "Edit role"
       }
+    },
+    "relay": {
+      "pendingBanner": "Next turn continues with {target} (context carried automatically)",
+      "switchedDivider": "Switched to {target}",
+      "cannotSwitchStreaming": "Wait for the current response to finish before switching CLIs."
     }
   },
   "inlineEdit": {

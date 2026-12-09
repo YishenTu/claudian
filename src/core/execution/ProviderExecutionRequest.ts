@@ -35,6 +35,8 @@ export interface ProviderExecutionContext {
   readonly selections?: readonly ProviderSelectionSnapshot[];
   readonly sessionReferences?: readonly ProviderSessionReference[];
   readonly linkedContent?: ProviderLinkedContentContext;
+  /** Compacted prior-segment transcript injected silently on the first turn after an in-place CLI switch. */
+  readonly priorConversationContext?: string;
 }
 
 export type ProviderExplicitInstructionPurpose = 'title' | 'inline-edit';

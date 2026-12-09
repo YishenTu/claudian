@@ -143,9 +143,15 @@ export class ModelSelector {
   }
 
   updateDisplay() {
-    const currentModel = this.callbacks.getSettings().model;
+    const settings = this.callbacks.getSettings();
+    const currentModel = settings.model;
+    const activeProviderId = settings.providerId;
     const models = this.#getAvailableModels();
-    const modelInfo = models.find(m => m.value === currentModel);
+    const modelInfo = (
+      activeProviderId
+        ? models.find(m => m.value === currentModel && (!m.providerId || m.providerId === activeProviderId))
+        : undefined
+    ) ?? models.find(m => m.value === currentModel);
 
     // An unavailable model keeps its session's provider icon rather than the list's first provider.
     const icon = modelInfo?.providerIcon
@@ -169,14 +175,19 @@ export class ModelSelector {
   }
 
   renderOptions() {
-    const currentModel = this.callbacks.getSettings().model;
+    const settings = this.callbacks.getSettings();
+    const currentModel = settings.model;
+    const activeProviderId = settings.providerId;
     const allModels = this.#getAvailableModels();
-    // Only a new session's models name their provider; a started session keeps the one it has.
     const providers = new Map<string, ProviderUIOption>();
     for (const model of allModels) {
       if (model.providerId && !providers.has(model.providerId)) providers.set(model.providerId, model);
     }
-    const currentProviderId = allModels.find(model => model.value === currentModel)?.providerId;
+    const currentProviderId = (
+      activeProviderId && providers.has(activeProviderId)
+        ? activeProviderId
+        : undefined
+    ) ?? allModels.find(model => model.value === currentModel)?.providerId;
     if (!this.#browsedProviderId || !providers.has(this.#browsedProviderId)) {
       this.#browsedProviderId = currentProviderId ?? providers.keys().next().value ?? null;
     }
@@ -206,7 +217,10 @@ export class ModelSelector {
     // Ungrouped models sit directly in the list; each upstream group gets a labelled group.
     let groupEl: HTMLElement | null = null;
     let lastGroup: string | undefined;
-    const hasSelection = models.some(model => model.value === currentModel);
+    const hasSelection = models.some(model => (
+      model.value === currentModel
+      && (!model.providerId || !currentProviderId || model.providerId === currentProviderId)
+    ));
     for (const [index, model] of models.entries()) {
       if (!listEl) break;
       if (model.group && model.group !== lastGroup) {
@@ -223,7 +237,8 @@ export class ModelSelector {
       }
       lastGroup = model.group;
 
-      const selected = model.value === currentModel;
+      const selected = model.value === currentModel
+        && (!model.providerId || !currentProviderId || model.providerId === currentProviderId);
       const itemEl = this.menu.createItem(model.group && groupEl ? groupEl : listEl, {
         role: 'option',
         key: `model:${model.value}`,
@@ -237,7 +252,11 @@ export class ModelSelector {
         showCheck: true,
         onSelect: () => {
           runToolbarAction(async () => {
-            await this.callbacks.onModelChange(model.value);
+            if (model.providerId && this.callbacks.onProviderModelChange) {
+              await this.callbacks.onProviderModelChange(model.providerId, model.value);
+            } else {
+              await this.callbacks.onModelChange(model.value);
+            }
             this.updateDisplay();
             this.renderOptions();
           }, t('chat.modelPicker.changeModelFailed'));

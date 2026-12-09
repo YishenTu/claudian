@@ -67,6 +67,10 @@
   height: 14px;
 }
 
+.claudian-composer-dropdown-item.is-role-mention .claudian-composer-dropdown-icon {
+  color: var(--text-accent);
+}
+
 .claudian-composer-dropdown-copy {
   min-width: 0;
   flex: 1;

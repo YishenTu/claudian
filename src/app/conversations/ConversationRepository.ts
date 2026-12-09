@@ -25,6 +25,7 @@ import {
   type ConversationMutablePatch,
   type ConversationOrigin,
   type ConversationPlacement,
+  type ConversationSegment,
   type ConversationSummary,
   type ProjectReader,
   type RoleReader,
@@ -92,10 +93,15 @@ const IMMUTABLE_CONVERSATION_PATCH_FIELDS = [
   'projectId',
   'roleId',
   'origin',
+  'segments',
 ] as const;
 
 /** Mutable fields plus repository-owned membership, which only dedicated methods write. */
-type ConversationMetadataPatch = ConversationMutablePatch & { projectId?: string; roleId?: string };
+type ConversationMetadataPatch = ConversationMutablePatch & {
+  projectId?: string;
+  roleId?: string;
+  segments?: readonly ConversationSegment[];
+};
 
 type MutableLinkedContentConversation = Omit<
   Conversation,
@@ -644,6 +650,106 @@ export class ConversationRepository {
     });
   }
 
+  /**
+   * Switches a conversation's active CLI provider in place, archiving any established native segment
+   * onto `segments[]` so multi-CLI history stitches cleanly on future loads without discarding native bindings.
+   */
+  async switchProvider(
+    id: string,
+    options: {
+      providerId: ProviderId;
+      selectedModel?: string;
+      roleId?: string | null;
+    },
+  ): Promise<ConversationMetadataSnapshot | null> {
+    if (typeof options.roleId === 'string' && !this.#isLiveRole(options.roleId)) {
+      throw new Error(`Unknown role: ${options.roleId}`);
+    }
+    const conversation = this.#getRecord(id);
+    if (!conversation) return null;
+
+    const normalizedModel = normalizeProviderModelSelection(
+      options.providerId,
+      this.deps.getSettings(),
+      options.selectedModel,
+    ) ?? trimmedString(options.selectedModel);
+
+    return this.#enqueuePersistence(id, async () => {
+      if (!this.#canWriteConversation(conversation)) return null;
+
+      const sameProvider = conversation.providerId === options.providerId;
+      if (sameProvider) {
+        const nextRoleId = options.roleId !== undefined ? (options.roleId ?? undefined) : conversation.roleId;
+        const nextModel = normalizedModel ?? conversation.selectedModel;
+        if (conversation.selectedModel === nextModel && conversation.roleId === nextRoleId) {
+          return this.#metadataSnapshot(conversation);
+        }
+        if (normalizedModel !== undefined) {
+          conversation.selectedModel = normalizedModel;
+          this.modelRecovery.markSelectedModelMutation(conversation);
+        }
+        if (options.roleId !== undefined) {
+          (conversation as { roleId?: string }).roleId = nextRoleId;
+        }
+        await this.#writeMetadata(conversation);
+        return this.#metadataSnapshot(conversation);
+      }
+
+      const binding = this.executionBindings.get(id);
+      if (binding) {
+        this.executionBindings.release(id, binding.bindingId);
+        this.executionBindings.delete(id);
+      }
+
+      const hasOutgoingState = Boolean(
+        conversation.sessionId
+        || (conversation.providerState && Object.keys(conversation.providerState).length > 0),
+      );
+      const nextSegments: ConversationSegment[] = [...(conversation.segments ?? []).map(segment => structuredClone(segment))];
+      if (hasOutgoingState) {
+        const outgoingHistory = this.deps.providers.getConversationHistoryService(conversation.providerId);
+        const vaultPath = this.deps.getVaultPath();
+        const persistedOutgoingState = outgoingHistory.buildPersistedProviderState
+          ? outgoingHistory.buildPersistedProviderState(conversation, {
+            getNativeHistory: () => ({
+              vaultPath,
+              pathContext: this.#getHistoryPathContext(conversation.providerId, vaultPath),
+            }),
+          })
+          : conversation.providerState;
+        nextSegments.push({
+          providerId: conversation.providerId,
+          sessionId: conversation.sessionId,
+          ...(conversation.selectedModel ? { selectedModel: conversation.selectedModel } : {}),
+          ...(conversation.roleId ? { roleId: conversation.roleId } : {}),
+          ...(persistedOutgoingState && Object.keys(persistedOutgoingState).length > 0
+            ? { providerState: structuredClone(persistedOutgoingState) }
+            : {}),
+          ...(conversation.resumeAtMessageId ? { resumeAtMessageId: conversation.resumeAtMessageId } : {}),
+          endedAt: Date.now(),
+        });
+      }
+
+      (conversation as { providerId: ProviderId }).providerId = options.providerId;
+      conversation.selectedModel = normalizedModel;
+      conversation.sessionId = null;
+      conversation.providerState = undefined;
+      conversation.resumeAtMessageId = undefined;
+      conversation.modelRecoverySource = undefined;
+      conversation.usage = undefined;
+      if (options.roleId !== undefined) {
+        (conversation as { roleId?: string }).roleId = options.roleId ?? undefined;
+      }
+      (conversation as { segments?: ConversationSegment[] }).segments = nextSegments.length > 0 ? nextSegments : undefined;
+
+      this.modelRecovery.markSelectedModelMutation(conversation);
+      this.historySeeds.delete(id);
+      this.#invalidateConversation(id);
+      await this.#writeMetadata(conversation);
+      return this.#metadataSnapshot(conversation);
+    });
+  }
+
   #isLiveProject(projectId: string): boolean {
     const project = this.deps.projects?.get(projectId);
     return project != null && !project.isArchived;
@@ -1018,6 +1124,7 @@ export class ConversationRepository {
       ...(record.isArchived ? { isArchived: true } : {}),
       ...(record.projectId ? { projectId: record.projectId } : {}),
       ...(record.roleId ? { roleId: record.roleId } : {}),
+      ...(record.segments?.length ? { segmentCount: record.segments.length } : {}),
       ...(record.usage ? { usage: { model: record.usage.model } } : {}),
     } : null;
   }
@@ -1080,12 +1187,17 @@ export class ConversationRepository {
       linkedContentPath: conversation.linkedContentPath,
       projectId: conversation.projectId,
       roleId: conversation.roleId,
+      ...(conversation.segments?.length
+        ? { segments: conversation.segments.map(segment => structuredClone(segment)) }
+        : {}),
       ...(conversation.origin ? { origin: { ...conversation.origin } } : {}),
       isPinned: conversation.isPinned,
       isArchived: conversation.isArchived,
       titleGenerationStatus: conversation.titleGenerationStatus,
       isLegacySession: this.#isLegacyMetadataTarget(conversation.id),
-      hasSessionReference: Boolean(conversation.sessionId),
+      hasSessionReference: Boolean(
+        conversation.sessionId || conversation.segments?.some(segment => Boolean(segment.sessionId)),
+      ),
     };
   }
 
@@ -1189,11 +1301,102 @@ export class ConversationRepository {
     }
   }
 
-  /** The record's history; null when superseded. */
+  /** The record's history across archived segments plus the active segment; null when superseded. */
   async #hydrateProviderHistory(
     conversation: Conversation,
   ): Promise<ChatMessage[] | null> {
     const vaultPath = this.deps.getVaultPath();
+    const segments = conversation.segments ?? [];
+    const seenIds = new Set<string>();
+    const archivedMessages: ChatMessage[] = [];
+    const registeredProviders = new Set(this.deps.providers.getRegisteredProviderIds());
+
+    const pushSegmentMessages = (
+      segmentMessages: ChatMessage[],
+      prefix: string,
+      meta: {
+        segmentIndex: number;
+        providerId: ProviderId;
+        selectedModel?: string;
+        roleId?: string;
+        clearNativeCheckpoints: boolean;
+      },
+      target: ChatMessage[],
+      applyProvenance: boolean,
+    ): void => {
+      const idRemap = new Map<string, string>();
+      for (const message of segmentMessages) {
+        if (seenIds.has(message.id)) {
+          const nextId = `${prefix}-${message.id}`;
+          idRemap.set(message.id, nextId);
+          message.id = nextId;
+        }
+        seenIds.add(message.id);
+        if (message.responseContinuationOf && idRemap.has(message.responseContinuationOf)) {
+          message.responseContinuationOf = idRemap.get(message.responseContinuationOf);
+        }
+        if (applyProvenance) {
+          message.segmentIndex ??= meta.segmentIndex;
+          message.responderProviderId ??= meta.providerId;
+          if (meta.selectedModel && !message.responderModel) message.responderModel = meta.selectedModel;
+          if (meta.roleId && !message.responderRoleId) message.responderRoleId = meta.roleId;
+        }
+        if (meta.clearNativeCheckpoints) {
+          delete message.userMessageId;
+          delete message.assistantMessageId;
+          delete message.treeBranches;
+        }
+        target.push(message);
+      }
+    };
+
+    for (let segmentIndex = 0; segmentIndex < segments.length; segmentIndex += 1) {
+      const segment = segments[segmentIndex];
+      if (!registeredProviders.has(segment.providerId)) continue;
+      const hasSegmentState = Boolean(
+        segment.sessionId || (segment.providerState && Object.keys(segment.providerState).length > 0),
+      );
+      if (!hasSegmentState) continue;
+
+      try {
+        const segmentHistoryService = this.deps.providers.getConversationHistoryService(segment.providerId);
+        const segmentInput: ProviderHistoryInput = structuredClone({
+          sessionId: segment.sessionId,
+          providerState: segment.providerState,
+          resumeAtMessageId: segment.resumeAtMessageId,
+          messages: [],
+          createdAt: conversation.createdAt,
+          lastActivityAt: segment.endedAt,
+        });
+        const { messages: segMessages } = await segmentHistoryService.hydrateConversationHistory(
+          segmentInput,
+          vaultPath,
+          this.#getHistoryPathContext(segment.providerId, vaultPath),
+        ) ?? {};
+        if (segMessages?.length) {
+          pushSegmentMessages(segMessages, `seg-${segmentIndex}`, {
+            segmentIndex,
+            providerId: segment.providerId,
+            selectedModel: segment.selectedModel,
+            roleId: segment.roleId,
+            clearNativeCheckpoints: true,
+          }, archivedMessages, true);
+        }
+      } catch {
+        // An unavailable historical CLI log must not discard the rest of the multi-CLI timeline.
+      }
+    }
+
+    const activeSegmentIndex = segments.length;
+    const hasActiveNativeState = Boolean(
+      conversation.sessionId
+      || (conversation.providerState && Object.keys(conversation.providerState).length > 0)
+      || this.historySeeds.has(conversation.id),
+    );
+    if (segments.length > 0 && !hasActiveNativeState) {
+      return archivedMessages;
+    }
+
     let messages: ChatMessage[] = [];
     const outcome = await this.#readProviderHistory(conversation, async (input) => {
       const { messages: history, ...changes } = await this.deps.providers
@@ -1204,7 +1407,21 @@ export class ConversationRepository {
       return { outcome: undefined, changes };
     });
     // Stored provider state stays as read: an incomplete read must not derive it from missing messages.
-    return outcome.current ? messages : null;
+    if (!outcome.current) return null;
+
+    const shouldStampProvenance = segments.length > 0 || Boolean(conversation.roleId);
+    if (!shouldStampProvenance) {
+      return messages;
+    }
+    const stitched = [...archivedMessages];
+    pushSegmentMessages(messages, `seg-${activeSegmentIndex}`, {
+      segmentIndex: activeSegmentIndex,
+      providerId: conversation.providerId,
+      selectedModel: conversation.selectedModel,
+      roleId: conversation.roleId,
+      clearNativeCheckpoints: false,
+    }, stitched, true);
+    return stitched;
   }
 
   /** History a record arrives with is a seed: no session has saved it, and the record keeps none. */
@@ -1373,6 +1590,9 @@ export class ConversationRepository {
       linkedContentPath,
       projectId: conversation.projectId,
       roleId: conversation.roleId,
+      ...(conversation.segments?.length
+        ? { segments: conversation.segments.map(segment => structuredClone(segment)) }
+        : {}),
       ...(conversation.origin ? { origin: { ...conversation.origin } } : {}),
       isPinned: conversation.isPinned,
       isArchived: conversation.isArchived,

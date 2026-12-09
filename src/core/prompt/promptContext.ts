@@ -22,7 +22,7 @@ const LINKED_CONTENT_TAG = 'linked_content';
  * Matches: linked_content, editor_selection (with attributes), editor_cursor (with attributes),
  * context_files, context_sessions, canvas_selection, browser_selection
  */
-const XML_CONTEXT_PATTERN = /\n\n<(?:linked_content|editor_selection|editor_cursor|context_files|context_sessions|canvas_selection|browser_selection)[\s>]/;
+const XML_CONTEXT_PATTERN = /\n\n<(?:linked_content|editor_selection|editor_cursor|context_files|context_sessions|canvas_selection|browser_selection|prior_conversation_context)[\s>]/;
 
 /** Indented code and closed inline/fenced literals protect examples; unclosed fences stay unchanged. */
 function getCodeLiteralRanges(text: string): Array<{ from: number; to: number }> {
@@ -137,6 +137,7 @@ export function extractUserQuery(prompt: string): string {
     /<context_files>[\s\S]*?<\/context_files>\s*/g,
     /<canvas_selection[\s\S]*?<\/canvas_selection>\s*/g,
     /<browser_selection[\s\S]*?<\/browser_selection>\s*/g,
+    /<prior_conversation_context(?:\s[^>]*)?>[\s\S]*?<\/prior_conversation_context>\s*/g,
   ]) query = stripContextOutsideCode(query, pattern);
   return query.trim();
 }
@@ -185,13 +186,23 @@ function appendSelectionContexts(prompt: string, context?: ProviderExecutionCont
   return prompt;
 }
 
+function appendPriorConversationContext(
+  prompt: string,
+  priorContext?: string,
+): string {
+  const trimmed = priorContext?.trim();
+  if (!trimmed) return prompt;
+  return `${prompt}\n\n<prior_conversation_context>\n${trimmed}\n</prior_conversation_context>`;
+}
+
 /**
  * Appends a request's captured context in the order every provider sends it:
- * Linked content, selections, then session references.
+ * Linked content, selections, session references, then prior cross-CLI relay context.
  */
 export function appendExecutionContext(prompt: string, context?: ProviderExecutionContext): string {
   if (context?.linkedContent) {
     prompt = `${prompt}\n\n${formatLinkedContent(context.linkedContent.path)}`;
   }
-  return appendSessionReferences(appendSelectionContexts(prompt, context), context?.sessionReferences);
+  const withRefs = appendSessionReferences(appendSelectionContexts(prompt, context), context?.sessionReferences);
+  return appendPriorConversationContext(withRefs, context?.priorConversationContext);
 }

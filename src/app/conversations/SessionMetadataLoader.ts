@@ -252,6 +252,7 @@ export class SessionMetadataLoader {
       linkedContentPath: meta.linkedContentPath,
       projectId: meta.projectId,
       ...(meta.roleId ? { roleId: meta.roleId } : {}),
+      ...(meta.segments?.length ? { segments: meta.segments.map(segment => structuredClone(segment)) } : {}),
       ...(meta.origin ? { origin: meta.origin } : {}),
       isPinned: meta.isPinned,
       isArchived: meta.isArchived,

@@ -1,10 +1,11 @@
-import { type Component, Notice } from 'obsidian';
+import { type Component, Notice, setIcon } from 'obsidian';
 
 import { getUserDisplayText } from '@/core/prompt/promptContext';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
-import { DEFAULT_CHAT_PROVIDER_ID, type ProviderCapabilities, type ProviderSubagentLifecycleAdapter } from '@/core/providers/types';
+import { DEFAULT_CHAT_PROVIDER_ID, type ProviderCapabilities, type ProviderId, type ProviderSubagentLifecycleAdapter } from '@/core/providers/types';
 import type { ChatMessage, ImageAttachment, SubagentInfo, ToolCallInfo } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import { renderCitationGroup } from '@/features/chat/rendering/CitationRenderer';
 import { MarkdownContentRenderer, type RenderContentOptions } from '@/features/chat/rendering/markdown/MarkdownContentRenderer';
 import { getImagePreview } from '@/features/chat/rendering/markdown/previewableImages';
@@ -33,6 +34,7 @@ import { TranscriptFollow } from '@/features/chat/rendering/TranscriptFollow';
 import { createWelcomeElement } from '@/features/chat/rendering/WelcomeRenderer';
 import { type ConversationDirectoryEntry, formatConversationDirectoryTitle, getRenderedConversationDirectory } from '@/features/chat/utils/conversationDirectoryTitle';
 import { t } from '@/i18n/i18n';
+import { createProviderIconSvg } from '@/shared/icons';
 import { imageAttachmentPreview, ImagePreviewModal, type ImagePreviewSource } from '@/shared/modals/ImagePreviewModal';
 import { registerFileLinkHandler } from '@/utils/fileLink';
 
@@ -131,6 +133,9 @@ export class MessageRenderer {
   #earlier: EarlierMessages | null = null;
   /** The stored transcript range rendering now; its messages stay unchanged until it ends. */
   #pass: StoredRenderPass | null = null;
+  #lastRenderedSegmentIndex: number | null = null;
+  #transcriptMultiSegment = false;
+  #pendingRelayBannerEl: HTMLElement | null = null;
 
   updateQuestionTool(tool: ToolCallInfo): void {
     for (const element of this.messagesEl.querySelectorAll<HTMLElement>('[data-tool-id]')) {
@@ -239,6 +244,9 @@ export class MessageRenderer {
     this.#actions.clear();
     this.messageEls.clear();
     this.#earlier = null;
+    this.#lastRenderedSegmentIndex = null;
+    this.#transcriptMultiSegment = false;
+    this.#pendingRelayBannerEl = null;
   }
 
   /** Session links may outlive their session; a missing one is reported rather than opened. */
@@ -268,6 +276,24 @@ export class MessageRenderer {
   // Message Rendering
   // ============================================
 
+  showPendingRelayBanner(targetLabel: string): void {
+    this.clearPendingRelayBanner();
+    const banner = this.messagesEl.createDiv({ cls: 'claudian-segment-relay-banner' });
+    const iconEl = banner.createSpan({ cls: 'claudian-segment-relay-banner-icon' });
+    setIcon(iconEl, 'arrow-right-left');
+    banner.createSpan({
+      cls: 'claudian-segment-relay-banner-text',
+      text: t('chat.relay.pendingBanner', { target: targetLabel }),
+    });
+    this.#pendingRelayBannerEl = banner;
+    this.follow.reveal();
+  }
+
+  clearPendingRelayBanner(): void {
+    this.#pendingRelayBannerEl?.remove();
+    this.#pendingRelayBannerEl = null;
+  }
+
   /**
    * Adds a new message to the chat during streaming, following it only for a reader at the bottom.
    * Returns the message element for content updates.
@@ -276,6 +302,8 @@ export class MessageRenderer {
     if (msg.role === 'user' && msg.displayContent === '' && !msg.images?.length) {
       return this.messagesEl;
     }
+    this.clearPendingRelayBanner();
+    if ((msg.segmentIndex ?? 0) > 0) this.#transcriptMultiSegment = true;
     this.#actions.retireFullSessionForks();
     const followArrival = this.follow.holdArrival();
     if (afterMessageId !== undefined) this.#revealThrough(afterMessageId);
@@ -306,6 +334,7 @@ export class MessageRenderer {
 
   removeMessage(messageId: string): void {
     this.#forgetEarlier(messageId);
+    this.messagesEl.querySelector(`[data-for-message-id="${messageId}"]`)?.remove();
     this.messagesEl.querySelector(`[data-user-message-id="${messageId}"]`)?.remove();
     const msgEl = this.findMessageEl(messageId);
     if (!msgEl) {
@@ -335,6 +364,9 @@ export class MessageRenderer {
     this.#actions.clear();
     this.messageEls.clear();
     this.#earlier = null;
+    this.#lastRenderedSegmentIndex = null;
+    this.#pendingRelayBannerEl = null;
+    this.#transcriptMultiSegment = messages.some(message => (message.segmentIndex ?? 0) > 0);
 
     // Recreate welcome element after clearing
     const newWelcomeEl = createWelcomeElement(this.messagesEl, getGreeting());
@@ -571,6 +603,18 @@ export class MessageRenderer {
     context: { live: true } | { live: false; allMessages?: ChatMessage[]; index?: number },
   ): HTMLElement | null {
     const text = getUserDisplayText(msg);
+    const hasImages = Boolean(msg.images && msg.images.length > 0);
+    const currentSegment = msg.segmentIndex ?? 0;
+    if (
+      (text || hasImages)
+      && this.#lastRenderedSegmentIndex !== null
+      && currentSegment > this.#lastRenderedSegmentIndex
+    ) {
+      this.#renderSegmentDivider(msg);
+    }
+    if (text || hasImages) {
+      this.#lastRenderedSegmentIndex = currentSegment;
+    }
     if (msg.images && msg.images.length > 0) {
       const imagesEl = this.#renderMessageImages(msg.images);
       imagesEl.dataset.userMessageId = msg.id;
@@ -591,6 +635,83 @@ export class MessageRenderer {
     return msgEl;
   }
 
+  #shouldShowResponder(msg: ChatMessage): boolean {
+    return Boolean(msg.responderRoleId) || (msg.segmentIndex ?? 0) > 0 || this.#transcriptMultiSegment;
+  }
+
+  #formatResponderLabel(msg: ChatMessage): string {
+    const parts: string[] = [];
+    const role = msg.responderRoleId ? this.plugin.roles.get(msg.responderRoleId) : null;
+    if (role) parts.push(role.name);
+    if (msg.responderModel) {
+      parts.push(this.#resolveResponderModelLabel(msg.responderProviderId, msg.responderModel));
+    }
+    if (msg.responderProviderId) {
+      const providerName = ProviderRegistry.getRegisteredProviderIds().includes(msg.responderProviderId)
+        ? ProviderRegistry.getProviderDisplayName(msg.responderProviderId)
+        : msg.responderProviderId;
+      parts.push(providerName);
+    }
+    return parts.join(' · ') || 'AI';
+  }
+
+  #resolveResponderModelLabel(providerId: ProviderId | undefined, model: string): string {
+    if (!providerId || !ProviderRegistry.getRegisteredProviderIds().includes(providerId)) {
+      return model;
+    }
+    try {
+      const uiConfig = ProviderRegistry.getChatUIConfig(providerId);
+      const snapshot = getChatSettingsSnapshot(this.plugin.settings, providerId);
+      const option = uiConfig.getModelOptions(snapshot).find(item => item.value === model);
+      return option?.label ?? model;
+    } catch {
+      return model;
+    }
+  }
+
+  #renderSegmentDivider(msg: ChatMessage): void {
+    const divider = this.messagesEl.createDiv({
+      cls: 'claudian-segment-divider',
+      attr: { 'data-for-message-id': msg.id },
+    });
+    const badge = divider.createSpan({ cls: 'claudian-segment-divider-label' });
+    setIcon(badge.createSpan({ cls: 'claudian-segment-divider-icon' }), 'arrow-right-left');
+    badge.createSpan({ text: t('chat.relay.switchedDivider', { target: this.#formatResponderLabel(msg) }) });
+  }
+
+  #renderResponderBadge(msgEl: HTMLElement, msg: ChatMessage): void {
+    const responder = msgEl.createDiv({ cls: 'claudian-message-responder' });
+    if (msg.responderProviderId && ProviderRegistry.getRegisteredProviderIds().includes(msg.responderProviderId)) {
+      const iconName = ProviderRegistry.getChatUIConfig(msg.responderProviderId).getProviderIcon?.();
+      if (iconName) {
+        createProviderIconSvg(iconName, {
+          className: 'claudian-message-responder-icon',
+          width: 12,
+          height: 12,
+          parent: responder,
+        });
+      }
+    }
+    const role = msg.responderRoleId ? this.plugin.roles.get(msg.responderRoleId) : null;
+    if (role) {
+      responder.createSpan({ cls: 'claudian-message-responder-role', text: role.name });
+    }
+    const metaParts: string[] = [];
+    if (msg.responderModel) {
+      metaParts.push(this.#resolveResponderModelLabel(msg.responderProviderId, msg.responderModel));
+    }
+    if (msg.responderProviderId) {
+      metaParts.push(
+        ProviderRegistry.getRegisteredProviderIds().includes(msg.responderProviderId)
+          ? ProviderRegistry.getProviderDisplayName(msg.responderProviderId)
+          : msg.responderProviderId,
+      );
+    }
+    if (metaParts.length > 0) {
+      responder.createSpan({ cls: 'claudian-message-responder-meta', text: metaParts.join(' · ') });
+    }
+  }
+
   #createMessageEl(msg: ChatMessage): { msgEl: HTMLElement; contentEl: HTMLElement } {
     const msgEl = this.messagesEl.createDiv({
       cls: `claudian-message claudian-message-${msg.role}`,
@@ -600,6 +721,9 @@ export class MessageRenderer {
       },
     });
     this.messageEls.set(msg.id, msgEl);
+    if (msg.role === 'assistant' && !msg.responseContinuationOf && this.#shouldShowResponder(msg)) {
+      this.#renderResponderBadge(msgEl, msg);
+    }
     const contentEl = msgEl.createDiv({ cls: 'claudian-message-content', attr: { dir: 'auto' } });
     return { msgEl, contentEl };
   }

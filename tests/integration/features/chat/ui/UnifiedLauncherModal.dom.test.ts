@@ -168,8 +168,8 @@ describe('UnifiedLauncherModal', () => {
     });
   });
 
-  it('offers cross-CLI Start New Chat and @session Context Handoff when inspecting a different provider on a bound conversation', async () => {
-    const { dialog, startNewChat, handOffChat } = await setupModal({
+  it('defaults cross-CLI selection on a bound conversation to Apply in-place while keeping Start New and Handoff available', async () => {
+    const { dialog, applyToCurrent, startNewChat, handOffChat } = await setupModal({
       conversationId: 'conv-bound-1',
       conversationTitle: 'Schema refactor',
       providerId: 'claude',
@@ -179,12 +179,37 @@ describe('UnifiedLauncherModal', () => {
 
     // Selecting Backend Architect switches inspected provider to Codex on a bound Claude session.
     fireEvent.click(scope.getByRole('button', { name: /^Backend Architect\b/ }));
-    expect(scope.queryByRole('button', { name: t('chat.unifiedPicker.actions.applyCurrent') })).toBeNull();
-    expect(scope.getByRole('button', { name: t('chat.unifiedPicker.actions.startNew') })).toBeTruthy();
+    const applyBtn = scope.getByRole('button', { name: t('chat.unifiedPicker.actions.applyCurrent') });
+    const startNewBtn = scope.getByRole('button', { name: t('chat.unifiedPicker.actions.startNew') });
     const handoffBtn = scope.getByRole('button', { name: t('chat.unifiedPicker.actions.handoff') });
+    expect(applyBtn.classList.contains('mod-cta')).toBe(true);
+    expect(startNewBtn.classList.contains('mod-cta')).toBe(false);
+    expect(handoffBtn.classList.contains('mod-cta')).toBe(false);
     expect(await axe(dialog)).toHaveNoViolations();
 
-    fireEvent.click(handoffBtn);
+    fireEvent.click(applyBtn);
+    await waitFor(() => {
+      expect(applyToCurrent).toHaveBeenCalledWith(expect.objectContaining({
+        providerId: 'codex',
+        model: 'openai-codex/gpt-5.5',
+        roleId: 'role-architect',
+      }));
+    });
+    expect(startNewChat).not.toHaveBeenCalled();
+    expect(handOffChat).not.toHaveBeenCalled();
+  });
+
+  it('still launches @session Context Handoff in a new tab when explicitly chosen on a bound conversation', async () => {
+    const { dialog, startNewChat, handOffChat } = await setupModal({
+      conversationId: 'conv-bound-2',
+      conversationTitle: 'Schema refactor',
+      providerId: 'claude',
+      model: 'claude-sonnet-4-5',
+    });
+    const scope = within(dialog);
+
+    fireEvent.click(scope.getByRole('button', { name: /^Backend Architect\b/ }));
+    fireEvent.click(scope.getByRole('button', { name: t('chat.unifiedPicker.actions.handoff') }));
     await waitFor(() => {
       expect(handOffChat).toHaveBeenCalledTimes(1);
     });
@@ -194,7 +219,7 @@ describe('UnifiedLauncherModal', () => {
       model: 'openai-codex/gpt-5.5',
       roleId: 'role-architect',
     });
-    expect(passedSeed.draftText).toContain(formatComposerSessionMention('Schema refactor', 'conv-bound-1'));
+    expect(passedSeed.draftText).toContain(formatComposerSessionMention('Schema refactor', 'conv-bound-2'));
     expect(startNewChat).not.toHaveBeenCalled();
   });
 

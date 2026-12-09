@@ -31,6 +31,7 @@ Promise<ChatFeatureHost & { settings: ClaudianSettings }> {
     get projects() { return unconfiguredCapability(); },
     roles: createRolesFake(),
     setConversationRole: unconfiguredCapability,
+    switchConversationProvider: unconfiguredCapability,
     bindSessionTools: unconfiguredCapability,
     createConversation: unconfiguredCapability,
     assignConversationToCurrentDevice: unconfiguredCapability,

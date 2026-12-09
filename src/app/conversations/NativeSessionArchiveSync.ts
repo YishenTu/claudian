@@ -47,16 +47,31 @@ export class NativeSessionArchiveSync {
         for (const id of ids) {
           const conversation = this.deps.getConversation(id);
           if (!conversation) continue;
-          const changes = changesByProvider.get(conversation.providerId) ?? [];
-          changes.push({
-            conversation: {
-              sessionId: conversation.sessionId,
-              providerState: conversation.providerState,
-              resumeAtMessageId: conversation.resumeAtMessageId,
+          const archived = conversation.isArchived === true;
+          const pushTarget = (
+            providerId: ProviderId,
+            binding: {
+              sessionId: string | null;
+              providerState?: Record<string, unknown>;
+              resumeAtMessageId?: string;
             },
-            isArchived: conversation.isArchived === true,
+          ): void => {
+            const changes = changesByProvider.get(providerId) ?? [];
+            changes.push({ conversation: binding, isArchived: archived });
+            changesByProvider.set(providerId, changes);
+          };
+          for (const segment of conversation.segments ?? []) {
+            pushTarget(segment.providerId, {
+              sessionId: segment.sessionId,
+              providerState: segment.providerState,
+              resumeAtMessageId: segment.resumeAtMessageId,
+            });
+          }
+          pushTarget(conversation.providerId, {
+            sessionId: conversation.sessionId,
+            providerState: conversation.providerState,
+            resumeAtMessageId: conversation.resumeAtMessageId,
           });
-          changesByProvider.set(conversation.providerId, changes);
         }
         await Promise.all([...changesByProvider].map(
           ([providerId, changes]) => this.#apply(providerId, changes),

@@ -351,4 +351,48 @@ describe('MentionSource vault scans', () => {
     expect(compared).toBeGreaterThan(200);
     expect(closed).toBeGreaterThan(0);
   });
+
+  it('ranks @role items ahead of vault entries and distinguishes start-of-input switching from mid-sentence completion', () => {
+    const onSelectRole = vi.fn();
+    const { source: value } = source({}, {
+      getRoleItems: () => [
+        {
+          id: 'role:r-arch',
+          kind: 'value',
+          label: 'Backend Architect',
+          detail: 'GPT-5.5 · Codex',
+          icon: 'server',
+          replacement: '',
+          roleId: 'r-arch',
+          searchText: 'Backend Architect codex gpt',
+        },
+        {
+          id: 'role:r-alpha',
+          kind: 'value',
+          label: 'Alpha Writer',
+          detail: 'Sonnet · Claude Code',
+          icon: 'sparkles',
+          replacement: '',
+          roleId: 'r-alpha',
+          searchText: 'Alpha Writer claude',
+        },
+      ],
+      onSelectRole,
+    });
+
+    const atStart = value.match('@Al', 3)!;
+    const startItems = value.load(atStart, new AbortController().signal);
+    expect(startItems.map(item => item.id)).toEqual(['role:r-alpha', 'vault-file:notes/Alpha.md']);
+
+    const roleItem = startItems[0] as Extract<typeof startItems[number], { kind: 'value' }>;
+    expect(value.select(roleItem, atStart)).toEqual({ kind: 'replace', text: '' });
+    expect(onSelectRole).toHaveBeenCalledWith('r-alpha');
+
+    const midSentence = value.match('Ask @Back', 9)!;
+    const midItems = value.load(midSentence, new AbortController().signal);
+    expect(midItems[0]?.id).toBe('role:r-arch');
+    const archItem = midItems[0] as Extract<typeof midItems[number], { kind: 'value' }>;
+    expect(value.select(archItem, midSentence)).toEqual({ kind: 'replace', text: '@Backend Architect ' });
+    expect(onSelectRole).toHaveBeenCalledWith('r-arch');
+  });
 });

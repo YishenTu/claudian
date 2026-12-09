@@ -152,6 +152,13 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     return this.domains.conversations.setConversationRole(id, roleId);
   }
 
+  switchConversationProvider(
+    id: string,
+    options: { providerId: ProviderId; selectedModel?: string; roleId?: string | null },
+  ): Promise<ConversationMetadataSnapshot | null> {
+    return this.domains.conversations.switchConversationProvider(id, options);
+  }
+
   assignConversationToCurrentDevice(id: string): Promise<boolean> {
     return this.domains.conversations.assignConversationToCurrentDevice(id);
   }

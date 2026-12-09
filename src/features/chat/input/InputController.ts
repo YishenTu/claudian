@@ -10,6 +10,7 @@ import type { ProviderExecutionContext, ProviderExecutionEvent } from '@/core/ex
 import type { BrowserSelectionContext } from '@/core/prompt/browserContext';
 import type { CanvasSelectionContext } from '@/core/prompt/canvasContext';
 import type { EditorSelectionContext } from '@/core/prompt/editorContext';
+import { resolveLeadingRoleMention } from '@/core/prompt/rolePrompt';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderCapabilities, ProviderId, TitleGenerationService } from '@/core/providers/types';
 import { encodeSessionMessage, type MailboxMessage } from '@/core/session-tools/sessionMessageEnvelope';
@@ -88,6 +89,8 @@ export interface InputControllerDeps {
   onWorkChanged?: () => void;
   /** Destination seam for the shared composer; absent means main-only. */
   getSideChatController?: () => SideChatController | null;
+  /** Applies an inline `@role` switch before sending the remaining prompt in place. */
+  readonly applyInlineRole?: (roleId: string) => Promise<boolean>;
 }
 
 export interface SendMessageOptions {
@@ -353,7 +356,7 @@ export class InputController {
 
     const contentOverride = options?.content;
     const shouldUseInput = contentOverride === undefined;
-    const content = (contentOverride ?? composerDraft.content).trim();
+    let content = (contentOverride ?? composerDraft.content).trim();
     const imageOverride = options?.images;
     const hasImages = imageOverride !== undefined
       ? imageOverride.length > 0
@@ -372,6 +375,28 @@ export class InputController {
       new Notice(t('chat.rewind.inProgress'));
       this.execution.reportDeferredReview();
       return 'rejected';
+    }
+
+    if (
+      destination === 'main'
+      && !this.turns.isActive
+      && !this.queue.message
+      && !this.preparations.pendingMainAdmission
+      && !options?.turnRequestOverride
+      && this.deps.applyInlineRole
+    ) {
+      const eligibleRoles = this.deps.plugin.roles.list().filter(
+        role => !role.isArchived && ProviderRegistry.isEnabled(role.providerId, this.deps.plugin.settings),
+      );
+      const roleMatch = resolveLeadingRoleMention(content, eligibleRoles);
+      if (roleMatch) {
+        const switched = await this.deps.applyInlineRole(roleMatch.role.id);
+        if (!switched) return 'rejected';
+        content = roleMatch.remainingText;
+        if (shouldUseInput) {
+          this.deps.drafts.restore('main', { content, images: composerDraft.images });
+        }
+      }
     }
 
     const sideChat = this.deps.getSideChatController?.() ?? null;

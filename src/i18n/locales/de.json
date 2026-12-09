@@ -877,7 +877,7 @@
       "allProviders": "Alle CLIs",
       "untitledSession": "Vorherige Sitzung",
       "handoffPrompt": "Bitte mit dem Kontext aus der verknüpften Unterhaltung fortfahren.",
-      "boundHint": "Dieser Chat ist an {current} gebunden. Der Wechsel zu {target} startet einen neuen Chat oder übergibt den Kontext.",
+      "boundHint": "Der Wechsel von {current} zu {target} wird nahtlos in diesem Chat mit automatischer Kontextübergabe fortgesetzt.",
       "routeNoteLabel": "Routen- / Alias-Notiz",
       "routeNoteDesc": "Optionale Notiz neben diesem Modell in der Liste.",
       "routeNotePlaceholder": "z. B. relay -> Kimi k3.1-pro[1M]",
@@ -902,9 +902,14 @@
       "actions": {
         "applyCurrent": "Auf aktuellen Chat anwenden",
         "startNew": "Neuen Chat starten",
-        "handoff": "Mit Kontext übergeben",
+        "handoff": "In neuem Tab übergeben",
         "editRole": "Rolle bearbeiten"
       }
+    },
+    "relay": {
+      "pendingBanner": "Der nächste Zug wird mit {target} fortgesetzt (Kontext wird automatisch übergeben)",
+      "switchedDivider": "Gewechselt zu {target}",
+      "cannotSwitchStreaming": "Warten Sie, bis die aktuelle Antwort abgeschlossen ist, bevor Sie die CLI wechseln."
     }
   },
   "inlineEdit": {

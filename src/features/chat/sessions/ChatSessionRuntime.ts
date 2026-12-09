@@ -278,6 +278,16 @@ export class ChatSessionRuntime {
     this.replaceIdentity(conversationId, providerId, null);
   }
 
+  /** Transitions a bound conversation to a new active CLI provider while preserving its identity. */
+  switchBoundProvider(providerId: ProviderId): void {
+    if (this.conversationId === null) throw new Error('Cannot switch bound provider on a draft session');
+    if (this.hasActiveTurn || this.turns.isActive) throw new Error('Cannot switch provider while a turn is running');
+    if (this.providerId === providerId) return;
+    this.identityRevisionValue++;
+    Object.assign(this.identity, { providerId, draftModel: null });
+    this.publish('identity');
+  }
+
   selectDraft(providerId: ProviderId | null, model: string | null): void {
     if (this.conversationId !== null) throw new Error('Cannot select a draft on a bound session');
     this.replaceIdentity(null, providerId, model);

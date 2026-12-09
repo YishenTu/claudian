@@ -877,7 +877,7 @@
       "allProviders": "すべて",
       "untitledSession": "前のセッション",
       "handoffPrompt": "リンクされた前の会話の文脈を引き継いで続行してください。",
-      "boundHint": "現在のチャットは {current} に紐づいています。{target} へ切り替えるには新規作成または引き継ぎを行います。",
+      "boundHint": "{current} から {target} に切り替えると、この会話内でコンテキストを自動引き継ぎして続行します。",
       "routeNoteLabel": "ルート / 別名メモ",
       "routeNoteDesc": "モデル行に表示されるメモ（例: プロキシ転送先）。",
       "routeNotePlaceholder": "例: relay -> Kimi k3.1-pro[1M]",
@@ -902,9 +902,14 @@
       "actions": {
         "applyCurrent": "現在のチャットに適用",
         "startNew": "新しいチャットを開始",
-        "handoff": "文脈を引き継いで新規作成",
+        "handoff": "新しいタブで引き継ぐ",
         "editRole": "ロールを編集"
       }
+    },
+    "relay": {
+      "pendingBanner": "次のターンから {target} で続行します（コンテキスト自動引き継ぎ）",
+      "switchedDivider": "{target} に切り替えました",
+      "cannotSwitchStreaming": "CLI を切り替える前に現在の応答が完了するまでお待ちください。"
     }
   },
   "inlineEdit": {

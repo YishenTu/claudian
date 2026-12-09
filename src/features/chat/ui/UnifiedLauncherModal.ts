@@ -719,7 +719,7 @@ export class UnifiedLauncherModal extends AccessibleModal {
       && activeSession.providerId !== null
       && activeSession.providerId !== this.inspectedProviderId;
 
-    if (isCrossProviderBound && activeSession.providerId) {
+    if (isCrossProviderBound && activeSession.providerId && !activeSession.isSideChat) {
       this.footerEl.createDiv({
         cls: 'claudian-unified-footer-hint',
         text: t('chat.unifiedPicker.boundHint', {
@@ -732,31 +732,6 @@ export class UnifiedLauncherModal extends AccessibleModal {
     const actionsEl = this.footerEl.createDiv({ cls: 'claudian-unified-footer-actions' });
     const canSubmitTarget = providerEnabled && hasModel && !this.submitting;
 
-    if (isCrossProviderBound) {
-      const newBtn = actionsEl.createEl('button', {
-        cls: `claudian-unified-footer-btn${activeSession.conversationId === null ? ' mod-cta' : ''}`,
-        text: t('chat.unifiedPicker.actions.startNew'),
-        attr: { type: 'button' },
-      });
-      newBtn.disabled = !canSubmitTarget;
-      newBtn.addEventListener('click', () => {
-        void this.executeStartNewChat();
-      });
-
-      if (activeSession.conversationId !== null) {
-        const handoffBtn = actionsEl.createEl('button', {
-          cls: 'claudian-unified-footer-btn mod-cta',
-          text: t('chat.unifiedPicker.actions.handoff'),
-          attr: { type: 'button' },
-        });
-        handoffBtn.disabled = !canSubmitTarget;
-        handoffBtn.addEventListener('click', () => {
-          void this.executeHandoffChat();
-        });
-      }
-      return;
-    }
-
     if (activeSession.conversationId !== null && !activeSession.isSideChat) {
       const newBtn = actionsEl.createEl('button', {
         cls: 'claudian-unified-footer-btn',
@@ -767,6 +742,31 @@ export class UnifiedLauncherModal extends AccessibleModal {
       newBtn.addEventListener('click', () => {
         void this.executeStartNewChat();
       });
+
+      if (isCrossProviderBound) {
+        const handoffBtn = actionsEl.createEl('button', {
+          cls: 'claudian-unified-footer-btn',
+          text: t('chat.unifiedPicker.actions.handoff'),
+          attr: { type: 'button' },
+        });
+        handoffBtn.disabled = !canSubmitTarget;
+        handoffBtn.addEventListener('click', () => {
+          void this.executeHandoffChat();
+        });
+      }
+    }
+
+    if (activeSession.isSideChat && isCrossProviderBound) {
+      const newBtn = actionsEl.createEl('button', {
+        cls: 'claudian-unified-footer-btn mod-cta',
+        text: t('chat.unifiedPicker.actions.startNew'),
+        attr: { type: 'button' },
+      });
+      newBtn.disabled = !canSubmitTarget;
+      newBtn.addEventListener('click', () => {
+        void this.executeStartNewChat();
+      });
+      return;
     }
 
     const applyBtn = actionsEl.createEl('button', {

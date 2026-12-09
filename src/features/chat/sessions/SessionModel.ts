@@ -55,6 +55,7 @@ export interface SessionPresentation {
   getSuppressedEl(): HTMLElement | null;
   isVisible(): boolean;
   onChanged(change: SessionChange): void;
+  readonly applyInlineRole?: (roleId: string) => Promise<boolean>;
 }
 
 /** Evictable main transcript and its controllers. The runtime retains identity and provider ownership. */
@@ -206,6 +207,7 @@ export class SessionModel {
       ensureExecutionInitialized: () => this.ensureExecutionInitialized(),
       historyRefresh: () => this.historyRefresh,
       captureReviewableSettlement: outcome => this.captureReview(outcome),
+      applyInlineRole: roleId => this.presentation?.applyInlineRole?.(roleId) ?? Promise.resolve(false),
     });
     this.events = new SessionEvents({
       session, state: this.state, stream: this.streamController,

@@ -96,6 +96,20 @@ export class ConversationService {
     this.notifyConversationListChanged();
   }
 
+  /** Switches a conversation's active CLI provider in place, archiving any active native segment. */
+  async switchConversationProvider(
+    id: string,
+    options: {
+      providerId: ProviderId;
+      selectedModel?: string;
+      roleId?: string | null;
+    },
+  ): Promise<ConversationMetadataSnapshot | null> {
+    const updated = await this.#orderMutation(() => this.deps.repository.switchProvider(id, options));
+    if (updated) this.notifyConversationListChanged();
+    return updated;
+  }
+
   /** One write per conversation and one list refresh; see `ConversationRepository.setPlacement`. */
   async setConversationsPlacement(ids: readonly string[], placement: ConversationPlacement): Promise<void> {
     await this.#orderMutation(() =>

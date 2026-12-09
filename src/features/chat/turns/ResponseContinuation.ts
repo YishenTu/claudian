@@ -121,6 +121,10 @@ export async function continueResponseAfterNotification(
     id: host.createMessageId(), role: 'assistant', content: '', timestamp: Date.now(),
     toolCalls: [], contentBlocks: [],
     ...(message.isAutomaticResponse ? { isAutomaticResponse: true } : {}),
+    ...(message.segmentIndex !== undefined ? { segmentIndex: message.segmentIndex } : {}),
+    ...(message.responderProviderId ? { responderProviderId: message.responderProviderId } : {}),
+    ...(message.responderModel ? { responderModel: message.responderModel } : {}),
+    ...(message.responderRoleId ? { responderRoleId: message.responderRoleId } : {}),
   };
   recordResponseContinuation(continuation, message.isAutomaticResponse ? preceding : message);
   const insertionIndex = host.state.messages.indexOf(preceding) + 1;

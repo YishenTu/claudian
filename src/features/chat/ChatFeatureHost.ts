@@ -148,6 +148,10 @@ export interface ChatFeatureHost extends FeatureHost {
   /** Resolve a conversation's raw `roleId` through `roles.get`; null means no role. */
   readonly roles: ChatRoles;
   setConversationRole(id: string, roleId: string | null): Promise<void>;
+  switchConversationProvider(
+    id: string,
+    options: { providerId: ProviderId; selectedModel?: string; roleId?: string | null },
+  ): Promise<ConversationMetadataSnapshot | null>;
 
   /** Offers a view's presentation to the single zen workspace owner; returns its unregistration. */
   registerZenModeSource(source: ZenModeSource): () => void;

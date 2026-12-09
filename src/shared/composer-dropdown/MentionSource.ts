@@ -17,9 +17,16 @@ export interface MentionSourceCallbacks {
 }
 
 export interface MentionSourceOptions {
+  readonly getRoleItems?: () => readonly RoleMentionItem[];
+  readonly onSelectRole?: (roleId: string) => void;
   readonly getSessionItems?: () => readonly SessionMentionItem[];
   readonly formatVaultFileMention?: (path: string) => string;
 }
+
+export type RoleMentionItem = ComposerDropdownValueItem & {
+  readonly roleId: string;
+  readonly searchText?: string;
+};
 
 type SessionMentionItem = ComposerDropdownValueItem & { readonly mtime: number };
 
@@ -174,8 +181,15 @@ export class MentionSource implements ComposerDropdownSource {
 
   select(
     item: ComposerDropdownValueItem,
-    _match: ComposerTriggerMatch,
+    match: ComposerTriggerMatch,
   ): ComposerSelectionAction {
+    if (item.id.startsWith('role:')) {
+      this.options.onSelectRole?.(item.id.slice('role:'.length));
+      return {
+        kind: 'replace',
+        text: match.atInputStart ? '' : `@${item.label} `,
+      };
+    }
     return {
       kind: 'replace',
       text: item.replacement,
@@ -194,7 +208,10 @@ export class MentionSource implements ComposerDropdownSource {
 
   #hasAnyMatch(query: string): boolean {
     const scan = this.#scan(query);
-    return scan.matchingFolders.length > 0
+    return (this.options.getRoleItems?.() ?? []).some(
+      item => (item.searchText ?? item.label).toLocaleLowerCase().includes(query),
+    )
+      || scan.matchingFolders.length > 0
       || scan.matchingFiles.length > 0
       || (this.options.getSessionItems?.() ?? []).some(item => item.label.toLocaleLowerCase().includes(query));
   }
@@ -276,10 +293,18 @@ export class MentionSource implements ComposerDropdownSource {
       }, 50);
     }
 
+    const roleItems: ComposerDropdownValueItem[] = (this.options.getRoleItems?.() ?? [])
+      .filter(item => !query || (item.searchText ?? item.label).toLocaleLowerCase().includes(query))
+      .sort((left, right) => {
+        const leftStarts = left.label.toLocaleLowerCase().startsWith(query);
+        const rightStarts = right.label.toLocaleLowerCase().startsWith(query);
+        if (leftStarts !== rightStarts) return leftStarts ? -1 : 1;
+        return 0;
+      });
     const sessionItems: Scored[] = sessions.filter(item => item.label.toLocaleLowerCase().includes(query))
       .map(item => ({ path: item.id, name: item.label, mtime: item.mtime,
         starts: item.label.toLocaleLowerCase().startsWith(query), type: 'session', item }));
-    return [...folders, ...fileItems, ...sessionItems]
+    const vaultItems = [...folders, ...fileItems, ...sessionItems]
       .sort(compare)
       .map((scored): ComposerDropdownValueItem => {
         if (scored.item) return scored.item;
@@ -301,6 +326,7 @@ export class MentionSource implements ComposerDropdownSource {
           replacement: (this.options.formatVaultFileMention ?? formatVaultFileMention)(scored.path),
         };
       });
+    return roleItems.length > 0 ? [...roleItems, ...vaultItems] : vaultItems;
   }
 
   private notify(): void {

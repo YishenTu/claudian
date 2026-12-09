@@ -8,6 +8,17 @@ export interface ForkSource {
   resumeAt: string;
 }
 
+/** One archived provider segment before an in-place cross-CLI switch. */
+export interface ConversationSegment {
+  readonly providerId: ProviderId;
+  readonly sessionId: string | null;
+  readonly selectedModel?: string;
+  readonly roleId?: string;
+  readonly providerState?: Record<string, unknown>;
+  readonly resumeAtMessageId?: string;
+  readonly endedAt: number;
+}
+
 /** How a conversation came to exist when another conversation started it. */
 export type ConversationOriginKind = 'fork' | 'session-tool' | 'handoff';
 
@@ -47,6 +58,7 @@ export interface ExecutionInputContextSnapshot {
   selections?: readonly ProviderSelectionSnapshot[];
   sessionReferences?: readonly ProviderSessionReference[];
   linkedContent?: ExecutionInputLinkedContentSnapshot;
+  priorConversationContext?: string;
 }
 
 /** Canonical feature-owned input, before provider-native prompt formatting. */
@@ -134,6 +146,14 @@ export interface ChatMessage {
   assistantMessageId?: string;
   /** Sender of a user message delivered from another Claudian session; set live and on history replay. */
   sessionMessage?: SessionMessageSender;
+  /** Zero-based segment index inside a multi-CLI conversation. */
+  segmentIndex?: number;
+  /** Provider CLI that authored or received this turn. */
+  responderProviderId?: ProviderId;
+  /** Model ID active for this turn. */
+  responderModel?: string;
+  /** Role ID active for this turn, when a custom role was assigned. */
+  responderRoleId?: string;
 }
 
 export interface SessionMessageSender {
@@ -187,6 +207,8 @@ export interface Conversation {
   readonly projectId?: string;
   /** Raw role assignment; resolve it through `RoleReader.get` before use. */
   readonly roleId?: string;
+  /** Archived native segments before prior in-place CLI switches. */
+  readonly segments?: readonly ConversationSegment[];
   /** Creation-only lineage; the named conversation may since have been deleted. */
   readonly origin?: ConversationOrigin;
   /** Whether the session is pinned in the dual-pane session manager. */
@@ -207,11 +229,12 @@ export type ConversationMetadataSnapshot = Omit<Conversation, 'messages'>;
 /** Detached metadata for controls that do not need transcript or native session state. */
 export type ConversationSummary = Readonly<Pick<Conversation, 'id' | 'providerId' | 'title' | 'selectedModel' | 'isPinned' | 'isArchived' | 'projectId' | 'roleId'> & {
   usage?: Readonly<Pick<UsageInfo, 'model'>>;
+  segmentCount?: number;
 }>;
 
 export type ConversationMutablePatch = Partial<Omit<
   Conversation,
-  'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'projectId' | 'roleId' | 'origin'
+  'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'projectId' | 'roleId' | 'origin' | 'segments'
 >>;
 
 /**
@@ -282,6 +305,7 @@ export interface SessionMetadata {
   linkedContentPath?: string;
   projectId?: string;
   roleId?: string;
+  segments?: readonly ConversationSegment[];
   origin?: ConversationOrigin;
   isPinned?: boolean;
   isArchived?: boolean;

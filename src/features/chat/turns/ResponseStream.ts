@@ -23,11 +23,17 @@ interface ResponseStreamHost {
   createMessageId(): string;
 }
 
+export type MessageProvenance = Pick<
+  ChatMessage,
+  'segmentIndex' | 'responderProviderId' | 'responderModel' | 'responderRoleId'
+>;
+
 /** Requested-response presentation, independent of durable or temporary conversation ownership. */
 export class ResponseStream {
   #active: ChatMessage | null = null;
   /** The run's provider events up to its terminal, which a Stop's notifications must follow. */
   #received: StoppedTurnEvents | undefined;
+  #provenance: MessageProvenance | undefined;
 
   constructor(private readonly host: ResponseStreamHost) {}
 
@@ -36,11 +42,14 @@ export class ResponseStream {
   }
 
   /** Starts a response message, in the native turn of the event that opened it when one did. */
-  start(scope?: ProviderTurnEventScope): ChatMessage {
+  start(scope?: ProviderTurnEventScope, provenance?: MessageProvenance): ChatMessage {
     const { state, renderer } = this.host;
+    if (provenance !== undefined) this.#provenance = provenance;
     const message: ChatMessage = {
       id: this.host.createMessageId(), role: 'assistant', content: '', timestamp: Date.now(),
-      toolCalls: [], contentBlocks: [], ...(scope ? { turnId: getTurnIdentity(scope) } : {}),
+      toolCalls: [], contentBlocks: [],
+      ...(scope ? { turnId: getTurnIdentity(scope) } : {}),
+      ...(this.#provenance ?? {}),
     };
     state.addMessage(message);
     this.#active = message;
@@ -58,6 +67,7 @@ export class ResponseStream {
   clear(): void {
     this.#active = null;
     this.#received = undefined;
+    this.#provenance = undefined;
     this.host.state.response.messageId = null;
   }
 
