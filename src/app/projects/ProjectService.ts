@@ -1,13 +1,18 @@
 import { randomUUID } from 'node:crypto';
 
 import { PROJECTS_PATH } from '@/core/bootstrap/storagePaths';
-import { normalizeProjectMemoryPath, projectMemoryFolderOf } from '@/core/path/ProjectMemoryPath';
+import {
+  hasWindowsDeviceName,
+  normalizeProjectMemoryPath,
+  projectMemoryFolderOf,
+} from '@/core/path/ProjectMemoryPath';
 import { ManagedResourceCollisionError, type VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import {
   type ProjectCreateInput,
   ProjectMemoryConflictError,
   type ProjectMemoryContent,
   type ProjectMemoryOperations,
+  ProjectMemoryPathInvalidError,
   ProjectMemoryPathTakenError,
   type ProjectMemoryReadResult,
   type ProjectMemorySaveOptions,
@@ -71,7 +76,7 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
       id,
       name,
       instructions: input.instructions,
-      memoryPath: requireMemoryPath(input.memoryPath),
+      memoryPath: requireNewMemoryPath(requireMemoryPath(input.memoryPath)),
       ...(input.icon?.trim() ? { icon: input.icon.trim() } : {}),
       ...(input.color ? { color: input.color } : {}),
       isPinned: false,
@@ -123,8 +128,9 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
       ) {
         return;
       }
-      if (updated.memoryPath !== record.memoryPath && this.#isClaimed(updated.memoryPath, id)) {
-        throw new ProjectMemoryPathTakenError(updated.memoryPath);
+      if (updated.memoryPath !== record.memoryPath) {
+        requireNewMemoryPath(updated.memoryPath);
+        if (this.#isClaimed(updated.memoryPath, id)) throw new ProjectMemoryPathTakenError(updated.memoryPath);
       }
       const preserveSource = this.#isClaimed(record.memoryPath, id);
       const relocated = updated.memoryPath !== record.memoryPath
@@ -345,6 +351,12 @@ function requireName(value: string): string {
 
 function requireMemoryPath(value: string): string {
   const memoryPath = normalizeProjectMemoryPath(value);
-  if (memoryPath === null) throw new Error(`Invalid project memory path: ${JSON.stringify(value)}`);
+  if (memoryPath === null) throw new ProjectMemoryPathInvalidError(value);
+  return memoryPath;
+}
+
+/** A path a project newly takes must be creatable on every platform; an already recorded one is kept as is. */
+function requireNewMemoryPath(memoryPath: string): string {
+  if (hasWindowsDeviceName(memoryPath)) throw new ProjectMemoryPathInvalidError(memoryPath);
   return memoryPath;
 }

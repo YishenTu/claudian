@@ -1,7 +1,12 @@
 import { type App, Notice } from 'obsidian';
 
 import { defaultProjectMemoryPath, normalizeProjectMemoryPath } from '@/core/path/ProjectMemoryPath';
-import { type ProjectCreateInput, ProjectMemoryPathTakenError, type ProjectRecord } from '@/core/types';
+import {
+  type ProjectCreateInput,
+  ProjectMemoryPathInvalidError,
+  ProjectMemoryPathTakenError,
+  type ProjectRecord,
+} from '@/core/types';
 import { applyProjectColor } from '@/features/chat/projects/projectColor';
 import { ProjectColorPicker } from '@/features/chat/projects/ProjectColorPicker';
 import { ProjectIconPicker } from '@/features/chat/projects/ProjectIconPicker';
@@ -179,6 +184,11 @@ export class ProjectEditorModal extends AccessibleModal {
       this.setSaving(false);
       if (error instanceof ProjectMemoryPathTakenError) {
         this.showMemoryPathError(t('chat.projects.editor.memoryPathTaken', { path: error.path }));
+        this.memoryPathInput.focus();
+        return;
+      }
+      if (error instanceof ProjectMemoryPathInvalidError) {
+        this.showMemoryPathError(t('chat.projects.editor.memoryPathInvalid'));
         this.memoryPathInput.focus();
         return;
       }

@@ -120,6 +120,14 @@ export class ProjectMemoryConflictError extends Error {
   }
 }
 
+/** The project memory path is not a valid vault file path, or names a file new memory cannot be created at. */
+export class ProjectMemoryPathInvalidError extends Error {
+  constructor(readonly path: string, options?: ErrorOptions) {
+    super(`Invalid project memory path: ${JSON.stringify(path)}`, options);
+    this.name = 'ProjectMemoryPathInvalidError';
+  }
+}
+
 /**
  * A file already exists, or another project records the path, where a project memory file would be created or
  * moved; nothing was changed.
