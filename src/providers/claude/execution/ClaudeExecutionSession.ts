@@ -67,6 +67,7 @@ import {
   type ClaudeExecutionStrategySink,
   ClaudePersistentExecutionStrategy,
 } from './ClaudeExecutionStrategies';
+import type { ClaudeLiveSessionIndex } from './ClaudeLiveSessionIndex';
 import { ClaudeResponseOwnership } from './ClaudeResponseOwnership';
 import { ClaudeResumeState } from './ClaudeResumeState';
 import { ClaudeTaskNotificationQueue } from './ClaudeTaskNotificationQueue';
@@ -75,6 +76,8 @@ import { type ClaudeSteerDelivery, type ClaudeTurnInputs, getReplayedUserMessage
 export interface ClaudeExecutionSessionOptions {
   /** Receives the catalog each native query reports at init; persistence stays with the catalog owner. */
   readonly publishSessionCatalog?: (catalog: ClaudeRuntimeCatalog) => Promise<void> | void;
+  /** The plugin's open Claude sessions; a fork asks it whether its source still runs background work. */
+  readonly liveSessions?: ClaudeLiveSessionIndex;
 }
 
 interface ActiveRequestedRun {
@@ -152,6 +155,7 @@ ClaudeExecutionStrategySink {
   private readonly eventNormalizer = new ClaudeExecutionEventNormalizer();
   private readonly responseOwnership = new ClaudeResponseOwnership();
   private readonly taskNotifications = new ClaudeTaskNotificationQueue();
+  private readonly leaveLiveSessions: () => void;
   private nativeQuery: Query | null = null;
   /** The most recent model window reported by result metadata. */
   private knownContextWindow: {
@@ -187,6 +191,12 @@ ClaudeExecutionStrategySink {
     this.encoder = new ClaudeExecutionRequestEncoder({
       host,
     });
+    const resume = this.resume;
+    const taskNotifications = this.taskNotifications;
+    this.leaveLiveSessions = options.liveSessions?.add({
+      get providerSessionId() { return resume.providerSessionId; },
+      hasLiveBackgroundTaskWithin: checkpoint => taskNotifications.hasLiveBackgroundTaskWithin(checkpoint),
+    }) ?? (() => undefined);
     this.interactionHandler = new ClaudeExecutionInteractionRouter({
       interactionPort: config.interactionPort,
       sessionInstanceId: this.sessionInstanceId,
@@ -354,6 +364,7 @@ ClaudeExecutionStrategySink {
     this.interactionHandler.dismissAll('session-disposed');
     this.#closeAllBackgroundInteractionScopes('provider-ended');
     this.disposed = true;
+    this.leaveLiveSessions();
     await this.strategy.dispose();
     this.state.setStatus('disposed');
     this.#emitSession({
@@ -501,6 +512,8 @@ ClaudeExecutionStrategySink {
     queryToken: number,
   ): Promise<void> {
     if (this.disposed) return;
+    // Every main-thread reply is in the transcript, including a cancelled turn's fenced output.
+    if (message.type === 'assistant' && message.parent_tool_use_id == null) this.taskNotifications.observeCheckpoint(message.uuid);
     if (message.type === 'prompt_suggestion') {
       const originatingTurnId = this.suggestionTurnId;
       this.suggestionTurnId = null;
@@ -935,7 +948,11 @@ ClaudeExecutionStrategySink {
     request: ProviderExecutionRequest,
   ): Promise<void> {
     try {
-      const nativeResume = this.resume.getNativeResume();
+      const resume = this.resume.getNativeResume();
+      const nativeResume = resume.fork && resume.sessionId && resume.resumeAt
+        && this.options.liveSessions?.runsBackgroundWorkWithin(resume.sessionId, resume.resumeAt)
+        ? { ...resume, sourceAlive: true }
+        : resume;
       active.nativeFork = nativeResume.fork === true;
       const replayConversationHistory = this.resume.shouldReplayConversationHistory(
         Boolean(request.conversationHistory?.length),

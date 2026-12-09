@@ -29,12 +29,16 @@ interface ClaudeTaskRecord {
   toolCallId?: string;
   /** Native session that started the task; set with `backgrounded`, which a resumable session id may not be. */
   sessionId?: string;
+  /** How many main-thread replies this process had reported when the task started, as `checkpoints` counts them. */
+  startedAfter?: number;
   level: TaskLevelState;
 }
 
 /** Bridges completion edges to transcript boundaries, including SDK turns without user echoes. */
 export class ClaudeTaskNotificationQueue {
   private readonly tasks = new Map<string, ClaudeTaskRecord>();
+  /** Main-thread assistant message ids this process reported, in transcript order. */
+  private readonly checkpoints = new Map<string, number>();
   private readonly pending = new Map<string, { content: string }>();
   private turnNotifications = new Map<string, { content: string }>();
 
@@ -60,6 +64,7 @@ export class ClaudeTaskNotificationQueue {
       if (message.task_type) record.kind = getBackgroundTaskKind(message.task_type);
       if (message.tool_use_id) record.toolCallId = message.tool_use_id;
       record.sessionId = message.session_id;
+      record.startedAfter = this.checkpoints.size;
     } else if (message.subtype === 'task_updated' && message.patch.is_backgrounded !== undefined) {
       const record = this.#record(message.task_id);
       if (!advanceRun(record, message.run_id)) return false;
@@ -96,9 +101,27 @@ export class ClaudeTaskNotificationQueue {
     return this.#projectionKey() !== before;
   }
 
+  /** Records a main-thread assistant message, a point the transcript can be resumed or forked at. */
+  observeCheckpoint(uuid: string): void {
+    if (!this.checkpoints.has(uuid)) this.checkpoints.set(uuid, this.checkpoints.size);
+  }
+
   /** The CLI process runs a non-ambient background task (shell, monitor or agent). */
   hasLiveBackgroundTask(): boolean {
     for (const record of this.tasks.values()) if (record.level.phase === 'live') return true;
+    return false;
+  }
+
+  /**
+   * A live task was launched in the transcript up to `checkpoint`. A checkpoint this process never reported precedes
+   * all of its tasks; a task whose start was not reported counts as launched there.
+   */
+  hasLiveBackgroundTaskWithin(checkpoint: string): boolean {
+    const position = this.checkpoints.get(checkpoint);
+    if (position === undefined) return false;
+    for (const record of this.tasks.values()) {
+      if (record.level.phase === 'live' && (record.startedAfter === undefined || record.startedAfter <= position + 1)) return true;
+    }
     return false;
   }
 
@@ -195,6 +218,7 @@ export class ClaudeTaskNotificationQueue {
     const hadLiveTasks = this.hasLiveBackgroundTask();
     this.pending.clear();
     this.tasks.clear();
+    this.checkpoints.clear();
     this.turnNotifications.clear();
     return hadLiveTasks;
   }

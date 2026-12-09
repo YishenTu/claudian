@@ -54,6 +54,8 @@ export interface ClaudeNativeResume {
   readonly sessionId?: string;
   readonly resumeAt?: string;
   readonly fork?: boolean;
+  /** A fork whose source process still runs background work the fork's transcript shows unfinished. */
+  readonly sourceAlive?: boolean;
 }
 
 export interface ClaudeEncodedExecutionRequest {
@@ -196,9 +198,10 @@ export class ClaudeExecutionRequestEncoder {
     } else if (sessionConfig.nativePersistence === 'enabled') {
       options.persistSession = true;
     }
-    if (resume.fork && options.persistSession === false) {
-      // An ephemeral fork runs beside its live parent. Without this marker Claude Code treats
-      // the parent's running background work as orphaned and tells the child it ended.
+    if (resume.fork && (options.persistSession === false || resume.sourceAlive)) {
+      // Without this marker Claude Code treats the parent's running background work as orphaned and tells the child
+      // it ended. An ephemeral fork always runs beside its parent; a persisted one is marked only while the parent's
+      // background work runs, since the marker also skips copying the parent's file-history snapshots.
       options.env = { ...options.env, CLAUDE_CODE_RESUME_SOURCE_ALIVE: '1' };
     }
     if (request.configuration.reasoning === null) {
