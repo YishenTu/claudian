@@ -706,6 +706,8 @@ ClaudeExecutionStrategySink {
           }
           return;
         }
+        // A notification turn ends with its result even when it wrote nothing: it consumed what its init selected.
+        if (message.type === 'result' && message.origin?.kind === 'task-notification') this.#publishTurnNotifications();
         this.#finishBackgroundTurn('completed');
         const active = this.activeRun;
         if (active?.nativeHandedOff && inputMatch !== false && message.type === 'result') {
