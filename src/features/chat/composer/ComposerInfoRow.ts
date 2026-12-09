@@ -6,8 +6,10 @@ import { t } from '@/i18n/i18n';
 export interface ComposerInfoItem {
   label: string;
   icon?: string;
+  iconClassName?: string;
   ariaLabel?: string;
   missing?: boolean;
+  subtle?: boolean;
   /** The item opens a menu anchored to its button. */
   hasPopup?: 'menu';
   /** Shown but not operable for now. */
@@ -64,6 +66,7 @@ export class ComposerInfoRow {
       : null;
     slotEl.empty();
     slotEl.toggleClass('claudian-input-info-linked--missing', item?.missing === true);
+    slotEl.toggleClass('claudian-input-info-linked--subtle', item?.subtle === true);
     if (!item) return;
     const label = item.ariaLabel ?? item.label;
     const mainEl = slotEl.createEl('button', {
@@ -76,6 +79,10 @@ export class ComposerInfoRow {
     });
     if (item.icon) {
       const iconEl = mainEl.createSpan({ cls: 'claudian-input-info-linked-icon' });
+      if (item.iconClassName) {
+        const extraClasses = item.iconClassName.split(/\s+/).filter(Boolean);
+        if (extraClasses.length > 0) iconEl.classList.add(...extraClasses);
+      }
       iconEl.setAttribute('aria-hidden', 'true');
       setIcon(iconEl, item.icon);
     }

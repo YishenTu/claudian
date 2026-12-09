@@ -21,7 +21,8 @@
       "steerShortcut": "Raccourci : {shortcut}",
       "edit": "Modifier le message en file d’attente",
       "discard": "Supprimer le message en file d’attente",
-      "images": "[images]"
+      "images": "[images]",
+      "relayTag": "Relais auto"
     },
     "promptSuggestionHint": "Tab pour accepter",
     "selectAvailableModel": "Sélectionnez un modèle disponible avant d’envoyer.",
@@ -142,7 +143,8 @@
       "dropImage": "Déposez une image ici",
       "moreContext": "Afficher {count} autres éléments de contexte",
       "showLess": "Afficher moins",
-      "moreItems": "+{count} de plus"
+      "moreItems": "+{count} de plus",
+      "placeholderRole": "Demander à {responder}, @changer de rôle ou mentionner des fichiers, /commandes"
     },
     "welcome": {
       "sunday": "Bon dimanche",
@@ -466,7 +468,9 @@
         "sessions": "Reprendre une conversation précédente",
         "fast": "Basculer le mode rapide",
         "side": "Poser une question annexe temporaire à partir de la dernière réponse"
-      }
+      },
+      "rolesGroup": "Rôles personnalisés",
+      "filesGroup": "Fichiers et sessions"
     },
     "approval": {
       "title": "Autorisation requise",
@@ -869,7 +873,9 @@
           "description": "Scripts CLI rapides, traitement par lots et vérification",
           "instructions": "Écrivez des scripts idempotents dotés de vérifications claires."
         }
-      }
+      },
+      "assignChip": "+ Rôle",
+      "assignChipLabel": "Attribuer ou créer un rôle"
     },
     "unifiedPicker": {
       "title": "Tous les CLI, modèles et rôles",
@@ -892,7 +898,8 @@
       },
       "sections": {
         "roles": "Rôles personnalisés",
-        "models": "CLI & Modèles"
+        "models": "CLI & Modèles",
+        "favorites": "Favoris"
       },
       "inspector": {
         "thinking": "Réflexion",
@@ -903,13 +910,19 @@
         "applyCurrent": "Appliquer à cette session",
         "startNew": "Nouvelle discussion",
         "handoff": "Transférer dans un nouvel onglet",
-        "editRole": "Modifier le rôle"
-      }
+        "editRole": "Modifier le rôle",
+        "pinModel": "Épingler",
+        "unpinModel": "Épinglé",
+        "pinNamed": "Épingler {name} aux favoris",
+        "unpinNamed": "Retirer {name} des favoris"
+      },
+      "activeBadge": "Actif"
     },
     "relay": {
       "pendingBanner": "Le prochain tour continuera avec {target} (contexte transmis automatiquement)",
       "switchedDivider": "Basculé vers {target}",
-      "cannotSwitchStreaming": "Attendez la fin de la réponse actuelle avant de changer de CLI."
+      "cannotSwitchStreaming": "Attendez la fin de la réponse actuelle avant de changer de CLI.",
+      "defaultStagePrompt": "Poursuis à partir de l'étape précédente selon les instructions de ton rôle."
     }
   },
   "inlineEdit": {

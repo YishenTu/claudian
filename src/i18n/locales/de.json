@@ -21,7 +21,8 @@
       "steerShortcut": "Tastenkürzel: {shortcut}",
       "edit": "Nachricht in der Warteschlange bearbeiten",
       "discard": "Nachricht in der Warteschlange verwerfen",
-      "images": "[Bilder]"
+      "images": "[Bilder]",
+      "relayTag": "Auto-Staffel"
     },
     "promptSuggestionHint": "Mit Tab übernehmen",
     "selectAvailableModel": "Wähle vor dem Senden ein verfügbares Modell aus.",
@@ -142,7 +143,8 @@
       "dropImage": "Bild hier ablegen",
       "moreContext": "{count} weitere Kontextelemente anzeigen",
       "showLess": "Weniger anzeigen",
-      "moreItems": "+{count} weitere"
+      "moreItems": "+{count} weitere",
+      "placeholderRole": "Frage {responder}, @Rolle wechseln oder Dateien erwähnen, /Befehle"
     },
     "welcome": {
       "sunday": "Schönen Sonntag",
@@ -466,7 +468,9 @@
         "sessions": "Eine frühere Unterhaltung fortsetzen",
         "fast": "Den Schnellmodus umschalten",
         "side": "Eine temporäre Nebenfrage zur letzten Antwort stellen"
-      }
+      },
+      "rolesGroup": "Eigene Rollen",
+      "filesGroup": "Dateien & Sitzungen"
     },
     "approval": {
       "title": "Berechtigung erforderlich",
@@ -869,7 +873,9 @@
           "description": "CLI-Automatisierung, Stapelverarbeitung und Prüfskripte",
           "instructions": "Erstelle idempotente Skripte mit klaren Prüfungen und nachvollziehbarer Ausgabe."
         }
-      }
+      },
+      "assignChip": "+ Rolle",
+      "assignChipLabel": "Rolle zuweisen oder erstellen"
     },
     "unifiedPicker": {
       "title": "Alle CLIs, Modelle & Rollen",
@@ -892,7 +898,8 @@
       },
       "sections": {
         "roles": "Eigene Rollen",
-        "models": "CLIs & Modelle"
+        "models": "CLIs & Modelle",
+        "favorites": "Favoriten"
       },
       "inspector": {
         "thinking": "Denktiefe",
@@ -903,13 +910,19 @@
         "applyCurrent": "Auf aktuellen Chat anwenden",
         "startNew": "Neuen Chat starten",
         "handoff": "In neuem Tab übergeben",
-        "editRole": "Rolle bearbeiten"
-      }
+        "editRole": "Rolle bearbeiten",
+        "pinModel": "Anheften",
+        "unpinModel": "Angeheftet",
+        "pinNamed": "{name} an Favoriten anheften",
+        "unpinNamed": "{name} aus Favoriten entfernen"
+      },
+      "activeBadge": "Aktiv"
     },
     "relay": {
       "pendingBanner": "Der nächste Zug wird mit {target} fortgesetzt (Kontext wird automatisch übergeben)",
       "switchedDivider": "Gewechselt zu {target}",
-      "cannotSwitchStreaming": "Warten Sie, bis die aktuelle Antwort abgeschlossen ist, bevor Sie die CLI wechseln."
+      "cannotSwitchStreaming": "Warten Sie, bis die aktuelle Antwort abgeschlossen ist, bevor Sie die CLI wechseln.",
+      "defaultStagePrompt": "Führe die Aufgabe entsprechend deinen Rollenanweisungen auf Basis des vorherigen Schritts fort."
     }
   },
   "inlineEdit": {

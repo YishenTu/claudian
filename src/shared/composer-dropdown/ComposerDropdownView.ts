@@ -13,6 +13,7 @@ export interface ComposerDropdownViewOptions {
 }
 
 let nextListboxId = 0;
+let nextGroupHeadingId = 0;
 
 /** Builds through the parent so rows in a pop-out window own their nodes. */
 function appendMarkedText(parent: HTMLElement, text: string, match: ComposerTextMatch | undefined): void {
@@ -38,6 +39,7 @@ export class ComposerDropdownView {
   private dropdownEl: HTMLElement | null = null;
   private labelEl: HTMLElement | null = null;
   private rows: ItemRow[] = [];
+  private groupSignature = '';
   private positioningWindow: Window | null = null;
   private readonly listboxId = `claudian-composer-listbox-${++nextListboxId}`;
   /** Textbox relationships this menu wrote; another popup may have replaced them since. */
@@ -61,6 +63,7 @@ export class ComposerDropdownView {
     this.labelEl?.remove();
     this.labelEl = null;
     this.rows = [];
+    this.groupSignature = '';
     if (wasVisible) this.options.onVisibilityChange?.();
   }
 
@@ -94,7 +97,18 @@ export class ComposerDropdownView {
       rebuilt = true;
       return this.#createRow(dropdown, item, index, index === selectedIndex);
     });
-    if (rebuilt) dropdown.replaceChildren(...this.rows.map(row => row.el));
+    const hasGroups = items.some(item => item.kind === 'value' && Boolean(item.group));
+    const nextGroupSignature = hasGroups
+      ? items.map(item => (item.kind === 'value' ? item.group ?? '' : '')).join('\u0000')
+      : '';
+    if (rebuilt || nextGroupSignature !== this.groupSignature) {
+      this.groupSignature = nextGroupSignature;
+      if (!hasGroups) {
+        dropdown.replaceChildren(...this.rows.map(row => row.el));
+      } else {
+        this.#mountGroupedRows(dropdown, items, this.rows);
+      }
+    }
 
     dropdown.addClass('is-visible');
     this.#setInputAttribute('aria-controls', this.listboxId);
@@ -106,6 +120,41 @@ export class ComposerDropdownView {
     }
     this.#positionFixed();
     if (!wasVisible) this.options.onVisibilityChange?.();
+  }
+
+  #mountGroupedRows(
+    dropdown: HTMLElement,
+    items: readonly ComposerDropdownItem[],
+    rows: readonly ItemRow[],
+  ): void {
+    dropdown.replaceChildren();
+    let currentGroupName: string | undefined;
+    let currentGroupEl: HTMLElement | null = null;
+
+    for (let index = 0; index < rows.length; index++) {
+      const item = items[index];
+      const groupName = item.kind === 'value' ? item.group : undefined;
+      if (!groupName) {
+        currentGroupName = undefined;
+        currentGroupEl = null;
+        dropdown.appendChild(rows[index].el);
+        continue;
+      }
+      if (groupName !== currentGroupName || !currentGroupEl) {
+        const headingId = `claudian-composer-group-heading-${++nextGroupHeadingId}`;
+        currentGroupEl = dropdown.createDiv({
+          cls: 'claudian-composer-dropdown-group',
+          attr: { role: 'group', 'aria-labelledby': headingId },
+        });
+        currentGroupEl.createDiv({
+          cls: 'claudian-composer-dropdown-group-heading',
+          text: groupName,
+          attr: { id: headingId },
+        });
+        currentGroupName = groupName;
+      }
+      currentGroupEl.appendChild(rows[index].el);
+    }
   }
 
   #createRow(dropdown: HTMLElement, item: ComposerDropdownItem, index: number, selected: boolean): ItemRow {

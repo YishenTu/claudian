@@ -29,6 +29,8 @@ async function setupModal(options: {
   permissionMode?: string;
   roleId?: string | null;
   modelNotes?: Record<string, string>;
+  pinnedModels?: string[];
+  extraOpencodeModels?: Array<{ rawId: string; label: string; description?: string }>;
 } = {}) {
   const app = new App();
   const roles = createRolesFake([
@@ -75,6 +77,7 @@ async function setupModal(options: {
       modelNotes: options.modelNotes ?? {
         'claude:fable': 'relay -> Kimi k3.1-pro[1M]',
       },
+      pinnedModels: options.pinnedModels ?? [],
       providerConfigs: {
         claude: {
           enabled: true,
@@ -85,6 +88,13 @@ async function setupModal(options: {
           discoveredModels: TEST_CODEX_CATALOG,
           visibleModels: ['gpt-5.4-mini', 'gpt-5.5'],
         },
+        ...(options.extraOpencodeModels ? {
+          opencode: {
+            enabled: true,
+            visibleModels: options.extraOpencodeModels.map(item => item.rawId),
+            discoveredModels: options.extraOpencodeModels,
+          },
+        } : {}),
       },
     },
   });
@@ -239,5 +249,72 @@ describe('UnifiedLauncherModal', () => {
     await waitFor(() => {
       expect(roles.list().length).toBe(countAfterFirstImport);
     });
+  });
+
+  it('hides redundant Role attachment dropdown when inspecting a role, shows Active badge, and applies on double-click', async () => {
+    const { dialog, applyToCurrent } = await setupModal({
+      conversationId: 'conv-active-role',
+      providerId: 'codex',
+      model: 'openai-codex/gpt-5.5',
+      roleId: 'role-architect',
+    });
+    const scope = within(dialog);
+
+    const roleBtn = scope.getByRole('button', { name: /^Backend Architect\b/ });
+    expect(within(roleBtn).getByText(t('chat.unifiedPicker.activeBadge'))).toBeTruthy();
+    expect(scope.queryByLabelText(t('chat.unifiedPicker.roleAssignLabel'))).toBeNull();
+
+    // Selecting a model reveals the optional Role attachment selector again.
+    fireEvent.click(scope.getByRole('option', { name: /fable/ }));
+    expect(scope.getByLabelText(t('chat.unifiedPicker.roleAssignLabel'))).toBeTruthy();
+
+    fireEvent.dblClick(roleBtn);
+    await waitFor(() => {
+      expect(applyToCurrent).toHaveBeenCalledWith(expect.objectContaining({
+        providerId: 'codex',
+        model: 'openai-codex/gpt-5.5',
+        roleId: 'role-architect',
+      }));
+    });
+  });
+
+  it('pins favorite models via star controls and folds multi-prefix OpenCode sub-groups with auto-expand on search', async () => {
+    const opencodeModels = [
+      { rawId: 'volc/glm-5.4', label: '火山 Agent Plan/GLM-5.4' },
+      { rawId: 'volc/kimi-k2.8', label: '火山 Agent Plan/Kimi-K2.8' },
+      { rawId: 'volc/glm-5.3', label: '火山 Agent Plan/GLM-5.3' },
+      { rawId: 'qwen/qwen4-max', label: '千问AI平台/Qwen4-Max' },
+      { rawId: 'qwen/qwen3.8-max', label: '千问AI平台/Qwen3.8-Max' },
+      { rawId: 'qwen/qwen3.8-flash', label: '千问AI平台/Qwen3.8-Flash' },
+      { rawId: 'kimi/k3.1-pro', label: 'Kimi For Coding/Kimi K3.1 Pro (1M)' },
+      { rawId: 'kimi/k3.1-fast', label: 'Kimi For Coding/Kimi K3.1 Fast' },
+      { rawId: 'kimi/k3.0', label: 'Kimi For Coding/Kimi K3.0' },
+    ];
+    const { dialog, host } = await setupModal({ extraOpencodeModels: opencodeModels });
+    const scope = within(dialog);
+
+    // First sub-group expands by default (> 8 models), later collapsed groups open on toggle or search.
+    const kimiToggle = scope.getByRole('button', { name: /Kimi For Coding/ });
+    expect(kimiToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(scope.queryByRole('option', { name: /Kimi K3\.1 Pro/ })).toBeNull();
+
+    fireEvent.click(kimiToggle);
+    const kimiOption = scope.getByRole('option', { name: /Kimi K3\.1 Pro/ });
+    expect(kimiOption).toBeTruthy();
+
+    // Star/pin via the row star control and verify Favorites section renders cleanly.
+    const starEl = kimiOption.querySelector('[data-pin-toggle="true"]')!;
+    fireEvent.click(starEl);
+    await waitFor(() => {
+      expect(host.settings.pinnedModels).toContain('opencode:opencode:kimi/k3.1-pro');
+    });
+    const favoritesListbox = scope.getByRole('listbox', { name: t('chat.unifiedPicker.sections.favorites') });
+    expect(within(favoritesListbox).getByRole('option', { name: /Kimi K3\.1 Pro/ })).toBeTruthy();
+    expect(await axe(dialog)).toHaveNoViolations();
+
+    // Searching auto-expands collapsed groups matching the query.
+    const search = scope.getByRole('searchbox', { name: t('chat.unifiedPicker.searchPlaceholder') });
+    fireEvent.input(search, { target: { value: 'Qwen4-Max' } });
+    expect(scope.getByRole('option', { name: /Qwen4-Max/ })).toBeTruthy();
   });
 });

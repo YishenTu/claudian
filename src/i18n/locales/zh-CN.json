@@ -21,7 +21,8 @@
       "steerShortcut": "快捷键：{shortcut}",
       "edit": "编辑排队中的消息",
       "discard": "丢弃排队中的消息",
-      "images": "[图片]"
+      "images": "[图片]",
+      "relayTag": "自动接力"
     },
     "promptSuggestionHint": "按 Tab 接受",
     "selectAvailableModel": "请先选择可用的模型再发送。",
@@ -142,7 +143,8 @@
       "dropImage": "将图片拖到这里",
       "moreContext": "显示另外 {count} 项上下文",
       "showLess": "收起",
-      "moreItems": "+{count} 项"
+      "moreItems": "+{count} 项",
+      "placeholderRole": "向 {responder} 提问，输入 @ 切换角色或引用文件，用 -> @角色 自动接力"
     },
     "welcome": {
       "sunday": "周日快乐",
@@ -466,7 +468,9 @@
         "sessions": "恢复之前的对话",
         "fast": "切换快速模式",
         "side": "基于最新回复临时提问"
-      }
+      },
+      "rolesGroup": "自定义角色",
+      "filesGroup": "文件与会话"
     },
     "approval": {
       "title": "需要授权",
@@ -869,7 +873,9 @@
           "description": "自动化命令行脚本、批量处理与可复现校验",
           "instructions": "编写幂等、快速失败且输出清晰的脚本，并附带可复现的验证检查。"
         }
-      }
+      },
+      "assignChip": "+ 角色",
+      "assignChipLabel": "分配或新建角色"
     },
     "unifiedPicker": {
       "title": "总面板 · 全部 CLI、模型与角色",
@@ -892,7 +898,8 @@
       },
       "sections": {
         "roles": "自定义角色",
-        "models": "CLI 与模型"
+        "models": "CLI 与模型",
+        "favorites": "常用置顶"
       },
       "inspector": {
         "thinking": "思考深度",
@@ -903,13 +910,19 @@
         "applyCurrent": "应用到当前对话",
         "startNew": "新建空白对话",
         "handoff": "在新标签页交接",
-        "editRole": "编辑角色"
-      }
+        "editRole": "编辑角色",
+        "pinModel": "置顶常用",
+        "unpinModel": "已置顶",
+        "pinNamed": "将 {name} 置顶到常用",
+        "unpinNamed": "取消置顶 {name}"
+      },
+      "activeBadge": "当前"
     },
     "relay": {
       "pendingBanner": "下一轮将切换由 {target} 继续（已自动携带前序上下文）",
       "switchedDivider": "已切换至 {target}",
-      "cannotSwitchStreaming": "请等待当前回复完成后再切换 CLI。"
+      "cannotSwitchStreaming": "请等待当前回复完成后再切换 CLI。",
+      "defaultStagePrompt": "请按你的角色职责，基于上一棒的输出继续推进。"
     }
   },
   "inlineEdit": {

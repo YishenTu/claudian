@@ -71,6 +71,26 @@
   color: var(--text-accent);
 }
 
+.claudian-composer-dropdown-item.is-role-mention.claudian-project-tinted .claudian-composer-dropdown-icon {
+  color: var(--claudian-project-color);
+}
+
+.claudian-composer-dropdown-group + .claudian-composer-dropdown-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.claudian-composer-dropdown-group-heading {
+  padding: 5px 10px 2px;
+  color: var(--text-faint);
+  font-size: calc(10.5 * var(--claudian-font-px));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
 .claudian-composer-dropdown-copy {
   min-width: 0;
   flex: 1;

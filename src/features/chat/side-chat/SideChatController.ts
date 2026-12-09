@@ -406,6 +406,7 @@ export class SideChatController {
       inputEl.setAttribute('aria-label', t('chat.sideChat.composerLabel'));
     } else {
       if (this.#mainPlaceholder !== null) inputEl.placeholder = this.#mainPlaceholder;
+      this.#mainPlaceholder = null;
       inputEl.removeAttribute('aria-label');
     }
   }

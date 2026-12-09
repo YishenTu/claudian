@@ -21,7 +21,8 @@
       "steerShortcut": "ショートカット: {shortcut}",
       "edit": "待機中のメッセージを編集",
       "discard": "待機中のメッセージを破棄",
-      "images": "[画像]"
+      "images": "[画像]",
+      "relayTag": "自動リレー"
     },
     "promptSuggestionHint": "Tab で確定",
     "selectAvailableModel": "送信する前に利用可能なモデルを選択してください。",
@@ -142,7 +143,8 @@
       "dropImage": "ここに画像をドロップ",
       "moreContext": "他 {count} 件のコンテキストを表示",
       "showLess": "折りたたむ",
-      "moreItems": "他 {count} 件"
+      "moreItems": "他 {count} 件",
+      "placeholderRole": "{responder} に質問、@ でロール切替やファイル参照、/コマンド"
     },
     "welcome": {
       "sunday": "よい日曜日を",
@@ -466,7 +468,9 @@
         "sessions": "以前の会話を再開する",
         "fast": "高速モードを切り替える",
         "side": "最新の返信をもとに一時的な追加質問をする"
-      }
+      },
+      "rolesGroup": "カスタムロール",
+      "filesGroup": "ファイルとセッション"
     },
     "approval": {
       "title": "権限が必要です",
@@ -869,7 +873,9 @@
           "description": "CLI 自動化、バッチ変換、再現可能な検証スクリプト作成",
           "instructions": "冪等で検証出力が明確なスクリプトを作成してください。"
         }
-      }
+      },
+      "assignChip": "+ ロール",
+      "assignChipLabel": "ロールを割り当てまたは作成"
     },
     "unifiedPicker": {
       "title": "すべての CLI・モデル・ロール",
@@ -892,7 +898,8 @@
       },
       "sections": {
         "roles": "カスタムロール",
-        "models": "CLI とモデル"
+        "models": "CLI とモデル",
+        "favorites": "お気に入り"
       },
       "inspector": {
         "thinking": "思考レベル",
@@ -903,13 +910,19 @@
         "applyCurrent": "現在のチャットに適用",
         "startNew": "新しいチャットを開始",
         "handoff": "新しいタブで引き継ぐ",
-        "editRole": "ロールを編集"
-      }
+        "editRole": "ロールを編集",
+        "pinModel": "ピン留め",
+        "unpinModel": "ピン留め済み",
+        "pinNamed": "{name} をお気に入りに追加",
+        "unpinNamed": "{name} をお気に入りから削除"
+      },
+      "activeBadge": "現在"
     },
     "relay": {
       "pendingBanner": "次のターンから {target} で続行します（コンテキスト自動引き継ぎ）",
       "switchedDivider": "{target} に切り替えました",
-      "cannotSwitchStreaming": "CLI を切り替える前に現在の応答が完了するまでお待ちください。"
+      "cannotSwitchStreaming": "CLI を切り替える前に現在の応答が完了するまでお待ちください。",
+      "defaultStagePrompt": "あなたのロール指示に従い、前のステージの出力を引き継いで進めてください。"
     }
   },
   "inlineEdit": {

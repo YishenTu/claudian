@@ -21,7 +21,8 @@
       "steerShortcut": "Shortcut: {shortcut}",
       "edit": "Edit queued message",
       "discard": "Discard queued message",
-      "images": "[images]"
+      "images": "[images]",
+      "relayTag": "Auto-relay"
     },
     "promptSuggestionHint": "Tab to accept",
     "selectAvailableModel": "Select an available model before sending.",
@@ -142,7 +143,8 @@
       "dropImage": "Drop image here",
       "moreContext": "Show {count} more context items",
       "showLess": "Show less",
-      "moreItems": "+{count} more"
+      "moreItems": "+{count} more",
+      "placeholderRole": "Ask {responder}, @switch role or mention files, /commands"
     },
     "welcome": {
       "sunday": "Happy Sunday",
@@ -466,7 +468,9 @@
         "sessions": "Resume a previous conversation",
         "fast": "Toggle fast mode",
         "side": "Ask a temporary side question from the latest reply"
-      }
+      },
+      "rolesGroup": "Custom roles",
+      "filesGroup": "Files & sessions"
     },
     "approval": {
       "title": "Permission required",
@@ -869,7 +873,9 @@
           "description": "Fast CLI automation, batch transforms, and verification scripts",
           "instructions": "Build idempotent, fail-fast scripts with clear dry-run/validation checks and clean verification output."
         }
-      }
+      },
+      "assignChip": "+ Role",
+      "assignChipLabel": "Assign or create role"
     },
     "unifiedPicker": {
       "title": "All CLIs, Models & Roles",
@@ -892,7 +898,8 @@
       },
       "sections": {
         "roles": "Custom roles",
-        "models": "CLIs & Models"
+        "models": "CLIs & Models",
+        "favorites": "Favorites"
       },
       "inspector": {
         "thinking": "Thinking effort",
@@ -903,13 +910,19 @@
         "applyCurrent": "Apply to current chat",
         "startNew": "Start new chat",
         "handoff": "Hand off in new tab",
-        "editRole": "Edit role"
-      }
+        "editRole": "Edit role",
+        "pinModel": "Pin model",
+        "unpinModel": "Pinned",
+        "pinNamed": "Pin {name} to favorites",
+        "unpinNamed": "Remove {name} from favorites"
+      },
+      "activeBadge": "Active"
     },
     "relay": {
       "pendingBanner": "Next turn continues with {target} (context carried automatically)",
       "switchedDivider": "Switched to {target}",
-      "cannotSwitchStreaming": "Wait for the current response to finish before switching CLIs."
+      "cannotSwitchStreaming": "Wait for the current response to finish before switching CLIs.",
+      "defaultStagePrompt": "Continue from the previous stage according to your role instructions."
     }
   },
   "inlineEdit": {

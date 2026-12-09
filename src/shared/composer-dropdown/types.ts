@@ -44,6 +44,7 @@ export interface ComposerDropdownValueItem {
   readonly className?: string;
   readonly detail?: string;
   readonly disabled?: boolean;
+  readonly group?: string;
   readonly icon?: string;
   readonly id: string;
   readonly kind: 'value';

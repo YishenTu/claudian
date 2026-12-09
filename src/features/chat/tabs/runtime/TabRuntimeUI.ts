@@ -6,6 +6,7 @@ import {
   normalizeProviderModelSelection,
 } from '@/core/providers/conversationModel';
 import { getEnabledProviderForModel } from '@/core/providers/modelRouting';
+import { toProviderRuntimeModelId } from '@/core/providers/modelSelection';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type {
   ProviderChatUIConfig,
@@ -23,6 +24,8 @@ import { installTextareaSizing } from '@/features/chat/composer/textareaSizing';
 import { createInputToolbar } from '@/features/chat/composer/toolbar/InputToolbar';
 import { NavigationSidebar } from '@/features/chat/navigation/NavigationSidebar';
 import { ProjectChip } from '@/features/chat/projects/ProjectChip';
+import { projectColorClasses } from '@/features/chat/projects/projectColor';
+import { importRecommendedRolePresets, openCreateRoleModal } from '@/features/chat/roles/roleActions';
 import { DEFAULT_ROLE_ICON, RoleChip } from '@/features/chat/roles/RoleChip';
 import { createConversationExecutionBinding } from '@/features/chat/sessions/sessionExecution';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
@@ -35,7 +38,7 @@ import type {
 } from '@/features/chat/tabs/runtime/TabRuntimeConstruction';
 import { TabModelSelectionCoordinator } from '@/features/chat/tabs/TabModelSelectionCoordinator';
 import { syncTabProviderServices } from '@/features/chat/tabs/tabProviderLifecycle';
-import { applyProviderUIGating, refreshTabProviderUI, syncComposerDropdownForProvider, updateTabPermissionMode, updateTabServiceTier } from '@/features/chat/tabs/tabProviderUI';
+import { applyProviderUIGating, refreshTabProviderUI, syncComposerDropdownForProvider, syncTabComposerPlaceholder, updateTabPermissionMode, updateTabServiceTier } from '@/features/chat/tabs/tabProviderUI';
 import type {
   ProviderCatalogInfo,
   TabUIComponents,
@@ -57,10 +60,11 @@ function buildRelayTargetLabel(
     const uiConfig = ProviderRegistry.getChatUIConfig(providerId);
     const snapshot = getChatSettingsSnapshot(plugin.getCommittedSettings(), providerId);
     const envVars = plugin.getActiveEnvironmentVariables(providerId);
+    const runtimeModel = toProviderRuntimeModelId(providerId, model);
     const option = uiConfig.getModelOptions({
       ...snapshot,
       ...(envVars ? { environmentVariables: envVars } : {}),
-    }).find(item => item.value === model);
+    }).find(item => item.value === model || toProviderRuntimeModelId(providerId, item.value) === runtimeModel);
     parts.push(option?.label ?? model);
   }
   const providerName = ProviderRegistry.getRegisteredProviderIds().includes(providerId)
@@ -101,7 +105,7 @@ function buildContextManagers(
         return {
           id: `role:${role.id}`,
           kind: 'value' as const,
-          className: 'is-role-mention',
+          className: ['is-role-mention', ...projectColorClasses(role.color)].join(' '),
           icon: role.icon ?? DEFAULT_ROLE_ICON,
           label: role.name,
           detail: `${modelLabel} · ${providerName}`,
@@ -694,6 +698,7 @@ export function buildTabRuntimeUI(
           core.session.runtime.model.conversationController.selectRole(null);
         }
         roleChip.refresh();
+        syncTabComposerPlaceholder(tab, plugin);
         onUserModified();
         return;
       }
@@ -716,12 +721,45 @@ export function buildTabRuntimeUI(
         core.session.runtime.model.conversationController.selectRole(role.id);
       }
       roleChip.refresh();
+      syncTabComposerPlaceholder(tab, plugin);
       onUserModified();
     },
     onEditRole: (role) => {
       const tab = runtimeRef.current();
       if (tab && options.isRuntimeLive(tab)) options.openRoleEditor?.(role);
     },
+    onCreateRole: () => {
+      const tab = runtimeRef.current();
+      if (!tab || !options.isRuntimeLive(tab)) return;
+      const providerId = getSessionProviderId(core, plugin);
+      const snapshot = providerId
+        ? getChatSettingsSnapshot(plugin.getCommittedSettings(), providerId, getSessionSelectedModel(core, plugin))
+        : null;
+      openCreateRoleModal(plugin, {
+        ...(providerId && snapshot ? {
+          initialSelection: {
+            providerId,
+            model: snapshot.model,
+            reasoning: snapshot.reasoning,
+            permissionMode: snapshot.permissionMode,
+          },
+        } : {}),
+        onSaved: async (created) => {
+          const liveTab = runtimeRef.current();
+          if (!liveTab || !options.isRuntimeLive(liveTab) || liveTab.state.isStreaming) return;
+          if (!ProviderRegistry.isEnabled(created.providerId, plugin.settings)) return;
+          const nextSnapshot = getChatSettingsSnapshot(plugin.getCommittedSettings(), created.providerId);
+          await liveTab.ui.applyUnifiedSelection({
+            providerId: created.providerId,
+            model: created.model || nextSnapshot.model,
+            ...(created.reasoning ? { reasoning: created.reasoning } : {}),
+            ...(created.permissionMode ? { permissionMode: created.permissionMode } : {}),
+            roleId: created.id,
+          });
+        },
+      });
+    },
+    onImportPresets: () => importRecommendedRolePresets(plugin),
   });
   options.registerCleanup('tab role chip', () => roleChip.destroy());
   roleChip.refresh();

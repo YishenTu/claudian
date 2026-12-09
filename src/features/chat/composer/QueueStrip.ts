@@ -4,9 +4,15 @@ import type { ComposerShortcut } from '@/features/chat/composer/ComposerKeyInten
 import type { QueuedMessage } from '@/features/chat/state/types';
 import { t } from '@/i18n/i18n';
 
+export interface QueueStripPipelineStage {
+  readonly roleName: string;
+  readonly prompt: string;
+}
+
 export type QueueStripView =
   | { kind: 'queued'; message: QueuedMessage; canSteer: boolean; steerShortcut: ComposerShortcut }
-  | { kind: 'steering'; message: QueuedMessage };
+  | { kind: 'steering'; message: QueuedMessage }
+  | { kind: 'pipeline'; stages: readonly QueueStripPipelineStage[] };
 
 export interface QueueStripActions {
   steer(): void;
@@ -25,19 +31,26 @@ export function renderQueueStrip(el: HTMLElement, view: QueueStripView | null, a
     return;
   }
 
+  const tagText = view.kind === 'steering'
+    ? t('chat.queue.steering')
+    : view.kind === 'pipeline'
+      ? t('chat.queue.relayTag')
+      : t('chat.queue.queued');
   el.createSpan({
     cls: 'claudian-input-queue-strip-tag',
-    text: view.kind === 'steering' ? t('chat.queue.steering') : t('chat.queue.queued'),
+    text: tagText,
   });
   el.createSpan({
     cls: 'claudian-queue-indicator-text',
-    text: formatQueuedMessagePreview(view.message),
+    text: view.kind === 'pipeline'
+      ? formatPipelinePreview(view.stages)
+      : formatQueuedMessagePreview(view.message),
   });
 
-  if (view.kind === 'queued') {
+  if (view.kind === 'queued' || view.kind === 'pipeline') {
     const actionsEl = el.createDiv({ cls: 'claudian-queue-indicator-actions' });
 
-    if (view.canSteer) {
+    if (view.kind === 'queued' && view.canSteer) {
       const steerButton = actionsEl.createEl('button', {
         cls: 'claudian-queue-indicator-action',
         text: t('chat.queue.steerNow'),
@@ -68,6 +81,17 @@ export function renderQueueStrip(el: HTMLElement, view: QueueStripView | null, a
     Array.from(el.querySelectorAll<HTMLButtonElement>('[data-queue-action]'))
       .find(button => button.dataset.queueAction === focusedAction)?.focus({ preventScroll: true });
   }
+}
+
+function formatPipelinePreview(stages: readonly QueueStripPipelineStage[]): string {
+  return stages
+    .map((stage) => {
+      const compactPrompt = stage.prompt.replace(/\s+/g, ' ').trim();
+      if (!compactPrompt) return `@${stage.roleName}`;
+      const snippet = compactPrompt.length > 18 ? `${compactPrompt.slice(0, 18)}...` : compactPrompt;
+      return `@${stage.roleName}: ${snippet}`;
+    })
+    .join(' → ');
 }
 
 function formatQueuedMessagePreview(message: QueuedMessage): string {

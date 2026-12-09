@@ -921,6 +921,10 @@ button.claudian-session-link:focus-visible {
   font-weight: var(--font-semibold);
 }
 
+.claudian-message-responder-role.claudian-project-tinted {
+  color: var(--claudian-project-color);
+}
+
 .claudian-message-responder-meta {
   overflow: hidden;
   text-overflow: ellipsis;

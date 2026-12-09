@@ -21,7 +21,8 @@
       "steerShortcut": "단축키: {shortcut}",
       "edit": "대기 중인 메시지 편집",
       "discard": "대기 중인 메시지 삭제",
-      "images": "[이미지]"
+      "images": "[이미지]",
+      "relayTag": "자동 릴레이"
     },
     "promptSuggestionHint": "Tab으로 수락",
     "selectAvailableModel": "전송하기 전에 사용 가능한 모델을 선택하세요.",
@@ -142,7 +143,8 @@
       "dropImage": "여기에 이미지 놓기",
       "moreContext": "컨텍스트 항목 {count}개 더 표시",
       "showLess": "접기",
-      "moreItems": "+{count}개 더"
+      "moreItems": "+{count}개 더",
+      "placeholderRole": "{responder}에게 질문, @역할 전환 또는 파일 멘션, /명령"
     },
     "welcome": {
       "sunday": "즐거운 일요일 보내세요",
@@ -466,7 +468,9 @@
         "sessions": "이전 대화 이어서 하기",
         "fast": "빠른 모드 전환하기",
         "side": "최신 답변을 바탕으로 임시 후속 질문하기"
-      }
+      },
+      "rolesGroup": "사용자 지정 역할",
+      "filesGroup": "파일 및 세션"
     },
     "approval": {
       "title": "권한 필요",
@@ -869,7 +873,9 @@
           "description": "CLI 자동화, 일괄 변환 및 재현 가능한 검증 스크립트",
           "instructions": "멱등성과 명확한 검증 출력을 갖춘 스크립트를 작성하세요."
         }
-      }
+      },
+      "assignChip": "+ 역할",
+      "assignChipLabel": "역할 지정 또는 만들기"
     },
     "unifiedPicker": {
       "title": "전체 CLI · 모델 · 역할",
@@ -892,7 +898,8 @@
       },
       "sections": {
         "roles": "사용자 지정 역할",
-        "models": "CLI 및 모델"
+        "models": "CLI 및 모델",
+        "favorites": "즐겨찾기"
       },
       "inspector": {
         "thinking": "사고 강도",
@@ -903,13 +910,19 @@
         "applyCurrent": "현재 대화에 적용",
         "startNew": "새 대화 시작",
         "handoff": "새 탭에서 인계",
-        "editRole": "역할 편집"
-      }
+        "editRole": "역할 편집",
+        "pinModel": "모델 고정",
+        "unpinModel": "고정됨",
+        "pinNamed": "{name} 즐겨찾기에 고정",
+        "unpinNamed": "{name} 즐겨찾기에서 제거"
+      },
+      "activeBadge": "사용 중"
     },
     "relay": {
       "pendingBanner": "다음 턴부터 {target}(으)로 계속됩니다 (컨텍스트 자동 전달)",
       "switchedDivider": "{target}(으)로 전환됨",
-      "cannotSwitchStreaming": "CLI를 전환하기 전에 현재 응답이 완료될 때까지 기다려 주세요."
+      "cannotSwitchStreaming": "CLI를 전환하기 전에 현재 응답이 완료될 때까지 기다려 주세요.",
+      "defaultStagePrompt": "역할 지침에 따라 이전 단계의 결과를 이어서 진행하세요."
     }
   },
   "inlineEdit": {

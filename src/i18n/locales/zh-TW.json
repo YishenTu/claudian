@@ -21,7 +21,8 @@
       "steerShortcut": "快捷鍵：{shortcut}",
       "edit": "編輯排隊訊息",
       "discard": "捨棄排隊訊息",
-      "images": "[圖片]"
+      "images": "[圖片]",
+      "relayTag": "自動接力"
     },
     "promptSuggestionHint": "按 Tab 接受",
     "selectAvailableModel": "請先選擇可用的模型再傳送。",
@@ -142,7 +143,8 @@
       "dropImage": "將圖片拖曳至此",
       "moreContext": "顯示另外 {count} 項上下文",
       "showLess": "收合",
-      "moreItems": "+{count} 項"
+      "moreItems": "+{count} 項",
+      "placeholderRole": "向 {responder} 提問，輸入 @ 切換角色或引用檔案，用 -> @角色 自動接力"
     },
     "welcome": {
       "sunday": "週日快樂",
@@ -466,7 +468,9 @@
         "sessions": "繼續先前的對話",
         "fast": "切換快速模式",
         "side": "根據最新回覆提出臨時問題"
-      }
+      },
+      "rolesGroup": "自訂角色",
+      "filesGroup": "檔案與工作階段"
     },
     "approval": {
       "title": "需要授權",
@@ -869,7 +873,9 @@
           "description": "CLI 自動化腳本、批次處理與可重現驗證",
           "instructions": "編寫冪等且具清楚檢查機制的腳本，確保結果可重現驗證。"
         }
-      }
+      },
+      "assignChip": "+ 角色",
+      "assignChipLabel": "指派或新增角色"
     },
     "unifiedPicker": {
       "title": "總面板 · 全部 CLI、模型與角色",
@@ -892,7 +898,8 @@
       },
       "sections": {
         "roles": "自訂角色",
-        "models": "CLI 與模型"
+        "models": "CLI 與模型",
+        "favorites": "常用置頂"
       },
       "inspector": {
         "thinking": "思考深度",
@@ -903,13 +910,19 @@
         "applyCurrent": "套用至目前對話",
         "startNew": "開啟新對話",
         "handoff": "在新分頁交接",
-        "editRole": "編輯角色"
-      }
+        "editRole": "編輯角色",
+        "pinModel": "釘選常用",
+        "unpinModel": "已釘選",
+        "pinNamed": "將 {name} 釘選到常用",
+        "unpinNamed": "取消釘選 {name}"
+      },
+      "activeBadge": "目前"
     },
     "relay": {
       "pendingBanner": "下一輪將切換由 {target} 繼續（已自動帶入前序上下文）",
       "switchedDivider": "已切換至 {target}",
-      "cannotSwitchStreaming": "請等待目前回覆完成後再切換 CLI。"
+      "cannotSwitchStreaming": "請等待目前回覆完成後再切換 CLI。",
+      "defaultStagePrompt": "請依你的角色職責，延續上一棒的輸出繼續推進。"
     }
   },
   "inlineEdit": {

@@ -188,6 +188,8 @@ export interface ClaudianSettings {
 
   /** User-authored route notes keyed by "${providerId}:${modelValue}" (e.g. "-> Kimi k3.1-pro[1M]"). */
   modelNotes: Record<string, string>;
+  /** Pinned/favorite model keys formatted as "${providerId}:${modelValue}". */
+  pinnedModels: string[];
 
   // Allow provider-specific extension fields
   [key: string]: unknown;

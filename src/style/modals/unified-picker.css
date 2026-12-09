@@ -151,10 +151,104 @@
 }
 
 .claudian-unified-models,
-.claudian-unified-provider-group {
+.claudian-unified-provider-group,
+.claudian-unified-provider-list,
+.claudian-unified-favorites-list,
+.claudian-unified-subgroup-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.claudian-unified-favorites-section {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.claudian-unified-favorites-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-yellow);
+}
+
+.claudian-unified-favorites-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.claudian-unified-subgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.claudian-unified-picker-modal button.claudian-unified-subgroup-toggle,
+.claudian-unified-picker-modal button.claudian-unified-subgroup-toggle:is(:hover, :focus, :focus-visible, :active) {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: auto;
+  margin: 2px 0 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.claudian-unified-picker-modal button.claudian-unified-subgroup-toggle:is(:hover, :focus-visible) {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.claudian-unified-picker-modal button.claudian-unified-subgroup-toggle:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -1px;
+}
+
+.claudian-unified-subgroup-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  color: var(--text-faint);
+}
+
+.claudian-unified-subgroup-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+
+.claudian-unified-subgroup-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claudian-unified-subgroup-count {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--background-primary);
+  color: var(--text-faint);
+  font-size: calc(10.5 * var(--claudian-font-px));
+  font-weight: 500;
+}
+
+.claudian-unified-subgroup-list {
+  padding-inline-start: 10px;
+}
+
+.claudian-unified-subgroup-list.claudian-hidden {
+  display: none;
 }
 
 .claudian-unified-picker-modal button.claudian-unified-option,
@@ -243,6 +337,56 @@
   font-size: calc(11 * var(--claudian-font-px));
 }
 
+.claudian-unified-active-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--interactive-accent);
+  color: var(--interactive-accent);
+  font-size: calc(10.5 * var(--claudian-font-px));
+  font-weight: 600;
+}
+
+.claudian-unified-option-provider-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-top: 2px;
+}
+
+.claudian-unified-row-star {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-inline-start: auto;
+  border-radius: var(--radius-s);
+  color: var(--text-faint);
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.claudian-unified-option:hover .claudian-unified-row-star,
+.claudian-unified-option:focus-visible .claudian-unified-row-star,
+.claudian-unified-row-star.is-pinned {
+  opacity: 1;
+}
+
+.claudian-unified-row-star:hover {
+  background: var(--background-modifier-border);
+  color: var(--text-normal);
+}
+
+.claudian-unified-row-star.is-pinned {
+  color: var(--color-yellow);
+}
+
+.claudian-unified-row-star svg {
+  width: 13px;
+  height: 13px;
+}
+
 .claudian-unified-option-desc {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
@@ -296,6 +440,44 @@
   gap: 6px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.claudian-unified-inspector-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.claudian-unified-picker-modal button.claudian-unified-pin-btn,
+.claudian-unified-picker-modal button.claudian-unified-pin-btn:is(:hover, :focus, :focus-visible, :active) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  height: auto;
+  padding: 2px 8px;
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-smaller);
+}
+
+.claudian-unified-picker-modal button.claudian-unified-pin-btn.is-active {
+  border-color: var(--color-yellow);
+  color: var(--text-normal);
+}
+
+.claudian-unified-picker-modal button.claudian-unified-pin-btn.is-active .claudian-unified-pin-btn-icon {
+  color: var(--color-yellow);
+}
+
+.claudian-unified-pin-btn-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.claudian-unified-pin-btn-icon svg {
+  width: 12px;
+  height: 12px;
 }
 
 .claudian-unified-inspector-badge,

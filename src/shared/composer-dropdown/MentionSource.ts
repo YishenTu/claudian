@@ -1,5 +1,7 @@
 import type { TFile } from 'obsidian';
 
+import { t } from '@/i18n/i18n';
+
 import { formatVaultFileMention } from '../mention/formatMention';
 import type { FolderMentionItem } from '../mention/types';
 import type {
@@ -326,7 +328,13 @@ export class MentionSource implements ComposerDropdownSource {
           replacement: (this.options.formatVaultFileMention ?? formatVaultFileMention)(scored.path),
         };
       });
-    return roleItems.length > 0 ? [...roleItems, ...vaultItems] : vaultItems;
+    if (roleItems.length === 0) return vaultItems;
+    const rolesGroup = t('chat.suggestions.rolesGroup');
+    const filesGroup = t('chat.suggestions.filesGroup');
+    return [
+      ...roleItems.map(item => ({ ...item, group: rolesGroup })),
+      ...vaultItems.map(item => ({ ...item, group: filesGroup })),
+    ];
   }
 
   private notify(): void {

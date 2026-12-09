@@ -21,7 +21,8 @@
       "steerShortcut": "Atalho: {shortcut}",
       "edit": "Editar mensagem na fila",
       "discard": "Descartar mensagem na fila",
-      "images": "[imagens]"
+      "images": "[imagens]",
+      "relayTag": "Revezamento auto"
     },
     "promptSuggestionHint": "Tab para aceitar",
     "selectAvailableModel": "Selecione um modelo disponível antes de enviar.",
@@ -142,7 +143,8 @@
       "dropImage": "Solte a imagem aqui",
       "moreContext": "Mostrar mais {count} itens de contexto",
       "showLess": "Mostrar menos",
-      "moreItems": "+{count} mais"
+      "moreItems": "+{count} mais",
+      "placeholderRole": "Pergunte a {responder}, @trocar papel ou mencionar arquivos, /comandos"
     },
     "welcome": {
       "sunday": "Bom domingo",
@@ -466,7 +468,9 @@
         "sessions": "Retomar uma conversa anterior",
         "fast": "Alternar o modo rápido",
         "side": "Fazer uma pergunta lateral temporária a partir da última resposta"
-      }
+      },
+      "rolesGroup": "Papéis personalizados",
+      "filesGroup": "Arquivos e sessões"
     },
     "approval": {
       "title": "Permissão necessária",
@@ -869,7 +873,9 @@
           "description": "Automação CLI e scripts de verificação reproduzíveis",
           "instructions": "Crie scripts idempotentes com verificações claras."
         }
-      }
+      },
+      "assignChip": "+ Papel",
+      "assignChipLabel": "Atribuir ou criar papel"
     },
     "unifiedPicker": {
       "title": "Todos os CLIs, modelos e papéis",
@@ -892,7 +898,8 @@
       },
       "sections": {
         "roles": "Papéis personalizados",
-        "models": "CLIs e Modelos"
+        "models": "CLIs e Modelos",
+        "favorites": "Favoritos"
       },
       "inspector": {
         "thinking": "Raciocínio",
@@ -903,13 +910,19 @@
         "applyCurrent": "Aplicar ao chat atual",
         "startNew": "Iniciar novo chat",
         "handoff": "Transferir em nova aba",
-        "editRole": "Editar papel"
-      }
+        "editRole": "Editar papel",
+        "pinModel": "Fixar modelo",
+        "unpinModel": "Fixado",
+        "pinNamed": "Fixar {name} nos favoritos",
+        "unpinNamed": "Remover {name} dos favoritos"
+      },
+      "activeBadge": "Ativo"
     },
     "relay": {
       "pendingBanner": "O próximo turno continuará com {target} (contexto transferido automaticamente)",
       "switchedDivider": "Alternado para {target}",
-      "cannotSwitchStreaming": "Aguarde a resposta atual terminar antes de trocar de CLI."
+      "cannotSwitchStreaming": "Aguarde a resposta atual terminar antes de trocar de CLI.",
+      "defaultStagePrompt": "Continue a partir da etapa anterior de acordo com as instruções do seu papel."
     }
   },
   "inlineEdit": {

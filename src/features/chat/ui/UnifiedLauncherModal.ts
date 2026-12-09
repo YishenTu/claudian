@@ -1,5 +1,6 @@
 import { type App, setIcon } from 'obsidian';
 
+import { toProviderRuntimeModelId } from '@/core/providers/modelSelection';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId, ProviderUIOption } from '@/core/providers/types';
 import type { RoleRecord } from '@/core/types';
@@ -47,6 +48,59 @@ interface ProviderModelGroup {
   models: ProviderUIOption[];
 }
 
+interface PartitionedSubGroup {
+  name: string | null;
+  items: Array<{ model: ProviderUIOption; shortLabel: string; fullLabel: string }>;
+}
+
+function extractModelSubGroup(model: ProviderUIOption): { subGroup: string | null; shortLabel: string; fullLabel: string } {
+  const explicitGroup = model.group?.trim();
+  if (explicitGroup) {
+    return {
+      subGroup: explicitGroup,
+      shortLabel: model.label,
+      fullLabel: `${explicitGroup} / ${model.label}`,
+    };
+  }
+  const slashIndex = model.label.indexOf(' / ');
+  if (slashIndex > 0 && slashIndex < model.label.length - 3) {
+    const prefix = model.label.slice(0, slashIndex).trim();
+    const rest = model.label.slice(slashIndex + 3).trim();
+    if (prefix && rest) {
+      return {
+        subGroup: prefix,
+        shortLabel: rest,
+        fullLabel: model.label,
+      };
+    }
+  }
+  return {
+    subGroup: null,
+    shortLabel: model.label,
+    fullLabel: model.label,
+  };
+}
+
+function partitionProviderModels(models: readonly ProviderUIOption[]): PartitionedSubGroup[] {
+  const buckets: PartitionedSubGroup[] = [];
+  const byName = new Map<string | null, PartitionedSubGroup>();
+  for (const model of models) {
+    const parsed = extractModelSubGroup(model);
+    let bucket = byName.get(parsed.subGroup);
+    if (!bucket) {
+      bucket = { name: parsed.subGroup, items: [] };
+      byName.set(parsed.subGroup, bucket);
+      buckets.push(bucket);
+    }
+    bucket.items.push({
+      model,
+      shortLabel: parsed.shortLabel,
+      fullLabel: parsed.fullLabel,
+    });
+  }
+  return buckets;
+}
+
 let nextUnifiedId = 0;
 
 /**
@@ -72,6 +126,8 @@ export class UnifiedLauncherModal extends AccessibleModal {
   private inspectedPermissionMode = '';
   private inspectedServiceTier = 'default';
   private inspectedRoleId: string | null = null;
+  private selectionSource: 'role' | 'model' = 'model';
+  private readonly userToggledSubGroups = new Map<string, boolean>();
 
   private submitting = false;
   private unsubscribeRoles: (() => void) | null = null;
@@ -95,6 +151,7 @@ export class UnifiedLauncherModal extends AccessibleModal {
 
     const activeRole = activeSession.roleId ? host.roles.get(activeSession.roleId) : null;
     this.inspectedRoleId = activeRole && !activeRole.isArchived ? activeRole.id : null;
+    this.selectionSource = this.inspectedRoleId ? 'role' : 'model';
     this.inspectedProviderId = initialProviderId;
 
     const snapshot = getChatSettingsSnapshot(
@@ -177,13 +234,19 @@ export class UnifiedLauncherModal extends AccessibleModal {
   onClose(): void {
     this.unsubscribeRoles?.();
     this.unsubscribeRoles = null;
+    this.userToggledSubGroups.clear();
     this.contentEl.empty();
   }
 
   private refreshAll(): void {
     if (this.inspectedRoleId) {
       const role = this.options.host.roles.get(this.inspectedRoleId);
-      if (!role || role.isArchived) this.inspectedRoleId = null;
+      if (!role || role.isArchived) {
+        this.inspectedRoleId = null;
+        this.selectionSource = 'model';
+      }
+    } else if (this.selectionSource === 'role') {
+      this.selectionSource = 'model';
     }
     this.renderTabs();
     this.renderProviderFilters();
@@ -268,11 +331,13 @@ export class UnifiedLauncherModal extends AccessibleModal {
     }
   }
 
-  private renderList(): void {
+  private renderList(preserveScroll = false): void {
+    const previousScrollTop = preserveScroll ? this.listEl.scrollTop : 0;
     this.listEl.empty();
     const needle = this.searchQuery.trim().toLowerCase();
     const roles = this.getFilteredRoles(needle);
     const modelGroups = this.getFilteredModelGroups(needle);
+    const pinnedFavorites = this.collectPinnedModels(modelGroups);
 
     const showRoles = this.viewTab === 'all' || this.viewTab === 'roles';
     const showModels = this.viewTab === 'all' || this.viewTab === 'models';
@@ -291,6 +356,11 @@ export class UnifiedLauncherModal extends AccessibleModal {
       }
     }
 
+    if (showModels && pinnedFavorites.length > 0) {
+      hasContent = true;
+      this.renderFavoriteModelsSection(pinnedFavorites);
+    }
+
     if (showModels && modelGroups.length > 0) {
       hasContent = true;
       this.renderModelSections(modelGroups);
@@ -302,6 +372,9 @@ export class UnifiedLauncherModal extends AccessibleModal {
         text: t('chat.unifiedPicker.emptyMatch'),
         attr: { role: 'status' },
       });
+    }
+    if (preserveScroll && previousScrollTop > 0) {
+      this.listEl.scrollTop = previousScrollTop;
     }
   }
 
@@ -320,9 +393,11 @@ export class UnifiedLauncherModal extends AccessibleModal {
     });
 
     const notes = this.options.host.settings.modelNotes ?? {};
+    const activeRoleId = this.options.activeSession.roleId;
     for (const role of roles) {
       const li = ul.createEl('li', { cls: 'claudian-unified-role-row' });
       const selected = this.inspectedRoleId === role.id;
+      const isActiveRole = activeRoleId === role.id;
       const providerName = this.getProviderLabel(role.providerId);
       const modelLabel = this.getModelLabel(role.providerId, role.model);
       const note = notes[`${role.providerId}:${role.model}`]?.trim();
@@ -346,15 +421,30 @@ export class UnifiedLauncherModal extends AccessibleModal {
         cls: 'claudian-unified-option-meta',
         text: `${modelLabel} · ${providerName}`,
       });
+      if (isActiveRole) {
+        titleRowEl.createSpan({
+          cls: 'claudian-unified-active-badge',
+          text: t('chat.unifiedPicker.activeBadge'),
+        });
+      }
       if (note) {
         titleRowEl.createSpan({ cls: 'claudian-unified-route-badge', text: note });
       }
       if (role.description) {
         copyEl.createDiv({ cls: 'claudian-unified-option-desc', text: role.description });
       }
+      if (isActiveRole) {
+        const checkEl = btn.createSpan({ cls: 'claudian-unified-current-check' });
+        checkEl.setAttribute('aria-hidden', 'true');
+        setIcon(checkEl, 'check');
+      }
 
       btn.addEventListener('click', () => {
         this.selectRole(role);
+      });
+      btn.addEventListener('dblclick', () => {
+        this.selectRole(role);
+        this.activatePrimaryFooterAction();
       });
 
       const editBtn = li.createEl('button', {
@@ -385,22 +475,51 @@ export class UnifiedLauncherModal extends AccessibleModal {
     }
   }
 
-  private renderModelSections(groups: readonly ProviderModelGroup[]): void {
-    const modelsRoot = this.listEl.createDiv({
-      cls: 'claudian-unified-models',
+  private renderFavoriteModelsSection(
+    favorites: ReadonlyArray<{ providerId: ProviderId; providerName: string; model: ProviderUIOption }>,
+  ): void {
+    const section = this.listEl.createDiv({ cls: 'claudian-unified-section claudian-unified-favorites-section' });
+    const headingId = `claudian-unified-favorites-heading-${++nextUnifiedId}`;
+    const headingEl = section.createDiv({
+      cls: 'claudian-unified-group-heading',
+      attr: { id: headingId },
+    });
+    const starIcon = headingEl.createSpan({ cls: 'claudian-unified-favorites-icon' });
+    starIcon.setAttribute('aria-hidden', 'true');
+    setIcon(starIcon, 'star');
+    headingEl.createSpan({ text: t('chat.unifiedPicker.sections.favorites') });
+
+    const listboxEl = section.createDiv({
+      cls: 'claudian-unified-favorites-list',
       attr: {
         role: 'listbox',
-        'aria-label': t('chat.unifiedPicker.sections.models'),
+        'aria-labelledby': headingId,
       },
     });
-    const notes = this.options.host.settings.modelNotes ?? {};
+    for (const entry of favorites) {
+      const parsed = extractModelSubGroup(entry.model);
+      this.renderModelOptionButton(listboxEl, {
+        providerId: entry.providerId,
+        providerName: entry.providerName,
+        model: entry.model,
+        titleText: parsed.fullLabel,
+        ariaLabelBase: parsed.fullLabel,
+        showProviderMeta: true,
+        showProviderIcon: true,
+      });
+    }
+  }
+
+  private renderModelSections(groups: readonly ProviderModelGroup[]): void {
+    const modelsRoot = this.listEl.createDiv({ cls: 'claudian-unified-models' });
     const { activeSession } = this.options;
+    const isSearching = this.searchQuery.trim().length > 0;
 
     for (const group of groups) {
       const headingId = `claudian-unified-provider-${group.providerId}-${++nextUnifiedId}`;
       const groupEl = modelsRoot.createDiv({
         cls: 'claudian-unified-provider-group',
-        attr: { role: 'group', 'aria-labelledby': headingId },
+        attr: { 'aria-labelledby': headingId },
       });
       const headingEl = groupEl.createDiv({
         cls: 'claudian-unified-group-heading claudian-unified-provider-heading',
@@ -417,45 +536,215 @@ export class UnifiedLauncherModal extends AccessibleModal {
       }
       headingEl.createSpan({ text: group.providerName });
 
-      for (const model of group.models) {
-        const selected = this.inspectedRoleId === null
-          && this.inspectedProviderId === group.providerId
-          && this.inspectedModel === model.value;
-        const isCurrentSessionModel = activeSession.providerId === group.providerId
-          && activeSession.model === model.value;
-        const note = notes[`${group.providerId}:${model.value}`]?.trim();
+      const partitioned = partitionProviderModels(group.models);
+      const namedSubGroups = partitioned.filter(bucket => bucket.name !== null);
+      const useSubGroups = namedSubGroups.length >= 2
+        || (group.models.length > 6 && namedSubGroups.length >= 1 && namedSubGroups.some(bucket => bucket.items.length >= 2));
 
-        const displayLabel = model.group ? `${model.group} / ${model.label}` : model.label;
-        const btn = groupEl.createEl('button', {
-          cls: `claudian-unified-option claudian-unified-option--model${selected ? ' is-selected' : ''}`,
+      if (!useSubGroups) {
+        const listEl = groupEl.createDiv({
+          cls: 'claudian-unified-provider-list',
+          attr: { role: 'listbox', 'aria-labelledby': headingId },
+        });
+        for (const bucket of partitioned) {
+          for (const entry of bucket.items) {
+            this.renderModelOptionButton(listEl, {
+              providerId: group.providerId,
+              providerName: group.providerName,
+              model: entry.model,
+              titleText: entry.fullLabel,
+              ariaLabelBase: entry.fullLabel,
+              showProviderMeta: false,
+              showProviderIcon: false,
+            });
+          }
+        }
+        continue;
+      }
+
+      let namedIndex = 0;
+      for (const bucket of partitioned) {
+        if (bucket.name === null) {
+          const flatListEl = groupEl.createDiv({
+            cls: 'claudian-unified-provider-list',
+            attr: { role: 'listbox', 'aria-labelledby': headingId },
+          });
+          for (const entry of bucket.items) {
+            this.renderModelOptionButton(flatListEl, {
+              providerId: group.providerId,
+              providerName: group.providerName,
+              model: entry.model,
+              titleText: entry.fullLabel,
+              ariaLabelBase: entry.fullLabel,
+              showProviderMeta: false,
+              showProviderIcon: false,
+            });
+          }
+          continue;
+        }
+
+        const currentNamedIndex = namedIndex++;
+        const subKey = `${group.providerId}::${bucket.name}`;
+        const containsRelevant = bucket.items.some(({ model }) =>
+          (activeSession.providerId === group.providerId && activeSession.model === model.value)
+          || (this.inspectedRoleId === null && this.inspectedProviderId === group.providerId && this.inspectedModel === model.value)
+          || this.isModelPinned(group.providerId, model.value));
+        let expanded: boolean;
+        if (isSearching) expanded = true;
+        else if (this.userToggledSubGroups.has(subKey)) expanded = this.userToggledSubGroups.get(subKey)!;
+        else if (group.models.length <= 8) expanded = true;
+        else expanded = currentNamedIndex === 0 || containsRelevant;
+
+        const subGroupEl = groupEl.createDiv({ cls: 'claudian-unified-subgroup' });
+        const subHeadingId = `claudian-unified-subgroup-heading-${++nextUnifiedId}`;
+        const subListId = `claudian-unified-subgroup-list-${++nextUnifiedId}`;
+        const toggleBtn = subGroupEl.createEl('button', {
+          cls: `claudian-unified-subgroup-toggle${expanded ? ' is-expanded' : ''}`,
           attr: {
             type: 'button',
-            role: 'option',
-            'aria-selected': selected ? 'true' : 'false',
-            'aria-label': note ? `${displayLabel} (${note})` : displayLabel,
+            id: subHeadingId,
+            'aria-expanded': expanded ? 'true' : 'false',
+            'aria-controls': subListId,
+            'data-subgroup-key': subKey,
           },
         });
+        const chevronEl = toggleBtn.createSpan({ cls: 'claudian-unified-subgroup-chevron' });
+        chevronEl.setAttribute('aria-hidden', 'true');
+        setIcon(chevronEl, expanded ? 'chevron-down' : 'chevron-right');
+        toggleBtn.createSpan({ cls: 'claudian-unified-subgroup-title', text: bucket.name });
+        toggleBtn.createSpan({ cls: 'claudian-unified-subgroup-count', text: String(bucket.items.length) });
+        toggleBtn.addEventListener('click', () => {
+          this.userToggledSubGroups.set(subKey, !expanded);
+          this.renderList(true);
+          const refreshedToggle = Array.from(this.listEl.querySelectorAll<HTMLButtonElement>('button.claudian-unified-subgroup-toggle'))
+            .find(btn => btn.dataset.subgroupKey === subKey);
+          refreshedToggle?.focus({ preventScroll: true });
+        });
 
-        const copyEl = btn.createDiv({ cls: 'claudian-unified-option-copy' });
-        const titleRowEl = copyEl.createDiv({ cls: 'claudian-unified-option-title-row' });
-        titleRowEl.createSpan({ cls: 'claudian-unified-option-title', text: displayLabel });
-        if (note) {
-          titleRowEl.createSpan({ cls: 'claudian-unified-route-badge', text: note });
+        const subListEl = subGroupEl.createDiv({
+          cls: `claudian-unified-subgroup-list${expanded ? '' : ' claudian-hidden'}`,
+          attr: {
+            id: subListId,
+            role: 'listbox',
+            'aria-labelledby': subHeadingId,
+            ...(expanded ? {} : { hidden: '' }),
+          },
+        });
+        if (expanded) {
+          for (const entry of bucket.items) {
+            this.renderModelOptionButton(subListEl, {
+              providerId: group.providerId,
+              providerName: group.providerName,
+              model: entry.model,
+              titleText: entry.shortLabel,
+              ariaLabelBase: entry.fullLabel,
+              showProviderMeta: false,
+              showProviderIcon: false,
+            });
+          }
         }
-        if (model.description) {
-          copyEl.createDiv({ cls: 'claudian-unified-option-desc', text: model.description });
-        }
-        if (isCurrentSessionModel) {
-          const checkEl = btn.createSpan({ cls: 'claudian-unified-current-check' });
-          checkEl.setAttribute('aria-hidden', 'true');
-          setIcon(checkEl, 'check');
-        }
+      }
+    }
+  }
 
-        btn.addEventListener('click', () => {
-          this.selectModel(group.providerId, model.value);
+  private renderModelOptionButton(
+    parentEl: HTMLElement,
+    params: {
+      providerId: ProviderId;
+      providerName: string;
+      model: ProviderUIOption;
+      titleText: string;
+      ariaLabelBase: string;
+      showProviderMeta: boolean;
+      showProviderIcon: boolean;
+    },
+  ): void {
+    const { providerId, providerName, model, titleText, ariaLabelBase, showProviderMeta, showProviderIcon } = params;
+    const { activeSession } = this.options;
+    const notes = this.options.host.settings.modelNotes ?? {};
+    const selected = this.inspectedRoleId === null
+      && this.inspectedProviderId === providerId
+      && this.inspectedModel === model.value;
+    const isCurrentSessionModel = activeSession.providerId === providerId
+      && activeSession.model === model.value;
+    const isActiveModelDirectly = isCurrentSessionModel && !activeSession.roleId;
+    const note = notes[`${providerId}:${model.value}`]?.trim();
+    const pinned = this.isModelPinned(providerId, model.value);
+
+    const btn = parentEl.createEl('button', {
+      cls: `claudian-unified-option claudian-unified-option--model${selected ? ' is-selected' : ''}`,
+      attr: {
+        type: 'button',
+        role: 'option',
+        'aria-selected': selected ? 'true' : 'false',
+        'aria-label': note ? `${ariaLabelBase} (${note})` : ariaLabelBase,
+      },
+    });
+
+    if (showProviderIcon) {
+      const icon = ProviderRegistry.getChatUIConfig(providerId).getProviderIcon?.();
+      if (icon) {
+        const iconWrap = btn.createSpan({ cls: 'claudian-unified-option-provider-icon' });
+        iconWrap.setAttribute('aria-hidden', 'true');
+        createProviderIconSvg(icon, {
+          className: 'claudian-model-provider-icon',
+          height: 13,
+          parent: iconWrap,
+          width: 13,
         });
       }
     }
+
+    const copyEl = btn.createDiv({ cls: 'claudian-unified-option-copy' });
+    const titleRowEl = copyEl.createDiv({ cls: 'claudian-unified-option-title-row' });
+    titleRowEl.createSpan({ cls: 'claudian-unified-option-title', text: titleText });
+    if (showProviderMeta) {
+      titleRowEl.createSpan({ cls: 'claudian-unified-option-meta', text: providerName });
+    }
+    if (isActiveModelDirectly) {
+      titleRowEl.createSpan({
+        cls: 'claudian-unified-active-badge',
+        text: t('chat.unifiedPicker.activeBadge'),
+      });
+    }
+    if (note) {
+      titleRowEl.createSpan({ cls: 'claudian-unified-route-badge', text: note });
+    }
+    if (model.description) {
+      copyEl.createDiv({ cls: 'claudian-unified-option-desc', text: model.description });
+    }
+
+    const starEl = btn.createSpan({
+      cls: `claudian-unified-row-star${pinned ? ' is-pinned' : ''}`,
+      attr: {
+        'data-pin-toggle': 'true',
+        'aria-hidden': 'true',
+        title: t(pinned ? 'chat.unifiedPicker.actions.unpinModel' : 'chat.unifiedPicker.actions.pinModel'),
+      },
+    });
+    setIcon(starEl, 'star');
+
+    if (isCurrentSessionModel) {
+      const checkEl = btn.createSpan({ cls: 'claudian-unified-current-check' });
+      checkEl.setAttribute('aria-hidden', 'true');
+      setIcon(checkEl, 'check');
+    }
+
+    btn.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-pin-toggle="true"]')) {
+        event.stopPropagation();
+        void this.togglePinnedModel(providerId, model.value);
+        return;
+      }
+      this.selectModel(providerId, model.value);
+    });
+    btn.addEventListener('dblclick', (event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-pin-toggle="true"]')) return;
+      this.selectModel(providerId, model.value);
+      this.activatePrimaryFooterAction();
+    });
   }
 
   private renderInspector(): void {
@@ -468,7 +757,8 @@ export class UnifiedLauncherModal extends AccessibleModal {
     const modelLabel = this.getModelLabel(providerId, this.inspectedModel);
 
     const summaryEl = this.inspectorEl.createDiv({ cls: 'claudian-unified-inspector-summary' });
-    const badgeEl = summaryEl.createDiv({ cls: 'claudian-unified-inspector-badge' });
+    const summaryTopEl = summaryEl.createDiv({ cls: 'claudian-unified-inspector-summary-top' });
+    const badgeEl = summaryTopEl.createDiv({ cls: 'claudian-unified-inspector-badge' });
     const icon = uiConfig.getProviderIcon?.();
     if (icon) {
       createProviderIconSvg(icon, {
@@ -482,6 +772,30 @@ export class UnifiedLauncherModal extends AccessibleModal {
       cls: 'claudian-unified-inspector-title',
       text: `${providerName} · ${modelLabel || t('chat.modelPicker.setup')}`,
     });
+
+    if (this.inspectedModel.trim()) {
+      const pinned = this.isModelPinned(providerId, this.inspectedModel);
+      const pinBtn = summaryTopEl.createEl('button', {
+        cls: `claudian-unified-inline-btn claudian-unified-pin-btn${pinned ? ' is-active' : ''}`,
+        attr: {
+          type: 'button',
+          'aria-pressed': pinned ? 'true' : 'false',
+          'aria-label': t(
+            pinned ? 'chat.unifiedPicker.actions.unpinNamed' : 'chat.unifiedPicker.actions.pinNamed',
+            { name: modelLabel || this.inspectedModel },
+          ),
+        },
+      });
+      const pinIcon = pinBtn.createSpan({ cls: 'claudian-unified-pin-btn-icon' });
+      pinIcon.setAttribute('aria-hidden', 'true');
+      setIcon(pinIcon, 'star');
+      pinBtn.createSpan({
+        text: t(pinned ? 'chat.unifiedPicker.actions.unpinModel' : 'chat.unifiedPicker.actions.pinModel'),
+      });
+      pinBtn.addEventListener('click', () => {
+        void this.togglePinnedModel(providerId, this.inspectedModel);
+      });
+    }
 
     const activeRole = this.inspectedRoleId ? host.roles.get(this.inspectedRoleId) : null;
     if (activeRole && !activeRole.isArchived) {
@@ -513,7 +827,7 @@ export class UnifiedLauncherModal extends AccessibleModal {
     }
 
     const liveRoles = host.roles.list().filter(role => !role.isArchived);
-    if (liveRoles.length > 0) {
+    if (this.selectionSource === 'model' && liveRoles.length > 0) {
       const roleAssignBlock = this.inspectorEl.createDiv({ cls: 'claudian-unified-inspector-block' });
       const selectId = `claudian-unified-role-select-${++nextUnifiedId}`;
       roleAssignBlock.createEl('label', {
@@ -839,8 +1153,49 @@ export class UnifiedLauncherModal extends AccessibleModal {
     return groups;
   }
 
+  private isModelPinned(providerId: ProviderId, modelValue: string): boolean {
+    const pinned = this.options.host.settings.pinnedModels ?? [];
+    return pinned.includes(`${providerId}:${modelValue}`);
+  }
+
+  private async togglePinnedModel(providerId: ProviderId, modelValue: string): Promise<void> {
+    const key = `${providerId}:${modelValue}`;
+    await this.options.host.mutateSettings((settings) => {
+      const current = settings.pinnedModels ?? [];
+      settings.pinnedModels = current.includes(key)
+        ? current.filter(item => item !== key)
+        : [...current, key];
+    });
+    this.renderList(true);
+    this.renderInspector();
+  }
+
+  private collectPinnedModels(
+    groups: readonly ProviderModelGroup[],
+  ): Array<{ providerId: ProviderId; providerName: string; model: ProviderUIOption }> {
+    const pinnedKeys = this.options.host.settings.pinnedModels ?? [];
+    if (pinnedKeys.length === 0) return [];
+    const lookup = new Map<string, { providerId: ProviderId; providerName: string; model: ProviderUIOption }>();
+    for (const group of groups) {
+      for (const model of group.models) {
+        lookup.set(`${group.providerId}:${model.value}`, {
+          providerId: group.providerId,
+          providerName: group.providerName,
+          model,
+        });
+      }
+    }
+    const favorites: Array<{ providerId: ProviderId; providerName: string; model: ProviderUIOption }> = [];
+    for (const key of pinnedKeys) {
+      const entry = lookup.get(key);
+      if (entry) favorites.push(entry);
+    }
+    return favorites;
+  }
+
   private selectRole(role: RoleRecord): void {
     const { host } = this.options;
+    this.selectionSource = 'role';
     this.inspectedRoleId = role.id;
     this.inspectedProviderId = role.providerId;
     const snapshot = getChatSettingsSnapshot(host.settings, role.providerId, role.model);
@@ -849,13 +1204,14 @@ export class UnifiedLauncherModal extends AccessibleModal {
     this.inspectedPermissionMode = role.permissionMode ?? snapshot.permissionMode;
     this.inspectedServiceTier = snapshot.serviceTier;
     this.reconcileInspectorValues();
-    this.renderList();
+    this.renderList(true);
     this.renderInspector();
     this.renderFooter();
   }
 
   private selectModel(providerId: ProviderId, modelValue: string): void {
     const { host, activeSession } = this.options;
+    this.selectionSource = 'model';
     this.inspectedRoleId = null;
     this.inspectedProviderId = providerId;
     this.inspectedModel = modelValue;
@@ -872,7 +1228,7 @@ export class UnifiedLauncherModal extends AccessibleModal {
       ? activeSession.serviceTier
       : snapshot.serviceTier;
     this.reconcileInspectorValues();
-    this.renderList();
+    this.renderList(true);
     this.renderInspector();
     this.renderFooter();
   }
@@ -1051,9 +1407,10 @@ export class UnifiedLauncherModal extends AccessibleModal {
     if (!ProviderRegistry.getRegisteredProviderIds().includes(providerId)) return modelValue;
     const envVars = this.options.host.getActiveEnvironmentVariables(providerId);
     const snapshot = getChatSettingsSnapshot(this.options.host.settings, providerId);
+    const runtimeModel = toProviderRuntimeModelId(providerId, modelValue);
     const option = ProviderRegistry.getChatUIConfig(providerId)
       .getModelOptions({ ...snapshot, ...(envVars ? { environmentVariables: envVars } : {}) })
-      .find(item => item.value === modelValue);
+      .find(item => item.value === modelValue || toProviderRuntimeModelId(providerId, item.value) === runtimeModel);
     return option?.label ?? modelValue;
   }
 }

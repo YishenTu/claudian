@@ -1,6 +1,7 @@
 import { type Component, Notice, setIcon } from 'obsidian';
 
 import { getUserDisplayText } from '@/core/prompt/promptContext';
+import { toProviderRuntimeModelId } from '@/core/providers/modelSelection';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { DEFAULT_CHAT_PROVIDER_ID, type ProviderCapabilities, type ProviderId, type ProviderSubagentLifecycleAdapter } from '@/core/providers/types';
 import type { ChatMessage, ImageAttachment, SubagentInfo, ToolCallInfo } from '@/core/types';
@@ -134,6 +135,7 @@ export class MessageRenderer {
   /** The stored transcript range rendering now; its messages stay unchanged until it ends. */
   #pass: StoredRenderPass | null = null;
   #lastRenderedSegmentIndex: number | null = null;
+  #lastRenderedRoleId: string | null = null;
   #transcriptMultiSegment = false;
   #pendingRelayBannerEl: HTMLElement | null = null;
 
@@ -245,6 +247,7 @@ export class MessageRenderer {
     this.messageEls.clear();
     this.#earlier = null;
     this.#lastRenderedSegmentIndex = null;
+    this.#lastRenderedRoleId = null;
     this.#transcriptMultiSegment = false;
     this.#pendingRelayBannerEl = null;
   }
@@ -365,8 +368,9 @@ export class MessageRenderer {
     this.messageEls.clear();
     this.#earlier = null;
     this.#lastRenderedSegmentIndex = null;
+    this.#lastRenderedRoleId = null;
     this.#pendingRelayBannerEl = null;
-    this.#transcriptMultiSegment = messages.some(message => (message.segmentIndex ?? 0) > 0);
+    this.#transcriptMultiSegment = this.#hasTranscriptTransitions(messages);
 
     // Recreate welcome element after clearing
     const newWelcomeEl = createWelcomeElement(this.messagesEl, getGreeting());
@@ -605,15 +609,17 @@ export class MessageRenderer {
     const text = getUserDisplayText(msg);
     const hasImages = Boolean(msg.images && msg.images.length > 0);
     const currentSegment = msg.segmentIndex ?? 0;
-    if (
-      (text || hasImages)
-      && this.#lastRenderedSegmentIndex !== null
-      && currentSegment > this.#lastRenderedSegmentIndex
-    ) {
+    const currentRoleKey = msg.responderRoleId ?? '';
+    const hasBoundarySwitch =
+      (this.#lastRenderedSegmentIndex !== null && currentSegment > this.#lastRenderedSegmentIndex)
+      || (this.#lastRenderedRoleId !== null && currentRoleKey !== this.#lastRenderedRoleId);
+    if ((text || hasImages) && hasBoundarySwitch) {
+      this.#transcriptMultiSegment = true;
       this.#renderSegmentDivider(msg);
     }
     if (text || hasImages) {
       this.#lastRenderedSegmentIndex = currentSegment;
+      this.#lastRenderedRoleId = currentRoleKey;
     }
     if (msg.images && msg.images.length > 0) {
       const imagesEl = this.#renderMessageImages(msg.images);
@@ -633,6 +639,18 @@ export class MessageRenderer {
     if (text) void this.renderContent(createResponseTextBlock(contentEl), text);
     this.#actions.decorateUserMessage(msgEl, msg, text, context.live ? undefined : context);
     return msgEl;
+  }
+
+  #hasTranscriptTransitions(messages: readonly ChatMessage[]): boolean {
+    let previousRoleKey: string | null = null;
+    for (const message of messages) {
+      if ((message.segmentIndex ?? 0) > 0) return true;
+      if (message.role !== 'user') continue;
+      const roleKey = message.responderRoleId ?? '';
+      if (previousRoleKey !== null && roleKey !== previousRoleKey) return true;
+      previousRoleKey = roleKey;
+    }
+    return false;
   }
 
   #shouldShowResponder(msg: ChatMessage): boolean {
@@ -662,7 +680,9 @@ export class MessageRenderer {
     try {
       const uiConfig = ProviderRegistry.getChatUIConfig(providerId);
       const snapshot = getChatSettingsSnapshot(this.plugin.settings, providerId);
-      const option = uiConfig.getModelOptions(snapshot).find(item => item.value === model);
+      const runtimeModel = toProviderRuntimeModelId(providerId, model);
+      const option = uiConfig.getModelOptions(snapshot)
+        .find(item => item.value === model || toProviderRuntimeModelId(providerId, item.value) === runtimeModel);
       return option?.label ?? model;
     } catch {
       return model;
@@ -694,7 +714,10 @@ export class MessageRenderer {
     }
     const role = msg.responderRoleId ? this.plugin.roles.get(msg.responderRoleId) : null;
     if (role) {
-      responder.createSpan({ cls: 'claudian-message-responder-role', text: role.name });
+      const roleCls = role.color
+        ? `claudian-message-responder-role claudian-project-tinted claudian-project-color--${role.color}`
+        : 'claudian-message-responder-role';
+      responder.createSpan({ cls: roleCls, text: role.name });
     }
     const metaParts: string[] = [];
     if (msg.responderModel) {

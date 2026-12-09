@@ -140,6 +140,22 @@ function normalizeModelNotes(value: unknown): Record<string, string> {
   return { ...result };
 }
 
+function normalizePinnedModels(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    const colon = trimmed.indexOf(':');
+    if (colon <= 0 || colon >= trimmed.length - 1) continue;
+    if (trimmed === '__proto__' || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
 function shouldPersistChatViewNormalization(
   stored: Record<string, unknown>,
   enableZenMode: boolean,
@@ -374,6 +390,7 @@ export class ClaudianSettingsStorage {
       stored.pinnedLinkedContentPaths,
     );
     const modelNotes = normalizeModelNotes(stored.modelNotes);
+    const pinnedModels = normalizePinnedModels(stored.pinnedModels);
     const sessionManagerOrganization = normalizeSessionManagerOrganization(
       stored.sessionManagerOrganization,
     );
@@ -403,6 +420,7 @@ export class ClaudianSettingsStorage {
       sessionManagerOrganization,
       pinnedLinkedContentPaths,
       modelNotes,
+      pinnedModels,
       lastSelectedChatModel,
       inlineEditModel: normalizeStoredInlineEditModelSelection(stored.inlineEditModel),
     };
@@ -448,6 +466,11 @@ export class ClaudianSettingsStorage {
         && JSON.stringify(stored.pinnedLinkedContentPaths)
           !== JSON.stringify(pinnedLinkedContentPaths)
       )
+      || (
+        'pinnedModels' in stored
+        && JSON.stringify(stored.pinnedModels)
+          !== JSON.stringify(pinnedModels)
+      )
       || JSON.stringify(envSnippets) !== JSON.stringify(stored.envSnippets ?? [])
       || 'hiddenProviderCommands' in stored
       || (
@@ -479,6 +502,7 @@ export class ClaudianSettingsStorage {
           settings.pinnedLinkedContentPaths,
         ),
         modelNotes: normalizeModelNotes(settings.modelNotes),
+        pinnedModels: normalizePinnedModels(settings.pinnedModels),
       })),
       null,
       2,

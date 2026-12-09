@@ -21,7 +21,8 @@
       "steerShortcut": "Atajo: {shortcut}",
       "edit": "Editar mensaje en cola",
       "discard": "Descartar mensaje en cola",
-      "images": "[imágenes]"
+      "images": "[imágenes]",
+      "relayTag": "Relevo auto"
     },
     "promptSuggestionHint": "Tab para aceptar",
     "selectAvailableModel": "Selecciona un modelo disponible antes de enviar.",
@@ -142,7 +143,8 @@
       "dropImage": "Suelta una imagen aquí",
       "moreContext": "Mostrar {count} elementos de contexto más",
       "showLess": "Mostrar menos",
-      "moreItems": "+{count} más"
+      "moreItems": "+{count} más",
+      "placeholderRole": "Pregunta a {responder}, @cambiar rol o mencionar archivos, /comandos"
     },
     "welcome": {
       "sunday": "Feliz domingo",
@@ -466,7 +468,9 @@
         "sessions": "Reanudar una conversación anterior",
         "fast": "Alternar el modo rápido",
         "side": "Hacer una pregunta temporal a partir de la última respuesta"
-      }
+      },
+      "rolesGroup": "Roles personalizados",
+      "filesGroup": "Archivos y sesiones"
     },
     "approval": {
       "title": "Se requiere permiso",
@@ -869,7 +873,9 @@
           "description": "Automatización CLI rápida y verificación reproducible",
           "instructions": "Construye scripts idempotentes con validaciones claras y salidas verificables."
         }
-      }
+      },
+      "assignChip": "+ Rol",
+      "assignChipLabel": "Asignar o crear rol"
     },
     "unifiedPicker": {
       "title": "Todos los CLI, modelos y roles",
@@ -892,7 +898,8 @@
       },
       "sections": {
         "roles": "Roles personalizados",
-        "models": "CLI y Modelos"
+        "models": "CLI y Modelos",
+        "favorites": "Favoritos"
       },
       "inspector": {
         "thinking": "Pensamiento",
@@ -903,13 +910,19 @@
         "applyCurrent": "Aplicar al chat actual",
         "startNew": "Iniciar chat nuevo",
         "handoff": "Transferir en nueva pestaña",
-        "editRole": "Editar rol"
-      }
+        "editRole": "Editar rol",
+        "pinModel": "Fijar modelo",
+        "unpinModel": "Fijado",
+        "pinNamed": "Fijar {name} en favoritos",
+        "unpinNamed": "Quitar {name} de favoritos"
+      },
+      "activeBadge": "Activo"
     },
     "relay": {
       "pendingBanner": "El siguiente turno continuará con {target} (contexto transferido automáticamente)",
       "switchedDivider": "Cambiado a {target}",
-      "cannotSwitchStreaming": "Espere a que termine la respuesta actual antes de cambiar de CLI."
+      "cannotSwitchStreaming": "Espere a que termine la respuesta actual antes de cambiar de CLI.",
+      "defaultStagePrompt": "Continúa desde la etapa anterior según las instrucciones de tu rol."
     }
   },
   "inlineEdit": {

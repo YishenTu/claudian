@@ -403,6 +403,9 @@ export class MainTurnExecution {
               this.deps.queue.returnMessageToComposer(draft, { merge: true });
             });
           }
+          if (interrupted || end.outcome !== 'completed') {
+            this.deps.queue.haltPipelineOnIncompleteTurn();
+          }
           scheduledContinuation = this.deps.queue.scheduleContinuation();
         }
 

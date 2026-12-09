@@ -5,11 +5,18 @@ import type { ComposerDraftController } from '@/features/chat/composer/ComposerD
 import type { ComposerShortcut } from '@/features/chat/composer/ComposerKeyIntent';
 import { type QueueStripView, renderQueueStrip } from '@/features/chat/composer/QueueStrip';
 import type { ChatState } from '@/features/chat/state/ChatState';
-import { mergeQueuedMessages } from '@/features/chat/state/chatTurnRequest';
+import { createQueuedMessage, mergeQueuedMessages } from '@/features/chat/state/chatTurnRequest';
 import type { QueuedMessage } from '@/features/chat/state/types';
 import type { TurnCoordinator } from '@/features/chat/turns/TurnCoordinator';
 import type { TurnSteering } from '@/features/chat/turns/TurnSteering';
 import { t } from '@/i18n/i18n';
+
+export interface QueuedRelayStage {
+  readonly roleId: string;
+  readonly roleName: string;
+  readonly prompt: string;
+  readonly rawStageText: string;
+}
 
 export interface TurnQueueDeps {
   onWorkChanged?: () => void;
@@ -20,6 +27,8 @@ export interface TurnQueueDeps {
   canStartTurn: () => boolean;
   getTabProviderId: () => ProviderId | null;
   getSteerShortcut: () => ComposerShortcut;
+  /** Switches in-place to the next queued role before entering its turn. */
+  prepareQueuedRole?: (roleId: string) => Promise<boolean>;
   /** Runs an admitted continuation inside the turn the queue opened for it. */
   runQueued: (message: QueuedMessage, signal: AbortSignal) => Promise<void>;
   /** A continuation that could not start or failed settles the review its predecessor deferred. */
@@ -27,12 +36,15 @@ export interface TurnQueueDeps {
 }
 
 /**
- * Owns the main follow-up queued behind the running turn: its single message slot, the
- * scheduled continuation that dispatches it, and its return to the composer or a steer.
+ * Owns the main follow-up and multi-role auto-relay pipeline waiting behind the running turn:
+ * its single follow-up slot or ordered `@Role` stages, scheduled continuation, and restoration to the composer.
  */
 export class TurnQueue {
   readonly #write: (value: QueuedMessage | null) => void;
   #scheduled: { conversationId: string | null; timer: number | null } | null = null;
+  #pipelineStages: QueuedRelayStage[] = [];
+  #inFlightPipelineStage: QueuedRelayStage | null = null;
+  #switchGeneration = 0;
 
   constructor(private readonly deps: TurnQueueDeps) {
     const write = deps.state.claimQueuedMessageWriter();
@@ -43,32 +55,65 @@ export class TurnQueue {
     return this.deps.state.queuedMessage;
   }
 
+  get hasPendingPipeline(): boolean {
+    return this.#pipelineStages.length > 0 || this.#inFlightPipelineStage !== null;
+  }
+
+  get isBusy(): boolean {
+    return this.message !== null || this.hasPendingPipeline;
+  }
+
   enqueue(message: QueuedMessage): void {
     this.#write(mergeQueuedMessages(this.message, message));
     this.updateIndicator();
   }
 
+  enqueuePipeline(stages: readonly QueuedRelayStage[]): void {
+    this.#switchGeneration += 1;
+    this.#pipelineStages = [...stages];
+    this.#inFlightPipelineStage = null;
+    this.deps.onWorkChanged?.();
+    this.updateIndicator();
+  }
+
+  haltPipelineOnIncompleteTurn(): void {
+    if (!this.hasPendingPipeline) return;
+    this.withdrawToComposer();
+  }
+
   clear(): void {
+    this.#switchGeneration += 1;
     this.cancelScheduled();
+    this.#pipelineStages = [];
+    this.#inFlightPipelineStage = null;
     this.message?.onDelivery?.(false);
     this.#write(null);
     this.updateIndicator();
   }
 
   withdrawToComposer(): void {
+    this.#switchGeneration += 1;
     this.cancelScheduled();
     const message = this.message;
-    if (!message) return;
+    const pendingPipeline = this.#drainPipelineStages();
+    if (!message && pendingPipeline.length === 0) return;
 
     this.#write(null);
-    this.returnMessageToComposer(message, { merge: true });
+    if (pendingPipeline.length > 0) this.#restorePipelineToComposer(pendingPipeline);
+    if (message) this.returnMessageToComposer(message, { merge: true });
+    this.deps.onWorkChanged?.();
     this.updateIndicator();
   }
 
   restoreToComposer(): void {
+    this.#switchGeneration += 1;
     this.cancelScheduled();
-    this.returnMessageToComposer(this.message, { merge: true });
+    const message = this.message;
+    const pendingPipeline = this.#drainPipelineStages();
+    if (pendingPipeline.length > 0) this.#restorePipelineToComposer(pendingPipeline);
+    if (message) this.returnMessageToComposer(message, { merge: true });
     this.#write(null);
+    if (pendingPipeline.length > 0) this.deps.onWorkChanged?.();
     this.updateIndicator();
   }
 
@@ -92,10 +137,10 @@ export class TurnQueue {
     }
   }
 
-  /** Returns whether a continuation now owns the queued message. */
+  /** Returns whether a continuation now owns the queued message or next pipeline stage. */
   scheduleContinuation(): boolean {
     const { state } = this.deps;
-    if (!this.message) return false;
+    if (!this.message && this.#pipelineStages.length === 0) return false;
     if (this.#scheduled) return true;
 
     // The visible queue retains ownership until the scheduled callback enters a turn.
@@ -116,6 +161,15 @@ export class TurnQueue {
         if (this.deps.getTabProviderId() === null) {
           this.cancelScheduled();
           new Notice(t('chat.selectAvailableModel'));
+          return;
+        }
+        if (this.#pipelineStages.length > 0) {
+          const stage = this.#pipelineStages.shift()!;
+          this.#inFlightPipelineStage = stage;
+          this.cancelScheduled();
+          const gen = ++this.#switchGeneration;
+          this.updateIndicator();
+          void this.#runPipelineStage(stage, reservation.conversationId, gen);
           return;
         }
         const queuedMessage = this.message;
@@ -139,6 +193,67 @@ export class TurnQueue {
     return true;
   }
 
+  async #runPipelineStage(stage: QueuedRelayStage, conversationId: string | null, generation: number): Promise<void> {
+    const { state } = this.deps;
+    let switched = true;
+    if (this.deps.prepareQueuedRole) {
+      try {
+        switched = await this.deps.prepareQueuedRole(stage.roleId);
+      } catch {
+        switched = false;
+      }
+    }
+    if (
+      !switched
+      || generation !== this.#switchGeneration
+      || state.currentConversationId !== conversationId
+      || state.isRewinding
+      || !this.deps.canStartTurn()
+      || this.deps.turns.isActive
+      || this.deps.getTabProviderId() === null
+    ) {
+      this.#inFlightPipelineStage = null;
+      if (generation === this.#switchGeneration) {
+        this.#pipelineStages.unshift(stage);
+        this.restoreToComposer();
+        this.deps.onContinuationFailed();
+      } else {
+        this.deps.onWorkChanged?.();
+        this.updateIndicator();
+      }
+      return;
+    }
+
+    this.#inFlightPipelineStage = null;
+    this.deps.onWorkChanged?.();
+    this.updateIndicator();
+    const message = createQueuedMessage(stage.prompt, {
+      text: stage.prompt,
+      draftContent: stage.rawStageText,
+    });
+    void this.deps.turns.run(signal => this.deps.runQueued(message, signal))
+      .catch(() => {
+        this.deps.onContinuationFailed();
+      })
+      .finally(() => message.onDelivery?.(false));
+  }
+
+  #drainPipelineStages(): QueuedRelayStage[] {
+    const stages = [
+      ...(this.#inFlightPipelineStage ? [this.#inFlightPipelineStage] : []),
+      ...this.#pipelineStages,
+    ];
+    this.#inFlightPipelineStage = null;
+    this.#pipelineStages = [];
+    return stages;
+  }
+
+  #restorePipelineToComposer(stages: readonly QueuedRelayStage[]): void {
+    const text = stages.map(stage => stage.rawStageText).join(' -> ');
+    if (!text) return;
+    this.deps.drafts.restore('main', { content: text }, { merge: true, focus: true, notify: true });
+  }
+
   cancelScheduled(): void {
     if (!this.#scheduled) return;
     if (this.#scheduled.timer !== null) window.clearTimeout(this.#scheduled.timer);
@@ -154,8 +269,17 @@ export class TurnQueue {
     await steering.steerMessage(message, 'restore');
   }
 
-  /** The queued message, or else the current conversation's visible pending steer. */
+  /** The queued message, remaining pipeline stages, or visible pending steer. */
   get visible(): QueueStripView | null {
+    if (this.#pipelineStages.length > 0) {
+      return {
+        kind: 'pipeline',
+        stages: this.#pipelineStages.map(stage => ({
+          roleName: stage.roleName,
+          prompt: stage.prompt,
+        })),
+      };
+    }
     if (this.message) {
       return {
         kind: 'queued', message: this.message, canSteer: this.deps.steering.canSteer, steerShortcut: this.deps.getSteerShortcut(),

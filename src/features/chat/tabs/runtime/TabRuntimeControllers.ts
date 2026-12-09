@@ -22,7 +22,7 @@ import { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import type { TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
 import type { PublishedTabRuntimeRef, TabRuntimeConstructionContext, TabRuntimeControllerBundle, TabRuntimeCore } from '@/features/chat/tabs/runtime/TabRuntimeConstruction';
 import { hasCancellableSelectedWork } from '@/features/chat/tabs/TabInputEvents';
-import { applyProviderUIGating, invalidateTabProviderCommands, refreshTabContextUsage, refreshTabProviderUI, syncComposerDropdownForProvider, toggleTabServiceTier } from '@/features/chat/tabs/tabProviderUI';
+import { applyProviderUIGating, invalidateTabProviderCommands, refreshTabContextUsage, refreshTabProviderUI, syncComposerDropdownForProvider, syncTabComposerPlaceholder, toggleTabServiceTier } from '@/features/chat/tabs/tabProviderUI';
 import type { TabUIComponents } from '@/features/chat/tabs/types';
 import { t } from '@/i18n/i18n';
 
@@ -188,11 +188,15 @@ export function buildTabRuntimeControllers(
         options.onRewindingChanged?.(tab, state.isRewinding);
         break;
       case 'attention': publishAttention(); break;
-      case 'conversation': options.onConversationIdChanged?.(tab, state.currentConversationId); break;
+      case 'conversation':
+        options.onConversationIdChanged?.(tab, state.currentConversationId);
+        syncTabComposerPlaceholder(tab, plugin);
+        break;
       case 'identity':
         promptHistoryNavigation.reset();
         ui.promptSuggestion.discard();
         options.onDraftModelChanged?.(tab, tab.draftModel);
+        syncTabComposerPlaceholder(tab, plugin);
         break;
       case 'usage': refreshTabContextUsage(tab); break;
       case 'work':
@@ -210,13 +214,17 @@ export function buildTabRuntimeControllers(
         syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
         break;
       case 'project': ui.projectChip.refresh(); break;
-      case 'role': ui.roleChip.refresh(); break;
+      case 'role':
+        ui.roleChip.refresh();
+        syncTabComposerPlaceholder(tab, plugin);
+        break;
       case 'tasks': backgroundTasks.refresh(); break;
       case 'agentActivity': backgroundTasks.refreshActivity(); break;
       case 'destination':
         promptHistoryNavigation.reset();
         ui.composerDropdown.setBuiltInsEnabled(sideChatController.destination === 'main');
         refreshTabProviderUI(tab);
+        syncTabComposerPlaceholder(tab, plugin);
         ui.promptSuggestion.refresh();
         break;
     }

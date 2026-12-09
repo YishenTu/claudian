@@ -6,7 +6,7 @@ import {
   extractUserDisplayContent,
   extractUserQuery,
 } from '@/core/prompt/promptContext';
-import { resolveLeadingRoleMention } from '@/core/prompt/rolePrompt';
+import { parseRolePipeline, resolveLeadingRoleMention } from '@/core/prompt/rolePrompt';
 import type { ChatMessage } from '@/core/types';
 
 describe('formatPriorConversationRelay', () => {
@@ -133,5 +133,65 @@ describe('resolveLeadingRoleMention', () => {
     expect(resolveLeadingRoleMention('@Old Reviewer review this', roles)).toBeNull();
     expect(resolveLeadingRoleMention('Please ask @Architect about it', roles)).toBeNull();
     expect(resolveLeadingRoleMention('@Architect   ', roles)).toBeNull();
+  });
+});
+
+describe('parseRolePipeline', () => {
+  const roles = [
+    { id: 'r1', name: '点子王', isArchived: false },
+    { id: 'r2', name: 'X交叉验证', isArchived: false },
+    { id: 'r3', name: '总管', isArchived: false },
+    { id: 'r4', name: 'Old Reviewer', isArchived: true },
+  ];
+
+  it('parses multi-stage arrow pipelines across ASCII and Unicode arrows', () => {
+    const stages = parseRolePipeline(
+      '@点子王 先出3套酒吧文案 -> @X交叉验证 查一下X爆款并挑刺 → @总管 合并成终稿',
+      roles,
+    );
+    expect(stages).toEqual([
+      { role: roles[0], prompt: '先出3套酒吧文案', rawStageText: '@点子王 先出3套酒吧文案' },
+      { role: roles[1], prompt: '查一下X爆款并挑刺', rawStageText: '@X交叉验证 查一下X爆款并挑刺' },
+      { role: roles[2], prompt: '合并成终稿', rawStageText: '@总管 合并成终稿' },
+    ]);
+  });
+
+  it('parses newline-leading @role blocks and preserves non-role @file lines', () => {
+    const stages = parseRolePipeline(
+      '@点子王 参考 @会议记录.md 写草案\n@X交叉验证 挑刺\n@总管: 输出终稿',
+      roles,
+    );
+    expect(stages).toEqual([
+      { role: roles[0], prompt: '参考 @会议记录.md 写草案', rawStageText: '@点子王 参考 @会议记录.md 写草案' },
+      { role: roles[1], prompt: '挑刺', rawStageText: '@X交叉验证 挑刺' },
+      { role: roles[2], prompt: '输出终稿', rawStageText: '@总管: 输出终稿' },
+    ]);
+  });
+
+  it('fills fallback prompt for bare trailing arrow stages while ignoring fenced code blocks', () => {
+    const withFallback = parseRolePipeline(
+      '@点子王 给方案\n```md\n-> @X交叉验证 ignore inside code\n```\n-> @总管',
+      roles,
+      { fallbackStagePrompt: () => '继续推进' },
+    );
+    expect(withFallback).toEqual([
+      {
+        role: roles[0],
+        prompt: '给方案\n```md\n-> @X交叉验证 ignore inside code\n```',
+        rawStageText: '@点子王 给方案\n```md\n-> @X交叉验证 ignore inside code\n```',
+      },
+      {
+        role: roles[2],
+        prompt: '继续推进',
+        rawStageText: '@总管',
+      },
+    ]);
+  });
+
+  it('returns null for single-role prompts, archived stage roles, and non-role arrow mentions', () => {
+    expect(parseRolePipeline('@点子王 把 A -> B 讲清楚', roles)).toBeNull();
+    expect(parseRolePipeline('@点子王 先想一想 -> @Old Reviewer 审查', roles)).toBeNull();
+    expect(parseRolePipeline('@点子王 查 @notes/Alpha.md -> @notes/Beta.md', roles)).toBeNull();
+    expect(parseRolePipeline('@点子王 -> @总管 汇总', roles)).toBeNull();
   });
 });

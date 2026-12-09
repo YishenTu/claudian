@@ -4,6 +4,7 @@ import '@/providers';
 import { axe } from '@test/helpers/accessibility';
 import { holdResponse } from '@test/helpers/ConversationPorts';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
+import { createRolesFake, roleRecord } from '@test/helpers/features/chat/RolesFake';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { createHarness, releaseSideChatHarnesses, type SideChatDOMHarness } from '@test/helpers/features/chat/SideChatDOMHarness';
 import { fireEvent, within } from '@testing-library/dom';
@@ -33,6 +34,7 @@ const note = Object.assign(new TFile(), {
 
 let backend: SideChatDOMHarness['backend'];
 let host: ChatFeatureHost;
+let roles: ReturnType<typeof createRolesFake>;
 
 async function createTab(linkedContentPath?: string, options: { steerable?: boolean } = {}): Promise<AssembledTabRuntime> {
   const harness = await createHarness(options);
@@ -44,19 +46,27 @@ async function createTab(linkedContentPath?: string, options: { steerable?: bool
     offref: () => undefined,
     getAbstractFileByPath: (path: string) => (path === note.path ? note : null),
   });
-  const conversation = {
+  let conversation = {
     id: 'conversation-1', providerId: 'claude', selectedModel: 'claude-sonnet-4-5',
     sessionId: 'main-session', messages: harness.tab.state.messages,
     ...(linkedContentPath ? { linkedContentPath } : {}),
   } as Conversation;
   const pool = createSessionRuntimePool(() => plugin);
+  roles = createRolesFake();
   const plugin: ChatFeatureHost = await createChatFeatureHost({
     executionPersistence: {
       registerExecutionBinding() {}, releaseExecutionBinding() {},
       assertConversationExecutionAuthority: async () => undefined,
       persistExecutionSnapshot: async () => true, recordConversationActivity: async () => undefined,
     },
-    providerHost: harness.plugin.providerHost, bindSessionTools: harness.plugin.bindSessionTools, projects: harness.plugin.projects, sessionRuntimes: pool,
+    providerHost: harness.plugin.providerHost, bindSessionTools: harness.plugin.bindSessionTools, projects: harness.plugin.projects, roles, sessionRuntimes: pool,
+    chatModelSelection: { beginIntent: () => 1, commitIntent: async () => true },
+    setConversationRole: async (_id, roleId) => {
+      conversation = { ...conversation, roleId: roleId ?? undefined };
+    },
+    updateConversation: async (_id, patch) => {
+      conversation = { ...conversation, ...patch };
+    },
     app,
     getCommittedSettings: () => plugin.settings,
     settings: {
@@ -310,6 +320,47 @@ it('shows context usage in the toolbar next to the model picker', async () => {
     const modelAnchor = toolbar.querySelector('.claudian-toolbar-chip-anchor--model');
     expect(modelAnchor?.nextElementSibling).toBe(meter);
     expect(within(row).queryByRole('progressbar')).toBeNull();
+  } finally {
+    await destroyTab(tab);
+  }
+});
+
+it('keeps a persistent + Role entry when no role is selected and updates placeholder with active role responder', async () => {
+  const tab = await createTab();
+  try {
+    const row = infoRowOf(tab);
+    const info = within(row);
+    expect(info.getByRole('button', { name: t('chat.roles.assignChipLabel') })).toBeDefined();
+    expect(tab.dom.inputEl.placeholder).toBe(t('chat.composer.placeholder'));
+    expect(await axe(row)).toHaveNoViolations();
+
+    const createdRole = roleRecord({
+      id: 'role-ideator',
+      name: '点子王',
+      providerId: 'claude',
+      model: 'claude-sonnet-4-5',
+      instructions: 'Draft creative angles first.',
+      color: 'red',
+    });
+    roles.put(createdRole);
+    await tab.ui.applyUnifiedSelection({
+      providerId: 'claude',
+      model: 'claude-sonnet-4-5',
+      roleId: createdRole.id,
+    });
+
+    const activeRoleBtn = info.getByRole('button', { name: t('chat.roles.chipLabel', { name: '点子王' }) });
+    expect(activeRoleBtn.textContent).toContain('点子王');
+    expect(tab.dom.inputEl.placeholder).toContain('点子王');
+    expect(tab.dom.inputEl.placeholder).toContain('Sonnet');
+
+    await tab.ui.applyUnifiedSelection({
+      providerId: 'claude',
+      model: 'claude-sonnet-4-5',
+      roleId: null,
+    });
+    expect(info.getByRole('button', { name: t('chat.roles.assignChipLabel') })).toBeDefined();
+    expect(tab.dom.inputEl.placeholder).toBe(t('chat.composer.placeholder'));
   } finally {
     await destroyTab(tab);
   }

@@ -71,4 +71,5 @@ export const DEFAULT_CLAUDIAN_SETTINGS: ClaudianSettings = {
 
   hiddenCommands: [],
   modelNotes: {},
+  pinnedModels: [],
 };

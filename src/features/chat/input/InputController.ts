@@ -10,7 +10,7 @@ import type { ProviderExecutionContext, ProviderExecutionEvent } from '@/core/ex
 import type { BrowserSelectionContext } from '@/core/prompt/browserContext';
 import type { CanvasSelectionContext } from '@/core/prompt/canvasContext';
 import type { EditorSelectionContext } from '@/core/prompt/editorContext';
-import { resolveLeadingRoleMention } from '@/core/prompt/rolePrompt';
+import { parseRolePipeline, resolveLeadingRoleMention } from '@/core/prompt/rolePrompt';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderCapabilities, ProviderId, TitleGenerationService } from '@/core/providers/types';
 import { encodeSessionMessage, type MailboxMessage } from '@/core/session-tools/sessionMessageEnvelope';
@@ -38,7 +38,7 @@ import { captureSelectionSnapshots, createQueuedMessage } from '@/features/chat/
 import type { ChatTurnRequest, TabReviewOutcome } from '@/features/chat/state/types';
 import type { StreamController } from '@/features/chat/turns/StreamController';
 import type { TurnCancelOptions, TurnCancelReason, TurnCoordinator } from '@/features/chat/turns/TurnCoordinator';
-import { TurnQueue } from '@/features/chat/turns/TurnQueue';
+import { type QueuedRelayStage, TurnQueue } from '@/features/chat/turns/TurnQueue';
 import { type ProviderEchoClaim, TurnSteering } from '@/features/chat/turns/TurnSteering';
 import { t } from '@/i18n/i18n';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
@@ -153,6 +153,7 @@ export class InputController {
       canStartTurn: () => this.deps.canStartTurn(),
       getTabProviderId: () => this.deps.getTabProviderId(),
       getSteerShortcut: () => composerSteerShortcut(this.deps.plugin.settings),
+      prepareQueuedRole: roleId => (this.deps.applyInlineRole ? this.deps.applyInlineRole(roleId) : Promise.resolve(false)),
       runQueued: (message, signal) => {
         this.deps.conversationController.cancelBranchDraft();
         const images = message.turnRequest.images ?? [];
@@ -241,7 +242,7 @@ export class InputController {
    * block it: dispatch loads the history first, which also retries a failed reload.
    */
   get canStartSessionMessage(): boolean {
-    return this.deps.canStartTurn() && !this.turns.isActive && !this.queue.message && this.deps.historyRefresh() !== 'checking'
+    return this.deps.canStartTurn() && !this.turns.isActive && !this.queue.isBusy && this.deps.historyRefresh() !== 'checking'
       && !this.preparations.pendingMainAdmission && !this.isPreparingMainTurn
       && !this.deps.conversationController.hasBranchDraft;
   }
@@ -377,10 +378,11 @@ export class InputController {
       return 'rejected';
     }
 
+    let pendingPipelineTail: QueuedRelayStage[] = [];
     if (
       destination === 'main'
       && !this.turns.isActive
-      && !this.queue.message
+      && !this.queue.isBusy
       && !this.preparations.pendingMainAdmission
       && !options?.turnRequestOverride
       && this.deps.applyInlineRole
@@ -388,13 +390,31 @@ export class InputController {
       const eligibleRoles = this.deps.plugin.roles.list().filter(
         role => !role.isArchived && ProviderRegistry.isEnabled(role.providerId, this.deps.plugin.settings),
       );
-      const roleMatch = resolveLeadingRoleMention(content, eligibleRoles);
-      if (roleMatch) {
-        const switched = await this.deps.applyInlineRole(roleMatch.role.id);
+      const pipeline = parseRolePipeline(content, eligibleRoles, {
+        fallbackStagePrompt: () => t('chat.relay.defaultStagePrompt'),
+      });
+      if (pipeline && pipeline.length >= 2) {
+        const switched = await this.deps.applyInlineRole(pipeline[0].role.id);
         if (!switched) return 'rejected';
-        content = roleMatch.remainingText;
+        content = pipeline[0].prompt;
+        pendingPipelineTail = pipeline.slice(1).map(stage => ({
+          roleId: stage.role.id,
+          roleName: stage.role.name,
+          prompt: stage.prompt,
+          rawStageText: stage.rawStageText,
+        }));
         if (shouldUseInput) {
           this.deps.drafts.restore('main', { content, images: composerDraft.images });
+        }
+      } else {
+        const roleMatch = resolveLeadingRoleMention(content, eligibleRoles);
+        if (roleMatch) {
+          const switched = await this.deps.applyInlineRole(roleMatch.role.id);
+          if (!switched) return 'rejected';
+          content = roleMatch.remainingText;
+          if (shouldUseInput) {
+            this.deps.drafts.restore('main', { content, images: composerDraft.images });
+          }
         }
       }
     }
@@ -486,7 +506,7 @@ export class InputController {
       const sideContext = this.#captureSideContext();
       const original = shouldUseInput ? this.deps.drafts.consume(destination) : { content, images };
       const preparation = new AbortController();
-      const ownsMainTurn = destination === 'main' && !this.turns.isActive && !this.queue.message;
+      const ownsMainTurn = destination === 'main' && !this.turns.isActive && !this.queue.isBusy;
       const releaseAdmission = destination === 'main' && !ownsMainTurn && !skipPreparationBarrier
         ? this.preparations.reserveMainAdmission() : onAdmitted;
       let queued = false;
@@ -513,6 +533,9 @@ export class InputController {
           } else if (ownsMainTurn) {
             handedOff = true;
             releaseAdmission?.();
+            if (pendingPipelineTail.length > 0) {
+              this.queue.enqueuePipeline(pendingPipelineTail);
+            }
             await this.execution.run(this.#resolveMainTurn(resolved.text, { ...options, images, turnRequestOverride: turnRequest,
               draftConsumed: shouldUseInput || options?.draftConsumed }), signal);
           } else {
@@ -560,7 +583,7 @@ export class InputController {
     // Interaction ownership ends at queue admission, or at direct provider handoff.
     options?.assertBeforeHandoff?.();
     // If agent is working, queue the message instead of dropping it
-    if (this.turns.isActive || this.queue.message) {
+    if (this.turns.isActive || this.queue.isBusy) {
       const images = hasImages
         ? [...(imageOverride ?? composerDraft.images)]
         : undefined;
@@ -579,6 +602,9 @@ export class InputController {
     if (!shouldUseInput) this.deps.conversationController.cancelBranchDraft();
     await this.turns.run(signal => {
       onAdmitted?.();
+      if (pendingPipelineTail.length > 0) {
+        this.queue.enqueuePipeline(pendingPipelineTail);
+      }
       return this.execution.run(this.#resolveMainTurn(content, options), signal);
     });
     return 'handled';
