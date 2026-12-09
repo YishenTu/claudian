@@ -573,3 +573,12 @@ button.claudian-workbench-row-main:focus-visible {
   font-size: calc(11.5 * var(--claudian-font-px));
   line-height: 1.4;
 }
+
+button.claudian-workbench-close-tab-btn {
+  opacity: 0.7;
+  transition: opacity 0.15s ease;
+}
+
+.claudian-workbench-session-row:is(:hover, :focus-within, .is-active) button.claudian-workbench-close-tab-btn {
+  opacity: 1;
+}

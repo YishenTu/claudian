@@ -6,7 +6,7 @@ import { toProviderRuntimeModelId } from '@/core/providers/modelSelection';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId, ProviderUIOption } from '@/core/providers/types';
 import type { RoleRecord } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import { applyProjectColor } from '@/features/chat/projects/projectColor';
 import { importRecommendedRolePresets, openCreateRoleModal } from '@/features/chat/roles/roleActions';
@@ -15,6 +15,7 @@ import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import { getSessionSelectedModel, getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSettings';
 import { projectContextUsageDisplay } from '@/features/chat/state/usageInfo';
 import type { TabBarItem } from '@/features/chat/tabs/ChatTab';
+import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';
 import {
   cancelSelectedDestinationTurn,
   hasCancellableSelectedWork,
@@ -39,6 +40,7 @@ export interface WorkbenchDrawerDeps {
   openUnifiedPicker(sourceTab?: AssembledTabRuntime): void;
   openRoleEditor(role: RoleRecord): void;
   requestNewTab(): void;
+  requestCloseTab?(tabId: TabId): void;
   onOpenChanged?(isOpen: boolean, persist: boolean): void;
 }
 
@@ -806,18 +808,36 @@ export class WorkbenchDrawer {
     const identitiesById = new Map(
       (tabManager?.getTabIdentities() ?? []).map(identity => [identity.id, identity] as const),
     );
-    const activeConversationId = activeTab?.conversationId ?? null;
-    const items = activeConversationId
-      ? rawItems.filter((item) => {
-        if (item.isActive) return true;
-        return identitiesById.get(item.id)?.conversationId !== activeConversationId;
-      })
-      : rawItems;
+    const loadedTabs = tabManager?.getAllTabs() ?? [];
+    const loadedConvIds = new Set(
+      loadedTabs
+        .map(tab => tab.conversationId)
+        .filter((id): id is string => Boolean(id)),
+    );
+    const loadedSessionKeys = new Set(
+      loadedTabs.map(tab => tab.session.runtime.sessionKey),
+    );
+    const items = rawItems.filter((item) => {
+      if (item.isActive || tabManager?.getTab(item.id)) return true;
+      const identity = identitiesById.get(item.id);
+      if (identity?.conversationId && loadedConvIds.has(identity.conversationId)) {
+        return false;
+      }
+      const heldKey = tabManager?.getHeldDraftSessionKey(item.id) ?? null;
+      if (heldKey && loadedSessionKeys.has(heldKey)) {
+        return false;
+      }
+      return true;
+    });
 
     const listEl = sectionEl.createEl('ul', { cls: 'claudian-workbench-list' });
     for (const item of items) {
+      const identity = identitiesById.get(item.id) ?? null;
       const runtimeTab = tabManager?.getTab(item.id) ?? null;
-      this.renderSessionRow(listEl, tabManager, item, runtimeTab);
+      const canCloseRow = items.length > 1
+        || Boolean(identity?.conversationId)
+        || Boolean(runtimeTab?.state.messages.length);
+      this.renderSessionRow(listEl, tabManager, item, identity, runtimeTab, canCloseRow);
     }
   }
 
@@ -871,19 +891,32 @@ export class WorkbenchDrawer {
     listEl: HTMLElement,
     tabManager: TabManager | null,
     item: TabBarItem,
+    identity: Readonly<TabIdentity> | null,
     runtimeTab: AssembledTabRuntime | null,
+    canCloseRow: boolean,
   ): void {
     const rowEl = listEl.createEl('li', {
       cls: `claudian-workbench-session-row${item.isActive ? ' is-active' : ''}`,
     });
 
     const { plugin } = this.deps;
-    const providerId = runtimeTab ? getSessionProviderId(runtimeTab, plugin) : null;
+    const providerId = runtimeTab ? getSessionProviderId(runtimeTab, plugin) : (identity?.providerId ?? null);
     const providerName = isProviderRegistered(providerId)
       ? ProviderRegistry.getProviderDisplayName(providerId)
       : providerId;
-    const roleId = runtimeTab?.controllers.conversationController.role.roleId;
+    const roleId = runtimeTab?.controllers.conversationController.role.roleId
+      ?? (identity?.conversationId ? plugin.getConversationMetadata(identity.conversationId)?.roleId : undefined);
     const role = roleId ? plugin.roles.get(roleId) : null;
+
+    const triggerClose = () => {
+      if (this.deps.requestCloseTab) {
+        this.deps.requestCloseTab(item.id);
+      } else if (tabManager) {
+        void tabManager.closeTab(item.id).then(() => {
+          this.scheduleRefresh();
+        });
+      }
+    };
 
     const mainBtn = rowEl.createEl('button', {
       cls: 'claudian-workbench-row-main',
@@ -894,6 +927,16 @@ export class WorkbenchDrawer {
         void tabManager.focusTab(item.id);
       }
     });
+    if (canCloseRow) {
+      mainBtn.addEventListener('mousedown', (event) => {
+        if (event.button === 1) event.preventDefault();
+      });
+      mainBtn.addEventListener('auxclick', (event) => {
+        if (event.button !== 1) return;
+        event.preventDefault();
+        triggerClose();
+      });
+    }
 
     appendProviderBadgeIcon(mainBtn, providerId, 'message-square');
 
@@ -909,20 +952,42 @@ export class WorkbenchDrawer {
       copyEl.createDiv({ cls: 'claudian-workbench-row-subtitle', text: subtitleParts.join(' · ') });
     }
 
-    if (runtimeTab && (item.isWorking || hasCancellableSelectedWork(runtimeTab))) {
-      const stopBtn = rowEl.createEl('button', {
-        cls: 'claudian-workbench-icon-btn',
-        attr: {
-          type: 'button',
-          'aria-label': t('chat.workbench.stopTurnAction'),
-          title: t('chat.workbench.stopTurnAction'),
-        },
-      });
-      setIcon(stopBtn, 'square');
-      stopBtn.addEventListener('click', () => {
-        cancelSelectedDestinationTurn(runtimeTab);
-        this.scheduleRefresh();
-      });
+    const showStop = Boolean(runtimeTab && (item.isWorking || hasCancellableSelectedWork(runtimeTab)));
+    if (showStop || canCloseRow) {
+      const rowActions = rowEl.createDiv({ cls: 'claudian-workbench-row-actions' });
+      if (showStop && runtimeTab) {
+        const stopBtn = rowActions.createEl('button', {
+          cls: 'claudian-workbench-icon-btn',
+          attr: {
+            type: 'button',
+            'aria-label': t('chat.workbench.stopTurnAction'),
+            title: t('chat.workbench.stopTurnAction'),
+          },
+        });
+        setIcon(stopBtn, 'square');
+        stopBtn.addEventListener('click', (event) => {
+          event.stopPropagation();
+          cancelSelectedDestinationTurn(runtimeTab);
+          this.scheduleRefresh();
+        });
+      }
+      if (canCloseRow) {
+        const displayTitle = item.label ?? item.title;
+        const closeLabel = `${t('chat.tabNavigation.closeTab')}: ${displayTitle}`;
+        const closeBtn = rowActions.createEl('button', {
+          cls: 'claudian-workbench-icon-btn claudian-workbench-close-tab-btn',
+          attr: {
+            type: 'button',
+            'aria-label': closeLabel,
+            title: t('chat.tabNavigation.closeTab'),
+          },
+        });
+        setIcon(closeBtn, 'x');
+        closeBtn.addEventListener('click', (event) => {
+          event.stopPropagation();
+          triggerClose();
+        });
+      }
     }
   }
 

@@ -812,6 +812,11 @@ export class TabManager implements TabManagerInterface {
     this.draftHolds.delete(tabId);
   }
 
+  /** Returns the held draft session key for an unloaded blank tab, if any. */
+  getHeldDraftSessionKey(tabId: TabId): string | null {
+    return this.draftHolds.get(tabId)?.key ?? null;
+  }
+
   /** Binds unloaded blank tabs to the conversation their held draft session has since created. */
   reconcileUnloadedSessions(): void {
     const { membership } = this;

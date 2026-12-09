@@ -399,7 +399,7 @@ describe('WorkbenchDrawer integration', () => {
         expect(tab1.dom.inputEl.value).toContain('@X交叉验证 Audit API schema');
       });
 
-      const switchTabBtn = within(drawerEl).getByRole('button', { name: /Menu review/ });
+      const switchTabBtn = within(drawerEl).getByRole('button', { name: /^Menu review/ });
       fireEvent.click(switchTabBtn);
       await waitFor(() => {
         expect(manager.getActiveTab()?.id).toBe('tab-2');
@@ -408,5 +408,83 @@ describe('WorkbenchDrawer integration', () => {
       gate.resolve();
       await runningTurn;
     }
+  });
+
+  it('closes session rows in compact mode and deduplicates + closes extra New Chat tabs in wide mode', async () => {
+    const { manager: compactManager, chatPanelEl: compactPanel } = await setupWorkbenchView({
+      width: 480,
+      initialState: {
+        workbenchOpen: true,
+        tabWorkspace: {
+          version: 1,
+          activeTabId: 'tab-1',
+          openTabs: [
+            { tabId: 'tab-1', conversationId: 'conv-one' },
+            { tabId: 'tab-2', conversationId: 'conv-two' },
+          ],
+        },
+      },
+    });
+    const compactDrawer = compactPanel.querySelector<HTMLElement>('.claudian-workbench-drawer')!;
+    await waitFor(() => {
+      expect(compactDrawer.querySelectorAll('.claudian-workbench-session-row')).toHaveLength(2);
+    });
+    fireEvent.click(within(compactDrawer).getByRole('button', {
+      name: `${t('chat.tabNavigation.closeTab')}: Menu review`,
+    }));
+    await waitFor(() => {
+      expect(compactManager.getTabIdentities()).toHaveLength(1);
+      expect(compactDrawer.querySelectorAll('.claudian-workbench-session-row')).toHaveLength(1);
+    });
+
+    const { manager, chatPanelEl } = await setupWorkbenchView({
+      width: 760,
+      initialState: {
+        workbenchOpen: true,
+        tabWorkspace: {
+          version: 1,
+          activeTabId: 'tab-1',
+          openTabs: [{ tabId: 'tab-1', conversationId: null }],
+        },
+      },
+    });
+    const drawerEl = chatPanelEl.querySelector<HTMLElement>('.claudian-workbench-drawer')!;
+
+    // Entering wide mode holds the narrow blank draft twin cleanly, showing only 1 row without a close button.
+    await waitFor(() => {
+      const rows = drawerEl.querySelectorAll('.claudian-workbench-session-row');
+      expect(rows).toHaveLength(1);
+      expect(drawerEl.querySelectorAll('.claudian-workbench-close-tab-btn')).toHaveLength(0);
+    });
+
+    // Opening extra blank tabs via New tab enables closing each extra New Chat cleanly back down to 1.
+    const newTabBtn = within(drawerEl).getByRole('button', { name: t('chat.workbench.newTabAction') });
+    fireEvent.click(newTabBtn);
+    await waitFor(() => {
+      expect(drawerEl.querySelectorAll('.claudian-workbench-session-row')).toHaveLength(2);
+    });
+    fireEvent.click(newTabBtn);
+    await waitFor(() => {
+      expect(drawerEl.querySelectorAll('.claudian-workbench-session-row')).toHaveLength(3);
+      expect(drawerEl.querySelectorAll('.claudian-workbench-close-tab-btn')).toHaveLength(3);
+    });
+    expect(await axe(drawerEl)).toHaveNoViolations();
+
+    // Closing the active row switches to another live row and removes both the row and its unloaded twin if any.
+    for (let remaining = 3; remaining > 1; remaining--) {
+      const activeCloseBtn = drawerEl.querySelector<HTMLButtonElement>(
+        '.claudian-workbench-session-row.is-active .claudian-workbench-close-tab-btn',
+      ) ?? drawerEl.querySelector<HTMLButtonElement>('.claudian-workbench-close-tab-btn')!;
+      fireEvent.click(activeCloseBtn);
+      await waitFor(() => {
+        expect(drawerEl.querySelectorAll('.claudian-workbench-session-row')).toHaveLength(remaining - 1);
+      });
+    }
+
+    await waitFor(() => {
+      expect(drawerEl.querySelectorAll('.claudian-workbench-session-row')).toHaveLength(1);
+      expect(drawerEl.querySelectorAll('.claudian-workbench-close-tab-btn')).toHaveLength(0);
+      expect(manager.getActiveTab()).not.toBeNull();
+    });
   });
 });

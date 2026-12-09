@@ -140,6 +140,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       openUnifiedPicker: sourceTab => this.openUnifiedPicker(sourceTab),
       openRoleEditor: role => this.openRoleEditor(role),
       requestNewTab: () => this.requestNewTab(),
+      requestCloseTab: tabId => { void this.closeWorkbenchTab(tabId); },
       onOpenChanged: (_isOpen, persist) => {
         this.syncMultiAgentMode();
         if (persist && typeof this.plugin.app.workspace.requestSaveLayout === 'function') {
@@ -722,6 +723,70 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     try {
       await this.tabCloseUndo?.close(tabId);
       this.updateTabBarVisibility();
+    } catch {
+      new Notice(t('chat.tabNavigation.closeFailed'));
+    }
+  }
+
+  /** Closes a session row from the Workbench drawer in either compact or wide layout. */
+  private async closeWorkbenchTab(tabId: TabId): Promise<void> {
+    if (!this.layout.isWide) {
+      await this.handleTabClose(tabId);
+      this.workbench.scheduleRefresh();
+      return;
+    }
+
+    const tm = this.tabManager;
+    if (!tm) return;
+
+    const identities = tm.getTabIdentities();
+    const targetIdentity = identities.find(identity => identity.id === tabId);
+    if (!targetIdentity) return;
+
+    const targetRuntime = tm.getTab(tabId);
+    const targetConvId = targetIdentity.conversationId;
+    const targetSessionKey = targetRuntime?.session.runtime.sessionKey ?? null;
+    const twinIds = targetIdentity.lifecycleState === 'provisional'
+      ? identities
+        .filter(identity => (
+          identity.id !== tabId
+          && identity.lifecycleState === 'open'
+          && !tm.getTab(identity.id)
+          && (
+            (Boolean(targetConvId) && identity.conversationId === targetConvId)
+            || (Boolean(targetSessionKey) && tm.getHeldDraftSessionKey(identity.id) === targetSessionKey)
+          )
+        ))
+        .map(identity => identity.id)
+      : [];
+
+    const closingSet = new Set<TabId>([tabId, ...twinIds]);
+    const remainingIds = identities
+      .map(identity => identity.id)
+      .filter(id => !closingSet.has(id));
+
+    try {
+      if (remainingIds.length > 0) {
+        const activeTabId = tm.getActiveTabId();
+        if (activeTabId && closingSet.has(activeTabId)) {
+          const successorId = remainingIds.find(id => tm.getTab(id) !== null) ?? remainingIds[0];
+          await tm.switchToTab(successorId);
+        }
+        await tm.closeTab(tabId);
+        for (const twinId of twinIds) {
+          await tm.closeTab(twinId);
+        }
+      } else {
+        const hasContent = Boolean(targetIdentity.conversationId || targetRuntime?.state.messages.length);
+        if (!hasContent) return;
+        for (const twinId of twinIds) {
+          await tm.discardTab(twinId);
+        }
+        await tm.closeTab(tabId);
+      }
+      this.updateTabBar();
+      this.updateTabBarVisibility();
+      this.workbench.scheduleRefresh();
     } catch {
       new Notice(t('chat.tabNavigation.closeFailed'));
     }
