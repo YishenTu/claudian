@@ -1108,6 +1108,16 @@
         "desc": "Codex 専用のランタイム変数です。OPENAI_* や CODEX_* の設定に使用します。Codex の自動検出がうまくいかない場合は、ここではなく共有環境の PATH にインストールディレクトリを追加してください。"
       }
     },
+    "kiro": {
+      "agentEngine": {
+        "name": "エージェントエンジンのバージョン",
+        "desc": "V3はKiro IDEおよびWebと共通の統合エクスペリエンスを提供します。V2はレガシーエンジンです。"
+      },
+      "environment": {
+        "name": "Kiro CLIの環境変数",
+        "desc": "Kiro CLIにのみ渡される環境変数です。"
+      }
+    },
     "agentSkills": {
       "sharedExpectation": "対応プロバイダー向けに .agents/skills/ の共有スキルを管理します。",
       "noSkills": "共有スキルは設定されていません。+ をクリックして作成してください。",

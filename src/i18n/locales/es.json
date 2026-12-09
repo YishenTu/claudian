@@ -1108,6 +1108,16 @@
         "desc": "Variables de ejecución exclusivas de Codex. Úsalo para ajustes OPENAI_* y CODEX_*. Si la detección automática de Codex necesita ayuda, añade su directorio de instalación al PATH compartido en lugar de a esta sección del proveedor."
       }
     },
+    "kiro": {
+      "agentEngine": {
+        "name": "Versión del motor del agente",
+        "desc": "V3 ofrece la experiencia unificada compartida con el IDE de Kiro y la web. V2 es el motor heredado."
+      },
+      "environment": {
+        "name": "Variables de entorno de Kiro CLI",
+        "desc": "Variables de entorno que se pasan solo a Kiro CLI."
+      }
+    },
     "agentSkills": {
       "sharedExpectation": "Gestiona los skills compartidos en .agents/skills/ para los proveedores compatibles.",
       "noSkills": "No hay skills compartidos configurados. Haz clic en + para crear uno.",

@@ -1108,6 +1108,16 @@
         "desc": "Runtime variables owned by Codex only. Use this for OPENAI_* and CODEX_* settings. If Codex auto-detection needs help, add its install directory to shared PATH instead of this provider section."
       }
     },
+    "kiro": {
+      "agentEngine": {
+        "name": "Agent harness version",
+        "desc": "V3 provides the unified experience shared with the Kiro IDE and web. V2 is the legacy harness."
+      },
+      "environment": {
+        "name": "Kiro CLI environment variables",
+        "desc": "Environment variables passed only to Kiro CLI."
+      }
+    },
     "agentSkills": {
       "sharedExpectation": "Manage shared skills in .agents/skills/ for compatible providers.",
       "noSkills": "No shared skills configured. Click + to create one.",

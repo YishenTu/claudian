@@ -307,7 +307,7 @@ describe('startApplication', () => {
       await distros.hold();
       onWindows();
       const providerIds = ProviderRegistry.getRegisteredProviderIds();
-      expect(providerIds).toHaveLength(7);
+      expect(providerIds).toHaveLength(8);
       loadSettingsFile({ providerConfigs: Object.fromEntries(providerIds.map(providerId => [providerId, {
         enabled: true, environmentHash: 'old-hash', installationMethodsByHost: { [getInstallationKey()]: 'wsl' },
       }])) });

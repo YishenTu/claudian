@@ -1108,6 +1108,16 @@
         "desc": "Laufzeitvariablen, die ausschließlich für Codex gelten. Verwende dies für OPENAI_*- und CODEX_*-Einstellungen. Wenn die automatische Erkennung von Codex Hilfe benötigt, füge das Installationsverzeichnis dem gemeinsamen PATH statt diesem Anbieterabschnitt hinzu."
       }
     },
+    "kiro": {
+      "agentEngine": {
+        "name": "Agent-Engine-Version",
+        "desc": "V3 bietet die einheitliche Erfahrung, die mit der Kiro-IDE und dem Web geteilt wird. V2 ist die veraltete Engine."
+      },
+      "environment": {
+        "name": "Kiro-CLI-Umgebungsvariablen",
+        "desc": "Umgebungsvariablen, die ausschließlich an die Kiro-CLI übergeben werden."
+      }
+    },
     "agentSkills": {
       "sharedExpectation": "Gemeinsame Skills in .agents/skills/ für kompatible Anbieter verwalten.",
       "noSkills": "Keine gemeinsamen Skills konfiguriert. Klicke auf +, um einen zu erstellen.",

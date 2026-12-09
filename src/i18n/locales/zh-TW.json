@@ -1108,6 +1108,16 @@
         "desc": "僅限 Codex 使用的執行階段變數，用於 OPENAI_* 與 CODEX_* 設定。若 Codex 自動偵測需要協助，請將安裝目錄加入共用 PATH，而非此提供者環境。"
       }
     },
+    "kiro": {
+      "agentEngine": {
+        "name": "代理引擎版本",
+        "desc": "V3 提供與 Kiro IDE 和網頁版共用的統一體驗。V2 是舊版引擎。"
+      },
+      "environment": {
+        "name": "Kiro CLI 環境變數",
+        "desc": "僅傳遞給 Kiro CLI 的環境變數。"
+      }
+    },
     "agentSkills": {
       "sharedExpectation": "為相容的提供者管理 .agents/skills/ 中的共用技能。",
       "noSkills": "尚未設定共用技能。點選 + 建立一個。",

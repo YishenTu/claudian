@@ -1108,6 +1108,16 @@
         "desc": "Codex 전용 런타임 변수만 입력하세요. OPENAI_* 및 CODEX_* 설정에 사용합니다. Codex가 자동으로 감지되지 않으면 이 제공자 섹션 대신 공유 PATH에 설치 디렉터리를 추가하세요."
       }
     },
+    "kiro": {
+      "agentEngine": {
+        "name": "에이전트 엔진 버전",
+        "desc": "V3는 Kiro IDE 및 웹과 공유되는 통합 환경을 제공합니다. V2는 레거시 엔진입니다."
+      },
+      "environment": {
+        "name": "Kiro CLI 환경 변수",
+        "desc": "Kiro CLI에만 전달되는 환경 변수입니다."
+      }
+    },
     "agentSkills": {
       "sharedExpectation": "호환되는 제공자를 위해 .agents/skills/의 공유 스킬을 관리합니다.",
       "noSkills": "설정된 공유 스킬이 없습니다. + 버튼을 클릭하여 추가하세요.",
