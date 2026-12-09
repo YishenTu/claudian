@@ -10,18 +10,10 @@ import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 const PARSED = '<p>Area <span class="math math-inline">x^2 &lt; \\alpha</span> here.</p>'
   + '<div class="math math-block">y = 1</div><p>After</p>';
 
-/**
- * Obsidian appends the parsed Markdown before `render` returns, each formula's TeX as its `.math` text,
- * and typesets the formulas in a later post-processor; the CHTML glyphs it leaves carry no text.
- */
+/** Obsidian's parser leaves each formula's TeX as its `.math` text; the host fake's post-processor typesets it. */
 function renderParsedLikeObsidian(): void {
-  vi.mocked(MarkdownRenderer.render).mockImplementationOnce(async (_app, _markdown, target) => {
+  vi.mocked(MarkdownRenderer.renderMarkdown).mockImplementationOnce(async (_markdown, target) => {
     target.insertAdjacentHTML('beforeend', PARSED);
-    await Promise.resolve();
-    for (const math of target.querySelectorAll('.math:not(.is-loaded)')) {
-      math.replaceChildren(target.ownerDocument.createElement('mjx-container'));
-      math.classList.add('is-loaded');
-    }
   });
 }
 

@@ -110,14 +110,15 @@ export default class SmokeProbe extends Plugin {
           return results;
         } finally { markdown.dispose(); component.unload(); root.remove(); }
       },
-      // Rendered formulas keep no TeX once the host typesets them; copying one must still yield its source,
-      // with the rest of the selection as native selection text gives it.
+      // The host typesets formulas into CHTML without their TeX, asynchronously while MathJax loads and before
+      // `render` returns afterwards; copying must still yield each formula's source, without unselectable chrome.
       mathCopy: async () => {
         const root = window.document.body.createDiv({ cls: 'claudian-messages' });
         root.createDiv({ cls: 'claudian-message claudian-message-user' })
           .createDiv({ cls: 'claudian-message-content', text: 'Question?' });
         const message = root.createDiv({ cls: 'claudian-message claudian-message-assistant' });
         message.createDiv({ cls: 'claudian-message-timestamp', text: '12:00' });
+        const first = message.createDiv({ cls: 'claudian-message-content' });
         message.createDiv({ cls: 'claudian-tool-call' }).createDiv({ cls: 'claudian-tool-header', text: 'Read notes.md' });
         const el = message.createDiv({ cls: 'claudian-message-content' });
         const component = new Component(); component.load();
@@ -130,14 +131,15 @@ export default class SmokeProbe extends Plugin {
           selection.removeAllRanges(); selection.addRange(range);
           const data = new window.DataTransfer();
           el.dispatchEvent(new window.ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
-          return { copied: data.getData('text/plain'), native: selection.toString() };
+          return data.getData('text/plain');
         };
         try {
-          await markdown.render(el, 'Area $x^2 < \\alpha$ here.\n\n```js\nconst a = 1;\n```\n\n$$\ny = 1\n$$\n\nAfter');
+          await markdown.render(first, 'First $a$.');
+          await markdown.render(el, 'Area $x^2 < \\alpha$ here.\n\n```js\nconst a = 1;\n```\n\n$$\na % first term\n+ b\n$$\n\nAfter');
           const inline = el.querySelector('.math');
           const after = Array.from(el.querySelectorAll('p')).at(-1).firstChild;
           return {
-            typesetWithoutText: inline.classList.contains('is-loaded') && inline.textContent === '',
+            typeset: root.querySelectorAll('.math.is-loaded mjx-container').length,
             transcript: copy([root, 0], [root, root.childNodes.length]),
             partial: copy([el.querySelector('p').firstChild, 0], [inline.querySelector('mjx-math'), 0]),
             plain: copy([after, 0], [after, 5]),

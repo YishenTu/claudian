@@ -887,3 +887,8 @@ button.claudian-session-link:focus-visible {
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* TeX is whitespace-sensitive: a `%` comment ends at its line break. */
+.claudian-math-copy-measure .math {
+  white-space: pre-wrap;
+}

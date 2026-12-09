@@ -1,15 +1,27 @@
+import { MarkdownPreviewRenderer } from 'obsidian';
+
 const TEX_ATTRIBUTE = 'data-claudian-tex';
 const CAPTURED_MATH_SELECTOR = `.math[${TEX_ATTRIBUTE}]`;
 
-/**
- * Records each formula's delimited TeX on its `.math` element. Call it as soon as `MarkdownRenderer.render`
- * returns its promise: Obsidian has appended the parsed Markdown by then, each formula's TeX still being the
- * element's text, and typesets the formulas in a later post-processor into CHTML glyphs that carry no text.
- */
-export function captureMathSources(el: HTMLElement): void {
+function captureMathSources(el: HTMLElement): void {
   for (const mathEl of el.querySelectorAll('.math:not(.is-loaded)')) {
     const delimiter = mathEl.classList.contains('math-block') ? '$$' : '$';
     mathEl.setAttribute(TEX_ATTRIBUTE, `${delimiter}${mathEl.textContent ?? ''}${delimiter}`);
+  }
+}
+
+/**
+ * Runs a synchronous `MarkdownRenderer.render` call, recording each formula's delimited TeX on its `.math` element.
+ * The parser leaves the TeX as the element's text and Obsidian's math post-processor, running before `render`
+ * returns once MathJax has loaded, replaces it with CHTML; a post-processor ordered first captures it, registered
+ * only for this call.
+ */
+export function renderCapturingMath<T>(render: () => T): T {
+  MarkdownPreviewRenderer.registerPostProcessor(captureMathSources, -1);
+  try {
+    return render();
+  } finally {
+    MarkdownPreviewRenderer.unregisterPostProcessor(captureMathSources);
   }
 }
 

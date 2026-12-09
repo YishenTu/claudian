@@ -9,7 +9,7 @@ import {
 import { escapeRawHTMLTags } from '@/features/chat/rendering/markdown/markdownHTML';
 import { renderMermaidDiagrams } from '@/features/chat/rendering/markdown/MermaidRenderer';
 import { makeImagesPreviewable } from '@/features/chat/rendering/markdown/previewableImages';
-import { captureMathSources } from '@/features/chat/rendering/markdown/renderedMath';
+import { renderCapturingMath } from '@/features/chat/rendering/markdown/renderedMath';
 import { t } from '@/i18n/i18n';
 import { enhanceRenderedCodeFence } from '@/shared/components/CopyableCodeFence';
 import { MarkdownRenderScope } from '@/shared/components/MarkdownRenderScope';
@@ -321,16 +321,8 @@ export class MarkdownContentRenderer {
       this.app,
       { mediaFolder: this.getMediaFolder() }
     ));
-    const rendering = MarkdownRenderer.render(
-      this.app,
-      processedMarkdown,
-      el,
-      '',
-      scope
-    );
-    // Before the host typesets formulas into glyphs without their TeX.
-    if (processedMarkdown.includes('$')) captureMathSources(el);
-    await rendering;
+    const render = () => MarkdownRenderer.render(this.app, processedMarkdown, el, '', scope);
+    await (processedMarkdown.includes('$') ? renderCapturingMath(render) : render());
     if (!isCurrent()) return null;
     // A streaming fence that is still open changes on every update; highlight it once it closes.
     await restoreDisplayOnlyCodeFences(el, fences, { highlightOpenFences: !streaming });
