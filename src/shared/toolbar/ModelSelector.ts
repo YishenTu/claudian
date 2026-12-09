@@ -4,7 +4,7 @@ import type { ProviderUIOption } from '@/core/providers/types';
 import { t } from '@/i18n/i18n';
 import { createProviderIconSvg } from '@/shared/icons';
 import { nextToolbarId, runToolbarAction, ToolbarMenu, type ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
-import type { ModelPickerCallbacks } from '@/shared/toolbar/types';
+import type { ModelPickerCallbacks, ModelPickerRoleOption } from '@/shared/toolbar/types';
 
 /** A section of the model menu plus a matching detail on the model button. */
 export interface ModelMenuPart {
@@ -26,6 +26,7 @@ export interface ModelMenuPart {
  */
 export class ModelSelector {
   private readonly menu: ToolbarMenu;
+  private readonly roleBadgeEl: HTMLElement;
   private readonly iconSlotEl: HTMLElement;
   private readonly labelEl: HTMLElement;
   private readonly railEl: HTMLElement;
@@ -68,6 +69,7 @@ export class ModelSelector {
       },
     });
     this.menu.menuEl.addClass('claudian-model-popover');
+    this.roleBadgeEl = this.menu.createChipPart('claudian-model-role-badge claudian-hidden');
     this.iconSlotEl = this.menu.createChipPart('claudian-toolbar-chip-icon');
     this.labelEl = this.menu.createChipPart('claudian-toolbar-chip-primary claudian-model-label');
     this.railEl = this.menu.menuEl.createDiv({ cls: 'claudian-model-rail' });
@@ -158,6 +160,23 @@ export class ModelSelector {
       ?? this.callbacks.getUIConfig().getProviderIcon?.()
       ?? models[0]?.providerIcon;
 
+    const activeRole = this.callbacks.getActiveRoleBadge?.() ?? null;
+    this.roleBadgeEl.empty();
+    if (activeRole) {
+      this.roleBadgeEl.removeClass('claudian-hidden');
+      const roleIconEl = this.roleBadgeEl.createSpan({
+        cls: activeRole.iconClassName
+          ? `claudian-model-role-icon ${activeRole.iconClassName}`
+          : 'claudian-model-role-icon',
+        attr: { 'aria-hidden': 'true' },
+      });
+      setIcon(roleIconEl, activeRole.icon ?? 'sparkles');
+      this.roleBadgeEl.createSpan({ cls: 'claudian-model-role-name', text: activeRole.name });
+      this.roleBadgeEl.createSpan({ cls: 'claudian-model-role-sep', text: '·', attr: { 'aria-hidden': 'true' } });
+    } else {
+      this.roleBadgeEl.addClass('claudian-hidden');
+    }
+
     this.iconSlotEl.empty();
     if (icon) {
       createProviderIconSvg(icon, {
@@ -169,7 +188,10 @@ export class ModelSelector {
     }
     const label = modelInfo?.label || (currentModel ? t('chat.modelPicker.unavailable') : t('chat.modelPicker.setup'));
     this.labelEl.setText(label);
-    this.modelDescription = modelInfo ? t('chat.modelPicker.modelLabel', { label }) : label;
+    const baseDescription = modelInfo ? t('chat.modelPicker.modelLabel', { label }) : label;
+    this.modelDescription = activeRole
+      ? `${t('chat.roles.chipLabel', { name: activeRole.name })}, ${baseDescription}`
+      : baseDescription;
     this.#updateAccessibleName();
     this.menu.buttonEl.title = modelInfo ? '' : t('chat.modelPicker.guidance');
   }
@@ -198,6 +220,12 @@ export class ModelSelector {
       : allModels;
 
     this.optionsEl.empty();
+    const roleOptions = this.callbacks.getRoleOptions?.() ?? [];
+    const hasSelectedRole = roleOptions.some(role => role.selected);
+    if (roleOptions.length > 0) {
+      this.#renderRoleSection(roleOptions, hasSelectedRole);
+    }
+
     const headingId = nextToolbarId('heading');
     this.optionsEl.createDiv({ cls: 'claudian-toolbar-popover-heading', text: t('chat.modelPicker.model'), attr: { id: headingId } });
     if (!models.length) {
@@ -217,7 +245,7 @@ export class ModelSelector {
     // Ungrouped models sit directly in the list; each upstream group gets a labelled group.
     let groupEl: HTMLElement | null = null;
     let lastGroup: string | undefined;
-    const hasSelection = models.some(model => (
+    const hasSelection = !hasSelectedRole && models.some(model => (
       model.value === currentModel
       && (!model.providerId || !currentProviderId || model.providerId === currentProviderId)
     ));
@@ -237,14 +265,15 @@ export class ModelSelector {
       }
       lastGroup = model.group;
 
-      const selected = model.value === currentModel
+      const selected = !hasSelectedRole
+        && model.value === currentModel
         && (!model.providerId || !currentProviderId || model.providerId === currentProviderId);
       const itemEl = this.menu.createItem(model.group && groupEl ? groupEl : listEl, {
         role: 'option',
         key: `model:${model.value}`,
         checked: selected,
-        // The list is one tab stop: the selected model, or the first when none is.
-        tabbable: hasSelection ? selected : index === 0,
+        // The list is one tab stop: the selected model, or the first when none is (if no role is selected).
+        tabbable: hasSelection ? selected : (!hasSelectedRole && !roleOptions.length && index === 0),
         label: model.label,
         detail: model.description,
         cls: 'claudian-model-option',
@@ -279,6 +308,66 @@ export class ModelSelector {
     if (shows === this.#showsCurrentModel) return;
     this.#showsCurrentModel = shows;
     for (const refresh of this.partRefreshers) refresh();
+  }
+
+  #renderRoleSection(roleOptions: readonly ModelPickerRoleOption[], hasSelectedRole: boolean): void {
+    const rolesHeadingId = nextToolbarId('roles-heading');
+    this.optionsEl.createDiv({
+      cls: 'claudian-toolbar-popover-heading',
+      text: t('chat.unifiedPicker.sections.roles'),
+      attr: { id: rolesHeadingId },
+    });
+    const rolesListEl = this.optionsEl.createDiv({
+      cls: 'claudian-model-list claudian-model-role-list',
+      attr: { role: 'listbox', 'aria-labelledby': rolesHeadingId },
+    });
+    for (const [index, roleOpt] of roleOptions.entries()) {
+      const itemEl = this.menu.createItem(rolesListEl, {
+        role: 'option',
+        key: `role:${roleOpt.id}`,
+        checked: roleOpt.selected,
+        tabbable: hasSelectedRole ? roleOpt.selected : index === 0,
+        leadingIcon: roleOpt.icon ?? 'sparkles',
+        label: roleOpt.name,
+        detail: roleOpt.detail,
+        cls: 'claudian-model-option claudian-model-role-option',
+        title: roleOpt.detail,
+        showCheck: true,
+        onSelect: () => {
+          runToolbarAction(async () => {
+            await this.callbacks.onSelectRole?.(roleOpt.id);
+            this.updateDisplay();
+            this.renderOptions();
+          }, t('chat.modelPicker.changeModelFailed'));
+        },
+      });
+      if (roleOpt.iconClassName) {
+        const iconEl = itemEl.querySelector('.claudian-toolbar-popover-option-icon');
+        if (iconEl) {
+          for (const cls of roleOpt.iconClassName.split(/\s+/).filter(Boolean)) iconEl.addClass(cls);
+        }
+      }
+      itemEl.querySelector('.claudian-toolbar-popover-option-detail')?.setAttribute('aria-hidden', 'true');
+    }
+    if (hasSelectedRole) {
+      this.menu.createItem(rolesListEl, {
+        role: 'option',
+        key: 'role:none',
+        checked: false,
+        tabbable: false,
+        leadingIcon: 'x',
+        label: t('chat.roles.noRole'),
+        cls: 'claudian-model-option claudian-model-role-clear',
+        onSelect: () => {
+          runToolbarAction(async () => {
+            await this.callbacks.onSelectRole?.(null);
+            this.updateDisplay();
+            this.renderOptions();
+          }, t('chat.modelPicker.changeModelFailed'));
+        },
+      });
+    }
+    this.optionsEl.createDiv({ cls: 'claudian-model-section-divider', attr: { 'aria-hidden': 'true' } });
   }
 
   /** One icon tab per provider, each named by its provider's display name. */

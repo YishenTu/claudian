@@ -329,7 +329,7 @@ it('shows context usage in the toolbar next to the model picker', async () => {
   }
 });
 
-it('gates + Role, responder placeholder, @role autocomplete, and inline chips behind multi-agent workbench mode', async () => {
+it('unifies active role into the bottom-left model selector, enforces Scheme A bare-model exit, and gates role UI behind multi-agent mode', async () => {
   let multiAgentEnabled = false;
   const tab = await createTab(undefined, { isMultiAgentModeEnabled: () => multiAgentEnabled });
   try {
@@ -346,7 +346,13 @@ it('gates + Role, responder placeholder, @role autocomplete, and inline chips be
 
     const row = infoRowOf(tab);
     const info = within(row);
+    const toolbar = tab.dom.inputWrapper.querySelector<HTMLElement>(':scope > .claudian-input-toolbar')!;
+    const modelBtn = toolbar.querySelector<HTMLButtonElement>('.claudian-model-btn')!;
+    const badgeEl = modelBtn.querySelector<HTMLElement>('.claudian-model-role-badge')!;
+
+    // Bottom info row never renders a separate role chip; multi-agent off hides role prefix.
     expect(info.queryByRole('button', { name: t('chat.roles.assignChipLabel') })).toBeNull();
+    expect(badgeEl.classList.contains('claudian-hidden')).toBe(true);
     expect(tab.dom.inputEl.placeholder).toBe(t('chat.composer.placeholder'));
 
     const mentionSource = tab.ui.fileContextManager.getMentionSource();
@@ -361,7 +367,8 @@ it('gates + Role, responder placeholder, @role autocomplete, and inline chips be
     multiAgentEnabled = true;
     tab.composer.refreshMultiAgentMode();
 
-    expect(info.getByRole('button', { name: t('chat.roles.assignChipLabel') })).toBeDefined();
+    expect(info.queryByRole('button', { name: t('chat.roles.assignChipLabel') })).toBeNull();
+    expect(badgeEl.classList.contains('claudian-hidden')).toBe(true);
     expect(tab.dom.inputEl.placeholder).toBe(t('chat.composer.placeholder'));
     expect(await axe(row)).toHaveNoViolations();
     expect(tab.dom.inputEl.querySelector('.claudian-composer-role')).not.toBeNull();
@@ -370,28 +377,53 @@ it('gates + Role, responder placeholder, @role autocomplete, and inline chips be
     const enabledItems = mentionSource.load(enabledMatch, new AbortController().signal);
     expect(enabledItems.some(item => item.id === `role:${createdRole.id}`)).toBe(true);
 
+    // Role with stale static model still renders actual active model (Sonnet) in placeholder & pill.
+    const mismatchedRole = roleRecord({
+      id: 'role-coder',
+      name: '编程',
+      providerId: 'claude',
+      model: 'claude-opus-4-5',
+      instructions: 'Code carefully.',
+      color: 'blue',
+    });
+    roles.put(mismatchedRole);
+    await tab.ui.applyUnifiedSelection({
+      providerId: 'claude',
+      model: 'claude-sonnet-4-5',
+      roleId: mismatchedRole.id,
+    });
+
+    expect(info.queryByRole('button', { name: t('chat.roles.chipLabel', { name: '编程' }) })).toBeNull();
+    expect(badgeEl.classList.contains('claudian-hidden')).toBe(false);
+    expect(badgeEl.textContent).toContain('编程');
+    expect(modelBtn.textContent).toContain('Sonnet');
+    expect(tab.dom.inputEl.placeholder).toContain('编程');
+    expect(tab.dom.inputEl.placeholder).toContain('Sonnet');
+    expect(tab.dom.inputEl.placeholder).not.toContain('claude-opus-4-5');
+
+    // Scheme A: picking a bare model from ModelSelector exits the active role cleanly.
+    fireEvent.click(modelBtn);
+    const popover = toolbar.querySelector<HTMLElement>('.claudian-model-popover')!;
+    expect(within(popover).getByRole('option', { name: /编程/ })).toBeDefined();
+    expect(within(popover).getByRole('option', { name: t('chat.roles.noRole') })).toBeDefined();
+    fireEvent.click(within(popover).getByRole('option', { name: 'Sonnet' }));
+
+    await vi.waitFor(() => {
+      expect(tab.controllers.conversationController.role.roleId).toBeUndefined();
+      expect(badgeEl.classList.contains('claudian-hidden')).toBe(true);
+      expect(tab.dom.inputEl.placeholder).toBe(t('chat.composer.placeholder'));
+    });
+
     await tab.ui.applyUnifiedSelection({
       providerId: 'claude',
       model: 'claude-sonnet-4-5',
       roleId: createdRole.id,
     });
-
-    const activeRoleBtn = info.getByRole('button', { name: t('chat.roles.chipLabel', { name: '点子王' }) });
-    expect(activeRoleBtn.textContent).toContain('点子王');
-    expect(tab.dom.inputEl.placeholder).toContain('点子王');
-    expect(tab.dom.inputEl.placeholder).toContain('Sonnet');
-
-    await tab.ui.applyUnifiedSelection({
-      providerId: 'claude',
-      model: 'claude-sonnet-4-5',
-      roleId: null,
-    });
-    expect(info.getByRole('button', { name: t('chat.roles.assignChipLabel') })).toBeDefined();
-    expect(tab.dom.inputEl.placeholder).toBe(t('chat.composer.placeholder'));
+    expect(badgeEl.classList.contains('claudian-hidden')).toBe(false);
 
     multiAgentEnabled = false;
     tab.composer.refreshMultiAgentMode();
-    expect(info.queryByRole('button', { name: t('chat.roles.assignChipLabel') })).toBeNull();
+    expect(badgeEl.classList.contains('claudian-hidden')).toBe(true);
     expect(tab.dom.inputEl.querySelector('.claudian-composer-role')).toBeNull();
   } finally {
     await destroyTab(tab);

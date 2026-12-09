@@ -340,15 +340,18 @@ describe('WorkbenchDrawer integration', () => {
     fireEvent.click(insertSecond);
     expect(tab.dom.inputEl.value).toBe('@点子王 -> @X交叉验证 ');
 
-    // Opening the workbench enables Multi-Agent Mode (@role autocomplete + RoleChip).
-    expect(within(tab.dom.infoRowEl).getByRole('button', { name: t('chat.roles.chipLabel', { name: '点子王' }) })).toBeDefined();
+    // Opening the workbench enables Multi-Agent Mode (role badge inside ModelSelector, zero separate bottom RoleChip).
+    expect(within(tab.dom.infoRowEl).queryByRole('button', { name: t('chat.roles.chipLabel', { name: '点子王' }) })).toBeNull();
+    const roleBadge = tab.dom.inputWrapper.querySelector<HTMLElement>('.claudian-model-role-badge')!;
+    expect(roleBadge.classList.contains('claudian-hidden')).toBe(false);
+    expect(roleBadge.textContent).toContain('点子王');
 
     // Closing the workbench returns cleanly to pure Single-Agent Mode.
     const collapseBtn = within(drawerEl).getByRole('button', { name: t('chat.workbench.collapse') });
     fireEvent.click(collapseBtn);
     await waitFor(() => {
       expect(view.isWorkbenchOpen()).toBe(false);
-      expect(within(tab.dom.infoRowEl).queryByRole('button', { name: t('chat.roles.chipLabel', { name: '点子王' }) })).toBeNull();
+      expect(roleBadge.classList.contains('claudian-hidden')).toBe(true);
       expect(tab.dom.inputEl.placeholder).toBe(t('chat.composer.placeholder'));
     });
   });

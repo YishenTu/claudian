@@ -447,7 +447,7 @@ const LEAD_IN_PREFIX_RE = /^(?:请|让|叫|由|找|问|给|把|麻烦|帮我|帮
 const PRIMARY_CLAUSE_SPLIT_RE = /^([\s\S]+?(?:[。；;\n]+|[,，]+))\s*(?:然后|接着|之后|随后|接下来|最后|再(?=[让请找叫由给@])|then|next|after that)[,，\s]*(?:交给|交由|让|请|叫|由|找|问|给|把|麻烦)?[\s:：]*$/i;
 const TRAILING_ARROW_RE = /[,，;；\s]*(->|=>|→|➜)[ \t]*$/;
 const TRAILING_TRANSITION_RE = /[,，;；\s]*(?:然后|接着|之后|随后|接下来|最后|再(?=[让请找叫由给@])|then|next|and then)?[\s,，]*(?:交给|交由|让|请|叫|由|找|问|给|把|麻烦)?[\s:：]*$/i;
-const CONJUNCTION_BETWEEN_ROLES_RE = /^(?:\s*(?:和|与|跟|及|或者|以及|and|&|、)\s*)$/i;
+const CONJUNCTION_BETWEEN_ROLES_RE = /^(?:[ \t,，]*(?:和|与|跟|及|或者|以及|and|&|、)[ \t,，]*|[ \t,，]*)$/i;
 
 function collapseAdjacentDispatchStages<TRole extends { readonly id: string }>(
   stages: RoleDispatchStage<TRole>[],

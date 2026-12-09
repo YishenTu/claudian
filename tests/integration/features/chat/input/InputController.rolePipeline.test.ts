@@ -291,6 +291,14 @@ describe('InputController multi-role auto-relay pipeline', () => {
     expect(submittedTexts).toEqual(['@点子王 按原话发给主模型']);
 
     enabled = true;
+    fixture.input.value = '@点子王 @X交叉验证 ';
+    fixture.controller.updateDraftRelayPreview();
+    const multiPreviewStrip = within(fixture.state.queueIndicatorEl!);
+    expect(multiPreviewStrip.getByText(t('chat.queue.relayTag'))).toBeTruthy();
+    expect(multiPreviewStrip.getByText(
+      t('chat.workbench.draftRelaySummary', { chain: '@点子王 → @X交叉验证' }),
+    )).toBeTruthy();
+
     fixture.input.value = '@点子王 本次跳过点名';
     fixture.controller.updateDraftRelayPreview();
     const strip = within(fixture.state.queueIndicatorEl!);

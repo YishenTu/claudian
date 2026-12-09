@@ -98,6 +98,13 @@ describe('resolveRoleDispatchPlan', () => {
       ['r-idea', '一起评审定价'],
       ['r-check', '一起评审定价'],
     ]);
+
+    const spaceAdjacent = resolveRoleDispatchPlan('@点子王 @X交叉验证 推导并验算', roles);
+    expect(spaceAdjacent?.mode).toBe('pipeline');
+    expect(spaceAdjacent?.stages.map(stage => [stage.role?.id, stage.prompt])).toEqual([
+      ['r-idea', '推导并验算'],
+      ['r-check', '推导并验算'],
+    ]);
   });
 
   it('supports arrow fallback prompts, collapses adjacent duplicate roles, and ignores bare mentions', () => {

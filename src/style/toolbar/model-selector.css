@@ -470,3 +470,51 @@
   border-radius: 2px;
   background: var(--claudian-provider-logo);
 }
+
+.claudian-model-role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-normal);
+  font-weight: 500;
+}
+
+.claudian-model-role-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  color: var(--claudian-project-color, var(--interactive-accent));
+}
+
+.claudian-model-role-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.claudian-model-role-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 96px;
+}
+
+.claudian-model-role-sep {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.claudian-model-role-option .claudian-toolbar-popover-option-icon {
+  color: var(--claudian-project-color, var(--interactive-accent));
+}
+
+.claudian-model-role-option .claudian-toolbar-popover-option-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.claudian-model-section-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--background-modifier-border);
+}

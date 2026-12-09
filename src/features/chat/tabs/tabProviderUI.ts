@@ -111,9 +111,10 @@ export function syncTabComposerPlaceholder(
     return;
   }
 
-  const providerId = role?.providerId ?? getSessionProviderId(tab, plugin);
+  const providerId = getSessionProviderId(tab, plugin);
   const settings = plugin.getCommittedSettings();
-  const modelId = role?.model || (getSessionSelectedModel(tab, plugin) ?? '');
+  const baseSnapshot = providerId ? getChatSettingsSnapshot(settings, providerId) : null;
+  const modelId = getSessionSelectedModel(tab, plugin) ?? baseSnapshot?.model ?? '';
   let modelLabel = modelId;
   let providerName = '';
 

@@ -12,6 +12,8 @@ export interface ComposerDropdownControllerOptions {
   readonly fixed?: boolean;
   /** Runs after the menu shows or hides. */
   readonly onVisibilityChange?: () => void;
+  /** Runs right after a dropdown selection replaces text inside the input. */
+  readonly onReplacementApplied?: () => void;
 }
 
 /** The trigger the menu is open for, and the load answering it while one is pending. */
@@ -35,7 +37,7 @@ export class ComposerDropdownController {
     containerEl: HTMLElement,
     private readonly inputEl: ComposerInputElement,
     private readonly sources: readonly ComposerDropdownSource[],
-    options: ComposerDropdownControllerOptions = {},
+    private readonly options: ComposerDropdownControllerOptions = {},
   ) {
     this.view = new ComposerDropdownView(containerEl, {
       fixed: options.fixed,
@@ -273,6 +275,7 @@ export class ComposerDropdownController {
       this.replaceRange(match, action.text);
       this.hide();
       this.inputEl.focus();
+      this.options.onReplacementApplied?.();
     }
   }
 

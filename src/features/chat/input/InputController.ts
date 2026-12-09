@@ -10,7 +10,7 @@ import type { ProviderExecutionContext, ProviderExecutionEvent } from '@/core/ex
 import type { BrowserSelectionContext } from '@/core/prompt/browserContext';
 import type { CanvasSelectionContext } from '@/core/prompt/canvasContext';
 import type { EditorSelectionContext } from '@/core/prompt/editorContext';
-import { resolveRoleDispatchPlan } from '@/core/prompt/rolePrompt';
+import { findRoleMentionTokens, resolveRoleDispatchPlan } from '@/core/prompt/rolePrompt';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderCapabilities, ProviderId, TitleGenerationService } from '@/core/providers/types';
 import { encodeSessionMessage, type MailboxMessage } from '@/core/session-tools/sessionMessageEnvelope';
@@ -406,15 +406,29 @@ export class InputController {
       return;
     }
 
-    const plan = resolveRoleDispatchPlan(raw, this.#getEligibleRoles(), {
+    const eligibleRoles = this.#getEligibleRoles();
+    const plan = resolveRoleDispatchPlan(raw, eligibleRoles, {
       fallbackStagePrompt: () => t('chat.relay.defaultStagePrompt'),
     });
-    const preview: DraftRelayPreview | null = plan
+    let preview: DraftRelayPreview | null = plan
       ? {
           mode: plan.mode,
           stages: plan.stages.map(stage => ({ roleName: stage.role?.name ?? null })),
         }
       : null;
+    if (!preview) {
+      const tokens = findRoleMentionTokens(raw, eligibleRoles, { allowEndOfInput: true });
+      if (tokens.length > 0) {
+        const collapsedRoles = tokens.reduce<typeof eligibleRoles>((acc, token) => {
+          if (acc.at(-1)?.id !== token.role.id) acc.push(token.role);
+          return acc;
+        }, []);
+        preview = {
+          mode: collapsedRoles.length >= 2 ? 'pipeline' : 'delegate',
+          stages: collapsedRoles.map(role => ({ roleName: role.name })),
+        };
+      }
+    }
     this.queue.setDraftPreview(preview);
   }
 

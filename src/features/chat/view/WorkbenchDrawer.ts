@@ -21,6 +21,7 @@ import {
   hasCancellableSelectedWork,
 } from '@/features/chat/tabs/TabInputEvents';
 import type { TabManager } from '@/features/chat/tabs/TabManager';
+import { syncTabComposerPlaceholder } from '@/features/chat/tabs/tabProviderUI';
 import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
 import {
   cancelScheduledAnimationFrame,
@@ -470,7 +471,29 @@ export class WorkbenchDrawer {
       cls: 'claudian-workbench-env-text',
       text: activeRole ? activeRole.name : t('chat.roles.noRole'),
     });
-    if (!activeRole && activeTab) {
+    if (activeRole && activeTab && !isSideChat) {
+      const clearBtn = roleRow.createEl('button', {
+        cls: 'claudian-workbench-link-btn',
+        text: t('chat.roles.noRole'),
+        attr: { type: 'button' },
+      });
+      clearBtn.disabled = activeTab.state.isStreaming;
+      clearBtn.addEventListener('click', () => {
+        const liveTab = this.deps.getActiveTab();
+        if (!liveTab || liveTab.state.isStreaming) return;
+        liveTab.controllers.inputController.clearDelegatedBaseline();
+        void (async () => {
+          if (liveTab.conversationId !== null) {
+            await plugin.setConversationRole(liveTab.conversationId, null);
+          } else {
+            liveTab.controllers.conversationController.selectRole(null);
+          }
+          liveTab.composer.refreshRole();
+          syncTabComposerPlaceholder(liveTab, plugin);
+          this.scheduleRefresh();
+        })();
+      });
+    } else if (!activeRole && activeTab) {
       const assignBtn = roleRow.createEl('button', {
         cls: 'claudian-workbench-link-btn',
         text: t('chat.workbench.assignRole'),
