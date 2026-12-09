@@ -1,5 +1,6 @@
 import { setIcon } from 'obsidian';
 
+import { findRoleMentionTokens } from '@/core/prompt/rolePrompt';
 import { normalizeProviderModelSelection } from '@/core/providers/conversationModel';
 import { toProviderRuntimeModelId } from '@/core/providers/modelSelection';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -768,9 +769,12 @@ export class WorkbenchDrawer {
 
   private insertRolePipelineToken(tab: AssembledTabRuntime, role: RoleRecord): void {
     const current = tab.dom.inputEl.value;
-    const token = !current.trim()
-      ? `@${role.name} `
-      : `${/\s$/.test(current) ? '' : ' '}-> @${role.name} `;
+    const hasExistingRole = findRoleMentionTokens(
+      current,
+      this.deps.plugin.roles.list(),
+      { allowEndOfInput: true },
+    ).length > 0;
+    const token = hasExistingRole ? `-> @${role.name} ` : `@${role.name} `;
     tab.composer.appendText(token);
     tab.composer.focus();
   }

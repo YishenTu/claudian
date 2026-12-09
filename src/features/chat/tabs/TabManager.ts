@@ -227,6 +227,7 @@ export class TabManager implements TabManagerInterface {
       inheritedSeed: tab => inheritedDraftSeed(this.plugin.projects, tab, this.plugin.roles),
       openUnifiedPicker: tab => this.view.openUnifiedPicker?.(tab),
       openRoleEditor: role => this.view.openRoleEditor?.(role),
+      isMultiAgentModeEnabled: () => Boolean(this.view.isWorkbenchOpen?.()),
       startNew: (tab, seed) => this.navigation.enqueue(tab, async (isCurrent) => {
         await this.rebindTab(tab, null, isCurrent, { seed });
       }),

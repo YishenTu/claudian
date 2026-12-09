@@ -13,6 +13,7 @@ export interface RoleChipDeps {
   roles: Pick<RoleReader, 'get' | 'list'>;
   conversation: Pick<ConversationController, 'role'>;
   getProviderId: () => ProviderId | null;
+  isEnabled?: () => boolean;
   onSelectRole: (role: RoleRecord | null) => Promise<void> | void;
   onEditRole?: (role: RoleRecord) => void;
   onCreateRole?: () => void;
@@ -30,6 +31,10 @@ export class RoleChip {
   ) {}
 
   refresh(): void {
+    if (this.deps.isEnabled && !this.deps.isEnabled()) {
+      this.infoRow.setRole(null);
+      return;
+    }
     const { roleId, changeable } = this.deps.conversation.role;
     const role = this.deps.roles.get(roleId);
     if (!role || role.isArchived) {

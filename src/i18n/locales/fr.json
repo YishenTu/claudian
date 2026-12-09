@@ -963,7 +963,12 @@
       "statusNeedsInput": "Action requise",
       "statusReady": "Terminé",
       "statusError": "Erreur",
-      "statusIdle": "Inactif"
+      "statusIdle": "Inactif",
+      "delegateTag": "Déléguer",
+      "draftDelegateSummary": "{role} répond pour ce tour, puis retour au modèle principal",
+      "draftRelaySummary": "Relais : {chain}, puis retour au modèle principal",
+      "primaryResponder": "Principal",
+      "bypassRelay": "Envoyer en texte brut sans délégation de rôle"
     }
   },
   "inlineEdit": {

@@ -963,7 +963,12 @@
       "statusNeedsInput": "Requiere entrada",
       "statusReady": "Listo",
       "statusError": "Error",
-      "statusIdle": "Inactivo"
+      "statusIdle": "Inactivo",
+      "delegateTag": "Delegar",
+      "draftDelegateSummary": "Responde {role} en este turno y luego vuelve al principal",
+      "draftRelaySummary": "Relevo: {chain}, luego vuelve al principal",
+      "primaryResponder": "Principal",
+      "bypassRelay": "Enviar como texto plano sin despacho de rol"
     }
   },
   "inlineEdit": {

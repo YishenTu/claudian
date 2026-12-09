@@ -12,10 +12,15 @@ import type { TurnSteering } from '@/features/chat/turns/TurnSteering';
 import { t } from '@/i18n/i18n';
 
 export interface QueuedRelayStage {
-  readonly roleId: string;
+  readonly roleId: string | null;
   readonly roleName: string;
   readonly prompt: string;
   readonly rawStageText: string;
+}
+
+export interface DraftRelayPreview {
+  readonly mode: 'delegate' | 'pipeline';
+  readonly stages: ReadonlyArray<{ readonly roleName: string | null }>;
 }
 
 export interface TurnQueueDeps {
@@ -33,6 +38,10 @@ export interface TurnQueueDeps {
   runQueued: (message: QueuedMessage, signal: AbortSignal) => Promise<void>;
   /** A continuation that could not start or failed settles the review its predecessor deferred. */
   onContinuationFailed: () => void;
+  /** Called once queue, pipeline, and active turns settle idle. */
+  onSettledIdle?: () => void;
+  /** Called when the user bypasses the draft role dispatch strip (`×`). */
+  onBypassDraftPreview?: () => void;
 }
 
 /**
@@ -44,6 +53,7 @@ export class TurnQueue {
   #scheduled: { conversationId: string | null; timer: number | null } | null = null;
   #pipelineStages: QueuedRelayStage[] = [];
   #inFlightPipelineStage: QueuedRelayStage | null = null;
+  #draftPreview: DraftRelayPreview | null = null;
   #switchGeneration = 0;
 
   constructor(private readonly deps: TurnQueueDeps) {
@@ -68,6 +78,31 @@ export class TurnQueue {
 
   get isBusy(): boolean {
     return this.message !== null || this.hasPendingPipeline;
+  }
+
+  get hasScheduled(): boolean {
+    return this.#scheduled !== null;
+  }
+
+  setDraftPreview(preview: DraftRelayPreview | null): void {
+    if (preview === null && this.#draftPreview === null) return;
+    if (
+      preview !== null
+      && this.#draftPreview !== null
+      && preview.mode === this.#draftPreview.mode
+      && preview.stages.length === this.#draftPreview.stages.length
+      && preview.stages.every((stage, idx) => stage.roleName === this.#draftPreview!.stages[idx].roleName)
+    ) {
+      return;
+    }
+    this.#draftPreview = preview;
+    this.updateIndicator();
+  }
+
+  #notifyIfSettledIdle(): void {
+    if (!this.deps.turns.isActive && !this.isBusy && !this.hasScheduled) {
+      this.deps.onSettledIdle?.();
+    }
   }
 
   enqueue(message: QueuedMessage): void {
@@ -96,6 +131,7 @@ export class TurnQueue {
     this.message?.onDelivery?.(false);
     this.#write(null);
     this.updateIndicator();
+    this.#notifyIfSettledIdle();
   }
 
   withdrawToComposer(): void {
@@ -110,6 +146,7 @@ export class TurnQueue {
     if (message) this.returnMessageToComposer(message, { merge: true });
     this.deps.onWorkChanged?.();
     this.updateIndicator();
+    this.#notifyIfSettledIdle();
   }
 
   restoreToComposer(): void {
@@ -122,6 +159,7 @@ export class TurnQueue {
     this.#write(null);
     if (pendingPipeline.length > 0) this.deps.onWorkChanged?.();
     this.updateIndicator();
+    this.#notifyIfSettledIdle();
   }
 
   /** Unsent input goes back to the main composer as its original draft text. */
@@ -193,7 +231,10 @@ export class TurnQueue {
           if (this.#scheduled === reservation) this.cancelScheduled();
           this.deps.onContinuationFailed();
         })
-          .finally(() => queuedMessage.onDelivery?.(false));
+          .finally(() => {
+            queuedMessage.onDelivery?.(false);
+            this.#notifyIfSettledIdle();
+          });
       },
       0
     );
@@ -203,7 +244,7 @@ export class TurnQueue {
   async #runPipelineStage(stage: QueuedRelayStage, conversationId: string | null, generation: number): Promise<void> {
     const { state } = this.deps;
     let switched = true;
-    if (this.deps.prepareQueuedRole) {
+    if (stage.roleId !== null && this.deps.prepareQueuedRole) {
       try {
         switched = await this.deps.prepareQueuedRole(stage.roleId);
       } catch {
@@ -228,13 +269,14 @@ export class TurnQueue {
         this.deps.onWorkChanged?.();
         this.updateIndicator();
       }
+      this.#notifyIfSettledIdle();
       return;
     }
 
     this.#inFlightPipelineStage = null;
     this.deps.onWorkChanged?.();
     this.updateIndicator();
-    const message = createQueuedMessage(stage.prompt, {
+    const message = createQueuedMessage(stage.rawStageText, {
       text: stage.prompt,
       draftContent: stage.rawStageText,
     });
@@ -242,7 +284,10 @@ export class TurnQueue {
       .catch(() => {
         this.deps.onContinuationFailed();
       })
-      .finally(() => message.onDelivery?.(false));
+      .finally(() => {
+        message.onDelivery?.(false);
+        this.#notifyIfSettledIdle();
+      });
   }
 
   #drainPipelineStages(): QueuedRelayStage[] {
@@ -293,7 +338,17 @@ export class TurnQueue {
       };
     }
     const pendingSteer = this.deps.steering.current;
-    return pendingSteer?.uiState === 'visible' ? { kind: 'steering', message: pendingSteer.message } : null;
+    if (pendingSteer?.uiState === 'visible') {
+      return { kind: 'steering', message: pendingSteer.message };
+    }
+    if (!this.deps.turns.isActive && this.#draftPreview) {
+      return {
+        kind: 'draft-relay',
+        mode: this.#draftPreview.mode,
+        stages: this.#draftPreview.stages,
+      };
+    }
+    return null;
   }
 
   updateIndicator(): void {
@@ -303,6 +358,7 @@ export class TurnQueue {
       steer: () => { void this.steerNow(); },
       edit: () => this.withdrawToComposer(),
       discard: () => this.clear(),
+      bypassDraft: () => this.deps.onBypassDraftPreview?.(),
     });
   }
 }

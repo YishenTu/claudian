@@ -963,7 +963,12 @@
       "statusNeedsInput": "Needs input",
       "statusReady": "Ready",
       "statusError": "Error",
-      "statusIdle": "Idle"
+      "statusIdle": "Idle",
+      "delegateTag": "Delegate",
+      "draftDelegateSummary": "Handled by {role} this turn, then returns to primary",
+      "draftRelaySummary": "Relay: {chain}, then returns to primary",
+      "primaryResponder": "Primary",
+      "bypassRelay": "Send as plain text without @role dispatch"
     }
   },
   "inlineEdit": {

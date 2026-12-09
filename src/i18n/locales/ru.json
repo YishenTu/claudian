@@ -963,7 +963,12 @@
       "statusNeedsInput": "Ждёт ввода",
       "statusReady": "Готово",
       "statusError": "Ошибка",
-      "statusIdle": "Ожидание"
+      "statusIdle": "Ожидание",
+      "delegateTag": "Делегировать",
+      "draftDelegateSummary": "Этот ход отвечает {role}, затем возврат к основной модели",
+      "draftRelaySummary": "Эстафета: {chain}, затем возврат к основной модели",
+      "primaryResponder": "Основная",
+      "bypassRelay": "Отправить обычным текстом без вызова роли"
     }
   },
   "inlineEdit": {

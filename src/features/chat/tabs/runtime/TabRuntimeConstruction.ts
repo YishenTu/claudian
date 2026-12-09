@@ -50,6 +50,7 @@ export interface TabRuntimeFactoryOptions {
   onControlsChanged?: (tab: AssembledTabRuntime) => void;
   openUnifiedPicker?: (tab: AssembledTabRuntime) => void;
   openRoleEditor?: (role: RoleRecord) => void;
+  isMultiAgentModeEnabled?: () => boolean;
 }
 
 /** Factory options plus the cleanup registry every assembly stage acquires resources through. */

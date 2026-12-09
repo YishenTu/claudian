@@ -36,7 +36,10 @@ let backend: SideChatDOMHarness['backend'];
 let host: ChatFeatureHost;
 let roles: ReturnType<typeof createRolesFake>;
 
-async function createTab(linkedContentPath?: string, options: { steerable?: boolean } = {}): Promise<AssembledTabRuntime> {
+async function createTab(
+  linkedContentPath?: string,
+  options: { steerable?: boolean; isMultiAgentModeEnabled?: () => boolean } = {},
+): Promise<AssembledTabRuntime> {
   const harness = await createHarness(options);
   backend = harness.backend;
   const app = new App();
@@ -90,6 +93,7 @@ async function createTab(linkedContentPath?: string, options: { steerable?: bool
     isRuntimeLive: () => true,
     openConversation: async () => {}, startNewConversation: async () => {},
     mentionDataProvider: new VaultMentionDataProvider(app),
+    ...(options.isMultiAgentModeEnabled ? { isMultiAgentModeEnabled: options.isMultiAgentModeEnabled } : {}),
   });
   tab.state.messages = conversation.messages;
   return tab;
@@ -325,15 +329,10 @@ it('shows context usage in the toolbar next to the model picker', async () => {
   }
 });
 
-it('keeps a persistent + Role entry when no role is selected and updates placeholder with active role responder', async () => {
-  const tab = await createTab();
+it('gates + Role, responder placeholder, @role autocomplete, and inline chips behind multi-agent workbench mode', async () => {
+  let multiAgentEnabled = false;
+  const tab = await createTab(undefined, { isMultiAgentModeEnabled: () => multiAgentEnabled });
   try {
-    const row = infoRowOf(tab);
-    const info = within(row);
-    expect(info.getByRole('button', { name: t('chat.roles.assignChipLabel') })).toBeDefined();
-    expect(tab.dom.inputEl.placeholder).toBe(t('chat.composer.placeholder'));
-    expect(await axe(row)).toHaveNoViolations();
-
     const createdRole = roleRecord({
       id: 'role-ideator',
       name: '点子王',
@@ -343,6 +342,34 @@ it('keeps a persistent + Role entry when no role is selected and updates placeho
       color: 'red',
     });
     roles.put(createdRole);
+    tab.composer.refreshMultiAgentMode();
+
+    const row = infoRowOf(tab);
+    const info = within(row);
+    expect(info.queryByRole('button', { name: t('chat.roles.assignChipLabel') })).toBeNull();
+    expect(tab.dom.inputEl.placeholder).toBe(t('chat.composer.placeholder'));
+
+    const mentionSource = tab.ui.fileContextManager.getMentionSource();
+    const disabledMatch = mentionSource.match('@', 1)!;
+    const disabledItems = mentionSource.load(disabledMatch, new AbortController().signal);
+    expect(disabledItems.some(item => item.id.startsWith('role:'))).toBe(false);
+
+    tab.composer.focus();
+    tab.dom.inputEl.value = '@点子王 ';
+    expect(tab.dom.inputEl.querySelector('.claudian-composer-role')).toBeNull();
+
+    multiAgentEnabled = true;
+    tab.composer.refreshMultiAgentMode();
+
+    expect(info.getByRole('button', { name: t('chat.roles.assignChipLabel') })).toBeDefined();
+    expect(tab.dom.inputEl.placeholder).toBe(t('chat.composer.placeholder'));
+    expect(await axe(row)).toHaveNoViolations();
+    expect(tab.dom.inputEl.querySelector('.claudian-composer-role')).not.toBeNull();
+
+    const enabledMatch = mentionSource.match('@', 1)!;
+    const enabledItems = mentionSource.load(enabledMatch, new AbortController().signal);
+    expect(enabledItems.some(item => item.id === `role:${createdRole.id}`)).toBe(true);
+
     await tab.ui.applyUnifiedSelection({
       providerId: 'claude',
       model: 'claude-sonnet-4-5',
@@ -361,6 +388,11 @@ it('keeps a persistent + Role entry when no role is selected and updates placeho
     });
     expect(info.getByRole('button', { name: t('chat.roles.assignChipLabel') })).toBeDefined();
     expect(tab.dom.inputEl.placeholder).toBe(t('chat.composer.placeholder'));
+
+    multiAgentEnabled = false;
+    tab.composer.refreshMultiAgentMode();
+    expect(info.queryByRole('button', { name: t('chat.roles.assignChipLabel') })).toBeNull();
+    expect(tab.dom.inputEl.querySelector('.claudian-composer-role')).toBeNull();
   } finally {
     await destroyTab(tab);
   }

@@ -12,7 +12,7 @@ import { SessionComposer } from '@/features/chat/composer/SessionComposer';
 import { ConversationController } from '@/features/chat/conversation/ConversationController';
 import type { BuiltInCommandController } from '@/features/chat/input/BuiltInCommandController';
 import type { ComposerSelections } from '@/features/chat/input/ComposerSelections';
-import { InputController } from '@/features/chat/input/InputController';
+import { InputController, type ResponderBaselineSnapshot } from '@/features/chat/input/InputController';
 import { SessionInteractions } from '@/features/chat/interactions/SessionInteractions';
 import { LinkedContentController, type LinkedContentControllerOptions } from '@/features/chat/linked-content';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
@@ -55,7 +55,10 @@ export interface SessionPresentation {
   getSuppressedEl(): HTMLElement | null;
   isVisible(): boolean;
   onChanged(change: SessionChange): void;
+  readonly isMultiAgentModeEnabled?: () => boolean;
   readonly applyInlineRole?: (roleId: string) => Promise<boolean>;
+  readonly captureResponderBaseline?: () => ResponderBaselineSnapshot | null;
+  readonly restoreResponderBaseline?: (baseline: ResponderBaselineSnapshot) => Promise<boolean>;
 }
 
 /** Evictable main transcript and its controllers. The runtime retains identity and provider ownership. */
@@ -207,7 +210,14 @@ export class SessionModel {
       ensureExecutionInitialized: () => this.ensureExecutionInitialized(),
       historyRefresh: () => this.historyRefresh,
       captureReviewableSettlement: outcome => this.captureReview(outcome),
+      isMultiAgentModeEnabled: () => (this.presentation?.isMultiAgentModeEnabled
+        ? this.presentation.isMultiAgentModeEnabled()
+        : true),
       applyInlineRole: roleId => this.presentation?.applyInlineRole?.(roleId) ?? Promise.resolve(false),
+      captureResponderBaseline: () => this.presentation?.captureResponderBaseline?.() ?? null,
+      restoreResponderBaseline: baseline => (
+        this.presentation?.restoreResponderBaseline?.(baseline) ?? Promise.resolve(false)
+      ),
     });
     this.events = new SessionEvents({
       session, state: this.state, stream: this.streamController,

@@ -17,6 +17,33 @@ export interface ParseRolePipelineOptions {
   readonly fallbackStagePrompt?: (role: { readonly name: string }) => string;
 }
 
+export interface RoleMentionTokenMatch<TRole> {
+  readonly role: TRole;
+  readonly index: number;
+  readonly length: number;
+  readonly fullMatch: string;
+}
+
+export interface FindRoleMentionTokensOptions {
+  readonly isExistingChip?: (index: number, length: number) => boolean;
+  readonly allowEndOfInput?: boolean;
+}
+
+export interface RoleDispatchStage<TRole> {
+  readonly role: TRole | null;
+  readonly prompt: string;
+  readonly rawStageText: string;
+}
+
+export interface RoleDispatchPlan<TRole> {
+  readonly mode: 'delegate' | 'pipeline';
+  readonly stages: readonly RoleDispatchStage<TRole>[];
+}
+
+export interface ResolveRoleDispatchOptions {
+  readonly fallbackStagePrompt?: (role: { readonly name: string }) => string;
+}
+
 interface MatchedRoleAt<TRole> {
   readonly role: TRole;
   readonly contentOffset: number;
@@ -110,10 +137,79 @@ function computeFencedRanges(source: string): Array<readonly [number, number]> {
   return ranges;
 }
 
+function computeInlineCodeRanges(
+  source: string,
+  fencedRanges: ReadonlyArray<readonly [number, number]>,
+): Array<readonly [number, number]> {
+  const ranges: Array<readonly [number, number]> = [];
+  let cursor = 0;
+
+  while (cursor < source.length) {
+    if (isInsideRanges(cursor, fencedRanges) || source[cursor] !== '`') {
+      cursor += 1;
+      continue;
+    }
+
+    let tickLen = 1;
+    while (cursor + tickLen < source.length && source[cursor + tickLen] === '`') {
+      tickLen += 1;
+    }
+
+    let search = cursor + tickLen;
+    let closeEnd = -1;
+    while (search < source.length) {
+      if (isInsideRanges(search, fencedRanges)) {
+        search += 1;
+        continue;
+      }
+      if (source[search] === '`') {
+        let closeLen = 1;
+        while (search + closeLen < source.length && source[search + closeLen] === '`') {
+          closeLen += 1;
+        }
+        if (closeLen === tickLen) {
+          closeEnd = search + closeLen;
+          break;
+        }
+        search += closeLen;
+        continue;
+      }
+      search += 1;
+    }
+
+    if (closeEnd !== -1) {
+      ranges.push([cursor, closeEnd]);
+      cursor = closeEnd;
+      continue;
+    }
+
+    cursor += tickLen;
+  }
+
+  return ranges;
+}
+
+function computeExcludedRanges(source: string): Array<readonly [number, number]> {
+  const fencedRanges = computeFencedRanges(source);
+  return [...fencedRanges, ...computeInlineCodeRanges(source, fencedRanges)];
+}
+
 function isInsideRanges(offset: number, ranges: ReadonlyArray<readonly [number, number]>): boolean {
   for (const [start, end] of ranges) {
     if (offset >= start && offset < end) return true;
   }
+  return false;
+}
+
+function hasValidRoleTailBoundary(
+  tail: string,
+  allowEnd: boolean,
+): boolean {
+  if (tail.length === 0) return allowEnd;
+  if (/^\s/.test(tail)) return true;
+  if (/^(?:->|=>|→|➜)/.test(tail)) return true;
+  if (/^[,;:!?()[\]{}<>'"，。；：！？（）【】《》、]/.test(tail)) return true;
+  if (/^\.(?=$|\s|[,;:!?()[\]{}<>'"，。；：！？（）【】《》、])/.test(tail)) return true;
   return false;
 }
 
@@ -280,4 +376,279 @@ export function resolveLeadingRoleMention<
   }
 
   return null;
+}
+
+/**
+ * Finds non-overlapping `@RoleName` tokens outside fenced and inline code.
+ */
+export function findRoleMentionTokens<
+  TRole extends { readonly id: string; readonly name: string; readonly isArchived?: boolean },
+>(
+  input: string,
+  roles: readonly TRole[],
+  options?: FindRoleMentionTokensOptions,
+): RoleMentionTokenMatch<TRole>[] {
+  const candidates = sortRoleCandidates(roles);
+  if (candidates.length === 0 || !input.includes('@')) return [];
+
+  const excludedRanges = computeExcludedRanges(input);
+  const matches: RoleMentionTokenMatch<TRole>[] = [];
+  let cursor = 0;
+
+  while (cursor < input.length) {
+    const atIndex = input.indexOf('@', cursor);
+    if (atIndex === -1) break;
+
+    if (
+      isInsideRanges(atIndex, excludedRanges)
+      || (atIndex > 0 && /[A-Za-z0-9_./\\-]/.test(input[atIndex - 1]))
+    ) {
+      cursor = atIndex + 1;
+      continue;
+    }
+
+    const afterAt = input.slice(atIndex + 1);
+    const lowerAfterAt = afterAt.toLocaleLowerCase();
+    let matched: RoleMentionTokenMatch<TRole> | null = null;
+
+    for (const role of candidates) {
+      const trimmedName = role.name.trim();
+      if (!lowerAfterAt.startsWith(trimmedName.toLocaleLowerCase())) continue;
+
+      const tokenLen = 1 + trimmedName.length;
+      const tail = input.slice(atIndex + tokenLen);
+      const allowEnd = Boolean(
+        options?.allowEndOfInput || options?.isExistingChip?.(atIndex, tokenLen),
+      );
+      if (!hasValidRoleTailBoundary(tail, allowEnd)) continue;
+
+      const fullMatch = input.slice(atIndex, atIndex + tokenLen);
+      matched = {
+        role,
+        index: atIndex,
+        length: tokenLen,
+        fullMatch,
+      };
+      break;
+    }
+
+    if (matched) {
+      matches.push(matched);
+      cursor = atIndex + matched.length;
+    } else {
+      cursor = atIndex + 1;
+    }
+  }
+
+  return matches;
+}
+
+const LEAD_IN_PREFIX_RE = /^(?:请|让|叫|由|找|问|给|把|麻烦|帮我|帮忙|请帮我|please|ask|let|have|tell)?[\s,，:：]*$/i;
+const PRIMARY_CLAUSE_SPLIT_RE = /^([\s\S]+?(?:[。；;\n]+|[,，]+))\s*(?:然后|接着|之后|随后|接下来|最后|再(?=[让请找叫由给@])|then|next|after that)[,，\s]*(?:交给|交由|让|请|叫|由|找|问|给|把|麻烦)?[\s:：]*$/i;
+const TRAILING_ARROW_RE = /[,，;；\s]*(->|=>|→|➜)[ \t]*$/;
+const TRAILING_TRANSITION_RE = /[,，;；\s]*(?:然后|接着|之后|随后|接下来|最后|再(?=[让请找叫由给@])|then|next|and then)?[\s,，]*(?:交给|交由|让|请|叫|由|找|问|给|把|麻烦)?[\s:：]*$/i;
+const CONJUNCTION_BETWEEN_ROLES_RE = /^(?:\s*(?:和|与|跟|及|或者|以及|and|&|、)\s*)$/i;
+
+function collapseAdjacentDispatchStages<TRole extends { readonly id: string }>(
+  stages: RoleDispatchStage<TRole>[],
+): RoleDispatchStage<TRole>[] {
+  const collapsed: RoleDispatchStage<TRole>[] = [];
+  for (const stage of stages) {
+    const prev = collapsed[collapsed.length - 1];
+    if (prev && prev.role?.id === stage.role?.id) {
+      collapsed[collapsed.length - 1] = {
+        role: prev.role,
+        prompt: prev.prompt === stage.prompt ? prev.prompt : `${prev.prompt}\n${stage.prompt}`,
+        rawStageText: `${prev.rawStageText}\n${stage.rawStageText}`,
+      };
+    } else {
+      collapsed.push(stage);
+    }
+  }
+  return collapsed;
+}
+
+function combinePrefixAndSuffixPrompt(prefix: string, suffix: string): string {
+  const cleanPrefix = prefix.replace(/\s+$/, '');
+  const cleanSuffix = suffix.replace(/^[\s:：]+/, '').trim();
+  if (!cleanPrefix) return cleanSuffix;
+  if (!cleanSuffix) return cleanPrefix;
+  if (/[A-Za-z0-9]$/.test(cleanPrefix) && /^[A-Za-z0-9]/.test(cleanSuffix)) {
+    return `${cleanPrefix} ${cleanSuffix}`;
+  }
+  return `${cleanPrefix}${cleanSuffix}`;
+}
+
+/**
+ * Resolves single-turn role delegation or multi-stage dispatch plans from natural prose or `->` pipelines.
+ */
+export function resolveRoleDispatchPlan<
+  TRole extends { readonly id: string; readonly name: string; readonly isArchived?: boolean },
+>(
+  input: string,
+  roles: readonly TRole[],
+  options?: ResolveRoleDispatchOptions,
+): RoleDispatchPlan<TRole> | null {
+  const tokens = findRoleMentionTokens(input, roles, { allowEndOfInput: true });
+  if (tokens.length === 0) return null;
+
+  const firstToken = tokens[0];
+  const prefix = input.slice(0, firstToken.index);
+  const arrowPrefixMatch = prefix.match(TRAILING_ARROW_RE);
+
+  let prefixPrimaryPrompt: string | null = null;
+  if (arrowPrefixMatch) {
+    const beforeArrow = prefix.slice(0, arrowPrefixMatch.index).trim();
+    if (beforeArrow.length > 0) {
+      prefixPrimaryPrompt = beforeArrow;
+    }
+  } else {
+    const clauseSplit = prefix.match(PRIMARY_CLAUSE_SPLIT_RE);
+    if (clauseSplit) {
+      const firstClause = clauseSplit[1].replace(/[,，;；]+$/, '').trim();
+      if (firstClause.length > 0) {
+        prefixPrimaryPrompt = firstClause;
+      }
+    }
+  }
+
+  if (tokens.length === 1 && !prefixPrimaryPrompt) {
+    const rawSuffix = input.slice(firstToken.index + firstToken.length);
+    const suffixPrompt = rawSuffix.replace(/^[\s:：]+/, '').trim();
+    const prompt = LEAD_IN_PREFIX_RE.test(prefix.trim())
+      ? suffixPrompt
+      : combinePrefixAndSuffixPrompt(prefix, rawSuffix);
+    if (prompt.length === 0) return null;
+    return {
+      mode: 'delegate',
+      stages: [{
+        role: firstToken.role,
+        prompt,
+        rawStageText: input.trim(),
+      }],
+    };
+  }
+
+  interface RawStageSegment {
+    readonly role: TRole | null;
+    readonly prompt: string;
+    readonly rawStageText: string;
+    readonly viaArrow: boolean;
+    readonly joinedWithNextConjunction: boolean;
+  }
+
+  const rawStages: RawStageSegment[] = [];
+  if (prefixPrimaryPrompt) {
+    rawStages.push({
+      role: null,
+      prompt: prefixPrimaryPrompt,
+      rawStageText: prefixPrimaryPrompt,
+      viaArrow: false,
+      joinedWithNextConjunction: false,
+    });
+  }
+
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    const nextToken = i + 1 < tokens.length ? tokens[i + 1] : null;
+    const rawSliceStart = token.index + token.length;
+    const rawSliceEnd = nextToken ? nextToken.index : input.length;
+    const rawSlice = input.slice(rawSliceStart, rawSliceEnd);
+    const viaArrow = i === 0
+      ? Boolean(arrowPrefixMatch)
+      : Boolean(rawSliceArrowBefore(input, tokens[i - 1], token));
+
+    if (nextToken && CONJUNCTION_BETWEEN_ROLES_RE.test(rawSlice)) {
+      rawStages.push({
+        role: token.role,
+        prompt: '',
+        rawStageText: token.fullMatch,
+        viaArrow,
+        joinedWithNextConjunction: true,
+      });
+      continue;
+    }
+
+    const sliceWithoutLeadingSep = rawSlice.replace(/^[\s:：]+/, '');
+    const trailingArrow = sliceWithoutLeadingSep.match(TRAILING_ARROW_RE);
+    let cleanedPrompt = trailingArrow
+      ? sliceWithoutLeadingSep.slice(0, trailingArrow.index).trim()
+      : nextToken
+        ? sliceWithoutLeadingSep.replace(TRAILING_TRANSITION_RE, '').trim()
+        : sliceWithoutLeadingSep.trim();
+
+    if (
+      cleanedPrompt.length === 0
+      && rawStages.length > 0
+      && viaArrow
+    ) {
+      cleanedPrompt = options?.fallbackStagePrompt?.(token.role)?.trim() ?? '';
+    }
+
+    const rawStageText = input.slice(token.index, rawSliceEnd)
+      .replace(TRAILING_ARROW_RE, '')
+      .trim();
+
+    rawStages.push({
+      role: token.role,
+      prompt: cleanedPrompt,
+      rawStageText: rawStageText || token.fullMatch,
+      viaArrow,
+      joinedWithNextConjunction: false,
+    });
+  }
+
+  // Propagate shared trailing prompt backwards across coordinate conjunctions (`@A 和 @B 任务`)
+  for (let i = rawStages.length - 2; i >= 0; i--) {
+    if (rawStages[i].joinedWithNextConjunction && rawStages[i].prompt.length === 0) {
+      const nextPrompt = rawStages[i + 1].prompt;
+      if (nextPrompt.length > 0) {
+        rawStages[i] = {
+          ...rawStages[i],
+          prompt: nextPrompt,
+          rawStageText: `${rawStages[i].rawStageText} ${nextPrompt}`,
+        };
+      }
+    }
+  }
+
+  // If the first role stage had non-lead-in prefix context (e.g. `关于酒单，@A 出方案 -> @B 挑刺`), prepend context cleanly
+  if (!prefixPrimaryPrompt && !LEAD_IN_PREFIX_RE.test(prefix.trim())) {
+    const cleanPrefix = prefix.trim();
+    if (cleanPrefix.length > 0 && rawStages.length > 0 && rawStages[0].role !== null) {
+      rawStages[0] = {
+        ...rawStages[0],
+        prompt: combinePrefixAndSuffixPrompt(cleanPrefix, rawStages[0].prompt),
+      };
+    }
+  }
+
+  for (const stage of rawStages) {
+    if (stage.prompt.trim().length === 0) {
+      return null;
+    }
+  }
+
+  const collapsed = collapseAdjacentDispatchStages(
+    rawStages.map(({ role, prompt, rawStageText }) => ({ role, prompt, rawStageText })),
+  );
+  if (collapsed.length === 0) return null;
+  if (collapsed.length === 1) {
+    if (collapsed[0].role === null) return null;
+    return { mode: 'delegate', stages: collapsed };
+  }
+
+  return {
+    mode: 'pipeline',
+    stages: collapsed,
+  };
+}
+
+function rawSliceArrowBefore<TRole>(
+  source: string,
+  previousToken: RoleMentionTokenMatch<TRole>,
+  currentToken: RoleMentionTokenMatch<TRole>,
+): boolean {
+  const between = source.slice(previousToken.index + previousToken.length, currentToken.index);
+  return TRAILING_ARROW_RE.test(between);
 }

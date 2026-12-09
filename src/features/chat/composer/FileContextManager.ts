@@ -24,7 +24,6 @@ export class FileContextManager {
     },
     roles?: {
       getRoleItems(): readonly RoleMentionItem[];
-      onSelectRole(roleId: string): void;
     },
   ) {
     this.mentionSource = new MentionSource({
@@ -33,7 +32,6 @@ export class FileContextManager {
     }, {
       formatVaultFileMention: formatComposerWikilink,
       getRoleItems: roles ? () => roles.getRoleItems() : undefined,
-      onSelectRole: roles ? (roleId) => roles.onSelectRole(roleId) : undefined,
       getSessionItems: sessions ? () => sessions.getConversationList()
         .filter(row => !row.isArchived && !row.isLegacySession && row.hasSessionReference !== false
           && isValidSessionMetadataId(row.id)

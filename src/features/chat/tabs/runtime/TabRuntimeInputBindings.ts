@@ -55,6 +55,7 @@ export function buildTabRuntimeInputBindings(
     tab.session.claimUserOwnership();
     controllers.sideChatController.handleComposerInput();
     ui.composerDropdown.handleInputChange();
+    controllers.inputController.updateDraftRelayPreview();
   };
   dom.inputEl.addEventListener('input', inputHandler);
   options.registerCleanup(

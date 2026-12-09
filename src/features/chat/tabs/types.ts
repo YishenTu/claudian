@@ -102,6 +102,11 @@ export interface TabServices {
 /**
  * UI components managed per-tab.
  */
+export interface UnifiedTabSelectionOptions {
+  readonly silentBanner?: boolean;
+  readonly temporaryDelegation?: boolean;
+}
+
 export interface TabUIComponents {
   readonly promptSuggestion: ComposerPromptSuggestion;
   readonly contextTray: ComposerContextTray;
@@ -122,7 +127,14 @@ export interface TabUIComponents {
   /** The conversation's role in the composer info row. */
   readonly roleChip: RoleChip;
   /** Applies a cross-control selection (CLI + model + reasoning + permission + role) in one transaction. */
-  readonly applyUnifiedSelection: (selection: UnifiedTabSelection) => Promise<boolean>;
+  readonly applyUnifiedSelection: (
+    selection: UnifiedTabSelection,
+    options?: UnifiedTabSelectionOptions,
+  ) => Promise<boolean>;
+  /** Whether the right-hand multi-agent workbench drawer is active for this view. */
+  readonly isMultiAgentModeEnabled: () => boolean;
+  /** Re-syncs role affordances, autocomplete, role chips, and draft preview after workbench toggles. */
+  readonly refreshMultiAgentMode: () => void;
 }
 
 /**

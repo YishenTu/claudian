@@ -27,6 +27,9 @@ export interface TabManagerViewHost extends Component {
 
   /** Opens the role editor modal for an existing role. */
   openRoleEditor?(role: RoleRecord): void;
+
+  /** Whether the right-hand multi-agent workbench drawer is currently open. */
+  isWorkbenchOpen?(): boolean;
 }
 
 /**
@@ -85,6 +88,8 @@ export interface TabComposerPort {
   refreshProject(): void;
   /** Re-reads the role chip after assignment, the role records, or the draft seed change. */
   refreshRole(): void;
+  /** Re-syncs composer placeholder, role chip, `@Role` autocomplete/chips, and draft relay preview with Workbench mode. */
+  refreshMultiAgentMode(): void;
 }
 
 /** Restores a transcript moved by `TabPlacementPort.placeTranscript`. */

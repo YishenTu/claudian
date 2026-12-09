@@ -9,15 +9,21 @@ export interface QueueStripPipelineStage {
   readonly prompt: string;
 }
 
+export interface QueueStripDraftRelayStage {
+  readonly roleName: string | null;
+}
+
 export type QueueStripView =
   | { kind: 'queued'; message: QueuedMessage; canSteer: boolean; steerShortcut: ComposerShortcut }
   | { kind: 'steering'; message: QueuedMessage }
-  | { kind: 'pipeline'; stages: readonly QueueStripPipelineStage[] };
+  | { kind: 'pipeline'; stages: readonly QueueStripPipelineStage[] }
+  | { kind: 'draft-relay'; mode: 'delegate' | 'pipeline'; stages: readonly QueueStripDraftRelayStage[] };
 
 export interface QueueStripActions {
   steer(): void;
   edit(): void;
   discard(): void;
+  bypassDraft?(): void;
 }
 
 /** Renders the follow-up attached to the top of the composer; the queue owns every action. */
@@ -35,7 +41,9 @@ export function renderQueueStrip(el: HTMLElement, view: QueueStripView | null, a
     ? t('chat.queue.steering')
     : view.kind === 'pipeline'
       ? t('chat.queue.relayTag')
-      : t('chat.queue.queued');
+      : view.kind === 'draft-relay'
+        ? (view.mode === 'delegate' ? t('chat.workbench.delegateTag') : t('chat.queue.relayTag'))
+        : t('chat.queue.queued');
   el.createSpan({
     cls: 'claudian-input-queue-strip-tag',
     text: tagText,
@@ -44,10 +52,18 @@ export function renderQueueStrip(el: HTMLElement, view: QueueStripView | null, a
     cls: 'claudian-queue-indicator-text',
     text: view.kind === 'pipeline'
       ? formatPipelinePreview(view.stages)
-      : formatQueuedMessagePreview(view.message),
+      : view.kind === 'draft-relay'
+        ? formatDraftRelaySummary(view.mode, view.stages)
+        : formatQueuedMessagePreview(view.message),
   });
 
-  if (view.kind === 'queued' || view.kind === 'pipeline') {
+  if (view.kind === 'draft-relay') {
+    const actionsEl = el.createDiv({ cls: 'claudian-queue-indicator-actions' });
+    createIconButton(actionsEl, 'x', t('chat.workbench.bypassRelay'), 'bypass-relay').addEventListener('click', (event) => {
+      event.stopPropagation();
+      actions.bypassDraft?.();
+    });
+  } else if (view.kind === 'queued' || view.kind === 'pipeline') {
     const actionsEl = el.createDiv({ cls: 'claudian-queue-indicator-actions' });
 
     if (view.kind === 'queued' && view.canSteer) {
@@ -92,6 +108,22 @@ function formatPipelinePreview(stages: readonly QueueStripPipelineStage[]): stri
       return `@${stage.roleName}: ${snippet}`;
     })
     .join(' → ');
+}
+
+function formatDraftRelaySummary(
+  mode: 'delegate' | 'pipeline',
+  stages: readonly QueueStripDraftRelayStage[],
+): string {
+  if (mode === 'delegate') {
+    const target = stages[0]?.roleName
+      ? `@${stages[0].roleName}`
+      : t('chat.workbench.primaryResponder');
+    return t('chat.workbench.draftDelegateSummary', { role: target });
+  }
+  const chain = stages
+    .map(stage => (stage.roleName ? `@${stage.roleName}` : t('chat.workbench.primaryResponder')))
+    .join(' → ');
+  return t('chat.workbench.draftRelaySummary', { chain });
 }
 
 function formatQueuedMessagePreview(message: QueuedMessage): string {

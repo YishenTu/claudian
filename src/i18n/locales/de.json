@@ -963,7 +963,12 @@
       "statusNeedsInput": "Eingabe nötig",
       "statusReady": "Bereit",
       "statusError": "Fehler",
-      "statusIdle": "Leerlauf"
+      "statusIdle": "Leerlauf",
+      "delegateTag": "Delegieren",
+      "draftDelegateSummary": "Diese Runde übernimmt {role}, danach zurück zum Hauptmodell",
+      "draftRelaySummary": "Staffel: {chain}, danach zurück zum Hauptmodell",
+      "primaryResponder": "Hauptmodell",
+      "bypassRelay": "Als normalen Text ohne Rollen-Dispatch senden"
     }
   },
   "inlineEdit": {

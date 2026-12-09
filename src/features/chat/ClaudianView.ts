@@ -141,6 +141,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       openRoleEditor: role => this.openRoleEditor(role),
       requestNewTab: () => this.requestNewTab(),
       onOpenChanged: (_isOpen, persist) => {
+        this.syncMultiAgentMode();
         if (persist && typeof this.plugin.app.workspace.requestSaveLayout === 'function') {
           this.plugin.app.workspace.requestSaveLayout();
         }
@@ -210,6 +211,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         this.layout.startObserving();
         this.notifyZenPresentationChanged();
         this.workbench.scheduleRefresh();
+        this.syncMultiAgentMode();
       },
     });
   }
@@ -250,6 +252,12 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   refreshSendKeyHints(): void {
     for (const tab of this.tabManager?.getAllTabs() ?? []) {
       tab.controllers.inputController.queue.updateIndicator();
+    }
+  }
+
+  private syncMultiAgentMode(): void {
+    for (const tab of this.tabManager?.getAllTabs() ?? []) {
+      tab.composer.refreshMultiAgentMode();
     }
   }
 
@@ -314,6 +322,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         onTabCreated: (tab, restored) => {
           // The setting only decides how new tabs start; restored and open tabs keep their display.
           if (!restored && this.plugin.settings.showTabTitlesByDefault) this.tabBar?.expandTitles([tab.id]);
+          tab.composer.refreshMultiAgentMode();
           refreshActiveTabPresentationIfInitialized();
           persist();
         },

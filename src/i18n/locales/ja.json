@@ -963,7 +963,12 @@
       "statusNeedsInput": "入力待ち",
       "statusReady": "完了",
       "statusError": "エラー",
-      "statusIdle": "待機"
+      "statusIdle": "待機",
+      "delegateTag": "一時委任",
+      "draftDelegateSummary": "このターンは {role} が応答し、完了後に元のモデルへ戻ります",
+      "draftRelaySummary": "順次リレー: {chain}（完了後に元のモデルへ戻る）",
+      "primaryResponder": "メイン",
+      "bypassRelay": "ロール委任を行わず通常テキストとして送信"
     }
   },
   "inlineEdit": {

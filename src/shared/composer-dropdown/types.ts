@@ -13,6 +13,8 @@ export interface ComposerInputElement extends HTMLElement {
   setGhostText?: (text: string | null) => void;
   /** Lets an input present completed command and skill tokens; setting it again re-resolves them. */
   setCommandResolver?: (resolver: ComposerCommandResolver | null) => void;
+  /** Lets an input present completed `@Role` mention tokens as inline chips; setting it again re-resolves them. */
+  setRoleMentionResolver?: (resolver: ComposerRoleMentionResolver | null) => void;
   /** Completed chips are not editable completion queries. */
   isChipRange?: (from: number, to: number) => boolean;
   /**
@@ -25,6 +27,19 @@ export interface ComposerInputElement extends HTMLElement {
 }
 
 export type ComposerCommandResolver = (token: string, atInputStart: boolean) => ProviderCommandKind | null;
+
+export interface ComposerRoleTokenMatch {
+  readonly index: number;
+  readonly fullMatch: string;
+  readonly label: string;
+  readonly icon?: string;
+  readonly iconClassName?: string;
+}
+
+export type ComposerRoleMentionResolver = (
+  text: string,
+  wasChip: (from: number, to: number) => boolean,
+) => readonly ComposerRoleTokenMatch[];
 
 export interface ComposerTriggerMatch {
   readonly atInputStart: boolean;

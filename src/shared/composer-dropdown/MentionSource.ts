@@ -20,7 +20,6 @@ export interface MentionSourceCallbacks {
 
 export interface MentionSourceOptions {
   readonly getRoleItems?: () => readonly RoleMentionItem[];
-  readonly onSelectRole?: (roleId: string) => void;
   readonly getSessionItems?: () => readonly SessionMentionItem[];
   readonly formatVaultFileMention?: (path: string) => string;
 }
@@ -163,7 +162,7 @@ export class MentionSource implements ComposerDropdownSource {
   match(input: string, cursor: number): ComposerTriggerMatch | null {
     const before = input.slice(0, cursor);
     const index = before.lastIndexOf('@');
-    if (index < 0 || (index > 0 && !/\s/.test(before[index - 1]))) return null;
+    if (index < 0 || (index > 0 && /[A-Za-z0-9_./\\-]/.test(before[index - 1]))) return null;
     const query = before.slice(index + 1);
     // A completed `@[label](target)` mention token is not an open trigger.
     if (/^\[(?:\\[\\\]]|[^\]\\\r\n])*\]\([^\s)]+\)/.test(query)) return null;
@@ -183,13 +182,12 @@ export class MentionSource implements ComposerDropdownSource {
 
   select(
     item: ComposerDropdownValueItem,
-    match: ComposerTriggerMatch,
+    _match: ComposerTriggerMatch,
   ): ComposerSelectionAction {
     if (item.id.startsWith('role:')) {
-      this.options.onSelectRole?.(item.id.slice('role:'.length));
       return {
         kind: 'replace',
-        text: match.atInputStart ? '' : `@${item.label} `,
+        text: item.replacement || `@${item.label} `,
       };
     }
     return {

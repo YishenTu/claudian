@@ -22,6 +22,7 @@ export interface TabRuntimeCallbackHost {
   inheritedSeed(tab: AssembledTabRuntime): DraftSeed;
   openUnifiedPicker?: (tab: AssembledTabRuntime) => void;
   openRoleEditor?: (role: RoleRecord) => void;
+  isMultiAgentModeEnabled?: () => boolean;
 }
 
 export type TabRuntimeCallbacks = Omit<
@@ -101,6 +102,7 @@ export function createTabRuntimeCallbacks(
     },
     openUnifiedPicker: host.openUnifiedPicker,
     openRoleEditor: host.openRoleEditor,
+    isMultiAgentModeEnabled: host.isMultiAgentModeEnabled,
     onProviderChanged: async (runtime, providerId) => {
       if (!membership.isTabAlive(runtime)) return;
       commandDiscovery.invalidateTab(runtime.id);

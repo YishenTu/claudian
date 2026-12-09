@@ -96,6 +96,10 @@ export function syncTabComposerPlaceholder(
   plugin: ChatFeatureHost,
 ): void {
   if (tab.controllers.sideChatController.destination === 'side') return;
+  if (!tab.ui.isMultiAgentModeEnabled()) {
+    tab.dom.inputEl.placeholder = t('chat.composer.placeholder');
+    return;
+  }
   const roleId = tab.controllers.conversationController.role.roleId;
   const rawRole = roleId ? plugin.roles.get(roleId) : null;
   const role = rawRole && !rawRole.isArchived ? rawRole : null;

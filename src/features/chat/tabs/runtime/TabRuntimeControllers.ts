@@ -10,6 +10,7 @@ import { BrowserSelectionController } from '@/features/chat/input/BrowserSelecti
 import { BuiltInCommandController } from '@/features/chat/input/BuiltInCommandController';
 import { CanvasSelectionController } from '@/features/chat/input/CanvasSelectionController';
 import { ComposerSelections } from '@/features/chat/input/ComposerSelections';
+import type { ResponderBaselineSnapshot } from '@/features/chat/input/InputController';
 import { appendQuoteToComposer, formatSelectionQuote, MessageQuoteController } from '@/features/chat/input/MessageQuoteController';
 import { SelectionController } from '@/features/chat/input/SelectionController';
 import { NavigationController } from '@/features/chat/navigation/NavigationController';
@@ -17,7 +18,8 @@ import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { runKey } from '@/features/chat/rendering/subagents/transcriptAgents';
 import { handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
 import type { SessionChange } from '@/features/chat/sessions/SessionModel';
-import { getSessionCapabilities } from '@/features/chat/sessions/sessionSettings';
+import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
+import { getSessionCapabilities, getSessionSelectedModel, getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSettings';
 import { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import type { TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
 import type { PublishedTabRuntimeRef, TabRuntimeConstructionContext, TabRuntimeControllerBundle, TabRuntimeCore } from '@/features/chat/tabs/runtime/TabRuntimeConstruction';
@@ -269,6 +271,29 @@ export function buildTabRuntimeControllers(
       isVisible: () => dom.messagesEl.isConnected && dom.messagesEl.getClientRects().length > 0
         && dom.messagesEl.ownerDocument.visibilityState !== 'hidden',
       onChanged,
+      isMultiAgentModeEnabled: () => ui.isMultiAgentModeEnabled(),
+      captureResponderBaseline: (): ResponderBaselineSnapshot | null => {
+        const providerId = getSessionProviderId(core, plugin);
+        if (!providerId || !ProviderRegistry.isEnabled(providerId, plugin.settings)) {
+          return null;
+        }
+        const snapshot = getSessionSettingsSnapshot(core.session.runtime, plugin);
+        const model = getSessionSelectedModel(core, plugin) ?? snapshot.model;
+        return {
+          providerId,
+          model,
+          reasoning: snapshot.reasoning ?? undefined,
+          permissionMode: snapshot.permissionMode,
+          serviceTier: snapshot.serviceTier,
+          roleId: conversationController.role.roleId ?? null,
+        };
+      },
+      restoreResponderBaseline: async (baseline: ResponderBaselineSnapshot): Promise<boolean> => (
+        await ui.applyUnifiedSelection(baseline, {
+          silentBanner: true,
+          temporaryDelegation: true,
+        })
+      ),
       applyInlineRole: async (roleId: string): Promise<boolean> => {
         const role = plugin.roles.get(roleId);
         if (!role || role.isArchived || !ProviderRegistry.isEnabled(role.providerId, plugin.settings)) {
@@ -286,6 +311,9 @@ export function buildTabRuntimeControllers(
           ...(role.reasoning ? { reasoning: role.reasoning } : {}),
           ...(role.permissionMode ? { permissionMode: role.permissionMode } : {}),
           roleId: role.id,
+        }, {
+          silentBanner: true,
+          temporaryDelegation: true,
         });
       },
     },

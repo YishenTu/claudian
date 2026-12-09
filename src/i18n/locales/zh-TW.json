@@ -963,7 +963,12 @@
       "statusNeedsInput": "待確認",
       "statusReady": "已完成",
       "statusError": "錯誤",
-      "statusIdle": "閒置"
+      "statusIdle": "閒置",
+      "delegateTag": "本輪點名",
+      "draftDelegateSummary": "本輪由 {role} 回答，完成後切回主模型",
+      "draftRelaySummary": "依序接力：{chain}，完成後切回主模型",
+      "primaryResponder": "主模型",
+      "bypassRelay": "以純文字傳送，不觸發角色點名"
     }
   },
   "inlineEdit": {

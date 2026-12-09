@@ -963,7 +963,12 @@
       "statusNeedsInput": "입력 필요",
       "statusReady": "완료",
       "statusError": "오류",
-      "statusIdle": "대기"
+      "statusIdle": "대기",
+      "delegateTag": "이번 턴 호출",
+      "draftDelegateSummary": "이번 턴은 {role} 응답 후 기본 모델로 복귀합니다",
+      "draftRelaySummary": "순차 릴레이: {chain} (완료 후 기본 모델로 복귀)",
+      "primaryResponder": "기본 모델",
+      "bypassRelay": "역할 호출 없이 일반 텍스트로 전송"
     }
   },
   "inlineEdit": {

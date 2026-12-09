@@ -8,7 +8,12 @@ import { type ComposerSessionMention, findComposerSessionMentions } from '@/feat
 import { findComposerWikilinks } from '@/features/chat/composer/composerWikilinks';
 import { t } from '@/i18n/i18n';
 import { MarkdownRenderScope } from '@/shared/components/MarkdownRenderScope';
-import type { ComposerCommandResolver, ComposerInputElement } from '@/shared/composer-dropdown/types';
+import type {
+  ComposerCommandResolver,
+  ComposerInputElement,
+  ComposerRoleMentionResolver,
+  ComposerRoleTokenMatch,
+} from '@/shared/composer-dropdown/types';
 import { registerFileLinkHandler } from '@/utils/fileLink';
 import { createMarkdownTextTokenFilter, type MarkdownTextTokenFilter } from '@/utils/markdownTextTokens';
 
@@ -56,14 +61,28 @@ class WikilinkWidget extends WidgetType {
   }
 }
 
-function createChip(view: EditorView, cls: string, label: string, icon: string | null, text: string): HTMLElement {
+function createChip(
+  view: EditorView,
+  cls: string,
+  label: string,
+  icon: string | null,
+  text: string,
+  iconClassName?: string,
+): HTMLElement {
   const ownerWindow = view.dom.ownerDocument.win as Window & { createSpan: typeof createSpan };
   const el = ownerWindow.createSpan();
   el.className = `claudian-composer-chip ${cls}`;
   el.contentEditable = 'false';
   el.setAttribute('role', 'img');
   el.setAttribute('aria-label', label);
-  if (icon) setIcon(el.createSpan({ cls: 'claudian-composer-chip-icon' }), icon);
+  if (icon) {
+    setIcon(
+      el.createSpan({
+        cls: iconClassName ? `claudian-composer-chip-icon ${iconClassName}` : 'claudian-composer-chip-icon',
+      }),
+      icon,
+    );
+  }
   el.append(view.dom.ownerDocument.createTextNode(text));
   return el;
 }
@@ -98,13 +117,46 @@ class CommandWidget extends WidgetType {
   }
 }
 
+class RoleMentionWidget extends WidgetType {
+  constructor(private readonly token: ComposerRoleTokenMatch) { super(); }
+
+  eq(other: RoleMentionWidget): boolean {
+    return this.token.fullMatch === other.token.fullMatch
+      && this.token.label === other.token.label
+      && this.token.icon === other.token.icon
+      && this.token.iconClassName === other.token.iconClassName;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const cls = this.token.iconClassName
+      ? `claudian-composer-role ${this.token.iconClassName}`
+      : 'claudian-composer-role';
+    return createChip(
+      view,
+      cls,
+      `Role: ${this.token.label}`,
+      this.token.icon ?? 'sparkles',
+      `@${this.token.label}`,
+      this.token.iconClassName,
+    );
+  }
+}
+
 interface ComposerCommandToken {
   index: number;
   fullMatch: string;
   kind: ProviderCommandKind;
 }
 
-type ComposerToken = ComposerSessionMention | ReturnType<typeof findComposerWikilinks>[number] | ComposerCommandToken;
+interface ComposerRoleToken extends ComposerRoleTokenMatch {
+  readonly isRoleToken: true;
+}
+
+type ComposerToken =
+  | ComposerSessionMention
+  | ReturnType<typeof findComposerWikilinks>[number]
+  | ComposerCommandToken
+  | ComposerRoleToken;
 
 /** Scans that depend only on the document text, so selection-only and refresh transactions reuse them. */
 interface DocumentTokens {
@@ -166,6 +218,7 @@ export class ComposerEditor {
   private inputPending = false;
   private linkRevision = 0;
   private commandResolver: ComposerCommandResolver | null = null;
+  private roleMentionResolver: ComposerRoleMentionResolver | null = null;
   private documentTokens: DocumentTokens | null = null;
   private readonly removeFileLinkHandler: () => void;
   private readonly removeWindowMigrationHandler: () => void;
@@ -274,6 +327,10 @@ export class ComposerEditor {
       this.commandResolver = resolver;
       this.refreshLinks();
     };
+    this.element.setRoleMentionResolver = resolver => {
+      this.roleMentionResolver = resolver;
+      this.refreshLinks();
+    };
     this.element.isChipRange = (from, to) => isChipRange(this.state.field(decorations), from, to);
     this.element.getAccessibleTextbox = () => this.textbox;
     this.element.isCaretOnEdgeRow = direction => {
@@ -358,6 +415,18 @@ export class ComposerEditor {
     this.view.focus();
   };
 
+  private findRoleMentions(
+    document: DocumentTokens,
+    wasChip: (from: number, to: number) => boolean,
+  ): ComposerRoleToken[] {
+    if (!this.roleMentionResolver) return [];
+    const raw = this.roleMentionResolver(document.text, wasChip).map(token => ({
+      ...token,
+      isRoleToken: true as const,
+    }));
+    return document.filter(raw);
+  }
+
   private findTokens(doc: Text, previous: DecorationSet): ComposerToken[] {
     if (this.documentTokens?.doc !== doc) this.documentTokens = scanDocument(doc);
     const document = this.documentTokens;
@@ -366,6 +435,7 @@ export class ComposerEditor {
     for (const token of [
       ...document.textTokens,
       ...findComposerCommands(document, this.commandResolver, wasChip),
+      ...this.findRoleMentions(document, wasChip),
     ]) {
       const end = token.index + token.fullMatch.length;
       if (!tokens.some(other => token.index < other.index + other.fullMatch.length && end > other.index)) {
@@ -384,9 +454,11 @@ export class ComposerEditor {
     return Decoration.set(links.map(link => Decoration.replace({
       widget: 'conversationId' in link
         ? new SessionMentionWidget(link.title)
-        : 'kind' in link
-          ? new CommandWidget(link.fullMatch, link.kind)
-          : new WikilinkWidget(link.fullMatch, this.app, this.component, this.linkRevision),
+        : 'isRoleToken' in link
+          ? new RoleMentionWidget(link)
+          : 'kind' in link
+            ? new CommandWidget(link.fullMatch, link.kind)
+            : new WikilinkWidget(link.fullMatch, this.app, this.component, this.linkRevision),
     }).range(link.index, link.index + link.fullMatch.length)), true);
   }
 

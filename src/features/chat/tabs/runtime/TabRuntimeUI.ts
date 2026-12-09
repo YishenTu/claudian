@@ -1,5 +1,6 @@
 import { Notice } from 'obsidian';
 
+import { findRoleMentionTokens } from '@/core/prompt/rolePrompt';
 import { getHiddenCommandSet } from '@/core/providers/commands/hiddenCommands';
 import {
   getProviderSettingsSnapshotWithModel,
@@ -43,6 +44,7 @@ import type {
   ProviderCatalogInfo,
   TabUIComponents,
   UnifiedTabSelection,
+  UnifiedTabSelectionOptions,
 } from '@/features/chat/tabs/types';
 import { t } from '@/i18n/i18n';
 import { getProviderPickerModelOptions } from '@/shared/toolbar/providerPickerModelOptions';
@@ -81,17 +83,21 @@ function buildContextManagers(
   infoRow: ComposerInfoRow,
   onUserModified: () => void,
   runtimeRef: PublishedTabRuntimeRef,
-  applyUnifiedSelection: (selection: UnifiedTabSelection) => Promise<boolean>,
 ): Pick<
   TabUIComponents,
   'fileContextManager' | 'imageContextManager' | 'linkedContentController'
-> {
+> & { syncRoleMentionResolver: () => void } {
   const { dom } = core;
   const { plugin } = options;
-  const resolveRoleMenuItems = () => {
+  const isMultiAgentModeEnabled = (): boolean => options.isMultiAgentModeEnabled?.() ?? false;
+  const resolveEligibleRoles = () => {
     const settings = plugin.getCommittedSettings() as unknown as Record<string, unknown>;
     return plugin.roles.list()
-      .filter(role => !role.isArchived && ProviderRegistry.isEnabled(role.providerId, settings))
+      .filter(role => !role.isArchived && ProviderRegistry.isEnabled(role.providerId, settings));
+  };
+  const resolveRoleMenuItems = () => {
+    if (!isMultiAgentModeEnabled()) return [];
+    return resolveEligibleRoles()
       .map((role) => {
         const providerName = ProviderRegistry.getProviderDisplayName(role.providerId);
         const uiConfig = ProviderRegistry.getChatUIConfig(role.providerId);
@@ -109,12 +115,30 @@ function buildContextManagers(
           icon: role.icon ?? DEFAULT_ROLE_ICON,
           label: role.name,
           detail: `${modelLabel} · ${providerName}`,
-          replacement: '',
+          replacement: `@${role.name} `,
           roleId: role.id,
           searchText: `${role.name} ${modelLabel} ${providerName} ${role.description}`,
         };
       });
   };
+  const syncRoleMentionResolver = (): void => {
+    if (!isMultiAgentModeEnabled()) {
+      dom.inputEl.setRoleMentionResolver?.(null);
+      return;
+    }
+    dom.inputEl.setRoleMentionResolver?.((text, wasChip) =>
+      findRoleMentionTokens(text, resolveEligibleRoles(), {
+        isExistingChip: (index, length) => wasChip(index, index + length),
+      }).map(match => ({
+        index: match.index,
+        fullMatch: match.fullMatch,
+        label: match.role.name,
+        icon: match.role.icon ?? DEFAULT_ROLE_ICON,
+        iconClassName: projectColorClasses(match.role.color).join(' '),
+      })),
+    );
+  };
+  syncRoleMentionResolver();
 
   const fileContextManager = new FileContextManager(
     options.mentionDataProvider,
@@ -124,31 +148,11 @@ function buildContextManagers(
     },
     {
       getRoleItems: resolveRoleMenuItems,
-      onSelectRole: (roleId) => {
-        const role = plugin.roles.get(roleId);
-        const tab = runtimeRef.current();
-        if (!role || role.isArchived || !tab || !options.isRuntimeLive(tab)) return;
-        const targetProvider = role.providerId;
-        const snapshot = getChatSettingsSnapshot(plugin.getCommittedSettings(), targetProvider);
-        const normalizedModel = normalizeProviderModelSelection(
-          targetProvider,
-          plugin.settings,
-          role.model,
-        ) ?? (role.model || snapshot.model);
-        void applyUnifiedSelection({
-          providerId: targetProvider,
-          model: normalizedModel,
-          ...(role.reasoning ? { reasoning: role.reasoning } : {}),
-          ...(role.permissionMode ? { permissionMode: role.permissionMode } : {}),
-          roleId: role.id,
-        }).then((applied) => {
-          if (applied) runtimeRef.current()?.composer.focus();
-        });
-      },
     },
   );
   const unsubscribeRoles = plugin.roles.onChanged(() => {
     fileContextManager.getMentionSource().invalidate();
+    syncRoleMentionResolver();
   });
   options.registerCleanup('tab role mention listener', unsubscribeRoles);
   options.registerCleanup('tab file context manager', () => fileContextManager.destroy());
@@ -168,7 +172,7 @@ function buildContextManagers(
     contextTray,
   );
   options.registerCleanup('tab image context manager', () => imageContextManager.destroy());
-  return { fileContextManager, imageContextManager, linkedContentController };
+  return { fileContextManager, imageContextManager, linkedContentController, syncRoleMentionResolver };
 }
 
 function buildComposerDropdown(
@@ -281,6 +285,7 @@ function buildInputToolbar(
     targetProviderId: ProviderId,
     model: string,
     roleOverride?: string | null,
+    selectionOptions?: UnifiedTabSelectionOptions,
   ): Promise<boolean> => {
     const tab = runtimeRef.requirePublished();
     if (!options.isRuntimeLive(tab)) return false;
@@ -297,13 +302,19 @@ function buildInputToolbar(
       return true;
     }
 
+    if (!selectionOptions?.temporaryDelegation) {
+      tab.controllers.inputController.clearDelegatedBaseline();
+    }
+
     if (tab.conversationId === null) {
       if (!ProviderRegistry.isEnabled(targetProviderId, plugin.settings)) {
         new Notice('Select an available model in Claudian settings.');
         tab.ui.modelSelector.updateDisplay();
         return false;
       }
-      const selectionIntent = plugin.chatModelSelection.beginIntent();
+      const selectionIntent = selectionOptions?.temporaryDelegation
+        ? null
+        : plugin.chatModelSelection.beginIntent();
       const request = modelSelection.beginRequest();
       const result = await modelSelection.selectBlank(request, {
         providerId: targetProviderId,
@@ -321,11 +332,13 @@ function buildInputToolbar(
       if (!isSelectionTargetCurrent()) return false;
 
       const uiConfig = ProviderRegistry.getChatUIConfig(targetProviderId);
-      const didCommit = await plugin.chatModelSelection.commitIntent(
-        selectionIntent,
-        { providerId: targetProviderId, model },
-        isSelectionTargetCurrent,
-      );
+      const didCommit = selectionIntent
+        ? await plugin.chatModelSelection.commitIntent(
+          selectionIntent,
+          { providerId: targetProviderId, model },
+          isSelectionTargetCurrent,
+        )
+        : true;
       if (!didCommit || !isSelectionTargetCurrent()) return false;
 
       syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
@@ -365,7 +378,9 @@ function buildInputToolbar(
         return false;
       }
 
-      const selectionIntent = plugin.chatModelSelection.beginIntent();
+      const selectionIntent = selectionOptions?.temporaryDelegation
+        ? null
+        : plugin.chatModelSelection.beginIntent();
       const request = modelSelection.beginRequest();
       const conversationId = tab.conversationId;
       const targetUiConfig = ProviderRegistry.getChatUIConfig(targetProviderId);
@@ -431,11 +446,13 @@ function buildInputToolbar(
       if (!isSwitchedTargetCurrent()) return false;
 
       onUserModified();
-      const didCommit = await plugin.chatModelSelection.commitIntent(
-        selectionIntent,
-        { providerId: targetProviderId, model: normalizedModel },
-        isSwitchedTargetCurrent,
-      );
+      const didCommit = selectionIntent
+        ? await plugin.chatModelSelection.commitIntent(
+          selectionIntent,
+          { providerId: targetProviderId, model: normalizedModel },
+          isSwitchedTargetCurrent,
+        )
+        : true;
       if (!didCommit || !isSwitchedTargetCurrent()) return false;
 
       await targetUiConfig.prepareModelMetadata?.(
@@ -449,14 +466,20 @@ function buildInputToolbar(
       tab.ui.roleChip.refresh();
       applyProviderUIGating(tab, plugin);
       if (tab.state.messages.length > 0) {
-        tab.renderer.showPendingRelayBanner(
-          buildRelayTargetLabel(plugin, targetProviderId, normalizedModel, switched.roleId),
-        );
+        if (selectionOptions?.silentBanner) {
+          tab.renderer.clearPendingRelayBanner();
+        } else {
+          tab.renderer.showPendingRelayBanner(
+            buildRelayTargetLabel(plugin, targetProviderId, normalizedModel, switched.roleId),
+          );
+        }
       }
       return true;
     }
 
-    const selectionIntent = plugin.chatModelSelection.beginIntent();
+    const selectionIntent = selectionOptions?.temporaryDelegation
+      ? null
+      : plugin.chatModelSelection.beginIntent();
     const request = modelSelection.beginRequest();
     const conversationId = tab.conversationId;
 
@@ -488,11 +511,13 @@ function buildInputToolbar(
     if (!isSelectionTargetCurrent()) return false;
 
     onUserModified();
-    const didCommit = await plugin.chatModelSelection.commitIntent(
-      selectionIntent,
-      { providerId: boundProvider, model: normalizedModel },
-      isSelectionTargetCurrent,
-    );
+    const didCommit = selectionIntent
+      ? await plugin.chatModelSelection.commitIntent(
+        selectionIntent,
+        { providerId: boundProvider, model: normalizedModel },
+        isSelectionTargetCurrent,
+      )
+      : true;
     if (!didCommit || !isSelectionTargetCurrent()) return false;
 
     await uiConfig.prepareModelMetadata?.(
@@ -509,14 +534,21 @@ function buildInputToolbar(
     return true;
   };
 
-  const applyUnifiedSelection = async (selection: UnifiedTabSelection): Promise<boolean> => {
+  const applyUnifiedSelection = async (
+    selection: UnifiedTabSelection,
+    selectionOptions?: UnifiedTabSelectionOptions,
+  ): Promise<boolean> => {
     const initialTab = runtimeRef.current();
+    if (!selectionOptions?.temporaryDelegation) {
+      initialTab?.controllers.inputController.clearDelegatedBaseline();
+    }
     const previousProviderId = initialTab?.providerId ?? null;
     const previousRoleId = initialTab?.controllers.conversationController.role.roleId ?? null;
     const modelApplied = await selectModelWithProvider(
       selection.providerId,
       selection.model,
       selection.roleId,
+      selectionOptions,
     );
     if (!modelApplied) return false;
     const tab = runtimeRef.current();
@@ -546,10 +578,14 @@ function buildInputToolbar(
         if (previousProviderId === selection.providerId) {
           await plugin.setConversationRole(tab.conversationId, selection.roleId);
           if (selection.roleId !== previousRoleId && tab.state.messages.length > 0) {
-            const currentModel = getSessionSelectedModel(tab, plugin) ?? selection.model;
-            tab.renderer.showPendingRelayBanner(
-              buildRelayTargetLabel(plugin, selection.providerId, currentModel, selection.roleId),
-            );
+            if (selectionOptions?.silentBanner) {
+              tab.renderer.clearPendingRelayBanner();
+            } else {
+              const currentModel = getSessionSelectedModel(tab, plugin) ?? selection.model;
+              tab.renderer.showPendingRelayBanner(
+                buildRelayTargetLabel(plugin, selection.providerId, currentModel, selection.roleId),
+              );
+            }
           }
         }
       } else {
@@ -637,6 +673,7 @@ function buildInputToolbar(
         return;
       }
       const tab = runtimeRef.requirePublished();
+      tab.controllers.inputController.clearDelegatedBaseline();
       await updateSessionReasoning(tab.session.runtime, plugin, effort);
       onUserModified();
       options.onControlsChanged?.(tab);
@@ -647,6 +684,7 @@ function buildInputToolbar(
         return;
       }
       const tab = runtimeRef.requirePublished();
+      tab.controllers.inputController.clearDelegatedBaseline();
       await updateTabServiceTier(tab, plugin, serviceTier);
       onUserModified();
       options.onControlsChanged?.(tab);
@@ -657,6 +695,7 @@ function buildInputToolbar(
         return;
       }
       const tab = runtimeRef.requirePublished();
+      tab.controllers.inputController.clearDelegatedBaseline();
       await updateTabPermissionMode(tab, plugin, mode);
       onUserModified();
       options.onControlsChanged?.(tab);
@@ -699,14 +738,17 @@ export function buildTabRuntimeUI(
   options.registerCleanup('tab project chip', () => projectChip.destroy());
   projectChip.refresh();
 
+  const isMultiAgentModeEnabled = (): boolean => options.isMultiAgentModeEnabled?.() ?? false;
   const roleChip = new RoleChip(infoRow, {
     roles: plugin.roles,
     conversation: core.session.runtime.model.conversationController,
     getProviderId: () => getSessionProviderId(core, plugin),
+    isEnabled: isMultiAgentModeEnabled,
     onSelectRole: async (role) => {
       const tab = runtimeRef.current();
       if (!tab || !options.isRuntimeLive(tab)) return;
       if (!role) {
+        tab.controllers.inputController.clearDelegatedBaseline();
         if (tab.conversationId !== null) {
           await plugin.setConversationRole(tab.conversationId, null);
         } else {
@@ -731,6 +773,7 @@ export function buildTabRuntimeUI(
         });
         return;
       }
+      tab.controllers.inputController.clearDelegatedBaseline();
       if (tab.conversationId !== null) {
         await plugin.setConversationRole(tab.conversationId, role.id);
       } else {
@@ -782,14 +825,13 @@ export function buildTabRuntimeUI(
   roleChip.refresh();
 
   const toolbar = buildInputToolbar(core, options, runtimeRef, onUserModified);
-  const contextManagers = buildContextManagers(
+  const { syncRoleMentionResolver, ...contextManagers } = buildContextManagers(
     options,
     core,
     contextTray,
     infoRow,
     onUserModified,
     runtimeRef,
-    toolbar.applyUnifiedSelection,
   );
   const catalogInfo = core.providerCatalogResolver();
   const composerDropdown = buildComposerDropdown(
@@ -829,6 +871,18 @@ export function buildTabRuntimeUI(
     projectChip,
     roleChip,
     applyUnifiedSelection: toolbar.applyUnifiedSelection,
+    isMultiAgentModeEnabled,
+    refreshMultiAgentMode: () => {
+      roleChip.refresh();
+      contextManagers.fileContextManager.getMentionSource().invalidate();
+      if (composerDropdown.isVisible()) composerDropdown.handleInputChange();
+      syncRoleMentionResolver();
+      const tab = runtimeRef.current();
+      if (tab) {
+        syncTabComposerPlaceholder(tab, plugin);
+        tab.controllers.inputController.updateDraftRelayPreview();
+      }
+    },
   };
   options.registerCleanup('tab prompt suggestion', () => ui.promptSuggestion.destroy());
 

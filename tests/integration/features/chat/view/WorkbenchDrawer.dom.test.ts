@@ -301,7 +301,7 @@ describe('WorkbenchDrawer integration', () => {
   });
 
   it('switches roles in-place and inserts @Role pipeline tokens cleanly into the composer', async () => {
-    const { manager, chatPanelEl } = await setupWorkbenchView({
+    const { view, manager, chatPanelEl } = await setupWorkbenchView({
       width: 760,
       initialState: {
         workbenchOpen: true,
@@ -339,6 +339,18 @@ describe('WorkbenchDrawer integration', () => {
     expect(tab.dom.inputEl.value).toBe('@点子王 ');
     fireEvent.click(insertSecond);
     expect(tab.dom.inputEl.value).toBe('@点子王 -> @X交叉验证 ');
+
+    // Opening the workbench enables Multi-Agent Mode (@role autocomplete + RoleChip).
+    expect(within(tab.dom.infoRowEl).getByRole('button', { name: t('chat.roles.chipLabel', { name: '点子王' }) })).toBeDefined();
+
+    // Closing the workbench returns cleanly to pure Single-Agent Mode.
+    const collapseBtn = within(drawerEl).getByRole('button', { name: t('chat.workbench.collapse') });
+    fireEvent.click(collapseBtn);
+    await waitFor(() => {
+      expect(view.isWorkbenchOpen()).toBe(false);
+      expect(within(tab.dom.infoRowEl).queryByRole('button', { name: t('chat.roles.chipLabel', { name: '点子王' }) })).toBeNull();
+      expect(tab.dom.inputEl.placeholder).toBe(t('chat.composer.placeholder'));
+    });
   });
 
   it('shows pending auto-relay stages, open tabs, and allows switching tabs or stopping active turns', async () => {
