@@ -44,10 +44,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function createCodexChildTab() {
+async function createCodexChildTab(options?: {
+  readonly requestApproval?: (request: Parameters<import('@/core/execution').ProviderInteractionPort['requestApproval']>[0]) => ReturnType<import('@/core/execution').ProviderInteractionPort['requestApproval']>;
+}) {
   const messagesEl = document.body.createDiv();
   const inputEl = document.createElement('textarea');
   const saves: ChatMessage[][] = [];
+  const discardSuggestion = vi.fn();
   const plugin = await createChatFeatureHost({
     settings: { mediaFolder: '' },
     updateConversation: vi.fn(async (_id: string, patch: ConversationMutablePatch) => {
@@ -68,7 +71,7 @@ async function createCodexChildTab() {
     lifecycleRegistry, resolveBackend: () => backend,
     persistence: { persistExecutionSnapshot: async () => true, registerExecutionBinding: () => undefined, releaseExecutionBinding: () => undefined,
       assertConversationExecutionAuthority: async () => undefined, recordConversationActivity: async () => undefined },
-    interactionPort: { requestApproval: async () => { throw new Error('Unexpected approval'); },
+    interactionPort: { requestApproval: options?.requestApproval ?? (async () => { throw new Error('Unexpected approval'); }),
       askUserQuestion: async () => { throw new Error('Unexpected question'); }, dismissInteraction: () => undefined }, workingDirectory: '/vault', createId: () => 'binding',
     onSessionEvent: (event, context) => events.enqueue(event, context),
     onBackgroundWorkChanged: working => workChanges.push(working),
@@ -92,7 +95,7 @@ async function createCodexChildTab() {
     state, renderer, session: session.runtime, executionCoordinator: coordinator, stream,
     persistence: conversationController, createMessageId: createTabMessageId,
     updatePermissionMode: async () => { throw new Error('Unexpected permission change'); },
-    receiveSuggestion: () => undefined, discardSuggestion: () => undefined, canAcceptBackgroundWork: () => true,
+    receiveSuggestion: () => undefined, discardSuggestion, canAcceptBackgroundWork: () => true,
   });
 
   await coordinator.bindConversation({ conversationId: 'conversation', providerId: 'claude' });
@@ -137,7 +140,7 @@ async function createCodexChildTab() {
   };
   return {
     messagesEl, saves, workChanges, tracker, conversationController, child, settle,
-    childTool, savedChildTool, savedStatus, dispose, plugin, state, session, backend,
+    childTool, savedChildTool, savedStatus, dispose, plugin, state, session, backend, discardSuggestion,
   };
 }
 
@@ -288,5 +291,28 @@ it('keeps the next turn\'s notification out of a stopped automatic turn rendered
     expect(history.textContent).not.toContain('Task notification');
     expect(within(view.messagesEl).getAllByRole('button', { name: 'Task notification' })).toHaveLength(2);
     expect(within(view.messagesEl).getByText('Second reply.').closest('[hidden]')).toBeNull();
+  } finally { await view.dispose(); }
+});
+
+it('admits an interaction-only background scope without reserving a transcript message, discarding suggestions, or saving activity', async () => {
+  const view = await createCodexChildTab({
+    requestApproval: async request => ({ interactionId: request.interactionId, value: 'allow' }),
+  });
+  try {
+    const native = view.backend.latest;
+    const messageCountBefore = view.state.messages.length;
+    native.emitBackgroundEvent({ type: 'background_turn_started', interactionOnly: true }, 'bg-approval');
+    expect(view.state.messages).toHaveLength(messageCountBefore);
+    expect(view.discardSuggestion).not.toHaveBeenCalled();
+    await expect(native.config.interactionPort.requestApproval({
+      interactionId: 'approval-1', sessionInstanceId: native.sessionInstanceId, turnId: 'bg-approval',
+      kind: 'approval', toolName: 'Bash', input: { command: 'rm -rf ./*' }, description: 'Run command',
+      decisionOptions: [{ label: 'Allow', value: 'allow' }],
+    }, new AbortController().signal)).resolves.toEqual({ interactionId: 'approval-1', value: 'allow' });
+    native.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'completed' }, 'bg-approval');
+    await view.settle();
+    expect(view.state.messages).toHaveLength(messageCountBefore);
+    expect(view.saves).toHaveLength(0);
+    expect(view.discardSuggestion).not.toHaveBeenCalled();
   } finally { await view.dispose(); }
 });

@@ -296,6 +296,8 @@ export type ProviderBackgroundTurnStartedEvent = ProviderEventBase<
     readonly nativeTurnId?: string;
     readonly providerSessionId?: string;
     readonly snapshotRevision?: number;
+    /** Scopes an out-of-turn interaction without reserving transcript output or recording activity. */
+    readonly interactionOnly?: boolean;
   };
 
 export type ProviderBackgroundTurnCompletedEvent = ProviderEventBase<

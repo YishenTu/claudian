@@ -148,7 +148,7 @@ export class SessionEvents {
       host.stream.subagents.handleSubagentProgress(event.progress);
       return undefined;
     }
-    if (event.type === 'background_turn_started') {
+    if (event.type === 'background_turn_started' && !event.interactionOnly) {
       host.discardSuggestion();
       this.responses.reserve(context.bindingId, event.scope.turnId);
     }
