@@ -957,6 +957,10 @@
       "days14": "14 天后",
       "days30": "30 天后"
     },
+    "sessionAutoArchiveProjectSessions": {
+      "name": "自动归档项目会话",
+      "desc": "同时自动归档属于项目的不活跃会话。关闭时，项目会话会保留，直到你手动归档。"
+    },
     "dualPaneSide": {
       "name": "双栏位置",
       "desc": "选择会话管理器显示在聊天的哪一侧。",

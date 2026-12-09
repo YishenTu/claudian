@@ -42,7 +42,10 @@ export class ChatViewPublisher {
     if (settings.enableZenMode !== previous.enableZenMode) publish(() => this.deps.zenMode.reconcile());
     if (settings.chatFontScale !== previous.chatFontScale) publish(() => this.deps.fontScale.reconcile());
     if (
-      settings.sessionAutoArchiveAfter !== previous.sessionAutoArchiveAfter
+      (
+        settings.sessionAutoArchiveAfter !== previous.sessionAutoArchiveAfter
+        || settings.sessionAutoArchiveProjectSessions !== previous.sessionAutoArchiveProjectSessions
+      )
       && this.deps.hasLoadedAllSessionMetadata()
     ) {
       this.deps.inactiveSessions.request();

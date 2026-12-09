@@ -507,6 +507,15 @@ export class ClaudianSettingTab extends PluginSettingTab {
           });
       });
 
+    new AccessibleSetting(container)
+      .setName(t('settings.sessionAutoArchiveProjectSessions.name'))
+      .setDesc(t('settings.sessionAutoArchiveProjectSessions.desc'))
+      .addToggle((toggle) => {
+        bindCommittedControl(toggle, () => this.host.settings.sessionAutoArchiveProjectSessions === true, async value => {
+          await this.host.mutateSettings(settings => { settings.sessionAutoArchiveProjectSessions = value; });
+        });
+      });
+
     // --- Content ---
 
     new AccessibleSetting(container).setName(t('settings.content')).setHeading();

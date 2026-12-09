@@ -13,6 +13,7 @@ import { createWSLDistroFixture } from '@test/helpers/WSLProcessFixture';
 import { App, Events, Notice, type PluginManifest, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 
 import type { ConversationRepository } from '@/app/conversations/ConversationRepository';
+import { ProjectStore } from '@/app/projects/ProjectStore';
 import { PinnedLinkedContentPathCoordinator } from '@/app/settings/PinnedLinkedContentPathCoordinator';
 import { ConversationPersistenceStore } from '@/app/storage/ConversationPersistenceStore';
 import type { SessionMetadataReadResult } from '@/app/storage/SessionStorage';
@@ -3286,13 +3287,16 @@ describe('ClaudianPlugin', () => {
       { id: 'second-stale-session', providerId: 'claude' as const, title: 'Second stale', createdAt: inactiveFor(31), lastActivityAt: inactiveFor(30) },
     ];
 
-    async function loadAllSessions(settings: Record<string, unknown>): Promise<Map<string, string>> {
+    async function loadAllSessions(
+      settings: Record<string, unknown>,
+      seeded: ReadonlyArray<(typeof sessions)[number] & { projectId?: string }> = sessions,
+    ): Promise<Map<string, string>> {
       const files = installVaultFiles({ '.claudian/claudian-settings.json': JSON.stringify(settings) });
       vi.spyOn(SessionStorage.prototype, 'scan').mockImplementation(async (options) => {
-        options?.onBatch?.(deviceMetadataRecords(...sessions));
-        return { records: deviceMetadataRecords(...sessions), complete: true, invalidMetadataCount: 0 };
+        options?.onBatch?.(deviceMetadataRecords(...seeded));
+        return { records: deviceMetadataRecords(...seeded), complete: true, invalidMetadataCount: 0 };
       });
-      mockMetadataSources(...sessions);
+      mockMetadataSources(...seeded);
       await plugin.onload();
       await plugin['sessionMetadata']['loadRemaining']();
       await new Promise(resolve => setImmediate(resolve));
@@ -3374,6 +3378,26 @@ describe('ClaudianPlugin', () => {
       expect(archivedIds()).toEqual([]);
 
       await chatHostOf(plugin).mutateSettings((settings) => { settings.sessionAutoArchiveAfter = '7d'; });
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect(archivedIds()).toEqual(['stale-session', 'second-stale-session']);
+    });
+
+    it('skips sessions in a project unless project sessions are included', async () => {
+      vi.spyOn(ProjectStore.prototype, 'load').mockResolvedValue({
+        records: [{
+          id: 'ongoing', name: 'Ongoing', instructions: '', memoryPath: 'Ongoing.md',
+          isPinned: false, isArchived: false, createdAt: inactiveFor(40),
+        }],
+        invalidCount: 0,
+      });
+      await loadAllSessions({ sessionAutoArchiveAfter: '14d' }, sessions.map(session => (
+        session.id === 'stale-session' ? { ...session, projectId: 'ongoing' } : session
+      )));
+
+      expect(archivedIds()).toEqual(['second-stale-session']);
+
+      await chatHostOf(plugin).mutateSettings((settings) => { settings.sessionAutoArchiveProjectSessions = true; });
       await new Promise(resolve => setImmediate(resolve));
 
       expect(archivedIds()).toEqual(['stale-session', 'second-stale-session']);

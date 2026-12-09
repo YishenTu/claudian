@@ -46,7 +46,7 @@ interface BoundTab {
   readonly tabId: TabId;
 }
 
-export type ArchivableConversation = Readonly<Pick<Conversation, 'id' | 'isPinned' | 'lastActivityAt'>>;
+export type ArchivableConversation = Readonly<Pick<Conversation, 'id' | 'isPinned' | 'lastActivityAt' | 'projectId'>>;
 
 /**
  * The single owner of archive, restore, pin, project placement, and delete across every chat view. A session

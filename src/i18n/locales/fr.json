@@ -957,6 +957,10 @@
       "days14": "Après 14 jours",
       "days30": "Après 30 jours"
     },
+    "sessionAutoArchiveProjectSessions": {
+      "name": "Archiver automatiquement les sessions de projet",
+      "desc": "Archive aussi automatiquement les sessions inactives appartenant à un projet. Désactivé, les sessions de projet restent jusqu’à ce que vous les archiviez vous-même."
+    },
     "dualPaneSide": {
       "name": "Côté du double volet",
       "desc": "Choisir de quel côté du chat le gestionnaire de sessions apparaît.",

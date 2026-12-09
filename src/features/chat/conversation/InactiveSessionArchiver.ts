@@ -17,10 +17,14 @@ type InactiveSessionArchiverHost = Pick<
   ChatFeatureHost,
   'settings' | 'getConversationList' | 'getWorkspaceConversationIds'
 > & {
+  readonly projects: Pick<ChatFeatureHost['projects'], 'get'>;
   readonly conversationLifecycle: Pick<ChatFeatureHost['conversationLifecycle'], 'archiveIf'>;
 };
 
-/** Archives unpinned sessions that have been inactive past the configured threshold. */
+/**
+ * Archives unpinned sessions that have been inactive past the configured threshold. Sessions in a project are
+ * skipped unless the user includes them.
+ */
 export class InactiveSessionArchiver {
   private readonly queue = new SerialQueue();
   private disposed = false;
@@ -54,13 +58,15 @@ export class InactiveSessionArchiver {
     if (days === null) return;
 
     const cutoff = this.now().getTime() - days * DAY_MS;
+    const includeProjectSessions = this.host.settings.sessionAutoArchiveProjectSessions === true;
     const isEligible = (
-      conversation: Readonly<Pick<ConversationMeta, 'id' | 'isPinned' | 'lastActivityAt'>>,
+      conversation: Readonly<Pick<ConversationMeta, 'id' | 'isPinned' | 'lastActivityAt' | 'projectId'>>,
       openIds: ReadonlySet<string>,
     ): boolean => (
       !conversation.isPinned
       && conversation.lastActivityAt < cutoff
       && !openIds.has(conversation.id)
+      && (includeProjectSessions || this.host.projects.get(conversation.projectId) === null)
     );
     const openIds = this.host.getWorkspaceConversationIds();
     const candidateIds = this.host.getConversationList()

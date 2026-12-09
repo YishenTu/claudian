@@ -180,6 +180,8 @@ export interface ClaudianSettings {
   expandedProjectIds?: string[];
   pinnedLinkedContentPaths?: string[];
   sessionAutoArchiveAfter?: SessionAutoArchiveAfter;
+  /** Whether auto-archive also applies to sessions in a project; off keeps project sessions. */
+  sessionAutoArchiveProjectSessions?: boolean;
 
   // Provider command visibility
   hiddenCommands: string[];
