@@ -518,3 +518,27 @@
   margin: 4px 6px;
   background: var(--background-modifier-border);
 }
+
+.claudian-toolbar-popover button.claudian-model-roles-tab {
+  --claudian-provider-logo: var(--interactive-accent);
+}
+
+.claudian-model-roles-tab .claudian-model-provider-tile svg {
+  width: 13px;
+  height: 13px;
+}
+
+.claudian-toolbar-popover button.claudian-model-provider-tab.is-current-provider:not([aria-selected='true']) {
+  opacity: 0.92;
+}
+
+.claudian-model-provider-tab.is-current-provider:not([aria-selected='true'])::after {
+  content: '';
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--claudian-provider-logo, var(--interactive-accent));
+}

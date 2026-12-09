@@ -721,6 +721,7 @@ function buildInputToolbar(
             name: role.name,
             icon: role.icon ?? DEFAULT_ROLE_ICON,
             iconClassName: projectColorClasses(role.color).join(' '),
+            providerId: role.providerId,
             detail: `${modelLabel} · ${providerName}`,
             selected: role.id === activeRoleId,
           };

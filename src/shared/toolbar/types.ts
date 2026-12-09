@@ -8,6 +8,7 @@ export interface ModelPickerRoleBadge {
 }
 
 export interface ModelPickerRoleOption extends ModelPickerRoleBadge {
+  readonly providerId?: ProviderId;
   readonly detail?: string;
   readonly selected: boolean;
 }

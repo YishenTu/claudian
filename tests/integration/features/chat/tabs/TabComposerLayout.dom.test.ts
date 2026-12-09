@@ -67,6 +67,16 @@ async function createTab(
     setConversationRole: async (_id, roleId) => {
       conversation = { ...conversation, roleId: roleId ?? undefined };
     },
+    switchConversationProvider: async (_id, next) => {
+      conversation = {
+        ...conversation,
+        providerId: next.providerId,
+        ...(next.selectedModel !== undefined ? { selectedModel: next.selectedModel } : {}),
+        ...(next.roleId !== undefined ? { roleId: next.roleId ?? undefined } : {}),
+      };
+      const { messages: _messages, ...metadata } = conversation;
+      return metadata;
+    },
     updateConversation: async (_id, patch) => {
       conversation = { ...conversation, ...patch };
     },
@@ -404,8 +414,14 @@ it('unifies active role into the bottom-left model selector, enforces Scheme A b
     // Scheme A: picking a bare model from ModelSelector exits the active role cleanly.
     fireEvent.click(modelBtn);
     const popover = toolbar.querySelector<HTMLElement>('.claudian-model-popover')!;
+    const rolesTab = within(popover).getByRole('tab', { name: t('chat.unifiedPicker.sections.roles') });
+    const claudeTab = within(popover).getByRole('tab', { name: ProviderRegistry.getProviderDisplayName('claude') });
+    expect(rolesTab.getAttribute('aria-selected')).toBe('true');
+    expect(claudeTab.classList.contains('is-current-provider')).toBe(true);
     expect(within(popover).getByRole('option', { name: /编程/ })).toBeDefined();
     expect(within(popover).getByRole('option', { name: t('chat.roles.noRole') })).toBeDefined();
+    expect(popover.querySelector('.claudian-model-parts')?.classList.contains('claudian-model-parts--inert')).toBe(false);
+    fireEvent.click(claudeTab);
     fireEvent.click(within(popover).getByRole('option', { name: 'Sonnet' }));
 
     await vi.waitFor(() => {
@@ -427,5 +443,135 @@ it('unifies active role into the bottom-left model selector, enforces Scheme A b
     expect(tab.dom.inputEl.querySelector('.claudian-composer-role')).toBeNull();
   } finally {
     await destroyTab(tab);
+  }
+});
+
+it('links left rail tabs, filtered roles/models, and right-hand thinking levels across providers', async () => {
+  const tab = await createTab(undefined, { isMultiAgentModeEnabled: () => true });
+  try {
+    let claudeModels = ProviderRegistry.getModelPolicy('claude').getModelOptions({});
+    let codexModels = ProviderRegistry.getModelPolicy('codex').getModelOptions({});
+    await host.mutateSettings(settings => {
+      const rawSettings = settings as unknown as Record<string, unknown>;
+      const existingConfigs = (rawSettings.providerConfigs as Record<string, Record<string, unknown>> | undefined) ?? {};
+      rawSettings.providerConfigs = {
+        ...existingConfigs,
+        codex: {
+          ...(existingConfigs.codex ?? {}),
+          enabled: true,
+          visibleModels: ['gpt-5.4'],
+          discoveredModels: [{
+            model: 'gpt-5.4',
+            displayName: 'GPT 5.4',
+            description: 'Frontier Codex model',
+            supportedReasoningEfforts: [
+              { value: 'low', description: 'Fast responses' },
+              { value: 'medium', description: 'Balanced reasoning' },
+              { value: 'high', description: 'Deep reasoning' },
+              { value: 'xhigh', description: 'Extra high reasoning' },
+            ],
+            defaultReasoningEffort: 'xhigh',
+            serviceTiers: [],
+            defaultServiceTier: null,
+            inputModalities: ['text', 'image'],
+            isDefault: true,
+          }],
+        },
+      };
+      ProviderRegistry.setEnabled('codex', rawSettings, true);
+      claudeModels = ProviderRegistry.getModelPolicy('claude').getModelOptions(rawSettings);
+      codexModels = ProviderRegistry.getModelPolicy('codex').getModelOptions(rawSettings);
+    });
+    const claudeModel = claudeModels[0].value;
+    const codexModel = codexModels[0].value;
+
+    const claudeRole = roleRecord({
+      id: 'role-claude-link',
+      name: '点子王',
+      providerId: 'claude',
+      model: claudeModel,
+      instructions: 'Brainstorm ideas.',
+      color: 'red',
+    });
+    const codexRole = roleRecord({
+      id: 'role-codex-link',
+      name: '平民',
+      providerId: 'codex',
+      model: codexModel,
+      reasoning: 'xhigh',
+      instructions: 'Inspect execution details.',
+      color: 'blue',
+    });
+    roles.put(claudeRole);
+    roles.put(codexRole);
+    tab.composer.refreshMultiAgentMode();
+
+    await tab.ui.applyUnifiedSelection({
+      providerId: 'claude',
+      model: claudeModel,
+      reasoning: 'high',
+      roleId: claudeRole.id,
+    });
+
+    const toolbar = tab.dom.inputWrapper.querySelector<HTMLElement>(':scope > .claudian-input-toolbar')!;
+    const modelBtn = toolbar.querySelector<HTMLButtonElement>('.claudian-model-btn')!;
+    const claudeName = ProviderRegistry.getProviderDisplayName('claude');
+    const codexName = ProviderRegistry.getProviderDisplayName('codex');
+
+    // Opening with an active role selects [✨], marks Claude active on the rail, and keeps Thinking live.
+    fireEvent.click(modelBtn);
+    const popover = toolbar.querySelector<HTMLElement>('.claudian-model-popover')!;
+    const partsEl = popover.querySelector<HTMLElement>('.claudian-model-parts')!;
+    expect(within(popover).getByRole('tab', { name: t('chat.unifiedPicker.sections.roles') }).getAttribute('aria-selected')).toBe('true');
+    expect(within(popover).getByRole('tab', { name: claudeName }).classList.contains('is-current-provider')).toBe(true);
+    expect(within(popover).getByRole('option', { name: /点子王/ })).toBeDefined();
+    expect(within(popover).getByRole('option', { name: /平民/ })).toBeDefined();
+    expect(partsEl.classList.contains('claudian-model-parts--inert')).toBe(false);
+    expect(partsEl.hasAttribute('inert')).toBe(false);
+    expect(within(partsEl).getByRole('option', { name: 'High' }).getAttribute('aria-selected')).toBe('true');
+
+    // Clicking Codex filters middle roles to only Codex roles + Codex models, and dims Thinking for non-active CLI.
+    fireEvent.click(within(popover).getByRole('tab', { name: codexName }));
+    expect(within(popover).getByRole('tab', { name: codexName }).getAttribute('aria-selected')).toBe('true');
+    expect(within(popover).getByRole('tab', { name: claudeName }).classList.contains('is-current-provider')).toBe(true);
+    expect(within(popover).queryByRole('option', { name: /点子王/ })).toBeNull();
+    expect(within(popover).getByRole('option', { name: /平民/ })).toBeDefined();
+    expect(within(popover).getByRole('option', { name: codexModels[0].label })).toBeDefined();
+    expect(partsEl.classList.contains('claudian-model-parts--inert')).toBe(true);
+    expect(partsEl.hasAttribute('inert')).toBe(true);
+
+    // Selecting the Codex role updates active rail provider indicator and refreshes Thinking levels un-dimmed.
+    fireEvent.click(within(popover).getByRole('option', { name: /平民/ }));
+    await vi.waitFor(() => {
+      expect(within(popover).getByRole('tab', { name: codexName }).classList.contains('is-current-provider')).toBe(true);
+      expect(within(popover).getByRole('tab', { name: claudeName }).classList.contains('is-current-provider')).toBe(false);
+      expect(partsEl.classList.contains('claudian-model-parts--inert')).toBe(false);
+      expect(partsEl.hasAttribute('inert')).toBe(false);
+      expect(within(partsEl).getByRole('option', { name: 'xHigh' }).getAttribute('aria-selected')).toBe('true');
+    });
+
+    // Clearing the active role from the [✨] tab returns to the underlying CLI (Codex) with Thinking active.
+    fireEvent.click(within(popover).getByRole('tab', { name: t('chat.unifiedPicker.sections.roles') }));
+    expect(within(popover).getByRole('option', { name: /点子王/ })).toBeDefined();
+    fireEvent.click(within(popover).getByRole('option', { name: t('chat.roles.noRole') }));
+    await vi.waitFor(() => {
+      expect(within(popover).getByRole('tab', { name: codexName }).getAttribute('aria-selected')).toBe('true');
+      expect(partsEl.classList.contains('claudian-model-parts--inert')).toBe(false);
+    });
+  } finally {
+    await destroyTab(tab);
+    await host.mutateSettings(settings => {
+      const rawSettings = settings as unknown as Record<string, unknown>;
+      const existingConfigs = (rawSettings.providerConfigs as Record<string, Record<string, unknown>> | undefined) ?? {};
+      rawSettings.providerConfigs = {
+        ...existingConfigs,
+        codex: {
+          ...(existingConfigs.codex ?? {}),
+          enabled: false,
+          discoveredModels: [],
+        },
+      };
+      ProviderRegistry.setEnabled('codex', rawSettings, false);
+    });
   }
 });
