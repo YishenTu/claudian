@@ -3505,7 +3505,8 @@ describe('ClaudeExecutionSession steering', () => {
       const reports = sessionEvents.filter(event => event.type === 'task_notification');
       expect(reports).toEqual([expect.objectContaining({ content: expect.stringContaining('didn\'t finish before the previous session ended') })]);
       const answer = events.find(event => event.type === 'text_delta')!;
-      expect(reports[0].afterRequestedEvent?.sequence ?? -1).toBeLessThan(answer.scope.sequence);
+      expect(reports[0].afterRequestedEvent).toMatchObject({ executionId: answer.scope.executionId });
+      expect(reports[0].afterRequestedEvent!.sequence).toBeLessThan(answer.scope.sequence);
       expect(session.getSnapshot().status).toBe('idle');
     } finally {
       await session.dispose();
