@@ -594,6 +594,9 @@
       "rewindBackgroundWork": "Pare primeiro as tarefas em segundo plano do Grok Build: retroceder recarrega a sessão, o que as encerra.",
       "rewindConversationOnly": "O Grok Build só pode retroceder a conversa, não os arquivos."
     },
+    "kiro": {
+      "mcpAuthorizationRequired": "O Kiro não pode usar o servidor MCP **{server}** até você entrar. [Autorize o {server}]({url}) e envie sua mensagem novamente."
+    },
     "sessionMessage": {
       "undelivered": "Não foi possível entregar as mensagens de {senders}.",
       "fromLabel": "Da sessão:"

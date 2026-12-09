@@ -594,6 +594,9 @@
       "rewindBackgroundWork": "Beende zuerst die Hintergrundaufgaben von Grok Build: Das Zurückspulen lädt die Sitzung neu und beendet sie.",
       "rewindConversationOnly": "Grok Build kann nur die Unterhaltung zurückspulen, keine Dateien."
     },
+    "kiro": {
+      "mcpAuthorizationRequired": "Kiro kann den MCP-Server **{server}** erst nach deiner Anmeldung verwenden. [{server} autorisieren]({url}) und sende deine Nachricht dann erneut."
+    },
     "sessionMessage": {
       "undelivered": "Nachrichten von {senders} konnten nicht zugestellt werden.",
       "fromLabel": "Von Sitzung:"

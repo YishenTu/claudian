@@ -594,6 +594,9 @@
       "rewindBackgroundWork": "请先停止 Grok Build 的后台任务：回退会重新加载会话，从而结束这些任务。",
       "rewindConversationOnly": "Grok Build 只能回退对话，不能回退文件。"
     },
+    "kiro": {
+      "mcpAuthorizationRequired": "登录前，Kiro 无法使用 MCP 服务器 **{server}**。请[授权 {server}]({url})，然后重新发送消息。"
+    },
     "sessionMessage": {
       "undelivered": "无法投递来自 {senders} 的消息。",
       "fromLabel": "来自会话："

@@ -594,6 +594,9 @@
       "rewindBackgroundWork": "Detén primero las tareas en segundo plano de Grok Build: rebobinar recarga la sesión, lo que las termina.",
       "rewindConversationOnly": "Grok Build solo puede rebobinar la conversación, no los archivos."
     },
+    "kiro": {
+      "mcpAuthorizationRequired": "Kiro no puede usar el servidor MCP **{server}** hasta que inicies sesión. [Autoriza {server}]({url}) y vuelve a enviar tu mensaje."
+    },
     "sessionMessage": {
       "undelivered": "No se pudieron entregar los mensajes de {senders}.",
       "fromLabel": "De la sesión:"

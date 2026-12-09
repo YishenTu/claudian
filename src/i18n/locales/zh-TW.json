@@ -594,6 +594,9 @@
       "rewindBackgroundWork": "請先停止 Grok Build 的背景工作：倒回會重新載入工作階段，進而結束這些工作。",
       "rewindConversationOnly": "Grok Build 只能倒回對話，不能倒回檔案。"
     },
+    "kiro": {
+      "mcpAuthorizationRequired": "登入前，Kiro 無法使用 MCP 伺服器 **{server}**。請[授權 {server}]({url})，然後重新傳送訊息。"
+    },
     "sessionMessage": {
       "undelivered": "無法傳遞來自 {senders} 的訊息。",
       "fromLabel": "來自工作階段："

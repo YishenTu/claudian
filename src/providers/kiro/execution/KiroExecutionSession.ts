@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { t } from '@/i18n/i18n';
 import {
   type ACPAvailableCommand,
   ACPInteractionController,
@@ -35,6 +36,7 @@ import {
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
 import type { SlashCommand, TurnStats } from '../../../core/types';
 import { decodeKiroConfig } from '../config';
+import type { KiroMCPStatus } from '../normalization/KiroMCPStatus';
 import { createKiroToolStreamAdapter } from '../normalization/kiroToolNormalization';
 import { decideKiroPermission } from '../permissionModes';
 import { KIRO_PROVIDER_ID } from '../types';
@@ -87,6 +89,11 @@ interface KiroNativeOwner {
   /** Whether this process already applied the Plan permission mode's native `mode` hint. */
   lastAppliedPermissionModeHint: 'plan' | null;
   loaded: KiroLoadedSession | null;
+  /**
+   * MCP servers waiting for an OAuth sign-in, by server name. The sign-in URL belongs to this process
+   * (see `KiroMCPStatus.ts`), so a new process starts empty; `shown` records that a turn displayed it.
+   */
+  readonly mcpAuthorizations: Map<string, { readonly url: string; shown: boolean }>;
   readonly native: KiroExecutionNativeConnection;
   notificationUnsubscribe: () => void;
   shutdownFlight: Promise<void> | null;
@@ -266,6 +273,7 @@ export class KiroExecutionSession implements ProviderExecutionSession {
       if (this.#isCancellationRequested(active)) return;
 
       active.turn.beginLiveOutput();
+      this.#showMCPAuthorizations(this.#getNativeOwner(native));
 
       const closed = new Promise<never>((_resolve, reject) => {
         unsubscribeClose = native.onClose?.(error => {
@@ -385,6 +393,7 @@ export class KiroExecutionSession implements ProviderExecutionSession {
       lastAppliedModelKey: null,
       lastAppliedPermissionModeHint: null,
       loaded: null,
+      mcpAuthorizations: new Map(),
       commandsBySession: new Map(),
       closeUnsubscribe: () => {},
       native,
@@ -395,7 +404,10 @@ export class KiroExecutionSession implements ProviderExecutionSession {
     this.nativeSlot.install(owner);
 
     try {
-      owner.notificationUnsubscribe = native.onNotification((notification) => {
+      const mcpStatusUnsubscribe = native.onMCPStatus((status) => {
+        if (this.#isCurrentNativeOwner(owner)) this.#handleMCPStatus(owner, status);
+      });
+      const sessionNotificationUnsubscribe = native.onNotification((notification) => {
         if (!this.#isCurrentNativeOwner(owner)) return;
 
         // Track available commands
@@ -410,6 +422,10 @@ export class KiroExecutionSession implements ProviderExecutionSession {
 
         this.#handleNotification(notification);
       });
+      owner.notificationUnsubscribe = () => {
+        sessionNotificationUnsubscribe();
+        mcpStatusUnsubscribe();
+      };
 
       owner.closeUnsubscribe = native.onClose?.(() => {
         if (this.#isCurrentNativeOwner(owner)) {
@@ -616,6 +632,33 @@ export class KiroExecutionSession implements ProviderExecutionSession {
     // Use ACPRequestedTurn.handleUpdate to normalize the update
     // It handles all the event mapping and emission internally
     active.turn.handleUpdate(notification.update);
+  }
+
+  #handleMCPStatus(owner: KiroNativeOwner, status: KiroMCPStatus): void {
+    if (status.sessionId && this.providerSessionId && status.sessionId !== this.providerSessionId) return;
+    for (const { server, authorizationUrl } of status.servers) {
+      if (!authorizationUrl) owner.mcpAuthorizations.delete(server);
+      else if (owner.mcpAuthorizations.get(server)?.url !== authorizationUrl) {
+        owner.mcpAuthorizations.set(server, { url: authorizationUrl, shown: false });
+      }
+    }
+    this.#showMCPAuthorizations(owner);
+  }
+
+  /** Shows each pending sign-in link once, in the turn that is showing output. */
+  #showMCPAuthorizations(owner: KiroNativeOwner): void {
+    const active = this.active;
+    if (!active?.turn.acceptingLiveOutput || !this.#isCurrentNativeOwner(owner)) return;
+    for (const [server, authorization] of owner.mcpAuthorizations) {
+      if (authorization.shown) continue;
+      authorization.shown = true;
+      this.#acceptPrompt(active);
+      active.run.emit({
+        type: 'notice',
+        level: 'warning',
+        message: t('chat.kiro.mcpAuthorizationRequired', { server, url: authorization.url }),
+      });
+    }
   }
 
   async #decidePermission(

@@ -594,6 +594,9 @@
       "rewindBackgroundWork": "먼저 Grok Build의 백그라운드 작업을 중지하세요. 되감기는 세션을 다시 불러오며 작업이 종료됩니다.",
       "rewindConversationOnly": "Grok Build는 파일이 아닌 대화만 되감을 수 있습니다."
     },
+    "kiro": {
+      "mcpAuthorizationRequired": "로그인하기 전까지 Kiro는 **{server}** MCP 서버를 사용할 수 없습니다. [{server} 승인]({url}) 후 메시지를 다시 보내세요."
+    },
     "sessionMessage": {
       "undelivered": "{senders}의 메시지를 전달하지 못했습니다.",
       "fromLabel": "보낸 세션:"

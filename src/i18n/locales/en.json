@@ -594,6 +594,9 @@
       "rewindBackgroundWork": "Stop Grok Build's background tasks first: rewinding reloads the session, which ends them.",
       "rewindConversationOnly": "Grok Build can rewind only the conversation, not files."
     },
+    "kiro": {
+      "mcpAuthorizationRequired": "Kiro can't use the **{server}** MCP server until you sign in. [Authorize {server}]({url}), then send your message again."
+    },
     "sessionMessage": {
       "undelivered": "Messages from {senders} could not be delivered.",
       "fromLabel": "From session:"

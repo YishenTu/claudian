@@ -594,6 +594,9 @@
       "rewindBackgroundWork": "Сначала остановите фоновые задачи Grok Build: откат перезагружает сессию и завершает их.",
       "rewindConversationOnly": "Grok Build может откатить только разговор, но не файлы."
     },
+    "kiro": {
+      "mcpAuthorizationRequired": "Kiro не может использовать MCP-сервер **{server}**, пока вы не войдёте. [Авторизуйте {server}]({url}), затем отправьте сообщение снова."
+    },
     "sessionMessage": {
       "undelivered": "Не удалось доставить сообщения от {senders}.",
       "fromLabel": "Из сессии:"

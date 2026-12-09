@@ -594,6 +594,9 @@
       "rewindBackgroundWork": "先に Grok Build のバックグラウンドタスクを停止してください。巻き戻しはセッションを再読み込みし、それらを終了させます。",
       "rewindConversationOnly": "Grok Build で巻き戻せるのは会話のみで、ファイルは巻き戻せません。"
     },
+    "kiro": {
+      "mcpAuthorizationRequired": "サインインするまで、Kiro は MCP サーバー **{server}** を使用できません。[{server} を承認]({url})してから、メッセージをもう一度送信してください。"
+    },
     "sessionMessage": {
       "undelivered": "{senders} からのメッセージを配信できませんでした。",
       "fromLabel": "送信元セッション："

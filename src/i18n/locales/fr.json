@@ -594,6 +594,9 @@
       "rewindBackgroundWork": "Arrêtez d'abord les tâches en arrière-plan de Grok Build : le retour en arrière recharge la session, ce qui les arrête.",
       "rewindConversationOnly": "Grok Build ne peut revenir en arrière que dans la conversation, pas dans les fichiers."
     },
+    "kiro": {
+      "mcpAuthorizationRequired": "Kiro ne peut pas utiliser le serveur MCP **{server}** tant que vous ne vous êtes pas connecté. [Autorisez {server}]({url}), puis renvoyez votre message."
+    },
     "sessionMessage": {
       "undelivered": "Les messages de {senders} n’ont pas pu être remis.",
       "fromLabel": "De la session :"

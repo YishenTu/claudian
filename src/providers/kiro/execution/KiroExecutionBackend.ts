@@ -17,6 +17,7 @@ import type {
   ProviderSessionConfig,
 } from '../../../core/execution';
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
+import type { KiroMCPStatus } from '../normalization/KiroMCPStatus';
 import { KIRO_PROVIDER_ID } from '../types';
 import { KiroExecutionSession } from './KiroExecutionSession';
 
@@ -35,6 +36,8 @@ export interface KiroExecutionNativeConnection {
     listener: (notification: ACPSessionNotification) => void,
   ): () => void;
   onClose?(listener: (error?: Error) => void): () => void;
+  /** kiro-cli's `_kiro/mcp/status` reports for the MCP servers it connects. */
+  onMCPStatus(listener: (status: KiroMCPStatus) => void): () => void;
   prompt(request: ACPPromptRequest): Promise<ACPPromptResponse>;
   /**
    * The V3 engine exposes model and workflow-mode selection as session config options

@@ -14,6 +14,7 @@ import {
   type ACPSetSessionConfigOptionResponse,
 } from '@/providers/acp';
 
+import { KIRO_MCP_STATUS_METHOD, type KiroMCPStatus, parseKiroMCPStatus } from '../normalization/KiroMCPStatus';
 import type {
   KiroExecutionNativeConnection,
   KiroExecutionNativeCreateOptions,
@@ -28,6 +29,7 @@ import type {
 export class KiroExecutionNativeConnectionImpl implements KiroExecutionNativeConnection {
   private readonly native: ACPNativeProcess;
   private readonly listeners = new Set<Parameters<KiroExecutionNativeConnection['onNotification']>[0]>();
+  private readonly mcpStatusListeners = new Set<(status: KiroMCPStatus) => void>();
   private readonly unsubscribers: Array<() => void> = [];
 
   constructor(options: KiroExecutionNativeCreateOptions) {
@@ -44,6 +46,11 @@ export class KiroExecutionNativeConnectionImpl implements KiroExecutionNativeCon
         requestPermission: request => options.requestPermission(request),
       },
     });
+    this.unsubscribers.push(this.transport.onNotification(KIRO_MCP_STATUS_METHOD, (params) => {
+      const status = parseKiroMCPStatus(params);
+      if (!status) return;
+      for (const listener of this.mcpStatusListeners) listener(status);
+    }));
   }
 
   private get connection(): ACPClientConnection {
@@ -95,6 +102,11 @@ export class KiroExecutionNativeConnectionImpl implements KiroExecutionNativeCon
     return () => this.listeners.delete(listener);
   }
 
+  onMCPStatus(listener: (status: KiroMCPStatus) => void): () => void {
+    this.mcpStatusListeners.add(listener);
+    return () => this.mcpStatusListeners.delete(listener);
+  }
+
   prompt(request: ACPPromptRequest): Promise<ACPPromptResponse> {
     return this.connection.prompt(request);
   }
@@ -109,6 +121,7 @@ export class KiroExecutionNativeConnectionImpl implements KiroExecutionNativeCon
         this.unsubscribers.pop()?.();
       }
       this.listeners.clear();
+      this.mcpStatusListeners.clear();
     });
   }
 

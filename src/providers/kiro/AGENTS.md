@@ -74,10 +74,9 @@ src/providers/kiro/
   `session/update` notifications shaped as `{sessionUpdate: 'agent_message_chunk' | 'tool_call' |
   'tool_call_update' | 'available_commands_update' | 'config_option_update' | ...}`.
 - The server also sends many `_kiro/*` top-level notifications (`_kiro/mcp/status`,
-  `_kiro/sessions/changed`, `_kiro/governance/state`, `_kiro/system/notify`, etc.) with no
-  registered handler in this module. The shared `JSONRPCTransport.handleNotification` silently
-  drops notifications with no handler, so these are harmless to ignore; they aren't currently
-  needed for correctness.
+  `_kiro/sessions/changed`, `_kiro/governance/state`, `_kiro/system/notify`, etc.). The shared
+  `JSONRPCTransport.handleNotification` silently drops notifications with no handler. Only
+  `_kiro/mcp/status` is handled (see "MCP Server Sign-in" below).
 - **`session/set_model` is broken on this build**: it returns a JSON-RPC internal error
   (`"[PersistenceClassification] Ext method \"session/set_model\" has no persistence
   classification"`). The real way to change the model for the V3 engine is
@@ -120,6 +119,10 @@ src/providers/kiro/
 ## Reopened Conversation History
 
 Claudian stores only conversation metadata; every provider rebuilds messages from its native transcript. kiro-cli 3.9.0 saves each session at `~/.kiro/sessions/<workspace folder>/<session id>/messages.jsonl`, one `{id, timestamp, payload}` entry per line. The workspace folder name is derived from the workspace path in an undocumented way, so `KiroHistoryStore` finds a session by its id alone. Visible entries are `user`, `assistant` (`operationType` `Say` or `Reasoning`; encrypted reasoning is a bare `...`), `tool_call`, `tool_result` (`success: false` is an error, `status: "denied"` is blocked), `usage_summary` (`elapsedTime` in ms), and `turn_end` (`stopReason` `end_turn`, `cancelled` or `error`). Everything else is bookkeeping. Re-check this format when kiro-cli is upgraded.
+
+## MCP Server Sign-in
+
+kiro-cli loads the MCP servers in `~/.kiro/settings/mcp.json` itself; Claudian sends `mcpServers: []`. A server that needs OAuth (Miro, for example) reports `failedAuthorization: true` and an `authorizationUrl` in `_kiro/mcp/status`, about 0.6 s after `session/new`. Each `kiro-cli acp` process registers a new OAuth client with its own localhost callback port, so a sign-in done in another Kiro client does not carry over, and the link only works while that process runs. `KiroExecutionSession` shows each https link once as a warning notice in the turn that is showing output, holding links that arrive before live output, and drops a link once the server stops asking. Whether the server's tools reach the same turn after sign-in is unverified; the notice asks the user to send the message again.
 
 ## Session Notification Handling
 
