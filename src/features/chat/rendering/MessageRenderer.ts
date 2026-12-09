@@ -8,6 +8,7 @@ import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { renderCitationGroup } from '@/features/chat/rendering/CitationRenderer';
 import { MarkdownContentRenderer, type RenderContentOptions } from '@/features/chat/rendering/markdown/MarkdownContentRenderer';
 import { getImagePreview } from '@/features/chat/rendering/markdown/previewableImages';
+import { registerMathCopyHandler } from '@/features/chat/rendering/markdown/renderedMath';
 import { type MessageActionCallbacks, MessageActions } from '@/features/chat/rendering/MessageActions';
 import { getResponseSegments } from '@/features/chat/rendering/NotificationBoundaries';
 import { ResponseFinalizer } from '@/features/chat/rendering/ResponseFinalizer';
@@ -117,6 +118,7 @@ export class MessageRenderer {
   private readonly messageEls = new Map<string, HTMLElement>();
   private removeFileLinkHandler: () => void;
   private removeSessionLinkHandler: () => void;
+  private removeMathCopyHandler: () => void;
   readonly #openConversation: ((conversationId: string) => Promise<void>) | undefined;
   private readonly imagePreviewModal = new ImagePreviewModal();
   readonly #component: Component;
@@ -188,6 +190,7 @@ export class MessageRenderer {
       const summary = this.plugin.getConversationSummary(id);
       return summary ? { title: summary.title || undefined, providerId: summary.providerId } : null;
     });
+    this.removeMathCopyHandler = registerMathCopyHandler(this.messagesEl);
 
     // Controllers also clear message DOM directly, and Obsidian loads vault image embeds after a
     // Markdown render settles. Inspect only removed and added subtrees, rather than scanning every
@@ -231,6 +234,8 @@ export class MessageRenderer {
     this.removeFileLinkHandler = () => {};
     this.removeSessionLinkHandler();
     this.removeSessionLinkHandler = () => {};
+    this.removeMathCopyHandler();
+    this.removeMathCopyHandler = () => {};
     this.#actions.clear();
     this.messageEls.clear();
     this.#earlier = null;
@@ -889,7 +894,7 @@ export class MessageRenderer {
   /**
    * Lends transcript rendering to a surface outside the transcript, such as the task panel's agent
    * view: Markdown renders owned by `rootEl`, and the image, file and session links in it open as the
-   * transcript's do. The surface's owner disposes it when the surface leaves.
+   * transcript's do, and its formulas copy as TeX. The surface's owner disposes it when the surface leaves.
    */
   createContentSurface(rootEl: HTMLElement): ContentSurface {
     const markdown = new MarkdownContentRenderer(
@@ -902,6 +907,7 @@ export class MessageRenderer {
       const summary = this.plugin.getConversationSummary(id);
       return summary ? { title: summary.title || undefined, providerId: summary.providerId } : null;
     });
+    const removeMathCopy = registerMathCopyHandler(rootEl);
     return {
       renderMarkdown: (el, text) => { void markdown.render(el, text); },
       release: el => markdown.release(el),
@@ -910,6 +916,7 @@ export class MessageRenderer {
         rootEl.removeEventListener('click', this.#onEmbeddedImageClick);
         removeFileLinks();
         removeSessionLinks();
+        removeMathCopy();
       },
     };
   }

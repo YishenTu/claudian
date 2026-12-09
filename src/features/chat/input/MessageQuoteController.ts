@@ -1,3 +1,4 @@
+import { getSelectionTextWithMath, rangeHasMath } from '@/features/chat/rendering/markdown/renderedMath';
 import { bindToOwnerDocument } from '@/features/chat/utils/ownerDocument';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 
@@ -120,7 +121,8 @@ export class MessageQuoteController {
     if (!this.#isInsideMessage(range.startContainer) || !this.#isInsideMessage(range.endContainer)) {
       return null;
     }
-    return selection.toString().trim() ? range : null;
+    // Typeset formulas carry no text, so a selection of only formulas reads as empty.
+    return selection.toString().trim() || rangeHasMath(range, this.#messagesEl) ? range : null;
   }
 
   #isInsideMessage(node: Node): boolean {
@@ -180,7 +182,9 @@ export class MessageQuoteController {
   #quote(): void {
     const selection = this.#messagesEl.ownerDocument.getSelection();
     // Revalidate after selection changes or re-renders; Selection preserves rendered line breaks.
-    const text = this.#getMessageSelectionRange() ? selection!.toString() : '';
+    const text = this.#getMessageSelectionRange()
+      ? getSelectionTextWithMath(selection, this.#messagesEl) ?? selection!.toString()
+      : '';
     selection?.removeAllRanges();
     this.#hide();
     if (text) this.#onQuote(text);

@@ -873,3 +873,17 @@ button.claudian-session-link:focus-visible {
   font-size: calc(12 * var(--claudian-font-px));
   color: var(--text-muted);
 }
+
+/* Off-screen but rendered, so `innerText` can lay out copied math selections. */
+.claudian-math-copy-measure {
+  position: fixed;
+  top: 0;
+  left: -100000px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.claudian-math-copy-measure.is-selectable {
+  user-select: text;
+  -webkit-user-select: text;
+}

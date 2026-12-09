@@ -235,6 +235,21 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     await modal(`pi-${method}-module`, () => evaluate(`__claudianSmokeProbe.pi(${JSON.stringify(method)});true`), `Pi smoke ${method}`);
     assert.deepEqual(await evaluate('__claudianSmokeProbe.pending.then(()=>__claudianSmokeProbe.result)'), { cancelled: true });
   }
+  await check('math-copy', async () => {
+    const result = await evaluate('__claudianSmokeProbe.mathCopy()');
+    assert.equal(result.typesetWithoutText, true, 'Typeset formulas carry no text of their own');
+    assert.deepEqual({ transcript: result.transcript.copied, partial: result.partial.copied, plain: result.plain.copied }, {
+      transcript: 'Question?\n\nArea $x^2 < \\alpha$ here.\n\nconst a = 1;\n\n$$y = 1$$\n\nAfter',
+      partial: 'Area $x^2 < \\alpha$',
+      plain: '',
+    }, 'Copied formulas yield their TeX; selections without one keep native copy');
+    // Beyond the TeX, copied text holds the words native selection text holds, without unselectable chrome.
+    const words = text => text.replace(/\$\$y = 1\$\$|\$x\^2 < \\alpha\$/g, ' ').split(/\s+/).filter(Boolean);
+    for (const key of ['transcript', 'partial']) {
+      assert.deepEqual(words(result[key].copied), words(result[key].native), `${key} matches native selection words`);
+    }
+    return result;
+  });
   await check('host-component-lifecycle', async () => {
     const results = await evaluate('__claudianSmokeProbe.lifecycle()');
     for (const [contract, passed] of Object.entries(results)) assert.equal(passed, true, contract);
