@@ -347,7 +347,7 @@ export class RoleEditorModal extends AccessibleModal {
 
   private async save(): Promise<void> {
     if (this.saving) return;
-    const name = this.nameInput.value.trim();
+    const name = this.nameInput.value.trim().replace(/^@+/, '').trim();
     if (!name) {
       new Notice(t('chat.roles.editor.nameRequired'));
       this.nameInput.focus();

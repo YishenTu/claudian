@@ -156,6 +156,7 @@ function buildContextManagers(
     if (tab) {
       tab.ui.roleChip.refresh();
       syncTabComposerPlaceholder(tab, plugin);
+      tab.controllers.inputController.updateDraftRelayPreview();
     }
   });
   options.registerCleanup('tab role mention listener', unsubscribeRoles);
@@ -525,8 +526,11 @@ function buildInputToolbar(
     if (!isSelectionTargetCurrent()) return false;
 
     if (roleOverride !== undefined) {
-      await plugin.setConversationRole(conversationId, roleOverride);
-      if (!isSelectionTargetCurrent()) return false;
+      const currentRoleId = tab.controllers.conversationController.role.roleId ?? null;
+      if (roleOverride !== currentRoleId) {
+        await plugin.setConversationRole(conversationId, roleOverride);
+        if (!isSelectionTargetCurrent()) return false;
+      }
     }
 
     onUserModified();

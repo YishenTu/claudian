@@ -659,7 +659,7 @@ export class MessageRenderer {
 
   #formatResponderLabel(msg: ChatMessage): string {
     const parts: string[] = [];
-    const role = msg.responderRoleId ? this.plugin.roles.get(msg.responderRoleId) : null;
+    const role = msg.responderRoleId ? this.plugin.roles?.get(msg.responderRoleId) : null;
     if (role) parts.push(role.name);
     if (msg.responderModel) {
       parts.push(this.#resolveResponderModelLabel(msg.responderProviderId, msg.responderModel));
@@ -712,7 +712,7 @@ export class MessageRenderer {
         });
       }
     }
-    const role = msg.responderRoleId ? this.plugin.roles.get(msg.responderRoleId) : null;
+    const role = msg.responderRoleId ? this.plugin.roles?.get(msg.responderRoleId) : null;
     if (role) {
       const roleCls = role.color
         ? `claudian-message-responder-role claudian-project-tinted claudian-project-color--${role.color}`

@@ -15,6 +15,7 @@ export interface FirstTurnAdmissionDeps {
   > & Partial<Pick<ConversationController, 'freezeDraftRole' | 'releaseDraftRole'>>;
   getLinkedContentController: () => LinkedContentController;
   getTitleGenerationService: () => TitleGenerationService | null;
+  isMultiAgentModeEnabled?: () => boolean;
 }
 
 /** One main turn's admission into its Conversation, from creation through Linked content binding. */
@@ -52,7 +53,8 @@ export class FirstTurnAdmission {
     const creation = state.currentConversationId ? null : linkedContent.beginSubmission();
     // The project and role seeds freeze with the Linked content at first input.
     const projectId = creation ? this.deps.conversationController.freezeDraftProject() : null;
-    const roleId = creation ? (this.deps.conversationController.freezeDraftRole?.() ?? null) : null;
+    const multiAgentActive = this.deps.isMultiAgentModeEnabled?.() ?? true;
+    const roleId = creation && multiAgentActive ? (this.deps.conversationController.freezeDraftRole?.() ?? null) : null;
 
     return {
       ensureConversation: async resolveTarget => {

@@ -722,10 +722,13 @@ export class WorkbenchDrawer {
           ...(providerEnabled ? {} : { title: t('chat.workbench.providerDisabled', { provider: providerName }) }),
         },
       });
-      mainBtn.disabled = !activeTab || !providerEnabled;
+      const isSideDestination = activeTab?.controllers.sideChatController.destination === 'side';
+      mainBtn.disabled = !activeTab || !providerEnabled || activeTab.state.isStreaming || isSideDestination;
       mainBtn.addEventListener('click', () => {
         const liveTab = this.deps.getActiveTab();
-        if (!liveTab) return;
+        if (!liveTab || liveTab.state.isStreaming || liveTab.controllers.sideChatController.destination === 'side') {
+          return;
+        }
         const snapshot = getChatSettingsSnapshot(plugin.getCommittedSettings(), role.providerId);
         const normalizedModel = normalizeProviderModelSelection(
           role.providerId,

@@ -81,6 +81,7 @@ export interface MainTurnExecutionDeps {
   captureReviewableSettlement?: (outcome: TabReviewOutcome) => () => void;
   isClosing: () => boolean;
   canStartTurn: () => boolean;
+  isMultiAgentModeEnabled?: () => boolean;
   /** An invalidated turn expires every live question it asked. */
   onInvalidated: () => void;
 }
@@ -442,10 +443,11 @@ export class MainTurnExecution {
     const workingDirectory = this.deps.getExecutionCoordinator()?.workingDirectory ?? getChatWorkingDirectory(plugin);
     // Membership and project edits apply from the next submission; a steer joins with the same prompt.
     const conversationId = state.currentConversationId;
+    const multiAgentActive = this.deps.isMultiAgentModeEnabled?.() ?? true;
     const sessionInstructions = resolveSessionInstructions(
       plugin.projects,
       conversationId ? plugin.getConversationSummary(conversationId) : null,
-      plugin.roles,
+      multiAgentActive ? plugin.roles : undefined,
     );
 
     const submission = this.#captureSubmission(displayContent, request, user, assistant);
@@ -472,12 +474,18 @@ export class MainTurnExecution {
 
   #resolveActiveProvenance(): MessageProvenance {
     const { plugin, state, conversationController } = this.deps;
-    const meta = state.currentConversationId ? plugin.getConversationMetadata(state.currentConversationId) : null;
+    const summary = state.currentConversationId ? plugin.getConversationSummary(state.currentConversationId) : null;
+    const multiAgentActive = this.deps.isMultiAgentModeEnabled?.() ?? true;
     const providerId = this.deps.getProviderId();
-    const model = meta?.selectedModel || this.deps.getSettings().model || undefined;
-    const roleId = meta ? meta.roleId : (conversationController.role.roleId ?? undefined);
+    const model = summary?.selectedModel || this.deps.getSettings().model || undefined;
+    const roleId = multiAgentActive
+      ? (summary ? summary.roleId : (conversationController.role.roleId ?? undefined))
+      : undefined;
+    const segmentIndex = summary?.segmentCount
+      ?? (summary as { readonly segments?: readonly unknown[] } | null)?.segments?.length
+      ?? 0;
     return {
-      segmentIndex: meta?.segments?.length ?? 0,
+      segmentIndex,
       responderProviderId: providerId,
       ...(model ? { responderModel: model } : {}),
       ...(roleId ? { responderRoleId: roleId } : {}),

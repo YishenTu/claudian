@@ -148,6 +148,9 @@ export class ModelSelector {
   }
 
   updateDisplay() {
+    if (!this.menu.isOpen) {
+      this.#browsedProviderId = null;
+    }
     const settings = this.callbacks.getSettings();
     const currentModel = settings.model;
     const activeProviderId = settings.providerId;
@@ -204,9 +207,6 @@ export class ModelSelector {
   }
 
   renderOptions() {
-    if (!this.menu.isOpen) {
-      this.#browsedProviderId = null;
-    }
     const settings = this.callbacks.getSettings();
     const currentModel = settings.model;
     const activeProviderId = settings.providerId;

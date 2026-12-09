@@ -597,7 +597,11 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   private inheritedDraftSeed(): DraftSeed {
-    return inheritedDraftSeed(this.plugin.projects, this.tabManager?.getActiveTab(), this.plugin.roles);
+    return inheritedDraftSeed(
+      this.plugin.projects,
+      this.tabManager?.getActiveTab(),
+      this.workbench.isOpen ? this.plugin.roles : undefined,
+    );
   }
 
   openRoleEditor(role: RoleRecord): void {
@@ -633,11 +637,14 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         reasoning: snapshot.reasoning,
         permissionMode: snapshot.permissionMode,
         serviceTier: snapshot.serviceTier,
-        roleId: tab.controllers.conversationController.role.roleId ?? null,
+        roleId: this.workbench.isOpen ? (tab.controllers.conversationController.role.roleId ?? null) : null,
         isStreaming: tab.state.isStreaming,
         isSideChat,
       },
       applyToCurrent: async (selection) => {
+        if (selection.roleId && !this.workbench.isOpen) {
+          this.workbench.setOpen(true, { persist: true });
+        }
         const applied = await tab.ui.applyUnifiedSelection(selection);
         if (applied) {
           this.updateTabBar();
@@ -646,8 +653,18 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         }
         return applied;
       },
-      startNewChat: seed => this.startConfiguredConversation(seed, tab),
-      handOffChat: seed => this.startConfiguredConversation(seed, tab),
+      startNewChat: async (seed) => {
+        if (seed.roleId && !this.workbench.isOpen) {
+          this.workbench.setOpen(true, { persist: true });
+        }
+        await this.startConfiguredConversation(seed, tab);
+      },
+      handOffChat: async (seed) => {
+        if (seed.roleId && !this.workbench.isOpen) {
+          this.workbench.setOpen(true, { persist: true });
+        }
+        await this.startConfiguredConversation(seed, tab);
+      },
     }).open();
   }
 

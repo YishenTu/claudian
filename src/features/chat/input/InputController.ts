@@ -213,6 +213,7 @@ export class InputController {
         conversationController: deps.conversationController,
         getLinkedContentController: () => this.deps.getLinkedContentController(),
         getTitleGenerationService: () => this.deps.getTitleGenerationService(),
+        isMultiAgentModeEnabled: this.deps.isMultiAgentModeEnabled,
       }),
       getWelcomeEl: () => this.deps.getWelcomeEl(),
       generateId: () => this.deps.generateId(),
@@ -223,6 +224,7 @@ export class InputController {
       captureReviewableSettlement: deps.captureReviewableSettlement,
       isClosing: () => this.deps.isClosing(),
       canStartTurn: () => this.deps.canStartTurn(),
+      isMultiAgentModeEnabled: this.deps.isMultiAgentModeEnabled,
       onInvalidated: () => this.deps.inlinePrompts.expireAsyncQuestions(),
     });
   }

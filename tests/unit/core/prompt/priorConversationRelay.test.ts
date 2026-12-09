@@ -146,11 +146,11 @@ describe('parseRolePipeline', () => {
 
   it('parses multi-stage arrow pipelines across ASCII and Unicode arrows', () => {
     const stages = parseRolePipeline(
-      '@点子王 先出3套酒吧文案 -> @X交叉验证 查一下X爆款并挑刺 → @总管 合并成终稿',
+      '@点子王 先出3套产品方案 -> @X交叉验证 查一下X爆款并挑刺 → @总管 合并成终稿',
       roles,
     );
     expect(stages).toEqual([
-      { role: roles[0], prompt: '先出3套酒吧文案', rawStageText: '@点子王 先出3套酒吧文案' },
+      { role: roles[0], prompt: '先出3套产品方案', rawStageText: '@点子王 先出3套产品方案' },
       { role: roles[1], prompt: '查一下X爆款并挑刺', rawStageText: '@X交叉验证 查一下X爆款并挑刺' },
       { role: roles[2], prompt: '合并成终稿', rawStageText: '@总管 合并成终稿' },
     ]);

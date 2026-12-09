@@ -110,6 +110,10 @@ async function createPipelineFixture(options: {
     opencode: { enabled: true },
   };
   fixture.plugin.getConversationMetadata.mockImplementation(() => conversation);
+  vi.spyOn(fixture.plugin, 'getConversationSummary').mockImplementation(() => ({
+    ...conversation,
+    segmentCount: conversation.segments?.length,
+  }));
 
   return {
     fixture,
@@ -117,6 +121,9 @@ async function createPipelineFixture(options: {
     switchCalls,
     restoredBaselines,
     roles,
+    setStoredRole: (roleId?: string) => {
+      conversation = { ...conversation, roleId };
+    },
     getResponderState: () => ({ providerId: currentProviderId, model: currentModel, roleId: currentRoleId }),
   };
 }
@@ -308,5 +315,38 @@ describe('InputController multi-role auto-relay pipeline', () => {
     await fixture.controller.sendMessage();
     expect(switchCalls).toEqual([]);
     expect(submittedTexts.at(-1)).toBe('@点子王 本次跳过点名');
+  });
+
+  it('suppresses stored role instructions and role provenance while multi-agent mode is disabled, restoring them when re-enabled', async () => {
+    let enabled = false;
+    const { fixture, roles, setStoredRole } = await createPipelineFixture({
+      isMultiAgentModeEnabled: () => enabled,
+    });
+    const ideator = roles.get('role-ideator')!;
+    setStoredRole(ideator.id);
+    fixture.state.messages = [];
+
+    fixture.native.respond.mockImplementation(run => {
+      run.emit({ type: 'turn_started', accepted: true });
+      run.emit({ type: 'text_delta', text: 'reply' });
+      run.complete();
+    });
+
+    await fixture.controller.sendMessage({ content: 'single agent turn' });
+    const singleInstructions = fixture.native.requests[0].configuration.systemInstructions;
+    expect(singleInstructions).toEqual({
+      kind: 'main-agent',
+      instructions: expect.not.stringContaining('You are acting in the role **点子王**.'),
+    });
+    expect(fixture.state.messages.every(msg => msg.responderRoleId === undefined)).toBe(true);
+
+    enabled = true;
+    await fixture.controller.sendMessage({ content: 'multi agent turn' });
+    const multiInstructions = fixture.native.requests[1].configuration.systemInstructions;
+    expect(multiInstructions).toEqual({
+      kind: 'main-agent',
+      instructions: expect.stringContaining('You are acting in the role **点子王**.'),
+    });
+    expect(fixture.state.messages.at(-1)?.responderRoleId).toBe(ideator.id);
   });
 });
