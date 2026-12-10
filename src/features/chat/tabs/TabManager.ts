@@ -219,7 +219,8 @@ export class TabManager implements TabManagerInterface {
       switchToTab: tabId => this.switchToTab(tabId),
       closeTab: tabId => this.closeTab(tabId),
       discardTab: tabId => this.discardTab(tabId),
-      rebind: (tab, id, isCurrent) => this.rebindTab(tab, id, isCurrent, { parkSourceDrafts: true }),
+      // A held blank preview stays reachable through New, so its text parks with the session.
+      rebind: (tab, id, isCurrent) => this.rebindTab(tab, id, isCurrent, { parkBlankDraft: true }),
       parkedDrafts: this.parkedDrafts,
       unloadTab: tab => this.#unloadTab(tab),
       handOver: (tabId, successorId) => this.closePolicy.handOver(tabId, successorId),
@@ -472,7 +473,7 @@ export class TabManager implements TabManagerInterface {
     source: AssembledTabRuntime,
     conversationId: string | null,
     isCurrent: () => boolean = () => this.membership.isTabAlive(source),
-    options: { parkSourceDrafts?: boolean; seed?: DraftSeed } = {},
+    options: { seed?: DraftSeed; parkBlankDraft?: boolean } = {},
   ): Promise<AssembledTabRuntime | null> {
     if (!isCurrent() || !this.membership.isTabStateMutable(source)) return null;
     if (conversationId && source.conversationId === conversationId) return source;
@@ -496,9 +497,13 @@ export class TabManager implements TabManagerInterface {
       if (source.lifecycleState === 'open') target.session.commitAdmission();
       if (source.session.isUserClaimed) target.session.claimUserOwnership();
       target.session.setLabel(source.label ?? null);
-      // A branch preview's prefilled prompt belongs to the source transcript; restore the user's own draft first.
+      // A branch preview's prefilled prompt belongs to the source transcript; drop it before parking.
       source.controllers.conversationController.cancelBranchDraft();
-      if (options.parkSourceDrafts) {
+      // Unsent text stays with what can show it again: its conversation, or a held blank draft
+      // session. The destination shows only its own draft; unreachable sources carry text instead.
+      const sourceReclaimable = !!source.conversationId
+        && !!this.plugin.getConversationMetadata(source.conversationId);
+      if (sourceReclaimable || options.parkBlankDraft) {
         this.parkedDrafts.park(source);
       } else {
         for (const destination of ['main', 'side'] as const) {
