@@ -436,10 +436,6 @@ export class SideChatRuntime {
         assertBeforeHandoff: submission.assertBeforeHandoff,
         ...(submission.context ? { context: submission.context } : {}),
         configuration: buildChatExecutionConfiguration(this.#settings, systemInstructions),
-        conversationHistory: [
-          ...this.deps.source.messages,
-          ...this.state.messages.slice(0, -2),
-        ],
         images,
         text: content,
         // Side chat uses the same normal chat tool policy as its parent.

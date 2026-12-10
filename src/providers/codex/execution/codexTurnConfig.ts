@@ -1,12 +1,9 @@
 /** Resolves a turn's native configuration: model, effort, approval and sandbox policy, and prompt. */
 
 import type { ProviderExecutionRequest } from '@/core/execution';
-import { buildContextFromHistory } from '@/core/prompt/historyContext';
 import { appendExecutionContext } from '@/core/prompt/promptContext';
-import { buildRecoveryPrompt } from '@/core/prompt/recoveryPrompt';
 import { resolvePermissionMode } from '@/core/providers/permissionModes';
 import type { ProviderRuntimeHost, ProviderSelectionDefaults } from '@/core/providers/ProviderRuntimeHost';
-import type { ChatMessage } from '@/core/types';
 import { type CodexProviderSettings, type CodexSafeMode, decodeCodexConfig } from '@/providers/codex/config';
 import { getCodexModelOptions } from '@/providers/codex/modelOptions';
 import {
@@ -172,40 +169,12 @@ export function sandboxModeOf(policy: SandboxPolicy | undefined): string | null 
   }
 }
 
-/**
- * The turn's text prompt with its context. A fork replays history after its checkpoint;
- * a thread without native context replays the whole conversation.
- */
-export function buildCodexTurnPrompt(
-  request: ProviderExecutionRequest,
-  forkCheckpoint?: string,
-  replayConversationHistory = false,
-): string {
-  const prompt = appendExecutionContext(request.input
+/** The turn's text prompt with its captured context. */
+export function buildCodexTurnPrompt(request: ProviderExecutionRequest): string {
+  return appendExecutionContext(request.input
     .filter(block => block.type === 'text')
     .map(block => block.text)
     .join('\n\n'), request.context);
-
-  const history = request.conversationHistory;
-  if (!history?.length) return prompt;
-  if (forkCheckpoint) {
-    const checkpointIndex = history.findIndex(
-      message => message.assistantMessageId === forkCheckpoint,
-    );
-    if (checkpointIndex >= 0 && checkpointIndex < history.length - 1) {
-      const suffix = buildContextFromHistory(
-        history.slice(checkpointIndex + 1),
-      );
-      if (suffix.trim()) return `${suffix}\n\nUser: ${prompt}`;
-    }
-    return prompt;
-  }
-  if (replayConversationHistory) {
-    const historyContext = buildContextFromHistory(history as ChatMessage[]);
-    // The envelope lets history parsing show only the visible input of the replayed turn.
-    return historyContext ? buildRecoveryPrompt(historyContext, prompt, history as ChatMessage[]) : prompt;
-  }
-  return prompt;
 }
 
 function resolveCodexSandboxConfig(

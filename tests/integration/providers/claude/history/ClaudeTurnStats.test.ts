@@ -6,7 +6,7 @@ import * as path from 'node:path';
 
 import { testTime } from '@test/helpers/testClock';
 
-import { locateSDKSession } from '@/providers/claude/history/ClaudeHistoryPathResolver';
+import { locateSDKSessions } from '@/providers/claude/history/ClaudeHistoryPathResolver';
 import { loadSDKSessionMessages } from '@/providers/claude/history/ClaudeHistoryStore';
 import { loadClaudeTurnStats } from '@/providers/claude/history/ClaudeTurnStats';
 import type { SDKNativeMessage } from '@/providers/claude/history/sdkHistoryTypes';
@@ -59,10 +59,8 @@ it('matches replay across tool-result ancestry and reads a bounded suffix of a l
   }
 });
 
-it.each([
-  '[Request interrupted by user]',
-  'User: Earlier question\n\nAssistant: Earlier answer',
-])('does not start native timing from an interrupt or rebuilt context: %s', async content => {
+it('does not start native timing from an interrupt', async () => {
+  const content = '[Request interrupted by user]';
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'claude-turn-boundary-'));
   const vaultPath = path.resolve('/vault');
   const directory = path.join(home, 'projects', vaultPath.replace(/[^a-zA-Z0-9]/g, '-'));
@@ -142,7 +140,7 @@ it.each(['archive', 'archive-other'])('reads native history for a long vault pat
   const context = { environment: { CLAUDE_CONFIG_DIR: home } };
   try {
     const [location, replay, stats] = await Promise.all([
-      locateSDKSession(vaultPath, 'session', context),
+      locateSDKSessions(vaultPath, ['session'], context).then(locations => locations.get('session')),
       loadSDKSessionMessages(vaultPath, 'session', undefined, undefined, context),
       loadClaudeTurnStats(vaultPath, 'session', 'a', context).catch((error: NodeJS.ErrnoException) => error.code),
     ]);
@@ -157,3 +155,20 @@ it.each(['archive', 'archive-other'])('reads native history for a long vault pat
 });
 
 vi.mock('node:fs/promises', async () => ({ ...await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises') }));
+
+it('reads turn stats from a session Claude Code kept under a previous vault path', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'claude-turn-relocated-'));
+  const directory = path.join(home, 'projects', '-previous-vault');
+  await fs.mkdir(directory, { recursive: true });
+  await fs.writeFile(path.join(directory, 'session.jsonl'), [
+    { type: 'user', uuid: 'u', timestamp: testTime(), message: { content: 'Question' } },
+    { type: 'assistant', uuid: 'a', parentUuid: 'u', timestamp: testTime({ seconds: 2 }),
+      message: { id: 'response', stop_reason: 'end_turn', usage: { output_tokens: 12 }, content: [{ type: 'text', text: 'Answer' }] } },
+  ].map(record => JSON.stringify(record)).join('\n'));
+  try {
+    await expect(loadClaudeTurnStats(path.resolve('/vault'), 'session', 'a', { environment: { CLAUDE_CONFIG_DIR: home } }))
+      .resolves.toEqual({ outputTokens: 12, durationMs: 2000 });
+  } finally {
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});

@@ -85,7 +85,7 @@ export interface OpencodeSessionKernel {
   setAgent(sessionId: string, agent: string): Promise<void>;
   /** Selects `<providerID>/<id>`; an omitted variant selects the model's native default. */
   setModel(sessionId: string, rawModelId: string, variant?: string): Promise<void>;
-  /** The prompt's `userText` locates typed input whose native mentions the kernel may resolve. */
+  /** Only the prompt's typed input (`userTextLength`) carries native mentions the kernel may resolve. */
   prompt(sessionId: string, input: OpencodePrompt, run?: OpencodePromptRun): Promise<OpencodePromptResult>;
   /** Reads a completed turn's statistics from native history, when it reports them. */
   readTurnStats(sessionId: string, turn: OpencodeTurnSelector): Promise<TurnStats | undefined>;

@@ -3,10 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import { buildTargetLaunchSpec } from '@/core/process/execution-target/TargetLaunchSpec';
 import type { TargetLaunchSpec } from '@/core/process/execution-target/types';
-import {
-  buildContextFromHistory,
-  buildPromptWithHistoryContext,
-} from '@/core/prompt/historyContext';
 import { appendExecutionContext } from '@/core/prompt/promptContext';
 import { JSONRPCErrorResponse } from '@/core/rpc/JSONRPCTransport';
 import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
@@ -55,7 +51,7 @@ import {
 } from '../../../core/execution';
 import { ProviderModelUnavailableError } from '../../../core/providers/models/ProviderModelUnavailableError';
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
-import { type ChatMessage, createTurnStats, type SlashCommand } from '../../../core/types';
+import { createTurnStats, type SlashCommand } from '../../../core/types';
 import { decodeGrokConfig } from '../config';
 import { readGrokAgentHostWorkspace, resolveGrokAgentHostSessionDirectory } from '../history/GrokAgentHostStore';
 import { type GrokHistoryEnvironment,resolveGrokHistoryEnvironment } from '../history/GrokHistoryEnvironment';
@@ -249,7 +245,6 @@ GrokSessionLeaseHolder {
   private readonly interactionController: ACPInteractionController;
   private readonly interactionRouter: GrokExecutionInteractionRouter;
   private readonly mirrorDeduplicator = new GrokSessionNotificationMirrorDeduplicator();
-  private nativeConversationContextEstablished: boolean;
   private providerSessionId: string | undefined;
   private readonly state: SessionSnapshotState;
   private nativeAlwaysApproveOverride = false;
@@ -272,11 +267,6 @@ GrokSessionLeaseHolder {
       readProviderSessionId: () => this.providerSessionId,
       sessionInstanceId: this.sessionInstanceId,
     });
-    this.nativeConversationContextEstablished = Boolean(providerState.forkSource)
-      || Boolean(
-        this.providerSessionId
-        && providerState.nativeConversationContextEstablished !== false,
-      );
     this.interactionController = new ACPInteractionController({
       getTurnId: () => this.#interactionTurnId(),
       interactionPort: config.interactionPort,
@@ -311,12 +301,6 @@ GrokSessionLeaseHolder {
       toolCallIds: new Set(),
       run,
       turn: new ACPRequestedTurn({
-        onAccept: () => {
-          if (this.nativeConversationContextEstablished) return;
-          this.#setNativeConversationContextEstablished(true);
-          this.#updateSnapshot('executing');
-          this.#emitCurrentSnapshot();
-        },
         run,
         toolStreamAdapter: createGrokToolStreamAdapter(),
       }),
@@ -475,6 +459,8 @@ GrokSessionLeaseHolder {
       assertGrokModelAvailable(this.host, active.request.configuration.model);
       if (this.cancellationFlight) await this.cancellationFlight;
       if (this.#isCancellationRequested(active)) return;
+      // Interjections are literal turn input; only requested prompts resolve native commands.
+      const compact = parseCompactCommand(getInputText(active.request));
       const { native, sessionId } = await this.#ensureSession(
         await this.#ensureNative(active),
         active.request,
@@ -484,11 +470,6 @@ GrokSessionLeaseHolder {
       await this.#applyConfiguration(native, sessionId, active.request, active);
       if (this.#isCancellationRequested(active)) return;
       assertGrokModelAvailable(this.host, active.request.configuration.model);
-      // Interjections are literal turn input; only requested prompts resolve native commands.
-      const compact = parseCompactCommand(getInputText(active.request));
-      if (compact && !this.nativeConversationContextEstablished && active.request.conversationHistory?.length) {
-        throw new Error('Send a normal message to restore the native conversation before using /compact.');
-      }
       active.turn.beginLiveOutput();
       const closed = new Promise<never>((_resolve, reject) => {
         unsubscribeClose = native.onClose?.(error => {
@@ -504,7 +485,7 @@ GrokSessionLeaseHolder {
         _meta: { promptId: active.promptId },
         prompt: compact
           ? [{ type: 'text', text: `/compact${compact.instructions ? ` ${compact.instructions}` : ''}` }]
-          : buildPromptBlocks(active.request, !this.nativeConversationContextEstablished),
+          : buildPromptBlocks(active.request),
         sessionId,
       });
       const sent: SentPrompt = {
@@ -739,7 +720,6 @@ GrokSessionLeaseHolder {
     await this.#captureProviderSession(response.sessionId, null);
     // Stop may land while the history directory is looked up; its invalidation must stand.
     this.#throwIfCancellationRequested(active);
-    this.#setNativeConversationContextEstablished(false);
     owner.loaded = { configurationKey: sessionConfigurationKey, id: response.sessionId, meta };
     this.#updateSnapshot(this.active ? 'executing' : 'idle');
     this.#emitCurrentSnapshot();
@@ -1453,12 +1433,6 @@ GrokSessionLeaseHolder {
       sessionId: checkpointSessionId,
       targetPromptIndex: target.promptIndex,
     });
-    // Without a prompt left, Grok holds none of the chat; the next prompt carries it again.
-    if (force && response.success && target.promptIndex === 0) {
-      this.#setNativeConversationContextEstablished(false);
-      // The reload that located the prompt already published this revision with the old value.
-      this.state.bumpRevision();
-    }
     return {
       canRewind: response.success,
       ...(response.error ? { error: response.error } : {}),
@@ -1525,11 +1499,6 @@ GrokSessionLeaseHolder {
     if (sessionDirectory && this.providerSessionId === providerSessionId) {
       this.state.setProviderStateValue('sessionDirectory', sessionDirectory);
     }
-  }
-
-  #setNativeConversationContextEstablished(established: boolean): void {
-    this.nativeConversationContextEstablished = established;
-    this.state.setProviderStateValue('nativeConversationContextEstablished', established);
   }
 
   async #publishSessionModels(
@@ -1663,21 +1632,9 @@ function getInputText(request: ProviderExecutionRequest): string {
     .join('\n');
 }
 
-function buildPromptBlocks(
-  request: ProviderExecutionRequest,
-  replayConversationHistory = false,
-): ACPContentBlock[] {
+function buildPromptBlocks(request: ProviderExecutionRequest): ACPContentBlock[] {
   const blocks: ACPContentBlock[] = [];
-  let text = appendExecutionContext(getInputText(request), request.context);
-  if (replayConversationHistory && request.conversationHistory?.length) {
-    const history = [...request.conversationHistory] as ChatMessage[];
-    text = buildPromptWithHistoryContext(
-      buildContextFromHistory(history),
-      text,
-      text,
-      history,
-    );
-  }
+  const text = appendExecutionContext(getInputText(request), request.context);
   if (text) blocks.push({ text, type: 'text' });
   for (const block of request.input) {
     if (block.type === 'image' && block.image.data) {

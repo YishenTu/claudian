@@ -91,7 +91,6 @@ export function createProviderRecoveryTestHarness(
         rawDisplayText: 'Retry this turn',
         canonicalText: 'Retry this turn',
         images: [],
-        conversationHistory: [],
         configuration: options.configuration,
         toolPolicy: options.toolPolicy ?? { kind: 'provider-default' },
       });

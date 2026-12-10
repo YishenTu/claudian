@@ -5,7 +5,6 @@ import type { SubagentInfo } from '../../../core/types/tools';
 export interface ClaudeProviderState {
   providerSessionId?: string;
   previousProviderSessionIds?: string[];
-  historyReplayPending?: boolean;
   forkSource?: ForkSource;
   /** Only what native history lacks: full records without a native sidecar, otherwise async overlays. */
   subagentData?: Record<string, SubagentInfo | ClaudeSubagentOverlay>;

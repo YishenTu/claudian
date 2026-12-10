@@ -4,7 +4,6 @@ import {
   appendContextFiles,
   appendExecutionContext,
   extractUserDisplayContent,
-  extractUserPromptContext,
   extractUserQuery,
   formatLinkedContent,
   getUserDisplayText,
@@ -310,11 +309,9 @@ describe('Markdown code context examples', () => {
   ])('preserves a code example with and without actual context: %s', body => {
     expect(getUserDisplayText({ content: body })).toBe(body);
     expect(extractUserQuery(body)).toBe(body);
-    expect(extractUserPromptContext(body)).toBe('');
     const prompt = appendExecutionContext(body, { linkedContent: { path: 'Real.md' } });
     expect(getUserDisplayText({ content: prompt })).toBe(body);
     expect(extractUserQuery(prompt)).toBe(body);
-    expect(extractUserPromptContext(prompt)).toBe('<linked_content path="Real.md" />');
   });
 
   it('still strips real outside-code context containing a closed code payload', () => {

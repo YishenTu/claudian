@@ -1,4 +1,3 @@
-import { unwrapRecoveryPrompt } from '@/core/prompt/recoveryPrompt';
 import type { StreamChunk } from '@/core/types';
 import { t } from '@/i18n/i18n';
 import { parseCodexQuestionReply } from '@/providers/codex/normalization/codexQuestionNormalization';
@@ -617,9 +616,8 @@ export class CodexNotificationRouter {
       return;
     }
 
-    // Decode replay envelopes intact; image cleanup would change their recorded length.
     const rawContent = joinCodexUserTextParts(
-      item.content.map((part) => (part.type === 'text' ? unwrapRecoveryPrompt(part.text) : '')),
+      item.content.map((part) => (part.type === 'text' ? part.text : '')),
       '\n\n',
     );
     const visibleContent = extractCodexUserVisibleText(rawContent);

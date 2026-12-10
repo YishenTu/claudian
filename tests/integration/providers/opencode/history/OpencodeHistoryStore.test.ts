@@ -1,6 +1,5 @@
 import { testDate } from '@test/helpers/testClock';
 
-import { encodeRecoveryPrompt } from '@/core/prompt/recoveryPrompt';
 import { encodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import {
   createOpencodeHydrationDiagnosticMessage,
@@ -503,13 +502,4 @@ it('decodes v2 session-message attribution before stripping prompt tags and pres
   ]);
   expect(messages[0]).toMatchObject({content:'The result',sessionMessage:{from:'Research',sessionId:'source'}});
   expect(messages[1].toolCalls?.[0]).toMatchObject({name:'claudian_send_message',providerPayload:{rawName:'claudian_send_message'}});
-});
-
-it('hides replayed history in user prompts', () => {
-  const replayed = encodeRecoveryPrompt('User: Earlier\n\nAssistant: Reply', 'Follow up\n\n<linked_content path="note.md" />');
-  const replayOnly = encodeRecoveryPrompt('User: Earlier', null);
-  const messages = mapOpencodeNativeMessages([replayed, replayOnly].map((text, index) => ({
-    id: `user-${index}`, type: 'user', text, time: { created: 1_000 + index },
-  })));
-  expect(messages.map(message => [message.id, message.content])).toEqual([['user-0', 'Follow up']]);
 });

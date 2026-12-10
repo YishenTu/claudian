@@ -101,7 +101,6 @@ describe('Antigravity full-session forks', () => {
     expect(state).toEqual({
       forkSessionId: 'session-child',
       inheritedHistory: [{ endStep: 2, sessionId: 'session-parent' }],
-      nativeConversationContextEstablished: true,
     });
     const child = conversation({ providerState: state });
     expect(service.resolveSessionIdForConversation(child)).toBe('session-child');

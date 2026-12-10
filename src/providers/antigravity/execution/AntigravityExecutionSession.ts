@@ -2,10 +2,6 @@ import { randomUUID } from 'node:crypto';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import { buildTargetLaunchSpec } from '@/core/process/execution-target/TargetLaunchSpec';
-import {
-  buildContextFromHistory,
-  buildPromptWithHistoryContext,
-} from '@/core/prompt/historyContext';
 import { appendExecutionContext } from '@/core/prompt/promptContext';
 import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
 import { SESSION_TOOL_ROUTE_HEADER, type SessionToolRoute } from '@/core/session-tools/SessionToolEndpoint';
@@ -48,7 +44,7 @@ import {
   type SteerableExecutionSession,
 } from '../../../core/execution';
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
-import type { ChatMessage, SlashCommand } from '../../../core/types';
+import type { SlashCommand } from '../../../core/types';
 import { filterAntigravityCommands } from '../commands/AntigravityCommandCatalog';
 import { type AntigravityNativeStore, resolveAntigravityNativeStore } from '../history/AntigravityHistoryEnvironment';
 import {
@@ -193,7 +189,6 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
   private cancellationFlight: Promise<void> | null = null;
   private disposalFlight: Promise<void> | null = null;
   private disposed = false;
-  private nativeConversationContextEstablished: boolean;
   private readonly nativeSlot = new ACPNativeOwnerSlot<NativeOwner>(async (owner, wasCurrent) => {
     if (wasCurrent) {
       owner.unsubscribe();
@@ -224,9 +219,6 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       readProviderSessionId: () => this.providerSessionId,
       sessionInstanceId: this.sessionInstanceId,
     });
-    this.nativeConversationContextEstablished = Boolean(
-      this.providerSessionId && providerState.nativeConversationContextEstablished !== false,
-    );
     this.interactionController = new ACPInteractionController({
       describePermissionOption: antigravityPermissionWarning,
       getTurnId: () => this.#interactionTurnId(),
@@ -262,12 +254,6 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       steers: [],
       toolCallIds: new Set(),
       turn: new ACPRequestedTurn({
-        onAccept: () => {
-          if (this.nativeConversationContextEstablished) return;
-          this.#setNativeConversationContextEstablished(true);
-          this.#updateSnapshot('executing');
-          this.#emitCurrentSnapshot();
-        },
         run,
         toolStreamAdapter: createAntigravityToolStreamAdapter(toolCallId => this.questionRouter.takeAnswers(toolCallId)),
       }),
@@ -385,6 +371,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     try {
       if (this.cancellationFlight) await this.cancellationFlight;
       if (this.#isCancellationRequested(active)) return;
+      const compact = parseCompactCommand(getInputText(active.request));
       active.nativeTouched = true;
       const owner = await this.#ensureSession(active);
       if (this.#isCancellationRequested(active)) return;
@@ -398,17 +385,13 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
         if (this.#isCancellationRequested(active)) return;
       }
       const sessionId = this.providerSessionId!;
-      const compact = parseCompactCommand(getInputText(active.request));
-      if (compact && !this.nativeConversationContextEstablished && active.request.conversationHistory?.length) {
-        throw new Error('Send a normal message to restore the native conversation before using /compact.');
-      }
       active.turn.beginLiveOutput();
       const closed = new Promise<never>((_resolve, reject) => {
         unsubscribeClose = owner.native.onClose(error => reject(new Error('Antigravity transport closed', { cause: error })));
       });
       const blocks = compact
         ? [{ text: `/compact${compact.instructions ? ` ${compact.instructions}` : ''}`, type: 'text' as const }]
-        : buildPromptBlocks(active.request, !this.nativeConversationContextEstablished);
+        : buildPromptBlocks(active.request);
       // agy's own reply to an earlier run keeps that run's policy until this prompt reaches agy.
       this.latestPolicy = approvalPolicyOf(active.request);
       // Until a fork receives a prompt it has no steps of its own; history needs its fork id to fork it until then.
@@ -572,7 +555,6 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     if (created) {
       // Publish the recoverable locator before MCP readiness, including when cancellation won the race.
       this.#captureSessionId(created.sessionId);
-      this.#setNativeConversationContextEstablished(false);
       this.#emitCurrentSnapshot();
       this.#throwIfCancellationRequested(active);
     }
@@ -948,11 +930,6 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     return !this.disposed && this.nativeSlot.isCurrent(owner);
   }
 
-  #setNativeConversationContextEstablished(established: boolean): void {
-    this.nativeConversationContextEstablished = established;
-    this.state.setProviderStateValue('nativeConversationContextEstablished', established);
-  }
-
   #updateSnapshot(status: ProviderSessionStatus, invalidation?: ProviderSessionInvalidation): void {
     if (status === 'invalidated') this.state.invalidate(invalidation!);
     else this.state.setStatus(status);
@@ -1005,13 +982,9 @@ function getInputText(request: ProviderExecutionRequest): string {
   return request.input.filter(block => block.type === 'text').map(block => block.text).join('\n');
 }
 
-function buildPromptBlocks(request: ProviderExecutionRequest, replayConversationHistory = false): ACPContentBlock[] {
+function buildPromptBlocks(request: ProviderExecutionRequest): ACPContentBlock[] {
   const blocks: ACPContentBlock[] = [];
-  let text = appendExecutionContext(getInputText(request), request.context);
-  if (replayConversationHistory && request.conversationHistory?.length) {
-    const history = [...request.conversationHistory] as ChatMessage[];
-    text = buildPromptWithHistoryContext(buildContextFromHistory(history), text, text, history);
-  }
+  const text = appendExecutionContext(getInputText(request), request.context);
   if (text) blocks.push({ text, type: 'text' });
   for (const block of request.input) {
     if (block.type === 'image' && block.image.data) {

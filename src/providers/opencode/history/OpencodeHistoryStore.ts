@@ -4,7 +4,6 @@ import {
 } from '@/core/execution/imageAttachment';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import { extractUserQuery } from '@/core/prompt/promptContext';
-import { decodeRecoveryPrompt } from '@/core/prompt/recoveryPrompt';
 import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import { resolveToolDiffData } from '@/core/tools/toolDiff';
 import { asRecord, isRecord, stringOrNull } from '@/utils/plainData';
@@ -45,12 +44,8 @@ function mapStoredMessage(message: StoredMessage, target?: ExecutionTarget): Cha
     ?? Date.now();
 
   if (role === 'user') {
-    const nativePrompt = getJoinedTextParts(message.parts);
-    // Replayed Claudian history is already shown from the sessions it came from.
-    const recovery = decodeRecoveryPrompt(nativePrompt);
+    const rawPrompt = getJoinedTextParts(message.parts);
     const images = buildUserImages(message.parts, id);
-    if (recovery?.currentInput === null && images.length === 0) return null;
-    const rawPrompt = recovery ? recovery.currentInput ?? '' : nativePrompt;
     const sessionMessage = decodeSessionMessage(rawPrompt);
     const promptText = extractUserQuery(rawPrompt);
     return {

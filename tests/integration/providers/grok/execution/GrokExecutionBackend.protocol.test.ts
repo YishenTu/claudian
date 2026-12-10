@@ -576,24 +576,6 @@ describe('GrokExecutionBackend', () => {
   });
   afterEach(async () => { await fs.rm(nativeHistoryRoot, { recursive: true, force: true }); });
 
-  it('rejects compact without consuming history that still needs recovery', async () => {
-    const native = new FakeNativeConnection();
-    const session = createBackend((await createGrokHost()), {
-      nativeFactory: { create: () => native },
-    }).createSession({ ...sessionConfig, resumeSeed: undefined });
-    const conversationHistory = [{ id: 'prior', role: 'user' as const, content: 'Remember prior context', timestamp: testDate().getTime() }];
-    try {
-      const events = await collect(session.execute({ ...executionRequest('/compact'), conversationHistory }).events);
-      expect(events.at(-1)).toMatchObject({ type: 'execution_error', message: expect.stringContaining('normal message') });
-      expect(native.promptRequests).toEqual([]);
-      await collect(session.execute({ ...executionRequest('Continue'), conversationHistory }).events);
-      expect(native.promptRequests[0].prompt).toEqual([{ type: 'text', text: expect.stringContaining('Remember prior context') }]);
-    } finally { await session.dispose(); }
-  });
-
-  // Native SessionUpdate::AutoCompactCompleted is used by both manual and auto compaction.
-  // Wire fields follow xai-grok-shell/src/extensions/notification.rs and session/compaction.rs.
-
   it('rejects an unsupported reasoning effort after cold-session model discovery', async () => {
     const native = new FakeNativeConnection();
     native.loadResponse = {
@@ -1081,15 +1063,6 @@ describe('GrokExecutionBackend', () => {
       expect.objectContaining({
         snapshot: expect.objectContaining({
           providerSessionId: 'session-new',
-          status: 'executing',
-        }),
-      }),
-      expect.objectContaining({
-        snapshot: expect.objectContaining({
-          providerSessionId: 'session-new',
-          providerState: expect.objectContaining({
-            nativeConversationContextEstablished: true,
-          }),
           status: 'executing',
         }),
       }),

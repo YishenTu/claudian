@@ -20,7 +20,7 @@ import {
   loadSDKSessionMessages,
   loadSubagentFinalResult,
   loadSubagentToolCalls,
-  locateSDKSession,
+  locateSDKSessions,
 } from '@/providers/claude/history/ClaudeHistoryStore';
 import { resolveToolUseResultStatus } from '@/providers/claude/history/sdkAsyncSubagent';
 import { filterActiveBranch } from '@/providers/claude/history/sdkBranchFilter';
@@ -296,7 +296,10 @@ describe('sdkSession', () => {
     });
   });
 
-  describe('locateSDKSession', () => {
+  describe('locateSDKSessions', () => {
+    const locateSDKSession = async (vault: string, sessionId: string) =>
+      (await locateSDKSessions(vault, [sessionId])).get(sessionId);
+
     it('reports an available session', async () => {
       mockFsPromises.access.mockResolvedValue(undefined);
 
@@ -877,54 +880,6 @@ describe('sdkSession', () => {
       expect(chatMsg!.isInterrupt).toBeUndefined();
     });
 
-    it('marks rebuilt context messages with isRebuiltContext flag', () => {
-      const sdkMsg: SDKNativeMessage = {
-        type: 'user',
-        uuid: 'rebuilt-1',
-        timestamp: '2024-01-15T10:30:00Z',
-        message: {
-          content: 'User: hi\n\nAssistant: Hello!\n\nUser: how are you?',
-        },
-      };
-
-      const chatMsg = parseSDKMessageToChat(sdkMsg);
-
-      expect(chatMsg).not.toBeNull();
-      expect(chatMsg!.isRebuiltContext).toBe(true);
-    });
-
-    it('marks rebuilt context messages starting with Assistant', () => {
-      const sdkMsg: SDKNativeMessage = {
-        type: 'user',
-        uuid: 'rebuilt-2',
-        timestamp: '2024-01-15T10:31:00Z',
-        message: {
-          content: 'Assistant: Hello\n\nUser: Hi again',
-        },
-      };
-
-      const chatMsg = parseSDKMessageToChat(sdkMsg);
-
-      expect(chatMsg).not.toBeNull();
-      expect(chatMsg!.isRebuiltContext).toBe(true);
-    });
-
-    it('does not mark regular messages starting with User as rebuilt context', () => {
-      const sdkMsg: SDKNativeMessage = {
-        type: 'user',
-        uuid: 'user-normal',
-        timestamp: '2024-01-15T10:30:00Z',
-        message: {
-          content: 'User settings should be configurable',
-        },
-      };
-
-      const chatMsg = parseSDKMessageToChat(sdkMsg);
-
-      expect(chatMsg).not.toBeNull();
-      expect(chatMsg!.isRebuiltContext).toBeUndefined();
-    });
-
     it('extracts displayContent from user message with linked_content tag', () => {
       const sdkMsg: SDKNativeMessage = {
         type: 'user',
@@ -1247,23 +1202,6 @@ describe('sdkSession', () => {
       expect(chatMsg!.toolCalls).toHaveLength(1);
       // Non-string content should be JSON.stringified
       expect(chatMsg!.toolCalls![0].result).toBe('{"file":"test.ts","lines":42}');
-    });
-  });
-
-  describe('parseSDKMessageToChat - rebuilt context with A: shorthand', () => {
-    it('detects rebuilt context using A: shorthand marker', () => {
-      const sdkMsg: SDKNativeMessage = {
-        type: 'user',
-        uuid: 'rebuilt-short',
-        timestamp: '2024-01-15T10:30:00Z',
-        message: {
-          content: 'User: hello\n\nA: hi there',
-        },
-      };
-
-      const chatMsg = parseSDKMessageToChat(sdkMsg);
-      expect(chatMsg).not.toBeNull();
-      expect(chatMsg!.isRebuiltContext).toBe(true);
     });
   });
 

@@ -8,8 +8,6 @@ import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { CodexRuntimeHarness } from '@test/helpers/providers/codex/CodexRuntimeHarness';
-import { parseCodexSessionContent } from '@test/helpers/providers/codex/parseCodexSessionContent';
-import { testDate } from '@test/helpers/testClock';
 import spawn from 'cross-spawn';
 
 import type { ProviderExecutionRequest, ProviderInteractionPort, ProviderSessionConfig } from '@/core/execution';
@@ -185,35 +183,22 @@ it('resumes a fixed seed once and applies response-style changes on subsequent t
   expect(process.requests.filter(rpc => rpc.method === 'turn/start').map(rpc => rpc.params.personality)).toEqual(['pragmatic', 'none', 'friendly']);
 });
 
-it('replays retired history once and restores only visible user input from the native rollout', async () => {
+it('binds a fresh thread after previous segments and keeps them history-only', async () => {
   const previousSegments = [{ threadId: 'invalidated', sessionFilePath: '/home/test/.codex/sessions/invalidated.jsonl' }];
-  const session = createSession({ resumeSeed: { providerState: { nativeConversationContextEstablished: false, previousSegments } } });
-  const conversationHistory = [
-    { id: 'u', role: 'user' as const, content: 'prior question', timestamp: testDate().getTime() },
-    { id: 'a', role: 'assistant' as const, content: 'prior answer', timestamp: testDate({ seconds: 1 }).getTime() },
-  ];
-  const first = collect(session.execute({ ...request, conversationHistory }).events);
+  const session = createSession({ resumeSeed: { providerState: { previousSegments } } });
+  const first = collect(session.execute(request).events);
   const process = await mockNative.waitForRequest('turn/start');
   complete();
   expect(await first).toContainEqual(expect.objectContaining({ type: 'session_state_changed', snapshot: expect.objectContaining({ status: 'executing', providerSessionId: 'thread-1' }) }));
-  const second = collect(session.execute({ ...request, conversationHistory, input: [{ type: 'text', text: 'Follow up' }] }).events);
+  const second = collect(session.execute({ ...request, input: [{ type: 'text', text: 'Follow up' }] }).events);
   await mockNative.waitForRequest('turn/start', 0, 2);
   complete();
   await second;
-  const inputs = process.requests.filter(rpc => rpc.method === 'turn/start').map(rpc => rpc.params.input);
-  expect(JSON.stringify(inputs[0])).toContain('prior question');
-  expect(JSON.stringify(inputs[0])).toContain('prior answer');
-  expect(JSON.stringify(inputs[1])).not.toContain('prior question');
-  expect(JSON.stringify(inputs[1])).toContain('Follow up');
-  const replayed = inputs[0]!.find(item => item.type === 'text')!.text;
-  const rollout = [
-    { type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-thread-1' } },
-    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: replayed }] } },
-    { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'replayed answer' }] } },
-    { type: 'event_msg', payload: { type: 'task_complete', turn_id: 'turn-thread-1' } },
-  ].map(record => JSON.stringify(record)).join('\n');
-  expect(parseCodexSessionContent(rollout).map(message => message.content)).toEqual(['hello', 'replayed answer']);
-  expect(session.getSnapshot().providerState).toMatchObject({ threadId: 'thread-1', nativeConversationContextEstablished: true, previousSegments });
+  expect(process.requests.filter(rpc => rpc.method === 'thread/start')).toHaveLength(1);
+  expect(process.requests.filter(rpc => rpc.method === 'thread/resume')).toEqual([]);
+  expect(process.requests.filter(rpc => rpc.method === 'turn/start').map(rpc => rpc.params.input))
+    .toEqual([[expect.objectContaining({ type: 'text', text: 'hello' })], [expect.objectContaining({ type: 'text', text: 'Follow up' })]]);
+  expect(session.getSnapshot().providerState).toMatchObject({ threadId: 'thread-1', previousSegments });
 });
 
 it.each(['cancel', 'dispose'] as const)('rejects concurrent runs and %s interrupts only its turn without shutting down the server', async action => {
@@ -268,10 +253,7 @@ it('requires a new ephemeral session after its native process exits', async () =
   await first;
   expect(process.requests.find(rpc => rpc.method === 'thread/start')!.params).toMatchObject({ ephemeral: true, persistExtendedHistory: false });
   process.exit();
-  const events = await collect(session.execute({ ...request, conversationHistory: [
-    { id: 'u', role: 'user', content: 'Remember A', timestamp: testDate().getTime(), images: [{ id: 'image', name: 'image.png', data: 'aW1hZ2U=', mediaType: 'image/png', source: 'paste', size: 5 }] },
-    { id: 'a', role: 'assistant', content: 'Noted A', timestamp: testDate({ seconds: 1 }).getTime() },
-  ], input: [{ type: 'text', text: 'Continue with B' }] }).events);
+  const events = await collect(session.execute({ ...request, input: [{ type: 'text', text: 'Continue with B' }] }).events);
   expect(events.at(-1)).toMatchObject({ type: 'execution_error', message: expect.stringContaining('cannot be restored') });
   expect(mockNative.processes.flatMap(process => process.requests).filter(rpc => rpc.method === 'turn/start')).toHaveLength(1);
 });
@@ -284,7 +266,7 @@ it.each(['/compact', ' \t/CoMpAcT  '])('binds compact %j to its started notifica
     process.notify('turn/completed', { threadId: 'existing', turn: { id: 'compact-turn', status: 'completed', items: [] } });
     return true;
   };
-  const session = createSession({ resumeSeed: { providerSessionId: 'existing', providerState: { threadId: 'existing', nativeConversationContextEstablished: true } } });
+  const session = createSession({ resumeSeed: { providerSessionId: 'existing', providerState: { threadId: 'existing' } } });
   const events = await collect(session.execute({ ...request, context: capturedSelections, input: [
     { type: 'text', text }, { type: 'image', image: { id: 'image', name: 'image.png', data: 'aW1hZ2U=', mediaType: 'image/png', size: 5, source: 'paste' } },
   ] }).events);

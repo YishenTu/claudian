@@ -123,14 +123,9 @@ it('reads a native history revision only from an already-running Host, changing 
   expect(peer.calls.some(c => c.method === 'session/follow' || c.method === 'session/create')).toBe(false);
 });
 
-it('recovers the native next model and distinguishes relocated stores from missing history', async () => {
+it('recovers the native next model only while native history reads', async () => {
   await expect(history.recoverConversationModelSelection(input, '/vault')).resolves.toBe('deepseek:native/new-model');
-  await expect(history.getConversationSessionAvailability(input, '/vault')).resolves.toBe('available');
-  await expect(history.getConversationSessionAvailability({ ...input, providerState: { ...state, home: '/another-machine/.dsh' } }, '/vault')).resolves.toBe('unknown');
-  peer.onCall = () => null;
-  await expect(history.getConversationSessionAvailability(input, '/vault')).resolves.toBe('missing');
   peer.onCall = () => { throw new Error('Native read failed'); };
-  await expect(history.getConversationSessionAvailability(input, '/vault')).resolves.toBe('unknown');
   await expect(history.recoverConversationModelSelection(input, '/vault')).resolves.toBeNull();
 });
 

@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { useClaudeSessionFiles } from '@test/helpers/providers/claudeHistory';
 import { testTime } from '@test/helpers/testClock';
 
+import { isCanonicalUserMessage } from '@/core/types/chat';
 import { readSDKSessionFile } from '@/providers/claude/history/ClaudeHistoryPathResolver';
 import { encodeVaultPathForSDK, loadSDKSessionMessages } from '@/providers/claude/history/ClaudeHistoryStore';
 
@@ -86,7 +87,7 @@ describe('Claude native history replay', () => {
       });
     });
 
-  it('preserves response duration before rebuilt history context', async () => {
+  it('shows a transcript-shaped prompt as the user\'s own after a timed response', async () => {
       const sessionPath = writeSessionFile([
         `{"type":"user","uuid":"u1","timestamp":"${testTime({ milliseconds: 0 })}","message":{"content":"First turn"}}`,
         `{"type":"assistant","uuid":"a1","parentUuid":"u1","timestamp":"${testTime({ milliseconds: 4000 })}","message":{"content":[{"type":"text","text":"First response"}]}}`,
@@ -101,10 +102,8 @@ describe('Claude native history replay', () => {
         content: 'First response',
         durationSeconds: 4,
       });
-      expect(result.messages[2]).toMatchObject({
-        role: 'user',
-        isRebuiltContext: true,
-      });
+      // Claudian no longer replays history, so a transcript-shaped prompt is the user's own words.
+      expect(isCanonicalUserMessage(result.messages[2])).toBe(true);
     });
 
   it('treats a sub-second native turn duration as authoritative', async () => {

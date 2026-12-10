@@ -47,7 +47,6 @@ function closedConversation(id: string, threadId: string, question: string, answ
       threadId,
       sessionFilePath: writeRollout(threadId, question, answer),
       transcriptRootPath: path.join(codexHome, 'sessions'),
-      nativeConversationContextEstablished: true,
     },
   };
 }
@@ -157,7 +156,7 @@ describe('Codex runtime-input changes', () => {
     for (const [id, threadId] of [['conv-a', 'thread-a'], ['conv-b', 'thread-b']]) {
       expect(repository.getMetadataSync(id)).toMatchObject({
         sessionId: threadId,
-        providerState: { threadId, nativeConversationContextEstablished: true },
+        providerState: { threadId },
       });
     }
   });

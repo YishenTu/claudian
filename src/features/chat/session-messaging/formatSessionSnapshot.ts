@@ -24,7 +24,6 @@ interface Turn {
 function splitFinishedTurns(messages: readonly ChatMessage[], running: boolean): Turn[] {
   const turns: Turn[] = [];
   for (const message of messages) {
-    if (message.isRebuiltContext) continue;
     if (isCanonicalUserMessage(message)) turns.push({ user: message, responses: [] });
     else turns.at(-1)?.responses.push(message);
   }

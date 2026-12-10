@@ -144,7 +144,7 @@ export async function captureLatestCompletedForkSource<T extends ForkSourceOwner
     : findLatestAssistantCheckpoint(msgs);
   if (!lastAssistantUuid) return { ok: false, reason: 'no-checkpoint' };
   // Fixed before any await: the source keeps streaming and may settle during preparation.
-  const messages = deepCloneMessages(msgs);
+  const forkPointMessageId = latest.id;
 
   const source = await resolveForkSource(tab, plugin, lastAssistantUuid);
   if (!source) return { ok: false, reason: 'no-session' };
@@ -155,8 +155,8 @@ export async function captureLatestCompletedForkSource<T extends ForkSourceOwner
   return {
     context: {
       forkAtUserMessage: msgs.filter(isCanonicalUserMessage).length + 1,
+      forkPointMessageId,
       linkedContentPath: source.linkedContentPath,
-      messages,
       projectId: source.projectId,
       providerId: source.providerId,
       resumeAt: lastAssistantUuid,

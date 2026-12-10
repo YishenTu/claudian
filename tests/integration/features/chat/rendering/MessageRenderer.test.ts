@@ -212,23 +212,6 @@ describe('MessageRenderer', () => {
     expect(textEl.children[0].hasClass('claudian-interrupted')).toBe(true);
   });
 
-  it('skips rebuilt context messages', async () => {
-    const messagesEl = document.body.createDiv();
-    const { renderer } = createRenderer(messagesEl);
-
-    const msg: ChatMessage = {
-      id: 'rebuilt-1',
-      role: 'user',
-      content: 'rebuilt context',
-      timestamp: Date.now(),
-      isRebuiltContext: true,
-    };
-
-    renderer.renderStoredMessage(msg);
-
-    expect(messagesEl.children.length).toBe(0);
-  });
-
   it('renders user message with text content', async () => {
     const messagesEl = document.body.createDiv();
     const { renderer } = createRenderer(messagesEl);

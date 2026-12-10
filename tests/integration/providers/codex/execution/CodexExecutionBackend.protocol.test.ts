@@ -1894,7 +1894,6 @@ describe('CodexExecutionBackend', () => {
         resumeSeed: { providerState: { ...orphanState } },
       }));
       await collectEvents(session.execute(createRequest(new AbortController().signal, {
-        conversationHistory: before.messages,
         input: [{ type: 'text', text: 'New question' }],
       })).events);
       const prompt = nativeRequest.mock.calls
@@ -1919,7 +1918,7 @@ describe('CodexExecutionBackend', () => {
     }
   });
 
-  it('retains cold-start history replay until the first turn is handed off', async () => {
+  it('starts a fresh thread with only the typed input until Codex accepts its first turn', async () => {
     let turnAttempt = 0;
     nativeRequest.mockImplementation(async (method: string) => {
       if (method === 'initialize') {
@@ -1943,15 +1942,8 @@ describe('CodexExecutionBackend', () => {
     });
     const session = createBackend(await createPlugin())
       .createSession(createSessionConfig());
-    const conversationHistory = [
-      { id: 'history-user', role: 'user' as const, content: 'retry prior question', timestamp: 1 },
-      { id: 'history-assistant', role: 'assistant' as const, content: 'retry prior answer', timestamp: 2 },
-    ];
 
-    await collectEvents(session.execute(createRequest(
-      new AbortController().signal,
-      { conversationHistory },
-    )).events);
+    await collectEvents(session.execute(createRequest()).events);
     const preHandoffSnapshot = session.getSnapshot();
     // Codex writes no rollout before it accepts a turn, so the started thread stays unbound.
     expect(preHandoffSnapshot).not.toHaveProperty('providerSessionId');
@@ -1966,24 +1958,20 @@ describe('CodexExecutionBackend', () => {
         },
       }),
     );
-    await collectEvents(replacement.execute(createRequest(
-      new AbortController().signal,
-      { conversationHistory },
-    )).events);
+    await collectEvents(replacement.execute(createRequest()).events);
 
-    const turnRequests = nativeRequest.mock.calls
+    // A fresh thread receives only the typed input.
+    const turnTexts = nativeRequest.mock.calls
       .filter(([method]) => method === 'turn/start')
-      .map(([, params]) => JSON.stringify(params.input));
-    expect(turnRequests).toHaveLength(2);
-    expect(turnRequests[0]).toContain('retry prior question');
-    expect(turnRequests[1]).toContain('retry prior question');
+      .map(([, params]) => params.input!.filter(item => item.type === 'text').map(item => item.text));
+    expect(turnTexts).toEqual([['hello'], ['hello']]);
     expect(nativeRequest.mock.calls.filter(([method]) => method === 'thread/start')).toHaveLength(2);
     expect(nativeRequest.mock.calls.some(([method]) => method === 'thread/resume')).toBe(false);
 
     await replacement.dispose();
   });
 
-  it('establishes native context when notification ordering proves early handoff', async () => {
+  it('binds the started thread when notification ordering proves early handoff', async () => {
     vi.useFakeTimers();
     let turnAttempt = 0;
     nativeRequest.mockImplementation(async (method: string) => {
@@ -2015,15 +2003,8 @@ describe('CodexExecutionBackend', () => {
     });
     const session = createBackend(await createPlugin())
       .createSession(createSessionConfig());
-    const conversationHistory = [
-      { id: 'history-user', role: 'user' as const, content: 'early prior question', timestamp: 1 },
-      { id: 'history-assistant', role: 'assistant' as const, content: 'early prior answer', timestamp: 2 },
-    ];
 
-    const firstEventsPromise = collectEvents(session.execute(createRequest(
-      new AbortController().signal,
-      { conversationHistory },
-    )).events);
+    const firstEventsPromise = collectEvents(session.execute(createRequest()).events);
     await native.waitForRequest('turn/start');
     await vi.advanceTimersByTimeAsync(30_000);
     const firstEvents = await firstEventsPromise;
@@ -2031,23 +2012,20 @@ describe('CodexExecutionBackend', () => {
       accepted: true,
       type: 'turn_started',
     }));
-    expect(session.getSnapshot().providerState).toEqual(expect.objectContaining({
-      nativeConversationContextEstablished: true,
-    }));
+    expect(session.getSnapshot()).toMatchObject({
+      providerSessionId: 'thread-early-handoff',
+      providerState: { threadId: 'thread-early-handoff' },
+    });
     expect(firstEvents.at(-1)).toMatchObject({ type: 'execution_error', message: expect.stringContaining('Request timeout: turn/start') });
     completeTurn('thread-early-handoff', 'turn-early-handoff-1');
     await nativeRoundTrip();
-    const retryEvents = await collectEvents(session.execute(createRequest(
-      new AbortController().signal,
-      { conversationHistory },
-    )).events);
+    const retryEvents = await collectEvents(session.execute(createRequest()).events);
     expect(retryEvents.at(-1)).toMatchObject({ type: 'turn_completed' });
 
-    const turnRequests = nativeRequest.mock.calls
-      .filter(([method]) => method === 'turn/start')
-      .map(([, params]) => JSON.stringify(params.input));
-    expect(turnRequests[0]).toContain('early prior question');
-    expect(turnRequests[1]).not.toContain('early prior question');
+    // The retry continues the accepted thread instead of starting another.
+    expect(nativeRequest.mock.calls.filter(([method]) => method === 'thread/start')).toHaveLength(1);
+    expect(nativeRequest.mock.calls.filter(([method]) => method === 'turn/start').map(([, params]) => params.threadId))
+      .toEqual(['thread-early-handoff', 'thread-early-handoff']);
 
     await session.dispose();
   });
@@ -2113,7 +2091,7 @@ describe('CodexExecutionBackend', () => {
       await session.dispose();
     }
   });
-  it('persists native context when cancellation races a turn-start acknowledgement', async () => {
+  it('publishes the thread binding when cancellation races a turn-start acknowledgement', async () => {
     const controller = new AbortController();
     let turnAttempt = 0;
     nativeRequest.mockImplementation(async (method: string) => {
@@ -2147,32 +2125,22 @@ describe('CodexExecutionBackend', () => {
     });
     const session = createBackend(await createPlugin())
       .createSession(createSessionConfig());
-    const conversationHistory = [
-      { id: 'history-user', role: 'user' as const, content: 'cancel prior question', timestamp: 1 },
-      { id: 'history-assistant', role: 'assistant' as const, content: 'cancel prior answer', timestamp: 2 },
-    ];
 
     const sessionEvents: ProviderSessionEvent[] = [];
     session.onEvent(event => sessionEvents.push(event));
-    const cancelledEvents = await collectEvents(session.execute(createRequest(
-      controller.signal,
-      { conversationHistory },
-    )).events);
+    const cancelledEvents = await collectEvents(session.execute(createRequest(controller.signal)).events);
     await session.dispose();
     expect([...cancelledEvents, ...sessionEvents]).toEqual(expect.arrayContaining([
       expect.objectContaining({
         snapshot: expect.objectContaining({
-          providerState: expect.objectContaining({
-            nativeConversationContextEstablished: true,
-          }),
+          providerSessionId: 'thread-cancelled-ack',
+          providerState: expect.objectContaining({ threadId: 'thread-cancelled-ack' }),
         }),
         type: 'session_state_changed',
       }),
     ]));
     const cancelledSnapshot = session.getSnapshot();
-    expect(cancelledSnapshot.providerState).toEqual(expect.objectContaining({
-      nativeConversationContextEstablished: true,
-    }));
+    expect(cancelledSnapshot.providerState).toEqual(expect.objectContaining({ threadId: 'thread-cancelled-ack' }));
     await session.dispose();
 
     const replacement = createBackend(await createPlugin()).createSession(
@@ -2183,17 +2151,12 @@ describe('CodexExecutionBackend', () => {
         },
       }),
     );
-    await collectEvents(replacement.execute(createRequest(
-      new AbortController().signal,
-      { conversationHistory },
-    )).events);
+    await collectEvents(replacement.execute(createRequest()).events);
 
-    const turnRequests = nativeRequest.mock.calls
-      .filter(([method]) => method === 'turn/start')
-      .map(([, params]) => JSON.stringify(params.input));
-    expect(turnRequests).toHaveLength(2);
-    expect(turnRequests[0]).toContain('cancel prior question');
-    expect(turnRequests[1]).not.toContain('cancel prior question');
+    // The replacement resumes the published thread instead of starting a new one.
+    expect(nativeRequest.mock.calls.filter(([method]) => method === 'thread/start')).toHaveLength(1);
+    expect(nativeRequest.mock.calls.filter(([method]) => method === 'thread/resume').map(([, params]) => params.threadId))
+      .toEqual(['thread-cancelled-ack']);
 
     await replacement.dispose();
   });
@@ -2231,18 +2194,16 @@ describe('CodexExecutionBackend', () => {
     await nativeRoundTrip();
 
     expect(session.getSnapshot()).toMatchObject({
-      providerState: {
-        nativeConversationContextEstablished: true,
-      },
+      providerSessionId: 'thread-late-turn-ack',
+      providerState: { threadId: 'thread-late-turn-ack' },
       status: 'idle',
     });
     expect(sessionEvents).toEqual(expect.arrayContaining([
       expect.objectContaining({
         scope: expect.objectContaining({ kind: 'session' }),
         snapshot: expect.objectContaining({
-          providerState: expect.objectContaining({
-            nativeConversationContextEstablished: true,
-          }),
+          providerSessionId: 'thread-late-turn-ack',
+          providerState: expect.objectContaining({ threadId: 'thread-late-turn-ack' }),
           status: 'idle',
         }),
         type: 'session_state_changed',
@@ -3710,61 +3671,52 @@ describe('CodexExecutionBackend', () => {
     } finally { await session.dispose(); }
   });
 
-  it('rejects compact before handoff while canonical history still needs recovery', async () => {
-    const session = createBackend(await createPlugin()).createSession(
-      createSessionConfig({
-        resumeSeed: {
-          providerSessionId: 'thread-recovery',
-          providerState: {
-            threadId: 'thread-recovery',
-            nativeConversationContextEstablished: false,
-          },
-        },
-      }),
-    );
-    const events = await collectEvents(session.execute(createRequest(
-      new AbortController().signal,
-      {
-        input: [{ type: 'text', text: '/compact' }],
-        conversationHistory: [
-          {
-            id: 'history-user',
-            role: 'user',
-            content: 'Prior question that still needs recovery.',
-            timestamp: 1,
-          },
-          {
-            id: 'history-assistant',
-            role: 'assistant',
-            content: 'Prior answer that still needs recovery.',
-            timestamp: 2,
-          },
-        ],
-      },
-    )).events);
-
-    expect(resolveCliPath).not.toHaveBeenCalled();
-    expect(mockProcessStart).not.toHaveBeenCalled();
-    expect(nativeRequest).not.toHaveBeenCalled();
-    expect(events).toContainEqual(expect.objectContaining({
-      type: 'execution_error',
-      category: 'configuration',
-      recoverable: true,
-      message: expect.stringContaining('native context'),
-    }));
-    expect(events).not.toContainEqual(expect.objectContaining({
-      type: 'turn_started',
-    }));
-    expect(session.getSnapshot()).toMatchObject({
-      providerSessionId: 'thread-recovery',
-      status: 'idle',
-      providerState: {
-        threadId: 'thread-recovery',
-        nativeConversationContextEstablished: false,
-      },
+  it('passes compact on a new conversation through to Codex', async () => {
+    nativeRequest.mockImplementation(async (method: string) => {
+      if (method === 'initialize') return { userAgent: 'test', codexHome: '/tmp/.codex', platformFamily: 'unix', platformOs: wslTarget ? 'linux' : 'macos' };
+      if (method === 'thread/start') return createThreadResult('thread-new-compact');
+      if (method === 'thread/compact/start') {
+        queueMicrotask(() => {
+          emitNotification('turn/started', { threadId: 'thread-new-compact', turn: createTurnResult('turn-new-compact').turn });
+          completeTurn('thread-new-compact', 'turn-new-compact');
+        });
+        return {};
+      }
+      throw new Error(`Unexpected method: ${method}`);
     });
+    const session = createBackend(await createPlugin()).createSession(createSessionConfig());
+    try {
+      const events = await collectEvents(session.execute(createRequest(new AbortController().signal, {
+        input: [{ type: 'text', text: '/compact' }],
+      })).events);
+      expect(events.at(-1)).toMatchObject({ type: 'turn_completed' });
+      expect(nativeRequest.mock.calls.filter(([method]) => method === 'thread/compact/start').map(([, params]) => params))
+        .toEqual([{ threadId: 'thread-new-compact' }]);
+    } finally { await session.dispose(); }
+  });
 
-    await session.dispose();
+  it('compacts a pending fork in its materialized child', async () => {
+    nativeRequest.mockImplementation(async (method: string) => {
+      if (method === 'initialize') return { userAgent: 'test', codexHome: '/tmp/.codex', platformFamily: 'unix', platformOs: wslTarget ? 'linux' : 'macos' };
+      if (method === 'thread/fork' || method === 'thread/resume') return createThreadResult('thread-fork-compact', [{ id: 'checkpoint' }]);
+      if (method === 'thread/compact/start') {
+        queueMicrotask(() => {
+          emitNotification('turn/started', { threadId: 'thread-fork-compact', turn: createTurnResult('turn-fork-compact').turn });
+          completeTurn('thread-fork-compact', 'turn-fork-compact');
+        });
+        return {};
+      }
+      throw new Error(`Unexpected method: ${method}`);
+    });
+    const session = createBackend(await createPlugin()).createSession(createForkSessionConfig());
+    try {
+      const events = await collectEvents(session.execute(createRequest(new AbortController().signal, {
+        input: [{ type: 'text', text: '/compact' }],
+      })).events);
+      expect(events.at(-1)).toMatchObject({ type: 'turn_completed' });
+      expect(nativeRequest.mock.calls.filter(([method]) => method === 'thread/compact/start').map(([, params]) => params))
+        .toEqual([{ threadId: 'thread-fork-compact' }]);
+    } finally { await session.dispose(); }
   });
 
   it('rejects an ambiguous steer failure after native handoff during lifecycle disposal', async () => {

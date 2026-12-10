@@ -113,9 +113,10 @@ export class ConversationRepository {
   private conversations: Conversation[] = [];
   private readonly recordsById = new Map<string, Conversation>();
   /**
-   * Binding checks by conversation, each valid only under the record generation it was made in, so a binding change
-   * invalidates it. `checking` is in flight and history loads wait for it; `reconciled` is a kept check, so the
-   * binding is not checked again. A check is kept only by callers that own it, a session load or a binding reader;
+   * Reconcile checks (model recovery for the current binding) by conversation, each valid only under the record
+   * generation it was made in, so a binding change invalidates it. `checking` is in flight and history loads wait for
+   * it; `reconciled` is a kept check, which also keeps stored provider state uncompacted. A check is kept only by
+   * callers that own it, a session load or a binding reader;
    * an in-flight check remembers whether one was kept before it. History is independent: the record keeps no
    * session's transcript.
    */
@@ -561,7 +562,7 @@ export class ConversationRepository {
       }
     }
     if ('sessionId' in safeUpdates || 'providerState' in safeUpdates || 'resumeAtMessageId' in safeUpdates) {
-      // Fence native reads, and the binding check, as soon as a replacement binding is accepted.
+      // Fence native reads, and the reconcile check, as soon as a replacement binding is accepted.
       this.#invalidateConversation(id);
     }
     // Read at the serialized write, so a mutation queued ahead of this one is not mistaken for this change.
@@ -861,8 +862,8 @@ export class ConversationRepository {
   }
 
   /**
-   * Checks the native binding and recovers the model without reading history, for readers of the binding.
-   * A checked binding is not checked again until it changes.
+   * Recovers the model without reading history, for readers of the binding. A kept check is not repeated until the
+   * binding changes.
    */
   async ensureReconciled(id: string): Promise<ConversationMetadataSnapshot | null> {
     const generation = this.#getConversationGeneration(id);
@@ -874,7 +875,7 @@ export class ConversationRepository {
 
   /**
    * Reads history from native storage, together with a seed no session has saved yet. The repository keeps no
-   * copy: the caller owns the returned messages. Only a load `forSession` keeps its binding check for later
+   * copy: the caller owns the returned messages. Only a load `forSession` keeps its reconcile check for later
    * binding reads; another reader's check, and a model it could not recover, are not reused.
    */
   async loadHistory(id: string, options: { forSession?: boolean } = {}): Promise<Conversation | null> {
@@ -978,11 +979,9 @@ export class ConversationRepository {
       return null;
     }
 
-    if (!await this.#reconcileProviderSession(conversation)) return null;
     if (!this.#isConversationCurrent(conversation, generation)) return null;
-    await this.modelRecovery.ensureSelectedModel(conversation);
     // Callers that keep the check publish it; a transient reader's check is not reused.
-    return this.#isConversationCurrent(conversation, generation) ? conversation : null;
+    return this.#recoverReconciledModel(conversation, generation);
   }
 
   getSummary(id: string): ConversationSummary | null {
@@ -1127,39 +1126,6 @@ export class ConversationRepository {
       return;
     }
     mutableConversation.linkedContentPath = path;
-  }
-
-  async #reconcileProviderSession(
-    conversation: Conversation,
-  ): Promise<boolean> {
-    const historyService = this.deps.providers.getConversationHistoryService(
-      conversation.providerId,
-    );
-
-    const vaultPath = this.deps.getVaultPath();
-    const pathContext = this.#getHistoryPathContext(
-      conversation.providerId,
-      vaultPath,
-    );
-    if (!historyService.getConversationSessionAvailability) return true;
-    try {
-      const availability = await this.#readProviderHistory(conversation, async input => ({
-        outcome: await historyService.getConversationSessionAvailability!(input, vaultPath, pathContext),
-      }));
-      if (!availability.current) return false;
-      if (
-        availability.value !== 'relocated'
-        || !historyService.prepareRelocatedConversationSession
-      ) return true;
-      const outcome = await this.#readProviderHistory(conversation, async input => {
-        const changes = await historyService.prepareRelocatedConversationSession!(input, vaultPath, pathContext);
-        return { outcome: changes !== null, changes: changes ?? undefined };
-      }, changed => changed);
-      return outcome.current;
-    } catch {
-      // Failed reads only discard their isolated draft.
-      return true;
-    }
   }
 
   /** The record's history; null when superseded. */

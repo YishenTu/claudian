@@ -10,8 +10,7 @@ export interface ClaudeResumeStateStore {
 }
 
 /**
- * Native resume target, pending fork, and pending history replay for one
- * Claude session. The session owns the persisted provider-state record; this
+ * Native resume target and pending fork for one Claude session. The session owns the persisted provider-state record; this
  * class writes only the keys that describe resume.
  */
 export class ClaudeResumeState {
@@ -19,7 +18,6 @@ export class ClaudeResumeState {
   private liveProviderSessionId: string | null;
   private resumeAt: string | undefined;
   private pendingFork: boolean;
-  private replayHistoryOnNextTurn: boolean;
 
   constructor(
     seed: ProviderNativeResumeSeed | undefined,
@@ -38,7 +36,6 @@ export class ClaudeResumeState {
     this.liveProviderSessionId = this.pendingFork
       ? null
       : this.initialProviderSessionId;
-    this.replayHistoryOnNextTurn = store.get('historyReplayPending') === true;
     this.resumeAt = seed?.resumeCheckpoint ?? forkSource?.resumeAt;
   }
 
@@ -52,8 +49,7 @@ export class ClaudeResumeState {
     }
     const nativeResumeSessionId = this.getNativeResumeSessionId();
     if (!nativeResumeSessionId) {
-      // A checkpoint without a session (cleared resume state) is invalid native input;
-      // the fresh session receives replayed history instead.
+      // A checkpoint without a session (cleared resume state) is invalid native input.
       return {};
     }
     return {
@@ -68,16 +64,7 @@ export class ClaudeResumeState {
       ?? (this.pendingFork ? this.initialProviderSessionId : null);
   }
 
-  shouldReplayConversationHistory(hasHistory: boolean, nativeQueryOpen: boolean): boolean {
-    if (!hasHistory) return false;
-    if (this.nativePersistenceDisabled) {
-      return !this.pendingFork && !nativeQueryOpen;
-    }
-    return !this.getNativeResumeSessionId()
-      || this.replayHistoryOnNextTurn;
-  }
-
-  /** Records the session Claude reported; an unexpected switch schedules history replay. */
+  /** Records the session Claude reported; an unexpected switch keeps the earlier one readable as history. */
   capture(sessionId: string, activeRunNativeFork: boolean | undefined): void {
     if (this.nativePersistenceDisabled) {
       this.pendingFork = false;
@@ -94,9 +81,6 @@ export class ClaudeResumeState {
       && previousProviderSessionId !== sessionId
       && !nativeFork
     ) {
-      if (liveProviderSessionId) {
-        this.#markHistoryReplayPending();
-      }
       const storedPriorIds = this.store.get('previousProviderSessionIds');
       const priorIds = Array.isArray(storedPriorIds)
         ? storedPriorIds.filter(
@@ -114,19 +98,6 @@ export class ClaudeResumeState {
     if (this.store.has('forkSource')) {
       this.store.delete('forkSource');
     }
-  }
-
-  /** Returns whether a pending replay was cleared. */
-  clearReplayPending(): boolean {
-    if (!this.replayHistoryOnNextTurn) return false;
-    this.replayHistoryOnNextTurn = false;
-    this.store.delete('historyReplayPending');
-    return true;
-  }
-
-  #markHistoryReplayPending(): void {
-    this.replayHistoryOnNextTurn = true;
-    this.store.set('historyReplayPending', true);
   }
 }
 

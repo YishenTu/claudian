@@ -883,7 +883,10 @@ it('delivers session messages whose recipient reload failed once the history loa
 
   const request = await requested;
   expect(JSON.stringify(request.input)).toContain('FIRST message');
-  expect(request.conversationHistory?.map(message => message.content)).toContain('Reply from the CLI');
+  // Delivery waited for the reload: the stale native session never ran, and the tab shows the reloaded history.
+  expect(s.h.backend.latest).not.toBe(s.provider);
+  expect(s.provider.requests).toHaveLength(0);
+  expect(s.first.dom.messagesEl.textContent).toContain('Reply from the CLI');
   s.h.backend.latest.complete();
   await waitFor(() => expect(s.h.backend.latest.requests).toHaveLength(2));
   expect(JSON.stringify(s.h.backend.latest.requests[1].input)).toContain('SECOND message');
@@ -902,7 +905,6 @@ it('revalidates a recipient open in a tab before delivery and reloads it there',
   expect(provider).not.toBe(s.provider);
   expect(s.provider.disposeCalls).toBe(1);
   expect(s.provider.requests).toHaveLength(0);
-  expect(provider.requests[0].conversationHistory?.map(message => message.content)).toContain('Reply from the CLI');
   expect(s.first.dom.messagesEl.textContent).toContain('Reply from the CLI');
   provider.complete();
   await s.runtime.turns.drain();
@@ -1176,7 +1178,6 @@ it('keeps a detached parent while its side chat is still resolving the source', 
   expect(second.controllers.sideChatController.runtime).toBe(first.controllers.sideChatController.runtime);
   const resumed = second.controllers.sideChatController.runtime!.submit({ content: 'Continue the child' });
   await waitFor(() => expect(h.backend.latest.requests).toHaveLength(2));
-  expect(h.backend.latest.requests[1].conversationHistory?.[0].content).toBe('Parent task');
   h.backend.latest.emitText('Child resumed after parent eviction');
   h.backend.latest.complete();
   await resumed;
@@ -1768,7 +1769,8 @@ it('holds mailbox delivery behind a branch preview and wakes when the full trans
   tab.controllers.conversationController.cancelBranchDraft();
   expect(tab.dom.messagesEl.textContent).toContain('Second answer');
   await waitFor(() => expect(h.backend.latest?.requests).toHaveLength(1));
-  expect(h.backend.latest.requests[0].conversationHistory?.map(message => message.content))
+  // The delivered turn continues the full transcript, not the discarded branch preview.
+  expect(tab.state.messages.slice(0, 4).map(message => message.content))
     .toEqual(['First prompt', 'First answer', 'Second prompt', 'Second answer']);
   h.backend.latest.complete();
   await runtime.turns.drain();

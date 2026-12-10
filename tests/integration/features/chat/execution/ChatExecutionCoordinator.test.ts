@@ -526,7 +526,6 @@ describe('ChatExecutionCoordinator', () => {
         { type: 'image', image },
       ],
       context: submission.context,
-      conversationHistory: [],
       configuration: submission.configuration,
       toolPolicy: submission.toolPolicy,
     });

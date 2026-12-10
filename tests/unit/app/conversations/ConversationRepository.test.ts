@@ -600,38 +600,6 @@ describe('ConversationRepository hydration', () => {
     expect(hydrateConversationHistory).toHaveBeenCalledTimes(2);
   });
 
-  it('durably saves a relocated session reference before hydrating history', async () => {
-    const conversation = createConversation();
-    conversation.lastActivityAt = 42;
-    const prepareRelocatedConversationSession = vi.fn(async () => ({
-      sessionId: null,
-      providerState: { previousProviderSessionIds: ['session-1'] },
-    }));
-    const getConversationSessionAvailability = vi.fn().mockResolvedValue('relocated');
-    const hydrateConversationHistory = vi.fn().mockResolvedValue({
-      messages: [{ id: 'message-1', role: 'user', content: 'Recovered', timestamp: 1 }],
-    });
-    vi.spyOn(ProviderRegistry, 'getConversationHistoryService').mockReturnValue({
-      ...historyService,
-      getConversationSessionAvailability,
-      prepareRelocatedConversationSession,
-      hydrateConversationHistory,
-    });
-    const { repository, persistence } = createRepository(conversation);
-
-    const loaded = await repository.loadHistory(conversation.id);
-
-    expect(loaded).toMatchObject({ id: conversation.id });
-    expect(persistence.saveMetadata).toHaveBeenCalledWith(expect.objectContaining({
-      id: conversation.id,
-      sessionId: null,
-      providerState: { previousProviderSessionIds: ['session-1'] },
-      lastActivityAt: 42,
-    }));
-    expect(loaded!.messages.map(message => message.content)).toEqual(['Recovered']);
-
-  });
-
   it('allows hydration to retry after a provider history failure', async () => {
     const hydrateConversationHistory = vi.fn()
       .mockRejectedValueOnce(new Error('temporary failure'))
@@ -960,28 +928,11 @@ describe('ConversationRepository transcript ownership', () => {
     });
   });
 
-  it('keeps no transcript a binding check returns', async () => {
+  it('reconciles again for a session after another reader read history', async () => {
+    const recoverConversationModelSelection = vi.fn(async () => null);
     vi.spyOn(ProviderRegistry, 'getConversationHistoryService').mockReturnValue({
       ...historyService,
-      getConversationSessionAvailability: async () => 'relocated',
-      hydrateConversationHistory: async () => ({}),
-      prepareRelocatedConversationSession: async () => ({
-        sessionId: 'moved-session',
-        messages: [{ id: 'native', role: 'user', content: 'Read while relocating', timestamp: 1 }],
-      }),
-    });
-    const { repository } = createRepository();
-
-    await expect(repository.ensureReconciled('conversation-1')).resolves.toMatchObject({ sessionId: 'moved-session' });
-
-    await expect(repository.loadHistory('conversation-1')).resolves.toMatchObject({ messages: [] });
-  });
-
-  it('checks the binding again for a session after another reader read history', async () => {
-    const getConversationSessionAvailability = vi.fn(async () => 'available' as const);
-    vi.spyOn(ProviderRegistry, 'getConversationHistoryService').mockReturnValue({
-      ...historyService,
-      getConversationSessionAvailability,
+      recoverConversationModelSelection,
       hydrateConversationHistory: async () => ({}),
     });
     const { repository } = createRepository();
@@ -990,28 +941,7 @@ describe('ConversationRepository transcript ownership', () => {
     await repository.loadHistory('conversation-1', { forSession: true });
     await repository.ensureReconciled('conversation-1');
 
-    expect(getConversationSessionAvailability).toHaveBeenCalledTimes(2);
-  });
-
-  it('checks a kept binding again only after the binding changes', async () => {
-    const getConversationSessionAvailability = vi.fn(async () => 'available' as const);
-    vi.spyOn(ProviderRegistry, 'getConversationHistoryService').mockReturnValue({
-      ...historyService,
-      getConversationSessionAvailability,
-      hydrateConversationHistory: async () => ({}),
-    });
-    const { repository } = createRepository();
-
-    await repository.loadHistory('conversation-1', { forSession: true });
-    // Neither another reader nor a metadata write undoes the session's kept check.
-    await repository.loadHistory('conversation-1');
-    await repository.rename('conversation-1', 'Renamed');
-    await repository.ensureReconciled('conversation-1');
-    expect(getConversationSessionAvailability).toHaveBeenCalledTimes(1);
-    await repository.update('conversation-1', { sessionId: 'session-2' });
-    await repository.ensureReconciled('conversation-1');
-
-    expect(getConversationSessionAvailability).toHaveBeenCalledTimes(2);
+    expect(recoverConversationModelSelection).toHaveBeenCalledTimes(2);
   });
 
   it('shrinks stored provider state on release after a save changed the binding', async () => {
@@ -1076,20 +1006,20 @@ describe('ConversationRepository transcript ownership', () => {
     });
   });
 
-  it('starts a new binding check for a caller that arrives after the binding changed', async () => {
+  it('starts a new reconcile for a caller that arrives after the binding changed', async () => {
     let started!: () => void;
     const firstCheck = new Promise<void>(resolve => { started = resolve; });
     let finishFirst!: () => void;
-    const getConversationSessionAvailability = vi.fn(async () => {
-      if (getConversationSessionAvailability.mock.calls.length === 1) {
+    const recoverConversationModelSelection = vi.fn(async () => {
+      if (recoverConversationModelSelection.mock.calls.length === 1) {
         started();
         await new Promise<void>(resolve => { finishFirst = resolve; });
       }
-      return 'available' as const;
+      return null;
     });
     vi.spyOn(ProviderRegistry, 'getConversationHistoryService').mockReturnValue({
       ...historyService,
-      getConversationSessionAvailability,
+      recoverConversationModelSelection,
       hydrateConversationHistory: async () => ({}),
     });
     const { repository } = createRepository();
@@ -1104,40 +1034,11 @@ describe('ConversationRepository transcript ownership', () => {
     await expect(current).resolves.toMatchObject({ sessionId: 'session-2' });
   });
 
-  it('keeps the session binding check regardless of when a joined reader finishes', async () => {
-    let started!: () => void;
-    const checking = new Promise<void>(resolve => { started = resolve; });
-    let finish!: () => void;
-    const getConversationSessionAvailability = vi.fn(async () => {
-      if (getConversationSessionAvailability.mock.calls.length === 1) {
-        started();
-        await new Promise<void>(resolve => { finish = resolve; });
-      }
-      return 'available' as const;
-    });
+  it('does not keep a reconcile made for a reader whose history read failed', async () => {
+    const recoverConversationModelSelection = vi.fn(async () => null);
     vi.spyOn(ProviderRegistry, 'getConversationHistoryService').mockReturnValue({
       ...historyService,
-      getConversationSessionAvailability,
-      hydrateConversationHistory: async () => ({}),
-    });
-    const { repository } = createRepository();
-
-    const session = repository.loadHistory('conversation-1', { forSession: true });
-    await checking;
-    const reader = repository.loadHistory('conversation-1');
-    finish();
-    await session;
-    await reader;
-    await repository.ensureReconciled('conversation-1');
-
-    expect(getConversationSessionAvailability).toHaveBeenCalledOnce();
-  });
-
-  it('does not keep a binding check made for a reader whose history read failed', async () => {
-    const getConversationSessionAvailability = vi.fn(async () => 'available' as const);
-    vi.spyOn(ProviderRegistry, 'getConversationHistoryService').mockReturnValue({
-      ...historyService,
-      getConversationSessionAvailability,
+      recoverConversationModelSelection,
       hydrateConversationHistory: async () => { throw new Error('unreadable'); },
     });
     const { repository } = createRepository();
@@ -1145,7 +1046,7 @@ describe('ConversationRepository transcript ownership', () => {
     await expect(repository.loadHistory('conversation-1')).rejects.toThrow('unreadable');
     await repository.ensureReconciled('conversation-1');
 
-    expect(getConversationSessionAvailability).toHaveBeenCalledTimes(2);
+    expect(recoverConversationModelSelection).toHaveBeenCalledTimes(2);
   });
 
   it('retries model recovery for a session after a reader found the model unrecoverable', async () => {

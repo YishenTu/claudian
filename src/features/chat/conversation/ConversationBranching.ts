@@ -77,8 +77,8 @@ export class ConversationBranching {
     const messages = state.messages;
     const message = messages.find(item => item.id === messageId);
     const conversationId = state.currentConversationId;
-    if (!conversationId || !message || message.role !== 'user' || message.isInterrupt || message.isRebuiltContext) return;
-    if (messages.find(item => item.role === 'user' && !item.isInterrupt && !item.isRebuiltContext) === message) return;
+    if (!conversationId || !message || message.role !== 'user' || message.isInterrupt) return;
+    if (messages.find(item => item.role === 'user' && !item.isInterrupt) === message) return;
     if (!message.userMessageId) {
       new Notice('Branching is available after this prompt is saved.');
       return;

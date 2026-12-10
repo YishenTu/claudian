@@ -61,7 +61,6 @@ it('keeps a child turn and detached approval alive, then restores the completed 
   await waitFor(() => expect(completedRoot.textContent).toContain('Before detachment. Reattached.'));
   const followUp = runtime.submit({ content: 'Continue after reattachment' });
   await waitFor(() => expect(native.requests).toHaveLength(2));
-  expect(native.requests[1].conversationHistory?.slice(0, 2).map(message => message.content)).toEqual(['Remember A', 'Noted A']);
   native.complete();
   await followUp;
 });
@@ -320,9 +319,6 @@ it.each([['before', 'requested'], ['after', 'requested'], ['before', 'background
   expect(await axe(harness.composerEl)).toHaveNoViolations();
   const followUp = harness.controller.submitToSide('Continue with that answer', []);
   await waitFor(() => expect(native.requests).toHaveLength(2));
-  const history = native.requests[1].conversationHistory!;
-  const historicalAnswer = history.findIndex(message => message.content === answerText);
-  expect(history.slice(historicalAnswer + 1).some(message => message.contentBlocks?.some(block => block.type === 'text' && block.content === 'After the answer.'))).toBe(true);
   native.complete();
   await followUp;
 });

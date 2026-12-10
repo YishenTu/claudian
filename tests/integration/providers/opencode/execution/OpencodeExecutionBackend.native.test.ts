@@ -6,7 +6,6 @@ import { createFixture, turn } from '@test/helpers/providers/opencode/OpencodeSh
 
 import type { ProviderExecutionEvent, ProviderExecutionRun, ProviderExecutionSession, ProviderSessionEvent } from '@/core/execution';
 import { isRewindableExecutionSession } from '@/core/execution';
-import { decodeRecoveryPrompt } from '@/core/prompt/recoveryPrompt';
 import { t } from '@/i18n/i18n';
 import type { OpencodeServerLease } from '@/providers/opencode/http/OpencodeServerService';
 import { updateOpencodeProviderSettings } from '@/providers/opencode/settings';
@@ -73,9 +72,7 @@ it('reports native interruption as provider cancellation without a caller Stop',
     const output = watch(session.execute(turn('hold')));
     await output.until(events => events.some(event => event.type === 'text_delta'));
     expect(output.events[0]).toMatchObject({ type: 'session_state_changed', snapshot: {
-      providerSessionId: 'ses_1', status: 'executing', providerState: {
-        databasePath: f.environment.OPENCODE_DB, nativeConversationContextEstablished: false,
-      },
+      providerSessionId: 'ses_1', status: 'executing', providerState: { databasePath: f.environment.OPENCODE_DB },
     } });
     expect(output.events.some(event => event.type === 'turn_completed')).toBe(false);
     await nativeEvent(f.control, 'session.execution.interrupted', { sessionID: session.getSnapshot().providerSessionId });
@@ -151,7 +148,7 @@ it('opens a trusted persisted binding lazily and sequences its execution events'
     await output.until(events => events.some(event => event.type === 'text_delta'));
     expect(output.events[0]).toMatchObject({ type: 'session_state_changed', snapshot: {
       providerSessionId: 'ses_1', status: 'executing',
-      providerState: { databasePath: f.environment.OPENCODE_DB, nativeConversationContextEstablished: true },
+      providerState: { databasePath: f.environment.OPENCODE_DB },
     } });
     expect(output.events.some(event => event.type === 'turn_completed')).toBe(false);
     expect(output.events.slice(0, 3).map(event => event.scope.sequence)).toEqual([1, 2, 3]);
@@ -165,21 +162,17 @@ it('opens a trusted persisted binding lazily and sequences its execution events'
   } finally { await session.dispose(); await control.dispose(); await f.dispose(); }
 });
 
-it('bootstraps canonical history while retaining retired-session locators', async () => {
+it('starts a fresh session with only the typed input while retaining retired-session locators', async () => {
   const f = await setup();
   const previousSessions = [{ sessionId: 'retired-session', databasePath: '/old/opencode.db' }];
-  const session = f.createSession({ resumeSeed: { providerState: { nativeConversationContextEstablished: false, previousSessions } } });
+  const session = f.createSession({ resumeSeed: { providerState: { previousSessions } } });
   try {
-    const events = await watch(session.execute({ ...turn('hello'), conversationHistory: [
-      { id: 'u1', role: 'user', content: 'prior', timestamp: 1 },
-      { id: 'a1', role: 'assistant', content: 'answer', timestamp: 2 },
-    ] })).done;
+    const events = await watch(session.execute(turn('hello'))).done;
     expect(events.at(-1)?.type).toBe('turn_completed');
     const [prompt] = readFileSync(f.log + '.prompts', 'utf8').trim().split('\n').map(line => JSON.parse(line));
     expect(prompt.context).toEqual([]);
-    expect(decodeRecoveryPrompt(prompt.text)).toEqual({ currentInput: 'hello' });
-    expect(prompt.text).toContain('User: prior\n\nAssistant: answer');
-    expect(session.getSnapshot()).toMatchObject({ providerSessionId: 'ses_1', providerState: { nativeConversationContextEstablished: true, previousSessions } });
+    expect(prompt.text).toBe('hello');
+    expect(session.getSnapshot()).toMatchObject({ providerSessionId: 'ses_1', providerState: { previousSessions } });
   } finally { await session.dispose(); }
 });
 
@@ -196,31 +189,22 @@ it('classifies a native session 404 separately from an authentication failure', 
   }
 });
 
-it('persists cold replay intent across a native configuration failure and replays only once', async () => {
+it('resumes the session bound before a native configuration failure and keeps unowned state', async () => {
   const f = await setup();
   const first = f.createSession();
   await fault(f.control, '/api/session/ses_1/model', 400);
   const failed = await watch(first.execute(turn('hello'))).done;
   expect(failed.at(-1)?.type).toBe('execution_error');
   const snapshot = first.getSnapshot();
-  expect(snapshot).toMatchObject({ providerSessionId: 'ses_1', status: 'invalidated', providerState: {
-    databasePath: f.environment.OPENCODE_DB, nativeConversationContextEstablished: false,
-  } });
+  expect(snapshot).toMatchObject({ providerSessionId: 'ses_1', status: 'invalidated', providerState: { databasePath: f.environment.OPENCODE_DB } });
   await first.dispose();
   await fault(f.control, '/api/session/ses_1/model', 0);
   const replacement = f.createSession({ resumeSeed: { providerSessionId: snapshot.providerSessionId!, providerState: { ...snapshot.providerState, futureResumeCursor: { token: 'cursor-1' } } } });
-  const request = { ...turn('hello'), conversationHistory: [
-    { id: 'u1', role: 'user' as const, content: 'replay-once', timestamp: 1 },
-    { id: 'a1', role: 'assistant' as const, content: 'prior-answer', timestamp: 2 },
-  ] };
   try {
-    expect((await watch(replacement.execute(request)).done).at(-1)?.type).toBe('turn_completed');
-    expect(replacement.getSnapshot()).toMatchObject({ providerSessionId: 'ses_1', providerState: { futureResumeCursor: { token: 'cursor-1' }, nativeConversationContextEstablished: true } });
-    expect((await watch(replacement.execute(request)).done).at(-1)?.type).toBe('turn_completed');
+    expect((await watch(replacement.execute(turn('hello'))).done).at(-1)?.type).toBe('turn_completed');
+    expect(replacement.getSnapshot()).toMatchObject({ providerSessionId: 'ses_1', providerState: { futureResumeCursor: { token: 'cursor-1' } } });
     const prompts = readFileSync(f.log + '.prompts', 'utf8').trim().split('\n').map(line => JSON.parse(line));
-    expect(prompts.map(prompt => prompt.sessionID)).toEqual(['ses_1', 'ses_1']);
-    expect(prompts[0].text).toContain('replay-once');
-    expect(prompts[1].text).not.toContain('replay-once');
+    expect(prompts.map(prompt => [prompt.sessionID, prompt.text])).toEqual([['ses_1', 'hello']]);
   } finally { await replacement.dispose(); }
 });
 

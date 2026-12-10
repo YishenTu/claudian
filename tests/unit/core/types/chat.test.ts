@@ -18,7 +18,6 @@ describe('isCanonicalUserMessage', () => {
   it.each([
     ['ordinary user input', createMessage(), true],
     ['interrupt marker', createMessage({ isInterrupt: true }), false],
-    ['rebuilt context', createMessage({ isRebuiltContext: true }), false],
     ['assistant output', createMessage({ role: 'assistant' }), false],
   ] as const)('classifies %s', (_label, message, expected) => {
     expect(isCanonicalUserMessage(message)).toBe(expected);

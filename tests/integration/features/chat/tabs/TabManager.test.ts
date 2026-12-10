@@ -1265,7 +1265,8 @@ describe('returning to a tab whose native history changed', () => {
     });
     expect(fresh).not.toBe(stale);
     expect(stale.disposeCalls).toBe(1);
-    expect(fresh.requests[0].conversationHistory?.map(message => message.content)).toEqual(['Cached reply', 'Reply from the CLI']);
+    // The send continues the reloaded transcript: the new turn follows the CLI reply.
+    expect(t.one.state.messages.slice(0, -2).map(message => message.content)).toEqual(['Cached reply', 'Reply from the CLI']);
     (await fresh.waitForRun()).complete();
     await sending;
     expect(t.one.dom.messagesEl.textContent).toContain('Continue from the CLI turn');

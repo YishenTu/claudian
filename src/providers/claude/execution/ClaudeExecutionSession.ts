@@ -89,7 +89,6 @@ interface ActiveRequestedRun {
   nativeFork: boolean;
   nativeHandedOff: boolean;
   nativeCompleted?: boolean;
-  replaysHistory: boolean;
   inputs: ClaudeTurnInputs | null;
   nativeAssistantId?: string;
   /** The latest result Claude reported for this run, kept while a queued steer holds it open. */
@@ -242,7 +241,6 @@ ClaudeExecutionStrategySink {
       accepted: false,
       nativeFork: false,
       nativeHandedOff: false,
-      replaysHistory: false,
       inputs: null,
     };
     this.activeRun = active;
@@ -956,18 +954,12 @@ ClaudeExecutionStrategySink {
         ? { ...resume, sourceAlive: true }
         : resume;
       active.nativeFork = nativeResume.fork === true;
-      const replayConversationHistory = this.resume.shouldReplayConversationHistory(
-        Boolean(request.conversationHistory?.length),
-        this.nativeQuery !== null,
-      );
-      active.replaysHistory = replayConversationHistory;
       const encoded = await this.encoder.encode(
         request,
         this.config,
         active.abortController,
         this.interactionHandler.canUseTool,
         nativeResume,
-        replayConversationHistory,
       );
       if (this.activeRun !== active || active.run.isTerminal) return;
       this.lastEncodedRequest = encoded;
@@ -1138,10 +1130,6 @@ ClaudeExecutionStrategySink {
       type: 'user_message_started',
       nativeUserMessageId,
     });
-    if (active.replaysHistory && this.resume.clearReplayPending()) {
-      this.state.bumpRevision();
-      this.#emitStateForCurrentTurn();
-    }
   }
 
   #acceptDeliveredSteer(active: ActiveRequestedRun, nativeUserMessageId: string): void {
@@ -1394,7 +1382,6 @@ ClaudeExecutionStrategySink {
       abortController,
       this.interactionHandler.canUseTool,
       this.resume.getNativeResume(),
-      false,
     );
     this.lastEncodedRequest = encoded;
     return await this.strategy.ensureReadyForRewind(encoded, queryToken);

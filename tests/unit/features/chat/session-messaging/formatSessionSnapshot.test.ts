@@ -25,7 +25,7 @@ it.each([
     assistant({ id: 'auto', content: 'Independent answer.', isAutomaticResponse: true }),
     assistant({ id: 'a2', responseContinuationOf: 'a1', contentBlocks: [{ type: 'text', content: 'Part two.' }] }),
   ], false, '## T1 user\ngo\n\n## T1 assistant\nPart one.\n\nPart two.\n\nIndependent answer.'],
-  ['compacted context', [user('hidden', { isRebuiltContext: true }), user('go'), assistant({ contentBlocks: [{ type: 'context_compacted' }, { type: 'text', content: 'final' }] })], false, '## T1 user\ngo\n\n## T1 assistant\nfinal'],
+  ['compacted context', [user('go'), assistant({ contentBlocks: [{ type: 'context_compacted' }, { type: 'text', content: 'final' }] })], false, '## T1 user\ngo\n\n## T1 assistant\nfinal'],
   ['verbatim nested prompt', [user('transport', { displayContent: '  ref @"Nested"\n```x```  ' }), assistant({ content: 'done' })], false, '## T1 user\n  ref @"Nested"\n```x```  \n\n## T1 assistant\ndone'],
   ['preparing after completed turn', [user('go'), assistant({ content: 'done', completedAt: time })], true, '## T1 user\ngo\n\n## T1 assistant\ndone'],
   ['running tail', [user('go'), assistant({ content: 'done' }), user('pending'), assistant({ content: 'partial' })], true, '## T1 user\ngo\n\n## T1 assistant\ndone'],

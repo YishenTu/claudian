@@ -81,7 +81,7 @@ input.once('line', async line => {
       expect(await control.request(`/api/session/${session.sessionId}`)).toMatchObject({ data: { location: { directory: root } } });
     } finally { await control.dispose(); }
     await kernel.setModel(session.sessionId, 'fake/fake');
-    await kernel.prompt(session.sessionId, { text: 'List sessions', files: [], userText: null }, { toolPolicy: { kind: 'provider-default' }, signal: AbortSignal.timeout(25_000), autoApprove: true });
+    await kernel.prompt(session.sessionId, { text: 'List sessions', files: [], userTextLength: 13 }, { toolPolicy: { kind: 'provider-default' }, signal: AbortSignal.timeout(25_000), autoApprove: true });
     expect(callers).toEqual([session.sessionId]);
     expect(requests.flatMap(request => request.tools ?? [])).toEqual(expect.arrayContaining([expect.objectContaining({ function: expect.objectContaining({ name: 'claudian_list_destinations' }) })]));
     expect(requests.flatMap(request => request.messages ?? [])).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'tool', content: expect.stringContaining('verified relay 中文') })]));

@@ -252,10 +252,6 @@ describe('ClaudianPlugin', () => {
     // Reset mocks
     vi.restoreAllMocks();
     vi.clearAllMocks();
-    vi.spyOn(sdkSession, 'locateSDKSession').mockImplementation(async (_vaultPath, sessionId) => ({
-      availability: 'available',
-      sessionPath: `/test/claude-project/${sessionId}.jsonl`,
-    }));
     vi.spyOn(sdkSession, 'locateSDKSessions').mockImplementation(async (_vaultPath, sessionIds) => new Map(
       sessionIds.map(sessionId => [sessionId, {
         availability: 'available' as const,
@@ -2633,8 +2629,10 @@ describe('ClaudianPlugin', () => {
       const conversation = await chatHostOf(plugin).createConversation({
         sessionId: 'session-removed-after-startup',
       });
-      const availabilitySpy = vi.mocked(sdkSession.locateSDKSession)
-        .mockResolvedValue({ availability: 'missing' });
+      const availabilitySpy = vi.mocked(sdkSession.locateSDKSessions)
+        .mockImplementation(async (_vaultPath, sessionIds) => new Map(
+          sessionIds.map(sessionId => [sessionId, { availability: 'missing' as const }]),
+        ));
 
       const result = await chatHostOf(plugin).getConversationById(conversation.id);
 
@@ -2646,16 +2644,16 @@ describe('ClaudianPlugin', () => {
       availabilitySpy.mockRestore();
     });
 
-    it('should preserve a conversation whose Claude session belongs to a previous vault path', async () => {
+    it('keeps the binding of a Claude session found under a previous vault path', async () => {
       await plugin.onload();
       const conversation = await chatHostOf(plugin).createConversation({
         sessionId: 'session-from-previous-vault-path',
       });
-      const availabilitySpy = vi.mocked(sdkSession.locateSDKSession)
-        .mockResolvedValue({
-          availability: 'relocated',
+      const availabilitySpy = vi.mocked(sdkSession.locateSDKSessions)
+        .mockImplementation(async (_vaultPath, sessionIds) => new Map(sessionIds.map(sessionId => [sessionId, {
+          availability: 'relocated' as const,
           sessionPath: '/old-project/session-from-previous-vault-path.jsonl',
-        });
+        }])));
       const loadSpy = vi.spyOn(sdkSession, 'loadSDKSessionMessages')
         .mockResolvedValue({ messages: [], skippedLines: 0 });
 
@@ -2663,10 +2661,9 @@ describe('ClaudianPlugin', () => {
 
       expect(result?.id).toBe(conversation.id);
       expect(chatHostOf(plugin).getConversationList()).toHaveLength(1);
-      expect(result?.sessionId).toBeNull();
-      expect(result?.providerState).toEqual(expect.objectContaining({
-        previousProviderSessionIds: ['session-from-previous-vault-path'],
-      }));
+      // A vault move keeps the binding: Claude Code resumes a session saved under another project directory.
+      expect(result?.sessionId).toBe('session-from-previous-vault-path');
+      expect(result?.providerState?.previousProviderSessionIds).toBeUndefined();
       expect(mockApp.vault.adapter.remove).not.toHaveBeenCalledWith(
         '.claudian/sessions/session-from-previous-vault-path.meta.json',
       );
@@ -2674,30 +2671,6 @@ describe('ClaudianPlugin', () => {
       loadSpy.mockRestore();
     });
 
-    it('should restore resume metadata when relocated-state persistence fails', async () => {
-      await plugin.onload();
-      const conversation = await chatHostOf(plugin).createConversation({
-        sessionId: 'session-relocation-save-failure',
-      });
-      const availabilitySpy = vi.mocked(sdkSession.locateSDKSession)
-        .mockResolvedValue({
-          availability: 'relocated',
-          sessionPath: '/old-project/session-relocation-save-failure.jsonl',
-        });
-      const loadSpy = vi.spyOn(sdkSession, 'loadSDKSessionMessages')
-        .mockResolvedValue({ messages: [], skippedLines: 0 });
-      const saveSpy = vi.spyOn(getConversationPersistence(plugin), 'saveMetadata')
-        .mockRejectedValueOnce(new Error('Write failed'));
-
-      const result = await chatHostOf(plugin).getConversationById(conversation.id);
-
-      expect(result?.sessionId).toBe('session-relocation-save-failure');
-      expect(result?.providerState).toBeUndefined();
-
-      availabilitySpy.mockRestore();
-      loadSpy.mockRestore();
-      saveSpy.mockRestore();
-    });
   });
 
   describe('deleteConversation', () => {
@@ -3538,13 +3511,6 @@ describe('ClaudianPlugin', () => {
       // Trigger loadSdkMessagesForConversation via public API
       const loaded = await chatHostOf(plugin).getConversationById(conv.id);
 
-      // Should check existence of source session, not the conversation's own session
-      expect(sdkSession.locateSDKSession).toHaveBeenCalledWith(
-        expect.any(String),
-        'source-session-abc',
-        expect.any(Object),
-      );
-
       // Should load from forkSource.sessionId with forkSource.resumeAt as truncation point
       expect(loadSpy).toHaveBeenCalledWith(
         expect.any(String),
@@ -3580,10 +3546,13 @@ describe('ClaudianPlugin', () => {
       await chatHostOf(plugin).getConversationById(conv.id);
 
       // Should load from own session, not forkSource session
-      expect(sdkSession.locateSDKSession).toHaveBeenCalledWith(
+      expect(loadSpy).toHaveBeenCalledWith(
         expect.any(String),
         'own-session-id',
+        undefined,
+        undefined,
         expect.any(Object),
+        expect.any(String),
       );
 
       loadSpy.mockRestore();

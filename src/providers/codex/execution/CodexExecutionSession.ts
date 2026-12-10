@@ -148,7 +148,6 @@ export class CodexExecutionSession
   private sessionFileLookupThreadId: string | null = null;
   private workspaceDependencyToolVersion: number | null;
   private sessionToolVersion: number | null;
-  private nativeConversationContextEstablished: boolean;
   /**
    * A thread this session started whose first turn Codex has not accepted yet. Codex writes no
    * rollout before that, so the thread stays out of the published binding until then.
@@ -223,10 +222,6 @@ export class CodexExecutionSession
       ?? codexState.threadId
       ?? config.resumeSeed?.providerSessionId
       ?? null;
-    this.nativeConversationContextEstablished = typeof codexState
-      .nativeConversationContextEstablished === 'boolean'
-      ? codexState.nativeConversationContextEstablished
-      : this.threadId !== null || this.threads.pendingFork !== undefined;
     this.sessionFilePath = pendingForkTarget?.sessionFilePath
       ?? codexState.sessionFilePath
       ?? null;
@@ -258,7 +253,7 @@ export class CodexExecutionSession
     this.turn = new CodexTurnBinding(
       {
         activeRun: () => this.activeRun,
-        markNativeContextEstablished: active => this.#markNativeConversationContextEstablished(active),
+        turnAccepted: active => this.#acceptTurn(active),
       },
       this.completionRecovery,
     );
@@ -287,7 +282,6 @@ export class CodexExecutionSession
     const result = await this.threads.rewindTurn(threadId, userId, isCurrent);
     if ('error' in result) return { canRewind: false, error: result.error };
     this.sessionFilePath = result.path;
-    this.nativeConversationContextEstablished = !result.emptied;
     this.recentDenials = [];
     this.subagents.clear();
     this.state.bumpRevision();
@@ -438,19 +432,6 @@ export class CodexExecutionSession
       let effort = resolveCodexTurnReasoningEffort(request, settings, model);
 
       const compact = parseCompactCommand(request.input.filter(block => block.type === 'text').map(block => block.text).join('\n\n'));
-      if (
-        compact && !compact.instructions
-        && !this.nativeConversationContextEstablished
-      ) {
-        this.#finishError(
-          active,
-          'configuration',
-          'Codex cannot compact before its native context is restored. Send a normal prompt first.',
-          true,
-        );
-        return;
-      }
-
       if (!this.#isRunCurrent(active, generation)) return;
       await this.#ensureConnection(generation, active.cancellation.signal);
       if (!this.#isRunCurrent(active, generation)) return;
@@ -461,7 +442,6 @@ export class CodexExecutionSession
 
       const policy = resolveCodexTurnPolicy(request, settings);
       const serviceTier = resolveCodexServiceTier(request, model, settings);
-      const replayConversationHistory = !this.nativeConversationContextEstablished;
       const thread = await this.threads.ensureThread(
         active,
         {
@@ -480,9 +460,6 @@ export class CodexExecutionSession
         () => this.#isRunCurrent(active, generation),
       );
       if (!this.#isRunCurrent(active, generation)) return;
-      if (thread.forkCheckpoint) {
-        this.nativeConversationContextEstablished = true;
-      }
       active.nativeThreadId = thread.threadId;
       const threadIdentityChanged = this.threadId !== thread.threadId
         || (
@@ -531,11 +508,7 @@ export class CodexExecutionSession
         return;
       }
 
-      const turnInput = buildCodexTurnPrompt(
-        request,
-        thread.forkCheckpoint,
-        replayConversationHistory,
-      );
+      const turnInput = buildCodexTurnPrompt(request);
       const bundle = this.inputBundles.create(request, turnInput);
       const collaborationMode = {
         mode: 'default' as const,
@@ -577,7 +550,7 @@ export class CodexExecutionSession
       if (sandboxRevision !== null) {
         this.threads.confirmSandboxOverride(sandboxRevision, policy.sandbox);
       }
-      this.#markNativeConversationContextEstablished(active);
+      this.#acceptTurn(active);
       // A deferred cancellation still releases this native turn when it settles.
       if (active.run.isCancellationRequested) {
         active.nativeTurnId = result.turn.id;
@@ -712,13 +685,10 @@ export class CodexExecutionSession
     this.turn.handleNotification(method, params);
   }
 
-  #markNativeConversationContextEstablished(
-    active: CodexActiveRun,
-  ): void {
-    const acceptedStartedThread = this.unacceptedThreadId !== null;
+  /** The active run's native turn proves Codex wrote the thread's rollout. */
+  #acceptTurn(active: CodexActiveRun): void {
+    if (this.unacceptedThreadId === null) return;
     this.unacceptedThreadId = null;
-    if (this.nativeConversationContextEstablished && !acceptedStartedThread) return;
-    this.nativeConversationContextEstablished = true;
     this.#publishNativeOwnershipSnapshot(active);
   }
 
@@ -726,7 +696,6 @@ export class CodexExecutionSession
   #acceptStartedThread(threadId: string): void {
     if (threadId !== this.unacceptedThreadId) return;
     this.unacceptedThreadId = null;
-    this.nativeConversationContextEstablished = true;
     this.state.bumpRevision();
     this.#publishSnapshot();
   }
@@ -1012,13 +981,7 @@ export class CodexExecutionSession
     }
     return {
       ...state,
-      ...(this.threadId
-        ? {
-            threadId: this.threadId,
-            nativeConversationContextEstablished:
-              this.nativeConversationContextEstablished,
-          }
-        : {}),
+      ...(this.threadId ? { threadId: this.threadId } : {}),
       ...(this.sessionFilePath
         ? { sessionFilePath: this.sessionFilePath }
         : {}),
