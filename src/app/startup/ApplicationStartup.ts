@@ -14,6 +14,7 @@ import { ConversationService } from '../conversations/ConversationService';
 import { NativeSessionArchiveSync } from '../conversations/NativeSessionArchiveSync';
 import { SessionMetadataLoader } from '../conversations/SessionMetadataLoader';
 import { ProjectService } from '../projects/ProjectService';
+import { RoleService } from '../roles/RoleService';
 import { ChatModelSelectionCoordinator } from '../settings/ChatModelSelectionCoordinator';
 import { PinnedLinkedContentPathCoordinator } from '../settings/PinnedLinkedContentPathCoordinator';
 import { RuntimeSettingsCoordinator } from '../settings/RuntimeSettingsCoordinator';
@@ -69,6 +70,7 @@ export interface ApplicationDomains {
   readonly runtimeSettings: RuntimeSettingsCoordinator;
   readonly sessionMetadata: SessionMetadataLoader;
   readonly projects: ProjectService;
+  readonly roles: RoleService;
   /**
    * The runtime reconciliation startup deferred until the default WSL distro is known; null when nothing was
    * deferred. Rejects when its settings save fails.
@@ -85,13 +87,16 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
   const { plugin, providers, providerSettings } = options;
   const workspace = plugin.app.workspace;
   const storage = new SharedStorageService(plugin, options.defaultSettings);
-  // Projects load before any chat turn can resolve a member's project.
-  const [{ claudian }, loadedProjects] = await Promise.all([
+  // Projects and roles load before any chat turn can resolve a member's instructions.
+  const [{ claudian }, loadedProjects, loadedRoles] = await Promise.all([
     storage.initialize(),
     storage.projects.load(),
+    storage.roles.load(),
   ]);
   StartupProfiler.recordCount('project-count', loadedProjects.records.length);
   StartupProfiler.recordCount('invalid-project-count', loadedProjects.invalidCount);
+  StartupProfiler.recordCount('role-count', loadedRoles.records.length);
+  StartupProfiler.recordCount('invalid-role-count', loadedRoles.invalidCount);
   const settings: ClaudianSettings = {
     ...structuredClone(options.defaultSettings),
     ...claudian,
@@ -111,6 +116,9 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
     store: storage.projects,
     memory: storage.getAdapter(),
   });
+  const roles = new RoleService(loadedRoles.records, {
+    store: storage.roles,
+  });
   const conversationRepository = new ConversationRepository({
     providers,
     providerSettings,
@@ -120,6 +128,7 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
     persistence: storage.conversationPersistence,
     onConversationDeleted: conversationId => options.onConversationDeleted(conversationId),
     projects,
+    roles,
   });
   const runtimeSettings = new RuntimeSettingsCoordinator({
     settings: settingsCoordinator,
@@ -187,6 +196,7 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
     runtimeSettings,
     sessionMetadata,
     projects,
+    roles,
     deferredReconciliation,
   };
 }

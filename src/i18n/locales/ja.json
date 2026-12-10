@@ -21,7 +21,8 @@
       "steerShortcut": "ショートカット: {shortcut}",
       "edit": "待機中のメッセージを編集",
       "discard": "待機中のメッセージを破棄",
-      "images": "[画像]"
+      "images": "[画像]",
+      "relayTag": "自動リレー"
     },
     "promptSuggestionHint": "Tab で確定",
     "selectAvailableModel": "送信する前に利用可能なモデルを選択してください。",
@@ -142,7 +143,8 @@
       "dropImage": "ここに画像をドロップ",
       "moreContext": "他 {count} 件のコンテキストを表示",
       "showLess": "折りたたむ",
-      "moreItems": "他 {count} 件"
+      "moreItems": "他 {count} 件",
+      "placeholderRole": "{responder} に質問、@ でロール切替やファイル参照、/コマンド"
     },
     "welcome": {
       "sunday": "よい日曜日を",
@@ -466,7 +468,9 @@
         "sessions": "以前の会話を再開する",
         "fast": "高速モードを切り替える",
         "side": "最新の返信をもとに一時的な追加質問をする"
-      }
+      },
+      "rolesGroup": "カスタムロール",
+      "filesGroup": "ファイルとセッション"
     },
     "approval": {
       "title": "権限が必要です",
@@ -655,7 +659,8 @@
       "speed": "速度",
       "speedActive": "速度 {label}",
       "standard": "標準",
-      "changeTierFailed": "サービスティアを変更できませんでした"
+      "changeTierFailed": "サービスティアを変更できませんでした",
+      "openUnified": "すべての CLI・モデル・ロール"
     },
     "navigation": {
       "scrollToTop": "最上部へスクロール",
@@ -699,7 +704,9 @@
       "commandReplace": "現在の会話を置き換える",
       "commandClose": "現在のタブを閉じる",
       "commandRename": "現在のタブ名を変更",
-      "commandReopen": "閉じたタブを再度開く"
+      "commandReopen": "閉じたタブを再度開く",
+      "commandUnifiedPicker": "統合 CLI・モデル・ロールピッカーを開く",
+      "commandToggleWorkbench": "セッションワークベンチを切り替え"
     },
     "projects": {
       "header": "プロジェクト",
@@ -792,6 +799,176 @@
         "discard": "破棄",
         "emptyHint": "プロジェクトの進行に合わせて Agent が記入します。"
       }
+    },
+    "roles": {
+      "chipLabel": "ロール: {name}",
+      "noRole": "ロールなし",
+      "newRole": "+ 新規ロール",
+      "importPresets": "プリセットを導入",
+      "presetsImported": "{count} 件のスターターロールを導入しました。",
+      "presetsAllExist": "すべてのスターターロールは既に登録されています。",
+      "deleteConfirm": "ロール「{name}」を削除しますか？既存の会話はロールなしで保持されます。",
+      "editNamed": "ロール {name} を編集",
+      "menu": {
+        "edit": "ロールを編集"
+      },
+      "errors": {
+        "create": "ロールの作成に失敗しました",
+        "update": "ロールの更新に失敗しました",
+        "delete": "ロールの削除に失敗しました"
+      },
+      "editor": {
+        "titleNew": "新しいロール",
+        "titleEdit": "ロールを編集",
+        "name": "名前",
+        "nameDesc": "ランチャーと下部チップに表示されるロール名。",
+        "namePlaceholder": "例: バックエンド設計者",
+        "nameRequired": "ロール名を入力してください。",
+        "color": "カラー",
+        "colorDesc": "ロールアイコンに色を付けます。",
+        "description": "概要",
+        "descriptionDesc": "一覧表示時の短い説明。",
+        "descriptionPlaceholder": "API・状態設計と高信頼アーキテクチャを担当",
+        "provider": "CLI プロバイダー",
+        "providerDesc": "このロール選択時に使う既定 CLI。",
+        "model": "モデル",
+        "modelDesc": "このロールに紐づく既定モデル。",
+        "modelRequired": "利用可能なモデルを選択してください。",
+        "reasoning": "思考レベル",
+        "reasoningDesc": "対応モデルでの既定推論レベル。",
+        "permission": "権限モード",
+        "permissionDesc": "このロールの既定承認モード。",
+        "providerDefault": "CLI の既定値を使用",
+        "instructions": "ロール指示",
+        "instructionsDesc": "このロールを使用する会話のシステムプロンプト先頭に追加されます。",
+        "instructionsPlaceholder": "このロールの責務や制約を記述してください..."
+      },
+      "presets": {
+        "ideator": {
+          "name": "アイデア・統括",
+          "description": "多角的な構想整理・トレードオフ分析・実行計画立案",
+          "instructions": "第一原理から課題を整理し、前提やトレードオフを明示したうえで実行計画を提示してください。"
+        },
+        "frontend": {
+          "name": "フロントエンド設計",
+          "description": "UI レイアウト、レスポンシブ CSS、アクセシビリティ改善",
+          "instructions": "テーマ変数に沿ってクリーンで操作しやすい UI を構築し、キーボード操作と狭い幅の表示を確認してください。"
+        },
+        "backend": {
+          "name": "バックエンド設計",
+          "description": "データ構造、状態遷移、信頼性と API 契約設計",
+          "instructions": "正確性・明確な責務境界・障害処理を最優先し、重複ロジックを避けて実装してください。"
+        },
+        "reviewer": {
+          "name": "コードレビュー担当",
+          "description": "読み取り専用の仕様監査・境界ケース検証・ゲート確認",
+          "instructions": "リグレッションやエッジケース、アーキテクチャ境界、テスト不足を厳密に検査し、具体的な根拠を示してください。"
+        },
+        "writer": {
+          "name": "編集ライター",
+          "description": "誇張のない明快な技術解説・記事・ドキュメント執筆",
+          "instructions": "具体的な事実と明確な構成で簡潔に記述し、冗長な表現を避けてください。"
+        },
+        "scripter": {
+          "name": "自動化スクリプト担当",
+          "description": "CLI 自動化、バッチ変換、再現可能な検証スクリプト作成",
+          "instructions": "冪等で検証出力が明確なスクリプトを作成してください。"
+        }
+      },
+      "assignChip": "+ ロール",
+      "assignChipLabel": "ロールを割り当てまたは作成"
+    },
+    "unifiedPicker": {
+      "title": "すべての CLI・モデル・ロール",
+      "searchPlaceholder": "ロール、CLI、モデル、ルートメモを検索...",
+      "allProviders": "すべて",
+      "untitledSession": "前のセッション",
+      "handoffPrompt": "リンクされた前の会話の文脈を引き継いで続行してください。",
+      "boundHint": "{current} から {target} に切り替えると、この会話内でコンテキストを自動引き継ぎして続行します。",
+      "routeNoteLabel": "ルート / 別名メモ",
+      "routeNoteDesc": "モデル行に表示されるメモ（例: プロキシ転送先）。",
+      "routeNotePlaceholder": "例: relay -> Kimi k3.1-pro[1M]",
+      "roleAssignLabel": "割り当てロール",
+      "instructionsPreview": "ロール指示プレビュー",
+      "emptyMatch": "一致するロール・CLI・モデルがありません。",
+      "emptyRoles": "カスタムロールがまだありません。上から新規作成またはプリセット導入できます。",
+      "tabs": {
+        "all": "すべて",
+        "roles": "ロール",
+        "models": "CLI とモデル"
+      },
+      "sections": {
+        "roles": "カスタムロール",
+        "models": "CLI とモデル",
+        "favorites": "お気に入り"
+      },
+      "inspector": {
+        "thinking": "思考レベル",
+        "permission": "権限モード",
+        "fastMode": "サービス層"
+      },
+      "actions": {
+        "applyCurrent": "現在のチャットに適用",
+        "startNew": "新しいチャットを開始",
+        "handoff": "新しいタブで引き継ぐ",
+        "editRole": "ロールを編集",
+        "pinModel": "ピン留め",
+        "unpinModel": "ピン留め済み",
+        "pinNamed": "{name} をお気に入りに追加",
+        "unpinNamed": "{name} をお気に入りから削除"
+      },
+      "activeBadge": "現在"
+    },
+    "relay": {
+      "pendingBanner": "次のターンから {target} で続行します（コンテキスト自動引き継ぎ）",
+      "switchedDivider": "{target} に切り替えました",
+      "cannotSwitchStreaming": "CLI を切り替える前に現在の応答が完了するまでお待ちください。",
+      "defaultStagePrompt": "あなたのロール指示に従い、前のステージの出力を引き継いで進めてください。"
+    },
+    "workbench": {
+      "title": "ワークベンチ",
+      "toggle": "セッションワークベンチを切り替え",
+      "collapse": "ワークベンチを閉じる",
+      "envTitle": "環境",
+      "switchAction": "切替",
+      "localVault": "ローカル保管庫",
+      "assignRole": "+ ロール割当",
+      "sideChatBadge": "サイドチャット",
+      "relayTrailLabel": "リレー履歴",
+      "currentSegment": "現在",
+      "contextTitle": "コンテキスト",
+      "compactAction": "圧縮",
+      "compactTooltip": "会話コンテキストを圧縮 (/compact)",
+      "compactUnavailable": "会話を開始し、応答完了後に圧縮できます。",
+      "contextUsed": "使用 {percent}%",
+      "contextEmpty": "コンテキスト統計なし",
+      "rolesTitle": "ロール",
+      "newRole": "+ 新規",
+      "importPresets": "プリセット読込",
+      "noRoles": "ロールがありません。新規作成またはプリセットを読み込んでください。",
+      "insertRoleAction": "@{name} を入力欄に挿入",
+      "editRoleAction": "{name} を編集",
+      "switchRoleAction": "チャットを {name} に切り替え",
+      "activeRoleBadge": "使用中",
+      "providerDisabled": "{provider} 無効",
+      "sessionsTitle": "セッション・リレー",
+      "openTabsTitle": "開いているタブ",
+      "newTabAction": "新規タブ",
+      "stopTurnAction": "停止",
+      "pipelineBanner": "自動リレー ({count})",
+      "queuedFollowUp": "待機中メッセージ",
+      "withdrawAction": "戻す",
+      "discardAction": "破棄",
+      "statusWorking": "実行中",
+      "statusNeedsInput": "入力待ち",
+      "statusReady": "完了",
+      "statusError": "エラー",
+      "statusIdle": "待機",
+      "delegateTag": "一時委任",
+      "draftDelegateSummary": "このターンは {role} が応答し、完了後に元のモデルへ戻ります",
+      "draftRelaySummary": "順次リレー: {chain}（完了後に元のモデルへ戻る）",
+      "primaryResponder": "メイン",
+      "bypassRelay": "ロール委任を行わず通常テキストとして送信"
     }
   },
   "inlineEdit": {

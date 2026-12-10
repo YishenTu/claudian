@@ -281,7 +281,7 @@ export class SideChatController {
         providerState: capture.context.sourceProviderState,
         resumeAt: capture.context.resumeAt,
         sessionId: capture.context.sourceSessionId,
-        sessionInstructions: resolveSessionInstructions(this.deps.plugin.projects, capture.context),
+        sessionInstructions: resolveSessionInstructions(this.deps.plugin.projects, capture.context, this.deps.plugin.roles),
       };
 
       this.deps.drafts.changeDestination(() => this.#createRuntime(source));
@@ -406,6 +406,7 @@ export class SideChatController {
       inputEl.setAttribute('aria-label', t('chat.sideChat.composerLabel'));
     } else {
       if (this.#mainPlaceholder !== null) inputEl.placeholder = this.#mainPlaceholder;
+      this.#mainPlaceholder = null;
       inputEl.removeAttribute('aria-label');
     }
   }

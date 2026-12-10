@@ -166,7 +166,11 @@ export class SessionMetadataPopover {
         setIcon(parent.icon, iconId);
         parent.iconId = iconId;
       }
-      parent.label.textContent = lineage.parent.kind === 'fork' ? 'Forked from' : 'Started by';
+      parent.label.textContent = lineage.parent.kind === 'fork'
+        ? 'Forked from'
+        : lineage.parent.kind === 'handoff'
+          ? 'Handed off from'
+          : 'Started by';
       parent.value.textContent = lineage.parent.title;
     }
     const count = (kind: string): number => lineage?.children.filter(child => child.origin?.kind === kind).length ?? 0;

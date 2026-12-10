@@ -4,11 +4,13 @@ import { ItemView, Notice, Scope, setIcon } from 'obsidian';
 import { StartupProfiler } from '@/core/performance/StartupProfiler';
 import { getHiddenCommandSet } from '@/core/providers/commands/hiddenCommands';
 import { DEFAULT_CHAT_PROVIDER_ID, type ProviderId } from '@/core/providers/types';
-import { VIEW_TYPE_CLAUDIAN } from '@/core/types';
+import { type RoleRecord, VIEW_TYPE_CLAUDIAN } from '@/core/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
+import { openEditRoleModal } from '@/features/chat/roles/roleActions';
 import { SessionManagerSurface, setControlAvailability } from '@/features/chat/session-manager/SessionManagerSurface';
 import { SessionNavigation } from '@/features/chat/session-manager/SessionNavigation';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
+import { getSessionSelectedModel, getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSettings';
 import type { ChatTab } from '@/features/chat/tabs/ChatTab';
 import { inheritedDraftSeed } from '@/features/chat/tabs/draftSeed';
 import { TabWorkspaceLifecycle } from '@/features/chat/tabs/persistence/TabWorkspaceLifecycle';
@@ -21,6 +23,7 @@ import {
 } from '@/features/chat/tabs/TabInputEvents';
 import { TabManager } from '@/features/chat/tabs/TabManager';
 import type { AssembledTabRuntime, DraftSeed, TabLayoutPolicy } from '@/features/chat/tabs/types';
+import { UnifiedLauncherModal } from '@/features/chat/ui/UnifiedLauncherModal';
 import {
   cancelScheduledAnimationFrame,
   scheduleAnimationFrame,
@@ -28,6 +31,7 @@ import {
 } from '@/features/chat/utils/animationFrame';
 import { ChatPresentationPlacement } from '@/features/chat/view/ChatPresentationPlacement';
 import { DualPaneLayout, type DualPaneLayoutElements } from '@/features/chat/view/DualPaneLayout';
+import { WorkbenchDrawer } from '@/features/chat/view/WorkbenchDrawer';
 import type { ZenModeSlots, ZenModeSource, ZenPresentationPort } from '@/features/chat/zen/types';
 import { t } from '@/i18n/i18n';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
@@ -62,6 +66,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   private readonly sessions: SessionManagerSurface;
   private readonly layout: DualPaneLayout;
   private readonly presentation: ChatPresentationPlacement;
+  private readonly workbench: WorkbenchDrawer;
 
   constructor(leaf: WorkspaceLeaf, plugin: ChatFeatureHost) {
     super(leaf);
@@ -128,6 +133,21 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       isWide: () => this.layout.isWide,
       getTabCount: () => this.tabManager?.getTabCount() ?? null,
     });
+    this.workbench = new WorkbenchDrawer({
+      plugin,
+      getTabManager: () => this.tabManager,
+      getActiveTab: () => this.tabManager?.getActiveTab() ?? null,
+      openUnifiedPicker: sourceTab => this.openUnifiedPicker(sourceTab),
+      openRoleEditor: role => this.openRoleEditor(role),
+      requestNewTab: () => this.requestNewTab(),
+      requestCloseTab: tabId => { void this.closeWorkbenchTab(tabId); },
+      onOpenChanged: (_isOpen, persist) => {
+        this.syncMultiAgentMode();
+        if (persist && typeof this.plugin.app.workspace.requestSaveLayout === 'function') {
+          this.plugin.app.workspace.requestSaveLayout();
+        }
+      },
+    });
 
     // Hover Editor compatibility: Define load as an instance method that can't be
     // overwritten by prototype patching. Hover Editor patches ClaudianView.prototype.load
@@ -165,10 +185,17 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   getState(): Record<string, unknown> {
-    return this.tabWorkspace.getState();
+    const base = this.tabWorkspace.getState();
+    return this.workbench.isOpen ? { ...base, workbenchOpen: true } : base;
   }
 
   async setState(state: unknown, _result: ViewStateResult): Promise<void> {
+    const record = state && typeof state === 'object' && !Array.isArray(state)
+      ? state as Record<string, unknown>
+      : null;
+    if (record && typeof record.workbenchOpen === 'boolean') {
+      this.workbench.setOpen(record.workbenchOpen, { persist: false });
+    }
     await this.tabWorkspace.setState(state);
   }
 
@@ -184,13 +211,15 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         this.notifyConversationNavigationChanged();
         this.layout.startObserving();
         this.notifyZenPresentationChanged();
+        this.workbench.scheduleRefresh();
+        this.syncMultiAgentMode();
       },
     });
   }
 
   /** Refreshes model-dependent UI across all tabs (used after settings/env changes). */
   refreshModelSelector(changedProviderId?: ProviderId): void {
-    this.tabManager?.reconcileProviderAvailability();
+      this.tabManager?.reconcileProviderAvailability();
     for (const tab of this.tabManager?.getAllTabs() ?? []) {
       const providerId = getSessionProviderId(tab, this.plugin);
       if (
@@ -202,6 +231,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       }
       tab.refreshProviderControls();
     }
+    this.workbench.scheduleRefresh();
   }
 
   invalidateProviderCommandCaches(providerIds?: ProviderId[]): void {
@@ -223,6 +253,12 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   refreshSendKeyHints(): void {
     for (const tab of this.tabManager?.getAllTabs() ?? []) {
       tab.controllers.inputController.queue.updateIndicator();
+    }
+  }
+
+  private syncMultiAgentMode(): void {
+    for (const tab of this.tabManager?.getAllTabs() ?? []) {
+      tab.composer.refreshMultiAgentMode();
     }
   }
 
@@ -277,6 +313,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       this.notifyConversationNavigationChanged();
       this.presentation.update();
       this.syncProviderBrandColor();
+      this.workbench.scheduleRefresh();
     };
     const tabManager: TabManager = new TabManager(
       this.plugin,
@@ -286,6 +323,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         onTabCreated: (tab, restored) => {
           // The setting only decides how new tabs start; restored and open tabs keep their display.
           if (!restored && this.plugin.settings.showTabTitlesByDefault) this.tabBar?.expandTitles([tab.id]);
+          tab.composer.refreshMultiAgentMode();
           refreshActiveTabPresentationIfInitialized();
           persist();
         },
@@ -302,6 +340,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
             this.notifyConversationNavigationChanged();
             this.presentation.update();
             this.notifyZenPresentationChanged();
+            this.workbench.scheduleRefresh();
           }
           persist();
         },
@@ -309,19 +348,27 @@ export class ClaudianView extends ItemView implements ZenModeSource {
           if (isTabWorkspaceInitialized()) {
             this.updateTabBar();
             this.notifyConversationNavigationChanged();
+            this.workbench.scheduleRefresh();
           }
         },
         onTabRewindingChanged: () => {
-          if (isTabWorkspaceInitialized()) this.updateTabBar();
+          if (isTabWorkspaceInitialized()) {
+            this.updateTabBar();
+            this.workbench.scheduleRefresh();
+          }
         },
         onTabLabelChanged: () => {
-          if (isTabWorkspaceInitialized()) this.updateTabBar();
+          if (isTabWorkspaceInitialized()) {
+            this.updateTabBar();
+            this.workbench.scheduleRefresh();
+          }
           persist();
         },
         onTabOrderChanged: () => {
           if (isTabWorkspaceInitialized()) {
             this.updateTabBar();
             this.notifyConversationNavigationChanged();
+            this.workbench.scheduleRefresh();
           }
           persist();
         },
@@ -329,12 +376,14 @@ export class ClaudianView extends ItemView implements ZenModeSource {
           if (isTabWorkspaceInitialized()) {
             this.updateTabBar();
             this.notifyConversationNavigationChanged();
+            this.workbench.scheduleRefresh();
           }
         },
         onTabAttentionChanged: () => {
           if (isTabWorkspaceInitialized()) {
             this.updateTabBar();
             this.notifyConversationNavigationChanged();
+            this.workbench.scheduleRefresh();
           }
         },
         onTabConversationChanged: () => {
@@ -346,16 +395,24 @@ export class ClaudianView extends ItemView implements ZenModeSource {
             this.updateTabBar();
             this.notifyConversationNavigationChanged();
             this.syncProviderBrandColor();
+            this.workbench.scheduleRefresh();
           }
           persist();
         },
         onTabDraftChanged: () => {
+          this.workbench.scheduleRefresh();
           persist();
         },
         onTabProviderChanged: () => {
           if (isTabWorkspaceInitialized()) {
             this.updateTabBar();
             this.syncProviderBrandColor();
+            this.workbench.scheduleRefresh();
+          }
+        },
+        onTabControlsChanged: () => {
+          if (isTabWorkspaceInitialized()) {
+            this.workbench.scheduleRefresh();
           }
         },
       },
@@ -383,6 +440,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     // Supersedes any pending compact transition before shutdown awaits.
     this.layout.dispose();
     this.sessions.dispose();
+    this.workbench.dispose();
     this.tabCloseUndo?.hide();
     if (this.pendingTabBarUpdate !== null) {
       cancelScheduledAnimationFrame(this.pendingTabBarUpdate);
@@ -427,6 +485,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     const chatPanelEl = containerEl.createDiv({ cls: 'claudian-chat-panel' });
     this.tabContentEl = chatPanelEl.createDiv({ cls: 'claudian-tab-content-container' });
     this.presentation.mount(chatPanelEl);
+    this.workbench.mount(chatPanelEl);
 
     const resizerEl = containerEl.createDiv({ cls: 'claudian-session-resizer' });
     const sidebarEl = containerEl.createDiv({ cls: 'claudian-session-sidebar' });
@@ -475,6 +534,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     newBtn.addEventListener('click', () => this.requestNewConversation());
 
     this.sessions.mountHistoryControl(navActionsEl);
+    this.workbench.mountNavButton(navActionsEl);
 
     return wrapper;
   }
@@ -537,7 +597,102 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   private inheritedDraftSeed(): DraftSeed {
-    return inheritedDraftSeed(this.plugin.projects, this.tabManager?.getActiveTab());
+    return inheritedDraftSeed(
+      this.plugin.projects,
+      this.tabManager?.getActiveTab(),
+      this.workbench.isOpen ? this.plugin.roles : undefined,
+    );
+  }
+
+  openRoleEditor(role: RoleRecord): void {
+    openEditRoleModal(this.plugin, role);
+  }
+
+  openUnifiedPicker(sourceTab?: ChatTab): void {
+    const tab = (sourceTab ? this.tabManager?.getTab(sourceTab.id) : null)
+      ?? this.tabManager?.getActiveTab()
+      ?? null;
+    if (!tab) return;
+
+    const sideChat = tab.controllers.sideChatController;
+    const isSideChat = sideChat.destination === 'side';
+    const baseSnapshot = getSessionSettingsSnapshot(tab.session.runtime, this.plugin);
+    const sideSettings = isSideChat ? sideChat.runtime?.settings : null;
+    const snapshot = sideSettings ? { ...baseSnapshot, ...sideSettings } : baseSnapshot;
+    const providerId = isSideChat
+      ? (sideChat.runtime?.providerId ?? getSessionProviderId(tab, this.plugin))
+      : getSessionProviderId(tab, this.plugin);
+    const model = isSideChat
+      ? (sideSettings?.model ?? snapshot.model)
+      : (getSessionSelectedModel(tab, this.plugin) ?? snapshot.model);
+    const summary = tab.conversationId ? this.plugin.getConversationSummary(tab.conversationId) : null;
+
+    new UnifiedLauncherModal(this.plugin.app, {
+      host: this.plugin,
+      activeSession: {
+        conversationId: tab.conversationId,
+        conversationTitle: summary?.title,
+        providerId,
+        model: model || null,
+        reasoning: snapshot.reasoning,
+        permissionMode: snapshot.permissionMode,
+        serviceTier: snapshot.serviceTier,
+        roleId: this.workbench.isOpen ? (tab.controllers.conversationController.role.roleId ?? null) : null,
+        isStreaming: tab.state.isStreaming,
+        isSideChat,
+      },
+      applyToCurrent: async (selection) => {
+        if (selection.roleId && !this.workbench.isOpen) {
+          this.workbench.setOpen(true, { persist: true });
+        }
+        const applied = await tab.ui.applyUnifiedSelection(selection);
+        if (applied) {
+          this.updateTabBar();
+          this.syncProviderBrandColor();
+          tab.composer.focus();
+        }
+        return applied;
+      },
+      startNewChat: async (seed) => {
+        if (seed.roleId && !this.workbench.isOpen) {
+          this.workbench.setOpen(true, { persist: true });
+        }
+        await this.startConfiguredConversation(seed, tab);
+      },
+      handOffChat: async (seed) => {
+        if (seed.roleId && !this.workbench.isOpen) {
+          this.workbench.setOpen(true, { persist: true });
+        }
+        await this.startConfiguredConversation(seed, tab);
+      },
+    }).open();
+  }
+
+  private async startConfiguredConversation(
+    seed: DraftSeed,
+    sourceTab: AssembledTabRuntime | null,
+  ): Promise<void> {
+    const inherited = inheritedDraftSeed(this.plugin.projects, sourceTab);
+    const finalSeed: DraftSeed = {
+      ...(inherited.projectId ? { projectId: inherited.projectId } : {}),
+      ...seed,
+    };
+    if (this.layout.isWide) {
+      await this.tabManager?.viewerSlot.startDraft({
+        ...(sourceTab ? { sourceTab } : {}),
+        ...finalSeed,
+      });
+      return;
+    }
+    const created = await this.tabManager?.createTab(null, undefined, {
+      ...(finalSeed.model ? { draftModel: finalSeed.model } : {}),
+      ...(finalSeed.providerId ? { providerId: finalSeed.providerId } : {}),
+      seed: finalSeed,
+    });
+    if (created) {
+      this.updateTabBarVisibility();
+      created.composer.focus();
+    }
   }
 
   getCompactTabManager(): TabManager | null {
@@ -585,6 +740,70 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     try {
       await this.tabCloseUndo?.close(tabId);
       this.updateTabBarVisibility();
+    } catch {
+      new Notice(t('chat.tabNavigation.closeFailed'));
+    }
+  }
+
+  /** Closes a session row from the Workbench drawer in either compact or wide layout. */
+  private async closeWorkbenchTab(tabId: TabId): Promise<void> {
+    if (!this.layout.isWide) {
+      await this.handleTabClose(tabId);
+      this.workbench.scheduleRefresh();
+      return;
+    }
+
+    const tm = this.tabManager;
+    if (!tm) return;
+
+    const identities = tm.getTabIdentities();
+    const targetIdentity = identities.find(identity => identity.id === tabId);
+    if (!targetIdentity) return;
+
+    const targetRuntime = tm.getTab(tabId);
+    const targetConvId = targetIdentity.conversationId;
+    const targetSessionKey = targetRuntime?.session.runtime.sessionKey ?? null;
+    const twinIds = targetIdentity.lifecycleState === 'provisional'
+      ? identities
+        .filter(identity => (
+          identity.id !== tabId
+          && identity.lifecycleState === 'open'
+          && !tm.getTab(identity.id)
+          && (
+            (Boolean(targetConvId) && identity.conversationId === targetConvId)
+            || (Boolean(targetSessionKey) && tm.getHeldDraftSessionKey(identity.id) === targetSessionKey)
+          )
+        ))
+        .map(identity => identity.id)
+      : [];
+
+    const closingSet = new Set<TabId>([tabId, ...twinIds]);
+    const remainingIds = identities
+      .map(identity => identity.id)
+      .filter(id => !closingSet.has(id));
+
+    try {
+      if (remainingIds.length > 0) {
+        const activeTabId = tm.getActiveTabId();
+        if (activeTabId && closingSet.has(activeTabId)) {
+          const successorId = remainingIds.find(id => tm.getTab(id) !== null) ?? remainingIds[0];
+          await tm.switchToTab(successorId);
+        }
+        await tm.closeTab(tabId);
+        for (const twinId of twinIds) {
+          await tm.closeTab(twinId);
+        }
+      } else {
+        const hasContent = Boolean(targetIdentity.conversationId || targetRuntime?.state.messages.length);
+        if (!hasContent) return;
+        for (const twinId of twinIds) {
+          await tm.discardTab(twinId);
+        }
+        await tm.closeTab(tabId);
+      }
+      this.updateTabBar();
+      this.updateTabBarVisibility();
+      this.workbench.scheduleRefresh();
     } catch {
       new Notice(t('chat.tabNavigation.closeFailed'));
     }
@@ -651,10 +870,12 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
   private handleWorkspaceFileOpen(file: TFile | null): void {
     this.tabManager?.getActiveTab()?.linkedContent.handleActiveFileChanged(file, true);
+    this.workbench.scheduleRefresh();
   }
 
   private handleLinkedContentMetadataChanged(file: TFile | null): void {
     this.tabManager?.getActiveTab()?.linkedContent.handleActiveFileMetadataChanged(file);
+    this.workbench.scheduleRefresh();
   }
 
   // ============================================
@@ -677,6 +898,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       // Composition owns Escape; consuming it keeps Obsidian from refocusing the note.
       if (e.isComposing || this.sessions.isComposing || activeTab?.dom.inputEl.isComposing?.()) return false;
       if (this.sessions.handleEscape()) return false;
+      if (this.workbench.handleEscape()) return false;
       if (this.tabBar?.handleEscape()) return false;
       if (activeTab?.ui.navigationSidebar.handleEscape()) return false;
       // An open agent view or a focused task list backs out before Escape can cancel the turn.
@@ -747,22 +969,35 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     return activeTab.composer.appendText(text);
   }
 
+  /** Toggles the right-hand session workbench drawer. */
+  toggleWorkbench(): void {
+    this.workbench.toggle();
+  }
+
+  /** Whether the right-hand session workbench drawer is currently open. */
+  isWorkbenchOpen(): boolean {
+    return this.workbench.isOpen;
+  }
+
   notifyConversationListChanged(): void {
     for (const tab of this.tabManager?.getAllTabs() ?? []) {
       tab.composer.invalidateSessionMentions();
       tab.composer.refreshProject();
+      tab.composer.refreshRole();
     }
     // A held draft session may have created its conversation while its blank tab was unloaded.
     this.tabManager?.reconcileUnloadedSessions();
     this.sessions.invalidate();
     // Unloaded tabs read their running and attention state from session status changes.
     this.updateTabBar();
+    this.workbench.scheduleRefresh();
   }
 
   notifySessionStatusChanged(): void {
     this.sessions.refreshStatus();
     // Unloaded tabs read their running and attention state from session status changes.
     this.updateTabBar();
+    this.workbench.scheduleRefresh();
   }
 
   /** Tab membership, activity, or attention changed: session status, not the sessions listed. */
@@ -800,7 +1035,15 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   attachZenPresentation(slots: ZenModeSlots): () => void {
-    return this.presentation.attachZen(slots);
+    this.workbench.setZenAttached(true);
+    const release = this.presentation.attachZen(slots);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      release();
+      this.workbench.setZenAttached(false);
+    };
   }
 
   private notifyZenPresentationChanged(): void {

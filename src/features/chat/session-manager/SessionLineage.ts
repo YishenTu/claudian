@@ -14,6 +14,7 @@ export function isLineageFoldKey(key: string): boolean {
 const LINEAGE_ICONS: Readonly<Record<ConversationOriginKind, string>> = {
   'session-tool': 'bot',
   fork: 'git-branch',
+  handoff: 'arrow-right-left',
 };
 
 export function lineageIcon(kind: ConversationOriginKind): string {
@@ -28,9 +29,11 @@ function plural(count: number, singular: string, pluralForm: string): string {
 export function lineageChildrenLabel(children: readonly ConversationMeta[]): string {
   const started = children.filter(child => child.origin?.kind === 'session-tool').length;
   const forked = children.filter(child => child.origin?.kind === 'fork').length;
+  const handedOff = children.filter(child => child.origin?.kind === 'handoff').length;
   return [
     started > 0 ? plural(started, 'Agent Session', 'Agent Sessions') : '',
     forked > 0 ? plural(forked, 'Fork', 'Forks') : '',
+    handedOff > 0 ? plural(handedOff, 'Handoff', 'Handoffs') : '',
   ].filter(Boolean).join(' · ');
 }
 

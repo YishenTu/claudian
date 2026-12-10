@@ -29,6 +29,7 @@
 @import url("./components/side-chat.css");
 @import url("./components/background-tasks.css");
 @import url("./components/zen-mode.css");
+@import url("./components/workbench-drawer.css");
 
 /* Toolbar */
 @import url("./toolbar/model-selector.css");
@@ -49,6 +50,8 @@
 /* Modals */
 @import url("./modals/fork-target.css");
 @import url("./modals/projects.css");
+@import url("./modals/roles.css");
+@import url("./modals/unified-picker.css");
 
 /* Settings */
 @import url("./settings/base.css");

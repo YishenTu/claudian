@@ -315,15 +315,73 @@
   padding-bottom: 0;
 }
 
-.claudian-model-providers {
+.claudian-model-rail {
+  display: flex;
   flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  border-inline-end: 1px solid var(--background-modifier-border);
+}
+
+.claudian-toolbar-popover button.claudian-model-unified-btn,
+.claudian-toolbar-popover button.claudian-model-unified-btn:is(:hover, :focus, :focus-visible, :active) {
+  appearance: none;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.claudian-toolbar-popover button.claudian-model-unified-btn:is(:hover, :focus-visible) {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.claudian-toolbar-popover button.claudian-model-unified-btn:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -1px;
+}
+
+.claudian-toolbar-popover button.claudian-model-unified-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.claudian-model-rail-divider {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 1px;
+  margin: 3px 0 4px;
+  background: var(--background-modifier-border);
+}
+
+.claudian-model-providers {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
   align-items: center;
   justify-content: flex-start;
   gap: var(--claudian-model-provider-gap);
+  width: 100%;
 
-  /* Icons stack from the top of the column. */
+  /* Icons stack from the top of the column; padding preserves room for the active indicator bar. */
   padding: 0 8px 2px;
-  border-inline-end: 1px solid var(--background-modifier-border);
+}
+
+.claudian-model-providers::-webkit-scrollbar {
+  display: none;
 }
 
 .claudian-model-options {
@@ -411,4 +469,76 @@
   width: 2.5px;
   border-radius: 2px;
   background: var(--claudian-provider-logo);
+}
+
+.claudian-model-role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-normal);
+  font-weight: 500;
+}
+
+.claudian-model-role-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  color: var(--claudian-project-color, var(--interactive-accent));
+}
+
+.claudian-model-role-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.claudian-model-role-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 96px;
+}
+
+.claudian-model-role-sep {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.claudian-model-role-option .claudian-toolbar-popover-option-icon {
+  color: var(--claudian-project-color, var(--interactive-accent));
+}
+
+.claudian-model-role-option .claudian-toolbar-popover-option-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.claudian-model-section-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--background-modifier-border);
+}
+
+.claudian-toolbar-popover button.claudian-model-roles-tab {
+  --claudian-provider-logo: var(--interactive-accent);
+}
+
+.claudian-model-roles-tab .claudian-model-provider-tile svg {
+  width: 13px;
+  height: 13px;
+}
+
+.claudian-toolbar-popover button.claudian-model-provider-tab.is-current-provider:not([aria-selected='true']) {
+  opacity: 0.92;
+}
+
+.claudian-model-provider-tab.is-current-provider:not([aria-selected='true'])::after {
+  content: '';
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--claudian-provider-logo, var(--interactive-accent));
 }

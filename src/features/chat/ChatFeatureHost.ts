@@ -9,6 +9,8 @@ import type {
   ProjectMemoryOperations,
   ProjectMutations,
   ProjectReader,
+  RoleMutations,
+  RoleReader,
   StoredChatModelSelection,
 } from '@/core/types';
 import type { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
@@ -83,6 +85,10 @@ export interface ChatViewHost extends ChatViewRefreshHost, TabManagerViewHost {
   reopenClosedTab(): void;
   /** Starts inline renaming of the active tab's badge; false when no badge is shown for it. */
   renameActiveTab(): boolean;
+  /** Toggles the right-hand session workbench drawer. */
+  toggleWorkbench?(): void;
+  /** Whether the right-hand session workbench drawer is currently open. */
+  isWorkbenchOpen?(): boolean;
 }
 
 /** Session attachment and lookup; retirement and shutdown stay with the pool's main-owned callers. */
@@ -90,6 +96,9 @@ export type ChatSessionRuntimes = Pick<SessionRuntimePool, 'awaitConversationCre
 
 /** Live project records, their mutations and memory; membership is written through `ConversationLifecycle`. */
 export type ChatProjects = ProjectReader & ProjectMutations & ProjectMemoryOperations;
+
+/** Live role records and mutations; conversation role assignment goes through `setConversationRole`. */
+export type ChatRoles = RoleReader & RoleMutations;
 
 /** Application capabilities chat needs on top of the feature-neutral `FeatureHost`. */
 export interface ChatFeatureHost extends FeatureHost {
@@ -105,6 +114,8 @@ export interface ChatFeatureHost extends FeatureHost {
     linkedContentPath?: string;
     /** Kept only when it names a live project at creation. */
     projectId?: string;
+    /** Kept only when it names a live role at creation. */
+    roleId?: string;
     origin?: ConversationOrigin;
   }): Promise<Conversation>;
   assignConversationToCurrentDevice(id: string): Promise<boolean>;
@@ -138,6 +149,13 @@ export interface ChatFeatureHost extends FeatureHost {
   readonly executionPersistence: ChatExecutionPersistence;
   /** Resolve a conversation's raw `projectId` through `projects.get`; null means no project. */
   readonly projects: ChatProjects;
+  /** Resolve a conversation's raw `roleId` through `roles.get`; null means no role. */
+  readonly roles: ChatRoles;
+  setConversationRole(id: string, roleId: string | null): Promise<void>;
+  switchConversationProvider(
+    id: string,
+    options: { providerId: ProviderId; selectedModel?: string; roleId?: string | null },
+  ): Promise<ConversationMetadataSnapshot | null>;
 
   /** Offers a view's presentation to the single zen workspace owner; returns its unregistration. */
   registerZenModeSource(source: ZenModeSource): () => void;

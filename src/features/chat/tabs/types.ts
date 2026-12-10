@@ -25,6 +25,7 @@ import type { NavigationSidebar } from '@/features/chat/navigation/NavigationSid
 import type { ProjectChip } from '@/features/chat/projects/ProjectChip';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import type { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
+import type { RoleChip } from '@/features/chat/roles/RoleChip';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
 import type { ChatState } from '@/features/chat/state/ChatState';
 import type { FullHeightLease } from '@/features/chat/state/FullHeightLease';
@@ -101,6 +102,11 @@ export interface TabServices {
 /**
  * UI components managed per-tab.
  */
+export interface UnifiedTabSelectionOptions {
+  readonly silentBanner?: boolean;
+  readonly temporaryDelegation?: boolean;
+}
+
 export interface TabUIComponents {
   readonly promptSuggestion: ComposerPromptSuggestion;
   readonly contextTray: ComposerContextTray;
@@ -118,6 +124,17 @@ export interface TabUIComponents {
   readonly navigationSidebar: NavigationSidebar;
   /** The conversation's project in the composer info row. */
   readonly projectChip: ProjectChip;
+  /** The conversation's role in the composer info row. */
+  readonly roleChip: RoleChip;
+  /** Applies a cross-control selection (CLI + model + reasoning + permission + role) in one transaction. */
+  readonly applyUnifiedSelection: (
+    selection: UnifiedTabSelection,
+    options?: UnifiedTabSelectionOptions,
+  ) => Promise<boolean>;
+  /** Whether the right-hand multi-agent workbench drawer is active for this view. */
+  readonly isMultiAgentModeEnabled: () => boolean;
+  /** Re-syncs role affordances, autocomplete, role chips, and draft preview after workbench toggles. */
+  readonly refreshMultiAgentMode: () => void;
 }
 
 /**
@@ -242,13 +259,33 @@ export interface TabManagerCallbacks {
 
   /** Called when the active provider changes within a tab (blank tab model selection). */
   onTabProviderChanged?: (tabId: TabId, providerId: ProviderId | null) => void;
+
+  /** Called when a tab's model, role, effort, permission, project, usage, or destination controls change. */
+  onTabControlsChanged?: (tabId: TabId) => void;
 }
 
 /**
  * What a new blank draft starts with; its session's model owns both until first input freezes them. Tab assembly
  * applies it before publishing the draft, so no first input can be admitted without it.
  */
+export interface UnifiedTabSelection {
+  providerId: ProviderId;
+  model: string;
+  reasoning?: string | null;
+  permissionMode?: string;
+  serviceTier?: string;
+  /** `undefined` leaves role untouched; `null` clears role; string assigns role. */
+  roleId?: string | null;
+}
+
 export interface DraftSeed {
   linkedContentPath?: string;
   projectId?: string;
+  roleId?: string;
+  providerId?: ProviderId;
+  model?: string;
+  reasoning?: string | null;
+  permissionMode?: string;
+  serviceTier?: string;
+  draftText?: string;
 }

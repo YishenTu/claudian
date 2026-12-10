@@ -1,8 +1,12 @@
+import { setIcon } from 'obsidian';
+
 import type { ProviderUIOption } from '@/core/providers/types';
 import { t } from '@/i18n/i18n';
 import { createProviderIconSvg } from '@/shared/icons';
 import { nextToolbarId, runToolbarAction, ToolbarMenu, type ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
-import type { ModelPickerCallbacks } from '@/shared/toolbar/types';
+import type { ModelPickerCallbacks, ModelPickerRoleOption } from '@/shared/toolbar/types';
+
+const ROLES_RAIL_TAB = '__roles__';
 
 /** A section of the model menu plus a matching detail on the model button. */
 export interface ModelMenuPart {
@@ -24,8 +28,12 @@ export interface ModelMenuPart {
  */
 export class ModelSelector {
   private readonly menu: ToolbarMenu;
+  private readonly roleBadgeEl: HTMLElement;
   private readonly iconSlotEl: HTMLElement;
   private readonly labelEl: HTMLElement;
+  private readonly railEl: HTMLElement;
+  private readonly unifiedBtnEl: HTMLButtonElement | null;
+  private readonly railDividerEl: HTMLElement | null;
   private readonly providersEl: HTMLElement;
   private readonly optionsEl: HTMLElement;
   private readonly partsEl: HTMLElement;
@@ -56,16 +64,38 @@ export class ModelSelector {
       group: menuGroup,
       floatingLayer,
       onOpen: () => {
-        this.#browsedProviderId = null;
+        const hasSelectedRole = this.callbacks.getRoleOptions?.().some(role => role.selected) ?? false;
+        this.#browsedProviderId = hasSelectedRole ? ROLES_RAIL_TAB : null;
         this.updateDisplay();
         this.renderOptions();
-        for (const refresh of this.partRefreshers) refresh();
+        this.#refreshParts();
       },
     });
     this.menu.menuEl.addClass('claudian-model-popover');
+    this.roleBadgeEl = this.menu.createChipPart('claudian-model-role-badge claudian-hidden');
     this.iconSlotEl = this.menu.createChipPart('claudian-toolbar-chip-icon');
     this.labelEl = this.menu.createChipPart('claudian-toolbar-chip-primary claudian-model-label');
-    this.providersEl = this.menu.menuEl.createDiv({
+    this.railEl = this.menu.menuEl.createDiv({ cls: 'claudian-model-rail' });
+    if (this.callbacks.onOpenUnifiedPicker) {
+      this.unifiedBtnEl = this.railEl.createEl('button', {
+        cls: 'claudian-model-unified-btn',
+        attr: {
+          type: 'button',
+          'aria-label': t('chat.modelPicker.openUnified'),
+          title: t('chat.modelPicker.openUnified'),
+        },
+      });
+      setIcon(this.unifiedBtnEl, 'layout-grid');
+      this.unifiedBtnEl.addEventListener('click', () => {
+        this.menu.close(false);
+        this.callbacks.onOpenUnifiedPicker?.();
+      });
+      this.railDividerEl = this.railEl.createDiv({ cls: 'claudian-model-rail-divider claudian-hidden' });
+    } else {
+      this.unifiedBtnEl = null;
+      this.railDividerEl = null;
+    }
+    this.providersEl = this.railEl.createDiv({
       cls: 'claudian-model-column claudian-model-providers',
       attr: { role: 'tablist', 'aria-label': t('chat.modelPicker.provider'), 'aria-orientation': 'vertical' },
     });
@@ -118,14 +148,40 @@ export class ModelSelector {
   }
 
   updateDisplay() {
-    const currentModel = this.callbacks.getSettings().model;
+    if (!this.menu.isOpen) {
+      this.#browsedProviderId = null;
+    }
+    const settings = this.callbacks.getSettings();
+    const currentModel = settings.model;
+    const activeProviderId = settings.providerId;
     const models = this.#getAvailableModels();
-    const modelInfo = models.find(m => m.value === currentModel);
+    const modelInfo = (
+      activeProviderId
+        ? models.find(m => m.value === currentModel && (!m.providerId || m.providerId === activeProviderId))
+        : undefined
+    ) ?? models.find(m => m.value === currentModel);
 
     // An unavailable model keeps its session's provider icon rather than the list's first provider.
     const icon = modelInfo?.providerIcon
       ?? this.callbacks.getUIConfig().getProviderIcon?.()
       ?? models[0]?.providerIcon;
+
+    const activeRole = this.callbacks.getActiveRoleBadge?.() ?? null;
+    this.roleBadgeEl.empty();
+    if (activeRole) {
+      this.roleBadgeEl.removeClass('claudian-hidden');
+      const roleIconEl = this.roleBadgeEl.createSpan({
+        cls: activeRole.iconClassName
+          ? `claudian-model-role-icon ${activeRole.iconClassName}`
+          : 'claudian-model-role-icon',
+        attr: { 'aria-hidden': 'true' },
+      });
+      setIcon(roleIconEl, activeRole.icon ?? 'sparkles');
+      this.roleBadgeEl.createSpan({ cls: 'claudian-model-role-name', text: activeRole.name });
+      this.roleBadgeEl.createSpan({ cls: 'claudian-model-role-sep', text: '·', attr: { 'aria-hidden': 'true' } });
+    } else {
+      this.roleBadgeEl.addClass('claudian-hidden');
+    }
 
     this.iconSlotEl.empty();
     if (icon) {
@@ -138,30 +194,64 @@ export class ModelSelector {
     }
     const label = modelInfo?.label || (currentModel ? t('chat.modelPicker.unavailable') : t('chat.modelPicker.setup'));
     this.labelEl.setText(label);
-    this.modelDescription = modelInfo ? t('chat.modelPicker.modelLabel', { label }) : label;
+    const baseDescription = modelInfo ? t('chat.modelPicker.modelLabel', { label }) : label;
+    this.modelDescription = activeRole
+      ? `${t('chat.roles.chipLabel', { name: activeRole.name })}, ${baseDescription}`
+      : baseDescription;
     this.#updateAccessibleName();
     this.menu.buttonEl.title = modelInfo ? '' : t('chat.modelPicker.guidance');
   }
 
+  #refreshParts(): void {
+    for (const refresh of this.partRefreshers) refresh();
+  }
+
   renderOptions() {
-    const currentModel = this.callbacks.getSettings().model;
+    const settings = this.callbacks.getSettings();
+    const currentModel = settings.model;
+    const activeProviderId = settings.providerId;
     const allModels = this.#getAvailableModels();
-    // Only a new session's models name their provider; a started session keeps the one it has.
     const providers = new Map<string, ProviderUIOption>();
     for (const model of allModels) {
       if (model.providerId && !providers.has(model.providerId)) providers.set(model.providerId, model);
     }
-    const currentProviderId = allModels.find(model => model.value === currentModel)?.providerId;
-    if (!this.#browsedProviderId || !providers.has(this.#browsedProviderId)) {
-      this.#browsedProviderId = currentProviderId ?? providers.keys().next().value ?? null;
+    const currentProviderId = (
+      activeProviderId && providers.has(activeProviderId)
+        ? activeProviderId
+        : undefined
+    ) ?? allModels.find(model => model.value === currentModel)?.providerId;
+    const roleOptions = this.callbacks.getRoleOptions?.() ?? [];
+    const hasSelectedRole = roleOptions.some(role => role.selected);
+    const showRolesRailTab = providers.size > 0 && roleOptions.length > 0;
+    const isBrowsedValid = this.#browsedProviderId === ROLES_RAIL_TAB
+      ? showRolesRailTab
+      : Boolean(this.#browsedProviderId && providers.has(this.#browsedProviderId));
+    if (!isBrowsedValid) {
+      this.#browsedProviderId = (showRolesRailTab && hasSelectedRole)
+        ? ROLES_RAIL_TAB
+        : (currentProviderId ?? providers.keys().next().value ?? null);
     }
-    this.#renderProviders(providers);
-    this.#setShowsCurrentModel(!providers.size || this.#browsedProviderId === currentProviderId);
+    this.#renderProviders({ providers, currentProviderId, showRolesRailTab });
+    const isRolesOnlyView = showRolesRailTab && this.#browsedProviderId === ROLES_RAIL_TAB;
+    this.#setShowsCurrentModel(!providers.size || isRolesOnlyView || this.#browsedProviderId === currentProviderId);
+
+    this.optionsEl.empty();
+    if (isRolesOnlyView) {
+      this.#renderRoleSection(roleOptions, hasSelectedRole, { listId: this.listId, omitDivider: true });
+      this.menu.restoreFocus();
+      return;
+    }
+
     const models = providers.size
       ? allModels.filter(model => model.providerId === this.#browsedProviderId)
       : allModels;
+    const visibleRoles = providers.size > 0
+      ? roleOptions.filter(role => !role.providerId || role.providerId === this.#browsedProviderId)
+      : roleOptions;
+    if (visibleRoles.length > 0) {
+      this.#renderRoleSection(visibleRoles, hasSelectedRole, { omitDivider: false });
+    }
 
-    this.optionsEl.empty();
     const headingId = nextToolbarId('heading');
     this.optionsEl.createDiv({ cls: 'claudian-toolbar-popover-heading', text: t('chat.modelPicker.model'), attr: { id: headingId } });
     if (!models.length) {
@@ -181,7 +271,10 @@ export class ModelSelector {
     // Ungrouped models sit directly in the list; each upstream group gets a labelled group.
     let groupEl: HTMLElement | null = null;
     let lastGroup: string | undefined;
-    const hasSelection = models.some(model => model.value === currentModel);
+    const hasSelection = !hasSelectedRole && models.some(model => (
+      model.value === currentModel
+      && (!model.providerId || !currentProviderId || model.providerId === currentProviderId)
+    ));
     for (const [index, model] of models.entries()) {
       if (!listEl) break;
       if (model.group && model.group !== lastGroup) {
@@ -198,13 +291,15 @@ export class ModelSelector {
       }
       lastGroup = model.group;
 
-      const selected = model.value === currentModel;
+      const selected = !hasSelectedRole
+        && model.value === currentModel
+        && (!model.providerId || !currentProviderId || model.providerId === currentProviderId);
       const itemEl = this.menu.createItem(model.group && groupEl ? groupEl : listEl, {
         role: 'option',
         key: `model:${model.value}`,
         checked: selected,
-        // The list is one tab stop: the selected model, or the first when none is.
-        tabbable: hasSelection ? selected : index === 0,
+        // The list is one tab stop: the selected model, or the first when no visible role is selected.
+        tabbable: hasSelection ? selected : (!hasSelection && !visibleRoles.length && index === 0),
         label: model.label,
         detail: model.description,
         cls: 'claudian-model-option',
@@ -212,9 +307,17 @@ export class ModelSelector {
         showCheck: true,
         onSelect: () => {
           runToolbarAction(async () => {
-            await this.callbacks.onModelChange(model.value);
+            if (model.providerId && this.callbacks.onProviderModelChange) {
+              await this.callbacks.onProviderModelChange(model.providerId, model.value);
+            } else {
+              await this.callbacks.onModelChange(model.value);
+            }
+            if (model.providerId) {
+              this.#browsedProviderId = model.providerId;
+            }
             this.updateDisplay();
             this.renderOptions();
+            this.#refreshParts();
           }, t('chat.modelPicker.changeModelFailed'));
         },
       });
@@ -237,11 +340,125 @@ export class ModelSelector {
     for (const refresh of this.partRefreshers) refresh();
   }
 
-  /** One icon tab per provider, each named by its provider's display name. */
-  #renderProviders(providers: ReadonlyMap<string, ProviderUIOption>): void {
+  #renderRoleSection(
+    roleOptions: readonly ModelPickerRoleOption[],
+    hasSelectedRole: boolean,
+    options: { listId?: string; omitDivider?: boolean } = {},
+  ): void {
+    const rolesHeadingId = nextToolbarId('roles-heading');
+    this.optionsEl.createDiv({
+      cls: 'claudian-toolbar-popover-heading',
+      text: t('chat.unifiedPicker.sections.roles'),
+      attr: { id: rolesHeadingId },
+    });
+    const listAttr: Record<string, string> = { role: 'listbox', 'aria-labelledby': rolesHeadingId };
+    if (options.listId) listAttr.id = options.listId;
+    const rolesListEl = this.optionsEl.createDiv({
+      cls: 'claudian-model-list claudian-model-role-list',
+      attr: listAttr,
+    });
+    const hasSelectedVisibleRole = roleOptions.some(role => role.selected);
+    for (const [index, roleOpt] of roleOptions.entries()) {
+      const itemEl = this.menu.createItem(rolesListEl, {
+        role: 'option',
+        key: `role:${roleOpt.id}`,
+        checked: roleOpt.selected,
+        tabbable: hasSelectedVisibleRole ? roleOpt.selected : index === 0,
+        leadingIcon: roleOpt.icon ?? 'sparkles',
+        label: roleOpt.name,
+        detail: roleOpt.detail,
+        cls: 'claudian-model-option claudian-model-role-option',
+        title: roleOpt.detail,
+        showCheck: true,
+        onSelect: () => {
+          runToolbarAction(async () => {
+            await this.callbacks.onSelectRole?.(roleOpt.id);
+            if (this.#browsedProviderId !== ROLES_RAIL_TAB) {
+              this.#browsedProviderId = roleOpt.providerId ?? null;
+            }
+            this.updateDisplay();
+            this.renderOptions();
+            this.#refreshParts();
+          }, t('chat.modelPicker.changeModelFailed'));
+        },
+      });
+      if (roleOpt.iconClassName) {
+        const iconEl = itemEl.querySelector('.claudian-toolbar-popover-option-icon');
+        if (iconEl) {
+          for (const cls of roleOpt.iconClassName.split(/\s+/).filter(Boolean)) iconEl.addClass(cls);
+        }
+      }
+      itemEl.querySelector('.claudian-toolbar-popover-option-detail')?.setAttribute('aria-hidden', 'true');
+    }
+    if (hasSelectedRole) {
+      this.menu.createItem(rolesListEl, {
+        role: 'option',
+        key: 'role:none',
+        checked: false,
+        tabbable: false,
+        leadingIcon: 'x',
+        label: t('chat.roles.noRole'),
+        cls: 'claudian-model-option claudian-model-role-clear',
+        onSelect: () => {
+          runToolbarAction(async () => {
+            await this.callbacks.onSelectRole?.(null);
+            this.#browsedProviderId = null;
+            this.optionsEl.scrollTop = 0;
+            this.updateDisplay();
+            this.renderOptions();
+            this.#refreshParts();
+          }, t('chat.modelPicker.changeModelFailed'));
+        },
+      });
+    }
+    if (!options.omitDivider) {
+      this.optionsEl.createDiv({ cls: 'claudian-model-section-divider', attr: { 'aria-hidden': 'true' } });
+    }
+  }
+
+  /** One icon tab per provider (plus an all-roles tab when roles exist), each named clearly. */
+  #renderProviders({
+    providers,
+    currentProviderId,
+    showRolesRailTab,
+  }: {
+    providers: ReadonlyMap<string, ProviderUIOption>;
+    currentProviderId?: string;
+    showRolesRailTab: boolean;
+  }): void {
     this.providersEl.empty();
-    this.providersEl.toggleClass('claudian-hidden', providers.size === 0);
+    const hasProviders = providers.size > 0;
+    this.providersEl.toggleClass('claudian-hidden', !hasProviders);
+    this.railDividerEl?.toggleClass('claudian-hidden', !hasProviders);
+    this.railEl.toggleClass('claudian-model-rail--with-providers', hasProviders);
+    this.railEl.toggleClass('claudian-hidden', !hasProviders && !this.unifiedBtnEl);
+    if (showRolesRailTab) {
+      const selected = this.#browsedProviderId === ROLES_RAIL_TAB;
+      const label = t('chat.unifiedPicker.sections.roles');
+      const rolesTabEl = this.menu.createItem(this.providersEl, {
+        role: 'tab',
+        key: 'roles',
+        checked: selected,
+        tabbable: selected,
+        label,
+        cls: 'claudian-model-provider-tab claudian-model-roles-tab',
+        title: label,
+        onSelect: () => {
+          if (this.#browsedProviderId === ROLES_RAIL_TAB) return;
+          this.#browsedProviderId = ROLES_RAIL_TAB;
+          this.optionsEl.scrollTop = 0;
+          this.renderOptions();
+        },
+      });
+      rolesTabEl.empty();
+      rolesTabEl.setAttribute('aria-label', label);
+      rolesTabEl.setAttribute('aria-controls', this.listId);
+      rolesTabEl.dataset.provider = ROLES_RAIL_TAB;
+      const iconEl = rolesTabEl.createSpan({ cls: 'claudian-model-provider-tile' });
+      setIcon(iconEl, 'sparkles');
+    }
     for (const [providerId, model] of providers) {
+      const isCurrentProvider = providerId === currentProviderId;
       const selected = providerId === this.#browsedProviderId;
       const name = model.providerLabel ?? providerId;
       const tabEl = this.menu.createItem(this.providersEl, {
@@ -250,11 +467,14 @@ export class ModelSelector {
         checked: selected,
         tabbable: selected,
         label: name,
-        cls: 'claudian-model-provider-tab',
+        cls: isCurrentProvider
+          ? 'claudian-model-provider-tab is-current-provider'
+          : 'claudian-model-provider-tab',
         title: name,
         onSelect: () => {
           if (this.#browsedProviderId === providerId) return;
           this.#browsedProviderId = providerId;
+          this.optionsEl.scrollTop = 0;
           this.renderOptions();
         },
       });
@@ -263,6 +483,9 @@ export class ModelSelector {
       tabEl.setAttribute('aria-label', name);
       tabEl.setAttribute('aria-controls', this.listId);
       tabEl.dataset.provider = providerId;
+      if (isCurrentProvider) {
+        tabEl.dataset.currentProvider = 'true';
+      }
       const iconEl = tabEl.createSpan({ cls: 'claudian-model-provider-tile' });
       const icon = model.providerIcon ?? this.callbacks.getUIConfig().getProviderIcon?.();
       if (icon) {

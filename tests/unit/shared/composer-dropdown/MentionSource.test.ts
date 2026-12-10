@@ -107,7 +107,10 @@ describe('MentionSource', () => {
     });
     const queryAt = (input: string) => value.match(input, input.length)?.query ?? null;
     expect(queryAt('Ask @Al')).toBe('Al');
+    expect(queryAt('让@Al')).toBe('Al');
+    expect(queryAt('->@Al')).toBe('Al');
     expect(queryAt('mail@example')).toBeNull();
+    expect(queryAt('path/@Al')).toBeNull();
     // Each kind of name keeps a spaced query open, by name or by path.
     expect(queryAt('@Alpha note')).toBe('Alpha note');
     expect(queryAt('@notes/alpha N')).toBe('notes/alpha N');
@@ -350,5 +353,46 @@ describe('MentionSource vault scans', () => {
     expect(mismatches).toEqual([]);
     expect(compared).toBeGreaterThan(200);
     expect(closed).toBeGreaterThan(0);
+  });
+
+  it('ranks @role items ahead of vault entries and inserts non-mutating @Role text anywhere', () => {
+    const { source: value } = source({}, {
+      getRoleItems: () => [
+        {
+          id: 'role:r-arch',
+          kind: 'value',
+          label: 'Backend Architect',
+          detail: 'GPT-5.5 · Codex',
+          icon: 'server',
+          replacement: '@Backend Architect ',
+          roleId: 'r-arch',
+          searchText: 'Backend Architect codex gpt',
+        },
+        {
+          id: 'role:r-alpha',
+          kind: 'value',
+          label: 'Alpha Writer',
+          detail: 'Sonnet · Claude Code',
+          icon: 'sparkles',
+          replacement: '',
+          roleId: 'r-alpha',
+          searchText: 'Alpha Writer claude',
+        },
+      ],
+    });
+
+    const atStart = value.match('@Al', 3)!;
+    const startItems = value.load(atStart, new AbortController().signal);
+    expect(startItems.map(item => item.id)).toEqual(['role:r-alpha', 'vault-file:notes/Alpha.md']);
+
+    const roleItem = startItems[0] as Extract<typeof startItems[number], { kind: 'value' }>;
+    expect(value.select(roleItem, atStart)).toEqual({ kind: 'replace', text: '@Alpha Writer ' });
+
+    const midSentence = value.match('让@Back', 6)!;
+    expect(midSentence.query).toBe('Back');
+    const midItems = value.load(midSentence, new AbortController().signal);
+    expect(midItems[0]?.id).toBe('role:r-arch');
+    const archItem = midItems[0] as Extract<typeof midItems[number], { kind: 'value' }>;
+    expect(value.select(archItem, midSentence)).toEqual({ kind: 'replace', text: '@Backend Architect ' });
   });
 });

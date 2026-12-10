@@ -1,13 +1,17 @@
 import { getHiddenCommandSet } from '@/core/providers/commands/hiddenCommands';
+import { toProviderRuntimeModelId } from '@/core/providers/modelSelection';
+import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import { toggleServiceTier } from '@/features/chat/composer/toggleServiceTier';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
-import { getSessionCapabilities, getSessionChatUIConfig, getSessionSettingsSnapshot, updateSessionProviderSettings } from '@/features/chat/sessions/sessionSettings';
+import { getSessionCapabilities, getSessionChatUIConfig, getSessionSelectedModel, getSessionSettingsSnapshot, updateSessionProviderSettings } from '@/features/chat/sessions/sessionSettings';
 import { projectContextUsageDisplay } from '@/features/chat/state/usageInfo';
 import type {
   AssembledTabRuntime,
   ProviderCatalogResolver,
 } from '@/features/chat/tabs/types';
+import { t } from '@/i18n/i18n';
 
 export function syncComposerDropdownForProvider(
   tab: AssembledTabRuntime,
@@ -83,6 +87,59 @@ export function applyProviderUIGating(
 
   tab.ui.imageContextManager.setEnabled(capabilities.supportsImageAttachments);
   refreshTabContextUsage(tab);
+  syncTabComposerPlaceholder(tab, plugin);
+}
+
+/** Updates the main composer placeholder to name the active Role or multi-CLI relay responder. */
+export function syncTabComposerPlaceholder(
+  tab: AssembledTabRuntime,
+  plugin: ChatFeatureHost,
+): void {
+  if (tab.controllers.sideChatController.destination === 'side') return;
+  if (!tab.ui.isMultiAgentModeEnabled()) {
+    tab.dom.inputEl.placeholder = t('chat.composer.placeholder');
+    return;
+  }
+  const roleId = tab.controllers.conversationController.role.roleId;
+  const rawRole = roleId ? plugin.roles.get(roleId) : null;
+  const role = rawRole && !rawRole.isArchived ? rawRole : null;
+  const isMultiSegment = tab.conversationId !== null
+    && (plugin.getConversationMetadata(tab.conversationId)?.segments?.length ?? 0) > 0;
+
+  if (!role && !isMultiSegment) {
+    tab.dom.inputEl.placeholder = t('chat.composer.placeholder');
+    return;
+  }
+
+  const providerId = getSessionProviderId(tab, plugin);
+  const settings = plugin.getCommittedSettings();
+  const baseSnapshot = providerId ? getChatSettingsSnapshot(settings, providerId) : null;
+  const modelId = getSessionSelectedModel(tab, plugin) ?? baseSnapshot?.model ?? '';
+  let modelLabel = modelId;
+  let providerName = '';
+
+  if (providerId && ProviderRegistry.getRegisteredProviderIds().includes(providerId)) {
+    providerName = ProviderRegistry.getProviderDisplayName(providerId);
+    if (modelId) {
+      const uiConfig = ProviderRegistry.getChatUIConfig(providerId);
+      const snapshot = getChatSettingsSnapshot(settings, providerId, modelId);
+      const envVars = plugin.getActiveEnvironmentVariables(providerId);
+      const runtimeModelId = toProviderRuntimeModelId(providerId, modelId);
+      const option = uiConfig.getModelOptions({
+        ...snapshot,
+        ...(envVars ? { environmentVariables: envVars } : {}),
+      }).find(item => item.value === modelId || toProviderRuntimeModelId(providerId, item.value) === runtimeModelId);
+      modelLabel = option?.label ?? modelId;
+    }
+  }
+
+  const responder = role
+    ? (modelLabel ? `${role.name} · ${modelLabel}` : role.name)
+    : [modelLabel, providerName].filter(Boolean).join(' · ');
+
+  tab.dom.inputEl.placeholder = responder
+    ? t('chat.composer.placeholderRole', { responder })
+    : t('chat.composer.placeholder');
 }
 
 /** Renders the tab's raw usage through the shared reported-window projection. */

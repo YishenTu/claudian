@@ -1,10 +1,11 @@
-import { type App, Notice } from 'obsidian';
+import { Notice } from 'obsidian';
 
 import { type AppTabManagerState, normalizeTabLabel } from '@/core/bootstrap/tabManagerState';
 import type { ProviderId } from '@/core/providers/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { type DraftSessionHold, SessionAlreadyAttached, type SessionRevealOptions } from '@/features/chat/sessions/SessionRuntimePool';
+import { getSessionSettingsSnapshot, setSessionReasoningSelection } from '@/features/chat/sessions/sessionSettings';
 import type { TabBarItem, TabManagerInterface, TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
 import { inheritedDraftSeed } from '@/features/chat/tabs/draftSeed';
 import type { ForkTargetHost } from '@/features/chat/tabs/forking/ForkTarget';
@@ -33,6 +34,7 @@ import {
 import { TabMembership } from '@/features/chat/tabs/TabMembership';
 import { onProviderAvailabilityChanged } from '@/features/chat/tabs/tabProviderLifecycle';
 import { TabProviderPresence } from '@/features/chat/tabs/TabProviderPresence';
+import { refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
 import { createTabRuntimeCallbacks, type TabRuntimeCallbackHost } from '@/features/chat/tabs/TabRuntimeCallbacks';
 import { createTabRuntime } from '@/features/chat/tabs/TabRuntimeFactory';
 import type {
@@ -61,13 +63,43 @@ type AdmissionOptions = CreateTabOptions & {
  * Seeds a blank draft before publication; the caller rolls back the unpublished tab if this throws, including for
  * Linked content deleted while the draft was assembled.
  */
-function applyDraftSeed(app: Pick<App, 'vault'>, tab: AssembledTabRuntime, seed: DraftSeed | undefined): void {
+function applyDraftSeed(
+  plugin: ChatFeatureHost,
+  tab: AssembledTabRuntime,
+  seed: DraftSeed | undefined,
+): void {
   if (!seed || tab.conversationId) return;
   if (seed.linkedContentPath !== undefined) {
-    if (!linkedContentExists(app, seed.linkedContentPath)) throw new Error('Linked content is no longer available');
+    if (!linkedContentExists(plugin.app, seed.linkedContentPath)) throw new Error('Linked content is no longer available');
     tab.linkedContent.selectExplicit(seed.linkedContentPath);
   }
   if (seed.projectId !== undefined) tab.controllers.conversationController.seedDraftProject(seed.projectId);
+  if (seed.roleId !== undefined) tab.controllers.conversationController.seedDraftRole(seed.roleId);
+  const targetProviderId = seed.providerId ?? tab.providerId;
+  const targetModel = seed.model ?? tab.draftModel;
+  if (targetProviderId && targetModel && seed.reasoning) {
+    setSessionReasoningSelection(tab.session.runtime, targetProviderId, targetModel, seed.reasoning);
+  }
+  if (targetProviderId && (seed.permissionMode !== undefined || seed.serviceTier !== undefined)) {
+    const current = getSessionSettingsSnapshot(tab.session.runtime, plugin);
+    const existing = tab.session.runtime.providerSelections.get(targetProviderId);
+    tab.session.runtime.providerSelections.set(targetProviderId, {
+      permissionMode: seed.permissionMode ?? existing?.permissionMode ?? current.permissionMode,
+      serviceTier: seed.serviceTier ?? existing?.serviceTier ?? current.serviceTier,
+    });
+  }
+  if (seed.draftText !== undefined && seed.draftText.length > 0) {
+    tab.controllers.drafts.restore('main', { content: seed.draftText, images: [] });
+  }
+  if (
+    seed.roleId !== undefined
+    || seed.reasoning !== undefined
+    || seed.permissionMode !== undefined
+    || seed.serviceTier !== undefined
+  ) {
+    refreshTabProviderUI(tab);
+    tab.ui.roleChip.refresh();
+  }
 }
 
 /** In the narrow layout a saved preview of a session that has a narrow tab returns to that tab. */
@@ -192,7 +224,10 @@ export class TabManager implements TabManagerInterface {
       navigation: this.navigation,
       layoutPolicy,
       forkTargetHost,
-      inheritedSeed: tab => inheritedDraftSeed(this.plugin.projects, tab),
+      inheritedSeed: tab => inheritedDraftSeed(this.plugin.projects, tab, this.plugin.roles),
+      openUnifiedPicker: tab => this.view.openUnifiedPicker?.(tab),
+      openRoleEditor: role => this.view.openRoleEditor?.(role),
+      isMultiAgentModeEnabled: () => Boolean(this.view.isWorkbenchOpen?.()),
       startNew: (tab, seed) => this.navigation.enqueue(tab, async (isCurrent) => {
         await this.rebindTab(tab, null, isCurrent, { seed });
       }),
@@ -206,7 +241,10 @@ export class TabManager implements TabManagerInterface {
         lifecycleState: 'provisional',
         ...(seed ? { seed } : {}),
         ...(draft?.draftSessionKey ? { draftSessionKey: draft.draftSessionKey }
-          : draft?.draftModel ? { draftModel: draft.draftModel, providerId: draft.providerId ?? null }
+          : (draft?.draftModel ?? seed?.model) ? {
+            draftModel: draft?.draftModel ?? seed?.model,
+            providerId: draft?.providerId ?? seed?.providerId ?? null,
+          }
             : {}),
       }),
       holdDraft: tab => this.plugin.sessionRuntimes.holdDraft(tab.session.runtime),
@@ -344,7 +382,7 @@ export class TabManager implements TabManagerInterface {
       this.commandDiscovery.registerTab(tab.id);
       this.parkedDrafts.restoreInto(tab);
       // A reattached held draft keeps its own seed, which its pending first turn may have frozen.
-      if (!draftSessionKey) applyDraftSeed(this.plugin.app, tab, seed);
+      if (!draftSessionKey) applyDraftSeed(this.plugin, tab, seed);
     } catch (error) {
       const rollbackErrors = await this.#discardUnpublished(tab, runtimeTabId);
       if (rollbackErrors.length > 0) {
@@ -480,6 +518,10 @@ export class TabManager implements TabManagerInterface {
     if (conversationId && !conversation) return null;
     const identity = createTabIdentity(this.plugin.settings, conversation, {
       tabId: source.id, lifecycleState: source.lifecycleState === 'provisional' ? 'provisional' : 'open',
+      ...(!conversation && options.seed?.model ? {
+        draftModel: options.seed.model,
+        providerId: options.seed.providerId ?? null,
+      } : {}),
       ...(source.label ? { label: source.label } : {}),
     });
     let target: AssembledTabRuntime | null = null;
@@ -506,7 +548,7 @@ export class TabManager implements TabManagerInterface {
         }
       }
       this.parkedDrafts.restoreInto(target);
-      applyDraftSeed(this.plugin.app, target, options.seed);
+      applyDraftSeed(this.plugin, target, options.seed);
       const wasActive = this.membership.getActiveTabId() === source.id;
       if (wasActive) deactivateTab(source);
       this.membership.install(target);
@@ -770,6 +812,11 @@ export class TabManager implements TabManagerInterface {
     this.draftHolds.delete(tabId);
   }
 
+  /** Returns the held draft session key for an unloaded blank tab, if any. */
+  getHeldDraftSessionKey(tabId: TabId): string | null {
+    return this.draftHolds.get(tabId)?.key ?? null;
+  }
+
   /** Binds unloaded blank tabs to the conversation their held draft session has since created. */
   reconcileUnloadedSessions(): void {
     const { membership } = this;
@@ -869,7 +916,7 @@ export class TabManager implements TabManagerInterface {
   async createNewConversation(seed?: DraftSeed): Promise<void> {
     const activeTab = this.getActiveTab();
     if (activeTab) {
-      await this.runtimeCallbackHost.startNew(activeTab, seed ?? inheritedDraftSeed(this.plugin.projects, activeTab));
+      await this.runtimeCallbackHost.startNew(activeTab, seed ?? inheritedDraftSeed(this.plugin.projects, activeTab, this.plugin.roles));
     }
   }
 

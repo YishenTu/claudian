@@ -1,12 +1,16 @@
 import type { Component } from 'obsidian';
 
+import { normalizeProviderModelSelection } from '@/core/providers/conversationModel';
+import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
+import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { PromptHistoryNavigation } from '@/features/chat/composer/PromptHistoryNavigation';
 import { BrowserSelectionController } from '@/features/chat/input/BrowserSelectionController';
 import { BuiltInCommandController } from '@/features/chat/input/BuiltInCommandController';
 import { CanvasSelectionController } from '@/features/chat/input/CanvasSelectionController';
 import { ComposerSelections } from '@/features/chat/input/ComposerSelections';
+import type { ResponderBaselineSnapshot } from '@/features/chat/input/InputController';
 import { appendQuoteToComposer, formatSelectionQuote, MessageQuoteController } from '@/features/chat/input/MessageQuoteController';
 import { SelectionController } from '@/features/chat/input/SelectionController';
 import { NavigationController } from '@/features/chat/navigation/NavigationController';
@@ -14,12 +18,13 @@ import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { runKey } from '@/features/chat/rendering/subagents/transcriptAgents';
 import { handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
 import type { SessionChange } from '@/features/chat/sessions/SessionModel';
-import { getSessionCapabilities } from '@/features/chat/sessions/sessionSettings';
+import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
+import { getSessionCapabilities, getSessionSelectedModel, getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSettings';
 import { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import type { TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
 import type { PublishedTabRuntimeRef, TabRuntimeConstructionContext, TabRuntimeControllerBundle, TabRuntimeCore } from '@/features/chat/tabs/runtime/TabRuntimeConstruction';
 import { hasCancellableSelectedWork } from '@/features/chat/tabs/TabInputEvents';
-import { applyProviderUIGating, invalidateTabProviderCommands, refreshTabContextUsage, refreshTabProviderUI, syncComposerDropdownForProvider, toggleTabServiceTier } from '@/features/chat/tabs/tabProviderUI';
+import { applyProviderUIGating, invalidateTabProviderCommands, refreshTabContextUsage, refreshTabProviderUI, syncComposerDropdownForProvider, syncTabComposerPlaceholder, toggleTabServiceTier } from '@/features/chat/tabs/tabProviderUI';
 import type { TabUIComponents } from '@/features/chat/tabs/types';
 import { t } from '@/i18n/i18n';
 
@@ -186,13 +191,20 @@ export function buildTabRuntimeControllers(
         options.onRewindingChanged?.(tab, state.isRewinding);
         break;
       case 'attention': publishAttention(); break;
-      case 'conversation': options.onConversationIdChanged?.(tab, state.currentConversationId); break;
+      case 'conversation':
+        options.onConversationIdChanged?.(tab, state.currentConversationId);
+        syncTabComposerPlaceholder(tab, plugin);
+        break;
       case 'identity':
         promptHistoryNavigation.reset();
         ui.promptSuggestion.discard();
         options.onDraftModelChanged?.(tab, tab.draftModel);
+        syncTabComposerPlaceholder(tab, plugin);
         break;
-      case 'usage': refreshTabContextUsage(tab); break;
+      case 'usage':
+        refreshTabContextUsage(tab);
+        options.onControlsChanged?.(tab);
+        break;
       case 'work':
         renderer.refreshBranchButtonState();
         options.onWorkChanged?.(tab);
@@ -203,17 +215,29 @@ export function buildTabRuntimeControllers(
         break;
       case 'settings':
         refreshTabProviderUI(tab);
+        ui.roleChip.refresh();
         applyProviderUIGating(tab, plugin);
         syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
+        options.onControlsChanged?.(tab);
         break;
-      case 'project': ui.projectChip.refresh(); break;
+      case 'project':
+        ui.projectChip.refresh();
+        options.onControlsChanged?.(tab);
+        break;
+      case 'role':
+        ui.roleChip.refresh();
+        syncTabComposerPlaceholder(tab, plugin);
+        options.onControlsChanged?.(tab);
+        break;
       case 'tasks': backgroundTasks.refresh(); break;
       case 'agentActivity': backgroundTasks.refreshActivity(); break;
       case 'destination':
         promptHistoryNavigation.reset();
         ui.composerDropdown.setBuiltInsEnabled(sideChatController.destination === 'main');
         refreshTabProviderUI(tab);
+        syncTabComposerPlaceholder(tab, plugin);
         ui.promptSuggestion.refresh();
+        options.onControlsChanged?.(tab);
         break;
     }
   };
@@ -248,6 +272,51 @@ export function buildTabRuntimeControllers(
       isVisible: () => dom.messagesEl.isConnected && dom.messagesEl.getClientRects().length > 0
         && dom.messagesEl.ownerDocument.visibilityState !== 'hidden',
       onChanged,
+      isMultiAgentModeEnabled: () => ui.isMultiAgentModeEnabled(),
+      captureResponderBaseline: (): ResponderBaselineSnapshot | null => {
+        const providerId = getSessionProviderId(core, plugin);
+        if (!providerId || !ProviderRegistry.isEnabled(providerId, plugin.settings)) {
+          return null;
+        }
+        const snapshot = getSessionSettingsSnapshot(core.session.runtime, plugin);
+        const model = getSessionSelectedModel(core, plugin) ?? snapshot.model;
+        return {
+          providerId,
+          model,
+          reasoning: snapshot.reasoning ?? undefined,
+          permissionMode: snapshot.permissionMode,
+          serviceTier: snapshot.serviceTier,
+          roleId: conversationController.role.roleId ?? null,
+        };
+      },
+      restoreResponderBaseline: async (baseline: ResponderBaselineSnapshot): Promise<boolean> => (
+        await ui.applyUnifiedSelection(baseline, {
+          silentBanner: true,
+          temporaryDelegation: true,
+        })
+      ),
+      applyInlineRole: async (roleId: string): Promise<boolean> => {
+        const role = plugin.roles.get(roleId);
+        if (!role || role.isArchived || !ProviderRegistry.isEnabled(role.providerId, plugin.settings)) {
+          return false;
+        }
+        const snapshot = getChatSettingsSnapshot(plugin.getCommittedSettings(), role.providerId);
+        const model = normalizeProviderModelSelection(
+          role.providerId,
+          plugin.settings,
+          role.model,
+        ) ?? (role.model || snapshot.model);
+        return await ui.applyUnifiedSelection({
+          providerId: role.providerId,
+          model,
+          ...(role.reasoning ? { reasoning: role.reasoning } : {}),
+          ...(role.permissionMode ? { permissionMode: role.permissionMode } : {}),
+          roleId: role.id,
+        }, {
+          silentBanner: true,
+          temporaryDelegation: true,
+        });
+      },
     },
   };
 }

@@ -253,7 +253,7 @@ describe('LinkedContentController DOM', () => {
     const rowEl = document.body.createDiv();
     harness.controller.mountInfoRow(new ComposerInfoRow(rowEl as unknown as HTMLElement));
     const linkedSlot = () => [...rowEl.querySelectorAll<HTMLElement>('.claudian-input-info-linked')]
-      .find(el => !el.hasClass('claudian-input-info-project'))!;
+      .find(el => !el.hasClass('claudian-input-info-project') && !el.hasClass('claudian-input-info-role'))!;
 
     harness.controller.selectExplicit(note.path);
     let item = linkedSlot();

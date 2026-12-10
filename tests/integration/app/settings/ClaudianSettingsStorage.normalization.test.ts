@@ -977,6 +977,26 @@ describe('ClaudianSettingsStorage Linked content pins', () => {
     expect(persisted.pinnedLinkedContentPaths).toEqual(['Projects/Current']);
     expect(persisted).not.toHaveProperty('pinnedLinkedNotePaths');
   });
+
+  it('normalizes and deduplicates stored pinnedModels keys', async () => {
+    const adapter = createAdapter({
+      pinnedModels: [
+        ' opencode:kimi-k3.1 ',
+        'opencode:kimi-k3.1',
+        'invalid-without-colon',
+        ':missing-provider',
+        'codex:',
+        'grok:grok-4.7',
+      ],
+    });
+    const storage = new ClaudianSettingsStorage(adapter, DEFAULT_SETTINGS);
+
+    const settings = await storage.load();
+
+    expect(settings.pinnedModels).toEqual(['opencode:kimi-k3.1', 'grok:grok-4.7']);
+    const persisted = JSON.parse(adapter.write.mock.calls[0][1]);
+    expect(persisted.pinnedModels).toEqual(['opencode:kimi-k3.1', 'grok:grok-4.7']);
+  });
 });
 
 describe('ClaudianSettingsStorage project settings', () => {

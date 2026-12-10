@@ -1,5 +1,7 @@
 import type { TFile } from 'obsidian';
 
+import { t } from '@/i18n/i18n';
+
 import { formatVaultFileMention } from '../mention/formatMention';
 import type { FolderMentionItem } from '../mention/types';
 import type {
@@ -17,9 +19,15 @@ export interface MentionSourceCallbacks {
 }
 
 export interface MentionSourceOptions {
+  readonly getRoleItems?: () => readonly RoleMentionItem[];
   readonly getSessionItems?: () => readonly SessionMentionItem[];
   readonly formatVaultFileMention?: (path: string) => string;
 }
+
+export type RoleMentionItem = ComposerDropdownValueItem & {
+  readonly roleId: string;
+  readonly searchText?: string;
+};
 
 type SessionMentionItem = ComposerDropdownValueItem & { readonly mtime: number };
 
@@ -154,7 +162,7 @@ export class MentionSource implements ComposerDropdownSource {
   match(input: string, cursor: number): ComposerTriggerMatch | null {
     const before = input.slice(0, cursor);
     const index = before.lastIndexOf('@');
-    if (index < 0 || (index > 0 && !/\s/.test(before[index - 1]))) return null;
+    if (index < 0 || (index > 0 && /[A-Za-z0-9_./\\-]/.test(before[index - 1]))) return null;
     const query = before.slice(index + 1);
     // A completed `@[label](target)` mention token is not an open trigger.
     if (/^\[(?:\\[\\\]]|[^\]\\\r\n])*\]\([^\s)]+\)/.test(query)) return null;
@@ -176,6 +184,12 @@ export class MentionSource implements ComposerDropdownSource {
     item: ComposerDropdownValueItem,
     _match: ComposerTriggerMatch,
   ): ComposerSelectionAction {
+    if (item.id.startsWith('role:')) {
+      return {
+        kind: 'replace',
+        text: item.replacement || `@${item.label} `,
+      };
+    }
     return {
       kind: 'replace',
       text: item.replacement,
@@ -194,7 +208,10 @@ export class MentionSource implements ComposerDropdownSource {
 
   #hasAnyMatch(query: string): boolean {
     const scan = this.#scan(query);
-    return scan.matchingFolders.length > 0
+    return (this.options.getRoleItems?.() ?? []).some(
+      item => (item.searchText ?? item.label).toLocaleLowerCase().includes(query),
+    )
+      || scan.matchingFolders.length > 0
       || scan.matchingFiles.length > 0
       || (this.options.getSessionItems?.() ?? []).some(item => item.label.toLocaleLowerCase().includes(query));
   }
@@ -276,10 +293,18 @@ export class MentionSource implements ComposerDropdownSource {
       }, 50);
     }
 
+    const roleItems: ComposerDropdownValueItem[] = (this.options.getRoleItems?.() ?? [])
+      .filter(item => !query || (item.searchText ?? item.label).toLocaleLowerCase().includes(query))
+      .sort((left, right) => {
+        const leftStarts = left.label.toLocaleLowerCase().startsWith(query);
+        const rightStarts = right.label.toLocaleLowerCase().startsWith(query);
+        if (leftStarts !== rightStarts) return leftStarts ? -1 : 1;
+        return 0;
+      });
     const sessionItems: Scored[] = sessions.filter(item => item.label.toLocaleLowerCase().includes(query))
       .map(item => ({ path: item.id, name: item.label, mtime: item.mtime,
         starts: item.label.toLocaleLowerCase().startsWith(query), type: 'session', item }));
-    return [...folders, ...fileItems, ...sessionItems]
+    const vaultItems = [...folders, ...fileItems, ...sessionItems]
       .sort(compare)
       .map((scored): ComposerDropdownValueItem => {
         if (scored.item) return scored.item;
@@ -301,6 +326,13 @@ export class MentionSource implements ComposerDropdownSource {
           replacement: (this.options.formatVaultFileMention ?? formatVaultFileMention)(scored.path),
         };
       });
+    if (roleItems.length === 0) return vaultItems;
+    const rolesGroup = t('chat.suggestions.rolesGroup');
+    const filesGroup = t('chat.suggestions.filesGroup');
+    return [
+      ...roleItems.map(item => ({ ...item, group: rolesGroup })),
+      ...vaultItems.map(item => ({ ...item, group: filesGroup })),
+    ];
   }
 
   private notify(): void {

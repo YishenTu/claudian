@@ -70,4 +70,6 @@ export const DEFAULT_CLAUDIAN_SETTINGS: ClaudianSettings = {
   pinnedLinkedContentPaths: [],
 
   hiddenCommands: [],
+  modelNotes: {},
+  pinnedModels: [],
 };

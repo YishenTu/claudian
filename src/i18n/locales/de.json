@@ -21,7 +21,8 @@
       "steerShortcut": "Tastenkürzel: {shortcut}",
       "edit": "Nachricht in der Warteschlange bearbeiten",
       "discard": "Nachricht in der Warteschlange verwerfen",
-      "images": "[Bilder]"
+      "images": "[Bilder]",
+      "relayTag": "Auto-Staffel"
     },
     "promptSuggestionHint": "Mit Tab übernehmen",
     "selectAvailableModel": "Wähle vor dem Senden ein verfügbares Modell aus.",
@@ -142,7 +143,8 @@
       "dropImage": "Bild hier ablegen",
       "moreContext": "{count} weitere Kontextelemente anzeigen",
       "showLess": "Weniger anzeigen",
-      "moreItems": "+{count} weitere"
+      "moreItems": "+{count} weitere",
+      "placeholderRole": "Frage {responder}, @Rolle wechseln oder Dateien erwähnen, /Befehle"
     },
     "welcome": {
       "sunday": "Schönen Sonntag",
@@ -466,7 +468,9 @@
         "sessions": "Eine frühere Unterhaltung fortsetzen",
         "fast": "Den Schnellmodus umschalten",
         "side": "Eine temporäre Nebenfrage zur letzten Antwort stellen"
-      }
+      },
+      "rolesGroup": "Eigene Rollen",
+      "filesGroup": "Dateien & Sitzungen"
     },
     "approval": {
       "title": "Berechtigung erforderlich",
@@ -655,7 +659,8 @@
       "speed": "Geschwindigkeit",
       "speedActive": "Geschwindigkeit {label}",
       "standard": "Standard",
-      "changeTierFailed": "Servicestufe konnte nicht geändert werden"
+      "changeTierFailed": "Servicestufe konnte nicht geändert werden",
+      "openUnified": "Alle CLIs, Modelle & Rollen"
     },
     "navigation": {
       "scrollToTop": "Nach oben scrollen",
@@ -699,7 +704,9 @@
       "commandReplace": "Aktuelle Unterhaltung ersetzen",
       "commandClose": "Aktuellen Tab schließen",
       "commandRename": "Aktuellen Tab umbenennen",
-      "commandReopen": "Geschlossenen Tab wieder öffnen"
+      "commandReopen": "Geschlossenen Tab wieder öffnen",
+      "commandUnifiedPicker": "Einheitliche CLI-, Modell- & Rollenauswahl öffnen",
+      "commandToggleWorkbench": "Sitzungs-Workbench umschalten"
     },
     "projects": {
       "header": "Projekte",
@@ -792,6 +799,176 @@
         "discard": "Verwerfen",
         "emptyHint": "Agents füllen dies im Laufe des Projekts aus."
       }
+    },
+    "roles": {
+      "chipLabel": "Rolle: {name}",
+      "noRole": "Keine Rolle",
+      "newRole": "+ Neue Rolle",
+      "importPresets": "Vorlagen importieren",
+      "presetsImported": "{count} Startrollen-Vorlage(n) importiert.",
+      "presetsAllExist": "Alle Startrollen-Vorlagen sind bereits vorhanden.",
+      "deleteConfirm": "Rolle „{name}“ löschen? Bestehende Chats bleiben ohne Rolle erhalten.",
+      "editNamed": "Rolle {name} bearbeiten",
+      "menu": {
+        "edit": "Rolle bearbeiten"
+      },
+      "errors": {
+        "create": "Rolle konnte nicht erstellt werden",
+        "update": "Rolle konnte nicht aktualisiert werden",
+        "delete": "Rolle konnte nicht gelöscht werden"
+      },
+      "editor": {
+        "titleNew": "Neue Rolle",
+        "titleEdit": "Rolle bearbeiten",
+        "name": "Name",
+        "nameDesc": "Rollenname im Launcher und im Composer-Chip.",
+        "namePlaceholder": "Backend-Architekt",
+        "nameRequired": "Bitte einen Rollennamen eingeben.",
+        "color": "Farbe",
+        "colorDesc": "Färbt das Rollen-Symbol.",
+        "description": "Kurzbeschreibung",
+        "descriptionDesc": "Kurzer Hinweis beim Durchsuchen der Rollen.",
+        "descriptionPlaceholder": "Entwirft APIs, Schemas und zuverlässige Dienste",
+        "provider": "CLI-Anbieter",
+        "providerDesc": "Standard-CLI beim Auswählen dieser Rolle.",
+        "model": "Modell",
+        "modelDesc": "Standardmodell dieser Rolle.",
+        "modelRequired": "Bitte ein verfügbares Modell wählen.",
+        "reasoning": "Denktiefe",
+        "reasoningDesc": "Optionale Standard-Denktiefe für unterstützte Modelle.",
+        "permission": "Berechtigungsmodus",
+        "permissionDesc": "Optionaler Standard-Freigabemodus für diese Rolle.",
+        "providerDefault": "CLI-Standard verwenden",
+        "instructions": "Rollenanweisungen",
+        "instructionsDesc": "Wird den Projektanweisungen in Chats mit dieser Rolle vorangestellt.",
+        "instructionsPlaceholder": "Beschreiben Sie Aufgabe und Leitplanken..."
+      },
+      "presets": {
+        "ideator": {
+          "name": "Ideengeber & Koordinator",
+          "description": "Konzepte aus mehreren Blickwinkeln analysieren und strukturieren",
+          "instructions": "Analysiere Probleme grundlegend, benenne Annahmen und Abwägungen und skizziere einen klaren Plan vor Änderungen."
+        },
+        "frontend": {
+          "name": "Frontend-Designer",
+          "description": "UI-Layout, responsives CSS, Barrierefreiheit und Interaktion",
+          "instructions": "Gestalte klare, barrierefreie Oberflächen im Theme der App und prüfe Tastaturbedienung sowie schmale Ansichten."
+        },
+        "backend": {
+          "name": "Backend-Architekt",
+          "description": "Datenstrukturen, Zustandslogik, Ausfallsicherheit und APIs",
+          "instructions": "Priorisiere Korrektheit, saubere Modulgrenzen, Fehlerbehandlung und vermeide doppelte Logik."
+        },
+        "reviewer": {
+          "name": "Code-Prüfer",
+          "description": "Schreibgeschützte Prüfung auf Regressionen und Grenzfälle",
+          "instructions": "Prüfe Änderungen kritisch auf Regressionen, Randfälle, Architekturregeln und fehlende Tests."
+        },
+        "writer": {
+          "name": "Redakteur",
+          "description": "Klare, sachliche Prosa für Anleitungen und Artikel",
+          "instructions": "Schreibe direkt, konkret und gut strukturiert ohne Füllwörter."
+        },
+        "scripter": {
+          "name": "Automatisierungs-Entwickler",
+          "description": "CLI-Automatisierung, Stapelverarbeitung und Prüfskripte",
+          "instructions": "Erstelle idempotente Skripte mit klaren Prüfungen und nachvollziehbarer Ausgabe."
+        }
+      },
+      "assignChip": "+ Rolle",
+      "assignChipLabel": "Rolle zuweisen oder erstellen"
+    },
+    "unifiedPicker": {
+      "title": "Alle CLIs, Modelle & Rollen",
+      "searchPlaceholder": "Rollen, CLIs, Modelle oder Routennotizen suchen...",
+      "allProviders": "Alle CLIs",
+      "untitledSession": "Vorherige Sitzung",
+      "handoffPrompt": "Bitte mit dem Kontext aus der verknüpften Unterhaltung fortfahren.",
+      "boundHint": "Der Wechsel von {current} zu {target} wird nahtlos in diesem Chat mit automatischer Kontextübergabe fortgesetzt.",
+      "routeNoteLabel": "Routen- / Alias-Notiz",
+      "routeNoteDesc": "Optionale Notiz neben diesem Modell in der Liste.",
+      "routeNotePlaceholder": "z. B. relay -> Kimi k3.1-pro[1M]",
+      "roleAssignLabel": "Zugewiesene Rolle",
+      "instructionsPreview": "Rollenanweisungen",
+      "emptyMatch": "Keine passenden Rollen, CLIs oder Modelle gefunden.",
+      "emptyRoles": "Noch keine eigenen Rollen. Oben neu erstellen oder Vorlagen importieren.",
+      "tabs": {
+        "all": "Alle",
+        "roles": "Rollen",
+        "models": "CLIs & Modelle"
+      },
+      "sections": {
+        "roles": "Eigene Rollen",
+        "models": "CLIs & Modelle",
+        "favorites": "Favoriten"
+      },
+      "inspector": {
+        "thinking": "Denktiefe",
+        "permission": "Berechtigungsmodus",
+        "fastMode": "Geschwindigkeit"
+      },
+      "actions": {
+        "applyCurrent": "Auf aktuellen Chat anwenden",
+        "startNew": "Neuen Chat starten",
+        "handoff": "In neuem Tab übergeben",
+        "editRole": "Rolle bearbeiten",
+        "pinModel": "Anheften",
+        "unpinModel": "Angeheftet",
+        "pinNamed": "{name} an Favoriten anheften",
+        "unpinNamed": "{name} aus Favoriten entfernen"
+      },
+      "activeBadge": "Aktiv"
+    },
+    "relay": {
+      "pendingBanner": "Der nächste Zug wird mit {target} fortgesetzt (Kontext wird automatisch übergeben)",
+      "switchedDivider": "Gewechselt zu {target}",
+      "cannotSwitchStreaming": "Warten Sie, bis die aktuelle Antwort abgeschlossen ist, bevor Sie die CLI wechseln.",
+      "defaultStagePrompt": "Führe die Aufgabe entsprechend deinen Rollenanweisungen auf Basis des vorherigen Schritts fort."
+    },
+    "workbench": {
+      "title": "Workbench",
+      "toggle": "Sitzungs-Workbench umschalten",
+      "collapse": "Workbench schließen",
+      "envTitle": "Umgebung",
+      "switchAction": "Wechseln",
+      "localVault": "Lokaler Vault",
+      "assignRole": "+ Rolle zuweisen",
+      "sideChatBadge": "Nebenchat",
+      "relayTrailLabel": "Relay-Verlauf",
+      "currentSegment": "Aktuell",
+      "contextTitle": "Kontext",
+      "compactAction": "Komprimieren",
+      "compactTooltip": "Gesprächskontext komprimieren (/compact)",
+      "compactUnavailable": "Unterhaltung starten und warten, bis sie bereit ist.",
+      "contextUsed": "{percent}% verwendet",
+      "contextEmpty": "Noch keine Kontextdaten",
+      "rolesTitle": "Rollen",
+      "newRole": "+ Neu",
+      "importPresets": "Vorlagen laden",
+      "noRoles": "Noch keine Rollen. Erstelle eine oder lade Vorlagen.",
+      "insertRoleAction": "@{name} in Eingabefeld einfügen",
+      "editRoleAction": "{name} bearbeiten",
+      "switchRoleAction": "Chat auf {name} umschalten",
+      "activeRoleBadge": "Aktiv",
+      "providerDisabled": "{provider} deaktiviert",
+      "sessionsTitle": "Sitzungen & Relay",
+      "openTabsTitle": "Offene Tabs",
+      "newTabAction": "Neuer Tab",
+      "stopTurnAction": "Stopp",
+      "pipelineBanner": "Auto-Relay ({count})",
+      "queuedFollowUp": "Wartende Nachricht",
+      "withdrawAction": "Zurückholen",
+      "discardAction": "Verwerfen",
+      "statusWorking": "Aktiv",
+      "statusNeedsInput": "Eingabe nötig",
+      "statusReady": "Bereit",
+      "statusError": "Fehler",
+      "statusIdle": "Leerlauf",
+      "delegateTag": "Delegieren",
+      "draftDelegateSummary": "Diese Runde übernimmt {role}, danach zurück zum Hauptmodell",
+      "draftRelaySummary": "Staffel: {chain}, danach zurück zum Hauptmodell",
+      "primaryResponder": "Hauptmodell",
+      "bypassRelay": "Als normalen Text ohne Rollen-Dispatch senden"
     }
   },
   "inlineEdit": {

@@ -10,6 +10,7 @@ import type { ProviderExecutionContext, ProviderExecutionEvent } from '@/core/ex
 import type { BrowserSelectionContext } from '@/core/prompt/browserContext';
 import type { CanvasSelectionContext } from '@/core/prompt/canvasContext';
 import type { EditorSelectionContext } from '@/core/prompt/editorContext';
+import { findRoleMentionTokens, resolveRoleDispatchPlan } from '@/core/prompt/rolePrompt';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderCapabilities, ProviderId, TitleGenerationService } from '@/core/providers/types';
 import { encodeSessionMessage, type MailboxMessage } from '@/core/session-tools/sessionMessageEnvelope';
@@ -37,10 +38,19 @@ import { captureSelectionSnapshots, createQueuedMessage } from '@/features/chat/
 import type { ChatTurnRequest, TabReviewOutcome } from '@/features/chat/state/types';
 import type { StreamController } from '@/features/chat/turns/StreamController';
 import type { TurnCancelOptions, TurnCancelReason, TurnCoordinator } from '@/features/chat/turns/TurnCoordinator';
-import { TurnQueue } from '@/features/chat/turns/TurnQueue';
+import { type DraftRelayPreview, type QueuedRelayStage, TurnQueue } from '@/features/chat/turns/TurnQueue';
 import { type ProviderEchoClaim, TurnSteering } from '@/features/chat/turns/TurnSteering';
 import { t } from '@/i18n/i18n';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
+
+export interface ResponderBaselineSnapshot {
+  readonly providerId: ProviderId;
+  readonly model: string;
+  readonly reasoning?: string;
+  readonly permissionMode?: string;
+  readonly serviceTier?: string;
+  readonly roleId: string | null;
+}
 
 /** Rejected dispatch leaves draft recovery with its caller; handled work owns recovery. */
 type DispatchResult = 'rejected' | 'handled' | 'queued';
@@ -88,6 +98,14 @@ export interface InputControllerDeps {
   onWorkChanged?: () => void;
   /** Destination seam for the shared composer; absent means main-only. */
   getSideChatController?: () => SideChatController | null;
+  /** Applies an inline `@role` switch before sending the remaining prompt in place. */
+  readonly applyInlineRole?: (roleId: string) => Promise<boolean>;
+  /** Whether Workbench multi-agent mode is enabled for the active view. */
+  readonly isMultiAgentModeEnabled?: () => boolean;
+  /** Captures the primary responder state before temporary delegation or relay. */
+  readonly captureResponderBaseline?: () => ResponderBaselineSnapshot | null;
+  /** Restores the primary responder baseline once temporary delegation finishes. */
+  readonly restoreResponderBaseline?: (baseline: ResponderBaselineSnapshot) => Promise<boolean>;
 }
 
 export interface SendMessageOptions {
@@ -104,6 +122,8 @@ export interface SendMessageOptions {
   content?: string;
   images?: ChatMessage['images'];
   turnRequestOverride?: ChatTurnRequest;
+  /** Preserves original `@role ...` user text in transcript while sending cleaned stage prompt. */
+  displayContentOverride?: string;
   /** The original composer draft was consumed before asynchronous preparation. */
   draftConsumed?: boolean;
   /**
@@ -122,6 +142,8 @@ export class InputController {
   private readonly steering: TurnSteering;
   private readonly execution: MainTurnExecution;
   private readonly preparations: SubmissionPreparations;
+  #delegatedBaseline: ResponderBaselineSnapshot | null = null;
+  #bypassedDraftText: string | null = null;
 
   constructor(deps: InputControllerDeps) {
     this.deps = deps;
@@ -150,6 +172,7 @@ export class InputController {
       canStartTurn: () => this.deps.canStartTurn(),
       getTabProviderId: () => this.deps.getTabProviderId(),
       getSteerShortcut: () => composerSteerShortcut(this.deps.plugin.settings),
+      prepareQueuedRole: roleId => (this.deps.applyInlineRole ? this.deps.applyInlineRole(roleId) : Promise.resolve(false)),
       runQueued: (message, signal) => {
         this.deps.conversationController.cancelBranchDraft();
         const images = message.turnRequest.images ?? [];
@@ -163,6 +186,11 @@ export class InputController {
         }, signal);
       },
       onContinuationFailed: () => this.execution.reportDeferredReview(),
+      onSettledIdle: () => {
+        void this.#maybeRestoreDelegatedBaseline();
+        this.updateDraftRelayPreview();
+      },
+      onBypassDraftPreview: () => this.bypassCurrentDraftRelay(),
     });
     deps.inlinePrompts.subscribe(() => deps.state.setActionRequired(deps.inlinePrompts.pendingCount > 0));
     deps.inlinePrompts.bindAsyncQuestions({
@@ -185,6 +213,7 @@ export class InputController {
         conversationController: deps.conversationController,
         getLinkedContentController: () => this.deps.getLinkedContentController(),
         getTitleGenerationService: () => this.deps.getTitleGenerationService(),
+        isMultiAgentModeEnabled: this.deps.isMultiAgentModeEnabled,
       }),
       getWelcomeEl: () => this.deps.getWelcomeEl(),
       generateId: () => this.deps.generateId(),
@@ -195,6 +224,7 @@ export class InputController {
       captureReviewableSettlement: deps.captureReviewableSettlement,
       isClosing: () => this.deps.isClosing(),
       canStartTurn: () => this.deps.canStartTurn(),
+      isMultiAgentModeEnabled: this.deps.isMultiAgentModeEnabled,
       onInvalidated: () => this.deps.inlinePrompts.expireAsyncQuestions(),
     });
   }
@@ -238,7 +268,7 @@ export class InputController {
    * block it: dispatch loads the history first, which also retries a failed reload.
    */
   get canStartSessionMessage(): boolean {
-    return this.deps.canStartTurn() && !this.turns.isActive && !this.queue.message && this.deps.historyRefresh() !== 'checking'
+    return this.deps.canStartTurn() && !this.turns.isActive && !this.queue.isBusy && this.deps.historyRefresh() !== 'checking'
       && !this.preparations.pendingMainAdmission && !this.isPreparingMainTurn
       && !this.deps.conversationController.hasBranchDraft;
   }
@@ -342,6 +372,90 @@ export class InputController {
     return this.steering.claimProviderEcho(nativeUserMessageId, inputId);
   }
 
+  clearDelegatedBaseline(): void {
+    this.#delegatedBaseline = null;
+  }
+
+  bypassCurrentDraftRelay(): void {
+    const raw = (this.deps.getInputEl()?.value ?? this.deps.drafts.capture('main').content).trim();
+    this.#bypassedDraftText = raw.length > 0 ? raw : null;
+    this.queue.setDraftPreview(null);
+  }
+
+  updateDraftRelayPreview(): void {
+    if (
+      this.deps.drafts.destination !== 'main'
+      || !(this.deps.isMultiAgentModeEnabled?.() ?? true)
+      || this.turns.isActive
+      || this.queue.isBusy
+      || this.preparations.pendingMainAdmission
+    ) {
+      this.queue.setDraftPreview(null);
+      return;
+    }
+
+    const raw = (this.deps.getInputEl()?.value ?? this.deps.drafts.capture('main').content).trim();
+    if (this.#bypassedDraftText !== null) {
+      if (raw === this.#bypassedDraftText) {
+        this.queue.setDraftPreview(null);
+        return;
+      }
+      this.#bypassedDraftText = null;
+    }
+
+    if (!raw || detectSideChatCommand(raw) || detectBuiltInCommand(raw, this.deps.getTabProviderId() ?? undefined)) {
+      this.queue.setDraftPreview(null);
+      return;
+    }
+
+    const eligibleRoles = this.#getEligibleRoles();
+    const plan = resolveRoleDispatchPlan(raw, eligibleRoles, {
+      fallbackStagePrompt: () => t('chat.relay.defaultStagePrompt'),
+    });
+    let preview: DraftRelayPreview | null = plan
+      ? {
+          mode: plan.mode,
+          stages: plan.stages.map(stage => ({ roleName: stage.role?.name ?? null })),
+        }
+      : null;
+    if (!preview) {
+      const tokens = findRoleMentionTokens(raw, eligibleRoles, { allowEndOfInput: true });
+      if (tokens.length > 0) {
+        const collapsedRoles = tokens.reduce<typeof eligibleRoles>((acc, token) => {
+          if (acc.at(-1)?.id !== token.role.id) acc.push(token.role);
+          return acc;
+        }, []);
+        preview = {
+          mode: collapsedRoles.length >= 2 ? 'pipeline' : 'delegate',
+          stages: collapsedRoles.map(role => ({ roleName: role.name })),
+        };
+      }
+    }
+    this.queue.setDraftPreview(preview);
+  }
+
+  #getEligibleRoles() {
+    return this.deps.plugin.roles.list().filter(
+      role => !role.isArchived && ProviderRegistry.isEnabled(role.providerId, this.deps.plugin.settings),
+    );
+  }
+
+  async #maybeRestoreDelegatedBaseline(): Promise<void> {
+    const baseline = this.#delegatedBaseline;
+    if (!baseline) return;
+    if (
+      this.turns.isActive
+      || this.queue.isBusy
+      || this.queue.hasScheduled
+      || this.preparations.pendingMainAdmission
+    ) {
+      return;
+    }
+    this.#delegatedBaseline = null;
+    await this.deps.restoreResponderBaseline?.(baseline);
+    this.updateDraftRelayPreview();
+  }
+
   async #dispatchMessage(
     options?: SendMessageOptions, skipPreparationBarrier = false, onAdmitted?: () => void,
   ): Promise<DispatchResult> {
@@ -353,7 +467,7 @@ export class InputController {
 
     const contentOverride = options?.content;
     const shouldUseInput = contentOverride === undefined;
-    const content = (contentOverride ?? composerDraft.content).trim();
+    let content = (contentOverride ?? composerDraft.content).trim();
     const imageOverride = options?.images;
     const hasImages = imageOverride !== undefined
       ? imageOverride.length > 0
@@ -374,6 +488,47 @@ export class InputController {
       return 'rejected';
     }
 
+    const bypassedThisSend = this.#bypassedDraftText !== null && content === this.#bypassedDraftText;
+    let pendingPipelineTail: QueuedRelayStage[] = [];
+    let delegatedInDispatch = false;
+    if (
+      destination === 'main'
+      && (this.deps.isMultiAgentModeEnabled?.() ?? true)
+      && !this.turns.isActive
+      && !this.queue.isBusy
+      && !this.preparations.pendingMainAdmission
+      && !options?.turnRequestOverride
+      && this.deps.applyInlineRole
+      && !bypassedThisSend
+    ) {
+      const plan = resolveRoleDispatchPlan(content, this.#getEligibleRoles(), {
+        fallbackStagePrompt: () => t('chat.relay.defaultStagePrompt'),
+      });
+      if (plan) {
+        const capturedBaseline = this.#delegatedBaseline ?? this.deps.captureResponderBaseline?.() ?? null;
+        const firstStage = plan.stages[0];
+        if (firstStage.role !== null) {
+          const switched = await this.deps.applyInlineRole(firstStage.role.id);
+          if (!switched) return 'rejected';
+        }
+        if (capturedBaseline && !this.#delegatedBaseline) {
+          this.#delegatedBaseline = capturedBaseline;
+        }
+        delegatedInDispatch = true;
+        options = {
+          ...options,
+          displayContentOverride: plan.mode === 'delegate' ? content : firstStage.rawStageText,
+        };
+        content = firstStage.prompt;
+        pendingPipelineTail = plan.stages.slice(1).map(stage => ({
+          roleId: stage.role?.id ?? null,
+          roleName: stage.role?.name ?? t('chat.workbench.primaryResponder'),
+          prompt: stage.prompt,
+          rawStageText: stage.rawStageText,
+        }));
+      }
+    }
+
     const sideChat = this.deps.getSideChatController?.() ?? null;
 
     // Reserved side-chat aliases never reach provider chat as ordinary text.
@@ -381,14 +536,24 @@ export class InputController {
     if (sideCommand) {
       this.execution.reportDeferredReview();
       if (!sideChat || !isSideChatCommandSupported(this.#getActiveCapabilities())) {
+        if (delegatedInDispatch) await this.#maybeRestoreDelegatedBaseline();
         new Notice(t('chat.sideChat.unsupportedProvider'));
         return 'rejected';
       }
       const images = hasImages
         ? [...(imageOverride ?? composerDraft.images)]
         : [];
+      this.#bypassedDraftText = null;
+      this.queue.setDraftPreview(null);
       // The side controller owns composer clearing so a rejected command keeps the draft.
-      await sideChat.handleCommandSubmission(sideCommand.argument, images, this.#captureSideContext());
+      try {
+        await sideChat.handleCommandSubmission(sideCommand.argument, images, this.#captureSideContext());
+      } finally {
+        if (delegatedInDispatch) {
+          await this.#maybeRestoreDelegatedBaseline();
+          this.updateDraftRelayPreview();
+        }
+      }
       return 'handled';
     }
 
@@ -400,10 +565,19 @@ export class InputController {
       } else {
         this.execution.reportDeferredReview();
       }
+      this.#bypassedDraftText = null;
+      this.queue.setDraftPreview(null);
       if (shouldUseInput) {
         this.deps.drafts.restore(destination, { content: '', images: composerDraft.images });
       }
-      await this.deps.builtInCommands.execute(builtInCmd.command, this.#getActiveCapabilities());
+      try {
+        await this.deps.builtInCommands.execute(builtInCmd.command, this.#getActiveCapabilities());
+      } finally {
+        if (delegatedInDispatch) {
+          await this.#maybeRestoreDelegatedBaseline();
+          this.updateDraftRelayPreview();
+        }
+      }
       return 'handled';
     }
 
@@ -459,9 +633,13 @@ export class InputController {
       const images = [...(imageOverride ?? composerDraft.images)];
       const captured = this.#buildTurnSubmission(content, images, options);
       const sideContext = this.#captureSideContext();
-      const original = shouldUseInput ? this.deps.drafts.consume(destination) : { content, images };
+      this.#bypassedDraftText = null;
+      this.queue.setDraftPreview(null);
+      const original = shouldUseInput
+        ? this.deps.drafts.consume(destination)
+        : { content: options?.displayContentOverride ?? content, images };
       const preparation = new AbortController();
-      const ownsMainTurn = destination === 'main' && !this.turns.isActive && !this.queue.message;
+      const ownsMainTurn = destination === 'main' && !this.turns.isActive && !this.queue.isBusy;
       const releaseAdmission = destination === 'main' && !ownsMainTurn && !skipPreparationBarrier
         ? this.preparations.reserveMainAdmission() : onAdmitted;
       let queued = false;
@@ -488,6 +666,9 @@ export class InputController {
           } else if (ownsMainTurn) {
             handedOff = true;
             releaseAdmission?.();
+            if (pendingPipelineTail.length > 0) {
+              this.queue.enqueuePipeline(pendingPipelineTail);
+            }
             await this.execution.run(this.#resolveMainTurn(resolved.text, { ...options, images, turnRequestOverride: turnRequest,
               draftConsumed: shouldUseInput || options?.draftConsumed }), signal);
           } else {
@@ -513,6 +694,10 @@ export class InputController {
         await this.preparations.track(preparation, destination, pending);
       } finally {
         releaseAdmission?.();
+        if (ownsMainTurn) {
+          await this.#maybeRestoreDelegatedBaseline();
+          this.updateDraftRelayPreview();
+        }
       }
       return queued ? 'queued' : 'handled';
     }
@@ -535,7 +720,7 @@ export class InputController {
     // Interaction ownership ends at queue admission, or at direct provider handoff.
     options?.assertBeforeHandoff?.();
     // If agent is working, queue the message instead of dropping it
-    if (this.turns.isActive || this.queue.message) {
+    if (this.turns.isActive || this.queue.isBusy) {
       const images = hasImages
         ? [...(imageOverride ?? composerDraft.images)]
         : undefined;
@@ -552,10 +737,20 @@ export class InputController {
     }
 
     if (!shouldUseInput) this.deps.conversationController.cancelBranchDraft();
-    await this.turns.run(signal => {
-      onAdmitted?.();
-      return this.execution.run(this.#resolveMainTurn(content, options), signal);
-    });
+    this.#bypassedDraftText = null;
+    this.queue.setDraftPreview(null);
+    try {
+      await this.turns.run(signal => {
+        onAdmitted?.();
+        if (pendingPipelineTail.length > 0) {
+          this.queue.enqueuePipeline(pendingPipelineTail);
+        }
+        return this.execution.run(this.#resolveMainTurn(content, options), signal);
+      });
+    } finally {
+      await this.#maybeRestoreDelegatedBaseline();
+      this.updateDraftRelayPreview();
+    }
     return 'handled';
   }
 
@@ -602,19 +797,23 @@ export class InputController {
     displayContent: string;
     turnRequest: ChatTurnRequest;
   } {
+    const displayContent = options?.displayContentOverride ?? content;
     if (options?.turnRequestOverride) {
-      return { displayContent: content, turnRequest: options.turnRequestOverride };
+      return { displayContent, turnRequest: options.turnRequestOverride };
     }
     // Linked content is bound only at admission, never from capture-time transcript state.
     return {
-      displayContent: content,
+      displayContent,
       turnRequest: { text: content, images, ...this.#resolveSelections(options) },
     };
   }
 
   onConversationActivated(): void {
+    this.#delegatedBaseline = null;
+    this.#bypassedDraftText = null;
     this.execution.discardStaleDeferredReview();
     if (this.steering.resumeParked()) return;
+    this.updateDraftRelayPreview();
     this.queue.updateIndicator();
   }
 

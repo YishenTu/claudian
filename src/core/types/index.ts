@@ -12,6 +12,7 @@ export {
   type ConversationOrigin,
   type ConversationOriginKind,
   type ConversationPlacement,
+  type ConversationSegment,
   type ConversationSummary,
   type ForkSource,
   type ImageAttachment,
@@ -42,6 +43,13 @@ export {
   type ProjectUpdatePatch,
 } from './project';
 export { type ProviderId } from './provider';
+export {
+  type RoleCreateInput,
+  type RoleMutations,
+  type RoleReader,
+  type RoleRecord,
+  type RoleUpdatePatch,
+} from './role';
 
 // Settings and command types
 export {

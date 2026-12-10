@@ -1,3 +1,4 @@
+import type { RoleRecord } from '@/core/types';
 import { type ForkTargetHost, openForkTarget } from '@/features/chat/tabs/forking/ForkTarget';
 import type { TabCommandDiscovery } from '@/features/chat/tabs/TabCommandDiscovery';
 import type { TabConversationNavigation } from '@/features/chat/tabs/TabConversationNavigation';
@@ -19,6 +20,9 @@ export interface TabRuntimeCallbackHost {
   startNew(tab: AssembledTabRuntime, seed?: DraftSeed): Promise<void>;
   /** What New started from `tab` begins with: its project, if any. */
   inheritedSeed(tab: AssembledTabRuntime): DraftSeed;
+  openUnifiedPicker?: (tab: AssembledTabRuntime) => void;
+  openRoleEditor?: (role: RoleRecord) => void;
+  isMultiAgentModeEnabled?: () => boolean;
 }
 
 export type TabRuntimeCallbacks = Omit<
@@ -91,7 +95,14 @@ export function createTabRuntimeCallbacks(
     },
     onCommandContextChanged: (runtime) => {
       commandDiscovery.invalidateTab(runtime.id);
+      if (membership.isTabStateMutable(runtime)) callbacks.onTabControlsChanged?.(runtime.id);
     },
+    onControlsChanged: (runtime) => {
+      if (membership.isTabStateMutable(runtime)) callbacks.onTabControlsChanged?.(runtime.id);
+    },
+    openUnifiedPicker: host.openUnifiedPicker,
+    openRoleEditor: host.openRoleEditor,
+    isMultiAgentModeEnabled: host.isMultiAgentModeEnabled,
     onProviderChanged: async (runtime, providerId) => {
       if (!membership.isTabAlive(runtime)) return;
       commandDiscovery.invalidateTab(runtime.id);

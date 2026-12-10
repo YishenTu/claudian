@@ -7,6 +7,7 @@ import { type EventRef, Notice, Plugin } from 'obsidian';
 import type { NativeSessionArchiveSync } from './app/conversations/NativeSessionArchiveSync';
 import type { SessionMetadataLoader } from './app/conversations/SessionMetadataLoader';
 import type { ProjectService } from './app/projects/ProjectService';
+import type { RoleService } from './app/roles/RoleService';
 import { createDefaultClaudianSettings } from './app/settings/defaultSettings';
 import { EnvironmentSettingsService } from './app/settings/EnvironmentSettingsService';
 import { ProviderChatOptionsReconciler } from './app/settings/ProviderChatOptionsReconciler';
@@ -47,7 +48,9 @@ import { createChatFocusCommand } from './features/chat/workspace/ChatFocusComma
 import { createChatTabCommands } from './features/chat/workspace/ChatTabCommands';
 import { ChatViewPublisher } from './features/chat/workspace/ChatViewPublisher';
 import { registerFileMenu } from './features/chat/workspace/fileMenu';
+import { createUnifiedPickerCommand } from './features/chat/workspace/UnifiedPickerCommand';
 import { VaultContentEvents } from './features/chat/workspace/VaultContentEvents';
+import { createWorkbenchCommand } from './features/chat/workspace/WorkbenchCommand';
 import { ZenModeController } from './features/chat/zen/ZenModeController';
 import { createInlineEditCommand } from './features/inline-edit/inlineEditCommand';
 import { InlineEditSessionOwner } from './features/inline-edit/InlineEditSessionOwner';
@@ -73,6 +76,7 @@ export default class ClaudianPlugin extends Plugin {
   private sessionMetadata!: SessionMetadataLoader;
   private nativeSessionArchives!: NativeSessionArchiveSync;
   private projects!: ProjectService;
+  private roles!: RoleService;
   private providerChatOptions!: ProviderChatOptionsReconciler;
   private inactiveSessionArchiver!: InactiveSessionArchiver;
   private conversationLifecycle!: ConversationLifecycle;
@@ -170,6 +174,8 @@ export default class ClaudianPlugin extends Plugin {
       for (const command of createChatTabCommands({ workspace: this.app.workspace, views: this.views })) {
         this.addCommand(command);
       }
+      this.addCommand(createUnifiedPickerCommand({ views: this.views }));
+      this.addCommand(createWorkbenchCommand({ views: this.views }));
       this.addCommand(createChatFocusCommand({
         getComposer: () => this.views.getInputFocusView(this.zenMode.getActiveLeaf())?.getActiveTab()?.composer ?? null,
         getBackgroundChat: () => this.views.getBackgroundSidebarLeaf(),
@@ -258,9 +264,14 @@ export default class ClaudianPlugin extends Plugin {
     this.sessionMetadata = domains.sessionMetadata;
     this.nativeSessionArchives = domains.nativeSessionArchives;
     this.projects = domains.projects;
+    this.roles = domains.roles;
     this.deferredReconciliation = domains.deferredReconciliation;
     // Project sections and chips render from live records, so record changes refresh session lists.
     domains.projects.onChanged(() => this.chatViews.notifyConversationListChanged());
+    domains.roles.onChanged(() => {
+      this.chatViews.notifyConversationListChanged();
+      for (const view of this.views.getAllViews()) view.refreshModelSelector();
+    });
 
     this.providerChatOptions = new ProviderChatOptionsReconciler({
       settings,
@@ -355,6 +366,7 @@ export default class ClaudianPlugin extends Plugin {
       chatModelSelection: domains.chatModelSelection,
       zenMode: this.zenMode,
       projects: domains.projects,
+      roles: domains.roles,
     });
     this.inactiveSessionArchiver = new InactiveSessionArchiver(this.chatHost);
   }
@@ -384,6 +396,7 @@ export default class ClaudianPlugin extends Plugin {
       await this.sessionRuntimes?.dispose().catch(() => undefined);
       await this.nativeSessionArchives?.dispose();
       await this.projects?.dispose();
+      await this.roles?.dispose();
     } finally {
       try {
         await this.executionLifecycleRegistry.dispose();

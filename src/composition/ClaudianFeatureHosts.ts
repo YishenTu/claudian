@@ -3,6 +3,7 @@ import type { App } from 'obsidian';
 import type { ConversationRepository } from '@/app/conversations/ConversationRepository';
 import type { ConversationService } from '@/app/conversations/ConversationService';
 import type { ProjectService } from '@/app/projects/ProjectService';
+import type { RoleService } from '@/app/roles/RoleService';
 import type { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import type { EnvironmentSettingsService } from '@/app/settings/EnvironmentSettingsService';
 import type { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
@@ -20,7 +21,7 @@ import type {
   ConversationSummary,
   StoredChatModelSelection,
 } from '@/core/types';
-import type { ChatFeatureHost, ChatProjects, ChatSessionRuntimes } from '@/features/chat/ChatFeatureHost';
+import type { ChatFeatureHost, ChatProjects, ChatRoles, ChatSessionRuntimes } from '@/features/chat/ChatFeatureHost';
 import type { ClaudianView } from '@/features/chat/ClaudianView';
 import type { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
 import type { SessionToolBinding } from '@/features/chat/execution/ChatExecutionCoordinator';
@@ -54,6 +55,7 @@ export interface ChatFeatureHostDomains extends FeatureHostDomains {
   readonly conversationLifecycle: ConversationLifecycle;
   readonly zenMode: Pick<ZenModeController, 'register'>;
   readonly projects: ProjectService;
+  readonly roles: RoleService;
 }
 
 /** Feature-neutral application capabilities for settings, inline edit, and chat. */
@@ -114,6 +116,7 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
   readonly executionPersistence: ConversationRepository;
   readonly conversationLifecycle: ConversationLifecycle;
   readonly projects: ChatProjects;
+  readonly roles: ChatRoles;
 
   constructor(protected readonly domains: ChatFeatureHostDomains) {
     super(domains);
@@ -122,6 +125,7 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     this.executionPersistence = domains.executionPersistence;
     this.conversationLifecycle = domains.conversationLifecycle;
     this.projects = domains.projects;
+    this.roles = domains.roles;
   }
 
   getAgentSkillResourceGeneration(): number {
@@ -138,9 +142,21 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     selectedModel?: string;
     linkedContentPath?: string;
     projectId?: string;
+    roleId?: string;
     origin?: ConversationOrigin;
   }): Promise<Conversation> {
     return this.domains.conversations.createConversation(options);
+  }
+
+  setConversationRole(id: string, roleId: string | null): Promise<void> {
+    return this.domains.conversations.setConversationRole(id, roleId);
+  }
+
+  switchConversationProvider(
+    id: string,
+    options: { providerId: ProviderId; selectedModel?: string; roleId?: string | null },
+  ): Promise<ConversationMetadataSnapshot | null> {
+    return this.domains.conversations.switchConversationProvider(id, options);
   }
 
   assignConversationToCurrentDevice(id: string): Promise<boolean> {

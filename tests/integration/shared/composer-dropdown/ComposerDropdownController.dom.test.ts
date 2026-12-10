@@ -494,3 +494,50 @@ it.each([
     container.remove();
   }
 });
+
+it('renders role color classes and visual section headers separating custom roles from vault files', async () => {
+  const container = document.body.createDiv();
+  const input = container.createEl('textarea', { attr: { 'aria-label': 'Message' } });
+  const mention = new MentionSource(
+    {
+      getCachedVaultFiles: () => [file('notes/Alpha.md', 1)],
+      getCachedVaultFolders: () => [],
+    },
+    {
+      getRoleItems: () => [
+        {
+          id: 'role:r-red',
+          kind: 'value',
+          className: 'is-role-mention claudian-project-tinted claudian-project-color--red',
+          icon: 'flame',
+          label: '点子王',
+          detail: 'Gemini 4 Neon · Antigravity',
+          replacement: '',
+          roleId: 'r-red',
+          searchText: '点子王 Gemini 4 Neon Antigravity',
+        },
+      ],
+    },
+  );
+  const controller = new ComposerDropdownController(container, input, [mention]);
+  try {
+    input.value = '@';
+    input.selectionStart = input.selectionEnd = 1;
+    controller.handleInputChange();
+
+    const listbox = within(container).getByRole('listbox', { name: 'Input suggestions' });
+    const groups = within(listbox).getAllByRole('group');
+    expect(groups).toHaveLength(2);
+    expect(within(listbox).getByRole('group', { name: 'Custom roles' })).toBeTruthy();
+    expect(within(listbox).getByRole('group', { name: 'Files & sessions' })).toBeTruthy();
+
+    const roleOption = within(listbox).getByRole('option', { name: /点子王/ });
+    expect(roleOption.classList.contains('claudian-project-tinted')).toBe(true);
+    expect(roleOption.classList.contains('claudian-project-color--red')).toBe(true);
+    expect(await axe(container)).toHaveNoViolations();
+  } finally {
+    controller.destroy();
+    mention.destroy();
+    container.remove();
+  }
+});

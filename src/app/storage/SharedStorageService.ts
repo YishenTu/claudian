@@ -6,6 +6,7 @@ import { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import type { ClaudianSettings } from '@/core/types';
 
 import { ProjectStore } from '../projects/ProjectStore';
+import { RoleStore } from '../roles/RoleStore';
 import { ClaudianSettingsStorage, type StoredClaudianSettings } from '../settings/ClaudianSettingsStorage';
 import { ConversationPersistenceStore } from './ConversationPersistenceStore';
 import { migrateSessionSidecars } from './migrateSessionSidecars';
@@ -17,6 +18,7 @@ export class SharedStorageService implements SharedAppStorage {
   readonly sessions: SessionStorage;
   readonly conversationPersistence: ConversationPersistenceStore;
   readonly projects: ProjectStore;
+  readonly roles: RoleStore;
 
   private adapter: VaultFileAdapter;
   private obsoleteSessionInputs: string[] = [];
@@ -28,6 +30,7 @@ export class SharedStorageService implements SharedAppStorage {
     this.sessions = new SessionStorage(this.adapter, deviceKey);
     this.conversationPersistence = new ConversationPersistenceStore(this.adapter, deviceKey);
     this.projects = new ProjectStore(this.adapter);
+    this.roles = new RoleStore(this.adapter);
   }
 
   async initialize(): Promise<{ claudian: Record<string, unknown> }> {

@@ -13,6 +13,7 @@ import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import type {
   ConversationModelRecoverySource,
   ConversationOrigin,
+  ConversationSegment,
   SessionMetadata,
 } from '@/core/types';
 import { mapWithConcurrency } from '@/utils/concurrency';
@@ -270,12 +271,18 @@ export class SessionStorage implements SessionMetadataReader {
       modelRecoverySource: rawModelRecoverySource,
       linkedContentPath: _rawLinkedContentPath,
       projectId: rawProjectId,
+      roleId: rawRoleId,
+      segments: rawSegments,
       origin: rawOrigin,
       ...metadataFields
     } = rawMetadata;
     const origin = parseConversationOrigin(rawOrigin);
+    const segments = parseConversationSegments(rawSegments);
     const projectId = typeof rawProjectId === 'string' && isValidSessionMetadataId(rawProjectId)
       ? rawProjectId
+      : undefined;
+    const roleId = typeof rawRoleId === 'string' && isValidSessionMetadataId(rawRoleId)
+      ? rawRoleId
       : undefined;
     const selectedModel = typeof rawSelectedModel === 'string'
       ? rawSelectedModel
@@ -288,6 +295,8 @@ export class SessionStorage implements SessionMetadataReader {
       ...(modelRecoverySource ? { modelRecoverySource } : {}),
       ...(linkedContent.path ? { linkedContentPath: linkedContent.path } : {}),
       ...(projectId !== undefined ? { projectId } : {}),
+      ...(roleId !== undefined ? { roleId } : {}),
+      ...(segments?.length ? { segments } : {}),
       ...(origin ? { origin } : {}),
       lastActivityAt,
     } as unknown as SessionMetadata;
@@ -297,6 +306,8 @@ export class SessionStorage implements SessionMetadataReader {
       || (rawSelectedModel !== undefined && selectedModel === undefined)
       || (rawModelRecoverySource !== undefined && modelRecoverySource === undefined)
       || (rawProjectId !== undefined && projectId === undefined)
+      || (rawRoleId !== undefined && roleId === undefined)
+      || (rawSegments !== undefined && segments === undefined)
       || (rawOrigin !== undefined && origin === undefined);
     const record = { metadata, needsMigration, source };
     if (version) this.readVersions.set(record, version);
@@ -378,7 +389,43 @@ export class SessionStorage implements SessionMetadataReader {
 function parseConversationOrigin(value: unknown): ConversationOrigin | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const { kind, conversationId } = value as Record<string, unknown>;
-  if (kind !== 'fork' && kind !== 'session-tool') return undefined;
+  if (kind !== 'fork' && kind !== 'session-tool' && kind !== 'handoff') return undefined;
   if (typeof conversationId !== 'string' || !isValidSessionMetadataId(conversationId)) return undefined;
   return { kind, conversationId };
+}
+
+function parseConversationSegments(value: unknown): ConversationSegment[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const parsed: ConversationSegment[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined;
+    const record = item as Record<string, unknown>;
+    if (typeof record.providerId !== 'string' || record.providerId.trim().length === 0) return undefined;
+    if (typeof record.sessionId !== 'string' && record.sessionId !== null) return undefined;
+    if (typeof record.endedAt !== 'number' || !Number.isFinite(record.endedAt)) return undefined;
+    if (record.selectedModel !== undefined && typeof record.selectedModel !== 'string') return undefined;
+    if (
+      record.roleId !== undefined
+      && (typeof record.roleId !== 'string' || !isValidSessionMetadataId(record.roleId))
+    ) {
+      return undefined;
+    }
+    if (
+      record.providerState !== undefined
+      && (!record.providerState || typeof record.providerState !== 'object' || Array.isArray(record.providerState))
+    ) {
+      return undefined;
+    }
+    if (record.resumeAtMessageId !== undefined && typeof record.resumeAtMessageId !== 'string') return undefined;
+    parsed.push({
+      providerId: record.providerId,
+      sessionId: record.sessionId,
+      ...(typeof record.selectedModel === 'string' ? { selectedModel: record.selectedModel } : {}),
+      ...(typeof record.roleId === 'string' ? { roleId: record.roleId } : {}),
+      ...(record.providerState ? { providerState: record.providerState as Record<string, unknown> } : {}),
+      ...(typeof record.resumeAtMessageId === 'string' ? { resumeAtMessageId: record.resumeAtMessageId } : {}),
+      endedAt: record.endedAt,
+    });
+  }
+  return parsed;
 }

@@ -12,7 +12,7 @@ import { SessionComposer } from '@/features/chat/composer/SessionComposer';
 import { ConversationController } from '@/features/chat/conversation/ConversationController';
 import type { BuiltInCommandController } from '@/features/chat/input/BuiltInCommandController';
 import type { ComposerSelections } from '@/features/chat/input/ComposerSelections';
-import { InputController } from '@/features/chat/input/InputController';
+import { InputController, type ResponderBaselineSnapshot } from '@/features/chat/input/InputController';
 import { SessionInteractions } from '@/features/chat/interactions/SessionInteractions';
 import { LinkedContentController, type LinkedContentControllerOptions } from '@/features/chat/linked-content';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
@@ -34,7 +34,7 @@ import { StreamController } from '@/features/chat/turns/StreamController';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 import { getVaultPath } from '@/utils/path';
 
-export type SessionChange = 'streaming' | 'rewinding' | 'attention' | 'conversation' | 'identity' | 'usage' | 'work' | 'commands' | 'tasks' | 'agentActivity' | 'settings' | 'destination' | 'project';
+export type SessionChange = 'streaming' | 'rewinding' | 'attention' | 'conversation' | 'identity' | 'usage' | 'work' | 'commands' | 'tasks' | 'agentActivity' | 'settings' | 'destination' | 'project' | 'role';
 
 /** The current view only. No execution dependency may retain an earlier instance. */
 export interface SessionPresentation {
@@ -55,6 +55,10 @@ export interface SessionPresentation {
   getSuppressedEl(): HTMLElement | null;
   isVisible(): boolean;
   onChanged(change: SessionChange): void;
+  readonly isMultiAgentModeEnabled?: () => boolean;
+  readonly applyInlineRole?: (roleId: string) => Promise<boolean>;
+  readonly captureResponderBaseline?: () => ResponderBaselineSnapshot | null;
+  readonly restoreResponderBaseline?: (baseline: ResponderBaselineSnapshot) => Promise<boolean>;
 }
 
 /** Evictable main transcript and its controllers. The runtime retains identity and provider ownership. */
@@ -170,6 +174,7 @@ export class SessionModel {
       onBranchPreviewCancelled: () => this.publish('work'),
       // Presentation-only: the seed is no session status, so only the attached composer hears it.
       onDraftProjectChanged: () => this.presentation?.onChanged('project'),
+      onDraftRoleChanged: () => this.presentation?.onChanged('role'),
       ensureExecutionForConversation: async conversation => {
         this.publish('commands');
         const sameIdentity = session.conversationId === (conversation?.id ?? null);
@@ -205,6 +210,14 @@ export class SessionModel {
       ensureExecutionInitialized: () => this.ensureExecutionInitialized(),
       historyRefresh: () => this.historyRefresh,
       captureReviewableSettlement: outcome => this.captureReview(outcome),
+      isMultiAgentModeEnabled: () => (this.presentation?.isMultiAgentModeEnabled
+        ? this.presentation.isMultiAgentModeEnabled()
+        : true),
+      applyInlineRole: roleId => this.presentation?.applyInlineRole?.(roleId) ?? Promise.resolve(false),
+      captureResponderBaseline: () => this.presentation?.captureResponderBaseline?.() ?? null,
+      restoreResponderBaseline: baseline => (
+        this.presentation?.restoreResponderBaseline?.(baseline) ?? Promise.resolve(false)
+      ),
     });
     this.events = new SessionEvents({
       session, state: this.state, stream: this.streamController,
@@ -298,7 +311,9 @@ export class SessionModel {
 
   /** Admitted input and async subagents keep the session working without a foreground turn. */
   get hasPendingWork(): boolean {
-    return this.subagentManager.hasActiveAsyncSubagents() || this.inputController.hasUnsettledMainWork || !!this.state.queuedMessage;
+    return this.subagentManager.hasActiveAsyncSubagents()
+      || this.inputController.hasUnsettledMainWork
+      || this.inputController.queue.isBusy;
   }
 
   get hasPendingInteraction(): boolean {

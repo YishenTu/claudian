@@ -1,7 +1,7 @@
 import type { Component } from 'obsidian';
 
 import type { ProviderId } from '@/core/providers/types';
-import type { Conversation } from '@/core/types';
+import type { Conversation, RoleRecord } from '@/core/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import type { ForkContext } from '@/features/chat/conversation/forkSourceTypes';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
@@ -47,6 +47,10 @@ export interface TabRuntimeFactoryOptions {
   onDraftModelChanged?: (tab: AssembledTabRuntime, draftModel: string | null) => void;
   onProviderChanged?: (tab: AssembledTabRuntime, providerId: ProviderId) => void | Promise<void>;
   onCommandContextChanged?: (tab: AssembledTabRuntime) => void;
+  onControlsChanged?: (tab: AssembledTabRuntime) => void;
+  openUnifiedPicker?: (tab: AssembledTabRuntime) => void;
+  openRoleEditor?: (role: RoleRecord) => void;
+  isMultiAgentModeEnabled?: () => boolean;
 }
 
 /** Factory options plus the cleanup registry every assembly stage acquires resources through. */

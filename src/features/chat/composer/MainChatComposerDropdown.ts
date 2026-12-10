@@ -11,6 +11,7 @@ import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 
 export interface MainChatComposerDropdownOptions {
   readonly hiddenCommands?: ReadonlySet<string>;
+  readonly onReplacementApplied?: () => void;
   readonly onVisibilityChange?: () => void;
   readonly providerConfig?: ProviderCommandDropdownConfig;
   readonly providerDiscovery?: ProviderCommandDiscoverySource<ProviderCommandEntry>;
@@ -40,7 +41,10 @@ export class MainChatComposerDropdown {
       containerEl,
       inputEl,
       [this.slashSource, this.mentionSource],
-      { onVisibilityChange: options.onVisibilityChange },
+      {
+        onVisibilityChange: options.onVisibilityChange,
+        onReplacementApplied: options.onReplacementApplied,
+      },
     );
     const resolveCommand = (token: string, atInputStart: boolean) =>
       this.slashSource.resolveCommandKind(token, atInputStart);

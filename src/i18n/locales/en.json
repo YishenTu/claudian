@@ -21,7 +21,8 @@
       "steerShortcut": "Shortcut: {shortcut}",
       "edit": "Edit queued message",
       "discard": "Discard queued message",
-      "images": "[images]"
+      "images": "[images]",
+      "relayTag": "Auto-relay"
     },
     "promptSuggestionHint": "Tab to accept",
     "selectAvailableModel": "Select an available model before sending.",
@@ -142,7 +143,8 @@
       "dropImage": "Drop image here",
       "moreContext": "Show {count} more context items",
       "showLess": "Show less",
-      "moreItems": "+{count} more"
+      "moreItems": "+{count} more",
+      "placeholderRole": "Ask {responder}, @switch role or mention files, /commands"
     },
     "welcome": {
       "sunday": "Happy Sunday",
@@ -466,7 +468,9 @@
         "sessions": "Resume a previous conversation",
         "fast": "Toggle fast mode",
         "side": "Ask a temporary side question from the latest reply"
-      }
+      },
+      "rolesGroup": "Custom roles",
+      "filesGroup": "Files & sessions"
     },
     "approval": {
       "title": "Permission required",
@@ -655,7 +659,8 @@
       "speed": "Speed",
       "speedActive": "speed {label}",
       "standard": "Standard",
-      "changeTierFailed": "Failed to change service tier"
+      "changeTierFailed": "Failed to change service tier",
+      "openUnified": "All CLIs, models & roles"
     },
     "navigation": {
       "scrollToTop": "Scroll to top",
@@ -699,7 +704,9 @@
       "commandReplace": "Replace current conversation",
       "commandClose": "Close current tab",
       "commandRename": "Rename current tab",
-      "commandReopen": "Reopen closed tab"
+      "commandReopen": "Reopen closed tab",
+      "commandUnifiedPicker": "Open unified CLI, model & role picker",
+      "commandToggleWorkbench": "Toggle session workbench"
     },
     "projects": {
       "header": "Projects",
@@ -792,6 +799,176 @@
         "discard": "Discard",
         "emptyHint": "Agents fill this in as the project progresses."
       }
+    },
+    "roles": {
+      "chipLabel": "Role: {name}",
+      "noRole": "No role",
+      "newRole": "+ New role",
+      "importPresets": "Import presets",
+      "presetsImported": "Imported {count} starter role preset(s).",
+      "presetsAllExist": "All starter role presets are already added.",
+      "deleteConfirm": "Delete role \"{name}\"? Existing chats stay available without a role.",
+      "editNamed": "Edit role {name}",
+      "menu": {
+        "edit": "Edit role"
+      },
+      "errors": {
+        "create": "Failed to create role",
+        "update": "Failed to update role",
+        "delete": "Failed to delete role"
+      },
+      "editor": {
+        "titleNew": "New role",
+        "titleEdit": "Edit role",
+        "name": "Name",
+        "nameDesc": "Role title shown in the launcher and composer chip.",
+        "namePlaceholder": "Backend architect",
+        "nameRequired": "Enter a role name.",
+        "color": "Color",
+        "colorDesc": "Tints the role badge icon.",
+        "description": "Summary",
+        "descriptionDesc": "Short description shown when browsing roles.",
+        "descriptionPlaceholder": "Designs APIs, schemas, and concurrent services",
+        "provider": "CLI provider",
+        "providerDesc": "Default CLI launched when selecting this role.",
+        "model": "Model",
+        "modelDesc": "Default model paired with this role.",
+        "modelRequired": "Select or configure a model for this role.",
+        "reasoning": "Thinking effort",
+        "reasoningDesc": "Optional default reasoning depth for supported models.",
+        "permission": "Permission mode",
+        "permissionDesc": "Optional default approval mode for this role.",
+        "providerDefault": "Use CLI default",
+        "instructions": "Role instructions",
+        "instructionsDesc": "Prepended before project instructions for chats using this role.",
+        "instructionsPlaceholder": "You are responsible for..."
+      },
+      "presets": {
+        "ideator": {
+          "name": "Ideator & Coordinator",
+          "description": "Divergent planning, multi-angle synthesis, and task breakdown",
+          "instructions": "Frame options from first principles, surface hidden assumptions and trade-offs, and propose crisp actionable plans before editing files."
+        },
+        "frontend": {
+          "name": "Frontend Designer",
+          "description": "UI layout, responsive CSS, accessibility, and interaction craft",
+          "instructions": "Design clean, accessible interfaces aligned with the app theme. Verify keyboard navigation, narrow-viewport behavior, and contrast."
+        },
+        "backend": {
+          "name": "Backend Architect",
+          "description": "Data structures, state lifecycle, reliability, and API contracts",
+          "instructions": "Prioritize correctness, clear ownership boundaries, failure handling, and zero duplicate logic across modules."
+        },
+        "reviewer": {
+          "name": "Code Reviewer",
+          "description": "Read-only spec audit, edge-case detection, and gate verification",
+          "instructions": "Audit changes critically for regressions, edge cases, architecture boundaries, and missing test coverage. Report exact file paths and evidence."
+        },
+        "writer": {
+          "name": "Editorial Writer",
+          "description": "Clear, concrete prose for guides, notes, and public articles",
+          "instructions": "Write plainly and directly with concrete evidence, zero filler or hype, and clean structure tailored to real readers."
+        },
+        "scripter": {
+          "name": "Automation Scripter",
+          "description": "Fast CLI automation, batch transforms, and verification scripts",
+          "instructions": "Build idempotent, fail-fast scripts with clear dry-run/validation checks and clean verification output."
+        }
+      },
+      "assignChip": "+ Role",
+      "assignChipLabel": "Assign or create role"
+    },
+    "unifiedPicker": {
+      "title": "All CLIs, Models & Roles",
+      "searchPlaceholder": "Search roles, CLIs, models, or route notes...",
+      "allProviders": "All CLIs",
+      "untitledSession": "Previous session",
+      "handoffPrompt": "Continue from the linked conversation above with full context awareness.",
+      "boundHint": "Switching from {current} to {target} continues seamlessly in this chat with automatic context relay.",
+      "routeNoteLabel": "Route / alias note",
+      "routeNoteDesc": "Optional label shown alongside this CLI model (for example, external gateway target).",
+      "routeNotePlaceholder": "e.g. relay -> Kimi k3.1-pro[1M]",
+      "roleAssignLabel": "Role attachment",
+      "instructionsPreview": "Role instructions",
+      "emptyMatch": "No roles, CLIs, or models match your search.",
+      "emptyRoles": "No custom roles yet. Create one or import starter presets above.",
+      "tabs": {
+        "all": "All",
+        "roles": "Roles",
+        "models": "CLIs & Models"
+      },
+      "sections": {
+        "roles": "Custom roles",
+        "models": "CLIs & Models",
+        "favorites": "Favorites"
+      },
+      "inspector": {
+        "thinking": "Thinking effort",
+        "permission": "Permission mode",
+        "fastMode": "Service tier"
+      },
+      "actions": {
+        "applyCurrent": "Apply to current chat",
+        "startNew": "Start new chat",
+        "handoff": "Hand off in new tab",
+        "editRole": "Edit role",
+        "pinModel": "Pin model",
+        "unpinModel": "Pinned",
+        "pinNamed": "Pin {name} to favorites",
+        "unpinNamed": "Remove {name} from favorites"
+      },
+      "activeBadge": "Active"
+    },
+    "relay": {
+      "pendingBanner": "Next turn continues with {target} (context carried automatically)",
+      "switchedDivider": "Switched to {target}",
+      "cannotSwitchStreaming": "Wait for the current response to finish before switching CLIs.",
+      "defaultStagePrompt": "Continue from the previous stage according to your role instructions."
+    },
+    "workbench": {
+      "title": "Workbench",
+      "toggle": "Toggle session workbench",
+      "collapse": "Close workbench",
+      "envTitle": "Environment",
+      "switchAction": "Switch",
+      "localVault": "Local vault",
+      "assignRole": "+ Assign role",
+      "sideChatBadge": "Side chat",
+      "relayTrailLabel": "Relay trail",
+      "currentSegment": "Current",
+      "contextTitle": "Context",
+      "compactAction": "Compact",
+      "compactTooltip": "Compact conversation context (/compact)",
+      "compactUnavailable": "Start a conversation and wait until idle to compact.",
+      "contextUsed": "Used {percent}%",
+      "contextEmpty": "No context telemetry yet",
+      "rolesTitle": "Roles",
+      "newRole": "+ New",
+      "importPresets": "Import presets",
+      "noRoles": "No roles yet. Create one or import starter presets.",
+      "insertRoleAction": "Insert @{name} into composer",
+      "editRoleAction": "Edit {name}",
+      "switchRoleAction": "Switch chat to {name}",
+      "activeRoleBadge": "Active",
+      "providerDisabled": "{provider} disabled",
+      "sessionsTitle": "Sessions & Relay",
+      "openTabsTitle": "Open tabs",
+      "newTabAction": "New tab",
+      "stopTurnAction": "Stop",
+      "pipelineBanner": "Auto-relay ({count})",
+      "queuedFollowUp": "Queued follow-up",
+      "withdrawAction": "Withdraw",
+      "discardAction": "Discard",
+      "statusWorking": "Working",
+      "statusNeedsInput": "Needs input",
+      "statusReady": "Ready",
+      "statusError": "Error",
+      "statusIdle": "Idle",
+      "delegateTag": "Delegate",
+      "draftDelegateSummary": "Handled by {role} this turn, then returns to primary",
+      "draftRelaySummary": "Relay: {chain}, then returns to primary",
+      "primaryResponder": "Primary",
+      "bypassRelay": "Send as plain text without @role dispatch"
     }
   },
   "inlineEdit": {

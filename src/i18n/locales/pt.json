@@ -21,7 +21,8 @@
       "steerShortcut": "Atalho: {shortcut}",
       "edit": "Editar mensagem na fila",
       "discard": "Descartar mensagem na fila",
-      "images": "[imagens]"
+      "images": "[imagens]",
+      "relayTag": "Revezamento auto"
     },
     "promptSuggestionHint": "Tab para aceitar",
     "selectAvailableModel": "Selecione um modelo disponível antes de enviar.",
@@ -142,7 +143,8 @@
       "dropImage": "Solte a imagem aqui",
       "moreContext": "Mostrar mais {count} itens de contexto",
       "showLess": "Mostrar menos",
-      "moreItems": "+{count} mais"
+      "moreItems": "+{count} mais",
+      "placeholderRole": "Pergunte a {responder}, @trocar papel ou mencionar arquivos, /comandos"
     },
     "welcome": {
       "sunday": "Bom domingo",
@@ -466,7 +468,9 @@
         "sessions": "Retomar uma conversa anterior",
         "fast": "Alternar o modo rápido",
         "side": "Fazer uma pergunta lateral temporária a partir da última resposta"
-      }
+      },
+      "rolesGroup": "Papéis personalizados",
+      "filesGroup": "Arquivos e sessões"
     },
     "approval": {
       "title": "Permissão necessária",
@@ -655,7 +659,8 @@
       "speed": "Velocidade",
       "speedActive": "velocidade {label}",
       "standard": "Padrão",
-      "changeTierFailed": "Não foi possível alterar o nível de serviço"
+      "changeTierFailed": "Não foi possível alterar o nível de serviço",
+      "openUnified": "Todos os CLIs, modelos e papéis"
     },
     "navigation": {
       "scrollToTop": "Rolar até o topo",
@@ -699,7 +704,9 @@
       "commandReplace": "Substituir conversa atual",
       "commandClose": "Fechar aba atual",
       "commandRename": "Renomear aba atual",
-      "commandReopen": "Reabrir aba fechada"
+      "commandReopen": "Reabrir aba fechada",
+      "commandUnifiedPicker": "Abrir seletor unificado de CLI, modelos e papéis",
+      "commandToggleWorkbench": "Alternar bancada da sessão"
     },
     "projects": {
       "header": "Projetos",
@@ -792,6 +799,176 @@
         "discard": "Descartar",
         "emptyHint": "Os Agents preenchem este arquivo conforme o projeto avança."
       }
+    },
+    "roles": {
+      "chipLabel": "Papel: {name}",
+      "noRole": "Sem papel",
+      "newRole": "+ Novo papel",
+      "importPresets": "Importar predefinições",
+      "presetsImported": "{count} papel(éis) predefinido(s) importado(s).",
+      "presetsAllExist": "Todos os papéis predefinidos já existem.",
+      "deleteConfirm": "Excluir o papel “{name}”? As conversas existentes permanecem sem papel.",
+      "editNamed": "Editar papel {name}",
+      "menu": {
+        "edit": "Editar papel"
+      },
+      "errors": {
+        "create": "Falha ao criar papel",
+        "update": "Falha ao atualizar papel",
+        "delete": "Falha ao excluir papel"
+      },
+      "editor": {
+        "titleNew": "Novo papel",
+        "titleEdit": "Editar papel",
+        "name": "Nome",
+        "nameDesc": "Nome exibido no painel unificado e na barra inferior.",
+        "namePlaceholder": "Arquiteto backend",
+        "nameRequired": "Informe um nome para o papel.",
+        "color": "Cor",
+        "colorDesc": "Colore o ícone do papel.",
+        "description": "Resumo",
+        "descriptionDesc": "Breve descrição exibida na lista de papéis.",
+        "descriptionPlaceholder": "Projeta APIs, esquemas e serviços confiáveis",
+        "provider": "Provedor CLI",
+        "providerDesc": "CLI padrão ao selecionar este papel.",
+        "model": "Modelo",
+        "modelDesc": "Modelo padrão associado a este papel.",
+        "modelRequired": "Selecione um modelo disponível.",
+        "reasoning": "Nível de raciocínio",
+        "reasoningDesc": "Profundidade padrão para modelos compatíveis.",
+        "permission": "Modo de permissão",
+        "permissionDesc": "Modo padrão de aprovação deste papel.",
+        "providerDefault": "Usar padrão do CLI",
+        "instructions": "Instruções do papel",
+        "instructionsDesc": "Adicionadas antes das instruções do projeto nas sessões com este papel.",
+        "instructionsPlaceholder": "Descreva responsabilidades e restrições..."
+      },
+      "presets": {
+        "ideator": {
+          "name": "Idealizador e Coordenador",
+          "description": "Planejamento multiângulo, análise de trade-offs e divisão",
+          "instructions": "Analise a partir dos princípios básicos e proponha um plano claro antes de editar arquivos."
+        },
+        "frontend": {
+          "name": "Designer Frontend",
+          "description": "Layout de UI, CSS responsivo e acessibilidade",
+          "instructions": "Construa interfaces limpas e acessíveis alinhadas ao tema, com navegação por teclado."
+        },
+        "backend": {
+          "name": "Arquiteto Backend",
+          "description": "Estruturas de dados, ciclo de vida e contratos de API",
+          "instructions": "Priorize corretude, limites claros entre módulos e tratamento de falhas sem duplicação."
+        },
+        "reviewer": {
+          "name": "Revisor de Código",
+          "description": "Auditoria somente leitura de casos de borda e regressões",
+          "instructions": "Inspecione alterações buscando regressões, casos extremos e falhas de cobertura de testes."
+        },
+        "writer": {
+          "name": "Redator Editorial",
+          "description": "Texto claro e direto para guias e artigos",
+          "instructions": "Escreva com fatos concretos e estrutura limpa, sem enchimento."
+        },
+        "scripter": {
+          "name": "Engenheiro de Scripts",
+          "description": "Automação CLI e scripts de verificação reproduzíveis",
+          "instructions": "Crie scripts idempotentes com verificações claras."
+        }
+      },
+      "assignChip": "+ Papel",
+      "assignChipLabel": "Atribuir ou criar papel"
+    },
+    "unifiedPicker": {
+      "title": "Todos os CLIs, modelos e papéis",
+      "searchPlaceholder": "Buscar papéis, CLIs, modelos ou notas de rota...",
+      "allProviders": "Todos",
+      "untitledSession": "Sessão anterior",
+      "handoffPrompt": "Continue a partir da conversa vinculada acima com todo o contexto.",
+      "boundHint": "Mudar de {current} para {target} continua neste chat com transferência automática de contexto.",
+      "routeNoteLabel": "Nota de rota / alias",
+      "routeNoteDesc": "Rótulo opcional exibido ao lado do modelo na lista.",
+      "routeNotePlaceholder": "ex. relay -> Kimi k3.1-pro[1M]",
+      "roleAssignLabel": "Papel associado",
+      "instructionsPreview": "Instruções do papel",
+      "emptyMatch": "Nenhum papel, CLI ou modelo corresponde à busca.",
+      "emptyRoles": "Ainda não há papéis personalizados. Crie um ou importe predefinições acima.",
+      "tabs": {
+        "all": "Tudo",
+        "roles": "Papéis",
+        "models": "CLIs e Modelos"
+      },
+      "sections": {
+        "roles": "Papéis personalizados",
+        "models": "CLIs e Modelos",
+        "favorites": "Favoritos"
+      },
+      "inspector": {
+        "thinking": "Raciocínio",
+        "permission": "Permissões",
+        "fastMode": "Nível de serviço"
+      },
+      "actions": {
+        "applyCurrent": "Aplicar ao chat atual",
+        "startNew": "Iniciar novo chat",
+        "handoff": "Transferir em nova aba",
+        "editRole": "Editar papel",
+        "pinModel": "Fixar modelo",
+        "unpinModel": "Fixado",
+        "pinNamed": "Fixar {name} nos favoritos",
+        "unpinNamed": "Remover {name} dos favoritos"
+      },
+      "activeBadge": "Ativo"
+    },
+    "relay": {
+      "pendingBanner": "O próximo turno continuará com {target} (contexto transferido automaticamente)",
+      "switchedDivider": "Alternado para {target}",
+      "cannotSwitchStreaming": "Aguarde a resposta atual terminar antes de trocar de CLI.",
+      "defaultStagePrompt": "Continue a partir da etapa anterior de acordo com as instruções do seu papel."
+    },
+    "workbench": {
+      "title": "Bancada",
+      "toggle": "Alternar bancada da sessão",
+      "collapse": "Fechar bancada",
+      "envTitle": "Ambiente",
+      "switchAction": "Trocar",
+      "localVault": "Cofre local",
+      "assignRole": "+ Atribuir função",
+      "sideChatBadge": "Chat lateral",
+      "relayTrailLabel": "Histórico de revezamento",
+      "currentSegment": "Atual",
+      "contextTitle": "Contexto",
+      "compactAction": "Compactar",
+      "compactTooltip": "Compactar contexto da conversa (/compact)",
+      "compactUnavailable": "Inicie uma conversa e aguarde ficar ociosa.",
+      "contextUsed": "Usado {percent}%",
+      "contextEmpty": "Sem telemetria de contexto",
+      "rolesTitle": "Funções",
+      "newRole": "+ Nova",
+      "importPresets": "Importar predefinições",
+      "noRoles": "Ainda não há funções. Crie uma ou importe predefinições.",
+      "insertRoleAction": "Inserir @{name} no compositor",
+      "editRoleAction": "Editar {name}",
+      "switchRoleAction": "Alternar conversa para {name}",
+      "activeRoleBadge": "Ativa",
+      "providerDisabled": "{provider} desativado",
+      "sessionsTitle": "Sessões e revezamento",
+      "openTabsTitle": "Abas abertas",
+      "newTabAction": "Nova aba",
+      "stopTurnAction": "Parar",
+      "pipelineBanner": "Revezamento auto ({count})",
+      "queuedFollowUp": "Mensagem na fila",
+      "withdrawAction": "Retirar",
+      "discardAction": "Descartar",
+      "statusWorking": "Executando",
+      "statusNeedsInput": "Requer entrada",
+      "statusReady": "Pronto",
+      "statusError": "Erro",
+      "statusIdle": "Ocioso",
+      "delegateTag": "Delegar",
+      "draftDelegateSummary": "Respondido por {role} neste turno; depois retorna ao principal",
+      "draftRelaySummary": "Revezamento: {chain}; depois retorna ao principal",
+      "primaryResponder": "Principal",
+      "bypassRelay": "Enviar como texto simples sem delegação"
     }
   },
   "inlineEdit": {

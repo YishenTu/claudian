@@ -77,6 +77,18 @@
   color: var(--text-error);
 }
 
+.claudian-input-info-linked-icon.claudian-project-tinted {
+  color: var(--claudian-project-color);
+}
+
+.claudian-input-info-linked--subtle > button.claudian-input-info-linked-main {
+  color: var(--text-faint);
+}
+
+.claudian-input-info-linked--subtle > button.claudian-input-info-linked-main:not(:disabled):is(:hover, :focus-visible) {
+  color: var(--text-muted);
+}
+
 .claudian-input-info-linked-label {
   min-width: 0;
   overflow: hidden;

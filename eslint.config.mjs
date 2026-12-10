@@ -95,7 +95,7 @@ const CHAT_LAYERS = [
   ['renderers', ['rendering', 'interactions', 'navigation']],
   ['presentation', ['state', 'composer', 'linked-content', 'zen', 'background-tasks']],
   ['session', ['execution', 'turns', 'conversation', 'side-chat', 'input', 'sessions', 'session-messaging']],
-  ['shell', ['projects', 'tabs', 'session-manager', 'workspace', 'view', 'ClaudianView']],
+  ['shell', ['projects', 'roles', 'tabs', 'ui', 'session-manager', 'workspace', 'view', 'ClaudianView']],
 ];
 const CHAT_HUBS = new Set(['ChatFeatureHost', 'ChatSettings']);
 const CHAT_ROOT = 'src/features/chat/';

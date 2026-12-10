@@ -124,3 +124,14 @@
 .claudian-composer-command-prefix {
   font-weight: var(--font-extrabold);
 }
+
+.claudian-composer-role {
+  font-weight: var(--font-medium);
+  color: var(--text-normal);
+  background: color-mix(in srgb, var(--claudian-project-color, var(--interactive-accent)) 14%, var(--background-modifier-hover));
+  border: 1px solid color-mix(in srgb, var(--claudian-project-color, var(--interactive-accent)) 28%, transparent);
+}
+
+.claudian-composer-role .claudian-composer-chip-icon {
+  color: var(--claudian-project-color, var(--interactive-accent));
+}

@@ -21,7 +21,8 @@
       "steerShortcut": "단축키: {shortcut}",
       "edit": "대기 중인 메시지 편집",
       "discard": "대기 중인 메시지 삭제",
-      "images": "[이미지]"
+      "images": "[이미지]",
+      "relayTag": "자동 릴레이"
     },
     "promptSuggestionHint": "Tab으로 수락",
     "selectAvailableModel": "전송하기 전에 사용 가능한 모델을 선택하세요.",
@@ -142,7 +143,8 @@
       "dropImage": "여기에 이미지 놓기",
       "moreContext": "컨텍스트 항목 {count}개 더 표시",
       "showLess": "접기",
-      "moreItems": "+{count}개 더"
+      "moreItems": "+{count}개 더",
+      "placeholderRole": "{responder}에게 질문, @역할 전환 또는 파일 멘션, /명령"
     },
     "welcome": {
       "sunday": "즐거운 일요일 보내세요",
@@ -466,7 +468,9 @@
         "sessions": "이전 대화 이어서 하기",
         "fast": "빠른 모드 전환하기",
         "side": "최신 답변을 바탕으로 임시 후속 질문하기"
-      }
+      },
+      "rolesGroup": "사용자 지정 역할",
+      "filesGroup": "파일 및 세션"
     },
     "approval": {
       "title": "권한 필요",
@@ -655,7 +659,8 @@
       "speed": "속도",
       "speedActive": "속도 {label}",
       "standard": "표준",
-      "changeTierFailed": "서비스 등급을 변경하지 못했습니다"
+      "changeTierFailed": "서비스 등급을 변경하지 못했습니다",
+      "openUnified": "전체 CLI · 모델 · 역할"
     },
     "navigation": {
       "scrollToTop": "맨 위로 스크롤",
@@ -699,7 +704,9 @@
       "commandReplace": "현재 대화 바꾸기",
       "commandClose": "현재 탭 닫기",
       "commandRename": "현재 탭 이름 바꾸기",
-      "commandReopen": "닫은 탭 다시 열기"
+      "commandReopen": "닫은 탭 다시 열기",
+      "commandUnifiedPicker": "통합 CLI, 모델 및 역할 선택기 열기",
+      "commandToggleWorkbench": "세션 워크벤치 전환"
     },
     "projects": {
       "header": "프로젝트",
@@ -792,6 +799,176 @@
         "discard": "버리기",
         "emptyHint": "프로젝트가 진행됨에 따라 Agent가 이 내용을 채워 넣습니다."
       }
+    },
+    "roles": {
+      "chipLabel": "역할: {name}",
+      "noRole": "역할 없음",
+      "newRole": "+ 새 역할",
+      "importPresets": "프리셋 가져오기",
+      "presetsImported": "기본 역할 프리셋 {count}개를 가져왔습니다.",
+      "presetsAllExist": "모든 기본 역할 프리셋이 이미 추가되어 있습니다.",
+      "deleteConfirm": "역할 \"{name}\"을(를) 삭제할까요? 기존 대화는 역할 없이 유지됩니다.",
+      "editNamed": "역할 {name} 편집",
+      "menu": {
+        "edit": "역할 편집"
+      },
+      "errors": {
+        "create": "역할 생성 실패",
+        "update": "역할 업데이트 실패",
+        "delete": "역할 삭제 실패"
+      },
+      "editor": {
+        "titleNew": "새 역할",
+        "titleEdit": "역할 편집",
+        "name": "이름",
+        "nameDesc": "런처와 입력창 하단 칩에 표시되는 역할 이름입니다.",
+        "namePlaceholder": "예: 백엔드 아키텍트",
+        "nameRequired": "역할 이름을 입력하세요.",
+        "color": "색상",
+        "colorDesc": "역할 배지 아이콘 색상을 지정합니다.",
+        "description": "요약",
+        "descriptionDesc": "역할 목록에 표시되는 짧은 설명입니다.",
+        "descriptionPlaceholder": "API, 상태 생명주기 및 안정성 설계",
+        "provider": "CLI 공급자",
+        "providerDesc": "이 역할을 선택할 때 사용할 기본 CLI입니다.",
+        "model": "모델",
+        "modelDesc": "이 역할과 연결된 기본 모델입니다.",
+        "modelRequired": "사용 가능한 모델을 선택하세요.",
+        "reasoning": "사고 강도",
+        "reasoningDesc": "지원되는 모델의 기본 추론 깊이입니다.",
+        "permission": "권한 모드",
+        "permissionDesc": "이 역할의 기본 승인 모드입니다.",
+        "providerDefault": "CLI 기본값 사용",
+        "instructions": "역할 지침",
+        "instructionsDesc": "이 역할을 사용하는 대화의 프로젝트 지침 앞에 추가됩니다.",
+        "instructionsPlaceholder": "역할의 책임과 제약 사항을 입력하세요..."
+      },
+      "presets": {
+        "ideator": {
+          "name": "아이디어 · 총괄",
+          "description": "다각적 설계, 트레이드오프 분석 및 작업 분해",
+          "instructions": "제1원리에서 문제를 분석하고 숨은 가정과 장단점을 드러낸 뒤 실행 가능한 계획을 제시하세요."
+        },
+        "frontend": {
+          "name": "프론트엔드 디자이너",
+          "description": "UI 레이아웃, 반응형 CSS, 접근성 및 인터랙션",
+          "instructions": "앱 테마 변수에 맞춰 접근성과 키보드 탐색을 갖춘 깔끔한 인터페이스를 구현하세요."
+        },
+        "backend": {
+          "name": "백엔드 아키텍트",
+          "description": "데이터 구조, 상태 생명주기, 신뢰성 및 API 계약",
+          "instructions": "정확성과 명확한 소유권 경계, 예외 처리, 중복 제거를 최우선으로 설계하세요."
+        },
+        "reviewer": {
+          "name": "코드 리뷰어",
+          "description": "읽기 전용 규격 감사, 엣지 케이스 점검 및 게이트 검증",
+          "instructions": "회귀 버그, 경계 조건, 아키텍처 위반 및 테스트 누락을 엄격히 검증하고 파일 근거를 보고하세요."
+        },
+        "writer": {
+          "name": "에디토리얼 라이터",
+          "description": "명확하고 군더더기 없는 가이드 및 아티클 작성",
+          "instructions": "과장 없이 구체적인 근거와 깔끔한 구조로 핵심을 전달하세요."
+        },
+        "scripter": {
+          "name": "자동화 스크립터",
+          "description": "CLI 자동화, 일괄 변환 및 재현 가능한 검증 스크립트",
+          "instructions": "멱등성과 명확한 검증 출력을 갖춘 스크립트를 작성하세요."
+        }
+      },
+      "assignChip": "+ 역할",
+      "assignChipLabel": "역할 지정 또는 만들기"
+    },
+    "unifiedPicker": {
+      "title": "전체 CLI · 모델 · 역할",
+      "searchPlaceholder": "역할, CLI, 모델 또는 라우트 메모 검색...",
+      "allProviders": "전체 CLI",
+      "untitledSession": "이전 세션",
+      "handoffPrompt": "위에 연결된 대화의 맥락을 이어서 계속 진행해 주세요.",
+      "boundHint": "{current}에서 {target}(으)로 전환하면 이 대화에서 컨텍스트가 자동으로 이어집니다.",
+      "routeNoteLabel": "라우트 / 별칭 메모",
+      "routeNoteDesc": "모델 항목 옆에 표시되는 선택적 메모입니다.",
+      "routeNotePlaceholder": "예: relay -> Kimi k3.1-pro[1M]",
+      "roleAssignLabel": "역할 연결",
+      "instructionsPreview": "역할 지침 미리보기",
+      "emptyMatch": "검색과 일치하는 역할, CLI 또는 모델이 없습니다.",
+      "emptyRoles": "아직 사용자 지정 역할이 없습니다. 위에서 새로 만들거나 프리셋을 가져오세요.",
+      "tabs": {
+        "all": "전체",
+        "roles": "역할",
+        "models": "CLI 및 모델"
+      },
+      "sections": {
+        "roles": "사용자 지정 역할",
+        "models": "CLI 및 모델",
+        "favorites": "즐겨찾기"
+      },
+      "inspector": {
+        "thinking": "사고 강도",
+        "permission": "권한 모드",
+        "fastMode": "서비스 등급"
+      },
+      "actions": {
+        "applyCurrent": "현재 대화에 적용",
+        "startNew": "새 대화 시작",
+        "handoff": "새 탭에서 인계",
+        "editRole": "역할 편집",
+        "pinModel": "모델 고정",
+        "unpinModel": "고정됨",
+        "pinNamed": "{name} 즐겨찾기에 고정",
+        "unpinNamed": "{name} 즐겨찾기에서 제거"
+      },
+      "activeBadge": "사용 중"
+    },
+    "relay": {
+      "pendingBanner": "다음 턴부터 {target}(으)로 계속됩니다 (컨텍스트 자동 전달)",
+      "switchedDivider": "{target}(으)로 전환됨",
+      "cannotSwitchStreaming": "CLI를 전환하기 전에 현재 응답이 완료될 때까지 기다려 주세요.",
+      "defaultStagePrompt": "역할 지침에 따라 이전 단계의 결과를 이어서 진행하세요."
+    },
+    "workbench": {
+      "title": "워크벤치",
+      "toggle": "세션 워크벤치 전환",
+      "collapse": "워크벤치 닫기",
+      "envTitle": "환경",
+      "switchAction": "전환",
+      "localVault": "로컬 보관함",
+      "assignRole": "+ 역할 지정",
+      "sideChatBadge": "사이드 챗",
+      "relayTrailLabel": "릴레이 경로",
+      "currentSegment": "현재",
+      "contextTitle": "컨텍스트",
+      "compactAction": "압축",
+      "compactTooltip": "대화 컨텍스트 압축 (/compact)",
+      "compactUnavailable": "대화를 시작하고 응답이 끝난 뒤 압축할 수 있습니다.",
+      "contextUsed": "{percent}% 사용됨",
+      "contextEmpty": "컨텍스트 통계 없음",
+      "rolesTitle": "역할",
+      "newRole": "+ 새로 만들기",
+      "importPresets": "프리셋 가져오기",
+      "noRoles": "아직 역할이 없습니다. 새로 만들거나 기본 프리셋을 가져오세요.",
+      "insertRoleAction": "입력창에 @{name} 삽입",
+      "editRoleAction": "{name} 편집",
+      "switchRoleAction": "현재 대화를 {name}(으)로 전환",
+      "activeRoleBadge": "활성",
+      "providerDisabled": "{provider} 비활성",
+      "sessionsTitle": "세션 및 릴레이",
+      "openTabsTitle": "열린 탭",
+      "newTabAction": "새 탭",
+      "stopTurnAction": "중지",
+      "pipelineBanner": "자동 릴레이 ({count})",
+      "queuedFollowUp": "대기 중인 메시지",
+      "withdrawAction": "회수",
+      "discardAction": "폐기",
+      "statusWorking": "실행 중",
+      "statusNeedsInput": "입력 필요",
+      "statusReady": "완료",
+      "statusError": "오류",
+      "statusIdle": "대기",
+      "delegateTag": "이번 턴 호출",
+      "draftDelegateSummary": "이번 턴은 {role} 응답 후 기본 모델로 복귀합니다",
+      "draftRelaySummary": "순차 릴레이: {chain} (완료 후 기본 모델로 복귀)",
+      "primaryResponder": "기본 모델",
+      "bypassRelay": "역할 호출 없이 일반 텍스트로 전송"
     }
   },
   "inlineEdit": {
