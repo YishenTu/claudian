@@ -27,6 +27,14 @@ function agentCard(toolCallId: string): HTMLElement {
   return cards[0];
 }
 
+/** The side transcript preceding the queued follow-up, in the order its turn continues from. */
+function messagesBeforeFollowUp(harness: Awaited<ReturnType<typeof createHarness>>, content: string) {
+  const messages = harness.controller.runtime!.state.messages;
+  const followUp = messages.findIndex(message => message.role === 'user' && message.content === content);
+  expect(followUp).toBeGreaterThan(0);
+  return messages.slice(0, followUp);
+}
+
 async function finishedSide() {
   const harness = await createHarness();
   Object.assign(harness.tab.controllers, { sideChatController: harness.controller });
@@ -53,14 +61,11 @@ it.each([false, true])('keeps side background boundaries before queued follow-up
   native.emitBackgroundEvent({ type: 'text_delta', text: 'Late background answer' });
   native.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'completed', nativeAssistantId: 'late-answer' });
   await waitFor(() => expect(native.requests).toHaveLength(2));
-  expect(native.requests[1].conversationHistory).toEqual(expect.arrayContaining([
-    expect.objectContaining({ role: 'assistant', content: 'Late background answer', assistantMessageId: 'late-answer' }),
-  ]));
   const expected = [
     ...(steering ? [{ role: 'assistant', content: 'Automatic prefix' }, { role: 'user', content: 'Late side input' }] : []),
     { role: 'assistant', content: 'Late background answer', assistantMessageId: 'late-answer' },
   ];
-  expect(native.requests[1].conversationHistory?.slice(-expected.length)).toMatchObject(expected);
+  expect(messagesBeforeFollowUp(harness, 'Follow up after background').slice(-expected.length)).toMatchObject(expected);
   native.complete();
   await waitFor(() => expect(harness.controller.runtime?.status).toBe('idle'));
   harness.controller.expand();
@@ -233,8 +238,8 @@ it('settles the requested response before background output arriving in the same
   native.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'completed', nativeAssistantId: 'automatic-answer' });
   await started;
   await waitFor(() => expect(native.requests).toHaveLength(2));
-  const answers = native.requests[1].conversationHistory?.filter(message => message.role === 'assistant');
-  expect(answers?.slice(-2)).toEqual([
+  const answers = messagesBeforeFollowUp(harness, 'Continue after both answers').filter(message => message.role === 'assistant');
+  expect(answers.slice(-2)).toEqual([
     expect.objectContaining({ content: 'Requested response', assistantMessageId: 'requested-answer' }),
     expect.objectContaining({ content: 'Automatic response', assistantMessageId: 'automatic-answer' }),
   ]);

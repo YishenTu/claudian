@@ -478,9 +478,6 @@ export class MainTurnExecution {
           ? { linkedContent: { path: request.linkedContentPath } }
           : {}),
       },
-      conversationHistory: user && assistant
-        ? this.deps.state.messages.slice(0, -2)
-        : [...this.deps.state.messages],
       images,
       submissionId: this.deps.generateId(),
       ...(user && assistant ? { messages: { assistant, user } } : {}),

@@ -12,15 +12,13 @@ export interface AntigravityProviderState {
   historySessionId?: string;
   /** Ancestor transcripts a fork inherited, oldest first. Kept for the conversation's lifetime. */
   inheritedHistory?: readonly AntigravityInheritedHistory[];
-  /** False until a new native session accepts its first prompt; until then history is replayed inline. */
-  nativeConversationContextEstablished?: boolean;
 }
 
 export const ANTIGRAVITY_PROVIDER_STATE_KEYS = [
   'forkSessionId',
   'historySessionId',
   'inheritedHistory',
-  'nativeConversationContextEstablished',
+  'nativeConversationContextEstablished', // Retired marker written by earlier versions; dropped on the next write.
 ] as const;
 
 function parseInheritedHistory(value: unknown): AntigravityInheritedHistory[] | undefined {
@@ -46,9 +44,6 @@ export function parseAntigravityProviderState(value: unknown): AntigravityProvid
     ...(forkSessionId ? { forkSessionId } : {}),
     ...(historySessionId ? { historySessionId } : {}),
     ...(inheritedHistory ? { inheritedHistory } : {}),
-    ...(typeof record.nativeConversationContextEstablished === 'boolean'
-      ? { nativeConversationContextEstablished: record.nativeConversationContextEstablished }
-      : {}),
   };
 }
 

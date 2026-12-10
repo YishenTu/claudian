@@ -23,7 +23,7 @@ async function createKernel() {
 }
 
 const connectOptions = { profile: 'managed', systemPrompt: '' } as const;
-const prompt = { text: 'hello', files: [], userText: null };
+const prompt = { text: 'hello', files: [], userTextLength: 5 };
 
 it('shares one connection attempt', async () => {
   const { kernel, acquire, release } = await createKernel();

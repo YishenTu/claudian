@@ -1,20 +1,12 @@
-import { buildContextFromHistory } from '@/core/prompt/historyContext';
 import { appendExecutionContext } from '@/core/prompt/promptContext';
-import { buildRecoveryPrompt, decodeRecoveryPrompt } from '@/core/prompt/recoveryPrompt';
 
 import type { ProviderExecutionContext } from '../../../core/execution';
-import type { ChatMessage, ImageAttachment } from '../../../core/types';
+import type { ImageAttachment } from '../../../core/types';
 
 export interface OpencodePromptRequest {
   text: string;
   images?: ImageAttachment[];
   context?: ProviderExecutionContext;
-}
-
-/** The span of the composed prompt text that the user typed. */
-export interface OpencodeTextRange {
-  readonly start: number;
-  readonly end: number;
 }
 
 /** A native attachment, sent by URI. */
@@ -26,39 +18,17 @@ export interface OpencodePromptFile {
 export interface OpencodePrompt {
   readonly text: string;
   readonly files: readonly OpencodePromptFile[];
-  /** Absent when replayed history already ends with this turn's query. */
-  readonly userText: OpencodeTextRange | null;
+  /** Length of the typed input that starts `text`; captured context follows it. */
+  readonly userTextLength: number;
 }
 
-function composeOpencodePromptText(
-  request: OpencodePromptRequest,
-  conversationHistory: ChatMessage[],
-): { text: string; userText: OpencodeTextRange | null } {
-  // Captured context always follows the typed text.
-  const prompt = appendExecutionContext(request.text, request.context);
-
-  const historyContext = buildContextFromHistory(conversationHistory);
-  if (!historyContext) {
-    return { text: prompt, userText: { start: 0, end: request.text.length } };
-  }
-  // Replayed history stays in an envelope that history readers strip.
-  const text = buildRecoveryPrompt(historyContext, prompt, conversationHistory);
-  const start = text.length - prompt.length;
-  return {
-    text,
-    userText: decodeRecoveryPrompt(text)?.currentInput != null
-      ? { start, end: start + request.text.length }
-      : null,
-  };
-}
-
-export function buildOpencodePrompt(
-  request: OpencodePromptRequest,
-  conversationHistory: ChatMessage[] = [],
-): OpencodePrompt {
-  const { text, userText } = composeOpencodePromptText(request, conversationHistory);
+export function buildOpencodePrompt(request: OpencodePromptRequest): OpencodePrompt {
   const files = (request.images ?? []).flatMap(image => (
     image.data ? [{ uri: `data:${image.mediaType};base64,${image.data}` }] : []
   ));
-  return { text, files, userText };
+  return {
+    text: appendExecutionContext(request.text, request.context),
+    files,
+    userTextLength: request.text.length,
+  };
 }

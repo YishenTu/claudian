@@ -39,26 +39,16 @@ describe('OpenCode provider state', () => {
     });
   });
 
-  it.each([true, false])(
-    'normalizes the durable native-context marker: %o',
+  it.each([true, false, 'true'])(
+    'drops the retired native-context marker written by earlier versions: %o',
     (nativeConversationContextEstablished) => {
-      expect(getOpencodeState({
-        futureResumeCursor: { token: 'cursor-1' },
-        nativeConversationContextEstablished,
-      })).toEqual({
+      const conversation = createConversation({
+        databasePath: '/tmp/opencode.db',
         futureResumeCursor: { token: 'cursor-1' },
         nativeConversationContextEstablished,
       });
-    },
-  );
-
-  it.each([null, 'true', 1, {}])(
-    'drops a malformed native-context marker: %o',
-    (nativeConversationContextEstablished) => {
-      expect(getOpencodeState({
-        futureResumeCursor: { token: 'cursor-1' },
-        nativeConversationContextEstablished,
-      })).toEqual({
+      expect(new OpencodeConversationHistoryService().buildPersistedProviderState(conversation)).toEqual({
+        databasePath: '/tmp/opencode.db',
         futureResumeCursor: { token: 'cursor-1' },
       });
     },

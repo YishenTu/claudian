@@ -35,7 +35,7 @@ describe('AntigravityConversationHistoryService', () => {
     await installTranscript('session-lost');
     // Earlier versions retired a missing binding into this history-only locator.
     const retired = conversation({
-      providerState: { historySessionId: 'session-lost', nativeConversationContextEstablished: false, unrelated: 'kept' },
+      providerState: { historySessionId: 'session-lost', unrelated: 'kept' },
     });
 
     // A cold reload starts without messages and must still find the transcript.
@@ -46,15 +46,19 @@ describe('AntigravityConversationHistoryService', () => {
     await expect(service.readNativeHistoryRevision(retired, null, pathContext)).resolves.toBeNull();
   });
 
-  it('marks native context established when the bound session already has a transcript', async () => {
+  it('reads the bound session\'s transcript and native revision', async () => {
     await installTranscript('session-live');
-    const hydrated = await service.hydrateConversationHistory(conversation({
-      providerState: { nativeConversationContextEstablished: false },
-      sessionId: 'session-live',
-    }), null, pathContext);
+    const hydrated = await service.hydrateConversationHistory(conversation({ sessionId: 'session-live' }), null, pathContext);
 
-    expect(hydrated.providerState).toMatchObject({ nativeConversationContextEstablished: true });
+    expect(hydrated.messages?.[0]).toMatchObject({ content: 'Uppercase alpha and beta in notes.md.', role: 'user' });
     await expect(service.readNativeHistoryRevision(conversation({ sessionId: 'session-live' }), null, pathContext))
       .resolves.toEqual(expect.any(String));
   });
+
+  it('drops the retired native-context marker on the next write', () => {
+    expect(service.buildPersistedProviderState(conversation({
+      providerState: { historySessionId: 'session-lost', nativeConversationContextEstablished: false, unrelated: 'kept' },
+    }))).toEqual({ historySessionId: 'session-lost', unrelated: 'kept' });
+  });
+
 });

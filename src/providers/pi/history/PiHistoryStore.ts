@@ -6,7 +6,6 @@ import * as path from 'node:path';
 
 import { buildImageAttachmentFromBase64 } from '@/core/execution/imageAttachment';
 import { extractUserQuery } from '@/core/prompt/promptContext';
-import { decodeRecoveryPrompt, unwrapRecoveryPrompt } from '@/core/prompt/recoveryPrompt';
 import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import { resolveToolDiffData } from '@/core/tools/toolDiff';
 import { isSessionTool } from '@/core/tools/toolNames';
@@ -98,7 +97,7 @@ export function parsePiSessionContent(
 /** Configuration entries between prompts do not create conversation alternatives. */
 /** Match ordered gaps between native IDs, preserving unconsumed steering input as unbound. */
 export function correlatePiUserMessages(live: readonly ChatMessage[], native: readonly ChatMessage[]): Record<string, string> {
-  const users = live.filter(message => message.role === 'user' && !message.isInterrupt && !message.isRebuiltContext);
+  const users = live.filter(message => message.role === 'user' && !message.isInterrupt);
   const nativeUsers = native.filter(message => message.role === 'user' && message.userMessageId);
   const nativeIndexes = new Map(nativeUsers.map((message, index) => [message.userMessageId!, index]));
   const result: Record<string, string> = {};
@@ -785,7 +784,6 @@ class PiTurnStats {
     const message = entry.message ?? entry.raw;
     const role = trimmedStringOrNull(message.role) ?? inferRole(entry.type);
     if (role === 'user') {
-      if (isHiddenPiRecoveryInput(message)) return undefined;
       this.startedAt = parseTimestamp(message.timestamp) ?? parseTimestamp(entry.raw.timestamp);
       this.outputTokens = 0;
     } else if (entry.type === 'compaction') {
@@ -899,8 +897,7 @@ function mapPiSessionEntry(
   const timestamp = getTimestamp(message.timestamp ?? entry.raw.timestamp);
 
   if (role === 'user') {
-    const rawContent = extractTextContent(message.content ?? message.text ?? message.message);
-    const content = unwrapRecoveryPrompt(rawContent);
+    const content = extractTextContent(message.content ?? message.text ?? message.message);
     const sessionMessage = decodeSessionMessage(content);
     const displayContent = sessionMessage?.text ?? extractPiSkillDisplayContent(content);
     const messageId = entry.id ?? createSyntheticPiMessageId(
@@ -912,9 +909,6 @@ function mapPiSessionEntry(
       message.content ?? message.parts ?? message.blocks,
       messageId,
     );
-    if (isHiddenPiRecoveryInput(message, images.length > 0)) {
-      return null;
-    }
     return {
       content,
       ...(sessionMessage ? { sessionMessage: { from: sessionMessage.from, sessionId: sessionMessage.sessionId } } : {}),
@@ -1016,12 +1010,6 @@ function mapPiSessionEntry(
   }
 
   return null;
-}
-
-function isHiddenPiRecoveryInput(message: Record<string, unknown>, hasImages?: boolean): boolean {
-  const content = extractTextContent(message.content ?? message.text ?? message.message);
-  if (decodeRecoveryPrompt(content)?.currentInput !== null) return false;
-  return !(hasImages ?? (extractUserImages(message.content ?? message.parts ?? message.blocks, 'recovery').length > 0));
 }
 
 function createSyntheticPiMessageId(

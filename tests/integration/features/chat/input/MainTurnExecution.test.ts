@@ -86,12 +86,8 @@ describe('MainTurnExecution', () => {
       input: [{ type: 'text', text: 'first' }],
       context: { linkedContent: { path: 'Projects' } },
       toolPolicy: { kind: 'provider-default' },
-      conversationHistory: [],
     });
     expect(second.context).not.toHaveProperty('linkedContent');
-    expect(second.conversationHistory).toMatchObject([
-      { role: 'user', content: 'first' }, { role: 'assistant', content: 'reply:first' },
-    ]);
     const expected = [
       { role: 'user', content: 'first' }, { role: 'assistant', content: 'reply:first' },
       { role: 'user', content: 'second' }, { role: 'assistant', content: 'reply:second' },
@@ -250,7 +246,7 @@ describe('MainTurnExecution', () => {
     });
   });
 
-  it('numbers canonical submissions without counting interrupt markers', async () => {
+  it('submits composer selections and images with the canonical input', async () => {
     const fixture = await createFixture();
     fixture.linkedContentController.lock('note.md');
     const editorContext = {
@@ -276,19 +272,6 @@ describe('MainTurnExecution', () => {
       size: 5,
       source: 'paste',
     };
-    const priorMessages = [
-      { id: 'user-a', role: 'user' as const, content: 'A', timestamp: 1 },
-      { id: 'assistant-a', role: 'assistant' as const, content: 'reply', timestamp: 2 },
-      {
-        id: 'interrupt-a',
-        role: 'user' as const,
-        content: 'interrupted',
-        isInterrupt: true,
-        timestamp: 3,
-      },
-    ];
-    priorMessages.forEach(message => fixture.state.addMessage(message));
-
     await fixture.controller.sendMessage({
       browserContextOverride: browserContext,
       canvasContextOverride: canvasContext,
@@ -308,11 +291,6 @@ describe('MainTurnExecution', () => {
         ],
       },
     });
-    expect(submission.conversationHistory?.map(message => message.id)).toEqual([
-      'user-a',
-      'assistant-a',
-      'interrupt-a',
-    ]);
     expect(fixture.state.messages.at(-2)).toMatchObject({ role: 'user', content: 'B', images: [image] });
   });
 

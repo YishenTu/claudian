@@ -258,14 +258,14 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
 
   async prompt(sessionId: string, input: OpencodePrompt, run?: OpencodePromptRun): Promise<OpencodePromptResult> {
     if (this.pending) throw new Error('OpenCode already has an active request.');
-    const { text, files, userText } = input;
+    const { text, files, userTextLength } = input;
     const compact = parseCompactCommand(text);
     if (compact?.instructions) throw new Error('/compact does not accept arguments');
     const match = /^\/([^\s]+)(?:\s+([\s\S]*))?$/.exec(text);
     // Commands and skills can change while this kernel keeps its native session and server.
     const [catalog, skills] = compact ? [null, []] : await Promise.all([
       match ? this.requireClient().request<{ data: Array<{ name: string }> }>('/api/command') : null,
-      this.resolveSkillMentions(text, userText),
+      this.resolveSkillMentions(text.slice(0, userTextLength)),
     ]);
     const command = match && catalog?.data.some(command => command.name === match[1]) ? match : null;
     const skill = !command && skills.length ? skills : null;
@@ -326,7 +326,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   async steer(sessionId: string, input: OpencodePrompt): Promise<boolean> {
     const pending = this.pending;
     if (!pending?.steerable || pending.run === 'idle' || this.cancellation || this.disposed || sessionId !== this.sessionId) return false;
-    const { text, files, userText } = input;
+    const { text, files, userTextLength } = input;
     // Steers reach the native inbox in submission order, whatever their mention lookup costs.
     const previous = this.steerOrder;
     let release!: () => void;
@@ -336,7 +336,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
     let admission: Promise<InboxAdmission>;
     const id = nativeMessageId();
     try {
-      const skills = await this.resolveSkillMentions(text, userText);
+      const skills = await this.resolveSkillMentions(text.slice(0, userTextLength));
       await previous;
       if (this.pending !== pending || this.pending.run === 'idle' || this.cancellation || this.disposed) return false;
       // Register before admission: delivery can be announced before the HTTP response.
@@ -356,8 +356,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   }
 
   /** OpenCode attaches skills only from explicit mentions; it does not parse prompt text. */
-  private async resolveSkillMentions(text: string, userText: OpencodePrompt['userText']): Promise<NativeSkillMention[]> {
-    const typed = userText ? text.slice(userText.start, userText.end) : '';
+  private async resolveSkillMentions(typed: string): Promise<NativeSkillMention[]> {
     if (!typed.includes('/')) return [];
     const catalog = await this.requireClient().request<{ data: Array<{ id: string }> }>('/api/skill')
       .catch((error: unknown) => { if (error instanceof OpencodeHTTPError && error.status === 404) return { data: [] }; throw error; });
@@ -369,8 +368,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
     return filterMarkdownTextTokens(typed, tokens).flatMap(token => {
       const id = ids.find(id => token.name.startsWith(id) && TRAILING_PUNCTUATION.test(token.name.slice(id.length)));
       if (!id) return [];
-      const start = userText!.start + token.index;
-      return [{ id, mention: { start, end: start + id.length + 1, text: `/${id}` } }];
+      return [{ id, mention: { start: token.index, end: token.index + id.length + 1, text: `/${id}` } }];
     });
   }
 

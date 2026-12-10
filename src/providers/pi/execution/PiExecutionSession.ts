@@ -4,12 +4,7 @@ import { parseCompactCommand } from '@/core/commands/compactCommand';
 import { parseEnvironmentVariables } from '@/core/process/env';
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
-import {
-  buildContextFromHistory,
-  getHistoryImages,
-} from '@/core/prompt/historyContext';
 import { appendExecutionContext } from '@/core/prompt/promptContext';
-import { buildRecoveryPrompt } from '@/core/prompt/recoveryPrompt';
 import { t } from '@/i18n/i18n';
 import { asError } from '@/utils/error';
 import { isRecord, recordOrEmpty, trimmedStringOrNull } from '@/utils/plainData';
@@ -253,7 +248,8 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   private lifecycleError: Error | null = null;
   private normalizationState: PiEventNormalizationState =
     createPiEventNormalizationState();
-  private nativeConversationContextEstablished: boolean;
+  /** A no-session process holds the only copy of an ephemeral session's context once Pi accepts a prompt. */
+  #inMemoryContextEstablished = false;
   private providerSessionId: string | null;
   private readonly state: SessionSnapshotState;
   private resumeSeedNeedsValidation: boolean;
@@ -280,8 +276,6 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     this.providerSessionId = nativePersistenceDisabled
       ? null
       : providerSessionId;
-    this.nativeConversationContextEstablished = !nativePersistenceDisabled
-      && Boolean(state.sessionId || state.sessionFile || providerSessionId);
     this.state = new SessionSnapshotState({
       providerId: this.providerId,
       providerState: {
@@ -607,7 +601,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     ) {
       return false;
     }
-    const prompt = encodePrompt(request, false);
+    const prompt = encodePrompt(request);
     const response = await kernel.request<{ disposition?: string } | undefined>('steer', {
       ...(prompt.images.length > 0 ? { images: prompt.images } : {}),
       message: prompt.text,
@@ -860,25 +854,14 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       settings,
       systemPrompt: request.configuration.systemInstructions.instructions,
     });
-    const state = getPiState(this.state.providerState);
-    const hasNativeSession = Boolean(state.sessionId || state.sessionFile);
-    const hasAcceptedCompatibleLiveContext = Boolean(
-      this.nativeConversationContextEstablished
-      && !hasNativeSession
-      && this.#canReuseKernel(launchSpec),
-    );
-    if (this.#shouldDisableNativePersistence() && this.nativeConversationContextEstablished && !hasAcceptedCompatibleLiveContext) {
-      throw new PiConfigurationError('This non-persistent Pi session cannot be restored after its configuration or process changes. Start a new side chat.');
+    if (this.#inMemoryContextEstablished && !this.#canReuseKernel(launchSpec)) {
+      throw new PiConfigurationError('This non-persistent Pi session cannot be restored after its configuration or process changes.');
     }
-    const replayConversationHistory = !hasNativeSession && !hasAcceptedCompatibleLiveContext;
     const compact = parseCompactCommand(getInputText(request));
-    if (compact && replayConversationHistory && request.conversationHistory?.length) {
-      throw new PiConfigurationError('Send a normal message to restore the native conversation before using /compact.');
-    }
     return {
       input: compact
         ? { kind: 'compact', instructions: compact.instructions }
-        : { kind: 'prompt', ...encodePrompt(request, replayConversationHistory, this.#shouldDisableNativePersistence()) },
+        : { kind: 'prompt', ...encodePrompt(request) },
       launchSpec,
       model,
       thinkingLevel,
@@ -941,7 +924,6 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         this.resumeSeedNeedsValidation = false;
         return;
       }
-      this.nativeConversationContextEstablished = false;
       throw new PiProviderSessionMissingError(pathTarget);
     }
     this.resumeSeedNeedsValidation = false;
@@ -1561,9 +1543,6 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     this.kernel = null;
     this.kernelResumeValidationTarget = null;
     this.kernelSessionTargets.clear();
-    if (!this.#hasNativeSessionState() && !this.#shouldDisableNativePersistence()) {
-      this.nativeConversationContextEstablished = false;
-    }
     const active = this.activeRun;
     if (active && !active.run.isTerminal) {
       const runError = active.pendingTerminalError
@@ -1605,7 +1584,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
 
   #ensureAccepted(active: ActiveRun): void {
     if (!this.isActive(active) || active.phase === 'preflight') return;
-    this.nativeConversationContextEstablished = true;
+    if (this.#shouldDisableNativePersistence()) this.#inMemoryContextEstablished = true;
     if (active.admission.kind === 'accepted') return;
     const { held } = active.admission;
     active.admission = { kind: 'accepted' };
@@ -1943,9 +1922,6 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     this.kernelResumeValidationTarget = null;
     this.kernelSessionTargets.clear();
     this.kernelGeneration += 1;
-    if (!this.#hasNativeSessionState() && !this.#shouldDisableNativePersistence()) {
-      this.nativeConversationContextEstablished = false;
-    }
     if (!kernel) return Promise.resolve();
     const shutdown = kernel.shutdown().finally(() => {
       if (this.shutdownPromise === shutdown) {
@@ -1954,11 +1930,6 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     });
     this.shutdownPromise = shutdown;
     return shutdown;
-  }
-
-  #hasNativeSessionState(): boolean {
-    const state = getPiState(this.state.providerState);
-    return Boolean(state.sessionId || state.sessionFile);
   }
 
   #setProviderStateValue(
@@ -2077,11 +2048,7 @@ function resolveToolProfile(policy: ProviderToolPolicy): {
   return { noTools: false };
 }
 
-function encodePrompt(
-  request: ProviderExecutionRequest,
-  replayConversationHistory: boolean,
-  preserveCapturedContext = false,
-): {
+function encodePrompt(request: ProviderExecutionRequest): {
   images: PiPromptImage[];
   text: string;
 } {
@@ -2091,24 +2058,15 @@ function encodePrompt(
   if (text !== inputText && /^\/\S+$/.test(inputText)) {
     text = `${inputText} ${text.slice(inputText.length)}`;
   }
-  if (replayConversationHistory && request.conversationHistory?.length) {
-    const history = [...request.conversationHistory] as ChatMessage[];
-    const historyContext = buildContextFromHistory(history, { preserveCapturedContext });
-    text = buildRecoveryPrompt(historyContext, text, history);
-  }
-  const historyImages: PiPromptImage[] = replayConversationHistory && preserveCapturedContext
-    ? getHistoryImages(request.conversationHistory ?? []).map(image => ({
-        data: image.data, mimeType: image.mediaType, type: 'image',
-      })) : [];
   return {
-    images: [...historyImages, ...request.input.flatMap((block): PiPromptImage[] => {
+    images: request.input.flatMap((block): PiPromptImage[] => {
       if (block.type !== 'image' || !block.image.data) return [];
       return [{
         data: block.image.data,
         mimeType: block.image.mediaType,
         type: 'image',
       }];
-    })],
+    }),
     text,
   };
 }

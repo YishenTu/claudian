@@ -12,8 +12,8 @@ import type { CodexCompletionRecovery } from './CodexCompletionRecovery';
 
 export interface CodexTurnBindingHost {
   activeRun(): CodexActiveRun | null;
-  /** A native turn proves the thread holds the conversation's native context. */
-  markNativeContextEstablished(active: CodexActiveRun): void;
+  /** A native turn of the active run proves Codex accepted it. */
+  turnAccepted(active: CodexActiveRun): void;
 }
 
 /**
@@ -59,7 +59,7 @@ export class CodexTurnBinding {
     if (active.nativeTurnId && active.nativeTurnId !== nativeTurnId) {
       return false;
     }
-    this.host.markNativeContextEstablished(active);
+    this.host.turnAccepted(active);
     if (!active.nativeTurnId) {
       active.nativeTurnId = nativeTurnId;
       active.run.emit({

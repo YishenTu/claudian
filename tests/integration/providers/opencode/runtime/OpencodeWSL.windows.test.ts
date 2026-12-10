@@ -131,7 +131,7 @@ describe.skipIf(!available || !cli)('native OpenCode WSL adoption', () => {
       expect(serverURL).toMatch(/^http:\/\/127\.0\.0\.1:\d+/u);
       expect([401, 403]).toContain((await fetch(new URL('/api/info', serverURL))).status);
       await kernel.setModel(session.sessionId, 'fake/fake');
-      await kernel.prompt(session.sessionId, { text: 'List sessions', files: [], userText: null }, { toolPolicy: { kind: 'provider-default' }, signal: AbortSignal.timeout(40_000), autoApprove: true });
+      await kernel.prompt(session.sessionId, { text: 'List sessions', files: [], userTextLength: 13 }, { toolPolicy: { kind: 'provider-default' }, signal: AbortSignal.timeout(40_000), autoApprove: true });
       expect(list).toHaveBeenCalledTimes(1);
       expect(output).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'tool_completed', isError: false, content: expect.stringContaining('WSL relay 中文') })]));
       const environment = await service.targetEnvironment.resolve(target, root, environmentText, cli!);

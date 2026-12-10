@@ -8,8 +8,8 @@ function record(id: string, fields: Partial<SubagentInfo> = {}): SubagentInfo {
   return { id, description: `Agent ${id}`, status: 'completed', isExpanded: false, toolCalls: [], ...fields };
 }
 
-function reply(id: string, toolCalls: ToolCallInfo[], fields: Partial<ChatMessage> = {}): ChatMessage {
-  return { id, role: 'assistant', content: '', timestamp: 0, toolCalls, ...fields };
+function reply(id: string, toolCalls: ToolCallInfo[]): ChatMessage {
+  return { id, role: 'assistant', content: '', timestamp: 0, toolCalls };
 }
 
 const shell: ToolCallInfo = { id: 'shell', name: 'Bash', input: { command: 'ls' }, status: 'completed' };
@@ -64,10 +64,9 @@ it('joins a Codex follow-up to the agent its spawn started, in a later reply', (
   ]);
 });
 
-it('leaves out agents that rebuilt context repeats and agents a subagent spawned', () => {
+it('leaves out agents a subagent spawned', () => {
   const nested: ToolCallInfo = { id: 'nested', name: 'Agent', input: { description: 'Inner' }, status: 'completed' };
   const agents = collectTranscriptAgents('claude', [
-    reply('old', [{ id: 'old-call', name: 'Agent', input: { description: 'Old' }, status: 'completed' }], { isRebuiltContext: true }),
     reply('a', [{ id: 'outer', name: 'Agent', input: { description: 'Outer' }, status: 'completed',
       subagent: record('outer', { toolCalls: [nested] }) }]),
   ]);

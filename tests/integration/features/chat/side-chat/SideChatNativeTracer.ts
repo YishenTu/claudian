@@ -79,7 +79,6 @@ export async function traceSideChild(
     onRequestedEvent: event => { if (event.type === 'text_delta') responseText += event.text; },
   });
 
-  const history: ChatMessage[] = [...captured.messages];
   return {
     session,
     providerSessionId: () => session.providerSessionId,
@@ -91,7 +90,6 @@ export async function traceSideChild(
           permissionMode: options.permissionMode ?? 'normal',
           systemInstructions: { instructions: 'Answer the user.', kind: 'explicit', purpose: 'title' },
         },
-        conversationHistory: history,
         text,
         images: [],
         toolPolicy: toolPolicy ?? { kind: 'provider-default' },
@@ -104,16 +102,6 @@ export async function traceSideChild(
           : result.status === 'cancelled' ? 'cancelled' : 'execution_error',
         text: responseText,
       };
-      history.push(
-        { content: text, id: `side-user-${history.length}`, role: 'user', timestamp: history.length },
-        {
-          assistantMessageId: turn.checkpointId,
-          content: turn.text,
-          id: `side-assistant-${history.length}`,
-          role: 'assistant',
-          timestamp: history.length,
-        },
-      );
       return turn;
     },
     dispose: () => session.dispose(),
@@ -126,7 +114,6 @@ export interface CapturedSideSource {
   readonly sourceProviderState?: Record<string, unknown>;
   readonly sourceSelectedModel?: string;
   readonly resumeAt: string;
-  readonly messages: ChatMessage[];
 }
 
 /** Uses the shared fork source resolution without the durable fork creation path. */
@@ -153,7 +140,6 @@ export async function captureSideSource(
   let captured: CapturedSideSource | null = null;
   await handleForkRequest(tab, plugin, checkpointMessage.id, async context => {
     captured = {
-      messages: context.messages,
       providerId: context.providerId as ProviderId,
       resumeAt: context.resumeAt,
       sourceProviderState: context.sourceProviderState,

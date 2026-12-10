@@ -8,7 +8,6 @@ import type {
   ProviderConversationHistoryService,
   ProviderHistoryInput,
   ProviderHistoryPathContext,
-  ProviderHistoryState,
   ProviderHistoryUpdate,
   ProviderSessionBinding,
 } from '../../../core/providers/types';
@@ -40,7 +39,7 @@ const OPENCODE_PROVIDER_STATE_KEYS = [
   'databasePath',
   'forkSource',
   'sessionId',
-  'nativeConversationContextEstablished',
+  'nativeConversationContextEstablished', // Retired marker written by earlier versions; dropped on the next write.
   'previousSessions',
 ] as const;
 
@@ -103,7 +102,7 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
     }
 
     conversation.messages = messages;
-    // Only the current session's own history proves its native context.
+    // Only the current session's own history proves the database holds its binding.
     if (pendingFork || currentMessages.length === 0 || isSessionHydrationFailure(currentMessages)) {
       return conversation;
     }
@@ -111,8 +110,6 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
     if (!database.recorded && database.accessible && database.accessible !== ':memory:') {
       conversation.providerState = { ...conversation.providerState, databasePath: database.accessible };
     }
-
-    this.#markNativeConversationContextEstablished(conversation);
     return conversation;
   }
 
@@ -211,7 +208,7 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
     const previousSessions = source.previousSessions?.length
       ? { previousSessions: source.previousSessions.map(previous => ({ ...previous })) }
       : {};
-    return { databasePath, forkSource: { sessionId: sourceSessionId, resumeAt }, nativeConversationContextEstablished: true, ...previousSessions };
+    return { databasePath, forkSource: { sessionId: sourceSessionId, resumeAt }, ...previousSessions };
   }
 
 
@@ -223,12 +220,6 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
       ...(state.sessionId ? { sessionId: state.sessionId } : {}),
       ...(state.forkSource ? { forkSource: state.forkSource } : {}),
       ...(state.databasePath ? { databasePath: state.databasePath } : {}),
-      ...(typeof state.nativeConversationContextEstablished === 'boolean'
-        ? {
-            nativeConversationContextEstablished:
-              state.nativeConversationContextEstablished,
-          }
-        : {}),
       ...(state.previousSessions ? { previousSessions: state.previousSessions } : {}),
     };
 
@@ -260,16 +251,6 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
     return resolveOpencodeBindingDatabase(recordedPath, launch.environment, launch.target);
   }
 
-  #markNativeConversationContextEstablished(
-    conversation: ProviderHistoryState,
-  ): void {
-    const state = getOpencodeState(conversation.providerState);
-    if (state.nativeConversationContextEstablished !== false) return;
-    conversation.providerState = {
-      ...conversation.providerState,
-      nativeConversationContextEstablished: true,
-    };
-  }
 }
 
 function isSessionHydrationFailure(messages: readonly ChatMessage[]): boolean {

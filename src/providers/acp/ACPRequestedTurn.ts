@@ -15,8 +15,6 @@ export interface ACPRequestedTurnOptions {
   readonly run: RequestedRunChannel;
   /** Provider-owned tool normalization. */
   readonly toolStreamAdapter?: ACPToolStreamAdapter;
-  /** Runs once, before `turn_started`, when the native turn is first accepted. */
-  readonly onAccept?: () => void;
 }
 
 /**
@@ -74,7 +72,6 @@ export class ACPRequestedTurn {
   accept(nativeUserMessageId?: string | null): void {
     if (this.#accepted || this.#options.run.isTerminal) return;
     this.#accepted = true;
-    this.#options.onAccept?.();
     this.#options.run.emit({
       accepted: true,
       ...(nativeUserMessageId ? { nativeUserMessageId } : {}),

@@ -138,7 +138,7 @@ describe('GrokConversationHistoryService', () => {
     expect(await fs.readFile(updatesPath, 'utf8')).toBe('');
   });
 
-  it('reconciles a pending context marker when native history proves handoff', async () => {
+  it('drops the retired native-context marker on the next write', () => {
     const service = new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() });
     const conversation = createConversation();
     conversation.providerState = {
@@ -147,19 +147,11 @@ describe('GrokConversationHistoryService', () => {
       sessionDirectory,
     };
 
-    Object.assign(conversation, await service.hydrateConversationHistory(conversation, vaultPath, {
-      environment: { HOME: tempRoot },
-    }));
-
-    expect(conversation.messages.length).toBeGreaterThan(0);
-    expect(conversation.providerState).toEqual({
+    expect(service.buildPersistedProviderState(conversation)).toEqual({
       futureResumeCursor: { token: 'cursor-1' },
-      nativeConversationContextEstablished: true,
       sessionDirectory,
     });
-    await expect(fs.readFile(updatesPath, 'utf8')).resolves.toBe(fixture);
   });
-
 
   it('leaves messages and the recorded locator unchanged when history is unavailable', async () => {
     const service = new GrokConversationHistoryService({ getWorkspace: async () => legacyGrokHistoryWorkspace() });

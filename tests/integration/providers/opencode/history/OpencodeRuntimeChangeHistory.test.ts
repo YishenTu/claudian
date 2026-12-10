@@ -11,7 +11,6 @@ import { createProviderHistoryPathContext } from '@/core/providers/historyPathCo
 import type { Conversation } from '@/core/types';
 import { opencodeSettingsReconciler } from '@/providers/opencode/env/OpencodeSettingsReconciler';
 import { OpencodeConversationHistoryService } from '@/providers/opencode/history/OpencodeConversationHistoryService';
-import { buildOpencodePrompt } from '@/providers/opencode/runtime/buildOpencodePrompt';
 import type { OpencodePreviousSession } from '@/providers/opencode/types';
 
 interface SeedMessage {
@@ -59,7 +58,7 @@ describe('OpenCode history across runtime changes', () => {
     changeRuntime();
 
     expect(history.resolveSessionIdForConversation(conversation)).toBe('session-original');
-    expect(history.buildPersistedProviderState(conversation)).toEqual({ databasePath, nativeConversationContextEstablished: true });
+    expect(history.buildPersistedProviderState(conversation)).toEqual({ databasePath });
     expect(await history.recoverConversationModelSelection!(conversation, root, { ...createProviderHistoryPathContext(settings, 'opencode', root), environment }))
       .toBe('opencode:google/gemini-3.5-flash');
     const hydrated = await history.hydrateConversationHistory(conversation, root, { ...createProviderHistoryPathContext(settings, 'opencode', root), environment });
@@ -69,22 +68,17 @@ describe('OpenCode history across runtime changes', () => {
     ]);
   });
 
-  it('renders earlier sessions before the replacement session without the replayed history', async () => {
+  it('renders earlier sessions before the replacement session', async () => {
     const conversation = createPreviousSessionsConversation([{ sessionId: 'session-original' }]);
     Object.assign(conversation, await history.hydrateConversationHistory(conversation, root, { ...createProviderHistoryPathContext(settings, 'opencode', root), environment }));
 
-    // The next send starts a fresh native session seeded with the hydrated history.
-    const prompt = buildOpencodePrompt({ text: 'Follow up' }, conversation.messages);
+    // The next send starts a fresh native session.
     seedSession('session-next', [
-      { role: 'user', text: prompt.text },
+      { role: 'user', text: 'Follow up' },
       { role: 'assistant', text: 'Next reply' },
     ]);
     conversation.sessionId = 'session-next';
-    conversation.providerState = {
-      ...conversation.providerState,
-      databasePath,
-      nativeConversationContextEstablished: true,
-    };
+    conversation.providerState = { ...conversation.providerState, databasePath };
     conversation.messages = [];
 
     expect(history.resolveSessionIdForConversation(conversation)).toBe('session-next');
@@ -176,7 +170,7 @@ describe('OpenCode history across runtime changes', () => {
     Object.assign(conversation, await history.hydrateConversationHistory(conversation, root, { ...createProviderHistoryPathContext(settings, 'opencode', root), environment }));
 
     expect(conversation.sessionId).toBe('session-original');
-    expect(history.buildPersistedProviderState(conversation)).toEqual({ databasePath, nativeConversationContextEstablished: true });
+    expect(history.buildPersistedProviderState(conversation)).toEqual({ databasePath });
   });
 
   function startWithoutXdg(): void {
@@ -193,7 +187,7 @@ describe('OpenCode history across runtime changes', () => {
       lastActivityAt: startedAt,
       messages: [],
       providerId: 'opencode',
-      providerState: { ...binding, nativeConversationContextEstablished: true },
+      providerState: { ...binding },
       sessionId: 'session-original',
       title: 'OpenCode conversation',
     };
@@ -203,7 +197,7 @@ describe('OpenCode history across runtime changes', () => {
   function createPreviousSessionsConversation(previousSessions: OpencodePreviousSession[]): Conversation {
     return {
       ...createConversation({}),
-      providerState: { nativeConversationContextEstablished: false, previousSessions },
+      providerState: { previousSessions },
       sessionId: null,
     };
   }

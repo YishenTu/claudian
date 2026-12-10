@@ -48,7 +48,6 @@ export interface CodexThreadIdentity {
 export interface CodexEnsuredThread {
   threadId: string;
   sessionFilePath: string | null;
-  forkCheckpoint?: string;
 }
 
 export interface CodexThreadBinderHost {
@@ -136,7 +135,7 @@ export class CodexThreadBinder {
    */
   async rewindTurn(
     threadId: string, userId: string, isCurrent: () => boolean,
-  ): Promise<{ path: string; emptied: boolean } | { error: string }> {
+  ): Promise<{ path: string } | { error: string }> {
     const scope = this.connection.scope!;
     const transport = this.connection.transport!;
     const { thread } = this.#loadedThread?.threadId === threadId
@@ -147,7 +146,6 @@ export class CodexThreadBinder {
     if (thread.status.type === 'active') return { error: t('chat.rewind.busy') };
 
     let cursor: string | null = null;
-    let first = true;
     do {
       const page: { data: Turn[]; nextCursor?: string | null } = await transport.request('thread/turns/list', {
         threadId, sortDirection: 'asc', itemsView: 'full', limit: 32, cursor,
@@ -158,9 +156,8 @@ export class CodexThreadBinder {
         // A turn ID alone cannot distinguish the original prompt from a steer in that turn.
         if (users[0]?.id === userId || (turn.id === userId && users.length === 1)) {
           if (!isCurrent()) return { error: t('chat.rewind.busy') };
-          return { path: await this.#revertBeforeTurn(transport, threadId, turn.id), emptied: first };
+          return { path: await this.#revertBeforeTurn(transport, threadId, turn.id) };
         }
-        first = false;
       }
       cursor = page.nextCursor ?? null;
     } while (cursor && isCurrent());
@@ -354,7 +351,6 @@ export class CodexThreadBinder {
     return {
       threadId: target.threadId,
       sessionFilePath,
-      forkCheckpoint: fork.resumeAt,
     };
   }
 

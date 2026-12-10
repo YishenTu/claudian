@@ -15,7 +15,7 @@ import type {
 } from '@/core/execution';
 import { isSteerableExecutionSession } from '@/core/execution';
 import { presentExecutionError } from '@/core/execution/presentExecutionError';
-import type { ChatMessage, ImageAttachment, ProviderId } from '@/core/types';
+import type { ImageAttachment, ProviderId } from '@/core/types';
 import type { SessionToolBinding } from '@/features/chat/execution/ChatExecutionCoordinator';
 import { consumeExecutionEvents } from '@/features/chat/execution/consumeExecutionEvents';
 import { ExecutionInteractions } from '@/features/chat/execution/ExecutionInteractions';
@@ -35,7 +35,6 @@ export interface SideChatTurnRequest {
   readonly text: string;
   readonly images: readonly ImageAttachment[];
   readonly context?: ProviderExecutionContext;
-  readonly conversationHistory?: readonly ChatMessage[];
   readonly configuration: ProviderExecutionConfiguration;
   readonly toolPolicy?: ProviderToolPolicy;
 }
@@ -169,9 +168,6 @@ export class SideChatSession {
     const run = session.execute({
       configuration: request.configuration,
       ...(request.context ? { context: request.context } : {}),
-      ...(request.conversationHistory
-        ? { conversationHistory: request.conversationHistory }
-        : {}),
       input: [
         ...(request.text ? [{ text: request.text, type: 'text' as const }] : []),
         ...request.images.map(image => ({ image, type: 'image' as const })),

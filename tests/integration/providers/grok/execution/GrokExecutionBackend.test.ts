@@ -719,7 +719,9 @@ it('reloads with the replacement prompt when the Main Agent instructions change'
   expect(secondNative.loadRequests[0]?._meta?.systemPromptOverride).toBe('Main Agent prompt Beta');
 });
 
-it('bootstraps canonical history only when creating a new native session', async () => {
+// Chat no longer sends its own history; history passed anyway must not reach Grok.
+
+it('sends a new native session only the user input', async () => {
   const native = new GrokNativeProcess();
   const session = createBackend(
     await createGrokHost(),
@@ -728,56 +730,31 @@ it('bootstraps canonical history only when creating a new native session', async
     ...sessionConfig,
     resumeSeed: undefined,
   });
-  const request = {
-    ...executionRequest('current'),
-    conversationHistory: [
-      { content: 'prior question', id: 'user-prior', role: 'user' as const, timestamp: 1 },
-      { content: 'prior answer', id: 'assistant-prior', role: 'assistant' as const, timestamp: 2 },
-    ],
-  };
 
-  await collect(session.execute(request).events);
-  await collect(session.execute(request).events);
+  await collect(session.execute(executionRequest('current')).events);
 
   expect(native.newRequests).toHaveLength(1);
-  expect(native.promptRequests[0]?.prompt).toEqual([
-    expect.objectContaining({
-      text: expect.stringContaining('prior question'),
-      type: 'text',
-    }),
-  ]);
-  expect(JSON.stringify(native.promptRequests[0]?.prompt)).toContain('prior answer');
-  expect(JSON.stringify(native.promptRequests[1]?.prompt)).not.toContain('prior question');
-  expect(JSON.stringify(native.promptRequests[1]?.prompt)).not.toContain('prior answer');
+  expect(native.promptRequests[0]?.prompt).toEqual([{ text: 'current', type: 'text' }]);
 });
 
-it('persists pending cold-history replay across execution-session recreation', async () => {
+it('resends a prompt that failed before handoff to the created session with only the user input', async () => {
   const firstNative = new GrokNativeProcess();
   firstNative.modelImplementation = async () => {
     throw new Error('model configuration failed before prompt handoff');
   };
-  const backend = createBackend(
+  const firstSession = createBackend(
     await createGrokHost(),
     { processFactory: { create: () => firstNative } },
-  );
-  const firstSession = backend.createSession({
+  ).createSession({
     ...sessionConfig,
     resumeSeed: undefined,
   });
-  const request = {
-    ...executionRequest('current'),
-    conversationHistory: [
-      { content: 'durable prior', id: 'user-prior', role: 'user' as const, timestamp: 1 },
-    ],
-  };
+  const request = executionRequest('current');
 
   await collect(firstSession.execute(request).events);
   const pendingSnapshot = firstSession.getSnapshot();
-
-  expect(pendingSnapshot).toMatchObject({
-    providerSessionId: 'session-new',
-    providerState: { nativeConversationContextEstablished: false },
-  });
+  expect(firstNative.promptRequests).toEqual([]);
+  expect(pendingSnapshot.providerSessionId).toBe('session-new');
   await firstSession.dispose();
 
   const secondNative = new GrokNativeProcess();
@@ -794,27 +771,10 @@ it('persists pending cold-history replay across execution-session recreation', a
 
   await collect(secondSession.execute(request).events);
 
-  expect(JSON.stringify(secondNative.promptRequests[0]?.prompt)).toContain('durable prior');
-  expect(secondSession.getSnapshot()).toMatchObject({
-    providerState: { nativeConversationContextEstablished: true },
-  });
-});
-
-it('does not bootstrap canonical history when loading native context', async () => {
-  const native = new GrokNativeProcess();
-  const session = createBackend(
-    await createGrokHost(),
-    { processFactory: { create: () => native } },
-  ).createSession(sessionConfig);
-
-  await collect(session.execute({
-    ...executionRequest('current'),
-    conversationHistory: [
-      { content: 'native-owned prior', id: 'user-prior', role: 'user', timestamp: 1 },
-    ],
-  }).events);
-
-  expect(JSON.stringify(native.promptRequests[0]?.prompt)).not.toContain('native-owned prior');
+  expect(secondNative.newRequests).toEqual([]);
+  expect(secondNative.loadRequests.map(entry => entry.sessionId)).toEqual(['session-new']);
+  expect(secondNative.promptRequests[0]?.prompt).toEqual([{ text: 'current', type: 'text' }]);
+  await secondSession.dispose();
 });
 
 it('deduplicates mirrored Grok notifications', async () => {
@@ -980,9 +940,7 @@ it('resolves fresh-session rewind through the current target session by default'
     if (!isRewindableExecutionSession(session)) throw new Error('Expected Grok rewind capability.');
     await expect(session.previewRewind('user-1', 'assistant-fresh')).resolves.toMatchObject({ canRewind: true });
     await expect(session.rewind('user-1', 'assistant-fresh')).resolves.toMatchObject({ canRewind: true });
-    expect(session.getSnapshot().providerState).toEqual({
-      nativeConversationContextEstablished: true, sessionDirectory: directory,
-    });
+    expect(session.getSnapshot().providerState).toEqual({ sessionDirectory: directory });
     expect(native.rewindCalls).toEqual([
       { force: false, mode: 'conversation_only', sessionId: 'session-new', targetPromptIndex: 5 },
       { force: true, mode: 'conversation_only', sessionId: 'session-new', targetPromptIndex: 5 },
@@ -1139,37 +1097,6 @@ describe('on Grok Build unified', () => {
       expect((await collect(session.execute(executionRequest('next')).events)).at(-1)).toMatchObject({ type: 'turn_completed' });
       expect(native.loadRequests).toHaveLength(3);
       expect(native.shutdownCalls).toBe(0);
-    } finally {
-      await session.dispose();
-    }
-  });
-
-  it('sends the chat history again after a rewind to the first prompt leaves Grok none', async () => {
-    const native = unifiedGrok();
-    const backend = createUnifiedBackend(await createUnifiedHost(['session-existing']), [native]);
-    const session = backend.createSession({ ...sessionConfig, workingDirectory: root });
-    try {
-      await collect(session.execute(executionRequest()).events);
-      const published: number[] = [];
-      const unsubscribe = session.onEvent(event => {
-        if (event.type === 'session_state_changed') published.push(event.snapshot.revision);
-      });
-      await expect(rewindable(session).rewind(prompts[0], undefined)).resolves.toMatchObject({ canRewind: true });
-      unsubscribe();
-      // Persistence keeps only a newer revision than any snapshot the rewind's reload published, so
-      // the next prompt carries the history after a reload too.
-      expect(published.length).toBeGreaterThan(0);
-      expect(session.getSnapshot()).toMatchObject({
-        providerState: { nativeConversationContextEstablished: false },
-        revision: expect.toSatisfy((revision: number) => revision > Math.max(...published)),
-      });
-
-      await collect(session.execute({
-        ...executionRequest('next'),
-        conversationHistory: [{ content: 'earlier chat', id: 'user-earlier', role: 'user', timestamp: 1 }],
-      }).events);
-
-      expect(JSON.stringify(native.promptRequests.at(-1)?.prompt)).toContain('earlier chat');
     } finally {
       await session.dispose();
     }

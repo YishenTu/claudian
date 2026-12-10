@@ -362,7 +362,7 @@ export class MessageRenderer {
     if (earlier) {
       for (let index = 0; index < earlier.start; index += 1) {
         const message = earlier.messages[index];
-        if (message.role !== 'user' || message.isRebuiltContext || isInterruptMarker(message)) continue;
+        if (message.role !== 'user' || isInterruptMarker(message)) continue;
         const title = formatConversationDirectoryTitle(getUserDisplayText(message));
         if (title) entries.push({ title, reveal: () => {
           this.#revealThrough(message.id);
@@ -525,9 +525,8 @@ export class MessageRenderer {
       return;
     }
 
-    // Skip rebuilt context messages (history sent to SDK on session reset)
-    // These are internal context for the AI, not actual user messages to display
-    if (msg.isRebuiltContext || (msg.role === 'user' && msg.displayContent === '' && !msg.images?.length)) {
+    // A user message with no visible text or images has nothing to show.
+    if (msg.role === 'user' && msg.displayContent === '' && !msg.images?.length) {
       return;
     }
 

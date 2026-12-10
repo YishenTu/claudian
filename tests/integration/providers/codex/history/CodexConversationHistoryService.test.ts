@@ -8,7 +8,6 @@ import type { MockInstance } from 'vitest';
 import { zstdCompressSync } from 'zlib';
 
 import { getInstallationKey } from '@/core/device/InstallationKey';
-import { encodeRecoveryPrompt } from '@/core/prompt/recoveryPrompt';
 import type { ChatMessage, Conversation } from '@/core/types';
 import { CodexConversationHistoryService } from '@/providers/codex/history/CodexConversationHistoryService';
 import { findCodexSessionFileAsync, parseCodexSessionTurns, readCodexSessionRecords } from '@/providers/codex/history/CodexHistoryStore';
@@ -627,7 +626,7 @@ describe('CodexConversationHistoryService', () => {
       .resolves.toBe('openai-codex/gpt-5.5');
   });
 
-  it('marks native context established after recovering a non-empty owned transcript', async () => {
+  it('drops the retired native-context marker when persisting a hydrated binding', async () => {
     const threadId = 'thread-crash-recovery';
     const sessionsDir = path.join(tempHome, '.codex', 'sessions', '2026', '03', '27');
     fs.mkdirSync(sessionsDir, { recursive: true });
@@ -669,22 +668,23 @@ describe('CodexConversationHistoryService', () => {
       providerState: {
         threadId,
         sessionFilePath: transcriptPath,
+        // Written by earlier versions.
         nativeConversationContextEstablished: false,
         futureProviderState: { token: 'preserve' },
       },
       messages: [],
     };
+    const service = new CodexConversationHistoryService();
 
-    Object.assign(conversation, await new CodexConversationHistoryService().hydrateConversationHistory(
-      conversation,
-      null,
-    ));
+    Object.assign(conversation, await service.hydrateConversationHistory(conversation, null));
 
     expect(conversation.messages).toHaveLength(2);
-    expect(conversation.providerState).toEqual(expect.objectContaining({
-      nativeConversationContextEstablished: true,
+    expect(service.buildPersistedProviderState(conversation)).toEqual({
+      threadId,
+      sessionFilePath: transcriptPath,
+      transcriptRootPath: path.join(tempHome, '.codex', 'sessions'),
       futureProviderState: { token: 'preserve' },
-    }));
+    });
   });
 
   it('rehydrates the same conversation object after its messages are cleared', async () => {
@@ -1111,7 +1111,7 @@ describe('CodexConversationHistoryService', () => {
     type Turn = [turnId: string, question: string, answer: string];
     let sessionsDir: string;
 
-    function writeRollout(threadId: string, turns: Turn[], firstPrompt?: string): string {
+    function writeRollout(threadId: string, turns: Turn[]): string {
       const filePath = path.join(sessionsDir, `rollout-2026-03-27T00-00-00-${threadId}.jsonl`);
       let seconds = 0;
       const record = (type: string, payload: Record<string, unknown>) => JSON.stringify({
@@ -1119,9 +1119,9 @@ describe('CodexConversationHistoryService', () => {
       });
       fs.writeFileSync(filePath, [
         record('session_meta', { id: threadId }),
-        ...turns.flatMap(([turnId, question, answer], index) => [
+        ...turns.flatMap(([turnId, question, answer]) => [
           record('event_msg', { type: 'task_started', turn_id: turnId }),
-          record('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: index === 0 && firstPrompt ? firstPrompt : question }] }),
+          record('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: question }] }),
           record('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: answer }] }),
           record('event_msg', { type: 'task_complete', turn_id: turnId }),
         ]),
@@ -1142,7 +1142,7 @@ describe('CodexConversationHistoryService', () => {
       segments: CodexPreviousSegment[],
       live: Record<string, unknown> = {},
     ): Record<string, unknown> {
-      return { nativeConversationContextEstablished: false, ...live, previousSegments: segments };
+      return { ...live, previousSegments: segments };
     }
 
     async function hydrate(conversation: Conversation): Promise<ChatMessage[]> {
@@ -1218,18 +1218,15 @@ describe('CodexConversationHistoryService', () => {
       expect(visible(await hydrate(conversation))).toEqual([]);
     });
 
-    it('hydrates earlier segments before a replacement thread that replayed them', async () => {
+    it('hydrates earlier segments before their replacement thread', async () => {
       const firstPath = writeRollout('thread-first', [['t1', 'FirstQ', 'FirstA']]);
-      const replay = encodeRecoveryPrompt('User: FirstQ\n\nAssistant: FirstA', 'SecondQ');
-      const secondPath = writeRollout('thread-second', [['t2', 'SecondQ', 'SecondA']], replay);
+      const secondPath = writeRollout('thread-second', [['t2', 'SecondQ', 'SecondA']]);
       const first = { threadId: 'thread-first', sessionFilePath: firstPath };
       const second = { threadId: 'thread-second', sessionFilePath: secondPath };
       const expected = [['user', 'FirstQ'], ['assistant', 'FirstA'], ['user', 'SecondQ'], ['assistant', 'SecondA']];
 
       // The replacement thread is live.
-      const live = codexConversation('thread-second', withPreviousSegments([first], {
-        ...second, nativeConversationContextEstablished: true,
-      }));
+      const live = codexConversation('thread-second', withPreviousSegments([first], second));
       const messages = await hydrate(live);
       expect(visible(messages)).toEqual(expected);
       expect(new Set(messages.map(message => message.id)).size).toBe(messages.length);

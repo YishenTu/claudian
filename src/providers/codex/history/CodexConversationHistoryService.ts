@@ -34,6 +34,10 @@ import {
 } from './CodexHistoryStore';
 import { hydrateCodexSubagentHistory } from './CodexSubagentHistory';
 
+const RETIRED_CODEX_PROVIDER_STATE_KEYS: ReadonlySet<string> = new Set([
+  'nativeConversationContextEstablished', // Retired marker written by earlier versions; dropped on the next write.
+]);
+
 /** Parsed transcript turns; a missing file has none, and other read failures reject. */
 async function readSessionTurns(sessionFilePath: string, throughTurnId?: string): Promise<CodexParsedTurn[]> {
   return parseCodexSessionTurns(await readCodexSessionRecords(sessionFilePath) ?? [], throughTurnId);
@@ -186,9 +190,6 @@ export class CodexConversationHistoryService implements ProviderConversationHist
     }
 
     conversation.messages = [...previousMessages, ...(currentMessages ?? [])];
-    if (currentMessages?.length && !this.isPendingForkConversation(conversation)) {
-      this.#markNativeConversationContextEstablished(conversation);
-    }
     return conversation;
   }
 
@@ -475,17 +476,6 @@ export class CodexConversationHistoryService implements ProviderConversationHist
     return !!state.forkSource && !state.threadId && !conversation.sessionId;
   }
 
-  #markNativeConversationContextEstablished(
-    conversation: ProviderHistoryState,
-  ): void {
-    const state = getCodexState(conversation.providerState);
-    if (state.nativeConversationContextEstablished !== false) return;
-    conversation.providerState = {
-      ...conversation.providerState,
-      nativeConversationContextEstablished: true,
-    };
-  }
-
   async buildForkProviderState(
     sourceSessionId: string,
     resumeAt: string,
@@ -546,7 +536,7 @@ export class CodexConversationHistoryService implements ProviderConversationHist
     conversation: ProviderHistoryInput,
   ): Record<string, unknown> | undefined {
     const entries = Object.entries(getCodexState(conversation.providerState))
-      .filter(([, value]) => value !== undefined);
+      .filter(([key, value]) => value !== undefined && !RETIRED_CODEX_PROVIDER_STATE_KEYS.has(key));
     return entries.length > 0 ? Object.fromEntries(entries) : undefined;
   }
 

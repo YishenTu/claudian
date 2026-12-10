@@ -7,10 +7,6 @@ import type {
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
-import {
-  buildContextFromHistory,
-  buildPromptWithHistoryContext,
-} from '@/core/prompt/historyContext';
 import { appendExecutionContext } from '@/core/prompt/promptContext';
 
 import type {
@@ -92,7 +88,6 @@ export class ClaudeExecutionRequestEncoder {
     abortController: AbortController,
     canUseTool: Options['canUseTool'],
     resume: ClaudeNativeResume,
-    replayConversationHistory: boolean,
   ): Promise<ClaudeEncodedExecutionRequest> {
     const target = await resolveExecutionTargetAsync({
       settings: decodeClaudeConfig(this.deps.host.config), hostVaultPath: sessionConfig.workingDirectory,
@@ -126,12 +121,9 @@ export class ClaudeExecutionRequestEncoder {
       isClaudePermissionMode(selection.permissionMode) ? selection.permissionMode : CLAUDE_FALLBACK_PERMISSION_MODE,
     );
     const compact = parseCompactCommand(getRequestInputText(request));
-    if (compact && replayConversationHistory && request.conversationHistory?.length) {
-      throw new Error('Send a normal message to restore the native conversation before using /compact.');
-    }
     const prompt = compact
       ? `/compact${compact.instructions ? ` ${compact.instructions}` : ''}`
-      : this.#encodePrompt(request, replayConversationHistory);
+      : encodePrompt(request);
     const policy = resolveToolPolicy(request);
     const systemPrompt = request.configuration.systemInstructions.kind === 'explicit'
       ? [
@@ -239,7 +231,7 @@ export class ClaudeExecutionRequestEncoder {
   /** A steer joins the live turn, so it carries only its own input and context. */
   encodeSteer(request: ProviderExecutionRequest): ClaudeEncodedSteer {
     return {
-      prompt: this.#encodePrompt(request, false),
+      prompt: encodePrompt(request),
       images: encodeImages(request),
     };
   }
@@ -254,29 +246,14 @@ export class ClaudeExecutionRequestEncoder {
       effortLevel: isEffortLevel(request.configuration.reasoning) ? request.configuration.reasoning : effortLevel,
     };
   }
-
-  #encodePrompt(
-    request: ProviderExecutionRequest,
-    replayConversationHistory: boolean,
-  ): string {
-    const prompt = appendExecutionContext(getRequestInputText(request), request.context);
-
-    const history = replayConversationHistory
-      ? request.conversationHistory
-      : undefined;
-    if (!history || history.length === 0) {
-      return prompt;
-    }
-    return buildPromptWithHistoryContext(
-      buildContextFromHistory([...history]),
-      prompt,
-      prompt,
-      [...history],
-    );
-  }
 }
 
-/** The user's own text, before context blocks or history are appended. */
+/** The user's input with its context blocks. */
+function encodePrompt(request: ProviderExecutionRequest): string {
+  return appendExecutionContext(getRequestInputText(request), request.context);
+}
+
+/** The user's own text, before context blocks are appended. */
 export function getRequestInputText(request: ProviderExecutionRequest): string {
   return request.input
     .filter((block) => block.type === 'text')

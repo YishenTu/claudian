@@ -17,7 +17,7 @@ export async function rewindOpencodeSession(
   mode: ChatRewindMode,
   preview: boolean,
   isIdle: () => boolean,
-): Promise<ChatRewindResult & { emptied?: boolean }> {
+): Promise<ChatRewindResult> {
   const route = `/api/session/${encodeURIComponent(sessionId)}`;
   const session = await client.request<{ data: { id: string; revert?: unknown } }>(route);
   if (session.data.id !== sessionId) return { canRewind: false, error: t('chat.rewind.targetMissing') };
@@ -57,6 +57,5 @@ export async function rewindOpencodeSession(
   return {
     canRewind: true, sessionStrategy: 'preserve-provider-session',
     filesChanged: files ? (stage.files ?? []).map(row => row.file) : [],
-    emptied: !rows.slice(0, index).some(row => row.type === 'user'),
   };
 }

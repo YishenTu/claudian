@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
 import { createFixture, NATIVE_STARTUP_TIMEOUT_MS, request } from '@test/helpers/providers/opencode/OpencodeHTTPExecutionFixture';
-import { testDate } from '@test/helpers/testClock';
 
 import { isSteerableExecutionSession, type ProviderExecutionEvent } from '@/core/execution';
 
@@ -81,19 +80,6 @@ it.each(['/compact', ' \t/CoMpAcT  '])('compacts %j with captured editor context
     }).events) events.push(event);
     expect(events.at(-1)).toMatchObject({ type: 'turn_completed' });
     expect(events.filter(event => event.type === 'context_compacted')).toHaveLength(1);
-  } finally { await f.dispose(); }
-});
-
-it('requires replaying recovered context before compacting a replacement native session', async () => {
-  const f = await createFixture();
-  try {
-    const events: ProviderExecutionEvent[] = [];
-    for await (const event of f.session.execute({
-      ...request('/compact'),
-      conversationHistory: [{ id: 'old-user', role: 'user', content: 'Earlier conversation', timestamp: testDate().getTime() }],
-    }).events) events.push(event);
-    expect(events.at(-1)).toMatchObject({ type: 'execution_error', message: expect.stringContaining('normal message') });
-    expect(events.some(event => event.type === 'context_compacted')).toBe(false);
   } finally { await f.dispose(); }
 });
 

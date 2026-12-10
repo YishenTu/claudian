@@ -472,7 +472,6 @@ it('recalls visible canonical user text with display and context fallbacks, excl
       user('hidden', 'Hidden native turn', { displayContent: '' }),
       user('image-only', '', { images: [{ id: 'image', name: 'image.png', mediaType: 'image/png', data: 'aGVsbG8=', size: 5, source: 'paste' }] }),
       user('interrupt', 'Interrupted content', { isInterrupt: true }),
-      user('rebuilt', 'Rebuilt content', { isRebuiltContext: true }),
       { id: 'assistant', role: 'assistant', content: 'Assistant text', timestamp: testDate().getTime() },
     ];
     for (const expected of ['Visible appended input', '/clear', 'Shown\nmultiline text', 'Context-visible text', 'Raw fallback']) {

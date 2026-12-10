@@ -2149,13 +2149,6 @@ describe('Tab provider execution ownership', () => {
         timestamp: 3,
       },
       {
-        content: 'rebuilt context',
-        id: 'rebuilt-a',
-        isRebuiltContext: true,
-        role: 'user',
-        timestamp: 4,
-      },
-      {
         content: 'B',
         id: 'user-b',
         role: 'user',
@@ -2184,14 +2177,13 @@ describe('Tab provider execution ownership', () => {
       projectId: 'project-1',
       messages: expect.arrayContaining([
         expect.objectContaining({ id: 'interrupt-a', isInterrupt: true }),
-        expect.objectContaining({ id: 'rebuilt-a', isRebuiltContext: true }),
       ]),
       resumeAt: 'assistant-b',
       sourceConversationId: conversation.id,
       sourceSessionId: 'native-session',
     }));
     expect(forkRequest.mock.calls[0][0].messages.map((message: { id: string }) => message.id)).toEqual([
-      'user-a', 'assistant-a', 'interrupt-a', 'rebuilt-a', 'user-b', 'assistant-b',
+      'user-a', 'assistant-a', 'interrupt-a', 'user-b', 'assistant-b',
     ]);
   });
 

@@ -76,12 +76,11 @@ export async function createForkTestEnvironment() {
   async function send(chat: Awaited<ReturnType<typeof open>>, text: string, expectedStatus = 'completed') {
     const user: ChatMessage = { id: `user-${++sequence}`, role: 'user', content: text, timestamp: sequence };
     const assistant: ChatMessage = { id: `assistant-${++sequence}`, role: 'assistant', content: '', timestamp: sequence };
-    const history = [...chat.conversation.messages];
     chat.conversation.messages.push(user, assistant);
     const result = await chat.coordinator.execute({
       submissionId: user.id,
       timestamp: user.timestamp, rawDisplayText: text, canonicalText: text, images: [],
-      conversationHistory: history, messages: { user, assistant },
+      messages: { user, assistant },
       configuration: { model: { claude: 'claude-sonnet-4-5', codex: 'gpt-5', grok: 'grok/grok-code-fast-1', pi: 'pi:anthropic/claude-sonnet-4', opencode: 'opencode:test/model' }[chat.conversation.providerId], permissionMode: 'normal', systemInstructions: { kind: 'explicit', purpose: 'title', instructions: 'Answer the user.' } },
       toolPolicy: { kind: 'provider-default' },
     }).catch(error => { throw new Error(JSON.stringify(error.cause ?? error), { cause: error }); });

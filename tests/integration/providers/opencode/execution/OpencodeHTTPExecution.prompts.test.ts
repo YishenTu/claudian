@@ -2,7 +2,6 @@
 
 import { capturedSelectionPrompt, capturedSelections } from '@test/helpers/capturedSelections';
 import { createFixture, request, writingSkill } from '@test/helpers/providers/opencode/OpencodeHTTPExecutionFixture';
-import { testDate } from '@test/helpers/testClock';
 
 import { type ProviderExecutionEvent } from '@/core/execution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -138,18 +137,17 @@ it('executes a selected title model through the real resolver and native backend
   }
 });
 
-it('attaches only skills the user typed when the prompt carries history and captured context', async () => {
+it('attaches only skills the user typed, not those in captured context', async () => {
   const f = await createFixture(false, undefined, 'ECHO_PROMPT=1');
   try {
     const events: ProviderExecutionEvent[] = [];
     for await (const event of f.session.execute({
       ...request('Polish with /writing'),
-      conversationHistory: [{ id: 'old-user', role: 'user', content: 'Earlier /writing draft', timestamp: testDate().getTime() }],
       context: { selections: [{ kind: 'editor', selection: { notePath: 'note.md', mode: 'selection', selectedText: 'Try /writing later' } }] },
     }).events) events.push(event);
     const received = JSON.parse(events.flatMap(event => event.type === 'text_delta' ? [event.text] : []).join(''));
-    const start = received.body.text.indexOf('User: Polish with /writing') + 'User: Polish with '.length;
-    expect(start).toBeGreaterThan('User: Polish with '.length);
+    expect(received.body.text).toContain('Try /writing later');
+    const start = 'Polish with '.length;
     expect(received.body.skills).toEqual([{ id: 'writing', mention: { start, end: start + 8, text: '/writing' } }]);
   } finally { await f.dispose(); }
 });

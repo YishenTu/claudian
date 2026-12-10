@@ -2,7 +2,7 @@ import type { BrowserSelectionContext } from '@/core/prompt/browserContext';
 import type { CanvasSelectionContext } from '@/core/prompt/canvasContext';
 import type { EditorSelectionContext } from '@/core/prompt/editorContext';
 
-import type { ChatMessage, ImageAttachment } from '../types';
+import type { ImageAttachment } from '../types';
 
 export type ProviderExecutionInputBlock =
   | {
@@ -91,7 +91,6 @@ export interface ProviderExecutionRequest {
   readonly inputId?: string;
   readonly input: readonly ProviderExecutionInputBlock[];
   readonly context?: ProviderExecutionContext;
-  readonly conversationHistory?: readonly ChatMessage[];
   readonly configuration: ProviderExecutionConfiguration;
   readonly toolPolicy: ProviderToolPolicy;
   readonly signal: AbortSignal;

@@ -1,12 +1,9 @@
 import { testDate, testTime } from '@test/helpers/testClock';
 
-import { encodeRecoveryPrompt } from '@/core/prompt/recoveryPrompt';
 import { encodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import {
   correlatePiUserMessages,
-  getPiTurnStats,
   parsePiSessionContent,
-  parsePiSessionEntries,
   type PiSessionEntry,
   resolvePiActivePath,
 } from '@/providers/pi/history/PiHistoryStore';
@@ -1107,14 +1104,3 @@ it.each([false, true])('restores Pi turn output across tool loops (missing usage
   expect(parsePiSessionContent(content).at(-1)?.turnStats).toEqual(missing ? undefined : { outputTokens: 125, durationMs: 2500 });
 });
 
-it('keeps live and replay stats unavailable for a hidden recovery-only input', () => {
-  const content = [
-    { type: 'message', id: 'recovery', timestamp: testTime({ days: 24, hours: 11 }),
-      message: { role: 'user', content: encodeRecoveryPrompt('User: Previous question', null) } },
-    { type: 'message', id: 'answer', parentId: 'recovery', timestamp: testTime({ days: 24, hours: 11, seconds: 2, milliseconds: 500 }),
-      message: { role: 'assistant', content: 'Answer', stopReason: 'stop', usage: { output: 125 } } },
-  ].map(record => JSON.stringify(record)).join('\n');
-  const entries = resolvePiActivePath(parsePiSessionEntries(content).entries);
-  expect(getPiTurnStats(entries, 'answer')).toBeUndefined();
-  expect(parsePiSessionContent(content).at(-1)?.turnStats).toBeUndefined();
-});

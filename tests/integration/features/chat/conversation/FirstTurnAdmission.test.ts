@@ -138,7 +138,6 @@ describe('FirstTurnAdmission', () => {
     expect(fixture.native.requests).toMatchObject([{
       input: [{ type: 'text', text: 'Retry first turn' }],
       context: { linkedContent: { path: 'Projects/Plan.md' } },
-      conversationHistory: [],
     }]);
     expect(fixture.plugin.createConversation).toHaveBeenCalledTimes(1);
   });
