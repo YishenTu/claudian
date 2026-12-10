@@ -11,6 +11,7 @@ import {
 } from '@/core/execution';
 import { OpencodeExecutionBackend } from '@/providers/opencode/execution/OpencodeExecutionBackend';
 import {
+  type OpencodeModelLookup,
   type OpencodeNativeSessionInfo,
   type OpencodeSessionKernel,
   type OpencodeSessionKernelOptions,
@@ -63,6 +64,10 @@ class FakeKernel implements OpencodeSessionKernel {
     lifecycleEvents.emit('changed');
     if (this.deferredOpenSession) return this.deferredOpenSession.promise;
     return this.sessionInfo;
+  }
+
+  async findModel(rawModelId: string): Promise<OpencodeModelLookup> {
+    return { model: this.sessionInfo.models.find(model => model.rawId === rawModelId) };
   }
 
   async setAgent(): Promise<void> {}

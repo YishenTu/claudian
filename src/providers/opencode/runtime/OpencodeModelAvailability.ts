@@ -3,10 +3,11 @@ import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntim
 import { decodeOpencodeConfig } from '../config';
 import { decodeOpencodeModelId } from '../models';
 
+/** Returns the selected `<providerID>/<id>`, enabled and discovered. */
 export function assertOpencodeModelAvailable(
   host: Pick<ProviderRuntimeHost, 'config' | 'selection'>,
   requestedModel: string | undefined,
-): void {
+): string {
   const model = requestedModel ?? host.selection.model ?? '';
   const config = decodeOpencodeConfig(host.config);
   const id = decodeOpencodeModelId(model);
@@ -14,4 +15,5 @@ export function assertOpencodeModelAvailable(
     && config.discoveredModels.some(candidate => candidate.rawId === id))) {
     throw new ProviderModelUnavailableError('OpenCode');
   }
+  return id;
 }

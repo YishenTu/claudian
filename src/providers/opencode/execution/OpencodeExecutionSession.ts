@@ -24,10 +24,10 @@ import { t } from '@/i18n/i18n';
 import { errorMessage } from '@/utils/error';
 
 import { ProviderModelUnavailableError } from '../../../core/providers/models/ProviderModelUnavailableError';
-import { listOpencodeThinkingLevels } from '../http/OpencodeNativeModelCatalog';
+import { listOpencodeThinkingLevels, type OpencodeNativeModel } from '../http/OpencodeNativeModelCatalog';
 import { type OpencodeServerService, withOpencodeServerLease } from '../http/OpencodeServerService';
 import { projectOpencodeMetadata } from '../metadata/OpencodeMetadataProjection';
-import { decodeOpencodeModelId, OPENCODE_DEFAULT_THINKING_LEVEL } from '../models';
+import { OPENCODE_DEFAULT_THINKING_LEVEL } from '../models';
 import { buildOpencodePrompt } from '../runtime/buildOpencodePrompt';
 import { resolveOpencodeSessionLaunch } from '../runtime/OpencodeBindingDatabase';
 import { AUX_AGENT_IDS, OPENCODE_BUILD_AGENT_ID } from '../runtime/OpencodeExecutionAgents';
@@ -303,6 +303,8 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     const generation = ++this.lifecycleGeneration;
     let phase: 'connect' | 'open' | 'run' = 'connect';
     let resumeAttempt: string | null = null;
+    // A new kernel's catalog, published once the selected model is resolved against it.
+    let openedModels: readonly OpencodeNativeModel[] | undefined;
     try {
       await this.options.serverService.waitUntilAvailable(request.signal);
       if (!this.#isRunCurrent(active, generation)) return;
@@ -427,15 +429,15 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
         if (this.kernelSlot.phase === 'connecting' && this.kernelSlot.kernel === kernel) {
           this.kernelSlot = { phase: 'open', kernel, configurationKey: kernelConfigurationKey, native };
         }
-        await projectOpencodeMetadata(this.host, { models: native.models }, this.kernelEpoch.metadata.signal);
+        openedModels = native.models;
       } else {
         // Configuring a reused kernel is native work: cancellation must stop it.
         active.ownsNativeWork = true;
         this.state.setStatus('executing');
         phase = 'run';
       }
-      assertOpencodeModelAvailable(this.host, request.configuration.model);
-      await this.#applyConfiguration(kernel, native, request);
+      const selectedModel = assertOpencodeModelAvailable(this.host, request.configuration.model);
+      await this.#applyConfiguration(kernel, native, request, selectedModel, openedModels);
       if (!this.#isRunCurrent(active, generation)) return;
 
       assertOpencodeModelAvailable(this.host, request.configuration.model);
@@ -535,24 +537,24 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     kernel: OpencodeSessionKernel,
     native: OpencodeNativeSessionInfo,
     request: ProviderExecutionRequest,
+    selectedModel: string,
+    openedModels: readonly OpencodeNativeModel[] | undefined,
   ): Promise<void> {
-    const selectedModel = this.#resolveSelectedRawModelId(
-      request.configuration.model,
-    );
     // `default` selects no native variant, which every selected model accepts.
     const reasoning = request.configuration.reasoning;
     const variant = reasoning && reasoning !== OPENCODE_DEFAULT_THINKING_LEVEL ? reasoning : undefined;
-    const model = selectedModel ? native.models.find(({ rawId }) => rawId === selectedModel) : undefined;
-    if (selectedModel) {
-      await projectOpencodeMetadata(this.host, {
-        selectedRawModelId: selectedModel,
-        thinkingLevels: listOpencodeThinkingLevels(model),
-      }, this.kernelEpoch.metadata.signal);
-    }
-    if (reasoning && (!selectedModel || (variant && !model?.variants.includes(variant)))) {
+    const { model, models = openedModels } = await kernel.findModel(selectedModel);
+    // A reused kernel's unchanged snapshot can be older than the catalog published since.
+    await projectOpencodeMetadata(this.host, {
+      ...(models ? { models } : {}),
+      selectedRawModelId: selectedModel,
+      thinkingLevels: listOpencodeThinkingLevels(model),
+    }, this.kernelEpoch.metadata.signal);
+    if (!model) throw new ProviderModelUnavailableError('OpenCode');
+    if (variant && !model.variants.includes(variant)) {
       throw new Error(`OpenCode model "${selectedModel}" does not support thinking level "${reasoning}".`);
     }
-    if (selectedModel) await kernel.setModel(native.sessionId, selectedModel, variant);
+    await kernel.setModel(native.sessionId, selectedModel, variant);
 
     const profile = resolveProfile(request);
     // Resumed sessions may still name an agent clone from an earlier lease.
@@ -560,11 +562,6 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       native.sessionId,
       profile === 'managed' ? OPENCODE_BUILD_AGENT_ID : AUX_AGENT_IDS[profile],
     );
-  }
-
-  #resolveSelectedRawModelId(explicit?: string): string | null {
-    const selection = explicit ?? this.host.selection.model ?? '';
-    return decodeOpencodeModelId(selection) ?? (selection || null);
   }
 
   #interruptKernel(): void {

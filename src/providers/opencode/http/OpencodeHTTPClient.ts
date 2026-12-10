@@ -213,7 +213,7 @@ export class OpencodeHTTPClient {
 }
 
 /** Re-reads native state that initializes asynchronously; returns the last value after the deadline. */
-export async function pollOpencodeUntil<T>(read: () => Promise<T>, done: (value: T) => boolean, timeoutMs: number, signal: AbortSignal): Promise<T> {
+export async function pollOpencodeUntil<T>(read: () => Promise<T>, done: (value: T) => boolean, timeoutMs: number, signal: AbortSignal, intervalMs = 25): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const value = await read();
@@ -221,7 +221,7 @@ export async function pollOpencodeUntil<T>(read: () => Promise<T>, done: (value:
     await new Promise<void>((resolve, reject) => {
       signal.throwIfAborted();
       const onAbort = (): void => { window.clearTimeout(timer); reject(toAbortError(signal, 'OpenCode request aborted.')); };
-      const timer = window.setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, 25);
+      const timer = window.setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, intervalMs);
       signal.addEventListener('abort', onAbort, { once: true });
     });
   }
