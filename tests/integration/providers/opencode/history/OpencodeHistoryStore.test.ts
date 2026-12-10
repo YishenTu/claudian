@@ -503,4 +503,3 @@ it('decodes v2 session-message attribution before stripping prompt tags and pres
   expect(messages[0]).toMatchObject({content:'The result',sessionMessage:{from:'Research',sessionId:'source'}});
   expect(messages[1].toolCalls?.[0]).toMatchObject({name:'claudian_send_message',providerPayload:{rawName:'claudian_send_message'}});
 });
-

@@ -1103,4 +1103,3 @@ it.each([false, true])('restores Pi turn output across tool loops (missing usage
   ].map(entry => JSON.stringify(entry)).join('\n');
   expect(parsePiSessionContent(content).at(-1)?.turnStats).toEqual(missing ? undefined : { outputTokens: 125, durationMs: 2500 });
 });
-
