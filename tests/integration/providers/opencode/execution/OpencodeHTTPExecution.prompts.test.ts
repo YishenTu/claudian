@@ -84,7 +84,8 @@ it.each([
 }, 15000);
 
 it('waits for the native catalog to list the selected model before applying a thinking level', async () => {
-  const f = await createFixture(false, undefined, 'ECHO_MODELS=1\nMODEL_VARIANTS=high\nPARTIAL_CATALOG_READS=2');
+  // Empty past the 5 s listing grace (22 reads at least 250 ms apart), then one read lists only another model.
+  const f = await createFixture(false, undefined, 'ECHO_MODELS=1\nMODEL_VARIANTS=high\nEMPTY_CATALOG_READS=22\nPARTIAL_CATALOG_READS=23');
   try {
     const turn = request('models');
     const events: ProviderExecutionEvent[] = [];
@@ -92,10 +93,10 @@ it('waits for the native catalog to list the selected model before applying a th
     expect(events.at(-1)?.type).toBe('turn_completed');
     expect(JSON.parse(events.flatMap(event => event.type === 'text_delta' ? [event.text] : []).join(''))).toEqual({ providerID: 'deepseek', id: 'chat', variant: 'high' });
     const settings = getOpencodeProviderSettings(f.plugin.settings);
-    expect(settings.discoveredModels.map(model => model.rawId)).toEqual(['deepseek/chat']);
+    expect(settings.discoveredModels).toEqual([{ rawId: 'deepseek/chat', label: 'deepseek/Chat' }]);
     expect(settings.thinkingOptionsByModel['deepseek/chat']).toEqual([{ value: 'high', label: 'High' }, { value: 'default', label: 'Default' }]);
   } finally { await f.dispose(); }
-});
+}, 15000);
 
 it('reports a saved model the native catalog stops listing as unavailable', async () => {
   const f = await createFixture(false, undefined, 'ECHO_MODELS=1\nMODEL_VARIANTS=high\nPARTIAL_CATALOG_READS=1000');
@@ -110,7 +111,7 @@ it('reports a saved model the native catalog stops listing as unavailable', asyn
 }, 15000);
 
 it('waits for account activation before replacing the catalog on a resumed first turn', async () => {
-  const f = await createFixture(true, undefined, 'ACTIVATION_DELAY_MS=250\nFIRST_CATALOG_EMPTY=1');
+  const f = await createFixture(true, undefined, 'ACTIVATION_DELAY_MS=250\nEMPTY_CATALOG_READS=1');
   try {
     const events: ProviderExecutionEvent[] = [];
     for await (const event of f.session.execute(request()).events) events.push(event);

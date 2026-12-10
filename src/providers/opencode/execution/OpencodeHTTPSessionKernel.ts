@@ -194,10 +194,16 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
     const model = listed(this.models);
     if (model) return { model };
     // OpenCode can populate the catalog well after the server is ready, and lists later configuration changes.
-    const listingDeadline = Date.now() + OPENCODE_MODEL_LISTING_TIMEOUT_MS;
+    // The listing grace starts once the catalog lists anything, not while it is still empty.
+    let listingDeadline: number | undefined;
     this.models = await pollOpencodeUntil(
       () => loadOpencodeNativeModels(this.requireClient(), this.controller.signal),
-      models => !!listed(models) || (models.length > 0 && Date.now() >= listingDeadline),
+      models => {
+        if (listed(models)) return true;
+        if (models.length === 0) return false;
+        listingDeadline ??= Date.now() + OPENCODE_MODEL_LISTING_TIMEOUT_MS;
+        return Date.now() >= listingDeadline;
+      },
       OPENCODE_EMPTY_CATALOG_TIMEOUT_MS, this.controller.signal, 250,
     );
     return { model: listed(this.models), models: this.models };
