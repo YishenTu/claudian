@@ -9,7 +9,7 @@ import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProvid
 import { createClaudianView } from '@test/helpers/features/chat/ClaudianViewHarness';
 import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
-import { fireEvent } from '@testing-library/dom';
+import { fireEvent, within } from '@testing-library/dom';
 import { App, Component, MarkdownRenderer, WorkspaceLeaf } from 'obsidian';
 import type { Mock, MockInstance } from 'vitest';
 
@@ -26,7 +26,7 @@ import { NavigationController } from '@/features/chat/navigation/NavigationContr
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { createChatSessionRuntime } from '@/features/chat/sessions/createChatSessionRuntime';
-import { handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
+import { type ForkSourceOwner,handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import { SessionRuntimePool } from '@/features/chat/sessions/SessionRuntimePool';
 import {
@@ -44,6 +44,7 @@ import {
   type TabRuntimeFactoryOptions,
 } from '@/features/chat/tabs/TabRuntimeFactory';
 import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
+import { t } from '@/i18n/i18n';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
 
 const coordinatorInstances: ChatExecutionCoordinator[] = [];
@@ -224,6 +225,18 @@ function createConversation(): Conversation {
     messages: [],
     createdAt: 1,
     lastActivityAt: 1,
+  };
+}
+
+/** The fork source a tab's message renderer hands to `handleForkRequest`. */
+function liveForkOwner(tab: AssembledTabRuntime): ForkSourceOwner {
+  return {
+    get conversationId() { return tab.session.runtime.conversationId; },
+    get providerId() { return tab.session.runtime.providerId; },
+    get draftModel() { return tab.session.runtime.draftModel; },
+    state: tab.state,
+    executionCoordinator: tab.session.runtime.executionCoordinator,
+    settledTranscriptEnd: messages => tab.session.runtime.model.settledTranscriptEnd(messages),
   };
 }
 
@@ -2160,7 +2173,7 @@ describe('Tab provider execution ownership', () => {
 
     tab.state.messages.push({ id: 'user-c', role: 'user', content: 'Later question', timestamp: 7 });
 
-    await handleForkRequest(tab, plugin, 'assistant-b', forkRequest, runtime => runtime.lifecycleState !== 'closing');
+    await handleForkRequest(liveForkOwner(tab), plugin, 'assistant-b', forkRequest, () => tab.lifecycleState !== 'closing');
 
     expect(coordinatorInstances[0].resolveForkSource).toHaveBeenCalledWith(
       'assistant-b',
@@ -2180,6 +2193,67 @@ describe('Tab provider execution ownership', () => {
     expect(forkRequest.mock.calls[0][0].messages.map((message: { id: string }) => message.id)).toEqual([
       'user-a', 'assistant-a', 'interrupt-a', 'rebuilt-a', 'user-b', 'assistant-b',
     ]);
+  });
+
+  /** A tab whose main turn runs with a reply that already carries its native id, after one settled reply. */
+  async function startForkSourceTurn(forkMode: 'checkpoint' | 'full-session') {
+    const capabilities = ProviderRegistry.getCapabilities('claude');
+    vi.spyOn(ProviderRegistry, 'getCapabilities').mockReturnValue({ ...capabilities, forkMode });
+    const conversation = { ...createConversation(), messages: [
+      { id: 'user-a', role: 'user', content: 'A', timestamp: 1, userMessageId: 'native-user-a' },
+      { id: 'assistant-a', role: 'assistant', content: 'reply A', timestamp: 2, assistantMessageId: 'assistant-a' },
+    ] } satisfies Conversation;
+    const plugin = await createPlugin({
+      getConversationById: vi.fn(async () => conversation),
+      getConversationMetadata: vi.fn(() => conversation),
+      renameConversation: vi.fn(async () => undefined),
+      completeConversationTitleGeneration: vi.fn(async () => undefined),
+    });
+    const forkRequest = vi.fn().mockResolvedValue(undefined);
+    const tab = await createTestTab({ plugin, containerEl: document.createElement('div'), conversation }, { forkRequestCallback: forkRequest });
+    await tab.session.runtime.model.hydrate();
+    let completeTurn = () => {};
+    vi.spyOn(FakeSession.prototype, 'execute').mockImplementationOnce(function (this: FakeSession, request) {
+      executeSession.call(this, request);
+      const run = this.runs.at(-1)!;
+      run.events.push({ type: 'assistant_message_started', nativeAssistantId: 'assistant-running', scope: requestedScope(this, run, 1) });
+      run.events.push({ type: 'text_delta', text: 'Running reply', scope: requestedScope(this, run, 2) });
+      completeTurn = () => {
+        run.events.push({ type: 'turn_completed', reason: 'completed', scope: requestedScope(this, run, 3) });
+        run.events.end();
+      };
+      return run;
+    });
+    tab.dom.inputEl.value = 'B';
+    const sending = tab.controllers.inputController.sendMessage();
+    onTestFinished(async () => { completeTurn(); await sending; });
+    await vi.waitFor(() => expect(tab.state.messages.at(-1)).toMatchObject({ role: 'assistant', assistantMessageId: 'assistant-running' }));
+    expect(tab.state.isStreaming).toBe(true);
+    expect(within(tab.dom.messagesEl).getByText('reply A')).toBeTruthy();
+    return { forkRequest, plugin, runningReplyId: tab.state.messages.at(-1)!.id, tab };
+  }
+
+  it('forks a settled reply at its checkpoint while a main turn runs, but never the running reply', async () => {
+    const { forkRequest, plugin, runningReplyId, tab } = await startForkSourceTurn('checkpoint');
+    const forkButtons = within(tab.dom.messagesEl).getAllByRole('button', { name: t('chat.fork.ariaLabel') });
+    expect(forkButtons).toHaveLength(1);
+    forkButtons[0].click();
+    await vi.waitFor(() => expect(forkRequest).toHaveBeenCalledTimes(1));
+    expect(forkRequest.mock.calls[0][0]).toMatchObject({ resumeAt: 'assistant-a', forkAtUserMessage: 2 });
+    expect(forkRequest.mock.calls[0][0].messages.map((message: { id: string }) => message.id)).toEqual(['user-a', 'assistant-a']);
+
+    // The running reply shows no fork action, and a request for it is refused.
+    await handleForkRequest(liveForkOwner(tab), plugin, runningReplyId, forkRequest, () => true);
+    expect(forkRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a full-session fork while a main turn runs', async () => {
+    const { forkRequest, plugin, runningReplyId, tab } = await startForkSourceTurn('full-session');
+    // The whole native session is still being written, so no reply offers or accepts a fork.
+    expect(within(tab.dom.messagesEl).queryAllByRole('button', { name: t('chat.fork.ariaLabel') })).toHaveLength(0);
+    await handleForkRequest(liveForkOwner(tab), plugin, 'assistant-a', forkRequest, () => true);
+    await handleForkRequest(liveForkOwner(tab), plugin, runningReplyId, forkRequest, () => true);
+    expect(forkRequest).not.toHaveBeenCalled();
   });
 
   it('drops a fork resolved after its source runtime begins closing', async () => {
@@ -2222,7 +2296,7 @@ describe('Tab provider execution ownership', () => {
       },
     ];
 
-    const fork = handleForkRequest(tab, plugin, 'assistant-a', forkRequest, runtime => runtime.lifecycleState !== 'closing');
+    const fork = handleForkRequest(liveForkOwner(tab), plugin, 'assistant-a', forkRequest, () => tab.lifecycleState !== 'closing');
     // The real coordinator yields at native identity resolution; close before its continuation.
     expect(coordinatorInstances[0].resolveForkSource).toHaveBeenCalled();
     tab.session.beginClose();
@@ -2265,7 +2339,7 @@ describe('Tab provider execution ownership', () => {
       },
     ];
 
-    const fork = handleForkRequest(tab, plugin, 'assistant-a', forkRequest, runtime => !runtime.session.runtime.isDisposed);
+    const fork = handleForkRequest(liveForkOwner(tab), plugin, 'assistant-a', forkRequest, () => !tab.session.runtime.isDisposed);
     // The real coordinator yields at native identity resolution; close before its continuation.
     tab.session.runtime.beginShutdown();
     await fork;

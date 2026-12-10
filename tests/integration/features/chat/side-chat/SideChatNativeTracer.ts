@@ -11,9 +11,8 @@ import type {
 import type { ProviderExecutionLifecycleRegistry } from '@/core/execution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ChatMessage, ImageAttachment, ProviderId } from '@/core/types';
-import { handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
+import { type ForkSourceOwner, handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
 import { SideChatSession } from '@/features/chat/side-chat/SideChatSession';
-import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
 
 export const capturedImage: ImageAttachment = {
   id: 'captured-image', name: 'captured.png', mediaType: 'image/png', source: 'paste', size: 68,
@@ -137,16 +136,19 @@ export async function captureSideSource(
   checkpointMessage: ChatMessage,
 ): Promise<CapturedSideSource | null> {
   const plugin = env.plugin;
-  const tab = {
+  // An idle source: its whole transcript is settled.
+  const tab: ForkSourceOwner = {
     conversationId: chat.conversation.id,
+    draftModel: null,
     executionCoordinator: chat.coordinator,
     providerId: chat.conversation.providerId,
+    settledTranscriptEnd: messages => messages.length,
     state: {
       isRewinding: false,
       isStreaming: false,
       messages: chat.conversation.messages,
     },
-  } as unknown as AssembledTabRuntime;
+  };
 
   let captured: CapturedSideSource | null = null;
   await handleForkRequest(tab, plugin, checkpointMessage.id, async context => {

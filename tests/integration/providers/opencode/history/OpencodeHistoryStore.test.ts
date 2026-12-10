@@ -469,6 +469,24 @@ it('restores a background shell report as a task notification and leaves subagen
   expect(JSON.stringify(messages)).not.toContain('Done');
 });
 
+it('keeps the fork notice OpenCode 2.5 gives a fork\'s model out of its transcript', () => {
+  const created = testDate().getTime();
+  // A fork copied before the forked reply's idle entry, then its first prompt, as OpenCode 2.5.0 stores them.
+  const messages = mapOpencodeNativeMessages([
+    { id: 'u1', type: 'user', time: { created }, text: 'Reply with exactly: ALPHA' },
+    { id: 'a1', type: 'assistant', time: { created: created + 1, completed: created + 2 }, content: [{ type: 'text', text: 'ALPHA' }] },
+    { id: 'msg_fork_notice_ses_child', type: 'synthetic', time: { created: created + 3 }, description: 'Fork notice',
+      text: '<fork-notice>\nThis conversation is a fork of another conversation, copied up to the previous message.\n</fork-notice>' },
+    { id: 'u2', type: 'user', time: { created: created + 3 }, text: 'Reply with exactly: OK' },
+    { id: 'a2', type: 'assistant', time: { created: created + 4, completed: created + 5 }, content: [{ type: 'text', text: 'OK' }] },
+    { id: 'idle-2', type: 'idle', time: { created: created + 6 }, outcome: 'succeeded' },
+  ]);
+  expect(messages.map(message => [message.id, message.role, message.content])).toEqual([
+    ['u1', 'user', 'Reply with exactly: ALPHA'], ['a1', 'assistant', 'ALPHA'], ['u2', 'user', 'Reply with exactly: OK'], ['a2', 'assistant', 'OK'],
+  ]);
+  expect(JSON.stringify(messages)).not.toContain('fork-notice');
+});
+
 it('keeps a shell report body intact when its command contains a redirection or quotes', () => {
   const command = 'echo "a">out.txt && cat out.txt';
   const [message] = mapOpencodeNativeMessages([

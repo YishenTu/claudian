@@ -46,6 +46,7 @@ export function buildTabRuntimeControllers(
       get providerId() { return core.session.runtime.providerId; },
       get draftModel() { return core.session.runtime.draftModel; },
       state, executionCoordinator: core.executionCoordinator,
+      settledTranscriptEnd: messages => model.settledTranscriptEnd(messages),
     }, plugin, id, forkRequestCallback, () => !core.session.runtime.isDisposed) : undefined,
     () => getSessionCapabilities(core, plugin),
     { navigate: (id, branchId) => conversationController.navigateBranch(id, branchId),

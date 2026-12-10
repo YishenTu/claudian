@@ -12,8 +12,7 @@ import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCo
 import type { ProviderHistoryPathContext } from '@/core/providers/types';
 import type { ChatMessage, Conversation, ProviderId } from '@/core/types';
 import { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
-import { handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
-import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
+import { type ForkSourceOwner, handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
 
 /** Real persistence/orchestration with only the Obsidian filesystem boundary supplied by the test. */
 export async function createForkTestEnvironment() {
@@ -94,11 +93,13 @@ export async function createForkTestEnvironment() {
 
   async function fork(chat: Awaited<ReturnType<typeof open>>, message: ChatMessage, pathContext?: ProviderHistoryPathContext) {
     let child: Conversation | undefined;
-    const tab = {
-      conversationId: chat.conversation.id, providerId: chat.conversation.providerId,
+    // An idle source: its whole transcript is settled.
+    const tab: ForkSourceOwner = {
+      conversationId: chat.conversation.id, providerId: chat.conversation.providerId, draftModel: null,
       executionCoordinator: chat.coordinator,
       state: { messages: chat.conversation.messages, isStreaming: false, isRewinding: false },
-    } as unknown as AssembledTabRuntime;
+      settledTranscriptEnd: messages => messages.length,
+    };
     await handleForkRequest(tab, plugin, message.id, async context => {
       const providerId = context.providerId as ProviderId;
       // The fork callback's public provider/repository seams are shared with TabManager.

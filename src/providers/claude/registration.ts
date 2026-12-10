@@ -7,6 +7,7 @@ import { CLAUDE_PROVIDER_CAPABILITIES } from './capabilities';
 import { claudeModelPolicy } from './ClaudeModelPolicy';
 import { claudeSettingsReconciler } from './env/ClaudeSettingsReconciler';
 import { ClaudeExecutionBackend } from './execution/ClaudeExecutionBackend';
+import { ClaudeLiveSessionIndex } from './execution/ClaudeLiveSessionIndex';
 import { ClaudeConversationHistoryService } from './history/ClaudeConversationHistoryService';
 import { ClaudeSubagentHistoryService } from './history/ClaudeSubagentHistoryService';
 import { resolveLegacyClaudeVisibleModelIds } from './legacyVisibleModels';
@@ -25,6 +26,9 @@ import { claudeChatUIConfig } from './ui/ClaudeChatUIConfig';
 
 // `responseStyle` migrates to `outputStyle` when settings are read.
 const RETIRED_CLAUDE_CONFIG_KEYS = ['defaultModel', 'effortMetadataMigrated', 'responseStyle'];
+
+/** Shared by every Claude backend so a fork can see whether its source, open in any tab, still runs background work. */
+const liveSessions = new ClaudeLiveSessionIndex();
 
 export const claudeProviderRegistration: ProviderModule = {
   id: 'claude',
@@ -69,6 +73,7 @@ export const claudeProviderRegistration: ProviderModule = {
   resolveExecutionWorkingDirectory: (plugin, workingDirectory) => resolveClaudeExecutionWorkingDirectory(plugin.getRuntimeHost('claude'), workingDirectory),
   createExecutionBackend: plugin => new ClaudeExecutionBackend(plugin.getRuntimeHost('claude'), {
     publishSessionCatalog: catalog => getClaudeWorkspaceServices()?.publishSessionCatalog(catalog),
+    liveSessions,
   }),
   createSubagentHistoryService: plugin => new ClaudeSubagentHistoryService(plugin.getRuntimeHost('claude')),
 

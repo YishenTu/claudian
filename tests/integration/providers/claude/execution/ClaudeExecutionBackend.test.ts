@@ -3479,6 +3479,40 @@ describe('ClaudeExecutionSession steering', () => {
     await session.dispose();
   });
 
+  // Claude Code 2.1.340, resuming a transcript whose background shell never finished, reports the task stopped and
+  // settles that report as a turn of its own, whose result echoes no input, before it answers the prompt.
+  it('answers the prompt after Claude Code settles a resumed transcript\'s stopped background task as its own turn', async () => {
+    const { session, events, done, sessionEvents } = await startSteerableSession(async function* (nextInput, keepOpen) {
+      const prompt = await nextInput();
+      yield { type: 'system', subtype: 'task_notification', session_id: 'session-1', task_id: 'server', tool_use_id: 'toolu-server',
+        status: 'stopped', reason: 'unfinished_at_resume', output_file: '', summary: 'Background shell command didn\'t finish before the previous session ended' };
+      yield { type: 'system', subtype: 'init', session_id: 'session-1' };
+      yield { type: 'result', subtype: 'success', result: '', num_turns: 0, origin: { kind: 'task-notification' }, queued_turn_count: 0 };
+      yield { type: 'system', subtype: 'init', session_id: 'session-1' };
+      yield replayOf(prompt);
+      yield assistantText('assistant-1', 'Parser refactored.');
+      yield { type: 'result', subtype: 'success', user_message_uuids: [prompt.uuid], queued_turn_count: 0 };
+      await keepOpen;
+    });
+    try {
+      await done;
+      expect(events.filter(event => event.type === 'text_delta').map(event => event.text)).toEqual(['Parser refactored.']);
+      expect(events.filter(event => event.type === 'turn_completed')).toEqual([
+        expect.objectContaining({ nativeAssistantId: 'assistant-1' }),
+      ]);
+      // The report's empty turn opens no automatic reply of its own, but its report precedes the answer, once.
+      expect(sessionEvents.some(event => event.type === 'background_turn_started')).toBe(false);
+      const reports = sessionEvents.filter(event => event.type === 'task_notification');
+      expect(reports).toEqual([expect.objectContaining({ content: expect.stringContaining('didn\'t finish before the previous session ended') })]);
+      const answer = events.find(event => event.type === 'text_delta')!;
+      expect(reports[0].afterRequestedEvent).toMatchObject({ executionId: answer.scope.executionId });
+      expect(reports[0].afterRequestedEvent!.sequence).toBeLessThan(answer.scope.sequence);
+      expect(session.getSnapshot().status).toBe('idle');
+    } finally {
+      await session.dispose();
+    }
+  });
+
   it('folds a steer into the running native turn at its replay acknowledgement', async () => {
     const steerReceived = deferred<sdkModule.SDKUserMessage>();
     const { session, events, done, sessionEvents } = await startSteerableSession(async function* (nextInput, keepOpen) {
