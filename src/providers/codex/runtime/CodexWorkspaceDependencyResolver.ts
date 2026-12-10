@@ -1,6 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { runProcessProbe } from '@/core/process/ProcessProbe';
+
 import type { CodexRuntimeContext } from './CodexRuntimeContext';
 
 const RUNTIME_DEPENDENCY_ENV_KEYS = [
@@ -99,33 +101,19 @@ function resolveTargetHome(context: CodexRuntimeContext): string | null {
     : null;
 }
 
-function resolveDependencyCandidates(context: CodexRuntimeContext): Array<{
-  runtimeRoot: string;
-  dependenciesRoot: string;
-}> {
-  const candidates: Array<{ runtimeRoot: string; dependenciesRoot: string }> = [];
-  const seen = new Set<string>();
-  const addCandidate = (dependenciesRoot: string): void => {
-    const normalizedDependencies = normalizeTargetPath(context, dependenciesRoot);
-    if (seen.has(normalizedDependencies)) return;
-    seen.add(normalizedDependencies);
-    candidates.push({
-      runtimeRoot: targetPathApi(context).dirname(normalizedDependencies),
-      dependenciesRoot: normalizedDependencies,
-    });
-  };
-
+async function* resolveDependencyRoots(context: CodexRuntimeContext): AsyncGenerator<string> {
+  const roots = new Set<string>();
   for (const key of RUNTIME_DEPENDENCY_ENV_KEYS) {
     const configuredPath = readEnvironmentValue(context.launchSpec.env, key);
     const targetPath = configuredPath
       ? environmentPathToTarget(context, configuredPath)
       : null;
-    if (targetPath) addCandidate(targetPath);
+    if (targetPath) roots.add(targetPath);
   }
 
   const targetHome = resolveTargetHome(context);
   if (targetHome) {
-    addCandidate(joinTargetPath(
+    roots.add(joinTargetPath(
       context,
       targetHome,
       '.cache',
@@ -135,7 +123,28 @@ function resolveDependencyCandidates(context: CodexRuntimeContext): Array<{
     ));
   }
 
-  return candidates;
+  yield* roots;
+
+  if (context.launchSpec.target.method !== 'native-windows') return;
+  const systemRoot = process.env.SystemRoot;
+  if (!systemRoot) return;
+
+  // The Store package name changes with the runtime version and its volume can be relocated.
+  const locations = await runProcessProbe({
+    command: path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    args: ['-NoProfile', '-NonInteractive', '-Command', [
+      '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false);',
+      "Get-AppxPackage -Name 'OpenAI.CodexPrimaryRuntime*'",
+      "| Where-Object PublisherId -eq '3k8sg7r9htsxt'",
+      '| Sort-Object { [version]$_.Version } -Descending',
+      '| Select-Object -ExpandProperty InstallLocation',
+    ].join(' ')],
+    cwd: systemRoot,
+    env: process.env,
+  });
+  for (const location of locations?.split(/\r?\n/u) ?? []) {
+    if (path.win32.isAbsolute(location)) yield path.win32.join(location, 'dependencies');
+  }
 }
 
 function toHostPath(context: CodexRuntimeContext, targetPath: string): string | null {
@@ -228,11 +237,12 @@ async function findBundledCommand(
 
 async function resolveCandidate(
   context: CodexRuntimeContext,
-  candidate: { runtimeRoot: string; dependenciesRoot: string },
+  dependenciesRoot: string,
 ): Promise<CodexWorkspaceDependencies | null> {
+  const runtimeRoot = targetPathApi(context).dirname(dependenciesRoot);
   const manifest = await readJSON<RuntimeManifest>(
     context,
-    joinTargetPath(context, candidate.runtimeRoot, 'runtime.json'),
+    joinTargetPath(context, runtimeRoot, 'runtime.json'),
   );
   if (
     !manifest
@@ -246,11 +256,11 @@ async function resolveCandidate(
     return null;
   }
 
-  const nodeRoot = joinTargetPath(context, candidate.dependenciesRoot, 'node');
+  const nodeRoot = joinTargetPath(context, dependenciesRoot, 'node');
   const nodePackages = joinTargetPath(context, nodeRoot, 'node_modules');
-  const pythonPackages = joinTargetPath(context, candidate.dependenciesRoot, 'python');
-  const overrideBinaries = joinTargetPath(context, candidate.dependenciesRoot, 'bin', 'override');
-  const fallbackBinaries = joinTargetPath(context, candidate.dependenciesRoot, 'bin', 'fallback');
+  const pythonPackages = joinTargetPath(context, dependenciesRoot, 'python');
+  const overrideBinaries = joinTargetPath(context, dependenciesRoot, 'bin', 'override');
+  const fallbackBinaries = joinTargetPath(context, dependenciesRoot, 'bin', 'fallback');
   const artifactManifestPath = joinTargetPath(
     context,
     nodePackages,
@@ -297,12 +307,12 @@ async function resolveCandidate(
   return {
     bundleVersion: manifest.bundleVersion,
     artifactToolVersion: artifactManifest.version,
-    runtimeRoot: candidate.runtimeRoot,
-    dependenciesRoot: candidate.dependenciesRoot,
-    gitExecutable: await findBundledCommand(context, candidate.dependenciesRoot, 'git'),
+    runtimeRoot,
+    dependenciesRoot,
+    gitExecutable: await findBundledCommand(context, dependenciesRoot, 'git'),
     nodeExecutable,
     nodePackages,
-    pnpmExecutable: await findBundledCommand(context, candidate.dependenciesRoot, 'pnpm'),
+    pnpmExecutable: await findBundledCommand(context, dependenciesRoot, 'pnpm'),
     pythonExecutable,
     pythonPackages,
     overrideBinaries,
@@ -313,8 +323,8 @@ async function resolveCandidate(
 export async function resolveCodexWorkspaceDependencies(
   context: CodexRuntimeContext,
 ): Promise<CodexWorkspaceDependencies | null> {
-  for (const candidate of resolveDependencyCandidates(context)) {
-    const dependencies = await resolveCandidate(context, candidate);
+  for await (const root of resolveDependencyRoots(context)) {
+    const dependencies = await resolveCandidate(context, root);
     if (dependencies) return dependencies;
   }
   return null;
