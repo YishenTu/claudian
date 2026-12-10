@@ -51,7 +51,8 @@ describe('OpenCode fork integration', () => {
     return hydrated.messages ?? [];
   }
 
-  it('keeps a configured CLI sibling Node directory on PATH when reading a fork\'s source', async () => {
+  // Windows copies node.exe here, and a freshly copied executable can take seconds to launch.
+  it('keeps a configured CLI sibling Node directory on PATH when reading a fork\'s source', { timeout: 30_000 }, async () => {
     const cliPath = writeNativeOpencode(root, { version: '2.0.12' });
     // The sibling runtime is the one the CLI's `env node` shebang must resolve.
     // POSIX links the runtime: executing a freshly written binary can fail with ETXTBSY.
