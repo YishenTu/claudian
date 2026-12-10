@@ -1,6 +1,6 @@
 {
   "name": "claudian",
-  "version": "2.3.54",
+  "version": "2.3.55",
   "description": "Claudian - Claude Code embedded in Obsidian sidebar",
   "main": "main.js",
   "engines": {
