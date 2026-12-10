@@ -22,8 +22,15 @@ export interface OpencodeKernelConnectOptions {
 export interface OpencodeNativeSessionInfo {
   readonly sessionId: string;
   readonly databasePath: string | null;
-  /** The kernel server's enabled native model catalog. */
+  /** The kernel server's enabled native model catalog when the session opened; it may still be populating. */
   readonly models: readonly OpencodeNativeModel[];
+}
+
+export interface OpencodeModelLookup {
+  /** Undefined when the catalog still lacks the model once the lookup gives up. */
+  readonly model?: OpencodeNativeModel;
+  /** The re-read catalog, present only when the snapshot lacked the model. */
+  readonly models?: readonly OpencodeNativeModel[];
 }
 
 export interface OpencodePromptResult {
@@ -72,6 +79,8 @@ export interface OpencodeSessionKernel {
   whenIdle(): Promise<void>;
   connect(options: OpencodeKernelConnectOptions): Promise<void>;
   openSession(resumeSessionId?: string): Promise<OpencodeNativeSessionInfo>;
+  /** Looks up `<providerID>/<id>`, re-reading a snapshot that lacks it while the catalog is empty or briefly after it lists models. */
+  findModel(rawModelId: string): Promise<OpencodeModelLookup>;
   /** Selects a Claudian agent profile, or a native agent ID it does not own. */
   setAgent(sessionId: string, agent: string): Promise<void>;
   /** Selects `<providerID>/<id>`; an omitted variant selects the model's native default. */

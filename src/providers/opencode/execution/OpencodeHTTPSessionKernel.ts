@@ -27,6 +27,7 @@ import { classifyOpencodeLaunch, OpencodeChildLedger } from '../subagents/Openco
 import { OpencodeBackgroundJobs } from './OpencodeBackgroundJobs';
 import {
   type OpencodeKernelConnectOptions,
+  type OpencodeModelLookup,
   type OpencodeNativeOutput,
   type OpencodeNativeSessionInfo,
   type OpencodePromptResult,
@@ -36,6 +37,11 @@ import {
   OpencodeSessionMissingError,
 } from './OpencodeSessionContract';
 import type { OpencodeSessionPersistence } from './OpencodeSessionPersistence';
+
+/** OpenCode 2.5 was measured serving an empty catalog for up to 50 s after its server was ready. */
+const OPENCODE_EMPTY_CATALOG_TIMEOUT_MS = 60_000;
+/** A listed catalog lacking the model may still change, but a stale saved row must not wait as long. */
+const OPENCODE_MODEL_LISTING_TIMEOUT_MS = 5_000;
 
 /**
  * `run` is the prompt's native execution: not yet started, running, or idle while inputs it admitted
@@ -180,11 +186,21 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       [options.profile === 'managed' ? OPENCODE_BUILD_AGENT_ID : AUX_AGENT_IDS[options.profile]],
       options.systemPrompt,
     );
-    // Execution requires a usable startup snapshot; metadata pickers may show an empty one immediately.
+    this.models = await loadOpencodeNativeModels(this.requireClient(), this.controller.signal);
+  }
+
+  async findModel(rawModelId: string): Promise<OpencodeModelLookup> {
+    const listed = (models: readonly OpencodeNativeModel[]): OpencodeNativeModel | undefined => models.find(model => model.rawId === rawModelId);
+    const model = listed(this.models);
+    if (model) return { model };
+    // OpenCode can populate the catalog well after the server is ready, and lists later configuration changes.
+    const listingDeadline = Date.now() + OPENCODE_MODEL_LISTING_TIMEOUT_MS;
     this.models = await pollOpencodeUntil(
       () => loadOpencodeNativeModels(this.requireClient(), this.controller.signal),
-      models => models.length > 0, 5_000, this.controller.signal,
+      models => !!listed(models) || (models.length > 0 && Date.now() >= listingDeadline),
+      OPENCODE_EMPTY_CATALOG_TIMEOUT_MS, this.controller.signal, 250,
     );
+    return { model: listed(this.models), models: this.models };
   }
 
   async openSession(resumeSessionId?: string): Promise<OpencodeNativeSessionInfo> {

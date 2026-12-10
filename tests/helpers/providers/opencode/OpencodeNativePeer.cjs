@@ -272,8 +272,11 @@ const handle = async (req, res, url, body, route) => {
   if (route === '/api/integration' || route === '/api/model') {
     activation ??= new Promise(resolve => setTimeout(() => { activated = true; resolve(); }, Number(env.ACTIVATION_DELAY_MS || 0)));
     if (route === '/api/integration') { await activation; res.end(JSON.stringify({ data: [] })); return; }
-    if (env.FIRST_CATALOG_EMPTY && ++catalogReads === 1) { res.end(JSON.stringify({ data: [] })); return; }
-    res.end(JSON.stringify({ data: activated
+    catalogReads += 1;
+    if (env.FIRST_CATALOG_EMPTY && catalogReads === 1) { res.end(JSON.stringify({ data: [] })); return; }
+    // An activated server whose catalog lists other models before the selected one.
+    const listing = catalogReads <= Number(env.PARTIAL_CATALOG_READS || 0);
+    res.end(JSON.stringify({ data: activated && !listing
       ? [{ id: 'chat', providerID: 'deepseek', name: 'Chat', enabled: true, variants: (env.MODEL_VARIANTS || '').split(',').filter(Boolean).map(id => ({ id })), limit: { context: 1000 } }]
       : [{ id: 'builtin', providerID: 'opencode', name: 'Builtin', enabled: true, variants: [] }] })); return;
   }
