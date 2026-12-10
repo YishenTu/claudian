@@ -14,7 +14,6 @@ import {
   encodeVaultPathForSDK,
   getSDKProjectsPath,
   getSDKSessionPath,
-  locateSDKSession,
   locateSDKSessions,
   readSDKSession,
   readSDKSessionFile,
@@ -55,7 +54,6 @@ export {
   loadSubagentFinalResult,
   loadSubagentSidecar,
   loadSubagentToolCalls,
-  locateSDKSession,
   locateSDKSessions,
   readSubagentToolUseIndex,
 };

@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises';
 
 import type { ClaudeConfigDirContext } from '../config/ClaudeConfigDir';
 import { resolveClaudeHistoryContext } from './ClaudeHistoryContext';
-import { getSDKSessionPath } from './ClaudeHistoryPathResolver';
+import { resolveSDKSessionFilePath } from './ClaudeHistoryPathResolver';
 import { isQueuedPromptAttachment } from './sdkMessageParsing';
 import { readSDKRecordsBackwards } from './sdkSessionReverseReader';
 
@@ -24,7 +24,7 @@ export async function findClaudePromptParent(
   const store = await resolveClaudeHistoryContext(context, vaultPath);
   let file: fs.FileHandle;
   try {
-    file = await fs.open(getSDKSessionPath(vaultPath, sessionId, store), 'r');
+    file = await fs.open(await resolveSDKSessionFilePath(vaultPath, sessionId, store), 'r');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;

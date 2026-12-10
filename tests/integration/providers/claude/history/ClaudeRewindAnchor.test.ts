@@ -157,3 +157,14 @@ it.each<[string, string, SDKNativeMessage[], [string, string | undefined][]]>([
   expect(messages.flatMap(message => message.toolCalls ?? []).map(tool => [tool.id, tool.result])).toEqual(results);
   expect(messages.map(message => message.content)).not.toContain('Follow up');
 });
+
+it('finds the anchor in a session Claude Code kept under a previous vault path', async () => {
+  const relocated = path.join(home, 'projects', '-previous-vault', 'session.jsonl');
+  await fs.mkdir(path.dirname(relocated), { recursive: true });
+  await fs.writeFile(relocated, [...completed,
+    { type: 'user', uuid: 'b-prompt', parentUuid: 'a-snapshot', message: { content: 'Second' } }]
+    .map(record => JSON.stringify(record)).join('\n') + '\n');
+
+  await expect(findClaudePromptParent(vaultPath, 'session', 'b-prompt', { environment: { CLAUDE_CONFIG_DIR: home } }))
+    .resolves.toBe('a-snapshot');
+});

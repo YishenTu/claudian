@@ -25,146 +25,6 @@ function createConversation(overrides: Partial<Conversation> = {}): Conversation
 
 describe('ClaudeConversationHistoryService', () => {
 
-  describe('getConversationSessionAvailability', () => {
-    it('reports a missing native session', async () => {
-      const availabilitySpy = vi.spyOn(historyStore, 'locateSDKSession')
-        .mockResolvedValue({ availability: 'missing' });
-      const service = new ClaudeConversationHistoryService();
-
-      await expect(service.getConversationSessionAvailability(
-        createConversation(),
-        '/vault',
-      )).resolves.toBe('missing');
-      expect(availabilitySpy).toHaveBeenCalledWith('/vault', 'session-1', undefined);
-
-      availabilitySpy.mockRestore();
-    });
-
-    it('uses the effective SDK environment when locating a native session', async () => {
-      const availabilitySpy = vi.spyOn(historyStore, 'locateSDKSession')
-        .mockResolvedValue({ availability: 'available', sessionPath: '/custom/session-1.jsonl' });
-      const service = new ClaudeConversationHistoryService();
-      const pathContext = {
-        environment: { CLAUDE_CONFIG_DIR: '/custom/claude' },
-        vaultPath: '/vault',
-      };
-
-      await expect(service.getConversationSessionAvailability(
-        createConversation(),
-        '/vault',
-        pathContext,
-      )).resolves.toBe('available');
-
-      expect(availabilitySpy).toHaveBeenCalledWith('/vault', 'session-1', pathContext);
-      availabilitySpy.mockRestore();
-    });
-
-    it('preserves conversations without a resumable session', async () => {
-      const availabilitySpy = vi.spyOn(historyStore, 'locateSDKSession');
-      const service = new ClaudeConversationHistoryService();
-
-      await expect(service.getConversationSessionAvailability(
-        createConversation({ sessionId: null }),
-        '/vault',
-      )).resolves.toBe('unknown');
-      expect(availabilitySpy).not.toHaveBeenCalled();
-
-      availabilitySpy.mockRestore();
-    });
-
-    it('checks the source session for a pending fork', async () => {
-      const availabilitySpy = vi.spyOn(historyStore, 'locateSDKSession')
-        .mockResolvedValue({ availability: 'missing' });
-      const service = new ClaudeConversationHistoryService();
-
-      await expect(service.getConversationSessionAvailability(
-        createConversation({
-          sessionId: null,
-          providerState: {
-            forkSource: { sessionId: 'source-session', resumeAt: 'assistant-1' },
-          },
-        }),
-        '/vault',
-      )).resolves.toBe('missing');
-      expect(availabilitySpy).toHaveBeenCalledWith('/vault', 'source-session', undefined);
-
-      availabilitySpy.mockRestore();
-    });
-  });
-
-
-  describe('prepareRelocatedConversationSession', () => {
-    it('clears the resume pointer and retains the session for history replay', async () => {
-      const service = new ClaudeConversationHistoryService();
-      const conversation = createConversation({
-        providerState: {
-          providerSessionId: 'session-1',
-          previousProviderSessionIds: ['session-previous'],
-        },
-      });
-      const locationSpy = vi.spyOn(historyStore, 'locateSDKSessions')
-        .mockImplementation(async (_vaultPath, sessionIds) => new Map(
-          sessionIds.map(sessionId => [sessionId, {
-            availability: 'available' as const,
-            sessionPath: `/vault/${sessionId}.jsonl`,
-          }]),
-        ));
-      const loadSpy = vi.spyOn(historyStore, 'loadSDKSessionMessages')
-        .mockResolvedValue({ messages: [], skippedLines: 0 });
-
-      const update1 = await service.prepareRelocatedConversationSession(
-        conversation,
-        '/vault',
-      );
-      expect(update1).not.toBeNull();
-      Object.assign(conversation, update1);
-      expect(conversation.sessionId).toBeNull();
-      expect(conversation.providerState).toEqual({
-        previousProviderSessionIds: ['session-previous', 'session-1'],
-      });
-
-      locationSpy.mockRestore();
-      loadSpy.mockRestore();
-    });
-
-    it('does not clear resume metadata while an older segment is inaccessible', async () => {
-      const service = new ClaudeConversationHistoryService();
-      const conversation = createConversation({
-        providerState: {
-          providerSessionId: 'session-1',
-          previousProviderSessionIds: ['session-previous'],
-        },
-      });
-      const currentLocationSpy = vi.spyOn(historyStore, 'locateSDKSession')
-        .mockResolvedValue({
-          availability: 'relocated',
-          sessionPath: '/old-project/session-1.jsonl',
-        });
-      const locationSpy = vi.spyOn(historyStore, 'locateSDKSessions')
-        .mockResolvedValue(new Map([['session-previous', { availability: 'unknown' }]]));
-      const loadSpy = vi.spyOn(historyStore, 'loadSDKSessionMessages')
-        .mockResolvedValue({ messages: [], skippedLines: 0 });
-
-      await service.getConversationSessionAvailability(conversation, '/vault');
-      const update2 = await service.prepareRelocatedConversationSession(
-        conversation,
-        '/vault',
-      );
-      expect(update2).toBeNull();
-      Object.assign(conversation, update2);
-
-      expect(conversation.sessionId).toBe('session-1');
-      expect(conversation.providerState).toEqual({
-        providerSessionId: 'session-1',
-        previousProviderSessionIds: ['session-previous'],
-      });
-
-      currentLocationSpy.mockRestore();
-      locationSpy.mockRestore();
-      loadSpy.mockRestore();
-    });
-  });
-
   describe('sessions retired by an earlier version', () => {
     it('reads every retired session without restoring the latest one as the binding', async () => {
       const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'claudian-retired-binding-'));
@@ -307,48 +167,40 @@ describe('ClaudeConversationHistoryService', () => {
     it('drops a stale relocated path after the session appears in the current project', async () => {
       const service = new ClaudeConversationHistoryService();
       const conversation = createConversation();
-      const currentLocationSpy = vi.spyOn(historyStore, 'locateSDKSession')
-        .mockResolvedValueOnce({
-          availability: 'relocated',
-          sessionPath: '/old-project/session-1.jsonl',
-        })
-        .mockResolvedValueOnce({
-          availability: 'available',
-          sessionPath: '/vault/session-1.jsonl',
-        });
       const locationsSpy = vi.spyOn(historyStore, 'locateSDKSessions')
-        .mockResolvedValue(new Map());
+        .mockResolvedValueOnce(new Map([['session-1', {
+          availability: 'relocated', sessionPath: '/old-project/session-1.jsonl',
+        }]]))
+        .mockResolvedValue(new Map([['session-1', {
+          availability: 'available', sessionPath: '/vault/session-1.jsonl',
+        }]]));
       const loadSpy = vi.spyOn(historyStore, 'loadSDKSessionMessages')
         .mockResolvedValue({ messages: [], skippedLines: 0 });
 
-      await service.getConversationSessionAvailability(conversation, '/vault');
-      await service.getConversationSessionAvailability(conversation, '/vault');
+      await service.readNativeHistoryRevision(conversation, '/vault');
+      await service.readNativeHistoryRevision(conversation, '/vault');
       Object.assign(conversation, await service.hydrateConversationHistory(conversation, '/vault'));
 
       expect(loadSpy).toHaveBeenCalledWith('/vault', 'session-1', undefined, undefined, undefined, 'latest-branch');
 
-      currentLocationSpy.mockRestore();
       locationsSpy.mockRestore();
       loadSpy.mockRestore();
     });
 
-    it('retains a known relocated path when a later availability check is inconclusive', async () => {
+    it('retains a known relocated path when a later lookup is inconclusive', async () => {
       const service = new ClaudeConversationHistoryService();
       const conversation = createConversation();
-      const currentLocationSpy = vi.spyOn(historyStore, 'locateSDKSession')
-        .mockResolvedValueOnce({
-          availability: 'relocated',
-          sessionPath: '/old-project/session-1.jsonl',
-        })
-        .mockResolvedValueOnce({ availability: 'unknown' });
       const locationsSpy = vi.spyOn(historyStore, 'locateSDKSessions')
+        .mockResolvedValueOnce(new Map([['session-1', {
+          availability: 'relocated', sessionPath: '/old-project/session-1.jsonl',
+        }]]))
+        .mockResolvedValueOnce(new Map([['session-1', { availability: 'unknown' }]]))
         .mockResolvedValue(new Map());
       const loadSpy = vi.spyOn(historyStore, 'loadSDKSessionMessages')
         .mockResolvedValue({ messages: [], skippedLines: 0 });
 
-      await expect(service.getConversationSessionAvailability(conversation, '/vault'))
-        .resolves.toBe('relocated');
-      await service.getConversationSessionAvailability(conversation, '/vault');
+      await service.readNativeHistoryRevision(conversation, '/vault');
+      await service.readNativeHistoryRevision(conversation, '/vault');
       Object.assign(conversation, await service.hydrateConversationHistory(conversation, '/vault'));
 
       expect(loadSpy).toHaveBeenCalledWith(
@@ -360,7 +212,6 @@ describe('ClaudeConversationHistoryService', () => {
         'latest-branch',
       );
 
-      currentLocationSpy.mockRestore();
       locationsSpy.mockRestore();
       loadSpy.mockRestore();
     });

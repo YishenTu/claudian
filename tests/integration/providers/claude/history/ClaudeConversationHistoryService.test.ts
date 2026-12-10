@@ -142,8 +142,6 @@ it('shares relocated session lookups between copies of the same session state on
 
       try {
         // The repository hands each call its own copy of the conversation.
-        await expect(service.getConversationSessionAvailability(structuredClone(conversation), vaultPath, pathContext))
-          .resolves.toBe('relocated');
         await expect(service.recoverConversationModelSelection(structuredClone(conversation), vaultPath, pathContext))
           .resolves.toBe('claude-code/claude-opus-4-6');
         const history = await service.hydrateConversationHistory(structuredClone(conversation), vaultPath, pathContext);

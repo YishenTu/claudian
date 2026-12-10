@@ -4,7 +4,6 @@ import { mapWithConcurrency } from '@/utils/concurrency';
 import { encodeProviderModelSelectionId } from '../../../core/providers/modelSelection';
 import type {
   ProviderConversationHistoryService,
-  ProviderConversationSessionAvailability,
   ProviderHistoryInput,
   ProviderHistoryState,
   ProviderHistoryUpdate,
@@ -40,7 +39,6 @@ import {
   loadSDKSessionMessages,
   loadSDKSessionModel,
   loadSubagentSidecar,
-  locateSDKSession,
   locateSDKSessions,
   readSubagentToolUseIndex,
 } from './ClaudeHistoryStore';
@@ -589,8 +587,6 @@ const SESSION_LOCATION_TTL_MS = 30_000;
 const MAX_SESSION_LOCATION_CACHES = 16;
 
 interface SessionLocationCache {
-  /** Availability probes handed to the next history read, which consumes them. */
-  pending: Map<string, SDKSessionLocation>;
   /** Relocated segment paths reused by later reads of the same history. */
   relocated: Map<string, string>;
   expiresAt: number;
@@ -650,7 +646,7 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
       if (entry.expiresAt <= now) this.#sessionLocationCaches.delete(key);
     }
     const cache = this.#sessionLocationCaches.get(cacheKey)
-      ?? { pending: new Map(), relocated: new Map(), expiresAt: 0 };
+      ?? { relocated: new Map(), expiresAt: 0 };
     cache.expiresAt = now + SESSION_LOCATION_TTL_MS;
     this.#sessionLocationCaches.delete(cacheKey);
     this.#sessionLocationCaches.set(cacheKey, cache);
@@ -659,58 +655,6 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
       this.#sessionLocationCaches.delete(oldest);
     }
     return cache;
-  }
-
-  async getConversationSessionAvailability(
-    conversation: ProviderHistoryInput,
-    vaultPath: string | null,
-    pathContext?: ClaudeConfigDirContext,
-  ): Promise<ProviderConversationSessionAvailability> {
-    const sessionId = this.resolveSessionIdForConversation(conversation);
-    if (!vaultPath) {
-      return 'unknown';
-    }
-    if (!sessionId) return 'unknown';
-
-    pathContext = await resolveClaudeHistoryContext(pathContext, vaultPath);
-    const location = await locateSDKSession(vaultPath, sessionId, pathContext);
-    const cache = this.#getSessionLocationCache(conversation, vaultPath, pathContext);
-    cache.pending = new Map([[sessionId, location]]);
-    rememberRelocatedSession(cache, sessionId, location);
-    return location.availability;
-  }
-
-  async prepareRelocatedConversationSession(
-    input: ProviderHistoryInput,
-    vaultPath: string | null,
-    pathContext?: ClaudeConfigDirContext,
-  ): Promise<ProviderHistoryUpdate | null> {
-    const conversation = copyProviderHistoryState(input);
-    const sessionId = this.resolveSessionIdForConversation(conversation);
-    if (!vaultPath || !sessionId) {
-      return null;
-    }
-
-    const hydration = await this.#readHistory(input, vaultPath, pathContext);
-    if (!hydration.complete) {
-      return null;
-    }
-
-    Object.assign(conversation, hydration.changes);
-    const state = { ...getClaudeState(conversation.providerState) };
-    state.previousProviderSessionIds = [
-      ...new Set([...(state.previousProviderSessionIds || []), sessionId]),
-    ];
-    delete state.providerSessionId;
-
-    if (state.forkSource?.sessionId === sessionId) {
-      conversation.resumeAtMessageId = state.forkSource.resumeAt;
-      delete state.forkSource;
-    }
-
-    conversation.sessionId = null;
-    conversation.providerState = sanitizeProviderState(state);
-    return conversation;
   }
 
   isPendingForkConversation(conversation: ProviderHistoryInput): boolean {
@@ -822,7 +766,7 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
     vaultPath: string | null,
     pathContext?: ClaudeConfigDirContext,
   ): Promise<ProviderHistoryUpdate> {
-    return (await this.#readHistory(input, vaultPath, pathContext)).changes;
+    return await this.#readHistory(input, vaultPath, pathContext);
   }
 
   /** Entries of the live segment's transcript; earlier segments are retired and never appended to. */
@@ -851,11 +795,11 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
     input: ProviderHistoryInput,
     vaultPath: string | null,
     pathContext?: ClaudeConfigDirContext,
-  ): Promise<{ changes: ProviderHistoryState; complete: boolean }> {
+  ): Promise<ProviderHistoryState> {
     const conversation = copyProviderHistoryState(input);
     normalizeCachedSyncResults(conversation.messages);
     if (!vaultPath) {
-      return { changes: conversation, complete: false };
+      return conversation;
     }
 
     pathContext = await resolveClaudeHistoryContext(pathContext, vaultPath);
@@ -865,7 +809,7 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
     const isPendingFork = this.isPendingForkConversation(conversation);
 
     if (allSessionIds.length === 0) {
-      return { changes: conversation, complete: false };
+      return conversation;
     }
 
     const allSdkMessages: ChatMessage[] = [];
@@ -875,13 +819,8 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
     let successCount = 0;
     const cache = this.#getSessionLocationCache(input, vaultPath, pathContext);
     const relocatedSessionPaths = new Map(cache.relocated);
-    const cachedLocations = cache.pending;
-    cache.pending = new Map();
-    const unresolvedSessionIds = allSessionIds.filter(
-      id => !relocatedSessionPaths.has(id) && !cachedLocations.has(id),
-    );
+    const unresolvedSessionIds = allSessionIds.filter(id => !relocatedSessionPaths.has(id));
     const locatedSessions = await locateSDKSessions(vaultPath, unresolvedSessionIds, pathContext);
-    const resolvedLocations = new Map([...cachedLocations, ...locatedSessions]);
     for (const [sessionId, location] of locatedSessions) {
       if (location.availability === 'relocated' && location.sessionPath) {
         relocatedSessionPaths.set(sessionId, location.sessionPath);
@@ -899,7 +838,7 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
       const relocatedSessionPath = relocatedSessionPaths.get(sessionId);
       const location = relocatedSessionPath
         ? { availability: 'relocated' as const, sessionPath: relocatedSessionPath }
-        : resolvedLocations.get(sessionId) ?? { availability: 'unknown' as const };
+        : locatedSessions.get(sessionId) ?? { availability: 'unknown' as const };
       if (!location.sessionPath) {
         if (location.availability === 'missing') {
           missingSessionCount++;
@@ -938,14 +877,13 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
 
     const allSessionsMissing = missingSessionCount === allSessionIds.length;
     if (successCount === 0 || allSessionsMissing) {
-      return { changes: conversation, complete: false };
+      return conversation;
     }
 
-    const filteredSdkMessages = allSdkMessages.filter(msg => !msg.isRebuiltContext);
 
     const complete = errorCount === 0 && unknownSessionCount === 0 && missingSessionCount === 0;
-    const cached = retainUnconfirmedCachedMessages(conversation.messages, filteredSdkMessages, complete);
-    const merged = mergeHistoryMessages(cached, filteredSdkMessages);
+    const cached = retainUnconfirmedCachedMessages(conversation.messages, allSdkMessages, complete);
+    const merged = mergeHistoryMessages(cached, allSdkMessages);
 
     if (state.subagentData) {
       const { subagents, overlayIds } = expandCachedSubagents(state.subagentData);
@@ -971,7 +909,7 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
         providerState: { ...conversation.providerState, subagentData: { ...state.subagentData, ...replayed } },
       }, { getNativeHistory: () => nativeHistory });
     }
-    return { changes: conversation, complete };
+    return conversation;
   }
 
   hasConversationModelRecoverySource(conversation: ProviderHistoryInput): boolean {
@@ -989,10 +927,10 @@ export class ClaudeConversationHistoryService implements ProviderConversationHis
     const sessionIds = getClaudeConversationSessionIds(conversation);
     if (sessionIds.length === 0) return null;
 
-    // Reuse locations already resolved for this history; hydration still consumes them.
+    // Reuse relocated paths already resolved for this history.
     pathContext = await resolveClaudeHistoryContext(pathContext, vaultPath);
     const cache = this.#getSessionLocationCache(conversation, vaultPath, pathContext);
-    const knownLocations = new Map(cache.pending);
+    const knownLocations = new Map<string, SDKSessionLocation>();
     for (const [sessionId, sessionPath] of cache.relocated) {
       knownLocations.set(sessionId, { availability: 'relocated', sessionPath });
     }
