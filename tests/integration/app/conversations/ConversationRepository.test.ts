@@ -233,10 +233,6 @@ test('a native history read waits for an already-admitted binding write', async 
   persistence.saveMetadata.mockImplementationOnce(() => new Promise<void>(resolve => { finishWrite = resolve; }));
   const history = ProviderRegistry.getConversationHistoryService('claude');
   const readSessionIds: Array<string | null> = [];
-  const availabilitySpy = vi.spyOn(history, 'getConversationSessionAvailability').mockImplementation(async input => {
-    readSessionIds.push(input.sessionId);
-    return 'available';
-  });
   const hydrateSpy = vi.spyOn(history, 'hydrateConversationHistory').mockImplementation(async input => {
     readSessionIds.push(input.sessionId);
     return {};
@@ -256,7 +252,6 @@ test('a native history read waits for an already-admitted binding write', async 
     expect(readSessionIds).not.toContain('native-shared');
     expect(repository.getMetadataSync(conversation.id)?.sessionId).toBe('replacement');
   } finally {
-    availabilitySpy.mockRestore();
     hydrateSpy.mockRestore();
   }
 });

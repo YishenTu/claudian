@@ -11,9 +11,8 @@ import type {
 import type { ProviderExecutionLifecycleRegistry } from '@/core/execution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ChatMessage, ImageAttachment, ProviderId } from '@/core/types';
-import { handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
+import { type ForkSourceOwner, handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
 import { SideChatSession } from '@/features/chat/side-chat/SideChatSession';
-import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
 
 export const capturedImage: ImageAttachment = {
   id: 'captured-image', name: 'captured.png', mediaType: 'image/png', source: 'paste', size: 68,
@@ -80,7 +79,6 @@ export async function traceSideChild(
     onRequestedEvent: event => { if (event.type === 'text_delta') responseText += event.text; },
   });
 
-  const history: ChatMessage[] = [...captured.messages];
   return {
     session,
     providerSessionId: () => session.providerSessionId,
@@ -92,7 +90,6 @@ export async function traceSideChild(
           permissionMode: options.permissionMode ?? 'normal',
           systemInstructions: { instructions: 'Answer the user.', kind: 'explicit', purpose: 'title' },
         },
-        conversationHistory: history,
         text,
         images: [],
         toolPolicy: toolPolicy ?? { kind: 'provider-default' },
@@ -105,16 +102,6 @@ export async function traceSideChild(
           : result.status === 'cancelled' ? 'cancelled' : 'execution_error',
         text: responseText,
       };
-      history.push(
-        { content: text, id: `side-user-${history.length}`, role: 'user', timestamp: history.length },
-        {
-          assistantMessageId: turn.checkpointId,
-          content: turn.text,
-          id: `side-assistant-${history.length}`,
-          role: 'assistant',
-          timestamp: history.length,
-        },
-      );
       return turn;
     },
     dispose: () => session.dispose(),
@@ -127,7 +114,6 @@ export interface CapturedSideSource {
   readonly sourceProviderState?: Record<string, unknown>;
   readonly sourceSelectedModel?: string;
   readonly resumeAt: string;
-  readonly messages: ChatMessage[];
 }
 
 /** Uses the shared fork source resolution without the durable fork creation path. */
@@ -137,21 +123,23 @@ export async function captureSideSource(
   checkpointMessage: ChatMessage,
 ): Promise<CapturedSideSource | null> {
   const plugin = env.plugin;
-  const tab = {
+  // An idle source: its whole transcript is settled.
+  const tab: ForkSourceOwner = {
     conversationId: chat.conversation.id,
+    draftModel: null,
     executionCoordinator: chat.coordinator,
     providerId: chat.conversation.providerId,
+    settledTranscriptEnd: messages => messages.length,
     state: {
       isRewinding: false,
       isStreaming: false,
       messages: chat.conversation.messages,
     },
-  } as unknown as AssembledTabRuntime;
+  };
 
   let captured: CapturedSideSource | null = null;
   await handleForkRequest(tab, plugin, checkpointMessage.id, async context => {
     captured = {
-      messages: context.messages,
       providerId: context.providerId as ProviderId,
       resumeAt: context.resumeAt,
       sourceProviderState: context.sourceProviderState,

@@ -5,13 +5,12 @@ import * as path from 'path';
 import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPathMapper';
 import { forEachJSONLLine } from '@/utils/jsonlFile';
 
-import type { ProviderConversationSessionAvailability } from '../../../core/providers/types';
 import type { ClaudeConfigDirContext } from '../config/ClaudeConfigDir';
 import { getClaudeExecutionTarget, getClaudeHostPathModule, resolveClaudeConfigDir } from '../config/ClaudeConfigDir';
 import type { SDKNativeMessage, SDKSessionReadResult } from './sdkHistoryTypes';
 
 export interface SDKSessionLocation {
-  availability: ProviderConversationSessionAvailability;
+  availability: 'available' | 'relocated' | 'missing' | 'unknown';
   sessionPath?: string;
 }
 
@@ -211,13 +210,17 @@ export async function locateSDKSessions(
   return locations;
 }
 
-export async function locateSDKSession(
+/**
+ * The session's transcript: under the current vault's project, else where Claude Code kept it after a vault move
+ * (it resumes and appends there). Falls back to the current path, so a missing session still reads as missing.
+ */
+export async function resolveSDKSessionFilePath(
   vaultPath: string,
   sessionId: string,
   context?: ClaudeConfigDirContext,
-): Promise<SDKSessionLocation> {
-  return (await locateSDKSessions(vaultPath, [sessionId], context)).get(sessionId)
-    ?? { availability: 'unknown' };
+): Promise<string> {
+  const location = (await locateSDKSessions(vaultPath, [sessionId], context)).get(sessionId);
+  return location?.sessionPath ?? getSDKSessionPath(vaultPath, sessionId, context);
 }
 
 export async function readSDKSession(

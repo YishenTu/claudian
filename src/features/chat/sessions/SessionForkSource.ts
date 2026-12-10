@@ -16,13 +16,10 @@ import type { ChatState } from '@/features/chat/state/ChatState';
 import { findFullSessionForkPoint } from '@/features/chat/utils/fullSessionFork';
 import { t } from '@/i18n/i18n';
 
+/** A fork source whose session identifies where its settled history ends. */
 export interface ForkSourceOwner extends SessionIdentity {
   readonly state: Pick<ChatState, 'isStreaming' | 'isRewinding' | 'messages'>;
   readonly executionCoordinator: ChatSessionRuntime['executionCoordinator'];
-}
-
-/** A fork source whose main turn owner identifies where its settled history ends. */
-export interface LiveForkSourceOwner extends ForkSourceOwner {
   settledTranscriptEnd(messages: readonly ChatMessage[]): number | null;
 }
 
@@ -59,6 +56,19 @@ function findLatestAssistantCheckpoint(messages: readonly ChatMessage[]): string
 
 function deepCloneMessages(messages: ChatMessage[]): ChatMessage[] {
   return structuredClone(messages);
+}
+
+/**
+ * The history a fork may copy: everything before a running turn, whose reply can carry its native id before it
+ * completes. Null while a running turn has not placed its submission yet, and for a full-session fork, which copies
+ * the whole native session, whenever any turn runs.
+ */
+function settledForkHistory(tab: ForkSourceOwner, fullSession: boolean): ChatMessage[] | null {
+  const { messages } = tab.state;
+  const settledEnd = tab.settledTranscriptEnd(messages);
+  if (settledEnd === null) return null;
+  if (fullSession && (tab.state.isStreaming || settledEnd !== messages.length)) return null;
+  return messages.slice(0, settledEnd);
 }
 
 async function resolveForkSource(
@@ -112,7 +122,7 @@ async function resolveForkSource(
  * full-session fork needs a settled source ending at a reply. Callers own their
  * own user messaging; this never creates a conversation or provider session.
  */
-export async function captureLatestCompletedForkSource<T extends LiveForkSourceOwner>(
+export async function captureLatestCompletedForkSource<T extends ForkSourceOwner>(
   tab: T,
   plugin: ChatFeatureHost,
   isRuntimeLive: (tab: T) => boolean,
@@ -125,26 +135,18 @@ export async function captureLatestCompletedForkSource<T extends LiveForkSourceO
   }
   if (state.isRewinding) return { ok: false, reason: 'rewinding' };
 
-  // A full-session fork copies the whole native session, so the source must be settled at its latest reply.
   const fullSession = getSessionCapabilities(tab, plugin).forkMode === 'full-session';
-  let msgs = state.messages;
-  if (state.isStreaming) {
-    if (fullSession) return { ok: false, reason: 'streaming' };
-    // The running reply can carry its native id before it completes, so only earlier history is settled.
-    const settledEnd = tab.settledTranscriptEnd(msgs);
-    if (settledEnd === null) return { ok: false, reason: 'streaming' };
-    msgs = msgs.slice(0, settledEnd);
-  }
+  const msgs = settledForkHistory(tab, fullSession);
+  if (!msgs) return { ok: false, reason: 'streaming' };
   if (msgs.length === 0) return { ok: false, reason: 'no-messages' };
 
   const latest = msgs.at(-1)!;
-  if (fullSession && tab.settledTranscriptEnd(msgs) !== msgs.length) return { ok: false, reason: 'streaming' };
   const lastAssistantUuid = fullSession
     ? (findFullSessionForkPoint(msgs, msgs.length) ? latest.assistantMessageId ?? latest.id : null)
     : findLatestAssistantCheckpoint(msgs);
   if (!lastAssistantUuid) return { ok: false, reason: 'no-checkpoint' };
   // Fixed before any await: the source keeps streaming and may settle during preparation.
-  const messages = deepCloneMessages(msgs);
+  const forkPointMessageId = latest.id;
 
   const source = await resolveForkSource(tab, plugin, lastAssistantUuid);
   if (!source) return { ok: false, reason: 'no-session' };
@@ -155,8 +157,8 @@ export async function captureLatestCompletedForkSource<T extends LiveForkSourceO
   return {
     context: {
       forkAtUserMessage: msgs.filter(isCanonicalUserMessage).length + 1,
+      forkPointMessageId,
       linkedContentPath: source.linkedContentPath,
-      messages,
       projectId: source.projectId,
       roleId: source.roleId,
       providerId: source.providerId,
@@ -188,17 +190,12 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
     return;
   }
 
-  if (state.isStreaming) {
-    new Notice(t('chat.fork.unavailableStreaming'));
-    return;
-  }
   if (state.isRewinding) {
     new Notice(t('chat.rewind.inProgress'));
     return;
   }
 
-  const msgs = state.messages;
-  const assistantIdx = msgs.findIndex(message => message.id === assistantMessageId && message.role === 'assistant');
+  const assistantIdx = state.messages.findIndex(message => message.id === assistantMessageId && message.role === 'assistant');
   if (assistantIdx === -1) {
     new Notice(t('chat.fork.failed', { error: t('chat.fork.errorMessageNotFound') }));
     return;
@@ -206,6 +203,11 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
 
   // A full-session fork copies the whole native session, so it needs the latest reply but no native checkpoint.
   const fullSession = getSessionCapabilities(tab, plugin).forkMode === 'full-session';
+  const msgs = settledForkHistory(tab, fullSession);
+  if (!msgs || assistantIdx >= msgs.length) {
+    new Notice(t('chat.fork.unavailableStreaming'));
+    return;
+  }
   // The fork target's source lease rechecks that the source stays settled at this reply.
   if (fullSession && findFullSessionForkPoint(msgs, msgs.length) !== assistantMessageId) {
     new Notice(t('chat.fork.unavailableNotLatest'));
@@ -218,6 +220,8 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
     return;
   }
 
+  // Fixed before any await: a running turn may settle or rewrite later history meanwhile.
+  const messages = deepCloneMessages(msgs.slice(0, assistantIdx + 1));
   const source = await resolveForkSource(tab, plugin, checkpoint);
   if (!source) {
     new Notice(t('chat.fork.failed', { error: t('chat.fork.errorNoSession') }));
@@ -226,7 +230,7 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
   if (!isRuntimeLive(tab) || tab.conversationId !== sourceConversationId) return;
 
   await forkRequestCallback({
-    messages: deepCloneMessages(msgs.slice(0, assistantIdx + 1)),
+    messages,
     providerId: source.providerId,
     sourceConversationId,
     sourceSessionId: source.sourceSessionId,
@@ -234,7 +238,7 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
     sourceSelectedModel: source.sourceSelectedModel,
     resumeAt: checkpoint,
     sourceTitle: source.sourceTitle,
-    forkAtUserMessage: msgs.slice(0, assistantIdx + 1).filter(isCanonicalUserMessage).length + 1,
+    forkAtUserMessage: messages.filter(isCanonicalUserMessage).length + 1,
     linkedContentPath: source.linkedContentPath,
     projectId: source.projectId,
     roleId: source.roleId,

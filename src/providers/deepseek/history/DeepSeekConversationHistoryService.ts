@@ -1,6 +1,5 @@
 import type {
   ProviderConversationHistoryService,
-  ProviderConversationSessionAvailability,
   ProviderHistoryInput,
   ProviderHistoryPathContext,
   ProviderHistoryUpdate,
@@ -9,7 +8,7 @@ import type {
 import { isRecord } from '@/utils/plainData';
 
 import { encodeDeepSeekModelId } from '../models';
-import { type DeepSeekReader, DeepSeekRemoteError } from '../remote/DeepSeekRemoteClient';
+import type { DeepSeekReader } from '../remote/DeepSeekRemoteClient';
 import { type DeepSeekExecutionContext, toDeepSeekHostPath } from '../runtime/DeepSeekExecutionContext';
 import { isSameDeepSeekHome } from '../runtime/DeepSeekHome';
 import type { DeepSeekHost } from '../runtime/DeepSeekHost';
@@ -39,15 +38,6 @@ export class DeepSeekConversationHistoryService implements ProviderConversationH
       return isRecord(model) && typeof model.provider === 'string' && typeof model.model === 'string'
         ? encodeDeepSeekModelId(model.provider, model.model) : null;
     }).catch(() => null);
-  }
-
-  async getConversationSessionAvailability(input: ProviderHistoryInput, _vaultPath: string | null, context?: ProviderHistoryPathContext): Promise<ProviderConversationSessionAvailability> {
-    const id = this.resolveSessionIdForConversation(input);
-    if (!id) return 'unknown';
-    try {
-      await this.read(input, context, client => readDeepSeekProjection(client, id));
-      return 'available';
-    } catch (error) { return error instanceof DeepSeekRemoteError && error.code === 'session/missing' ? 'missing' : 'unknown'; }
   }
 
   async hydrateConversationHistory(input: ProviderHistoryInput, _vaultPath: string | null, context?: ProviderHistoryPathContext): Promise<ProviderHistoryUpdate> {

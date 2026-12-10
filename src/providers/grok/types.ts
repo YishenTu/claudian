@@ -7,7 +7,6 @@ export interface GrokProviderState {
   historyResumeAt?: string;
   forkSource?: GrokForkSource;
   forkSourceSessionDirectory?: string;
-  nativeConversationContextEstablished?: boolean;
   sessionDirectory?: string;
 }
 
@@ -24,19 +23,12 @@ export function parseGrokProviderState(value: unknown): GrokProviderState {
   const record = value as Record<string, unknown>;
   const forkSource = parseForkSource(record.forkSource);
   const forkSourceSessionDirectory = parseAbsolutePath(record.forkSourceSessionDirectory);
-  const nativeConversationContextEstablished = typeof record.nativeConversationContextEstablished
-    === 'boolean'
-    ? record.nativeConversationContextEstablished
-    : undefined;
   const sessionDirectory = parseAbsolutePath(record.sessionDirectory);
   return {
     ...(trimmedStringOrUndefined(record.historySessionId) ? { historySessionId: trimmedStringOrUndefined(record.historySessionId) } : {}),
     ...(trimmedStringOrUndefined(record.historyResumeAt) ? { historyResumeAt: trimmedStringOrUndefined(record.historyResumeAt) } : {}),
     ...(forkSource ? { forkSource } : {}),
     ...(forkSourceSessionDirectory ? { forkSourceSessionDirectory } : {}),
-    ...(nativeConversationContextEstablished !== undefined
-      ? { nativeConversationContextEstablished }
-      : {}),
     ...(sessionDirectory ? { sessionDirectory } : {}),
   };
 }

@@ -1,5 +1,4 @@
 import type { ProviderId } from '@/core/providers/types';
-import type { ChatMessage } from '@/core/types';
 import type { ForkSourceCapture } from '@/features/chat/conversation/forkSourceTypes';
 
 /** Composer destination derived from side panel expansion; never separately mutable. */
@@ -22,7 +21,8 @@ export interface SideChatSource {
   readonly sessionId: string;
   readonly resumeAt: string;
   readonly providerState?: Record<string, unknown>;
-  readonly messages: readonly ChatMessage[];
+  /** The parent's last message at capture, which must still be its fork point when the side chat forks. */
+  readonly forkPointMessageId: string;
   /** Side-chat project instructions rendered from the parent's live project at start; never re-resolved. */
   readonly sessionInstructions?: string;
 }

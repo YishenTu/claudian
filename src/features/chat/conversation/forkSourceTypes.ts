@@ -28,6 +28,12 @@ export type ForkSourceUnavailableReason =
   | 'no-session'
   | 'stale-binding';
 
+/** A side chat's native fork coordinates; it forks natively, so it needs no copy of the transcript. */
+export interface ForkPointCapture extends Omit<ForkContext, 'messages'> {
+  /** The source's last message at capture, which must still be its fork point when the side chat forks. */
+  forkPointMessageId: string;
+}
+
 export type ForkSourceCapture =
-  | { readonly ok: true; readonly context: ForkContext }
+  | { readonly ok: true; readonly context: ForkPointCapture }
   | { readonly ok: false; readonly reason: ForkSourceUnavailableReason };

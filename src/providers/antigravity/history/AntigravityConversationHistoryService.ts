@@ -54,15 +54,6 @@ export class AntigravityConversationHistoryService implements ProviderConversati
     const messages = segments.flat();
     if (messages.length === 0) return conversation;
     conversation.messages = messages;
-    // A transcript under the live binding proves agy holds the conversation context.
-    if (conversation.sessionId && state.nativeConversationContextEstablished === false) {
-      conversation.providerState = mergePersistedProviderState(
-        conversation.providerState,
-        ANTIGRAVITY_PROVIDER_STATE_KEYS,
-        buildPersistedAntigravityProviderState({ ...state, nativeConversationContextEstablished: true }) as
-          Record<string, unknown> | undefined,
-      );
-    }
     return conversation;
   }
 
@@ -106,7 +97,6 @@ export class AntigravityConversationHistoryService implements ProviderConversati
     const state: AntigravityProviderState = {
       forkSessionId,
       inheritedHistory: [...inherited, { endStep, sessionId: sourceSessionId }],
-      nativeConversationContextEstablished: true,
     };
     return buildPersistedAntigravityProviderState(state) as Record<string, unknown>;
   }

@@ -103,47 +103,22 @@ test('a superseded native history read cannot overwrite the current conversation
   expect(repository.getMetadataSync(conversation.id)?.sessionId).toBe('session-2');
 });
 
-test('does not publish a relocated identity after concurrent deletion', async () => {
-  const conversation = createConversation();
-  const { repository, persistence } = createRepository(conversation);
-  // Deletion waits for the in-flight hydration, so the read starts it without awaiting it.
-  let deleting: Promise<void> | undefined;
-  vi.spyOn(ProviderRegistry, 'getConversationHistoryService').mockReturnValue({
-    hydrateConversationHistory: async () => ({}),
-    readNativeHistoryRevision: async () => null,
-    resolveSessionIdForConversation: value => value?.sessionId ?? null,
-    buildForkProviderState: () => ({}),
-    getConversationSessionAvailability: async () => 'relocated',
-    prepareRelocatedConversationSession: async () => {
-      deleting = repository.delete(conversation.id);
-      return { sessionId: null, providerState: { previousProviderSessionIds: ['session-1'] } };
-    },
-  });
-  expect(await repository.loadHistory(conversation.id)).toBeNull();
-  await deleting;
-  expect(deleting).toBeDefined();
-  expect(repository.getMetadataSync(conversation.id)).toBeNull();
-  expect(persistence.saveMetadata).not.toHaveBeenCalled();
-  expect(persistence.deleteCurrentMetadata).toHaveBeenCalledWith(conversation.id);
-});
-
-test('keeps relocated Claude history readable after its metadata save fails', async () => {
+test('reads relocated Claude history without changing its binding', async () => {
   const conversation = createConversation();
   conversation.selectedModel = 'sonnet';
   const messages: Conversation['messages'] = [
     { id: 'native-response', role: 'assistant', content: 'Native history', timestamp: 2 },
   ];
   const location = { availability: 'relocated' as const, sessionPath: '/old-vault/session-1.jsonl' };
-  vi.spyOn(claudeHistory, 'locateSDKSession').mockResolvedValue(location);
   vi.spyOn(claudeHistory, 'locateSDKSessions').mockResolvedValue(new Map([['session-1', location]]));
   vi.spyOn(claudeHistory, 'loadSDKSessionMessages').mockResolvedValue({ messages, skippedLines: 0 });
   vi.spyOn(ProviderRegistry, 'getConversationHistoryService')
     .mockReturnValue(new ClaudeConversationHistoryService());
   const { repository, persistence } = createRepository(conversation);
-  persistence.saveMetadata.mockRejectedValue(new Error('Metadata unavailable'));
 
   expect((await repository.loadHistory(conversation.id))?.messages).toEqual(messages);
   expect(repository.getMetadataSync(conversation.id)?.sessionId).toBe('session-1');
+  expect(persistence.saveMetadata).not.toHaveBeenCalled();
 });
 
 test('OpenCode hydrates a fresh projection after another projection was discarded', async () => {

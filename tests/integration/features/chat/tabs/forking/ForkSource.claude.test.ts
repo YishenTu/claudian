@@ -3,6 +3,8 @@ import '@/providers';
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import { createForkTestEnvironment, type ForkTestEnvironment } from '@test/helpers/features/chat/ProviderForkTestHarness';
 
+import type { ProviderExecutionBackend } from '@/core/execution';
+import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ClaudeExecutionBackend } from '@/providers/claude/execution/ClaudeExecutionBackend';
 
 function createNativeClaude() {
@@ -34,6 +36,16 @@ function createNativeClaude() {
           message: { id: `msg-${ordinal}`, role: 'assistant', content: [{ type: 'text', text: `Reply ${ordinal}` }], usage: { input_tokens: 10, output_tokens: 5 } },
         };
         context.push(id);
+        // A prompt can leave a background shell running in the source process, or end the one it left.
+        const text = typeof input.message.content === 'string' ? input.message.content : '';
+        if (/in the background/.test(text)) {
+          yield { type: 'system', subtype: 'task_started', session_id: sessionId, task_id: 'server', run_id: 'run-1',
+            tool_use_id: `toolu-${ordinal}`, task_type: 'local_bash', description: 'Dev server', is_backgrounded: true };
+          yield { type: 'system', subtype: 'background_tasks_changed', session_id: sessionId,
+            tasks: [{ task_id: 'server', run_id: 'run-1', task_type: 'local_bash', description: 'Dev server' }] };
+        } else if (/Stop the server/.test(text)) {
+          yield { type: 'system', subtype: 'background_tasks_changed', session_id: sessionId, tasks: [] };
+        }
         yield { type: 'result', subtype: 'success', session_id: sessionId, result: `Reply ${ordinal}`, is_error: false,
           duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 10, output_tokens: 5 } };
       }
@@ -46,6 +58,8 @@ function createNativeClaude() {
       setMcpServers: async () => ({ added: [], removed: [], errors: {} }),
       supportedCommands: async () => [],
       getContextUsage: async () => ({ rawMaxTokens: 200_000 }),
+      // Catalog write-back is best-effort; this fixture reports none.
+      initializationResult: async () => { throw new Error('No catalog in this fixture'); },
     }) as unknown as ReturnType<typeof sdk.query>;
   });
   return { sessions, launches, prompts };
@@ -77,6 +91,28 @@ describe('Claude fork integration', () => {
     expect(native.sessions.get('claude-source')).toEqual(['claude-assistant-1', 'claude-assistant-2']);
     await env.send(source, 'Keep original going');
     expect(native.prompts.at(-1)).toEqual({ sessionId: 'claude-source', context: ['claude-assistant-1', 'claude-assistant-2'] });
+  });
+
+  it('tells a persisted fork its source is alive only while the source runs background work its fork point launched', async () => {
+    const native = createNativeClaude();
+    // The registered backend shares one index across every Claude session, as separate tabs do.
+    const backend = (): ProviderExecutionBackend => ProviderRegistry.createExecutionBackend(env.host, 'claude');
+    const source = await env.open(backend());
+    const beforeServer = await env.send(source, 'Remember apples');
+    const serverStarted = await env.send(source, 'Start a server in the background');
+    const forkAt = async (message: typeof beforeServer, text: string) => {
+      const child = await env.fork(source, message);
+      await env.send(await env.open(backend(), child!), text);
+      expect(native.launches.at(-1)).toMatchObject({ resumeSessionAt: message.assistantMessageId, forkSession: true });
+      return native.launches.at(-1)?.env?.CLAUDE_CODE_RESUME_SOURCE_ALIVE;
+    };
+
+    // Without the marker Claude Code would tell the fork the still-running server it shows launched has stopped.
+    expect(await forkAt(serverStarted, 'Continue after the server')).toBe('1');
+    // A fork point before the launch shows no server, so the fork keeps the file-history snapshots the marker skips.
+    expect(await forkAt(beforeServer, 'Continue before the server')).toBeUndefined();
+    await env.send(source, 'Stop the server');
+    expect(await forkAt(serverStarted, 'Continue once the server stopped')).toBeUndefined();
   });
 
   it('surfaces an unavailable SDK checkpoint without sending a child prompt or altering the source', async () => {

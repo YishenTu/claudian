@@ -11,6 +11,7 @@ import {
 } from '@/core/execution';
 import { OpencodeExecutionBackend } from '@/providers/opencode/execution/OpencodeExecutionBackend';
 import {
+  type OpencodeModelLookup,
   type OpencodeNativeSessionInfo,
   type OpencodeSessionKernel,
   type OpencodeSessionKernelOptions,
@@ -63,6 +64,10 @@ class FakeKernel implements OpencodeSessionKernel {
     lifecycleEvents.emit('changed');
     if (this.deferredOpenSession) return this.deferredOpenSession.promise;
     return this.sessionInfo;
+  }
+
+  async findModel(rawModelId: string): Promise<OpencodeModelLookup> {
+    return { model: this.sessionInfo.models.find(model => model.rawId === rawModelId) };
   }
 
   async setAgent(): Promise<void> {}
@@ -152,7 +157,6 @@ function createRequest(overrides: Partial<ProviderExecutionRequest> = {}): Provi
       reasoning: 'high',
       permissionMode: 'normal',
     },
-    conversationHistory: [],
     input: [{ type: 'text', text: 'hello' }],
     signal: new AbortController().signal,
     toolPolicy: { kind: 'provider-default' },
@@ -245,57 +249,12 @@ describe('OpencodeExecutionBackend kernel-promise boundaries', () => {
 
     expect(harness.session.getSnapshot()).toMatchObject({
       providerSessionId: 'native-session',
-      providerState: {
-        nativeConversationContextEstablished: false,
-      },
       status: 'invalidated',
     });
     expect(sessionEvents).toEqual(expect.arrayContaining([
       expect.objectContaining({
         snapshot: expect.objectContaining({
           providerSessionId: 'native-session',
-          status: 'invalidated',
-        }),
-        type: 'session_state_changed',
-      }),
-    ]));
-  });
-
-  it('publishes a late prompt ack as established context after cancellation', async () => {
-    const harness = createHarness();
-    const sessionEvents: ProviderSessionEvent[] = [];
-    harness.session.onEvent((event) => {
-      sessionEvents.push(event);
-    });
-    const run = harness.session.execute(createRequest({
-      conversationHistory: [
-        { content: 'cold-history', id: 'u1', role: 'user', timestamp: 1 },
-      ],
-    }));
-    const kernel = await kernelAt(harness.kernels);
-    await waitForPrompt(kernel);
-
-    run.cancel();
-    await collect(run.events);
-    kernel.completePrompt();
-    await waitForCondition(() => (
-      harness.session.getSnapshot().providerState
-        ?.nativeConversationContextEstablished === true
-    ));
-
-    expect(harness.session.getSnapshot()).toMatchObject({
-      providerSessionId: 'native-session',
-      providerState: {
-        nativeConversationContextEstablished: true,
-      },
-      status: 'invalidated',
-    });
-    expect(sessionEvents).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        snapshot: expect.objectContaining({
-          providerState: expect.objectContaining({
-            nativeConversationContextEstablished: true,
-          }),
           status: 'invalidated',
         }),
         type: 'session_state_changed',

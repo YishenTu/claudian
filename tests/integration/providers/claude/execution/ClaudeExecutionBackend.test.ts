@@ -14,7 +14,7 @@ import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createProviderRecoveryTestHarness } from '@test/helpers/features/chat/ProviderRecoveryTestHarness';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
-import { testDate, testTime } from '@test/helpers/testClock';
+import { testTime } from '@test/helpers/testClock';
 import type { Mock, Mocked } from 'vitest';
 
 import {
@@ -928,13 +928,6 @@ describe('ClaudeExecutionBackend', () => {
           await waitFor(() => session.getSnapshot().status === 'invalidated');
         }
         const request = createRequest({
-          conversationHistory: [
-            { id: 'u1', role: 'user', content: 'Remember A', timestamp: 1, images: [{
-              id: 'captured', name: 'captured.png', data: 'aW1hZ2U=',
-              mediaType: 'image/png', source: 'paste', size: 5,
-            }] },
-            { id: 'a1', role: 'assistant', content: 'Noted A', timestamp: 2 },
-          ],
           input: [{ type: 'text', text: 'Continue with B' }],
           ...(reason === 'configuration change' ? {
             configuration: { systemInstructions: { kind: 'explicit', purpose: 'title', instructions: 'New guidance' } },
@@ -965,21 +958,6 @@ describe('ClaudeExecutionBackend', () => {
       })).events);
       expect(getNativeInputs()[0]?.message.content).toBe(command);
       expect(events.at(-1)?.type).toBe('turn_completed');
-    } finally { await session.dispose(); }
-  });
-
-  it('rejects compact without consuming history that still needs recovery', async () => {
-    const session = new ClaudeExecutionBackend((await createHost()).host.getRuntimeHost('claude')).createSession(createConfig());
-    const conversationHistory = [{ id: 'prior', role: 'user' as const, content: 'Remember prior context', timestamp: testDate().getTime() }];
-    try {
-      const events = await collectEvents(session.execute(createRequest({
-        input: [{ type: 'text', text: '/compact' }], conversationHistory,
-      })).events);
-      expect(events.at(-1)).toMatchObject({ type: 'execution_error', message: expect.stringContaining('normal message') });
-      expect(getEncodedPrompts()).toEqual([]);
-      await collectEvents(session.execute(createRequest({ conversationHistory })).events);
-      expect(getEncodedPrompts()[0]).toContain('Remember prior context');
-      expect(getEncodedPrompts()[0]).toContain('Hello');
     } finally { await session.dispose(); }
   });
 
@@ -1607,33 +1585,7 @@ describe('ClaudeExecutionBackend', () => {
     await session.dispose();
   });
 
-  it('replays canonical history only while bootstrapping a native session', async () => {
-    sdkMock.setMockMessages([
-      { type: 'system', subtype: 'init', session_id: 'session-1' },
-      { type: 'result', subtype: 'success' },
-    ], { appendResult: false });
-    const session = new ClaudeExecutionBackend((await createHost()).host.getRuntimeHost('claude'))
-      .createSession(createConfig());
-    const conversationHistory = [
-      { id: 'history-user', role: 'user' as const, content: 'prior question', timestamp: 1 },
-      { id: 'history-assistant', role: 'assistant' as const, content: 'prior answer', timestamp: 2 },
-    ];
-
-    await collectEvents(session.execute(createRequest({
-      conversationHistory,
-    })).events);
-    await collectEvents(session.execute(createRequest({
-      conversationHistory,
-      input: [{ type: 'text', text: 'Follow up' }],
-    })).events);
-
-    const prompts = getEncodedPrompts();
-    expect(prompts[0]).toContain('prior question');
-    expect(prompts[0]).toContain('prior answer');
-    expect(prompts[1]).toBe('Follow up');
-  });
-
-  it('replays canonical history once after confirmed SDK session amnesia', async () => {
+  it('keeps an unexpected replacement session readable as history', async () => {
     sdkMock.setMockMessages([
       { type: 'system', subtype: 'init', session_id: 'replacement-session' },
       { type: 'result', subtype: 'success' },
@@ -1645,126 +1597,20 @@ describe('ClaudeExecutionBackend', () => {
           providerState: { providerSessionId: 'expected-session' },
         },
       }));
-    const conversationHistory = [
-      { id: 'history-user', role: 'user' as const, content: 'recover this question', timestamp: 1 },
-      { id: 'history-assistant', role: 'assistant' as const, content: 'recover this answer', timestamp: 2 },
-    ];
-
+    await collectEvents(session.execute(createRequest()).events);
     await collectEvents(session.execute(createRequest({
-      conversationHistory,
-    })).events);
-    await collectEvents(session.execute(createRequest({
-      conversationHistory,
       input: [{ type: 'text', text: 'After amnesia' }],
     })).events);
     await collectEvents(session.execute(createRequest({
-      conversationHistory,
       input: [{ type: 'text', text: 'After recovery' }],
     })).events);
 
-    const prompts = getEncodedPrompts();
-    expect(prompts[0]).toBe('Hello');
-    expect(prompts[1]).toContain('recover this question');
-    expect(prompts[2]).toBe('After recovery');
-  });
-
-  it('retains amnesia recovery history when cancellation wins before native handoff', async () => {
-    sdkMock.setMockMessages([
-      { type: 'system', subtype: 'init', session_id: 'replacement-session' },
-      { type: 'result', subtype: 'success' },
-    ], { appendResult: false });
-    const { host } = await createHost();
-    const session = new ClaudeExecutionBackend(host.getRuntimeHost('claude'))
-      .createSession(createConfig({
-        resumeSeed: {
-          providerSessionId: 'expected-session',
-          providerState: { providerSessionId: 'expected-session' },
-        },
-      }));
-    const conversationHistory = [
-      { id: 'history-user', role: 'user' as const, content: 'cancel recovery question', timestamp: 1 },
-      { id: 'history-assistant', role: 'assistant' as const, content: 'cancel recovery answer', timestamp: 2 },
-    ];
-    await collectEvents(session.execute(createRequest({ conversationHistory })).events);
-
-    const encodingBarrier = deferred<void>();
-    (host.getResolvedProviderCliPath as Mock)
-      .mockImplementationOnce(() => encodingBarrier.promise.then(() => '/bin/claude'))
-      .mockResolvedValue('/bin/claude');
-    const cancelledRun = session.execute(createRequest({
-      conversationHistory,
-      input: [{ type: 'text', text: 'Cancelled recovery' }],
+    expect(getEncodedPrompts()).toEqual(['Hello', 'After amnesia', 'After recovery']);
+    expect(session.getSnapshot().providerState).toEqual(expect.objectContaining({
+      providerSessionId: 'replacement-session',
+      previousProviderSessionIds: ['expected-session'],
     }));
-    const cancelledEvents = collectEvents(cancelledRun.events);
-    await Promise.resolve();
-    cancelledRun.cancel();
-    encodingBarrier.resolve();
-    await cancelledEvents;
-
-    await collectEvents(session.execute(createRequest({
-      conversationHistory,
-      input: [{ type: 'text', text: 'Retry recovery' }],
-    })).events);
-
-    const prompts = getEncodedPrompts();
-    expect(prompts.at(-1)).toContain('cancel recovery question');
-  });
-
-  it('retains amnesia recovery history when an enqueued turn fails before acceptance', async () => {
-    const failureBarrier = deferred<null>();
-    const failedQuery = createFailingPersistentQuery(
-      [failureBarrier.promise],
-      new Error('Authentication failed before acceptance'),
-    );
-    const retryQuery = createScriptedPersistentQuery([[
-      { type: 'system', subtype: 'init', session_id: 'replacement-session' },
-      { type: 'result', subtype: 'success' },
-    ]]);
-    const failedFactory = vi.fn(receiveInput(failedQuery));
-    vi.spyOn(
-      await import('@/providers/claude/loadClaudeAgentSDK'),
-      'loadClaudeAgentQuery',
-    )
-      .mockResolvedValueOnce(failedFactory as never)
-      .mockResolvedValueOnce(receiveInput(retryQuery) as never);
-    const session = new ClaudeExecutionBackend((await createHost()).host.getRuntimeHost('claude'))
-      .createSession(createConfig({
-        resumeSeed: {
-          providerSessionId: 'replacement-session',
-          providerState: {
-            historyReplayPending: true,
-            providerSessionId: 'replacement-session',
-          },
-        },
-      }));
-    const conversationHistory = [
-      { id: 'history-user', role: 'user' as const, content: 'retry this question', timestamp: 1 },
-      { id: 'history-assistant', role: 'assistant' as const, content: 'retry this answer', timestamp: 2 },
-    ];
-
-    const failedEventsPromise = collectEvents(session.execute(createRequest({
-      conversationHistory,
-      input: [{ type: 'text', text: 'Failed recovery' }],
-    })).events);
-    await waitFor(() => failedFactory.mock.calls.length === 1);
-    await new Promise(resolve => setImmediate(resolve));
-    failureBarrier.resolve(null);
-    const failedEvents = await failedEventsPromise;
-    expect(failedEvents.at(-1)).toEqual(expect.objectContaining({
-      category: 'authentication',
-      type: 'execution_error',
-    }));
-    expect(failedEvents).not.toContainEqual(expect.objectContaining({
-      type: 'turn_started',
-    }));
-
-    await collectEvents(session.execute(createRequest({
-      conversationHistory,
-      input: [{ type: 'text', text: 'Retry recovery' }],
-    })).events);
-
-    const prompts = getEncodedPrompts();
-    expect(prompts.at(-1)).toContain('retry this question');
+    await session.dispose();
   });
 
   it('does not accept startup init before the user message is enqueued', async () => {
@@ -1803,18 +1649,11 @@ describe('ClaudeExecutionBackend', () => {
       .createSession(createConfig({
         resumeSeed: {
           providerSessionId: 'replacement-session',
-          providerState: {
-            historyReplayPending: true,
-            providerSessionId: 'replacement-session',
-          },
+          providerState: { providerSessionId: 'replacement-session' },
         },
       }));
 
     const run = session.execute(createRequest({
-      conversationHistory: [
-        { id: 'history-user', role: 'user', content: 'startup history question', timestamp: 1 },
-        { id: 'history-assistant', role: 'assistant', content: 'startup history answer', timestamp: 2 },
-      ],
       signal: requestAbortController.signal,
     }));
     const events: ProviderExecutionEvent[] = [];
@@ -1830,9 +1669,6 @@ describe('ClaudeExecutionBackend', () => {
     expect(events).not.toContainEqual(expect.objectContaining({
       type: 'turn_started',
     }));
-    expect(session.getSnapshot().providerState).toEqual(
-      expect.objectContaining({ historyReplayPending: true }),
-    );
     expect(interaction).toEqual(expect.objectContaining({
       behavior: 'deny',
       interrupt: true,
@@ -1900,10 +1736,6 @@ describe('ClaudeExecutionBackend', () => {
         },
       }));
     await collectEvents(replacement.execute(createRequest({
-      conversationHistory: [
-        { id: 'history-user', role: 'user', content: 'fork source question', timestamp: 1 },
-        { id: 'history-assistant', role: 'assistant', content: 'fork source answer', timestamp: 2 },
-      ],
       input: [{ type: 'text', text: 'Retry the fork' }],
     })).events);
 
@@ -1915,93 +1747,6 @@ describe('ClaudeExecutionBackend', () => {
       }),
     }));
     expect(getEncodedPrompts().at(-1)).toBe('Retry the fork');
-  });
-
-  it('persists amnesia recovery intent across execution-session recreation', async () => {
-    sdkMock.setMockMessages([
-      { type: 'system', subtype: 'init', session_id: 'replacement-session' },
-      { type: 'result', subtype: 'success' },
-    ], { appendResult: false });
-    const backend = new ClaudeExecutionBackend((await createHost()).host.getRuntimeHost('claude'));
-    const session = backend.createSession(createConfig({
-      resumeSeed: {
-        providerSessionId: 'expected-session',
-        providerState: { providerSessionId: 'expected-session' },
-      },
-    }));
-    const conversationHistory = [
-      { id: 'history-user', role: 'user' as const, content: 'durable recovery question', timestamp: 1 },
-      { id: 'history-assistant', role: 'assistant' as const, content: 'durable recovery answer', timestamp: 2 },
-    ];
-
-    await collectEvents(session.execute(createRequest({ conversationHistory })).events);
-    const amnesiacSnapshot = session.getSnapshot();
-    expect(amnesiacSnapshot.providerState).toEqual(expect.objectContaining({
-      historyReplayPending: true,
-      providerSessionId: 'replacement-session',
-    }));
-    await session.dispose();
-
-    const replacement = backend.createSession(createConfig({
-      resumeSeed: {
-        providerSessionId: amnesiacSnapshot.providerSessionId,
-        providerState: { ...amnesiacSnapshot.providerState },
-      },
-    }));
-    await collectEvents(replacement.execute(createRequest({
-      conversationHistory,
-      input: [{ type: 'text', text: 'Recover after recreation' }],
-    })).events);
-    await collectEvents(replacement.execute(createRequest({
-      conversationHistory,
-      input: [{ type: 'text', text: 'Continue after recovery' }],
-    })).events);
-
-    const prompts = getEncodedPrompts();
-    expect(prompts.at(-2)).toContain('durable recovery question');
-    expect(prompts.at(-1)).toBe('Continue after recovery');
-    expect(replacement.getSnapshot().providerState).not.toHaveProperty(
-      'historyReplayPending',
-    );
-  });
-
-  it('does not replay history again when the replaying turn reports another session', async () => {
-    sdkMock.setMockMessages([
-      { type: 'system', subtype: 'init', session_id: 'second-replacement-session' },
-      { type: 'result', subtype: 'success' },
-    ], { appendResult: false });
-    const session = new ClaudeExecutionBackend((await createHost()).host.getRuntimeHost('claude'))
-      .createSession(createConfig({
-        resumeSeed: {
-          providerSessionId: 'replacement-session',
-          providerState: {
-            historyReplayPending: true,
-            providerSessionId: 'replacement-session',
-          },
-        },
-      }));
-    const conversationHistory = [
-      { id: 'history-user', role: 'user' as const, content: 'single replay question', timestamp: 1 },
-      { id: 'history-assistant', role: 'assistant' as const, content: 'single replay answer', timestamp: 2 },
-    ];
-
-    await collectEvents(session.execute(createRequest({
-      conversationHistory,
-      input: [{ type: 'text', text: 'Replay into new session' }],
-    })).events);
-    await collectEvents(session.execute(createRequest({
-      conversationHistory,
-      input: [{ type: 'text', text: 'Continue without replay' }],
-    })).events);
-
-    const prompts = getEncodedPrompts();
-    expect(prompts.at(-2)).toContain('single replay question');
-    expect(prompts.at(-1)).toBe('Continue without replay');
-    expect(session.getSnapshot().providerState).toEqual(expect.objectContaining({
-      providerSessionId: 'second-replacement-session',
-    }));
-    expect(session.getSnapshot().providerState).not.toHaveProperty('historyReplayPending');
-    await session.dispose();
   });
 
   it('invalidates a missing native session and reports it as a terminal event', async () => {
@@ -3477,6 +3222,40 @@ describe('ClaudeExecutionSession steering', () => {
       expect.objectContaining({ reason: 'interrupted' }),
     ]);
     await session.dispose();
+  });
+
+  // Claude Code 2.1.340, resuming a transcript whose background shell never finished, reports the task stopped and
+  // settles that report as a turn of its own, whose result echoes no input, before it answers the prompt.
+  it('answers the prompt after Claude Code settles a resumed transcript\'s stopped background task as its own turn', async () => {
+    const { session, events, done, sessionEvents } = await startSteerableSession(async function* (nextInput, keepOpen) {
+      const prompt = await nextInput();
+      yield { type: 'system', subtype: 'task_notification', session_id: 'session-1', task_id: 'server', tool_use_id: 'toolu-server',
+        status: 'stopped', reason: 'unfinished_at_resume', output_file: '', summary: 'Background shell command didn\'t finish before the previous session ended' };
+      yield { type: 'system', subtype: 'init', session_id: 'session-1' };
+      yield { type: 'result', subtype: 'success', result: '', num_turns: 0, origin: { kind: 'task-notification' }, queued_turn_count: 0 };
+      yield { type: 'system', subtype: 'init', session_id: 'session-1' };
+      yield replayOf(prompt);
+      yield assistantText('assistant-1', 'Parser refactored.');
+      yield { type: 'result', subtype: 'success', user_message_uuids: [prompt.uuid], queued_turn_count: 0 };
+      await keepOpen;
+    });
+    try {
+      await done;
+      expect(events.filter(event => event.type === 'text_delta').map(event => event.text)).toEqual(['Parser refactored.']);
+      expect(events.filter(event => event.type === 'turn_completed')).toEqual([
+        expect.objectContaining({ nativeAssistantId: 'assistant-1' }),
+      ]);
+      // The report's empty turn opens no automatic reply of its own, but its report precedes the answer, once.
+      expect(sessionEvents.some(event => event.type === 'background_turn_started')).toBe(false);
+      const reports = sessionEvents.filter(event => event.type === 'task_notification');
+      expect(reports).toEqual([expect.objectContaining({ content: expect.stringContaining('didn\'t finish before the previous session ended') })]);
+      const answer = events.find(event => event.type === 'text_delta')!;
+      expect(reports[0].afterRequestedEvent).toMatchObject({ executionId: answer.scope.executionId });
+      expect(reports[0].afterRequestedEvent!.sequence).toBeLessThan(answer.scope.sequence);
+      expect(session.getSnapshot().status).toBe('idle');
+    } finally {
+      await session.dispose();
+    }
   });
 
   it('folds a steer into the running native turn at its replay acknowledgement', async () => {

@@ -265,7 +265,6 @@ export function createSubmission(overrides: Partial<ChatTurnSubmission> = {}): C
     context: {
       linkedContent: { path: 'note.md' },
     },
-    conversationHistory: [],
     configuration: {
       systemInstructions: { kind: 'main-agent' as const, instructions: 'Main Agent prompt.' },
       model: 'model-1',

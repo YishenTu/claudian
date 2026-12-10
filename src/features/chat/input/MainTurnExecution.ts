@@ -533,7 +533,6 @@ export class MainTurnExecution {
           : {}),
         ...(priorConversationContext ? { priorConversationContext } : {}),
       },
-      conversationHistory: currentSegmentMessages,
       images,
       submissionId: this.deps.generateId(),
       ...(user && assistant ? { messages: { assistant, user } } : {}),

@@ -222,29 +222,6 @@ describe('OpencodeConversationHistoryService', () => {
     });
   });
 
-  it('marks native context established when read-only hydration proves history exists', async () => {
-    const dbPath = path.join(tmpRoot, 'opencode.db');
-    seedDatabase(dbPath, 'session-established', 'Accepted prompt');
-    const conversation = createConversation('session-established', dbPath);
-    conversation.providerState = {
-      ...conversation.providerState,
-      futureResumeCursor: { token: 'cursor-1' },
-      nativeConversationContextEstablished: false,
-    };
-
-    Object.assign(conversation, await new OpencodeConversationHistoryService().hydrateConversationHistory(
-      conversation,
-      tmpRoot,
-      context({ HOME: tmpRoot, OPENCODE_DB: dbPath }),
-    ));
-
-    expect(conversation.providerState).toEqual({
-      databasePath: dbPath,
-      futureResumeCursor: { token: 'cursor-1' },
-      nativeConversationContextEstablished: true,
-    });
-  });
-
   describe('restores background subagent cards', () => {
     const created = testDate().getTime();
     const launch = 'The subagent is working in the background (sessionID: ses_child). You will receive a <subagent> message when it goes idle.';
@@ -567,7 +544,6 @@ describe('OpencodeConversationHistoryService', () => {
     )).resolves.toEqual({
       databasePath: configuredPath,
       forkSource: { sessionId: 'legacy-source', resumeAt: 'msg-reply' },
-      nativeConversationContextEstablished: true,
     });
   });
 });

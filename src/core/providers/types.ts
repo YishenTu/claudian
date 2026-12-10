@@ -456,22 +456,6 @@ export interface ProviderConversationHistoryService {
     vaultPath: string | null,
     pathContext?: ProviderHistoryPathContext,
   ): Promise<string | null>;
-  /**
-   * Reports whether the provider-native session needed to resume a persisted
-   * conversation is still available. Providers that cannot distinguish a
-   * missing session from an inaccessible history store should return unknown.
-   */
-  getConversationSessionAvailability?(
-    conversation: ProviderHistoryInput,
-    vaultPath: string | null,
-    pathContext?: ProviderHistoryPathContext,
-  ): Promise<ProviderConversationSessionAvailability>;
-  /** Clears stale resume state so relocated provider history can rebuild natively. */
-  prepareRelocatedConversationSession?(
-    conversation: ProviderHistoryInput,
-    vaultPath: string | null,
-    pathContext?: ProviderHistoryPathContext,
-  ): Promise<ProviderHistoryUpdate | null>;
   hydrateConversationHistory(
     conversation: ProviderHistoryInput,
     vaultPath: string | null,
@@ -551,12 +535,6 @@ export interface ProviderHistoryPathContext extends ProviderHistoryEnvironment {
   /** Shared plus provider-scoped environment variable text, as `environment` applies it. */
   environmentText: string;
 }
-
-export type ProviderConversationSessionAvailability =
-  | 'available'
-  | 'relocated'
-  | 'missing'
-  | 'unknown';
 
 /** How a task ended; `cancelled` when a stop ended it. */
 export type ProviderTaskTerminalStatus = 'completed' | 'error' | 'cancelled';

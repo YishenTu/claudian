@@ -10,7 +10,6 @@ export interface OpencodeProviderState extends Record<string, unknown> {
   databasePath?: string;
   sessionId?: string;
   forkSource?: ForkSource;
-  nativeConversationContextEstablished?: boolean;
   /** Oldest first; recovery-only history locators. */
   previousSessions?: OpencodePreviousSession[];
 }
@@ -33,6 +32,7 @@ export function getOpencodeState(
         key !== 'forkSource'
         && key !== 'sessionId'
         && key !== 'databasePath'
+        // Retired marker written by earlier versions; dropped on the next write.
         && key !== 'nativeConversationContextEstablished'
         && key !== 'previousSessions'
         && value !== undefined
@@ -43,10 +43,6 @@ export function getOpencodeState(
     ? record.databasePath.trim()
     : '';
   if (databasePath) parsed.databasePath = databasePath;
-  if (typeof record.nativeConversationContextEstablished === 'boolean') {
-    parsed.nativeConversationContextEstablished =
-      record.nativeConversationContextEstablished;
-  }
   if (typeof record.sessionId === 'string' && record.sessionId.trim()) {
     parsed.sessionId = record.sessionId.trim();
   }

@@ -136,7 +136,8 @@ describe('DeepSeekSettingsTab', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('reads the Desktop CLI version through its bundled runtime without executing the launcher', async () => {
+  // Windows copies node.exe here, and a freshly copied executable can take seconds to launch.
+  it('reads the Desktop CLI version through its bundled runtime without executing the launcher', { timeout: 30_000 }, async () => {
     const windows = process.platform === 'win32';
     const root = mkdtempSync(join(tmpdir(), 'deepseek settings '));
     const app = join(root, windows ? 'Desktop' : 'DeepSeek Harness.app');

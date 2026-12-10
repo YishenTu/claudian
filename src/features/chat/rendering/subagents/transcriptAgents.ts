@@ -60,7 +60,6 @@ export function collectTranscriptAgents(
   const agents = new Map<string, { agentId?: string; facts: readonly string[]; runs: TranscriptAgentRun[] }>();
   let position = 0;
   for (const message of messages) {
-    if (message.isRebuiltContext) continue;
     const toolCalls = message.toolCalls ?? [];
     for (const toolCall of toolCalls) {
       const info = resolveTranscriptSubagent(providerId, toolCall, toolCalls, isTracking(toolCall.id));

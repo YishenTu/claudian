@@ -131,16 +131,6 @@ it('keeps a turn cancelled during configuration from changing the next turn appr
   } finally { await f.dispose(); rmSync(path.dirname(hold), { recursive: true, force: true }); }
 });
 
-it('loads a bound native session without injecting old conversation history into its prompt', async () => {
-  const f = await createFixture(true);
-  try {
-    const events: ProviderExecutionEvent[] = [];
-    for await (const event of f.session.execute({ ...request('continue'), conversationHistory: [{ id: 'old', role: 'user', content: 'Old local history', timestamp: 1 }] }).events) events.push(event);
-    expect(events.filter(event => event.type === 'text_delta').map(event => event.text).join('')).toBe('Finished review');
-    expect(events.at(-1)?.type).toBe('turn_completed');
-  } finally { await f.dispose(); }
-});
-
 it('reports a disconnected event stream as a failed turn instead of successful completion', async () => {
   const f = await createFixture();
   try {

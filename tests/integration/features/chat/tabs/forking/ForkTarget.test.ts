@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { deferred } from '@test/helpers/async';
+import { holdResponse } from '@test/helpers/ConversationPorts';
 import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
 import { createManager, createPlugin, forkRequestFrom, holdHistory } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
@@ -132,6 +133,24 @@ it.each(['checkpoint', 'full-session'] as const)('shows a wide %s fork in the vi
   expect(plugin.deleteConversation).not.toHaveBeenCalled();
   expect(manager.getActiveTab()).toMatchObject({ conversationId: 'forked', lifecycleState: 'provisional' });
   expect(manager.getPersistedState().openTabs.filter(tab => !tab.preview)).toEqual([{ tabId: source.id, conversationId: 'conversation-a' }]);
+});
+
+it.each(['new-tab', 'current-tab', 'viewer'] as const)('opens a checkpoint fork in the %s target while its source turn keeps running', async target => {
+  const { manager, plugin } = await createManager(await createPlugin(), {}, {}, target === 'viewer' ? VIEWER_FORKS : {});
+  const source = (await manager.createTab('conversation-a'))!;
+  const turns = source.session.runtime.turns;
+  const release = holdResponse(turns);
+  try {
+    expect(turns.isInFlight).toBe(true);
+    const fork = forkRequestFrom(manager, source)(forkContext({ sourceConversationId: source.conversationId }));
+    if (target !== 'viewer') choose(target);
+    await fork;
+    expect(plugin.deleteConversation).not.toHaveBeenCalled();
+    expect(manager.getActiveTab()?.conversationId).toBe('forked');
+    // The source session keeps its running turn, detached when its tab now shows the fork.
+    expect(turns.isInFlight).toBe(true);
+    expect(source.session.runtime.isDisposed).toBe(false);
+  } finally { await release(); }
 });
 
 it('rejects a wide fork if the source shuts down during viewer hydration', async () => {

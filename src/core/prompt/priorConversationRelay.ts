@@ -22,7 +22,7 @@ interface RelayTurn {
 function splitRelayTurns(messages: readonly ChatMessage[]): RelayTurn[] {
   const turns: RelayTurn[] = [];
   for (const message of messages) {
-    if (message.isRebuiltContext || message.isInterrupt) continue;
+    if (message.isInterrupt) continue;
     if (message.role === 'user' && message.displayContent === '' && !message.images?.length) continue;
     if (isCanonicalUserMessage(message)) {
       turns.push({ user: message, responses: [] });

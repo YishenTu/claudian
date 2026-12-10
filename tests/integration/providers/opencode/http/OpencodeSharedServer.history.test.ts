@@ -245,7 +245,7 @@ it('builds a fork without launching a native server', async () => {
   try {
     const context = { ...createProviderHistoryPathContext(f.plugin.settings, 'opencode', f.root), environment: f.environment, vaultPath: f.root };
     expect(await opencodeProviderRegistration.historyService.buildForkProviderState!('source', 'msg_source', { databasePath: f.environment.OPENCODE_DB }, f.root, context))
-      .toEqual({ databasePath: f.environment.OPENCODE_DB, forkSource: { sessionId: 'source', resumeAt: 'msg_source' }, nativeConversationContextEstablished: true });
+      .toEqual({ databasePath: f.environment.OPENCODE_DB, forkSource: { sessionId: 'source', resumeAt: 'msg_source' } });
     expect(f.processes()).toEqual([]);
   } finally { ProviderWorkspaceRegistry.clear(); await f.dispose(); }
 });

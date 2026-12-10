@@ -11,7 +11,7 @@ import spawn from 'cross-spawn';
 
 import { PiExecutionBackend } from '@/providers/pi/execution/PiExecutionBackend';
 
-import { capturedImage, traceSideChild } from './SideChatNativeTracer';
+import { traceSideChild } from './SideChatNativeTracer';
 
 
 async function readRecords(file: string) {
@@ -39,44 +39,33 @@ describe('Pi side-chat native child', () => {
   beforeEach(async () => { env = await createForkTestEnvironment(); });
   afterEach(async () => { await env.dispose(); vi.mocked(spawn).mockReset(); });
 
-  it('continues in a no-session process from captured context without writing a child file', async () => {
+  it('forks the parent natively and sends only the side chat input', async () => {
     const native = await createNativePi(env);
     const source = await env.open(native.backend);
     const checkpoint = await env.send(source, 'Remember A');
-    checkpoint.content = 'Reply 1';
-    source.conversation.messages[0].images = [capturedImage];
-    source.conversation.messages[0].executionInput = {
-      schemaVersion: 1, canonicalText: 'Remember A with expanded instructions',
-      context: { selections: [{ kind: 'browser', selection: { source: 'browser', selectedText: 'Captured passage 48271' } }] },
-    };
-    checkpoint.toolCalls = [{
-      id: 'read-capture', name: 'Read', input: { path: 'transient.txt' },
-      status: 'completed', result: 'Unique captured value: project-48271',
-    }];
     await env.send(source, 'Remember A2');
     const filesBefore = await fs.readdir(env.root);
     const sourceBytes = await fs.readFile(native.sourceFile, 'utf8');
     const conversationsBefore = env.repository.list().map(conversation => conversation.id);
 
     const child = await traceSideChild(env, source, checkpoint, native.backend);
-    await child!.send('Also remember B');
-    const afterFirst = (await native.contexts()).at(-1);
-    expect(afterFirst).toMatchObject({ ids: [], file: null });
-    expect(afterFirst?.text).toContain('Remember A');
-    expect(afterFirst?.text).toContain('Reply 1');
-    expect(afterFirst?.text).toContain('project-48271');
-    expect(afterFirst?.text).toContain('expanded instructions');
-    expect(afterFirst?.text).toContain('Captured passage 48271');
-    expect(afterFirst?.images).toEqual([{ type: 'image', mimeType: 'image/png', data: capturedImage.data }]);
-    expect(afterFirst?.text).not.toContain('Remember A2');
+    expect(await child!.send('Also remember B')).toMatchObject({ terminal: 'turn_completed' });
+    const forkFiles = (await fs.readdir(env.root)).filter(name => !filesBefore.includes(name));
+    expect(forkFiles).toEqual([expect.stringMatching(/\.jsonl$/)]);
+    const forkFile = path.join(env.root, forkFiles[0]);
+    // The child runs on its own native file, inheriting the source up to the checkpoint only.
+    expect((await native.contexts()).at(-1)).toEqual({ file: forkFile, ids: ['pi-user-1', 'pi-assistant-1'] });
+    const userPrompts = async () => (await readRecords(forkFile))
+      .filter(record => record.message?.role === 'user')
+      .map(record => record.message.content);
+    expect(await userPrompts()).toEqual(['Remember A', 'Also remember B']);
 
-    await child!.send('Use A and B');
-    const afterSecond = (await native.contexts()).at(-1);
-    expect(afterSecond?.file).toBe(afterFirst?.file);
-    expect(afterSecond?.ids).toEqual(['pi-user-3', 'pi-assistant-3']);
-    expect(afterSecond?.text).toBe('Use A and B');
-    expect(afterSecond?.images).toEqual([]);
-    expect(await fs.readdir(env.root)).toEqual(filesBefore);
+    // A changed tool profile needs a new process, which resumes the fork file rather than the source.
+    expect(await child!.send('Use A and B', { kind: 'read-only' })).toMatchObject({ terminal: 'turn_completed' });
+    expect((await native.contexts()).at(-1)).toEqual({
+      file: forkFile, ids: ['pi-user-1', 'pi-assistant-1', 'pi-user-3', 'pi-assistant-3'],
+    });
+    expect(await userPrompts()).toEqual(['Remember A', 'Also remember B', 'Use A and B']);
     expect(await fs.readFile(native.sourceFile, 'utf8')).toBe(sourceBytes);
     expect(env.repository.list().map(conversation => conversation.id)).toEqual(conversationsBefore);
 
@@ -88,19 +77,20 @@ describe('Pi side-chat native child', () => {
     await child!.dispose();
   });
 
-  it('uses captured messages after the native source checkpoint disappears', async () => {
+  it('fails without sending when the native source checkpoint disappears', async () => {
     const native = await createNativePi(env);
     const source = await env.open(native.backend);
     const checkpoint = await env.send(source, 'Remember A');
-    checkpoint.content = 'Reply 1';
     const [header] = await readRecords(native.sourceFile);
+    const contextsBefore = await native.contexts();
     const child = await traceSideChild(env, source, checkpoint, native.backend, {
       beforeStart: async () => { await fs.writeFile(native.sourceFile, JSON.stringify(header) + '\n'); },
     });
+    const filesBefore = await fs.readdir(env.root);
     const turn = await child!.send('Continue from the capture');
-    expect(turn.terminal).toBe('turn_completed');
-    expect((await native.contexts()).at(-1)?.text).toContain('Remember A');
-    expect((await native.contexts()).at(-1)?.text).toContain('Reply 1');
+    expect(turn).toMatchObject({ accepted: false, terminal: 'execution_error', errorMessage: expect.stringContaining('Pi fork checkpoint not found') });
+    expect(await native.contexts()).toEqual(contextsBefore);
+    expect(await fs.readdir(env.root)).toEqual(filesBefore);
     expect(await readRecords(native.sourceFile)).toEqual([header]);
     await child!.dispose();
   });

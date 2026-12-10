@@ -194,12 +194,12 @@ it('ignores malformed native stream identities without losing valid text or tool
 it('admits steers in submission order while a skill lookup is pending', async () => {
   let release!: () => void;
   // Disposal settles the open run and undelivered steers.
-  void kernel.prompt('ses_main', { text: 'work', files: [], userText: { start: 0, end: 4 } }).catch(() => undefined);
+  void kernel.prompt('ses_main', { text: 'work', files: [], userTextLength: 4 }).catch(() => undefined);
   await vi.advanceTimersByTimeAsync(0);
   skills = () => new Promise(resolve => { release = () => resolve({ data: [{ id: 'writing' }] }); });
   const first = 'Use /writing';
-  void kernel.steer('ses_main', { text: first, files: [], userText: { start: 0, end: first.length } }).catch(() => undefined);
-  void kernel.steer('ses_main', { text: 'Then this', files: [], userText: { start: 0, end: 9 } }).catch(() => undefined);
+  void kernel.steer('ses_main', { text: first, files: [], userTextLength: first.length }).catch(() => undefined);
+  void kernel.steer('ses_main', { text: 'Then this', files: [], userTextLength: 9 }).catch(() => undefined);
   await vi.advanceTimersByTimeAsync(0);
   release();
   await vi.advanceTimersByTimeAsync(0);
@@ -210,11 +210,11 @@ it('admits steers in submission order while a skill lookup is pending', async ()
 
 it('keeps later steers behind an earlier pending lookup when a middle lookup fails', async () => {
   const lookups: Array<{ resolve: (value: unknown) => void; reject: (error: Error) => void }> = [];
-  void kernel.prompt('ses_main', { text: 'work', files: [], userText: { start: 0, end: 4 } }).catch(() => undefined);
+  void kernel.prompt('ses_main', { text: 'work', files: [], userTextLength: 4 }).catch(() => undefined);
   await vi.advanceTimersByTimeAsync(0);
   skills = () => new Promise((resolve, reject) => { lookups.push({ resolve, reject }); });
-  const steer = (text: string, range = { start: 0, end: text.length }) =>
-    kernel.steer('ses_main', { text, files: [], userText: range }).catch(() => undefined);
+  const steer = (text: string) =>
+    kernel.steer('ses_main', { text, files: [], userTextLength: text.length }).catch(() => undefined);
   void steer('First /writing');
   void steer('Second /writing');
   await vi.advanceTimersByTimeAsync(0);
@@ -233,7 +233,7 @@ const callSessionTool = async (id = 'ses_main') => invokeSessionTool('claudian_l
   resolveCaller?.(id) ?? {port:undefined,toolPolicy:undefined,signal:new AbortController().signal});
 const startToolRun = async (policy: ProviderToolPolicy = {kind:'provider-default'}) => {
   // The third parameter is the captured execution request, forwarded only by the HTTP path.
-  const completion = kernel.prompt('ses_main', {text:'work',files:[],userText:null}, {toolPolicy:policy,signal:new AbortController().signal,autoApprove:false});
+  const completion = kernel.prompt('ses_main', {text:'work',files:[],userTextLength:4}, {toolPolicy:policy,signal:new AbortController().signal,autoApprove:false});
   void completion.catch(() => undefined);
   await vi.advanceTimersByTimeAsync(0);
   event('session.execution.started');

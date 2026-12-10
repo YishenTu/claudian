@@ -131,8 +131,6 @@ export interface ChatMessage {
   executionInput?: ExecutionInputSnapshot;
   /** True if this message represents a user interrupt (from SDK storage). */
   isInterrupt?: boolean;
-  /** True if this message is rebuilt context sent to SDK on session reset (should be hidden). */
-  isRebuiltContext?: boolean;
   /** Duration in seconds from user send to response completion. */
   durationSeconds?: number;
   turnStats?: TurnStats;
@@ -165,8 +163,7 @@ export interface SessionMessageSender {
 
 export function isCanonicalUserMessage(message: ChatMessage): boolean {
   return message.role === 'user'
-    && !message.isInterrupt
-    && !message.isRebuiltContext;
+    && !message.isInterrupt;
 }
 
 /**

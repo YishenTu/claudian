@@ -67,6 +67,7 @@ import {
   type ClaudeExecutionStrategySink,
   ClaudePersistentExecutionStrategy,
 } from './ClaudeExecutionStrategies';
+import type { ClaudeLiveSessionIndex } from './ClaudeLiveSessionIndex';
 import { ClaudeResponseOwnership } from './ClaudeResponseOwnership';
 import { ClaudeResumeState } from './ClaudeResumeState';
 import { ClaudeTaskNotificationQueue } from './ClaudeTaskNotificationQueue';
@@ -75,6 +76,8 @@ import { type ClaudeSteerDelivery, type ClaudeTurnInputs, getReplayedUserMessage
 export interface ClaudeExecutionSessionOptions {
   /** Receives the catalog each native query reports at init; persistence stays with the catalog owner. */
   readonly publishSessionCatalog?: (catalog: ClaudeRuntimeCatalog) => Promise<void> | void;
+  /** The plugin's open Claude sessions; a fork asks it whether its source still runs background work. */
+  readonly liveSessions?: ClaudeLiveSessionIndex;
 }
 
 interface ActiveRequestedRun {
@@ -86,7 +89,6 @@ interface ActiveRequestedRun {
   nativeFork: boolean;
   nativeHandedOff: boolean;
   nativeCompleted?: boolean;
-  replaysHistory: boolean;
   inputs: ClaudeTurnInputs | null;
   nativeAssistantId?: string;
   /** The latest result Claude reported for this run, kept while a queued steer holds it open. */
@@ -152,6 +154,7 @@ ClaudeExecutionStrategySink {
   private readonly eventNormalizer = new ClaudeExecutionEventNormalizer();
   private readonly responseOwnership = new ClaudeResponseOwnership();
   private readonly taskNotifications = new ClaudeTaskNotificationQueue();
+  private readonly leaveLiveSessions: () => void;
   private nativeQuery: Query | null = null;
   /** The most recent model window reported by result metadata. */
   private knownContextWindow: {
@@ -187,6 +190,12 @@ ClaudeExecutionStrategySink {
     this.encoder = new ClaudeExecutionRequestEncoder({
       host,
     });
+    const resume = this.resume;
+    const taskNotifications = this.taskNotifications;
+    this.leaveLiveSessions = options.liveSessions?.add({
+      get providerSessionId() { return resume.providerSessionId; },
+      hasLiveBackgroundTaskWithin: checkpoint => taskNotifications.hasLiveBackgroundTaskWithin(checkpoint),
+    }) ?? (() => undefined);
     this.interactionHandler = new ClaudeExecutionInteractionRouter({
       interactionPort: config.interactionPort,
       sessionInstanceId: this.sessionInstanceId,
@@ -232,7 +241,6 @@ ClaudeExecutionStrategySink {
       accepted: false,
       nativeFork: false,
       nativeHandedOff: false,
-      replaysHistory: false,
       inputs: null,
     };
     this.activeRun = active;
@@ -354,6 +362,7 @@ ClaudeExecutionStrategySink {
     this.interactionHandler.dismissAll('session-disposed');
     this.#closeAllBackgroundInteractionScopes('provider-ended');
     this.disposed = true;
+    this.leaveLiveSessions();
     await this.strategy.dispose();
     this.state.setStatus('disposed');
     this.#emitSession({
@@ -501,6 +510,8 @@ ClaudeExecutionStrategySink {
     queryToken: number,
   ): Promise<void> {
     if (this.disposed) return;
+    // Every main-thread reply is in the transcript, including a cancelled turn's fenced output.
+    if (message.type === 'assistant' && message.parent_tool_use_id == null) this.taskNotifications.observeCheckpoint(message.uuid);
     if (message.type === 'prompt_suggestion') {
       const originatingTurnId = this.suggestionTurnId;
       this.suggestionTurnId = null;
@@ -693,6 +704,8 @@ ClaudeExecutionStrategySink {
           }
           return;
         }
+        // A notification turn ends with its result even when it wrote nothing: it consumed what its init selected.
+        if (message.type === 'result' && message.origin?.kind === 'task-notification') this.#publishTurnNotifications();
         this.#finishBackgroundTurn('completed');
         const active = this.activeRun;
         if (active?.nativeHandedOff && inputMatch !== false && message.type === 'result') {
@@ -935,20 +948,18 @@ ClaudeExecutionStrategySink {
     request: ProviderExecutionRequest,
   ): Promise<void> {
     try {
-      const nativeResume = this.resume.getNativeResume();
+      const resume = this.resume.getNativeResume();
+      const nativeResume = resume.fork && resume.sessionId && resume.resumeAt
+        && this.options.liveSessions?.runsBackgroundWorkWithin(resume.sessionId, resume.resumeAt)
+        ? { ...resume, sourceAlive: true }
+        : resume;
       active.nativeFork = nativeResume.fork === true;
-      const replayConversationHistory = this.resume.shouldReplayConversationHistory(
-        Boolean(request.conversationHistory?.length),
-        this.nativeQuery !== null,
-      );
-      active.replaysHistory = replayConversationHistory;
       const encoded = await this.encoder.encode(
         request,
         this.config,
         active.abortController,
         this.interactionHandler.canUseTool,
         nativeResume,
-        replayConversationHistory,
       );
       if (this.activeRun !== active || active.run.isTerminal) return;
       this.lastEncodedRequest = encoded;
@@ -1119,10 +1130,6 @@ ClaudeExecutionStrategySink {
       type: 'user_message_started',
       nativeUserMessageId,
     });
-    if (active.replaysHistory && this.resume.clearReplayPending()) {
-      this.state.bumpRevision();
-      this.#emitStateForCurrentTurn();
-    }
   }
 
   #acceptDeliveredSteer(active: ActiveRequestedRun, nativeUserMessageId: string): void {
@@ -1375,7 +1382,6 @@ ClaudeExecutionStrategySink {
       abortController,
       this.interactionHandler.canUseTool,
       this.resume.getNativeResume(),
-      false,
     );
     this.lastEncodedRequest = encoded;
     return await this.strategy.ensureReadyForRewind(encoded, queryToken);

@@ -6,7 +6,7 @@ import { collect, deferred } from '@test/helpers/async';
 import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { AntigravityNativeProcess,type CapturedAntigravityAgent } from '@test/helpers/providers/antigravity/AntigravityNativeProcess';
-import { testDate, testTime } from '@test/helpers/testClock';
+import { testTime } from '@test/helpers/testClock';
 import { readWSLExec } from '@test/helpers/WSLLaunch';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import spawn from 'cross-spawn';
@@ -217,7 +217,7 @@ describe('AntigravityExecutionSession', () => {
     const run = session.execute(request('hello', { instructions: 'Be exact.' }));
     const peer = await firstPeer();
     await entered.promise;
-    expect(session.getSnapshot()).toMatchObject({ providerSessionId: 'session-new', providerState: { nativeConversationContextEstablished: false } });
+    expect(session.getSnapshot()).toMatchObject({ providerSessionId: 'session-new' });
     expect(peer.prompts).toHaveLength(0);
     release.resolve();
     await peer.waitForPrompts(1);
@@ -702,19 +702,15 @@ describe('AntigravityExecutionSession', () => {
   it('resumes a native fork as its session, with its inherited context, and drops the fork id once bound', async () => {
     const session = await createSession(
       { resumeSeed: { providerState: {
-        forkSessionId: 'session-fork', inheritedHistory: [{ endStep: 2, sessionId: 'session-existing' }], nativeConversationContextEstablished: true,
+        forkSessionId: 'session-fork', inheritedHistory: [{ endStep: 2, sessionId: 'session-existing' }],
       } } },
       peer => { peer.knownSessions.add('session-fork'); },
     );
-    const run = session.execute({
-      ...request('Continue from here'),
-      conversationHistory: [{ content: 'Inherited question', id: 'user-1', role: 'user', timestamp: testDate().getTime() }],
-    });
+    const run = session.execute(request('Continue from here'));
     const peer = await firstPeer();
     await peer.waitForPrompts(1);
     expect(peer.newRequests).toHaveLength(0);
     expect(peer.resumeRequests.map(entry => [entry.sessionId, entry._meta])).toEqual([['session-fork', appendMeta('Be exact.')]]);
-    // The fork already holds the source's context natively, so the prompt does not replay it.
     expect(peer.prompts[0].request.prompt).toEqual([{ text: 'Continue from here', type: 'text' }]);
     peer.finishPrompt();
     await collect(run.events);
@@ -773,20 +769,18 @@ describe('AntigravityExecutionSession', () => {
     await collect(third.events);
   });
 
-  it('accepts a turn agy completes without output, so the next prompt does not replay history', async () => {
+  it('sends a new session only the user input, also after a turn agy completes without output', async () => {
     const session = await createSession();
     const first = session.execute(request('First question'));
     const peer = await firstPeer();
     await peer.waitForPrompts(1);
+    expect(peer.newRequests).toHaveLength(1);
+    expect(peer.prompts[0].request.prompt).toEqual([{ text: 'First question', type: 'text' }]);
     peer.finishPrompt();
     const events = await collect(first.events);
     expect(events.some(event => event.type === 'turn_started')).toBe(true);
-    expect(session.getSnapshot().providerState?.nativeConversationContextEstablished).toBe(true);
 
-    const second = session.execute({
-      ...request('Second question'),
-      conversationHistory: [{ content: 'First question', id: 'user-1', role: 'user', timestamp: testDate().getTime() }],
-    });
+    const second = session.execute(request('Second question'));
     await peer.waitForPrompts(2);
     expect(peer.prompts[1].request.prompt).toEqual([{ text: 'Second question', type: 'text' }]);
     peer.finishPrompt();
@@ -1490,12 +1484,12 @@ describe('AntigravityExecutionSession', () => {
   });
 
   it('marks a completed /compact with a context boundary', async () => {
-    const session = await createSession();
+    const session = await createSession({ resumeSeed: { providerSessionId: 'session-existing', providerState: {} } });
     const run = session.execute(request('/compact keep the plan'));
     const peer = await firstPeer();
     await peer.waitForPrompts(1);
     // agy's report for a compaction measures the summarizing call over the old context.
-    peer.emit({ sessionUpdate: 'usage_update', size: 1_048_576, used: 14_506 }, 'session-new');
+    peer.emit({ sessionUpdate: 'usage_update', size: 1_048_576, used: 14_506 }, 'session-existing');
     peer.finishPrompt({ stopReason: 'end_turn', usage: { inputTokens: 2_780, outputTokens: 421, totalTokens: 14_506 } });
     const events = await collect(run.events);
 
@@ -1509,7 +1503,7 @@ describe('AntigravityExecutionSession', () => {
   });
 
   it('does not mark a cancelled /compact as compacted', async () => {
-    const session = await createSession();
+    const session = await createSession({ resumeSeed: { providerSessionId: 'session-existing', providerState: {} } });
     const run = session.execute(request('/compact'));
     const peer = await firstPeer();
     await peer.waitForPrompts(1);

@@ -2,7 +2,6 @@
 
 import { capturedSelectionPrompt, capturedSelections } from '@test/helpers/capturedSelections';
 import { createFixture, request, writingSkill } from '@test/helpers/providers/opencode/OpencodeHTTPExecutionFixture';
-import { testDate } from '@test/helpers/testClock';
 
 import { type ProviderExecutionEvent } from '@/core/execution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -83,8 +82,35 @@ it.each([
   } finally { await f.dispose(); }
 }, 15000);
 
+it('waits for the native catalog to list the selected model before applying a thinking level', async () => {
+  // Empty past the 5 s listing grace (22 reads at least 250 ms apart), then one read lists only another model.
+  const f = await createFixture(false, undefined, 'ECHO_MODELS=1\nMODEL_VARIANTS=high\nEMPTY_CATALOG_READS=22\nPARTIAL_CATALOG_READS=23');
+  try {
+    const turn = request('models');
+    const events: ProviderExecutionEvent[] = [];
+    for await (const event of f.session.execute({ ...turn, configuration: { ...turn.configuration, reasoning: 'high' } }).events) events.push(event);
+    expect(events.at(-1)?.type).toBe('turn_completed');
+    expect(JSON.parse(events.flatMap(event => event.type === 'text_delta' ? [event.text] : []).join(''))).toEqual({ providerID: 'deepseek', id: 'chat', variant: 'high' });
+    const settings = getOpencodeProviderSettings(f.plugin.settings);
+    expect(settings.discoveredModels).toEqual([{ rawId: 'deepseek/chat', label: 'deepseek/Chat' }]);
+    expect(settings.thinkingOptionsByModel['deepseek/chat']).toEqual([{ value: 'high', label: 'High' }, { value: 'default', label: 'Default' }]);
+  } finally { await f.dispose(); }
+}, 15000);
+
+it('reports a saved model the native catalog stops listing as unavailable', async () => {
+  const f = await createFixture(false, undefined, 'ECHO_MODELS=1\nMODEL_VARIANTS=high\nPARTIAL_CATALOG_READS=1000');
+  try {
+    const turn = request('models');
+    const events: ProviderExecutionEvent[] = [];
+    for await (const event of f.session.execute({ ...turn, configuration: { ...turn.configuration, reasoning: 'high' } }).events) events.push(event);
+    expect(events.at(-1)).toMatchObject({ type: 'execution_error', message: expect.stringContaining('selected OpenCode model is unavailable') });
+    expect(events.some(event => event.type === 'text_delta')).toBe(false);
+    expect(getOpencodeProviderSettings(f.plugin.settings).discoveredModels.map(model => model.rawId)).toEqual(['opencode/builtin']);
+  } finally { await f.dispose(); }
+}, 15000);
+
 it('waits for account activation before replacing the catalog on a resumed first turn', async () => {
-  const f = await createFixture(true, undefined, 'ACTIVATION_DELAY_MS=250\nFIRST_CATALOG_EMPTY=1');
+  const f = await createFixture(true, undefined, 'ACTIVATION_DELAY_MS=250\nEMPTY_CATALOG_READS=1');
   try {
     const events: ProviderExecutionEvent[] = [];
     for await (const event of f.session.execute(request()).events) events.push(event);
@@ -111,18 +137,17 @@ it('executes a selected title model through the real resolver and native backend
   }
 });
 
-it('attaches only skills the user typed when the prompt carries history and captured context', async () => {
+it('attaches only skills the user typed, not those in captured context', async () => {
   const f = await createFixture(false, undefined, 'ECHO_PROMPT=1');
   try {
     const events: ProviderExecutionEvent[] = [];
     for await (const event of f.session.execute({
       ...request('Polish with /writing'),
-      conversationHistory: [{ id: 'old-user', role: 'user', content: 'Earlier /writing draft', timestamp: testDate().getTime() }],
       context: { selections: [{ kind: 'editor', selection: { notePath: 'note.md', mode: 'selection', selectedText: 'Try /writing later' } }] },
     }).events) events.push(event);
     const received = JSON.parse(events.flatMap(event => event.type === 'text_delta' ? [event.text] : []).join(''));
-    const start = received.body.text.indexOf('User: Polish with /writing') + 'User: Polish with '.length;
-    expect(start).toBeGreaterThan('User: Polish with '.length);
+    expect(received.body.text).toContain('Try /writing later');
+    const start = 'Polish with '.length;
     expect(received.body.skills).toEqual([{ id: 'writing', mention: { start, end: start + 8, text: '/writing' } }]);
   } finally { await f.dispose(); }
 });

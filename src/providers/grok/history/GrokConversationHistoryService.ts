@@ -55,7 +55,7 @@ const GROK_PROVIDER_STATE_KEYS = [
   'historyResumeAt',
   'forkSource',
   'forkSourceSessionDirectory',
-  'nativeConversationContextEstablished',
+  'nativeConversationContextEstablished', // Retired marker written by earlier versions; dropped on the next write.
   'sessionDirectory',
 ] as const;
 
@@ -162,17 +162,6 @@ export class GrokConversationHistoryService implements ProviderConversationHisto
       return conversation;
     }
     conversation.messages = parsed.messages;
-    const hydratedState = parseGrokProviderState(conversation.providerState);
-    if (conversation.sessionId && hydratedState.nativeConversationContextEstablished === false) {
-      conversation.providerState = mergePersistedProviderState(
-        conversation.providerState,
-        GROK_PROVIDER_STATE_KEYS,
-        buildPersistedGrokProviderState({
-          ...hydratedState,
-          nativeConversationContextEstablished: true,
-        }) as Record<string, unknown> | undefined,
-      );
-    }
     return conversation;
   }
 
@@ -217,14 +206,6 @@ export class GrokConversationHistoryService implements ProviderConversationHisto
     conversation.messages = read.complete
       ? parsed.messages
       : [createHistoryNotice(sessionId, 'partial', t('chat.grok.historyPartial')), ...parsed.messages];
-    const state = parseGrokProviderState(conversation.providerState);
-    if (conversation.sessionId && state.nativeConversationContextEstablished === false) {
-      conversation.providerState = mergePersistedProviderState(
-        conversation.providerState,
-        GROK_PROVIDER_STATE_KEYS,
-        buildPersistedGrokProviderState({ ...state, nativeConversationContextEstablished: true }) as Record<string, unknown> | undefined,
-      );
-    }
     return conversation;
   }
 

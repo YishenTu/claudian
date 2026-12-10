@@ -165,7 +165,7 @@ it.skipIf(onWindows).each(['save', 'compact'] as const)('uses asynchronously res
   // Cold synchronous projections retain state without probing.
   expect(await persistedState()).toEqual(retained);
   expect(native.requests).toHaveLength(0);
-  await ProviderRegistry.getConversationHistoryService('claude').getConversationSessionAvailability!(
+  await ProviderRegistry.getConversationHistoryService('claude').readNativeHistoryRevision(
     conversation, 'C:\\Vault', createProviderHistoryPathContext(settings, 'claude', 'C:\\Vault'),
   );
   expect(native.requests).toHaveLength(1);
@@ -273,7 +273,7 @@ it.skipIf(onWindows)('does not let a probe that a Claude settings commit overtoo
   expect(result.messages?.map(message => message.content)).toEqual(['In the new home']);
 });
 
-it.skipIf(onWindows)('concurrent revision and availability reads share one probe of the cold store', async () => {
+it.skipIf(onWindows)('concurrent revision and history reads share one probe of the cold store', async () => {
   Object.defineProperty(process, 'platform', { value: 'win32' });
   await host.write(sessionPath('cold-open'), rows([
     { type: 'user', uuid: 'u1', timestamp, message: { role: 'user', content: 'Question' } },
@@ -284,13 +284,13 @@ it.skipIf(onWindows)('concurrent revision and availability reads share one probe
   const conversation = { sessionId: 'cold-open', messages: [] };
   const pathContext = () => createProviderHistoryPathContext(settings, 'claude', vaultPath);
 
-  // The session pool reads the revision baseline as a tab attaches, while the tab's history load checks availability.
-  const [revision, availability] = await Promise.all([
+  // The session pool reads the revision baseline as a tab attaches, while the tab loads its history.
+  const [revision, loaded] = await Promise.all([
     history.readNativeHistoryRevision(conversation, vaultPath, pathContext()),
-    history.getConversationSessionAvailability!(conversation, vaultPath, pathContext()),
+    history.hydrateConversationHistory(conversation, vaultPath, pathContext()),
   ]);
 
   expect(revision).not.toBeNull();
-  expect(availability).toBe('available');
+  expect(loaded.messages?.map(message => message.content)).toEqual(['Question']);
   expect(native.requests.map(request => request.executable)).toEqual(['/usr/bin/awk']);
 });

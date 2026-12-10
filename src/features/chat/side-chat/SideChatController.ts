@@ -276,7 +276,7 @@ export class SideChatController {
       if (!providerId) return false;
       const source: SideChatSource = {
         conversationId: capture.context.sourceConversationId,
-        messages: capture.context.messages,
+        forkPointMessageId: capture.context.forkPointMessageId,
         providerId,
         providerState: capture.context.sourceProviderState,
         resumeAt: capture.context.resumeAt,
@@ -307,7 +307,7 @@ export class SideChatController {
   #assertForkSourceCurrent(source: SideChatSource): void {
     const parent = this.deps.parent;
     if (parent.isLive && parent.conversationId === source.conversationId
-      && parent.isForkPointCurrent(source.messages.at(-1)?.id)) return;
+      && parent.isForkPointCurrent(source.forkPointMessageId)) return;
     throw new Error(t('chat.sideChat.sourceChanged'));
   }
 

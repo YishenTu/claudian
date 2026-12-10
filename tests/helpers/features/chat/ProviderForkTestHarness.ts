@@ -12,8 +12,7 @@ import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCo
 import type { ProviderHistoryPathContext } from '@/core/providers/types';
 import type { ChatMessage, Conversation, ProviderId } from '@/core/types';
 import { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
-import { handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
-import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
+import { type ForkSourceOwner, handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
 
 /** Real persistence/orchestration with only the Obsidian filesystem boundary supplied by the test. */
 export async function createForkTestEnvironment() {
@@ -77,12 +76,11 @@ export async function createForkTestEnvironment() {
   async function send(chat: Awaited<ReturnType<typeof open>>, text: string, expectedStatus = 'completed') {
     const user: ChatMessage = { id: `user-${++sequence}`, role: 'user', content: text, timestamp: sequence };
     const assistant: ChatMessage = { id: `assistant-${++sequence}`, role: 'assistant', content: '', timestamp: sequence };
-    const history = [...chat.conversation.messages];
     chat.conversation.messages.push(user, assistant);
     const result = await chat.coordinator.execute({
       submissionId: user.id,
       timestamp: user.timestamp, rawDisplayText: text, canonicalText: text, images: [],
-      conversationHistory: history, messages: { user, assistant },
+      messages: { user, assistant },
       configuration: { model: { claude: 'claude-sonnet-4-5', codex: 'gpt-5', grok: 'grok/grok-code-fast-1', pi: 'pi:anthropic/claude-sonnet-4', opencode: 'opencode:test/model' }[chat.conversation.providerId], permissionMode: 'normal', systemInstructions: { kind: 'explicit', purpose: 'title', instructions: 'Answer the user.' } },
       toolPolicy: { kind: 'provider-default' },
     }).catch(error => { throw new Error(JSON.stringify(error.cause ?? error), { cause: error }); });
@@ -94,11 +92,13 @@ export async function createForkTestEnvironment() {
 
   async function fork(chat: Awaited<ReturnType<typeof open>>, message: ChatMessage, pathContext?: ProviderHistoryPathContext) {
     let child: Conversation | undefined;
-    const tab = {
-      conversationId: chat.conversation.id, providerId: chat.conversation.providerId,
+    // An idle source: its whole transcript is settled.
+    const tab: ForkSourceOwner = {
+      conversationId: chat.conversation.id, providerId: chat.conversation.providerId, draftModel: null,
       executionCoordinator: chat.coordinator,
       state: { messages: chat.conversation.messages, isStreaming: false, isRewinding: false },
-    } as unknown as AssembledTabRuntime;
+      settledTranscriptEnd: messages => messages.length,
+    };
     await handleForkRequest(tab, plugin, message.id, async context => {
       const providerId = context.providerId as ProviderId;
       // The fork callback's public provider/repository seams are shared with TabManager.

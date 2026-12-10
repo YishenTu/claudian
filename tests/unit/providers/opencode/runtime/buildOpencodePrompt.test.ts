@@ -1,4 +1,3 @@
-import { decodeRecoveryPrompt } from '@/core/prompt/recoveryPrompt';
 import { buildOpencodePrompt } from '@/providers/opencode/runtime/buildOpencodePrompt';
 
 describe('buildOpencodePrompt text', () => {
@@ -26,53 +25,12 @@ describe('buildOpencodePrompt text', () => {
     });
 
     const prompt = result.text;
-    expect(result.userText).toEqual({ start: 0, end: 'Summarize this'.length });
-    expect(prompt).toContain('Summarize this');
+    expect(result.userTextLength).toBe('Summarize this'.length);
+    expect(prompt.startsWith('Summarize this')).toBe(true);
     expect(prompt).toContain('<linked_content path="notes/&quot;today&quot; &amp; draft.md" />');
     expect(prompt).not.toMatch(/<(?:linked_note|current_note)\b/);
     expect(prompt).toContain('<editor_selection path="notes/&quot;today&quot; &amp; draft.md" lines="4-5">');
     expect(prompt).toContain('<browser_selection source="browser:https://example.com" title="Example" url="https://example.com">');
-  });
-
-  it('rebuilds prior conversation context when a native session must be recreated', () => {
-    const result = buildOpencodePrompt(
-      {
-        text: 'Continue with the fix',
-      },
-      [
-        {
-          content: 'Inspect the bug',
-          id: 'user-1',
-          role: 'user',
-          timestamp: 1,
-        },
-        {
-          content: 'I found the failing path',
-          id: 'assistant-1',
-          role: 'assistant',
-          timestamp: 2,
-        },
-      ],
-    );
-
-    const prompt = result.text;
-    expect(result.userText).toEqual({ start: prompt.length - 'Continue with the fix'.length, end: prompt.length });
-    expect(prompt).toContain('User: Inspect the bug');
-    expect(prompt).toContain('Assistant: I found the failing path');
-    // History readers strip the replayed history and keep only this turn's input.
-    expect(decodeRecoveryPrompt(prompt)).toEqual({ currentInput: 'Continue with the fix' });
-  });
-
-  it('replays an unanswered final query without repeating it as current input', () => {
-    const result = buildOpencodePrompt(
-      { text: 'Retry this' },
-      [{ content: 'Retry this', id: 'user-1', role: 'user', timestamp: 1 }],
-    );
-
-    const prompt = result.text;
-    expect(result.userText).toBeNull();
-    expect(prompt).toContain('User: Retry this');
-    expect(decodeRecoveryPrompt(prompt)).toEqual({ currentInput: null });
   });
 });
 

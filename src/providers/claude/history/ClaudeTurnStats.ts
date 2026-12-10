@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import { createTurnStats, isTokenCount, type TurnStats } from '@/core/types';
 
 import type { ClaudeConfigDirContext } from '../config/ClaudeConfigDir';
-import { getSDKSessionPath } from './ClaudeHistoryPathResolver';
+import { resolveSDKSessionFilePath } from './ClaudeHistoryPathResolver';
 import { filterActiveBranch } from './sdkBranchFilter';
 import type { SDKNativeMessage } from './sdkHistoryTypes';
 import {
@@ -43,7 +43,7 @@ export async function loadClaudeTurnStats(
   assistantId: string,
   context?: ClaudeConfigDirContext,
 ): Promise<TurnStats | undefined> {
-  const file = await fs.open(getSDKSessionPath(vaultPath, sessionId, context), 'r');
+  const file = await fs.open(await resolveSDKSessionFilePath(vaultPath, sessionId, context), 'r');
   try {
     const records: SDKNativeMessage[] = [];
     let foundAssistant = false;

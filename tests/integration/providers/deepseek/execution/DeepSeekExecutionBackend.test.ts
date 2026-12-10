@@ -1848,13 +1848,16 @@ it.each([
   const ordinary = peer.onCall;
   peer.onCall = (method, args) => {
     if (method === 'session/fork') return { sessionId: 'fork' };
+    if (method === 'session/modelCatalog') return { groups: [{ id: 'native', models: [{ id: 'model' }] }] };
+    if (method === 'session/selectModel') return { selected: { provider: 'native', model: 'model' } };
     if (method === 'session/projections') return resumedProjection({ agentPreset: 'claudian-code' })(args, () => ordinary(method, args));
     if (method === 'session/list') return { items: [{ sessionId: 'root', agentAvailable: true, running: false }, { sessionId: 'fork', agentAvailable: true, running: false }] };
     return ordinary(method, args);
   };
   create({ providerState: savedState({ preset: 'claudian-code', pendingFork: { sessionId: 'root', atSeq: 2 } }) }, lifecycleKind);
   followed = 'fork';
-  const run = session.execute(request()); const events: ProviderExecutionEvent[] = []; const done = collect(run.events, events);
+  const input = request();
+  const run = session.execute({ ...input, configuration: { ...input.configuration, model: 'deepseek:native/model' } }); const events: ProviderExecutionEvent[] = []; const done = collect(run.events, events);
   await until(() => peer.calls.some(c => c.method === 'session/prompt'));
   begin(run.executionId); answer('forked answer'); await done;
   expect(events.at(-1)?.type).toBe('turn_completed');
@@ -1866,6 +1869,10 @@ it.each([
   // A fork is an independent native root; unarchiving its source would change another conversation.
   expect(peer.calls.some(c => c.method === 'workspace/unarchiveSession')).toBe(false);
   expect(nativeRequest(peer.calls.find(c => c.method === 'session/prompt')?.args).sessionId).toBe('fork');
+  // A native fork starts on native's default model; its first prompt already runs on the conversation's model.
+  const selection = peer.calls.findIndex(c => c.method === 'session/selectModel');
+  expect(nativeRequest(peer.calls[selection]?.args)).toMatchObject({ sessionId: 'fork', provider: 'native', model: 'model' });
+  expect(selection).toBeLessThan(peer.calls.findIndex(c => c.method === 'session/prompt'));
   const snapshot = session.getSnapshot();
   expect(snapshot).toMatchObject({ providerSessionId: 'fork', providerState: { preset: 'claudian-code' } });
   expect(snapshot.providerState).not.toHaveProperty('pendingFork');

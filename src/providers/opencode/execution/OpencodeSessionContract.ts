@@ -22,8 +22,15 @@ export interface OpencodeKernelConnectOptions {
 export interface OpencodeNativeSessionInfo {
   readonly sessionId: string;
   readonly databasePath: string | null;
-  /** The kernel server's enabled native model catalog. */
+  /** The kernel server's enabled native model catalog when the session opened; it may still be populating. */
   readonly models: readonly OpencodeNativeModel[];
+}
+
+export interface OpencodeModelLookup {
+  /** Undefined when the catalog still lacks the model once the lookup gives up. */
+  readonly model?: OpencodeNativeModel;
+  /** The re-read catalog, present only when the snapshot lacked the model. */
+  readonly models?: readonly OpencodeNativeModel[];
 }
 
 export interface OpencodePromptResult {
@@ -72,11 +79,13 @@ export interface OpencodeSessionKernel {
   whenIdle(): Promise<void>;
   connect(options: OpencodeKernelConnectOptions): Promise<void>;
   openSession(resumeSessionId?: string): Promise<OpencodeNativeSessionInfo>;
+  /** Looks up `<providerID>/<id>`, re-reading a snapshot that lacks it while the catalog is empty or briefly after it lists models. */
+  findModel(rawModelId: string): Promise<OpencodeModelLookup>;
   /** Selects a Claudian agent profile, or a native agent ID it does not own. */
   setAgent(sessionId: string, agent: string): Promise<void>;
   /** Selects `<providerID>/<id>`; an omitted variant selects the model's native default. */
   setModel(sessionId: string, rawModelId: string, variant?: string): Promise<void>;
-  /** The prompt's `userText` locates typed input whose native mentions the kernel may resolve. */
+  /** Only the prompt's typed input (`userTextLength`) carries native mentions the kernel may resolve. */
   prompt(sessionId: string, input: OpencodePrompt, run?: OpencodePromptRun): Promise<OpencodePromptResult>;
   /** Reads a completed turn's statistics from native history, when it reports them. */
   readTurnStats(sessionId: string, turn: OpencodeTurnSelector): Promise<TurnStats | undefined>;

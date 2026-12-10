@@ -5,6 +5,8 @@ export const PI_PROVIDER_CAPABILITIES: Readonly<ProviderCapabilities> = Object.f
   supportsResponseThroughput: true,
   supportsNativeHistory: true,
   supportsEphemeralSessions: true,
+  // `--no-session` always starts empty, so a side chat forks a persistent native session.
+  supportsEphemeralFork: false,
   supportsFork: true,
   supportsConversationBranches: true,
   supportsProviderCommands: true,

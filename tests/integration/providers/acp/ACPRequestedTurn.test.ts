@@ -34,8 +34,7 @@ describe('ACPRequestedTurn', () => {
   });
 
   it('drops replayed output before the live prompt, then accepts once and re-sequences live events', async () => {
-    const onAccept = vi.fn();
-    const { run, turn } = createTurn({ onAccept });
+    const { run, turn } = createTurn();
 
     turn.handleUpdate(textChunk('replayed history'));
     turn.beginLiveOutput();
@@ -44,7 +43,6 @@ describe('ACPRequestedTurn', () => {
     turn.accept('native-user');
     const events = await finishAndCollect(run);
 
-    expect(onAccept).toHaveBeenCalledTimes(1);
     expect(events.map(event => [event.type, event.scope.sequence])).toEqual([
       ['turn_started', 1],
       ['assistant_message_started', 2],

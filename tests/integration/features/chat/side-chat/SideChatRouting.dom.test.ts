@@ -161,8 +161,10 @@ it.each(['/side ', '/side\n', '/btw\r\n'])('starts a side chat with %j instead o
   expect(harness.backend.latest.config).toMatchObject({
     lifecycle: 'ephemeral', nativePersistence: 'disabled-if-supported',
   });
-  expect(harness.backend.latest.config.resumeSeed).toMatchObject({ providerState: expect.any(Object) });
-  expect(harness.backend.latest.requests[0].conversationHistory).toEqual(harness.tab.state.messages);
+  // The native fork state is the side chat's only parent context.
+  expect(harness.backend.latest.config.resumeSeed).toEqual({
+    providerState: { forkSource: { resumeAt: 'checkpoint-1', sessionId: 'main-session' } },
+  });
 
   harness.backend.latest.establishChild('child-session');
   harness.backend.latest.complete();
@@ -442,7 +444,11 @@ it.each([false, true])('queues collapsed side commands in order with captured in
   expect(native.requests[initialRequests].context?.selections).toEqual([
     { kind: 'canvas', selection: { canvasPath: 'Plan.canvas', nodeIds: ['original-node'] } },
   ]);
-  expect(native.requests[initialRequests].conversationHistory).toEqual(expect.arrayContaining([
+  // The queued question follows the original answer in the side transcript.
+  const sideMessages = harness.controller.runtime!.state.messages;
+  const queued = sideMessages.findIndex(message => message.role === 'user' && message.content === 'First queued question');
+  expect(queued).toBeGreaterThan(0);
+  expect(sideMessages.slice(0, queued)).toEqual(expect.arrayContaining([
     expect.objectContaining({ role: 'assistant', content: 'Original side answer' }),
   ]));
   expect(harness.inputEl.value).toBe('New main draft');
@@ -509,19 +515,17 @@ async function startHeldFullSessionFork() {
     forkedAt.push(checkpoint);
     return fork.promise;
   } });
-  const settled = harness.tab.state.messages.map(message => ({ ...message }));
   const started = harness.controller.handleCommandSubmission('Explore B', []);
   // A live reply without a native id is still the fork point: the native fork copies the whole session.
   await waitFor(() => expect(forkedAt).toEqual(['a1']));
-  return { fork, harness, settled, started };
+  return { fork, harness, started };
 }
 
 it('forks a full-session side chat from the latest reply without a native id', async () => {
-  const { fork, harness, settled, started } = await startHeldFullSessionFork();
+  const { fork, harness, started } = await startHeldFullSessionFork();
   fork.resolve({ forkSessionId: 'session-fork' });
   await waitFor(() => expect(harness.backend.sessions).toHaveLength(1));
   expect(harness.backend.latest.config.resumeSeed).toEqual({ providerState: { forkSessionId: 'session-fork' } });
-  expect(harness.backend.latest.requests[0].conversationHistory).toEqual(settled);
   harness.backend.latest.complete();
   expect(await started).toBe(true);
 });
@@ -595,7 +599,6 @@ it.each([false, true])('forks from the last completed reply while main runs, mai
     forkedAt.push(checkpoint);
     return fork.promise;
   } });
-  const settled = harness.tab.state.messages.map(message => ({ ...message }));
   const main = createRunningMainRouting(harness, harness.tab.state.messages);
   await main.mainStarted;
   expect(main.routing.state.isStreaming).toBe(true);
@@ -609,7 +612,6 @@ it.each([false, true])('forks from the last completed reply while main runs, mai
   }
   fork.resolve({ forkSource: { resumeAt: 'checkpoint-1', sessionId: 'main-session' } });
   await waitFor(() => expect(harness.backend.sessions).toHaveLength(1));
-  expect(harness.backend.latest.requests[0].conversationHistory).toEqual(settled);
 
   harness.backend.latest.complete();
   await sideSent;
@@ -621,9 +623,12 @@ it.each([false, true])('forks from the last completed reply while main runs, mai
 });
 
 it('forks the settled transcript while the admitted main turn is still preparing session references', async () => {
-  const harness = await createHarness();
+  const forkedAt: string[] = [];
+  const harness = await createHarness({ buildForkProviderState: (_session, checkpoint) => {
+    forkedAt.push(checkpoint);
+    return { forkSource: { resumeAt: checkpoint, sessionId: 'main-session' } };
+  } });
   const source = holdSourceMetadata(harness.plugin);
-  const settled = harness.tab.state.messages.map(message => ({ ...message }));
   const main = createRunningMainRouting(harness, harness.tab.state.messages, 'Compare @[Old](claudian-session:conv-1-source)');
   await source.entered;
   expect(main.routing.state.isStreaming).toBe(true);
@@ -631,7 +636,8 @@ it('forks the settled transcript while the admitted main turn is still preparing
   harness.inputEl.value = '/side Explore B';
   const sideSent = main.routing.controller.sendMessage();
   await waitFor(() => expect(harness.backend.sessions).toHaveLength(1));
-  expect(harness.backend.latest.requests[0].conversationHistory).toEqual(settled);
+  // The native fork is taken at the last settled reply, not the admitted main turn.
+  expect(forkedAt).toEqual(['checkpoint-1']);
   harness.backend.latest.complete();
   await sideSent;
 

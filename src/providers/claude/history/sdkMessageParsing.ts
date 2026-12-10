@@ -30,16 +30,6 @@ import type {
   SDKNativeMessage,
 } from './sdkHistoryTypes';
 
-function isRebuiltContextContent(textContent: string): boolean {
-  if (!/^(User|Assistant):\s/.test(textContent)) {
-    return false;
-  }
-
-  return textContent.includes('\n\nUser:')
-    || textContent.includes('\n\nAssistant:')
-    || textContent.includes('\n\nA:');
-}
-
 function extractImages(
   content: string | SDKNativeContentBlock[] | undefined,
   messageId: string,
@@ -218,7 +208,6 @@ export function parseSDKMessageToChat(
 
   const sessionMessage = sdkMsg.type === 'user' ? decodeSessionMessage(textContent) : null;
   const isInterrupt = sdkMsg.type === 'user' && isInterruptSignalText(textContent);
-  const isRebuiltContext = sdkMsg.type === 'user' && isRebuiltContextContent(textContent);
 
   return {
     id: sdkMsg.uuid || `sdk-${timestamp}-${Math.random().toString(36).slice(2)}`,
@@ -233,7 +222,6 @@ export function parseSDKMessageToChat(
     ...(sdkMsg.type === 'user' && sdkMsg.uuid && { userMessageId: sdkMsg.uuid }),
     ...(sdkMsg.type === 'assistant' && sdkMsg.uuid && { assistantMessageId: sdkMsg.uuid }),
     ...(isInterrupt && { isInterrupt: true }),
-    ...(isRebuiltContext && { isRebuiltContext: true }),
   };
 }
 
@@ -338,7 +326,7 @@ export function isCanonicalSDKUserMessage(record: SDKNativeMessage): boolean {
   const content = queuedPrompt ? record.attachment?.prompt : record.message?.content;
   const text = extractClaudeTextContent(content);
   if (!text && (!content || typeof content === 'string')) return false;
-  return !isInterruptSignalText(text) && !isRebuiltContextContent(text);
+  return !isInterruptSignalText(text);
 }
 
 /** A blocking Stop hook's feedback, after which the same native turn continues; null for any other record. */

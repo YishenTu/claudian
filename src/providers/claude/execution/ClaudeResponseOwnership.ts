@@ -179,6 +179,9 @@ export function getClaudeInputMatch(message: SDKMessage, inputIds?: readonly str
     // Synthetic turns need not echo a UUID. The queue count still establishes
     // that this session's outstanding user send has not been consumed.
     if (message.type === 'result' && 'queued_turn_count' in message && (message.queued_turn_count ?? 0) > 0) return false;
+    // A turn Claude ran for a task notification consumed none of it, though its queue count reads 0 (a resumed
+    // transcript's stopped background work settles as such a turn before the first prompt runs).
+    if (message.type === 'result' && message.origin?.kind === 'task-notification') return false;
     return undefined;
   }
   return inputIds.some(id => message.user_message_uuid === id || message.user_message_uuids?.includes(id) === true);

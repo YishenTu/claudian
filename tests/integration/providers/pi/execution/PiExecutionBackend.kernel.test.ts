@@ -23,7 +23,7 @@ import {
   isBranchableExecutionSession,
   isSteerableExecutionSession,
 } from '@/core/execution';
-import type { ChatMessage, Conversation } from '@/core/types';
+import type { Conversation } from '@/core/types';
 import { createPiWorkspaceServices } from '@/providers/pi/app/PiWorkspaceServices';
 import {
   PiCommandMetadataProbe,
@@ -156,13 +156,6 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<voi
     await new Promise(resolve => setImmediate(resolve));
   }
   throw new Error('Timed out waiting for Pi execution test condition');
-}
-
-function createConversationHistory(prefix: string) {
-  return [
-    { id: `${prefix}-user`, role: 'user' as const, content: `${prefix} question`, timestamp: 1 },
-    { id: `${prefix}-assistant`, role: 'assistant' as const, content: `${prefix} answer`, timestamp: 2 },
-  ];
 }
 
 function completeTurn(kernel: FakeKernel): void {
@@ -330,22 +323,6 @@ describe('PiExecutionBackend', () => {
       await harness.session.dispose();
       vi.useRealTimers();
     }
-  });
-
-  it('rejects compact without consuming history that still needs recovery', async () => {
-    const { session, kernels, responses } = (await createHarness());
-    responses.set('prompt', { disposition: 'handled' });
-    const conversationHistory = [{ id: 'prior', role: 'user' as const, content: 'Remember prior context', timestamp: testDate().getTime() }];
-    try {
-      const events = await collect(session.execute(createRequest({
-        input: [{ type: 'text', text: '/compact' }], conversationHistory,
-      })).events);
-      expect(events.at(-1)).toMatchObject({ type: 'execution_error', message: expect.stringContaining('normal message') });
-      expect(kernels.flatMap(kernel => kernel.requests).filter(request => request.type === 'compact' || request.type === 'prompt')).toEqual([]);
-      await collect(session.execute(createRequest({ conversationHistory })).events);
-      expect(getPromptMessages(kernels[0])[0]).toContain('Remember prior context');
-      expect(getPromptMessages(kernels[0])[0]).toContain('Hello Pi');
-    } finally { await session.dispose(); }
   });
 
   it('rejects explicit High when the selected model does not advertise it', async () => {
@@ -737,12 +714,7 @@ describe('PiExecutionBackend', () => {
     });
     harness.host.settings.providerConfigs.pi!.environmentVariables =
       `PI_CODING_AGENT_SESSION_DIR=${sessionDir}`;
-    const run = harness.session.execute(createRequest({
-      conversationHistory: [
-        { id: 'history-user', role: 'user', content: 'already native question', timestamp: 1 },
-        { id: 'history-assistant', role: 'assistant', content: 'already native answer', timestamp: 2 },
-      ],
-    }));
+    const run = harness.session.execute(createRequest());
     const eventsPromise = collect(run.events);
     // Resume validation reads the session store before the kernel starts.
     await waitFor(() => harness.kernels[0]?.requests.some(request => request.type === 'prompt') ?? false);
@@ -1281,7 +1253,7 @@ describe('PiExecutionBackend', () => {
     await fs.rm(sessionDir, { force: true, recursive: true });
   });
 
-  it('starts fresh while retaining detached Pi history state', async () => {
+  it('starts fresh with only the input while retaining detached Pi history state', async () => {
     const harness = (await createHarness(createConfig({
       resumeSeed: {
         providerState: {
@@ -1294,9 +1266,7 @@ describe('PiExecutionBackend', () => {
         },
       },
     })));
-    const run = harness.session.execute(createRequest({
-      conversationHistory: createConversationHistory('detached prior'),
-    }));
+    const run = harness.session.execute(createRequest());
     const eventsPromise = collect(run.events);
     await waitFor(() => harness.kernels.length === 1);
     await waitFor(() => getPromptMessages(harness.kernels[0]).length === 1);
@@ -1304,9 +1274,8 @@ describe('PiExecutionBackend', () => {
     await eventsPromise;
 
     expect(harness.kernels[0].launchSpec.args).not.toContain('--session');
-    expect(getPromptMessages(harness.kernels[0])[0]).toEqual(expect.stringContaining(
-      'detached prior question',
-    ));
+    // Claudian never rebuilds the conversation from its own transcript.
+    expect(getPromptMessages(harness.kernels[0])).toEqual(['Hello Pi']);
     expect(harness.session.getSnapshot().providerState).toMatchObject({
       futureResumeCursor: { token: 'keep-me' },
       previousSessions: [{
@@ -1315,90 +1284,6 @@ describe('PiExecutionBackend', () => {
         sessionId: 'previous-session',
       }],
     });
-  });
-
-  it('does not duplicate recovered history after the fresh native session reloads', async () => {
-    const sessionDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pi-recovery-reload-'));
-    const previousFile = path.join(sessionDir, 'previous.jsonl');
-    const activeFile = path.join(sessionDir, 'active.jsonl');
-    await fs.writeFile(previousFile, [
-      JSON.stringify({ type: 'session', id: 'previous-session', cwd: sessionDir }),
-      JSON.stringify({
-        id: 'recovered-user',
-        type: 'message',
-        message: { role: 'user', content: 'recovered question' },
-      }),
-      JSON.stringify({
-        id: 'recovered-assistant',
-        type: 'message',
-        message: { role: 'assistant', content: 'recovered answer' },
-      }),
-    ].join('\n'));
-    const previousSession = {
-      leafEntryId: 'recovered-assistant',
-      sessionFile: previousFile,
-      sessionId: 'previous-session',
-    };
-    const harness = (await createHarness(createConfig({
-      resumeSeed: { providerState: { previousSessions: [previousSession] } },
-      workingDirectory: sessionDir,
-    })));
-    const run = harness.session.execute(createRequest({
-      conversationHistory: createConversationHistory('recovered'),
-      input: [{ text: 'Follow up', type: 'text' }],
-    }));
-    const eventsPromise = collect(run.events);
-    await waitFor(() => harness.kernels.length === 1);
-    await waitFor(() => getPromptMessages(harness.kernels[0]).length === 1);
-    completeTurn(harness.kernels[0]);
-    await eventsPromise;
-
-    await fs.writeFile(activeFile, [
-      JSON.stringify({ type: 'session', id: 'active-session', cwd: sessionDir }),
-      JSON.stringify({
-        id: 'fresh-user',
-        type: 'message',
-        message: { role: 'user', content: getPromptMessages(harness.kernels[0])[0] },
-      }),
-      JSON.stringify({
-        id: 'fresh-assistant',
-        type: 'message',
-        message: { role: 'assistant', content: 'Fresh answer' },
-      }),
-    ].join('\n'));
-    const conversation = {
-      id: 'recovered-conversation',
-      providerId: 'pi',
-      title: 'Recovered',
-      createdAt: 1,
-      lastActivityAt: 1,
-      sessionId: 'active-session',
-      messages: [],
-      providerState: {
-        previousSessions: [previousSession],
-        sessionFile: activeFile,
-        sessionId: 'active-session',
-      },
-    } as Conversation;
-
-    Object.assign(conversation, await new PiConversationHistoryService().hydrateConversationHistory(
-      conversation,
-      sessionDir,
-      {
-        environment: {
-          HOME: sessionDir,
-          PI_CODING_AGENT_SESSION_DIR: sessionDir,
-        },
-      },
-    ));
-
-    expect(conversation.messages.map(message => message.content)).toEqual([
-      'recovered question',
-      'recovered answer',
-      'Follow up',
-      'Fresh answer',
-    ]);
-    await fs.rm(sessionDir, { force: true, recursive: true });
   });
 
   it('falls back from a stale path and projects Pi exact missing-id startup output', async () => {
@@ -1527,39 +1412,11 @@ describe('PiExecutionBackend', () => {
     await fs.rm(sessionDir, { force: true, recursive: true });
   });
 
-  it('replays canonical history only while bootstrapping native context', async () => {
-    const harness = (await createHarness());
-    const conversationHistory = createConversationHistory('prior');
-
-    for (const [index, text] of ['First follow up', 'Second follow up'].entries()) {
-      const run = harness.session.execute(createRequest({
-        conversationHistory,
-        input: [{ text, type: 'text' }],
-      }));
-      const eventsPromise = collect(run.events);
-      await waitFor(() => harness.kernels.flatMap(kernel => kernel.requests).filter(
-        ({ type }) => type === 'prompt',
-      ).length === index + 1);
-      const kernel = [...harness.kernels].reverse().find(candidate => (
-        candidate.requests.some(({ type }) => type === 'prompt')
-      ));
-      if (!kernel) throw new Error('Pi prompt kernel was not created');
-      completeTurn(kernel);
-      await eventsPromise;
-    }
-
-    const prompts = harness.kernels.flatMap(getPromptMessages);
-    expect(harness.kernels).toHaveLength(1);
-    expect(prompts[0]).toContain('prior question');
-    expect(prompts[0]).toContain('prior answer');
-    expect(prompts[1]).toBe('Second follow up');
-  });
-
   it.each([
     ['model configuration', 'set_model', false],
     ['startup extension UI', 'set_model', true],
     ['prompt dispatch', 'prompt', false],
-  ] as const)('retains history replay after pre-handoff %s failure', async (
+  ] as const)('retries with only the new input after pre-handoff %s failure', async (
     _label,
     failureType,
     emitStartupUi,
@@ -1593,18 +1450,13 @@ describe('PiExecutionBackend', () => {
         : undefined,
       requestHandler,
     ));
-    const conversationHistory = createConversationHistory('pre-handoff');
-
-    const failedEvents = await collect(harness.session.execute(createRequest({
-      conversationHistory,
-    })).events);
+    const failedEvents = await collect(harness.session.execute(createRequest()).events);
     expect(failedEvents).not.toContainEqual(expect.objectContaining({
       accepted: true,
       type: 'turn_started',
     }));
 
     const retry = harness.session.execute(createRequest({
-      conversationHistory,
       input: [{ text: 'Retry after pre-handoff failure', type: 'text' }],
     }));
     const retryEvents = collect(retry.events);
@@ -1615,9 +1467,7 @@ describe('PiExecutionBackend', () => {
     completeTurn(harness.kernels[0]);
     await retryEvents;
 
-    expect(getPromptMessages(harness.kernels[0]).at(-1)).toEqual(
-      expect.stringContaining('pre-handoff question'),
-    );
+    expect(getPromptMessages(harness.kernels[0]).at(-1)).toBe('Retry after pre-handoff failure');
   });
 
   it.each([false, true])('fences an ambiguous prompt failure before retrying (native run started: %s)', async started => {
@@ -1680,8 +1530,7 @@ describe('PiExecutionBackend', () => {
   it('keeps an accepted no-state conversation in the process a Stop leaves running', async () => {
     const harness = (await createHarness());
     harness.responses.set('get_state', {});
-    const conversationHistory = createConversationHistory('restart prior');
-    const firstRun = harness.session.execute(createRequest({ conversationHistory }));
+    const firstRun = harness.session.execute(createRequest());
     const firstEvents = collect(firstRun.events);
     await waitFor(() => harness.kernels.length === 1);
     harness.kernels[0].emit({ type: 'agent_start' });
@@ -1689,7 +1538,6 @@ describe('PiExecutionBackend', () => {
     await firstEvents;
 
     const retry = harness.session.execute(createRequest({
-      conversationHistory,
       input: [{ text: 'Retry after Stop', type: 'text' }],
     }));
     const retryEvents = collect(retry.events);
@@ -1697,61 +1545,9 @@ describe('PiExecutionBackend', () => {
     completeTurn(harness.kernels[0]);
     await retryEvents;
 
-    // The process still holds the conversation, so replaying it would repeat the history.
+    // The process still holds the conversation even though Pi reported no session state.
     expect(harness.kernels).toHaveLength(1);
     expect(getPromptMessages(harness.kernels[0])[1]).toBe('Retry after Stop');
-  });
-
-  it('replays history after an accepted no-state kernel closes', async () => {
-    const harness = (await createHarness());
-    harness.responses.set('get_state', {});
-    const conversationHistory = createConversationHistory('restart prior');
-    const firstRun = harness.session.execute(createRequest({ conversationHistory }));
-    const firstEvents = collect(firstRun.events);
-    await waitFor(() => harness.kernels.length === 1);
-    harness.kernels[0].emit({ type: 'agent_start' });
-    harness.kernels[0].close(new Error('kernel lost after acceptance'));
-    await firstEvents;
-
-    const retry = harness.session.execute(createRequest({
-      conversationHistory,
-      input: [{ text: 'Retry after kernel close', type: 'text' }],
-    }));
-    const retryEvents = collect(retry.events);
-    await waitFor(() => harness.kernels.length === 2);
-    await waitFor(() => getPromptMessages(harness.kernels[1]).length === 1);
-    completeTurn(harness.kernels[1]);
-    await retryEvents;
-
-    expect(getPromptMessages(harness.kernels[1])[0]).toEqual(expect.stringContaining(
-      'restart prior question',
-    ));
-  });
-
-  it('replays history when configuration replaces an accepted no-state kernel', async () => {
-    const harness = (await createHarness());
-    harness.responses.set('get_state', {});
-    const conversationHistory = createConversationHistory('replacement prior');
-    const firstRun = harness.session.execute(createRequest({ conversationHistory }));
-    const firstEvents = collect(firstRun.events);
-    await waitFor(() => harness.kernels.length === 1);
-    completeTurn(harness.kernels[0]);
-    await firstEvents;
-
-    const replacementRun = harness.session.execute(createRequest({
-      conversationHistory,
-      input: [{ text: 'Continue with passive tools', type: 'text' }],
-      toolPolicy: { kind: 'passive' },
-    }));
-    const replacementEvents = collect(replacementRun.events);
-    await waitFor(() => harness.kernels.length === 2);
-    await waitFor(() => getPromptMessages(harness.kernels[1]).length === 1);
-    completeTurn(harness.kernels[1]);
-    await replacementEvents;
-
-    expect(getPromptMessages(harness.kernels[1])[0]).toEqual(expect.stringContaining(
-      'replacement prior question',
-    ));
   });
 
   it('keeps no-session ephemeral continuation in the same process', async () => {
@@ -1772,14 +1568,8 @@ describe('PiExecutionBackend', () => {
       },
     })));
 
-    const conversationHistory: ChatMessage[] = createConversationHistory('ephemeral prior');
-    conversationHistory[0].images = [{
-      id: 'captured', name: 'captured.png', data: 'aW1hZ2U=',
-      mediaType: 'image/png', source: 'paste', size: 5,
-    }];
     for (const text of ['First', 'Clarification']) {
       const run = harness.session.execute(createRequest({
-        conversationHistory,
         input: [{ text, type: 'text' }],
       }));
       const eventsPromise = collect(run.events);
@@ -1790,11 +1580,7 @@ describe('PiExecutionBackend', () => {
 
     expect(harness.kernels).toHaveLength(1);
     expect(harness.kernels[0].launchSpec.args).toContain('--no-session');
-    const prompts = getPromptMessages(harness.kernels[0]);
-    expect(prompts[0]).toEqual(expect.stringContaining(
-      'ephemeral prior question',
-    ));
-    expect(prompts[1]).toBe('Clarification');
+    expect(getPromptMessages(harness.kernels[0])).toEqual(['First', 'Clarification']);
     const snapshot = harness.session.getSnapshot();
     expect(snapshot).not.toHaveProperty('providerSessionId');
     expect(snapshot.providerState).toEqual({ futureState: { retained: true } });
@@ -1808,7 +1594,7 @@ describe('PiExecutionBackend', () => {
     ]);
     expect(Object.isFrozen(snapshot.providerStateDeletes)).toBe(true);
     harness.kernels[0].close();
-    const ended = await collect(harness.session.execute(createRequest({ conversationHistory })).events);
+    const ended = await collect(harness.session.execute(createRequest()).events);
     expect(ended.at(-1)).toMatchObject({ type: 'execution_error', message: expect.stringContaining('cannot be restored') });
     expect(harness.kernels).toHaveLength(1);
   });

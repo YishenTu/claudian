@@ -86,7 +86,6 @@ export interface ChatTurnSubmission {
   readonly canonicalText: string;
   readonly images: readonly ImageAttachment[];
   readonly context?: ProviderExecutionRequest['context'];
-  readonly conversationHistory?: readonly ChatMessage[];
   readonly configuration: ProviderExecutionConfiguration;
   readonly toolPolicy: ProviderToolPolicy;
   readonly messages?: ChatTurnMessageBinding;
@@ -1294,7 +1293,6 @@ function createExecutionRequest(
       })),
     ],
     context: submission.context,
-    conversationHistory: submission.conversationHistory,
     configuration: submission.configuration,
     toolPolicy: submission.toolPolicy,
     signal,

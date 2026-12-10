@@ -41,10 +41,10 @@ describe('formatPriorConversationRelay', () => {
         ],
       },
       {
-        id: 'rebuilt',
+        id: 'interrupt',
         role: 'user',
         content: 'User: internal',
-        isRebuiltContext: true,
+        isInterrupt: true,
         timestamp: baseTime + 1500,
       },
     ];

@@ -505,7 +505,7 @@ test('compacts stored subagent copies in the background after all metadata loads
 
 test.each([
   { providerId: 'codex' as const, locator: { threadId: 'native', sessionFilePath: '/history/codex.jsonl' } },
-  { providerId: 'grok' as const, locator: { sessionDirectory: '/history/grok', nativeConversationContextEstablished: true } },
+  { providerId: 'grok' as const, locator: { sessionDirectory: '/history/grok' } },
   { providerId: 'pi' as const, locator: { sessionId: 'native', sessionFile: '/history/pi.jsonl', leafEntryId: 'leaf' } },
   { providerId: 'opencode' as const, locator: { sessionId: 'native', databasePath: '/history/opencode.db' } },
 ])('preserves $providerId native locators and opaque state in unloaded and recovery records', async ({ providerId, locator }) => {

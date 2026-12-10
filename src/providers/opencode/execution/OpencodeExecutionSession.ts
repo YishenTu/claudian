@@ -19,15 +19,14 @@ import {
   type SteerableExecutionSession,
 } from '@/core/execution';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
-import type { ChatMessage } from '@/core/types';
 import { t } from '@/i18n/i18n';
 import { errorMessage } from '@/utils/error';
 
 import { ProviderModelUnavailableError } from '../../../core/providers/models/ProviderModelUnavailableError';
-import { listOpencodeThinkingLevels } from '../http/OpencodeNativeModelCatalog';
+import { listOpencodeThinkingLevels, type OpencodeNativeModel } from '../http/OpencodeNativeModelCatalog';
 import { type OpencodeServerService, withOpencodeServerLease } from '../http/OpencodeServerService';
 import { projectOpencodeMetadata } from '../metadata/OpencodeMetadataProjection';
-import { decodeOpencodeModelId, OPENCODE_DEFAULT_THINKING_LEVEL } from '../models';
+import { OPENCODE_DEFAULT_THINKING_LEVEL } from '../models';
 import { buildOpencodePrompt } from '../runtime/buildOpencodePrompt';
 import { resolveOpencodeSessionLaunch } from '../runtime/OpencodeBindingDatabase';
 import { AUX_AGENT_IDS, OPENCODE_BUILD_AGENT_ID } from '../runtime/OpencodeExecutionAgents';
@@ -114,7 +113,6 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
   private kernelEpoch: KernelEpoch = createKernelEpoch();
 
   private nativeSessionId: string | null;
-  private nativeConversationContextEstablished: boolean;
   private databasePath: string | null;
   private readonly seedProviderState: Readonly<Record<string, unknown>>;
   private readonly state: SessionSnapshotState;
@@ -137,10 +135,6 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     this.nativeSessionId = config.resumeSeed?.providerSessionId ?? providerState.sessionId ?? null;
     this.seedProviderState = Object.freeze({ ...providerState });
     this.databasePath = providerState.databasePath ?? null;
-    this.nativeConversationContextEstablished = typeof providerState
-      .nativeConversationContextEstablished === 'boolean'
-      ? providerState.nativeConversationContextEstablished
-      : this.nativeSessionId !== null;
     this.state = new SessionSnapshotState({
       providerId: this.providerId,
       providerState: this.seedProviderState,
@@ -148,15 +142,6 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       projectProviderState: state => ({
         ...state,
         ...(this.databasePath ? { databasePath: this.databasePath } : {}),
-        ...(
-          this.nativeSessionId
-          || typeof state.nativeConversationContextEstablished === 'boolean'
-            ? {
-                nativeConversationContextEstablished:
-                  this.nativeConversationContextEstablished,
-              }
-            : {}
-        ),
       }),
       sessionInstanceId: this.sessionInstanceId,
     });
@@ -179,13 +164,8 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     const service = this.options.serverService;
     const { launch, database } = await resolveOpencodeSessionLaunch(this.host, service, cwd, this.databasePath);
     if (!database.accessible) return { canRewind: false, error: t('chat.rewind.targetMissing') };
-    const result = await withOpencodeServerLease(service, launch.cliPath, cwd, launch.environment,
+    return await withOpencodeServerLease(service, launch.cliPath, cwd, launch.environment,
       client => rewindOpencodeSession(client, sessionId, userId, mode, preview, idle), launch.target);
-    if (result.emptied) {
-      this.nativeConversationContextEstablished = false;
-      this.state.bumpRevision();
-    }
-    return result;
   }
 
   execute(request: ProviderExecutionRequest): ProviderExecutionRun {
@@ -249,7 +229,7 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       || slot.phase !== 'open'
       || request.signal.aborted
     ) return false;
-    return slot.kernel.steer(slot.native.sessionId, buildPrompt(request, false));
+    return slot.kernel.steer(slot.native.sessionId, buildPrompt(request));
   }
 
   getSnapshot(): ProviderSessionSnapshot {
@@ -303,6 +283,8 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     const generation = ++this.lifecycleGeneration;
     let phase: 'connect' | 'open' | 'run' = 'connect';
     let resumeAttempt: string | null = null;
+    // A new kernel's catalog, published once the selected model is resolved against it.
+    let openedModels: readonly OpencodeNativeModel[] | undefined;
     try {
       await this.options.serverService.waitUntilAvailable(request.signal);
       if (!this.#isRunCurrent(active, generation)) return;
@@ -427,32 +409,28 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
         if (this.kernelSlot.phase === 'connecting' && this.kernelSlot.kernel === kernel) {
           this.kernelSlot = { phase: 'open', kernel, configurationKey: kernelConfigurationKey, native };
         }
-        await projectOpencodeMetadata(this.host, { models: native.models }, this.kernelEpoch.metadata.signal);
+        openedModels = native.models;
       } else {
         // Configuring a reused kernel is native work: cancellation must stop it.
         active.ownsNativeWork = true;
         this.state.setStatus('executing');
         phase = 'run';
       }
-      assertOpencodeModelAvailable(this.host, request.configuration.model);
-      await this.#applyConfiguration(kernel, native, request);
+      const selectedModel = assertOpencodeModelAvailable(this.host, request.configuration.model);
+      await this.#applyConfiguration(kernel, native, request, selectedModel, openedModels);
       if (!this.#isRunCurrent(active, generation)) return;
 
       assertOpencodeModelAvailable(this.host, request.configuration.model);
       const text = getInputText(request);
       const compact = parseCompactCommand(text);
-      if (compact && !this.nativeConversationContextEstablished && request.conversationHistory?.length) {
-        throw new Error('Send a normal message to restore the native conversation before using /compact.');
-      }
       active.liveOutput = true;
       const prompt = compact
-        ? { text: text.trim(), files: [], userText: null }
-        : buildPrompt(request, !this.nativeConversationContextEstablished);
+        ? { text: text.trim(), files: [], userTextLength: 0 }
+        : buildPrompt(request);
       const startedAt = Date.now();
       const response = await kernel.prompt(native.sessionId, prompt, {
         toolPolicy: request.toolPolicy, signal: request.signal, autoApprove: request.configuration.permissionMode === 'yolo',
       });
-      this.#markNativeConversationContextEstablished(active);
       if (!this.#isRunCurrent(active, generation)) return;
       active.nativeCompleted = response.stopReason !== 'cancelled';
       this.#acceptRun(active, response.userMessageId);
@@ -535,24 +513,24 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     kernel: OpencodeSessionKernel,
     native: OpencodeNativeSessionInfo,
     request: ProviderExecutionRequest,
+    selectedModel: string,
+    openedModels: readonly OpencodeNativeModel[] | undefined,
   ): Promise<void> {
-    const selectedModel = this.#resolveSelectedRawModelId(
-      request.configuration.model,
-    );
     // `default` selects no native variant, which every selected model accepts.
     const reasoning = request.configuration.reasoning;
     const variant = reasoning && reasoning !== OPENCODE_DEFAULT_THINKING_LEVEL ? reasoning : undefined;
-    const model = selectedModel ? native.models.find(({ rawId }) => rawId === selectedModel) : undefined;
-    if (selectedModel) {
-      await projectOpencodeMetadata(this.host, {
-        selectedRawModelId: selectedModel,
-        thinkingLevels: listOpencodeThinkingLevels(model),
-      }, this.kernelEpoch.metadata.signal);
-    }
-    if (reasoning && (!selectedModel || (variant && !model?.variants.includes(variant)))) {
+    const { model, models = openedModels } = await kernel.findModel(selectedModel);
+    // A reused kernel's unchanged snapshot can be older than the catalog published since.
+    await projectOpencodeMetadata(this.host, {
+      ...(models ? { models } : {}),
+      selectedRawModelId: selectedModel,
+      thinkingLevels: listOpencodeThinkingLevels(model),
+    }, this.kernelEpoch.metadata.signal);
+    if (!model) throw new ProviderModelUnavailableError('OpenCode');
+    if (variant && !model.variants.includes(variant)) {
       throw new Error(`OpenCode model "${selectedModel}" does not support thinking level "${reasoning}".`);
     }
-    if (selectedModel) await kernel.setModel(native.sessionId, selectedModel, variant);
+    await kernel.setModel(native.sessionId, selectedModel, variant);
 
     const profile = resolveProfile(request);
     // Resumed sessions may still name an agent clone from an earlier lease.
@@ -560,11 +538,6 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       native.sessionId,
       profile === 'managed' ? OPENCODE_BUILD_AGENT_ID : AUX_AGENT_IDS[profile],
     );
-  }
-
-  #resolveSelectedRawModelId(explicit?: string): string | null {
-    const selection = explicit ?? this.host.selection.model ?? '';
-    return decodeOpencodeModelId(selection) ?? (selection || null);
   }
 
   #interruptKernel(): void {
@@ -657,20 +630,11 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
   #acceptRun(active: OpencodeActiveRun, nativeUserMessageId?: string | null): void {
     if (active.accepted || active.run.isTerminal) return;
     active.accepted = true;
-    this.#markNativeConversationContextEstablished(active);
     active.run.emit({
       accepted: true,
       ...(nativeUserMessageId ? { nativeUserMessageId } : {}),
       type: 'turn_started',
     });
-  }
-
-  #markNativeConversationContextEstablished(
-    active: OpencodeActiveRun,
-  ): void {
-    if (this.disposed || this.nativeConversationContextEstablished) return;
-    this.nativeConversationContextEstablished = true;
-    this.#publishNativeOwnershipSnapshot(active);
   }
 
   #publishNativeOwnershipSnapshot(active: OpencodeActiveRun): void {
@@ -802,10 +766,7 @@ function getInputText(request: ProviderExecutionRequest): string {
     .join('\n');
 }
 
-function buildPrompt(
-  request: ProviderExecutionRequest,
-  bootstrapHistory: boolean,
-) {
+function buildPrompt(request: ProviderExecutionRequest) {
   const images = request.input
     .filter((block): block is Extract<typeof block, { type: 'image' }> => (
       block.type === 'image'
@@ -815,7 +776,5 @@ function buildPrompt(
     context: request.context,
     images,
     text: getInputText(request),
-  }, bootstrapHistory
-    ? [...(request.conversationHistory ?? [])] as ChatMessage[]
-    : []);
+  });
 }

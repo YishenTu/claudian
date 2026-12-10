@@ -13,7 +13,8 @@ import { probeCLIInstallation } from '@/core/providers/cli/CLIInstallationProbe'
 
 const describeUnix = process.platform === 'win32' ? describe.skip : describe;
 
-describe('enhanced CLI discovery and subprocess PATH', () => {
+// Windows copies node.exe for each case, and a freshly copied executable launches slowly there.
+describe('enhanced CLI discovery and subprocess PATH', { timeout: 30_000 }, () => {
   const originalEnv = { ...process.env };
   const isWindows = process.platform === 'win32';
   let directory: string;

@@ -21,7 +21,6 @@ export interface CodexPreviousSegment {
 
 export interface CodexProviderState {
   threadId?: string;
-  nativeConversationContextEstablished?: boolean;
   sessionFilePath?: string;
   transcriptRootPath?: string;
   forkSourceSessionFilePath?: string;
@@ -77,8 +76,8 @@ function isSameSegment(left: CodexPreviousSegment, right: CodexPreviousSegment):
 
 /**
  * Ends the conversation's native binding without losing its history: the current segment
- * becomes a history-only previous segment, and the next send replays Claudian history into
- * a fresh thread. Returns whether there was a binding to clear.
+ * becomes a history-only previous segment, and the next send starts a fresh thread.
+ * Returns whether there was a binding to clear.
  */
 export function clearCodexResumeState(
   conversation: Pick<Conversation, 'sessionId' | 'providerState'>,
@@ -127,7 +126,6 @@ export function clearCodexResumeState(
 
   const providerState: Record<string, unknown> = { ...(conversation.providerState ?? {}) };
   for (const key of LIVE_BINDING_KEYS) delete providerState[key];
-  providerState.nativeConversationContextEstablished = false;
   providerState.previousSegments = previousSegments;
   conversation.sessionId = null;
   conversation.providerState = providerState;
