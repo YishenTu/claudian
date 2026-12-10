@@ -1,5 +1,6 @@
 // @test-ci {"native":true}
-import { normalize } from 'node:path';
+import { spawn as spawnProcess } from 'node:child_process';
+import { normalize, win32 } from 'node:path';
 
 import { collect } from '@test/helpers/async';
 import { capturedSelections } from '@test/helpers/capturedSelections';
@@ -18,7 +19,15 @@ import { CodexAppServerRuntime } from '@/providers/codex/runtime/CodexAppServerR
 import { CodexRPCTransport } from '@/providers/codex/runtime/CodexRPCTransport';
 
 const mockNative = new CodexRuntimeHarness();
-vi.mock('cross-spawn', () => ({ default: vi.fn(() => mockNative.createProcess()) }));
+vi.mock('cross-spawn', () => ({
+  default: vi.fn((command: string) => {
+    // The Windows package query exits successfully with no installed runtime.
+    if (win32.basename(command).toLowerCase() === 'powershell.exe') {
+      return spawnProcess(process.execPath, ['-e', '']);
+    }
+    return mockNative.createProcess();
+  }),
+}));
 
 
 const request: ProviderExecutionRequest = {
