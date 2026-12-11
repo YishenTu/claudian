@@ -139,7 +139,8 @@ export default class SmokeProbe extends Plugin {
         const frames = () => Array.from(root.querySelectorAll('iframe'));
         const loaded = () => frames().map(frame => frame.hasAttribute('srcdoc'));
         let messages = 0;
-        const onMessage = event => { if (event.source === frames()[0].contentWindow) messages++; };
+        // Height reports only: a runtime that booted but never ran the widget's script sends just one.
+        const onMessage = event => { if (event.source === frames()[0].contentWindow && event.data?.type === 'height') messages++; };
         window.addEventListener('message', onMessage);
         try {
           for (let index = 0; index < count; index++) {
@@ -155,7 +156,7 @@ export default class SmokeProbe extends Plugin {
           const atBottom = loaded();
           root.scrollTop = 0;
           messages = 0;
-          const firstRestored = await until(() => loaded()[0] && messages > 0);
+          const firstRestored = await until(() => loaded()[0] && messages > 3);
           return { atTop, atBottom, firstRestored, firstMessages: messages };
         } finally { window.removeEventListener('message', onMessage); markdown.dispose(); component.unload(); root.remove(); }
       },

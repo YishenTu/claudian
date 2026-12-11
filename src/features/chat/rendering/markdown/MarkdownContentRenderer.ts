@@ -433,7 +433,7 @@ export class MarkdownContentRenderer {
     let widget: LiveWidgetBlock | undefined;
     if (options?.widgets && !deferredWidgets) {
       if (!isCurrent()) return null;
-      const [frame] = renderWidgets(restoredFences, scope, this.#widgetHost(), { live: liveWidget ?? undefined });
+      const [frame] = renderWidgets(restoredFences, scope, () => this.#widgetHost(), { live: liveWidget ?? undefined });
       if (liveWidget && frame) widget = { opener: liveWidget.opener, frame };
     }
 

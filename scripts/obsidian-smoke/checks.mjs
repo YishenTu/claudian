@@ -337,7 +337,7 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     const result = await evaluate(`__claudianSmokeProbe.widgetLongChat(${count})`);
     const loadedCount = list => list.filter(Boolean).length;
     assert.ok(loadedCount(result.atTop) <= 3 && result.atTop[0], `Only widgets near the viewport load (${result.atTop})`);
-    assert.ok(loadedCount(result.atBottom) <= 11 && result.atBottom.at(-1), `Widgets scrolled past unload beyond the cap (${result.atBottom})`);
+    assert.ok(loadedCount(result.atBottom) <= 8 && result.atBottom.at(-1), `Widgets scrolled past unload beyond the cap of 8 (${result.atBottom})`);
     assert.equal(result.atBottom[0], false, 'The first widget unloaded');
     assert.equal(result.firstRestored, true, `Scrolling back loads and runs it again (${result.firstMessages} messages)`);
     return result;

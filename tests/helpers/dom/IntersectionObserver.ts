@@ -44,7 +44,12 @@ export function triggerIntersection(target: Element, isIntersecting: boolean): v
 }
 
 export function isObservedForIntersection(target: Element): boolean {
-  return [...observers].some(observer => observer.observes(target));
+  return intersectionObserversOf(target).length > 0;
+}
+
+/** The observers currently watching `target`, to tell one window's observer from another's. */
+export function intersectionObserversOf(target: Element): ControlledIntersectionObserver[] {
+  return [...observers].filter(observer => observer.observes(target));
 }
 
 export function resetIntersectionObservers(): void {

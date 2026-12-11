@@ -28,7 +28,7 @@ export interface HostedWidget {
  */
 export class WidgetFrameHost extends Component {
   readonly #widgets = new Map<Element, HostedWidget>();
-  /** When each widget was last seen in the viewport, by a counter; currently visible ones are in `#visible`. */
+  /** When each widget was last in the viewport, by a counter; currently visible ones are in `#visible`. */
   readonly #seen = new Map<HostedWidget, number>();
   readonly #visible = new Set<HostedWidget>();
   #clock = 0;
@@ -77,6 +77,8 @@ export class WidgetFrameHost extends Component {
       ? new win.IntersectionObserver(entries => this.#onIntersection(entries))
       : null;
     for (const container of this.#widgets.keys()) this.#observer?.observe(container);
+    // Another window can resolve another theme; on first binding no widget has one yet.
+    this.#refreshTheme();
     return () => {
       win.removeEventListener('message', onMessage);
       this.#observer?.disconnect();
@@ -92,8 +94,9 @@ export class WidgetFrameHost extends Component {
         this.#visible.add(widget);
         this.#seen.set(widget, ++this.#clock);
         widget.boot(this.#currentTheme());
-      } else {
-        this.#visible.delete(widget);
+      } else if (this.#visible.delete(widget)) {
+        // Last seen as it leaves: scrolling back up, the widget that left first is the one seen longest ago.
+        this.#seen.set(widget, ++this.#clock);
       }
     }
     const running = [...this.#widgets.values()].filter(widget => widget.running);

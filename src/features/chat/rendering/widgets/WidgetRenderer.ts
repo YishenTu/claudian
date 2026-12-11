@@ -84,13 +84,13 @@ export interface LiveWidget {
 /**
  * Replaces widget fences with sandboxed widgets, keeping each code block as the widget's source view.
  * Closed fences always render; an open one renders only as `live`, the reading of the streaming block that is
- * exactly this fence, and the returned handles keep it current. `host` runs each widget while it is
- * wanted; releasing `scope` removes it there.
+ * exactly this fence, and the returned handles keep it current. `host`, asked for only once a widget mounts,
+ * runs each widget while it is wanted; releasing `scope` removes it there.
  */
 export function renderWidgets(
   restored: readonly RestoredCodeFence[],
   scope: Component,
-  host: WidgetFrameHost,
+  host: () => WidgetFrameHost,
   options: { live?: WidgetFenceBlock } = {},
 ): LiveWidget[] {
   const { live } = options;
@@ -106,8 +106,9 @@ export function renderWidgets(
       title: widgetAttribute(fence.attributes, 'title') ?? t('chat.widget.frameTitle'),
       libraries: widgetLibraries(fence.attributes),
     });
-    host.add(widget);
-    scope.register(() => host.remove(widget));
+    const owner = host();
+    owner.add(widget);
+    scope.register(() => owner.remove(widget));
     mounted.push(widget);
   }
   return mounted;
@@ -124,6 +125,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
   readonly container: HTMLElement;
   #frame: HTMLIFrameElement;
   readonly #notice: HTMLElement;
+  readonly #toggle: HTMLButtonElement;
   readonly #code: HTMLElement;
   readonly #title: string;
   readonly #libraries: readonly string[];
@@ -146,7 +148,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     this.container = (wrapper.ownerDocument.win as Window & { createDiv: typeof createDiv }).createDiv({ cls: 'claudian-widget' });
     wrapper.before(this.container);
 
-    const toggle = this.container.createEl('button', {
+    const toggle = this.#toggle = this.container.createEl('button', {
       cls: 'claudian-widget-toggle',
       attr: { type: 'button', 'aria-label': t('chat.widget.showSource'), 'aria-pressed': 'false' },
     });
@@ -199,11 +201,14 @@ class WidgetFrame implements LiveWidget, HostedWidget {
   suspend(): void {
     if (this.#phase === 'dormant') return;
     const previous = this.#frame;
+    // A reader working in the widget keeps their place at its toggle rather than losing focus to the page.
+    const focused = previous.ownerDocument.activeElement === previous;
     this.#frame = this.#createFrame();
     this.#frame.hidden = previous.hidden;
     const height = previous.style.getPropertyValue('--claudian-widget-height');
     if (height) this.#frame.setCssProps({ '--claudian-widget-height': height });
     previous.replaceWith(this.#frame);
+    if (focused) this.#toggle.focus({ preventScroll: true });
     this.#phase = 'dormant';
   }
 

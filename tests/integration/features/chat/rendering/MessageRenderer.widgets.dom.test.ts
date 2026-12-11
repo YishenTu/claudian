@@ -2,7 +2,7 @@
 import { axe } from '@test/helpers/accessibility';
 import {
   ControlledIntersectionObserver,
-  isObservedForIntersection,
+  intersectionObserversOf,
   resetIntersectionObservers,
   triggerIntersection,
 } from '@test/helpers/dom/IntersectionObserver';
@@ -410,7 +410,7 @@ describe('in a long chat', () => {
   it('sends a widget that streamed while off-screen its whole body once it loads', async () => {
     const fence = chartFence('Late');
     await renderer.renderStreamingContent(host, fence.slice(0, -10), STREAMING);
-    await renderer.renderStreamingContent(host, fence, STREAMING);
+    await renderer.renderStreamingContent(host, `${fence}\n`, STREAMING);
     const [frame] = widgetFrames();
     expect(loaded(frame)).toBe(false);
     const post = vi.spyOn(frame.contentWindow!, 'postMessage');
@@ -477,19 +477,56 @@ describe('in a long chat', () => {
     expect(post).toHaveBeenCalledWith(contentMessage('<p>W0</p>', true, [expect.any(String)]), '*');
   });
 
-  it('keeps answering and observing widgets after the transcript moves to another window', async () => {
+  it('keeps answering, observing and theming widgets after the transcript moves to another window', async () => {
     const [frame] = await renderWidgets(1);
+    const widget = container(frame);
+    triggerIntersection(widget, true);
+    const [original] = intersectionObserversOf(widget);
     const popout = createPopoutDocument();
     Object.assign(popout.defaultView!, { IntersectionObserver: ControlledIntersectionObserver });
+    // The other window resolves a different theme, so the running widget reloads in it.
+    popout.body.addClass('theme-dark');
     popout.body.append(host);
     startNodeInsertAnimations(host);
-    expect(isObservedForIntersection(container(frame))).toBe(true);
 
-    triggerIntersection(container(frame), true);
-    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+    const observers = intersectionObserversOf(widget);
+    expect(observers).toHaveLength(1);
+    expect(observers[0]).not.toBe(original);
+    const [moved] = widgetFrames();
+    expect(moved.classList.contains('claudian-widget-frame--dark')).toBe(true);
+    const post = vi.spyOn(moved.contentWindow!, 'postMessage');
     popout.defaultView!.dispatchEvent(new MessageEvent('message', {
-      data: { claudianWidget: 1, type: 'ready' }, source: frame.contentWindow, origin: 'null',
+      data: { claudianWidget: 1, type: 'ready' }, source: moved.contentWindow, origin: 'null',
     }));
     expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('unloads the widget that left the viewport longest ago, not the one seen first', async () => {
+    const frames = await renderWidgets(LIVE_WIDGET_CAP + 1);
+    for (const frame of frames.slice(0, LIVE_WIDGET_CAP)) triggerIntersection(container(frame), true);
+    // Scrolling back up: the second widget leaves the viewport before the first.
+    triggerIntersection(container(frames[1]), false);
+    triggerIntersection(container(frames[0]), false);
+    triggerIntersection(container(frames[LIVE_WIDGET_CAP]), true);
+    expect(widgetFrames().map(loaded).slice(0, 2)).toEqual([true, false]);
+  });
+
+  it('moves keyboard focus to the source toggle when the focused widget reloads', async () => {
+    const [frame] = await renderWidgets(1);
+    triggerIntersection(container(frame), true);
+    frame.focus();
+    expect(document.activeElement).toBe(frame);
+    document.body.addClass('theme-dark');
+    onTestFinished(() => { document.body.removeClass('theme-dark'); });
+    workspace.trigger('css-change');
+    expect(document.activeElement).toBe(within(host).getByRole('button', { name: 'Show widget source' }));
+  });
+
+  it('observes nothing for replies without widgets', async () => {
+    const listen = vi.spyOn(window, 'addEventListener');
+    await renderer.renderContent(host.createDiv(), 'Plain reply', { widgets: true });
+    expect(listen.mock.calls.some(([type]) => type === 'message')).toBe(false);
+    await renderWidgets(1);
+    expect(listen.mock.calls.some(([type]) => type === 'message')).toBe(true);
   });
 });
