@@ -982,6 +982,25 @@ export function transformMarkdownSegments(
 }
 
 const CODE_BLOCK_NODES = new Set(['FencedCode', 'CodeBlock']);
+
+/** `markdown` with the content of its code, fenced, indented or inline, blanked to spaces; lines stay. */
+export function blankCode(markdown: string): string {
+  const ranges: Array<{ from: number; to: number }> = [];
+  parser.parse(markdown).iterate({
+    enter(node) {
+      if (node.name !== 'InlineCode' && !CODE_BLOCK_NODES.has(node.name)) return undefined;
+      ranges.push({ from: node.from, to: node.to });
+      return false;
+    },
+  });
+  let blanked = '';
+  let cursor = 0;
+  for (const range of ranges) {
+    blanked += markdown.slice(cursor, range.from) + markdown.slice(range.from, range.to).replace(/[^\n]/g, ' ');
+    cursor = range.to;
+  }
+  return blanked + markdown.slice(cursor);
+}
 const LIST_NODES = new Set(['BulletList', 'OrderedList']);
 const BLANK_LINE_PATTERN = /\n[\t ]*\r?\n/;
 

@@ -322,6 +322,14 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     assert.equal(heights.at(-1), 80, `A widget that starts empty still reaches its content height (${heights})`);
     return heights;
   });
+  await check('widget-streaming', async () => {
+    const result = await evaluate('__claudianSmokeProbe.widgetStreaming()');
+    assert.deepEqual(result.heights, [60, 100], 'A streaming widget shows its complete markup so far');
+    assert.equal(result.ranEarly, false, 'A streaming widget runs no script before its fence closes');
+    assert.equal(result.sameFrame, true, 'A streaming widget keeps its frame through the end of the reply');
+    assert.match(result.notice ?? '', /ran:100$/, 'The finished widget runs its script once, over the whole body');
+    return result;
+  });
   await check('widget-chart', async () => {
     const notice = await evaluate('__claudianSmokeProbe.widgetChart()');
     assert.match(notice ?? '', /chart:rgb\(10, 20, 30\):255,0,0,255$/, 'Chart.js draws its bars under the widget policy, on an opaque surface under a translucent theme');

@@ -132,6 +132,38 @@ export default class SmokeProbe extends Plugin {
           return heights;
         } finally { markdown.dispose(); component.unload(); root.remove(); }
       },
+      // A widget streamed in pieces: its frame shows the markup so far without running it, then runs the
+      // finished body once, in the same frame.
+      widgetStreaming: async () => {
+        const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 300px; z-index: 1000' } });
+        const component = new Component(); component.load();
+        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const el = root.createDiv();
+        const opener = '```claudian-widget title="Streaming"\n';
+        // The image's handler calls a function only the finished script defines; it fails while previewing.
+        const image = '<img src="x" alt="" style="display: none" onerror="init()">';
+        const first = `${image}<div style="height: 60px"></div>\n<div style="height:`;
+        const body = `${image}<div style="height: 60px"></div>\n<div style="height: 40px"></div>\n<script>function init() {}\n`
+          + 'throw new Error(`ran:${document.body.getBoundingClientRect().height}`)</script>';
+        const options = { deferMath: true, deferDiagrams: true, widgets: true };
+        const heightReaches = async (frame, value) => {
+          for (let waited = 0; waited < 5000 && frame.getBoundingClientRect().height !== value; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+          return frame.getBoundingClientRect().height;
+        };
+        try {
+          await markdown.renderStreaming(el, opener + first, options);
+          const frame = root.querySelector('iframe');
+          const heights = [await heightReaches(frame, 60)];
+          await markdown.renderStreaming(el, opener + body.slice(0, -4), options);
+          heights.push(await heightReaches(frame, 100));
+          const notice = root.querySelector('.claudian-widget-error');
+          const ranEarly = !notice.hidden;
+          await markdown.renderStreaming(el, `${opener}${body}\n\`\`\`\n\nDone`, options);
+          await markdown.finishStreaming(el, `${opener}${body}\n\`\`\`\n\nDone.`, { widgets: true });
+          for (let waited = 0; waited < 5000 && notice.hidden; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+          return { heights, ranEarly, sameFrame: root.querySelector('iframe') === frame, notice: notice.hidden ? null : notice.textContent };
+        } finally { markdown.dispose(); component.unload(); root.remove(); }
+      },
       // A Chart.js widget under a translucent theme: the library runs under the widget policy, and cards get an
       // opaque surface even though the primary background is transparent.
       widgetChart: async () => {

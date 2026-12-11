@@ -23,7 +23,7 @@ ${FENCE}
 - \`title="…"\` (required): a short name. Readers of assistive technology hear it as the widget's name.
 - \`libs="chartjs"\` (optional): libraries to load before your scripts. \`chartjs\` (Chart.js 4, global \`Chart\`) is the only one. Everything else is plain HTML, SVG, CSS and JavaScript.
 - The body is an HTML fragment: no \`<html>\`, \`<head>\` or \`<body>\`. If the body itself contains three backticks, open and close the fence with four.
-- Write it in this order: \`<style>\`, then markup, then \`<script>\`. The reader sees the code while it streams and the widget once the block is complete, and scripts run once, in order, after the markup exists.
+- Write it in this order: \`<style>\`, then markup, then \`<script>\`. The reader watches the markup appear as it streams; scripts run once, in order, when the block is complete. Attach behavior in the script rather than in inline handlers such as \`onclick\`, which can fire before the widget is complete.
 
 ## The sandbox
 

@@ -1,4 +1,4 @@
-import { findSettledBlockBoundary, transformMarkdownSegments } from '@/utils/markdownSegments';
+import { blankCode, findSettledBlockBoundary, transformMarkdownSegments } from '@/utils/markdownSegments';
 
 it.each([
   { preserveLiterals: false, expected: 'new [new](same.md) ![new](same.png) $new$\n\n$$\nnew\n$$\n' },
@@ -22,6 +22,18 @@ it('preserves a complete multiline link while still transforming the surrounding
 it('leaves the line after an empty indented code block to the inline pass', () => {
   // The parser ends this empty code block at the newline, before the next line begins.
   expect(transformMarkdownSegments('>     \n`a', { text: value => value.toUpperCase() })).toBe('>     \n`A');
+});
+
+describe('blankCode', () => {
+  it('blanks fenced, indented and inline code but keeps prose and line structure', () => {
+    const markdown = 'See [^1] and `[^x]`.\n\n```js\nconst a = [b];\n```\n\n    [c]: d\n\n[e]: f\n';
+    const blanked = blankCode(markdown);
+    expect(blanked).toHaveLength(markdown.length);
+    expect(blanked.split('\n').length).toBe(markdown.split('\n').length);
+    expect(blanked).toContain('See [^1] and ');
+    expect(blanked).toContain('[e]: f');
+    expect(blanked).not.toMatch(/\[\^x|\[b\]|\[c\]/);
+  });
 });
 
 describe('findSettledBlockBoundary', () => {

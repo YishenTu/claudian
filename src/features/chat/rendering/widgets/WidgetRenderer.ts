@@ -2,7 +2,11 @@ import { loadWidgetLibrary, widgetLibraryNames } from 'claudian:widget-libraries
 import type { Component } from 'obsidian';
 import { setIcon } from 'obsidian';
 
-import type { DisplayOnlyCodeFence, RestoredCodeFence } from '@/features/chat/rendering/markdown/DisplayOnlyCodeFences';
+import {
+  type DisplayOnlyCodeFence,
+  highlightCode,
+  type RestoredCodeFence,
+} from '@/features/chat/rendering/markdown/DisplayOnlyCodeFences';
 import { buildWidgetShell, WIDGET_FRAME_SANDBOX } from '@/features/chat/rendering/widgets/widgetDocument';
 import { decodeWidgetFrameMessage, widgetContentMessage } from '@/features/chat/rendering/widgets/widgetProtocol';
 import { readWidgetTheme, type WidgetTheme } from '@/features/chat/rendering/widgets/WidgetTheme';
@@ -31,79 +35,170 @@ function widgetLibraries(attributes: string): string[] {
   return WIDGET_LIBRARIES.filter(name => declared.includes(name));
 }
 
+/** A widget fence at the start of a text: its opener line, its body so far, and where it ends. */
+export interface WidgetFenceBlock {
+  opener: string;
+  body: string;
+  closed: boolean;
+  /** The offset after the closing fence's line, or the text's length while the fence is open. */
+  end: number;
+}
+
 /**
- * Replaces each closed widget fence with its sandboxed widget, keeping the code block as its source view.
- * Every widget's message listener belongs to `scope`, so releasing the render stops it.
+ * Reads a top-level widget fence that opens `source` with a complete opener line, or null. Streaming uses it to
+ * keep a live widget current, so the body it returns matches the code text the host renders for the fence.
  */
-export function renderWidgets(restored: readonly RestoredCodeFence[], scope: Component, themeSource: HTMLElement): void {
-  const widgets = restored.filter(({ fence }) => fence.closed && isWidgetFence(fence));
-  if (widgets.length === 0) return;
+export function readWidgetFenceBlock(source: string): WidgetFenceBlock | null {
+  const opening = source.match(/^(`{3,}|~{3,})[ \t]*claudian-widget(?=[ \t\r\n])[^\n]*\n/i);
+  if (!opening) return null;
+  const [line, marker] = opening;
+  const opener = line.replace(/\r?\n$/, '');
+  const rest = source.slice(line.length);
+  const closing = new RegExp(`^ {0,3}${marker[0] === '`' ? '`' : '~'}{${marker.length},}[ \\t]*\\r?$`, 'm').exec(rest);
+  if (!closing) return { opener, body: rest, closed: false, end: source.length };
+  const closerEnd = line.length + closing.index + closing[0].length;
+  return {
+    opener,
+    body: rest.slice(0, closing.index).replace(/\r?\n$/, ''),
+    closed: true,
+    end: source[closerEnd] === '\n' ? closerEnd + 1 : closerEnd,
+  };
+}
+
+/** The widget fence that is all of `source` but trailing whitespace, or null. */
+export function readWholeWidgetFence(source: string): WidgetFenceBlock | null {
+  const fence = readWidgetFenceBlock(source);
+  return fence && !source.slice(fence.end).trim() ? fence : null;
+}
+
+/** A mounted widget whose body can still grow while its fence streams. */
+export interface LiveWidget {
+  update(body: string, closed: boolean): void;
+}
+
+/**
+ * Replaces widget fences with sandboxed widgets, keeping each code block as the widget's source view.
+ * Closed fences always render; an open one renders only when `live` is set (the streaming block that is
+ * exactly this fence), and the returned handles keep it current. Every widget's message listener belongs
+ * to `scope`, so releasing the render stops it.
+ */
+export function renderWidgets(
+  restored: readonly RestoredCodeFence[],
+  scope: Component,
+  themeSource: HTMLElement,
+  options: { live?: boolean } = {},
+): LiveWidget[] {
+  const widgets = restored.filter(({ fence }) => (fence.closed || options.live === true) && isWidgetFence(fence));
+  if (widgets.length === 0) return [];
   const theme = readWidgetTheme(themeSource);
+  const mounted: LiveWidget[] = [];
   for (const { fence, code } of widgets) {
     const wrapper = code.closest<HTMLElement>('.claudian-code-wrapper');
     if (!wrapper) continue;
-    mountWidget(wrapper, {
+    mounted.push(new WidgetFrame(wrapper, code, {
       body: code.textContent ?? '',
+      closed: fence.closed,
       title: widgetAttribute(fence.attributes, 'title') ?? t('chat.widget.frameTitle'),
       libraries: widgetLibraries(fence.attributes),
       theme,
-    }, scope);
+    }, scope));
   }
+  return mounted;
 }
 
-function mountWidget(
-  wrapper: HTMLElement,
-  { body, title, libraries, theme }: { body: string; title: string; libraries: string[]; theme: WidgetTheme },
-  scope: Component,
-): void {
-  const ownerWindow = wrapper.ownerDocument.defaultView;
-  if (!ownerWindow) return;
-  const widget = (wrapper.ownerDocument.win as Window & { createDiv: typeof createDiv }).createDiv({ cls: 'claudian-widget' });
-  wrapper.before(widget);
+class WidgetFrame implements LiveWidget {
+  readonly #frame: HTMLIFrameElement;
+  readonly #code: HTMLElement;
+  readonly #libraries: readonly string[];
+  /** The fence's text so far, an input owned by the Markdown renderer; varies independently of `#runtime`. */
+  #body: string;
+  #closed: boolean;
+  /**
+   * What the current frame runtime has: nothing yet, a preview of the streaming body, or the final body
+   * with its scripts run. A frame that reloads boots a fresh runtime and starts over at `booting`.
+   */
+  #runtime: 'booting' | 'preview' | 'final' = 'booting';
 
-  const toggle = widget.createEl('button', {
-    cls: 'claudian-widget-toggle',
-    attr: { type: 'button', 'aria-label': t('chat.widget.showSource'), 'aria-pressed': 'false' },
-  });
-  setIcon(toggle, 'code-2');
-  // The element's scheme is fixed with its documents', so a later theme switch cannot make them differ.
-  const frame = widget.createEl('iframe', {
-    cls: ['claudian-widget-frame', `claudian-widget-frame--${theme.colorScheme}`],
-    attr: { sandbox: WIDGET_FRAME_SANDBOX, title },
-  });
-  frame.srcdoc = buildWidgetShell({ title, theme });
-  const notice = widget.createDiv({ cls: 'claudian-widget-error' });
-  notice.hidden = true;
-  const source = widget.createDiv({ cls: 'claudian-widget-source' });
-  source.hidden = true;
-  source.appendChild(wrapper);
+  constructor(
+    wrapper: HTMLElement,
+    code: HTMLElement,
+    options: { body: string; closed: boolean; title: string; libraries: string[]; theme: WidgetTheme },
+    scope: Component,
+  ) {
+    this.#code = code;
+    this.#body = options.body;
+    this.#closed = options.closed;
+    this.#libraries = options.libraries;
+    const { title, theme } = options;
+    const widget = (wrapper.ownerDocument.win as Window & { createDiv: typeof createDiv }).createDiv({ cls: 'claudian-widget' });
+    wrapper.before(widget);
 
-  toggle.addEventListener('click', () => {
-    const showSource = source.hidden;
-    source.hidden = !showSource;
-    frame.hidden = showSource;
-    toggle.setAttribute('aria-pressed', String(showSource));
-  });
+    const toggle = widget.createEl('button', {
+      cls: 'claudian-widget-toggle',
+      attr: { type: 'button', 'aria-label': t('chat.widget.showSource'), 'aria-pressed': 'false' },
+    });
+    setIcon(toggle, 'code-2');
+    // The element's scheme is fixed with its documents', so a later theme switch cannot make them differ.
+    this.#frame = widget.createEl('iframe', {
+      cls: ['claudian-widget-frame', `claudian-widget-frame--${theme.colorScheme}`],
+      attr: { sandbox: WIDGET_FRAME_SANDBOX, title },
+    });
+    this.#frame.srcdoc = buildWidgetShell({ title, theme });
+    const notice = widget.createDiv({ cls: 'claudian-widget-error' });
+    notice.hidden = true;
+    const source = widget.createDiv({ cls: 'claudian-widget-source' });
+    source.hidden = true;
+    source.appendChild(wrapper);
 
-  scope.registerDomEvent(ownerWindow, 'message', event => {
-    // Only the outer frame speaks for the widget; its origin is opaque, so identity is the window itself.
-    const frameWindow = frame.contentWindow;
-    if (!frameWindow || event.source !== frameWindow) return;
-    const message = decodeWidgetFrameMessage(event.data);
-    switch (message?.type) {
-      case 'ready':
-        // A frame reloads when the transcript moves it; each fresh runtime gets the body again.
-        // Library sources decompress on first use and are cached for every later widget.
-        frameWindow.postMessage(widgetContentMessage(body, libraries.map(loadWidgetLibrary)), '*');
-        notice.hidden = true;
-        break;
-      case 'height':
-        frame.setCssProps({ '--claudian-widget-height': `${message.value}px` });
-        break;
-      case 'error':
-        notice.setText(t('chat.widget.scriptError', { message: message.message }));
-        notice.hidden = false;
-        break;
-    }
-  });
+    toggle.addEventListener('click', () => {
+      const showSource = source.hidden;
+      source.hidden = !showSource;
+      this.#frame.hidden = showSource;
+      toggle.setAttribute('aria-pressed', String(showSource));
+    });
+
+    const ownerWindow = wrapper.ownerDocument.defaultView;
+    if (!ownerWindow) return;
+    scope.registerDomEvent(ownerWindow, 'message', event => {
+      // Only the outer frame speaks for the widget; its origin is opaque, so identity is the window itself.
+      const frameWindow = this.#frame.contentWindow;
+      if (!frameWindow || event.source !== frameWindow) return;
+      const message = decodeWidgetFrameMessage(event.data);
+      switch (message?.type) {
+        case 'ready':
+          // A frame reloads when the transcript moves it; each fresh runtime gets the body again.
+          this.#runtime = 'booting';
+          notice.hidden = true;
+          this.#deliver();
+          break;
+        case 'height':
+          this.#frame.setCssProps({ '--claudian-widget-height': `${message.value}px` });
+          break;
+        case 'error':
+          notice.setText(t('chat.widget.scriptError', { message: message.message }));
+          notice.hidden = false;
+          break;
+      }
+    });
+  }
+
+  update(body: string, closed: boolean): void {
+    if (this.#closed || (body === this.#body && closed === this.#closed)) return;
+    this.#body = body;
+    this.#closed = closed;
+    // The source view and its copy control show the fence as it is now.
+    this.#code.setText(body);
+    if (closed) void highlightCode(this.#code);
+    if (this.#runtime !== 'booting') this.#deliver();
+  }
+
+  /** Sends the runtime the current body: a preview while the fence streams, then the final body once. */
+  #deliver(): void {
+    const frameWindow = this.#frame.contentWindow;
+    if (!frameWindow || this.#runtime === 'final') return;
+    // Library sources decompress on first use and are cached for every later widget.
+    const libraries = this.#closed ? this.#libraries.map(loadWidgetLibrary) : [];
+    frameWindow.postMessage(widgetContentMessage(this.#body, libraries, this.#closed), '*');
+    this.#runtime = this.#closed ? 'final' : 'preview';
+  }
 }

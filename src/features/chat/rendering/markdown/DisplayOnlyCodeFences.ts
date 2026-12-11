@@ -118,6 +118,16 @@ export async function restoreDisplayOnlyCodeFences(
   return restored;
 }
 
+/** Highlights one code element whose text changed after its fence was restored; best-effort like the rest. */
+export async function highlightCode(code: HTMLElement): Promise<void> {
+  try {
+    const prism: unknown = await loadPrism();
+    if (isPrismHighlighter(prism)) prism.highlightElement(code);
+  } catch {
+    // The plain text stays readable and copyable.
+  }
+}
+
 /** Normalizes the user's plugin-rendered fence languages for case-insensitive matching. */
 export function getPluginFenceLanguageSet(languages: readonly string[] | undefined): Set<string> {
   return new Set((languages ?? []).map(language => language.trim().toLowerCase()).filter(Boolean));

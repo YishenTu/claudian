@@ -66,7 +66,7 @@ it('renders a widget fence in assistant text as a titled frame, and the same fen
   expect(widgetFrames(user)).toEqual([]);
   const frame = within(reply).getByTitle('Compound interest');
   expect(frame.localName).toBe('iframe');
-  expect(widgetFrames()).toEqual([frame]);
+  expectOnlyFrame(frame);
 });
 
 it('keeps widget fences in thinking and task notifications as code', async () => {
@@ -204,23 +204,101 @@ it.each([
   expect(widgetFrames()).toEqual([]);
 });
 
-it('shows code while streaming and mounts the widget when the stream finishes', async () => {
-  await renderer.renderStreamingContent(host, `Intro\n\n${widgetFence}`, { deferDiagrams: true, widgets: true });
-  expect(widgetFrames()).toEqual([]);
-  expect(within(host).getByText(widgetText)).toBeDefined();
-  await renderer.finishStreamingContent(host, `Intro\n\n${widgetFence}\n\nDone`, { widgets: true });
-  expect(widgetFrames()).toHaveLength(1);
-  expect(within(host).getByText('Done')).toBeDefined();
+const STREAMING = { deferMath: true, deferDiagrams: true, widgets: true } as const;
+const chartOpener = '```claudian-widget title="Chart" libs="chartjs"';
+
+/** `frame` is still the one widget element; `toEqual` would accept an identical replacement. */
+function expectOnlyFrame(frame: Element): void {
+  const frames = widgetFrames();
+  expect(frames).toHaveLength(1);
+  expect(frames[0]).toBe(frame);
+}
+
+function contentMessage(html: string, final: boolean, libraries: unknown[] = []) {
+  return { claudianWidget: 1, type: 'content', html, libraries, final };
+}
+
+it('grows a streaming widget in place and runs its scripts once, when its fence closes', async () => {
+  const partial = '<div id="chart">$5 to $10</div>\n<scr';
+  await renderer.renderStreamingContent(host, `Intro\n\n${chartOpener}\n<div id="ch`, STREAMING);
+  const [frame] = widgetFrames();
+  expect(frame.title).toBe('Chart');
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+
+  // Text that arrives before the runtime boots is sent once it is ready.
+  await renderer.renderStreamingContent(host, `Intro\n\n${chartOpener}\n${partial}`, STREAMING);
+  expect(post).not.toHaveBeenCalled();
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  expect(post).toHaveBeenLastCalledWith(contentMessage(partial, false), '*');
+
+  const fence = `${chartOpener}\n${widgetBody}\n\`\`\``;
+  await renderer.renderStreamingContent(host, `Intro\n\n${fence}`, STREAMING);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post).toHaveBeenLastCalledWith(contentMessage(widgetBody, true, [expect.stringMatching(/Chart\.js v4/)]), '*');
+  expect(host.querySelector('.claudian-widget-source code')?.textContent).toBe(widgetBody);
+
+  await renderer.renderStreamingContent(host, `Intro\n\n${fence}\n\nDone`, STREAMING);
+  await renderer.finishStreamingContent(host, `Intro\n\n${fence}\n\nDone.`, { widgets: true });
+  expectOnlyFrame(frame);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(within(host).getByText('Done.')).toBeDefined();
 });
 
-it('mounts a widget that text already followed while the reply streamed', async () => {
-  // The closed fence settles into an earlier block, shown as code, before the reply ends.
-  await renderer.renderStreamingContent(host, `${widgetFence}\n\nMore`, { deferDiagrams: true, widgets: true });
-  await renderer.renderStreamingContent(host, `${widgetFence}\n\nMore text`, { deferDiagrams: true, widgets: true });
+it('keeps a widget whose fence closed and was followed in the same update', async () => {
+  await renderer.renderStreamingContent(host, `${chartOpener}\n<div>`, STREAMING);
+  const [frame] = widgetFrames();
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+
+  const fence = `${chartOpener}\n${widgetBody}\n\`\`\``;
+  await renderer.renderStreamingContent(host, `${fence}\n\nMore`, STREAMING);
+  expectOnlyFrame(frame);
+  expect(post).toHaveBeenLastCalledWith(contentMessage(widgetBody, true, [expect.any(String)]), '*');
+  await renderer.finishStreamingContent(host, `${fence}\n\nMore text.`, { widgets: true });
+  expectOnlyFrame(frame);
+});
+
+it('keeps a running widget when text follows its closing fence without a blank line', async () => {
+  const fence = `${chartOpener}\n${widgetBody}\n\`\`\``;
+  await renderer.renderStreamingContent(host, fence, STREAMING);
+  const [frame] = widgetFrames();
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  expect(post).toHaveBeenLastCalledWith(contentMessage(widgetBody, true, [expect.any(String)]), '*');
+
+  await renderer.renderStreamingContent(host, `${fence}\nMore`, STREAMING);
+  expectOnlyFrame(frame);
+  expect(within(host).getByText('More')).toBeDefined();
+  await renderer.finishStreamingContent(host, `${fence}\nMore text.`, { widgets: true });
+  expectOnlyFrame(frame);
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a settled widget at finish when its script reads like a footnote or reference', async () => {
+  const body = '<script>\nconst words = s.split(/[^a-z]/);\n[a, b] = [b, a]; const o = { [k]: 1 };\n</script>';
+  const fence = `\`\`\`claudian-widget\n${body}\n\`\`\``;
+  await renderer.renderStreamingContent(host, `Intro\n\n${fence}\n\nDone`, STREAMING);
+  const [frame] = widgetFrames();
+  expect(frame.title).toBe('Interactive widget');
+  await renderer.finishStreamingContent(host, `Intro\n\n${fence}\n\nDone.`, { widgets: true });
+  expectOnlyFrame(frame);
+});
+
+it('shows a widget fence as code while it shares a streaming block with other text', async () => {
+  await renderer.renderStreamingContent(host, `Intro\n${widgetFence}`, STREAMING);
   expect(widgetFrames()).toEqual([]);
-  await renderer.finishStreamingContent(host, `${widgetFence}\n\nMore text.`, { widgets: true });
+  expect(within(host).getByText(widgetText)).toBeDefined();
+  await renderer.finishStreamingContent(host, `Intro\n${widgetFence}`, { widgets: true });
   expect(widgetFrames()).toHaveLength(1);
-  expect(within(host).getByText('More text.')).toBeDefined();
+});
+
+it('leaves a widget whose fence never closed as code when the stream finishes', async () => {
+  const unclosed = `${chartOpener}\n${widgetBody}`;
+  await renderer.renderStreamingContent(host, unclosed, STREAMING);
+  expect(widgetFrames()).toHaveLength(1);
+  await renderer.finishStreamingContent(host, unclosed, { widgets: true });
+  expect(widgetFrames()).toEqual([]);
+  expect(within(host).getByText(widgetText)).toBeDefined();
 });
 
 it.each([

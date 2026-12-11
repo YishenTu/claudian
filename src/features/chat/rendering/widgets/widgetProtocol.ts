@@ -13,15 +13,16 @@ export type WidgetFrameMessage =
 export interface WidgetContentMessage {
   [WIDGET_MESSAGE_TAG]: 1;
   type: 'content';
-  /** Always the whole widget body. */
+  /** Always the whole widget body so far. */
   html: string;
-  /** Sources of the libraries the widget declared, run in order before its own scripts. */
+  /** Sources of the libraries the widget declared, run in order before its own scripts; sent with the final body. */
   libraries: string[];
+  /** The fence is closed: scripts run. Earlier bodies are previews whose scripts stay inert. */
   final: boolean;
 }
 
-export function widgetContentMessage(html: string, libraries: string[]): WidgetContentMessage {
-  return { [WIDGET_MESSAGE_TAG]: 1, type: 'content', html, libraries, final: true };
+export function widgetContentMessage(html: string, libraries: string[], final: boolean): WidgetContentMessage {
+  return { [WIDGET_MESSAGE_TAG]: 1, type: 'content', html, libraries, final };
 }
 
 /** Decodes a message a widget frame posted, or null when it is not a well-formed widget message. */

@@ -10,7 +10,14 @@ import { escapeRawHTMLTags } from '@/features/chat/rendering/markdown/markdownHT
 import { renderMermaidDiagrams } from '@/features/chat/rendering/markdown/MermaidRenderer';
 import { makeImagesPreviewable } from '@/features/chat/rendering/markdown/previewableImages';
 import { renderCapturingMath } from '@/features/chat/rendering/markdown/renderedMath';
-import { isWidgetFence, renderWidgets, WIDGET_FENCE_LANGUAGE } from '@/features/chat/rendering/widgets/WidgetRenderer';
+import {
+  isWidgetFence,
+  type LiveWidget,
+  readWholeWidgetFence,
+  readWidgetFenceBlock,
+  renderWidgets,
+  WIDGET_FENCE_LANGUAGE,
+} from '@/features/chat/rendering/widgets/WidgetRenderer';
 import { t } from '@/i18n/i18n';
 import { enhanceRenderedCodeFence } from '@/shared/components/CopyableCodeFence';
 import { MarkdownRenderScope } from '@/shared/components/MarkdownRenderScope';
@@ -20,7 +27,7 @@ import {
   escapeMathDelimitersForStreaming,
   normalizeLatexMathDelimiters,
 } from '@/utils/markdownMath';
-import { findSettledBlockBoundary } from '@/utils/markdownSegments';
+import { blankCode, findSettledBlockBoundary } from '@/utils/markdownSegments';
 
 const RENDER_SCOPE_ATTRIBUTE = 'data-chat-markdown-scope';
 
@@ -28,8 +35,9 @@ export interface RenderContentOptions {
   deferMath?: boolean;
   deferDiagrams?: boolean;
   /**
-   * Renders closed widget fences as sandboxed widgets. Only assistant reply text sets it: a fence quoted
-   * from a user message, a tool result or a fetched page must stay code.
+   * Renders closed widget fences as sandboxed widgets, and while streaming, a trailing block that is one
+   * widget fence as a widget that grows in place. Only assistant reply text sets it: a fence quoted from a
+   * user message, a tool result or a fetched page must stay code.
    */
   widgets?: boolean;
 }
@@ -45,9 +53,25 @@ const FOOTNOTE_PATTERN = /\[\^|\^\[/;
  */
 const LINE_LEADING_BRACKET_PATTERN = /^(?:[ \t]*(?:>|[-+*]|\d+[.)]))*[ \t]*\[/m;
 
-/** Whether `markdown` may hold references that resolve across blocks. */
-function hasCrossBlockReference(markdown: string): boolean {
+function mayHoldReference(markdown: string): boolean {
   return FOOTNOTE_PATTERN.test(markdown) || (markdown.includes(']:') && LINE_LEADING_BRACKET_PATTERN.test(markdown));
+}
+
+/** Whether `markdown` may hold references that resolve across blocks; code, such as a widget's script, holds none. */
+function hasCrossBlockReference(markdown: string): boolean {
+  return mayHoldReference(markdown) && mayHoldReference(blankCode(markdown));
+}
+
+/**
+ * Which render of a text this is: a final one, or while streaming, a settled block that renders once or the
+ * trailing block that re-renders as text arrives.
+ */
+type RenderStage = 'final' | 'settled' | 'trailing';
+
+/** A widget mounted from a streaming block that is exactly one widget fence, kept current as the fence grows. */
+interface LiveWidgetBlock {
+  opener: string;
+  frame: LiveWidget;
 }
 
 /** One Markdown render of a streaming block, detached until it replaces the previous active block. */
@@ -55,8 +79,9 @@ interface StreamingBlock {
   source: string;
   scope: MarkdownRenderScope;
   nodes: ChildNode[];
-  /** Rendered unlike a final render: math or diagrams deferred, or an open fence left unhighlighted. */
+  /** Rendered unlike a final render: math, diagrams or widgets deferred, or an open fence left unhighlighted. */
   provisional: boolean;
+  widget?: LiveWidgetBlock;
 }
 
 /**
@@ -135,7 +160,14 @@ export class MarkdownContentRenderer {
       target = { kind: 'streaming', optionsKey, frozenSource: '', frozen: [], active: null, pending: new Set(), version: 0 };
       this.#adopt(el, target);
     }
-    await this.#updateStream(el, target, markdown, findRenderedBlockBoundary(markdown, target.frozenSource.length), options, true);
+    let frozenEnd = findRenderedBlockBoundary(markdown, target.frozenSource.length);
+    if (options.widgets && frozenEnd === target.frozenSource.length) {
+      // A closed top-level fence ends its block, so a widget settles at its closer even when text follows it
+      // without a blank line; it then stays mounted instead of showing as code beside that text.
+      const widget = readWidgetFenceBlock(markdown.slice(frozenEnd));
+      if (widget?.closed && frozenEnd + widget.end < markdown.length) frozenEnd += widget.end;
+    }
+    await this.#updateStream(el, target, markdown, frozenEnd, options, true);
   }
 
   /**
@@ -204,6 +236,7 @@ export class MarkdownContentRenderer {
       ? target.active.source === activeSource && (streaming || !target.active.provisional)
       : !activeSource);
     if (unchanged && target.pending.size === 0) return;
+    if (!freezeSource && target.pending.size === 0 && this.#extendLiveWidget(target.active, activeSource, streaming)) return;
 
     const version = ++target.version;
     // Earlier updates still rendering are superseded, even by a return to what is shown; their blocks will never
@@ -215,13 +248,17 @@ export class MarkdownContentRenderer {
     if (unchanged) return;
     const isCurrent = () => this.#isCurrent(el, target) && target.version === version;
     // The active block already shows exactly the text settling now, rendered the same way, so it freezes as is.
-    const promoted = freezeSource && target.active?.source === freezeSource && streaming
+    const promoted = freezeSource && streaming
+      && (target.active?.source === freezeSource || this.#extendLiveWidget(target.active, freezeSource, false))
       ? target.active : null;
     const rendered: StreamingBlock[] = [];
     try {
-      for (const source of [promoted ? '' : freezeSource, activeSource]) {
+      for (const [source, stage] of [
+        [promoted ? '' : freezeSource, 'settled'],
+        [activeSource, 'trailing'],
+      ] as const) {
         if (!source) continue;
-        const block = await this.#renderStreamingBlock(el, target, source, isCurrent, options, streaming);
+        const block = await this.#renderStreamingBlock(el, target, source, isCurrent, options, streaming ? stage : 'final');
         if (!block) break;
         rendered.push(block);
       }
@@ -256,6 +293,21 @@ export class MarkdownContentRenderer {
     target.active = activeSource ? rendered[rendered.length - 1] : null;
   }
 
+  /**
+   * Gives `active`'s live widget `source` in place when it is still that widget's fence, so its frame neither
+   * reloads nor reruns; true when it did. While `streaming` the fence may still be open, otherwise it must close.
+   */
+  #extendLiveWidget(active: StreamingBlock | null, source: string, streaming: boolean): active is StreamingBlock {
+    const widget = active?.widget;
+    if (!active || !widget) return false;
+    const fence = readWholeWidgetFence(source);
+    if (fence?.opener !== widget.opener || (!streaming && !fence.closed)) return false;
+    widget.frame.update(fence.body, fence.closed);
+    active.source = source;
+    active.provisional = !fence.closed;
+    return true;
+  }
+
   #discard(target: StreamingTarget, block: StreamingBlock): void {
     target.pending.delete(block.scope);
     this.component.removeChild(block.scope);
@@ -268,7 +320,7 @@ export class MarkdownContentRenderer {
     source: string,
     isCurrent: () => boolean,
     options: RenderContentOptions,
-    streaming: boolean,
+    stage: RenderStage,
   ): Promise<StreamingBlock | null> {
     const scope = new MarkdownRenderScope();
     target.pending.add(scope);
@@ -277,7 +329,7 @@ export class MarkdownContentRenderer {
     const container = ownerWindow.createDiv();
     let result: RenderOutcome | null;
     try {
-      result = await this.#renderMarkdown(container, source, scope, () => isCurrent() && !scope.isReleased, options, streaming);
+      result = await this.#renderMarkdown(container, source, scope, () => isCurrent() && !scope.isReleased, options, stage);
     } catch (error) {
       target.pending.delete(scope);
       this.component.removeChild(scope);
@@ -288,12 +340,12 @@ export class MarkdownContentRenderer {
       this.component.removeChild(scope);
       return null;
     }
-    return { source, scope, nodes: Array.from(container.childNodes), provisional: result.provisional };
+    return { source, scope, nodes: Array.from(container.childNodes), ...result };
   }
 
   /**
    * Renders `markdown` into `el` within `scope`. Returns null once `isCurrent` fails, otherwise
-   * whether streaming policy left the render provisional.
+   * whether streaming policy left the render provisional, and any live widget it mounted.
    */
   async #renderMarkdown(
     el: HTMLElement,
@@ -301,7 +353,7 @@ export class MarkdownContentRenderer {
     scope: MarkdownRenderScope,
     isCurrent: () => boolean,
     options?: RenderContentOptions,
-    streaming = false,
+    stage: RenderStage = 'final',
   ): Promise<RenderOutcome | null> {
     const normalizedMarkdown = normalizeLatexMathDelimiters(markdown);
     const renderMarkdown = options?.deferMath
@@ -326,8 +378,12 @@ export class MarkdownContentRenderer {
     const fences = displayOnlyCodeFences.fences;
     const deferredDiagrams = options?.deferDiagrams === true && fences.some(fence => {
       const language = fence.originalLanguage.toLowerCase();
-      return language === 'mermaid' || pluginLanguages.has(language) || (options.widgets === true && isWidgetFence(fence));
+      return language === 'mermaid' || pluginLanguages.has(language);
     });
+    // A widget's scripts run once its fence closes. The trailing streaming block re-renders as text arrives,
+    // so it shows widget fences as code, unless it is exactly one widget fence, which then grows in place.
+    const liveWidget = options?.widgets && stage === 'trailing' ? readWholeWidgetFence(markdown) : null;
+    const deferredWidgets = options?.widgets === true && stage === 'trailing' && !liveWidget && fences.some(isWidgetFence);
     const processedMarkdown = escapeWikilinkPipesForTables(replaceImageEmbedsWithHTML(
       displayOnlyCodeFences.markdown,
       this.app,
@@ -337,7 +393,7 @@ export class MarkdownContentRenderer {
     await (processedMarkdown.includes('$') ? renderCapturingMath(render) : render());
     if (!isCurrent()) return null;
     // A streaming fence that is still open changes on every update; highlight it once it closes.
-    const restoredFences = await restoreDisplayOnlyCodeFences(el, fences, { highlightOpenFences: !streaming });
+    const restoredFences = await restoreDisplayOnlyCodeFences(el, fences, { highlightOpenFences: stage === 'final' });
 
     if (!isCurrent()) return null;
     el.querySelectorAll('pre').forEach(enhanceRenderedCodeFence);
@@ -345,16 +401,20 @@ export class MarkdownContentRenderer {
     if (!options?.deferDiagrams && fences.some(fence => fence.originalLanguage.toLowerCase() === 'mermaid')) {
       await renderMermaidDiagrams(el, isCurrent);
     }
-    if (options?.widgets && !options.deferDiagrams) {
+    let widget: LiveWidgetBlock | undefined;
+    if (options?.widgets && !deferredWidgets) {
       if (!isCurrent()) return null;
-      renderWidgets(restoredFences, scope, this.rootEl);
+      const [frame] = renderWidgets(restoredFences, scope, this.rootEl, { live: liveWidget !== null });
+      if (liveWidget && frame) widget = { opener: liveWidget.opener, frame };
     }
 
     // Process wikilinks only when the source can contain them; the DOM pass is expensive.
     if (!isCurrent()) return null;
     if (processedMarkdown.includes('[[')) processFileLinks(this.app, el);
     return {
-      provisional: deferredMath || deferredDiagrams || (streaming && fences.some(fence => !fence.closed)),
+      provisional: deferredMath || deferredDiagrams || deferredWidgets
+        || (stage !== 'final' && fences.some(fence => !fence.closed)),
+      widget,
     };
   }
 
@@ -408,6 +468,7 @@ export class MarkdownContentRenderer {
 
 interface RenderOutcome {
   provisional: boolean;
+  widget?: LiveWidgetBlock;
 }
 
 function holdsScope(target: RenderTarget, scope: MarkdownRenderScope): boolean {
