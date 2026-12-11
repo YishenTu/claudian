@@ -232,15 +232,18 @@ it('grows a streaming widget in place and runs its scripts once, when its fence 
   expect(post).toHaveBeenLastCalledWith(contentMessage(partial, false), '*');
 
   const fence = `${chartOpener}\n${widgetBody}\n\`\`\``;
+  // A closer counts once its line ends: until then it could still turn into body text.
   await renderer.renderStreamingContent(host, `Intro\n\n${fence}`, STREAMING);
-  expect(post).toHaveBeenCalledTimes(2);
+  expect(post).toHaveBeenLastCalledWith(contentMessage(`${widgetBody}\n\`\`\``, false), '*');
+  await renderer.renderStreamingContent(host, `Intro\n\n${fence}\n`, STREAMING);
+  expect(post).toHaveBeenCalledTimes(3);
   expect(post).toHaveBeenLastCalledWith(contentMessage(widgetBody, true, [expect.stringMatching(/Chart\.js v4/)]), '*');
   expect(host.querySelector('.claudian-widget-source code')?.textContent).toBe(widgetBody);
 
   await renderer.renderStreamingContent(host, `Intro\n\n${fence}\n\nDone`, STREAMING);
   await renderer.finishStreamingContent(host, `Intro\n\n${fence}\n\nDone.`, { widgets: true });
   expectOnlyFrame(frame);
-  expect(post).toHaveBeenCalledTimes(2);
+  expect(post).toHaveBeenCalledTimes(3);
   expect(within(host).getByText('Done.')).toBeDefined();
 });
 
@@ -260,7 +263,7 @@ it('keeps a widget whose fence closed and was followed in the same update', asyn
 
 it('keeps a running widget when text follows its closing fence without a blank line', async () => {
   const fence = `${chartOpener}\n${widgetBody}\n\`\`\``;
-  await renderer.renderStreamingContent(host, fence, STREAMING);
+  await renderer.renderStreamingContent(host, `${fence}\n`, STREAMING);
   const [frame] = widgetFrames();
   const post = vi.spyOn(frame.contentWindow!, 'postMessage');
   postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
@@ -272,6 +275,44 @@ it('keeps a running widget when text follows its closing fence without a blank l
   await renderer.finishStreamingContent(host, `${fence}\nMore text.`, { widgets: true });
   expectOnlyFrame(frame);
   expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('runs the whole body when a closer at the end of a snapshot turns out to be body text', async () => {
+  const early = '~~~claudian-widget\n<pre>\n~~~';
+  const body = '<pre>\n~~~js\nsample\n</pre>';
+  await renderer.renderStreamingContent(host, early, STREAMING);
+  const [frame] = widgetFrames();
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  expect(post).toHaveBeenLastCalledWith(contentMessage('<pre>\n~~~', false), '*');
+
+  await renderer.renderStreamingContent(host, `~~~claudian-widget\n${body}\n~~~`, STREAMING);
+  await renderer.finishStreamingContent(host, `~~~claudian-widget\n${body}\n~~~`, { widgets: true });
+  expectOnlyFrame(frame);
+  expect(post).toHaveBeenLastCalledWith(contentMessage(body, true), '*');
+  expect(post.mock.calls.filter(([message]) => (message as { final: boolean }).final)).toHaveLength(1);
+  expect(host.querySelector('.claudian-widget-source code')?.textContent).toBe(body);
+});
+
+it('mounts a widget once text that shared its block settles before it', async () => {
+  const mixed = `Intro\n${widgetFence}\n\n`;
+  await renderer.renderStreamingContent(host, mixed, STREAMING);
+  expect(widgetFrames()).toEqual([]);
+  await renderer.renderStreamingContent(host, `${mixed}Next`, STREAMING);
+  expect(widgetFrames()).toHaveLength(1);
+  expect(within(host).getByText('Next')).toBeDefined();
+});
+
+it('renders a streamed widget as code when widgets are turned off before the reply finishes', async () => {
+  const open = `${chartOpener}\n${widgetBody}`;
+  await renderer.renderStreamingContent(host, open, STREAMING);
+  const [frame] = widgetFrames();
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  await renderer.finishStreamingContent(host, `${open}\n\`\`\``, { widgets: false });
+  expect(widgetFrames()).toEqual([]);
+  expect(post.mock.calls.some(([message]) => (message as { final: boolean }).final)).toBe(false);
+  expect(within(host).getByText(widgetText)).toBeDefined();
 });
 
 it('keeps a settled widget at finish when its script reads like a footnote or reference', async () => {

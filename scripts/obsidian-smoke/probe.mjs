@@ -143,8 +143,10 @@ export default class SmokeProbe extends Plugin {
         // The image's handler calls a function only the finished script defines; it fails while previewing.
         const image = '<img src="x" alt="" style="display: none" onerror="init()">';
         const first = `${image}<div style="height: 60px"></div>\n<div style="height:`;
+        // Each run adds 20 px and counts itself, so a script that ran early or twice shows in both.
         const body = `${image}<div style="height: 60px"></div>\n<div style="height: 40px"></div>\n<script>function init() {}\n`
-          + 'throw new Error(`ran:${document.body.getBoundingClientRect().height}`)</script>';
+          + 'window.runs = (window.runs ?? 0) + 1; const grown = document.createElement("div"); grown.style.height = "20px"; document.body.append(grown);\n'
+          + 'throw new Error(`ran:${window.runs}`)</script>';
         const options = { deferMath: true, deferDiagrams: true, widgets: true };
         const heightReaches = async (frame, value) => {
           for (let waited = 0; waited < 5000 && frame.getBoundingClientRect().height !== value; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
@@ -161,6 +163,7 @@ export default class SmokeProbe extends Plugin {
           await markdown.renderStreaming(el, `${opener}${body}\n\`\`\`\n\nDone`, options);
           await markdown.finishStreaming(el, `${opener}${body}\n\`\`\`\n\nDone.`, { widgets: true });
           for (let waited = 0; waited < 5000 && notice.hidden; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+          heights.push(await heightReaches(frame, 120));
           return { heights, ranEarly, sameFrame: root.querySelector('iframe') === frame, notice: notice.hidden ? null : notice.textContent };
         } finally { markdown.dispose(); component.unload(); root.remove(); }
       },

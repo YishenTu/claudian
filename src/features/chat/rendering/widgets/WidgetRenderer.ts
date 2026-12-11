@@ -45,18 +45,22 @@ export interface WidgetFenceBlock {
 }
 
 /**
- * Reads a top-level widget fence that opens `source` with a complete opener line, or null. Streaming uses it to
+ * Reads a top-level widget fence that opens `source` with a complete opener line, or null; while text is still
+ * arriving (`complete: false`) a closer counts only once its line ends. Streaming uses it to
  * keep a live widget current, so the body it returns matches the code text the host renders for the fence.
  */
-export function readWidgetFenceBlock(source: string): WidgetFenceBlock | null {
+export function readWidgetFenceBlock(source: string, { complete = true } = {}): WidgetFenceBlock | null {
   const opening = source.match(/^(`{3,}|~{3,})[ \t]*claudian-widget(?=[ \t\r\n])[^\n]*\n/i);
   if (!opening) return null;
   const [line, marker] = opening;
+  // A backtick fence's info string cannot hold a backtick; such a line opens no fence.
+  if (marker[0] === '`' && line.slice(marker.length).includes('`')) return null;
   const opener = line.replace(/\r?\n$/, '');
   const rest = source.slice(line.length);
   const closing = new RegExp(`^ {0,3}${marker[0] === '`' ? '`' : '~'}{${marker.length},}[ \\t]*\\r?$`, 'm').exec(rest);
-  if (!closing) return { opener, body: rest, closed: false, end: source.length };
-  const closerEnd = line.length + closing.index + closing[0].length;
+  const closerEnd = closing ? line.length + closing.index + closing[0].length : -1;
+  // While text is still arriving, a closer whose line has not ended may yet grow into body text, as `~~~js`.
+  if (!closing || (!complete && closerEnd === source.length)) return { opener, body: rest, closed: false, end: source.length };
   return {
     opener,
     body: rest.slice(0, closing.index).replace(/\r?\n$/, ''),
@@ -66,8 +70,8 @@ export function readWidgetFenceBlock(source: string): WidgetFenceBlock | null {
 }
 
 /** The widget fence that is all of `source` but trailing whitespace, or null. */
-export function readWholeWidgetFence(source: string): WidgetFenceBlock | null {
-  const fence = readWidgetFenceBlock(source);
+export function readWholeWidgetFence(source: string, options: { complete?: boolean } = {}): WidgetFenceBlock | null {
+  const fence = readWidgetFenceBlock(source, options);
   return fence && !source.slice(fence.end).trim() ? fence : null;
 }
 
@@ -78,26 +82,28 @@ export interface LiveWidget {
 
 /**
  * Replaces widget fences with sandboxed widgets, keeping each code block as the widget's source view.
- * Closed fences always render; an open one renders only when `live` is set (the streaming block that is
- * exactly this fence), and the returned handles keep it current. Every widget's message listener belongs
+ * Closed fences always render; an open one renders only as `live`, the reading of the streaming block that is
+ * exactly this fence, and the returned handles keep it current. Every widget's message listener belongs
  * to `scope`, so releasing the render stops it.
  */
 export function renderWidgets(
   restored: readonly RestoredCodeFence[],
   scope: Component,
   themeSource: HTMLElement,
-  options: { live?: boolean } = {},
+  options: { live?: WidgetFenceBlock } = {},
 ): LiveWidget[] {
-  const widgets = restored.filter(({ fence }) => (fence.closed || options.live === true) && isWidgetFence(fence));
+  const { live } = options;
+  const widgets = restored.filter(({ fence }) => (fence.closed || live !== undefined) && isWidgetFence(fence));
   if (widgets.length === 0) return [];
   const theme = readWidgetTheme(themeSource);
   const mounted: LiveWidget[] = [];
   for (const { fence, code } of widgets) {
     const wrapper = code.closest<HTMLElement>('.claudian-code-wrapper');
     if (!wrapper) continue;
+    // A live fence's own reading decides its body and whether it closed; the host's may already see a closer.
     mounted.push(new WidgetFrame(wrapper, code, {
-      body: code.textContent ?? '',
-      closed: fence.closed,
+      body: live?.body ?? code.textContent ?? '',
+      closed: live?.closed ?? fence.closed,
       title: widgetAttribute(fence.attributes, 'title') ?? t('chat.widget.frameTitle'),
       libraries: widgetLibraries(fence.attributes),
       theme,
@@ -126,6 +132,7 @@ class WidgetFrame implements LiveWidget {
     scope: Component,
   ) {
     this.#code = code;
+    if (code.textContent !== options.body) code.setText(options.body);
     this.#body = options.body;
     this.#closed = options.closed;
     this.#libraries = options.libraries;

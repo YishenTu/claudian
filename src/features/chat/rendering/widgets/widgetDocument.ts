@@ -62,9 +62,10 @@ const RUNTIME_SCRIPT = `(() => {
     if (e.source !== parent || rendered || !data || data[TAG] !== 1 || data.type !== 'content') return;
     const html = String(data.html);
     if (!data.final) {
-      // A tag still being written would show as text; it appears once its closing bracket arrives.
-      const open = html.lastIndexOf('<');
-      root.innerHTML = open > html.lastIndexOf('>') ? html.slice(0, open) : html;
+      // A tag still being written would show as text; it appears once its closing bracket arrives. A '<' that
+      // cannot start a tag, as in 'a < b', is text already.
+      const partial = /<(?:[A-Za-z!/?][^<>]*)?$/.exec(html);
+      root.innerHTML = partial ? html.slice(0, partial.index) : html;
       observe();
       return;
     }
