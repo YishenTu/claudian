@@ -157,11 +157,11 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   getDisplayText(): string {
-    return 'Claudian';
+    return 'Claudian (Rovo)';
   }
 
   getIcon(): string {
-    return 'bot';
+    return 'sparkles';
   }
 
   getState(): Record<string, unknown> {

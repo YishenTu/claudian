@@ -41,7 +41,7 @@ export interface RovoProviderSettings extends PersistedRovoProviderSettings, Ins
 export const DEFAULT_ROVO_PROVIDER_SETTINGS: Readonly<PersistedRovoProviderSettings> = Object.freeze({
   catalogsByHost: {},
   cliPathsByHost: {},
-  enabled: false,
+  enabled: true,
   environmentHash: '',
   environmentVariables: '',
   installationMethodsByHost: {},

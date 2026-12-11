@@ -1,6 +1,6 @@
 {
-  "id": "realclaudian",
-  "name": "Claudian",
+  "id": "claudian-rovo",
+  "name": "Claudian (Rovo Fork)",
   "version": "2.3.55",
   "minAppVersion": "1.13.0",
   "description": "Embeds Claude Code, Codex, and other coding agents as AI collaborators in your vault. Your vault becomes their working directory, giving them capabilities for file reads and writes, search, bash commands, and multi-step workflows.",

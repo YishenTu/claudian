@@ -149,7 +149,7 @@ export default class ClaudianPlugin extends Plugin {
       });
       this.vaultContentEvents.register(eventRef => this.registerEvent(eventRef));
 
-      this.addRibbonIcon('bot', 'Open Claudian', () => {
+      this.addRibbonIcon('sparkles', 'Open Claudian (Rovo Fork)', () => {
         void this.views.activateView();
       });
 
