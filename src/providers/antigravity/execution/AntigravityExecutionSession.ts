@@ -744,7 +744,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       return;
     }
     if (notification.sessionId !== this.providerSessionId) return;
-    const reported = notification.update;
+    const reported = withoutStepMessageId(notification.update);
     trackDaemon(owner.daemons, reported);
     const update = (reported.sessionUpdate === 'tool_call' || reported.sessionUpdate === 'tool_call_update'
       ? mapAntigravityToolCallPaths(reported, owner.store?.pathMapper)
@@ -957,6 +957,22 @@ class AntigravityExecutionCancellationError extends Error {
     super('Antigravity execution was cancelled.');
     this.name = 'AntigravityExecutionCancellationError';
   }
+}
+
+/**
+ * agy keys each model call's chunks by its transcript step (`step-<index>`), while a turn, and agy's own reply after
+ * it, is one reply however many model calls it makes; the shared normalizer would start a message per id.
+ */
+function withoutStepMessageId(update: ACPSessionNotification['update']): ACPSessionNotification['update'] {
+  if (!readStepMessageId(update)) return update;
+  const { messageId: _step, ...rest } = update as Extract<ACPSessionNotification['update'], { messageId?: unknown }>;
+  return rest;
+}
+
+/** The transcript step agy 1.5.28 keys a reply chunk by. */
+function readStepMessageId(update: ACPSessionNotification['update']): string | undefined {
+  if (update.sessionUpdate !== 'agent_message_chunk' && update.sessionUpdate !== 'agent_thought_chunk') return undefined;
+  return update.messageId?.trim() || undefined;
 }
 
 function readNativeToolName(request: ACPRequestPermissionRequest): string | undefined {

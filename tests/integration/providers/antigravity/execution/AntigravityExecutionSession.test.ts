@@ -480,6 +480,32 @@ describe('AntigravityExecutionSession', () => {
     expect(session.getSnapshot().providerSessionId).toBe('session-new');
   });
 
+  it('keeps every model call of a turn, and of agy\'s own reply after it, in one reply', async () => {
+    const session = await createSession();
+    const run = session.execute(request('Check the tests'));
+    const peer = await firstPeer();
+    await peer.waitForPrompts(1);
+    // agy 1.5.28 keys each model call's chunks by its transcript step.
+    peer.emit({ content: { text: 'Planning.', type: 'text' }, messageId: 'step-1', sessionUpdate: 'agent_thought_chunk' }, 'session-new');
+    peer.emit({ content: { text: 'Running them.', type: 'text' }, messageId: 'step-1', sessionUpdate: 'agent_message_chunk' }, 'session-new');
+    peer.emit({ content: { text: 'All pass.', type: 'text' }, messageId: 'step-3', sessionUpdate: 'agent_message_chunk' }, 'session-new');
+    peer.finishPrompt();
+    const events = await collect(run.events);
+    expect(events.filter(event => event.type === 'assistant_message_started')).toHaveLength(1);
+    expect(textOf(events)).toEqual(['Running them.', 'All pass.']);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const background = backgroundTurn(session);
+    peer.emit({ content: { text: 'The watcher fired.', type: 'text' }, messageId: 'step-5', sessionUpdate: 'agent_message_chunk' }, 'session-new');
+    peer.emit({ content: { text: 'Nothing changed.', type: 'text' }, messageId: 'step-7', sessionUpdate: 'agent_message_chunk' }, 'session-new');
+    peer.emit({ sessionUpdate: 'usage_update', size: 1_048_576, used: 9_000 }, 'session-new');
+    await background.reached('usage_updated');
+    await vi.advanceTimersByTimeAsync(1_000);
+    const backgroundEvents = await background.completed;
+    expect(backgroundEvents.filter(event => event.type === 'assistant_message_started')).toHaveLength(1);
+    expect(textOf(backgroundEvents)).toEqual(['The watcher fired.', 'Nothing changed.']);
+  });
+
   it('holds idle release while a daemon command agy left running is alive', async () => {
     const session = await createSession();
     const run = session.execute(request('Start the dev server'));
