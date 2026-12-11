@@ -52,6 +52,7 @@ import { ZenModeController } from './features/chat/zen/ZenModeController';
 import { createInlineEditCommand } from './features/inline-edit/inlineEditCommand';
 import { InlineEditSessionOwner } from './features/inline-edit/InlineEditSessionOwner';
 import { ClaudianSettingTab } from './features/settings/ClaudianSettings';
+import { t } from './i18n/i18n';
 import { getBuiltInProviderDefaultConfigs } from './providers/defaultProviderConfigs';
 
 // Runs after every import above has evaluated.
@@ -322,7 +323,7 @@ export default class ClaudianPlugin extends Plugin {
         const event = toClaudianWorkspaceEvent(sessionId, signal);
         this.app.workspace.trigger(event.name, event.payload);
       },
-      onError: () => { new Notice('Session state could not be saved. It remains in memory.'); },
+      onError: () => { new Notice(t('chat.sessionRuntime.stateNotSaved')); },
     });
     this.sessionMessaging = new SessionMessagingService({
       getHost: () => this.chatHost,
