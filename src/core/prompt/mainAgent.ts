@@ -1,3 +1,5 @@
+import { getWidgetInstructions } from '@/core/prompt/widgetGuide';
+
 export interface SystemPromptSettings {
   mediaFolder?: string;
   customPrompt?: string;
@@ -5,6 +7,8 @@ export interface SystemPromptSettings {
   userName?: string;
   /** Per-session section appended verbatim after Custom Instructions (for example, a project paragraph). */
   sessionInstructions?: string;
+  /** Tells the agent it can answer with `claudian-widget` fences and where their guide is. */
+  widgets?: boolean;
 }
 
 function getRuntimeContext(
@@ -101,6 +105,7 @@ export function buildSystemPrompt(settings: SystemPromptSettings = {}): string {
     getFileOperations(),
     getReferenceConventions(),
     getVaultMediaContext(settings.mediaFolder || ''),
+    settings.widgets ? getWidgetInstructions(settings.vaultPath) : '',
     getCustomInstructions(settings.customPrompt),
     settings.sessionInstructions?.trim() ? settings.sessionInstructions : '',
   ].filter(Boolean).join('\n\n');

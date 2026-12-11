@@ -5,5 +5,5 @@
     "useDefineForClassFields": false,
     "types": ["node", "vitest/globals"]
   },
-  "include": ["**/*.ts"]
+  "include": ["**/*.ts", "../src/**/*.d.ts"]
 }

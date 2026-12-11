@@ -15,11 +15,13 @@ export interface WidgetContentMessage {
   type: 'content';
   /** Always the whole widget body. */
   html: string;
+  /** Sources of the libraries the widget declared, run in order before its own scripts. */
+  libraries: string[];
   final: boolean;
 }
 
-export function widgetContentMessage(html: string): WidgetContentMessage {
-  return { [WIDGET_MESSAGE_TAG]: 1, type: 'content', html, final: true };
+export function widgetContentMessage(html: string, libraries: string[]): WidgetContentMessage {
+  return { [WIDGET_MESSAGE_TAG]: 1, type: 'content', html, libraries, final: true };
 }
 
 /** Decodes a message a widget frame posted, or null when it is not a well-formed widget message. */

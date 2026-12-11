@@ -429,7 +429,7 @@ export class MainTurnExecution {
   ): Promise<ChatTurnSubmission> {
     const { plugin, state } = this.deps;
     const settings = { ...this.deps.getSettings() };
-    const { systemPrompt, mediaFolder, userName } = plugin.settings;
+    const { systemPrompt, mediaFolder, userName, enableWidgets } = plugin.settings;
     const providerId = this.deps.getProviderId();
     const workingDirectory = this.deps.getExecutionCoordinator()?.workingDirectory ?? getChatWorkingDirectory(plugin);
     // Membership and project edits apply from the next submission; a steer joins with the same prompt.
@@ -445,7 +445,7 @@ export class MainTurnExecution {
       ...submission,
       configuration: {
         ...buildChatExecutionConfiguration(settings, resolveChatSystemInstructions(
-          { systemPrompt, mediaFolder, userName }, executionWorkingDirectory, sessionInstructions,
+          { systemPrompt, mediaFolder, userName, enableWidgets }, executionWorkingDirectory, sessionInstructions,
         )),
         promptSuggestions: true,
       },

@@ -69,7 +69,7 @@ it.each([
 
     const customText = 'Keep this literal example: C:\\Custom\\Example.md';
     const targetPath = await ProviderRegistry.resolveExecutionWorkingDirectory(host, 'claude', hostPath);
-    const systemInstructions = resolveChatSystemInstructions({ systemPrompt: customText, mediaFolder: '', userName: '' }, targetPath);
+    const systemInstructions = resolveChatSystemInstructions({ systemPrompt: customText, mediaFolder: '', userName: '', enableWidgets: false }, targetPath);
     expect(systemInstructions.instructions).toContain(customText);
     const session = new ClaudeExecutionBackend(host.getRuntimeHost('claude')).createSession({
       lifecycle: 'persistent', nativePersistence: 'disabled-if-supported', workingDirectory: hostPath,

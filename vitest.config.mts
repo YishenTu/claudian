@@ -1,7 +1,27 @@
 import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { availableParallelism, cpus, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { defineConfig } from 'vitest/config';
+import { defineConfig, type Plugin } from 'vitest/config';
+
+const { readWidgetLibraries } = createRequire(import.meta.url)('./scripts/compressedStaticAssets.js') as {
+  readWidgetLibraries: (root?: string) => Record<string, string>;
+};
+const widgetLibrariesModule = '\0claudian:widget-libraries';
+/** The production library sources, uncompressed: the build plugin's compression is covered by the build tests. */
+const widgetLibrariesPlugin: Plugin = {
+  name: 'claudian-widget-libraries',
+  resolveId: id => (id === 'claudian:widget-libraries' ? widgetLibrariesModule : null),
+  load: id => (id === widgetLibrariesModule
+    ? [
+      `const libraries = ${JSON.stringify(readWidgetLibraries())};`,
+      'export function loadWidgetLibrary(name) {',
+      '  if (!(name in libraries)) throw new Error(`Unknown widget library: ${name}`);',
+      '  return libraries[name];',
+      '}',
+    ].join('\n')
+    : null),
+};
 
 const parallelism = availableParallelism?.() ?? cpus().length;
 const maxWorkers = Math.max(1, Math.floor(parallelism / 2));
@@ -25,6 +45,7 @@ for (const file of processFiles) {
 }
 
 export default defineConfig({
+  plugins: [widgetLibrariesPlugin],
   // Preserve assignment fields, including declarations inherited from a base class.
   oxc: {
     target: 'esnext',

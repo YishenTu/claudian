@@ -453,6 +453,21 @@ describe('ClaudianPlugin', () => {
       expect(await distros.invocations()).toBe(1);
     });
 
+    it('writes the widget guide after layout while widgets are on, and again when they are turned back on', async () => {
+      await plugin.onload();
+      const ensure = vi.spyOn(plugin['storage'].widgetGuide, 'ensure').mockResolvedValue(undefined);
+      await chatHostOf(plugin).mutateSettings(settings => { settings.enableWidgets = false; });
+      for (const [ready] of mockApp.workspace.onLayoutReady.mock.calls) ready();
+      expect(ensure).not.toHaveBeenCalled();
+
+      await chatHostOf(plugin).mutateSettings(settings => { settings.enableWidgets = true; });
+      expect(ensure).toHaveBeenCalledTimes(1);
+      await chatHostOf(plugin).mutateSettings(settings => { settings.chatFontScale = 90; });
+      expect(ensure).toHaveBeenCalledTimes(1);
+      for (const [ready] of mockApp.workspace.onLayoutReady.mock.calls) ready();
+      expect(ensure).toHaveBeenCalledTimes(2);
+    });
+
     it.each(['run', 'before-layout', 'before-timer'])('defers obsolete input cleanup until after layout and respects unload: %s', async mode => {
       const inputPath = '.claudian/sessions/old.inputs.json';
       const files = installVaultFiles({ [inputPath]: '{}' });

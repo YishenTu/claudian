@@ -37,7 +37,8 @@ const RELAY_SCRIPT = `addEventListener('message', e => {
 
 /**
  * Runs beside the widget's own scripts in the inner frame, so it has no authority the widget lacks.
- * It inserts the body it is sent, then recreates each script so it executes, in document order, once.
+ * It inserts the body it is sent, runs the libraries it declared, then recreates each of its scripts so it
+ * executes, in document order, once.
  */
 const RUNTIME_SCRIPT = `(() => {
   const TAG = ${JSON.stringify(WIDGET_MESSAGE_TAG)};
@@ -52,6 +53,11 @@ const RUNTIME_SCRIPT = `(() => {
     if (e.source !== parent || rendered || !data || data[TAG] !== 1 || data.type !== 'content') return;
     rendered = true;
     root.innerHTML = String(data.html);
+    for (const source of Array.isArray(data.libraries) ? data.libraries : []) {
+      const library = document.createElement('script');
+      library.textContent = String(source);
+      document.head.appendChild(library);
+    }
     for (const inert of Array.from(root.querySelectorAll('script'))) {
       const script = document.createElement('script');
       for (const attribute of Array.from(inert.attributes)) script.setAttribute(attribute.name, attribute.value);
