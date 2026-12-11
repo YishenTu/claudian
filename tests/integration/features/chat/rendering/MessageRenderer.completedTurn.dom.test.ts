@@ -891,6 +891,30 @@ it.each([65, undefined])('localizes completed work disclosures (duration: %s)', 
   }
 });
 
+it('localizes conversation branch controls', () => {
+  const englishFromPrompt = t('chat.branching.fromPrompt');
+  setLocale('zh-CN');
+  const messagesEl = document.body.createDiv();
+  const renderer = new MessageRenderer(
+    defaultHost,
+    new Component(),
+    messagesEl, undefined, undefined, () => ProviderRegistry.getCapabilities('pi'),
+    { navigate: vi.fn().mockResolvedValue(undefined), isBusy: () => false },
+  );
+  try {
+    expect(t('chat.branching.fromPrompt')).not.toBe(englishFromPrompt);
+    renderer.renderMessages([messages[0], { id: 'user', role: 'user', content: 'Try B', timestamp: 1,
+      userMessageId: 'b', treeBranches: ['a', 'b'] }], () => 'Hello');
+    for (const key of ['chat.branching.previous', 'chat.branching.next', 'chat.branching.fromPrompt'] as const) {
+      expect(within(messagesEl).getByRole('button', { name: t(key) })).toBeDefined();
+    }
+    expect(within(messagesEl).getByLabelText(t('chat.branching.position', { index: 2, count: 2 }))).toBeDefined();
+  } finally {
+    renderer.dispose();
+    setLocale('en');
+  }
+});
+
 it('localizes task notifications and thinking while preserving message content', async () => {
   const englishTaskNotification = t('chat.taskNotification');
   setLocale('zh-CN');
