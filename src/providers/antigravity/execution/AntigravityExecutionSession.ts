@@ -640,15 +640,9 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     if (forkSource) {
       const inheritedHistory = await this.#readForkEnd(owner, forkSource);
       this.#throwIfCancellationRequested(active);
-      // A process that never loaded the source forks it as agy last stored it.
-      const fork = await owner.native.forkSession({
-        _meta: { jetbrains: { air: { fork: { messageId: forkSource.resumeAt } } } },
-        cwd: request.cwd,
-        mcpServers: [],
-        sessionId: forkSource.sessionId,
-      });
-      if (!fork.sessionId?.trim() || fork.sessionId === forkSource.sessionId) throw new Error(t('chat.fork.errorInvalidFork'));
-      this.#captureSessionId(fork.sessionId);
+      // This process never loaded the source, so it forks the source as agy last stored it.
+      const forkSessionId = await owner.native.forkAfterStep(forkSource.sessionId, forkSource.resumeAt);
+      this.#captureSessionId(forkSessionId);
       this.state.deleteProviderStateValue('forkSource');
       if (inheritedHistory) this.state.setProviderStateValue('inheritedHistory', inheritedHistory);
       this.#emitCurrentSnapshot();

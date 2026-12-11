@@ -46,16 +46,7 @@ export class AntigravitySessionForker {
         if (!initialized.agentCapabilities?.sessionCapabilities?.fork) {
           throw new Error(t('chat.fork.errorCLIOutdated', { cli: 'agy' }));
         }
-        const child = await native.forkSession({
-          _meta: { jetbrains: { air: { fork: { messageId: step } } } },
-          cwd: native.launch.targetCwd,
-          mcpServers: [],
-          sessionId: sourceSessionId,
-        });
-        if (!child.sessionId?.trim() || child.sessionId === sourceSessionId) {
-          throw new Error(t('chat.fork.errorInvalidFork'));
-        }
-        return child.sessionId;
+        return native.forkAfterStep(sourceSessionId, step);
       },
     }, signal);
   }
