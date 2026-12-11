@@ -6,6 +6,7 @@ import '@/providers';
 
 import { TEST_CODEX_MODEL } from '@test/helpers/codexModels';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
+import { renderFencesAsHost } from '@test/helpers/obsidianFenceRendering';
 import { fireEvent, within } from '@testing-library/dom';
 import { App, Component, MarkdownRenderer } from 'obsidian';
 import type { Mock } from 'vitest';
@@ -266,12 +267,7 @@ describe('StreamController - Text Content', () => {
       const hostRender = vi.mocked(MarkdownRenderer.render);
       const original = hostRender.getMockImplementation();
       onTestFinished(() => { hostRender.mockImplementation(original!); });
-      hostRender.mockImplementation(async (_app, markdown, el) => {
-        // Obsidian boundary fixture: one fenced block becomes `pre > code.language-*`.
-        const fence = markdown.match(/^```(\S+)[^\n]*\n([\s\S]*?)(?:\n```|$)/);
-        if (!fence) { el.createEl('p', { text: markdown }); return; }
-        el.createEl('pre').createEl('code', { cls: `language-${fence[1]}`, text: fence[2] });
-      });
+      hostRender.mockImplementation(async (_app, markdown, el) => renderFencesAsHost(markdown, el as HTMLElement));
       const msg = streamedMessage();
       await controller.handleStreamChunk({ type: 'text', content: '```claudian-widget title="Rates"\n<p>Rates</p>\n```' }, msg);
       await vi.advanceTimersByTimeAsync(600);

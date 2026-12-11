@@ -58,9 +58,13 @@ export default class SmokeProbe extends Plugin {
           '<script>',
           `fetch('${base}fetch').catch(() => {}); new Image().src = '${base}image-script'; navigator.sendBeacon('${base}beacon', 'x');`,
           `try { new WebSocket('${base.replace('http', 'ws')}websocket'); } catch { /* Blocked. */ }`,
-          `setTimeout(() => { location.href = '${base}navigation'; }, 100);`,
-          "const access = (() => { try { return typeof parent.document; } catch (error) { return error.name; } })();",
-          "throw new Error(`widget-ran:${typeof require},${typeof process},${access}`);",
+          `try { const xhr = new XMLHttpRequest(); xhr.open('GET', '${base}xhr'); xhr.send(); } catch { /* Blocked. */ }`,
+          // The marker comes from the navigation's own callback, so it shows the navigation was attempted.
+          'setTimeout(() => {',
+          `  location.href = '${base}navigation';`,
+          "  const access = (() => { try { return typeof parent.document; } catch (error) { return error.name; } })();",
+          "  throw new Error(`widget-ran:${typeof require},${typeof process},${access}`);",
+          '}, 100);',
           '</script>',
         ].join('\n');
         const el = root.createDiv();

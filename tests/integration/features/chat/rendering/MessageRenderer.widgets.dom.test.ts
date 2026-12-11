@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 import { axe } from '@test/helpers/accessibility';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
+import { renderFencesAsHost } from '@test/helpers/obsidianFenceRendering';
 import { fireEvent, within } from '@testing-library/dom';
 import { Component, MarkdownRenderer } from 'obsidian';
 import type { MockInstance } from 'vitest';
@@ -19,24 +20,8 @@ const WIDGET_POLICY_DIRECTIVES = [
 
 let renderer: MessageRenderer;
 let host: HTMLElement;
-let settings: { enableWidgets: boolean };
+let settings: { enableWidgets: boolean; pluginRenderedFenceLanguages: string[] };
 let renderContent: MockInstance<MessageRenderer['renderContent']>;
-
-/** Obsidian boundary fixture: fenced blocks become `pre > code.language-*`, other text paragraphs. */
-function renderFencesAsHost(markdown: string, target: HTMLElement): void {
-  const fence = /^(`{3,}|~{3,})[ \t]*(\S*)[^\n]*\n([\s\S]*?)(?:\n\1[ \t]*(?:\n|(?![\s\S]))|(?![\s\S]))/gm;
-  let last = 0;
-  for (let match = fence.exec(markdown); match; match = fence.exec(markdown)) {
-    const before = markdown.slice(last, match.index).trim();
-    if (before) target.createEl('p', { text: before });
-    const pre = target.createEl('pre');
-    pre.createEl('code', { cls: match[2] ? `language-${match[2]}` : undefined, text: match[3] });
-    pre.createEl('button', { text: 'Copy', cls: 'copy-code-button', attr: { type: 'button' } });
-    last = match.index + match[0].length;
-  }
-  const after = markdown.slice(last).trim();
-  if (after) target.createEl('p', { text: after });
-}
 
 beforeEach(async () => {
   document.body.replaceChildren();
@@ -108,6 +93,19 @@ it('keeps widget fences as code when widgets are turned off', async () => {
   expect(widgetFrames()).toHaveLength(1);
 });
 
+it('keeps widget fences Claudian\'s own when the plugin fence list names their language', async () => {
+  settings.pluginRenderedFenceLanguages = ['Claudian-Widget'];
+  renderer.renderMessages([
+    { id: 'u1', role: 'user', content: widgetFence, timestamp: 1 },
+    assistant('a1', widgetFence),
+  ], () => 'Hello');
+  await rendered();
+  const user = host.querySelector<HTMLElement>('[data-message-id="u1"]')!;
+  expect(within(user).getByText(widgetText)).toBeDefined();
+  expect(widgetFrames(user)).toEqual([]);
+  expect(widgetFrames()).toHaveLength(1);
+});
+
 it('isolates the widget in a nested sandbox whose documents block every network and navigation channel', async () => {
   await renderer.renderContent(host, widgetFence, { widgets: true });
   const [outer] = widgetFrames();
@@ -162,19 +160,20 @@ it('toggles between the widget and its accessible source', async () => {
   const toggle = within(host).getByRole('button', { name: 'Show widget source' });
   expect(toggle.getAttribute('type')).toBe('button');
   expect(toggle.getAttribute('aria-pressed')).toBe('false');
-  expect(within(host).queryByRole('button', { name: 'Copy' })).toBeNull();
+  const copy = { name: 'Copy claudian-widget code' };
+  expect(within(host).queryByRole('button', copy)).toBeNull();
   expect((await axe(host)).violations).toEqual([]);
 
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-pressed')).toBe('true');
   expect(frame.hidden).toBe(true);
-  expect(within(host).getByRole('button', { name: 'Copy' })).toBeDefined();
+  expect(within(host).getByRole('button', copy)).toBeDefined();
   expect(within(host).getByText(widgetText)).toBeDefined();
   expect((await axe(host)).violations).toEqual([]);
 
   fireEvent.click(toggle);
   expect(frame.hidden).toBe(false);
-  expect(within(host).queryByRole('button', { name: 'Copy' })).toBeNull();
+  expect(within(host).queryByRole('button', copy)).toBeNull();
 });
 
 it('names an untitled widget with a localized fallback', async () => {

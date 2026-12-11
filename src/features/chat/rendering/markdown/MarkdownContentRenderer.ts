@@ -10,7 +10,7 @@ import { escapeRawHTMLTags } from '@/features/chat/rendering/markdown/markdownHT
 import { renderMermaidDiagrams } from '@/features/chat/rendering/markdown/MermaidRenderer';
 import { makeImagesPreviewable } from '@/features/chat/rendering/markdown/previewableImages';
 import { renderCapturingMath } from '@/features/chat/rendering/markdown/renderedMath';
-import { isWidgetFence, renderWidgets } from '@/features/chat/rendering/widgets/WidgetRenderer';
+import { isWidgetFence, renderWidgets, WIDGET_FENCE_LANGUAGE } from '@/features/chat/rendering/widgets/WidgetRenderer';
 import { t } from '@/i18n/i18n';
 import { enhanceRenderedCodeFence } from '@/shared/components/CopyableCodeFence';
 import { MarkdownRenderScope } from '@/shared/components/MarkdownRenderScope';
@@ -317,6 +317,8 @@ export class MarkdownContentRenderer {
     const deferredMath = renderMarkdown !== normalizedMarkdown || visibleMarkdown !== safeMarkdown;
     // Plugin-rendered fences stay inert until the message is final, like Mermaid.
     const pluginLanguages = getPluginFenceLanguageSet(this.getPluginFenceLanguages());
+    // Widget fences are Claudian's own; a plugin listing the language must not take them over.
+    pluginLanguages.delete(WIDGET_FENCE_LANGUAGE);
     const displayOnlyCodeFences = prepareDisplayOnlyCodeFences(
       visibleMarkdown,
       options?.deferDiagrams ? undefined : pluginLanguages,
