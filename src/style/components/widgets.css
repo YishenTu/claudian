@@ -14,7 +14,7 @@
   background: transparent;
 }
 
-/* A frame not yet loaded, or unloaded off-screen, holds a blank page in the browser's scheme; it keeps its space unseen. */
+/* A frame not yet loaded holds a blank page in the browser's scheme; it keeps its space unseen. */
 .claudian-container .claudian-widget-frame:not([srcdoc]) {
   visibility: hidden;
 }

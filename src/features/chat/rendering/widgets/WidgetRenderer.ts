@@ -187,20 +187,23 @@ class WidgetFrame implements LiveWidget, HostedWidget {
 
   retheme(theme: WidgetTheme): void {
     if (this.#phase === 'dormant') return;
-    // A loaded frame whose element changes scheme keeps an opaque backdrop in Chromium, so a fresh element,
-    // with its height and visibility, takes the new scheme from the start.
-    const previous = this.#frame;
-    this.#frame = this.#createFrame();
-    this.#frame.hidden = previous.hidden;
-    this.#frame.setCssProps({ '--claudian-widget-height': previous.style.getPropertyValue('--claudian-widget-height') });
-    previous.replaceWith(this.#frame);
+    this.suspend();
     this.#load(theme);
   }
 
-  /** Unloads the frame's documents; the element keeps its last height so the transcript does not move. */
+  /**
+   * Unloads the frame's documents by replacing its element with an empty one of the same height and visibility, so
+   * the transcript does not move. Every load then starts on a fresh element: in Chromium, a loaded frame whose
+   * element later changes scheme keeps an opaque backdrop.
+   */
   suspend(): void {
     if (this.#phase === 'dormant') return;
-    this.#frame.removeAttribute('srcdoc');
+    const previous = this.#frame;
+    this.#frame = this.#createFrame();
+    this.#frame.hidden = previous.hidden;
+    const height = previous.style.getPropertyValue('--claudian-widget-height');
+    if (height) this.#frame.setCssProps({ '--claudian-widget-height': height });
+    previous.replaceWith(this.#frame);
     this.#phase = 'dormant';
   }
 
@@ -239,7 +242,6 @@ class WidgetFrame implements LiveWidget, HostedWidget {
 
   #load(theme: WidgetTheme): void {
     // The element's scheme must match its documents', or the frame paints an opaque backdrop.
-    this.#frame.removeClass('claudian-widget-frame--light', 'claudian-widget-frame--dark');
     this.#frame.addClass(`claudian-widget-frame--${theme.colorScheme}`);
     this.#frame.srcdoc = buildWidgetShell({ title: this.#title, theme });
     this.#phase = 'booting';

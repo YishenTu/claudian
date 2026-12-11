@@ -420,27 +420,32 @@ describe('in a long chat', () => {
     expect(post).toHaveBeenCalledWith(contentMessage('<p>Late</p>', true, [expect.any(String)]), '*');
   });
 
-  it(`unloads the least recently seen off-screen widgets beyond ${LIVE_WIDGET_CAP}, keeping their height`, async () => {
+  it(`unloads the least recently seen off-screen widgets beyond ${LIVE_WIDGET_CAP}, keeping their place`, async () => {
     const frames = await renderWidgets(LIVE_WIDGET_CAP + 2);
     for (const frame of frames) triggerIntersection(container(frame), true);
     postFromFrame(frames[0], { claudianWidget: 1, type: 'height', value: 240 });
     // Visible widgets always run, however many there are.
     expect(frames.every(loaded)).toBe(true);
 
+    const unloadedWindow = frames[0].contentWindow;
     for (const frame of frames.slice(0, 3)) triggerIntersection(container(frame), false);
-    expect(frames.map(loaded)).toEqual(frames.map((_, index) => index >= 2));
-    expect(frames[0].style.getPropertyValue('--claudian-widget-height')).toBe('240px');
+    // An unloaded widget's documents go with its element; an empty one keeps its height and position.
+    const current = widgetFrames();
+    expect(current.map(loaded)).toEqual(frames.map((_, index) => index >= 2));
+    expect(current.slice(2)).toEqual(frames.slice(2));
+    expect(frames[0].isConnected).toBe(false);
+    expect(current[0].style.getPropertyValue('--claudian-widget-height')).toBe('240px');
 
-    // An unloaded document's queued messages are ignored.
-    const post = vi.spyOn(frames[0].contentWindow!, 'postMessage');
-    postFromFrame(frames[0], { claudianWidget: 1, type: 'ready' });
+    // Messages queued by the unloaded documents are ignored.
+    const post = vi.spyOn(current[0].contentWindow!, 'postMessage');
+    postFromFrame(current[0], { claudianWidget: 1, type: 'ready' }, unloadedWindow);
+    postFromFrame(current[0], { claudianWidget: 1, type: 'ready' });
     expect(post).not.toHaveBeenCalled();
 
     // Scrolling back restores it with its final body and libraries, making room from the next least recently seen.
-    triggerIntersection(container(frames[0]), true);
-    expect(loaded(frames[0])).toBe(true);
-    expect(loaded(frames[2])).toBe(false);
-    postFromFrame(frames[0], { claudianWidget: 1, type: 'ready' });
+    triggerIntersection(container(current[0]), true);
+    expect(widgetFrames().map(loaded).slice(0, 3)).toEqual([true, false, false]);
+    postFromFrame(current[0], { claudianWidget: 1, type: 'ready' });
     expect(post).toHaveBeenCalledWith(contentMessage('<p>W0</p>', true, [expect.any(String)]), '*');
   });
 
@@ -465,6 +470,8 @@ describe('in a long chat', () => {
     expect(reloaded.classList.contains('claudian-widget-frame--dark')).toBe(true);
     expect(reloaded.style.getPropertyValue('--claudian-widget-height')).toBe('240px');
     expect(loaded(unseen)).toBe(false);
+    triggerIntersection(container(unseen), true);
+    expect(unseen.classList.contains('claudian-widget-frame--dark')).toBe(true);
     const post = vi.spyOn(reloaded.contentWindow!, 'postMessage');
     postFromFrame(reloaded, { claudianWidget: 1, type: 'ready' });
     expect(post).toHaveBeenCalledWith(contentMessage('<p>W0</p>', true, [expect.any(String)]), '*');

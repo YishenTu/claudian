@@ -130,30 +130,33 @@ export default class SmokeProbe extends Plugin {
         const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 300px; height: 300px; overflow: auto; z-index: 1000' } });
         const component = new Component(); component.load();
         const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
-        // Each widget changes its height every 50 ms, so a running one keeps posting to the host.
+        // Each widget changes its height every 50 ms, so a running one that is shown keeps posting to the host.
         const widget = '<div id="h" style="height: 200px"></div>\n<script>let i = 0; setInterval(() => { document.getElementById("h").style.height = `${200 + (i++ % 2)}px`; }, 50)</script>';
-        const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-        const messages = new Map();
-        const onMessage = event => messages.set(event.source, (messages.get(event.source) ?? 0) + 1);
+        const until = async condition => {
+          for (let waited = 0; waited < 5000 && !condition(); waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+          return condition();
+        };
+        const frames = () => Array.from(root.querySelectorAll('iframe'));
+        const loaded = () => frames().map(frame => frame.hasAttribute('srcdoc'));
+        let messages = 0;
+        const onMessage = event => { if (event.source === frames()[0].contentWindow) messages++; };
         window.addEventListener('message', onMessage);
         try {
           for (let index = 0; index < count; index++) {
             await markdown.render(root.createDiv(), `\`\`\`claudian-widget title="W${index}"\n${widget}\n\`\`\``, { widgets: true });
           }
-          const frames = Array.from(root.querySelectorAll('iframe'));
-          const loaded = () => frames.map(frame => frame.hasAttribute('srcdoc'));
-          await pause(500);
+          await until(() => loaded()[0]);
           const atTop = loaded();
-          for (let top = 0; top <= root.scrollHeight; top += 150) { root.scrollTop = top; await pause(100); }
-          await pause(500);
+          for (let top = 0; top <= root.scrollHeight; top += 150) {
+            root.scrollTop = top;
+            await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+          }
+          await until(() => loaded().at(-1) && !loaded()[0]);
           const atBottom = loaded();
-          // Messages from the first frame's window after it unloaded.
-          messages.clear();
-          await pause(500);
-          const firstAfterUnload = messages.get(frames[0].contentWindow) ?? 0;
           root.scrollTop = 0;
-          await pause(1000);
-          return { atTop, atBottom, firstAfterUnload, firstRestored: frames[0].hasAttribute('srcdoc'), firstMessages: messages.get(frames[0].contentWindow) ?? 0 };
+          messages = 0;
+          const firstRestored = await until(() => loaded()[0] && messages > 0);
+          return { atTop, atBottom, firstRestored, firstMessages: messages };
         } finally { window.removeEventListener('message', onMessage); markdown.dispose(); component.unload(); root.remove(); }
       },
       // A transcript moved into a pop-out window, as Obsidian moves chat nodes: its widgets reload there and are answered.
