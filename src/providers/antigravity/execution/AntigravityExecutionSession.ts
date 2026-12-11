@@ -82,7 +82,7 @@ import {
 } from '../permissionModes';
 import { ANTIGRAVITY_INLINE_EDIT_TOOLS, prepareAntigravityAgentFile } from '../runtime/AntigravityAgentFiles';
 import { resolveAntigravityExecutionContext } from '../runtime/AntigravityExecutionContext';
-import { parseAntigravityProviderState } from '../types';
+import { type AntigravityForkSource, type AntigravityInheritedHistory, parseAntigravityProviderState } from '../types';
 import { ANTIGRAVITY_REPLY_OUTPUT_KINDS, AntigravityBackgroundTurn } from './AntigravityBackgroundTurn';
 import { ANTIGRAVITY_ACP_ARGS, AntigravityNativeConnection } from './AntigravityNativeConnection';
 import { AntigravityQuestionRouter } from './AntigravityQuestionRouter';
@@ -417,14 +417,23 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       return { canRewind: true, resumeAtMessageId: null, sessionStrategy: 'checkpoint-resume' };
     }
     const step = parseAntigravityStepId(target.previousStep)!;
+    const { forkSource, inheritedHistory: inherited = [] } = this.#providerState();
     const forkSession = this.options.forkSession;
-    const store = sessionId && forkSession ? await this.#resolveNativeStore() : null;
-    const inheritedHistory = store && sessionId
-      ? await resolveAntigravityForkInheritance(store.root, sessionId, this.#providerState().inheritedHistory ?? [], step)
+    const store = await this.#resolveNativeStore();
+    const inheritedHistory = store && (sessionId || forkSource)
+      ? await resolveAntigravityForkInheritance(store.root, sessionId ?? null, inherited, step)
       : null;
-    if (!inheritedHistory || !sessionId || !forkSession) {
-      return { canRewind: false, error: t('chat.fork.errorHistoryUnavailable') };
+    if (!inheritedHistory) return { canRewind: false, error: t('chat.fork.errorHistoryUnavailable') };
+    if (!sessionId && forkSource) {
+      // A fork not yet created natively starts at the earlier step instead.
+      if (this.#isBusy() || this.providerSessionId) return { canRewind: false, error: t('chat.rewind.busy') };
+      this.state.setProviderStateValue('forkSource', { resumeAt: target.previousStep, sessionId: forkSource.sessionId });
+      this.state.setProviderStateValue('inheritedHistory', inheritedHistory);
+      this.#updateSnapshot('idle');
+      this.#emitCurrentSnapshot();
+      return { canRewind: true, sessionStrategy: 'preserve-provider-session' };
     }
+    if (!sessionId || !forkSession) return { canRewind: false, error: t('chat.fork.errorHistoryUnavailable') };
     const forkSessionId = await forkSession(sessionId, target.previousStep);
     if (this.#isBusy() || this.providerSessionId !== sessionId) return { canRewind: false, error: t('chat.rewind.busy') };
     await this.nativeSlot.shutdown();
@@ -609,13 +618,14 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     // Main chat runs on agy's default agent; its prompt is a resume-only append, which agy does not store and each
     // resume replaces, so every resume delivers the current text. Auxiliary sessions keep tool-restricted custom agents.
     const systemPromptAppend = instructions.kind === 'main-agent' ? prompt : undefined;
+    const forkSource = this.providerSessionId ? undefined : this.#providerState().forkSource;
     let owner: NativeOwner;
     if (this.providerSessionId) {
       // The saved session owns its agent. Restoration must not require or inspect any agent file.
       owner = await this.#ensureNative(active);
       const loaded = owner.loaded;
       if (loaded?.sessionId === this.providerSessionId && loaded.systemPromptAppend === systemPromptAppend) return owner;
-    } else if (instructions.kind === 'main-agent') {
+    } else if (instructions.kind === 'main-agent' || forkSource) {
       owner = await this.#ensureNative(active, { agentName: undefined });
     } else {
       const name = `claudian-${instructions.purpose}`;
@@ -627,6 +637,23 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     const mcpServers = await this.#getMCPServers();
     this.#throwIfCancellationRequested(active);
     const request = { cwd: owner.native.launch.targetCwd, mcpServers };
+    if (forkSource) {
+      const inheritedHistory = await this.#readForkEnd(owner, forkSource);
+      this.#throwIfCancellationRequested(active);
+      // A process that never loaded the source forks it as agy last stored it.
+      const fork = await owner.native.forkSession({
+        _meta: { jetbrains: { air: { fork: { messageId: forkSource.resumeAt } } } },
+        cwd: request.cwd,
+        mcpServers: [],
+        sessionId: forkSource.sessionId,
+      });
+      if (!fork.sessionId?.trim() || fork.sessionId === forkSource.sessionId) throw new Error(t('chat.fork.errorInvalidFork'));
+      this.#captureSessionId(fork.sessionId);
+      this.state.deleteProviderStateValue('forkSource');
+      if (inheritedHistory) this.state.setProviderStateValue('inheritedHistory', inheritedHistory);
+      this.#emitCurrentSnapshot();
+      this.#throwIfCancellationRequested(active);
+    }
     const created = this.providerSessionId ? undefined : await owner.native.newSession(request);
     if (created) {
       // Publish the recoverable locator before MCP readiness, including when cancellation won the race.
@@ -656,6 +683,18 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     this.#updateSnapshot(this.active ? 'executing' : 'idle');
     this.#emitCurrentSnapshot();
     return owner;
+  }
+
+  /**
+   * A fork that ends with its source's latest turn ends wherever the source does when it is created, possibly after
+   * steps agy added since the fork was chosen; a fork cut at a prompt cannot move.
+   */
+  async #readForkEnd(owner: NativeOwner, forkSource: AntigravityForkSource): Promise<AntigravityInheritedHistory[] | null> {
+    const inherited = this.#providerState().inheritedHistory ?? [];
+    const step = parseAntigravityStepId(forkSource.resumeAt);
+    if (!owner.store || step === null || inherited.at(-1)?.sessionId !== forkSource.sessionId) return null;
+    return resolveAntigravityForkInheritance(owner.store.root, forkSource.sessionId, inherited.slice(0, -1), step)
+      .catch(() => null);
   }
 
   /** The fork point before the next prompt (see `PromptAnchor`); undefined when neither agy nor its store tells. */

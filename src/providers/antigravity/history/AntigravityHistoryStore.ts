@@ -111,17 +111,18 @@ export async function loadAntigravityHistory(
 }
 
 /**
- * The ancestors a fork of `sessionId` at step `stepIndex` inherits, oldest first, or null when no transcript of the
- * session's lineage records that step. agy forks after the whole turn containing the step: up to the next prompt, or
- * everything recorded so far. Step indices continue across a fork, so the lineage shares one index space.
+ * The ancestors a fork at step `stepIndex` inherits, oldest first, or null when no transcript of the lineage records
+ * that step. The lineage is what a conversation `inherited`, then its bound session; a fork not yet created natively
+ * (`sessionId` null) is only what it inherited. agy forks after the whole turn containing the step: up to the next
+ * prompt, or everything recorded so far. Step indices continue across a fork, so the lineage shares one index space.
  */
 export async function resolveAntigravityForkInheritance(
   storeRoot: string,
-  sessionId: string,
+  sessionId: string | null,
   inherited: readonly AntigravityInheritedHistory[],
   stepIndex: number,
 ): Promise<AntigravityInheritedHistory[] | null> {
-  const lineage = [...inherited, { endStep: Number.POSITIVE_INFINITY, sessionId }];
+  const lineage = sessionId ? [...inherited, { endStep: Number.POSITIVE_INFINITY, sessionId }] : inherited;
   const transcripts = await Promise.all(lineage.map(segment => readAntigravityTranscript(storeRoot, segment.sessionId)));
   let found = false;
   let cut: number | null = null;

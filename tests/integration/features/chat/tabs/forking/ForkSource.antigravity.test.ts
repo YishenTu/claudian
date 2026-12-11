@@ -78,7 +78,7 @@ describe('Antigravity fork integration', () => {
   /** The child's prompts, as rebuilt from the native fork's inherited history. */
   const prompts = (messages: ChatMessage[]) => messages.filter(({ role }) => role === 'user').map(({ content }) => content);
 
-  it('forks an earlier live reply at its native step, up to the next prompt, and resumes the fork as the child\'s session', async () => {
+  it('forks an earlier live reply at its native step when the child first sends, up to the next prompt', async () => {
     const peers = createNativeAgy();
     const { source, earlier, latest } = await sourceWithTwoReplies(peers);
     // agy 1.5.28 keys a reply's chunks by its transcript step.
@@ -87,21 +87,50 @@ describe('Antigravity fork integration', () => {
     const pathContext = createProviderHistoryPathContext(env.plugin.settings, 'antigravity', env.root);
     const child = await env.fork(source, earlier, pathContext);
 
-    expect(peers.flatMap(peer => peer.forkRequests).map(request => [request.sessionId, request._meta])).toEqual([
-      ['session-new', { jetbrains: { air: { fork: { messageId: 'step-1' } } } }],
-    ]);
-    expect(child?.providerState).toMatchObject({
-      forkSessionId: 'session-fork', inheritedHistory: [{ endStep: 2, sessionId: 'session-new' }],
+    // Like other providers, forking only records where the child starts.
+    expect(peers).toHaveLength(1);
+    expect(child?.providerState).toEqual({
+      forkSource: { resumeAt: 'step-1', sessionId: 'session-new' },
+      inheritedHistory: [{ endStep: 2, sessionId: 'session-new' }],
     });
     expect(prompts(child!.messages)).toEqual(['Remember apples']);
     const fork = await env.open(new AntigravityExecutionBackend(env.host.getRuntimeHost('antigravity')), child!);
     const reply = await env.send(fork, 'Continue here');
     const childPeer = peers.at(-1)!;
+    expect(childPeer).not.toBe(peers[0]);
+    expect(childPeer.forkRequests.map(request => [request.sessionId, request._meta])).toEqual([
+      ['session-new', { jetbrains: { air: { fork: { messageId: 'step-1' } } } }],
+    ]);
     expect(childPeer.newRequests).toHaveLength(0);
     expect(childPeer.prompts.map(prompt => prompt.request.sessionId)).toEqual(['session-fork']);
-    expect(env.repository.getMetadataSync(child!.id)!.sessionId).toBe('session-fork');
+    const stored = env.repository.getMetadataSync(child!.id)!;
+    expect(stored.sessionId).toBe('session-fork');
+    expect(stored.providerState).toEqual({ inheritedHistory: [{ endStep: 2, sessionId: 'session-new' }] });
     // The fork's own steps continue the source's indices after the cut.
     expect(reply.assistantMessageId).toBe('step-3');
+  });
+
+  it('rewinds a fork before its first send to an earlier start, forking there when it sends', async () => {
+    const peers = createNativeAgy();
+    const { source, latest } = await sourceWithTwoReplies(peers);
+    const pathContext = createProviderHistoryPathContext(env.plugin.settings, 'antigravity', env.root);
+    const child = await env.fork(source, latest, pathContext);
+    const fork = await env.open(antigravityProviderRegistration.createExecutionBackend(env.host), child!);
+    const users = fork.conversation.messages.filter(message => message.role === 'user');
+    expect(users.map(message => message.userMessageId)).toEqual(['after:start', 'after:step-1']);
+
+    const result = await fork.coordinator.rewind(users[1].userMessageId!, undefined, 'conversation');
+
+    expect(result).toEqual({ canRewind: true, sessionStrategy: 'preserve-provider-session' });
+    expect(peers.flatMap(peer => peer.forkRequests)).toEqual([]);
+    expect(env.repository.getMetadataSync(child!.id)!.providerState).toEqual({
+      forkSource: { resumeAt: 'step-1', sessionId: 'session-new' },
+      inheritedHistory: [{ endStep: 2, sessionId: 'session-new' }],
+    });
+    await env.send(fork, 'Continue here');
+    expect(peers.flatMap(peer => peer.forkRequests).map(request => [request.sessionId, request._meta])).toEqual([
+      ['session-new', { jetbrains: { air: { fork: { messageId: 'step-1' } } } }],
+    ]);
   });
 
   it('rewinds a prompt into a native fork and persists its binding, so a reload shows the turns before it', async () => {

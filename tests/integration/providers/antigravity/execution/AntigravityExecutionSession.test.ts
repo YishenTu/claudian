@@ -852,6 +852,51 @@ describe('AntigravityExecutionSession', () => {
     expect((await collect(run.events)).at(-1)?.type).toBe('turn_completed');
   });
 
+  it('creates a fork on its first send in its own process, ending where its source ends by then', async () => {
+    const session = await createSession(
+      { resumeSeed: { providerState: {
+        forkSource: { resumeAt: 'step-1', sessionId: 'session-existing' },
+        inheritedHistory: [{ endStep: 2, sessionId: 'session-existing' }],
+      } } },
+      peer => { peer.knownSessions.add('session-existing'); },
+    );
+    // agy's own reply after the forked one, since the fork: no prompt between them, so the native fork keeps it.
+    await writeTranscript('session-existing', [...exchanges(2), transcriptSteps.reply(2, 'Also done.', testTime({ seconds: 2 }))]);
+    const run = session.execute(request('Continue from here'));
+    const peer = await firstPeer();
+    await peer.waitForPrompts(1);
+
+    expect(peer.forkRequests).toEqual([{
+      _meta: { jetbrains: { air: { fork: { messageId: 'step-1' } } } }, cwd: vault, mcpServers: [], sessionId: 'session-existing',
+    }]);
+    expect(peer.newRequests).toHaveLength(0);
+    expect(peer.resumeRequests.map(entry => [entry.sessionId, entry._meta])).toEqual([['session-fork', appendMeta('Be exact.')]]);
+    expect(peer.prompts[0].request.sessionId).toBe('session-fork');
+    peer.finishPrompt();
+    expect(promptId(await collect(run.events))).toBe('after:step-2');
+    expect(session.getSnapshot().providerSessionId).toBe('session-fork');
+    expect(session.getSnapshot().providerState).toEqual({ inheritedHistory: [{ endStep: 3, sessionId: 'session-existing' }] });
+  });
+
+  it('keeps a fork created on the first send when resuming it fails', async () => {
+    const session = await createSession(
+      { resumeSeed: { providerState: {
+        forkSource: { resumeAt: 'step-1', sessionId: 'session-existing' },
+        inheritedHistory: [{ endStep: 2, sessionId: 'session-existing' }],
+      } } },
+      peer => {
+        peer.knownSessions.add('session-existing');
+        peer.resumeGate = () => { throw new Error('Resume temporarily rejected'); };
+      },
+    );
+    const events = await collect(session.execute(request()).events);
+
+    expect(events.at(-1)).toMatchObject({ type: 'execution_error' });
+    expect(spawned[0].prompts).toHaveLength(0);
+    expect(session.getSnapshot().providerSessionId).toBe('session-fork');
+    expect(session.getSnapshot().providerState).not.toHaveProperty('forkSource');
+  });
+
   it('resumes a native fork as its session, with its inherited context, and drops the fork id once bound', async () => {
     const session = await createSession(
       { resumeSeed: { providerState: {

@@ -25,20 +25,10 @@ import {
 } from './AntigravityHistoryStore';
 
 /**
- * Creates a native fork of a session after the turn containing `step` and returns the fork's id; the workspace owns
- * the process that does it.
- */
-export type AntigravitySessionFork = (sourceSessionId: string, step: string) => Promise<string>;
-
-/**
  * Native history is agy's full transcript; ACP replay drops tool results. A fork's transcript holds only its own steps,
  * so its history starts with the ancestor steps it inherited.
  */
 export class AntigravityConversationHistoryService implements ProviderConversationHistoryService {
-  constructor(private readonly forkSession: AntigravitySessionFork = async () => {
-    throw new Error('Antigravity forking is unavailable.');
-  }) {}
-
   async hydrateConversationHistory(
     input: ProviderHistoryInput,
     vaultPath: string | null,
@@ -72,13 +62,15 @@ export class AntigravityConversationHistoryService implements ProviderConversati
     return store ? readAntigravityHistoryRevision(store.root, conversation.sessionId) : null;
   }
 
+  /** The live binding, or before a fork's first send its source, whose step ids the fork's history carries. */
   resolveSessionIdForConversation(conversation: ProviderSessionBinding | null): string | null {
-    return conversation?.sessionId ?? parseAntigravityProviderState(conversation?.providerState).forkSessionId ?? null;
+    const state = parseAntigravityProviderState(conversation?.providerState);
+    return conversation?.sessionId ?? state.forkSessionId ?? state.forkSource?.sessionId ?? null;
   }
 
   /**
-   * `resumeAt` is a step of the chosen reply: agy forks after the whole turn containing it, up to the next prompt.
-   * The fork's history is its lineage up to there, read before forking so a source that keeps running cannot move it.
+   * `resumeAt` is a step of the chosen reply: the child's first send forks after the whole turn containing it, up to
+   * the next prompt. The fork's history is its lineage up to there.
    */
   async buildForkProviderState(
     sourceSessionId: string,
@@ -91,11 +83,11 @@ export class AntigravityConversationHistoryService implements ProviderConversati
     const step = parseAntigravityStepId(resumeAt);
     if (!store || step === null) throw new Error(t('chat.fork.errorHistoryUnavailable'));
     const source = parseAntigravityProviderState(sourceProviderState);
-    const inheritedHistory = await resolveAntigravityForkInheritance(store.root, sourceSessionId, source.inheritedHistory ?? [], step);
+    // A source that has not sent yet is only its inheritance; forking its own source there forks the same history.
+    const bound = source.forkSource?.sessionId === sourceSessionId ? null : sourceSessionId;
+    const inheritedHistory = await resolveAntigravityForkInheritance(store.root, bound, source.inheritedHistory ?? [], step);
     if (!inheritedHistory) throw new Error(t('chat.fork.errorHistoryUnavailable'));
-    await pathContext?.ensureWorkspace?.();
-    const forkSessionId = await this.forkSession(sourceSessionId, resumeAt);
-    const state: AntigravityProviderState = { forkSessionId, inheritedHistory };
+    const state: AntigravityProviderState = { forkSource: { resumeAt, sessionId: sourceSessionId }, inheritedHistory };
     return buildPersistedAntigravityProviderState(state) as Record<string, unknown>;
   }
 
