@@ -18,6 +18,7 @@ import {
   normalizeAntigravityToolResult,
   stripAntigravityResultHeader,
 } from '../normalization/antigravityToolNormalization';
+import type { AntigravityInheritedHistory } from '../types';
 import { antigravityStorePaths, resolveAntigravityTranscriptPaths } from './AntigravityHistoryPaths';
 
 interface TranscriptStep {
@@ -109,14 +110,41 @@ export async function loadAntigravityHistory(
   return messages;
 }
 
-/** One past the session's last recorded step, where a fork's own steps start; null without a transcript. */
-export async function readAntigravityTranscriptEnd(storeRoot: string, sessionId: string): Promise<number | null> {
-  const transcript = await readAntigravityTranscript(storeRoot, sessionId);
-  let end: number | null = null;
-  for (const step of transcript?.steps ?? []) {
-    if (typeof step.step_index === 'number' && step.step_index + 1 > (end ?? 0)) end = step.step_index + 1;
+/**
+ * The ancestors a fork of `sessionId` at step `stepIndex` inherits, oldest first, or null when no transcript of the
+ * session's lineage records that step. agy forks after the whole turn containing the step: up to the next prompt, or
+ * everything recorded so far. Step indices continue across a fork, so the lineage shares one index space.
+ */
+export async function resolveAntigravityForkInheritance(
+  storeRoot: string,
+  sessionId: string,
+  inherited: readonly AntigravityInheritedHistory[],
+  stepIndex: number,
+): Promise<AntigravityInheritedHistory[] | null> {
+  const lineage = [...inherited, { endStep: Number.POSITIVE_INFINITY, sessionId }];
+  const transcripts = await Promise.all(lineage.map(segment => readAntigravityTranscript(storeRoot, segment.sessionId)));
+  let found = false;
+  let cut: number | null = null;
+  let end = 0;
+  for (const [index, segment] of lineage.entries()) {
+    for (const step of transcripts[index]?.steps ?? []) {
+      const at = step.step_index;
+      if (typeof at !== 'number' || at >= segment.endStep) continue;
+      end = Math.max(end, at + 1);
+      if (at === stepIndex) found = true;
+      if (cut === null && found && at > stepIndex && step.type === 'USER_INPUT') cut = at;
+    }
   }
-  return end;
+  if (!found) return null;
+  const forkEnd = cut ?? end;
+  const kept: AntigravityInheritedHistory[] = [];
+  let start = 0;
+  for (const segment of lineage) {
+    if (start >= forkEnd) break;
+    kept.push({ endStep: Math.min(segment.endStep, forkEnd), sessionId: segment.sessionId });
+    start = segment.endStep;
+  }
+  return kept;
 }
 
 export async function readAntigravityHistoryRevision(storeRoot: string, sessionId: string): Promise<string | null> {
@@ -173,12 +201,13 @@ export function parseAntigravityTranscript(
     turn = null;
   };
 
-  const startTurn = (stepId: string, timestamp: number, automatic: boolean): TurnBuilder => {
+  /** agy forks after the whole turn containing a step, up to the next prompt, so any step of a reply is its fork point. */
+  const startTurn = (step: TranscriptStep, stepId: string, timestamp: number, automatic: boolean): TurnBuilder => {
     finishTurn();
     const id = `${sessionId}:${stepId}:assistant`;
     turn = {
       assistant: {
-        assistantMessageId: id,
+        ...(typeof step.step_index === 'number' ? { assistantMessageId: antigravityStepId(step.step_index) } : {}),
         content: '',
         id,
         role: 'assistant',
@@ -206,7 +235,7 @@ export function parseAntigravityTranscript(
         const content = extractUserRequest(step.content ?? '');
         const id = `${sessionId}:${stepId}:user`;
         messages.push({ content, id, role: 'user', timestamp, userMessageId: id });
-        startTurn(stepId, timestamp, false);
+        startTurn(step, stepId, timestamp, false);
         break;
       }
       case 'SYSTEM_MESSAGE': {
@@ -216,7 +245,7 @@ export function parseAntigravityTranscript(
         const current = turn as TurnBuilder | null;
         const answered = current && (current.assistant.content || current.toolCalls.length > 0
           || current.blocks.some(block => block.type !== 'task_notification'));
-        const target = !current || answered ? startTurn(stepId, timestamp, true) : current;
+        const target = !current || answered ? startTurn(step, stepId, timestamp, true) : current;
         const report = SYSTEM_REPORT_PATTERN.exec(step.content ?? '');
         if (report && report[1] !== 'system' && report[2].trim()) {
           target.blocks.push({ content: report[2].trim(), type: 'task_notification' });
@@ -225,13 +254,13 @@ export function parseAntigravityTranscript(
       }
       case 'CHECKPOINT': {
         if (step.status !== 'DONE') break;
-        const current: TurnBuilder = turn ?? startTurn(stepId, timestamp, true);
+        const current: TurnBuilder = turn ?? startTurn(step, stepId, timestamp, true);
         current.blocks.push({ type: 'context_compacted' });
         current.lastStep = step;
         break;
       }
       case 'PLANNER_RESPONSE': {
-        const current: TurnBuilder = turn ?? startTurn(stepId, timestamp, true);
+        const current: TurnBuilder = turn ?? startTurn(step, stepId, timestamp, true);
         if (step.thinking) appendBlock(current.blocks, 'thinking', step.thinking);
         if (step.content) {
           appendBlock(current.blocks, 'text', step.content);
@@ -270,6 +299,17 @@ export function parseAntigravityTranscript(
   }
   finishTurn(true);
   return messages;
+}
+
+/** agy's id for a transcript step, as its live chunks carry it and `session/fork` accepts it. */
+export function antigravityStepId(stepIndex: number): string {
+  return `step-${stepIndex}`;
+}
+
+/** The transcript index of an id from `antigravityStepId`; null for any other id. */
+export function parseAntigravityStepId(id: string): number | null {
+  const match = /^step-(\d+)$/.exec(id);
+  return match ? Number(match[1]) : null;
 }
 
 function isPermissionDenial(step: TranscriptStep | undefined): boolean {

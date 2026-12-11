@@ -89,15 +89,20 @@ async function contents(input: ProviderHistoryInput): Promise<string[]> {
   return (hydrated.messages ?? []).map(message => `${message.role}: ${message.content}`);
 }
 
-describe('Antigravity full-session forks', () => {
+/** The `session/fork` agy 1.5.28 reads as a fork after the turn containing `step`. */
+function forkAt(sessionId: string, step: string) {
+  return { _meta: { jetbrains: { air: { fork: { messageId: step } } } }, cwd: vault, mcpServers: [], sessionId };
+}
+
+describe('Antigravity forks', () => {
   it('forks the source natively and replays its steps before the fork, then the fork\'s own', async () => {
     const clock = testClock();
     await writeTranscript('session-parent', exchange(clock, 0, 'Remember PLUM.', 'OK'));
     forkIds = ['session-child'];
 
-    const state = await service.buildForkProviderState('session-parent', 'parent-reply', undefined, vault, pathContext);
+    const state = await service.buildForkProviderState('session-parent', 'step-1', undefined, vault, pathContext);
 
-    expect(spawned[0].forkRequests).toEqual([{ cwd: vault, mcpServers: [], sessionId: 'session-parent' }]);
+    expect(spawned[0].forkRequests).toEqual([forkAt('session-parent', 'step-1')]);
     expect(state).toEqual({
       forkSessionId: 'session-child',
       inheritedHistory: [{ endStep: 2, sessionId: 'session-parent' }],
@@ -118,11 +123,40 @@ describe('Antigravity full-session forks', () => {
   });
 
   it.each([
+    ['an earlier reply', 'step-1', 2],
+    ['a reply whose next turn is still running', 'step-3', 4],
+    ['the latest reply', 'step-5', 6],
+  ])('forks %s up to the next prompt in its transcript', async (_name, step, endStep) => {
+    const clock = testClock();
+    await writeTranscript('session-parent', [
+      ...exchange(clock, 0, 'Remember PLUM.', 'OK'),
+      ...exchange(clock, 2, 'Now remember MANGO.', 'OK, MANGO'),
+      // A turn still running: its prompt and a model call whose tool has not finished.
+      ...exchange(clock, 4, 'Run the tests.', 'Running them.'),
+    ]);
+    forkIds = ['session-child'];
+
+    const state = await service.buildForkProviderState('session-parent', step, undefined, vault, pathContext);
+
+    expect(spawned[0].forkRequests).toEqual([forkAt('session-parent', step)]);
+    expect(state).toMatchObject({ inheritedHistory: [{ endStep, sessionId: 'session-parent' }] });
+  });
+
+  it('refuses a fork point that is not one of agy\'s steps before forking natively', async () => {
+    await writeTranscript('session-parent', exchange(testClock(), 0, 'Remember PLUM.', 'OK'));
+    for (const point of ['session-parent:1:assistant', 'step-7']) {
+      await expect(service.buildForkProviderState('session-parent', point, undefined, vault, pathContext))
+        .rejects.toThrow(t('chat.fork.errorHistoryUnavailable'));
+    }
+    expect(spawned.flatMap(peer => peer.forkRequests)).toEqual([]);
+  });
+
+  it.each([
     ['a session', undefined],
     ['an adopted fork', { inheritedHistory: [{ endStep: 2, sessionId: 'session-grandparent' }] }],
   ])('refuses %s whose transcript is unavailable before forking natively', async (_name, sourceState) => {
     // agy still remembers this session, so an empty boundary would hide its history from the fork.
-    await expect(service.buildForkProviderState('session-parent', 'parent-reply', sourceState, vault, pathContext))
+    await expect(service.buildForkProviderState('session-parent', 'step-1', sourceState, vault, pathContext))
       .rejects.toThrow(t('chat.fork.errorHistoryUnavailable'));
     expect(spawned.flatMap(peer => peer.forkRequests)).toEqual([]);
   });
@@ -131,7 +165,7 @@ describe('Antigravity full-session forks', () => {
     await writeTranscript('session-parent', exchange(testClock(), 0, 'Remember PLUM.', 'OK'));
     advertisesFork = false;
 
-    await expect(service.buildForkProviderState('session-parent', 'parent-reply', undefined, vault, pathContext))
+    await expect(service.buildForkProviderState('session-parent', 'step-1', undefined, vault, pathContext))
       .rejects.toThrow(t('chat.fork.errorCLIOutdated', { cli: 'agy' }));
     expect(spawned).toHaveLength(1);
     expect(spawned[0].forkRequests).toEqual([]);
@@ -141,24 +175,27 @@ describe('Antigravity full-session forks', () => {
     await writeTranscript('session-parent', exchange(testClock(), 0, 'Remember PLUM.', 'OK'));
     forkIds = ['session-parent'];
 
-    await expect(service.buildForkProviderState('session-parent', 'parent-reply', undefined, vault, pathContext))
+    await expect(service.buildForkProviderState('session-parent', 'step-1', undefined, vault, pathContext))
       .rejects.toThrow(t('chat.fork.errorInvalidFork'));
     expect(spawned[0].forkRequests.map(request => request.sessionId)).toEqual(['session-parent']);
   });
 
-  it('forks an unprompted fork from where its own inheritance ends', async () => {
+  it('forks a fork at a step it inherited, keeping only the ancestors before the cut', async () => {
     const clock = testClock();
-    await writeTranscript('session-parent', exchange(clock, 0, 'Remember PLUM.', 'OK'));
+    await writeTranscript('session-parent', [
+      ...exchange(clock, 0, 'Remember PLUM.', 'OK'), ...exchange(clock, 2, 'Now remember MANGO.', 'OK, MANGO'),
+    ]);
     forkIds = ['session-child', 'session-grandchild'];
-    const child = await service.buildForkProviderState('session-parent', 'parent-reply', undefined, vault, pathContext);
+    const child = await service.buildForkProviderState('session-parent', 'step-3', undefined, vault, pathContext);
+    await writeTranscript('session-child', exchange(clock, 4, 'And KIWI.', 'OK, KIWI'));
 
-    // The child has no transcript of its own yet.
-    const grandchild = await service.buildForkProviderState('session-child', 'parent-reply', child, vault, pathContext);
+    // The fork point lies in the child's inheritance, before its own steps.
+    const grandchild = await service.buildForkProviderState('session-child', 'step-1', child, vault, pathContext);
 
-    expect(spawned[1].forkRequests.map(request => request.sessionId)).toEqual(['session-child']);
+    expect(spawned[1].forkRequests).toEqual([forkAt('session-child', 'step-1')]);
     expect(grandchild).toMatchObject({
       forkSessionId: 'session-grandchild',
-      inheritedHistory: [{ endStep: 2, sessionId: 'session-parent' }, { endStep: 2, sessionId: 'session-child' }],
+      inheritedHistory: [{ endStep: 2, sessionId: 'session-parent' }],
     });
     await writeTranscript('session-grandchild', exchange(clock, 2, 'Which word?', 'PLUM'));
     expect(await contents(conversation({ providerState: grandchild, sessionId: 'session-grandchild' }))).toEqual([

@@ -47,6 +47,8 @@ export class AntigravityBackgroundTurn {
   /** Calls whose approval was not granted; agy's reply ends when one fails. */
   readonly #deniedToolCallIds = new Set<string>();
   readonly #normalizer: ACPExecutionEventNormalizer;
+  /** The latest model call this reply streamed (`step-<index>`): its fork point. */
+  #lastStep: string | undefined;
   #pendingRequests = 0;
   #sequence = 0;
   #settleTimer: number | undefined;
@@ -65,8 +67,9 @@ export class AntigravityBackgroundTurn {
     return this.#closed.signal;
   }
 
-  handleUpdate(update: ACPSessionNotification['update'] & { name?: unknown }): ACPNormalizedUpdate | undefined {
+  handleUpdate(update: ACPSessionNotification['update'] & { name?: unknown }, step?: string): ACPNormalizedUpdate | undefined {
     if (this.signal.aborted) return undefined;
+    if (step) this.#lastStep = step;
     const { events, metadata } = this.#normalizer.normalize(presentAntigravityUpdate(this.#toolCallIds, update));
     // The turn's start and completion share its sequence, so it numbers the normalized events itself.
     for (const event of events) {
@@ -112,6 +115,7 @@ export class AntigravityBackgroundTurn {
     this.#closed.abort();
     this.#normalizer.dispose();
     this.options.notify({
+      ...(this.#lastStep ? { nativeAssistantId: this.#lastStep } : {}),
       providerSessionId: this.options.providerSessionId,
       reason,
       scope: this.#nextScope(),

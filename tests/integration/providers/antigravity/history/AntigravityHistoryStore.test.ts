@@ -211,6 +211,10 @@ describe('loadAntigravityHistory', () => {
       [4, Date.parse('2026-01-01T00:05:04Z')],
     ]);
     expect(messages[1].toolCalls?.[0].resultFormat).toBe('plain');
+    // agy forks after the turn containing a step, so a reply's first step is its fork point.
+    expect(assistants.map(message => message.assistantMessageId)).toEqual([
+      'step-0', 'step-7', 'step-12', 'step-14', 'step-19', 'step-25', 'step-28',
+    ]);
   });
 
   it.each([

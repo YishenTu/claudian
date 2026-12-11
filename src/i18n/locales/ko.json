@@ -63,7 +63,6 @@
       "failed": "분기 실패: {error}",
       "unavailableStreaming": "스트리밍 중에는 분기할 수 없습니다",
       "unavailableNoUuid": "분기 불가: 메시지 식별자가 없습니다",
-      "unavailableNotLatest": "이 공급자는 최신 응답에서만 분기할 수 있습니다",
       "errorCLIOutdated": "대화를 분기하려면 {cli}을(를) 업데이트하세요",
       "errorHistoryUnavailable": "기본 기록을 사용할 수 없습니다",
       "errorInvalidFork": "공급자가 잘못된 분기를 반환했습니다",

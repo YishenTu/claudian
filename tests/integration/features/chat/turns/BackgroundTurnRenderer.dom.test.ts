@@ -654,8 +654,8 @@ it('offers an Antigravity fork only on the segment that ends a steered automatic
     await session.text('Before the steer.');
     background.userMessage('binding', { type: 'user_message_started', content: 'Make it shorter', scope: session.next() });
     await session.text('Shorter.');
-    await background.handle('binding', { type: 'background_turn_completed', reason: 'completed', scope: session.next() }, () => true);
-    // Each segment finalizes with only its own layout context; the transcript decides which reply is latest.
+    // agy reports the fork point of the reply it streamed on its own: its latest model call's step.
+    await background.handle('binding', { type: 'background_turn_completed', reason: 'completed', nativeAssistantId: 'step-9', scope: session.next() }, () => true);
     const forkTargets = within(messagesEl).getAllByRole('button', { name: 'Fork conversation' })
       .map(button => button.closest('.claudian-message')?.textContent);
     expect(forkTargets).toHaveLength(1);

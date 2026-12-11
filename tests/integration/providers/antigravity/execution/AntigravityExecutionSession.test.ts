@@ -480,7 +480,7 @@ describe('AntigravityExecutionSession', () => {
     expect(session.getSnapshot().providerSessionId).toBe('session-new');
   });
 
-  it('keeps every model call of a turn, and of agy\'s own reply after it, in one reply', async () => {
+  it('keeps every model call of a turn, and of agy\'s own reply after it, in one reply forked at its latest step', async () => {
     const session = await createSession();
     const run = session.execute(request('Check the tests'));
     const peer = await firstPeer();
@@ -493,6 +493,8 @@ describe('AntigravityExecutionSession', () => {
     const events = await collect(run.events);
     expect(events.filter(event => event.type === 'assistant_message_started')).toHaveLength(1);
     expect(textOf(events)).toEqual(['Running them.', 'All pass.']);
+    // agy forks after the turn containing a step, so the latest one is the reply's fork point.
+    expect(events.at(-1)).toMatchObject({ nativeAssistantId: 'step-3', type: 'turn_completed' });
 
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const background = backgroundTurn(session);
@@ -504,6 +506,7 @@ describe('AntigravityExecutionSession', () => {
     const backgroundEvents = await background.completed;
     expect(backgroundEvents.filter(event => event.type === 'assistant_message_started')).toHaveLength(1);
     expect(textOf(backgroundEvents)).toEqual(['The watcher fired.', 'Nothing changed.']);
+    expect(backgroundEvents.at(-1)).toMatchObject({ nativeAssistantId: 'step-7', type: 'background_turn_completed' });
   });
 
   it('holds idle release while a daemon command agy left running is alive', async () => {

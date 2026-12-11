@@ -63,7 +63,6 @@
       "failed": "Verzweigung fehlgeschlagen: {error}",
       "unavailableStreaming": "Verzweigung während des Streamings nicht möglich",
       "unavailableNoUuid": "Verzweigung nicht möglich: Nachrichtenkennungen fehlen",
-      "unavailableNotLatest": "Dieser Anbieter kann nur von der neuesten Antwort aus verzweigen",
       "errorCLIOutdated": "Aktualisiere {cli}, um Unterhaltungen zu verzweigen",
       "errorHistoryUnavailable": "Der native Verlauf ist nicht verfügbar",
       "errorInvalidFork": "Der Anbieter hat eine ungültige Verzweigung zurückgegeben",

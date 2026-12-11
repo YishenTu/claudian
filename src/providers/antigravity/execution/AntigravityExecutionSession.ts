@@ -126,6 +126,8 @@ interface ActiveExecution {
   readonly request: ProviderExecutionRequest;
   readonly run: RequestedRunChannel;
   readonly steers: PendingSteer[];
+  /** The latest model call this run streamed (`step-<index>`): its fork point. */
+  lastStep?: string;
   /** Tool calls this run has streamed; see `presentAntigravityUpdate`. */
   readonly toolCallIds: Set<string>;
   readonly turn: ACPRequestedTurn;
@@ -744,6 +746,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       return;
     }
     if (notification.sessionId !== this.providerSessionId) return;
+    const step = readStepMessageId(notification.update);
     const reported = withoutStepMessageId(notification.update);
     trackDaemon(owner.daemons, reported);
     const update = (reported.sessionUpdate === 'tool_call' || reported.sessionUpdate === 'tool_call_update'
@@ -766,10 +769,11 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     const background = this.#backgroundFor(notification.sessionId, ANTIGRAVITY_REPLY_OUTPUT_KINDS.has(update.sessionUpdate));
     let metadata: ACPNormalizedUpdate | undefined;
     if (background) {
-      metadata = background.handleUpdate(update);
+      metadata = background.handleUpdate(update, step);
     } else {
       const active = this.active;
       if (!active || this.#isCancellationRequested(active)) return;
+      if (step) active.lastStep = step;
       metadata = active.turn.handleUpdate(presentAntigravityUpdate(active.toolCallIds, update));
     }
     if (metadata?.type === 'config_options') this.#adoptConfigOptions(owner, metadata.configOptions);
@@ -843,6 +847,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     this.#emitCurrentSnapshot();
     active.abortController.abort();
     this.#endRun(active, {
+      ...(active.lastStep ? { nativeAssistantId: active.lastStep } : {}),
       providerPayload: response,
       reason: response.stopReason === 'max_tokens' ? 'max-tokens' : response.stopReason === 'end_turn' ? 'completed' : 'provider-ended',
       type: 'turn_completed',
@@ -969,7 +974,7 @@ function withoutStepMessageId(update: ACPSessionNotification['update']): ACPSess
   return rest;
 }
 
-/** The transcript step agy 1.5.28 keys a reply chunk by. */
+/** A forkable step: agy forks after the turn that contains it. */
 function readStepMessageId(update: ACPSessionNotification['update']): string | undefined {
   if (update.sessionUpdate !== 'agent_message_chunk' && update.sessionUpdate !== 'agent_thought_chunk') return undefined;
   return update.messageId?.trim() || undefined;
