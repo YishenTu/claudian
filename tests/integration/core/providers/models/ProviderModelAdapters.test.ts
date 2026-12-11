@@ -34,7 +34,7 @@ it.each(modelCatalogCases)('$id keeps native selection, aliases and metadata beh
   const warmModelsMetadata = vi.fn(async () => true);
   const peers: PiNativeProcess[] = [];
   vi.mocked(spawn).mockImplementation(() => {
-    const models = getPiProviderSettings(settings).discoveredModels.map(model => ({ ...model, name: model.label }));
+    const models = getPiProviderSettings(settings).discoveredModels.map(({ label, ...model }) => ({ ...model, name: label }));
     const peer = new PiNativeProcess({}, new Map([['get_available_models', { models }]]));
     peers.push(peer);
     return peer.child;
@@ -82,6 +82,29 @@ it.each(modelCatalogCases)('$id keeps native selection, aliases and metadata beh
   await expect(catalog.changeSelection({ type: 'clear' })).rejects.toThrow('disk full');
   expect(settings).toEqual(before);
   expect(catalog.getSnapshot().selectedIds).toEqual([selectedId]);
+  await catalog.dispose();
+});
+
+it('names Pi models by their native name and shows the native label as a note', async () => {
+  const fixture = await createProviderHostFixture({ settings: { providerConfigs: { pi: { enabled: true } } } });
+  // Pi 1.9 labels llama.cpp entries with a short note next to the model name.
+  const peer = new PiNativeProcess({}, new Map([['get_available_models', { models: [
+    { provider: 'llama.cpp', id: 'qwen-preset', name: 'Qwen 3.8', label: 'preset', api: 'openai-completions', input: ['text'], reasoning: false },
+    { provider: 'llama.cpp', id: 'qwen-plain', name: 'Qwen Plain', api: 'openai-completions', input: ['text'], reasoning: false },
+  ] }]]));
+  vi.mocked(spawn).mockReturnValue(peer.child);
+  onTestFinished(() => {
+    peer.child.stdin.destroy(); peer.child.stdout.destroy(); peer.child.stderr.destroy();
+    vi.mocked(spawn).mockReset();
+  });
+  const catalog = createPiModels(fixture.host.getRuntimeHost('pi'));
+
+  await catalog.refresh({ force: true });
+
+  expect(catalog.getSnapshot().models).toEqual([
+    expect.objectContaining({ id: 'pi:llama.cpp/qwen-plain', name: 'Qwen Plain', description: 'openai-completions | thinking: off' }),
+    expect.objectContaining({ id: 'pi:llama.cpp/qwen-preset', name: 'Qwen 3.8', description: 'preset | openai-completions | thinking: off' }),
+  ]);
   await catalog.dispose();
 });
 

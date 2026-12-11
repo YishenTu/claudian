@@ -24,6 +24,8 @@ export interface PiDiscoveredModel {
   input: Array<'text' | 'image'>;
   label: string;
   maxTokens?: number;
+  /** Pi's short note shown next to the model, such as "preset" or "hf cache" (pi 1.9+). */
+  note?: string;
   provider: string;
   reasoning: boolean;
   reasoningMetadataResolved?: boolean;
@@ -146,6 +148,7 @@ export function normalizePiDiscoveredModels(value: unknown): PiDiscoveredModel[]
     seen.add(key);
     const label = firstString(entry.label, entry.displayName, entry.name)?.trim()
       || `${provider}/${id}`;
+    const note = firstString(entry.note)?.trim();
     const api = firstString(entry.api)?.trim();
     const contextWindow = firstFinitePositiveNumber(
       entry.contextWindow,
@@ -174,6 +177,7 @@ export function normalizePiDiscoveredModels(value: unknown): PiDiscoveredModel[]
       input,
       label,
       ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(note ? { note } : {}),
       provider,
       reasoning,
       thinkingLevels,
