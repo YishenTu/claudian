@@ -264,6 +264,11 @@ const PROVIDER_DOCUMENT_WRAPPERS = new Set([
   'src/providers/pi/env/PiSettingsReconciler.ts',
   'src/providers/pi/runtime/PiCLIResolver.ts',
   'src/providers/pi/settings.ts',
+  'src/providers/rovo/RovoModelPolicy.ts',
+  'src/providers/rovo/app/RovoCommandLoader.ts',
+  'src/providers/rovo/env/RovoSettingsReconciler.ts',
+  'src/providers/rovo/runtime/RovoCLIResolver.ts',
+  'src/providers/rovo/settings.ts',
 ]);
 
 /**

@@ -1,0 +1,198 @@
+import { getInstallationKey } from '@/core/device/InstallationKey';
+import {
+  decodeInstallationSettings,
+  type InstallationSettings,
+  selectInstallationSettings,
+  type StoredInstallationSettings,
+  updateInstallationSettings,
+} from '@/core/providers/settings/InstallationSettings';
+import { isRecord, trimmedString } from '@/utils/plainData';
+
+import { replaceProviderConfig } from '../../core/providers/providerConfig';
+import type { ProviderSelectionInputs } from '../../core/providers/ProviderRuntimeHost';
+import { normalizeHostnameStringMap } from '../../core/providers/settings/HostnameStringMap';
+import type { HostnameCLIPaths } from '../../core/types/settings';
+import {
+  decodeRovoModelId,
+  normalizeRovoModels,
+  type RovoModel,
+} from './models';
+
+export interface RovoCatalogSnapshot {
+  defaultModelId: string | null;
+  models: RovoModel[];
+  refreshedAt: number;
+}
+
+export interface PersistedRovoProviderSettings extends StoredInstallationSettings {
+  catalogsByHost: Record<string, RovoCatalogSnapshot>;
+  cliPathsByHost: HostnameCLIPaths;
+  enabled: boolean;
+  environmentHash: string;
+  environmentVariables: string;
+  modelAliases: Record<string, string>;
+  visibleModels: string[] | null;
+}
+
+export interface RovoProviderSettings extends PersistedRovoProviderSettings, InstallationSettings {
+  currentCatalog: RovoCatalogSnapshot | null;
+}
+
+export const DEFAULT_ROVO_PROVIDER_SETTINGS: Readonly<PersistedRovoProviderSettings> = Object.freeze({
+  catalogsByHost: {},
+  cliPathsByHost: {},
+  enabled: false,
+  environmentHash: '',
+  environmentVariables: '',
+  installationMethodsByHost: {},
+  modelAliases: {},
+  visibleModels: null,
+  wslDistroOverridesByHost: {},
+});
+
+/** Explicit selection order wins; an unset selection shows the catalog with its default first. */
+export function getOrderedRovoVisibleModelIds(settings: RovoProviderSettings): string[] {
+  if (settings.visibleModels !== null) return [...settings.visibleModels];
+  const models = settings.currentCatalog?.models ?? [];
+  const defaultModelId = settings.currentCatalog?.defaultModelId;
+  if (!defaultModelId || !models.some(model => model.rawId === defaultModelId)) {
+    return models.map(model => model.rawId);
+  }
+  return [defaultModelId, ...models.filter(model => model.rawId !== defaultModelId).map(model => model.rawId)];
+}
+
+export function getRovoMigratedVisibleModelIds(current: RovoProviderSettings): string[] {
+  return current.visibleModels ?? [...new Set([
+    ...getOrderedRovoVisibleModelIds(current),
+    ...Object.values(current.catalogsByHost).flatMap(catalog => catalog.models.map(model => model.rawId)),
+  ])];
+}
+
+export function decodeRovoConfig(
+  config: Readonly<Record<string, unknown>>,
+  selection: Pick<ProviderSelectionInputs, 'referencedModelIds'>,
+): RovoProviderSettings {
+  const catalogsByHost = normalizeCatalogsByHost(config.catalogsByHost ?? config.selectedModelsByHost);
+  const currentCatalog = catalogsByHost[getInstallationKey()] ?? null;
+  const visibleModels = normalizeVisibleModels(config.visibleModels);
+  const allowed = collectAllowedModelIds(currentCatalog, visibleModels, selection);
+  const installation = decodeInstallationSettings(config);
+  return {
+    ...installation,
+    ...selectInstallationSettings(installation, getInstallationKey()),
+    catalogsByHost,
+    cliPathsByHost: normalizeHostnameStringMap(config.cliPathsByHost),
+    currentCatalog,
+    enabled: typeof config.enabled === 'boolean' ? config.enabled : DEFAULT_ROVO_PROVIDER_SETTINGS.enabled,
+    environmentHash: trimmedString(config.environmentHash),
+    environmentVariables: typeof config.environmentVariables === 'string' ? config.environmentVariables : '',
+    modelAliases: normalizeModelStringMap(config.modelAliases, allowed),
+    visibleModels,
+  };
+}
+
+/** Applies updates to a stored Rovo configuration in place. */
+export function updateRovoConfig(
+  config: Record<string, unknown>,
+  selection: Pick<ProviderSelectionInputs, 'referencedModelIds'>,
+  updates: Partial<RovoProviderSettings>,
+): RovoProviderSettings {
+  const current = decodeRovoConfig(config, selection);
+  const hostKey = getInstallationKey();
+  const cliPathsByHost = updates.cliPathsByHost !== undefined
+    ? normalizeHostnameStringMap(updates.cliPathsByHost)
+    : { ...current.cliPathsByHost };
+  const catalogsByHost = updates.catalogsByHost !== undefined
+    ? normalizeCatalogsByHost(updates.catalogsByHost)
+    : { ...current.catalogsByHost };
+  const currentCatalog = catalogsByHost[hostKey] ?? null;
+  const visibleModels = updates.visibleModels !== undefined
+    ? normalizeVisibleModels(updates.visibleModels)
+    : current.visibleModels;
+  const allowed = collectAllowedModelIds(currentCatalog, visibleModels, selection);
+  const installation = updateInstallationSettings(current, updates, hostKey);
+  const next: PersistedRovoProviderSettings = {
+    catalogsByHost,
+    cliPathsByHost,
+    enabled: updates.enabled ?? current.enabled,
+    environmentHash: updates.environmentHash !== undefined
+      ? trimmedString(updates.environmentHash)
+      : current.environmentHash,
+    environmentVariables: updates.environmentVariables ?? current.environmentVariables,
+    installationMethodsByHost: installation.installationMethodsByHost,
+    modelAliases: normalizeModelStringMap(updates.modelAliases ?? current.modelAliases, allowed),
+    visibleModels,
+    wslDistroOverridesByHost: installation.wslDistroOverridesByHost,
+  };
+  replaceProviderConfig(config, next as unknown as Record<string, unknown>);
+  return { ...next, ...selectInstallationSettings(next, hostKey), currentCatalog };
+}
+
+export function normalizeRovoCatalogSnapshot(value: unknown): RovoCatalogSnapshot | null {
+  if (!isRecord(value)) return null;
+  return {
+    defaultModelId: normalizeRawModelId(value.defaultModelId),
+    models: normalizeRovoModels(value.models),
+    refreshedAt: typeof value.refreshedAt === 'number' && Number.isFinite(value.refreshedAt) && value.refreshedAt >= 0
+      ? Math.floor(value.refreshedAt)
+      : 0,
+  };
+}
+
+function normalizeCatalogsByHost(value: unknown): Record<string, RovoCatalogSnapshot> {
+  if (!isRecord(value)) return {};
+  const catalogs: Record<string, RovoCatalogSnapshot> = {};
+  for (const [hostKey, snapshot] of Object.entries(value)) {
+    const key = hostKey.trim();
+    const normalized = normalizeRovoCatalogSnapshot(snapshot);
+    if (key && normalized) {
+      Object.defineProperty(catalogs, key, { value: normalized, enumerable: true, writable: true, configurable: true });
+    }
+  }
+  return catalogs;
+}
+
+function normalizeVisibleModels(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const ids: string[] = [];
+  for (const entry of value) {
+    const rawId = normalizeRawModelId(entry);
+    if (rawId && !ids.includes(rawId)) ids.push(rawId);
+  }
+  return ids;
+}
+
+function collectAllowedModelIds(
+  catalog: RovoCatalogSnapshot | null,
+  visibleModels: readonly string[] | null,
+  selection: Pick<ProviderSelectionInputs, 'referencedModelIds'>,
+): Set<string> | null {
+  const catalogModels = catalog?.models ?? [];
+  if (catalogModels.length === 0) return null;
+  const allowed = new Set(catalogModels.map(model => model.rawId));
+  for (const id of visibleModels ?? []) allowed.add(id);
+  for (const id of selection.referencedModelIds) {
+    const rawId = decodeRovoModelId(id);
+    if (rawId) allowed.add(rawId);
+  }
+  return allowed;
+}
+
+function normalizeModelStringMap(value: unknown, allowed: ReadonlySet<string> | null): Record<string, string> {
+  if (!isRecord(value)) return {};
+  const normalized: Record<string, string> = {};
+  for (const [modelId, entry] of Object.entries(value)) {
+    const rawId = normalizeRawModelId(modelId);
+    const text = trimmedString(entry);
+    if (!rawId || !text || (allowed && !allowed.has(rawId))) continue;
+    Object.defineProperty(normalized, rawId, { value: text, enumerable: true, writable: true, configurable: true });
+  }
+  return normalized;
+}
+
+function normalizeRawModelId(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim();
+  if (!normalized) return null;
+  return decodeRovoModelId(normalized) ?? normalized;
+}

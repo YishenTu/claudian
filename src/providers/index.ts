@@ -6,6 +6,7 @@ import { deepseekProviderRegistration } from './deepseek/registration';
 import { grokProviderRegistration } from './grok/registration';
 import { opencodeProviderRegistration } from './opencode/registration';
 import { piProviderRegistration } from './pi/registration';
+import { rovoProviderRegistration } from './rovo/registration';
 
 export const BUILT_IN_PROVIDER_MODULES = [
   antigravityProviderRegistration,
@@ -15,6 +16,7 @@ export const BUILT_IN_PROVIDER_MODULES = [
   grokProviderRegistration,
   opencodeProviderRegistration,
   piProviderRegistration,
+  rovoProviderRegistration,
 ] as const;
 
 registerProviderModules(BUILT_IN_PROVIDER_MODULES);
