@@ -2188,9 +2188,7 @@ describe('Tab provider execution ownership', () => {
   });
 
   /** A tab whose main turn runs with a reply that already carries its native id, after one settled reply. */
-  async function startForkSourceTurn(forkMode: 'checkpoint' | 'full-session') {
-    const capabilities = ProviderRegistry.getCapabilities('claude');
-    vi.spyOn(ProviderRegistry, 'getCapabilities').mockReturnValue({ ...capabilities, forkMode });
+  async function startForkSourceTurn() {
     const conversation = { ...createConversation(), messages: [
       { id: 'user-a', role: 'user', content: 'A', timestamp: 1, userMessageId: 'native-user-a' },
       { id: 'assistant-a', role: 'assistant', content: 'reply A', timestamp: 2, assistantMessageId: 'assistant-a' },
@@ -2226,7 +2224,7 @@ describe('Tab provider execution ownership', () => {
   }
 
   it('forks a settled reply at its checkpoint while a main turn runs, but never the running reply', async () => {
-    const { forkRequest, plugin, runningReplyId, tab } = await startForkSourceTurn('checkpoint');
+    const { forkRequest, plugin, runningReplyId, tab } = await startForkSourceTurn();
     const forkButtons = within(tab.dom.messagesEl).getAllByRole('button', { name: t('chat.fork.ariaLabel') });
     expect(forkButtons).toHaveLength(1);
     forkButtons[0].click();
@@ -2237,15 +2235,6 @@ describe('Tab provider execution ownership', () => {
     // The running reply shows no fork action, and a request for it is refused.
     await handleForkRequest(liveForkOwner(tab), plugin, runningReplyId, forkRequest, () => true);
     expect(forkRequest).toHaveBeenCalledTimes(1);
-  });
-
-  it('refuses a full-session fork while a main turn runs', async () => {
-    const { forkRequest, plugin, runningReplyId, tab } = await startForkSourceTurn('full-session');
-    // The whole native session is still being written, so no reply offers or accepts a fork.
-    expect(within(tab.dom.messagesEl).queryAllByRole('button', { name: t('chat.fork.ariaLabel') })).toHaveLength(0);
-    await handleForkRequest(liveForkOwner(tab), plugin, 'assistant-a', forkRequest, () => true);
-    await handleForkRequest(liveForkOwner(tab), plugin, runningReplyId, forkRequest, () => true);
-    expect(forkRequest).not.toHaveBeenCalled();
   });
 
   it('drops a fork resolved after its source runtime begins closing', async () => {

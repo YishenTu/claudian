@@ -8,16 +8,13 @@ import { testDate } from '@test/helpers/testClock';
 import { Component } from 'obsidian';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
-import type { ProviderCapabilities, ProviderConversationHistoryService, ProviderRegistration } from '@/core/providers/types';
+import type { ProviderConversationHistoryService, ProviderRegistration } from '@/core/providers/types';
 import type { ChatMessage } from '@/core/types';
 import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { ImageContextManager } from '@/features/chat/composer/ImageContextManager';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
-import {
-  captureLatestCompletedForkSource,
-  isForkPointCurrent,
-} from '@/features/chat/sessions/SessionForkSource';
+import { captureLatestCompletedForkSource } from '@/features/chat/sessions/SessionForkSource';
 import { getSessionSelectedModel } from '@/features/chat/sessions/sessionSettings';
 import { SideChatController } from '@/features/chat/side-chat/SideChatController';
 import { FullHeightLease } from '@/features/chat/state/FullHeightLease';
@@ -44,7 +41,6 @@ export async function createHarness(options: {
   checkpoint?: string | null;
   settings?: Record<string, unknown>;
   supportsEphemeralFork?: boolean;
-  forkMode?: ProviderCapabilities['forkMode'];
   buildForkProviderState?: ProviderConversationHistoryService['buildForkProviderState'];
   steerable?: boolean;
 } = {}) {
@@ -54,7 +50,7 @@ export async function createHarness(options: {
     ...claudeProviderRegistration,
     formatQuestionReply: options.formatQuestionReply,
     resolveExecutionWorkingDirectory: options.resolveExecutionWorkingDirectory,
-    capabilities: { ...claudeProviderRegistration.capabilities, providerId: 'claude', supportsFork: options.supportsFork ?? true, supportsEphemeralSessions: true, supportsEphemeralFork: options.supportsEphemeralFork, forkMode: options.forkMode },
+    capabilities: { ...claudeProviderRegistration.capabilities, providerId: 'claude', supportsFork: options.supportsFork ?? true, supportsEphemeralSessions: true, supportsEphemeralFork: options.supportsEphemeralFork },
     modelPolicy: ProviderRegistry.getModelPolicy('claude'),
     chatUIConfig: ProviderRegistry.getChatUIConfig('claude'),
     createExecutionBackend: () => backend,
@@ -130,7 +126,6 @@ export async function createHarness(options: {
       captureForkSource: () => captureLatestCompletedForkSource({
         ...tab, settledTranscriptEnd: messages => tab.controllers.inputController.settledTranscriptEnd(messages),
       }, plugin, () => true),
-      isForkPointCurrent: messageId => isForkPointCurrent(tab.session.runtime, plugin, messageId),
     },
     onDestinationChanged: () => { destinationChanges.push(controller.destination); options.onDestinationChanged?.(); },
     plugin,

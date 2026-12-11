@@ -21,8 +21,6 @@ export interface SideChatSource {
   readonly sessionId: string;
   readonly resumeAt: string;
   readonly providerState?: Record<string, unknown>;
-  /** The parent's last message at capture, which must still be its fork point when the side chat forks. */
-  readonly forkPointMessageId: string;
   /** Side-chat project instructions rendered from the parent's live project at start; never re-resolved. */
   readonly sessionInstructions?: string;
 }
@@ -43,6 +41,4 @@ export interface SideChatParent {
   /** Current selections from the parent's settings owner, copied once when its child starts. */
   getSettings(): Readonly<SideChatSettingsProjection>;
   captureForkSource(): Promise<ForkSourceCapture>;
-  /** Whether a fork captured at this message still describes the attached session. */
-  isForkPointCurrent(messageId: string | undefined): boolean;
 }

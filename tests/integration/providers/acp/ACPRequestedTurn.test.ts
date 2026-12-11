@@ -57,6 +57,20 @@ describe('ACPRequestedTurn', () => {
     expect(events[0]).not.toHaveProperty('nativeUserMessageId');
   });
 
+  it('binds the prompt id the provider assigned when live output accepts the turn, unless acceptance names one', async () => {
+    // The provider names its prompt after creating the turn.
+    const prompt: { id?: string } = {};
+    const live = createTurn({ nativeUserMessageId: () => prompt.id });
+    prompt.id = 'provider-prompt';
+    live.turn.beginLiveOutput();
+    live.turn.handleUpdate(textChunk('first'));
+    expect((await finishAndCollect(live.run))[0]).toMatchObject({ nativeUserMessageId: 'provider-prompt', type: 'turn_started' });
+
+    const explicit = createTurn({ nativeUserMessageId: () => 'provider-prompt' });
+    explicit.turn.accept('native-user');
+    expect((await finishAndCollect(explicit.run))[0]).toMatchObject({ nativeUserMessageId: 'native-user', type: 'turn_started' });
+  });
+
   it('treats a live update without events as acceptance', async () => {
     const { run, turn } = createTurn();
     turn.handleUpdate({ entries: [], sessionUpdate: 'plan' });

@@ -63,7 +63,6 @@
       "failed": "分叉失败：{error}",
       "unavailableStreaming": "正在生成回复，无法分叉",
       "unavailableNoUuid": "无法分叉：缺少消息标识符",
-      "unavailableNotLatest": "此提供商只能从最新回复分叉",
       "errorCLIOutdated": "请更新 {cli} 以分叉对话",
       "errorHistoryUnavailable": "原生历史记录不可用",
       "errorInvalidFork": "提供商返回了无效的分叉",

@@ -5,8 +5,16 @@ export interface AntigravityInheritedHistory {
   readonly sessionId: string;
 }
 
+/** Where a fork starts natively on its first send: after the turn containing step `resumeAt` of `sessionId`. */
+export interface AntigravityForkSource {
+  readonly resumeAt: string;
+  readonly sessionId: string;
+}
+
 export interface AntigravityProviderState {
-  /** A native fork not yet bound as the session; execution resumes it in place of creating one. */
+  /** A fork not yet created natively; its first send forks the source in place of creating a session. */
+  forkSource?: AntigravityForkSource;
+  /** A native fork not yet bound as the session, written by earlier versions; execution resumes it. */
   forkSessionId?: string;
   /** Recovery-only locator of a retired native session; never a resume seed. */
   historySessionId?: string;
@@ -16,6 +24,7 @@ export interface AntigravityProviderState {
 
 export const ANTIGRAVITY_PROVIDER_STATE_KEYS = [
   'forkSessionId',
+  'forkSource',
   'historySessionId',
   'inheritedHistory',
   'nativeConversationContextEstablished', // Retired marker written by earlier versions; dropped on the next write.
@@ -34,14 +43,23 @@ function parseInheritedHistory(value: unknown): AntigravityInheritedHistory[] | 
   return segments.length > 0 ? segments : undefined;
 }
 
+function parseForkSource(value: unknown): AntigravityForkSource | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const resumeAt = trimmedStringOrUndefined((value as Record<string, unknown>).resumeAt);
+  const sessionId = trimmedStringOrUndefined((value as Record<string, unknown>).sessionId);
+  return resumeAt && sessionId ? { resumeAt, sessionId } : undefined;
+}
+
 export function parseAntigravityProviderState(value: unknown): AntigravityProviderState {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const record = value as Record<string, unknown>;
   const forkSessionId = trimmedStringOrUndefined(record.forkSessionId);
+  const forkSource = parseForkSource(record.forkSource);
   const historySessionId = trimmedStringOrUndefined(record.historySessionId);
   const inheritedHistory = parseInheritedHistory(record.inheritedHistory);
   return {
     ...(forkSessionId ? { forkSessionId } : {}),
+    ...(forkSource ? { forkSource } : {}),
     ...(historySessionId ? { historySessionId } : {}),
     ...(inheritedHistory ? { inheritedHistory } : {}),
   };

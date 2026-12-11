@@ -288,7 +288,7 @@ export class AutoTriggeredTurn {
         if (stopped.includes(segment)) continue;
         const previous = getAutomaticNotificationPredecessor(segment, host.state.messages);
         // Include only notification context, never another response's live work.
-        host.renderer?.finalizeResponse(segment, previous ? [previous, segment] : [segment], true, undefined, host.state.messages);
+        host.renderer?.finalizeResponse(segment, previous ? [previous, segment] : [segment]);
       }
       // The stopped span folds once, from its owner; the shared layout bounds it.
       if (owner) host.renderer?.finalizeResponse(owner, host.state.messages);

@@ -11,8 +11,8 @@ const DISPOSED_MESSAGE = 'Antigravity fork is unavailable.';
 const FORK_TIMEOUT_MS = 30_000;
 
 /**
- * Forks a native session in a short-lived `agy acp` process. agy's `session/fork` copies the whole session, so the
- * fork must happen while the source still ends at the reply the user chose. The child outlives this process.
+ * Forks a native session in a short-lived `agy acp` process, which reads the source as agy last stored it, even while
+ * another process runs a turn in it. The child outlives this process.
  */
 export class AntigravitySessionForker {
   private disposeFlight: Promise<void> | null = null;
@@ -25,7 +25,8 @@ export class AntigravitySessionForker {
 
   constructor(private readonly host: ProviderRuntimeHost) {}
 
-  async fork(sourceSessionId: string): Promise<string> {
+  /** Forks after the turn containing `step` (`step-<index>`), up to its next prompt (agy 1.5.28). */
+  async fork(sourceSessionId: string, step: string): Promise<string> {
     const signal = AbortSignal.timeout(FORK_TIMEOUT_MS);
     if (this.transitionFence.isUnavailable() && !await this.transitionFence.waitUntilAvailable(signal)) {
       throw new Error(DISPOSED_MESSAGE);
@@ -45,11 +46,7 @@ export class AntigravitySessionForker {
         if (!initialized.agentCapabilities?.sessionCapabilities?.fork) {
           throw new Error(t('chat.fork.errorCLIOutdated', { cli: 'agy' }));
         }
-        const child = await native.forkSession({ cwd: native.launch.targetCwd, mcpServers: [], sessionId: sourceSessionId });
-        if (!child.sessionId?.trim() || child.sessionId === sourceSessionId) {
-          throw new Error(t('chat.fork.errorInvalidFork'));
-        }
-        return child.sessionId;
+        return native.forkAfterStep(sourceSessionId, step);
       },
     }, signal);
   }

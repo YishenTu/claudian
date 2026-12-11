@@ -100,7 +100,10 @@ export class AntigravityNativeProcess {
   configGate: (request: ACPSetSessionConfigOptionRequest) => Promise<void> | void = () => {};
   /** Settles held prompts the way agy does when cancel arrives; disable to model a stuck peer. */
   settlePromptsOnCancel = true;
-  /** Ends each prompt's turn without output once received, for flows that only need turns to complete. */
+  /**
+   * Ends each prompt's turn once received, with one reply chunk keyed by its transcript step as agy 1.5.28 streams
+   * it, for flows that only need turns to complete.
+   */
   finishPromptsOnReceipt = false;
   private readonly peer: NativeRPCPeer;
   private readonly promptWaiters: Array<{ count: number; resolve: () => void }> = [];
@@ -112,6 +115,8 @@ export class AntigravityNativeProcess {
     /** Session ids `session/resume` can read; others fail as agy reports a missing session. Pass one set to model
      * several processes over one native store. */
     readonly knownSessions = new Set<string>(['session-existing']),
+    /** Transcript steps recorded per session; a turn records its prompt and one reply. Share it with `knownSessions`. */
+    readonly sessionSteps = new Map<string, number>(),
   ) {
     // Requests arrive as decoded JSON records; the casts bridge that wire shape to the SDK types.
     this.peer = createNativeRPCPeer(async (method, params) => {
@@ -177,12 +182,24 @@ export class AntigravityNativeProcess {
           return { configOptions: this.configOptions, models: antigravitySessionModels() };
         }
         case 'session/fork': {
-          // Verified on agy 1.5.23: a fork needs no loaded source and copies the whole session.
+          // Verified on agy 1.5.28: a fork needs no loaded source and keeps the source up to the end of the turn
+          // containing the `_meta.jetbrains.air.fork.messageId` step; its own steps continue the source's indices.
           const request = params as unknown as ACPForkSessionRequest;
           this.forkRequests.push(request);
           if (!this.knownSessions.has(request.sessionId) && !this.agents.has(request.sessionId)) {
             throw new Error(`Failed to read session ${request.sessionId}`);
           }
+          const messageId = (request._meta as { jetbrains?: { air?: { fork?: { messageId?: unknown } } } } | undefined)
+            ?.jetbrains?.air?.fork?.messageId;
+          // Sessions this fake did not record steps for hold whatever transcript the test wrote.
+          const recorded = this.sessionSteps.get(request.sessionId);
+          const step = typeof messageId === 'string' ? /^step-(\d+)$/.exec(messageId) : null;
+          if (messageId !== undefined && (!step || (recorded !== undefined && Number(step[1]) >= recorded))) {
+            throw new Error(`Failed to fork session ${request.sessionId}: conversation has no step ${String(messageId)} to fork at`);
+          }
+          // Each turn is a prompt step and a reply step, so a turn ends after its odd step.
+          const end = step ? Number(step[1]) + (Number(step[1]) % 2 ? 1 : 2) : recorded;
+          if (end !== undefined) this.sessionSteps.set(this.forkSessionId, end);
           this.knownSessions.add(this.forkSessionId);
           return { configOptions: this.configOptions, models: antigravitySessionModels(), sessionId: this.forkSessionId };
         }
@@ -249,7 +266,14 @@ export class AntigravityNativeProcess {
             // prompt and replays nothing it did between turns.
             if (previous && !previous.settled) previous.resolve({ stopReason: 'end_turn' });
             this.prompts.push(held);
-            if (this.finishPromptsOnReceipt) setImmediate(() => held.resolve({ stopReason: 'end_turn' }));
+            if (this.finishPromptsOnReceipt) {
+              const prompt = this.sessionSteps.get(request.sessionId) ?? 0;
+              this.sessionSteps.set(request.sessionId, prompt + 2);
+              setImmediate(() => {
+                this.emit({ content: { text: 'Noted', type: 'text' }, messageId: `step-${prompt + 1}`, sessionUpdate: 'agent_message_chunk' }, request.sessionId);
+                held.resolve({ stopReason: 'end_turn' });
+              });
+            }
             for (const waiter of this.promptWaiters.splice(0)) {
               if (this.prompts.length >= waiter.count) waiter.resolve();
               else this.promptWaiters.push(waiter);

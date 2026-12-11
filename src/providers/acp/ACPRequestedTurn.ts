@@ -12,6 +12,8 @@ export type ACPSessionMetadataUpdate = Extract<
 >;
 
 export interface ACPRequestedTurnOptions {
+  /** The prompt's native id when the provider assigns it; read when the turn is accepted without one. */
+  readonly nativeUserMessageId?: () => string | undefined;
   readonly run: RequestedRunChannel;
   /** Provider-owned tool normalization. */
   readonly toolStreamAdapter?: ACPToolStreamAdapter;
@@ -69,9 +71,10 @@ export class ACPRequestedTurn {
     return this.#accepted;
   }
 
-  accept(nativeUserMessageId?: string | null): void {
+  accept(explicitUserMessageId?: string | null): void {
     if (this.#accepted || this.#options.run.isTerminal) return;
     this.#accepted = true;
+    const nativeUserMessageId = explicitUserMessageId ?? this.#options.nativeUserMessageId?.();
     this.#options.run.emit({
       accepted: true,
       ...(nativeUserMessageId ? { nativeUserMessageId } : {}),

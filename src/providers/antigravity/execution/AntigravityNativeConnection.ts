@@ -1,10 +1,9 @@
 import type { TargetLaunchSpec } from '@/core/process/execution-target/types';
+import { t } from '@/i18n/i18n';
 import {
   type ACPClientConnection,
   type ACPCreateElicitationRequest,
   type ACPCreateElicitationResponse,
-  type ACPForkSessionRequest,
-  type ACPForkSessionResponse,
   type ACPInitializeResponse,
   ACPNativeProcess,
   type ACPNewSessionRequest,
@@ -74,8 +73,19 @@ export class AntigravityNativeConnection {
     return this.client.resumeSession(request);
   }
 
-  forkSession(request: ACPForkSessionRequest): Promise<ACPForkSessionResponse> {
-    return this.client.forkSession(request);
+  /**
+   * Forks after the turn containing `step` (`step-<index>`, agy 1.5.28) and returns the fork's id. The source is read as
+   * agy last stored it only by a process that never loaded it.
+   */
+  async forkAfterStep(sourceSessionId: string, step: string): Promise<string> {
+    const { sessionId } = await this.client.forkSession({
+      _meta: { jetbrains: { air: { fork: { messageId: step } } } },
+      cwd: this.launch.targetCwd,
+      mcpServers: [],
+      sessionId: sourceSessionId,
+    });
+    if (!sessionId?.trim() || sessionId === sourceSessionId) throw new Error(t('chat.fork.errorInvalidFork'));
+    return sessionId;
   }
 
   async closeSession(sessionId: string): Promise<void> {

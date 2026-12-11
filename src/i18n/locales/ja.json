@@ -63,7 +63,6 @@
       "failed": "分岐に失敗しました：{error}",
       "unavailableStreaming": "ストリーミング中は分岐できません",
       "unavailableNoUuid": "分岐できません：メッセージ識別子がありません",
-      "unavailableNotLatest": "このプロバイダーは最新の応答からのみ分岐できます",
       "errorCLIOutdated": "会話を分岐するには {cli} を更新してください",
       "errorHistoryUnavailable": "ネイティブ履歴を利用できません",
       "errorInvalidFork": "プロバイダーが無効な分岐を返しました",

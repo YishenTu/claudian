@@ -63,7 +63,6 @@
       "failed": "分支失敗：{error}",
       "unavailableStreaming": "串流回應中無法建立分支",
       "unavailableNoUuid": "無法建立分支：缺少訊息識別碼",
-      "unavailableNotLatest": "此提供者只能從最新回應建立分支",
       "errorCLIOutdated": "請更新 {cli} 以建立對話分支",
       "errorHistoryUnavailable": "原生歷史記錄無法使用",
       "errorInvalidFork": "提供者傳回了無效的分支",

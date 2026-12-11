@@ -63,7 +63,6 @@
       "failed": "Falha ao bifurcar: {error}",
       "unavailableStreaming": "Não é possível bifurcar durante a transmissão",
       "unavailableNoUuid": "Não é possível bifurcar: identificadores de mensagem ausentes",
-      "unavailableNotLatest": "Este provedor só pode bifurcar a partir da resposta mais recente",
       "errorCLIOutdated": "Atualize {cli} para bifurcar conversas",
       "errorHistoryUnavailable": "O histórico nativo não está disponível",
       "errorInvalidFork": "O provedor retornou uma bifurcação inválida",
