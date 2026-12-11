@@ -324,7 +324,7 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
   });
   await check('widget-chart', async () => {
     const notice = await evaluate('__claudianSmokeProbe.widgetChart()');
-    assert.match(notice ?? '', /chart:true:rgb\(10, 20, 30\)$/, 'Chart.js draws under the widget policy, on an opaque surface under a translucent theme');
+    assert.match(notice ?? '', /chart:rgb\(10, 20, 30\):255,0,0,255$/, 'Chart.js draws its bars under the widget policy, on an opaque surface under a translucent theme');
     return notice;
   });
   await check('view-close-reopen', async () => {

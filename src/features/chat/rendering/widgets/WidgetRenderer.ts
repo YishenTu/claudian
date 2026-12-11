@@ -1,4 +1,4 @@
-import { loadWidgetLibrary } from 'claudian:widget-libraries';
+import { loadWidgetLibrary, widgetLibraryNames } from 'claudian:widget-libraries';
 import type { Component } from 'obsidian';
 import { setIcon } from 'obsidian';
 
@@ -15,8 +15,9 @@ export function isWidgetFence(fence: DisplayOnlyCodeFence): boolean {
   return fence.originalLanguage.toLowerCase() === WIDGET_FENCE_LANGUAGE;
 }
 
-/** Libraries a widget may declare with `libs="…"`; each is embedded in the plugin, never fetched. */
-export const WIDGET_LIBRARIES = ['chartjs'] as const;
+
+/** Libraries a widget may declare with `libs="…"`: those the build embeds, never fetched. */
+export const WIDGET_LIBRARIES: readonly string[] = widgetLibraryNames;
 
 /** An attribute of a widget fence's info string, quoted or bare. */
 function widgetAttribute(attributes: string, name: string): string | undefined {

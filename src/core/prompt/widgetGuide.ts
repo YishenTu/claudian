@@ -27,9 +27,9 @@ ${FENCE}
 
 ## The sandbox
 
-The widget runs in an isolated frame with no network and no access to the Vault, the chat or Obsidian.
+The widget runs in an isolated frame with no access to the Vault, the chat or Obsidian.
 
-- Every request is blocked: \`fetch\`, images or fonts by URL, CDNs, iframes, WebSockets. Put data inline in the script; use \`data:\` URIs for small images.
+- Request nothing from the network: \`fetch\`, images or fonts by URL, CDNs, iframes and WebSockets fail. Put data inline in the script; use \`data:\` URIs for small images.
 - No storage (\`localStorage\` throws), no cookies, no pop-ups, no form submission, no navigation. Links do nothing.
 - Uncaught errors are shown to the reader under the widget, so keep scripts short and check them before you write them.
 - The widget cannot send anything back to you. Put conclusions in your reply text, not only in the widget.
@@ -222,5 +222,5 @@ export function getWidgetInstructions(vaultPath: string | undefined): string {
 
 When a chart, diagram, interactive explainer or UI mockup would make an answer clearer than prose, a table or code, include it as a fenced code block with the language \`claudian-widget\`; Claudian renders it as a live, sandboxed visual in the chat. Before writing the first widget in a conversation, read \`${guide}\` and the module it points to.
 
-If the guide is unavailable: write an HTML fragment (style, then markup, then script), give the fence a \`title="…"\`, add \`libs="chartjs"\` to use Chart.js, and load nothing from the network, because every request is blocked. Use widgets only when they add something.`;
+If the guide is unavailable: write an HTML fragment (style, then markup, then script), give the fence a \`title="…"\`, add \`libs="chartjs"\` to use Chart.js, and request nothing from the network; such requests fail. Use widgets only when they add something.`;
 }

@@ -88,6 +88,7 @@ function createCompressedStaticAssetsPlugin({ root = process.cwd() } = {}) {
             'import { brotliDecompressSync } from "node:zlib";',
             `const compressedLibraries = ${JSON.stringify(libraries)};`,
             'const loaded = new Map();',
+            'export const widgetLibraryNames = Object.freeze(Object.keys(compressedLibraries));',
             'export function loadWidgetLibrary(name) {',
             '  if (!loaded.has(name)) {',
             '    const compressed = compressedLibraries[name];',

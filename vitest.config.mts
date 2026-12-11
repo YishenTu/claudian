@@ -15,6 +15,7 @@ const widgetLibrariesPlugin: Plugin = {
   load: id => (id === widgetLibrariesModule
     ? [
       `const libraries = ${JSON.stringify(readWidgetLibraries())};`,
+      'export const widgetLibraryNames = Object.freeze(Object.keys(libraries));',
       'export function loadWidgetLibrary(name) {',
       '  if (!(name in libraries)) throw new Error(`Unknown widget library: ${name}`);',
       '  return libraries[name];',

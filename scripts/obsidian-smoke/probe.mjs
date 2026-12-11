@@ -141,9 +141,12 @@ export default class SmokeProbe extends Plugin {
         const widget = [
           '<div style="position: relative; height: 200px"><canvas id="c"></canvas></div>',
           '<script>',
-          "const chart = new Chart(document.getElementById('c'), { type: 'bar', data: { labels: ['a', 'b'], datasets: [{ data: [1, 2] }] }, options: { animation: false, maintainAspectRatio: false } });",
+          "const chart = new Chart(document.getElementById('c'), { type: 'bar', data: { labels: ['a', 'b'], datasets: [{ data: [1, 2], backgroundColor: 'rgb(255, 0, 0)' }] }, options: { animation: false, maintainAspectRatio: false } });",
           "const surface = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim();",
-          'throw new Error(`chart:${chart.canvas.width > 0}:${surface}`);',
+          // The middle of the second bar, read from the canvas: drawn bars are opaque in their color.
+          "const bar = chart.getDatasetMeta(0).data[1]; const ratio = chart.currentDevicePixelRatio;",
+          "const pixel = chart.ctx.getImageData(Math.round(bar.x * ratio), Math.round((bar.y + bar.base) / 2 * ratio), 1, 1).data;",
+          'throw new Error(`chart:${surface}:${Array.from(pixel).join(",")}`);',
           '</script>',
         ].join('\n');
         try {
