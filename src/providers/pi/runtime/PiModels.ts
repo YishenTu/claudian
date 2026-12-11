@@ -16,6 +16,7 @@ export function createPiModels(host: ProviderRuntimeHost): ProviderModelCatalogC
           models: current.discoveredModels.map(model => ({
             id: model.encodedId, name: model.label, providerKey: model.provider, providerLabel: model.provider,
             description: [
+              model.note,
               model.api,
               model.contextWindow ? `${model.contextWindow.toLocaleString()} context` : '',
               model.reasoning ? `thinking: ${model.thinkingLevels.join(', ')}` : 'thinking: off',
