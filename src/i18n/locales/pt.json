@@ -219,7 +219,9 @@
       "missingPath": "Conteúdo vinculado: {path}. Conteúdo ausente",
       "noContent": "Nenhum conteúdo vinculado",
       "missingNotice": "Conteúdo vinculado ausente: {path}",
-      "openFailed": "Não foi possível abrir o conteúdo vinculado: {error}"
+      "openFailed": "Não foi possível abrir o conteúdo vinculado: {error}",
+      "updatePathsFailed": "Não foi possível atualizar os caminhos do conteúdo vinculado",
+      "updatePinnedFailed": "Não foi possível atualizar o conteúdo vinculado fixado"
     },
     "selectedContext": {
       "line": "{count} linha selecionada",

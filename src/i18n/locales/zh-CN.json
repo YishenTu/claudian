@@ -219,7 +219,9 @@
       "missingPath": "关联内容：{path}（内容缺失）",
       "noContent": "无关联内容",
       "missingNotice": "关联内容缺失：{path}",
-      "openFailed": "打开关联内容失败：{error}"
+      "openFailed": "打开关联内容失败：{error}",
+      "updatePathsFailed": "无法更新关联内容路径",
+      "updatePinnedFailed": "无法更新已置顶的关联内容"
     },
     "selectedContext": {
       "line": "已选择 {count} 行",

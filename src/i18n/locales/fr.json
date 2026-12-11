@@ -219,7 +219,9 @@
       "missingPath": "Contenu lié : {path}. Contenu manquant",
       "noContent": "Aucun contenu lié",
       "missingNotice": "Contenu lié manquant : {path}",
-      "openFailed": "Impossible d’ouvrir le contenu lié : {error}"
+      "openFailed": "Impossible d’ouvrir le contenu lié : {error}",
+      "updatePathsFailed": "Impossible de mettre à jour les chemins des contenus liés",
+      "updatePinnedFailed": "Impossible de mettre à jour les contenus liés épinglés"
     },
     "selectedContext": {
       "line": "{count} ligne sélectionnée",

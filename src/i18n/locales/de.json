@@ -219,7 +219,9 @@
       "missingPath": "Verknüpfter Inhalt: {path}. Inhalt fehlt",
       "noContent": "Kein verknüpfter Inhalt",
       "missingNotice": "Verknüpfter Inhalt fehlt: {path}",
-      "openFailed": "Verknüpfter Inhalt konnte nicht geöffnet werden: {error}"
+      "openFailed": "Verknüpfter Inhalt konnte nicht geöffnet werden: {error}",
+      "updatePathsFailed": "Pfade verknüpfter Inhalte konnten nicht aktualisiert werden",
+      "updatePinnedFailed": "Angeheftete verknüpfte Inhalte konnten nicht aktualisiert werden"
     },
     "selectedContext": {
       "line": "{count} Zeile ausgewählt",
