@@ -234,7 +234,11 @@ export function parseAntigravityTranscript(
         finishTurn();
         const content = extractUserRequest(step.content ?? '');
         const id = `${sessionId}:${stepId}:user`;
-        messages.push({ content, id, role: 'user', timestamp, userMessageId: id });
+        const index = step.step_index;
+        messages.push({
+          content, id, role: 'user', timestamp,
+          ...(typeof index === 'number' ? { userMessageId: encodeAntigravityPromptId(index > 0 ? antigravityStepId(index - 1) : null) } : {}),
+        });
         startTurn(step, stepId, timestamp, false);
         break;
       }
@@ -310,6 +314,38 @@ export function antigravityStepId(stepIndex: number): string {
 export function parseAntigravityStepId(id: string): number | null {
   const match = /^step-(\d+)$/.exec(id);
   return match ? Number(match[1]) : null;
+}
+
+/**
+ * A prompt's rewind id names the step before it, where a fork keeps everything up to the prompt (agy forks after the
+ * turn containing a step), or null before the session's first prompt.
+ */
+export function encodeAntigravityPromptId(previousStep: string | null): string {
+  return `after:${previousStep ?? 'start'}`;
+}
+
+/** The step before a prompt from `encodeAntigravityPromptId`; undefined for any other id. */
+export function parseAntigravityPromptId(id: string): { readonly previousStep: string | null } | undefined {
+  if (id === 'after:start') return { previousStep: null };
+  const step = id.startsWith('after:') ? id.slice('after:'.length) : '';
+  return parseAntigravityStepId(step) === null ? undefined : { previousStep: step };
+}
+
+/**
+ * The step a fork of the session's lineage would end at now, as a fork point: its last recorded step, or where an
+ * unprompted fork's inheritance ends. Null when no transcript records one.
+ */
+export async function readAntigravityLatestStep(
+  storeRoot: string,
+  sessionId: string,
+  inherited: readonly AntigravityInheritedHistory[],
+): Promise<string | null> {
+  const transcript = await readAntigravityTranscript(storeRoot, sessionId);
+  let end = inherited.at(-1)?.endStep ?? 0;
+  for (const step of transcript?.steps ?? []) {
+    if (typeof step.step_index === 'number') end = Math.max(end, step.step_index + 1);
+  }
+  return end > 0 ? antigravityStepId(end - 1) : null;
 }
 
 function isPermissionDenial(step: TranscriptStep | undefined): boolean {

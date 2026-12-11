@@ -27,6 +27,7 @@ export const antigravityProviderRegistration: ProviderModule = {
   capabilities: ANTIGRAVITY_PROVIDER_CAPABILITIES,
   chatUIConfig: antigravityChatUIConfig,
   createExecutionBackend: plugin => new AntigravityExecutionBackend(plugin.getRuntimeHost(ANTIGRAVITY_PROVIDER_ID), {
+    forkSession: (sourceSessionId, step) => getAntigravityWorkspaceServices().sessionForker.fork(sourceSessionId, step),
     modelSink: getAntigravityWorkspaceServices().modelCatalogOwner,
   }),
   displayName: 'Antigravity',

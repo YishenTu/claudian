@@ -21,12 +21,16 @@ import type {
   ProviderQuestionInteractionRequest,
   ProviderSessionConfig,
   ProviderSessionEvent,
+  RewindableExecutionSession,
   SteerableExecutionSession,
 } from '@/core/execution';
 import { ProviderExecutionLifecycleRegistry } from '@/core/execution';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
+import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import type { ACPRequestPermissionRequest } from '@/providers/acp';
+import { AntigravitySessionForker } from '@/providers/antigravity/app/AntigravitySessionForker';
 import { AntigravityExecutionBackend } from '@/providers/antigravity/execution/AntigravityExecutionBackend';
+import type { AntigravityExecutionSessionOptions } from '@/providers/antigravity/execution/AntigravityExecutionSession';
 import { resolveAntigravityTranscriptPaths } from '@/providers/antigravity/history/AntigravityHistoryPaths';
 import { updateAntigravityProviderSettings } from '@/providers/antigravity/settings';
 
@@ -131,7 +135,8 @@ async function createSession(
   overrides: Partial<ProviderSessionConfig> = {},
   peerSetup: (peer: AntigravityNativeProcess) => void = () => {},
   hostOverrides: Partial<ProviderHost> = {},
-): Promise<ProviderExecutionSession & SteerableExecutionSession> {
+  sessionOptions: (host: ProviderRuntimeHost) => AntigravityExecutionSessionOptions = () => ({}),
+): Promise<ProviderExecutionSession & SteerableExecutionSession & RewindableExecutionSession> {
   vi.mocked(spawn).mockImplementation((_command, args) => {
     const index = args?.indexOf('--agent') ?? -1;
     const peer = new AntigravityNativeProcess(index >= 0 ? args?.[index + 1] : undefined, agents);
@@ -140,14 +145,15 @@ async function createSession(
     spawnWaiters = spawnWaiters.filter(waiter => (spawned.length >= waiter.count ? (waiter.resolve(), false) : true));
     return peer.child;
   });
-  const backend = new AntigravityExecutionBackend((await createHost(hostOverrides)).getRuntimeHost('antigravity'));
+  const runtimeHost = (await createHost(hostOverrides)).getRuntimeHost('antigravity');
+  const backend = new AntigravityExecutionBackend(runtimeHost, sessionOptions(runtimeHost));
   const session = backend.createSession({
     interactionPort: createInteractionPort(),
     lifecycle: 'persistent',
     nativePersistence: 'enabled',
     workingDirectory: vault,
     ...overrides,
-  }) as ProviderExecutionSession & SteerableExecutionSession;
+  }) as ProviderExecutionSession & SteerableExecutionSession & RewindableExecutionSession;
   sessions.push(session);
   return session;
 }
@@ -302,7 +308,8 @@ describe('AntigravityExecutionSession', () => {
     expect(next.newRequests).toHaveLength(0);
     expect(next.agentName).toBeUndefined();
     next.finishPrompt();
-    await collect(retry.events);
+    // No prompt reached the new session, so its first prompt still rewinds to a fresh session.
+    expect(promptId(await collect(retry.events))).toBe('after:start');
   });
 
   it.each([
@@ -507,6 +514,123 @@ describe('AntigravityExecutionSession', () => {
     expect(backgroundEvents.filter(event => event.type === 'assistant_message_started')).toHaveLength(1);
     expect(textOf(backgroundEvents)).toEqual(['The watcher fired.', 'Nothing changed.']);
     expect(backgroundEvents.at(-1)).toMatchObject({ nativeAssistantId: 'step-7', type: 'background_turn_completed' });
+  });
+
+  /** A turn the `process`-th agy process ends with its reply chunk keyed by its transcript step, or without output. */
+  async function runTurn(
+    session: ProviderExecutionSession,
+    text: string,
+    reply?: { sessionId?: string; step: string },
+    process = 1,
+  ): Promise<ProviderExecutionEvent[]> {
+    const received = spawned[process - 1]?.prompts.length ?? 0;
+    const run = session.execute(request(text));
+    const peer = await spawnedProcess(process);
+    await peer.waitForPrompts(received + 1);
+    if (reply) {
+      peer.emit({ content: { text: 'OK', type: 'text' }, messageId: reply.step, sessionUpdate: 'agent_message_chunk' }, reply.sessionId ?? 'session-new');
+    }
+    peer.finishPrompt();
+    return collect(run.events);
+  }
+
+  /** agy echoes no prompt, so the accepted turn carries the id the run gave it. */
+  function promptId(events: readonly ProviderExecutionEvent[]): string | undefined {
+    const started = events.find(event => event.type === 'turn_started');
+    return started?.type === 'turn_started' ? started.nativeUserMessageId : undefined;
+  }
+
+  /** Steps 0 to `count - 1` of agy's transcript: prompts at even steps, replies at odd ones. */
+  function exchanges(count: number) {
+    return Array.from({ length: count }, (_, index) => (index % 2
+      ? transcriptSteps.reply(index, 'OK', testTime({ seconds: index }))
+      : transcriptSteps.user(index, `Prompt ${index}`, testTime({ seconds: index }))));
+  }
+
+  it('names each prompt by the step before it, which a rewind forks at, also after a turn without output', async () => {
+    const session = await createSession();
+    const first = await runTurn(session, 'Remember PLUM.', { step: 'step-1' });
+    const second = await runTurn(session, 'Remember MANGO.');
+    // agy recorded the second prompt though it streamed nothing; the next prompt's fork point is that prompt's step.
+    await writeTranscript('session-new', exchanges(3));
+    const third = await runTurn(session, 'Which words?');
+
+    expect([first, second, third].map(promptId)).toEqual(['after:start', 'after:step-1', 'after:step-2']);
+  });
+
+  it('names the first prompt after resuming by the latest step agy stored, or not at all without a transcript', async () => {
+    const session = await createSession({ resumeSeed: { providerSessionId: 'session-existing', providerState: {} } });
+    expect(promptId(await runTurn(session, 'Hello again', { sessionId: 'session-existing', step: 'step-1' }))).toBeUndefined();
+
+    const stored = await createSession({ resumeSeed: { providerSessionId: 'session-existing', providerState: {} } });
+    await writeTranscript('session-existing', exchanges(4));
+    expect(promptId(await runTurn(stored, 'Hello again', undefined, 2))).toBe('after:step-3');
+  });
+
+  it('rewinds a prompt by continuing in a native fork that ends before it, closing the abandoned session', async () => {
+    // Every agy process reads one native store.
+    const session = await createSession({}, peer => { peer.knownSessions.add('session-new').add('session-fork'); }, {}, host => {
+      const forker = new AntigravitySessionForker(host);
+      return { forkSession: (sourceSessionId, step) => forker.fork(sourceSessionId, step) };
+    });
+    await runTurn(session, 'Remember PLUM.', { step: 'step-1' });
+    const second = await runTurn(session, 'Remember MANGO.', { step: 'step-3' });
+    await writeTranscript('session-new', exchanges(4));
+    const [main] = spawned;
+
+    const result = await session.rewind(promptId(second)!, undefined, 'conversation');
+
+    expect(result).toEqual({ canRewind: true, sessionStrategy: 'preserve-provider-session' });
+    const forkRequests = spawned.flatMap(peer => peer.forkRequests);
+    expect(forkRequests.map(entry => [entry.sessionId, entry._meta])).toEqual([
+      ['session-new', { jetbrains: { air: { fork: { messageId: 'step-1' } } } }],
+    ]);
+    expect(main.closeRequests).toEqual(['session-new']);
+    expect(session.getSnapshot()).toMatchObject({
+      providerSessionId: 'session-fork', providerState: { inheritedHistory: [{ endStep: 2, sessionId: 'session-new' }] },
+    });
+    // The next prompt continues in the fork, still named by the step before it.
+    // agy's processes: the abandoned session's, the fork's, then the one resuming the fork.
+    const next = await runTurn(session, 'Remember KIWI.', { sessionId: 'session-fork', step: 'step-3' }, 3);
+    expect(spawned.at(-1)!.prompts.map(prompt => prompt.request.sessionId)).toEqual(['session-fork']);
+    expect(promptId(next)).toBe('after:step-1');
+  });
+
+  it('withdraws a prompt stopped before any output by forking before it', async () => {
+    const session = await createSession({}, peer => { peer.knownSessions.add('session-new').add('session-fork'); }, {}, host => {
+      const forker = new AntigravitySessionForker(host);
+      return { forkSession: (sourceSessionId, step) => forker.fork(sourceSessionId, step) };
+    });
+    await runTurn(session, 'Remember PLUM.', { step: 'step-1' });
+    const stopped = session.execute(request('Remember MANGO.'));
+    await spawned[0].waitForPrompts(2);
+    stopped.cancel();
+    const events = await collect(stopped.events);
+    expect(events.at(-1)?.type).toBe('cancelled');
+    // agy recorded the stopped prompt at step 2.
+    await writeTranscript('session-new', exchanges(3));
+
+    expect(await session.rewind(promptId(events)!, undefined, 'conversation'))
+      .toEqual({ canRewind: true, sessionStrategy: 'preserve-provider-session' });
+    expect(spawned.flatMap(peer => peer.forkRequests).map(entry => entry._meta)).toEqual([
+      { jetbrains: { air: { fork: { messageId: 'step-1' } } } },
+    ]);
+    expect(session.getSnapshot()).toMatchObject({
+      providerSessionId: 'session-fork', providerState: { inheritedHistory: [{ endStep: 2, sessionId: 'session-new' }] },
+    });
+  });
+
+  it('rewinds the first prompt by starting over, and refuses a rewind while agy is working', async () => {
+    const session = await createSession();
+    const first = await runTurn(session, 'Remember PLUM.', { step: 'step-1' });
+    expect(await session.rewind(promptId(first)!, undefined, 'conversation'))
+      .toEqual({ canRewind: true, resumeAtMessageId: null, sessionStrategy: 'checkpoint-resume' });
+
+    const run = session.execute(request('Keep going'));
+    await spawned[0].waitForPrompts(2);
+    expect(await session.rewind(promptId(first)!, undefined, 'conversation')).toMatchObject({ canRewind: false });
+    spawned[0].finishPrompt();
+    await collect(run.events);
   });
 
   it('holds idle release while a daemon command agy left running is alive', async () => {
@@ -1564,6 +1688,21 @@ describe('AntigravityExecutionSession', () => {
     const types = events.map(event => event.type);
     expect(types.lastIndexOf('user_message_started')).toBeLessThan(types.indexOf('text_delta'));
     expect(events.filter(event => event.type === 'turn_completed')).toHaveLength(1);
+  });
+
+  it('names the prompt after a stopped steer by the steer\'s step, so a rewind keeps the steer', async () => {
+    const session = await createSession();
+    const run = session.execute(request('first'));
+    const peer = await firstPeer();
+    await peer.waitForPrompts(1);
+    peer.emit({ content: { text: 'Working.', type: 'text' }, messageId: 'step-1', sessionUpdate: 'agent_message_chunk' }, 'session-new');
+    await expect(session.steer(request('also this'))).resolves.toBe(true);
+    run.cancel();
+    await collect(run.events);
+    // agy recorded the steer at step 2 and stopped before any reply to it.
+    await writeTranscript('session-new', exchanges(3));
+
+    expect(promptId(await runTurn(session, 'next'))).toBe('after:step-2');
   });
 
   it('handles two overlapping steers with one terminal', async () => {

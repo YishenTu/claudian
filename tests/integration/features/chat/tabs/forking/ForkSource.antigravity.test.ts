@@ -104,6 +104,28 @@ describe('Antigravity fork integration', () => {
     expect(reply.assistantMessageId).toBe('step-3');
   });
 
+  it('rewinds a prompt into a native fork and persists its binding, so a reload shows the turns before it', async () => {
+    const peers = createNativeAgy();
+    const source = await env.open(antigravityProviderRegistration.createExecutionBackend(env.host));
+    await env.send(source, 'Remember apples');
+    await env.send(source, 'Remember pears');
+    // A prompt's native id names the step a fork before it ends at.
+    const users = source.conversation.messages.filter(message => message.role === 'user');
+    expect(users.map(message => message.userMessageId)).toEqual(['after:start', 'after:step-1']);
+    await writeTwoExchanges();
+
+    const result = await source.coordinator.rewind(users[1].userMessageId!, undefined, 'conversation');
+
+    expect(result).toEqual({ canRewind: true, sessionStrategy: 'preserve-provider-session' });
+    expect(peers.flatMap(peer => peer.forkRequests).map(request => [request.sessionId, request._meta])).toEqual([
+      ['session-new', { jetbrains: { air: { fork: { messageId: 'step-1' } } } }],
+    ]);
+    const stored = env.repository.getMetadataSync(source.conversation.id)!;
+    expect(stored.sessionId).toBe('session-fork');
+    expect(stored.providerState).toMatchObject({ inheritedHistory: [{ endStep: 2, sessionId: 'session-new' }] });
+    expect(prompts((await env.repository.loadHistory(source.conversation.id))!.messages)).toEqual(['Remember apples']);
+  });
+
   it('forks the latest reply with everything before it', async () => {
     const peers = createNativeAgy();
     const { source, latest } = await sourceWithTwoReplies(peers);
