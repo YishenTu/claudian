@@ -219,7 +219,9 @@
       "missingPath": "リンクされたコンテンツ：{path}。コンテンツが見つかりません",
       "noContent": "リンクされたコンテンツなし",
       "missingNotice": "リンクされたコンテンツが見つかりません：{path}",
-      "openFailed": "リンクされたコンテンツを開けませんでした：{error}"
+      "openFailed": "リンクされたコンテンツを開けませんでした：{error}",
+      "updatePathsFailed": "リンクされたコンテンツのパスを更新できませんでした",
+      "updatePinnedFailed": "ピン留めされたリンク済みコンテンツを更新できませんでした"
     },
     "selectedContext": {
       "line": "{count} 行を選択",

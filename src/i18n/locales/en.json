@@ -219,7 +219,9 @@
       "missingPath": "Linked content: {path}. Missing content",
       "noContent": "No Linked content",
       "missingNotice": "Linked content is missing: {path}",
-      "openFailed": "Failed to open Linked content: {error}"
+      "openFailed": "Failed to open Linked content: {error}",
+      "updatePathsFailed": "Failed to update Linked content paths",
+      "updatePinnedFailed": "Failed to update pinned Linked content"
     },
     "selectedContext": {
       "line": "{count} line selected",

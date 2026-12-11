@@ -219,7 +219,9 @@
       "missingPath": "연결된 콘텐츠: {path}. 콘텐츠 없음",
       "noContent": "연결된 콘텐츠 없음",
       "missingNotice": "연결된 콘텐츠를 찾을 수 없습니다: {path}",
-      "openFailed": "연결된 콘텐츠를 열지 못했습니다: {error}"
+      "openFailed": "연결된 콘텐츠를 열지 못했습니다: {error}",
+      "updatePathsFailed": "연결된 콘텐츠의 경로를 업데이트하지 못했습니다",
+      "updatePinnedFailed": "고정된 연결 콘텐츠를 업데이트하지 못했습니다"
     },
     "selectedContext": {
       "line": "{count}줄 선택됨",

@@ -219,7 +219,9 @@
       "missingPath": "關聯內容：{path}。內容遺失",
       "noContent": "無關聯內容",
       "missingNotice": "關聯內容遺失：{path}",
-      "openFailed": "開啟關聯內容失敗：{error}"
+      "openFailed": "開啟關聯內容失敗：{error}",
+      "updatePathsFailed": "無法更新關聯內容路徑",
+      "updatePinnedFailed": "無法更新已釘選的關聯內容"
     },
     "selectedContext": {
       "line": "已選取 {count} 行",
