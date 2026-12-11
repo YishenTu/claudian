@@ -14,6 +14,11 @@
   background: transparent;
 }
 
+/* A frame not yet loaded, or unloaded off-screen, holds a blank page in the browser's scheme; it keeps its space unseen. */
+.claudian-container .claudian-widget-frame:not([srcdoc]) {
+  visibility: hidden;
+}
+
 /* Matches the scheme the frame's documents declare; a mismatch makes Chromium paint an opaque backdrop. */
 .claudian-container .claudian-widget-frame--light {
   color-scheme: light;

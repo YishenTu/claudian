@@ -10,6 +10,7 @@ import { escapeRawHTMLTags } from '@/features/chat/rendering/markdown/markdownHT
 import { renderMermaidDiagrams } from '@/features/chat/rendering/markdown/MermaidRenderer';
 import { makeImagesPreviewable } from '@/features/chat/rendering/markdown/previewableImages';
 import { renderCapturingMath } from '@/features/chat/rendering/markdown/renderedMath';
+import { WidgetFrameHost } from '@/features/chat/rendering/widgets/WidgetFrameHost';
 import {
   isWidgetFence,
   type LiveWidget,
@@ -114,6 +115,8 @@ type StreamingTarget = Extract<RenderTarget, { kind: 'streaming' }>;
  */
 export class MarkdownContentRenderer {
   readonly #renders = new Map<HTMLElement, RenderTarget>();
+  /** Created with the first widget, so renders without widgets observe nothing. */
+  #widgets: WidgetFrameHost | null = null;
   #isDisposed = false;
 
   constructor(
@@ -229,6 +232,17 @@ export class MarkdownContentRenderer {
   dispose(): void {
     this.#isDisposed = true;
     this.release();
+    if (this.#widgets) this.component.removeChild(this.#widgets);
+    this.#widgets = null;
+  }
+
+  #widgetHost(): WidgetFrameHost {
+    if (!this.#widgets) {
+      this.#widgets = new WidgetFrameHost(this.app, this.rootEl);
+      this.component.addChild(this.#widgets);
+      this.#widgets.load();
+    }
+    return this.#widgets;
   }
 
   /**
@@ -419,7 +433,7 @@ export class MarkdownContentRenderer {
     let widget: LiveWidgetBlock | undefined;
     if (options?.widgets && !deferredWidgets) {
       if (!isCurrent()) return null;
-      const [frame] = renderWidgets(restoredFences, scope, this.rootEl, { live: liveWidget ?? undefined });
+      const [frame] = renderWidgets(restoredFences, scope, this.#widgetHost(), { live: liveWidget ?? undefined });
       if (liveWidget && frame) widget = { opener: liveWidget.opener, frame };
     }
 

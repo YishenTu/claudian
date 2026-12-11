@@ -298,8 +298,9 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
   });
   await check('widget-transparent-backdrop', async () => {
     const results = {};
-    for (const scheme of ['dark', 'light']) {
-      const point = await evaluate(`__claudianSmokeProbe.widgetBackdrop(${JSON.stringify(scheme)})`);
+    // The last case mounts under the light theme and switches to dark, which reloads the widget in the new scheme.
+    for (const [label, scheme, mountScheme] of [['dark', 'dark', 'dark'], ['light', 'light', 'light'], ['switched', 'dark', 'light']]) {
+      const point = await evaluate(`__claudianSmokeProbe.widgetBackdrop(${JSON.stringify(scheme)}, ${JSON.stringify(mountScheme)})`);
       try {
         assert.equal(point.height, 60, 'The widget reported its height');
         await new Promise(resolve => setTimeout(resolve, 300));
@@ -308,12 +309,12 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
           return firstPNGPixel(Buffer.from(data, 'base64'));
         };
         // Screenshots are color-managed, so compare with the backdrop as captured rather than its CSS value.
-        results[scheme] = { frame: await pixel(point.y), backdrop: await pixel(point.referenceY) };
+        results[label] = { frame: await pixel(point.y), backdrop: await pixel(point.referenceY) };
       } finally { await evaluate('__claudianSmokeBackdropCleanup()'); }
-      const { frame, backdrop } = results[scheme];
-      assert.equal(point.textColors.widget, point.textColors.host, `The ${scheme} widget text uses the host's text color`);
+      const { frame, backdrop } = results[label];
+      assert.equal(point.textColors.widget, point.textColors.host, `The ${label} widget text uses the host's text color`);
       assert.ok(frame.every((channel, index) => Math.abs(channel - backdrop[index]) <= 8),
-        `The ${scheme} widget frame shows the chat background through (${frame} vs ${backdrop})`);
+        `The ${label} widget frame shows the chat background through (${frame} vs ${backdrop})`);
     }
     return results;
   });
@@ -329,6 +330,23 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     assert.equal(result.ranEarly, false, 'A preview reports no error, even from an inline handler calling what the script has yet to define');
     assert.equal(result.sameFrame, true, 'A streaming widget keeps its frame through the end of the reply');
     assert.match(result.notice ?? '', /ran:1$/, 'The finished widget runs its script once');
+    return result;
+  });
+  await check('widget-long-chat', async () => {
+    const count = 14;
+    const result = await evaluate(`__claudianSmokeProbe.widgetLongChat(${count})`);
+    const loadedCount = list => list.filter(Boolean).length;
+    assert.ok(loadedCount(result.atTop) <= 3 && result.atTop[0], `Only widgets near the viewport load (${result.atTop})`);
+    assert.ok(loadedCount(result.atBottom) <= 11 && result.atBottom.at(-1), `Widgets scrolled past unload beyond the cap (${result.atBottom})`);
+    assert.equal(result.atBottom[0], false, 'The first widget unloaded');
+    assert.equal(result.firstAfterUnload, 0, 'An unloaded widget stops running');
+    assert.equal(result.firstRestored, true, 'Scrolling back loads it again');
+    assert.ok(result.firstMessages > 0, 'The restored widget runs again');
+    return result;
+  });
+  await check('widget-popout-migration', async () => {
+    const result = await evaluate('__claudianSmokeProbe.widgetMigration()');
+    assert.deepEqual(result, { before: true, after: true, inPopout: true }, 'A widget moved into a pop-out window reloads and is answered there');
     return result;
   });
   await check('widget-chart', async () => {

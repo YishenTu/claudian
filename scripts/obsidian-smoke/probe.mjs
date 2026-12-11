@@ -85,11 +85,12 @@ export default class SmokeProbe extends Plugin {
         } finally { markdown.dispose(); component.unload(); root.remove(); }
       },
       // Mounts an empty widget over a magenta backdrop under the given theme; the frame must not paint over it.
-      widgetBackdrop: async scheme => {
+      // With `mountScheme`, the widget mounts under that scheme and Obsidian then switches to `scheme`.
+      widgetBackdrop: async (scheme, mountScheme = scheme) => {
         const body = window.document.body;
         const themes = ['theme-dark', 'theme-light'].filter(name => body.hasClass(name));
         body.removeClass('theme-dark', 'theme-light');
-        body.addClass(`theme-${scheme}`);
+        body.addClass(`theme-${mountScheme}`);
         const root = body.createDiv({ cls: 'claudian-container claudian-smoke-widget-backdrop', attr: { style: 'position: fixed; left: 0; top: 0; width: 300px; z-index: 1000; background: rgb(255, 0, 255)' } });
         const component = new Component(); component.load();
         const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
@@ -100,9 +101,19 @@ export default class SmokeProbe extends Plugin {
         for (let waited = 0; waited < 5000 && frame.getBoundingClientRect().height !== 60; waited += 50) {
           await new Promise(resolve => setTimeout(resolve, 50));
         }
-        const rect = frame.getBoundingClientRect();
         const notice = root.querySelector('.claudian-widget-error');
         for (let waited = 0; waited < 5000 && notice.hidden; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+        if (mountScheme !== scheme) {
+          const before = notice.textContent;
+          body.removeClass('theme-dark', 'theme-light');
+          body.addClass(`theme-${scheme}`);
+          this.app.workspace.trigger('css-change');
+          for (let waited = 0; waited < 5000 && (notice.hidden || notice.textContent === before); waited += 50) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+        }
+        // A theme switch replaces the frame element.
+        const rect = root.querySelector('iframe').getBoundingClientRect();
         const hostText = root.createSpan({ attr: { style: 'color: var(--text-normal)' } });
         const textColors = { widget: notice.textContent.match(/color:(.*)$/)?.[1] ?? null, host: window.getComputedStyle(hostText).color };
         window.__claudianSmokeBackdropCleanup = () => {
@@ -112,6 +123,62 @@ export default class SmokeProbe extends Plugin {
         };
         // The reference point is the backdrop itself, in the widget's top padding above the frame.
         return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, referenceY: rect.y - 10, height: rect.height, textColors };
+      },
+      // Many widgets in a scrolled transcript: only those near the viewport load, those scrolled past beyond the cap
+      // unload, and an unloaded one loads again when scrolled back to.
+      widgetLongChat: async count => {
+        const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 300px; height: 300px; overflow: auto; z-index: 1000' } });
+        const component = new Component(); component.load();
+        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        // Each widget changes its height every 50 ms, so a running one keeps posting to the host.
+        const widget = '<div id="h" style="height: 200px"></div>\n<script>let i = 0; setInterval(() => { document.getElementById("h").style.height = `${200 + (i++ % 2)}px`; }, 50)</script>';
+        const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+        const messages = new Map();
+        const onMessage = event => messages.set(event.source, (messages.get(event.source) ?? 0) + 1);
+        window.addEventListener('message', onMessage);
+        try {
+          for (let index = 0; index < count; index++) {
+            await markdown.render(root.createDiv(), `\`\`\`claudian-widget title="W${index}"\n${widget}\n\`\`\``, { widgets: true });
+          }
+          const frames = Array.from(root.querySelectorAll('iframe'));
+          const loaded = () => frames.map(frame => frame.hasAttribute('srcdoc'));
+          await pause(500);
+          const atTop = loaded();
+          for (let top = 0; top <= root.scrollHeight; top += 150) { root.scrollTop = top; await pause(100); }
+          await pause(500);
+          const atBottom = loaded();
+          // Messages from the first frame's window after it unloaded.
+          messages.clear();
+          await pause(500);
+          const firstAfterUnload = messages.get(frames[0].contentWindow) ?? 0;
+          root.scrollTop = 0;
+          await pause(1000);
+          return { atTop, atBottom, firstAfterUnload, firstRestored: frames[0].hasAttribute('srcdoc'), firstMessages: messages.get(frames[0].contentWindow) ?? 0 };
+        } finally { window.removeEventListener('message', onMessage); markdown.dispose(); component.unload(); root.remove(); }
+      },
+      // A transcript moved into a pop-out window, as Obsidian moves chat nodes: its widgets reload there and are answered.
+      widgetMigration: async () => {
+        const leaf = this.app.workspace.openPopoutLeaf();
+        const popout = leaf.view.containerEl.win;
+        for (let waited = 0; waited < 5000 && popout.document.readyState !== 'complete'; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+        const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 300px; z-index: 1000' } });
+        const component = new Component(); component.load();
+        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const widget = '<div style="height: 60px"></div>\n<script>throw new Error(`window:${parent === top ? "?" : "ok"}`)</script>';
+        const reported = async notice => {
+          for (let waited = 0; waited < 5000 && notice.hidden; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+          return !notice.hidden;
+        };
+        try {
+          await markdown.render(root.createDiv(), `\`\`\`claudian-widget title="Moved"\n${widget}\n\`\`\``, { widgets: true });
+          const notice = root.querySelector('.claudian-widget-error');
+          const before = await reported(notice);
+          notice.hidden = true;
+          root.setAttribute('style', 'position: fixed; left: 0; top: 0; width: 300px; z-index: 1000');
+          popout.document.body.append(root);
+          const after = await reported(notice);
+          return { before, after, inPopout: root.ownerDocument === popout.document };
+        } finally { markdown.dispose(); component.unload(); root.remove(); leaf.detach(); }
       },
       // A widget whose body starts empty reports height 0, then grows: the frame must still reach its content height.
       widgetLateContent: async () => {

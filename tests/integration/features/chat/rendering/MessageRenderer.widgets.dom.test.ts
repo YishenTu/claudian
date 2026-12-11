@@ -1,5 +1,13 @@
 /** @vitest-environment jsdom */
 import { axe } from '@test/helpers/accessibility';
+import {
+  ControlledIntersectionObserver,
+  isObservedForIntersection,
+  resetIntersectionObservers,
+  triggerIntersection,
+} from '@test/helpers/dom/IntersectionObserver';
+import { startNodeInsertAnimations } from '@test/helpers/dom/nodeInsertion';
+import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { renderFencesAsHost } from '@test/helpers/obsidianFenceRendering';
 import { fireEvent, within } from '@testing-library/dom';
@@ -8,6 +16,7 @@ import type { MockInstance } from 'vitest';
 
 import type { ChatMessage } from '@/core/types';
 import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
+import { LIVE_WIDGET_CAP } from '@/features/chat/rendering/widgets/WidgetFrameHost';
 
 const widgetBody = '<div id="chart">Chart</div>\n<script>draw()</script>';
 /** The code block's text as Testing Library normalizes it. */
@@ -21,6 +30,7 @@ const WIDGET_POLICY_DIRECTIVES = [
 let renderer: MessageRenderer;
 let host: HTMLElement;
 let settings: { enableWidgets: boolean; pluginRenderedFenceLanguages: string[] };
+let workspace: { trigger(name: string): void };
 let renderContent: MockInstance<MessageRenderer['renderContent']>;
 
 beforeEach(async () => {
@@ -28,6 +38,7 @@ beforeEach(async () => {
   host = document.body.createDiv();
   const featureHost = await createChatFeatureHost({ settings: { mediaFolder: '' } });
   settings = featureHost.settings;
+  workspace = featureHost.app.workspace as unknown as typeof workspace;
   renderer = new MessageRenderer(featureHost, new Component(), host);
   renderContent = vi.spyOn(renderer, 'renderContent');
   vi.mocked(MarkdownRenderer.render).mockImplementation(async (_app, markdown, target) => {
@@ -366,4 +377,112 @@ it.each([
   expect(frame.isConnected).toBe(false);
   postFromFrame(frame, { claudianWidget: 1, type: 'ready' }, frameWindow);
   expect(post).toHaveBeenCalledTimes(1);
+});
+
+describe('in a long chat', () => {
+  const chartFence = (title: string) => `${chartOpener}\n<p>${title}</p>\n\`\`\``.replace('"Chart"', `"${title}"`);
+  const container = (frame: HTMLIFrameElement) => frame.closest<HTMLElement>('.claudian-widget')!;
+  const loaded = (frame: HTMLIFrameElement) => frame.hasAttribute('srcdoc');
+
+  beforeEach(() => { vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver); });
+  afterEach(() => { resetIntersectionObservers(); vi.unstubAllGlobals(); });
+
+  async function renderWidgets(count: number): Promise<HTMLIFrameElement[]> {
+    for (let index = 0; index < count; index++) {
+      await renderer.renderContent(host.createDiv(), chartFence(`W${index}`), { widgets: true });
+    }
+    return widgetFrames();
+  }
+
+  it('loads a widget only once it reaches the viewport, then sends its body', async () => {
+    const [frame] = await renderWidgets(1);
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+    expect(loaded(frame)).toBe(false);
+    postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+    expect(post).not.toHaveBeenCalled();
+
+    triggerIntersection(container(frame), true);
+    expect(loaded(frame)).toBe(true);
+    postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+    expect(post).toHaveBeenCalledWith(contentMessage('<p>W0</p>', true, [expect.any(String)]), '*');
+  });
+
+  it('sends a widget that streamed while off-screen its whole body once it loads', async () => {
+    const fence = chartFence('Late');
+    await renderer.renderStreamingContent(host, fence.slice(0, -10), STREAMING);
+    await renderer.renderStreamingContent(host, fence, STREAMING);
+    const [frame] = widgetFrames();
+    expect(loaded(frame)).toBe(false);
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+    triggerIntersection(container(frame), true);
+    postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith(contentMessage('<p>Late</p>', true, [expect.any(String)]), '*');
+  });
+
+  it(`unloads the least recently seen off-screen widgets beyond ${LIVE_WIDGET_CAP}, keeping their height`, async () => {
+    const frames = await renderWidgets(LIVE_WIDGET_CAP + 2);
+    for (const frame of frames) triggerIntersection(container(frame), true);
+    postFromFrame(frames[0], { claudianWidget: 1, type: 'height', value: 240 });
+    // Visible widgets always run, however many there are.
+    expect(frames.every(loaded)).toBe(true);
+
+    for (const frame of frames.slice(0, 3)) triggerIntersection(container(frame), false);
+    expect(frames.map(loaded)).toEqual(frames.map((_, index) => index >= 2));
+    expect(frames[0].style.getPropertyValue('--claudian-widget-height')).toBe('240px');
+
+    // An unloaded document's queued messages are ignored.
+    const post = vi.spyOn(frames[0].contentWindow!, 'postMessage');
+    postFromFrame(frames[0], { claudianWidget: 1, type: 'ready' });
+    expect(post).not.toHaveBeenCalled();
+
+    // Scrolling back restores it with its final body and libraries, making room from the next least recently seen.
+    triggerIntersection(container(frames[0]), true);
+    expect(loaded(frames[0])).toBe(true);
+    expect(loaded(frames[2])).toBe(false);
+    postFromFrame(frames[0], { claudianWidget: 1, type: 'ready' });
+    expect(post).toHaveBeenCalledWith(contentMessage('<p>W0</p>', true, [expect.any(String)]), '*');
+  });
+
+  it('reloads running widgets when the theme changes, and only then', async () => {
+    const [shown, unseen] = await renderWidgets(2);
+    triggerIntersection(container(shown), true);
+    const shell = shown.srcdoc;
+    expect(shown.classList.contains('claudian-widget-frame--light')).toBe(true);
+
+    workspace.trigger('css-change');
+    expect(shown.srcdoc).toBe(shell);
+
+    document.body.addClass('theme-dark');
+    onTestFinished(() => { document.body.removeClass('theme-dark'); });
+    postFromFrame(shown, { claudianWidget: 1, type: 'height', value: 240 });
+    workspace.trigger('css-change');
+    // A fresh frame element takes the new scheme, keeping the widget's place and height.
+    const [reloaded, stillUnseen] = widgetFrames();
+    expect(reloaded).not.toBe(shown);
+    expect(stillUnseen).toBe(unseen);
+    expect(reloaded.srcdoc).not.toBe(shell);
+    expect(reloaded.classList.contains('claudian-widget-frame--dark')).toBe(true);
+    expect(reloaded.style.getPropertyValue('--claudian-widget-height')).toBe('240px');
+    expect(loaded(unseen)).toBe(false);
+    const post = vi.spyOn(reloaded.contentWindow!, 'postMessage');
+    postFromFrame(reloaded, { claudianWidget: 1, type: 'ready' });
+    expect(post).toHaveBeenCalledWith(contentMessage('<p>W0</p>', true, [expect.any(String)]), '*');
+  });
+
+  it('keeps answering and observing widgets after the transcript moves to another window', async () => {
+    const [frame] = await renderWidgets(1);
+    const popout = createPopoutDocument();
+    Object.assign(popout.defaultView!, { IntersectionObserver: ControlledIntersectionObserver });
+    popout.body.append(host);
+    startNodeInsertAnimations(host);
+    expect(isObservedForIntersection(container(frame))).toBe(true);
+
+    triggerIntersection(container(frame), true);
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+    popout.defaultView!.dispatchEvent(new MessageEvent('message', {
+      data: { claudianWidget: 1, type: 'ready' }, source: frame.contentWindow, origin: 'null',
+    }));
+    expect(post).toHaveBeenCalledTimes(1);
+  });
 });
