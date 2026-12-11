@@ -10,6 +10,7 @@ import { escapeRawHTMLTags } from '@/features/chat/rendering/markdown/markdownHT
 import { renderMermaidDiagrams } from '@/features/chat/rendering/markdown/MermaidRenderer';
 import { makeImagesPreviewable } from '@/features/chat/rendering/markdown/previewableImages';
 import { renderCapturingMath } from '@/features/chat/rendering/markdown/renderedMath';
+import { isWidgetFence, renderWidgets } from '@/features/chat/rendering/widgets/WidgetRenderer';
 import { t } from '@/i18n/i18n';
 import { enhanceRenderedCodeFence } from '@/shared/components/CopyableCodeFence';
 import { MarkdownRenderScope } from '@/shared/components/MarkdownRenderScope';
@@ -26,7 +27,14 @@ const RENDER_SCOPE_ATTRIBUTE = 'data-chat-markdown-scope';
 export interface RenderContentOptions {
   deferMath?: boolean;
   deferDiagrams?: boolean;
+  /**
+   * Renders closed widget fences as sandboxed widgets. Only assistant reply text sets it: a fence quoted
+   * from a user message, a tool result or a fetched page must stay code.
+   */
+  widgets?: boolean;
 }
+
+type FinalRenderOptions = Pick<RenderContentOptions, 'widgets'>;
 
 /** Footnotes, including Obsidian's inline `^[…]` footnotes, resolve across blocks, so separate block renders miss them. */
 const FOOTNOTE_PATTERN = /\[\^|\^\[/;
@@ -119,7 +127,7 @@ export class MarkdownContentRenderer {
    */
   async renderStreaming(el: HTMLElement, markdown: string, options: RenderContentOptions): Promise<void> {
     if (this.#isDisposed) return;
-    const optionsKey = `${options.deferMath === true}:${options.deferDiagrams === true}`;
+    const optionsKey = `${options.deferMath === true}:${options.deferDiagrams === true}:${options.widgets === true}`;
     let target = this.#renders.get(el);
     if (target?.kind !== 'streaming' || target.optionsKey !== optionsKey || !markdown.startsWith(target.frozenSource)) {
       this.#releaseOne(el);
@@ -127,14 +135,14 @@ export class MarkdownContentRenderer {
       target = { kind: 'streaming', optionsKey, frozenSource: '', frozen: [], active: null, pending: new Set(), version: 0 };
       this.#adopt(el, target);
     }
-    await this.#updateStream(el, target, markdown, findRenderedBlockBoundary(markdown, target.frozenSource.length), options);
+    await this.#updateStream(el, target, markdown, findRenderedBlockBoundary(markdown, target.frozenSource.length), options, true);
   }
 
   /**
    * Leaves `el` rendered as a final render of `markdown` would. Frozen streaming blocks are kept
    * when they already match it; otherwise the whole text renders again.
    */
-  async finishStreaming(el: HTMLElement, markdown: string): Promise<void> {
+  async finishStreaming(el: HTMLElement, markdown: string, options: FinalRenderOptions = {}): Promise<void> {
     if (this.#isDisposed) return;
     const target = this.#renders.get(el);
     if (
@@ -143,10 +151,10 @@ export class MarkdownContentRenderer {
       && !target.frozen.some(block => block.provisional)
       && (target.frozen.length === 0 || !hasCrossBlockReference(markdown))
     ) {
-      await this.#updateStream(el, target, markdown, target.frozenSource.length);
+      await this.#updateStream(el, target, markdown, target.frozenSource.length, { widgets: options.widgets }, false);
       return;
     }
-    await this.render(el, markdown);
+    await this.render(el, markdown, { widgets: options.widgets });
   }
 
   /** Releases renders at or inside `container`, or every render when omitted. */
@@ -180,19 +188,20 @@ export class MarkdownContentRenderer {
 
   /**
    * Renders `markdown` from `frozenEnd` on: the text up to `frozenEnd` joins the frozen blocks,
-   * and the rest replaces the active block. Without `options` this is the stream's final render.
+   * and the rest replaces the active block. When not `streaming`, this is the stream's final render.
    */
   async #updateStream(
     el: HTMLElement,
     target: StreamingTarget,
     markdown: string,
     frozenEnd: number,
-    options?: RenderContentOptions,
+    options: RenderContentOptions,
+    streaming: boolean,
   ): Promise<void> {
     const freezeSource = markdown.slice(target.frozenSource.length, frozenEnd);
     const activeSource = markdown.slice(frozenEnd);
     const unchanged = !freezeSource && (target.active
-      ? target.active.source === activeSource && (options !== undefined || !target.active.provisional)
+      ? target.active.source === activeSource && (streaming || !target.active.provisional)
       : !activeSource);
     if (unchanged && target.pending.size === 0) return;
 
@@ -206,13 +215,13 @@ export class MarkdownContentRenderer {
     if (unchanged) return;
     const isCurrent = () => this.#isCurrent(el, target) && target.version === version;
     // The active block already shows exactly the text settling now, rendered the same way, so it freezes as is.
-    const promoted = freezeSource && target.active?.source === freezeSource && options !== undefined
+    const promoted = freezeSource && target.active?.source === freezeSource && streaming
       ? target.active : null;
     const rendered: StreamingBlock[] = [];
     try {
       for (const source of [promoted ? '' : freezeSource, activeSource]) {
         if (!source) continue;
-        const block = await this.#renderStreamingBlock(el, target, source, isCurrent, options);
+        const block = await this.#renderStreamingBlock(el, target, source, isCurrent, options, streaming);
         if (!block) break;
         rendered.push(block);
       }
@@ -258,7 +267,8 @@ export class MarkdownContentRenderer {
     target: StreamingTarget,
     source: string,
     isCurrent: () => boolean,
-    options?: RenderContentOptions,
+    options: RenderContentOptions,
+    streaming: boolean,
   ): Promise<StreamingBlock | null> {
     const scope = new MarkdownRenderScope();
     target.pending.add(scope);
@@ -267,7 +277,7 @@ export class MarkdownContentRenderer {
     const container = ownerWindow.createDiv();
     let result: RenderOutcome | null;
     try {
-      result = await this.#renderMarkdown(container, source, scope, () => isCurrent() && !scope.isReleased, options, options !== undefined);
+      result = await this.#renderMarkdown(container, source, scope, () => isCurrent() && !scope.isReleased, options, streaming);
     } catch (error) {
       target.pending.delete(scope);
       this.component.removeChild(scope);
@@ -314,7 +324,7 @@ export class MarkdownContentRenderer {
     const fences = displayOnlyCodeFences.fences;
     const deferredDiagrams = options?.deferDiagrams === true && fences.some(fence => {
       const language = fence.originalLanguage.toLowerCase();
-      return language === 'mermaid' || pluginLanguages.has(language);
+      return language === 'mermaid' || pluginLanguages.has(language) || (options.widgets === true && isWidgetFence(fence));
     });
     const processedMarkdown = escapeWikilinkPipesForTables(replaceImageEmbedsWithHTML(
       displayOnlyCodeFences.markdown,
@@ -325,13 +335,17 @@ export class MarkdownContentRenderer {
     await (processedMarkdown.includes('$') ? renderCapturingMath(render) : render());
     if (!isCurrent()) return null;
     // A streaming fence that is still open changes on every update; highlight it once it closes.
-    await restoreDisplayOnlyCodeFences(el, fences, { highlightOpenFences: !streaming });
+    const restoredFences = await restoreDisplayOnlyCodeFences(el, fences, { highlightOpenFences: !streaming });
 
     if (!isCurrent()) return null;
     el.querySelectorAll('pre').forEach(enhanceRenderedCodeFence);
     makeImagesPreviewable(el);
     if (!options?.deferDiagrams && fences.some(fence => fence.originalLanguage.toLowerCase() === 'mermaid')) {
       await renderMermaidDiagrams(el, isCurrent);
+    }
+    if (options?.widgets && !options.deferDiagrams) {
+      if (!isCurrent()) return null;
+      renderWidgets(restoredFences, scope, this.rootEl);
     }
 
     // Process wikilinks only when the source can contain them; the DOM pass is expensive.

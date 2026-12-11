@@ -45,11 +45,13 @@ describe('DisplayOnlyCodeFences', () => {
       {
         placeholderLanguage: 'claudian-display-only-fence-0',
         originalLanguage: 'dataview',
+        attributes: '',
         closed: true,
       },
       {
         placeholderLanguage: 'claudian-display-only-fence-1',
         originalLanguage: 'typescript',
+        attributes: 'title="sample"',
         closed: true,
       },
     ]);

@@ -475,7 +475,7 @@ export class MessageRenderer {
       textEl.setText(text.copy);
       this.#pass.text.set(textEl, text);
     } else {
-      void this.renderContent(textEl, text.markdown);
+      void this.renderContent(textEl, text.markdown, this.#replyTextOptions());
     }
     this.addTextCopyButton(textEl, text.copy);
   }
@@ -483,7 +483,7 @@ export class MessageRenderer {
   /** Renders held text, keeping the copy button the response layout left on it. */
   #renderText(textEl: HTMLElement, { markdown }: StoredText): void {
     const copyButton = textEl.querySelector(':scope > .claudian-text-copy-btn');
-    void this.renderContent(textEl, markdown);
+    void this.renderContent(textEl, markdown, this.#replyTextOptions());
     if (copyButton) textEl.append(copyButton);
   }
 
@@ -927,8 +927,13 @@ export class MessageRenderer {
   }
 
   /** Brings a streamed element to its final render, keeping blocks that already match it. */
-  finishStreamingContent(el: HTMLElement, markdown: string): Promise<void> {
-    return this.#markdown.finishStreaming(el, markdown);
+  finishStreamingContent(el: HTMLElement, markdown: string, options?: Pick<RenderContentOptions, 'widgets'>): Promise<void> {
+    return this.#markdown.finishStreaming(el, markdown, options);
+  }
+
+  /** Render options for assistant reply text, the only text that may hold widgets. */
+  #replyTextOptions(): RenderContentOptions {
+    return { widgets: this.plugin.settings.enableWidgets !== false };
   }
 
   private findMessageEl(id: string): HTMLElement | null {

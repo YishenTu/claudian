@@ -1,0 +1,84 @@
+/**
+ * Widget theme tokens, resolved from Obsidian's theme to concrete values because the sandboxed frame
+ * cannot see the host's CSS variables. Token names are the contract the widget guide documents.
+ */
+const COLOR_TOKENS: ReadonlyArray<readonly [token: string, variable: string]> = [
+  ['--text', '--text-normal'],
+  ['--text-muted', '--text-muted'],
+  ['--text-faint', '--text-faint'],
+  ['--border', '--background-modifier-border'],
+  ['--accent', '--interactive-accent'],
+  ['--text-on-accent', '--text-on-accent'],
+  ['--surface-raised', '--background-secondary'],
+  ['--palette-1', '--color-blue'],
+  ['--palette-2', '--color-orange'],
+  ['--palette-3', '--color-green'],
+  ['--palette-4', '--color-red'],
+  ['--palette-5', '--color-purple'],
+  ['--palette-6', '--color-cyan'],
+];
+
+const VALUE_TOKENS: ReadonlyArray<readonly [token: string, variable: string]> = [
+  ['--font-mono', '--font-monospace'],
+];
+
+/** Keeps a theme value inside its declaration. */
+function declarationValue(value: string): string {
+  return value.replace(/[<>{};]/g, '').trim();
+}
+
+/** Alpha of a computed color: `rgba(r, g, b, a)` or a slash form such as `color(srgb r g b / a)`. */
+function alphaOf(color: string): number {
+  const slash = color.match(/\/\s*([\d.]+)(%?)\s*\)$/);
+  const comma = color.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\s*\)$/);
+  const alpha = slash ?? comma;
+  if (!alpha) return color === 'transparent' ? 0 : 1;
+  return slash?.[2] ? Number(alpha[1]) / 100 : Number(alpha[1]);
+}
+
+export interface WidgetTheme {
+  /**
+   * Must match on every frame boundary: Chromium paints an opaque backdrop behind a frame whose document
+   * scheme differs from its iframe element's, and Obsidian gives iframe elements `normal`.
+   */
+  colorScheme: 'light' | 'dark';
+  /** Declarations for the widget document's `:root`: an opaque surface, palette, and fonts. */
+  css: string;
+}
+
+export function readWidgetTheme(source: HTMLElement): WidgetTheme {
+  const doc = source.ownerDocument;
+  const view = doc.defaultView;
+  const colorScheme = doc.body.classList.contains('theme-dark') ? 'dark' : 'light';
+  if (!view) return { colorScheme, css: '' };
+  const probe = source.createSpan({ attr: { 'aria-hidden': 'true' } });
+  const resolveColor = (variable: string) => {
+    probe.style.color = `var(${variable})`;
+    return view.getComputedStyle(probe).color;
+  };
+  try {
+    const dark = colorScheme === 'dark';
+    const declarations: string[] = [];
+    for (const [token, variable] of COLOR_TOKENS) {
+      const value = declarationValue(resolveColor(variable));
+      if (value) declarations.push(`${token}: ${value};`);
+    }
+    // Widgets paint cards and tooltips with this, so it must cover what lies beneath even under a translucent
+    // theme, where the primary background can be transparent.
+    const surface = [resolveColor('--background-primary'), resolveColor('--background-secondary')]
+      .find(color => color !== '' && alphaOf(color) >= 1) ?? (dark ? '#1e1e1e' : '#ffffff');
+    declarations.push(`--surface: ${declarationValue(surface)};`);
+    const computed = view.getComputedStyle(source);
+    // The chat's own type, so a widget follows the user's chat font scale.
+    for (const [token, value] of [['--font', computed.fontFamily], ['--font-size', computed.fontSize]]) {
+      if (declarationValue(value)) declarations.push(`${token}: ${declarationValue(value)};`);
+    }
+    for (const [token, variable] of VALUE_TOKENS) {
+      const value = declarationValue(computed.getPropertyValue(variable));
+      if (value) declarations.push(`${token}: ${value};`);
+    }
+    return { colorScheme, css: `:root { ${declarations.join(' ')} }` };
+  } finally {
+    probe.remove();
+  }
+}

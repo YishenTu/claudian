@@ -93,6 +93,7 @@ export class StreamController {
     this.textRenderCoordinator = this.#createRenderCoordinator(
       () => this.#getStreamingRenderWindow(),
       content => ProviderRegistry.prepareAssistantMarkdown(this.deps.getProviderId?.() ?? DEFAULT_CHAT_PROVIDER_ID, content),
+      true,
     );
     this.thinkingRenderCoordinator = this.#createRenderCoordinator(
       () => this.#getThinkingRenderWindow()
@@ -157,9 +158,11 @@ export class StreamController {
     for (const stream of this.backgroundStreams) stream.restorePresentation();
   }
 
+  /** `replyText` marks the assistant reply, the only streamed text that may hold widgets. */
   #createRenderCoordinator(
     getOwnerWindow: () => Window | null,
     prepareContent: (content: string) => string = content => content,
+    replyText = false,
   ): StreamingRenderCoordinator<StreamingContentSnapshot> {
     return new StreamingRenderCoordinator({
       getOwnerWindow,
@@ -167,14 +170,16 @@ export class StreamController {
       maxIntervalMs: 500,
       render: async ({ el, content, final }) => {
         content = prepareContent(content);
+        const widgets = replyText && this.deps.plugin.settings.enableWidgets !== false;
         // Defer by policy; the render pipeline already recognizes protected math and fences
         // and reports whether the final render must differ.
         if (final) {
-          await this.deps.renderer?.finishStreamingContent(el, content);
+          await this.deps.renderer?.finishStreamingContent(el, content, { widgets });
         } else {
           await this.deps.renderer?.renderStreamingContent(el, content, {
             deferMath: this.#shouldDeferMathRendering(),
             deferDiagrams: true,
+            widgets,
           });
         }
       },

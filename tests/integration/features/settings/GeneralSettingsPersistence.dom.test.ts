@@ -24,6 +24,7 @@ const cases = [
   ['restoreTabsOnStartup', 'settings.restoreTabsOnStartup.name', true, false],
   ['enableAutoScroll', 'settings.enableAutoScroll.name', true, false],
   ['deferMathRenderingDuringStreaming', 'settings.deferMathRenderingDuringStreaming.name', true, false],
+  ['enableWidgets', 'settings.enableWidgets.name', true, false],
   ['expandFileEditsByDefault', 'settings.expandFileEditsByDefault.name', false, true],
   ['showTabTitlesByDefault', 'settings.showTabTitlesByDefault.name', true, false],
   ['enableAutoTitleGeneration', 'settings.autoTitle.name', true, false],

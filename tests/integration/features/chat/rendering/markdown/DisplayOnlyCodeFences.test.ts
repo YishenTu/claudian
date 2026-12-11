@@ -16,6 +16,7 @@ import { restoreDisplayOnlyCodeFences } from '@/features/chat/rendering/markdown
     await restoreDisplayOnlyCodeFences(container, [{
       placeholderLanguage: 'claudian-display-only-fence-0',
       originalLanguage: 'typescript',
+      attributes: '',
       closed: true,
     }]);
 
@@ -44,6 +45,7 @@ import { restoreDisplayOnlyCodeFences } from '@/features/chat/rendering/markdown
     await restoreDisplayOnlyCodeFences(container, [{
       placeholderLanguage: 'claudian-display-only-fence-0',
       originalLanguage: 'typescript',
+      attributes: '',
       closed: true,
     }]);
 
@@ -61,11 +63,13 @@ import { restoreDisplayOnlyCodeFences } from '@/features/chat/rendering/markdown
       text: 'TABLE file.name',
     });
 
-    await expect(restoreDisplayOnlyCodeFences(container, [{
+    const fence = {
       placeholderLanguage: 'claudian-display-only-fence-0',
       originalLanguage: 'dataview',
+      attributes: '',
       closed: true,
-    }])).resolves.toBeUndefined();
+    };
+    await expect(restoreDisplayOnlyCodeFences(container, [fence])).resolves.toEqual([{ fence, code }]);
 
     expect(code.hasClass('language-dataview')).toBe(true);
   });

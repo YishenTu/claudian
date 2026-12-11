@@ -81,6 +81,11 @@
       "diagramAlt": "Mermaid 圖表",
       "showSource": "顯示圖表原始碼"
     },
+    "widget": {
+      "frameTitle": "互動式元件",
+      "showSource": "顯示元件原始碼",
+      "scriptError": "元件指令碼錯誤：{message}"
+    },
     "backgroundTasks": {
       "title": "背景任務",
       "running": "{count} 個執行中",
@@ -977,6 +982,10 @@
     "deferMathRenderingDuringStreaming": {
       "name": "串流回應時延遲渲染數學公式",
       "desc": "回應串流時顯示原始 LaTeX，待每個文字區塊完成後再一次性渲染數學公式。"
+    },
+    "enableWidgets": {
+      "name": "互動式元件",
+      "desc": "允許回覆顯示圖表、示意圖和互動式講解。元件在沙盒中執行，無法存取你的儲存庫或網路，但無法完全阻擋 WebRTC 或 DNS 查詢。關閉後，元件程式碼會以程式碼形式顯示。"
     },
     "pluginRenderedFenceLanguages": {
       "name": "由外掛渲染的程式碼區塊語言",

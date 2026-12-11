@@ -1,0 +1,69 @@
+/* Sandboxed widgets in assistant replies. The frame is transparent so the chat background shows through. */
+.claudian-container .claudian-widget {
+  position: relative;
+  margin: 0.75em 0;
+  padding-top: 28px;
+}
+
+.claudian-container .claudian-widget-frame {
+  display: block;
+  width: 100%;
+  /* The widget reports its content height; until then the frame keeps the browser's default. */
+  height: var(--claudian-widget-height, 150px);
+  border: none;
+  background: transparent;
+}
+
+/* Matches the scheme the frame's documents declare; a mismatch makes Chromium paint an opaque backdrop. */
+.claudian-container .claudian-widget-frame--light {
+  color-scheme: light;
+}
+
+.claudian-container .claudian-widget-frame--dark {
+  color-scheme: dark;
+}
+
+.claudian-container .claudian-widget-frame[hidden],
+.claudian-container .claudian-widget-source[hidden],
+.claudian-container .claudian-widget-error[hidden] {
+  display: none;
+}
+
+.claudian-container .claudian-widget-toggle {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  height: 24px;
+  width: 24px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.claudian-container .claudian-widget-toggle:hover,
+.claudian-container .claudian-widget-toggle:active,
+.claudian-container .claudian-widget-toggle:focus-visible,
+.claudian-container .claudian-widget-toggle[aria-pressed="true"] {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--text-normal);
+}
+
+.claudian-container .claudian-widget-toggle svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentcolor;
+}
+
+.claudian-container .claudian-widget-error {
+  margin-top: 4px;
+  color: var(--text-error);
+  font-size: calc(12 * var(--claudian-font-px));
+}

@@ -1,0 +1,237 @@
+/** @vitest-environment jsdom */
+import { axe } from '@test/helpers/accessibility';
+import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
+import { fireEvent, within } from '@testing-library/dom';
+import { Component, MarkdownRenderer } from 'obsidian';
+import type { MockInstance } from 'vitest';
+
+import type { ChatMessage } from '@/core/types';
+import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
+
+const widgetBody = '<div id="chart">Chart</div>\n<script>draw()</script>';
+/** The code block's text as Testing Library normalizes it. */
+const widgetText = widgetBody.replace(/\s+/g, ' ');
+const widgetFence = `\`\`\`claudian-widget title="Compound interest"\n${widgetBody}\n\`\`\``;
+const WIDGET_POLICY_DIRECTIVES = [
+  "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'", 'img-src data:', 'font-src data:',
+  "connect-src 'none'", "form-action 'none'", "base-uri 'none'", "frame-src 'none'",
+];
+
+let renderer: MessageRenderer;
+let host: HTMLElement;
+let settings: { enableWidgets: boolean };
+let renderContent: MockInstance<MessageRenderer['renderContent']>;
+
+/** Obsidian boundary fixture: fenced blocks become `pre > code.language-*`, other text paragraphs. */
+function renderFencesAsHost(markdown: string, target: HTMLElement): void {
+  const fence = /^(`{3,}|~{3,})[ \t]*(\S*)[^\n]*\n([\s\S]*?)(?:\n\1[ \t]*(?:\n|(?![\s\S]))|(?![\s\S]))/gm;
+  let last = 0;
+  for (let match = fence.exec(markdown); match; match = fence.exec(markdown)) {
+    const before = markdown.slice(last, match.index).trim();
+    if (before) target.createEl('p', { text: before });
+    const pre = target.createEl('pre');
+    pre.createEl('code', { cls: match[2] ? `language-${match[2]}` : undefined, text: match[3] });
+    pre.createEl('button', { text: 'Copy', cls: 'copy-code-button', attr: { type: 'button' } });
+    last = match.index + match[0].length;
+  }
+  const after = markdown.slice(last).trim();
+  if (after) target.createEl('p', { text: after });
+}
+
+beforeEach(async () => {
+  document.body.replaceChildren();
+  host = document.body.createDiv();
+  const featureHost = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  settings = featureHost.settings;
+  renderer = new MessageRenderer(featureHost, new Component(), host);
+  renderContent = vi.spyOn(renderer, 'renderContent');
+  vi.mocked(MarkdownRenderer.render).mockImplementation(async (_app, markdown, target) => {
+    renderFencesAsHost(markdown, target as HTMLElement);
+  });
+});
+afterEach(() => renderer.dispose());
+
+function assistant(id: string, content: string): ChatMessage {
+  return { id, role: 'assistant', content, timestamp: 1, contentBlocks: [{ type: 'text', content }] };
+}
+
+/** Every Markdown render the transcript has started so far, including deferred and expanded ones, has finished. */
+async function rendered(): Promise<void> {
+  await Promise.all(renderContent.mock.results.map(result => result.value));
+}
+
+function widgetFrames(root: HTMLElement = host): HTMLIFrameElement[] {
+  return Array.from(root.querySelectorAll('iframe'));
+}
+
+function postFromFrame(frame: HTMLIFrameElement, data: unknown, source: MessageEventSource | null = frame.contentWindow): void {
+  window.dispatchEvent(new MessageEvent('message', { data, source, origin: 'null' }));
+}
+
+it('renders a widget fence in assistant text as a titled frame, and the same fence in a user message as code', async () => {
+  renderer.renderMessages([
+    { id: 'u1', role: 'user', content: widgetFence, timestamp: 1 },
+    assistant('a1', `Here it is:\n\n${widgetFence}`),
+  ], () => 'Hello');
+  await rendered();
+
+  const user = host.querySelector<HTMLElement>('[data-message-id="u1"]')!;
+  const reply = host.querySelector<HTMLElement>('[data-message-id="a1"]')!;
+  expect(within(user).getByText(widgetText)).toBeDefined();
+  expect(widgetFrames(user)).toEqual([]);
+  const frame = within(reply).getByTitle('Compound interest');
+  expect(frame.localName).toBe('iframe');
+  expect(widgetFrames()).toEqual([frame]);
+});
+
+it('keeps widget fences in thinking and task notifications as code', async () => {
+  renderer.renderMessages([{
+    id: 'a1', role: 'assistant', content: '', timestamp: 1,
+    contentBlocks: [{ type: 'thinking', content: widgetFence }, { type: 'task_notification', content: widgetFence }],
+  }], () => 'Hello');
+  await rendered();
+  for (const header of within(host).getAllByRole('button', { expanded: false })) fireEvent.click(header);
+  await rendered();
+  expect(within(host).getAllByText(widgetText)).toHaveLength(2);
+  expect(widgetFrames()).toEqual([]);
+});
+
+it('keeps widget fences as code when widgets are turned off', async () => {
+  settings.enableWidgets = false;
+  renderer.renderMessages([assistant('a1', widgetFence)], () => 'Hello');
+  await rendered();
+  expect(within(host).getByText(widgetText)).toBeDefined();
+  expect(widgetFrames()).toEqual([]);
+  settings.enableWidgets = true;
+  renderer.renderMessages([assistant('a1', widgetFence)], () => 'Hello');
+  await rendered();
+  expect(widgetFrames()).toHaveLength(1);
+});
+
+it('isolates the widget in a nested sandbox whose documents block every network and navigation channel', async () => {
+  await renderer.renderContent(host, widgetFence, { widgets: true });
+  const [outer] = widgetFrames();
+  expect(outer.getAttribute('sandbox')).toBe('allow-scripts');
+  const shell = new DOMParser().parseFromString(outer.srcdoc, 'text/html');
+  const policy = (doc: Document) => doc.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? '';
+  for (const directive of WIDGET_POLICY_DIRECTIVES) expect(policy(shell)).toContain(directive);
+  const inner = shell.querySelector('iframe')!;
+  expect(inner.getAttribute('sandbox')).toBe('allow-scripts');
+  const content = new DOMParser().parseFromString(inner.getAttribute('srcdoc')!, 'text/html');
+  for (const directive of WIDGET_POLICY_DIRECTIVES) expect(policy(content)).toContain(directive);
+  // The model's markup never enters a document as markup; it is sent to the runtime as data.
+  expect(outer.srcdoc).not.toContain('draw()');
+});
+
+it('sends the widget body once its runtime is ready and follows its reported height', async () => {
+  await renderer.renderContent(host, widgetFence, { widgets: true });
+  const [frame] = widgetFrames();
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' }, null);
+  expect(post).not.toHaveBeenCalled();
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  expect(post).toHaveBeenCalledWith({ claudianWidget: 1, type: 'content', html: widgetBody, final: true }, '*');
+
+  const height = () => frame.style.getPropertyValue('--claudian-widget-height');
+  postFromFrame(frame, { claudianWidget: 1, type: 'height', value: 240 }, window);
+  expect(height()).toBe('');
+  postFromFrame(frame, { claudianWidget: 1, type: 'height', value: 240 });
+  expect(height()).toBe('240px');
+  postFromFrame(frame, { claudianWidget: 1, type: 'height', value: 'tall' });
+  expect(height()).toBe('240px');
+  postFromFrame(frame, { claudianWidget: 1, type: 'height', value: 1e9 });
+  expect(height()).toBe('2000px');
+
+  // A reload of the frame (for example after the transcript moves it) boots a fresh runtime.
+  post.mockClear();
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('shows a script error the widget reports', async () => {
+  await renderer.renderContent(host, widgetFence, { widgets: true });
+  const [frame] = widgetFrames();
+  postFromFrame(frame, { claudianWidget: 1, type: 'error', message: 'draw is not defined' });
+  expect(within(host).getByText(/draw is not defined/)).toBeDefined();
+});
+
+it('toggles between the widget and its accessible source', async () => {
+  await renderer.renderContent(host, widgetFence, { widgets: true });
+  const [frame] = widgetFrames();
+  const toggle = within(host).getByRole('button', { name: 'Show widget source' });
+  expect(toggle.getAttribute('type')).toBe('button');
+  expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  expect(within(host).queryByRole('button', { name: 'Copy' })).toBeNull();
+  expect((await axe(host)).violations).toEqual([]);
+
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-pressed')).toBe('true');
+  expect(frame.hidden).toBe(true);
+  expect(within(host).getByRole('button', { name: 'Copy' })).toBeDefined();
+  expect(within(host).getByText(widgetText)).toBeDefined();
+  expect((await axe(host)).violations).toEqual([]);
+
+  fireEvent.click(toggle);
+  expect(frame.hidden).toBe(false);
+  expect(within(host).queryByRole('button', { name: 'Copy' })).toBeNull();
+});
+
+it('names an untitled widget with a localized fallback', async () => {
+  await renderer.renderContent(host, `\`\`\`claudian-widget\n${widgetBody}\n\`\`\``, { widgets: true });
+  expect(widgetFrames()[0].title).toBe('Interactive widget');
+});
+
+it.each([
+  ['an unclosed fence', `\`\`\`claudian-widget title="x"\n${widgetBody}`, widgetText],
+  ['a fence inside an outer fence', `\`\`\`\`markdown\n${widgetFence}\n\`\`\`\``, widgetFence.replace(/\s+/g, ' ')],
+])('keeps %s as code', async (_name, markdown, shown) => {
+  await renderer.renderContent(host, markdown, { widgets: true });
+  expect(host.querySelector('code')?.textContent?.replace(/\s+/g, ' ')).toBe(shown);
+  expect(widgetFrames()).toEqual([]);
+});
+
+it('shows code while streaming and mounts the widget when the stream finishes', async () => {
+  await renderer.renderStreamingContent(host, `Intro\n\n${widgetFence}`, { deferDiagrams: true, widgets: true });
+  expect(widgetFrames()).toEqual([]);
+  expect(within(host).getByText(widgetText)).toBeDefined();
+  await renderer.finishStreamingContent(host, `Intro\n\n${widgetFence}\n\nDone`, { widgets: true });
+  expect(widgetFrames()).toHaveLength(1);
+  expect(within(host).getByText('Done')).toBeDefined();
+});
+
+it('mounts a widget that text already followed while the reply streamed', async () => {
+  // The closed fence settles into an earlier block, shown as code, before the reply ends.
+  await renderer.renderStreamingContent(host, `${widgetFence}\n\nMore`, { deferDiagrams: true, widgets: true });
+  await renderer.renderStreamingContent(host, `${widgetFence}\n\nMore text`, { deferDiagrams: true, widgets: true });
+  expect(widgetFrames()).toEqual([]);
+  await renderer.finishStreamingContent(host, `${widgetFence}\n\nMore text.`, { widgets: true });
+  expect(widgetFrames()).toHaveLength(1);
+  expect(within(host).getByText('More text.')).toBeDefined();
+});
+
+it.each([
+  ['replacing the content', async () => {
+    await renderer.renderContent(host.querySelector<HTMLElement>('.claudian-text-block')!, 'Replaced', { widgets: true });
+  }],
+  ['removing its message from the transcript', async () => {
+    host.querySelector('[data-message-id="a1"]')!.remove();
+    // The transcript releases removed renders from its mutation observer, whose callback is queued as a
+    // microtask by the removal itself and so runs before this continuation.
+    await Promise.resolve();
+  }],
+  ['disposing the renderer', async () => { renderer.dispose(); host.empty(); }],
+])('stops answering a removed widget after %s', async (_name, remove) => {
+  renderer.renderMessages([assistant('a1', widgetFence)], () => 'Hello');
+  await rendered();
+  const [frame] = widgetFrames();
+  const frameWindow = frame.contentWindow!;
+  const post = vi.spyOn(frameWindow, 'postMessage');
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  expect(post).toHaveBeenCalledTimes(1);
+
+  await remove();
+  expect(frame.isConnected).toBe(false);
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' }, frameWindow);
+  expect(post).toHaveBeenCalledTimes(1);
+});

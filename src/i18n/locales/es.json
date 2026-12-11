@@ -81,6 +81,11 @@
       "diagramAlt": "Diagrama Mermaid",
       "showSource": "Mostrar el código fuente del diagrama"
     },
+    "widget": {
+      "frameTitle": "Widget interactivo",
+      "showSource": "Mostrar el código del widget",
+      "scriptError": "Error de script del widget: {message}"
+    },
     "backgroundTasks": {
       "title": "Tareas en segundo plano",
       "running": "{count} en curso",
@@ -977,6 +982,10 @@
     "deferMathRenderingDuringStreaming": {
       "name": "Diferir el renderizado matemático durante la transmisión",
       "desc": "Mostrar LaTeX sin procesar mientras se transmite la respuesta y renderizar las fórmulas una vez al completar cada bloque de texto."
+    },
+    "enableWidgets": {
+      "name": "Widgets interactivos",
+      "desc": "Permite que las respuestas muestren gráficos, diagramas y explicaciones interactivas. Los widgets se ejecutan en un entorno aislado sin acceso a tu bóveda ni a la web, aunque no pueden bloquear por completo WebRTC ni las consultas DNS. Desactívalo para mostrar el código de los widgets como código."
     },
     "pluginRenderedFenceLanguages": {
       "name": "Lenguajes de bloques de código renderizados por plugins",
