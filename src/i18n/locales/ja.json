@@ -81,6 +81,11 @@
       "diagramAlt": "Mermaid 図",
       "showSource": "図のソースを表示"
     },
+    "widget": {
+      "frameTitle": "インタラクティブウィジェット",
+      "showSource": "ウィジェットのソースを表示",
+      "scriptError": "ウィジェットのスクリプトエラー: {message}"
+    },
     "backgroundTasks": {
       "title": "バックグラウンドタスク",
       "running": "{count} 件実行中",
@@ -982,6 +987,10 @@
     "deferMathRenderingDuringStreaming": {
       "name": "ストリーミング中の数式レンダリングを遅延",
       "desc": "応答のストリーミング中は生の LaTeX を表示し、各テキストブロックの完了時に一度だけ数式をレンダリングします。"
+    },
+    "enableWidgets": {
+      "name": "インタラクティブウィジェット",
+      "desc": "返信にグラフ、図、インタラクティブな解説を表示できるようにします。ウィジェットは保管庫やウェブにアクセスできないサンドボックスで動作しますが、WebRTC や DNS 参照を完全には遮断できません。オフにするとウィジェットのコードをコードとして表示します。"
     },
     "pluginRenderedFenceLanguages": {
       "name": "プラグインで描画するコードブロック言語",

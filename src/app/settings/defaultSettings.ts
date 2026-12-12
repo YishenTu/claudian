@@ -53,6 +53,7 @@ export const DEFAULT_CLAUDIAN_SETTINGS: ClaudianSettings = {
   enableAutoScroll: true,
   enableFlavorTexts: true,
   deferMathRenderingDuringStreaming: true,
+  enableWidgets: true,
   pluginRenderedFenceLanguages: [],
   expandFileEditsByDefault: false,
   chatViewPlacement: 'right-sidebar',

@@ -81,6 +81,11 @@
       "diagramAlt": "Mermaid-Diagramm",
       "showSource": "Diagrammquelltext anzeigen"
     },
+    "widget": {
+      "frameTitle": "Interaktives Widget",
+      "showSource": "Widget-Quelltext anzeigen",
+      "scriptError": "Skriptfehler im Widget: {message}"
+    },
     "backgroundTasks": {
       "title": "Hintergrundaufgaben",
       "running": "{count} aktiv",
@@ -982,6 +987,10 @@
     "deferMathRenderingDuringStreaming": {
       "name": "Mathe-Rendering beim Streaming aufschieben",
       "desc": "Rohes LaTeX während des Streamings anzeigen und Formeln einmalig rendern, sobald der jeweilige Textblock abgeschlossen ist."
+    },
+    "enableWidgets": {
+      "name": "Interaktive Widgets",
+      "desc": "Antworten können Diagramme, Schaubilder und interaktive Erklärungen zeigen. Widgets laufen in einer Sandbox ohne Zugriff auf deinen Vault oder das Web, können WebRTC- oder DNS-Abfragen jedoch nicht vollständig blockieren. Deaktivieren, um Widget-Code als Code anzuzeigen."
     },
     "pluginRenderedFenceLanguages": {
       "name": "Von Plugins gerenderte Codeblock-Sprachen",

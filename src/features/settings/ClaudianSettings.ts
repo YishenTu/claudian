@@ -392,6 +392,15 @@ export class ClaudianSettingTab extends PluginSettingTab {
       });
 
     new AccessibleSetting(container)
+      .setName(t('settings.enableWidgets.name'))
+      .setDesc(t('settings.enableWidgets.desc'))
+      .addToggle((toggle) => {
+        bindCommittedControl(toggle, () => this.host.settings.enableWidgets ?? true, async value => {
+          await this.host.mutateSettings(settings => { settings.enableWidgets = value; });
+        });
+      });
+
+    new AccessibleSetting(container)
       .setName(t('settings.expandFileEditsByDefault.name'))
       .setDesc(t('settings.expandFileEditsByDefault.desc'))
       .addToggle((toggle) => {

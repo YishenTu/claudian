@@ -152,6 +152,8 @@ export interface ClaudianSettings {
   /** False shows a plain thinking status instead of rotating flavor texts while waiting. */
   enableFlavorTexts: boolean;
   deferMathRenderingDuringStreaming: boolean;
+  /** Renders `claudian-widget` fences in assistant replies as sandboxed interactive widgets. */
+  enableWidgets: boolean;
   /** Fence languages dispatched to registered plugin code block processors in chat. */
   pluginRenderedFenceLanguages: string[];
   expandFileEditsByDefault: boolean;

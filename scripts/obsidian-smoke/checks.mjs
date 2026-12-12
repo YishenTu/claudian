@@ -1,8 +1,27 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import path from 'node:path';
+import { setTimeout } from 'node:timers';
+import { inflateSync } from 'node:zlib';
 import { until } from './cdp.mjs';
+
+/** The top-left pixel of an 8-bit RGB(A) PNG; its first row's filters all reduce to the raw bytes. */
+function firstPNGPixel(png) {
+  const idat = [];
+  let colorType = 0;
+  for (let offset = 8; offset < png.length;) {
+    const length = png.readUInt32BE(offset);
+    const type = png.toString('ascii', offset + 4, offset + 8);
+    if (type === 'IHDR') colorType = png[offset + 17];
+    if (type === 'IDAT') idat.push(png.subarray(offset + 8, offset + 8 + length));
+    offset += length + 12;
+  }
+  assert.ok(colorType === 2 || colorType === 6, `Unexpected PNG color type ${colorType}`);
+  const pixels = inflateSync(Buffer.concat(idat));
+  return [pixels[1], pixels[2], pixels[3]];
+}
 
 export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
   const main = await until(async () => {
@@ -260,6 +279,48 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     const mismatches = Object.entries(result).filter(([, outcome]) => outcome !== 'equal');
     assert.deepEqual(mismatches, [], 'A finished streamed reply must match its whole render');
     return result;
+  });
+  await check('widget-sandbox', async () => {
+    const hits = [];
+    const server = createServer((request, response) => { hits.push(request.url); response.end('ok'); });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const base = `http://127.0.0.1:${server.address().port}/hit?c=`;
+      const result = await evaluate(`__claudianSmokeProbe.widgetSandbox(${JSON.stringify(base)})`);
+      assert.equal(result.frames, 1, 'The widget renders as one outer frame');
+      assert.match(result.notice ?? '', /widget-ran:undefined,undefined,SecurityError/, 'Widget scripts run without Node or host access');
+      assert.deepEqual(hits, [], 'No widget request or navigation reaches the network');
+      const [height, settled] = result.heights;
+      assert.ok(height > 0 && height !== 150, `The frame takes its content's reported height, not the default (${height})`);
+      assert.equal(settled, height, 'The reported height settles');
+      return result;
+    } finally { server.close(); }
+  });
+  await check('widget-transparent-backdrop', async () => {
+    const results = {};
+    for (const scheme of ['dark', 'light']) {
+      const point = await evaluate(`__claudianSmokeProbe.widgetBackdrop(${JSON.stringify(scheme)})`);
+      try {
+        assert.equal(point.height, 60, 'The widget reported its height');
+        await new Promise(resolve => setTimeout(resolve, 300));
+        const pixel = async y => {
+          const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: point.x, y, width: 1, height: 1, scale: 1 } }, main.sessionId);
+          return firstPNGPixel(Buffer.from(data, 'base64'));
+        };
+        // Screenshots are color-managed, so compare with the backdrop as captured rather than its CSS value.
+        results[scheme] = { frame: await pixel(point.y), backdrop: await pixel(point.referenceY) };
+      } finally { await evaluate('__claudianSmokeBackdropCleanup()'); }
+      const { frame, backdrop } = results[scheme];
+      assert.equal(point.textColors.widget, point.textColors.host, `The ${scheme} widget text uses the host's text color`);
+      assert.ok(frame.every((channel, index) => Math.abs(channel - backdrop[index]) <= 8),
+        `The ${scheme} widget frame shows the chat background through (${frame} vs ${backdrop})`);
+    }
+    return results;
+  });
+  await check('widget-late-content', async () => {
+    const heights = await evaluate('__claudianSmokeProbe.widgetLateContent()');
+    assert.equal(heights.at(-1), 80, `A widget that starts empty still reaches its content height (${heights})`);
+    return heights;
   });
   await check('view-close-reopen', async () => {
     await evaluate(`window.__claudianSmokeOldView=app.workspace.getLeavesOfType('claudian-view')[0].view;app.workspace.getLeavesOfType('claudian-view')[0].detach();`);

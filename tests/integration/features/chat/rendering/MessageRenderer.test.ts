@@ -561,7 +561,7 @@ describe('MessageRenderer', () => {
     renderer.renderStoredMessage(msg);
 
 
-    expect(renderContentSpy).toHaveBeenCalledWith(expect.anything(), 'Text block');
+    expect(renderContentSpy).toHaveBeenCalledWith(expect.anything(), 'Text block', { widgets: true });
 
     await Promise.all(contentRenders);
     expect(messagesEl.textContent).toContain("Text block");
@@ -602,7 +602,7 @@ describe('MessageRenderer', () => {
 
     // Only the non-empty text block should trigger renderContent
     expect(renderContentSpy).toHaveBeenCalledTimes(1);
-    expect(renderContentSpy).toHaveBeenCalledWith(expect.anything(), 'Real content');
+    expect(renderContentSpy).toHaveBeenCalledWith(expect.anything(), 'Real content', { widgets: true });
   });
 
   it('does not render stored Codex write_stdin transport tools', async () => {
@@ -686,7 +686,7 @@ describe('MessageRenderer', () => {
     renderer.renderStoredMessage(msg);
 
     // Should render content text
-    expect(renderContentSpy).toHaveBeenCalledWith(expect.anything(), 'Legacy response text');
+    expect(renderContentSpy).toHaveBeenCalledWith(expect.anything(), 'Legacy response text', { widgets: true });
     // Should add copy button for fallback text
     expect(addCopySpy).toHaveBeenCalledWith(expect.anything(), 'Legacy response text');
     // Should render tool call
@@ -719,7 +719,7 @@ describe('MessageRenderer', () => {
 
     renderer.renderStoredMessage(msg);
 
-    expect(renderContentSpy).toHaveBeenCalledWith(expect.anything(), 'Only text block persisted');
+    expect(renderContentSpy).toHaveBeenCalledWith(expect.anything(), 'Only text block persisted', { widgets: true });
 
 
     await Promise.all(contentRenders);

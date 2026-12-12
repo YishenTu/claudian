@@ -1,0 +1,45 @@
+/** Messages between the chat host and a widget's sandboxed runtime. Frame messages are untrusted input. */
+
+export const WIDGET_MESSAGE_TAG = 'claudianWidget';
+/** Taller widgets scroll inside their frame instead of growing the transcript further. */
+export const WIDGET_MAX_HEIGHT = 2000;
+const MAX_ERROR_LENGTH = 300;
+
+export type WidgetFrameMessage =
+  | { type: 'ready' }
+  | { type: 'height'; value: number }
+  | { type: 'error'; message: string };
+
+export interface WidgetContentMessage {
+  [WIDGET_MESSAGE_TAG]: 1;
+  type: 'content';
+  /** Always the whole widget body. */
+  html: string;
+  final: boolean;
+}
+
+export function widgetContentMessage(html: string): WidgetContentMessage {
+  return { [WIDGET_MESSAGE_TAG]: 1, type: 'content', html, final: true };
+}
+
+/** Decodes a message a widget frame posted, or null when it is not a well-formed widget message. */
+export function decodeWidgetFrameMessage(data: unknown): WidgetFrameMessage | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const message = data as Record<string, unknown>;
+  if (message[WIDGET_MESSAGE_TAG] !== 1) return null;
+  switch (message.type) {
+    case 'ready':
+      return { type: 'ready' };
+    case 'height': {
+      const value = message.value;
+      if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+      return { type: 'height', value: Math.min(Math.max(Math.ceil(value), 0), WIDGET_MAX_HEIGHT) };
+    }
+    case 'error':
+      return typeof message.message === 'string'
+        ? { type: 'error', message: message.message.slice(0, MAX_ERROR_LENGTH) }
+        : null;
+    default:
+      return null;
+  }
+}

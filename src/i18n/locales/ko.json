@@ -81,6 +81,11 @@
       "diagramAlt": "Mermaid 다이어그램",
       "showSource": "다이어그램 소스 보기"
     },
+    "widget": {
+      "frameTitle": "인터랙티브 위젯",
+      "showSource": "위젯 소스 보기",
+      "scriptError": "위젯 스크립트 오류: {message}"
+    },
     "backgroundTasks": {
       "title": "백그라운드 작업",
       "running": "{count}개 실행 중",
@@ -982,6 +987,10 @@
     "deferMathRenderingDuringStreaming": {
       "name": "스트리밍 중 수식 렌더링 지연",
       "desc": "응답이 스트리밍되는 동안 원본 LaTeX를 표시하고 각 텍스트 블록이 완료되면 수식을 한 번 렌더링합니다."
+    },
+    "enableWidgets": {
+      "name": "인터랙티브 위젯",
+      "desc": "답변에 차트, 다이어그램, 인터랙티브 설명을 표시합니다. 위젯은 보관함과 웹에 접근할 수 없는 샌드박스에서 실행되지만 WebRTC나 DNS 조회를 완전히 차단하지는 못합니다. 끄면 위젯 코드를 코드로 표시합니다."
     },
     "pluginRenderedFenceLanguages": {
       "name": "플러그인으로 렌더링할 코드 블록 언어",

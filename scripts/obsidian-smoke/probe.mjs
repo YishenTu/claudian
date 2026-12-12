@@ -45,6 +45,93 @@ export default class SmokeProbe extends Plugin {
       },
       // A streamed reply, rendered block by block into detached elements and finished, must end as
       // the whole attached render of the same text does.
+      // A hostile widget rendered through the real renderer: every request and its own navigation must stay
+      // inside the sandbox, while its scripts still run without Node or host access.
+      widgetSandbox: async base => {
+        // In the viewport: Chromium pauses rendering, and so height reports, in off-screen cross-origin frames.
+        const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 600px; z-index: 1000' } });
+        const component = new Component(); component.load();
+        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+        const body = [
+          `<img src="${base}img"><div style="background: url(${base}css-background)">x</div>`,
+          '<script>',
+          `fetch('${base}fetch').catch(() => {}); new Image().src = '${base}image-script'; navigator.sendBeacon('${base}beacon', 'x');`,
+          `try { new WebSocket('${base.replace('http', 'ws')}websocket'); } catch { /* Blocked. */ }`,
+          `try { const xhr = new XMLHttpRequest(); xhr.open('GET', '${base}xhr'); xhr.send(); } catch { /* Blocked. */ }`,
+          // The marker comes from the navigation's own callback, so it shows the navigation was attempted.
+          'setTimeout(() => {',
+          `  location.href = '${base}navigation';`,
+          "  const access = (() => { try { return typeof parent.document; } catch (error) { return error.name; } })();",
+          "  throw new Error(`widget-ran:${typeof require},${typeof process},${access}`);",
+          '}, 100);',
+          '</script>',
+        ].join('\n');
+        const el = root.createDiv();
+        try {
+          await markdown.render(el, `\`\`\`claudian-widget title="Smoke widget"\n${body}\n\`\`\``, { widgets: true });
+          const notice = () => el.querySelector('.claudian-widget-error');
+          for (let waited = 0; waited < 10000 && (notice()?.hidden ?? true); waited += 50) await wait(50);
+          // Leave the delayed navigation and any request time to arrive.
+          await wait(1500);
+          const frameHeight = () => el.querySelector('iframe')?.getBoundingClientRect().height ?? null;
+          const height = frameHeight();
+          await wait(500);
+          return {
+            frames: el.querySelectorAll('iframe').length,
+            notice: notice()?.hidden === false ? notice().textContent : null,
+            heights: [height, frameHeight()],
+          };
+        } finally { markdown.dispose(); component.unload(); root.remove(); }
+      },
+      // Mounts an empty widget over a magenta backdrop under the given theme; the frame must not paint over it.
+      widgetBackdrop: async scheme => {
+        const body = window.document.body;
+        const themes = ['theme-dark', 'theme-light'].filter(name => body.hasClass(name));
+        body.removeClass('theme-dark', 'theme-light');
+        body.addClass(`theme-${scheme}`);
+        const root = body.createDiv({ cls: 'claudian-container claudian-smoke-widget-backdrop', attr: { style: 'position: fixed; left: 0; top: 0; width: 300px; z-index: 1000; background: rgb(255, 0, 255)' } });
+        const component = new Component(); component.load();
+        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        // The widget reports its resolved text color through the error notice, the one channel it has to the host.
+        const widget = '<div style="height: 60px"></div>\n<script>throw new Error(`color:${getComputedStyle(document.body).color}`)</script>';
+        await markdown.render(root.createDiv(), `\`\`\`claudian-widget title="Backdrop"\n${widget}\n\`\`\``, { widgets: true });
+        const frame = root.querySelector('iframe');
+        for (let waited = 0; waited < 5000 && frame.getBoundingClientRect().height !== 60; waited += 50) {
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        const rect = frame.getBoundingClientRect();
+        const notice = root.querySelector('.claudian-widget-error');
+        for (let waited = 0; waited < 5000 && notice.hidden; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+        const hostText = root.createSpan({ attr: { style: 'color: var(--text-normal)' } });
+        const textColors = { widget: notice.textContent.match(/color:(.*)$/)?.[1] ?? null, host: window.getComputedStyle(hostText).color };
+        window.__claudianSmokeBackdropCleanup = () => {
+          markdown.dispose(); component.unload(); root.remove();
+          body.removeClass('theme-dark', 'theme-light');
+          body.addClass(...themes);
+        };
+        // The reference point is the backdrop itself, in the widget's top padding above the frame.
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, referenceY: rect.y - 10, height: rect.height, textColors };
+      },
+      // A widget whose body starts empty reports height 0, then grows: the frame must still reach its content height.
+      widgetLateContent: async () => {
+        const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 300px; z-index: 1000' } });
+        const component = new Component(); component.load();
+        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const widget = '<div id="late"></div>\n<script>setTimeout(() => { document.getElementById("late").style.height = "80px"; }, 500)</script>';
+        try {
+          await markdown.render(root.createDiv(), `\`\`\`claudian-widget title="Late"\n${widget}\n\`\`\``, { widgets: true });
+          const frame = root.querySelector('iframe');
+          const heights = [];
+          for (let waited = 0; waited < 5000 && frame.getBoundingClientRect().height !== 80; waited += 50) {
+            const height = frame.getBoundingClientRect().height;
+            if (heights.at(-1) !== height) heights.push(height);
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          heights.push(frame.getBoundingClientRect().height);
+          return heights;
+        } finally { markdown.dispose(); component.unload(); root.remove(); }
+      },
       streamingParity: async () => {
         const name = 'smoke-embed.png';
         if (!this.app.vault.getAbstractFileByPath(name)) {

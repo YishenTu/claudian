@@ -81,6 +81,11 @@
       "diagramAlt": "Mermaid diagram",
       "showSource": "Show diagram source"
     },
+    "widget": {
+      "frameTitle": "Interactive widget",
+      "showSource": "Show widget source",
+      "scriptError": "Widget script error: {message}"
+    },
     "backgroundTasks": {
       "title": "Background tasks",
       "running": "{count} Running",
@@ -982,6 +987,10 @@
     "deferMathRenderingDuringStreaming": {
       "name": "Defer math rendering during streaming",
       "desc": "Show raw LaTeX while responses stream, then render math once when each text block completes."
+    },
+    "enableWidgets": {
+      "name": "Interactive widgets",
+      "desc": "Let replies show charts, diagrams, and interactive explainers. Widgets run in a sandbox without access to your vault or the web, though they cannot fully block WebRTC or DNS lookups. Turn off to show widget code as code."
     },
     "pluginRenderedFenceLanguages": {
       "name": "Fence languages rendered by plugins",

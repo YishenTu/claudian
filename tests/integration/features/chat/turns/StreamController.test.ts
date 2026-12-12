@@ -6,6 +6,7 @@ import '@/providers';
 
 import { TEST_CODEX_MODEL } from '@test/helpers/codexModels';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
+import { renderFencesAsHost } from '@test/helpers/obsidianFenceRendering';
 import { fireEvent, within } from '@testing-library/dom';
 import { App, Component, MarkdownRenderer } from 'obsidian';
 import type { Mock } from 'vitest';
@@ -216,7 +217,7 @@ describe('StreamController - Text Content', () => {
       expect(deps.renderer.renderStreamingContent).toHaveBeenCalledTimes(1);
       expect(deps.renderer.renderStreamingContent).toHaveBeenCalledWith(
         deps.state.currentTextEl,
-        'Hello World', { deferMath: true, deferDiagrams: true }
+        'Hello World', { deferMath: true, deferDiagrams: true, widgets: true }
       );
     });
 
@@ -235,7 +236,7 @@ describe('StreamController - Text Content', () => {
       expect(deps.renderer.renderStreamingContent).toHaveBeenCalledTimes(2);
       expect(deps.renderer.renderStreamingContent).toHaveBeenLastCalledWith(
         deps.state.currentTextEl,
-        'First second', { deferMath: true, deferDiagrams: true }
+        'First second', { deferMath: true, deferDiagrams: true, widgets: true }
       );
     });
 
@@ -260,6 +261,22 @@ describe('StreamController - Text Content', () => {
       await controller.appendText(content);
       expect(await hostRendersDuringFinalization()).toBe(renders);
       expect(textEl.textContent).toBe(content);
+    });
+
+    it('shows a widget fence as code while the reply streams and as a widget once the block completes', async () => {
+      const hostRender = vi.mocked(MarkdownRenderer.render);
+      const original = hostRender.getMockImplementation();
+      onTestFinished(() => { hostRender.mockImplementation(original!); });
+      hostRender.mockImplementation(async (_app, markdown, el) => renderFencesAsHost(markdown, el as HTMLElement));
+      const msg = streamedMessage();
+      await controller.handleStreamChunk({ type: 'text', content: '```claudian-widget title="Rates"\n<p>Rates</p>\n```' }, msg);
+      await vi.advanceTimersByTimeAsync(600);
+      const textEl = deps.state.currentTextEl!;
+      expect(textEl.querySelector('code')?.textContent).toBe('<p>Rates</p>');
+      expect(textEl.querySelector('iframe')).toBeNull();
+
+      await controller.finalizeCurrentTextBlock(msg);
+      expect(within(textEl).getByTitle('Rates').localName).toBe('iframe');
     });
 
     it('hands each completed block to Obsidian once while a long reply streams', async () => {
@@ -310,7 +327,7 @@ describe('StreamController - Text Content', () => {
       expect(deps.renderer.renderStreamingContent).toHaveBeenCalledTimes(1);
       expect(deps.renderer.renderStreamingContent).toHaveBeenCalledWith(
         deps.state.currentTextEl,
-        'Hidden content', { deferMath: true, deferDiagrams: true }
+        'Hidden content', { deferMath: true, deferDiagrams: true, widgets: true }
       );
     });
 
@@ -334,7 +351,7 @@ describe('StreamController - Text Content', () => {
       vi.advanceTimersByTime(16);
       await Promise.resolve();
       expect(deps.renderer.renderStreamingContent).toHaveBeenLastCalledWith(
-        deps.state.currentTextEl, content, { deferMath: true, deferDiagrams: true }
+        deps.state.currentTextEl, content, { deferMath: true, deferDiagrams: true, widgets: true }
       );
       expect(await hostRendersDuringFinalization()).toBe(1);
     });
@@ -351,7 +368,7 @@ describe('StreamController - Text Content', () => {
       vi.advanceTimersByTime(16);
       await Promise.resolve();
       expect(deps.renderer.renderStreamingContent).toHaveBeenLastCalledWith(
-        deps.state.currentTextEl, content, { deferMath: true, deferDiagrams: true }
+        deps.state.currentTextEl, content, { deferMath: true, deferDiagrams: true, widgets: true }
       );
       expect(await hostRendersDuringFinalization()).toBe(1);
     });
@@ -365,7 +382,7 @@ describe('StreamController - Text Content', () => {
       expect(deps.state.currentTextEl).toBeNull();
       expect(deps.state.currentTextContent).toBe('');
 
-      expect(deps.renderer.finishStreamingContent).toHaveBeenCalledWith(expect.anything(), 'Hello');
+      expect(deps.renderer.finishStreamingContent).toHaveBeenCalledWith(expect.anything(), 'Hello', { widgets: true });
       expect(deps.renderer.addTextCopyButton).toHaveBeenCalledWith(
         expect.anything(),
         'Hello'
@@ -1131,7 +1148,7 @@ describe('StreamController - Text Content', () => {
       fireEvent.click(within(vi.mocked(createThinkingBlock).mock.results[0].value.wrapperEl).getByRole('button'));
       vi.advanceTimersByTime(16);
       await Promise.resolve();
-      expect(deps.renderer.renderStreamingContent).toHaveBeenLastCalledWith(vi.mocked(createThinkingBlock).mock.results[0].value.contentEl, content, { deferMath: true, deferDiagrams: true });
+      expect(deps.renderer.renderStreamingContent).toHaveBeenLastCalledWith(vi.mocked(createThinkingBlock).mock.results[0].value.contentEl, content, { deferMath: true, deferDiagrams: true, widgets: false });
       const hostRenders = vi.mocked(MarkdownRenderer.render).mock.calls.length;
       await controller.finalizeCurrentThinkingBlock(createTestMessage());
       expect(vi.mocked(MarkdownRenderer.render).mock.calls.length - hostRenders).toBe(1);

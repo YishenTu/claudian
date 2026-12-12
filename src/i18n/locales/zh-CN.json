@@ -81,6 +81,11 @@
       "diagramAlt": "Mermaid 图表",
       "showSource": "显示图表源码"
     },
+    "widget": {
+      "frameTitle": "交互式组件",
+      "showSource": "显示组件源代码",
+      "scriptError": "组件脚本错误：{message}"
+    },
     "backgroundTasks": {
       "title": "后台任务",
       "running": "{count} 个运行中",
@@ -982,6 +987,10 @@
     "deferMathRenderingDuringStreaming": {
       "name": "流式传输时延迟渲染数学公式",
       "desc": "响应流式传输时显示原始 LaTeX，并在每个文本块完成后只渲染一次数学公式。"
+    },
+    "enableWidgets": {
+      "name": "交互式组件",
+      "desc": "允许回复显示图表、示意图和交互式讲解。组件在沙盒中运行，无法访问你的仓库或网络，但无法完全阻止 WebRTC 或 DNS 查询。关闭后，组件代码将以代码形式显示。"
     },
     "pluginRenderedFenceLanguages": {
       "name": "由插件渲染的代码块语言",
