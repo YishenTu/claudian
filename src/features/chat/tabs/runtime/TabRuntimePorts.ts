@@ -79,7 +79,7 @@ export function createTabComposerPort(
       inputEl.focus();
       return true;
     },
-    closeOpenMenu: () => ui.toolbarMenus.closeOpenMenu(),
+    closeOpenMenu: reason => ui.toolbarMenus.closeOpenMenu(reason),
     dismissDropdownFor: (target) => {
       const dropdown = ui.composerDropdown;
       if (!dropdown.containsElement(target as Node) && !inputEl.contains(target as Node)) dropdown.hide();

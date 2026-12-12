@@ -70,7 +70,11 @@ async function createView(fakeBackend?: FakeSideBackend) {
     getConversationById: async (id: string) => conversations.get(id) ?? null,
     getConversationList: () => [...conversations.values()].map(value => ({ ...value, messageCount: value.messages.length, preview: '' })),
     renameConversation: async () => {},
-    updateConversation: async (_id: string, patch: unknown) => { saved.push(structuredClone(patch)); },
+    updateConversation: async (id, patch) => {
+      saved.push(structuredClone(patch));
+      const stored = conversations.get(id);
+      if (stored) Object.assign(stored, patch);
+    },
     chatModelSelection: { beginIntent: () => 1, commitIntent: async () => true },
   });
   vi.spyOn(plugin.providerHost, 'getResolvedProviderCliPath').mockResolvedValue('/bin/claude');
@@ -121,13 +125,14 @@ async function finishFakeTurn(view: View, backend: FakeSideBackend) {
 }
 
 /** The open picker also hides the ghost, so callers observe the composer after it closes. */
-async function selectToolbarModel(view: View, name: RegExp): Promise<HTMLElement> {
+async function selectToolbarModel(view: View, name: RegExp): Promise<void> {
   const modelButton = within(view.tab.dom.inputWrapper).getByRole('button', { name: /Model: / });
   fireEvent.click(modelButton);
+  fireEvent.click(within(view.tab.dom.inputWrapper).getByRole('button', { name: /^Change model/ }));
   fireEvent.click(within(view.tab.dom.inputWrapper).getByRole('option', { name }));
-  fireEvent.keyDown(modelButton, { key: 'Escape' });
+  await waitFor(() => expect(modelButton.getAttribute('aria-label')).toMatch(name));
+  fireEvent.click(modelButton);
   await waitFor(() => expect(modelButton.getAttribute('aria-expanded')).toBe('false'));
-  return modelButton;
 }
 
 async function finishSideChatTurn(view: View, backend: FakeSideBackend): Promise<void> {
@@ -142,8 +147,7 @@ async function finishSideChatTurn(view: View, backend: FakeSideBackend): Promise
 }
 
 async function selectSideChatModel(view: View, name: RegExp): Promise<void> {
-  const modelButton = await selectToolbarModel(view, name);
-  await waitFor(() => expect(modelButton.getAttribute('aria-label')).toMatch(name));
+  await selectToolbarModel(view, name);
   expect(view.saved).not.toContainEqual({ selectedModel: expect.anything() });
 }
 
@@ -320,7 +324,10 @@ it('hides a prediction while a toolbar dropdown is open and restores it on Escap
     const modelButton = within(view.tab.dom.inputWrapper).getByRole('button', { name: /Model: / });
     fireEvent.click(modelButton);
     await waitFor(() => expect(within(view.tab.dom.inputEl).queryByText('Try the tests')).toBeNull());
-    fireEvent.keyDown(modelButton, { key: 'Escape' });
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(within(view.tab.dom.inputWrapper).getByRole('option', { selected: true })).toBe(document.activeElement);
+    expect(within(view.tab.dom.inputEl).queryByText('Try the tests')).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await waitFor(() => expect(within(view.tab.dom.inputEl).getByText('Try the tests')).toBeDefined());
   } finally { await view.dispose(); }
 });

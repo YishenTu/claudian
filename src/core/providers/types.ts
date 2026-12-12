@@ -151,6 +151,10 @@ export interface SessionMetadataScanResult {
 export interface ProviderUIOption {
   value: string;
   label: string;
+  /** Spoken name when the effort picker displays a symbol. */
+  ariaLabel?: string;
+  /** Special presentation for a slider stop or a separate persistent effort toggle. */
+  effortStyle?: 'sparkles' | 'infinity';
   description?: string;
   /** Optional group label for visual separators in dropdowns. */
   group?: string;

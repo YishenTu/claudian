@@ -1,5 +1,3 @@
-/* Speed: an indicator on the model chip and, at the foot of the model popover's last column, a Fast switch or a tier list. */
-
 /* The indicator only shows while an accelerated tier is on, so it reads at full strength rather than muted. */
 .claudian-service-tier-indicator {
   display: flex;
@@ -24,131 +22,26 @@
   --claudian-fast-mode: #eab308;
 }
 
-/* The switch sits at the column's foot, below the levels. */
-.claudian-model-parts > .claudian-toolbar-popover-section.claudian-service-tier-toggle {
-  margin-top: auto;
-  padding-top: 4px;
+.claudian-model-config button.claudian-config-tier {
+  grid-column: 1;
 }
 
-.claudian-toolbar-popover button.claudian-toolbar-popover-switch-row {
-  min-height: 26px;
-  color: var(--text-muted);
-}
-
-.claudian-toolbar-popover button.claudian-toolbar-popover-switch-row:is(:hover, :focus-visible) {
-  color: var(--text-normal);
-}
-
-.claudian-toolbar-popover-switch-row .claudian-toolbar-popover-option-icon {
-  color: var(--text-faint);
-}
-
-/* On, the row takes a faint amber wash and the zap lights up: amber is fast mode's own colour, never a provider's. */
-.claudian-toolbar-popover button.claudian-toolbar-popover-switch-row[aria-checked='true'],
-.claudian-toolbar-popover button.claudian-toolbar-popover-switch-row[aria-checked='true']:is(:hover, :focus, :focus-visible, :active) {
-  background: color-mix(in srgb, var(--claudian-fast-mode) 10%, transparent);
-  color: var(--text-normal);
-}
-
-.claudian-toolbar-popover-switch-row[aria-checked='true'] .claudian-toolbar-popover-option-icon {
-  color: var(--claudian-fast-mode);
-}
-
-.claudian-toggle-switch {
-  position: relative;
-  flex-shrink: 0;
-  width: 26px;
-  height: 15px;
-  margin-inline-start: auto;
-  border-radius: 999px;
-  background: var(--background-modifier-border-hover);
-  transition: background 0.2s ease;
-}
-
-.claudian-toggle-switch::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
-  transition: transform 0.2s ease;
-}
-
-.claudian-toggle-switch.active {
-  background: var(--claudian-fast-mode);
-}
-
-.claudian-toggle-switch.active::after {
-  transform: translateX(11px);
-}
-
-/* Several accelerated tiers: one row of zap-count segments in the switch's slot, so the popover keeps its height. */
-.claudian-service-tiers {
+.claudian-config-tier > span {
   display: flex;
-  gap: 2px;
 }
 
-.claudian-toolbar-popover button.claudian-service-tier,
-.claudian-toolbar-popover button.claudian-service-tier:is(:hover, :focus, :focus-visible, :active) {
-  position: relative;
-  flex: 1 1 0;
-  justify-content: center;
-  min-width: 0;
-  min-height: 26px;
-  padding: 0 4px;
+.claudian-config-tier > span + span {
+  margin-inline-start: -7px;
 }
 
-.claudian-toolbar-popover button.claudian-service-tier {
-  color: var(--text-faint);
-}
-
-.claudian-toolbar-popover button.claudian-service-tier:is(:hover, :focus-visible) {
-  color: var(--text-normal);
-}
-
-/* The name is the segment's accessible name and tooltip; the glyph alone shows. */
-.claudian-service-tier .claudian-toolbar-popover-option-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.claudian-service-tier-glyph {
-  display: inline-flex;
-}
-
-.claudian-service-tier-glyph > span {
-  display: inline-flex;
-}
-
-.claudian-service-tier-glyph svg {
-  width: 12px;
-  height: 12px;
-}
-
-.claudian-service-tier-glyph > span + span {
-  margin-inline-start: -3px;
-}
-
-/* The chosen tier takes fast mode's amber wash, as the switch does when on; Standard stays neutral. */
-.claudian-toolbar-popover button.claudian-service-tier.selected,
-.claudian-toolbar-popover button.claudian-service-tier.selected:is(:hover, :focus, :focus-visible, :active) {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-
-.claudian-toolbar-popover button.claudian-service-tier.selected:not(:first-child),
-.claudian-toolbar-popover button.claudian-service-tier.selected:not(:first-child):is(:hover, :focus, :focus-visible, :active) {
-  background: color-mix(in srgb, var(--claudian-fast-mode) 10%, transparent);
+.claudian-model-config button.claudian-config-tier.is-active {
   color: var(--claudian-fast-mode);
+}
+
+.claudian-model-config[data-effort='sparkles'] button.claudian-config-tier.is-active {
+  color: var(--claudian-effort-violet);
+}
+
+.claudian-config-tier.is-active svg {
+  fill: currentColor;
 }

@@ -9,16 +9,12 @@ import type {
   ProviderUIOption,
 } from '../../core/providers/types';
 import { t } from '../../i18n/i18n';
-import { getVisibleCodexModelIds } from './config';
 import { getCodexModelOptions } from './modelOptions';
 import {
   CODEX_DEFAULT_SERVICE_TIER,
   CODEX_FALLBACK_REASONING_EFFORT_VALUES,
   findCodexModel,
-  getCodexDefaultReasoningEffort,
   getCodexFastServiceTier,
-  getCodexReasoningEffortOptions,
-  isCodexModelAvailable,
   resolveCodexModelServiceTierState,
 } from './models';
 import {
@@ -32,22 +28,12 @@ import {
   getCodexProviderSettings,
 } from './settings';
 
-const EFFORT_LEVELS: ProviderUIOption[] = [
-  ...CODEX_FALLBACK_REASONING_EFFORT_VALUES,
-].map(value => ({ value, label: formatReasoningValueLabel(value) }));
-
-
-
-function getVisibleDiscoveredModels(settings: Record<string, unknown>) {
-  const codexSettings = getCodexProviderSettings(settings);
-  const visibleModelIds = new Set(getVisibleCodexModelIds(
-    codexSettings.visibleModels,
-    codexSettings.discoveredModels,
-  ));
-  return codexSettings.discoveredModels.filter(model =>
-    visibleModelIds.has(model.model)
-    && isCodexModelAvailable(model, codexSettings.enableUltraEffort)
-  );
+function effortOption(value: string, description?: string): ProviderUIOption {
+  const label = value === 'xhigh' ? t('chat.modelPicker.extraHigh') : formatReasoningValueLabel(value);
+  const option: ProviderUIOption = { value, label, ...(description && { description }) };
+  if (value === 'persistent') return { ...option, label: '∞', ariaLabel: label, effortStyle: 'infinity' };
+  if (value === 'ultra') return { ...option, effortStyle: 'sparkles' };
+  return option;
 }
 
 export const codexModelPolicy: ProviderModelPolicy = {
@@ -57,12 +43,7 @@ export const codexModelPolicy: ProviderModelPolicy = {
   },
 
   getDefaultModel(settings: Record<string, unknown>): string | null {
-    const codexSettings = getCodexProviderSettings(settings);
-    const firstVisibleModel = getVisibleCodexModelIds(
-      codexSettings.visibleModels,
-      codexSettings.discoveredModels,
-    ).find(modelId => getVisibleDiscoveredModels(settings).some(model => model.model === modelId));
-    return firstVisibleModel ? encodeCodexModelSelectionId(firstVisibleModel) : getCodexModelOptions(getCodexProviderSettings(settings))[0]?.value ?? null;
+    return getCodexModelOptions(getCodexProviderSettings(settings))[0]?.value ?? null;
   },
 
   ownsModel(model: string, settings: Record<string, unknown>): boolean {
@@ -86,28 +67,16 @@ export const codexModelPolicy: ProviderModelPolicy = {
       modelId,
     );
     if (!model) {
-      return [...EFFORT_LEVELS];
+      return CODEX_FALLBACK_REASONING_EFFORT_VALUES.map(value => effortOption(value));
     }
 
-    const options = getCodexReasoningEffortOptions(model, codexSettings.enableUltraEffort);
+    const options = model.supportedReasoningEfforts;
     if (options.every(option => option.value === 'none')) return [];
-    return options.map(option => ({
-      value: option.value,
-      label: formatReasoningValueLabel(option.value),
-      ...(option.description ? { description: option.description } : {}),
-    }));
+    return options.map(({ value, description }) => effortOption(value, description));
   },
 
-  getDefaultReasoningValue(modelId: string, settings: Record<string, unknown>): string {
-    const codexSettings = getCodexProviderSettings(settings);
-    const model = findCodexModel(
-      codexSettings.discoveredModels,
-      modelId,
-    );
-    return model
-      ? getCodexDefaultReasoningEffort(model, codexSettings.enableUltraEffort)
-        ?? DEFAULT_REASONING_VALUE
-      : DEFAULT_REASONING_VALUE;
+  getDefaultReasoningValue(): string {
+    return DEFAULT_REASONING_VALUE;
   },
 
   isDefaultModel(model: string): boolean {

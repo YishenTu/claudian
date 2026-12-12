@@ -4,13 +4,13 @@ import type { ProviderExecutionRequest } from '@/core/execution';
 import { appendExecutionContext } from '@/core/prompt/promptContext';
 import { resolvePermissionMode } from '@/core/providers/permissionModes';
 import type { ProviderRuntimeHost, ProviderSelectionDefaults } from '@/core/providers/ProviderRuntimeHost';
+import { DEFAULT_REASONING_VALUE } from '@/core/providers/reasoning';
 import { type CodexProviderSettings, type CodexSafeMode, decodeCodexConfig } from '@/providers/codex/config';
 import { getCodexModelOptions } from '@/providers/codex/modelOptions';
 import {
   findCodexModel,
-  getCodexReasoningEffortOptions,
   resolveCodexModelServiceTier,
-  resolveCodexReasoningEffort,
+  supportsCodexReasoningEffort,
 } from '@/providers/codex/models';
 import { toCodexRuntimeModelId } from '@/providers/codex/modelSelection';
 import { CODEX_PERMISSION_MODE_POLICY } from '@/providers/codex/permissionModes';
@@ -72,24 +72,18 @@ export function resolveCodexTurnReasoningEffort(
   settings: CodexTurnSettings,
   model: string,
 ): string | null {
-  if (request.configuration.reasoning === null) return null;
-  const codexSettings = settings.codex;
-  const modelMetadata = findCodexModel(codexSettings.discoveredModels, model);
-  const effort = resolveCodexReasoningEffort(
-    modelMetadata,
-    codexSettings.enableUltraEffort,
-    trimmedStringOrNull(request.configuration.reasoning)
-      ?? trimmedStringOrNull(settings.selection.effortLevel),
-  );
-  if (request.configuration.reasoning !== undefined && (effort !== request.configuration.reasoning
-    || (modelMetadata && !getCodexReasoningEffortOptions(modelMetadata, codexSettings.enableUltraEffort)
-      .some(option => option.value === request.configuration.reasoning)))) {
-    throw new Error(`Codex model "${model}" does not support reasoning effort "${request.configuration.reasoning}".`);
+  const { reasoning } = request.configuration;
+  if (reasoning === null) return null;
+  const metadata = findCodexModel(settings.codex.discoveredModels, model);
+  if (reasoning !== undefined) {
+    if (!supportsCodexReasoningEffort(metadata, reasoning)) {
+      throw new Error(`Codex model "${model}" does not support reasoning effort "${reasoning}".`);
+    }
+    return reasoning;
   }
-  if (!effort) {
-    throw new Error(`Codex model "${model}" has no enabled reasoning efforts.`);
-  }
-  return effort;
+
+  const saved = trimmedStringOrNull(settings.selection.effortLevel);
+  return saved && supportsCodexReasoningEffort(metadata, saved) ? saved : DEFAULT_REASONING_VALUE;
 }
 
 export function resolveCodexServiceTier(

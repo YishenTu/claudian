@@ -55,7 +55,7 @@ describe('ProviderSettingsCoordinator', () => {
       expect(settings.effortLevel).toBe('low');
     });
 
-    it('preserves an opted-in ultra effort across Codex provider and conversation projections', () => {
+    it('preserves saved Ultra effort across Codex provider and conversation projections', () => {
       const ultraModel = {
         ...TEST_CODEX_CATALOG[0],
         model: 'gpt-5.6-sol',
@@ -76,7 +76,6 @@ describe('ProviderSettingsCoordinator', () => {
         providerConfigs: {
           codex: {
             enabled: true,
-            enableUltraEffort: true,
             discoveredModels: [ultraModel],
           },
         },

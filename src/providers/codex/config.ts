@@ -37,7 +37,6 @@ export interface CodexProviderConfig {
   discoveredModels: CodexDiscoveredModel[];
   modelAliases: Record<string, string>;
   visibleModels: string[] | null;
-  enableUltraEffort: boolean;
   responseStyle: CodexResponseStyle;
   responseVerbosity: CodexResponseVerbosity;
   reasoningSummary: CodexReasoningSummary;
@@ -56,7 +55,6 @@ export interface CodexProviderSettings {
   discoveredModels: CodexProviderConfig['discoveredModels'];
   modelAliases: CodexProviderConfig['modelAliases'];
   visibleModels: CodexProviderConfig['visibleModels'];
-  enableUltraEffort: CodexProviderConfig['enableUltraEffort'];
   responseStyle: CodexProviderConfig['responseStyle'];
   responseVerbosity: CodexProviderConfig['responseVerbosity'];
   reasoningSummary: CodexProviderConfig['reasoningSummary'];
@@ -77,7 +75,6 @@ export const DEFAULT_CODEX_PROVIDER_CONFIG: Readonly<CodexProviderConfig> = Obje
   discoveredModels: [],
   modelAliases: {},
   visibleModels: [],
-  enableUltraEffort: false,
   responseStyle: 'pragmatic',
   responseVerbosity: 'default',
   reasoningSummary: 'detailed',
@@ -244,7 +241,6 @@ export function decodeCodexStoredConfig(
       getCodexAliasModelIds(visibleModels, discoveredModels),
     ),
     visibleModels,
-    enableUltraEffort: config.enableUltraEffort === true,
     responseStyle: config.responseStyle === 'friendly' || config.responseStyle === 'none'
       ? config.responseStyle : 'pragmatic',
     responseVerbosity: config.responseVerbosity === 'low' || config.responseVerbosity === 'medium' || config.responseVerbosity === 'high'
@@ -318,7 +314,6 @@ export function updateCodexConfig(
     discoveredModels: next.discoveredModels,
     modelAliases: next.modelAliases,
     visibleModels: next.visibleModels,
-    enableUltraEffort: next.enableUltraEffort,
     responseStyle: next.responseStyle,
     responseVerbosity: next.responseVerbosity,
     reasoningSummary: next.reasoningSummary,

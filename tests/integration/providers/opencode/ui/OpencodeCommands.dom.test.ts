@@ -74,8 +74,7 @@ it.each([false, true])('updates an open command menu while preserving focus and 
     state: { usage: null },
     ui: {
       composerDropdown: controller, promptSuggestion: { discard: () => undefined },
-      modelSelector: { updateDisplay: () => undefined, renderOptions: () => undefined },
-      effortSelector: { updateDisplay: () => undefined }, serviceTierToggle: { updateDisplay: () => undefined },
+      modelSelector: { updateDisplay: () => undefined },
       permissionToggle: { updateDisplay: () => undefined, setVisible: () => undefined },
       imageContextManager: { setEnabled: () => undefined }, contextUsageMeter: { update: () => undefined },
     },

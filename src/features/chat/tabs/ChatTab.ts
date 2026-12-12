@@ -67,8 +67,8 @@ export interface TabComposerPort {
   toggleFocus(): void;
   /** Appends text without sending it, as if typed at the end; false when there is nothing to add. */
   appendText(text: string): boolean;
-  /** Closes an open toolbar menu; true when one was open. */
-  closeOpenMenu(): boolean;
+  /** Dismisses an open toolbar menu, backing out one level for Escape. */
+  closeOpenMenu(reason?: 'escape'): boolean;
   /** Hides the composer dropdown unless `target` is inside it or is the input. */
   dismissDropdownFor(target: EventTarget | null): void;
   setHiddenCommands(commands: ReadonlySet<string>): void;

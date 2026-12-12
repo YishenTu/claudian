@@ -104,6 +104,7 @@ describe('Claude model picker', () => {
     const selector = new ModelSelector(toolbar, {
       getSettings: () => ({ ...h.settings, reasoning: h.settings.effortLevel }), getUIConfig: () => claudeChatUIConfig,
       getCapabilities: () => ProviderRegistry.getCapabilities('claude'),
+      getEffortReturnPoints: () => new Map(),
       onModelChange: async () => { throw new Error('Unexpected model selection'); },
       onEffortLevelChange: async () => { throw new Error('Unexpected effort change'); },
     }, group);
@@ -117,7 +118,7 @@ describe('Claude model picker', () => {
       await waitFor(() => expect(h.notify).toHaveBeenCalledTimes(1));
       await settleCallbacks();
       expect(getClaudeProviderSettings(h.settings).visibleModels).toEqual(['opus', 'sonnet', 'gateway-model']);
-      selector.renderOptions();
+      selector.updateDisplay();
       expect(chatLabels()).toEqual(['Opus', 'Sonnet', 'Gateway model']);
       expect(claudeChatUIConfig.getDefaultModel?.(h.settings)).toBe('opus');
       fireEvent.keyDown(handle('Opus'), { key: 'ArrowDown' });
@@ -135,7 +136,7 @@ describe('Claude model picker', () => {
         expect(getClaudeProviderSettings(h.settings).visibleModels).toEqual(order);
         expect(document.activeElement).toBe(handle('Gateway model'));
         expect([...container.querySelectorAll('[data-model-id]')].map(row => row.getAttribute('data-model-id'))).toEqual(order);
-        selector.renderOptions();
+        selector.updateDisplay();
         expect(chatLabels()).toEqual(index === 0 ? ['Sonnet', 'Gateway model', 'Opus'] : ['Gateway model', 'Sonnet', 'Opus']);
         expect(claudeChatUIConfig.getDefaultModel?.(h.settings)).toBe(index === 0 ? 'sonnet' : 'claude-code/gateway-model');
       }
@@ -157,15 +158,18 @@ describe('Claude model picker', () => {
     const selector = new ModelSelector(toolbar, {
       getSettings: () => ({ ...settings, reasoning: null }), getUIConfig: () => claudeChatUIConfig,
       getCapabilities: () => ProviderRegistry.getCapabilities('claude'),
+      getEffortReturnPoints: () => new Map(),
       onModelChange: async () => { throw new Error('Unexpected model selection'); },
       onEffortLevelChange: async () => { throw new Error('Unexpected effort change'); },
     }, group);
-    expect(within(toolbar).getByText('Model unavailable').parentElement?.title).toMatch(/refresh/i);
-    fireEvent.click(within(toolbar).getByRole('button', { name: 'Model unavailable' }));
+    const chip = within(toolbar).getByRole('button', { name: 'Model unavailable' });
+    expect(chip.title).toMatch(/refresh/i);
+    fireEvent.click(chip);
     expect(within(toolbar).getByRole('status').textContent).toMatch(/refresh/i);
     settings.providerConfigs.claude.discoveredModels = [{ value: 'sonnet', label: 'Sonnet' }];
     selector.updateDisplay();
-    expect(within(toolbar).getByText('Sonnet').parentElement?.title).toBe('');
+    expect(within(chip).getByText('Sonnet')).toBeDefined();
+    expect(chip.title).toBe('');
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Model: Sonnet' }));
   });
 

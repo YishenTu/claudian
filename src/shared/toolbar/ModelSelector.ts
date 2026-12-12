@@ -1,43 +1,26 @@
 import type { ProviderUIOption } from '@/core/providers/types';
 import { t } from '@/i18n/i18n';
 import { createProviderIconSvg } from '@/shared/icons';
+import { ModelConfigPanel } from '@/shared/toolbar/ModelConfigPanel';
 import { nextToolbarId, runToolbarAction, ToolbarMenu, type ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
 import type { ModelPickerCallbacks } from '@/shared/toolbar/types';
 
-/** A section of the model menu plus a matching detail on the model button. */
-export interface ModelMenuPart {
-  readonly chipEl: HTMLElement;
-  readonly sectionEl: HTMLElement;
-  readonly menu: ToolbarMenu;
-  /** Shows or hides this part's section; the parts column hides while no section shows. */
-  showSection(visible: boolean): void;
-  /** Sets this part's phrase in the model button's accessible name; null omits it. */
-  describe(text: string | null): void;
-  /** False while the menu browses another provider's models, so no current-model setting shows as chosen. */
-  showsCurrentModel(): boolean;
-}
+type PickerState =
+  | { phase: 'browsing'; providerId: string | null }
+  | { phase: 'selecting'; providerId: string | null; model: string }
+  | { phase: 'configuring'; model: string };
 
-/**
- * Model button: model, reasoning and fast mode on one chip, with one menu for all three.
- * The menu lays its columns side by side: providers (only while a new session can still pick one),
- * models, then the attached parts.
- */
+/** Open on the current configuration. Only the model list needs provider tabs. */
 export class ModelSelector {
   private readonly menu: ToolbarMenu;
   private readonly iconSlotEl: HTMLElement;
   private readonly labelEl: HTMLElement;
   private readonly providersEl: HTMLElement;
   private readonly optionsEl: HTMLElement;
-  private readonly partsEl: HTMLElement;
+  private readonly panel: ModelConfigPanel;
   private readonly listId = nextToolbarId('model-list');
-  private readonly partRefreshers: Array<() => void> = [];
-  private readonly partDescriptions = new Map<string, string | null>();
-  private modelDescription = '';
-  /** The provider whose models the list shows; it changes no setting until a model is picked. */
-  #browsedProviderId: string | null = null;
-  /** Whether the list shows the current model's provider; the parts apply to that model only. */
-  #showsCurrentModel = true;
-  private callbacks: ModelPickerCallbacks;
+  #state: PickerState = { phase: 'browsing', providerId: null };
+  private readonly callbacks: ModelPickerCallbacks;
 
   constructor(
     parentEl: HTMLElement,
@@ -55,11 +38,12 @@ export class ModelSelector {
       closeOnSelect: false,
       group: menuGroup,
       floatingLayer,
+      onEscape: () => this.#collapse(),
       onOpen: () => {
-        this.#browsedProviderId = null;
+        if (this.#state.phase !== 'selecting') {
+          this.#state = { phase: 'configuring', model: this.callbacks.getSettings().model };
+        }
         this.updateDisplay();
-        this.renderOptions();
-        for (const refresh of this.partRefreshers) refresh();
       },
     });
     this.menu.menuEl.addClass('claudian-model-popover');
@@ -69,62 +53,27 @@ export class ModelSelector {
       cls: 'claudian-model-column claudian-model-providers',
       attr: { role: 'tablist', 'aria-label': t('chat.modelPicker.provider'), 'aria-orientation': 'vertical' },
     });
-    this.optionsEl = this.menu.menuEl.createDiv({
+    const column = this.menu.menuEl.createDiv({
       cls: 'claudian-model-column claudian-model-options',
     });
-    this.partsEl = this.menu.menuEl.createDiv({ cls: 'claudian-model-column claudian-model-parts claudian-hidden' });
+    this.optionsEl = column.createDiv();
+    this.panel = new ModelConfigPanel(this.menu, column, callbacks, () => this.updateDisplay(), () => this.#collapse());
     this.updateDisplay();
-    this.renderOptions();
   }
 
-  /** Lets the reasoning and service-tier controls share this button and menu. */
-  attachPart(key: string, chipCls: string, refresh: () => void): ModelMenuPart {
-    this.partRefreshers.push(refresh);
-    this.partDescriptions.set(key, null);
-    const sectionEl = this.partsEl.createDiv({ cls: 'claudian-toolbar-popover-section claudian-hidden' });
-    return {
-      chipEl: this.menu.createChipPart(chipCls),
-      sectionEl,
-      menu: this.menu,
-      showSection: (visible) => {
-        sectionEl.toggleClass('claudian-hidden', !visible);
-        const anyVisible = Array.from(this.partsEl.children).some(el => !el.hasClass('claudian-hidden'));
-        this.partsEl.toggleClass('claudian-hidden', !anyVisible);
-      },
-      describe: (text) => {
-        this.partDescriptions.set(key, text);
-        this.#updateAccessibleName();
-      },
-      showsCurrentModel: () => this.#showsCurrentModel,
-    };
-  }
-
-  #getAvailableModels() {
+  updateDisplay(): void {
     const settings = this.callbacks.getSettings();
-    const uiConfig = this.callbacks.getUIConfig();
-    return uiConfig.getModelOptions({
+    const currentModel = settings.model;
+    const ui = this.callbacks.getUIConfig();
+    const models = ui.getModelOptions({
       ...settings,
       environmentVariables: this.callbacks.getEnvironmentVariables?.(),
     });
-  }
-
-  /** The name carries every value the chip shows, including ones narrow layouts hide. */
-  #updateAccessibleName(): void {
-    const parts = [this.modelDescription];
-    for (const description of this.partDescriptions.values()) {
-      if (description) parts.push(description);
-    }
-    this.menu.buttonEl.setAttribute('aria-label', parts.join(', '));
-  }
-
-  updateDisplay() {
-    const currentModel = this.callbacks.getSettings().model;
-    const models = this.#getAvailableModels();
     const modelInfo = models.find(m => m.value === currentModel);
 
     // An unavailable model keeps its session's provider icon rather than the list's first provider.
     const icon = modelInfo?.providerIcon
-      ?? this.callbacks.getUIConfig().getProviderIcon?.()
+      ?? ui.getProviderIcon?.()
       ?? models[0]?.providerIcon;
 
     this.iconSlotEl.empty();
@@ -138,27 +87,44 @@ export class ModelSelector {
     }
     const label = modelInfo?.label || (currentModel ? t('chat.modelPicker.unavailable') : t('chat.modelPicker.setup'));
     this.labelEl.setText(label);
-    this.modelDescription = modelInfo ? t('chat.modelPicker.modelLabel', { label }) : label;
-    this.#updateAccessibleName();
+    const name = modelInfo ? t('chat.modelPicker.modelLabel', { label }) : label;
+    const { details, available } = this.panel.update(settings, label);
+    this.menu.buttonEl.setAttribute('aria-label', [name, ...details].join(', '));
     this.menu.buttonEl.title = modelInfo ? '' : t('chat.modelPicker.guidance');
+
+    // Inline edit can publish before saving. Only expand if the user is still on that provider.
+    const canConfigure = modelInfo && available;
+    if (this.#state.phase === 'selecting' && this.#state.model === currentModel
+      && canConfigure && this.#state.providerId === (modelInfo.providerId ?? null)) {
+      this.#state = { phase: 'configuring', model: currentModel };
+    } else if (this.#state.phase === 'configuring' && (this.#state.model !== currentModel || !canConfigure)) {
+      this.#state = { phase: 'browsing', providerId: null };
+    }
+
+    const state = this.#state;
+    const configuring = state.phase === 'configuring';
+    if (!configuring) {
+      this.#renderOptions(models, currentModel, state.providerId);
+    }
+    this.providersEl.hidden = configuring || !this.providersEl.childElementCount;
+    this.optionsEl.hidden = configuring;
+    this.menu.menuEl.toggleClass('claudian-model-popover--config', configuring);
+    this.panel.expanded = configuring;
+    this.menu.restoreFocus();
   }
 
-  renderOptions() {
-    const currentModel = this.callbacks.getSettings().model;
-    const allModels = this.#getAvailableModels();
+  #renderOptions(allModels: ProviderUIOption[], currentModel: string, browsedProvider: string | null): void {
     // Only a new session's models name their provider; a started session keeps the one it has.
     const providers = new Map<string, ProviderUIOption>();
     for (const model of allModels) {
       if (model.providerId && !providers.has(model.providerId)) providers.set(model.providerId, model);
     }
     const currentProviderId = allModels.find(model => model.value === currentModel)?.providerId;
-    if (!this.#browsedProviderId || !providers.has(this.#browsedProviderId)) {
-      this.#browsedProviderId = currentProviderId ?? providers.keys().next().value ?? null;
-    }
-    this.#renderProviders(providers);
-    this.#setShowsCurrentModel(!providers.size || this.#browsedProviderId === currentProviderId);
+    const providerId = browsedProvider && providers.has(browsedProvider)
+      ? browsedProvider : currentProviderId ?? providers.keys().next().value ?? null;
+    this.#renderProviders(providers, providerId);
     const models = providers.size
-      ? allModels.filter(model => model.providerId === this.#browsedProviderId)
+      ? allModels.filter(model => model.providerId === providerId)
       : allModels;
 
     this.optionsEl.empty();
@@ -210,39 +176,49 @@ export class ModelSelector {
         cls: 'claudian-model-option',
         title: model.description,
         showCheck: true,
-        onSelect: () => {
-          runToolbarAction(async () => {
-            await this.callbacks.onModelChange(model.value);
-            this.updateDisplay();
-            this.renderOptions();
-          }, t('chat.modelPicker.changeModelFailed'));
-        },
+        onSelect: () => this.#select(model.value, providerId),
       });
       // The model's name is the option's name; its title already carries the description.
       itemEl.querySelector('.claudian-toolbar-popover-option-detail')?.setAttribute('aria-hidden', 'true');
     }
-    this.menu.restoreFocus();
   }
 
-  /**
-   * While another provider is browsed, the parts show no current-model setting as chosen and
-   * cannot change it, since they apply to the model in use.
-   */
-  #setShowsCurrentModel(shows: boolean): void {
-    if (shows) this.partsEl.removeAttribute('inert');
-    else this.partsEl.setAttribute('inert', '');
-    this.partsEl.toggleClass('claudian-model-parts--inert', !shows);
-    if (shows === this.#showsCurrentModel) return;
-    this.#showsCurrentModel = shows;
-    for (const refresh of this.partRefreshers) refresh();
+  #select(model: string, providerId: string | null): void {
+    // Reselecting the published model must supersede a different pick still being saved.
+    if (this.#state.phase !== 'selecting' && model === this.callbacks.getSettings().model) {
+      this.#state = { phase: 'configuring', model };
+      this.updateDisplay();
+      return;
+    }
+
+    const selection: PickerState = { phase: 'selecting', model, providerId };
+    this.#state = selection;
+    runToolbarAction(async () => {
+      try {
+        await this.callbacks.onModelChange(model);
+      } finally {
+        this.updateDisplay();
+        // A rejected or unavailable choice leaves the current list open.
+        if (this.#state === selection) {
+          this.#state = { phase: 'browsing', providerId: selection.providerId };
+        }
+      }
+    }, t('chat.modelPicker.changeModelFailed'));
+  }
+
+  #collapse(): boolean {
+    if (this.#state.phase !== 'configuring') return false;
+    this.#state = { phase: 'browsing', providerId: null };
+    this.updateDisplay();
+    this.optionsEl.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+    return true;
   }
 
   /** One icon tab per provider, each named by its provider's display name. */
-  #renderProviders(providers: ReadonlyMap<string, ProviderUIOption>): void {
+  #renderProviders(providers: ReadonlyMap<string, ProviderUIOption>, browsedProvider: string | null): void {
     this.providersEl.empty();
-    this.providersEl.toggleClass('claudian-hidden', providers.size === 0);
     for (const [providerId, model] of providers) {
-      const selected = providerId === this.#browsedProviderId;
+      const selected = providerId === browsedProvider;
       const name = model.providerLabel ?? providerId;
       const tabEl = this.menu.createItem(this.providersEl, {
         role: 'tab',
@@ -253,9 +229,10 @@ export class ModelSelector {
         cls: 'claudian-model-provider-tab',
         title: name,
         onSelect: () => {
-          if (this.#browsedProviderId === providerId) return;
-          this.#browsedProviderId = providerId;
-          this.renderOptions();
+          if (selected) return;
+          // Browsing does not supersede a pending model choice.
+          if (this.#state.phase !== 'configuring') this.#state.providerId = providerId;
+          this.updateDisplay();
         },
       });
       // The tab shows only its icon; the provider's name stays its accessible name.

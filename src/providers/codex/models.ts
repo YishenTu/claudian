@@ -1,8 +1,5 @@
 import { isRecord, trimmedStringOrNull } from '@/utils/plainData';
 
-import {
-  DEFAULT_REASONING_VALUE,
-} from '../../core/providers/reasoning';
 import { toCodexRuntimeModelId } from './modelSelection';
 import { formatCodexModelLabel } from './types/models';
 
@@ -38,7 +35,6 @@ export const CODEX_FALLBACK_REASONING_EFFORT_VALUES = [
 ] as const;
 
 const DEFAULT_INPUT_MODALITIES: Array<'text' | 'image'> = ['text', 'image'];
-const ULTRA_REASONING_EFFORT = 'ultra';
 export const CODEX_DEFAULT_SERVICE_TIER = 'default';
 
 function normalizeReasoningEfforts(value: unknown): CodexReasoningEffortOption[] {
@@ -177,54 +173,13 @@ export function getDefaultCodexModel(
   return models.find(model => model.isDefault) ?? models[0] ?? null;
 }
 
-export function getCodexDefaultReasoningEffort(
-  model: CodexDiscoveredModel,
-  enableUltraEffort: boolean,
-): string | null {
-  const supportedReasoningEfforts = getCodexReasoningEffortOptions(model, enableUltraEffort);
-  const supportedValues = supportedReasoningEfforts.map(option => option.value);
-  if (supportedValues.length === 0) {
-    return null;
-  }
-  return DEFAULT_REASONING_VALUE;
-}
-
-export function getCodexReasoningEffortOptions(
-  model: CodexDiscoveredModel,
-  enableUltraEffort: boolean,
-): CodexReasoningEffortOption[] {
-  return enableUltraEffort
-    ? model.supportedReasoningEfforts
-    : model.supportedReasoningEfforts.filter(
-      option => option.value.toLowerCase() !== ULTRA_REASONING_EFFORT,
-    );
-}
-
-export function isCodexModelAvailable(
-  model: CodexDiscoveredModel,
-  enableUltraEffort: boolean,
-): boolean {
-  return getCodexReasoningEffortOptions(model, enableUltraEffort).length > 0;
-}
-
-export function resolveCodexReasoningEffort(
+export function supportsCodexReasoningEffort(
   model: CodexDiscoveredModel | null,
-  enableUltraEffort: boolean,
-  requestedEffort: string | null,
-): string | null {
-  if (!model) {
-    const fallbackValues: readonly string[] = CODEX_FALLBACK_REASONING_EFFORT_VALUES;
-    return requestedEffort && fallbackValues.includes(requestedEffort)
-      ? requestedEffort
-      : DEFAULT_REASONING_VALUE;
-  }
-
-  const supportedValues = getCodexReasoningEffortOptions(model, enableUltraEffort)
-    .map(option => option.value);
-  if (requestedEffort && supportedValues.includes(requestedEffort)) {
-    return requestedEffort;
-  }
-  return getCodexDefaultReasoningEffort(model, enableUltraEffort);
+  effort: string,
+): boolean {
+  return model
+    ? model.supportedReasoningEfforts.some(option => option.value === effort)
+    : CODEX_FALLBACK_REASONING_EFFORT_VALUES.some(value => value === effort);
 }
 
 /** Decoded intent of a persisted or requested Codex service-tier value. */

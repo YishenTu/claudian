@@ -654,6 +654,7 @@
       "guidance": "Elige un modelo habilitado en la configuración del proveedor. Si la detección falló, actualiza la lista de modelos.",
       "model": "Modelo",
       "empty": "No hay modelos disponibles. Revisa la configuración del proveedor y actualiza la lista de modelos si la detección falló.",
+      "changeModel": "Cambiar modelo ({label})",
       "changeModelFailed": "No se pudo cambiar el modelo",
       "defaultEffort": "Predeterminado",
       "effortLabel": "esfuerzo de razonamiento {label}",
@@ -665,6 +666,8 @@
       "speed": "Velocidad",
       "speedActive": "velocidad {label}",
       "standard": "Estándar",
+      "resetModelSettings": "Restablecer ajustes del modelo",
+      "extraHigh": "Muy alto",
       "changeTierFailed": "No se pudo cambiar el nivel de servicio"
     },
     "navigation": {
@@ -1116,10 +1119,6 @@
         "concise": "Conciso",
         "detailed": "Detallado",
         "off": "Desactivado"
-      },
-      "ultraEffort": {
-        "name": "Activar esfuerzo ultra",
-        "desc": "Muestra Ultra en el selector de esfuerzo para los modelos Codex compatibles. Ultra usa el razonamiento máximo con delegación automática de tareas."
       },
       "environment": {
         "name": "Entorno de Codex",

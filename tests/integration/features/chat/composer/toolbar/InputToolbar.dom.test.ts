@@ -9,6 +9,7 @@ import type { Mock } from 'vitest';
 
 import { createServiceTierPolicy } from '@/core/providers/serviceTier';
 import type { ProviderPermissionModeOption } from '@/core/providers/types';
+import { toggleServiceTier } from '@/features/chat/composer/toggleServiceTier';
 import { createInputToolbar } from '@/features/chat/composer/toolbar/InputToolbar';
 import type { ToolbarCallbacks } from '@/features/chat/composer/toolbar/types';
 import { setLocale, t } from '@/i18n/i18n';
@@ -32,6 +33,7 @@ interface FixtureOptions {
   models?: Array<Record<string, unknown>>;
   reasoningOptions?: Array<Record<string, unknown>>;
   reasoningControl?: string;
+  defaultEffort?: string;
   permissionToggle?: boolean;
   permissionModes?: readonly ProviderPermissionModeOption[];
   /** Accelerated tiers after Standard; the first is Fast. */
@@ -57,7 +59,7 @@ function renderToolbar(fixture: FixtureOptions = {}) {
       { value: 'opus', label: 'Opus' },
     ]),
     getReasoningOptions: () => fixture.reasoningOptions ?? EFFORT_OPTIONS,
-    getDefaultReasoningValue: () => 'high',
+    getDefaultReasoningValue: () => fixture.defaultEffort ?? 'high',
     getPermissionModeOptions: () => (fixture.permissionToggle === false ? null : fixture.permissionModes ?? [
       { value: 'normal', label: 'Safe' },
       { value: 'yolo', label: 'YOLO', bypassesApprovals: true },
@@ -74,9 +76,14 @@ function renderToolbar(fixture: FixtureOptions = {}) {
       });
     },
   };
+  const effortReturnPoints = new Map<string, string>();
   const callbacks = {
+    getEffortReturnPoints: () => effortReturnPoints,
     onModelChange: vi.fn(async (model: string) => { settings.model = model; }),
-    onEffortLevelChange: vi.fn(async (effort: string) => { settings.reasoning = effort; }),
+    onEffortLevelChange: vi.fn(async (effort: string, serviceTier?: string) => {
+      settings.reasoning = effort;
+      if (serviceTier) settings.serviceTier = serviceTier;
+    }),
     onServiceTierChange: vi.fn(async (tier: string) => { settings.serviceTier = tier; }),
     onPermissionModeChange: vi.fn(async (mode: string) => { settings.permissionMode = mode; }),
     getSettings: () => settings,
@@ -114,7 +121,7 @@ afterEach(() => {
 });
 
 describe('model button', () => {
-  it('opens its popover on click rather than hover, with model and thinking columns side by side', async () => {
+  it('opens on configuration, shows the list via the model name and reopens on configuration', async () => {
     const { host, ui } = renderToolbar();
     const button = ui.getByRole('button', { name: 'Model: Sonnet, effort High' });
     expect(button.getAttribute('type')).toBe('button');
@@ -129,6 +136,11 @@ describe('model button', () => {
     const dialog = ui.getByRole('dialog', { name: 'Model options' });
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect(button.getAttribute('aria-controls')).toBe(dialog.id);
+    expect(ui.queryByRole('listbox')).toBeNull();
+    expect(ui.getByRole('slider').getAttribute('aria-valuetext')).toBe('High');
+    const caption = ui.getByRole('button', { name: 'Change model (Sonnet)' });
+    expect(document.activeElement).toBe(caption);
+    fireEvent.click(caption);
     const models = within(dialog).getByRole('listbox', { name: 'Model' });
     const selected = within(models).getByRole('option', { name: 'Sonnet', selected: true });
     expect(document.activeElement).toBe(selected);
@@ -139,24 +151,30 @@ describe('model button', () => {
     // A session's own provider is fixed, so there is no provider column.
     expect(within(dialog).queryByRole('tablist')).toBeNull();
 
-    // Levels run from the deepest at the top to the fastest at the bottom.
-    const effort = within(dialog).getByRole('listbox', { name: 'Thinking' });
-    const levels = within(effort).getAllByRole('option');
-    expect(levels.map(level => [
-      level.querySelector('.claudian-toolbar-popover-option-label')?.textContent,
-      level.getAttribute('aria-selected'),
-      level.tabIndex,
-    ])).toEqual([['Max', 'false', -1], ['High', 'true', 0], ['Med', 'false', -1], ['Low', 'false', -1]]);
-    // A level's description is announced, not shown.
-    const high = within(effort).getByRole('option', { name: 'High' });
-    expect(high.textContent).toBe('High');
-    expect(high.getAttribute('aria-description')).toBe('Deeper reasoning');
-    expect(levels.some(level => level.hasAttribute('title'))).toBe(false);
+    expect(ui.queryByRole('slider')).toBeNull();
+    expect(button.querySelector('.claudian-toolbar-chip-chevron')).toBeNull();
+    fireEvent.click(selected);
+    const slider = ui.getByRole<HTMLInputElement>('slider', { name: 'Thinking' });
+    expect(ui.queryByRole('listbox')).toBeNull();
+    expect(ui.queryByRole('option')).toBeNull();
+    const back = ui.getByRole('button', { name: 'Change model (Sonnet)' });
+    expect(document.activeElement).toBe(back);
+    expect([slider.min, slider.value, slider.max]).toEqual(['0', '2', '3']);
+    expect(slider.getAttribute('aria-valuetext')).toBe('High');
+    expect(slider.getAttribute('aria-description')).toBe('Deeper reasoning');
     expect((await axe(host)).violations).toEqual([]);
+
+    fireEvent.click(back);
+    expect(ui.queryByRole('slider')).toBeNull();
+    expect(ui.getAllByRole('option')).toHaveLength(3);
+    expect(document.activeElement).toBe(ui.getByRole('option', { name: 'Sonnet', selected: true }));
 
     fireEvent.click(button);
     expect(ui.queryByRole('dialog')).toBeNull();
     expect(button.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(button);
+    expect(ui.getByRole('slider')).toBe(slider);
+    expect(document.activeElement).toBe(caption);
   });
 
   it('moves through every control with Up and Down, keeping Home and End inside each list', () => {
@@ -164,13 +182,10 @@ describe('model button', () => {
     const button = ui.getByRole('button', { name: /^Model: Sonnet/ });
     fireEvent.keyDown(button, { key: 'ArrowDown' });
     const dialog = ui.getByRole('dialog', { name: 'Model options' });
-    const models = within(dialog).getByRole('listbox', { name: 'Model' });
-    const effort = within(dialog).getByRole('listbox', { name: 'Thinking' });
-    const model = (name: string) => within(models).getByRole('option', { name });
-    const level = (name: string) => within(effort).getByRole('option', { name });
-    const fastMode = within(dialog).getByRole('switch', { name: 'Fast' });
+    expect(document.activeElement).toBe(ui.getByRole('button', { name: 'Change model (Sonnet)' }));
+    fireEvent.click(document.activeElement!);
+    const model = (name: string) => within(dialog).getByRole('option', { name });
     expect(document.activeElement).toBe(model('Sonnet'));
-
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(model('Opus'));
     fireEvent.keyDown(document.activeElement!, { key: 'Home' });
@@ -178,27 +193,22 @@ describe('model button', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'End' });
     expect(document.activeElement).toBe(model('Opus'));
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(level('Max'));
-    fireEvent.keyDown(document.activeElement!, { key: 'End' });
-    expect(document.activeElement).toBe(level('Low'));
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(fastMode);
-    fireEvent.keyDown(fastMode, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(model('Haiku'));
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(fastMode);
-
-    // Tab moves between the popover's controls instead of closing it.
-    expect(fireEvent.keyDown(fastMode, { key: 'Tab' })).toBe(true);
-    expect(ui.getByRole('dialog')).toBe(dialog);
-    expect([level('High').tabIndex, fastMode.tabIndex]).toEqual([0, 0]);
-
+    fireEvent.click(model('Sonnet'));
+    const slider = ui.getByRole('slider');
+    slider.focus();
+    for (const key of ['Home', 'End', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab']) {
+      expect(fireEvent.keyDown(slider, { key })).toBe(true);
+      expect(document.activeElement).toBe(slider);
+    }
+    fireEvent.keyDown(slider, { key: 'Escape' });
+    expect(ui.queryByRole('slider')).toBeNull();
+    expect(document.activeElement).toBe(model('Sonnet'));
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(ui.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(button);
-
     fireEvent.keyDown(button, { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(ui.getByRole('switch', { name: 'Fast' }));
+    expect(document.activeElement).toBe(ui.getByRole('slider'));
   });
 
   it('consumes Escape for an open menu before document key handlers in either phase', () => {
@@ -216,6 +226,7 @@ describe('model button', () => {
       const button = ui.getByRole('button', { name: /^Model:/ });
       fireEvent.click(button);
       expect(ui.getByRole('dialog', { name: 'Model options' })).toBeDefined();
+      fireEvent.click(ui.getByRole('button', { name: 'Change model (Sonnet)' }));
       fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
       expect(ui.queryByRole('dialog')).toBeNull();
       expect(document.activeElement).toBe(button);
@@ -227,6 +238,26 @@ describe('model button', () => {
     } finally {
       document.removeEventListener('keydown', onCapture, true);
       document.removeEventListener('keydown', onBubble);
+    }
+  });
+
+  it('backs out only once when the Obsidian keymap consumes Escape before window capture', () => {
+    const { toolbar, ui } = renderToolbar();
+    const keymap = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && toolbar.menus.closeOpenMenu('escape')) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener('keydown', keymap, true);
+    try {
+      fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
+      fireEvent.keyDown(ui.getByRole('slider'), { key: 'Escape' });
+      expect(ui.getByRole('option', { selected: true })).toBe(document.activeElement);
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(ui.queryByRole('dialog')).toBeNull();
+    } finally {
+      window.removeEventListener('keydown', keymap, true);
     }
   });
 
@@ -263,6 +294,7 @@ describe('model button', () => {
   it('changes model through the list and keeps the popover open for the next choice', async () => {
     const { callbacks, ui } = renderToolbar();
     fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
+    fireEvent.click(ui.getByRole('button', { name: 'Change model (Sonnet)' }));
     // A real click or Enter focuses the item it activates.
     const opus = ui.getByRole('option', { name: 'Opus' });
     opus.focus();
@@ -270,25 +302,30 @@ describe('model button', () => {
     await flush();
     expect(callbacks.onModelChange).toHaveBeenCalledWith('opus');
     expect(ui.getByRole('button', { name: 'Model: Opus, effort High' })).toBeDefined();
-    expect(ui.getByRole('option', { name: 'Opus', selected: true })).toBe(document.activeElement);
+    expect(ui.getByText('Opus', { selector: '.claudian-config-caption' })).toBeDefined();
+    expect(ui.queryByRole('option')).toBeNull();
+    expect(ui.getByRole('button', { name: 'Change model (Opus)' })).toBe(document.activeElement);
     expect(ui.getByRole('dialog', { name: 'Model options' })).toBeDefined();
   });
 
-  it('changes the thinking level from its list and keeps the popover open on the chosen level', async () => {
+  it('previews a drag and saves just the released stop, keeping focus on the slider', async () => {
     const { callbacks, ui } = renderToolbar();
     const button = ui.getByRole('button', { name: /^Model:/ });
     fireEvent.click(button);
-    const low = ui.getByRole('option', { name: 'Low' });
-    low.focus();
-    fireEvent.click(low);
+    const slider = ui.getByRole('slider');
+    slider.focus();
+    fireEvent.input(slider, { target: { value: '1' } });
+    expect(slider.getAttribute('aria-valuetext')).toBe('Med');
+    expect(callbacks.onEffortLevelChange).not.toHaveBeenCalled();
+    expect(button.getAttribute('aria-label')).toBe('Model: Sonnet, effort High');
+    fireEvent.change(slider, { target: { value: '0' } });
     await flush();
     expect(callbacks.onEffortLevelChange).toHaveBeenCalledWith('low');
     expect(button.getAttribute('aria-label')).toBe('Model: Sonnet, effort Low');
     expect(button.querySelector('.claudian-thinking-current')?.textContent).toBe('Low');
-    const chosen = within(ui.getByRole('listbox', { name: 'Thinking' })).getByRole('option', { name: 'Low', selected: true });
-    expect(document.activeElement).toBe(chosen);
-    expect(chosen.tabIndex).toBe(0);
-    expect(ui.getByRole('dialog', { name: 'Model options' })).toBeDefined();
+    expect(ui.getByRole('slider')).toBe(document.activeElement);
+    expect(slider.getAttribute('aria-valuetext')).toBe('Low');
+    expect(slider.hasAttribute('aria-description')).toBe(false);
   });
 
   it('restores focus to the chosen model when another upstream group has a model of the same name', async () => {
@@ -300,29 +337,58 @@ describe('model button', () => {
       ],
     });
     fireEvent.click(ui.getByRole('button', { name: /^Model: GPT-5/ }));
+    fireEvent.click(ui.getByRole('button', { name: 'Change model (GPT-5)' }));
     const routed = within(ui.getByRole('group', { name: 'OpenRouter' })).getByRole('option', { name: 'GPT-5' });
     routed.focus();
     fireEvent.click(routed);
     await flush();
     expect(callbacks.onModelChange).toHaveBeenCalledWith('openrouter/gpt-5');
+    fireEvent.click(ui.getByRole('button', { name: 'Change model (GPT-5)' }));
     const chosen = within(ui.getByRole('group', { name: 'OpenRouter' })).getByRole('option', { name: 'GPT-5', selected: true });
     expect(document.activeElement).toBe(chosen);
   });
 
-  it('keeps one tab stop in the level list when neither the saved nor the default level is listed', () => {
-    const { ui } = renderToolbar({ reasoningOptions: [{ value: 'low', label: 'Low' }, { value: 'max', label: 'Max' }] });
-    fireEvent.click(ui.getByRole('button', { name: /^Model: Sonnet/ }));
-    const levels = within(ui.getByRole('listbox', { name: 'Thinking' })).getAllByRole('option');
-    expect(levels.map(level => [level.getAttribute('aria-selected'), level.tabIndex])).toEqual([['false', 0], ['false', -1]]);
+  it('resets to advertised High even when the provider returns a saved preference', async () => {
+    const { ui, callbacks } = renderToolbar({ settings: { reasoning: 'low' }, defaultEffort: 'low' });
+    fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
+    fireEvent.click(ui.getByRole('button', { name: 'Reset model settings' }));
+    await waitFor(() => expect(callbacks.onEffortLevelChange).toHaveBeenCalledWith('high'));
   });
 
-  it('keeps a saved level the provider no longer lists on the button without selecting a listed one', () => {
-    const { ui } = renderToolbar({ settings: { reasoning: 'ultra' } });
+  it('can leave Persistent directly from the slider even when the native stop does not change', async () => {
+    const { ui, callbacks } = renderToolbar({ reasoningOptions: [
+      ...EFFORT_OPTIONS, { value: 'ultra', label: 'Ultra', effortStyle: 'sparkles' },
+      { value: 'persistent', label: '∞', ariaLabel: 'Persistent', effortStyle: 'infinity' },
+    ] });
+    fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
+    const slider = ui.getByRole<HTMLInputElement>('slider');
+    const toggle = ui.getByRole('button', { name: 'Persistent' });
+    fireEvent.change(slider, { target: { value: slider.max } });
+    await waitFor(() => expect(slider.getAttribute('aria-valuetext')).toBe('Ultra'));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('true'));
+    expect(ui.getByText('Persistent', { selector: '.claudian-config-effort' })).toBeDefined();
+    fireEvent.keyDown(slider, { key: 'End' });
+    await waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('false'));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.click(slider);
+    await waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('false'));
+    expect(callbacks.onEffortLevelChange).toHaveBeenCalledTimes(5);
+    expect(slider.getAttribute('aria-valuetext')).toBe('Ultra');
+  });
+
+  it('keeps an unlisted effort visible until the user picks an advertised stop', async () => {
+    const { ui } = renderToolbar({ settings: { reasoning: 'ultra' }, reasoningOptions: [
+      { value: 'low', label: 'Low' }, { value: 'max', label: 'Max' },
+    ] });
     fireEvent.click(ui.getByRole('button', { name: 'Model: Sonnet, effort Ultra' }));
-    const levels = within(ui.getByRole('listbox', { name: 'Thinking' })).getAllByRole('option');
-    expect(levels.filter(level => level.getAttribute('aria-selected') === 'true')).toEqual([]);
-    // The default level holds the list's tab stop.
-    expect(levels.map(level => level.tabIndex)).toEqual([-1, 0, -1, -1]);
+    const slider = ui.getByRole<HTMLInputElement>('slider');
+    expect(slider.getAttribute('aria-valuetext')).toBe('Ultra');
+    expect(slider.max).toBe('1');
+    fireEvent.change(slider, { target: { value: '0' } });
+    await flush();
+    expect(slider.getAttribute('aria-valuetext')).toBe('Low');
   });
 
   it.each([
@@ -334,7 +400,8 @@ describe('model button', () => {
     fireEvent.click(ui.getByRole('button', { name: 'Model: Sonnet' }));
     expect(ui.getByRole('dialog', { name: 'Model options' })).toBeDefined();
     expect(ui.getByRole('listbox', { name: 'Model' })).toBeDefined();
-    expect(ui.queryByRole('listbox', { name: 'Thinking' })).toBeNull();
+    fireEvent.click(ui.getByRole('option', { name: 'Sonnet' }));
+    expect(ui.queryByRole('slider')).toBeNull();
   });
 
   it('shows fast mode on the button and switches it from the model menu', async () => {
@@ -344,12 +411,15 @@ describe('model button', () => {
     expect(indicator.classList.contains('claudian-hidden')).toBe(true);
     expect(renderedIcons(indicator)).toEqual([]);
     fireEvent.click(button);
+    const caption = ui.getByText('Sonnet', { selector: '.claudian-config-caption' });
+    expect(caption).toBe(ui.getByRole('button', { name: 'Change model (Sonnet)' }));
     const fastMode = ui.getByRole('switch', { name: 'Fast' });
     expect(fastMode.getAttribute('aria-checked')).toBe('false');
     expect(fastMode.getAttribute('title')).toBe('Fast mode: Standard\n1.5x speed, 2x credits');
     fireEvent.click(fastMode);
     await flush();
     expect(callbacks.onServiceTierChange).toHaveBeenCalledWith('fast');
+    expect(caption.textContent).toBe('Sonnet');
     expect(ui.getByRole('switch', { name: 'Fast' }).getAttribute('aria-checked')).toBe('true');
     expect(ui.getByRole('button', { name: 'Model: Sonnet, effort High, fast mode on' })).toBe(button);
     expect(indicator.classList.contains('claudian-hidden')).toBe(false);
@@ -363,19 +433,19 @@ describe('model button', () => {
 
     // Slash-command toggles refresh through the same public update.
     settings.serviceTier = 'default';
-    toolbar.serviceTierToggle.updateDisplay();
+    toolbar.modelSelector.updateDisplay();
     expect(ui.getByRole('button', { name: 'Model: Sonnet, effort High' })).toBe(button);
-    await expect(toolbar.serviceTierToggle.toggle()).resolves.toBe(true);
+    await expect(toggleServiceTier(callbacks)).resolves.toBe(true);
     expect(callbacks.onServiceTierChange).toHaveBeenLastCalledWith('fast');
 
     const withoutTier = renderToolbar();
     fireEvent.click(withoutTier.ui.getByRole('button', { name: /^Model:/ }));
     expect(withoutTier.ui.queryByRole('switch')).toBeNull();
-    await expect(withoutTier.toolbar.serviceTierToggle.toggle()).resolves.toBe(false);
+    await expect(toggleServiceTier(withoutTier.callbacks)).resolves.toBe(false);
     expect(withoutTier.callbacks.onServiceTierChange).not.toHaveBeenCalled();
   });
 
-  it('lists every tier when the provider offers more than Fast, and /fast returns to Standard', async () => {
+  it('cycles every tier when the provider offers more than Fast, and /fast returns to Standard', async () => {
     const { callbacks, host, toolbar, ui } = renderToolbar({
       serviceTiers: [
         ...FAST_TIER,
@@ -388,47 +458,31 @@ describe('model button', () => {
     expect(renderedIcons(indicator)).toEqual([]);
     fireEvent.click(button);
     expect(ui.queryByRole('switch')).toBeNull();
-    const speed = ui.getByRole('listbox', { name: 'Speed' });
-    expect(speed.getAttribute('aria-orientation')).toBe('horizontal');
-    expect(within(speed).getAllByRole('option').map(option => option.textContent)).toEqual(['Standard', 'Fast', 'Ultrafast']);
-    expect(within(speed).getByRole('option', { name: 'Ultrafast' }).getAttribute('title')).toBe('Ultrafast\nLowest latency');
-    // Left and Right step between the segments, as Up and Down do through the popover.
-    const standardSegment = within(speed).getByRole('option', { name: 'Standard' });
-    standardSegment.focus();
-    fireEvent.keyDown(standardSegment, { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(within(speed).getByRole('option', { name: 'Fast' }));
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
-    expect(document.activeElement).toBe(standardSegment);
-    // They wrap within the row rather than leaving it for the popover's other controls.
-    fireEvent.keyDown(standardSegment, { key: 'ArrowLeft' });
-    expect(document.activeElement).toBe(within(speed).getByRole('option', { name: 'Ultrafast' }));
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(standardSegment);
-    expect(within(speed).getByRole('option', { name: 'Standard' }).getAttribute('aria-selected')).toBe('true');
-    expect(within(speed).getByRole('option', { name: 'Ultrafast' }).getAttribute('aria-description')).toBe('Lowest latency');
-
-    fireEvent.click(within(speed).getByRole('option', { name: 'Ultrafast' }));
+    const speed = ui.getByRole('button', { name: /Standard.*Fast/ });
+    expect(speed.title).toContain('1.5x speed, 2x credits');
+    fireEvent.click(speed);
     await flush();
-    expect(callbacks.onServiceTierChange).toHaveBeenCalledWith('ultrafast');
-    expect(ui.getByRole('option', { name: 'Ultrafast' }).getAttribute('aria-selected')).toBe('true');
-    expect(ui.getByRole('option', { name: 'Standard' }).getAttribute('aria-selected')).toBe('false');
+    expect(callbacks.onServiceTierChange).toHaveBeenLastCalledWith('fast');
+    expect(button.getAttribute('aria-label')).toBe('Model: Sonnet, effort High, fast mode on');
+    expect(renderedIcons(indicator)).toEqual(['zap']);
+    expect(speed.title).toContain('Lowest latency');
+    fireEvent.click(ui.getByRole('button', { name: /Fast.*Ultrafast/ }));
+    await flush();
+    expect(callbacks.onServiceTierChange).toHaveBeenLastCalledWith('ultrafast');
     expect(ui.getByRole('button', { name: 'Model: Sonnet, effort High, speed Ultrafast' })).toBe(button);
     expect(indicator.classList.contains('claudian-hidden')).toBe(false);
     expect(renderedIcons(indicator)).toEqual(['zap', 'zap']);
-    expect(renderedIcons(indicator)).toEqual(renderedIcons(ui.getByRole('option', { name: 'Ultrafast' })));
+    expect(renderedIcons(ui.getByRole('button', { name: /Ultrafast.*Standard/ }))).toEqual(['zap', 'zap']);
     expect((await axe(host)).violations).toEqual([]);
-
-    fireEvent.click(ui.getByRole('option', { name: 'Fast' }));
-    await waitFor(() => expect(button.getAttribute('aria-label')).toBe('Model: Sonnet, effort High, fast mode on'));
-    expect(callbacks.onServiceTierChange).toHaveBeenLastCalledWith('fast');
-    expect(indicator.classList.contains('claudian-hidden')).toBe(false);
-    expect(renderedIcons(indicator)).toEqual(['zap']);
-
-    fireEvent.click(ui.getByRole('option', { name: 'Ultrafast' }));
-    await waitFor(() => expect(button.getAttribute('aria-label')).toBe('Model: Sonnet, effort High, speed Ultrafast'));
-    expect(renderedIcons(indicator)).toEqual(['zap', 'zap']);
-
-    await expect(toolbar.serviceTierToggle.toggle()).resolves.toBe(true);
+    fireEvent.click(speed);
+    await flush();
+    expect(callbacks.onServiceTierChange).toHaveBeenLastCalledWith('default');
+    fireEvent.click(speed);
+    await flush();
+    fireEvent.click(speed);
+    await flush();
+    await expect(toggleServiceTier(callbacks)).resolves.toBe(true);
+    toolbar.modelSelector.updateDisplay();
     expect(callbacks.onServiceTierChange).toHaveBeenLastCalledWith('default');
     expect(ui.getByRole('button', { name: 'Model: Sonnet, effort High' })).toBe(button);
     expect(indicator.classList.contains('claudian-hidden')).toBe(true);
@@ -444,12 +498,16 @@ describe('model button', () => {
       ],
     });
     fireEvent.click(ui.getByRole('button', { name: /^Model: Sonnet/ }));
+    expect(ui.queryByRole('tablist')).toBeNull();
     expect(ui.getByRole('switch', { name: 'Fast' })).toBeDefined();
+    fireEvent.click(ui.getByRole('button', { name: 'Change model (Sonnet)' }));
     // Browsing another provider chooses no model there, so it has no fast mode to offer.
     fireEvent.click(ui.getByRole('tab', { name: 'Pi' }));
     expect(ui.getByRole('listbox', { name: 'Model' })).toBeDefined();
-    expect(ui.queryByRole('switch', { name: 'Fast', hidden: true })).toBeNull();
+    expect(ui.queryByRole('switch', { name: 'Fast' })).toBeNull();
     fireEvent.click(ui.getByRole('tab', { name: 'Claude' }));
+    expect(ui.queryByRole('switch')).toBeNull();
+    fireEvent.click(ui.getByRole('option', { name: 'Sonnet' }));
     expect(ui.getByRole('switch', { name: 'Fast' })).toBeDefined();
   });
 
@@ -496,6 +554,7 @@ describe('model button', () => {
     settings.model = 'gpt-new';
     fireEvent.click(ui.getByRole('button', { name: /^Model: Sonnet/ }));
     expect(ui.getByRole('button', { name: /^Model: GPT New/ })).toBeDefined();
+    fireEvent.click(ui.getByRole('button', { name: 'Change model (GPT New)' }));
     const codex = ui.getByRole('group', { name: 'Codex' });
     expect(within(codex).getAllByRole('option').map(item => item.textContent)).toEqual(['GPT New', 'GPT Fast']);
     expect(within(ui.getByRole('group', { name: 'Claude' })).getAllByRole('option')).toHaveLength(1);
@@ -707,12 +766,13 @@ describe('localized model menu', () => {
     const button = ui.getByRole('button', { name: modelButtonName('Sonnet', 'High') });
     fireEvent.click(button);
     expect(ui.getByRole('dialog', { name: t('chat.modelPicker.options') })).toBeDefined();
+    fireEvent.click(ui.getByRole('button', { name: t('chat.modelPicker.changeModel', { label: 'Sonnet' }) }));
     const models = within(ui.getByRole('listbox', { name: t('chat.modelPicker.model') }));
     fireEvent.click(models.getByRole('option', { name: 'Opus' }));
     await waitFor(() => expect(button.getAttribute('aria-label')).toBe(modelButtonName('Opus', 'High')));
     expect(callbacks.onModelChange).toHaveBeenCalledWith('opus');
     expect(settings.model).toBe('opus');
-    fireEvent.click(within(ui.getByRole('listbox', { name: t('chat.modelPicker.thinking') })).getByRole('option', { name: 'Low' }));
+    fireEvent.change(ui.getByRole('slider', { name: t('chat.modelPicker.thinking') }), { target: { value: '0' } });
     await waitFor(() => expect(button.getAttribute('aria-label')).toBe(modelButtonName('Opus', 'Low')));
     expect(callbacks.onEffortLevelChange).toHaveBeenCalledWith('low');
     expect(settings.reasoning).toBe('low');
@@ -751,17 +811,21 @@ describe('localized model menu', () => {
       reasoningOptions: [{ value: 'low', label: 'Fast' }, { value: 'high', label: 'Default', description: 'Fast' }],
     });
     fireEvent.click(ui.getByRole('button', { name: modelButtonName('Model unavailable', 'Default') }));
+    fireEvent.click(ui.getByRole('button', { name: t('chat.modelPicker.changeModel', { label: 'Model unavailable' }) }));
     expect(within(ui.getByRole('tablist', { name: t('chat.modelPicker.provider') })).getByRole('tab', { name: 'Default' })).toBeDefined();
     const option = within(ui.getByRole('group', { name: 'Fast' })).getByRole('option', { name: 'Model unavailable' });
     expect(option.title).toBe('Model unavailable');
-    const levels = within(ui.getByRole('listbox', { name: t('chat.modelPicker.thinking') }));
-    expect(levels.getByRole('option', { name: 'Default' }).getAttribute('aria-description')).toBe('Fast');
-    expect(levels.getByRole('option', { name: 'Fast' })).toBeDefined();
+    fireEvent.click(option);
+    const slider = ui.getByRole('slider', { name: t('chat.modelPicker.thinking') });
+    expect(slider.getAttribute('aria-valuetext')).toBe('Default');
+    expect(slider.getAttribute('aria-description')).toBe('Fast');
+    fireEvent.input(slider, { target: { value: '0' } });
+    expect(slider.getAttribute('aria-valuetext')).toBe('Fast');
   });
 
   it.each([
     ['model', 'onModelChange', 'option', (): string => 'Opus', 'chat.modelPicker.changeModelFailed'],
-    ['effort', 'onEffortLevelChange', 'option', (): string => 'Low', 'chat.modelPicker.changeEffortFailed'],
+    ['effort', 'onEffortLevelChange', 'slider', (): string => t('chat.modelPicker.thinking'), 'chat.modelPicker.changeEffortFailed'],
     ['tier', 'onServiceTierChange', 'switch', (): string => t('chat.modelPicker.fast'), 'chat.modelPicker.changeTierFailed'],
   ] as const)('reports a rejected %s action without changing the current choice', async (_case, callback, role, getName, messageKey) => {
     const { callbacks, settings, ui } = renderToolbar({ serviceTiers: FAST_TIER });
@@ -769,13 +833,17 @@ describe('localized model menu', () => {
     const expectedLabel = modelButtonName('Sonnet', 'High');
     const button = ui.getByRole('button', { name: expectedLabel });
     fireEvent.click(button);
-    fireEvent.click(ui.getByRole(role, { name: getName() }));
+    if (_case === 'model') fireEvent.click(ui.getByRole('button', { name: t('chat.modelPicker.changeModel', { label: 'Sonnet' }) }));
+    const control = ui.getByRole(role, { name: getName() });
+    if (_case === 'effort') fireEvent.change(control, { target: { value: '0' } });
+    else fireEvent.click(control);
     await waitFor(() => expect(Notice).toHaveBeenCalledWith(t(messageKey)));
     expect(callbacks[callback]).toHaveBeenCalledTimes(1);
     expect([settings.model, settings.reasoning, settings.serviceTier]).toEqual(['sonnet', 'high', 'default']);
     expect(button.getAttribute('aria-label')).toBe(expectedLabel);
-    expect(ui.getByRole('option', { name: 'Sonnet', selected: true })).toBeDefined();
-    expect(ui.getByRole('option', { name: 'High', selected: true })).toBeDefined();
+    if (_case === 'model') fireEvent.click(ui.getByRole('option', { name: 'Sonnet', selected: true }));
+    expect(ui.queryByRole('option')).toBeNull();
+    expect(ui.getByRole('slider').getAttribute('aria-valuetext')).toBe('High');
     expect(ui.getByRole('switch', { name: t('chat.modelPicker.fast'), checked: false })).toBeDefined();
     expect(ui.getByRole('dialog', { name: t('chat.modelPicker.options') })).toBeDefined();
   });

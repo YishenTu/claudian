@@ -1,66 +1,357 @@
-/* Reasoning: the level on the model chip, and a list of levels in the model popover's last column. */
+.claudian-model-popover,
+.claudian-model-btn {
+  --claudian-effort-label: #79bcff;
+  --claudian-effort-fill: #0a84ff;
+  --claudian-effort-violet: #bb99ff;
+}
 
-/* The level stays muted while the chip brightens on hover, focus or while open. */
+.theme-light .claudian-model-popover,
+.theme-light .claudian-model-btn {
+  --claudian-effort-label: #076ad4;
+  --claudian-effort-violet: #7643ea;
+}
+
+:is(.claudian-container, .claudian-inline-menu-layer)[data-provider="claude"] .claudian-model-popover {
+  --claudian-effort-label: var(--claudian-brand-claude);
+  --claudian-effort-fill: var(--claudian-brand-claude);
+}
+
+.theme-light :is(.claudian-container, .claudian-inline-menu-layer)[data-provider="claude"] .claudian-model-popover {
+  --claudian-effort-label: color-mix(in srgb, var(--claudian-brand-claude) 75%, black);
+}
+
 .claudian-thinking-current {
   color: var(--text-muted);
 }
 
-.claudian-thinking-current::before {
-  content: '\00B7';
-  margin-inline-end: 5px;
+.claudian-thinking-current[data-effort='sparkles'],
+.claudian-model-config[data-effort='sparkles'] .claudian-config-effort {
+  color: var(--claudian-effort-violet);
 }
 
-.claudian-thinking-levels {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-/* Compact rows: five levels and the fast switch fit the popover's fixed height without scrolling. */
-.claudian-toolbar-popover button.claudian-thinking-level,
-.claudian-toolbar-popover button.claudian-thinking-level:is(:hover, :focus, :focus-visible, :active) {
-  gap: 8px;
-  min-height: 24px;
-  padding-top: 0;
-  padding-bottom: 0;
-}
-
-.claudian-toolbar-popover button.claudian-thinking-level {
-  color: var(--text-muted);
-}
-
-.claudian-toolbar-popover button.claudian-thinking-level:is(:hover, :focus-visible) {
+.claudian-thinking-current[data-effort='infinity'],
+.claudian-model-config[data-effort='infinity'] .claudian-config-effort {
   color: var(--text-normal);
 }
 
-/* The chosen level takes a tint of the active provider's accent; near-white brands read as a neutral fill. */
-.claudian-toolbar-popover button.claudian-thinking-level.selected,
-.claudian-toolbar-popover button.claudian-thinking-level.selected:is(:hover, :focus, :focus-visible, :active) {
-  background: rgba(var(--claudian-brand-rgb), 0.14);
-  color: var(--text-normal);
-  font-weight: 500;
+.claudian-thinking-current[data-effort='infinity'] {
+  font-size: calc(18 * var(--claudian-font-px));
 }
 
-/* A strength glyph of at least four bars, rising with the level; each bar's rise runs from 0 to 1. */
-.claudian-thinking-strength {
+/* Reveal the configuration in place of the list. */
+.claudian-model-config {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.claudian-model-config[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.claudian-config-fold {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.claudian-config-header {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 28px;
+  align-items: center;
+  margin: 9px 6px 0;
+}
+
+.claudian-config-labels {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  text-align: center;
+}
+
+.claudian-config-effort {
+  color: var(--claudian-effort-label);
+  font-size: calc(17 * var(--claudian-font-px));
+  font-weight: 600;
+  letter-spacing: -0.35px;
+  line-height: calc(22 * var(--claudian-font-px));
+  overflow-wrap: anywhere;
+}
+
+.claudian-model-config button.claudian-config-button,
+.claudian-model-config button.claudian-config-button:is(:hover, :focus, :focus-visible, :active, :disabled) {
+  appearance: none;
   display: inline-flex;
-  flex: 0 0 auto;
-  align-items: flex-end;
-  gap: 2px;
-  height: 12px;
+  align-items: center;
+  justify-content: center;
+  grid-row: 1;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+  cursor: pointer;
 }
 
-.claudian-thinking-strength > span {
-  width: 3px;
-  height: calc(4px + 8px * var(--claudian-strength-rise, 1));
-  border-radius: 1px;
-  background: var(--background-modifier-border-hover);
+.claudian-model-config button.claudian-config-button:hover:enabled {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
 }
 
-.claudian-thinking-strength > span.is-filled {
-  background: var(--text-muted);
+.claudian-model-config button.claudian-config-button:disabled {
+  cursor: default;
+  opacity: 0.38;
 }
 
-.claudian-thinking-level.selected .claudian-thinking-strength > span.is-filled {
-  background: var(--claudian-brand);
+.claudian-model-config button.claudian-config-button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.claudian-model-config .claudian-config-labels button.claudian-config-caption {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: hidden;
+  font-size: calc(12 * var(--claudian-font-px));
+  line-height: calc(16 * var(--claudian-font-px));
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claudian-model-config .claudian-config-labels button.claudian-config-caption:hover {
+  background: transparent;
+  color: var(--text-normal);
+}
+
+.claudian-config-button svg {
+  width: 17px;
+  height: 17px;
+}
+
+.claudian-config-reset {
+  grid-column: 3;
+}
+
+.claudian-config-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 11px 10px 10px;
+}
+
+.claudian-model-config button.claudian-config-button.claudian-config-single {
+  width: auto;
+  padding-inline: 12px;
+  background: var(--background-modifier-hover);
+}
+
+.claudian-model-config button.claudian-config-button.claudian-config-infinity {
+  flex: 0 0 34px;
+  height: 34px;
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.claudian-config-infinity svg {
+  width: 20px;
+  height: 20px;
+}
+
+.claudian-model-config button.claudian-config-button.claudian-config-infinity[aria-pressed='true'] {
+  background: #fff;
+  color: #222;
+  box-shadow: 0 0 0 4px var(--background-modifier-hover);
+}
+
+.theme-light .claudian-model-config button.claudian-config-infinity[aria-pressed='true'] {
+  background: #222;
+  color: #fff;
+}
+
+.claudian-model-config [hidden],
+.claudian-model-config button.claudian-config-button[hidden][type='button'] {
+  display: none;
+}
+
+/* A native range owns pointer, touch and keyboard interaction over the painted track. */
+.claudian-effort-range {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  direction: ltr;
+  border-radius: 20px;
+}
+
+.claudian-effort-slider:focus-visible + .claudian-effort-track {
+  outline: 2px solid var(--claudian-effort-label);
+  outline-offset: 5px;
+}
+
+.claudian-effort-range input[type='range'].claudian-effort-slider,
+.claudian-effort-range input[type='range'].claudian-effort-slider:is(:hover, :focus, :active, :disabled) {
+  appearance: none;
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  opacity: 0;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.claudian-effort-range input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 30px;
+  height: 30px;
+}
+
+.claudian-effort-track {
+  position: absolute;
+  inset: 2px 0;
+  container-type: inline-size;
+  overflow: hidden;
+  border-radius: 99px;
+  background: rgba(var(--mono-rgb-100), 9%);
+  box-shadow: inset 0 0 0 1px rgba(var(--mono-rgb-100), 6%);
+}
+
+.claudian-effort-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--effort-position);
+  background: var(--claudian-effort-fill);
+}
+
+.claudian-effort-dots {
+  position: absolute;
+  inset: 0 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.claudian-effort-dots > span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(var(--mono-rgb-100), 24%);
+}
+
+.claudian-effort-dots > span.is-filled {
+  background: #ffffff9c;
+}
+
+.claudian-effort-thumb {
+  position: absolute;
+  left: var(--effort-position);
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 2px 8px #0004;
+}
+
+.claudian-effort-stars {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse 23% 135% at 42% 60%, #c897ff7d, transparent),
+    linear-gradient(96deg, #0c46da, #7462fc 41%, #a059fa 71%, #8276ff);
+}
+
+.claudian-effort-stars > span {
+  position: absolute;
+  left: var(--star-x);
+  top: var(--star-y);
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 0 3px #ffffff70;
+  opacity: 0.6;
+}
+
+.claudian-model-config:is([data-effort='sparkles'], [data-effort='infinity']) .claudian-effort-stars {
+  opacity: 1;
+}
+
+.claudian-model-config[data-effort='sparkles'] .claudian-effort-dots > span {
+  transform: scale(0.5);
+}
+
+.claudian-model-config[data-effort='sparkles'] .claudian-effort-thumb {
+  box-shadow: 0 0 0 6px #8b5cf63d, 0 2px 8px #0004;
+}
+
+.claudian-model-config[data-effort='infinity'] .claudian-effort-fill {
+  width: 100%;
+}
+
+.claudian-model-config[data-effort='infinity'] .claudian-effort-thumb {
+  left: calc(100% - 15px);
+}
+
+.claudian-model-config[data-effort='infinity'] .claudian-effort-dots {
+  opacity: 0;
+}
+
+@keyframes claudian-effort-twinkle {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.92; }
+}
+
+@keyframes claudian-effort-drift {
+  to { transform: translateX(-12px); }
+}
+
+@keyframes claudian-effort-stream {
+  from { transform: translateX(100cqi); }
+  to { transform: translateX(-3px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .claudian-model-config {
+    transition: grid-template-rows 220ms ease, opacity 180ms ease;
+  }
+
+  .claudian-effort-stars {
+    transition: opacity 220ms ease;
+  }
+
+  .claudian-effort-fill {
+    transition: width 220ms cubic-bezier(0.24, 1.22, 0.48, 1);
+  }
+
+  .claudian-effort-thumb {
+    transition: left 220ms cubic-bezier(0.24, 1.22, 0.48, 1), box-shadow 180ms ease;
+  }
+
+  .claudian-model-config:not([inert])[data-effort='sparkles'] .claudian-effort-stars > span {
+    animation: claudian-effort-twinkle 1.6s ease-in-out infinite, claudian-effort-drift 6s linear alternate infinite;
+    animation-delay: var(--twinkle-delay);
+  }
+
+  .claudian-model-config:not([inert])[data-effort='infinity'] .claudian-effort-stars > span {
+    left: 0;
+    animation: claudian-effort-stream var(--travel) linear infinite, claudian-effort-twinkle 1.05s ease-in-out infinite;
+    animation-delay: var(--phase), var(--twinkle-delay);
+  }
 }

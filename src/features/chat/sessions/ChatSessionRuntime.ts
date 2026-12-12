@@ -145,6 +145,7 @@ export class ChatSessionRuntime {
   }
 
   /** Selections survive presentation changes and idle provider release. */
+  readonly effortReturnPoints = new Map<string, string>();
   readonly reasoningSelections = new Map<string, string>();
   readonly providerSelections = new Map<ProviderId, { permissionMode: string; serviceTier: string }>();
   /** The single owner of this session's foreground turn activity. */

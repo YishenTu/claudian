@@ -6,13 +6,7 @@ export function runToolbarAction(action: () => Promise<void>, failureMessage: st
   });
 }
 
-const MENU_ITEM_SELECTOR = [
-  '[role="menuitemradio"]',
-  '[role="menuitemcheckbox"]',
-  '[role="option"]',
-  '[role="tab"]',
-  '[role="switch"]',
-].join(', ');
+const MENU_ITEM_SELECTOR = '[data-menu-key]';
 /** Lists that keep Home and End to themselves. */
 const LIST_SELECTOR = '[role="listbox"], [role="tablist"]';
 
@@ -26,8 +20,8 @@ type MenuFocusTarget = 'checked' | 'first' | 'last';
 
 /** The toolbar's menus as one unit: at most one is open, and teardown closes it. */
 export interface ToolbarMenus {
-  /** Closes the open menu and returns focus to its button; false when none was open. */
-  closeOpenMenu(): boolean;
+  /** Escape backs out of a panel first. Other dismissals close the entire menu. */
+  closeOpenMenu(reason?: 'escape'): boolean;
   destroy(): void;
 }
 
@@ -44,10 +38,11 @@ export class ToolbarMenuGroup implements ToolbarMenus {
     if (this.#openMenu === menu) this.#openMenu = null;
   }
 
-  closeOpenMenu(): boolean {
+  closeOpenMenu(reason?: 'escape'): boolean {
     const menu = this.#openMenu;
     if (!menu) return false;
-    menu.close(true);
+    if (reason === 'escape') menu.escape();
+    else menu.close(true);
     return true;
   }
 
@@ -72,6 +67,8 @@ interface ToolbarMenuOptions {
   floatingLayer?: HTMLElement;
   /** Rereads settings into the button and menu before the menu shows. */
   onOpen: () => void;
+  /** Return true when Escape navigates within the dialog. */
+  onEscape?: () => boolean;
 }
 
 /** Gap between a floating menu and its button, matching the anchored menu's. */
@@ -81,7 +78,7 @@ const FLOATING_MENU_VIEWPORT_MARGIN = 8;
 const FLOATING_MENU_MIN_WIDTH = 160;
 
 interface ToolbarMenuItemOptions {
-  role: 'menuitemradio' | 'menuitemcheckbox' | 'option' | 'tab' | 'switch';
+  role: 'menuitemradio' | 'option' | 'tab';
   /** Options and tabs report aria-selected; the other roles report aria-checked. */
   checked: boolean;
   /** Dialog controls take one tab stop each; menu items are reached with arrow keys only. */
@@ -92,7 +89,6 @@ interface ToolbarMenuItemOptions {
   cls?: string;
   detail?: string;
   title?: string;
-  leadingIcon?: string;
   showCheck?: boolean;
   onSelect: () => void;
 }
@@ -102,7 +98,7 @@ export class ToolbarMenu {
   readonly anchorEl: HTMLElement;
   readonly buttonEl: HTMLButtonElement;
   readonly menuEl: HTMLElement;
-  readonly #chevronEl: HTMLElement;
+  readonly #chevronEl?: HTMLElement;
   readonly #options: ToolbarMenuOptions;
   readonly #popupRole: 'menu' | 'dialog';
   #lastFocusedKey: string | null = null;
@@ -123,8 +119,10 @@ export class ToolbarMenu {
         'aria-controls': menuId,
       },
     });
-    this.#chevronEl = this.buttonEl.createSpan({ cls: 'claudian-toolbar-chip-chevron' });
-    setIcon(this.#chevronEl, 'chevron-down');
+    if (this.#popupRole === 'menu') {
+      this.#chevronEl = this.buttonEl.createSpan({ cls: 'claudian-toolbar-chip-chevron' });
+      setIcon(this.#chevronEl, 'chevron-down');
+    }
     this.menuEl = this.anchorEl.createDiv({
       cls: 'claudian-toolbar-popover',
       attr: { id: menuId, role: this.#popupRole, 'aria-label': options.menuLabel, tabindex: '-1' },
@@ -147,7 +145,7 @@ export class ToolbarMenu {
   /** Adds button content ahead of the chevron. */
   createChipPart(cls: string): HTMLElement {
     const partEl = this.buttonEl.createSpan({ cls });
-    this.buttonEl.appendChild(this.#chevronEl);
+    if (this.#chevronEl) this.buttonEl.appendChild(this.#chevronEl);
     return partEl;
   }
 
@@ -162,9 +160,6 @@ export class ToolbarMenu {
         'data-menu-key': `${options.role}:${options.key ?? options.label}`,
       },
     });
-    if (options.leadingIcon) {
-      setIcon(itemEl.createSpan({ cls: 'claudian-toolbar-popover-option-icon' }), options.leadingIcon);
-    }
     // Labels stay direct children of the item unless a detail line needs a stacked copy block.
     const copyEl = options.detail
       ? itemEl.createSpan({ cls: 'claudian-toolbar-popover-option-copy' })
@@ -201,6 +196,10 @@ export class ToolbarMenu {
       this.#keyTarget?.addEventListener('keydown', this.#onWindowKeydown, true);
     }
     this.#focusItem(focus);
+  }
+
+  escape(): void {
+    if (!this.#options.onEscape?.()) this.close(true);
   }
 
   close(restoreFocus: boolean): void {
@@ -286,39 +285,30 @@ export class ToolbarMenu {
 
   #items(scopeEl: Element = this.menuEl): HTMLElement[] {
     return Array.from(scopeEl.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR))
-      .filter(item => !(item as HTMLButtonElement).disabled && !item.closest('.claudian-hidden, [inert]'));
+      .filter(item => !(item as HTMLButtonElement).disabled && !item.closest('.claudian-hidden, [inert], [hidden]'));
   }
 
   #focusItem(target: MenuFocusTarget): void {
     const items = this.#items();
-    // The current choice: a selected option, or a checked menu item. A switch is a setting and a tab
-    // only browses, so neither is a choice.
+    // A dialog can nominate its initial control when the list of choices is hidden.
     const checked = target === 'checked'
-      ? items.find(item => (item.getAttribute('role') === 'option' && item.getAttribute('aria-selected') === 'true')
-        || (item.getAttribute('role')?.startsWith('menuitem') && item.getAttribute('aria-checked') === 'true'))
+      ? items.find(item => item.hasAttribute('data-menu-default')
+        || (item.getAttribute('role') === 'option' && item.getAttribute('aria-selected') === 'true')
+        || (item.getAttribute('role') === 'menuitemradio' && item.getAttribute('aria-checked') === 'true'))
       : undefined;
     const item = target === 'last' ? items[items.length - 1] : checked ?? items[0];
     (item ?? this.menuEl).focus();
   }
 
-  /** Up and Down step through every control; Left and Right step within a horizontal list. */
+  /** Native sliders handle their own arrow keys, Home and End. */
   #moveFocus(event: KeyboardEvent): boolean {
     const target = event.target as HTMLElement;
+    if (target.matches('input[type="range"]')) return false;
     const items = this.#items();
     const current = items.indexOf(target);
     if (current < 0) return false;
-    const row = target.closest<HTMLElement>('[aria-orientation="horizontal"]');
 
     switch (event.key) {
-      case 'ArrowRight':
-      case 'ArrowLeft': {
-        if (!row) return false;
-        // Left and Right wrap within the row; Up and Down leave it.
-        const rowItems = this.#items(row);
-        const step = event.key === 'ArrowRight' ? 1 : -1;
-        rowItems[(rowItems.indexOf(target) + step + rowItems.length) % rowItems.length].focus();
-        return true;
-      }
       case 'ArrowDown':
         items[(current + 1) % items.length].focus();
         return true;
@@ -368,10 +358,11 @@ export class ToolbarMenu {
   };
 
   readonly #onWindowKeydown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || !this.isOpen) return;
+    // Obsidian's window keymap may already have backed out of the configuration.
+    if (event.key !== 'Escape' || event.defaultPrevented || !this.isOpen) return;
     event.preventDefault();
     event.stopPropagation();
-    this.close(true);
+    this.escape();
   };
 
   readonly #onFocusOut = (event: FocusEvent): void => {

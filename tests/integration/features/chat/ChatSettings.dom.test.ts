@@ -4,6 +4,7 @@ import '@/providers';
 import { deserialize, serialize } from 'node:v8';
 
 import { axe } from '@test/helpers/accessibility';
+import { deferred } from '@test/helpers/async';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { createHarness, releaseSideChatHarnesses } from '@test/helpers/features/chat/SideChatDOMHarness';
 import { FakeSideSession } from '@test/helpers/features/chat/SideChatSessionHarness';
@@ -138,39 +139,43 @@ async function createChatHarness(settings: ClaudianSettings, id: ProviderId, sel
   return { createTab, tabs, sessions, persist, plugin };
 }
 
-function reasoningList(tab: AssembledTabRuntime): HTMLElement | null {
-  // The levels live in the model popover, which stays closed in these tests.
-  return within(tab.dom.inputComposerEl).queryByRole('listbox', { name: 'Thinking', hidden: true });
-}
-
-function reasoningLevels(tab: AssembledTabRuntime): HTMLElement[] {
-  return within(reasoningList(tab)!).getAllByRole('option', { hidden: true });
-}
-
-function levelLabel(level: HTMLElement): string {
-  return level.querySelector('.claudian-toolbar-popover-option-label')?.textContent ?? '';
-}
-
-/** The levels as assistive technology hears them, from the fastest to the deepest. */
-function reasoningStops(tab: AssembledTabRuntime): string[] {
-  return reasoningLevels(tab).map(level => levelLabel(level)).reverse();
-}
-
-/** Picks the level named `label`, which commits it. */
-function chooseReasoning(tab: AssembledTabRuntime, label: string): void {
-  const level = reasoningLevels(tab).find(item => levelLabel(item) === label);
-  expect(level).toBeDefined();
-  fireEvent.click(level!);
-}
-
-async function selectReasoning(tab: AssembledTabRuntime, reasoning: string) {
+function expandModel(tab: AssembledTabRuntime) {
   const ui = within(tab.dom.inputComposerEl);
-  const label = formatReasoningValueLabel(reasoning);
+  if (!ui.queryByRole('dialog', { name: 'Model options' })) {
+    fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
+  }
+  return ui;
+}
+
+function reasoningStops(tab: AssembledTabRuntime): string[] {
+  const ui = expandModel(tab);
+  const slider = ui.getByRole<HTMLInputElement>('slider', { name: 'Thinking' });
+  const initial = slider.value;
+  const preview = (value: string) => {
+    fireEvent.input(slider, { target: { value } });
+    return slider.getAttribute('aria-valuetext')!;
+  };
+  const labels = Array.from({ length: Number(slider.max) + 1 }, (_, index) => preview(String(index)));
+  preview(initial);
+  if (ui.queryByRole('button', { name: 'Persistent' })) labels.push('∞');
+  return labels;
+}
+
+function chooseReasoning(tab: AssembledTabRuntime, label: string): void {
+  const stops = reasoningStops(tab);
+  expect(stops).toContain(label);
+  const ui = within(tab.dom.inputComposerEl);
+  if (label === '∞') fireEvent.click(ui.getByRole('button', { name: 'Persistent' }));
+  else fireEvent.change(ui.getByRole('slider'), { target: { value: String(stops.indexOf(label)) } });
+}
+
+async function selectReasoning(tab: AssembledTabRuntime, reasoning: string, label = formatReasoningValueLabel(reasoning)) {
+  const ui = within(tab.dom.inputComposerEl);
   chooseReasoning(tab, label);
   await waitFor(() => expect(ui.getByText(label, { selector: '.claudian-thinking-current' })).toBeDefined());
-  // Let the commit settle even when the level was already selected.
-  await new Promise<void>(resolve => setTimeout(resolve, 0));
-  expect(reasoningLevels(tab).filter(level => level.getAttribute('aria-selected') === 'true').map(levelLabel)).toEqual([label]);
+  if (label === '∞') expect(ui.getByRole('button', { name: 'Persistent', pressed: true })).toBeDefined();
+  else expect(ui.getByRole('slider').getAttribute('aria-valuetext')).toBe(label);
+  fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
 }
 
 async function expectSubmission(
@@ -178,9 +183,9 @@ async function expectSubmission(
   sessions: FakeSideSession[],
   model: string,
   reasoning: string,
+  label = formatReasoningValueLabel(reasoning),
 ) {
   const ui = within(tab.dom.inputComposerEl);
-  const label = formatReasoningValueLabel(reasoning);
   expect(ui.getByText(label, { selector: '.claudian-thinking-current' })).toBeDefined();
   const text = `Send ${tab.state.messages.length} with ${reasoning}`;
   (ui.getByRole('textbox') as HTMLTextAreaElement).value = text;
@@ -350,7 +355,8 @@ it.each([
     const tab = await createTab();
     const ui = within(tab.dom.inputComposerEl);
     const modelButton = ui.getByRole('button', { name: /^Model: Selected label/ });
-    expect(reasoningList(tab) && reasoningStops(tab)).toEqual(stops);
+    const shown = expandModel(tab).queryByRole('slider') ? reasoningStops(tab) : null;
+    expect(shown).toEqual(stops);
     expect(modelButton.getAttribute('aria-label')).toBe(`Model: Selected label${stops ? `, effort ${formatReasoningValueLabel(expected)}` : ''}`);
     const text = `Send with ${efforts.join(' and ')}`;
     (ui.getByRole('textbox') as HTMLTextAreaElement).value = text;
@@ -397,7 +403,7 @@ it.each(modelCatalogCases)('$id keeps displayed and submitted reasoning independ
   }
 });
 
-it('restores the tab effort when returning to a previously selected model', async () => {
+function createTwoModelHarness() {
   const entry = modelCatalogCases.find(candidate => candidate.id === 'codex')!;
   const settings = createSettings(entry);
   const catalog = getCodexProviderSettings(settings).discoveredModels;
@@ -405,7 +411,36 @@ it('restores the tab effort when returning to a previously selected model', asyn
     visibleModels: [entry.selected, 'gpt-alternate'],
     discoveredModels: [catalog[0], { ...catalog[0], model: 'gpt-alternate', displayName: 'Alternate' }],
   });
-  const { createTab, sessions, tabs } = (await createChatHarness(settings, entry.id, entry.selected));
+  return createChatHarness(settings, entry.id, entry.selected);
+}
+
+it('keeps the latest model choice when the previous conversation write is pending', async () => {
+  const { createTab, tabs, plugin } = await createTwoModelHarness();
+  const gate = deferred();
+  const write = plugin.updateConversation.bind(plugin);
+  const update = vi.spyOn(plugin, 'updateConversation').mockImplementation(async (...args) => {
+    await gate.promise;
+    await write(...args);
+  });
+  try {
+    const tab = await createTab();
+    const ui = expandModel(tab);
+    fireEvent.click(ui.getByRole('button', { name: 'Change model (GPT-5.5)' }));
+    fireEvent.click(ui.getByRole('option', { name: 'Alternate' }));
+    expect(update).toHaveBeenCalledWith(tab.conversationId, { selectedModel: 'openai-codex/gpt-alternate' });
+    fireEvent.click(ui.getByRole('option', { name: 'GPT-5.5', selected: true }));
+    gate.resolve();
+    await waitFor(() => expect(plugin.settings.lastSelectedChatModel?.model).toBe('openai-codex/gpt-5.5'));
+    expect(plugin.getConversationSummary(tab.conversationId!)?.selectedModel).toBe('openai-codex/gpt-5.5');
+    expect(ui.getByRole('button', { name: 'Change model (GPT-5.5)' })).toBe(document.activeElement);
+  } finally {
+    gate.resolve();
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('restores the tab effort when returning to a previously selected model', async () => {
+  const { createTab, sessions, tabs } = await createTwoModelHarness();
   try {
     const tab = await createTab();
     const ui = within(tab.dom.inputComposerEl);
@@ -425,14 +460,7 @@ it('restores the tab effort when returning to a previously selected model', asyn
 });
 
 it('keeps the displayed SDK report across model selection until the new model reports a window', async () => {
-  const entry = modelCatalogCases.find(candidate => candidate.id === 'codex')!;
-  const settings = createSettings(entry);
-  const catalog = getCodexProviderSettings(settings).discoveredModels;
-  updateCodexProviderSettings(settings, {
-    visibleModels: [entry.selected, 'gpt-alternate'],
-    discoveredModels: [catalog[0], { ...catalog[0], model: 'gpt-alternate', displayName: 'Alternate' }],
-  });
-  const { createTab, tabs } = (await createChatHarness(settings, entry.id, entry.selected));
+  const { createTab, tabs } = await createTwoModelHarness();
   try {
     const tab = await createTab();
     const ui = within(tab.dom.inputComposerEl);
@@ -485,26 +513,120 @@ it('keeps the previous tab effort and future-tab seed when saving a selection fa
   }
 });
 
-it('refreshes a cached effort when provider settings remove it from the available choices', async () => {
+function createPersistentHarness() {
+  const entry = modelCatalogCases.find(candidate => candidate.id === 'codex')!;
+  const settings = createSettings(entry);
+  const [model] = getCodexProviderSettings(settings).discoveredModels;
+  updateCodexProviderSettings(settings, { discoveredModels: [{
+    ...model,
+    supportedReasoningEfforts: [
+      ...model.supportedReasoningEfforts,
+      { value: 'ultra', description: '' },
+      { value: 'persistent', description: '' },
+    ],
+  }] });
+  return createChatHarness(settings, entry.id, entry.selected);
+}
+
+it('remembers separate Persistent return levels for main and side chat on the same model', async () => {
+  const { createTab, tabs, sessions } = await createPersistentHarness();
+  vi.spyOn(ProviderRegistry.getConversationHistoryService('codex'), 'buildForkProviderState')
+    .mockImplementation(async (sessionId, resumeAt) => ({ forkSource: { sessionId, resumeAt } }));
+  try {
+    const tab = await createTab();
+    const side = tab.controllers.sideChatController;
+    const started = side.handleCommandSubmission('Explore settings', []);
+    await waitFor(() => expect(sessions[0]?.requests).toHaveLength(1));
+    sessions[0].establishChild('child-session');
+    sessions[0].complete();
+    await started;
+    side.collapse();
+    await selectReasoning(tab, 'low');
+    await selectReasoning(tab, 'persistent', '∞');
+    side.expand();
+    await selectReasoning(tab, 'medium');
+    await selectReasoning(tab, 'persistent', '∞');
+    side.collapse();
+    const ui = expandModel(tab);
+    fireEvent.click(ui.getByRole('button', { name: 'Persistent', pressed: true }));
+    await waitFor(() => expect(ui.getByRole('slider').getAttribute('aria-valuetext')).toBe('Low'));
+    side.expand();
+    fireEvent.click(ui.getByRole('button', { name: 'Persistent', pressed: true }));
+    expect(ui.getByRole('slider').getAttribute('aria-valuetext')).toBe('Medium');
+  } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('retains the Persistent return level when the conversation gets a new toolbar', async () => {
+  const { createTab, tabs } = await createPersistentHarness();
+  try {
+    const first = await createTab();
+    await selectReasoning(first, 'medium');
+    await selectReasoning(first, 'persistent', '∞');
+    const id = first.conversationId!;
+    await destroyTab(first);
+    const reopened = await createTab(false, id);
+    const ui = expandModel(reopened);
+    fireEvent.click(ui.getByRole('button', { name: 'Persistent', pressed: true }));
+    await waitFor(() => expect(ui.getByRole('slider').getAttribute('aria-valuetext')).toBe('Medium'));
+  } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('restores the previous slider level after Persistent and resets effort and speed together', async () => {
+  const { createTab, sessions, tabs, persist } = await createPersistentHarness();
+  try {
+    const tab = await createTab();
+    await selectReasoning(tab, 'medium');
+    await selectReasoning(tab, 'persistent', '∞');
+    const ui = expandModel(tab);
+    expect(ui.getByRole<HTMLInputElement>('slider').max).toBe('4');
+    fireEvent.click(ui.getByRole('button', { name: 'Persistent' }));
+    await waitFor(() => expect(ui.getByRole('button', { name: /Model: .*effort Medium/ })).toBeDefined());
+    fireEvent.click(ui.getByRole('switch', { name: 'Fast' }));
+    await waitFor(() => expect(ui.getByRole('switch', { checked: true })).toBeDefined());
+    persist.mockClear();
+    fireEvent.click(ui.getByRole('button', { name: 'Reset model settings' }));
+    await waitFor(() => expect(ui.getByRole('button', { name: 'Model: GPT-5.5, effort High' })).toBeDefined());
+    expect(persist).toHaveBeenCalledTimes(1);
+    await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'high');
+    expect(sessions.at(-1)?.requests.at(-1)?.configuration.serviceTier).toBe('default');
+  } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it.each([
+  ['ultra', 'Ultra'],
+  ['persistent', '∞'],
+])('displays and submits Codex %s until the model stops advertising it', async (effort, label) => {
   const entry = modelCatalogCases.find(candidate => candidate.id === 'codex')!;
   const settings = createSettings(entry);
   const catalog = getCodexProviderSettings(settings).discoveredModels;
   updateCodexProviderSettings(settings, {
-    enableUltraEffort: true,
     discoveredModels: [{
       ...catalog[0],
-      supportedReasoningEfforts: [...catalog[0].supportedReasoningEfforts, { value: 'ultra', description: 'Ultra' }],
+      supportedReasoningEfforts: [...catalog[0].supportedReasoningEfforts, { value: effort, description: '' }],
     }],
   });
   const { createTab, sessions, tabs } = (await createChatHarness(settings, entry.id, entry.selected));
   try {
     const tab = await createTab();
-    await selectReasoning(tab, 'ultra');
+    await selectReasoning(tab, effort, label);
+    const ui = within(tab.dom.inputComposerEl);
+    const name = formatReasoningValueLabel(effort);
+    const button = ui.getByRole('button', { name: new RegExp(`effort ${name}`) });
+    expandModel(tab);
+    expect((await axe(ui.getByRole('dialog', { name: 'Model options' }))).violations).toEqual([]);
+    fireEvent.click(button);
+    await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', effort, label);
     const peer = await createTab();
     await selectReasoning(peer, 'medium');
-    updateCodexProviderSettings(settings, { enableUltraEffort: false });
+    updateCodexProviderSettings(settings, { discoveredModels: catalog });
     refreshTabProviderUI(tab);
-    expect(reasoningStops(tab)).not.toContain('Ultra');
+    expect(reasoningStops(tab)).not.toContain(label);
     // Losing a supported choice uses the model default, not another tab's saved effort.
     await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'high');
     await expectSubmission(peer, sessions, 'openai-codex/gpt-5.5', 'medium');

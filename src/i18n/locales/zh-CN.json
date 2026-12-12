@@ -654,6 +654,7 @@
       "guidance": "请在提供商设置中选择已启用的模型。如果模型发现失败，请刷新模型列表。",
       "model": "模型",
       "empty": "没有可用模型。请检查提供商设置，如果模型发现失败，请刷新模型列表。",
+      "changeModel": "切换模型（{label}）",
       "changeModelFailed": "无法切换模型",
       "defaultEffort": "默认",
       "effortLabel": "思考强度 {label}",
@@ -665,6 +666,8 @@
       "speed": "速度",
       "speedActive": "速度 {label}",
       "standard": "标准",
+      "resetModelSettings": "重置模型设置",
+      "extraHigh": "超高",
       "changeTierFailed": "无法更改服务层级"
     },
     "navigation": {
@@ -1116,10 +1119,6 @@
         "concise": "简洁",
         "detailed": "详细",
         "off": "关闭"
-      },
-      "ultraEffort": {
-        "name": "启用 Ultra 推理强度",
-        "desc": "在支持 Ultra 的 Codex 模型的推理强度选择器中显示此选项。Ultra 使用最高推理强度并自动委派任务。"
       },
       "environment": {
         "name": "Codex 环境",

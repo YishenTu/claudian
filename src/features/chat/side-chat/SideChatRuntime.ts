@@ -79,6 +79,7 @@ export class SideChatRuntime {
   readonly #subagents: SubagentManager;
   readonly #session: SideChatSession;
   readonly #prompts: SessionInteractions;
+  readonly effortReturnPoints = new Map<string, string>();
   readonly #settings: SideChatSettingsProjection;
   /** Fixed for the child's lifetime: its native context cannot follow later prompt-setting changes. */
   readonly #getSystemInstructions: () => Promise<ProviderSystemInstructions>;

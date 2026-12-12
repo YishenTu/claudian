@@ -49,7 +49,7 @@ export async function updateTabServiceTier(
   await updateSessionProviderSettings(tab.session.runtime, plugin, (settings) => {
     settings.serviceTier = serviceTier;
   });
-  tab.ui.serviceTierToggle.updateDisplay();
+  tab.ui.modelSelector.updateDisplay();
 }
 
 export async function toggleTabServiceTier(
@@ -65,10 +65,7 @@ export async function toggleTabServiceTier(
 
 export function refreshTabProviderUI(tab: AssembledTabRuntime): void {
   tab.ui.modelSelector.updateDisplay();
-  tab.ui.modelSelector.renderOptions();
-  tab.ui.effortSelector.updateDisplay();
   tab.ui.permissionToggle.updateDisplay();
-  tab.ui.serviceTierToggle.updateDisplay();
 }
 
 export function applyProviderUIGating(

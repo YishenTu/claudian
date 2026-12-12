@@ -161,21 +161,16 @@ it('persists response selectors through the complete settings surface', async ()
   expect((await axe(h.container)).violations).toEqual([]);
 });
 
-it('enables Ultra through real model availability and publishes to chat consumers', async () => {
+it('offers an Ultra-only model without a separate Ultra switch', async () => {
   const h = await render({ discoveredModels: [{
     model: 'ultra-only', displayName: 'Ultra Only', description: '',
     supportedReasoningEfforts: [{ value: 'ultra', description: 'Delegate' }], defaultReasoningEffort: 'ultra',
     serviceTiers: [], defaultServiceTier: null, inputModalities: ['text'], isDefault: true,
   }], visibleModels: ['ultra-only'] });
-  const input = within(h.container).getByRole<HTMLInputElement>('switch', { name: 'Enable ultra effort' });
-  expect(input.checked).toBe(false);
-  expect(codexChatUIConfig.getModelOptions(h.settings)).toEqual([]);
-  expect(within(h.container).getAllByText('Requires Ultra effort to be enabled').length).toBeGreaterThan(0);
-  await toggle(h.container, 'Enable ultra effort', true);
-  expect(getCodexProviderSettings(h.saves.at(-1)!).enableUltraEffort).toBe(true);
+  expect(within(h.container).getAllByText('Ultra Only').length).toBeGreaterThan(0);
+  expect(within(h.container).queryByRole('switch', { name: 'Enable ultra effort' })).toBeNull();
   expect(codexChatUIConfig.getModelOptions(h.settings)).toEqual([expect.objectContaining({ value: 'openai-codex/ultra-only' })]);
   expect(within(h.container).queryByText('Requires Ultra effort to be enabled')).toBeNull();
-  expect(h.notify).toHaveBeenCalledWith('codex');
 });
 
 it('commits provider enablement within the runtime transition and publishes without discovery', async () => {
