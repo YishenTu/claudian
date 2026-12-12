@@ -306,12 +306,20 @@ export default class SmokeProbe extends Plugin {
         const options = { deferMath: true, deferDiagrams: true, widgets: true };
         const heightReaches = async (frame, value) => {
           for (let waited = 0; waited < 5000 && frame.getBoundingClientRect().height !== value; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
-          return frame.getBoundingClientRect().height;
+          const height = frame.getBoundingClientRect().height;
+          if (height !== value) throw new Error(`Expected streaming height ${value}, got ${height}`);
+          return height;
         };
         try {
-          await markdown.renderStreaming(el, opener + first, options);
+          await markdown.renderStreaming(el, opener + '<img', options);
           const frame = root.querySelector('iframe');
-          const heights = [await heightReaches(frame, 60)];
+          const heights = [frame.getBoundingClientRect().height];
+          const cue = root.querySelector('.claudian-widget-generating');
+          const header = cue?.getBoundingClientRect();
+          const toggle = root.querySelector('.claudian-widget-toggle').getBoundingClientRect();
+          const visible = !!header && header.height > 0 && header.width > 0 && header.right <= toggle.left;
+          await markdown.renderStreaming(el, opener + first, options);
+          heights.push(await heightReaches(frame, 60));
           await markdown.renderStreaming(el, opener + body.slice(0, -4), options);
           heights.push(await heightReaches(frame, 100));
           const notice = root.querySelector('.claudian-widget-error');
@@ -320,7 +328,7 @@ export default class SmokeProbe extends Plugin {
           await markdown.finishStreaming(el, `${opener}${body}\n\`\`\`\n\nDone.`, { widgets: true });
           for (let waited = 0; waited < 5000 && notice.hidden; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
           heights.push(await heightReaches(frame, 120));
-          return { heights, ranEarly, sameFrame: root.querySelector('iframe') === frame, notice: notice.hidden ? null : notice.textContent };
+          return { heights, visible, ranEarly, sameFrame: root.querySelector('iframe') === frame, notice: notice.hidden ? null : notice.textContent };
         } finally { markdown.dispose(); component.unload(); root.remove(); }
       },
       widgetShortcuts: async () => {
@@ -358,7 +366,7 @@ export default class SmokeProbe extends Plugin {
         try {
           await markdown.renderStreaming(el, opener + body, { widgets: true });
           const frame = el.querySelector('iframe');
-          await waitFor(() => frame.style.getPropertyValue('--claudian-widget-height'));
+          await waitFor(() => frame.getBoundingClientRect().height > 0);
           const preview = frame.getBoundingClientRect().height;
           await markdown.finishStreaming(el, opener + body + script + closer, { widgets: true });
           const result = await waitFor(error);

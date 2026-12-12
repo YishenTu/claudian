@@ -355,8 +355,9 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
   });
   await check('widget-streaming', async () => {
     const result = await evaluate('__claudianSmokeProbe.widgetStreaming()');
-    // Previews hold 60 then 100 px of markup; the script's one run adds 20 px.
-    assert.deepEqual(result.heights, [60, 100, 120], 'A streaming widget shows its markup so far, then runs its script once');
+    // The empty preview starts at zero, grows with the markup, then the script adds 20 px.
+    assert.deepEqual(result.heights, [0, 60, 100, 120], 'A streaming widget shows its markup so far, then runs its script once');
+    assert.equal(result.visible, true, 'The initial indicator fits beside the source toggle');
     assert.equal(result.ranEarly, false, 'A preview reports no error, even from an inline handler calling what the script has yet to define');
     assert.equal(result.sameFrame, true, 'A streaming widget keeps its frame through the end of the reply');
     assert.match(result.notice ?? '', /ran:1$/, 'The finished widget runs its script once');

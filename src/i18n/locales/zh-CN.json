@@ -82,6 +82,7 @@
       "showSource": "显示图表源码"
     },
     "widget": {
+      "generating": "正在生成可视化内容…",
       "frameTitle": "交互式组件",
       "showSource": "显示组件源代码",
       "scriptError": "组件脚本错误：{message}"

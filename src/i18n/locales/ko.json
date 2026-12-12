@@ -82,6 +82,7 @@
       "showSource": "다이어그램 소스 보기"
     },
     "widget": {
+      "generating": "시각 자료 생성 중…",
       "frameTitle": "인터랙티브 위젯",
       "showSource": "위젯 소스 보기",
       "scriptError": "위젯 스크립트 오류: {message}"

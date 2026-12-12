@@ -59,13 +59,20 @@ function runtimeScript(): string {
   const post = (type, payload) => parent.postMessage({ [TAG]: 1, type, ...payload }, '*');
   const describe = value => String(value && value.message ? value.message : value);
   let rendered = false;
-  let observed = false;
-  // Observed only once a body is in, so the frame does not collapse to an empty document first.
+  let observer;
   const observe = () => {
-    if (observed) return;
-    observed = true;
-    new ResizeObserver(() => post('height', { value: document.body.getBoundingClientRect().height }))
-      .observe(document.body);
+    if (observer && !rendered) return;
+    // Keep the preview from bouncing as partial markup reflows. Measure afresh on close
+    // even if the final body is the same size as the last (smaller) preview.
+    observer?.disconnect();
+    let peak = 0;
+    observer = new ResizeObserver(() => {
+      const value = document.body.getBoundingClientRect().height;
+      if (!rendered && value < peak) return;
+      peak = value;
+      post('height', { value });
+    });
+    observer.observe(document.body);
   };
   // A preview's inline handlers may call what the unfinished script has yet to define; only the final body reports.
   addEventListener('error', e => { if (rendered) post('error', { message: describe(e.error || e.message) }); });
@@ -75,6 +82,7 @@ function runtimeScript(): string {
     if (e.source !== parent || rendered || !data || data[TAG] !== 1 || data.type !== 'content') return;
     const html = String(data.html);
     rendered = data.final;
+    root.toggleAttribute('data-preview', !rendered);
     // Hide the tag currently being written. A '<' that cannot start a tag, as in 'a < b', is text already.
     const partial = rendered ? null : /<(?:[A-Za-z!/?][^<>]*)?$/.exec(html);
     root.innerHTML = partial ? html.slice(0, partial.index) : html;
@@ -171,6 +179,10 @@ input[type="range"].w-control:disabled { cursor: default; }
 .w-bar > * { flex: none; background: var(--palette-1); }
 .w-bar::after { content: ""; flex: 1; background: color-mix(in srgb, var(--text) 14%, transparent); }
 .w-plot { position: relative; height: clamp(200px, 56vw, 280px); min-width: 0; margin-top: 16px; }
+:where(#claudian-widget-root[data-preview]) .w-plot {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  border-radius: 6px;
+}
 .w-plot > canvas { max-width: 100%; }`;
 
 function escapeAttribute(value: string): string {

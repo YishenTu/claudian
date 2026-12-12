@@ -76,6 +76,7 @@ it('renders a widget fence in assistant text as a titled frame, and the same fen
   expect(within(user).getByText(widgetText)).toBeDefined();
   expect(widgetFrames(user)).toEqual([]);
   const frame = within(reply).getByTitle('Compound interest');
+  expect(within(reply).queryByText('Generating visual…')).toBeNull();
   expect(frame.localName).toBe('iframe');
   expectOnlyFrame(frame);
 });
@@ -234,6 +235,10 @@ it('grows a streaming widget in place and runs its scripts once, when its fence 
   await renderer.renderStreamingContent(host, `Intro\n\n${chartOpener}\n<div id="ch`, STREAMING);
   const [frame] = widgetFrames();
   expect(frame.title).toBe('Chart');
+  const cue = within(host).getByText('Generating visual…');
+  expect(cue.closest('[aria-busy="true"]')).toBe(frame.parentElement);
+  expect(within(host).getByRole('button', { name: 'Show widget source' })).toBeDefined();
+  expect((await axe(host)).violations).toEqual([]);
   const post = vi.spyOn(frame.contentWindow!, 'postMessage');
 
   // Text that arrives before the runtime boots is sent once it is ready.
@@ -241,12 +246,15 @@ it('grows a streaming widget in place and runs its scripts once, when its fence 
   expect(post).not.toHaveBeenCalled();
   postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
   expect(post).toHaveBeenLastCalledWith(contentMessage(partial, false), '*');
+  expect(within(host).getByText('Generating visual…')).toBe(cue);
 
   const fence = `${chartOpener}\n${widgetBody}\n\`\`\``;
   // A closer counts once its line ends: until then it could still turn into body text.
   await renderer.renderStreamingContent(host, `Intro\n\n${fence}`, STREAMING);
   expect(post).toHaveBeenLastCalledWith(contentMessage(`${widgetBody}\n\`\`\``, false), '*');
   await renderer.renderStreamingContent(host, `Intro\n\n${fence}\n`, STREAMING);
+  expect(within(host).queryByText('Generating visual…')).toBeNull();
+  expect(frame.closest('[aria-busy="true"]')).toBeNull();
   expect(post).toHaveBeenCalledTimes(3);
   expect(post).toHaveBeenLastCalledWith(contentMessage(widgetBody, true, [expect.stringMatching(/Chart\.js v4/)]), '*');
   expect(host.querySelector('.claudian-widget-source code')?.textContent).toBe(widgetBody);

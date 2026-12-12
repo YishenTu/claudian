@@ -154,6 +154,12 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     });
     setIcon(toggle, 'code-2');
     this.#frame = this.#createFrame();
+    if (!this.#closed) {
+      // A script-only widget can spend the entire preview without visible markup.
+      this.container.setAttribute('aria-busy', 'true');
+      this.container.createSpan({ cls: 'claudian-widget-generating', text: t('chat.widget.generating') });
+      this.#frame.setCssProps({ '--claudian-widget-height': '0px' });
+    }
     this.#notice = this.container.createDiv({ cls: 'claudian-widget-error' });
     this.#notice.hidden = true;
     const source = this.container.createDiv({ cls: 'claudian-widget-source' });
@@ -178,7 +184,11 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     this.#closed = closed;
     // The source view and its copy control show the fence as it is now.
     this.#code.setText(body);
-    if (closed) void highlightCode(this.#code);
+    if (closed) {
+      this.container.querySelector('.claudian-widget-generating')?.remove();
+      this.container.removeAttribute('aria-busy');
+      void highlightCode(this.#code);
+    }
     // A booting runtime gets the body when it reports ready, and a dormant frame when it boots.
     if (this.#phase === 'preview') this.#deliver();
   }

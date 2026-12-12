@@ -5,10 +5,21 @@
   padding-top: 28px;
 }
 
+.claudian-container .claudian-widget-generating {
+  position: absolute;
+  top: 12px;
+  transform: translateY(-50%);
+  left: 4px;
+  right: 36px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .claudian-container .claudian-widget-frame {
   display: block;
   width: 100%;
-  /* The widget reports its content height; until then the frame keeps the browser's default. */
+  /* Only completed widgets reserve the browser's default height before the first measurement. */
   height: var(--claudian-widget-height, 150px);
   border: none;
   background: transparent;
