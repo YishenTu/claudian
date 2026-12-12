@@ -1,6 +1,7 @@
 import type { TargetLaunchSpec } from '@/core/process/execution-target/types';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import type { ProviderTransitionOwnerContext } from '@/core/providers/types';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 
 import { decodeCodexConfig } from '../config';
 import { CodexMetadataTransitionGate } from '../metadata/CodexMetadataTransitionGate';
@@ -23,13 +24,14 @@ export class CodexAppServerConnection {
   readonly threads: CodexThreadRouter;
   readonly initialized: Promise<CodexRuntimeContext>;
   readonly ready: Promise<void>;
+  // Startup reconciliation sets the cooldown independently of on-demand refreshes.
   private pluginRefresh: Promise<void> | null = null;
   private pluginRefreshAt = 0;
   private pluginWarningShown = false;
   private users = 0;
-  private retired = false;
-  private closed = false;
-  private shutdownPromise: Promise<void> | null = null;
+  #state:
+    | { phase: 'active' | 'retired' }
+    | { phase: 'closed'; completion: Promise<void> } = { phase: 'active' };
   private readonly retireListeners = new Set<() => void>();
   private readonly exitListeners = new Set<() => void>();
 
@@ -45,8 +47,9 @@ export class CodexAppServerConnection {
     const transport = this.transport = new CodexRPCTransport(process);
     this.threads = new CodexThreadRouter(transport);
     this.process.onExit(() => {
-      this.#exited();
-      if (!this.shutdownPromise) this.stopped();
+      if (this.#state.phase === 'closed') return;
+      this.#close(Promise.resolve());
+      this.stopped();
     });
     this.transport.onNotification('skills/changed', skillsChanged);
     this.initialized = (async () => {
@@ -64,7 +67,7 @@ export class CodexAppServerConnection {
   /** On-demand refresh; callers can keep using the current snapshot while it runs. */
   refreshPlugins(force = false): Promise<void> {
     if (this.pluginRefresh) return this.pluginRefresh;
-    if (!this.isAlive() || this.retired || (!force && Date.now() - this.pluginRefreshAt < 30_000)) return Promise.resolve();
+    if (!this.isAlive() || this.isRetired() || (!force && Date.now() - this.pluginRefreshAt < 30_000)) return Promise.resolve();
     const lease = this.retain();
     const refresh = this.#reconcilePlugins('skills-list')
       .then(() => this.skillsChanged())
@@ -86,7 +89,7 @@ export class CodexAppServerConnection {
         this.#warnPlugins('Codex could not sync some plugins. Skills and apps may be incomplete for this server session.');
       }
     } catch (error) {
-      if (!this.closed) {
+      if (this.#state.phase !== 'closed') {
         const detail = error instanceof Error ? error.message : String(error);
         this.#warnPlugins(`Codex plugin sync failed. Continuing with potentially incomplete skills and apps. ${detail}`);
       }
@@ -102,8 +105,8 @@ export class CodexAppServerConnection {
     this.warn(message);
   }
 
-  isAlive(): boolean { return !this.closed && this.process.isAlive(); }
-  isRetired(): boolean { return this.retired; }
+  isAlive(): boolean { return this.#state.phase !== 'closed' && this.process.isAlive(); }
+  isRetired(): boolean { return this.#state.phase === 'retired'; }
 
   assertAlive(): void {
     if (!this.isAlive()) throw new Error('Codex app-server connection is closed.');
@@ -119,7 +122,7 @@ export class CodexAppServerConnection {
         if (released) return;
         released = true;
         this.users--;
-        if (this.retired && this.users === 0) await this.shutdown();
+        if (this.isRetired() && this.users === 0) await this.shutdown();
       },
     };
   }
@@ -139,22 +142,21 @@ export class CodexAppServerConnection {
   }
 
   retire(): void {
-    if (this.retired) return;
-    this.retired = true;
+    if (this.#state.phase !== 'active') return;
+    this.#state = { phase: 'retired' };
     for (const listener of [...this.retireListeners]) listener();
     if (this.users === 0) void this.shutdown().catch(() => undefined);
   }
 
   shutdown(): Promise<void> {
-    if (this.shutdownPromise) return this.shutdownPromise;
-    this.shutdownPromise = Promise.resolve().then(() => this.process.shutdown()).finally(this.stopped);
-    this.#exited();
-    return this.shutdownPromise;
+    if (this.#state.phase === 'closed') return this.#state.completion;
+    const completion = Promise.resolve().then(() => this.process.shutdown()).finally(this.stopped);
+    this.#close(completion);
+    return completion;
   }
 
-  #exited(): void {
-    if (this.closed) return;
-    this.closed = true;
+  #close(completion: Promise<void>): void {
+    this.#state = { phase: 'closed', completion };
     this.threads.close();
     this.transport.dispose();
     this.invalidate();
@@ -171,8 +173,7 @@ export class CodexAppServerRuntime {
   private readonly invalidationListeners = new Set<() => void>();
   private readonly gate = new CodexMetadataTransitionGate();
   private generation = 0;
-  private disposed = false;
-  private disposePromise: Promise<void> | null = null;
+  private readonly disposal = new AsyncDisposal();
 
   constructor(
     private readonly host: ProviderRuntimeHost,
@@ -272,16 +273,16 @@ export class CodexAppServerRuntime {
   }
 
   dispose(): Promise<void> {
-    if (this.disposePromise) return this.disposePromise;
-    this.disposed = true;
-    this.gate.dispose();
-    this.disposePromise = this.stop();
-    this.invalidationListeners.clear();
-    return this.disposePromise;
+    return this.disposal.run(() => {
+      this.gate.dispose();
+      const stopped = this.stop();
+      this.invalidationListeners.clear();
+      return stopped;
+    });
   }
 
   #assertAvailable(): void {
-    if (this.disposed) throw new Error('Codex runtime is disposed.');
+    if (this.disposal.started) throw new Error('Codex runtime is disposed.');
     if (!decodeCodexConfig(this.host.config).enabled) throw new Error('Codex is disabled.');
   }
 

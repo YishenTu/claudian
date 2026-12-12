@@ -40,7 +40,11 @@ it('retries a failed draft without requiring another text edit', async () => {
   const coordinator = new SettingsCoordinator(settings, persist);
   const writer = new DebouncedSettingsWriter(coordinator.mutate.bind(coordinator), vi.fn());
   writer.schedule('text', draft => { draft.text = 'retained'; });
-  expect(await writer.flush()).toBe(false);
+  // Blurring the text field and leaving its settings panel both flush the same edit.
+  const blur = writer.flush();
+  const hide = writer.flush();
+  expect(await Promise.all([blur, hide])).toEqual([false, false]);
+  expect(persist).toHaveBeenCalledTimes(1);
   expect(settings.text).toBe('old');
   expect(await writer.flush()).toBe(true);
   expect(settings.text).toBe('retained');

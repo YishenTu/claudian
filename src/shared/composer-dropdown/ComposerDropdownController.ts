@@ -14,22 +14,28 @@ export interface ComposerDropdownControllerOptions {
   readonly onVisibilityChange?: () => void;
 }
 
-/** The trigger the menu is open for, and the load answering it while one is pending. */
 interface OpenTrigger {
+  readonly phase: 'open';
   readonly source: ComposerDropdownSource;
-  match: ComposerTriggerMatch;
-  load: AbortController | null;
+  readonly match: ComposerTriggerMatch;
+  readonly load: AbortController;
+  items: readonly ComposerDropdownItem[];
+  selectedIndex: number;
 }
+
+type DropdownState =
+  | { phase: 'closed' | 'destroyed' }
+  | { phase: 'dismissed'; sourceId: string; start: number }
+  | OpenTrigger;
 
 export class ComposerDropdownController {
   private readonly sourceUnsubscribers: Array<() => void> = [];
   private readonly view: ComposerDropdownView;
-  #open: OpenTrigger | null = null;
-  private destroyed = false;
-  /** Trigger closed with Escape; it stays closed until the input no longer matches it. */
-  private dismissed: { readonly sourceId: string; readonly start: number } | null = null;
-  private items: readonly ComposerDropdownItem[] = [];
-  private selectedIndex = -1;
+  #state: DropdownState = { phase: 'closed' };
+
+  get #open(): OpenTrigger | null {
+    return this.#state.phase === 'open' ? this.#state : null;
+  }
 
   constructor(
     containerEl: HTMLElement,
@@ -57,10 +63,8 @@ export class ComposerDropdownController {
   }
 
   destroy(): void {
-    if (this.destroyed) return;
-    this.destroyed = true;
-    this.#open?.source.onClose?.();
-    this.#invalidateActiveLoad();
+    if (this.#state.phase === 'destroyed') return;
+    this.#close({ phase: 'destroyed' });
     for (const unsubscribe of this.sourceUnsubscribers.splice(0)) unsubscribe();
     this.view.destroy();
   }
@@ -70,26 +74,26 @@ export class ComposerDropdownController {
   }
 
   #rematchAndLoad(preserveSelection = false): void {
-    if (this.destroyed) {
-      this.hide();
-      return;
-    }
+    if (this.#state.phase === 'destroyed') return;
     const sourceMatch = this.#findSourceMatch();
-    if (!sourceMatch || this.dismissed) {
+    if (!sourceMatch || this.#state.phase === 'dismissed') {
       this.hide();
       return;
     }
     const { match, source } = sourceMatch;
     const previous = this.#open;
     const opening = previous?.source.id !== source.id;
+    const selectedId = preserveSelection && previous ? previous.items[previous.selectedIndex]?.id : undefined;
+    const open: OpenTrigger = {
+      phase: 'open', source, match, load: new AbortController(), items: [], selectedIndex: -1,
+    };
+    this.#state = open;
+    previous?.load.abort();
     if (opening) {
       previous?.source.onClose?.();
-      this.#open = { load: previous?.load ?? null, match, source };
       source.onOpen?.();
-    } else {
-      previous.match = match;
     }
-    this.#requestActiveLoad(preserveSelection);
+    this.#requestActiveLoad(open, selectedId);
   }
 
   #findSourceMatch(): { match: ComposerTriggerMatch; source: ComposerDropdownSource } | undefined {
@@ -103,16 +107,18 @@ export class ComposerDropdownController {
       }
     }
     // A dismissal lasts only while the same trigger keeps matching.
-    if (sourceMatch?.source.id !== this.dismissed?.sourceId || sourceMatch?.match.start !== this.dismissed?.start) {
-      this.dismissed = null;
+    if (this.#state.phase === 'dismissed'
+      && (sourceMatch?.source.id !== this.#state.sourceId || sourceMatch.match.start !== this.#state.start)) {
+      this.#state = { phase: 'closed' };
     }
     return sourceMatch;
   }
 
   handleKeydown(event: KeyboardEvent): boolean {
     // Sends and caret moves change the input without an input event; each key observes them before it applies.
-    if (this.dismissed) this.#findSourceMatch();
-    if (!this.view.isVisible() || event.isComposing) return false;
+    if (this.#state.phase === 'dismissed') this.#findSourceMatch();
+    const open = this.#open;
+    if (!open || !this.view.isVisible() || event.isComposing) return false;
     if (event.key === 'Tab' && (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey)) return false;
     if (!this.#hasCurrentMatch()) {
       this.hide();
@@ -120,39 +126,41 @@ export class ComposerDropdownController {
     }
     switch (event.key) {
       case 'ArrowDown':
-        if (this.selectedIndex < 0) return false;
+        if (open.selectedIndex < 0) return false;
         event.preventDefault();
         this.#moveSelection(1);
         return true;
       case 'ArrowUp':
-        if (this.selectedIndex < 0) return false;
+        if (open.selectedIndex < 0) return false;
         event.preventDefault();
         this.#moveSelection(-1);
         return true;
       case 'Enter':
       case 'Tab':
-        if (this.selectedIndex < 0) return false;
+        if (open.selectedIndex < 0) return false;
         event.preventDefault();
-        this.#selectIndex(this.selectedIndex);
+        this.#selectIndex(open.selectedIndex);
         return true;
       case 'Escape':
         event.preventDefault();
-        if (this.#open) {
-          this.dismissed = { sourceId: this.#open.source.id, start: this.#open.match.start };
-        }
-        this.hide();
+        this.#close({ phase: 'dismissed', sourceId: open.source.id, start: open.match.start });
+        this.view.hide();
         return true;
       default:
         return false;
     }
   }
 
+  #close(next: Exclude<DropdownState, OpenTrigger>): void {
+    const open = this.#open;
+    this.#state = next;
+    open?.load.abort();
+    open?.source.onClose?.();
+  }
+
   hide(): void {
-    this.#open?.source.onClose?.();
-    this.#invalidateActiveLoad();
-    this.#open = null;
-    this.items = [];
-    this.selectedIndex = -1;
+    if (!this.#open) return;
+    this.#close({ phase: 'closed' });
     this.view.hide();
   }
 
@@ -161,82 +169,68 @@ export class ComposerDropdownController {
   }
 
   #rematchInput(): void {
-    if (!this.#open || this.destroyed) return;
+    if (!this.#open) return;
     this.#rematchAndLoad(true);
   }
 
-  #requestActiveLoad(preserveSelection: boolean): void {
-    const open = this.#open;
-    if (!open || this.destroyed) return;
-    const { source, match } = open;
-    const selectedId = preserveSelection ? this.items[this.selectedIndex]?.id : undefined;
-
-    this.#invalidateActiveLoad();
-    const controller = new AbortController();
-    open.load = controller;
+  #requestActiveLoad(open: OpenTrigger, selectedId?: string): void {
+    const { source, match, load: controller } = open;
     let result: ReturnType<ComposerDropdownSource['load']>;
     try {
       result = source.load(match, controller.signal);
     } catch {
-      this.#renderLoadFailure();
+      this.#renderLoadFailure(open);
       return;
     }
     // Synchronous results replace the list directly; only pending loads show a placeholder.
     if (!(result instanceof Promise)) {
-      this.#renderLoaded(result, selectedId);
+      this.#renderLoaded(open, result, selectedId);
       return;
     }
-    this.items = [{ id: 'loading', kind: 'status', label: t('chat.suggestions.loading'), state: 'loading' }];
-    this.selectedIndex = -1;
-    this.view.render(this.items, this.selectedIndex);
+    open.items = [{ id: 'loading', kind: 'status', label: t('chat.suggestions.loading'), state: 'loading' }];
+    open.selectedIndex = -1;
+    this.view.render(open.items, open.selectedIndex);
     result.then(
-      items => { if (!controller.signal.aborted) this.#renderLoaded(items, selectedId); },
-      () => { if (!controller.signal.aborted) this.#renderLoadFailure(); },
+      items => { if (!controller.signal.aborted) this.#renderLoaded(open, items, selectedId); },
+      () => { if (!controller.signal.aborted) this.#renderLoadFailure(open); },
     );
   }
 
-  #renderLoaded(items: readonly ComposerDropdownItem[], selectedId?: string): void {
-    this.items = items.length > 0
+  #renderLoaded(open: OpenTrigger, items: readonly ComposerDropdownItem[], selectedId?: string): void {
+    open.items = items.length > 0
       ? items
       : [{ id: 'empty', kind: 'status', label: t('chat.suggestions.noMatches'), state: 'empty' }];
-    const retained = selectedId === undefined ? -1 : this.items.findIndex(item =>
+    const retained = selectedId === undefined ? -1 : open.items.findIndex(item =>
       item.id === selectedId && item.kind === 'value' && !item.disabled);
-    this.selectedIndex = retained >= 0 ? retained : this.#findSelectable(0, 1, true);
-    this.view.render(this.items, this.selectedIndex);
+    open.selectedIndex = retained >= 0 ? retained : this.#findSelectable(open.items, 0, 1);
+    this.view.render(open.items, open.selectedIndex);
   }
 
-  #renderLoadFailure(): void {
-    this.items = [{
+  #renderLoadFailure(open: OpenTrigger): void {
+    open.items = [{
       id: 'error',
       kind: 'status',
       label: t('chat.suggestions.loadFailed'),
       detail: t('chat.suggestions.retryHint'),
       state: 'error',
     }];
-    this.selectedIndex = -1;
-    this.view.render(this.items, this.selectedIndex);
-  }
-
-  #invalidateActiveLoad(): void {
-    const open = this.#open;
-    open?.load?.abort();
-    if (open) open.load = null;
+    open.selectedIndex = -1;
+    this.view.render(open.items, open.selectedIndex);
   }
 
   #moveSelection(delta: number): void {
-    if (this.items.length === 0) return;
-    const start = this.selectedIndex < 0 ? (delta > 0 ? 0 : this.items.length - 1) : this.selectedIndex + delta;
-    const next = this.#findSelectable(start, delta, false);
+    const open = this.#open;
+    if (!open || !open.items.length) return;
+    const next = this.#findSelectable(open.items, open.selectedIndex + delta, delta);
     if (next >= 0) this.#setSelectedIndex(next);
   }
 
-  #findSelectable(start: number, delta: number, clamp: boolean): number {
-    if (this.items.length === 0) return -1;
-    let index = clamp ? Math.max(0, Math.min(this.items.length - 1, start)) : start;
-    for (let seen = 0; seen < this.items.length; seen++) {
-      if (index < 0) index = this.items.length - 1;
-      if (index >= this.items.length) index = 0;
-      const item = this.items[index];
+  #findSelectable(items: readonly ComposerDropdownItem[], start: number, delta: number): number {
+    let index = start;
+    for (let seen = 0; seen < items.length; seen++) {
+      if (index < 0) index = items.length - 1;
+      if (index >= items.length) index = 0;
+      const item = items[index];
       if (item.kind !== 'status' && !item.disabled) return index;
       index += delta;
     }
@@ -260,9 +254,9 @@ export class ComposerDropdownController {
       this.hide();
       return;
     }
-    const item = this.items[index];
     const open = this.#open;
-    if (!item || item.kind === 'status' || item.disabled || !open) return;
+    const item = open?.items[index];
+    if (!open || !item || item.kind === 'status' || item.disabled) return;
     const { source, match } = open;
     const action = source.select(item, match);
     if (action.kind === 'invoke') {
@@ -291,9 +285,10 @@ export class ComposerDropdownController {
   }
 
   #setSelectedIndex(index: number, reveal = true): void {
-    const item = this.items[index];
-    if (!item || item.kind === 'status' || item.disabled) return;
-    this.selectedIndex = index;
+    const open = this.#open;
+    const item = open?.items[index];
+    if (!open || !item || item.kind === 'status' || item.disabled) return;
+    open.selectedIndex = index;
     this.view.updateSelection(index, reveal);
   }
 }

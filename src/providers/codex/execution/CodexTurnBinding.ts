@@ -25,7 +25,6 @@ export interface CodexTurnBindingHost {
  */
 export class CodexTurnBinding {
   #router: CodexNotificationRouter | null = null;
-  #pendingNotifications: Array<{ method: string; params: unknown }> = [];
 
   constructor(
     private readonly host: CodexTurnBindingHost,
@@ -33,16 +32,15 @@ export class CodexTurnBinding {
   ) {}
 
   /** Starts projecting the run's turn; earlier buffered notifications belong to no turn. */
-  begin(router: CodexNotificationRouter): void {
+  begin(active: CodexActiveRun, threadId: string, router: CodexNotificationRouter): void {
+    active.native = { phase: 'ready', threadId, pending: [] };
     this.#router = router;
     router.beginTurn();
-    this.#pendingNotifications = [];
   }
 
   release(): void {
     this.#router?.endTurn();
     this.#router = null;
-    this.#pendingNotifications = [];
   }
 
   /** Returns whether the native turn belongs to the active run, binding it on first sight. */
@@ -52,24 +50,19 @@ export class CodexTurnBinding {
       !active
       || active.run.isTerminal
       || active.run.isCancellationRequested
-      || active.nativeThreadId !== threadId
+      || active.native.phase === 'preparing'
+      || active.native.threadId !== threadId
     ) {
       return false;
     }
-    if (active.nativeTurnId && active.nativeTurnId !== nativeTurnId) {
-      return false;
-    }
+    const native = active.native;
+    if ('turnId' in native) return native.turnId === nativeTurnId;
+
+    active.native = { phase: 'bound', threadId, turnId: nativeTurnId, responseTokens: new Map() };
     this.host.turnAccepted(active);
-    if (!active.nativeTurnId) {
-      active.nativeTurnId = nativeTurnId;
-      active.run.emit({
-        type: 'turn_started',
-        accepted: true,
-        nativeTurnId,
-      });
-      this.#flushPendingNotifications(active);
-      this.recovery.turnObserved(active);
-    }
+    active.run.emit({ type: 'turn_started', accepted: true, nativeTurnId });
+    for (const { method, params } of native.pending) this.#deliver(active, method, params);
+    this.recovery.turnObserved(active);
     return true;
   }
 
@@ -77,6 +70,8 @@ export class CodexTurnBinding {
   handleNotification(method: string, params: unknown): void {
     const active = this.host.activeRun();
     if (!active || active.run.isTerminal || active.run.isCancellationRequested) return;
+    const native = active.native;
+    if (native.phase === 'preparing') return;
     if (method === 'turn/started') {
       const started = params as TurnStartedNotification;
       this.observe(started.threadId, started.turn.id);
@@ -85,7 +80,7 @@ export class CodexTurnBinding {
 
     if (method === 'thread/status/changed') {
       const changed = params as ThreadStatusChangedNotification;
-      if (changed.threadId !== active.nativeThreadId) return;
+      if (changed.threadId !== native.threadId) return;
       if (changed.status.type === 'idle') {
         this.recovery.observeIdle(active);
       } else {
@@ -94,52 +89,26 @@ export class CodexTurnBinding {
       return;
     }
 
-    const scope = extractNotificationScope(method, params);
-    if (scope) {
-      if (!active.nativeTurnId) {
-        this.#pendingNotifications.push({ method, params });
-        return;
-      }
-      if (!this.observe(scope.threadId, scope.turnId)) return;
-      if (
-        scope.threadId !== active.nativeThreadId
-        || scope.turnId !== active.nativeTurnId
-      ) {
-        return;
-      }
-    } else if (!active.nativeTurnId) {
-      this.#pendingNotifications.push({ method, params });
+    if (!('turnId' in native)) {
+      native.pending.push({ method, params });
       return;
-    }
-
-    if (method === 'turn/completed') {
-      this.recovery.cancel();
     }
     this.#deliver(active, method, params);
   }
 
-  #flushPendingNotifications(active: CodexActiveRun): void {
-    const pending = this.#pendingNotifications;
-    this.#pendingNotifications = [];
-    for (const notification of pending) {
-      const scope = extractNotificationScope(notification.method, notification.params);
-      if (
-        scope
-        && (
-          scope.threadId !== active.nativeThreadId
-          || scope.turnId !== active.nativeTurnId
-        )
-      ) {
-        continue;
-      }
-      this.#deliver(active, notification.method, notification.params);
-    }
-  }
-
   #deliver(active: CodexActiveRun, method: string, params: unknown): void {
-    captureResponseUsage(active, method, params);
+    const native = active.native;
+    if (!('turnId' in native)) return;
+    const scope = extractNotificationScope(method, params);
+    if (scope && (scope.threadId !== native.threadId || scope.turnId !== native.turnId)) return;
     if (method === 'turn/completed') {
-      active.completion = readTurnCompletion(params as TurnCompletedNotification);
+      this.recovery.cancel();
+      active.native = { ...native, phase: 'completed', completion: readTurnCompletion(params as TurnCompletedNotification) };
+    } else if (method === 'rawResponse/completed' && params && typeof params === 'object') {
+      const response = params as { threadId?: string; turnId?: string; responseId?: string; usage?: { outputTokens?: unknown } };
+      if (response.threadId === native.threadId && response.turnId === native.turnId && response.responseId) {
+        native.responseTokens.set(response.responseId, isTokenCount(response.usage?.outputTokens) ? response.usage.outputTokens : undefined);
+      }
     }
     this.#router?.handleNotification(method, params);
   }
@@ -172,17 +141,9 @@ function readTurnCompletion(completed: TurnCompletedNotification): TurnCompletio
     status: completed.turn.status === 'inProgress'
       ? 'failed'
       : completed.turn.status,
-    nativeTurnId: completed.turn.id,
     durationMs: completed.turn.durationMs,
     ...(completed.turn.error?.message
       ? { errorMessage: completed.turn.error.message }
       : {}),
   };
-}
-
-function captureResponseUsage(active: CodexActiveRun, method: string, params: unknown): void {
-  if (method !== 'rawResponse/completed' || !params || typeof params !== 'object') return;
-  const response = params as { threadId?: string; turnId?: string; responseId?: string; usage?: { outputTokens?: unknown } };
-  if (response.threadId !== active.nativeThreadId || response.turnId !== active.nativeTurnId || !response.responseId) return;
-  active.responseTokens.set(response.responseId, isTokenCount(response.usage?.outputTokens) ? response.usage.outputTokens : undefined);
 }

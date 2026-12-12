@@ -154,16 +154,14 @@ function findComposerCommands(
 /** Owns the editable Markdown document; wikilink presentation is derived from its text. */
 export class ComposerEditor {
   readonly element: ComposerInputElement;
-  private state: EditorState;
-  private view: EditorView | null = null;
+  private mount:
+    | { phase: 'preview'; state: EditorState }
+    | { phase: 'editing'; view: EditorView; inputPending: boolean }
+    | { phase: 'destroyed'; state: EditorState; textbox: HTMLElement };
   private readonly historyConfig = new Compartment();
   private readonly placeholderConfig = new Compartment();
   private placeholderText = t('chat.composer.placeholder');
   private ghostText: string | null = null;
-  private destroyed = false;
-  /** The host until the editor mounts, then CodeMirror's content element, which outlives editor teardown. */
-  private textbox: HTMLElement;
-  private inputPending = false;
   private linkRevision = 0;
   private commandResolver: ComposerCommandResolver | null = null;
   private documentTokens: DocumentTokens | null = null;
@@ -176,14 +174,13 @@ export class ComposerEditor {
       attr: { role: 'textbox', 'aria-label': t('chat.composer.message'), 'aria-multiline': 'true', tabindex: '0', dir: 'auto' },
     });
     this.element = host as unknown as ComposerInputElement;
-    this.textbox = host;
     this.removeFileLinkHandler = registerFileLinkHandler(app, host);
     const decorations = StateField.define<DecorationSet>({
       create: state => this.decorate(state, Decoration.none),
       update: (value, transaction) => this.decorate(transaction.state, value.map(transaction.changes)),
       provide: field => EditorView.decorations.from(field),
     });
-    this.state = EditorState.create({
+    const state = EditorState.create({
       extensions: [
         decorations, this.historyConfig.of(history()),
         keymap.of([
@@ -217,13 +214,13 @@ export class ComposerEditor {
         }),
         EditorView.domEventHandlers({ input: event => { event.stopPropagation(); return false; } }),
         EditorView.updateListener.of(update => {
-          this.state = update.state;
           if (update.docChanged && !update.transactions.every(transaction => transaction.annotation(programmatic))) {
             this.scheduleInput();
           }
         }),
       ],
     });
+    this.mount = { phase: 'preview', state };
     Object.defineProperties(host, {
       value: {
         get: () => this.state.doc.toString(),
@@ -292,8 +289,22 @@ export class ComposerEditor {
     this.removeWindowMigrationHandler = host.onWindowMigrated(win => this.view?.setRoot(win.document));
   }
 
+  private get state(): EditorState {
+    return this.mount.phase === 'editing' ? this.mount.view.state : this.mount.state;
+  }
+
+  private get view(): EditorView | null {
+    return this.mount.phase === 'editing' ? this.mount.view : null;
+  }
+
+  /** Popup teardown still needs the original textbox after CodeMirror has unmounted. */
+  private get textbox(): HTMLElement {
+    if (this.mount.phase === 'destroyed') return this.mount.textbox;
+    return this.view?.contentDOM ?? this.element;
+  }
+
   refreshLinks(): void {
-    if (this.destroyed) return;
+    if (this.mount.phase === 'destroyed') return;
     this.linkRevision++;
     this.apply(this.state.update({ effects: refreshLinks.of(null) }));
   }
@@ -327,35 +338,35 @@ export class ComposerEditor {
   }
 
   destroy(): void {
-    this.destroyed = true;
+    const view = this.view;
+    this.mount = { phase: 'destroyed', state: this.state, textbox: this.textbox };
     this.element.removeEventListener('focusin', this.onFocusIn);
     this.removeWindowMigrationHandler();
     this.removeFileLinkHandler();
-    this.view?.destroy();
-    this.view = null;
+    view?.destroy();
   }
 
   // Chromium skips the `focus` event's `focusin` when the handler moves focus,
   // which would hide this handoff from ancestors that track focus transitions.
   private readonly onFocusIn = (event: FocusEvent): void => {
-    if (this.destroyed) return;
+    if (this.mount.phase === 'destroyed') return;
     if (event.target !== this.element) return;
-    if (!this.view) {
+    if (this.mount.phase === 'preview') {
       this.element.replaceChildren();
       this.element.removeAttribute('role');
       this.element.removeAttribute('aria-multiline');
       this.element.setAttribute('tabindex', '-1');
-      this.view = new EditorView({ state: this.state, parent: this.element });
+      const view = new EditorView({ state: this.state, parent: this.element });
+      this.mount = { phase: 'editing', view, inputPending: false };
       this.syncHostDescription();
       // Popups opened before mount keep their relationships on the new textbox.
       for (const attribute of INPUT_RELATIONSHIP_ATTRIBUTES) {
         const value = this.element.getAttribute(attribute);
         this.element.removeAttribute(attribute);
-        if (value !== null) this.view.contentDOM.setAttribute(attribute, value);
+        if (value !== null) view.contentDOM.setAttribute(attribute, value);
       }
-      this.textbox = this.view.contentDOM;
     }
-    this.view.focus();
+    this.mount.view.focus();
   };
 
   private findTokens(doc: Text, previous: DecorationSet): ComposerToken[] {
@@ -396,22 +407,23 @@ export class ComposerEditor {
   }
 
   private apply(transaction: Transaction): void {
-    if (this.destroyed) return;
-    if (this.view) this.view.dispatch(transaction);
+    if (this.mount.phase === 'destroyed') return;
+    if (this.mount.phase === 'editing') this.mount.view.dispatch(transaction);
     else {
-      this.state = transaction.state;
+      this.mount.state = transaction.state;
       this.element.textContent = this.state.doc.toString();
       this.syncHostDescription();
     }
   }
 
   private scheduleInput(): void {
-    if (this.inputPending) return;
-    this.inputPending = true;
+    const mount = this.mount;
+    if (mount.phase !== 'editing' || mount.inputPending) return;
+    mount.inputPending = true;
     // Mode and completion listeners may dispatch editor changes of their own.
     queueMicrotask(() => {
-      this.inputPending = false;
-      if (!this.destroyed) this.emitInput();
+      mount.inputPending = false;
+      if (this.mount === mount) this.emitInput();
     });
   }
 

@@ -13,7 +13,6 @@ export function isInstallationKey(value: unknown): value is InstallationKey {
 }
 
 const DEVICE_SETTINGS_STORAGE_KEY = 'claudian.deviceSettingsKey';
-let cachedDeviceSettingsSeed: string | null = null;
 let cachedDeviceSettingsKey: InstallationKey | null = null;
 
 function getDeviceSettingsStorage(): Storage | null {
@@ -25,10 +24,6 @@ function getDeviceSettingsStorage(): Storage | null {
 }
 
 function getDeviceSettingsSeed(): string {
-  if (cachedDeviceSettingsSeed) {
-    return cachedDeviceSettingsSeed;
-  }
-
   const storage = getDeviceSettingsStorage();
   if (!storage) {
     throw new Error('Cannot persist the device settings key: localStorage is unavailable');
@@ -40,10 +35,7 @@ function getDeviceSettingsSeed(): string {
   } catch (error) {
     throw new Error('Cannot read the persisted device settings key', { cause: error });
   }
-  if (stored) {
-    cachedDeviceSettingsSeed = stored;
-    return cachedDeviceSettingsSeed;
-  }
+  if (stored) return stored;
 
   const candidate = randomUUID();
   try {
@@ -55,8 +47,7 @@ function getDeviceSettingsSeed(): string {
     throw new Error('Cannot persist the device settings key', { cause: error });
   }
 
-  cachedDeviceSettingsSeed = candidate;
-  return cachedDeviceSettingsSeed;
+  return candidate;
 }
 
 export function getInstallationKey(): InstallationKey {

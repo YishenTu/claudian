@@ -20,8 +20,8 @@ export class CodexAssistantTextTracker {
   #streamedTextByMessageId = new Map<string, string>();
   #emittedCitationIds = new Set<string>();
   #emittedCitationKeys = new Set<string>();
-  #segmentId: string | undefined;
-  #segmentText = '';
+  // Raw completions can supply text before a message ID exists.
+  #segment: { id?: string; text: string } = { text: '' };
 
   constructor(private readonly emit: (chunk: StreamChunk) => void) {}
 
@@ -35,8 +35,7 @@ export class CodexAssistantTextTracker {
 
   /** A visible tool card separates assistant text segments. */
   endSegment(): void {
-    this.#segmentId = undefined;
-    this.#segmentText = '';
+    this.#segment = { text: '' };
   }
 
   appendDelta(itemId: string, delta: string): void {
@@ -44,7 +43,7 @@ export class CodexAssistantTextTracker {
     this.#streamedTextByMessageId.set(itemId, previousText + delta);
     if (delta) {
       this.#claimSegment(itemId);
-      this.#segmentText += delta;
+      this.#segment.text += delta;
     }
     this.emit({ type: 'text', content: delta });
   }
@@ -76,11 +75,11 @@ export class CodexAssistantTextTracker {
       ? readAssistantMessageText(item)
       : firstString(item.text, item.message);
     const text = stripCodexMemoryCitationMarkup(rawText);
-    const missingText = normalizeCompletionText(text, this.#segmentText);
+    const missingText = normalizeCompletionText(text, this.#segment.text);
     if (text) {
-      this.#segmentText = text;
-      if (this.#segmentId) {
-        this.#streamedTextByMessageId.set(this.#segmentId, text);
+      this.#segment.text = text;
+      if (this.#segment.id) {
+        this.#streamedTextByMessageId.set(this.#segment.id, text);
       }
     }
     if (!missingText) {
@@ -98,13 +97,10 @@ export class CodexAssistantTextTracker {
 
   /** Message IDs split segments; text without one joins the current segment. */
   #claimSegment(itemId: string): void {
-    if (!itemId || this.#segmentId === itemId) {
+    if (!itemId || this.#segment.id === itemId) {
       return;
     }
-    if (this.#segmentId) {
-      this.#segmentText = '';
-    }
-    this.#segmentId = itemId;
+    this.#segment = { id: itemId, text: this.#segment.id ? '' : this.#segment.text };
   }
 
   #emitMissingMessageText(text: string, itemId: string): void {
@@ -118,7 +114,7 @@ export class CodexAssistantTextTracker {
     }
 
     this.#claimSegment(itemId);
-    this.#segmentText = text;
+    this.#segment.text = text;
     this.emit({ type: 'text', content: missingText });
   }
 

@@ -26,17 +26,21 @@ export class CodexRPCResponseError extends Error {
 }
 
 export class CodexRPCTransport {
-  private disposed = false;
-  private readonly notificationHandlers = new Map<string, NotificationHandler>();
-  private readonly notificationUnsubscribers = new Map<string, () => void>();
-  private readonly serverRequestHandlers = new Map<string, ServerRequestHandler>();
-  private readonly serverRequestUnsubscribers = new Map<string, () => void>();
-  private transport: JSONRPCTransport | null = null;
+  #state:
+    | { phase: 'idle'; notifications: Map<string, NotificationHandler>; requests: Map<string, ServerRequestHandler> }
+    | { phase: 'listening'; transport: JSONRPCTransport; subscriptions: Map<string, () => void> }
+    | { phase: 'disposed' } = { phase: 'idle', notifications: new Map(), requests: new Map() };
 
   constructor(private readonly proc: CodexAppServerProcess) {}
 
   start(): void {
-    if (this.transport || this.disposed) return;
+    this.#connect();
+  }
+
+  #connect(): JSONRPCTransport | null {
+    const state = this.#state;
+    if (state.phase === 'disposed') return null;
+    if (state.phase === 'listening') return state.transport;
 
     const transport = new JSONRPCTransport({
       input: this.proc.stdout,
@@ -49,15 +53,11 @@ export class CodexRPCTransport {
       },
       output: this.proc.stdin,
     }, DEFAULT_TIMEOUT_MS, { streamCloseGraceMs: PROCESS_CLOSE_GRACE_MS });
-    this.transport = transport;
-
-    for (const [method, handler] of this.notificationHandlers) {
-      this.#registerNotificationHandler(transport, method, handler);
-    }
-    for (const [method, handler] of this.serverRequestHandlers) {
-      this.#registerServerRequestHandler(transport, method, handler);
-    }
+    this.#state = { phase: 'listening', transport, subscriptions: new Map() };
+    for (const [method, handler] of state.notifications) this.onNotification(method, handler);
+    for (const [method, handler] of state.requests) this.onServerRequest(method, handler);
     transport.start();
+    return transport;
   }
 
   async request<T = unknown>(
@@ -66,11 +66,11 @@ export class CodexRPCTransport {
     timeoutMs = DEFAULT_TIMEOUT_MS,
     signal?: AbortSignal,
   ): Promise<T> {
-    if (this.disposed) throw new Error('Transport disposed');
-    this.start();
+    const transport = this.#connect();
+    if (!transport) throw new Error('Transport disposed');
 
     try {
-      return await this.transport!.request<T>(method, params, { timeoutMs, signal });
+      return await transport.request<T>(method, params, { timeoutMs, signal });
     } catch (error) {
       if (error instanceof JSONRPCErrorResponse) {
         throw new CodexRPCResponseError({
@@ -84,60 +84,32 @@ export class CodexRPCTransport {
   }
 
   notify(method: string, params?: unknown): void {
-    if (this.disposed) return;
-    this.start();
-    this.transport!.notify(method, params);
+    this.#connect()?.notify(method, params);
   }
 
   onNotification(method: string, handler: NotificationHandler): void {
-    this.notificationHandlers.set(method, handler);
-    if (this.transport) {
-      this.#registerNotificationHandler(this.transport, method, handler);
+    const state = this.#state;
+    if (state.phase === 'idle') state.notifications.set(method, handler);
+    if (state.phase === 'listening') {
+      state.subscriptions.get(method)?.();
+      state.subscriptions.set(method, state.transport.onNotification(method, handler));
     }
   }
 
   onServerRequest(method: string, handler: ServerRequestHandler): void {
-    this.serverRequestHandlers.set(method, handler);
-    if (this.transport) {
-      this.#registerServerRequestHandler(this.transport, method, handler);
+    const state = this.#state;
+    if (state.phase === 'idle') state.requests.set(method, handler);
+    if (state.phase === 'listening') {
+      // JSONRPCTransport already replaces the request handler for a method.
+      state.transport.onRequest(method, (params, context) =>
+        handler(context.requestId as Exclude<JSONRPCRequestId, null>, params));
     }
   }
 
   dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-    this.#clearUnsubscribers(this.notificationUnsubscribers);
-    this.#clearUnsubscribers(this.serverRequestUnsubscribers);
-    this.transport?.dispose(new Error('Transport disposed'));
-    this.transport = null;
-    this.notificationHandlers.clear();
-    this.serverRequestHandlers.clear();
-  }
-
-  #registerNotificationHandler(
-    transport: JSONRPCTransport,
-    method: string,
-    handler: NotificationHandler,
-  ): void {
-    this.notificationUnsubscribers.get(method)?.();
-    this.notificationUnsubscribers.set(method, transport.onNotification(method, handler));
-  }
-
-  #registerServerRequestHandler(
-    transport: JSONRPCTransport,
-    method: string,
-    handler: ServerRequestHandler,
-  ): void {
-    this.serverRequestUnsubscribers.get(method)?.();
-    this.serverRequestUnsubscribers.set(method, transport.onRequest(
-      method,
-      (params, context) => handler(context.requestId as Exclude<JSONRPCRequestId, null>, params),
-    ));
-  }
-
-  #clearUnsubscribers(unsubscribers: Map<string, () => void>): void {
-    for (const unsubscribe of unsubscribers.values()) unsubscribe();
-    unsubscribers.clear();
+    const state = this.#state;
+    this.#state = { phase: 'disposed' };
+    if (state.phase === 'listening') state.transport.dispose(new Error('Transport disposed'));
   }
 
   #buildProcessExitMessage(): string {

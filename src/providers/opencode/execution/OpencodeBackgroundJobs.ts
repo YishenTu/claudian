@@ -32,13 +32,13 @@ interface NativeJob {
  */
 export class OpencodeBackgroundJobs {
   #generation = 0;
+  // A new refresh can be queued during an in-flight native read.
   #scheduled = false;
-  #projection: readonly ProviderBackgroundTask[] = [];
-  #projectionKey = '[]';
+  #projection: { tasks: readonly ProviderBackgroundTask[]; key: string } = { tasks: [], key: '[]' };
 
   constructor(private readonly host: OpencodeBackgroundJobsHost) {}
 
-  get tasks(): readonly ProviderBackgroundTask[] { return this.#projection; }
+  get tasks(): readonly ProviderBackgroundTask[] { return this.#projection.tasks; }
 
   /** Native events reach every subscriber of the server; job changes carry no session to filter by. */
   observe(type: string): void {
@@ -89,7 +89,7 @@ export class OpencodeBackgroundJobs {
   }
 
   #publish(jobs: readonly NativeJob[], root: string | null): void {
-    this.#projection = jobs.map(job => {
+    const tasks = jobs.map(job => {
       // OpenCode ids a subagent job by its child session, so a child session's job keeps its owner
       // as parent even after that subagent's own job has finished and left the list.
       const parentId = job.sessionID !== root ? job.sessionID : undefined;
@@ -105,9 +105,10 @@ export class OpencodeBackgroundJobs {
         since: job.time?.started ?? Date.now(),
       };
     });
-    const key = JSON.stringify(this.#projection.map(({ since: _since, ...task }) => task));
-    if (key === this.#projectionKey) return;
-    this.#projectionKey = key;
+    const key = JSON.stringify(tasks.map(({ since: _since, ...task }) => task));
+    const previous = this.#projection;
+    this.#projection = { tasks, key };
+    if (key === previous.key) return;
     this.host.changed();
   }
 }

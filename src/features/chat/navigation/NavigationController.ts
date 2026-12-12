@@ -21,11 +21,10 @@ export interface NavigationControllerDeps {
 
 export class NavigationController {
   private deps: NavigationControllerDeps;
-  private scrollDirection: 'up' | 'down' | null = null;
-  private animationFrame: ScheduledAnimationFrame | null = null;
-  private unbindKeyboardDocument: (() => void) | null = null;
-  private initialized = false;
-  private disposed = false;
+  private binding:
+    | { phase: 'uninitialized' | 'disposed' }
+    | { phase: 'bound'; unbind: () => void; scroll?: { direction: 'up' | 'down'; frame: ScheduledAnimationFrame } }
+    = { phase: 'uninitialized' };
 
   // Bound handlers for cleanup
   private boundMessagesKeydown: (e: KeyboardEvent) => void;
@@ -41,7 +40,7 @@ export class NavigationController {
   }
 
   initialize(): void {
-    if (this.initialized || this.disposed) return;
+    if (this.binding.phase !== 'uninitialized') return;
 
     const messagesEl = this.deps.getMessagesEl();
     const inputEl = this.deps.getInputEl();
@@ -56,7 +55,7 @@ export class NavigationController {
     // Attach event listeners
     messagesEl.addEventListener('keydown', this.boundMessagesKeydown);
     // Release and blur arrive through the window that holds the transcript, which zen can change.
-    this.unbindKeyboardDocument = bindToOwnerDocument(messagesEl, (doc) => {
+    const unbindKeyboardDocument = bindToOwnerDocument(messagesEl, (doc) => {
       const view = doc.defaultView;
       doc.addEventListener('keyup', this.boundKeyup);
       view?.addEventListener('blur', this.boundWindowBlur);
@@ -70,27 +69,21 @@ export class NavigationController {
     // Use capture phase to run before other handlers
     inputEl.addEventListener('keydown', this.boundInputKeydown, { capture: true });
 
-    this.initialized = true;
+    this.binding = {
+      phase: 'bound',
+      unbind: () => {
+        unbindKeyboardDocument();
+        messagesEl.removeEventListener('keydown', this.boundMessagesKeydown);
+        messagesEl.removeClass('claudian-messages-focusable');
+        inputEl.removeEventListener('keydown', this.boundInputKeydown, { capture: true });
+      },
+    };
   }
 
-  /** Cleans up event listeners and animation frames. */
   dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-
     this.stopScrolling();
-
-    // Always clean up document listener first (most important for preventing leaks)
-    this.unbindKeyboardDocument?.();
-    this.unbindKeyboardDocument = null;
-
-    // Element cleanup - may already be destroyed during view teardown
-    const messagesEl = this.deps.getMessagesEl();
-    messagesEl?.removeEventListener('keydown', this.boundMessagesKeydown);
-    messagesEl?.removeClass('claudian-messages-focusable');
-
-    const inputEl = this.deps.getInputEl();
-    inputEl?.removeEventListener('keydown', this.boundInputKeydown, { capture: true });
+    if (this.binding.phase === 'bound') this.binding.unbind();
+    this.binding = { phase: 'disposed' };
   }
 
   // ============================================
@@ -175,43 +168,27 @@ export class NavigationController {
   // ============================================
 
   private startScrolling(direction: 'up' | 'down'): void {
-    if (this.scrollDirection === direction) {
-      return; // Already scrolling in this direction
-    }
-
-    this.scrollDirection = direction;
-    // Replace a running loop's pending frame so a reversal steps at once without a second loop.
-    if (this.animationFrame !== null) {
-      cancelScheduledAnimationFrame(this.animationFrame);
-      this.animationFrame = null;
-    }
-    this.scrollLoop();
+    if (this.binding.phase !== 'bound' || this.binding.scroll?.direction === direction) return;
+    this.stopScrolling();
+    this.scrollStep(direction);
   }
 
   private stopScrolling(): void {
-    this.scrollDirection = null;
-    if (this.animationFrame !== null) {
-      cancelScheduledAnimationFrame(this.animationFrame);
-      this.animationFrame = null;
-    }
+    if (this.binding.phase !== 'bound' || !this.binding.scroll) return;
+    cancelScheduledAnimationFrame(this.binding.scroll.frame);
+    delete this.binding.scroll;
   }
 
-  private scrollLoop = (): void => {
-    if (this.scrollDirection === null || this.disposed) return;
-
+  private scrollStep(direction: 'up' | 'down'): void {
+    if (this.binding.phase !== 'bound') return;
     const messagesEl = this.deps.getMessagesEl();
     if (!messagesEl) {
-      // Element was destroyed - stop scrolling silently (expected on cleanup)
       this.stopScrolling();
       return;
     }
 
-    const scrollAmount = this.scrollDirection === 'up' ? -SCROLL_SPEED : SCROLL_SPEED;
-    messagesEl.scrollTop += scrollAmount;
-
-    this.animationFrame = scheduleAnimationFrame(
-      this.scrollLoop,
-      messagesEl.ownerDocument.defaultView ?? null,
-    );
-  };
+    messagesEl.scrollTop += direction === 'up' ? -SCROLL_SPEED : SCROLL_SPEED;
+    const frame = scheduleAnimationFrame(() => this.scrollStep(direction), messagesEl.ownerDocument.defaultView);
+    this.binding.scroll = { direction, frame };
+  }
 }

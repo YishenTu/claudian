@@ -93,46 +93,52 @@ async function readRecordImages(client: DeepSeekReader, sessionId: string, recor
   return { kind: 'output', record: await materializeDeepSeekToolImages(client, sessionId, record) };
 }
 
+interface ReplayTurn {
+  readonly scope: { phase: 'unscoped' } | { phase: 'open'; turnId: string; startedAt: number };
+  // A turn may contain only notices. Output starts with the first output record and spans steers.
+  output?: DeepSeekOutput;
+  // A steer starts another reply inside the same native turn.
+  reply: { kind: 'automatic' | 'requested'; assistant?: ChatMessage };
+  readonly notices: Array<{ type: 'task_notification'; content: string }>;
+}
+
 export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: string, throughSeq: number, hostPath: (path: string) => string = path => path): Promise<ChatMessage[]> {
   const records = await readJournalRecords(readDeepSeekJournal(client, sessionId, throughSeq));
   // Only records that read images take read slots: replay passes the rest without waiting, ahead of the reads.
   const recordImages = readInOrder(client, records.filter(readsImages), (reader, record) => readRecordImages(reader, sessionId, record));
   const messages: ChatMessage[] = [];
-  let assistant: ChatMessage | undefined;
-  let turnStart = 0;
-  let output: DeepSeekOutput | undefined;
-  let automatic = true;
-  // The journal's turn number; records before any `turn/start` belong to no turn.
-  let turnId: string | undefined;
-  // Output events belong to the record being replayed; a steer starts a new reply mid-turn.
-  let current: DeepSeekRecord | undefined;
-  const pendingNotices: Array<{ type: 'task_notification'; content: string }> = [];
   const tools = new Map<string, ToolCallInfo>();
   const ensureAssistant = (record: DeepSeekRecord): ChatMessage => {
-    if (!assistant) {
-      assistant = { id: `deepseek:${sessionId}:assistant:${record.seq}`, role: 'assistant', content: '', timestamp: record.time,
-        contentBlocks: pendingNotices.splice(0), toolCalls: [], ...(automatic ? { isAutomaticResponse: true } : {}),
-        ...(turnId !== undefined ? { turnId } : {}),
+    const { reply, notices, scope } = turn;
+    if (!reply.assistant) {
+      reply.assistant = { id: `deepseek:${sessionId}:assistant:${record.seq}`, role: 'assistant', content: '', timestamp: record.time,
+        contentBlocks: notices.splice(0), toolCalls: [], ...(reply.kind === 'automatic' ? { isAutomaticResponse: true } : {}),
+        ...(scope.phase === 'open' ? { turnId: scope.turnId } : {}),
       };
-      messages.push(assistant);
+      messages.push(reply.assistant);
     }
-    return assistant;
+    return reply.assistant;
   };
+  // The turn's output is emitted synchronously during replay of the current record.
+  let current: DeepSeekRecord;
+  const begin = (record?: DeepSeekRecord): ReplayTurn => ({
+    scope: record ? {
+      phase: 'open', startedAt: record.time,
+      turnId: `deepseek:${sessionId}:turn:${typeof record.data.turn === 'number' ? record.data.turn : record.seq}`,
+    } : { phase: 'unscoped' },
+    reply: { kind: 'automatic' }, notices: [],
+  });
+  let turn = begin();
   for (const record of records) {
-    current = record;
     if (!isReplayed(record)) continue;
     if (record.type === 'turn/start') {
-      assistant = undefined; automatic = true; turnStart = record.time; pendingNotices.length = 0;
-      turnId = `deepseek:${sessionId}:turn:${typeof record.data.turn === 'number' ? record.data.turn : record.seq}`;
-      output = new DeepSeekOutput(event => applyOutput(ensureAssistant(current!), tools, event), hostPath);
+      turn = begin(record);
       continue;
     }
     if (record.type === 'user/message') {
       const source = isRecord(record.data.source) ? record.data.source : {};
       if (isUserInput(record)) {
-        automatic = false;
-        // User input claimed mid-turn is a steer: what follows is a new reply, as live steering renders it.
-        assistant = undefined;
+        turn.reply = { kind: 'requested' };
         const read = await recordImages(record);
         const images = read.kind === 'input' ? read.images : [];
         const sender = decodeSessionMessage(deepseekText(record.data.content));
@@ -144,7 +150,7 @@ export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: str
       } else if (source.kind === 'tool-jobs' || source.kind === 'subagent-settled') {
         // A native turn may consume pending notices before its queued user input.
         // Keep them for the reply so hydration matches live requested-turn attribution.
-        (assistant?.contentBlocks ?? pendingNotices).push({ type: 'task_notification', content: deepseekText(record.data.content) });
+        (turn.reply.assistant?.contentBlocks ?? turn.notices).push({ type: 'task_notification', content: deepseekText(record.data.content) });
       }
       continue;
     }
@@ -154,7 +160,9 @@ export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: str
       const stopped = reason === 'aborted' || reason === 'cancelled';
       const failed = reason === 'error' || reason === 'blocked';
       // Unconsumed notices, or requested input stopped before any output, still end in a reply.
-      if (pendingNotices.length || (stopped && !automatic)) ensureAssistant(record);
+      if (turn.notices.length || (stopped && turn.reply.kind === 'requested')) ensureAssistant(record);
+      const { assistant } = turn.reply;
+      const turnId = turn.scope.phase === 'open' ? turn.scope.turnId : undefined;
       // Failed turns keep committed output, but live execution gives them no completed checkpoint.
       if (assistant && !failed) {
         assistant.assistantMessageId = encodeDeepSeekCheckpoint(record.seq);
@@ -162,9 +170,9 @@ export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: str
           assistant.isInterrupt = true;
         } else {
           assistant.completedAt = record.time;
-          const durationMs = Math.max(0, record.time - turnStart);
+          const durationMs = Math.max(0, record.time - (turn.scope.phase === 'open' ? turn.scope.startedAt : 0));
           assistant.durationSeconds = Math.floor(durationMs / 1000);
-          assistant.turnStats = { outputTokens: output?.outputTokens ?? 0, durationMs };
+          assistant.turnStats = { outputTokens: turn.output?.outputTokens ?? 0, durationMs };
         }
       }
       if (stopped) {
@@ -176,16 +184,17 @@ export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: str
           }
         }
       }
-      output = undefined; assistant = undefined;
+      turn = begin();
       continue;
     }
     if (isOutputRecord(record)) {
-      output ??= new DeepSeekOutput(event => applyOutput(ensureAssistant(current!), tools, event), hostPath);
       const read = await recordImages(record);
-      output.record(read.kind === 'output' ? read.record : record);
+      current = record;
+      turn.output ??= new DeepSeekOutput(event => applyOutput(ensureAssistant(current), tools, event), hostPath);
+      turn.output.record(read.kind === 'output' ? read.record : record);
     }
   }
-  if (pendingNotices.length && records.length) ensureAssistant(records.at(-1)!);
+  if (turn.notices.length && records.length) ensureAssistant(records.at(-1)!);
   await hydrateChildren(client, sessionId, records, messages, hostPath);
   return messages;
 }

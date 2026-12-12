@@ -161,7 +161,9 @@ it.each(['dispose', 'transition'] as const)('cancels an active command probe and
   }
 });
 
-it.each(['dispose', 'transition'] as const)('joins the history reader\'s native shutdown before %s completes', async action => {
+it.each([
+  ['dispose', false], ['transition', false], ['dispose', true], ['transition', true],
+] as const)('joins the history reader\'s native shutdown before %s completes (idle shutdown started: %s)', async (action, idle) => {
   const { host, lifecycle } = await createFixture();
   let shutdownStarted!: () => void;
   const shuttingDown = new Promise<void>(resolve => { shutdownStarted = resolve; });
@@ -173,14 +175,18 @@ it.each(['dispose', 'transition'] as const)('joins the history reader\'s native 
     await shutdownGate;
     shutdownCompleted = true;
   });
-  const replayReader = new GrokReplayReader(host.getRuntimeHost('grok'), { nativeFactory: { create: () => ({
+  const replayReader = new GrokReplayReader(host.getRuntimeHost('grok'), { idleMs: 1000, nativeFactory: { create: () => ({
     cancel: vi.fn(), closeSession: vi.fn(async () => undefined), initialize: vi.fn(async () => undefined),
     listCommands: vi.fn(), loadSession: vi.fn(), loadSessionHistory: vi.fn(async () => ({})), newSession: vi.fn(),
     onNotification: vi.fn(() => vi.fn()), prompt: vi.fn(), setMode: vi.fn(), setModel: vi.fn(), shutdown,
   }) } });
   const services = await createGrokWorkspaceServices(host, { replayReader });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => { vi.useRealTimers(); });
   // A read leaves the reader's process running until it idles out.
   expect(await replayReader.read('session-existing')).toMatchObject({ kind: 'history', replay: [] });
+  if (idle) vi.advanceTimersByTime(1000);
+  expect(shutdown).toHaveBeenCalledTimes(idle ? 1 : 0);
   let finished = false;
   const shutdownAtMutation: boolean[] = [];
   const completion = (action === 'dispose' ? services.dispose() : lifecycle.runTransition(['grok'], async () => {

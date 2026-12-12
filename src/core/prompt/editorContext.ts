@@ -14,14 +14,18 @@ export interface CursorContext {
   column: number;
 }
 
-export interface EditorSelectionContext {
-  notePath: string;
-  mode: 'selection' | 'cursor' | 'none';
-  selectedText?: string;
-  cursorContext?: CursorContext;
-  lineCount?: number; // Number of lines in selection (for UI indicator)
-  startLine?: number; // 1-indexed starting line number
-}
+export type EditorSelectionContext = { notePath: string } & (
+  | { mode: 'none'; selectedText?: never; cursorContext?: never; lineCount?: never; startLine?: never }
+  | { mode: 'cursor'; cursorContext: CursorContext; selectedText?: never; lineCount?: never; startLine?: never }
+  | {
+      mode: 'selection';
+      selectedText: string;
+      cursorContext?: never;
+      lineCount?: number;
+      /** One-based index of the first selected line. */
+      startLine?: number;
+    }
+);
 
 export interface EditorContextFormatOptions {
   includeCursorLine?: boolean;

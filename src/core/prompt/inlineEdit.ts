@@ -25,13 +25,11 @@ export interface InlineEditCursorRequest {
 
 export type InlineEditRequest = InlineEditSelectionRequest | InlineEditCursorRequest;
 
-export interface InlineEditResult {
-  success: boolean;
-  editedText?: string;
-  insertedText?: string;
-  clarification?: string;
-  error?: string;
-}
+export type InlineEditResult =
+  | { success: true; editedText: string }
+  | { success: true; insertedText: string }
+  | { success: true; clarification: string }
+  | { success: false; error: string };
 
 export function parseInlineEditResponse(responseText: string): InlineEditResult {
   const trimmed = responseText.trim();

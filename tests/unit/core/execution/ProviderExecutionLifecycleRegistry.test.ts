@@ -203,6 +203,22 @@ describe('ProviderExecutionLifecycleRegistry', () => {
     await registry.dispose();
   });
 
+  it('joins release from synchronous session teardown', async () => {
+    const registry = new ProviderExecutionLifecycleRegistry();
+    const backend = new TestBackend('claude');
+    const lease = registry.acquire(backend, createSessionConfig(), 'chat');
+    let joined: Promise<void> | undefined;
+    const dispose = vi.spyOn(lease.session, 'dispose').mockImplementationOnce(async () => {
+      joined = lease.release();
+    });
+
+    const release = lease.release();
+    await Promise.all([release, joined]);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(joined).toBe(release);
+    await registry.dispose();
+  });
+
   it('normalizes a synchronous non-Error session disposal failure', async () => {
     const registry = new ProviderExecutionLifecycleRegistry();
     const backend = new TestBackend('claude');

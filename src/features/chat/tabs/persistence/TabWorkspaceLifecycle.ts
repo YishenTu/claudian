@@ -35,6 +35,10 @@ export interface TabWorkspaceOpening {
   readonly closingSnapshot: Promise<void> | null;
 }
 
+type WorkspaceLifecycle =
+  | { phase: 'waiting' | 'ready' | 'closing'; revision: number }
+  | { phase: 'restoring' | 'admitted'; revision: number; promise: Promise<void> };
+
 /**
  * Owns a chat view's tab workspace across open and close: Obsidian-delivered view state, the
  * restore plan, view-scoped persistence, and the drained shutdown snapshot that a same-instance
@@ -43,16 +47,12 @@ export interface TabWorkspaceOpening {
  */
 export class TabWorkspaceLifecycle {
   private persistence: TabStatePersistenceCoordinator | null = null;
-  private stateDelivered = false;
-  private deliveryRevision = 0;
-  private pendingState: AppTabManagerState | null = null;
+  private lifecycle: WorkspaceLifecycle = { phase: 'waiting', revision: 0 };
+  // A delivery may precede open or supersede metadata loading. A null plan is a delivered fresh start.
+  private delivery: { plan: AppTabManagerState | null } | null = null;
+  // Plugin unload can snapshot without closing. A reopen consumes the snapshot of the previous lifecycle.
   private finalizedState: AppTabManagerState | null = null;
-  private initializedRevision = -1;
-  private admittedRevision = -1;
-  private initialization: { revision: number; promise: Promise<void> } | null = null;
   private shutdownSnapshotPromise: Promise<void> | null = null;
-  private lifecycleRevision = 0;
-  private shutdownStarted = false;
 
   constructor(private readonly host: TabWorkspaceLifecycleHost) {}
 
@@ -62,7 +62,7 @@ export class TabWorkspaceLifecycle {
   }
 
   getState(): Record<string, unknown> {
-    const state = this.pendingState
+    const state = this.delivery?.plan
       ?? this.capture(this.host.getTabManager())
       ?? this.finalizedState;
     if (!state) return {};
@@ -78,27 +78,27 @@ export class TabWorkspaceLifecycle {
     const record = state && typeof state === 'object' && !Array.isArray(state)
       ? state as Record<string, unknown>
       : null;
-    this.stateDelivered = true;
-    const revision = this.lifecycleRevision;
+    const { phase, revision } = this.lifecycle;
 
     // Once tab identities are admitted, live membership owns this view lifecycle.
-    if (this.initializedRevision === revision || this.admittedRevision === revision) return;
+    if (phase === 'ready' || phase === 'admitted') return;
 
-    this.deliveryRevision += 1;
-    this.pendingState = record && TAB_WORKSPACE_VIEW_STATE_KEY in record
-      ? decodeTabWorkspaceViewState(record[TAB_WORKSPACE_VIEW_STATE_KEY])
-      : null;
+    this.delivery = {
+      plan: record && TAB_WORKSPACE_VIEW_STATE_KEY in record
+        ? decodeTabWorkspaceViewState(record[TAB_WORKSPACE_VIEW_STATE_KEY])
+        : null,
+    };
     await this.initializeAfterLayout(revision);
   }
 
   /** Starts an open lifecycle; a reopen during close keeps the finalized snapshot. */
   beginOpen(): TabWorkspaceOpening {
-    const isReopening = this.shutdownStarted;
+    const isReopening = this.lifecycle.phase === 'closing';
     const closingSnapshot = isReopening ? this.shutdownSnapshotPromise : null;
-    this.shutdownStarted = false;
     if (!isReopening) this.finalizedState = null;
-    this.lifecycleRevision += 1;
-    return { revision: this.lifecycleRevision, isReopening, closingSnapshot };
+    const revision = this.lifecycle.revision + 1;
+    this.lifecycle = { phase: 'waiting', revision };
+    return { revision, isReopening, closingSnapshot };
   }
 
   /**
@@ -137,20 +137,20 @@ export class TabWorkspaceLifecycle {
     }
 
     // State delivered while this open was assembling initializes here; otherwise setState will.
-    if (this.stateDelivered) await this.initializeAfterLayout(opening.revision);
+    if (this.delivery) await this.initializeAfterLayout(opening.revision);
   }
 
   isCurrent(revision: number): boolean {
-    return !this.shutdownStarted && this.lifecycleRevision === revision;
+    return this.lifecycle.phase !== 'closing' && this.lifecycle.revision === revision;
   }
 
   isInitialized(revision: number): boolean {
-    return this.initializedRevision === revision;
+    return this.isReady && this.lifecycle.revision === revision;
   }
 
   /** True once the current open lifecycle has restored its workspace. */
   get isReady(): boolean {
-    return !this.shutdownStarted && this.initializedRevision === this.lifecycleRevision;
+    return this.lifecycle.phase === 'ready';
   }
 
   /** Records live membership, unless the pending restore plan is still the authority. */
@@ -158,7 +158,7 @@ export class TabWorkspaceLifecycle {
     tabManager: Pick<TabManager, 'getPersistedState'> | null = this.host.getTabManager(),
     persistence: Pick<TabStatePersistenceCoordinator, 'update'> | null = this.persistence,
   ): void {
-    if (!persistence || this.pendingState) return;
+    if (!persistence || this.delivery?.plan) return;
     const state = this.capture(tabManager);
     if (!state) return;
     persistence.update(state);
@@ -166,9 +166,8 @@ export class TabWorkspaceLifecycle {
 
   /** Starts a close lifecycle and returns its revision. */
   beginClose(): number {
-    this.shutdownStarted = true;
-    this.lifecycleRevision += 1;
-    return this.lifecycleRevision;
+    this.lifecycle = { phase: 'closing', revision: this.lifecycle.revision + 1 };
+    return this.lifecycle.revision;
   }
 
   /** Drains admitted work, then seals and flushes one final identity; shared by every shutdown path. */
@@ -188,7 +187,7 @@ export class TabWorkspaceLifecycle {
     closeRevision: number,
     persistence: Pick<TabStatePersistenceCoordinator, 'dispose'> | null,
   ): void {
-    if (!this.shutdownStarted || this.lifecycleRevision !== closeRevision) return;
+    if (this.lifecycle.phase !== 'closing' || this.lifecycle.revision !== closeRevision) return;
     persistence?.dispose();
     if (this.persistence === persistence) this.persistence = null;
   }
@@ -215,7 +214,7 @@ export class TabWorkspaceLifecycle {
     }
     let finalState: AppTabManagerState | null = null;
     try {
-      finalState = this.pendingState ?? this.capture(tabManager, tabBar);
+      finalState = this.delivery?.plan ?? this.capture(tabManager, tabBar);
     } finally {
       this.finalizedState = finalState;
       tabManager?.sealShutdownSnapshot();
@@ -230,57 +229,51 @@ export class TabWorkspaceLifecycle {
   }
 
   private async initialize(revision: number, reopeningState?: AppTabManagerState): Promise<void> {
-    if (
-      !this.isCurrent(revision)
-      || !this.host.getTabManager()
-      || this.initializedRevision === revision
-    ) return;
+    if (!this.isCurrent(revision) || !this.host.getTabManager() || this.isReady) return;
+    if ('promise' in this.lifecycle) return this.lifecycle.promise;
 
-    const current = this.initialization;
-    if (current?.revision === revision) {
-      await current.promise;
-      return;
-    }
-
-    const promise = (async () => {
-      let deliveryRevision: number;
-      do {
-        deliveryRevision = this.deliveryRevision;
-        await this.restore(revision, reopeningState);
+    const promise = Promise.resolve().then(async () => {
+      while (this.isCurrent(revision)) {
+        const delivery = this.delivery ??= { plan: null };
+        await this.restore(revision, delivery, reopeningState);
         if (!this.isCurrent(revision)) return;
-      } while (deliveryRevision !== this.deliveryRevision);
+        if (this.delivery !== delivery) continue;
 
-      this.initializedRevision = revision;
-      // Live membership now owns the workspace; a later close finalizes a fresh snapshot.
-      this.finalizedState = null;
-      this.host.onInitialized();
-    })();
-    this.initialization = { revision, promise };
-
+        this.lifecycle = { phase: 'ready', revision };
+        this.finalizedState = null;
+        this.host.onInitialized();
+        return;
+      }
+    });
+    this.lifecycle = { phase: 'restoring', revision, promise };
     try {
       await promise;
     } finally {
-      if (this.initialization?.promise === promise) this.initialization = null;
+      if ('promise' in this.lifecycle && this.lifecycle.promise === promise) {
+        this.lifecycle = { phase: 'waiting', revision };
+      }
     }
   }
 
-  private async restore(revision: number, reopeningState?: AppTabManagerState): Promise<void> {
+  private async restore(
+    revision: number,
+    delivery: { plan: AppTabManagerState | null },
+    reopeningState?: AppTabManagerState,
+  ): Promise<void> {
     const tabManager = this.host.getTabManager();
     if (!tabManager) return;
-
-    const deliveryRevision = this.deliveryRevision;
     const isStillCurrent = (): boolean => (
       this.isCurrent(revision)
       && this.host.getTabManager() === tabManager
-      && deliveryRevision === this.deliveryRevision
+      && this.delivery === delivery
     );
     // Decoding guarantees a restorable plan; startup may still decline restoration.
-    const persistedState = reopeningState ?? this.pendingState;
+    const persistedState = reopeningState ?? delivery.plan;
     const restorePlan: AppTabManagerState = persistedState
       && (reopeningState !== undefined || this.host.getPlugin().settings.restoreTabsOnStartup)
       ? persistedState
       : { openTabs: [], activeTabId: null };
-    this.pendingState = restorePlan;
+    delivery.plan = restorePlan;
     const conversationIds = Array.from(new Set(
       restorePlan.openTabs
         .map(({ conversationId }) => conversationId)
@@ -293,18 +286,14 @@ export class TabWorkspaceLifecycle {
 
     // restoreState admits the complete identity set synchronously before activation awaits.
     // From this handoff onward live membership, not later Obsidian deliveries, owns it.
-    this.admittedRevision = revision;
-    try {
-      await tabManager.restoreState(restorePlan);
-    } catch (error) {
-      if (this.isCurrent(revision)) this.admittedRevision = -1;
-      throw error;
-    }
+    if (this.lifecycle.phase !== 'restoring') return;
+    this.lifecycle.phase = 'admitted';
+    await tabManager.restoreState(restorePlan);
     if (!isStillCurrent()) return;
 
     const tabBar = this.host.getTabBar();
     tabBar?.expandTitles(restorePlan.expandedTitleTabIds ?? []);
-    this.pendingState = null;
+    delivery.plan = null;
     this.persist(tabManager, this.persistence);
   }
 

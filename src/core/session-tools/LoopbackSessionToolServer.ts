@@ -39,6 +39,11 @@ interface RouteRecord {
   serve(body: string, signal: AbortSignal): Promise<RouteOutcome>;
 }
 
+type Listener =
+  | { phase: 'idle' | 'closed' }
+  | { phase: 'binding'; promise: Promise<number>; server: Server }
+  | { phase: 'listening'; port: number; server: Server; allowedHosts: ReadonlySet<string> };
+
 class BodyTooLargeError extends Error {}
 
 /**
@@ -52,10 +57,7 @@ export class LoopbackSessionToolServer implements SessionToolEndpoint {
   readonly #requestTimeoutMs: number;
   readonly #headersTimeoutMs: number;
   readonly #routes = new Map<string, RouteRecord>();
-  #server: Server | null = null;
-  #listening: Promise<number> | null = null;
-  #allowedHosts: ReadonlySet<string> = new Set();
-  #closed = false;
+  #listener: Listener = { phase: 'idle' };
 
   constructor(options: LoopbackSessionToolServerOptions = {}) {
     this.#maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
@@ -106,13 +108,13 @@ export class LoopbackSessionToolServer implements SessionToolEndpoint {
 
   /** Revokes every route, aborts in-flight calls, and stops listening. Later registrations reject. */
   async close(): Promise<void> {
-    this.#closed = true;
+    const listener = this.#listener;
+    this.#listener = { phase: 'closed' };
     for (const route of this.#routes.values()) abortAll(route.inFlight);
     this.#routes.clear();
-    await this.#listening?.catch(() => undefined);
-    const server = this.#server;
-    this.#server = null;
-    if (!server) return;
+    if (!('server' in listener)) return;
+    if (listener.phase === 'binding') await listener.promise.catch(() => undefined);
+    const { server } = listener;
     await new Promise<void>(resolve => {
       server.close(() => resolve());
       server.closeAllConnections();
@@ -121,7 +123,7 @@ export class LoopbackSessionToolServer implements SessionToolEndpoint {
 
   async #register(path: string, serve: RouteRecord['serve']): Promise<SessionToolRoute> {
     const port = await this.#listen();
-    if (this.#closed) throw new Error(CLOSED_MESSAGE);
+    if (this.#listener.phase === 'closed') throw new Error(CLOSED_MESSAGE);
     const routeId = randomBytes(ROUTE_ID_BYTES).toString('base64url');
     const record: RouteRecord = { path, inFlight: new Set(), serve };
     this.#routes.set(routeId, record);
@@ -138,33 +140,38 @@ export class LoopbackSessionToolServer implements SessionToolEndpoint {
   }
 
   #listen(): Promise<number> {
-    if (this.#closed) return Promise.reject(new Error(CLOSED_MESSAGE));
-    this.#listening ??= new Promise<number>((resolve, reject) => {
-      const server = createServer({
-        requestTimeout: this.#requestTimeoutMs,
-        headersTimeout: this.#headersTimeoutMs,
-        connectionsCheckingInterval: Math.min(this.#headersTimeoutMs, DEFAULT_HEADERS_TIMEOUT_MS),
-      }, (req, res) => void this.#handle(req, res));
-      this.#server = server;
+    const listener = this.#listener;
+    if (listener.phase === 'closed') return Promise.reject(new Error(CLOSED_MESSAGE));
+    if (listener.phase === 'listening') return Promise.resolve(listener.port);
+    if (listener.phase === 'binding') return listener.promise;
+    const server = createServer({
+      requestTimeout: this.#requestTimeoutMs,
+      headersTimeout: this.#headersTimeoutMs,
+      connectionsCheckingInterval: Math.min(this.#headersTimeoutMs, DEFAULT_HEADERS_TIMEOUT_MS),
+    }, (req, res) => void this.#handle(req, res));
+    const promise = new Promise<number>((resolve, reject) => {
       server.once('error', reject);
       server.listen(0, LOOPBACK_HOST, () => {
         server.off('error', reject);
         // Post-listen server errors must not crash the host; affected requests fail on their own.
         server.on('error', () => undefined);
         const { port } = server.address() as AddressInfo;
-        this.#allowedHosts = new Set([`${LOOPBACK_HOST}:${port}`, `localhost:${port}`]);
+        if (this.#listener.phase === 'binding') {
+          const allowedHosts = new Set([`${LOOPBACK_HOST}:${port}`, `localhost:${port}`]);
+          this.#listener = { phase: 'listening', server, port, allowedHosts };
+        }
         resolve(port);
       });
     }).catch((error: unknown) => {
-      this.#listening = null;
-      this.#server = null;
+      if (this.#listener.phase === 'binding') this.#listener = { phase: 'idle' };
       throw error;
     });
-    return this.#listening;
+    this.#listener = { phase: 'binding', server, promise };
+    return promise;
   }
 
   async #handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (!this.#allowedHosts.has(req.headers.host?.toLowerCase() ?? '')) {
+    if (this.#listener.phase !== 'listening' || !this.#listener.allowedHosts.has(req.headers.host?.toLowerCase() ?? '')) {
       return sendJSON(res, 403, { error: 'Forbidden host.' });
     }
     if (req.headers.origin !== undefined) {

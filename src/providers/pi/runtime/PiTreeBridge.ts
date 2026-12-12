@@ -22,19 +22,18 @@ const canonical = file => {
 const reportedFile = (file, request) => canonical(file) === canonical(request.sessionFile) ? request.sessionFile : file;
 
 export default function (pi) {
-  let busy = false;
+  let activeRequest;
   pi.registerCommand('claudian-tree', {
     description: 'Internal Claudian conversation navigation',
     handler: async (args, ctx) => {
       let request;
-      let responseContext = ctx;
-      let reloadRequired = false;
-      let acquired = false;
+      // A failed restore needs a reload once the native anchor is on disk.
+      let reloadContext;
       try {
         request = JSON.parse(args);
         if (typeof request.id !== 'string') return;
-        if (busy || (request.operation !== 'inspect' && !ctx.isIdle())) throw new Error('Pi is busy');
-        busy = acquired = true;
+        if (activeRequest || (request.operation !== 'inspect' && !ctx.isIdle())) throw new Error('Pi is busy');
+        activeRequest = request;
         const manager = ctx.sessionManager;
         if (manager.getSessionId() !== request.sessionId || canonical(manager.getSessionFile()) !== canonical(request.sessionFile)) {
           throw new Error('Pi session changed before tree navigation');
@@ -59,10 +58,10 @@ export default function (pi) {
               }
               disk.branch(entry.id);
               const anchorId = disk.appendCustomEntry('claudian-tree-anchor');
-              reloadRequired = true;
+              reloadContext = ctx;
               const result = await ctx.switchSession(request.sessionFile, {
                 withSession: async fresh => {
-                  responseContext = fresh;
+                  reloadContext = fresh;
                   if (fresh.sessionManager.getLeafId() !== anchorId) {
                     const navigation = await fresh.navigateTree(anchorId, { summarize: false });
                     if (navigation.cancelled || fresh.sessionManager.getLeafId() !== anchorId) {
@@ -94,10 +93,12 @@ export default function (pi) {
         }));
       } catch (error) {
         if (request && typeof request.id === 'string') {
-          responseContext.ui.setStatus('claudian-tree:' + request.id, JSON.stringify({ error: String(error.message || error), uncertain: reloadRequired }));
+          (reloadContext ?? ctx).ui.setStatus('claudian-tree:' + request.id, JSON.stringify({
+            error: String(error.message || error), uncertain: reloadContext !== undefined,
+          }));
         }
       } finally {
-        if (acquired) busy = false;
+        if (activeRequest === request) activeRequest = undefined;
       }
     }
   });

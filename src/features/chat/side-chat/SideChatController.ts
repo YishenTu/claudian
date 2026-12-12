@@ -22,6 +22,7 @@ import {
 import type { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import { t } from '@/i18n/i18n';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { getVaultPath } from '@/utils/path';
 
 export interface SideChatControllerDeps {
@@ -49,25 +50,22 @@ export interface SideChatControllerPresentation {
  * selector. Side state lives in memory and is disposed with the parent runtime.
  */
 export class SideChatController {
-  #presentation: SideChatControllerPresentation | null = null;
-  #panel: SideChatPanel | null = null;
+  // A child survives detaching its panel, and a chip host can be supplied before the panel mounts.
   #runtime: SideChatRuntime | null = null;
+  #presentation: (SideChatControllerPresentation & { panel?: SideChatPanel; mainPlaceholder?: string }) | null = null;
   #collapsedHost: HTMLElement | null = null;
-  #mainPlaceholder: string | null = null;
-  #startSequence = 0;
-  /** The start that owns the side chat until it settles; discard or shutdown supersede it at once. */
-  #startingSequence: number | null = null;
-  #startingCommand: SideChatCommandSubmission | null = null;
-  #pendingStart: Promise<boolean> | null = null;
-  #previewActive = false;
-  #disposed = false;
-  #disposal: Promise<void> | null = null;
+  #start: {
+    phase: 'starting' | 'discarded';
+    command: SideChatCommandSubmission;
+    pending: Promise<boolean>;
+  } | null = null;
+  readonly #disposal = new AsyncDisposal();
 
   constructor(private readonly deps: SideChatControllerDeps) {}
 
   attachPresentation(presentation: SideChatControllerPresentation): void {
     if (this.#presentation) throw new Error('Side chat controller already attached');
-    this.#presentation = presentation;
+    this.#presentation = { ...presentation };
     if (this.#runtime) {
       this.#mountPanel();
       this.#setExpanded(false);
@@ -81,12 +79,11 @@ export class SideChatController {
       this.#applyDestinationPresentation('main');
     });
     this.#collapsedHost = null;
-    this.#mainPlaceholder = null;
     this.#presentation = null;
   }
 
   get isExpanded(): boolean {
-    return this.#panel?.isExpanded ?? false;
+    return this.#presentation?.panel?.isExpanded ?? false;
   }
 
   /** Expanded means Side; collapsed or absent means Main. */
@@ -97,7 +94,7 @@ export class SideChatController {
   get isWorking(): boolean { return this.#isStarting || (this.#runtime?.isWorking ?? false); }
 
   get #isStarting(): boolean {
-    return this.#startingSequence !== null && this.#startingSequence === this.#startSequence;
+    return this.#start?.phase === 'starting';
   }
 
   get runtime(): SideChatRuntime | null {
@@ -106,15 +103,13 @@ export class SideChatController {
 
   setCollapsedHost(host: HTMLElement | null): void {
     this.#collapsedHost = host;
-    this.#panel?.setCollapsedHost(host);
+    this.#presentation?.panel?.setCollapsedHost(host);
   }
 
   /** Draft-only colour preview; it never captures a source or starts work. */
   handleComposerInput(): void {
     const isPreview = this.destination === 'main'
       && detectSideChatCommand(this.#presentation?.getInputEl().value ?? '') !== null;
-    if (isPreview === this.#previewActive) return;
-    this.#previewActive = isPreview;
     this.#presentation?.inputWrapperEl.toggleClass('claudian-input-side-chat-preview', isPreview);
   }
 
@@ -135,7 +130,7 @@ export class SideChatController {
       new Notice(t('chat.sideChat.needsPrompt'));
       return false;
     }
-    if (this.#disposed) return false;
+    if (this.#disposal.started) return false;
     if (this.#isStarting && !this.#runtime) {
       new Notice(t('chat.sideChat.alreadyExists'));
       return false;
@@ -163,14 +158,14 @@ export class SideChatController {
       return true;
     }
 
-    this.#startingCommand = command;
     const pending = this.#startSideChat(command);
-    this.#pendingStart = pending;
+    this.#start = { phase: 'starting', command, pending };
+    this.deps.onStatusChanged?.();
     try {
       return await pending;
     } finally {
-      if (this.#pendingStart === pending) this.#pendingStart = null;
-      if (this.#startingCommand === command) this.#startingCommand = null;
+      if (this.#start?.command === command) this.#start = null;
+      this.deps.onStatusChanged?.();
     }
   }
 
@@ -192,7 +187,7 @@ export class SideChatController {
   }
 
   cancelSide(): void {
-    this.#startingCommand?.cancel();
+    this.#start?.command.cancel();
     this.#runtime?.cancel();
   }
 
@@ -207,10 +202,8 @@ export class SideChatController {
   }
 
   async discard(): Promise<void> {
-    if (!this.#runtime && !this.#panel && !this.#isStarting) return;
-    this.#startSequence += 1;
-    this.#startingCommand?.cancel();
-    const pendingStart = this.#pendingStart;
+    if (!this.#runtime && !this.#isStarting) return;
+    const pendingStart = this.#discardStart();
     const wasSideSelected = this.destination === 'side';
     const runtime = this.#runtime;
     const removePanel = () => {
@@ -237,36 +230,39 @@ export class SideChatController {
   }
 
   beginShutdown(): void {
-    if (this.#disposed) return;
-    this.#disposed = true;
-    this.#startSequence += 1;
-    this.#startingCommand?.cancel();
+    if (!this.#disposal.begin()) return;
+    void this.#discardStart();
     this.#runtime?.beginShutdown();
   }
 
   dispose(): Promise<void> {
     this.beginShutdown();
-    return this.#disposal ??= this.#disposeOnce();
+    return this.#disposal.run(() => this.#disposeOnce());
   }
 
   async #disposeOnce(): Promise<void> {
     const runtime = this.#runtime;
     this.#runtime = null;
     this.#teardownPanel();
-    await Promise.all([runtime?.dispose(), this.#pendingStart]);
+    await Promise.all([runtime?.dispose(), this.#start?.pending]);
+  }
+
+  #discardStart(): Promise<boolean> | undefined {
+    const start = this.#start;
+    if (!start) return;
+    start.phase = 'discarded';
+    start.command.cancel();
+    return start.pending;
   }
 
   async #startSideChat(
     command: SideChatCommandSubmission,
   ): Promise<boolean> {
     const parent = this.deps.parent;
-    const sequence = ++this.#startSequence;
-    this.#startingSequence = sequence;
-    this.deps.onStatusChanged?.();
     let transferred = false;
     try {
       const capture = await parent.captureForkSource();
-      if (sequence !== this.#startSequence || this.#disposed) return false;
+      if (this.#start?.command !== command || this.#start.phase === 'discarded') return false;
       if (!capture.ok) {
         new Notice(describeUnavailable(capture.reason));
         return false;
@@ -298,8 +294,6 @@ export class SideChatController {
         command.cancel();
         await command.settled;
       }
-      if (this.#startingSequence === sequence) this.#startingSequence = null;
-      this.deps.onStatusChanged?.();
     }
   }
 
@@ -319,7 +313,7 @@ export class SideChatController {
       onExpand: () => this.expand(),
     }, presentation.fullHeight);
     presentation.composerEl.insertBefore(panel.rootEl, presentation.composerEl.firstChild);
-    this.#panel = panel;
+    presentation.panel = panel;
     panel.setCollapsedHost(this.#collapsedHost);
     runtime.attachPresentation({ component: presentation.component, messagesEl: panel.messagesEl, getPromptParentEl: () => panel.promptsEl });
     this.#applyDestinationPresentation('side');
@@ -370,15 +364,16 @@ export class SideChatController {
   }
 
   #teardownPanel(): void {
-    this.#presentation?.composerEl.removeClass('claudian-side-chat-prompt');
-    this.#panel?.destroy();
-    this.#panel = null;
-    this.#previewActive = false;
-    this.#presentation?.inputWrapperEl.removeClass('claudian-input-side-chat-preview');
+    const presentation = this.#presentation;
+    if (!presentation) return;
+    presentation.composerEl.removeClass('claudian-side-chat-prompt');
+    presentation.panel?.destroy();
+    delete presentation.panel;
+    presentation.inputWrapperEl.removeClass('claudian-input-side-chat-preview');
   }
 
   #setExpanded(expanded: boolean): void {
-    const panel = this.#panel;
+    const panel = this.#presentation?.panel;
     if (!panel || panel.isExpanded === expanded) return;
 
     this.deps.drafts.changeDestination(() => {
@@ -393,17 +388,17 @@ export class SideChatController {
     this.#runtime?.setPromptActive(isSide);
     this.#presentation?.composerEl.toggleClass('claudian-side-chat-expanded', isSide);
     this.#syncPromptPresentation();
-    this.#previewActive = false;
     this.#presentation?.inputWrapperEl.removeClass('claudian-input-side-chat-preview');
 
-    const inputEl = this.#presentation?.getInputEl();
-    if (!inputEl) return;
+    const presentation = this.#presentation;
+    if (!presentation) return;
+    const inputEl = presentation.getInputEl();
     if (isSide) {
-      this.#mainPlaceholder ??= inputEl.placeholder;
+      presentation.mainPlaceholder ??= inputEl.placeholder;
       inputEl.placeholder = t('chat.sideChat.placeholder');
       inputEl.setAttribute('aria-label', t('chat.sideChat.composerLabel'));
     } else {
-      if (this.#mainPlaceholder !== null) inputEl.placeholder = this.#mainPlaceholder;
+      if (presentation.mainPlaceholder !== undefined) inputEl.placeholder = presentation.mainPlaceholder;
       inputEl.removeAttribute('aria-label');
     }
   }
@@ -416,7 +411,7 @@ export class SideChatController {
   #refreshPanel(): void {
     this.#syncPromptPresentation();
     const runtime = this.#runtime;
-    const panel = this.#panel;
+    const panel = this.#presentation?.panel;
     if (runtime && panel) panel.update(runtime.status, {
       queuedCount: runtime.queuedCount,
       title: runtime.title,

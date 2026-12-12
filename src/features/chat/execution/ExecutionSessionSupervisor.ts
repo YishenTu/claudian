@@ -24,6 +24,7 @@ interface CurrentSession extends SupervisedExecutionSession {
  */
 export class ExecutionSessionSupervisor {
   private active: CurrentSession | null = null;
+  // A replacement can be active while its predecessor is still releasing.
   private releasePromise: Promise<void> | null = null;
 
   constructor(

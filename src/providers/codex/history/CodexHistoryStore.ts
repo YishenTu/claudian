@@ -167,10 +167,9 @@ interface CodexTurnState {
   id: string;
   serverTurnId?: string;
   startedAt: number;
-  completedAt?: number;
-  completed?: boolean;
+  outcome: { phase: 'open' | 'aborted' } | { phase: 'completed'; at: number; durationMs?: number };
+  // Usage comes from separate response records and can precede completion.
   outputTokens?: number;
-  durationMs?: number;
   lastEventAt: number;
   userTimestamp?: number;
   userChunks: string[];
@@ -215,6 +214,7 @@ function newTurnState(id: string, timestamp: number): CodexTurnState {
     userImages: [],
     assistantBubbles: [],
     activeBubbleIndex: null,
+    outcome: { phase: 'open' },
   };
 }
 
@@ -524,17 +524,17 @@ function extractReasoningText(payload: PersistedReasoningPayload | PersistedEven
 // Persisted-format (response_item) processing — with bubble model
 // ---------------------------------------------------------------------------
 
-interface PersistedNativeCall {
-  /** Omitted when the call's own output is authoritative; it still prevents ambiguous matches. */
-  toolCallId?: string;
-  /** An opaque script may issue any request, so it blocks correlation until the turn ends. */
-  request: { name: string; input: Record<string, unknown> } | null;
-  /**
-   * The opaque script behind a null request. Once it finishes without yielding it stops
-   * blocking MCP calls, which complete before their script returns; commands can outlive it.
-   */
-  opaqueScript?: { callId: string; finished: boolean };
+interface PersistedRequest {
+  name: string;
+  input: Record<string, unknown>;
 }
+
+type PersistedNativeCall =
+  // An output-owned request still prevents ambiguous matches.
+  | { kind: 'request'; request: PersistedRequest; toolCallId?: string }
+  | { kind: 'unresolved' }
+  // After an opaque script finishes it can still own running commands, but no further MCP calls.
+  | { kind: 'script'; callId: string; finished: boolean };
 
 interface PersistedParseContext {
   turns: Map<string, CodexTurnState>;
@@ -592,7 +592,7 @@ function processPersistedToolCall(
   }
   const failedScript = payload.name === 'exec' && ctx.failedExecCallIds.has(callId);
   if (payload.name === 'exec' && !execEnvelopeCalls) {
-    ctx.nativeCallCandidates.push({ request: null, opaqueScript: { callId, finished: false } });
+    ctx.nativeCallCandidates.push({ kind: 'script', callId, finished: false });
   }
   const candidates = execEnvelopeCalls ?? [{ ...normalized, rawInput: parsedArgs }];
   candidates.forEach(({ name, input, rawInput }, index) => {
@@ -606,15 +606,15 @@ function processPersistedToolCall(
       const requestedDirectory = rawInput.workdir ?? rawInput.cwd ?? rawInput.workingDirectory;
       const workingDirectory = resolvePersistedWorkingDirectory(requestedDirectory, ctx.workingDirectory);
       if (workingDirectory === null) {
-        ctx.nativeCallCandidates.push({ request: null });
+        ctx.nativeCallCandidates.push({ kind: 'unresolved' });
         return;
       }
-      ctx.nativeCallCandidates.push({ toolCallId, request: { name, input: {
+      ctx.nativeCallCandidates.push({ kind: 'request', toolCallId, request: { name, input: {
         ...input,
         workingDirectory,
       } } });
     } else {
-      ctx.nativeCallCandidates.push({ toolCallId, request: { name, input } });
+      ctx.nativeCallCandidates.push({ kind: 'request', toolCallId, request: { name, input } });
     }
   });
   // A failed script can stop before later calls or emit partial results. Its
@@ -721,9 +721,9 @@ function processPersistedToolOutput(
   // A yielded withheld script continues through `wait` calls that carry the same combined output.
   const yieldedCellId = withholdsOutput ? extractCodexExecCellId(rawOutput) : undefined;
   if (yieldedCellId) ctx.withheldExecCellIds.add(yieldedCellId);
-  const opaqueScript = ctx.nativeCallCandidates.find(({ opaqueScript: script }) => script?.callId === callId)?.opaqueScript;
+  const opaqueScript = ctx.nativeCallCandidates.find(call => call.kind === 'script' && call.callId === callId);
   // A yielded script continues in later `wait` calls.
-  if (opaqueScript && !extractCodexExecCellId(rawOutput)) opaqueScript.finished = true;
+  if (opaqueScript?.kind === 'script' && !extractCodexExecCellId(rawOutput)) opaqueScript.finished = true;
 
   const execEnvelopeToolCallIds = ctx.execEnvelopeToolCallIds.get(callId);
   if (execEnvelopeToolCallIds) {
@@ -807,7 +807,7 @@ function processPersistedToolOutput(
 }
 
 function persistedRequestMatches(
-  request: NonNullable<PersistedNativeCall['request']>,
+  request: PersistedRequest,
   name: string,
   nativeInputs: Record<string, unknown>[],
 ): boolean {
@@ -821,11 +821,12 @@ function claimPersistedExecCall(
   nativeInputs: Record<string, unknown>[],
   ctx: PersistedParseContext,
 ): ToolCallInfo | null {
-  const matches = ctx.nativeCallCandidates.filter(({ request, opaqueScript }) => (request
-    ? persistedRequestMatches(request, name, nativeInputs)
-    : !(opaqueScript?.finished && name.startsWith('mcp__'))));
-  if (matches.length !== 1 || !matches[0].request) return null;
+  const matches = ctx.nativeCallCandidates.filter(candidate => {
+    if (candidate.kind === 'request') return persistedRequestMatches(candidate.request, name, nativeInputs);
+    return !(candidate.kind === 'script' && candidate.finished && name.startsWith('mcp__'));
+  });
   const [call] = matches;
+  if (matches.length !== 1 || call.kind !== 'request') return null;
   const toolCall = call.toolCallId ? findPersistedToolCallById(ctx, call.toolCallId) : null;
   // A decoded command can execute repeatedly inside a script. Retain its
   // request so a later identical command never appears falsely unique.
@@ -1245,10 +1246,8 @@ function processEventMsg(
       if (ctx.currentTurnId) {
         const turn = ctx.turns.get(ctx.currentTurnId);
         if (turn) {
-          turn.completedAt = timestamp;
-          turn.completed = true;
           const duration = (payload as Record<string, unknown>).duration_ms;
-          if (typeof duration === 'number') turn.durationMs = duration;
+          turn.outcome = { phase: 'completed', at: timestamp, durationMs: typeof duration === 'number' ? duration : undefined };
           closeAssistantBubble(turn);
           const serverTurnId = extractServerTurnId(payload);
           if (serverTurnId && !turn.serverTurnId) turn.serverTurnId = serverTurnId;
@@ -1265,7 +1264,7 @@ function processEventMsg(
           const bubble = ensureAssistantBubble(turn, timestamp);
           bubble.interrupted = true;
           closeAssistantBubble(turn);
-          turn.completedAt = timestamp;
+          turn.outcome = { phase: 'aborted' };
         }
       }
       ctx.currentTurnId = null;
@@ -1429,11 +1428,11 @@ function flushBubbleTurnMessages(
   for (const message of messages) if (message.role === 'assistant') message.turnId = turn.id;
   if (turn.assistantBubbles.some(bubble => bubble.interrupted)) settleInterruptedTurn(assistantMessages);
 
-  if (turn.completed && assistantMessages.length > 0) {
+  if (turn.outcome.phase === 'completed' && assistantMessages.length > 0) {
     const lastNonInterrupt = [...assistantMessages].reverse().find(m => !m.isInterrupt);
     if (lastNonInterrupt) {
-      lastNonInterrupt.completedAt = turn.completedAt || undefined;
-      lastNonInterrupt.turnStats = createTurnStats(turn.outputTokens, turn.durationMs);
+      lastNonInterrupt.completedAt = turn.outcome.at || undefined;
+      lastNonInterrupt.turnStats = createTurnStats(turn.outputTokens, turn.outcome.durationMs);
       if (turn.serverTurnId) lastNonInterrupt.assistantMessageId = turn.serverTurnId;
     }
   }
@@ -1688,18 +1687,25 @@ function turnContextModel(record: TurnContextRecord): string | null {
 }
 
 class SessionModelReader {
-  model: string | null = null;
-  reached = false;
-  constructor(private readonly checkpoint?: string) {}
+  #model: string | null = null;
+  #position: { phase: 'reading' | 'reached' } | { phase: 'seeking'; checkpoint: string };
 
-  accept(line: string): void {
-    const record = parseTurnContext(line);
-    if (!record) return;
-    this.model = turnContextModel(record) ?? this.model;
-    if (this.checkpoint && record.payload?.turn_id === this.checkpoint) this.reached = true;
+  constructor(checkpoint?: string) {
+    this.#position = checkpoint ? { phase: 'seeking', checkpoint } : { phase: 'reading' };
   }
 
-  result(): string | null { return this.checkpoint && !this.reached ? null : this.model; }
+  accept(line: string): boolean {
+    const record = parseTurnContext(line);
+    if (record) {
+      this.#model = turnContextModel(record) ?? this.#model;
+      if (this.#position.phase === 'seeking' && record.payload?.turn_id === this.#position.checkpoint) {
+        this.#position = { phase: 'reached' };
+      }
+    }
+    return this.#position.phase !== 'reached';
+  }
+
+  result(): string | null { return this.#position.phase === 'seeking' ? null : this.#model; }
 }
 
 /**
@@ -1710,7 +1716,7 @@ class SessionModelReader {
 export async function readCodexSessionModel(file: string, resumeAtTurnId?: string): Promise<string | null> {
   if (codexRewindGeneration(file)) {
     const reader = new SessionModelReader(resumeAtTurnId);
-    await readRevertedRollout(file, line => { reader.accept(line); return !reader.reached; });
+    await readRevertedRollout(file, line => reader.accept(line));
     return reader.result();
   }
   if (!resumeAtTurnId && !file.endsWith('.zst')) {
@@ -1723,10 +1729,7 @@ export async function readCodexSessionModel(file: string, resumeAtTurnId?: strin
     // An unreadable file or a model beyond the largest window: the forward read decides.
   }
   const reader = new SessionModelReader(resumeAtTurnId);
-  await forEachJSONLLine(file, (line) => {
-    reader.accept(line);
-    return !reader.reached;
-  }, { chunkBytes: MODEL_RECOVERY_CHUNK_BYTES });
+  await forEachJSONLLine(file, line => reader.accept(line), { chunkBytes: MODEL_RECOVERY_CHUNK_BYTES });
   return reader.result();
 }
 

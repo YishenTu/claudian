@@ -96,8 +96,8 @@ export async function traceSideChild(
       });
       const turn: TracedSideTurn = {
         accepted: result.accepted,
-        checkpointId: result.checkpointId,
-        errorMessage: result.error?.message,
+        checkpointId: result.status === 'completed' ? result.checkpointId : undefined,
+        errorMessage: result.status === 'error' ? result.error.message : undefined,
         terminal: result.status === 'completed' ? 'turn_completed'
           : result.status === 'cancelled' ? 'cancelled' : 'execution_error',
         text: responseText,

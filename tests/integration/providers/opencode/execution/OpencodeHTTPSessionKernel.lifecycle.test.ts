@@ -45,18 +45,17 @@ it('settles calls before connection without native work', async () => {
   expect(lease.request).not.toHaveBeenCalled();
 });
 
-it('releases a lease admitted after disposal before disposal resolves', async () => {
+it('releases a late lease before any concurrent disposal caller can reuse it', async () => {
   const { kernel, lease, release, acquiring } = await createKernel();
   const connection = kernel.connect(connectOptions);
   void connection.catch(() => undefined);
   await acquiring;
-  let disposed = false;
-  const disposal = kernel.dispose().then(() => { disposed = true; });
-  await new Promise(resolve => setTimeout(resolve, 0));
-  expect(disposed).toBe(false);
+  expect(lease.isReusable()).toBe(true);
+  const first = kernel.dispose().then(() => lease.isReusable());
+  const second = kernel.dispose().then(() => lease.isReusable());
   release();
-  await disposal;
-  expect(lease.dispose).toHaveBeenCalled();
+  expect(await Promise.all([first, second])).toEqual([false, false]);
+  expect(lease.dispose).toHaveBeenCalledTimes(1);
   await expect(connection).rejects.toThrow();
   await expect(kernel.steer('ses', prompt)).resolves.toBe(false);
   await expect(kernel.connect(connectOptions)).rejects.toThrow('OpenCode session is disposed');

@@ -10,19 +10,22 @@ export interface ClaudeToolCallOwner {
   readonly toolPolicy: ProviderToolPolicy | undefined;
 }
 
+type ToolOwnership = {
+  owner?: ClaudeToolCallOwner;
+  parent?: string;
+} & (
+  | { phase: 'running'; channel: ClaudeExecutionEventChannel; main: boolean }
+  | { phase: 'completed'; channel: ClaudeExecutionEventChannel }
+  | { phase: 'detached'; channel?: never }
+);
+
 /** Input admission and native response progress have independent lifetimes. */
 export class ClaudeResponseOwnership {
   private readonly ownerListeners = new Set<(toolId: string, owner: ClaudeToolCallOwner | undefined) => void>();
   private echoedChannel: ClaudeExecutionEventChannel | null = null;
   private readonly streams = new Map<string, ClaudeExecutionEventChannel>();
   private readonly messages = new Map<string, ClaudeExecutionEventChannel>();
-  private readonly tools = new Map<string, {
-    channel: ClaudeExecutionEventChannel | undefined;
-    owner?: ClaudeToolCallOwner;
-    parent?: string;
-    pending: boolean;
-    main: boolean;
-  }>();
+  private readonly tools = new Map<string, ToolOwnership>();
   // Pending main-scope tools per channel; hasPending runs for every SDK message.
   private readonly pendingMainTools: Record<ClaudeExecutionEventChannel, number> = {
     requested: 0,
@@ -144,13 +147,13 @@ export class ClaudeResponseOwnership {
         const main = event.toolScope.kind === 'main';
         const parent = event.parentToolCallId ?? existing?.parent;
         const owner = existing ? existing.owner : parent ? this.toolOwner(parent) : getOwner?.();
-        this.tools.set(event.toolCallId, { channel, pending: true, main, owner, parent });
+        this.tools.set(event.toolCallId, { channel, phase: 'running', main, owner, parent });
         for (const listener of this.ownerListeners) listener(event.toolCallId, owner);
         if (main) this.pendingMainTools[channel] += 1;
-      } else if (event.type === 'tool_completed') {
-        const tool = this.tools.get(event.toolCallId);
-        if (tool?.pending && tool.main && tool.channel) this.pendingMainTools[tool.channel] -= 1;
-        if (tool) tool.pending = false;
+      } else if (event.type === 'tool_completed' && existing?.phase === 'running') {
+        if (existing.main) this.pendingMainTools[existing.channel] -= 1;
+        const { channel, owner, parent } = existing;
+        this.tools.set(event.toolCallId, { phase: 'completed', channel, owner, parent });
       }
     }
   }
@@ -161,10 +164,8 @@ export class ClaudeResponseOwnership {
     for (const [key, owner] of this.messages) if (owner === channel) this.messages.delete(key);
     // Retain lifetime identity after output settlement: late native calls must
     // keep the original (now revoked) run, even when another run is active.
-    for (const tool of this.tools.values()) {
-      if (tool.channel !== channel) continue;
-      tool.channel = undefined;
-      tool.pending = false;
+    for (const [id, tool] of this.tools) {
+      if (tool.channel === channel) this.tools.set(id, { phase: 'detached', owner: tool.owner, parent: tool.parent });
     }
     this.pendingMainTools[channel] = 0;
   }

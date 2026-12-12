@@ -38,6 +38,36 @@ export interface SessionSurfaceShared {
   profileListRender(render: () => void): void;
 }
 
+/**
+ * A stale list can still handle input until replaced. Cancelling the list also retires its
+ * handlers, so the next presentation must render even when the conversations haven't changed.
+ */
+export class SessionListRender {
+  #list: { phase: 'stale' | 'current'; controller: AbortController } | null = null;
+
+  get dirty(): boolean {
+    return this.#list?.phase !== 'current';
+  }
+
+  invalidate(): void {
+    if (this.#list) this.#list.phase = 'stale';
+  }
+
+  render(render: (signal: AbortSignal) => void): void {
+    this.cancel();
+    const controller = new AbortController();
+    this.#list = { phase: 'stale', controller };
+    render(controller.signal);
+    if (this.#list?.controller === controller) this.#list.phase = 'current';
+  }
+
+  cancel(): void {
+    const list = this.#list;
+    this.#list = null;
+    list?.controller.abort();
+  }
+}
+
 export interface InlineRenameRequest {
   beginRename: (item: HTMLElement) => void;
   conversationId: string;
@@ -107,24 +137,22 @@ function createSessionHeaderButton(
  * not reopen it. Keyboard activation passes no event, so the menu opens under the button.
  */
 export function bindMenuToggle(button: HTMLElement, show: (event?: MouseEvent) => Menu): void {
-  let open: Menu | null = null;
-  // The press on this button that hid its open menu; the click that ends it must not reopen the menu.
-  let closingPress: Event | null = null;
+  let state: { phase: 'open'; menu: Menu } | { phase: 'closing'; press: Event } | null = null;
   button.addEventListener('pointerdown', (event) => {
-    if (event !== closingPress) closingPress = null;
+    if (state?.phase === 'closing' && state.press !== event) state = null;
   });
   button.addEventListener('click', (event) => {
-    if (closingPress) {
-      closingPress = null;
+    if (state?.phase === 'closing') {
+      state = null;
       return;
     }
-    if (open) {
-      open.hide();
-      closingPress = null;
+    if (state) {
+      state.menu.hide();
+      state = null;
       return;
     }
     const menu = show(event.detail === 0 ? undefined : event);
-    open = menu;
+    state = { phase: 'open', menu };
     button.setAttribute('aria-expanded', 'true');
     const win = button.ownerDocument.defaultView ?? window;
     let press: Event | null = null;
@@ -135,9 +163,8 @@ export function bindMenuToggle(button: HTMLElement, show: (event?: MouseEvent) =
     win.addEventListener('pointerdown', watchPress, true);
     menu.onHide(() => {
       win.removeEventListener('pointerdown', watchPress, true);
-      if (open !== menu) return;
-      open = null;
-      closingPress = press;
+      if (state?.phase !== 'open' || state.menu !== menu) return;
+      state = press ? { phase: 'closing', press } : null;
       button.removeAttribute('aria-expanded');
     });
   });

@@ -34,11 +34,19 @@ interface ItemRow {
   selectable: boolean;
 }
 
+interface DropdownList {
+  readonly dropdown: HTMLElement;
+  readonly label: HTMLElement;
+  rows: ItemRow[];
+}
+
+type DropdownMount =
+  | { phase: 'unmounted' }
+  | { phase: 'hidden'; list: DropdownList }
+  | { phase: 'visible'; list: DropdownList; positioningWindow: Window | null };
+
 export class ComposerDropdownView {
-  private dropdownEl: HTMLElement | null = null;
-  private labelEl: HTMLElement | null = null;
-  private rows: ItemRow[] = [];
-  private positioningWindow: Window | null = null;
+  #mount: DropdownMount = { phase: 'unmounted' };
   private readonly listboxId = `claudian-composer-listbox-${++nextListboxId}`;
   /** Textbox relationships this menu wrote; another popup may have replaced them since. */
   private readonly writtenAttributes = new Map<string, string>();
@@ -49,44 +57,47 @@ export class ComposerDropdownView {
   ) {}
 
   contains(element: Node): boolean {
-    return this.dropdownEl?.contains(element) ?? false;
+    return this.#mount.phase !== 'unmounted' && this.#mount.list.dropdown.contains(element);
   }
 
   destroy(): void {
+    if (this.#mount.phase === 'unmounted') return;
+    const { list } = this.#mount;
     const wasVisible = this.isVisible();
     this.#stopPositioning();
+    this.#mount = { phase: 'unmounted' };
     for (const attribute of [...this.writtenAttributes.keys()]) this.#releaseInputAttribute(attribute);
-    this.dropdownEl?.remove();
-    this.dropdownEl = null;
-    this.labelEl?.remove();
-    this.labelEl = null;
-    this.rows = [];
+    list.dropdown.remove();
+    list.label.remove();
     if (wasVisible) this.options.onVisibilityChange?.();
   }
 
   hide(): void {
+    if (this.#mount.phase !== 'visible') return;
+    const { list } = this.#mount;
     this.#stopPositioning();
+    this.#mount = { phase: 'hidden', list };
     this.#releaseInputAttribute('aria-activedescendant');
     this.#releaseInputAttribute('aria-controls');
-    if (!this.isVisible()) return;
-    this.dropdownEl?.removeClass('is-visible');
+    list.dropdown.removeClass('is-visible');
     this.options.onVisibilityChange?.();
   }
 
   isVisible(): boolean {
-    return this.dropdownEl?.hasClass('is-visible') ?? false;
+    return this.#mount.phase === 'visible';
   }
 
   render(items: readonly ComposerDropdownItem[], selectedIndex: number): void {
-    const dropdown = this.#ensureDropdown();
+    const list = this.#mount.phase === 'unmounted' ? this.#createList() : this.#mount.list;
+    const { dropdown, rows } = list;
     const wasVisible = this.isVisible();
     this.#releaseInputAttribute('aria-activedescendant');
 
     // Rewrite rows in place across keystrokes; rebuilding each row and its icon dominates large lists.
-    let rebuilt = items.length !== this.rows.length;
-    this.rows = items.map((item, index) => {
+    let rebuilt = items.length !== rows.length;
+    list.rows = items.map((item, index) => {
       const icon = item.kind === 'status' ? undefined : item.icon;
-      const row = this.rows[index];
+      const row = rows[index];
       if (row && Boolean(row.iconEl) === Boolean(icon) && Boolean(row.detailEl) === Boolean(item.detail)) {
         this.#updateRow(row, item, index === selectedIndex);
         return row;
@@ -94,16 +105,17 @@ export class ComposerDropdownView {
       rebuilt = true;
       return this.#createRow(dropdown, item, index, index === selectedIndex);
     });
-    if (rebuilt) dropdown.replaceChildren(...this.rows.map(row => row.el));
+    if (rebuilt) dropdown.replaceChildren(...list.rows.map(row => row.el));
 
-    dropdown.addClass('is-visible');
+    if (!wasVisible) {
+      const positioningWindow = this.options.fixed ? this.options.inputEl.ownerDocument.defaultView : null;
+      this.#mount = { phase: 'visible', list, positioningWindow };
+      dropdown.addClass('is-visible');
+      positioningWindow?.addEventListener('scroll', this.#positionFixed, true);
+      positioningWindow?.addEventListener('resize', this.#positionFixed);
+    }
     this.#setInputAttribute('aria-controls', this.listboxId);
     this.updateSelection(selectedIndex, !this.options.fixed);
-    if (!wasVisible && this.options.fixed) {
-      this.positioningWindow = this.options.inputEl.ownerDocument.defaultView;
-      this.positioningWindow?.addEventListener('scroll', this.#positionFixed, true);
-      this.positioningWindow?.addEventListener('resize', this.#positionFixed);
-    }
     this.#positionFixed();
     if (!wasVisible) this.options.onVisibilityChange?.();
   }
@@ -167,9 +179,11 @@ export class ComposerDropdownView {
   }
 
   updateSelection(selectedIndex: number, reveal = true): void {
+    if (this.#mount.phase !== 'visible') return;
+    const { rows } = this.#mount.list;
     this.#releaseInputAttribute('aria-activedescendant');
-    for (let index = 0; index < this.rows.length; index++) {
-      const itemEl = this.rows[index].el;
+    for (let index = 0; index < rows.length; index++) {
+      const itemEl = rows[index].el;
       const selected = index === selectedIndex;
       itemEl.toggleClass('is-selected', selected);
       itemEl.setAttribute('aria-selected', String(selected));
@@ -182,7 +196,7 @@ export class ComposerDropdownView {
 
   /** As in the resume picker, reveal only inside the popup, not its workspace ancestors. */
   #revealInList(item: HTMLElement): void {
-    const list = this.dropdownEl;
+    const list = item.parentElement;
     if (!list) return;
     const listRect = list.getBoundingClientRect();
     const itemRect = item.getBoundingClientRect();
@@ -190,22 +204,21 @@ export class ComposerDropdownView {
     else if (itemRect.bottom > listRect.bottom) list.scrollTop += itemRect.bottom - listRect.bottom;
   }
 
-  #ensureDropdown(): HTMLElement {
-    if (this.dropdownEl) return this.dropdownEl;
+  #createList(): DropdownList {
     // Named through a hidden sibling: Obsidian shows an aria-label as a hover tooltip over the whole menu.
-    this.labelEl = this.containerEl.createSpan({
+    const label = this.containerEl.createSpan({
       attr: { hidden: '', id: `${this.listboxId}-label` },
       text: t('common.inputSuggestions'),
     });
-    this.dropdownEl = this.containerEl.createDiv({
+    const dropdown = this.containerEl.createDiv({
       cls: [
         'claudian-composer-dropdown',
         this.options.fixed ? 'claudian-composer-dropdown--fixed' : '',
       ].filter(Boolean).join(' '),
-      attr: { id: this.listboxId, role: 'listbox', 'aria-labelledby': this.labelEl.id },
+      attr: { id: this.listboxId, role: 'listbox', 'aria-labelledby': label.id },
     });
     this.#setInputAttribute('aria-autocomplete', 'list');
-    return this.dropdownEl;
+    return { label, dropdown, rows: [] };
   }
 
   get #textbox(): HTMLElement {
@@ -226,19 +239,20 @@ export class ComposerDropdownView {
   }
 
   #stopPositioning(): void {
-    this.positioningWindow?.removeEventListener('scroll', this.#positionFixed, true);
-    this.positioningWindow?.removeEventListener('resize', this.#positionFixed);
-    this.positioningWindow = null;
+    if (this.#mount.phase !== 'visible') return;
+    const { positioningWindow } = this.#mount;
+    positioningWindow?.removeEventListener('scroll', this.#positionFixed, true);
+    positioningWindow?.removeEventListener('resize', this.#positionFixed);
   }
 
   readonly #positionFixed = (event?: Event): void => {
-    if (!this.dropdownEl || !this.options.fixed || !this.isVisible()) return;
+    if (this.#mount.phase !== 'visible' || !this.options.fixed) return;
+    const { dropdown, rows } = this.#mount.list;
     if (event?.type === 'scroll' && event.target && 'nodeType' in event.target
-      && this.dropdownEl.contains(event.target as Node)) return;
+      && dropdown.contains(event.target as Node)) return;
     const inputRect = this.options.inputEl.getBoundingClientRect();
     const viewportHeight = this.options.inputEl.ownerDocument.defaultView?.innerHeight
       ?? window.innerHeight;
-    const dropdown = this.dropdownEl;
     const previousHeight = dropdown.clientHeight;
     dropdown.setCssProps({
       '--claudian-fixed-dropdown-left': `${inputRect.left}px`,
@@ -253,7 +267,7 @@ export class ComposerDropdownView {
       '--claudian-fixed-dropdown-bottom': openAbove ? `${viewportHeight - inputRect.top + 8}px` : 'auto',
       '--claudian-fixed-dropdown-max-height': `${Math.min(300, openAbove ? above : below)}px`,
     });
-    const selected = this.rows.find(row => row.el.getAttribute('aria-selected') === 'true');
+    const selected = rows.find(row => row.el.getAttribute('aria-selected') === 'true');
     if (selected && (!event || dropdown.clientHeight !== previousHeight)) this.#revealInList(selected.el);
   };
 }

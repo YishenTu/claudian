@@ -29,9 +29,9 @@ export class OpencodeHTTPClient {
   private readonly controller = new AbortController();
   private readonly password = randomBytes(32).toString('base64url');
   private readonly process: ManagedStdioProcess;
-  private endpoint: Promise<string> | null = null;
+  #startup: { endpoint: Promise<string>; startedAt: number } | null = null;
   /** Epoch milliseconds just before the server process was spawned; null until a request starts it. */
-  startedAt: number | null = null;
+  get startedAt(): number | null { return this.#startup?.startedAt ?? null; }
 
   readonly cwd: string;
 
@@ -56,7 +56,7 @@ export class OpencodeHTTPClient {
 
   /** A request has started the server process; until then a reusable client has spawned nothing. */
   isStarted(): boolean {
-    return this.endpoint !== null && this.isReusable();
+    return this.#startup !== null && this.isReusable();
   }
 
   async request<T = unknown>(route: string, options: {
@@ -130,17 +130,19 @@ export class OpencodeHTTPClient {
   }): Promise<IncomingMessage> {
     const signal = this.signal(options.signal);
     signal.throwIfAborted();
-    if (!this.endpoint) this.startedAt = Date.now();
-    this.endpoint ??= this.start().catch(async error => {
-      this.controller.abort(error);
-      await this.dispose();
-      throw error;
-    });
+    const { endpoint: ready } = this.#startup ??= {
+      startedAt: Date.now(),
+      endpoint: this.start().catch(async error => {
+        this.controller.abort(error);
+        await this.dispose();
+        throw error;
+      }),
+    };
     // Cancelling a reader must not cancel the server startup shared by other readers.
     const endpoint = await new Promise<string>((resolve, reject) => {
       const onAbort = (): void => reject(toAbortError(signal, 'OpenCode HTTP request aborted.'));
       signal.addEventListener('abort', onAbort, { once: true });
-      this.endpoint!.then(
+      ready.then(
         endpoint => { signal.removeEventListener('abort', onAbort); resolve(endpoint); },
         error => { signal.removeEventListener('abort', onAbort); reject(error instanceof Error ? error : new Error(String(error))); },
       );
@@ -176,14 +178,13 @@ export class OpencodeHTTPClient {
   private start(): Promise<string> {
     const signal = this.controller.signal;
     return new Promise((resolve, reject) => {
-      let output = '';
-      let settled = false;
-      const finish = (error?: Error, url?: string): void => {
-        if (settled) return;
-        settled = true;
+      let output: string | null = '';
+      const finish = (result: string | Error): void => {
+        if (output === null) return;
+        output = null;
         window.clearTimeout(timeout);
         signal.removeEventListener('abort', onAbort);
-        if (error) reject(error); else resolve(url!);
+        if (typeof result === 'string') resolve(result); else reject(result);
       };
       const onAbort = (): void => finish(new Error('OpenCode server startup aborted.'));
       const timeout = window.setTimeout(() => finish(new Error('OpenCode server startup timed out.')), 10_000);
@@ -194,7 +195,7 @@ export class OpencodeHTTPClient {
         signal.throwIfAborted();
         this.process.start();
         this.process.stdout.on('data', (chunk: Buffer) => {
-          if (settled) return;
+          if (output === null) return;
           output += chunk.toString('utf8');
           if (output.length > 16_384) { finish(new Error('Invalid OpenCode catalog server readiness response.')); return; }
           const end = output.indexOf('\n');
@@ -204,7 +205,7 @@ export class OpencodeHTTPClient {
             if (!isRecord(ready) || typeof ready.url !== 'string') throw new Error();
             const url = new URL(ready.url);
             if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password) throw new Error();
-            finish(undefined, url.origin);
+            finish(url.origin);
           } catch { finish(new Error('Invalid OpenCode catalog server readiness response.')); }
         });
       } catch { finish(new Error('Could not start the OpenCode server.')); }

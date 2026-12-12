@@ -17,14 +17,19 @@ import { computeAntigravityRuntimeInputHash } from './AntigravityRuntimeEnvironm
 
 /** Live session reports supply canonical model metadata and take precedence over standalone discovery. */
 export class AntigravityModelCatalog {
-  private disposed = false;
-  /** Latest live report, retained so an unsuccessful settings write can be retried without probing. */
-  private liveReport: { contextKey: string; models: AntigravityModel[]; defaultModelId: string | null } | null = null;
+  // Retain a live report for retry after a failed settings write, until the catalog closes.
+  #state:
+    | { phase: 'empty' | 'disposed' }
+    | { phase: 'live'; contextKey: string; models: AntigravityModel[]; defaultModelId: string | null } = { phase: 'empty' };
+
+  private get liveReport() {
+    return this.#state.phase === 'live' ? this.#state : null;
+  }
 
   constructor(private readonly host: ProviderRuntimeHost) {}
 
   async refresh(signal: AbortSignal): Promise<ProviderModelCatalogRefreshResult> {
-    if (this.disposed || signal.aborted || !decodeAntigravityConfig(this.host.config, this.host.selection).enabled) {
+    if (this.#state.phase === 'disposed' || signal.aborted || !decodeAntigravityConfig(this.host.config, this.host.selection).enabled) {
       return { changed: false };
     }
     const contextKey = this.#getContextKey();
@@ -49,14 +54,14 @@ export class AntigravityModelCatalog {
   }
 
   mergeLiveModels(models: AntigravityModel[], defaultModelId: string | null): Promise<ProviderModelCatalogRefreshResult> {
-    if (this.disposed || models.length === 0) return Promise.resolve({ changed: false });
+    if (this.#state.phase === 'disposed' || models.length === 0) return Promise.resolve({ changed: false });
     const contextKey = this.#getContextKey();
-    this.liveReport = { contextKey, models, defaultModelId };
+    this.#state = { phase: 'live', contextKey, models, defaultModelId };
     return this.#persist(models, defaultModelId, contextKey, 'live');
   }
 
   dispose(): void {
-    this.disposed = true;
+    this.#state = { phase: 'disposed' };
   }
 
   async #persist(
@@ -70,7 +75,7 @@ export class AntigravityModelCatalog {
     await this.host.updateConfig((config, selection) => {
       const current = decodeAntigravityConfig(config, selection);
       // Reports from a superseded CLI or environment must not overwrite the current catalog.
-      if (this.disposed || signal?.aborted || this.#contextKeyOf(current) !== contextKey) {
+      if (this.#state.phase === 'disposed' || signal?.aborted || this.#contextKeyOf(current) !== contextKey) {
         return false;
       }
       // A probe started before a live report must not replace it when it finishes later.

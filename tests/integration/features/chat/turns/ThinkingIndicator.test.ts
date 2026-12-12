@@ -64,7 +64,7 @@ describe('ThinkingIndicator', () => {
     await finish();
   });
 
-  it('resumes only while the response streams', async () => {
+  it('resumes only while the response streams and the indicator is mounted', async () => {
     indicator.resume(state.streamGeneration);
     vi.advanceTimersByTime(500);
     expect(shown()).toBeNull();
@@ -73,6 +73,12 @@ describe('ThinkingIndicator', () => {
     indicator.resume(state.streamGeneration);
     vi.advanceTimersByTime(500);
     expect(shown()).not.toBeNull();
+
+    indicator.dispose();
+    indicator.resume(state.streamGeneration);
+    vi.advanceTimersByTime(500);
+    expect(shown()).toBeNull();
+    expect(state.waitingStatus).toBeNull();
     await finish();
   });
 
@@ -190,7 +196,7 @@ describe('ThinkingIndicator', () => {
   });
 
   it('should not show indicator when a thinking block is active', () => {
-    state.currentThinkingBlock = { content: 'thinking...', startTime: Date.now() };
+    state.response.appendThinking('thinking...');
 
     indicator.show();
     vi.advanceTimersByTime(500);

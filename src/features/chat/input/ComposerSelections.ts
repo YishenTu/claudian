@@ -76,12 +76,9 @@ export class ComposerSelections {
         canvasSelection: { ...canvasSelection, nodeIds: [...canvasSelection.nodeIds] },
       } : {}),
       ...(editorSelection ? {
-        editorSelection: {
-          ...editorSelection,
-          ...(editorSelection.cursorContext
-            ? { cursorContext: { ...editorSelection.cursorContext } }
-            : {}),
-        },
+        editorSelection: editorSelection.mode === 'cursor'
+          ? { ...editorSelection, cursorContext: { ...editorSelection.cursorContext } }
+          : { ...editorSelection },
       } : {}),
     };
   }

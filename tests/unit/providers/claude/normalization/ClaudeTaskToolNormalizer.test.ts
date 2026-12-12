@@ -29,6 +29,8 @@ describe('ClaudeTaskToolNormalizer', () => {
     normalizer.normalizeToolResult('create-1', {
       task: { id: '1', subject: 'Inspect issue' },
     });
+    // A replayed result cannot roll back a creation that already acquired its native id.
+    expect(normalizer.normalizeToolResult('create-1', { success: false })).toBeNull();
     normalizer.normalizeToolUse('create-2', 'TaskCreate', {
       subject: 'Implement fix',
       description: 'Normalize Claude task tools.',

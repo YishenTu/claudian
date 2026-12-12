@@ -98,7 +98,14 @@ it('rejects untrusted launch origins before authenticating and fences disposed c
   expect((await closed).message).not.toMatch(/private-token|private-cookie/);
   await client.connect();
   expect(await client.call('session/list')).toEqual({});
+  // A live socket replacement must not expose the invalidated client's interaction identity.
+  const replacement = client.connect();
+  const duringHandshake = client.clientId;
+  await replacement;
+  expect(duringHandshake).toBe('');
+  expect(client.clientId).toBe('native-client');
   client.dispose();
+  expect(client.clientId).toBe('');
   await expect(client.call('session/list')).rejects.toThrow(/disposed/i);
 });
 

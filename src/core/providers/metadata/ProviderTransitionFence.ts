@@ -12,68 +12,67 @@ interface TransitionWaiter {
 
 const DEFAULT_ABORT_MESSAGE = 'Provider transition wait aborted';
 
+type FenceState =
+  | { phase: 'available' | 'disposed' }
+  | { phase: 'transition'; depth: number; waiters: Set<TransitionWaiter> };
+
 export class ProviderTransitionFence {
   private readonly abortMessage: string;
-  private disposed = false;
-  private transitionDepth = 0;
-  private readonly waiters = new Set<TransitionWaiter>();
+  private state: FenceState = { phase: 'available' };
 
   constructor(options: ProviderTransitionFenceOptions = {}) {
     this.abortMessage = options.abortMessage ?? DEFAULT_ABORT_MESSAGE;
   }
 
   beginTransition(): void {
-    if (this.disposed) return;
-    this.transitionDepth += 1;
+    if (this.state.phase === 'transition') this.state.depth++;
+    else if (this.state.phase === 'available') {
+      this.state = { phase: 'transition', depth: 1, waiters: new Set() };
+    }
   }
 
   endTransition(): void {
-    if (this.disposed || this.transitionDepth === 0) return;
-    this.transitionDepth -= 1;
-    if (this.transitionDepth === 0) this.#releaseWaiters();
+    if (this.state.phase === 'transition' && --this.state.depth === 0) {
+      this.#releaseWaiters('available');
+    }
   }
 
   isUnavailable(): boolean {
-    return this.disposed || this.transitionDepth > 0;
+    return this.state.phase !== 'available';
   }
 
   async waitUntilAvailable(signal?: AbortSignal): Promise<boolean> {
     throwIfAborted(signal, this.abortMessage);
-    while (!this.disposed && this.transitionDepth > 0) {
-      await this.#waitForTransition(signal);
+    while (this.state.phase === 'transition') {
+      await this.#waitForTransition(this.state.waiters, signal);
     }
-    return !this.disposed;
+    return this.state.phase === 'available';
   }
 
   dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-    this.transitionDepth = 0;
-    this.#releaseWaiters();
+    this.#releaseWaiters('disposed');
   }
 
-  #waitForTransition(signal?: AbortSignal): Promise<void> {
+  #waitForTransition(waiters: Set<TransitionWaiter>, signal?: AbortSignal): Promise<void> {
     throwIfAborted(signal, this.abortMessage);
     return new Promise<void>((resolve, reject) => {
       const onAbort = (): void => {
-        if (!this.waiters.delete(waiter)) return;
+        if (!waiters.delete(waiter)) return;
         this.#removeAbortListener(waiter);
         reject(toAbortError(signal!, this.abortMessage));
       };
-      const waiter: TransitionWaiter = {
-        resolve,
-        ...(signal ? { onAbort, signal } : {}),
-      };
-      this.waiters.add(waiter);
+      const waiter: TransitionWaiter = { resolve, ...(signal ? { onAbort, signal } : {}) };
+      waiters.add(waiter);
       signal?.addEventListener('abort', onAbort, { once: true });
       if (signal?.aborted) onAbort();
     });
   }
 
-  #releaseWaiters(): void {
-    const waiters = [...this.waiters];
-    this.waiters.clear();
-    for (const waiter of waiters) {
+  #releaseWaiters(phase: 'available' | 'disposed'): void {
+    const previous = this.state;
+    this.state = { phase };
+    if (previous.phase !== 'transition') return;
+    for (const waiter of previous.waiters) {
       this.#removeAbortListener(waiter);
       waiter.resolve();
     }

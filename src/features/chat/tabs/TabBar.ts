@@ -37,13 +37,8 @@ interface TabLabelEditor {
   inputEl: HTMLInputElement;
   /** Ends the editor's document listeners and pending timer. */
   listeners: AbortController;
-  /** A pointer press outside the editor is in progress, so a blur now comes from that press. */
-  isPointerPressed: boolean;
-  /**
-   * The rename is committed, but the editor keeps its slot until the press that blurred it
-   * finishes: the narrower badge would shift the pressed target before its click lands.
-   */
-  isHeld: boolean;
+  /** A press outside blurs and commits the input. Hold its width until the click lands. */
+  state: { phase: 'editing' | 'pressed' } | { phase: 'held'; graceTimer?: number };
 }
 
 /**
@@ -157,7 +152,7 @@ export class TabBar {
   beginRename(tabId: TabId): boolean {
     const item = this.items.find(candidate => candidate.id === tabId);
     if (!item) return false;
-    if (this.labelEditor?.tabId === tabId && !this.labelEditor.isHeld) {
+    if (this.labelEditor?.tabId === tabId && this.labelEditor.state.phase !== 'held') {
       this.labelEditor.inputEl.focus();
       return true;
     }
@@ -182,7 +177,7 @@ export class TabBar {
     this.badgeEls.delete(tabId);
     const editor: TabLabelEditor = {
       tabId, editorEl, inputEl, listeners: new AbortController(),
-      isPointerPressed: false, isHeld: false,
+      state: { phase: 'editing' },
     };
     this.labelEditor = editor;
     this.#trackPointer(editor);
@@ -198,7 +193,7 @@ export class TabBar {
         this.#finishRename(false, true);
       }
     });
-    inputEl.addEventListener('blur', () => this.#finishRename(true, false, editor.isPointerPressed));
+    inputEl.addEventListener('blur', () => this.#finishRename(true, false, editor.state.phase === 'pressed'));
 
     inputEl.focus();
     inputEl.select();
@@ -211,7 +206,7 @@ export class TabBar {
    */
   handleEscape(): boolean {
     if (this.#sorter.cancelDrag()) return true;
-    if (!this.labelEditor || this.labelEditor.isHeld) return false;
+    if (!this.labelEditor || this.labelEditor.state.phase === 'held') return false;
     this.#finishRename(false, true);
     return true;
   }
@@ -369,7 +364,7 @@ export class TabBar {
     const editor = this.labelEditor;
     if (!editor) return;
     // A held rename already committed; finishing it only returns the badge.
-    if (editor.isHeld) {
+    if (editor.state.phase === 'held') {
       this.#closeEditor(editor, restoreFocus);
       return;
     }
@@ -389,7 +384,7 @@ export class TabBar {
     const revealsLabel = changed && label !== null && !this.expandedTitleTabIds.has(editor.tabId);
     if (revealsLabel) this.expandedTitleTabIds.add(editor.tabId);
     if (holdSlot && item) {
-      editor.isHeld = true;
+      editor.state = { phase: 'held' };
       editor.inputEl.readOnly = true;
     } else {
       this.#closeEditor(editor, restoreFocus);
@@ -425,29 +420,33 @@ export class TabBar {
     const view = doc.defaultView;
     const { signal } = editor.listeners;
     const capture = { capture: true, signal };
-    let graceTimer: number | undefined;
-    signal.addEventListener('abort', () => view?.clearTimeout(graceTimer));
+    signal.addEventListener('abort', () => {
+      if (editor.state.phase === 'held') view?.clearTimeout(editor.state.graceTimer);
+    });
     const release = (): void => {
-      if (editor.isHeld) this.#closeEditor(editor, false);
+      if (editor.state.phase === 'held') this.#closeEditor(editor, false);
+      else editor.state = { phase: 'editing' };
     };
     const press = (event: Event): void => {
-      if (!event.composedPath().includes(editor.editorEl)) editor.isPointerPressed = true;
+      if (editor.state.phase === 'editing' && !event.composedPath().includes(editor.editorEl)) {
+        editor.state = { phase: 'pressed' };
+      }
     };
     const lift = (): void => {
-      editor.isPointerPressed = false;
-      if (!editor.isHeld || !view) return;
-      view.clearTimeout(graceTimer);
-      graceTimer = view.setTimeout(release, HELD_EDITOR_CLICK_GRACE_MS);
+      if (editor.state.phase !== 'held') {
+        editor.state = { phase: 'editing' };
+        return;
+      }
+      if (!view) return;
+      view.clearTimeout(editor.state.graceTimer);
+      editor.state.graceTimer = view.setTimeout(release, HELD_EDITOR_CLICK_GRACE_MS);
     };
     // Touch focuses on the compatibility mousedown that follows pointerup, so track both.
     doc.addEventListener('pointerdown', press, capture);
     doc.addEventListener('mousedown', press, capture);
     doc.addEventListener('pointerup', lift, capture);
     doc.addEventListener('mouseup', lift, capture);
-    doc.addEventListener('pointercancel', () => {
-      editor.isPointerPressed = false;
-      release();
-    }, capture);
+    doc.addEventListener('pointercancel', release, capture);
     // Bubbling to the window, the click has already run its target's handlers.
     view?.addEventListener('click', release, { signal });
     view?.addEventListener('blur', release, { signal });

@@ -540,22 +540,23 @@ export default class SmokeProbe extends Plugin {
       },
       lifecycle: async () => {
         const component = new Component();
-        let release; let started = false; let settled = false;
-        component.addChild(new Component()).onload = () => { started = true; return new Promise(resolve => { release = resolve; }); };
+        // The host can finish loading independently of the child.
+        let release; let settled = false;
+        component.addChild(new Component()).onload = () => new Promise(resolve => { release = resolve; });
         const completion = component.load();
         Promise.resolve(completion).then(() => { settled = true; });
         await new Promise(resolve => setTimeout(resolve, 0));
-        const result = { componentChildStarted: started, componentReturnsPromise: !!completion?.then, componentWaitsForChild: !settled };
+        const result = { componentChildStarted: typeof release === 'function', componentReturnsPromise: !!completion?.then, componentWaitsForChild: !settled };
         release(); await completion; component.unload();
         const leaf = this.app.workspace.getLeaf('tab');
         class SmokeView extends ItemView { getViewType() { return 'claudian-smoke-view'; } getDisplayText() { return 'Smoke view'; } }
         const view = new SmokeView(leaf);
-        let releaseView; let viewStarted = false; let unloaded = false;
+        let releaseView; let unloaded = false;
         const child = view.addChild(new Component());
-        child.onload = () => { viewStarted = true; return new Promise(resolve => { releaseView = resolve; }); };
+        child.onload = () => new Promise(resolve => { releaseView = resolve; });
         child.onunload = () => { unloaded = true; };
         result.itemViewReturnsUndefined = view.load() === undefined;
-        result.itemViewStartsChild = viewStarted;
+        result.itemViewStartsChild = typeof releaseView === 'function';
         releaseView(); await new Promise(resolve => setTimeout(resolve, 0));
         view.unload(); result.itemViewUnloadsChild = unloaded; leaf.detach();
         return result;

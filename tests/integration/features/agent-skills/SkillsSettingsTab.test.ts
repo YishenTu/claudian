@@ -54,6 +54,17 @@ describe('SkillsSettingsTab', () => {
     expect(screen.queryByRole('button', { name: t('settings.skills.actions.sync') })).toBeNull();
   });
 
+  it('ignores a refresh after disposal, including one requested by a finished sync', async () => {
+    render();
+    await screen.findByRole('button', { name: t('settings.skills.actions.sync') });
+
+    tab!.dispose();
+    settings.skillsSynced = true;
+    await tab!.render();
+
+    expect(screen.getByRole('button', { name: t('settings.skills.actions.sync') })).toBeTruthy();
+  });
+
   it('records a successful sync in settings', async () => {
     render();
 

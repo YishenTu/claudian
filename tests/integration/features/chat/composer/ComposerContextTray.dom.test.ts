@@ -155,6 +155,23 @@ it('releases its observer when construction fails after observation starts', () 
     expect(containerEl.children).toHaveLength(0);
   });
 
+it('leaves a replacement tray intact on late updates and repeated cleanup', () => {
+  const previous = tray;
+  const image = { id: 'file', kind: 'image' as const, label: 'Image', onRemove: vi.fn() };
+  previous.setItems('images', [image]);
+  expect(within(host).getByRole('button', { name: 'Remove Image' })).toBeInstanceOf(HTMLButtonElement);
+  previous.destroy();
+
+  tray = new ComposerContextTray(host);
+  tray.setItems('editor-selection', [{ id: 'editor', kind: 'selection', label: 'Editor selection', onActivate: vi.fn() }]);
+  const selected = within(host).getByRole('button', { name: 'Editor selection' });
+  previous.setItems('images', [image]);
+  expect(previous.hasContent).toBe(false);
+  expect(within(host).getByRole('button', { name: 'Editor selection' })).toBe(selected);
+  previous.destroy();
+  expect(within(host).getByRole('button', { name: 'Editor selection' })).toBe(selected);
+});
+
 it('owns empty-state visibility and renders slots in semantic order', () => {
     const containerEl = host;
 

@@ -19,23 +19,27 @@ export interface NativeSessionArchiveSyncDeps {
  */
 export class NativeSessionArchiveSync {
   private readonly pending = new Set<string>();
-  private draining: Promise<void> | null = null;
-  private disposed = false;
+  private state:
+    | { phase: 'idle' }
+    | { phase: 'draining' | 'disposed'; promise: Promise<void> } = { phase: 'idle' };
 
   constructor(private readonly deps: NativeSessionArchiveSyncDeps) {}
 
   /** Resolves once these sessions, and any queued alongside them, have been mirrored. */
   sync(ids: Iterable<string>): Promise<void> {
-    if (this.disposed) return Promise.resolve();
+    if (this.state.phase === 'disposed') return Promise.resolve();
     for (const id of ids) this.pending.add(id);
-    if (this.pending.size > 0) this.draining ??= this.#drain();
-    return this.draining ?? Promise.resolve();
+    if (this.state.phase === 'draining') return this.state.promise;
+    if (!this.pending.size) return Promise.resolve();
+    this.state = { phase: 'draining', promise: this.#drain() };
+    return this.state.promise;
   }
 
   /** Stops admission and finishes already admitted work before provider services shut down. */
-  async dispose(): Promise<void> {
-    this.disposed = true;
-    await this.draining;
+  dispose(): Promise<void> {
+    const promise = this.state.phase === 'idle' ? Promise.resolve() : this.state.promise;
+    this.state = { phase: 'disposed', promise };
+    return promise;
   }
 
   async #drain(): Promise<void> {
@@ -64,7 +68,7 @@ export class NativeSessionArchiveSync {
       }
     } finally {
       // Cleared in the same tick as the empty check so a later sync() starts a new drain.
-      this.draining = null;
+      if (this.state.phase === 'draining') this.state = { phase: 'idle' };
     }
   }
 

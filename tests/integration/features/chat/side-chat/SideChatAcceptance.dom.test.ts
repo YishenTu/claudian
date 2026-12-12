@@ -53,10 +53,12 @@ it.each([true, false])('freezes the side-chat Main Agent prompt and project text
   projects.put({ ...record, name: 'Renamed', instructions: 'Changed.' });
   Object.assign(harness.plugin, { getConversationMetadata: (id: string) => ({ id, providerId: 'claude' }) });
   Object.assign((harness.plugin as { settings: object }).settings, { systemPrompt: 'Changed custom prompt.', userName: 'Changed user' });
-  const second = harness.controller.runtime!.submit({ content: 'Explore C' });
-  await waitFor(() => expect(harness.backend.latest.requests).toHaveLength(2));
+  const onDelivery = vi.fn();
+  const second = harness.controller.runtime!.submit({ content: 'Explore C', onDelivery });
+  await waitFor(() => expect(onDelivery.mock.calls).toEqual([[true]]));
   harness.backend.latest.complete();
   await second;
+  expect(onDelivery.mock.calls).toEqual([[true]]);
 
   const expected = {
     kind: 'main-agent',

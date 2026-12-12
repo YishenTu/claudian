@@ -1,3 +1,5 @@
+import { AsyncQueue } from '@/utils/AsyncQueue';
+
 /**
  * Single-consumer async queue backing a provider execution run's event stream.
  *
@@ -7,9 +9,7 @@
  * the terminal event) must not cancel unrelated provider work.
  */
 export class ExecutionEventQueue<T> implements AsyncIterable<T>, AsyncIterator<T> {
-  private readonly values: T[] = [];
-  private readonly waiters: Array<(result: IteratorResult<T>) => void> = [];
-  private closed = false;
+  readonly #queue = new AsyncQueue<T>();
 
   constructor(private readonly onEarlyReturn: () => void) {}
 
@@ -18,36 +18,20 @@ export class ExecutionEventQueue<T> implements AsyncIterable<T>, AsyncIterator<T
   }
 
   next(): Promise<IteratorResult<T>> {
-    if (this.values.length > 0) {
-      return Promise.resolve({ done: false, value: this.values.shift() as T });
-    }
-    if (this.closed) {
-      return Promise.resolve({ done: true, value: undefined });
-    }
-    return new Promise(resolve => this.waiters.push(resolve));
+    return this.#queue.next();
   }
 
   return(): Promise<IteratorResult<T>> {
-    if (!this.closed) this.onEarlyReturn();
+    if (!this.#queue.closed) this.onEarlyReturn();
     this.close();
     return Promise.resolve({ done: true, value: undefined });
   }
 
   push(value: T): void {
-    if (this.closed) return;
-    const waiter = this.waiters.shift();
-    if (waiter) {
-      waiter({ done: false, value });
-      return;
-    }
-    this.values.push(value);
+    this.#queue.push(value);
   }
 
   close(): void {
-    if (this.closed) return;
-    this.closed = true;
-    for (const waiter of this.waiters.splice(0)) {
-      waiter({ done: true, value: undefined });
-    }
+    this.#queue.close('drain');
   }
 }

@@ -23,7 +23,7 @@ export function confirm(
 class ConfirmModal extends AccessibleModal {
   private message: string;
   private resolve: (confirmed: boolean) => void;
-  private resolved = false;
+  private confirmed = false;
   private confirmText: string;
 
   constructor(app: App, message: string, resolve: (confirmed: boolean) => void, confirmText?: string) {
@@ -50,17 +50,14 @@ class ConfirmModal extends AccessibleModal {
           .setButtonText(this.confirmText)
           .setDestructive()
           .onClick(() => {
-            this.resolved = true;
-            this.resolve(true);
+            this.confirmed = true;
             this.close();
           });
       });
   }
 
   onClose() {
-    if (!this.resolved) {
-      this.resolve(false);
-    }
+    this.resolve(this.confirmed);
     this.contentEl.empty();
   }
 }

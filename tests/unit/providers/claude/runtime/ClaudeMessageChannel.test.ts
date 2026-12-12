@@ -24,10 +24,11 @@ describe('MessageChannel', () => {
     const first = message('first', '11111111-1111-1111-1111-111111111111');
     const second = message('second', '22222222-2222-2222-2222-222222222222');
     const pending = iterator.next();
+    const next = iterator.next();
     channel.enqueue(first);
     channel.enqueue(second);
+    expect(await next).toEqual({ value: second, done: false });
     expect(await pending).toEqual({ value: first, done: false });
-    expect(await iterator.next()).toEqual({ value: second, done: false });
     channel.close();
   });
 

@@ -6,6 +6,7 @@ import { invokeSessionTool, type SessionToolInvocation } from '@/core/session-to
 import type { SessionToolEndpoint, SessionToolRoute } from '@/core/session-tools/SessionToolEndpoint';
 import { createWSLSessionToolRelay } from '@/core/session-tools/WSLSessionToolRelay';
 import { toAbortError } from '@/utils/abort';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { isRecord } from '@/utils/plainData';
 
 import { opencodeEnvironment,OpencodeTargetEnvironment, opencodeTargetPath } from '../runtime/OpencodeExecutionTarget';
@@ -24,19 +25,19 @@ interface Server {
   subscribers: Set<Subscriber>;
   forms: Map<string, Subscriber>;
   subscription?: Promise<void>;
-  close?: Promise<void>;
+  // A config failure can close the actual process before its entry is retired.
+  readonly disposal: AsyncDisposal;
 }
 
 interface ServerEntry {
   readonly promise: Promise<Server>;
-  /** The `servers` key; in-memory launches add a unique suffix to `launchKey`. */
+  /** In-memory launches add a unique suffix to the launch key. */
   readonly key: string;
   readonly compatibility: string;
   readonly launchKey: string;
   retainWhenIdle: boolean;
   consumers: number;
-  /** `admitting` entries are keyed in `servers`; `draining` ones in `draining`; `closing` ones in neither. */
-  state: 'admitting' | 'draining' | 'closing';
+  state: { phase: 'admitting' | 'draining' } | { phase: 'closing'; completion: Promise<void> };
   readonly retirementListeners: Set<() => void>;
   readonly supersessionListeners: Set<() => void>;
 }
@@ -44,16 +45,19 @@ interface ServerEntry {
 /** Provider-owned native processes. Persistent consumers share by environment and database. */
 export class OpencodeServerService {
   readonly targetEnvironment = new OpencodeTargetEnvironment();
-  private readonly servers = new Map<string, ServerEntry>();
-  private readonly draining = new Set<ServerEntry>();
-  private readonly closing = new Set<Promise<void>>();
+  // An old server can still be draining while a new one admits work for the same launch.
+  private readonly entries = new Set<ServerEntry>();
   private readonly fence = new ProviderTransitionFence();
   private generation = new AbortController();
-  private disposal: Promise<void> | null = null;
+  private readonly disposal = new AsyncDisposal();
   /** The committed default launch; retained when idle and never evicted as an idle peer. */
   private currentLaunch: { compatibility: string; key: string } | null = null;
 
   constructor(private readonly sessionToolEndpoint?: SessionToolEndpoint) {}
+
+  private get admitting(): ServerEntry[] {
+    return [...this.entries].filter(entry => entry.state.phase === 'admitting');
+  }
 
   /** Retained execution kernels must fence new turns as well as new leases. */
   async waitUntilAvailable(signal?: AbortSignal): Promise<void> {
@@ -77,25 +81,25 @@ export class OpencodeServerService {
    * process, and never waits out a transition. The launch is resolved only while some server is up.
    */
   async acquireRunning(resolveLaunch: () => Promise<{ cliPath: string; cwd: string; environment: NodeJS.ProcessEnv; target?: ExecutionTarget } | null>): Promise<OpencodeServerLease | null> {
-    if (this.disposal || this.fence.isUnavailable() || this.servers.size === 0) return null;
+    if (this.disposal.started || this.fence.isUnavailable() || this.admitting.length === 0) return null;
     const generation = this.generation.signal;
     const resolved = await resolveLaunch();
     if (!resolved) return null;
     const { cliPath, cwd, environment, target } = resolved;
     const launch = normalizeLaunch(cliPath, cwd, environment, target);
-    const entry = launch.ephemeral ? undefined : this.servers.get(launch.key);
+    const entry = launch.ephemeral ? undefined : this.admitting.find(entry => entry.key === launch.key);
     if (!entry || generation.aborted || this.fence.isUnavailable()) return null;
     entry.consumers += 1;
     try {
       const server = await entry.promise;
-      if (!generation.aborted && entry.state === 'admitting' && !server.close && server.client.isStarted()) return this.lease(entry, server);
+      if (!generation.aborted && entry.state.phase === 'admitting' && !server.disposal.started && server.client.isStarted()) return this.lease(entry, server);
     } catch { /* A failed start is not a running server. */ }
     await this.release(entry);
     return null;
   }
 
   private async borrow(cliPath: string, cwd: string, environment: NodeJS.ProcessEnv, signal: AbortSignal | undefined, cleanup: boolean, target?: ExecutionTarget): Promise<OpencodeServerLease> {
-    if (this.disposal) throw new Error('OpenCode server service is disposed.');
+    if (this.disposal.started) throw new Error('OpenCode server service is disposed.');
     if (!cleanup) await this.waitUntilAvailable(signal);
     const generation = this.generation.signal;
     const launch = normalizeLaunch(cliPath, cwd, environment, target);
@@ -105,7 +109,10 @@ export class OpencodeServerService {
     for (;;) {
       generation.throwIfAborted();
       signal?.throwIfAborted();
-      let entry = this.servers.get(key) ?? ((cleanup || obsolete) ? [...this.draining].find(draining => draining.key === key) : undefined);
+      let entry = this.admitting.find(candidate => candidate.key === key);
+      if (!entry && (cleanup || obsolete)) {
+        entry = [...this.entries].find(candidate => candidate.state.phase === 'draining' && candidate.key === key);
+      }
       if (!entry) {
         entry = {
           promise: this.create(cliPath, cwd, normalized, generation, target),
@@ -114,30 +121,27 @@ export class OpencodeServerService {
           launchKey: launch.key,
           retainWhenIdle: false,
           consumers: 0,
-          state: obsolete ? 'draining' : 'admitting',
+          state: { phase: obsolete ? 'draining' : 'admitting' },
           retirementListeners: new Set(),
           supersessionListeners: new Set(),
         };
-        if (obsolete) this.draining.add(entry);
-        else this.servers.set(key, entry);
+        this.entries.add(entry);
         // Observe failure immediately, including while older idle servers retire.
         const pendingEntry = entry;
-        void entry.promise.catch(() => {
-          if (this.servers.get(key) === pendingEntry) this.servers.delete(key);
-        });
+        void entry.promise.catch(() => { this.entries.delete(pendingEntry); });
       }
       // Pending acquisitions own a reservation too; cancellation cannot close a peer's server.
       entry.consumers += 1;
       if (!ephemeral && !cleanup) entry.retainWhenIdle = true;
       let handedOff = false;
       try {
-        if (!cleanup && !obsolete) await Promise.all([...this.servers].flatMap(([idleKey, idle]) => (
-          idle.consumers === 0 && idleKey !== this.currentLaunch?.key ? [this.retire(idle)] : []
+        if (!cleanup && !obsolete) await Promise.all(this.admitting.flatMap(idle => (
+          idle.consumers === 0 && idle.key !== this.currentLaunch?.key ? [this.retire(idle)] : []
         )));
         const server = await entry.promise;
         generation.throwIfAborted();
         signal?.throwIfAborted();
-        if (!server.client.isReusable() || server.close) {
+        if (!server.client.isReusable() || server.disposal.started) {
           await this.retire(entry, new Error('OpenCode server is no longer available.'));
           continue;
         }
@@ -158,7 +162,7 @@ export class OpencodeServerService {
       (event, listener) => {
         const listeners = event === 'retired' ? entry.retirementListeners : entry.supersessionListeners;
         listeners.add(listener);
-        if (event === 'retired' ? entry.state !== 'admitting' : this.isSuperseded(entry)) listener();
+        if (event === 'retired' ? entry.state.phase !== 'admitting' : this.isSuperseded(entry)) listener();
         return () => listeners.delete(listener);
       },
       () => {
@@ -175,17 +179,16 @@ export class OpencodeServerService {
   reconcileLaunch(cliPath: string, cwd: string, environment: NodeJS.ProcessEnv, target?: ExecutionTarget): void {
     const launch = normalizeLaunch(cliPath, cwd, environment, target);
     this.currentLaunch = { compatibility: launch.compatibility, key: launch.key };
-    for (const entry of [...this.servers.values(), ...this.draining]) {
+    for (const entry of [...this.entries]) {
+      if (entry.state.phase === 'closing') continue;
       if (this.isSuperseded(entry)) for (const listener of [...entry.supersessionListeners]) listener();
     }
-    for (const [key, entry] of this.servers) {
+    for (const entry of this.admitting) {
       if (entry.compatibility === launch.compatibility) {
-        if (entry.consumers === 0 && key !== launch.key) void this.retire(entry);
+        if (entry.consumers === 0 && entry.key !== launch.key) void this.retire(entry);
         continue;
       }
-      this.servers.delete(key);
-      entry.state = 'draining';
-      this.draining.add(entry);
+      entry.state = { phase: 'draining' };
       for (const listener of [...entry.retirementListeners]) listener();
       if (entry.consumers === 0) void this.retire(entry);
     }
@@ -201,25 +204,21 @@ export class OpencodeServerService {
     if (entry.consumers !== 0) return;
     // Retain one idle persistent server for repeated catalog/history calls: the committed
     // default launch, or a lone server before any launch is committed.
-    const retained = this.currentLaunch ? entry.key === this.currentLaunch.key : this.servers.size === 1;
-    if (!entry.retainWhenIdle || !retained || this.servers.get(entry.key) !== entry) {
+    const retained = this.currentLaunch ? entry.key === this.currentLaunch.key : this.admitting.length === 1;
+    if (!entry.retainWhenIdle || !retained || entry.state.phase !== 'admitting' || !this.entries.has(entry)) {
       await this.retire(entry);
     }
   }
 
   private retire(entry: ServerEntry, error?: Error): Promise<void> {
-    if (this.servers.get(entry.key) === entry) this.servers.delete(entry.key);
-    this.draining.delete(entry);
-    entry.state = 'closing';
+    if (entry.state.phase === 'closing') return entry.state.completion;
     entry.retirementListeners.clear();
     entry.supersessionListeners.clear();
-    const closing = entry.promise.then(server => this.close(server, error), () => undefined);
-    this.closing.add(closing);
-    void closing.then(
-      () => this.closing.delete(closing),
-      () => this.closing.delete(closing),
-    );
-    return closing;
+    const completion = entry.promise
+      .then(server => this.close(server, error), () => undefined)
+      .finally(() => { this.entries.delete(entry); });
+    entry.state = { phase: 'closing', completion };
+    return completion;
   }
 
   beginTransition(): void {
@@ -232,21 +231,18 @@ export class OpencodeServerService {
   async invalidate(): Promise<void> {
     this.targetEnvironment.reset();
     this.fence.beginTransition();
-    const previous = [...this.servers.values(), ...this.draining];
+    const previous = [...this.entries];
     this.generation.abort();
     this.generation = new AbortController();
     this.currentLaunch = null;
     try {
-      await Promise.all([
-        ...previous.map(entry => this.retire(entry, new Error('OpenCode server configuration changed.'))),
-        ...this.closing,
-      ]);
+      await Promise.all(previous.map(entry => this.retire(entry, new Error('OpenCode server configuration changed.'))));
     } finally { this.fence.endTransition(); }
   }
 
   dispose(): Promise<void> {
     this.fence.dispose();
-    return this.disposal ??= this.invalidate();
+    return this.disposal.run(() => this.invalidate());
   }
 
   private async create(cliPath: string, cwd: string, environment: NodeJS.ProcessEnv, signal: AbortSignal, target?: ExecutionTarget): Promise<Server> {
@@ -279,7 +275,7 @@ export class OpencodeServerService {
         ...(relay ? { CLAUDIAN_SESSION_TOOLS_RELAY: JSON.stringify(relay) } : {}),
         ...(callRoute && !relay ? { CLAUDIAN_SESSION_TOOLS_URL: callRoute.url, CLAUDIAN_SESSION_TOOLS_ROUTE_ID: callRoute.routeId } : {}),
       }, target);
-      const server: Server = { client, config, callRoute, databasePath: artifacts.databasePath, subscribers, forms: new Map() };
+      const server: Server = { client, config, callRoute, disposal: new AsyncDisposal(), databasePath: artifacts.databasePath, subscribers, forms: new Map() };
       await config.initialize(error => { void this.close(server, error); });
       signal.throwIfAborted();
       return server;
@@ -291,16 +287,14 @@ export class OpencodeServerService {
   }
 
   private close(server: Server, error?: Error): Promise<void> {
-    if (server.close) return server.close;
-    server.callRoute?.dispose();
-    server.close = (async () => {
+    return server.disposal.run(async () => {
+      server.callRoute?.dispose();
       if (error) await Promise.allSettled([...server.subscribers].map(async subscriber => subscriber.error(error)));
       server.subscribers.clear();
       server.forms.clear();
       await server.client.dispose();
       await server.config.dispose();
-    })();
-    return server.close;
+    });
   }
 }
 
@@ -309,7 +303,7 @@ export class OpencodeServerLease {
   private readonly controller = new AbortController();
   private subscriber?: Subscriber;
   private readonly agentIds: string[] = [];
-  private disposal?: Promise<void>;
+  private readonly disposal = new AsyncDisposal();
   private readonly unsubscribers = new Set<() => void>();
 
   constructor(
@@ -410,20 +404,18 @@ export class OpencodeServerLease {
   }
 
   dispose(): Promise<void> {
-    if (this.disposal) return this.disposal;
-    this.controller.abort();
-    for (const unsubscribe of this.unsubscribers) unsubscribe();
-    this.unsubscribers.clear();
-    if (this.subscriber) this.server.subscribers.delete(this.subscriber);
-    this.disposal = (async () => {
+    return this.disposal.run(async () => {
+      this.controller.abort();
+      for (const unsubscribe of this.unsubscribers) unsubscribe();
+      this.unsubscribers.clear();
+      if (this.subscriber) this.server.subscribers.delete(this.subscriber);
       for (const [id, owner] of this.server.forms) {
         if (owner !== this.subscriber) continue;
         this.server.forms.delete(id);
         await this.server.client.request(`/api/session/global/form/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => undefined);
       }
       try { await this.server.config.remove(this.agentIds); } finally { await this.release(); }
-    })();
-    return this.disposal;
+    });
   }
 }
 

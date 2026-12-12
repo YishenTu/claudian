@@ -13,7 +13,6 @@ import type {
   ProviderSessionConfig,
   ProviderSessionEvent,
   ProviderSessionSnapshot,
-  ProviderSessionStatus,
   SteerableExecutionSession,
 } from '@/core/execution';
 
@@ -31,10 +30,11 @@ export class FakeSideSession implements ProviderExecutionSession {
   /** Stop requests in order; each settles through `stopResults` when one is queued. */
   readonly stoppedTasks: string[] = [];
   readonly stopResults: Array<Promise<void>> = [];
-  private active: FakeExecutionRun | null = null;
   private lastBackgroundScope?: ProviderBackgroundEventScope;
-  private latestRun: FakeExecutionRun | null = null;
-  private status: Exclude<ProviderSessionStatus, 'invalidated'> = 'idle';
+  // Task notifications still refer to the latest run after it settles.
+  private state:
+    | { status: 'idle' | 'disposed'; latest?: FakeExecutionRun }
+    | { status: 'executing'; latest: FakeExecutionRun } = { status: 'idle' };
   private revision = 0;
   private providerSessionId: string | undefined;
   private providerState: Record<string, unknown> | undefined;
@@ -46,6 +46,10 @@ export class FakeSideSession implements ProviderExecutionSession {
     readonly config: ProviderSessionConfig,
     private readonly onExecute: (request: ProviderExecutionRequest) => void = () => undefined,
   ) {}
+
+  private get active(): FakeExecutionRun | null {
+    return this.state.status === 'executing' ? this.state.latest : null;
+  }
 
   blocksIdleRelease(): boolean { return this.liveNativeTask; }
 
@@ -59,10 +63,8 @@ export class FakeSideSession implements ProviderExecutionSession {
   execute(request: ProviderExecutionRequest): ProviderExecutionRun {
     if (this.active) throw new Error('A side execution is already active');
     this.requests.push(request);
-    this.status = 'executing';
     const run = new FakeExecutionRun(this.sessionInstanceId, () => this.cancel());
-    this.active = run;
-    this.latestRun = run;
+    this.state = { status: 'executing', latest: run };
     run.emit({ accepted: true, type: 'turn_started' });
     this.onExecute(request);
     return run;
@@ -79,7 +81,7 @@ export class FakeSideSession implements ProviderExecutionSession {
     const scoped = {
       ...event,
       ...(event.type === 'task_notification' ? { afterBackgroundEvent: this.lastBackgroundScope } : {}),
-      ...(event.type === 'task_notification' && this.latestRun ? { afterRequestedEvent: this.latestRun.currentScope() } : {}),
+      ...(event.type === 'task_notification' && this.state.latest ? { afterRequestedEvent: this.state.latest.currentScope() } : {}),
       scope: {
         kind: 'session' as const,
         sequence: this.sessionSequence,
@@ -111,15 +113,13 @@ export class FakeSideSession implements ProviderExecutionSession {
   }
 
   complete(nativeAssistantId = `assistant-${this.revision}`): void {
-    this.status = 'idle';
     this.active?.finish({ nativeAssistantId, reason: 'completed', type: 'turn_completed' });
-    this.active = null;
+    this.state = { status: 'idle', latest: this.state.latest };
   }
 
   fail(message: string, category: 'provider' | 'provider-session-missing' = 'provider'): void {
-    this.status = 'idle';
     this.active?.finish({ category, message, recoverable: true, type: 'execution_error' });
-    this.active = null;
+    this.state = { status: 'idle', latest: this.state.latest };
   }
 
   cancel(): void {
@@ -127,9 +127,8 @@ export class FakeSideSession implements ProviderExecutionSession {
     for (const turnId of [...this.backgrounds.keys()]) {
       this.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'provider-ended' }, turnId);
     }
-    this.status = 'idle';
     this.active?.finish({ reason: 'Cancelled', type: 'cancelled' });
-    this.active = null;
+    this.state = { status: 'idle', latest: this.state.latest };
   }
 
   getSnapshot(): ProviderSessionSnapshot {
@@ -138,8 +137,8 @@ export class FakeSideSession implements ProviderExecutionSession {
       ...(this.providerSessionId ? { providerSessionId: this.providerSessionId } : {}),
       ...(this.providerState ? { providerState: this.providerState } : {}),
       revision: this.revision,
-      status: this.status,
-    } as ProviderSessionSnapshot;
+      status: this.state.status,
+    };
   }
 
   get activeTurnId(): string {
@@ -156,7 +155,7 @@ export class FakeSideSession implements ProviderExecutionSession {
   async dispose(): Promise<void> {
     this.disposeCalls += 1;
     this.cancel();
-    this.status = 'disposed';
+    this.state = { status: 'disposed', latest: this.state.latest };
     this.listeners.clear();
   }
 }

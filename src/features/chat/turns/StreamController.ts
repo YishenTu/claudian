@@ -17,6 +17,7 @@ import {
   type ThinkingBlockState,
 } from '@/features/chat/rendering/ThinkingBlockRenderer';
 import type { ChatState } from '@/features/chat/state/ChatState';
+import type { ResponseTextSource } from '@/features/chat/state/ResponseModel';
 import type { ResponseProgress } from '@/features/chat/state/types';
 import { StreamingRenderCoordinator } from '@/features/chat/turns/StreamingRenderCoordinator';
 import { SubagentStreamRouter } from '@/features/chat/turns/SubagentStreamRouter';
@@ -59,13 +60,11 @@ export class StreamController {
   private deps: StreamControllerDeps;
   private readonly textRenderCoordinator: StreamingRenderCoordinator<StreamingContentSnapshot>;
   private readonly thinkingRenderCoordinator: StreamingRenderCoordinator<StreamingContentSnapshot>;
+  // Tab selection and window visibility vary independently. Detachment preserves the stream.
   private tabActive = true;
   private viewportVisible = true;
   private readonly backgroundStreams = new Set<StreamController>();
   private onDispose?: () => void;
-  private disposed = false;
-  /** The open text block ends with a notice; cleared by the next text or when the block closes. */
-  #textFollowsNotice = false;
 
   constructor(deps: StreamControllerDeps) {
     this.deps = deps;
@@ -219,9 +218,7 @@ export class StreamController {
           await this.finalizeCurrentThinkingBlock(msg);
         }
         msg.content += chunk.content;
-        // Text after a notice starts its own paragraph instead of joining the notice's last line.
-        await this.appendText(this.#textFollowsNotice ? `\n\n${chunk.content}` : chunk.content);
-        this.#textFollowsNotice = false;
+        await this.appendText(chunk.content);
         state.recordActivity({ kind: 'text', text: state.currentTextContent });
         this.#reportBlock('text', msg, state.currentTextContent);
         break;
@@ -268,14 +265,13 @@ export class StreamController {
       case 'notice':
         this.#tools.flush();
         if (state.currentThinkingBlock) await this.finalizeCurrentThinkingBlock(msg);
-        await this.appendText(`\n\n⚠️ **${chunk.level === 'warning' ? 'Warning' : 'Notice'}:** ${chunk.content}`);
-        this.#textFollowsNotice = true;
+        await this.appendText(`\n\n⚠️ **${chunk.level === 'warning' ? 'Warning' : 'Notice'}:** ${chunk.content}`, 'notice');
         this.#reportBlock('text', msg, state.currentTextContent);
         break;
 
       case 'error':
         this.#tools.flush();
-        await this.appendError(chunk.content, '❌ **Error:**', msg);
+        await this.appendError(chunk.content, msg, '❌ **Error:**');
         break;
 
       case 'done':
@@ -352,18 +348,18 @@ export class StreamController {
   // Text Block Management
   // ============================================
 
-  /** Renders a terminal error and publishes it as the latest activity; with its message, also as progress. */
-  async appendError(message: string, label = '**Error:**', msg?: ChatMessage): Promise<void> {
+  /** Renders a terminal error and publishes it as the latest activity and progress. */
+  async appendError(message: string, msg: ChatMessage, label = '**Error:**'): Promise<void> {
     // Like text, an error closes open thinking so it lands in its own block.
-    if (msg && this.deps.state.currentThinkingBlock) await this.finalizeCurrentThinkingBlock(msg);
-    await this.appendText(`\n\n${label} ${message}`);
+    if (this.deps.state.currentThinkingBlock) await this.finalizeCurrentThinkingBlock(msg);
+    await this.appendText(`\n\n${label} ${message}`, 'error');
     this.deps.state.recordActivity({ kind: 'error', message });
-    if (msg) this.#reportBlock('text', msg, this.deps.state.currentTextContent);
+    this.#reportBlock('text', msg, this.deps.state.currentTextContent);
   }
 
-  async appendText(text: string): Promise<void> {
+  async appendText(text: string, source: ResponseTextSource = 'text'): Promise<void> {
     const { state } = this.deps;
-    state.currentTextContent += text;
+    state.response.appendText(text, source);
     this.thinkingIndicator.hide();
     if (!state.currentContentEl) return;
 
@@ -389,8 +385,7 @@ export class StreamController {
       msg.contentBlocks.push({ type: 'text', content });
     }
     state.currentTextEl = null;
-    state.currentTextContent = '';
-    this.#textFollowsNotice = false;
+    if (content) state.response.clearBlock();
     if (textEl && content) {
       this.textRenderCoordinator.request({ el: textEl, content, final: true });
     }
@@ -405,8 +400,7 @@ export class StreamController {
 
   async appendThinking(content: string): Promise<void> {
     const { state } = this.deps;
-    const block = state.currentThinkingBlock ??= { content: '', startTime: Date.now() };
-    block.content += content;
+    const block = state.response.appendThinking(content);
     this.thinkingIndicator.hide();
     if (!state.currentContentEl) return;
     if (!state.currentThinkingState) {
@@ -438,7 +432,7 @@ export class StreamController {
       msg.contentBlocks = msg.contentBlocks || [];
       msg.contentBlocks.push({ type: 'thinking', content: block.content, durationSeconds });
     }
-    state.currentThinkingBlock = null;
+    state.response.clearBlock();
     state.currentThinkingState = null;
     // Keep an in-flight host render serialized with its final snapshot.
     if (thinkingState && !thinkingState.isExpanded && !this.thinkingRenderCoordinator.isRendering) {
@@ -510,7 +504,7 @@ export class StreamController {
     return () => {
       this.thinkingIndicator.resume(generation);
       for (const stream of hidden) {
-        if (!stream.disposed) stream.thinkingIndicator.show();
+        stream.thinkingIndicator.show();
       }
     };
   }
@@ -557,7 +551,6 @@ export class StreamController {
   }
 
   dispose(): void {
-    this.disposed = true;
     this.onDispose?.();
     this.onDispose = undefined;
     for (const stream of this.backgroundStreams) stream.dispose();

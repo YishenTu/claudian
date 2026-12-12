@@ -186,20 +186,9 @@ describe('formatEditorContext', () => {
     expect(formatEditorContext(context)).toBe('');
   });
 
-  it('returns empty string for selection mode without selectedText', () => {
-    const context: EditorSelectionContext = {
-      notePath: 'test.md',
-      mode: 'selection',
-    };
-    expect(formatEditorContext(context)).toBe('');
-  });
-
-  it('returns empty string for cursor mode without cursorContext', () => {
-    const context: EditorSelectionContext = {
-      notePath: 'test.md',
-      mode: 'cursor',
-    };
-    expect(formatEditorContext(context)).toBe('');
+  it.each(['selection', 'cursor'])('ignores malformed %s context missing its payload', mode => {
+    const malformed = { notePath: 'test.md', mode } as EditorSelectionContext;
+    expect(formatEditorContext(malformed)).toBe('');
   });
 });
 

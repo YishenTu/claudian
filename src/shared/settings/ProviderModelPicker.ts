@@ -38,6 +38,7 @@ export function renderProviderModelPicker(
   let providerFilter = ALL_PROVIDERS_KEY;
   let disposed = false;
   const isLoading = () => options.getState().status === 'loading';
+  // Only a redraw suppresses blur saves. Closing the picker can also blur a dirty field.
   let renderingSelected = false;
   const aliasDrafts = new Map<string, string>();
   const sorter = new LiveListSorter({

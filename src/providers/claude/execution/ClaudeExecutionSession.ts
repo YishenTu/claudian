@@ -9,6 +9,7 @@ import { parseEnvironmentVariables } from '@/core/process/env';
 import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
 import type { SessionToolCallHandler } from '@/core/session-tools/sessionToolSpecs';
 import { t } from '@/i18n/i18n';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 
 import {
   type ChatRewindMode,
@@ -80,19 +81,25 @@ export interface ClaudeExecutionSessionOptions {
   readonly liveSessions?: ClaudeLiveSessionIndex;
 }
 
+type NativeRun =
+  | { phase: 'preparing'; inputs?: never }
+  | { phase: 'bound' | 'sent' | 'completing'; inputs: ClaudeTurnInputs }
+  // A result can arrive while a queued steer still holds the run open.
+  | { phase: 'accepted'; inputs: ClaudeTurnInputs; lastResult?: ClaudeNativeRunResult };
+
 interface ActiveRequestedRun {
   readonly run: RequestedRunChannel;
   readonly abortController: AbortController;
   readonly toolPolicy: ProviderToolPolicy;
   readonly queryToken: number;
-  accepted: boolean;
+  native: NativeRun;
+  // A fork is selected before encoding, and can report its session id before input handoff.
   nativeFork: boolean;
-  nativeHandedOff: boolean;
-  nativeCompleted?: boolean;
-  inputs: ClaudeTurnInputs | null;
   nativeAssistantId?: string;
-  /** The latest result Claude reported for this run, kept while a queued steer holds it open. */
-  lastResult?: ClaudeNativeRunResult;
+}
+
+function handedOff(active: ActiveRequestedRun | null): boolean {
+  return active !== null && active.native.phase !== 'preparing' && active.native.phase !== 'bound';
 }
 
 interface ClaudeNativeRunResult {
@@ -132,6 +139,7 @@ ClaudeExecutionStrategySink {
   private lastBackgroundEventScope: ProviderBackgroundEventScope | undefined;
   private backgroundTurn: BackgroundTurn | null = null;
   private readonly backgroundInteractionScopes = new Map<string, { readonly turnId: string; sequence: number }>();
+  // Message attribution follows the most recent turn, including background events from a reused query.
   private nativeQueryToken = 0;
   /** A cancelled background turn until native reports its interruption; the next turn is sent only after it. */
   private backgroundCancellation: {
@@ -141,10 +149,7 @@ ClaudeExecutionStrategySink {
   } | null = null;
   private backgroundCounter = 0;
   private queryToken = 0;
-  private commandPublication = 0;
-  private commandSnapshot: SlashCommand[] | undefined;
-  private skillNames: readonly string[] = [];
-  private disposed = false;
+  readonly #disposal = new AsyncDisposal();
   /**
    * Native turns of cancelled requested runs whose output is dropped until their result. A persistent
    * query's failure or end under such a token still fails the run that replaced it.
@@ -155,11 +160,12 @@ ClaudeExecutionStrategySink {
   private readonly responseOwnership = new ClaudeResponseOwnership();
   private readonly taskNotifications = new ClaudeTaskNotificationQueue();
   private readonly leaveLiveSessions: () => void;
-  private nativeQuery: Query | null = null;
-  /** The most recent model window reported by result metadata. */
-  private knownContextWindow: {
-    readonly model: string;
-    readonly contextWindow: number;
+  private nativeQuery: {
+    query: Query;
+    commandPublication: number;
+    commandSnapshot?: SlashCommand[];
+    skillNames: readonly string[];
+    knownContextWindow?: { readonly model: string; readonly contextWindow: number };
   } | null = null;
 
   constructor(
@@ -219,7 +225,7 @@ ClaudeExecutionStrategySink {
   }
 
   execute(request: ProviderExecutionRequest): ProviderExecutionRun {
-    if (this.disposed) {
+    if (this.#disposal.started) {
       throw new Error('Claude Code execution session is disposed');
     }
     if (this.activeRun) {
@@ -238,10 +244,8 @@ ClaudeExecutionStrategySink {
       abortController: new AbortController(),
       toolPolicy: request.toolPolicy,
       queryToken: ++this.queryToken,
-      accepted: false,
+      native: { phase: 'preparing' },
       nativeFork: false,
-      nativeHandedOff: false,
-      inputs: null,
     };
     this.activeRun = active;
     this.state.setStatus('executing');
@@ -254,7 +258,7 @@ ClaudeExecutionStrategySink {
   cancel(): void {
     this.suggestionTurnId = null;
     const active = this.activeRun;
-    if (active?.nativeCompleted) return;
+    if (active?.native.phase === 'completing') return;
     if (!active || active.run.isTerminal) {
       if (this.backgroundTurn && !this.backgroundCancellation) {
         this.backgroundTurn.abortController.abort();
@@ -279,13 +283,14 @@ ClaudeExecutionStrategySink {
     this.state.setStatus('cancelling');
     this.#emitRequestedState(active);
     active.abortController.abort();
-    if (active.nativeHandedOff) {
+    const sent = handedOff(active);
+    if (sent) {
       this.interactionHandler.dismissAll('cancelled');
       this.#closeAllBackgroundInteractionScopes('provider-ended');
       this.cancelledQueryTokens.add(active.queryToken);
     }
-    this.strategy.cancel(active.queryToken, active.nativeHandedOff);
-    if (active.nativeHandedOff) this.#finishBackgroundTurn('provider-ended');
+    this.strategy.cancel(active.queryToken, sent);
+    if (sent) this.#finishBackgroundTurn('provider-ended');
     this.state.settleActivity(this.backgroundTurn !== null || this.backgroundInteractionScopes.size > 0);
     this.#emitRequestedState(active);
     this.#endActiveRun(active, {
@@ -303,12 +308,10 @@ ClaudeExecutionStrategySink {
     }
     const active = this.activeRun;
     if (
-      this.disposed
+      this.#disposal.started
       || !active
       || active.run.isTerminal
-      || !active.nativeHandedOff
-      || active.nativeCompleted
-      || !active.inputs
+      || (active.native.phase !== 'sent' && active.native.phase !== 'accepted')
       || active.abortController.signal.aborted
       || request.signal.aborted
     ) {
@@ -334,8 +337,8 @@ ClaudeExecutionStrategySink {
   }
 
   async stopBackgroundTask(taskId: string): Promise<void> {
-    const query = this.nativeQuery;
-    if (this.disposed || !query) throw new Error('Claude Code is not running.');
+    const query = this.nativeQuery?.query;
+    if (this.#disposal.started || !query) throw new Error('Claude Code is not running.');
     await query.stopTask(taskId);
   }
 
@@ -344,15 +347,18 @@ ClaudeExecutionStrategySink {
   }
 
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void {
-    if (this.disposed) {
+    if (this.#disposal.started) {
       return () => undefined;
     }
     return this.state.onEvent(listener);
   }
 
-  async dispose(): Promise<void> {
-    if (this.disposed) return;
-    if (this.activeRun?.nativeCompleted) {
+  dispose(): Promise<void> {
+    return this.#disposal.run(() => this.#dispose());
+  }
+
+  async #dispose(): Promise<void> {
+    if (this.activeRun?.native.phase === 'completing') {
       this.#finishCompleted(this.activeRun, 'completed');
     } else if (this.activeRun) {
       this.cancel();
@@ -361,7 +367,6 @@ ClaudeExecutionStrategySink {
     this.#releaseBackgroundCancellation();
     this.interactionHandler.dismissAll('session-disposed');
     this.#closeAllBackgroundInteractionScopes('provider-ended');
-    this.disposed = true;
     this.leaveLiveSessions();
     await this.strategy.dispose();
     this.state.setStatus('disposed');
@@ -490,7 +495,7 @@ ClaudeExecutionStrategySink {
 
   bindNativeTurnInputs(inputs: ClaudeTurnInputs, queryToken: number): void {
     if (this.activeRun?.queryToken === queryToken) {
-      this.activeRun.inputs = inputs;
+      this.activeRun.native = { phase: 'bound', inputs };
     }
   }
 
@@ -500,8 +505,9 @@ ClaudeExecutionStrategySink {
       active
       && active.queryToken === queryToken
       && !active.run.isTerminal
+      && active.native.phase === 'bound'
     ) {
-      active.nativeHandedOff = true;
+      active.native = { phase: 'sent', inputs: active.native.inputs };
     }
   }
 
@@ -509,7 +515,7 @@ ClaudeExecutionStrategySink {
     message: SDKMessage,
     queryToken: number,
   ): Promise<void> {
-    if (this.disposed) return;
+    if (this.#disposal.started) return;
     // Every main-thread reply is in the transcript, including a cancelled turn's fenced output.
     if (message.type === 'assistant' && message.parent_tool_use_id == null) this.taskNotifications.observeCheckpoint(message.uuid);
     if (message.type === 'prompt_suggestion') {
@@ -554,14 +560,14 @@ ClaudeExecutionStrategySink {
       return;
     }
     const intendedModel = this.lastEncodedRequest?.model;
-    const reportedContextWindow = intendedModel
-      && this.knownContextWindow?.model === intendedModel
-      ? this.knownContextWindow.contextWindow
+    const knownWindow = this.nativeQuery?.knownContextWindow;
+    const reportedContextWindow = intendedModel && knownWindow?.model === intendedModel
+      ? knownWindow.contextWindow
       : undefined;
     // Completion settles the card; the native user echo marks where the model
     // actually consumed the notification (including folded queued commands).
     if (message.type === 'user' && message.parent_tool_use_id == null
-      && (!message.uuid || !active?.inputs?.ids.includes(message.uuid))) {
+      && (!message.uuid || !active?.native.inputs?.ids.includes(message.uuid))) {
       const notification = this.taskNotifications.consume(message.message.content);
       if (notification !== null) {
         this.#emitTaskNotification(notification);
@@ -571,14 +577,14 @@ ClaudeExecutionStrategySink {
     const replayedInputId = getReplayedUserMessageId(message);
     if (replayedInputId !== undefined) {
       // Replays acknowledge input only; they carry no output of their own.
-      if (active?.nativeHandedOff && active.inputs?.ids.includes(replayedInputId)) {
+      if (active && handedOff(active) && active.native.inputs?.ids.includes(replayedInputId)) {
         this.#ensureRequestedAccepted(active);
         this.#acceptDeliveredSteer(active, replayedInputId);
       }
       return;
     }
-    const inputMatch = active?.inputs?.matches(message);
-    const channel = this.responseOwnership.resolve(message, active?.nativeHandedOff === true, active?.inputs?.ids);
+    const inputMatch = active?.native.inputs?.matches(message);
+    const channel = this.responseOwnership.resolve(message, handedOff(active), active?.native.inputs?.ids);
     if (channel === 'requested' && isRequestedTurnEvidence(message)
       && !this.responseOwnership.hasPending('background')) {
       this.#finishBackgroundTurn('provider-ended');
@@ -613,7 +619,7 @@ ClaudeExecutionStrategySink {
       this.#getOutputTarget(channel);
     }
     if (
-      active?.nativeHandedOff
+      active && handedOff(active)
       && inputMatch !== false
       && (channel === 'requested' || inputMatch === true || message.type === 'result')
       && isRequestedTurnEvidence(message)
@@ -685,7 +691,7 @@ ClaudeExecutionStrategySink {
         return;
       }
       if (normalized.type === 'context_window') {
-        this.knownContextWindow = {
+        if (this.nativeQuery) this.nativeQuery.knownContextWindow = {
           model: normalized.model,
           contextWindow: normalized.contextWindow,
         };
@@ -696,7 +702,7 @@ ClaudeExecutionStrategySink {
         // only an owned turn: its synthetic assistant error may already have ended it.
         if (message.type === 'result' && message.subtype === 'success' && message.is_error) {
           const diagnostic = message.result.trim() || 'Claude Code reported an error result.';
-          if (this.activeRun?.nativeHandedOff && inputMatch !== false) {
+          if (this.activeRun && handedOff(this.activeRun) && inputMatch !== false) {
             this.#finishError(this.activeRun, new Error(diagnostic));
           } else if (this.backgroundTurn) {
             this.#emitSession({ type: 'session_error', category: 'provider', message: diagnostic, recoverable: true });
@@ -708,8 +714,8 @@ ClaudeExecutionStrategySink {
         if (message.type === 'result' && message.origin?.kind === 'task-notification') this.#publishTurnNotifications();
         this.#finishBackgroundTurn('completed');
         const active = this.activeRun;
-        if (active?.nativeHandedOff && inputMatch !== false && message.type === 'result') {
-          active.lastResult = {
+        if (active?.native.phase === 'accepted' && inputMatch !== false && message.type === 'result') {
+          active.native.lastResult = {
             turnStats: normalized.turnStats,
             succeeded: message.subtype === 'success' && !message.is_error,
           };
@@ -722,10 +728,10 @@ ClaudeExecutionStrategySink {
 
   /** Completes the run once its inputs settled after a result it owns. */
   async #completeIfSettled(active: ActiveRequestedRun): Promise<void> {
-    const result = active.lastResult;
-    if (!result || !active.nativeHandedOff || active.nativeCompleted
-      || (active.inputs && !active.inputs.settled)) return;
-    active.nativeCompleted = true;
+    const native = active.native;
+    if (native.phase !== 'accepted' || !native.lastResult || !native.inputs.settled) return;
+    const result = native.lastResult;
+    active.native = { phase: 'completing', inputs: native.inputs };
     let turnStats = result.turnStats;
     if (turnStats && this.lastEncodedRequest?.options.persistSession !== false) {
       // Persisted timestamps define the rate both now and on replay. SDK result
@@ -750,7 +756,7 @@ ClaudeExecutionStrategySink {
 
   handleNativeFailure(error: unknown, queryToken: number): void {
     this.suggestionTurnId = null;
-    if (this.disposed) return;
+    if (this.#disposal.started) return;
     if (this.#finishCancelledBackground(queryToken)) return;
     if (this.cancelledQueryTokens.delete(queryToken)) {
       const replacement = this.activeRun;
@@ -784,7 +790,7 @@ ClaudeExecutionStrategySink {
   }
 
   handleNativeEnd(queryToken: number): void {
-    if (this.disposed) return;
+    if (this.#disposal.started) return;
     if (this.#finishCancelledBackground(queryToken)) return;
     if (this.cancelledQueryTokens.delete(queryToken)) {
       const replacement = this.activeRun;
@@ -802,7 +808,7 @@ ClaudeExecutionStrategySink {
     this.#closeAllBackgroundInteractionScopes('provider-ended');
     const active = this.activeRun;
     if (active) {
-      if (active.accepted) {
+      if (active.native.phase === 'accepted' || active.native.phase === 'completing') {
         this.#finishCompleted(active, 'provider-ended');
       } else {
         this.#finishError(
@@ -830,20 +836,17 @@ ClaudeExecutionStrategySink {
   }
 
   getCommandSnapshot(): readonly SlashCommand[] | undefined {
-    return this.commandSnapshot?.map(command => ({ ...command }));
+    return this.nativeQuery?.commandSnapshot?.map(command => ({ ...command }));
   }
 
   publishCommands(query: Query, { commands, skills }: ClaudeCommandUpdate): void {
-    if (this.disposed || this.nativeQuery !== query) return;
-    if (skills !== undefined) this.skillNames = skills;
-    const publication = ++this.commandPublication;
+    const live = this.nativeQuery;
+    if (this.#disposal.started || live?.query !== query) return;
+    if (skills !== undefined) live.skillNames = skills;
+    const publication = ++live.commandPublication;
     const publish = (snapshot: Awaited<ReturnType<Query['supportedCommands']>>) => {
-      if (
-        this.disposed
-        || this.nativeQuery !== query
-        || this.commandPublication !== publication
-      ) return;
-      this.commandSnapshot = mapSDKCommands(snapshot, this.skillNames);
+      if (this.#disposal.started || this.nativeQuery !== live || live.commandPublication !== publication) return;
+      live.commandSnapshot = mapSDKCommands(snapshot, live.skillNames);
       this.#emitSession({ type: 'commands_changed' });
     };
     if (commands !== undefined) {
@@ -855,10 +858,10 @@ ClaudeExecutionStrategySink {
 
   publishCatalog(query: Query): void {
     const publish = this.options.publishSessionCatalog;
-    if (!publish || this.disposed || this.nativeQuery !== query) return;
+    if (!publish || this.#disposal.started || this.nativeQuery?.query !== query) return;
     void query.initializationResult()
       .then((initialization) => {
-        if (this.disposed || this.nativeQuery !== query) return;
+        if (this.#disposal.started || this.nativeQuery?.query !== query) return;
         return publish(toClaudeRuntimeCatalog(initialization));
       })
       // Catalog write-back is best-effort and cannot disrupt execution.
@@ -902,18 +905,15 @@ ClaudeExecutionStrategySink {
   }
 
   handleNativeQueryOpened(query: Query): void {
-    if (this.nativeQuery === query) return;
+    if (this.nativeQuery?.query === query) return;
     this.suggestionTurnId = null;
-    this.nativeQuery = query;
+    this.nativeQuery = { query, commandPublication: 0, skillNames: [] };
     this.responseOwnership.clear();
     if (this.taskNotifications.reset()) this.#emitSession({ type: 'background_tasks_changed' });
-    this.commandSnapshot = undefined;
-    this.skillNames = [];
-    this.knownContextWindow = null;
   }
 
   handleNativeQueryClosed(query: Query, { endFollows }: { endFollows: boolean }): void {
-    if (this.nativeQuery !== query) return;
+    if (this.nativeQuery?.query !== query) return;
     this.suggestionTurnId = null;
     this.nativeQuery = null;
     // The open turn consumed what its init selected, whichever handler ends it.
@@ -921,7 +921,7 @@ ClaudeExecutionStrategySink {
     // Background agents run inside the process and end with it, and native reports nothing more about them,
     // so their cards end here. Claudian closes the process deliberately unless an end or failure follows.
     // A disposing session has no consumer left to settle them; restored history ends them instead.
-    if (!this.disposed) {
+    if (!this.#disposal.started) {
       for (const agent of this.taskNotifications.getRunningBackgroundAgents()) {
         this.#emitTaskCompletion({
           type: 'async_subagent_completion', providerSessionId: agent.sessionId, taskId: agent.taskId,
@@ -931,10 +931,7 @@ ClaudeExecutionStrategySink {
       }
     }
     if (this.taskNotifications.reset()) this.#emitSession({ type: 'background_tasks_changed' });
-    this.commandSnapshot = undefined;
-    this.skillNames = [];
     this.#emitSession({ type: 'commands_changed' });
-    this.knownContextWindow = null;
     if (endFollows) return;
     // No result or end will arrive, so the automatic turn and any Stop of it end here.
     if (this.backgroundInteractionScopes.size > 0) this.interactionHandler.dismissAll('native-rejected');
@@ -983,7 +980,7 @@ ClaudeExecutionStrategySink {
   }
 
   #currentOutputChannel(): 'requested' | 'background' {
-    return this.responseOwnership.current(this.activeRun?.nativeHandedOff === true);
+    return this.responseOwnership.current(handedOff(this.activeRun));
   }
 
   /** Publishes the notifications native selected for the automatic turn at its consumption boundary. */
@@ -1100,7 +1097,7 @@ ClaudeExecutionStrategySink {
       owned: false,
       interrupt: !agentId && !this.responseOwnership.toolParent(toolUseId),
     });
-    if (this.disposed) return unowned();
+    if (this.#disposal.started) return unowned();
     if (this.#isLiveBackgroundTool(toolUseId, agentId)) {
       return this.#openBackgroundInteractionScope();
     }
@@ -1109,7 +1106,7 @@ ClaudeExecutionStrategySink {
     const channel = this.responseOwnership.toolChannel(toolUseId) ?? this.#currentOutputChannel();
     if (channel === 'requested' && this.activeRun) {
       this.#ensureRequestedAccepted(this.activeRun);
-    } else if (this.activeRun && !this.activeRun.nativeHandedOff && !this.backgroundTurn) {
+    } else if (this.activeRun && !handedOff(this.activeRun) && !this.backgroundTurn) {
       return unowned();
     }
     const target = this.#getOutputTarget(channel);
@@ -1118,9 +1115,9 @@ ClaudeExecutionStrategySink {
   }
 
   #ensureRequestedAccepted(active: ActiveRequestedRun): void {
-    if (active.accepted || active.run.isTerminal) return;
-    active.accepted = true;
-    const nativeUserMessageId = active.inputs?.primaryId;
+    if (active.native.phase !== 'sent' || active.run.isTerminal) return;
+    active.native = { phase: 'accepted', inputs: active.native.inputs };
+    const nativeUserMessageId = active.native.inputs.primaryId;
     this.#emitRequested(active, {
       type: 'turn_started',
       accepted: true,
@@ -1134,7 +1131,7 @@ ClaudeExecutionStrategySink {
 
   #acceptDeliveredSteer(active: ActiveRequestedRun, nativeUserMessageId: string): void {
     if (active.run.isTerminal) return;
-    const content = active.inputs?.deliver(nativeUserMessageId);
+    const content = active.native.inputs?.deliver(nativeUserMessageId);
     if (content === undefined) return;
     this.eventNormalizer.beginUserBoundary('requested');
     this.#emitRequested(active, {
@@ -1354,7 +1351,7 @@ ClaudeExecutionStrategySink {
     const scope = active.run.finish(event);
     if (!scope) return;
     this.lastRequestedEventScope = scope;
-    active.inputs?.abandon();
+    active.native.inputs?.abandon();
     if (this.activeRun === active) {
       this.activeRun = null;
     }
@@ -1370,7 +1367,7 @@ ClaudeExecutionStrategySink {
   async #getOrPrepareRewindQuery(): Promise<Query | null> {
     const ready = this.strategy.getRewindQuery();
     if (ready) return ready;
-    if (!this.resume.providerSessionId || this.activeRun || this.disposed) {
+    if (!this.resume.providerSessionId || this.activeRun || this.#disposal.started) {
       return null;
     }
     const request = createRewindPreparationRequest();

@@ -75,6 +75,7 @@ interface PersistentNativeTurn {
 
 /** The open persistent query and what was opened with it; replaced or cleared as one. */
 interface LiveQuery {
+  readonly phase: 'live';
   readonly query: Query;
   readonly channel: MessageChannel;
   readonly abortController: AbortController;
@@ -84,15 +85,27 @@ interface LiveQuery {
 
 export class ClaudePersistentExecutionStrategy
 implements ClaudeExecutionStrategy {
-  #live: LiveQuery | null = null;
+  #connection: LiveQuery | { phase: 'idle' | 'disposed' } = { phase: 'idle' };
   /** Outlives its query: disposal waits for the consumer to unwind. */
   private consumerPromise: Promise<void> | null = null;
-  private activeNativeTurn: PersistentNativeTurn | null = null;
-  private preparingTurnToken: number | null = null;
+  #turn: { phase: 'preparing'; queryToken: number } | { phase: 'active'; turn: PersistentNativeTurn } | null = null;
+
+  // Non-persistent context cannot be restored, even after its live query is gone.
   private hasNonPersistentContext = false;
-  private disposed = false;
 
   constructor(private readonly sink: ClaudeExecutionStrategySink) {}
+
+  get #live(): LiveQuery | null {
+    return this.#connection.phase === 'live' ? this.#connection : null;
+  }
+
+  private get disposed(): boolean {
+    return this.#connection.phase === 'disposed';
+  }
+
+  private get activeNativeTurn(): PersistentNativeTurn | null {
+    return this.#turn?.phase === 'active' ? this.#turn.turn : null;
+  }
 
   private get query(): Query | null {
     return this.#live?.query ?? null;
@@ -112,7 +125,8 @@ implements ClaudeExecutionStrategy {
     }
 
     requestSignal?.throwIfAborted();
-    this.preparingTurnToken = queryToken;
+    const preparing = { phase: 'preparing', queryToken } as const;
+    this.#turn = preparing;
     try {
       await this.#ensureQuery(request, queryToken);
       requestSignal?.throwIfAborted();
@@ -135,13 +149,11 @@ implements ClaudeExecutionStrategy {
       this.sink.bindNativeTurnInputs(inputs, queryToken);
       this.sink.assertModelAvailable(request.model);
       live.channel.enqueue(message);
-      this.activeNativeTurn = createPersistentNativeTurn(live.query, queryToken, inputs);
+      this.#turn = { phase: 'active', turn: createPersistentNativeTurn(live.query, queryToken, inputs) };
       this.hasNonPersistentContext ||= request.options.persistSession === false;
       this.sink.markNativeTurnHandedOff(queryToken);
     } finally {
-      if (this.preparingTurnToken === queryToken) {
-        this.preparingTurnToken = null;
-      }
+      if (this.#turn === preparing) this.#turn = null;
     }
   }
 
@@ -149,8 +161,7 @@ implements ClaudeExecutionStrategy {
     const nativeTurn = this.activeNativeTurn;
     const live = this.#live;
     if (
-      this.disposed
-      || !nativeTurn
+      !nativeTurn
       || !live
       || nativeTurn.queryToken !== queryToken
       || nativeTurn.query !== live.query
@@ -173,7 +184,7 @@ implements ClaudeExecutionStrategy {
     if (
       !nativeTurnHandedOff
       && queryToken !== null
-      && this.preparingTurnToken === queryToken
+      && this.#turn?.phase === 'preparing' && this.#turn.queryToken === queryToken
     ) {
       void this.#closeCurrentQuery().catch(() => undefined);
       return;
@@ -209,14 +220,11 @@ implements ClaudeExecutionStrategy {
 
   async dispose(): Promise<void> {
     if (this.disposed) return;
-    this.disposed = true;
     const live = this.#live;
-    this.#live = null;
-    live?.channel.close();
-    live?.abortController.abort();
-    const query = live?.query;
-    if (query) {
-      this.sink.handleNativeQueryClosed(query, { endFollows: false });
+    this.#connection = { phase: 'disposed' };
+    if (live) {
+      const { query } = live;
+      this.#closeLive(live, false);
       this.#finishNativeTurn(query, {
         type: 'failed',
         error: new Error('Claude Code persistent query was disposed.'),
@@ -270,7 +278,7 @@ implements ClaudeExecutionStrategy {
       prompt: messageChannel,
       options,
     });
-    this.#live = { abortController, channel: messageChannel, config: request, query };
+    this.#connection = { phase: 'live', abortController, channel: messageChannel, config: request, query };
     this.sink.handleNativeQueryOpened(query);
     this.consumerPromise = this.#consume(query, queryToken);
   }
@@ -285,7 +293,7 @@ implements ClaudeExecutionStrategy {
 
     if (request.model !== current.model) {
       await query.setModel(request.model);
-      if (this.#live !== live || this.disposed) return;
+      if (this.#live !== live) return;
       live.config = current = { ...current, model: request.model };
     }
     const flagSettings: Parameters<Query['applyFlagSettings']>[0] = {
@@ -299,12 +307,12 @@ implements ClaudeExecutionStrategy {
     };
     if (Object.keys(flagSettings).length > 0) {
       await query.applyFlagSettings(flagSettings);
-      if (this.#live !== live || this.disposed) return;
+      if (this.#live !== live) return;
       live.config = current = { ...current, effort: request.effort, outputStyle: request.outputStyle };
     }
     if (request.sdkPermissionMode !== current.sdkPermissionMode) {
       await query.setPermissionMode(request.sdkPermissionMode);
-      if (this.#live !== live || this.disposed) return;
+      if (this.#live !== live) return;
     }
     live.config = request;
   }
@@ -312,7 +320,7 @@ implements ClaudeExecutionStrategy {
   async #consume(query: Query, queryToken: number): Promise<void> {
     try {
       for await (const message of query) {
-        if (this.query !== query || this.disposed) {
+        if (this.query !== query) {
           return;
         }
         if (message.type === 'system' && message.subtype === 'init') {
@@ -332,7 +340,7 @@ implements ClaudeExecutionStrategy {
           this.#finishNativeTurn(query, { type: 'completed' });
         }
       }
-      if (this.query === query && !this.disposed) {
+      if (this.query === query) {
         const nativeTurn = this.#getNativeTurn(query);
         const nativeTurnToken = nativeTurn?.queryToken ?? queryToken;
         const error = new Error('Claude Code persistent query ended unexpectedly.');
@@ -341,7 +349,7 @@ implements ClaudeExecutionStrategy {
         this.#finishNativeTurn(query, { type: 'failed', error });
       }
     } catch (error) {
-      if (this.query === query && !this.disposed) {
+      if (this.query === query) {
         const nativeTurn = this.#getNativeTurn(query);
         const nativeTurnToken = nativeTurn?.queryToken ?? queryToken;
         this.#detachCurrentQuery(query, true);
@@ -359,8 +367,6 @@ implements ClaudeExecutionStrategy {
         type: 'failed',
         error: new Error('Claude Code persistent query was replaced.'),
       });
-    }
-    if (query) {
       await query.interrupt().catch(() => undefined);
     }
   }
@@ -377,26 +383,32 @@ implements ClaudeExecutionStrategy {
   ): void {
     const nativeTurn = this.#getNativeTurn(query);
     if (!nativeTurn) return;
-    this.activeNativeTurn = null;
+    this.#turn = null;
     nativeTurn.settle(outcome);
   }
 
   #detachCurrentQuery(query: Query, endFollows: boolean): void {
     const live = this.#live;
     if (live?.query !== query) return;
-    this.#live = null;
+    this.#connection = { phase: 'idle' };
+    this.#closeLive(live, endFollows);
+  }
+
+  #closeLive(live: LiveQuery, endFollows: boolean): void {
     live.channel.close();
     live.abortController.abort();
-    this.sink.handleNativeQueryClosed(query, { endFollows });
+    this.sink.handleNativeQueryClosed(live.query, { endFollows });
   }
 }
 
 export class ClaudeEphemeralExecutionStrategy
 implements ClaudeExecutionStrategy {
-  private activeQuery: Query | null = null;
-  private activeAbortController: AbortController | null = null;
+  #turn:
+    | { phase: 'idle' | 'disposed' }
+    | { phase: 'opening'; controller: AbortController }
+    | { phase: 'running'; controller: AbortController; query: Query } = { phase: 'idle' };
+  // Serializes the whole call, including cleanup after the query stops accepting input.
   private turnBarrier: Promise<void> = Promise.resolve();
-  private disposed = false;
 
   constructor(private readonly sink: ClaudeExecutionStrategySink) {}
 
@@ -415,7 +427,7 @@ implements ClaudeExecutionStrategy {
     request: ClaudeEncodedExecutionRequest,
     queryToken: number,
   ): Promise<void> {
-    if (this.disposed) {
+    if (this.#turn.phase === 'disposed') {
       throw new Error('Claude Code ephemeral strategy is disposed');
     }
     const abortController = request.options.abortController
@@ -432,19 +444,18 @@ implements ClaudeExecutionStrategy {
     const inputs = new ClaudeTurnInputs(message.uuid);
     this.sink.bindNativeTurnInputs(inputs, queryToken);
     const prompt = toSingleMessagePrompt(message);
-    this.activeAbortController = abortController;
-    let query: Query | null = null;
+    this.#turn = { phase: 'opening', controller: abortController };
     try {
       const agentQuery = await loadClaudeAgentQuery();
       abortController.signal.throwIfAborted();
       this.sink.assertModelAvailable(request.model);
       attachSessionTools(options, this.sink, abortController.signal);
-      query = agentQuery({ options, prompt });
-      this.activeQuery = query;
+      const query = agentQuery({ options, prompt });
+      this.#turn = { phase: 'running', controller: abortController, query };
       this.sink.handleNativeQueryOpened(query);
       this.sink.markNativeTurnHandedOff(queryToken);
       for await (const message of query) {
-        if (this.activeQuery !== query || this.disposed) break;
+        if (!this.#ownsTurn(abortController)) break;
         if (message.type === 'system' && message.subtype === 'init') {
           this.sink.publishCommands(query, { skills: message.skills });
           this.sink.publishCatalog(query);
@@ -457,22 +468,20 @@ implements ClaudeExecutionStrategy {
         if (message.type === 'result') break;
       }
     } catch (error) {
-      if (
-        (!query || this.activeQuery === query)
-        && !this.disposed
-      ) {
-        this.sink.handleNativeFailure(error, queryToken);
-      }
+      if (this.#ownsTurn(abortController)) this.sink.handleNativeFailure(error, queryToken);
     } finally {
-      if (!query || this.activeQuery === query) {
-        if (query) {
-          this.sink.handleNativeQueryClosed(query, { endFollows: false });
+      if (this.#ownsTurn(abortController)) {
+        if (this.#turn.phase === 'running') {
+          this.sink.handleNativeQueryClosed(this.#turn.query, { endFollows: false });
         }
-        this.activeQuery = null;
-        this.activeAbortController = null;
+        this.#turn = { phase: 'idle' };
       }
       this.sink.releaseNativeTurnFence(queryToken);
     }
+  }
+
+  #ownsTurn(controller: AbortController): boolean {
+    return 'controller' in this.#turn && this.#turn.controller === controller;
   }
 
   steerTurn(): boolean {
@@ -484,8 +493,8 @@ implements ClaudeExecutionStrategy {
     _queryToken: number | null,
     _nativeTurnHandedOff: boolean,
   ): void {
-    this.activeAbortController?.abort();
-    void this.activeQuery?.interrupt().catch(() => undefined);
+    if ('controller' in this.#turn) this.#turn.controller.abort();
+    if (this.#turn.phase === 'running') void this.#turn.query.interrupt().catch(() => undefined);
   }
 
   getRewindQuery(): Query | null {
@@ -497,15 +506,13 @@ implements ClaudeExecutionStrategy {
   }
 
   async dispose(): Promise<void> {
-    if (this.disposed) return;
-    this.disposed = true;
-    const query = this.activeQuery;
-    this.activeAbortController?.abort();
-    this.activeAbortController = null;
-    this.activeQuery = null;
-    if (query) {
-      this.sink.handleNativeQueryClosed(query, { endFollows: false });
-      await query.interrupt().catch(() => undefined);
+    const turn = this.#turn;
+    if (turn.phase === 'disposed') return;
+    this.#turn = { phase: 'disposed' };
+    if ('controller' in turn) turn.controller.abort();
+    if (turn.phase === 'running') {
+      this.sink.handleNativeQueryClosed(turn.query, { endFollows: false });
+      await turn.query.interrupt().catch(() => undefined);
     }
     await this.turnBarrier.catch(() => undefined);
   }

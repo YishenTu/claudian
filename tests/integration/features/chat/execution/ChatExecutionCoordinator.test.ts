@@ -219,7 +219,8 @@ describe('ChatExecutionCoordinator', () => {
       await harness.coordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'claude' });
       await harness.coordinator.prepare();
       const session = harness.backends.get('claude')!.sessions[0];
-      session.snapshot = { ...session.snapshot, revision: 1 };
+      const idle = { providerId: 'claude', revision: 1, status: 'idle' } as const;
+      session.snapshot = idle;
       const error = new Error('Storage unavailable');
       harness.repository.persistExecutionSnapshot.mockRejectedValueOnce(error);
 
@@ -232,8 +233,9 @@ describe('ChatExecutionCoordinator', () => {
       expect(session.disposeCalls).toBe(0);
       await vi.advanceTimersByTimeAsync(1);
       expect(session.disposeCalls).toBe(1);
+      expect(session.getSnapshot().status).toBe('disposed');
       expect(harness.repository.persistExecutionSnapshot).toHaveBeenLastCalledWith(
-        'conversation-1', expect.any(String), expect.any(Number), session.snapshot,
+        'conversation-1', expect.any(String), expect.any(Number), idle,
       );
       expect(harness.repository.releaseExecutionBinding).toHaveBeenCalledTimes(1);
       await harness.coordinator.dispose();
@@ -955,17 +957,13 @@ describe('ChatExecutionCoordinator', () => {
     const harness = createHarness();
     const { session, resultPromise } = await beginExecution(harness);
     const nativeSteer = deferred<boolean>();
-    const steer = vi.spyOn(session, 'steer').mockReturnValue(
-      nativeSteer.promise,
-    );
+    session.steerResponse.mockReturnValueOnce(nativeSteer.promise);
 
     const steerResult = harness.coordinator.steer(createSubmission({
       submissionId: 'stale-rejected-steer',
     }));
-    for (let attempt = 0; attempt < 10 && steer.mock.calls.length === 0; attempt++) {
-      await Promise.resolve();
-    }
-    expect(steer).toHaveBeenCalledTimes(1);
+    await session.waitForSteer();
+    expect(session.steerResponse).toHaveBeenCalledTimes(1);
 
     await harness.coordinator.bindConversation({
       conversationId: 'conversation-2',
@@ -984,17 +982,13 @@ describe('ChatExecutionCoordinator', () => {
     const harness = createHarness();
     const { session, resultPromise } = await beginExecution(harness);
     const nativeSteer = deferred<boolean>();
-    const steer = vi.spyOn(session, 'steer').mockReturnValue(
-      nativeSteer.promise,
-    );
+    session.steerResponse.mockReturnValueOnce(nativeSteer.promise);
 
     const steerResult = harness.coordinator.steer(createSubmission({
       submissionId: 'stale-accepted-steer',
     }));
-    for (let attempt = 0; attempt < 10 && steer.mock.calls.length === 0; attempt++) {
-      await Promise.resolve();
-    }
-    expect(steer).toHaveBeenCalledTimes(1);
+    await session.waitForSteer();
+    expect(session.steerResponse).toHaveBeenCalledTimes(1);
 
     await harness.coordinator.bindConversation({
       conversationId: 'conversation-2',
@@ -1013,15 +1007,13 @@ describe('ChatExecutionCoordinator', () => {
     const harness = createHarness();
     const { session, resultPromise } = await beginExecution(harness);
     const nativeSteer = deferred<boolean>();
-    const steer = vi.spyOn(session, 'steer').mockReturnValue(nativeSteer.promise);
+    session.steerResponse.mockReturnValueOnce(nativeSteer.promise);
 
     const steerResult = harness.coordinator.steer(createSubmission({
       submissionId: 'event-before-false',
     }));
-    for (let attempt = 0; attempt < 20 && steer.mock.calls.length === 0; attempt++) {
-      await Promise.resolve();
-    }
-    expect(steer).toHaveBeenCalledTimes(1);
+    await session.waitForSteer();
+    expect(session.steerResponse).toHaveBeenCalledTimes(1);
 
     await expect(harness.coordinator.acceptSteerFromProviderEvent(
       'event-before-false',
@@ -1039,14 +1031,12 @@ describe('ChatExecutionCoordinator', () => {
     const harness = createHarness();
     const { session, resultPromise } = await beginExecution(harness);
     const nativeSteer = deferred<boolean>();
-    const steer = vi.spyOn(session, 'steer').mockReturnValue(nativeSteer.promise);
+    session.steerResponse.mockReturnValueOnce(nativeSteer.promise);
 
     const steerResult = harness.coordinator.steer(createSubmission({
       submissionId: 'event-before-true',
     }));
-    for (let attempt = 0; attempt < 20 && steer.mock.calls.length === 0; attempt++) {
-      await Promise.resolve();
-    }
+    await session.waitForSteer();
 
     await expect(harness.coordinator.acceptSteerFromProviderEvent(
       'event-before-true',
@@ -1148,14 +1138,12 @@ describe('ChatExecutionCoordinator', () => {
     const harness = createHarness();
     const { session, resultPromise } = await beginExecution(harness);
     const nativeSteer = deferred<boolean>();
-    const steer = vi.spyOn(session, 'steer').mockReturnValue(nativeSteer.promise);
+    session.steerResponse.mockReturnValueOnce(nativeSteer.promise);
 
     const steerResult = harness.coordinator.steer(createSubmission({
       submissionId: 'event-before-error',
     }));
-    for (let attempt = 0; attempt < 20 && steer.mock.calls.length === 0; attempt++) {
-      await Promise.resolve();
-    }
+    await session.waitForSteer();
     await expect(harness.coordinator.acceptSteerFromProviderEvent(
       'event-before-error',
     )).resolves.toBe(true);
@@ -1173,14 +1161,12 @@ describe('ChatExecutionCoordinator', () => {
     const harness = createHarness();
     const { session, run, resultPromise } = await beginExecution(harness);
     const nativeSteer = deferred<boolean>();
-    const steer = vi.spyOn(session, 'steer').mockReturnValue(nativeSteer.promise);
+    session.steerResponse.mockReturnValueOnce(nativeSteer.promise);
 
     void harness.coordinator.steer(createSubmission({
       submissionId: 'event-before-never',
     }));
-    for (let attempt = 0; attempt < 20 && steer.mock.calls.length === 0; attempt++) {
-      await Promise.resolve();
-    }
+    await session.waitForSteer();
 
     await expect(harness.coordinator.acceptSteerFromProviderEvent(
       'event-before-never',
@@ -1260,7 +1246,7 @@ describe('ChatExecutionCoordinator', () => {
     const harness = createHarness();
     const { session, run, resultPromise } = await beginExecution(harness);
     const nativeSteer = deferred<boolean>();
-    const steer = vi.spyOn(session, 'steer').mockReturnValue(nativeSteer.promise);
+    session.steerResponse.mockReturnValueOnce(nativeSteer.promise);
     harness.repository.recordConversationActivity.mockRejectedValueOnce(
       new Error('accept save failed'),
     );
@@ -1268,9 +1254,7 @@ describe('ChatExecutionCoordinator', () => {
     void harness.coordinator.steer(createSubmission({
       submissionId: 'accept-save-failure',
     }));
-    for (let attempt = 0; attempt < 20 && steer.mock.calls.length === 0; attempt++) {
-      await Promise.resolve();
-    }
+    await session.waitForSteer();
 
     await expect(harness.coordinator.acceptSteerFromProviderEvent(
       'accept-save-failure',
@@ -1525,9 +1509,9 @@ describe('ChatExecutionCoordinator', () => {
     const backend = harness.backends.get('claude')!;
     const session = backend.sessions[0];
     const disposeError = new Error('provider cleanup failed');
+    const dispose = session.dispose.bind(session);
     vi.spyOn(session, 'dispose').mockImplementationOnce(async () => {
-      session.disposeCalls += 1;
-      session.status = 'disposed';
+      await dispose();
       throw disposeError;
     });
 

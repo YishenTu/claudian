@@ -11,7 +11,8 @@ export interface RawToolResult {
  * Turn-scoped tool lifecycle facts shared across the notification router's correlators.
  *
  * Raw response items and canonical app-server items can describe the same call.
- * Each lifecycle records here what the other must not publish again.
+ * Their edges are independent. Completion can arrive without a start and a raw
+ * result can be pending while canonical delivery has already started.
  */
 export class CodexToolLedger {
   /** Calls whose identity was published from a raw response item. */

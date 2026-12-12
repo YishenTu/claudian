@@ -61,21 +61,27 @@ export interface CodexThreadBinderHost {
   forkConsumed(run: CodexActiveRun): void;
 }
 
+type Fork =
+  | { phase: 'pending'; source: CodexForkSource }
+  | { phase: 'creating'; source: CodexForkSource; identity: Promise<CodexPendingForkTarget> }
+  | { phase: 'adopted'; source: CodexForkSource; target: CodexPendingForkTarget };
+
+interface LoadedThread {
+  readonly threadId: string;
+  readonly baseInstructions: string;
+  readonly supportsApprovalReviewer: boolean;
+  sandbox: string | null;
+}
+
 /**
  * Starts, resumes, or forks the session's native thread through the attached
  * thread scope before a turn targets it, and tracks what that generation has loaded.
  */
 export class CodexThreadBinder {
-  #pendingFork: CodexForkSource | undefined;
-  #pendingForkTarget: CodexPendingForkTarget | undefined;
-  #forkIdentityPromise: Promise<CodexPendingForkTarget> | null = null;
+  #fork: Fork | undefined;
+  // Setup spans child creation, adoption, resume and revert. Detach only waits for identity.
   #forkSetupPromise: Promise<CodexEnsuredThread> | null = null;
-  /** The thread this generation loaded and the base instructions it was loaded with. */
-  #loadedThread: { readonly threadId: string; readonly baseInstructions: string } | null = null;
-  /** Sandbox mode in effect on the loaded thread; turn/start overrides persist across turns. */
-  #loadedThreadSandbox: string | null = null;
-  #loadedThreadSandboxRevision = 0;
-  #supportsApprovalReviewer = false;
+  #loadedThread: LoadedThread | null = null;
 
   constructor(
     private readonly host: CodexThreadBinderHost,
@@ -83,50 +89,46 @@ export class CodexThreadBinder {
     pendingFork: CodexForkSource | undefined,
     pendingForkTarget: CodexPendingForkTarget | undefined,
   ) {
-    this.#pendingFork = pendingFork;
-    this.#pendingForkTarget = pendingFork ? pendingForkTarget : undefined;
+    if (pendingFork) {
+      this.#fork = pendingForkTarget
+        ? { phase: 'adopted', source: pendingFork, target: pendingForkTarget }
+        : { phase: 'pending', source: pendingFork };
+    }
   }
 
   get pendingFork(): CodexForkSource | undefined {
-    return this.#pendingFork;
+    return this.#fork?.source;
   }
 
   get pendingForkTarget(): CodexPendingForkTarget | undefined {
-    return this.#pendingForkTarget;
+    return this.#fork?.phase === 'adopted' ? this.#fork.target : undefined;
   }
 
   get supportsApprovalReviewer(): boolean {
-    return this.#supportsApprovalReviewer;
+    return this.#loadedThread?.supportsApprovalReviewer ?? false;
   }
 
   get loadedThreadSandbox(): string | null {
-    return this.#loadedThreadSandbox;
+    return this.#loadedThread?.sandbox ?? null;
   }
 
   get hasForkSetup(): boolean {
     return this.#forkSetupPromise !== null;
   }
 
-  /**
-   * Marks the loaded sandbox unknown while a turn overrides it; the override may take
-   * effect before, or without, its acknowledgement. Returns the override's revision.
-   */
-  beginSandboxOverride(): number {
-    return this.#setLoadedThreadSandbox(null);
+  /** An override can take effect without an acknowledgement. Only confirm it on the original load. */
+  beginSandboxOverride(mode: string): () => void {
+    const loaded = this.#loadedThread;
+    if (!loaded) return () => {};
+    const pending = { ...loaded, sandbox: null };
+    this.#loadedThread = pending;
+    return () => {
+      if (this.#loadedThread === pending) this.#loadedThread = { ...pending, sandbox: mode };
+    };
   }
 
-  /** Records the overridden mode unless the thread was reloaded since the override began. */
-  confirmSandboxOverride(revision: number, mode: string): void {
-    if (revision === this.#loadedThreadSandboxRevision) {
-      this.#setLoadedThreadSandbox(mode);
-    }
-  }
-
-  /** The generation that loaded threads is no longer attached. */
   unload(): void {
     this.#loadedThread = null;
-    this.#setLoadedThreadSandbox(null);
-    this.#supportsApprovalReviewer = false;
   }
 
   /**
@@ -173,8 +175,8 @@ export class CodexThreadBinder {
     const scope = this.connection.scope!;
     if (identity.threadId) scope.claim(identity.threadId);
     if (
-      this.#pendingFork
-      && (this.#pendingForkTarget !== undefined || !identity.threadId)
+      this.pendingFork
+      && (this.pendingForkTarget !== undefined || !identity.threadId)
     ) {
       return this.#ensureForkThread(run, request, isCurrent);
     }
@@ -193,9 +195,8 @@ export class CodexThreadBinder {
         'thread/resume',
         this.#resumeParams(identity.threadId, request, identity.workspaceDependencyToolVersion === null),
       );
-      this.#recordApprovalReviewer(result, request.policy.approvalsReviewer);
       this.host.threadResumed(result.thread);
-      this.#recordLoadedThread(result.thread.id, result, request.baseInstructions);
+      this.#recordLoadedThread(result, request);
       return {
         threadId: result.thread.id,
         sessionFilePath: this.connection.toHostPath(result.thread.path),
@@ -225,8 +226,7 @@ export class CodexThreadBinder {
         ...(dynamicTools.length > 0 ? { dynamicTools } : {}),
       },
     );
-    this.#recordApprovalReviewer(result, request.policy.approvalsReviewer);
-    this.#recordLoadedThread(result.thread.id, result, request.baseInstructions);
+    this.#recordLoadedThread(result, request);
     const sessionFilePath = this.connection.toHostPath(result.thread.path);
     this.host.threadStarted(run, {
       threadId: result.thread.id,
@@ -248,10 +248,9 @@ export class CodexThreadBinder {
 
   /** Settles an in-flight fork request so its child identity is retained. */
   async settleForkIdentity(): Promise<void> {
-    const identity = this.#forkIdentityPromise;
-    if (!identity) return;
+    if (this.#fork?.phase !== 'creating') return;
     try {
-      await identity;
+      await this.#fork.identity;
     } catch {
       // A rejected fork request exposes no child identity to retain.
     }
@@ -275,7 +274,7 @@ export class CodexThreadBinder {
     if (this.#forkSetupPromise) return this.#forkSetupPromise;
     const transport = this.connection.transport;
     const scope = this.connection.scope;
-    if (!transport || !scope || !this.#pendingFork) {
+    if (!transport || !scope || !this.pendingFork) {
       return Promise.reject(new Error('Codex fork setup is not available.'));
     }
 
@@ -295,12 +294,12 @@ export class CodexThreadBinder {
     transport: CodexRPCTransport,
     scope: CodexThreadScope,
   ): Promise<CodexEnsuredThread> {
-    const fork = this.#pendingFork;
+    const fork = this.pendingFork;
     if (!fork) throw new Error('Codex fork source is not available.');
 
-    let target = this.#pendingForkTarget;
+    let target = this.pendingForkTarget;
     if (!target) {
-      target = await this.#resolveForkIdentity(run, fork, scope, request.persistExtendedHistory === false ? {
+      target = await this.#resolveForkIdentity(run, fork, scope, request, request.persistExtendedHistory === false ? {
         ephemeral: true,
         excludeTurns: true,
         lastTurnId: fork.resumeAt,
@@ -315,7 +314,9 @@ export class CodexThreadBinder {
 
     if (request.persistExtendedHistory === false) {
       // thread/fork already loaded the ephemeral child at the captured checkpoint.
-      this.#loadedThread = { threadId: target.threadId, baseInstructions: request.baseInstructions };
+      this.#loadedThread ??= {
+        threadId: target.threadId, baseInstructions: request.baseInstructions, sandbox: null, supportsApprovalReviewer: false,
+      };
       this.#consumePendingFork(run);
       return { threadId: target.threadId, sessionFilePath: null };
     }
@@ -331,8 +332,7 @@ export class CodexThreadBinder {
       throw new Error('Codex resumed a different thread than the owned fork target.');
     }
 
-    this.#recordApprovalReviewer(resumeResult, request.policy.approvalsReviewer);
-    this.#recordLoadedThread(target.threadId, resumeResult, request.baseInstructions);
+    this.#recordLoadedThread(resumeResult, request);
     const checkpointIndex = resumeResult.thread.turns.findIndex(
       turn => turn.id === fork.resumeAt,
     );
@@ -365,17 +365,16 @@ export class CodexThreadBinder {
     run: CodexActiveRun,
     fork: CodexForkSource,
     scope: CodexThreadScope,
+    request: CodexThreadRequest,
     overrides: Record<string, unknown>,
   ): Promise<CodexPendingForkTarget> {
-    if (this.#forkIdentityPromise) return this.#forkIdentityPromise;
+    if (this.#fork?.phase === 'creating') return this.#fork.identity;
 
     const pathMapper = this.connection.pathMapper;
     const identity = scope.open<ThreadForkResult>(
       'thread/fork',
       { threadId: fork.sessionId, ...overrides },
     ).then((forkResult) => {
-      this.#recordApprovalReviewer(forkResult, overrides.approvalsReviewer);
-      this.#setLoadedThreadSandbox(sandboxModeOf(forkResult.sandbox));
       const threadId = trimmedStringOrNull(forkResult.thread.id);
       if (!threadId) {
         throw new Error('Codex fork did not return a child thread ID.');
@@ -389,21 +388,20 @@ export class CodexThreadBinder {
           ? { sessionFilePath }
           : {}),
       };
-      this.#pendingForkTarget = target;
+      if (!request.persistExtendedHistory) this.#recordLoadedThread(forkResult, request);
+      this.#fork = { phase: 'adopted', source: fork, target };
       this.host.forkTargetAdopted(run, target);
       return target;
     });
-    this.#forkIdentityPromise = identity;
-    const clear = () => {
-      if (this.#forkIdentityPromise === identity) this.#forkIdentityPromise = null;
-    };
-    void identity.then(clear, clear);
+    this.#fork = { phase: 'creating', source: fork, identity };
+    void identity.catch(() => {
+      if (this.#fork?.phase === 'creating') this.#fork = { phase: 'pending', source: fork };
+    });
     return identity;
   }
 
   #consumePendingFork(run: CodexActiveRun): void {
-    this.#pendingFork = undefined;
-    this.#pendingForkTarget = undefined;
+    this.#fork = undefined;
     this.host.forkConsumed(run);
   }
 
@@ -438,24 +436,15 @@ export class CodexThreadBinder {
     };
   }
 
-  #recordLoadedThread(
-    threadId: string,
-    result: ThreadStartResult,
-    baseInstructions: string,
-  ): void {
-    this.#loadedThread = { threadId, baseInstructions };
-    this.#setLoadedThreadSandbox(sandboxModeOf(result.sandbox));
-  }
-
-  #recordApprovalReviewer(result: ThreadStartResult, requested: unknown): void {
-    // Older servers may ignore unknown request fields. Never claim automatic review in that case.
-    this.#supportsApprovalReviewer = typeof result.approvalsReviewer === 'string'
-      && (requested !== 'auto_review' || result.approvalsReviewer === 'auto_review');
-  }
-
-  #setLoadedThreadSandbox(mode: string | null): number {
-    this.#loadedThreadSandbox = mode;
-    return ++this.#loadedThreadSandboxRevision;
+  #recordLoadedThread(result: ThreadStartResult, request: CodexThreadRequest): void {
+    // Older servers may ignore unknown request fields. Verify automatic review in the response.
+    this.#loadedThread = {
+      threadId: result.thread.id,
+      baseInstructions: request.baseInstructions,
+      sandbox: sandboxModeOf(result.sandbox),
+      supportsApprovalReviewer: typeof result.approvalsReviewer === 'string'
+        && (request.policy.approvalsReviewer !== 'auto_review' || result.approvalsReviewer === 'auto_review'),
+    };
   }
 }
 

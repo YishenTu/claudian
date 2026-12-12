@@ -1,56 +1,16 @@
 import { deferred } from '@test/helpers/async';
+import { FakeEventQueue } from '@test/helpers/core/FakeExecutionRun';
 import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOptions';
 import type { Mocked } from 'vitest';
 
-import { type BranchableExecutionSession, type ConversationBranchState, type ProviderBackgroundTask, type ProviderExecutionBackend, type ProviderExecutionEvent, ProviderExecutionLifecycleRegistry, type ProviderExecutionRequest, type ProviderExecutionRun, type ProviderExecutionSession, type ProviderInteractionPort, type ProviderSessionConfig, type ProviderSessionEvent, type ProviderSessionSnapshot, type ProviderSessionStatus, type RewindableExecutionSession, type SteerableExecutionSession } from '@/core/execution';
+import { type BranchableExecutionSession, type ConversationBranchState, type ProviderBackgroundTask, type ProviderExecutionBackend, type ProviderExecutionEvent, ProviderExecutionLifecycleRegistry, type ProviderExecutionRequest, type ProviderExecutionRun, type ProviderExecutionSession, type ProviderInteractionPort, type ProviderSessionConfig, type ProviderSessionEvent, type ProviderSessionSnapshot, type RewindableExecutionSession, type SteerableExecutionSession } from '@/core/execution';
 import type { ProviderId, SlashCommand } from '@/core/types';
 import { ChatExecutionCoordinator, type ChatExecutionCoordinatorDeps, type ChatExecutionEventContext, type ChatExecutionPersistence, type ChatTurnSubmission } from '@/features/chat/execution/ChatExecutionCoordinator';
 
-
-
-class EventQueue<T> implements AsyncIterable<T> {
-  private readonly values: T[] = [];
-  private readonly waiters: Array<{ resolve: (result: IteratorResult<T>) => void; reject: (error: unknown) => void }> = [];
-  private failure: { error: unknown } | null = null;
-  private ended = false;
-
-  push(value: T): void {
-    const waiter = this.waiters.shift();
-    if (waiter) {
-      waiter.resolve({ done: false, value });
-      return;
-    }
-    this.values.push(value);
-  }
-
-  end(): void {
-    this.ended = true;
-    for (const waiter of this.waiters.splice(0)) {
-      waiter.resolve({ done: true, value: undefined });
-    }
-  }
-
-  fail(error: unknown): void {
-    this.failure = { error };
-    for (const waiter of this.waiters.splice(0)) waiter.reject(error);
-  }
-
-  [Symbol.asyncIterator](): AsyncIterator<T> {
-    return {
-      next: async () => {
-        const value = this.values.shift();
-        if (value) return { done: false, value };
-        if (this.failure) throw this.failure.error;
-        if (this.ended) return { done: true, value: undefined };
-        return new Promise<IteratorResult<T>>((resolve, reject) => {
-          this.waiters.push({ resolve, reject });
-        });
-      },
-      return: async () => {
-        this.end();
-        return { done: true, value: undefined };
-      },
-    };
+class EventQueue<T> extends FakeEventQueue<T> {
+  async return(): Promise<IteratorResult<T>> {
+    this.end();
+    return { done: true, value: undefined };
   }
 }
 
@@ -122,7 +82,6 @@ export class FakeSession implements ProviderExecutionSession,
   async stopBackgroundTask(taskId: string) { this.stoppedTasks.push(taskId); }
   cancelCalls = 0;
   disposeCalls = 0;
-  status: ProviderSessionStatus = 'idle';
   snapshot: ProviderSessionSnapshot;
   steerResult = true;
   readonly steerResponse = vi.fn<(request: ProviderExecutionRequest) => Promise<boolean>>(async () => this.steerResult);
@@ -205,7 +164,7 @@ export class FakeSession implements ProviderExecutionSession,
 
   async dispose(): Promise<void> {
     this.disposeCalls += 1;
-    this.status = 'disposed';
+    this.snapshot = { ...this.snapshot, status: 'disposed', invalidation: undefined };
   }
 }
 

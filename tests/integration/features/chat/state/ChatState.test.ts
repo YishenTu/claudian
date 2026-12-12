@@ -137,7 +137,7 @@ describe('ChatState', () => {
 
     it('stores currentTextContent', () => {
       const chatState = new ChatState();
-      chatState.currentTextContent = 'hello';
+      chatState.response.appendText('hello');
       expect(chatState.currentTextContent).toBe('hello');
     });
 
@@ -145,7 +145,7 @@ describe('ChatState', () => {
       const chatState = new ChatState();
       const state: ThinkingBlockState = {
         wrapperEl: document.createElement('div'), contentEl: document.createElement('div'),
-        labelEl: document.createElement('span'), timerInterval: null, isExpanded: false,
+        labelEl: document.createElement('span'), content: { phase: 'final' }, isExpanded: false,
       };
       chatState.currentThinkingState = state;
       expect(chatState.currentThinkingState).toBe(state);

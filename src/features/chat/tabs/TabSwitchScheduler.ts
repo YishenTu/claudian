@@ -17,6 +17,11 @@ type TabSwitchIntent = {
   tabId: TabId;
 };
 
+interface SwitchBatch {
+  pending: PendingTabSwitchRequest[];
+  readonly idleWaiters: Array<() => void>;
+}
+
 export interface TabSwitchSchedulerHost {
   /** Whether the target is a live member right now; checked before a switch claims the slot. */
   canStart(tabId: TabId): boolean;
@@ -34,17 +39,15 @@ export interface TabSwitchSchedulerHost {
  * latest intent while required admission switches keep their own settlement.
  */
 export class TabSwitchScheduler {
-  #isSwitching = false;
-  #pendingRequests: PendingTabSwitchRequest[] = [];
-  readonly #idleWaiters = new Set<() => void>();
-  #requestRevision = 0;
+  #batch: SwitchBatch | null = null;
+  // Intent can precede admission and therefore outlive the current batch.
   #latestIntent: TabSwitchIntent | null = null;
 
   constructor(private readonly host: TabSwitchSchedulerHost) {}
 
   /** Records the newest activation intent; a superseded in-flight switch re-queues it. */
   reserveIntent(tabId: TabId): number {
-    const requestRevision = ++this.#requestRevision;
+    const requestRevision = (this.#latestIntent?.requestRevision ?? 0) + 1;
     this.#latestIntent = { requestRevision, tabId };
     return requestRevision;
   }
@@ -55,39 +58,45 @@ export class TabSwitchScheduler {
     requestRevision: number,
     onActivationStarted?: ActivationStartedCallback,
   ): Promise<void> {
-    if (!this.host.canStart(tabId)) {
-      return;
+    if (!this.host.canStart(tabId)) return;
+    if (this.#batch) {
+      return this.#queue(this.#batch, tabId, required, requestRevision, onActivationStarted);
     }
 
-    if (this.#isSwitching) {
-      return this.#queue(tabId, required, requestRevision, onActivationStarted);
-    }
-
-    this.#isSwitching = true;
-    try {
-      await this.host.executeSwitch(tabId, onActivationStarted);
-    } finally {
-      this.#isSwitching = false;
-      this.#queueLatestIntent(requestRevision);
-      this.#startPending();
-    }
+    const batch: SwitchBatch = { pending: [], idleWaiters: [] };
+    this.#batch = batch;
+    return this.#activate(batch, tabId, requestRevision, onActivationStarted);
   }
 
   async waitForIdle(): Promise<void> {
-    while (this.#isSwitching || this.#pendingRequests.length > 0) {
-      await new Promise<void>((resolve) => {
-        this.#idleWaiters.add(resolve);
-      });
+    while (this.#batch) {
+      const { idleWaiters } = this.#batch;
+      await new Promise<void>(resolve => idleWaiters.push(resolve));
+    }
+  }
+
+  async #activate(
+    batch: SwitchBatch,
+    tabId: TabId,
+    requestRevision: number,
+    onActivationStarted?: ActivationStartedCallback,
+  ): Promise<void> {
+    try {
+      await this.host.executeSwitch(tabId, onActivationStarted);
+    } finally {
+      this.#queueLatestIntent(batch, requestRevision);
+      this.#advance(batch);
     }
   }
 
   #queue(
+    batch: SwitchBatch,
     tabId: TabId,
     required: boolean,
     requestRevision: number,
     onActivationStarted?: ActivationStartedCallback,
   ): Promise<void> {
-    const existingRequest = this.#pendingRequests.find(request => (
+    const existingRequest = batch.pending.find(request => (
       request.requestRevision === requestRevision
       && request.tabId === tabId
       && request.required === required
@@ -95,20 +104,20 @@ export class TabSwitchScheduler {
     if (existingRequest) return existingRequest.promise;
 
     if (!required) {
-      const newerPendingRequest = this.#pendingRequests.find(request => (
+      const newerPendingRequest = batch.pending.find(request => (
         !request.required && request.requestRevision > requestRevision
       ));
       if (newerPendingRequest) return Promise.resolve();
 
       const retainedRequests: PendingTabSwitchRequest[] = [];
-      for (const pendingRequest of this.#pendingRequests) {
+      for (const pendingRequest of batch.pending) {
         if (pendingRequest.required || pendingRequest.requestRevision > requestRevision) {
           retainedRequests.push(pendingRequest);
         } else {
           pendingRequest.resolve();
         }
       }
-      this.#pendingRequests = retainedRequests;
+      batch.pending = retainedRequests;
     }
 
     let resolve!: () => void;
@@ -117,7 +126,7 @@ export class TabSwitchScheduler {
       resolve = resolvePromise;
       reject = rejectPromise;
     });
-    this.#pendingRequests.push({
+    batch.pending.push({
       onActivationStarted,
       promise,
       reject,
@@ -126,13 +135,13 @@ export class TabSwitchScheduler {
       resolve,
       tabId,
     });
-    this.#pendingRequests.sort((left, right) => (
+    batch.pending.sort((left, right) => (
       left.requestRevision - right.requestRevision
     ));
     return promise;
   }
 
-  #queueLatestIntent(completedRequestRevision: number): void {
+  #queueLatestIntent(batch: SwitchBatch, completedRequestRevision: number): void {
     const latestIntent = this.#latestIntent;
     if (
       this.host.isDestroyed()
@@ -144,62 +153,31 @@ export class TabSwitchScheduler {
     }
 
     if (!this.host.canStart(latestIntent.tabId)) return;
-    if (this.#pendingRequests.some(request => (
+    if (batch.pending.some(request => (
       request.requestRevision === latestIntent.requestRevision
       && request.tabId === latestIntent.tabId
     ))) {
       return;
     }
     void this.#queue(
+      batch,
       latestIntent.tabId,
       false,
       latestIntent.requestRevision,
     ).catch(() => undefined);
   }
 
-  #startPending(): void {
-    const pendingRequest = this.#pendingRequests.shift() ?? null;
-    if (!pendingRequest) {
-      this.#resolveIdleWaitersIfIdle();
-      return;
-    }
-    if (pendingRequest.tabId === this.host.getActiveTabId()) {
-      pendingRequest.resolve();
-      this.#startPending();
-      return;
-    }
-
-    const continueAfterSettlement = (): void => {
-      if (!this.#isSwitching && this.#pendingRequests.length > 0) {
-        this.#startPending();
-      } else {
-        this.#resolveIdleWaitersIfIdle();
+  #advance(batch: SwitchBatch): void {
+    for (let next = batch.pending.shift(); next; next = batch.pending.shift()) {
+      if (next.tabId === this.host.getActiveTabId() || !this.host.canStart(next.tabId)) {
+        next.resolve();
+        continue;
       }
-    };
-    void this.request(
-      pendingRequest.tabId,
-      pendingRequest.required,
-      pendingRequest.requestRevision,
-      pendingRequest.onActivationStarted,
-    ).then(
-      () => {
-        pendingRequest.resolve();
-        continueAfterSettlement();
-      },
-      (error) => {
-        pendingRequest.reject(error);
-        continueAfterSettlement();
-      },
-    );
-  }
-
-  #resolveIdleWaitersIfIdle(): void {
-    if (this.#isSwitching || this.#pendingRequests.length > 0) return;
-
-    const waiters = [...this.#idleWaiters];
-    this.#idleWaiters.clear();
-    for (const resolve of waiters) {
-      resolve();
+      void this.#activate(batch, next.tabId, next.requestRevision, next.onActivationStarted)
+        .then(next.resolve, next.reject);
+      return;
     }
+    this.#batch = null;
+    for (const resolve of batch.idleWaiters) resolve();
   }
 }

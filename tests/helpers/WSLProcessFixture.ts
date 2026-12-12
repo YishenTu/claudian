@@ -206,11 +206,13 @@ class WSLTestProcess extends ChildProcess implements ChildProcessWithoutNullStre
   override killed = false;
   override exitCode: number | null = null;
   override signalCode: NodeJS.Signals | null = null;
-  private exited = false;
-  private pendingSignal: NodeJS.Signals | null = null;
+  // Node publishes exitCode and signalCode only on exit. A delivered signal can precede that event.
+  private state:
+    | { phase: 'running' | 'exited' }
+    | { phase: 'terminating'; signal: NodeJS.Signals } = { phase: 'running' };
 
   complete(reply: WSLProcessReply): void {
-    if (this.exited || this.pendingSignal) return;
+    if (this.state.phase !== 'running') return;
     this.stdout.end(reply.stdout ?? '');
     this.stderr.end(reply.stderr ?? '');
     this.exit(reply.code ?? 0, null);
@@ -218,7 +220,7 @@ class WSLTestProcess extends ChildProcess implements ChildProcessWithoutNullStre
 
   override kill(signal: NodeJS.Signals | number = 'SIGTERM'): boolean {
     const name = signalName(signal);
-    if (this.exited) return false;
+    if (this.state.phase === 'exited') return false;
     if (name !== null && !TERMINATING_SIGNALS.has(name)) {
       // Windows libuv rejects other signals with UV_ENOSYS, which Node throws as an ErrnoException.
       throw Object.assign(new Error('kill ENOSYS'), { code: 'ENOSYS', errno: -constants.errno.ENOSYS, syscall: 'kill' });
@@ -227,17 +229,22 @@ class WSLTestProcess extends ChildProcess implements ChildProcessWithoutNullStre
     this.killed = true;
     if (name === null) return true;
     // As on Windows, the latest signal before the OS reports the exit is the one published.
-    if (!this.pendingSignal) setImmediate(() => {
+    if (this.state.phase === 'terminating') {
+      this.state.signal = name;
+      return true;
+    }
+    const termination = { phase: 'terminating' as const, signal: name };
+    this.state = termination;
+    setImmediate(() => {
       this.stdout.end();
       this.stderr.end();
-      this.exit(null, this.pendingSignal);
+      this.exit(null, termination.signal);
     });
-    this.pendingSignal = name;
     return true;
   }
 
   private exit(code: number | null, signal: NodeJS.Signals | null): void {
-    this.exited = true;
+    this.state = { phase: 'exited' };
     this.exitCode = code;
     this.signalCode = signal;
     this.emit('exit', code, signal);

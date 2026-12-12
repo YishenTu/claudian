@@ -16,6 +16,7 @@ import {
   ACPInteractionController,
   type ACPMCPServer,
   ACPNativeOwnerSlot,
+  type ACPNewSessionResponse,
   type ACPNormalizedUpdate,
   type ACPPromptResponse,
   ACPRequestedTurn,
@@ -30,6 +31,7 @@ import {
   CANCELLED_ACP_PERMISSION_RESPONSE,
   normalizeACPAvailableCommands,
 } from '@/providers/acp';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 
 import {
   type ChatRewindMode,
@@ -139,20 +141,23 @@ interface PendingSteer {
   readonly text: string;
 }
 
-/** One `session/prompt` request; a rejected steer's slot is reused by a new record. */
+/** Each steer can hand control back to the prompt it tried to replace. */
 interface PromptRecord {
   readonly response: Promise<ACPPromptResponse>;
+  readonly previous?: PromptRecord;
   /** Superseded prompts settle when agy hands their turn to the next one. */
   settled: boolean;
 }
 
+interface PromptChain {
+  readonly phase: 'prompting';
+  latest: PromptRecord;
+}
+
 interface ActiveExecution {
   readonly abortController: AbortController;
-  /** Set once the run starts native work; cancelling before any prompt then retires the process. */
-  nativeTouched: boolean;
-  /** Prompts sent for this run; only the latest one's response ends it (earlier ones hand off). */
-  latestPrompt: number;
-  readonly prompts: Map<number, PromptRecord>;
+  /** Preparing touches the process. A prompt additionally gives cancellation a native response to join. */
+  native: { phase: 'waiting' | 'preparing' } | PromptChain;
   readonly request: ProviderExecutionRequest;
   readonly run: RequestedRunChannel;
   readonly steers: PendingSteer[];
@@ -182,8 +187,7 @@ interface NativeOwner {
   /** Latest filtered `available_commands_update` per native session; it can precede session capture. */
   readonly commandsBySession: Map<string, SlashCommand[]>;
   configOptions: ACPSessionConfigOption[];
-  initialized: boolean;
-  loaded: LoadedNativeSession | null;
+  state: { phase: 'initializing' | 'ready' } | { phase: 'loaded'; session: LoadedNativeSession };
   /** Agent selected by this process (`--agent`), checked only when creating a native session. */
   readonly creationAgentName?: string;
   readonly native: AntigravityNativeConnection;
@@ -221,8 +225,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
   /** The policy of the latest run whose prompt reached agy: agy runs under that run's configuration, so it decides approvals between runs. */
   private latestPolicy: ApprovalPolicy | null = null;
   private cancellationFlight: Promise<void> | null = null;
-  private disposalFlight: Promise<void> | null = null;
-  private disposed = false;
+  private readonly disposal = new AsyncDisposal();
   /** See `PromptAnchor`; null while unknown. */
   private promptAnchor: PromptAnchor | null = null;
   private readonly nativeSlot = new ACPNativeOwnerSlot<NativeOwner>(async (owner, wasCurrent) => {
@@ -231,8 +234,8 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       this.#closeBackground('interrupted');
     }
     // agy's process exit leaves its daemon commands running, orphaned; closing the session stops them.
-    const sessionId = owner.loaded?.sessionId;
-    if (owner.initialized && sessionId && owner.native.isAlive()) await settleWithin(owner.native.closeSession(sessionId), CLOSE_TIMEOUT_MS);
+    const sessionId = owner.state.phase === 'loaded' ? owner.state.session.sessionId : undefined;
+    if (sessionId && owner.native.isAlive()) await settleWithin(owner.native.closeSession(sessionId), CLOSE_TIMEOUT_MS);
     await owner.native.shutdown();
   });
   private providerSessionId: string | undefined;
@@ -274,7 +277,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
   }
 
   execute(request: ProviderExecutionRequest): ProviderExecutionRun {
-    if (this.disposed) throw new Error('Antigravity execution session is disposed.');
+    if (this.disposal.started) throw new Error('Antigravity execution session is disposed.');
     if (this.active) throw new Error('Antigravity execution session is already executing.');
     const run = new RequestedRunChannel({
       onCancel: source => { void this.#cancelRun(run, source === 'abort-signal' ? 'aborted' : 'cancelled'); },
@@ -282,9 +285,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     });
     const active: ActiveExecution = {
       abortController: new AbortController(),
-      latestPrompt: 0,
-      nativeTouched: false,
-      prompts: new Map(),
+      native: { phase: 'waiting' },
       request,
       run,
       steers: [],
@@ -339,9 +340,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
   }
 
   dispose(): Promise<void> {
-    if (this.disposalFlight) return this.disposalFlight;
-    this.disposed = true;
-    this.disposalFlight = (async () => {
+    return this.disposal.run(async () => {
       try {
         const active = this.active;
         if (active) await this.#cancelRun(active.run, 'session-disposed');
@@ -355,8 +354,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
         this.state.clearListeners();
         this.#updateSnapshot('disposed');
       }
-    })();
-    return this.disposalFlight;
+    });
   }
 
   /**
@@ -371,13 +369,15 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     const sessionId = this.providerSessionId;
     if (
       !active || this.#isCancellationRequested(active) || request.signal.aborted
-      || active.latestPrompt === 0 || !owner?.initialized || owner.loaded?.sessionId !== sessionId || !sessionId
+      || active.native.phase !== 'prompting' || owner?.state.phase !== 'loaded'
+      || !sessionId || owner.state.session.sessionId !== sessionId
     ) return false;
-    const previous = active.prompts.get(active.latestPrompt)!;
+    const chain = active.native;
+    const previous = chain.latest;
     const steer: PendingSteer = { applied: false, text: getInputText(request) };
     active.steers.push(steer);
-    const index = this.#sendPrompt(active, owner.native, sessionId, buildPromptBlocks(request));
-    const ownPrompt = active.prompts.get(index)!.response;
+    chain.latest = this.#sendPrompt(owner.native, sessionId, buildPromptBlocks(request), previous);
+    const ownPrompt = chain.latest.response;
     // agy echoes no steer; it answers the prompt it takes over once the steer joins the turn.
     const pending = new Promise<never>(() => {});
     const handedOff = previous.response.then(
@@ -386,7 +386,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     );
     try {
       const ownRejection = ownPrompt.then(() => pending);
-      const outcome = await Promise.race([handedOff, ownRejection, this.#waitForLatestPrompt(active)]);
+      const outcome = await Promise.race([handedOff, ownRejection, this.#waitForLatestPrompt(chain)]);
       if (outcome === 'handoff') {
         this.#applySteer(active, steer);
         return true;
@@ -461,7 +461,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       if (this.cancellationFlight) await this.cancellationFlight;
       if (this.#isCancellationRequested(active)) return;
       const compact = parseCompactCommand(getInputText(active.request));
-      active.nativeTouched = true;
+      active.native = { phase: 'preparing' };
       const owner = await this.#ensureSession(active);
       if (this.#isCancellationRequested(active)) return;
       await this.#applyConfiguration(owner, active);
@@ -489,10 +489,12 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       // Until a fork receives a prompt it has no steps of its own; history needs its fork id to fork it until then.
       if ('forkSessionId' in this.state.providerState) this.state.deleteProviderStateValue('forkSessionId');
       const startedAt = Date.now();
-      const promptIndex = this.#sendPrompt(active, owner.native, sessionId, blocks);
+      const original = this.#sendPrompt(owner.native, sessionId, blocks);
+      const chain: PromptChain = { phase: 'prompting', latest: original };
+      active.native = chain;
       // Consumers treat the first user boundary as the turn's own input; only later ones mark steers.
       active.run.emit({ content: getInputText(active.request), type: 'user_message_started' });
-      const response = await Promise.race([closed, this.#waitForLatestPrompt(active)]);
+      const response = await Promise.race([closed, this.#waitForLatestPrompt(chain)]);
       if (this.#isCancellationRequested(active)) return;
       // Completion confirms steers whose handoff it raced, so they still need their boundary.
       if (response.stopReason !== 'cancelled') {
@@ -506,7 +508,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
         return;
       }
       // A steer's response confirms neither the original /compact nor usage for the whole run.
-      const finishedOriginal = response.stopReason === 'end_turn' && active.latestPrompt === promptIndex;
+      const finishedOriginal = response.stopReason === 'end_turn' && chain.latest === original;
       const compacted = finishedOriginal && compact !== null;
       let turnStats: TurnStats | undefined;
       if (compacted) {
@@ -528,37 +530,32 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
   }
 
   #sendPrompt(
-    active: ActiveExecution,
     native: AntigravityNativeConnection,
     sessionId: string,
     prompt: ACPContentBlock[],
-  ): number {
-    const index = active.latestPrompt + 1;
-    active.latestPrompt = index;
+    previous?: PromptRecord,
+  ): PromptRecord {
     const response = native.prompt({ prompt, sessionId });
-    const record: PromptRecord = { response, settled: false };
+    const record: PromptRecord = { previous, response, settled: false };
     const markSettled = () => { record.settled = true; };
     response.then(markSettled, markSettled);
-    active.prompts.set(index, record);
-    return index;
+    return record;
   }
 
   /**
    * Resolves with the response of whichever prompt is latest when it settles. A steer prompt rejected while the
    * prompt it would take over is still running was never handed off, so completion follows that prompt again.
    */
-  async #waitForLatestPrompt(active: ActiveExecution): Promise<ACPPromptResponse> {
+  async #waitForLatestPrompt(chain: PromptChain): Promise<ACPPromptResponse> {
     for (;;) {
-      const index = active.latestPrompt;
+      const prompt = chain.latest;
       try {
-        const response = await active.prompts.get(index)!.response;
-        if (index === active.latestPrompt) return response;
+        const response = await prompt.response;
+        if (prompt === chain.latest) return response;
       } catch (error) {
-        if (index !== active.latestPrompt) continue;
-        const previous = Math.max(0, ...[...active.prompts.keys()].filter(key => key < index));
-        if (previous === 0 || active.prompts.get(previous)!.settled) throw error;
-        active.prompts.delete(index);
-        active.latestPrompt = previous;
+        if (prompt !== chain.latest) continue;
+        if (!prompt.previous || prompt.previous.settled) throw error;
+        chain.latest = prompt.previous;
       }
     }
   }
@@ -566,7 +563,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
   /** Without `creation`, any live process can resume an existing session; creation needs the matching agent. */
   async #ensureNative(active: ActiveExecution, creation?: NativeCreation): Promise<NativeOwner> {
     const started = await this.nativeSlot.ensure(
-      owner => owner.initialized && owner.native.isAlive() && (!creation || owner.creationAgentName === creation.agentName),
+      owner => owner.state.phase !== 'initializing' && owner.native.isAlive() && (!creation || owner.creationAgentName === creation.agentName),
       () => this.#startNative(active, creation?.agentName),
     );
     this.#throwIfCancellationRequested(active);
@@ -602,8 +599,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       commandsBySession: new Map(),
       configOptions: [],
       daemons: new Set(),
-      initialized: false,
-      loaded: null,
+      state: { phase: 'initializing' },
       creationAgentName,
       native,
       store,
@@ -624,8 +620,8 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
         unsubscribeClose();
       };
       await native.initialize();
-      if (this.disposed || !this.#isCurrentOwner(owner)) throw new AntigravityExecutionCancellationError();
-      owner.initialized = true;
+      if (this.disposal.started || !this.#isCurrentOwner(owner)) throw new AntigravityExecutionCancellationError();
+      owner.state = { phase: 'ready' };
       return owner;
     } catch (error) {
       await this.nativeSlot.detach(owner).catch(() => undefined);
@@ -645,7 +641,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     if (this.providerSessionId) {
       // The saved session owns its agent. Restoration must not require or inspect any agent file.
       owner = await this.#ensureNative(active);
-      const loaded = owner.loaded;
+      const loaded = owner.state.phase === 'loaded' ? owner.state.session : null;
       if (loaded?.sessionId === this.providerSessionId && loaded.systemPromptAppend === systemPromptAppend) return owner;
     } else if (instructions.kind === 'main-agent' || forkSource) {
       owner = await this.#ensureNative(active, { agentName: undefined });
@@ -670,11 +666,14 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       this.#emitCurrentSnapshot();
       this.#throwIfCancellationRequested(active);
     }
-    const created = this.providerSessionId ? undefined : await owner.native.newSession(request);
-    if (created) {
+    let sessionId = this.providerSessionId;
+    let created: ACPNewSessionResponse | undefined;
+    if (!sessionId) {
+      created = await owner.native.newSession(request);
+      sessionId = created.sessionId;
       // Publish the recoverable locator before MCP readiness, including when cancellation won the race.
-      this.#captureSessionId(created.sessionId);
-      this.promptAnchor = { previousStep: null, sessionId: created.sessionId };
+      this.#captureSessionId(sessionId);
+      this.promptAnchor = { previousStep: null, sessionId };
       this.#emitCurrentSnapshot();
       this.#throwIfCancellationRequested(active);
     }
@@ -684,7 +683,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       try {
         response = await owner.native.resumeSession({
           ...request,
-          sessionId: this.providerSessionId!,
+          sessionId,
           ...(systemPromptAppend === undefined ? {} : { _meta: { antigravity: { systemPrompt: { append: systemPromptAppend } } } }),
         });
       } catch (error) {
@@ -693,8 +692,12 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       }
     }
     this.#throwIfCancellationRequested(active);
-    this.#captureSessionId(response.sessionId ?? this.providerSessionId!);
-    owner.loaded = { sessionId: this.providerSessionId!, systemPromptAppend, models: response.models };
+    sessionId = response.sessionId ?? sessionId;
+    this.#captureSessionId(sessionId);
+    owner.state = {
+      phase: 'loaded',
+      session: { sessionId, systemPromptAppend, models: response.models },
+    };
     this.#adoptConfigOptions(owner, response.configOptions, response.models);
     this.#updateSnapshot(this.active ? 'executing' : 'idle');
     this.#emitCurrentSnapshot();
@@ -738,7 +741,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
 
   /** A run or agy's own reply is still writing to the session. */
   #isBusy(): boolean {
-    return this.disposed || !!this.active || this.lateWork.phase === 'replying';
+    return this.disposal.started || !!this.active || this.lateWork.phase === 'replying';
   }
 
   #providerState() {
@@ -756,7 +759,9 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     const rawModel = configuration.model ? decodeAntigravityModelId(configuration.model) : null;
     const reasoning = configuration.reasoning?.trim();
     if (rawModel && rawModel !== readAntigravityConfigValue(owner.configOptions, ANTIGRAVITY_MODEL_CONFIG_ID)) {
-      const { models } = readAntigravitySessionModels(owner.configOptions, owner.loaded?.models);
+      const { models } = readAntigravitySessionModels(
+        owner.configOptions, owner.state.phase === 'loaded' ? owner.state.session.models : undefined,
+      );
       const selected = models.find(model => model.rawId === rawModel);
       if (models.length > 0 && !selected) {
         throw new Error(`Antigravity model "${rawModel}" is not available in this session.`);
@@ -822,7 +827,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       });
       return background ? background.holdForRequest(result) : result;
     }).then(route => {
-      if (this.disposed) {
+      if (this.disposal.started) {
         route.dispose();
         throw new AntigravityExecutionCancellationError();
       }
@@ -973,8 +978,9 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
    */
   #backgroundFor(sessionId: string, open = true): AntigravityBackgroundTurn | null {
     const current = this.#backgroundTurn();
-    if (current || !open || this.active || this.disposed || sessionId !== this.providerSessionId) return current;
-    if (this.nativeSlot.current?.loaded?.systemPromptAppend === undefined) return null;
+    if (current || !open || this.active || this.disposal.started || sessionId !== this.providerSessionId) return current;
+    const state = this.nativeSlot.current?.state;
+    if (state?.phase !== 'loaded' || state.session.systemPromptAppend === undefined) return null;
     const background = new AntigravityBackgroundTurn({
       notify: event => this.state.notify(event),
       onSettled: () => this.#closeBackground('completed'),
@@ -994,7 +1000,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     this.lateWork = { phase: next };
     background.close(reason);
     // A run holding its prompt for this reply keeps the session executing.
-    if (this.active || this.disposed) return;
+    if (this.active || this.disposal.started) return;
     this.#updateSnapshot('idle');
     this.#emitCurrentSnapshot();
   }
@@ -1071,7 +1077,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     const sessionId = this.providerSessionId;
     this.cancellationFlight = (async () => {
       try {
-        const latest = active.prompts.get(active.latestPrompt)?.response;
+        const latest = active.native.phase === 'prompting' ? active.native.latest.response : null;
         if (owner && sessionId && latest) {
           // agy reports the calls its cancel ended after the prompt settles; they belong to this turn.
           this.lateWork = { phase: 'stopped' };
@@ -1081,14 +1087,14 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
           if (!settled) await this.nativeSlot.shutdown();
           // An answered prompt reached agy, even one cancelled before any output (agy echoes no prompt).
           else if (await latest.then(() => true, () => false)) active.turn.accept();
-        } else if (active.nativeTouched) {
+        } else if (active.native.phase !== 'waiting') {
           // Startup, resume or configuration was interrupted; its native outcome is unknown.
           await this.nativeSlot.shutdown();
         }
       } catch {
         // Teardown failure cannot replace the already-requested cancellation terminal.
       } finally {
-        if (!this.disposed) {
+        if (!this.disposal.started) {
           this.#updateSnapshot('idle');
           this.#emitCurrentSnapshot();
         }
@@ -1101,14 +1107,14 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
   /** The one way a run ends: its terminal event, its turn's disposal, and release of the session slot. */
   #endRun(active: ActiveExecution, terminal: Parameters<RequestedRunChannel['finish']>[0]): void {
     // A prompt agy recorded without reporting a step moves the cut past what this session last saw.
-    if (!active.lastStep && active.latestPrompt > 0) this.promptAnchor = null;
+    if (!active.lastStep && active.native.phase === 'prompting') this.promptAnchor = null;
     active.run.finish(terminal);
     active.turn.dispose();
     if (this.active === active) this.active = null;
   }
 
   #isCancellationRequested(active: ActiveExecution): boolean {
-    return this.disposed || active.run.isCancellationRequested || this.active !== active || active.run.isTerminal;
+    return this.disposal.started || active.run.isCancellationRequested || this.active !== active || active.run.isTerminal;
   }
 
   #throwIfCancellationRequested(active: ActiveExecution): void {
@@ -1116,7 +1122,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
   }
 
   #isCurrentOwner(owner: NativeOwner): boolean {
-    return !this.disposed && this.nativeSlot.isCurrent(owner);
+    return !this.disposal.started && this.nativeSlot.isCurrent(owner);
   }
 
   #updateSnapshot(status: ProviderSessionStatus, invalidation?: ProviderSessionInvalidation): void {

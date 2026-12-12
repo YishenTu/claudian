@@ -23,6 +23,7 @@ import type { SessionToolRoutedCallRequest } from '@/core/session-tools/SessionT
 import type { SessionToolResult } from '@/core/session-tools/sessionToolSpecs';
 import type { SlashCommand } from '@/core/types';
 import { t } from '@/i18n/i18n';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { isRecord } from '@/utils/plainData';
 
 import { readDeepSeekCommands } from '../commands/DeepSeekCommandCatalog';
@@ -46,22 +47,22 @@ interface Request {
   readonly channel: RequestedRunChannel;
   readonly input: ProviderExecutionRequest;
   readonly abort: AbortController;
-  delivery: 'unsent' | 'sending' | 'queued' | 'claimed';
+  delivery: 'unsent' | 'sending' | 'queued' | 'claimed' | 'command';
+  // Withdrawal races native admission, which may itself finish after the turn.
   withdrawing?: boolean;
   admission?: Promise<void>;
-  command?: boolean;
 }
 interface Turn {
   readonly native: number;
   readonly id: string;
   readonly startedAt: number;
   readonly output: DeepSeekOutput;
-  readonly buffered: DeepSeekOutputEvent[];
-  owner?: RequestedRunChannel | 'background';
+  // A native claim can precede the user echo. Only the echo assigns requested output.
+  delivery:
+    | { phase: 'pending'; buffered: DeepSeekOutputEvent[]; claimed?: Request }
+    | { phase: 'requested'; claimed: Request; nativeUserId?: string }
+    | { phase: 'background'; claimed?: Request };
   sequence: number;
-  nativeUserId?: string;
-  /** The request native claimed into this turn; prompt hooks can still end the turn before echoing it. */
-  claimed?: Request;
 }
 
 interface ChildState {
@@ -85,10 +86,17 @@ interface Steer {
   /** Resolves once native disposition is known (claimed or removed) or the binding ends. */
   readonly released: Promise<void>;
   release(): void;
+  // A claim can arrive while withdrawal is awaiting the native queue.
   withdrawal?: Promise<void>;
   /** The turn native claimed it into; prompt hooks can still end that turn before echoing it. */
   claimedBy?: Turn;
 }
+
+type DetachMode = 'stop' | 'retain' | 'release';
+
+type NativeIdentity =
+  | { kind: 'stored'; id: string }
+  | { kind: 'ephemeral'; id: string; generation: number };
 
 class AdmissionError extends Error {}
 
@@ -99,10 +107,14 @@ const WRITER_HANDOFF_MS = 5_000;
 const EPHEMERAL_ENDED = 'This temporary DeepSeek session ended when DeepSeek restarted. Start a new one to continue.';
 
 /** One claimed native session in the shared Host, one requested channel, and independently scoped automatic work. */
-type DeepSeekHostLink =
-  | { readonly phase: 'attaching'; readonly lease: DeepSeekHostLease; readonly observer?: undefined }
-  | { readonly phase: 'bound'; readonly lease: DeepSeekHostLease; readonly observer: DeepSeekSessionObserver }
-  | { readonly phase: 'retained'; readonly lease: DeepSeekHostLease; readonly observer?: DeepSeekSessionObserver };
+type DeepSeekHostLink = {
+  readonly lease: DeepSeekHostLease;
+  readonly off: Array<() => void>;
+} & (
+  | { readonly phase: 'attaching'; readonly observer?: undefined }
+  | { readonly phase: 'bound'; readonly observer: DeepSeekSessionObserver }
+  | { readonly phase: 'retained'; readonly observer?: DeepSeekSessionObserver }
+);
 
 /** How long Stop waits for the notice an interrupted child sends its parent; native sends it within ~20 ms. */
 const STOP_NOTICE_GRACE_MS = 1_000;
@@ -119,7 +131,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
    * can still end the native work the live process keeps (detaching mid-attach retains no observer).
    */
   #link: DeepSeekHostLink | null = null;
-  private nativeId?: string;
+  #identity?: NativeIdentity;
   private binding?: DeepSeekProviderState;
   private requested?: Request;
   private turn?: Turn;
@@ -128,12 +140,10 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
   private readonly pendingNativeInteractions = new Map<string, { readonly value: Record<string, unknown>; readonly deadline: number }>();
   private interactionTimer?: number;
   private lastSequence = -1;
-  private offLease: Array<() => void> = [];
   private generation = 0;
   private stopTask?: Promise<void>;
-  private disposal?: Promise<void>;
-  private detaching?: Promise<void>;
-  private detachingMode?: 'stop' | 'retain' | 'release';
+  private readonly disposal = new AsyncDisposal();
+  private detaching?: { mode: DetachMode; pending: Promise<void> };
   // Only transcript divergence prevents rebinding after a failure.
   private reloadError?: DeepSeekReplayError;
   private publishedWork = false;
@@ -143,8 +153,6 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
   private readonly steers = new Map<string, Steer>();
   /** Inbox places of requested and steered input by request ID, followed through journal splices until native takes them out. */
   private readonly inboxPlaces = new Map<string, { readonly target: unknown; index: number }>();
-  /** Native generation holding this session's in-memory identity; unset for sessions native stores. */
-  private ephemeralGeneration?: number;
   private readonly subagents = new DeepSeekSubagents(subagent => {
     this.snapshots.emit({ type: 'subagent_updated', subagent });
     // A child's card can become known after its row.
@@ -158,7 +166,8 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     private readonly config: ProviderSessionConfig,
     private readonly deepseek: DeepSeekHost,
   ) {
-    this.nativeId = config.resumeSeed?.providerSessionId;
+    const id = config.resumeSeed?.providerSessionId;
+    if (id) this.#identity = { kind: 'stored', id };
     this.snapshots = new SessionSnapshotState({ providerId: this.providerId, sessionInstanceId: this.sessionInstanceId,
       providerState: config.resumeSeed?.providerState, readProviderSessionId: () => this.nativeId,
     });
@@ -167,6 +176,13 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
 
   private get lease(): DeepSeekHostLease | undefined { return this.#link?.lease; }
   private get observer(): DeepSeekSessionObserver | undefined { return this.#link?.observer; }
+
+  private get nativeId(): string | undefined { return this.#identity?.id; }
+
+  get #requestedOwner(): Request | undefined {
+    const delivery = this.turn?.delivery;
+    return delivery?.phase === 'requested' ? delivery.claimed : undefined;
+  }
 
   getCommandSnapshot(): readonly SlashCommand[] | undefined { return this.commands?.map(command => ({ ...command })); }
   getSnapshot() { return this.snapshots.getSnapshot(); }
@@ -239,8 +255,8 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     const requested = this.requested;
     const lease = this.lease;
     // Native would start a new turn for a steer that finds none running, so only a claimed, live request is steerable.
-    if (input.signal.aborted || !requested || requested.command || requested.channel.isTerminal
-      || requested.channel.isCancellationRequested || this.turn?.owner !== requested.channel || this.stopTask || this.detaching
+    if (input.signal.aborted || !requested || requested.delivery === 'command' || requested.channel.isTerminal
+      || requested.channel.isCancellationRequested || this.#requestedOwner !== requested || this.stopTask || this.detaching
       || !lease || !this.nativeId) return false;
     const steer = this.trackSteer(requested.channel, input.inputId);
     // The caller may give up at any point until native settles it, whatever the acknowledgement says.
@@ -281,18 +297,17 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
   }
 
   dispose(): Promise<void> {
-    if (!this.disposal) {
+    return this.disposal.run(() => {
       this.lifetime.abort(); this.requested?.abort.abort(); this.requested?.channel.finish({ type: 'cancelled' });
       this.interactions.dismissAll('session-disposed');
       this.snapshots.setStatus('disposed');
       // Leaving the conversation stops its native work.
-      this.disposal = this.detach('stop').finally(() => this.snapshots.clearListeners());
-    }
-    return this.disposal;
+      return this.detach('stop').finally(() => this.snapshots.clearListeners());
+    });
   }
 
   private async admit(requested: Request): Promise<void> {
-    await this.detaching;
+    await this.detaching?.pending;
     if (this.reloadError) throw new AdmissionError(this.reloadError.message);
     this.assertRequest(requested);
     const input = requested.input;
@@ -326,8 +341,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     if (/^\/compact(?:\s|$)/.test(text)) {
       if (input.input.some(block => block.type === 'image') || input.context?.linkedContent || input.context?.sessionReferences?.length || input.context?.selections?.length) throw new AdmissionError('DeepSeek /compact does not accept attachments or linked context.');
       if (!observer.permissionBoundaryAvailable()) throw new AdmissionError('Use Stop before compacting an active DeepSeek conversation.');
-      requested.command = true;
-      requested.delivery = 'claimed';
+      requested.delivery = 'command';
       requested.channel.emit({ type: 'turn_started', accepted: true });
       // Native returns only after the model summary; aborting the HTTP request cancels it.
       const result = await lease.client.call('commands/execute', { agentId: this.nativeId, line: text, submittedAttachments: [] }, { signal: requested.abort.signal, timeoutMs: 'none' });
@@ -380,19 +394,20 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     // Nothing is bound yet: a failed startup ends this request only, and the next send starts again.
     try { lease = await this.deepseek.attach(signal); } catch (error) { throw new AdmissionError(error instanceof Error ? error.message : 'DeepSeek could not start.'); }
     const generation = ++this.generation;
-    this.#link = { lease, phase: 'attaching' };
+    const off: Array<() => void> = [];
+    this.#link = { lease, off, phase: 'attaching' };
     try {
       this.assertRequest(requested);
       const saved = this.binding ?? decodeDeepSeekState(this.config.resumeSeed?.providerState);
       if (saved && !isSameDeepSeekHome(saved.home, lease.home, lease.execution?.target.platformOs === 'linux' ? 'linux' : undefined)) throw new AdmissionError('DeepSeek native history belongs to a different store. Restore its native store or select the original DeepSeek environment before continuing.');
       this.binding = saved ?? { schemaVersion: 1, home: lease.home, profile: lease.profile, preset: policy ?? 'claudian' };
-      if (this.ephemeralGeneration !== undefined && this.ephemeralGeneration !== lease.generation) throw new AdmissionError(EPHEMERAL_ENDED);
+      if (this.#identity?.kind === 'ephemeral' && this.#identity.generation !== lease.generation) throw new AdmissionError(EPHEMERAL_ENDED);
       // The Host retires a lost process, which ends all of its native work; a retained binding has nothing left to stop.
-      this.offLease.push(lease.onLost((loss, error) => {
+      off.push(lease.onLost((loss, error) => {
         if (generation === this.generation) void this.fail(error, loss, true);
         else if (this.#link?.phase === 'retained' && this.#link.lease === lease) this.release();
       }));
-      this.offLease.push(lease.roster.onReset(() => { if (generation === this.generation) this.voidInteractions('superseded'); }));
+      off.push(lease.roster.onReset(() => { if (generation === this.generation) this.voidInteractions('superseded'); }));
       const deliver = (event: Record<string, unknown>): void => { if (generation === this.generation) this.remoteEvent(event); };
       if (this.nativeId) lease.claim(this.nativeId, deliver, (call, deadline) => this.captureSessionTool(call, deadline));
       const existingId = this.nativeId ?? this.binding.pendingFork?.sessionId;
@@ -407,8 +422,8 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
         // Claudian archive state is authoritative: a native archive left by a failed restore or dsh web would gate every turn.
         // A pending fork's source is another conversation, and its fork is an independent native root.
         // Native never archives an ephemeral session.
-        if (this.nativeId && this.ephemeralGeneration === undefined) {
-          await this.assertNativeDirectory(lease, this.nativeId, signal);
+        if (this.#identity?.kind === 'stored') {
+          await this.assertNativeDirectory(lease, this.#identity.id, signal);
           await lease.client.call('workspace/unarchiveSession', { request: { sessionId: this.nativeId } });
         }
         this.assertRequest(requested);
@@ -417,23 +432,25 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
       const ephemeral = !this.nativeId && this.config.lifecycle === 'ephemeral' && this.config.nativePersistence !== 'enabled' && lease.ephemeral;
       if (this.binding.pendingFork) {
         // Leaving an ephemeral fork orphans only memory; a durable fork keeps the wait so it is never forked twice.
-        this.nativeId = await lease.fork(this.binding.pendingFork, ephemeral, ephemeral ? signal : undefined); this.permission = undefined;
-        if (ephemeral) this.ephemeralGeneration = lease.generation;
-        lease.claim(this.nativeId, deliver, (call, deadline) => this.captureSessionTool(call, deadline));
+        const id = await lease.fork(this.binding.pendingFork, ephemeral, ephemeral ? signal : undefined);
+        this.permission = undefined;
+        this.#identity = ephemeral ? { kind: 'ephemeral', id, generation: lease.generation } : { kind: 'stored', id };
+        lease.claim(id, deliver, (call, deadline) => this.captureSessionTool(call, deadline));
         this.binding = { ...this.binding, pendingFork: undefined };
         this.snapshots.deleteProviderStateValue('pendingFork');
       } else {
         const created = await this.createNative(lease, signal, ephemeral ? lease.ephemeralSessionId() : undefined);
         if (!this.nativeId) lease.claim(created, deliver, (call, deadline) => this.captureSessionTool(call, deadline));
-        this.nativeId = created;
-        if (ephemeral) this.ephemeralGeneration = lease.generation;
+        this.#identity = ephemeral || this.#identity?.kind === 'ephemeral'
+          ? { kind: 'ephemeral', id: created, generation: lease.generation }
+          : { kind: 'stored', id: created };
       }
       this.saveBinding();
       // Read past the narrowing of the assignment above: awaits may have retained or released it.
       const link = this.#link as DeepSeekHostLink | null;
       // Unbinding releases the lease, whose claim above then rejects; reaching here means the lease is still this attach's.
       if (link?.lease !== lease) throw new Error('DeepSeek connection ended before the session was ready.');
-      const observer = new DeepSeekSessionObserver(lease.client, lease.roster, this.nativeId, (id, frame) => {
+      const observer = new DeepSeekSessionObserver(lease.client, lease.roster, this.#identity.id, (id, frame) => {
         // Detaching ends this generation, so its frames are never applied; the observer then notifies at once for its own state.
         if (generation !== this.generation || this.detaching) return;
         return this.followQueue = this.followQueue.then(async () => {
@@ -458,11 +475,11 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
           if (id === this.nativeId) this.follow(materialized); else this.childFollow(id, materialized);
         }).catch(error => { if (generation === this.generation) return this.fail(error, 'transport'); });
       }, error => { if (generation === this.generation) void this.fail(error, 'transport'); });
-      this.#link = link.phase === 'retained' ? { ...link, observer } : { lease, observer, phase: 'bound' };
-      this.offLease.push(observer.onChange(() => { this.publish(); this.publishTasks(); this.drainInteractions(); }));
+      this.#link = link.phase === 'retained' ? { ...link, observer } : { lease, off, observer, phase: 'bound' };
+      off.push(observer.onChange(() => { this.publish(); this.publishTasks(); this.drainInteractions(); }));
       await observer.start(signal);
       await this.followQueue;
-      this.commands = await readDeepSeekCommands(lease.client, this.nativeId);
+      this.commands = await readDeepSeekCommands(lease.client, this.#identity.id);
       this.snapshots.emit({ type: 'commands_changed' });
       this.assertRequest(requested);
     } catch (error) {
@@ -584,13 +601,13 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     // Native policy events invalidate the verified proof; ordinary turns need no history scan.
     if (event.type === 'sandbox/mode' || event.type === 'approval/policy') this.permission = undefined;
     this.subagents.parent(event);
-    this.claimChild(event, { request: this.turn?.claimed });
+    this.claimChild(event, { request: this.turn?.delivery.claimed });
     if (event.type === 'agent/inbox/spliced') { this.trackInbox(data); return; }
     if (event.type === 'turn/start') {
       if (this.turn) throw new Error('DeepSeek opened overlapping native turns.');
       if (typeof data.turn !== 'number') throw new Error('Missing DeepSeek turn identity.');
       const turn: Turn = { native: data.turn, id: randomUUID(), startedAt: typeof event.time === 'number' ? event.time : Date.now(),
-        buffered: [], sequence: 0, output: new DeepSeekOutput(value => this.output(turn, value), path => toDeepSeekHostPath(path, this.lease?.execution)),
+        delivery: { phase: 'pending', buffered: [] }, sequence: 0, output: new DeepSeekOutput(value => this.output(turn, value), path => toDeepSeekHostPath(path, this.lease?.execution)),
       };
       this.turn = turn;
       return;
@@ -607,14 +624,18 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
         this.output(turn, message);
         steer.answer(true); steer.release();
       } else if (source.kind === 'user' && requested && requested.channel.executionId === source.rpcId) {
-        if (turn.owner && turn.owner !== requested.channel) throw new Error('DeepSeek request was claimed after output ownership was assigned.');
-        requested.delivery = 'claimed'; turn.owner = requested.channel; turn.claimed = requested;
-        turn.nativeUserId = typeof data.id === 'string' ? data.id : undefined;
-        turn.owner.emit({ type: 'turn_started', accepted: true, nativeTurnId: String(turn.native), nativeUserMessageId: turn.nativeUserId });
-        // Core treats the first echo as the submitted input; later ones are steers.
-        turn.owner.emit({ type: 'user_message_started', content: deepseekText(data.content), nativeUserMessageId: turn.nativeUserId });
-        turn.owner.emit({ type: 'session_state_changed', snapshot: this.getSnapshot() });
-        this.flush(turn);
+        const delivery = turn.delivery;
+        if (delivery.phase !== 'pending' && this.#requestedOwner !== requested) {
+          throw new Error('DeepSeek request was claimed after output ownership was assigned.');
+        }
+        requested.delivery = 'claimed';
+        const nativeUserId = typeof data.id === 'string' ? data.id : undefined;
+        turn.delivery = { phase: 'requested', claimed: requested, nativeUserId };
+        requested.channel.emit({ type: 'turn_started', accepted: true, nativeTurnId: String(turn.native), nativeUserMessageId: nativeUserId });
+        // Core treats the first echo as the submitted input. Later ones are steers.
+        requested.channel.emit({ type: 'user_message_started', content: deepseekText(data.content), nativeUserMessageId: nativeUserId });
+        requested.channel.emit({ type: 'session_state_changed', snapshot: this.getSnapshot() });
+        if (delivery.phase === 'pending') for (const event of delivery.buffered) requested.channel.emit(event);
       } else if (source.kind === 'tool-jobs' || source.kind === 'subagent-settled') {
         this.output(turn, { type: 'task_notification', content: deepseekText(data.content) });
       }
@@ -624,13 +645,16 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
       const reason = isRecord(data.reason) ? data.reason : {};
       // Input the turn claimed but never echoed was discarded unrun.
       for (const steer of [...this.steers.values()]) if (steer.claimedBy === turn) { steer.answer(false); steer.release(); }
-      if (!turn.owner && turn.claimed && turn.claimed === this.requested) { this.endUnechoed(turn, turn.claimed, reason); return; }
+      if (turn.delivery.phase === 'pending' && turn.delivery.claimed && turn.delivery.claimed === this.requested) {
+        this.endUnechoed(turn, turn.delivery.claimed, reason);
+        return;
+      }
       if (reason.kind === 'error' || reason.kind === 'blocked') {
         const detail = isRecord(reason.error) && typeof reason.error.message === 'string' ? reason.error.message
           : 'DeepSeek could not complete the turn because the model response was blocked.';
         this.classify();
-        if (turn.owner instanceof RequestedRunChannel) {
-          turn.owner.finish({ type: 'execution_error', category: 'provider', recoverable: true, message: detail });
+        if (turn.delivery.phase === 'requested') {
+          turn.delivery.claimed.channel.finish({ type: 'execution_error', category: 'provider', recoverable: true, message: detail });
         } else {
           this.background(turn, { type: 'background_turn_completed', reason: 'provider-ended' });
           this.snapshots.emit({ type: 'session_error', category: 'provider', recoverable: true, message: detail });
@@ -645,10 +669,11 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
       this.classify();
       const checkpoint = encodeDeepSeekCheckpoint(event.seq);
       this.binding = { ...this.binding!, checkpointSeq: event.seq }; this.saveBinding();
-      if (turn.owner instanceof RequestedRunChannel) {
-        turn.owner.emit({ type: 'session_state_changed', snapshot: this.getSnapshot() });
-        turn.owner.finish(turn.owner.isCancellationRequested || stopped ? { type: 'cancelled' } : {
-          type: 'turn_completed', reason: completion, nativeUserMessageId: turn.nativeUserId,
+      if (turn.delivery.phase === 'requested') {
+        const { channel } = turn.delivery.claimed;
+        channel.emit({ type: 'session_state_changed', snapshot: this.getSnapshot() });
+        channel.finish(channel.isCancellationRequested || stopped ? { type: 'cancelled' } : {
+          type: 'turn_completed', reason: completion, nativeUserMessageId: turn.delivery.nativeUserId,
           nativeAssistantId: checkpoint, nativeCheckpointId: checkpoint,
           turnStats: { outputTokens: turn.output.outputTokens, durationMs: Math.max(0, (typeof event.time === 'number' ? event.time : Date.now()) - turn.startedAt) },
         });
@@ -674,7 +699,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
       if (splice.outcome === 'canceled' || !this.turn) continue;
       const steer = this.steers.get(rpcId);
       if (steer) steer.claimedBy = this.turn;
-      else if (this.requested?.channel.executionId === rpcId) this.turn.claimed = this.requested;
+      else if (this.requested?.channel.executionId === rpcId) this.turn.delivery.claimed = this.requested;
     }
     inserted.forEach((message, offset) => {
       const rpcId = isRecord(message) && isRecord(message.source) && message.source.kind === 'user' ? message.source.rpcId : undefined;
@@ -698,23 +723,23 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
   /** Native pauses with pending input retained after an automatic turn fails or is stopped; withdraw a waiting request so its draft returns. */
   private recoverAfterAutomaticTurn(turn: Turn, cause: string): void {
     const requested = this.requested;
-    if (turn.owner !== 'background' || !requested || requested.command || (requested.delivery !== 'sending' && requested.delivery !== 'queued')) return;
+    if (turn.delivery.phase !== 'background' || !requested || (requested.delivery !== 'sending' && requested.delivery !== 'queued')) return;
     this.withdraw(requested, `DeepSeek paused after ${cause}. Your message was not sent; resend your draft.`);
   }
 
   private classify(): void {
     const turn = this.turn;
-    if (!turn || turn.owner) return;
-    turn.owner = 'background';
+    if (turn?.delivery.phase !== 'pending') return;
+    const { buffered, claimed } = turn.delivery;
+    turn.delivery = { phase: 'background', claimed };
     this.background(turn, { type: 'background_turn_started', nativeTurnId: String(turn.native), providerSessionId: this.nativeId, snapshotRevision: this.snapshots.revision });
-    this.flush(turn);
+    for (const event of buffered) this.background(turn, event);
   }
 
-  private flush(turn: Turn): void { for (const event of turn.buffered.splice(0)) this.output(turn, event); }
-
   private output(turn: Turn, event: DeepSeekOutputEvent): void {
-    if (!turn.owner) { turn.buffered.push(event); return; }
-    if (turn.owner instanceof RequestedRunChannel) turn.owner.emit(event);
+    const delivery = turn.delivery;
+    if (delivery.phase === 'pending') delivery.buffered.push(event);
+    else if (delivery.phase === 'requested') delivery.claimed.channel.emit(event);
     else this.background(turn, event);
   }
 
@@ -785,7 +810,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     const denied = (): Promise<SessionToolResult> => invokeSessionTool(call.name, call.args, { port: this.config.sessionTools, toolPolicy: undefined, signal });
     if (!this.observer) return denied();
     const isRoot = call.callerNativeId === this.nativeId;
-    const owner = () => isRoot ? this.turn?.claimed : this.childRequest(this.children.get(call.callerNativeId));
+    const owner = () => isRoot ? this.turn?.delivery.claimed : this.childRequest(this.children.get(call.callerNativeId));
     const active = () => Date.now() < deadline && !signal.aborted && !requested.channel.isTerminal && !requested.channel.isCancellationRequested && !this.detaching;
     try {
       await this.observer.waitUntil(() => !active() || owner() !== undefined, Math.max(0, deadline - Date.now()), signal);
@@ -840,22 +865,26 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
         this.declineApproval(id);
         continue;
       }
-      const child = root ? undefined : this.children.get(agentId)?.turn;
-      if (root ? !this.turn || (!this.turn.owner && this.requested) : !child) continue;
-      // Approvals and tool calls arrive on separate streams; wait for the call until the deadline.
-      const callId = value.event === 'approval/request' && isRecord(value.request) && typeof value.request.callId === 'string' ? value.request.callId : undefined;
-      const call = callId === undefined ? undefined : this.turn!.output.call(callId);
-      if (callId !== undefined && !call && (now === undefined || deadline > now)) continue;
       let turnId: string;
-      if (child) {
+      let call: DeepSeekToolCall | undefined;
+      if (root) {
+        const turn = this.turn;
+        if (!turn || (turn.delivery.phase === 'pending' && this.requested)) continue;
+        // Approvals and tool calls arrive on separate streams. Only root approvals need call details.
+        if (value.event === 'approval/request' && isRecord(value.request) && typeof value.request.callId === 'string') {
+          call = turn.output.call(value.request.callId);
+          if (!call && (now === undefined || deadline > now)) continue;
+        }
+        this.classify();
+        turnId = turn.delivery.phase === 'requested' ? turn.delivery.claimed.channel.turnId : turn.id;
+      } else {
+        const child = this.children.get(agentId)?.turn;
+        if (!child) continue;
         if (!child.interactionScope) {
           child.interactionScope = true;
           this.background(child, { type: 'background_turn_started', nativeTurnId: String(child.native) });
         }
         turnId = child.id;
-      } else {
-        this.classify();
-        turnId = this.turn!.owner instanceof RequestedRunChannel ? this.turn!.owner.turnId : this.turn!.id;
       }
       this.pendingNativeInteractions.delete(id);
       this.requestInteraction(value, turnId, call);
@@ -904,7 +933,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
 
   private cancelRequest(requested: Request): void {
     requested.abort.abort();
-    if (requested.delivery === 'unsent' || requested.command) {
+    if (requested.delivery === 'unsent' || requested.delivery === 'command') {
       requested.channel.finish({ type: 'cancelled' }); return;
     }
     this.withdraw(requested);
@@ -938,11 +967,11 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
         // Recovery yields to the claim; release the slot so a later Stop starts its own withdrawal.
         requested.withdrawing = false; return;
       }
-      if (this.turn?.owner !== requested.channel) throw new Error('DeepSeek could not reconcile cancellation ownership.');
+      if (this.#requestedOwner !== requested) throw new Error('DeepSeek could not reconcile cancellation ownership.');
       // Cancel keeps native's inbox, so unclaimed steers would prefix the next prompt; they leave it first.
       await Promise.all([...this.steers.values()].filter(steer => steer.owner === requested.channel).map(steer => this.withdrawSteer(steer)));
       // The withdrawal can outlast the stopped turn; a later turn is not this Stop's to cancel.
-      if (requested.channel.isTerminal || this.requested !== requested || this.turn?.owner !== requested.channel) return;
+      if (requested.channel.isTerminal || this.requested !== requested || this.#requestedOwner !== requested) return;
       await this.lease!.client.call('session/cancel', { request: { sessionId: this.nativeId } });
       await observer.waitUntil(() => requested.channel.isTerminal, 10_000, this.lifetime.signal);
     })().catch(error => { if (this.requested === requested && !requested.channel.isTerminal) return this.fail(error, 'transport'); });
@@ -1070,17 +1099,15 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
    * Ends this binding. `stop` first stops its native work; `retain` keeps the lease, claim and observer so a later Stop or
    * closing can; `release` lets go of a binding with nothing left to stop.
    */
-  private detach(mode: 'stop' | 'retain' | 'release'): Promise<void> {
+  private detach(mode: DetachMode): Promise<void> {
     if (this.detaching) {
       // Closing during a failure's retain or release still stops what that detach leaves behind.
-      if (mode !== 'stop' || this.detachingMode === 'stop') return this.detaching;
-      const escalated = this.detaching.then(() => {
+      if (mode !== 'stop' || this.detaching.mode === 'stop') return this.detaching.pending;
+      const escalated = this.detaching.pending.then(() => {
         this.detaching = undefined;
-        this.detachingMode = undefined;
         return this.detach('stop');
       });
-      this.detaching = escalated;
-      this.detachingMode = 'stop';
+      this.detaching = { mode: 'stop', pending: escalated };
       return escalated;
     }
     const observer = this.observer;
@@ -1094,12 +1121,11 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
         // Unconfirmed native work ends with the shared Host; the session is already retired.
       }
     })().finally(() => {
-      if (this.detaching === task) { this.detaching = undefined; this.detachingMode = undefined; }
+      if (this.detaching?.pending === task) this.detaching = undefined;
       const link = this.#link;
       if (mode === 'retain' && link) { this.endBinding(); this.#link = { ...link, phase: 'retained' }; } else this.unbind();
     });
-    this.detaching = task;
-    this.detachingMode = mode;
+    this.detaching = { mode, pending: task };
     this.publish();
     return task;
   }
@@ -1113,7 +1139,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
   private release(): void {
     const link = this.#link;
     this.#link = null;
-    for (const off of this.offLease.splice(0)) off();
+    for (const off of link?.off ?? []) off();
     link?.observer?.dispose();
     link?.lease.release();
     if (this.commands) { this.commands = undefined; this.snapshots.emit({ type: 'commands_changed' }); }
@@ -1140,7 +1166,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     ++this.generation;
     this.requested?.abort.abort();
     for (const steer of [...this.steers.values()]) { steer.answer(new Error('DeepSeek connection ended before the steered message was confirmed.')); steer.release(); }
-    if (this.turn?.owner === 'background') this.background(this.turn, { type: 'background_turn_completed', reason: 'provider-ended' });
+    if (this.turn?.delivery.phase === 'background') this.background(this.turn, { type: 'background_turn_completed', reason: 'provider-ended' });
     for (const child of this.children.values()) {
       child.turn?.abort.abort();
       if (child.turn?.interactionScope) this.background(child.turn, { type: 'background_turn_completed', reason: 'provider-ended' });

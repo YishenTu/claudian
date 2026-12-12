@@ -63,10 +63,13 @@ export function formatSessionLastActive(timestamp: number): string {
  * document is moved between rows; its rows and icon are updated in place.
  */
 export class SessionMetadataPopover {
-  private cleanup: (() => void) | null = null;
-  private closeTimer: number | null = null;
-  private popoverEl: HTMLElement | null = null;
-  private target: HTMLElement | null = null;
+  private open: {
+    el: HTMLElement;
+    target: HTMLElement;
+    cleanup: () => void;
+    closeTimer?: number;
+  } | null = null;
+  // The rendered row elements are reused across openings in the same document.
   private sequence = 0;
   private view: SessionMetadataView | null = null;
 
@@ -80,7 +83,7 @@ export class SessionMetadataPopover {
 
   /** Closes the popover when it describes `item`, such as a row about to be replaced. */
   closeFor(item: HTMLElement): void {
-    if (this.target === item) this.close();
+    if (this.open?.target === item) this.close();
   }
 
   /** Shows the session's metadata while the row is hovered or its focus target is focused. */
@@ -104,13 +107,13 @@ export class SessionMetadataPopover {
         const activeElement = item.ownerDocument.activeElement;
         if (activeElement && focusTarget.contains(activeElement)) return;
         if (typeof item.matches === 'function' && item.matches(':hover')) return;
-        if (this.target === item) {
+        if (this.open?.target === item) {
           this.#scheduleClose(item);
         }
       });
     });
     focusTarget.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || this.target !== item) return;
+      if (event.key !== 'Escape' || this.open?.target !== item) return;
       event.stopPropagation();
       this.close();
     });
@@ -123,7 +126,7 @@ export class SessionMetadataPopover {
     options: SessionMetadataOptions,
   ): void {
     if (this.isSuppressed()) return;
-    if (this.popoverEl && this.target === item) {
+    if (this.open?.target === item) {
       this.#cancelClose();
       return;
     }
@@ -135,8 +138,6 @@ export class SessionMetadataPopover {
     if (!document.body) return;
     const view = this.#getView(document);
     const hoverEl = view.el;
-    this.popoverEl = hoverEl;
-    this.target = item;
 
     const popoverId = `claudian-session-metadata-${++this.sequence}`;
     hoverEl.setAttribute('id', popoverId);
@@ -195,9 +196,7 @@ export class SessionMetadataPopover {
     this.#position(targetRect, hoverEl);
     const cancelClose = (): void => this.#cancelClose();
     const scheduleClose = (): void => this.#scheduleClose(item);
-    const closeForViewportChange = (): void => {
-      if (this.popoverEl === hoverEl) this.close();
-    };
+    const closeForViewportChange = (): void => this.closeFor(item);
     const closeForExternalScroll = (event: Event): void => {
       if (event.composedPath().includes(hoverEl)) return;
       closeForViewportChange();
@@ -208,22 +207,18 @@ export class SessionMetadataPopover {
     document.defaultView?.addEventListener('resize', closeForViewportChange);
 
     const signal = options.signal;
-    const closeOnAbort = (): void => {
-      if (this.popoverEl === hoverEl) {
-        this.close();
-      }
-    };
-    signal?.addEventListener('abort', closeOnAbort, { once: true });
-    this.cleanup = () => {
+    signal?.addEventListener('abort', closeForViewportChange, { once: true });
+    const cleanup = () => {
       hoverEl.removeEventListener('mouseenter', cancelClose);
       hoverEl.removeEventListener('mouseleave', scheduleClose);
       document.removeEventListener('scroll', closeForExternalScroll, true);
       document.defaultView?.removeEventListener('resize', closeForViewportChange);
-      signal?.removeEventListener('abort', closeOnAbort);
+      signal?.removeEventListener('abort', closeForViewportChange);
       if (descriptionTarget.getAttribute('aria-describedby') === popoverId) {
         descriptionTarget.removeAttribute('aria-describedby');
       }
     };
+    this.open = { el: hoverEl, target: item, cleanup };
   }
 
   #position(targetRect: DOMRect, popover: HTMLElement): void {
@@ -256,26 +251,20 @@ export class SessionMetadataPopover {
   }
 
   #scheduleClose(target: HTMLElement): void {
-    if (this.target !== target) return;
+    if (this.open?.target !== target) return;
     this.#cancelClose();
     const window = target.ownerDocument.defaultView;
     if (!window) {
       this.close();
       return;
     }
-    this.closeTimer = window.setTimeout(() => {
-      if (this.target === target) {
-        this.close();
-      }
-    }, 120);
+    this.open.closeTimer = window.setTimeout(() => this.closeFor(target), 120);
   }
 
   #cancelClose(): void {
-    if (this.closeTimer === null) return;
-    this.target?.ownerDocument.defaultView?.clearTimeout(
-      this.closeTimer,
-    );
-    this.closeTimer = null;
+    if (this.open?.closeTimer === undefined) return;
+    this.open.target.ownerDocument.defaultView?.clearTimeout(this.open.closeTimer);
+    delete this.open.closeTimer;
   }
 
   #renderRow(
@@ -342,12 +331,11 @@ export class SessionMetadataPopover {
 
   close(): void {
     this.#cancelClose();
-    const popover = this.popoverEl;
-    this.cleanup?.();
-    this.cleanup = null;
-    this.popoverEl = null;
-    this.target = null;
-    popover?.addClass('claudian-hidden');
-    popover?.remove();
+    if (!this.open) return;
+    const { el, cleanup } = this.open;
+    this.open = null;
+    cleanup();
+    el.addClass('claudian-hidden');
+    el.remove();
   }
 }

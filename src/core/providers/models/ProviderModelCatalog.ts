@@ -1,3 +1,5 @@
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
+
 import { ProviderTransitionFence } from '../metadata/ProviderTransitionFence';
 import type { ProviderRuntimeHost, ProviderSelectionInputs } from '../ProviderRuntimeHost';
 import type { ProviderModelCatalogRefreshResult } from '../types';
@@ -18,13 +20,14 @@ export interface ProviderModelSelection {
   aliases: Record<string, string>;
 }
 
-export interface ProviderModelCatalogSnapshot extends ProviderModelSelection {
+export type ProviderModelCatalogSnapshot = ProviderModelSelection & {
   defaultModelId: string | null;
   discoveredCount: number;
-  status: 'idle' | 'loading' | 'ready' | 'failed';
   stale: boolean;
-  error?: string;
-}
+} & (
+  | { status: 'idle' | 'loading' | 'ready'; error?: never }
+  | { status: 'failed'; error: string }
+);
 
 export type ProviderModelSelectionChange =
   | { type: 'set'; modelId: string; selected: boolean }
@@ -92,23 +95,21 @@ export function normalizeSelectedModelIds(ids: readonly string[]): string[] {
   return [...new Set(ids.map(id => id.trim()).filter(Boolean))];
 }
 
-/** Common settings policy. Providers retain discovery, native metadata and persistence authority. */
-/** Discovery progress; only a failure carries its message. */
 type DiscoveryState =
-  | { readonly status: 'idle' | 'loading' | 'ready' }
-  | { readonly status: 'failed'; readonly error: string };
+  | { status: 'idle' | 'ready' }
+  | { status: 'loading'; controller: AbortController; flight: Promise<ProviderModelCatalogRefreshResult> }
+  | { status: 'failed'; error: string };
 
+/** Common settings policy. Providers retain discovery, native metadata and persistence authority. */
 export class ProviderModelCatalogController implements ProviderModelCatalog {
   private readonly transitionFence = new ProviderTransitionFence();
+  // Background updates can make rows fresh without an explicit attempt. A failed refresh preserves staleness.
   private attempted = false;
   private stale = false;
   private discovery: DiscoveryState = { status: 'idle' };
-  private controller: AbortController | null = null;
-  private flight: Promise<ProviderModelCatalogRefreshResult> | null = null;
   private readonly pending = new Set<Promise<ProviderModelCatalogRefreshResult>>();
   private readonly observers = new Set<() => void>();
-  private generation = 0;
-  private disposed = false;
+  private readonly disposal = new AsyncDisposal();
 
   private readonly unsubscribeChanges: (() => void) | undefined;
 
@@ -140,8 +141,7 @@ export class ProviderModelCatalogController implements ProviderModelCatalog {
       models,
       selectedIds,
       stale: this.stale,
-      status: this.discovery.status,
-      error: this.discovery.status === 'failed' ? this.discovery.error : undefined,
+      ...(this.discovery.status === 'failed' ? this.discovery : { status: this.discovery.status, error: undefined }),
       discoveredCount: state.models.length,
       defaultModelId: selectedIds.find(id => known.has(id) && known.get(id)?.isAvailable !== false) ?? null,
     };
@@ -151,44 +151,41 @@ export class ProviderModelCatalogController implements ProviderModelCatalog {
     if (this.transitionFence.isUnavailable()) {
       return this.transitionFence.waitUntilAvailable().then(available => available ? this.refresh(options) : { changed: false });
     }
-    if (this.disposed || !this.options.store.read().enabled) {
+    if (!this.options.store.read().enabled) {
       return Promise.resolve({ changed: false });
     }
-    if (this.flight) return this.flight;
+    if (this.discovery.status === 'loading') return this.discovery.flight;
     if (this.attempted && !options.force) return Promise.resolve({ changed: false });
     this.attempted = true;
     const controller = new AbortController();
-    const generation = ++this.generation;
-    this.controller = controller;
-    this.discovery = { status: 'loading' };
-    const flight = this.discover(controller, generation).finally(() => {
-      this.pending.delete(flight);
-      if (this.flight === flight) {
-        this.flight = null;
-        this.controller = null;
+    const flight = this.discover(controller.signal).then(result => {
+      if (controller.signal.aborted) return { changed: false };
+      if (result.diagnostics !== undefined) {
+        this.discovery = { status: 'failed', error: result.diagnostics };
+        this.publish();
+      } else {
+        this.publishReady();
       }
-    });
-    this.flight = flight;
+      return result;
+    }).finally(() => this.pending.delete(flight));
+    this.discovery = { status: 'loading', controller, flight };
     this.pending.add(flight);
     this.publish();
     return flight;
   }
 
-  private async discover(controller: AbortController, generation: number): Promise<ProviderModelCatalogRefreshResult> {
+  private async discover(signal: AbortSignal): Promise<ProviderModelCatalogRefreshResult> {
     try {
-      const result = await this.options.discover(controller.signal);
-      if (controller.signal.aborted || this.disposed || generation !== this.generation) return { changed: false };
-      if (result.diagnostics) throw new Error(result.diagnostics);
-      this.publishReady();
-      return result;
+      const result = await this.options.discover(signal);
+      return result.diagnostics ? { changed: false, diagnostics: result.diagnostics } : { changed: result.changed };
     } catch (error) {
-      if (controller.signal.aborted || this.disposed || generation !== this.generation) return { changed: false };
-      const message = error instanceof Error ? error.message : 'Model discovery failed.';
-      this.discovery = { error: message, status: 'failed' };
-      this.publish();
-      return { changed: false, diagnostics: message };
+      const diagnostics = error instanceof Error ? error.message : 'Model discovery failed.';
+      return { changed: false, diagnostics };
     }
   }
+
+  /** A live session may publish metadata only outside a runtime transition or teardown. */
+  get acceptsSessionReports(): boolean { return !this.transitionFence.isUnavailable(); }
 
   beginTransition(): void {
     this.transitionFence.beginTransition();
@@ -202,12 +199,10 @@ export class ProviderModelCatalogController implements ProviderModelCatalog {
   endTransition(): void { this.transitionFence.endTransition(); }
 
   markStale(): void {
-    this.generation += 1;
-    this.controller?.abort();
-    this.controller = null;
-    this.flight = null;
+    const previous = this.discovery;
     this.stale = true;
     this.discovery = { status: 'idle' };
+    if (previous.status === 'loading') previous.controller.abort();
     this.publish();
   }
 
@@ -267,7 +262,7 @@ export class ProviderModelCatalogController implements ProviderModelCatalog {
   }
 
   observe(observer: () => void): () => void {
-    if (this.disposed) return () => {};
+    if (this.disposal.started) return () => {};
     this.observers.add(observer);
     return () => { this.observers.delete(observer); };
   }
@@ -279,17 +274,17 @@ export class ProviderModelCatalogController implements ProviderModelCatalog {
   }
 
   private publish(): void {
-    if (this.disposed) return;
+    if (this.disposal.started) return;
     for (const observer of this.observers) observer();
   }
 
-  async dispose(): Promise<void> {
-    this.disposed = true;
-    this.transitionFence.dispose();
-    this.observers.clear();
-    this.unsubscribeChanges?.();
-    this.generation += 1;
-    this.controller?.abort();
-    await this.quiesce();
+  dispose(): Promise<void> {
+    return this.disposal.run(() => {
+      this.transitionFence.dispose();
+      this.observers.clear();
+      this.unsubscribeChanges?.();
+      if (this.discovery.status === 'loading') this.discovery.controller.abort();
+      return this.quiesce();
+    });
   }
 }

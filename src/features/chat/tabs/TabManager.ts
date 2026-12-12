@@ -112,6 +112,7 @@ export class TabManager implements TabManagerInterface {
   private readonly runtimeCallbackHost: TabRuntimeCallbackHost;
   /** The view's single replaceable preview; the only creator of provisional tabs. */
   readonly viewerSlot: ViewerSlot;
+  // Destruction can run directly or follow a separately joined view snapshot drain.
   private destructionPromise: Promise<void> | null = null;
   private shutdownDrainPromise: Promise<void> | null = null;
 
@@ -901,9 +902,7 @@ export class TabManager implements TabManagerInterface {
   /** Joins navigation and draft promotion before capturing view identity. */
   async drainForShutdownSnapshot(): Promise<void> {
     this.beginShutdown();
-    if (!this.shutdownDrainPromise) {
-      this.shutdownDrainPromise = this.#drainForShutdownSnapshotOnce();
-    }
+    this.shutdownDrainPromise ??= this.#drainForShutdownSnapshotOnce();
     await this.shutdownDrainPromise;
   }
 
@@ -950,9 +949,7 @@ export class TabManager implements TabManagerInterface {
 
   /** Destroys all tabs and cleans up resources. */
   async destroy(): Promise<void> {
-    if (!this.destructionPromise) {
-      this.destructionPromise = this.#destroyOnce();
-    }
+    this.destructionPromise ??= this.#destroyOnce();
     await this.destructionPromise;
   }
 

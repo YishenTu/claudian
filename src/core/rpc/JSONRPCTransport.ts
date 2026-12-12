@@ -87,15 +87,17 @@ export class JSONRPCErrorResponse extends Error {
 }
 
 export class JSONRPCTransport {
-  private disposed = false;
+  private state:
+    | { phase: 'idle' | 'disposed' }
+    | { phase: 'listening'; unsubscribe: () => void }
+    | { phase: 'closing'; unsubscribe: () => void; timer: number } = { phase: 'idle' };
   private nextId = 1;
   private readonly notificationHandlers = new Map<string, Set<JSONRPCNotificationHandler>>();
   private readonly pending = new Map<number, PendingRequest>();
-  private unsubscribeInputLines: (() => void) | null = null;
   private readonly requestHandlers = new Map<string, JSONRPCRequestHandler>();
-  private streamCloseTimer: number | null = null;
-  private readonly streamUnsubscribers: Array<() => void> = [];
-  private unregisterClose?: () => void;
+  private get disposed(): boolean {
+    return this.state.phase === 'disposed';
+  }
 
   constructor(
     private readonly streams: JSONRPCMessageStreams,
@@ -104,16 +106,17 @@ export class JSONRPCTransport {
   ) {}
 
   start(): void {
-    if (this.unsubscribeInputLines || this.disposed) return;
+    if (this.state.phase !== 'idle') return;
 
     // node:readline also splits on U+2028/U+2029, which JSON strings may contain literally.
-    this.unsubscribeInputLines = subscribeJSONLLines(
+    const unsubscribeInput = subscribeJSONLLines(
       this.streams.input,
       line => this.#handleLine(line),
       () => this.#closeFromStream('JSON-RPC input closed'),
     );
 
-    this.streamUnsubscribers.push(
+    const unsubscribers = [
+      unsubscribeInput,
       subscribeStreamEvent(this.streams.input, 'error', (error?: unknown) => {
         this.#closeFromUnknown(error, 'JSON-RPC input error');
       }),
@@ -123,13 +126,15 @@ export class JSONRPCTransport {
       subscribeStreamEvent(this.streams.output, 'close', () => {
         this.#closeFromStream('JSON-RPC output closed');
       }),
-    );
-
-    this.unregisterClose = this.streams.onClose?.((error) => {
-      if (!this.disposed) {
-        this.dispose(error ?? new JSONRPCTransportClosedError());
-      }
-    });
+    ];
+    this.state = {
+      phase: 'listening',
+      unsubscribe: () => {
+        for (const unsubscribe of unsubscribers.reverse()) unsubscribe();
+      },
+    };
+    const offClose = this.streams.onClose?.(error => this.dispose(error ?? new JSONRPCTransportClosedError()));
+    if (offClose) unsubscribers.push(offClose);
   }
 
   onNotification(method: string, handler: JSONRPCNotificationHandler): () => void {
@@ -244,19 +249,10 @@ export class JSONRPCTransport {
 
   dispose(error: Error = new JSONRPCTransportClosedError('JSON-RPC transport disposed')): void {
     if (this.disposed) return;
-    this.disposed = true;
-
-    if (this.streamCloseTimer !== null) {
-      window.clearTimeout(this.streamCloseTimer);
-      this.streamCloseTimer = null;
-    }
-
-    this.unregisterClose?.();
-    this.unregisterClose = undefined;
-    while (this.streamUnsubscribers.length > 0) {
-      this.streamUnsubscribers.pop()?.();
-    }
-    this.unsubscribeInputLines?.();
+    const previous = this.state;
+    this.state = { phase: 'disposed' };
+    if (previous.phase === 'closing') window.clearTimeout(previous.timer);
+    if ('unsubscribe' in previous) previous.unsubscribe();
 
     for (const pending of this.pending.values()) {
       pending.cleanup();
@@ -276,7 +272,7 @@ export class JSONRPCTransport {
   }
 
   #closeFromStream(message: string): void {
-    if (this.disposed || this.streamCloseTimer !== null) return;
+    if (this.state.phase !== 'listening') return;
 
     const graceMs = this.options.streamCloseGraceMs ?? 0;
     const error = new JSONRPCTransportClosedError(message);
@@ -285,10 +281,11 @@ export class JSONRPCTransport {
       return;
     }
 
-    this.streamCloseTimer = window.setTimeout(() => {
-      this.streamCloseTimer = null;
-      this.dispose(error);
-    }, graceMs);
+    this.state = {
+      phase: 'closing',
+      unsubscribe: this.state.unsubscribe,
+      timer: window.setTimeout(() => this.dispose(error), graceMs),
+    };
   }
 
   #handleLine(line: string): void {

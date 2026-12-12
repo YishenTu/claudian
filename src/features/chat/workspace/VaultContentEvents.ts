@@ -21,8 +21,7 @@ export interface VaultContentEventsDeps {
  * durable Linked content reconciliation, and coalesces the resulting list refreshes.
  */
 export class VaultContentEvents {
-  private refreshTimer: number | undefined;
-  private disposed = false;
+  private refresh: 'idle' | 'disposed' | { timer: number } = 'idle';
 
   constructor(private readonly deps: VaultContentEventsDeps) {}
 
@@ -42,9 +41,8 @@ export class VaultContentEvents {
   }
 
   dispose(): void {
-    this.disposed = true;
-    window.clearTimeout(this.refreshTimer);
-    this.refreshTimer = undefined;
+    if (typeof this.refresh === 'object') window.clearTimeout(this.refresh.timer);
+    this.refresh = 'disposed';
   }
 
   async handleRename(file: TAbstractFile, oldPath: string): Promise<void> {
@@ -79,10 +77,11 @@ export class VaultContentEvents {
   }
 
   private scheduleRefresh(): void {
-    if (this.disposed || this.refreshTimer !== undefined) return;
-    this.refreshTimer = window.setTimeout(() => {
-      this.refreshTimer = undefined;
-      if (!this.disposed) this.deps.notifyConversationListChanged();
+    if (this.refresh !== 'idle') return;
+    const timer = window.setTimeout(() => {
+      this.refresh = 'idle';
+      this.deps.notifyConversationListChanged();
     }, VAULT_REFRESH_DELAY_MS);
+    this.refresh = { timer };
   }
 }

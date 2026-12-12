@@ -144,7 +144,7 @@ it('accepts a scripted answer naming an offered option whose native id is blank'
 });
 
 it('resumes the newest response when an older generation prompt settles last', async () => {
-  const parent = document.body.createDiv();
+  let parent: HTMLElement | null = document.body.createDiv();
   let generation = 1;
   const resumed: number[] = [];
   const prompts = new SessionInteractions({
@@ -163,6 +163,12 @@ it('resumes the newest response when an older generation prompt settles last', a
   expect(resumed).toEqual([]);
   prompts.dismiss('first');
   await first;
+  expect(resumed).toEqual([2]);
+
+  parent = null;
+  const hidden = prompts.askUserQuestion('hidden', question);
+  prompts.dismiss('hidden');
+  await hidden;
   expect(resumed).toEqual([2]);
 });
 

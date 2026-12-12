@@ -5,6 +5,7 @@ import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import type { ProviderModelCatalogRefreshResult } from '@/core/providers/types';
 import type { SlashCommand } from '@/core/types';
 import { toAbortError } from '@/utils/abort';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { toError } from '@/utils/error';
 
 import { decodeOpencodeConfig } from '../config';
@@ -57,7 +58,7 @@ export class OpencodeMetadataService {
   });
   private readonly unregisterTransitionHook: () => void;
   private readonly serverService: OpencodeServerService;
-  private state: { phase: 'active' } | { phase: 'disposed'; disposeFlight: Promise<void> } = { phase: 'active' };
+  private readonly disposal = new AsyncDisposal();
 
   constructor(
     private readonly host: ProviderRuntimeHost,
@@ -121,13 +122,13 @@ export class OpencodeMetadataService {
 
   /** Model rows remain in provider settings; observers only reread that projection. */
   observeCatalog(observer: () => void): () => void {
-    if (this.#isDisposed()) return () => undefined;
+    if (this.disposal.started) return () => undefined;
     this.catalogObservers.add(observer);
     return () => { this.catalogObservers.delete(observer); };
   }
 
   #ensureCatalogWatch(): void {
-    if (this.catalogWatch || this.#isDisposed()) return;
+    if (this.catalogWatch || this.disposal.started) return;
     const watch = Promise.resolve().then(() => this.#runProbe(async (probe, signal) => {
       await probe.watchCatalog?.(async () => { await this.#publishCatalog(probe, signal); }, signal);
     })).finally(() => { if (this.catalogWatch === watch) this.catalogWatch = null; });
@@ -234,24 +235,14 @@ export class OpencodeMetadataService {
   }
 
   dispose(): Promise<void> {
-    if (this.state.phase === 'disposed') return this.state.disposeFlight;
-    // Disposal is visible before teardown starts, so work its listeners trigger sees it.
-    let settle!: { resolve: () => void; reject: (error: unknown) => void };
-    const disposeFlight = new Promise<void>((resolve, reject) => { settle = { resolve, reject }; });
-    this.state = { phase: 'disposed', disposeFlight };
-    this.transitionFence.dispose();
-    this.unregisterTransitionHook();
-    this.catalogObservers.clear();
-    (async () => {
+    return this.disposal.run(async () => {
+      this.transitionFence.dispose();
+      this.unregisterTransitionHook();
+      this.catalogObservers.clear();
       await this.invalidate();
       await this.probes.dispose();
       if (!this.options.serverService) await this.serverService.dispose();
-    })().then(settle.resolve, settle.reject);
-    return disposeFlight;
-  }
-
-  #isDisposed(): boolean {
-    return this.state.phase === 'disposed';
+    });
   }
 
   async #runProbe<T>(
@@ -261,7 +252,7 @@ export class OpencodeMetadataService {
   ): Promise<T | null> {
     let probeSignal: AbortSignal | undefined;
     try {
-      if (this.#isDisposed()) return null;
+      if (this.disposal.started) return null;
       if (this.transitionFence.isUnavailable()) {
         const available = await this.transitionFence.waitUntilAvailable(signal);
         if (!available) return null;

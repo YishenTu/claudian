@@ -292,14 +292,13 @@ export async function createChatWorkspaceFixture(options: { enabled?: boolean; r
     });
     Object.assign(app, { scope: app.keymap.getRootScope() });
     // The view-owned footer and tab container that onOpen builds.
-    view['viewContainerEl'] = viewContainerEl;
-    view['buildViewLayout'](viewContainerEl);
+    const { tabContentEl } = view['buildViewLayout'](viewContainerEl);
     const activeInputSlotEl = viewContainerEl.querySelector<HTMLElement>('.claudian-active-input-slot')!;
     const sideChatChipHostEl = viewContainerEl.querySelector<HTMLElement>('.claudian-side-chat-chip-slot')!;
     const tab: AssembledTabRuntime = await createTabRuntime({
       plugin,
       component: new Component(),
-      containerEl: view['tabContentEl']!,
+      containerEl: tabContentEl,
       mentionDataProvider: new VaultMentionDataProvider(plugin.app),
       conversation, getProviderCatalogConfig: () => null, isRuntimeLive: () => true,
     openConversation: async () => {}, startNewConversation: async () => {},
@@ -317,20 +316,23 @@ export async function createChatWorkspaceFixture(options: { enabled?: boolean; r
     };
     tab.dom.contentEl.removeClass('claudian-hidden');
     cleanups.push(() => destroyTab(tab));
-    view['tabManager'] = Object.assign(new TabManager(plugin, view['tabContentEl']!, view, {},
+    view['tabManager'] = Object.assign(new TabManager(plugin, tabContentEl, view, {},
       new VaultMentionDataProvider(plugin.app)), {
       getActiveTab: () => tab,
       getTab: (id: string) => id === tab.id ? tab : null,
       getTabCount: () => 1,
+      // This fixture has mounted its one hydrated tab before the host delivers view state.
+      restoreState: async () => undefined,
     });
 
-    Object.assign(view['tabWorkspace'], { lifecycleRevision: 1, initializedRevision: ready ? 1 : -1 });
+    if (ready) await view.setState({}, { history: false });
     leaf.view = view;
     layout.leaves.push(leaf);
     view['presentation'].update();
     view['startZenModeSource']();
     cleanups.push(() => {
       view['stopZenModeSource']();
+      view['layout'].dispose();
       view['sessions'].dispose();
     });
     return { view, tab, leaf, activeInputSlotEl, sideChatChipHostEl };

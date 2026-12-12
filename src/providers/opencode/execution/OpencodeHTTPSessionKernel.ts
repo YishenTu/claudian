@@ -43,14 +43,26 @@ const OPENCODE_EMPTY_CATALOG_TIMEOUT_MS = 60_000;
 /** A listed catalog lacking the model may still change, but a stale saved row must not wait as long. */
 const OPENCODE_MODEL_LISTING_TIMEOUT_MS = 5_000;
 
-/**
- * `run` is the prompt's native execution: not yet started, running, or idle while inputs it admitted
- * wait in the inbox to run it again. Admission (`steerable`) varies independently, since events can
- * overtake the admission response, and `announced` is a once-only fact of the user boundary.
- */
-type PendingPrompt = { sessionTools?: SessionToolInvocation; autoApprove: boolean; toolController: AbortController; resolve: (value: { stopReason: 'end_turn' | 'cancelled'; userMessageId?: string }) => void; reject: (error: Error) => void; kind: 'prompt' | 'command' | 'compact'; error?: Error; userMessageId?: string; inputId?: string; announced: boolean; steerable: boolean; run: 'waiting' | 'running' | 'idle' };
+type PendingPrompt = {
+  sessionTools?: SessionToolInvocation;
+  autoApprove: boolean;
+  toolController: AbortController;
+  resolve: (value: { stopReason: 'end_turn' | 'cancelled'; userMessageId?: string }) => void;
+  reject: (error: Error) => void;
+  error?: Error;
+  // An execution can idle while an admitted inbox input waits to start it again.
+  run: 'waiting' | 'running' | 'idle';
+} & (
+  // Output can announce the user boundary before the HTTP admission response arrives.
+  | { kind: 'prompt'; inputId: string; announced: boolean; admission?: { userMessageId?: string } }
+  | { kind: 'command'; userMessageId?: string }
+  | { kind: 'compact'; inputId: string }
+);
+
 /** Admitted inputs stay owned until native delivery or recall, including compaction controls. */
-type PendingInboxInput = { admission: Promise<InboxAdmission>; recall: Promise<void> | null } & (
+type PendingInboxInput = {
+  state: { phase: 'submitted'; admission: Promise<InboxAdmission> } | { phase: 'recalling'; completion: Promise<void> };
+} & (
   | { kind: 'steer'; text: string; resolve: (delivered: boolean) => void; reject: (error: Error) => void }
   | { kind: 'compact' }
 );
@@ -72,9 +84,17 @@ interface NativeLaunch { target: ExecutionTarget; cliPath: string; environment: 
  */
 type KernelConnection =
   | { readonly phase: 'new' }
-  | { readonly phase: 'acquiring'; readonly launch: NativeLaunch }
-  | { readonly phase: 'connected'; readonly launch: NativeLaunch; readonly client: OpencodeServerLease }
-  | { readonly phase: 'disposed'; readonly client: OpencodeServerLease | null };
+  | { readonly phase: 'acquiring'; readonly ready: Promise<void> }
+  | {
+      readonly phase: 'connected';
+      readonly ready: Promise<void>;
+      readonly launch: NativeLaunch;
+      readonly client: OpencodeServerLease;
+      readonly profile: OpencodeKernelConnectOptions['profile'];
+      agents: Record<string, string>;
+      models: OpencodeNativeModel[];
+    }
+  | { readonly phase: 'disposed'; readonly client: OpencodeServerLease | null; readonly shutdown: Promise<void> };
 
 /** One execution's native HTTP session: its server lease, events, interactions and inbox. */
 export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
@@ -83,10 +103,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   /** OpenCode's automatic replies run outside any requested run; their approvals follow the latest run's mode. */
   private latestRunAutoApprove = false;
   private sessionId: string | null = null;
-  private databasePath: string | null = null;
   private model: NativeModelSelection | null = null;
-  private models: OpencodeNativeModel[] = [];
-  private profile: OpencodeKernelConnectOptions['profile'] = 'managed';
   private readonly text = new Map<string, string>();
   private readonly children = new Map<string, NativeChild>();
   /** Spawn settlement per child session, kept after its runtime retires so later spawns and reports reach it. */
@@ -107,8 +124,6 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   private steerOrder: Promise<void> = Promise.resolve();
   private readonly idleWaiters = new Set<() => void>();
 
-  private agents: Record<string, string> = {};
-  private connecting: Promise<void> | null = null;
   private readonly backgroundJobs = new OpencodeBackgroundJobs({
     client: () => this.client,
     rootSessionId: () => this.sessionId,
@@ -124,7 +139,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
     return this.connection.phase === 'connected' || this.connection.phase === 'disposed' ? this.connection.client : null;
   }
   private get launch(): NativeLaunch | null {
-    return this.connection.phase === 'acquiring' || this.connection.phase === 'connected' ? this.connection.launch : null;
+    return this.connection.phase === 'connected' ? this.connection.launch : null;
   }
 
   get backgroundTasks(): readonly ProviderBackgroundTask[] { return this.backgroundJobs.tasks; }
@@ -134,7 +149,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   /** The submitted prompt's id once OpenCode admitted it, before its user boundary was announced. OpenCode keeps an admitted prompt even when an interrupt stops it before its turn starts. */
   get unannouncedPromptId(): string | undefined {
     const pending = this.pending;
-    return pending?.kind === 'prompt' && !pending.announced ? pending.userMessageId : undefined;
+    return pending?.kind === 'prompt' && !pending.announced ? pending.admission?.userMessageId : undefined;
   }
 
   get hasNativeWork(): boolean {
@@ -157,12 +172,14 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
 
   /** Idempotent: every caller shares the first connection attempt. */
   connect(options: OpencodeKernelConnectOptions): Promise<void> {
-    if (this.disposed) return Promise.reject(new Error('OpenCode session is disposed'));
-    return this.connecting ??= this.connectInternal(options);
+    if (this.connection.phase === 'disposed') return Promise.reject(new Error('OpenCode session is disposed'));
+    if (this.connection.phase !== 'new') return this.connection.ready;
+    const ready = this.connectInternal(options);
+    this.connection = { phase: 'acquiring', ready };
+    return ready;
   }
 
   private async connectInternal(options: OpencodeKernelConnectOptions): Promise<void> {
-    this.profile = options.profile;
     const { launch, database } = await resolveOpencodeSessionLaunch(
       this.options.host, this.serverService, this.options.config.workingDirectory, this.options.databasePath,
     );
@@ -173,30 +190,35 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       if (this.options.forkSource) throw refusal;
     }
 
-    if (!this.disposed) this.connection = { phase: 'acquiring', launch };
     const client = await this.serverService.acquire(launch.cliPath, this.options.config.workingDirectory, launch.environment, this.controller.signal, launch.target);
-    if (this.disposed) await client.dispose();
-    else this.connection = { phase: 'connected', launch, client };
-    this.controller.signal.throwIfAborted();
+    if (this.connection.phase !== 'acquiring') {
+      await client.dispose();
+      throw new Error('OpenCode session is disposed');
+    }
+    this.connection = {
+      phase: 'connected', ready: this.connection.ready, launch, client,
+      profile: options.profile, agents: {}, models: [],
+    };
+    const connected = this.connection;
     client.onRetired(() => this.options.onRetired?.());
     client.onSuperseded(() => this.options.onSuperseded?.());
-    this.databasePath = client.databasePath;
     await client.subscribe(event => this.handleEvent(event), error => this.fail(error), () => !this.disposed && !!this.sessionId && !!this.options.openNativeInteraction, id => this.resolveSessionTools(id));
-    this.agents = await client.registerAgents(
+    connected.agents = await client.registerAgents(
       [options.profile === 'managed' ? OPENCODE_BUILD_AGENT_ID : AUX_AGENT_IDS[options.profile]],
       options.systemPrompt,
     );
-    this.models = await loadOpencodeNativeModels(this.requireClient(), this.controller.signal);
+    connected.models = await loadOpencodeNativeModels(this.requireClient(), this.controller.signal);
   }
 
   async findModel(rawModelId: string): Promise<OpencodeModelLookup> {
+    const connected = this.requireConnection();
     const listed = (models: readonly OpencodeNativeModel[]): OpencodeNativeModel | undefined => models.find(model => model.rawId === rawModelId);
-    const model = listed(this.models);
+    const model = listed(connected.models);
     if (model) return { model };
     // OpenCode can populate the catalog well after the server is ready, and lists later configuration changes.
     // The listing grace starts once the catalog lists anything, not while it is still empty.
     let listingDeadline: number | undefined;
-    this.models = await pollOpencodeUntil(
+    connected.models = await pollOpencodeUntil(
       () => loadOpencodeNativeModels(this.requireClient(), this.controller.signal),
       models => {
         if (listed(models)) return true;
@@ -206,11 +228,12 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       },
       OPENCODE_EMPTY_CATALOG_TIMEOUT_MS, this.controller.signal, 250,
     );
-    return { model: listed(this.models), models: this.models };
+    return { model: listed(connected.models), models: connected.models };
   }
 
   async openSession(resumeSessionId?: string): Promise<OpencodeNativeSessionInfo> {
-    const launch = this.requireLaunch();
+    const connected = this.requireConnection();
+    const { launch, agents, profile } = connected;
     let sessionId: string;
     try {
       sessionId = await this.persistence.openSession(async () => {
@@ -218,7 +241,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
         const fork = !resumeSessionId ? this.options.forkSource : undefined;
         if (fork) return forkOpencodeHTTPSession(client, fork.sessionId, fork.resumeAt);
         const { data } = await client.request<{ data: Record<string, unknown> }>(resumeSessionId ? `/api/session/${encodeURIComponent(resumeSessionId)}` : '/api/session',
-          resumeSessionId ? {} : { method: 'POST', body: { location: { directory: client.workingDirectory }, agent: this.agents[this.profile === 'managed' ? OPENCODE_BUILD_AGENT_ID : AUX_AGENT_IDS[this.profile]] } });
+          resumeSessionId ? {} : { method: 'POST', body: { location: { directory: client.workingDirectory }, agent: agents[profile === 'managed' ? OPENCODE_BUILD_AGENT_ID : AUX_AGENT_IDS[profile]] } });
         if (typeof data.id !== 'string' || (resumeSessionId && data.id !== resumeSessionId)) throw new Error('Invalid OpenCode session response.');
         return data.id;
       }, () => this.client?.isReusable()
@@ -232,7 +255,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
     // Jobs an earlier run left running are listed now; later changes are announced.
     this.backgroundJobs.schedule();
     await this.requireClient().refreshGlobalForms();
-    return { sessionId, databasePath: this.databasePath, models: this.models };
+    return { sessionId, databasePath: connected.client.databasePath, models: connected.models };
   }
 
   private resolveSessionTools(nativeId: string): SessionToolInvocation | undefined {
@@ -242,7 +265,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   }
 
   async setAgent(sessionId: string, agent: string): Promise<void> {
-    await this.requireClient().request(`/api/session/${encodeURIComponent(sessionId)}/agent`, { method: 'POST', body: { agent: this.agents[agent] ?? agent } });
+    await this.requireClient().request(`/api/session/${encodeURIComponent(sessionId)}/agent`, { method: 'POST', body: { agent: this.requireConnection().agents[agent] ?? agent } });
   }
 
   async setModel(sessionId: string, rawModelId: string, variant?: string): Promise<void> {
@@ -269,7 +292,6 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
     ]);
     const command = match && catalog?.data.some(command => command.name === match[1]) ? match : null;
     const skill = !command && skills.length ? skills : null;
-    const kind = compact ? 'compact' : command ? 'command' : 'prompt';
     const previousMessage = command ? await this.latestMessage(sessionId) : undefined;
     let resolve!: PendingPrompt['resolve'];
     let reject!: PendingPrompt['reject'];
@@ -277,29 +299,36 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
     const toolController = new AbortController();
     const sessionTools = run ? { toolPolicy: run.toolPolicy, port: this.options.config.sessionTools, signal: AbortSignal.any([run.signal, toolController.signal, this.controller.signal]) } : undefined;
     // The approval policy is captured at admission: a later send never answers this run's requests.
-    const autoApprove = this.profile === 'managed' && run?.autoApprove === true;
+    const autoApprove = this.requireConnection().profile === 'managed' && run?.autoApprove === true;
     if (run) this.latestRunAutoApprove = autoApprove;
-    const pending: PendingPrompt = { sessionTools, autoApprove, toolController, resolve, reject, kind, ...(kind !== 'command' ? { inputId: nativeMessageId() } : {}), announced: false, steerable: false, run: 'waiting' };
+    const pending: PendingPrompt = {
+      sessionTools, autoApprove, toolController, resolve, reject, run: 'waiting',
+      ...(compact ? { kind: 'compact' as const, inputId: nativeMessageId() }
+        : command ? { kind: 'command' as const }
+          : { kind: 'prompt' as const, inputId: nativeMessageId(), announced: false }),
+    };
     this.pending = pending;
     this.previewStops.delete(sessionId);
     // A native error may arrive before the admission request resolves.
     void completion.catch(() => undefined);
     try {
-      const admission = this.requireClient().request<{ data?: { id?: string } }>(`/api/session/${encodeURIComponent(sessionId)}/${kind}`, {
-        method: 'POST', ...(command ? { timeoutMs: 0 } : {}), body: compact ? { id: pending.inputId } : { ...(command ? { name: command[1] } : { id: pending.inputId }), text: command ? command[2] ?? '' : text, ...(files.length ? { files } : {}), ...(skill ? { skills: skill } : {}) },
-      });
-      if (compact) this.inboxInputs.set(pending.inputId!, {
-        kind: 'compact', recall: null,
-        admission: admission.then<InboxAdmission, InboxAdmission>(
-          () => 'admitted',
-          error => error instanceof OpencodeHTTPError && error.status >= 400 && error.status < 500 ? 'refused' : 'unknown',
-        ),
+      const body = pending.kind === 'compact' ? { id: pending.inputId } : {
+        ...(pending.kind === 'command' ? { name: command?.[1] } : { id: pending.inputId }),
+        text: command ? command[2] ?? '' : text,
+        ...(files.length ? { files } : {}),
+        ...(skill ? { skills: skill } : {}),
+      };
+      const admission = this.requireClient().request<{ data?: { id?: string } }>(
+        `/api/session/${encodeURIComponent(sessionId)}/${pending.kind}`,
+        { method: 'POST', ...(command ? { timeoutMs: 0 } : {}), body },
+      );
+      if (pending.kind === 'compact') this.inboxInputs.set(pending.inputId, {
+        kind: 'compact', state: { phase: 'submitted', admission: inboxAdmission(admission) },
       });
       const admitted = await admission;
-      // Compaction admission identifies a control item, not a user message.
-      if (!compact) this.captureAdmission(admitted?.data?.id);
-      // Only ordinary prompts admit steers; commands and compaction own their native work.
-      if (kind === 'prompt' && this.pending === pending) pending.steerable = true;
+      // Only a prompt accepts steers. A compaction ID identifies a control item, not a user message.
+      if (pending.kind === 'prompt') pending.admission = { userMessageId: admitted?.data?.id };
+      if (pending.kind === 'command') pending.userMessageId = admitted?.data?.id;
       // A command can complete without starting an agent loop (for example a status command).
       if (command) {
         void this.requireClient().request(`/api/experimental/session/${encodeURIComponent(sessionId)}/wait`, { method: 'POST', timeoutMs: 0 })
@@ -325,7 +354,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
    */
   async steer(sessionId: string, input: OpencodePrompt): Promise<boolean> {
     const pending = this.pending;
-    if (!pending?.steerable || pending.run === 'idle' || this.cancellation || this.disposed || sessionId !== this.sessionId) return false;
+    if (pending?.kind !== 'prompt' || !pending.admission || pending.run === 'idle' || this.cancellation || this.disposed || sessionId !== this.sessionId) return false;
     const { text, files, userTextLength } = input;
     // Steers reach the native inbox in submission order, whatever their mention lookup costs.
     const previous = this.steerOrder;
@@ -340,15 +369,13 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       await previous;
       if (this.pending !== pending || this.pending.run === 'idle' || this.cancellation || this.disposed) return false;
       // Register before admission: delivery can be announced before the HTTP response.
-      admission = this.requireClient().request(`/api/session/${encodeURIComponent(sessionId)}/prompt`, {
+      admission = inboxAdmission(this.requireClient().request(`/api/session/${encodeURIComponent(sessionId)}/prompt`, {
         method: 'POST', body: { id, text, ...(files.length ? { files } : {}), ...(skills.length ? { skills } : {}), delivery: 'steer' },
-      }).then<InboxAdmission, InboxAdmission>(
-        () => 'admitted',
-        // A client error is a definite native refusal; anything else may have been admitted.
-        error => error instanceof OpencodeHTTPError && error.status >= 400 && error.status < 500 ? 'refused' : 'unknown',
-      );
+      }));
     } finally { release(); }
-    const delivery = new Promise<boolean>((resolve, reject) => { this.inboxInputs.set(id, { kind: 'steer', text, admission, resolve, reject, recall: null }); });
+    const delivery = new Promise<boolean>((resolve, reject) => {
+      this.inboxInputs.set(id, { kind: 'steer', text, resolve, reject, state: { phase: 'submitted', admission } });
+    });
     const outcome = await admission;
     if (outcome === 'refused') this.settleInboxInput(id, false);
     else if (outcome === 'unknown' || this.pending !== pending) void this.recallInboxInputs();
@@ -388,8 +415,9 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       .catch(() => undefined).finally(() => { this.cancellation = null; this.workChanged(); });
   }
 
-  async dispose(): Promise<void> {
-    if (this.disposed) return;
+  dispose(): Promise<void> {
+    if (this.connection.phase === 'disposed') return this.connection.shutdown;
+    const ready = this.connection.phase === 'new' ? undefined : this.connection.ready;
     const client = this.client;
     const interruptions = client?.isReusable()
       ? [...new Set([...(this.sessionId ? [this.sessionId] : []), ...this.children.keys()])]
@@ -397,7 +425,16 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       : [];
     // Interrupts leave undelivered inputs queued in the persistent native inbox.
     const recalls = client?.isReusable() ? this.recallInboxInputs() : undefined;
-    this.connection = { phase: 'disposed', client };
+    const shutdown = Promise.all([this.cancellation, ...interruptions, recalls]).then(async () => {
+      for (const id of [...this.inboxInputs.keys()]) {
+        this.settleInboxInput(id, new Error('OpenCode session disposed before the steer was delivered.'));
+      }
+      await this.persistence.settle();
+      await client?.dispose();
+      // An outstanding acquisition releases its own lease when it sees the disposed state.
+      await ready?.catch(() => undefined);
+    });
+    this.connection = { phase: 'disposed', client, shutdown };
     this.backgroundJobs.reset();
     this.workChanged();
     this.stopTools();
@@ -406,12 +443,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
     this.interactions.dismissAll('session-disposed');
     this.pending?.reject(new Error('OpenCode session disposed.'));
     this.pending = null;
-    await Promise.all([this.cancellation, ...interruptions, recalls]);
-    for (const id of [...this.inboxInputs.keys()]) this.settleInboxInput(id, new Error('OpenCode session disposed before the steer was delivered.'));
-    await this.persistence.settle();
-    await client?.dispose();
-    // A connection still in flight releases its own lease once it observes disposal.
-    await this.connecting?.catch(() => undefined);
+    return shutdown;
   }
 
   private handleEvent(event: OpencodeHTTPEvent): void {
@@ -767,7 +799,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   private emitUsage(value: unknown): void {
     if (!isRecord(value)) return;
     const cache = isRecord(value.cache) ? value.cache : {};
-    const contextWindow = this.models.find(model => model.id === this.model?.id && model.providerID === this.model?.providerID)?.contextWindow ?? 0;
+    const contextWindow = this.requireConnection().models.find(model => model.id === this.model?.id && model.providerID === this.model?.providerID)?.contextWindow ?? 0;
     const inputTokens = count(value.input);
     const cacheReadInputTokens = count(cache.read);
     const cacheCreationInputTokens = count(cache.write);
@@ -779,9 +811,6 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
     } });
   }
 
-  private captureAdmission(id?: string): void {
-    if (this.pending) this.pending.userMessageId = id;
-  }
   private emit(event: OpencodeNativeOutput, childSessionId?: string): void { this.options.onNativeOutput?.(event, childSessionId); }
 
   /** Child activity is display-only; the card owning the child's spawn tool shows it. */
@@ -795,7 +824,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   /** Consumers treat the first user boundary as the submitted prompt, so it must precede any steer's. */
   private announcePrompt(): void {
     const pending = this.pending;
-    if (!pending?.inputId || pending.kind !== 'prompt' || pending.announced) return;
+    if (pending?.kind !== 'prompt' || pending.announced) return;
     pending.announced = true;
     this.emit({ type: 'user_message_started', nativeUserMessageId: pending.inputId });
   }
@@ -814,10 +843,15 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   private recallInboxInputs(): Promise<unknown> {
     const client = this.disposed ? null : this.client;
     // Recall waits for admission so a DELETE cannot overtake the POST and leave input queued.
-    return Promise.all([...this.inboxInputs].map(([id, steer]) => steer.recall ??= steer.admission.then(outcome => {
-      if (outcome !== 'refused') return this.recallInboxInput(id, client);
-      this.settleInboxInput(id, false);
-    })));
+    return Promise.all([...this.inboxInputs].map(([id, input]) => {
+      if (input.state.phase === 'recalling') return input.state.completion;
+      const completion = input.state.admission.then(outcome => {
+        if (outcome !== 'refused') return this.recallInboxInput(id, client);
+        this.settleInboxInput(id, false);
+      });
+      input.state = { phase: 'recalling', completion };
+      return completion;
+    }));
   }
   private async recallInboxInput(id: string, client: OpencodeServerLease | null): Promise<void> {
     try {
@@ -844,7 +878,9 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
     this.pending = null;
     this.stopTools(this.sessionId ?? undefined);
     void this.recallInboxInputs();
-    pending?.resolve({ stopReason, userMessageId: pending.userMessageId });
+    const userMessageId = pending?.kind === 'prompt' ? pending.admission?.userMessageId
+      : pending?.kind === 'command' ? pending.userMessageId : undefined;
+    pending?.resolve({ stopReason, userMessageId });
     this.options.onNativeTurn?.('completed', undefined, !!pending);
     this.workChanged();
   }
@@ -865,9 +901,9 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
     if (!this.client || this.disposed) throw new Error('OpenCode session is not connected');
     return this.client;
   }
-  private requireLaunch(): NonNullable<typeof this.launch> {
-    if (!this.launch) throw new Error('OpenCode session is not connected');
-    return this.launch;
+  private requireConnection() {
+    if (this.connection.phase !== 'connected') throw new Error('OpenCode session is not connected');
+    return this.connection;
   }
 }
 
@@ -878,6 +914,14 @@ const TRAILING_PUNCTUATION = /^[.,;:!?)\]}"']*$/;
 interface NativeSkillMention {
   id: string;
   mention: { start: number; end: number; text: string };
+}
+
+/** A client error is a definite native refusal. Other failures can follow successful admission. */
+function inboxAdmission(request: Promise<unknown>): Promise<InboxAdmission> {
+  return request.then<InboxAdmission, InboxAdmission>(
+    () => 'admitted',
+    error => error instanceof OpencodeHTTPError && error.status >= 400 && error.status < 500 ? 'refused' : 'unknown',
+  );
 }
 
 function nativeMessageId(): string {

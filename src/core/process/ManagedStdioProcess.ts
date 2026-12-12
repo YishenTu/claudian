@@ -12,6 +12,7 @@ import {
   terminateSpawnedProcess,
   type WindowsCmdShimSpawnSpec,
 } from '@/core/process/windowsCmdShim';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { asError } from '@/utils/error';
 
 const DEFAULT_SIGKILL_TIMEOUT_MS = 3_000;
@@ -47,27 +48,27 @@ type LifecycleListener = (state: ManagedStdioProcessExitState) => void;
 type TerminationListener = (error?: Error) => void;
 type TerminationDescriber = (code: number | null, signal: NodeJS.Signals | null) => Error;
 
-/**
- * `running` holds a child that may still exit; `ended` is terminal for liveness, while exit and
- * close events keep refining its exit state.
- */
+type LiveProcess = {
+  readonly proc: ChildProcessWithoutNullStreams;
+  readonly spawnSpec: WindowsCmdShimSpawnSpec;
+} & ({ kind: 'spawning' } | { kind: 'running'; error?: Error });
+
+/** Both live stages can be signalled. Exit and close events refine the final result. */
 type ProcessState =
-  | { readonly kind: 'unstarted' }
-  | { readonly kind: 'running'; readonly proc: ChildProcessWithoutNullStreams; spawnConfirmed: boolean; error?: Error }
-  | { readonly kind: 'ended'; readonly proc: ChildProcessWithoutNullStreams | null; exit: ManagedStdioProcessExitState };
+  | { kind: 'unstarted' }
+  | LiveProcess
+  | { kind: 'ended'; proc: ChildProcessWithoutNullStreams | null; exit: ManagedStdioProcessExitState };
 
 export class ManagedStdioProcess {
   private state: ProcessState = { kind: 'unstarted' };
   private readonly closeListeners = new Set<LifecycleListener>();
   private readonly errorListeners = new Set<ErrorListener>();
   private readonly exitListeners = new Set<LifecycleListener>();
-  private readonly terminationListeners = new Set<{ listener: TerminationListener; describe: TerminationDescriber }>();
-  private terminationNotified = false;
-  private resolvedSpawnSpec: WindowsCmdShimSpawnSpec | null = null;
-  private shutdownPromise: Promise<void> | null = null;
+  // The first error can end the owner's work while the child still needs shutdown.
+  private terminationListeners: Set<{ listener: TerminationListener; describe: TerminationDescriber }> | null = new Set();
+  private readonly disposal = new AsyncDisposal();
   private stderrBuffer = '';
   private readonly stderrDecoder = new StringDecoder('utf8');
-  private stderrDataListener: ((chunk: Buffer | string) => void) | null = null;
 
   readonly #ownsProcessGroup: boolean;
 
@@ -80,7 +81,7 @@ export class ManagedStdioProcess {
   }
 
   private get alive(): boolean {
-    return this.state.kind === 'running';
+    return this.state.kind === 'spawning' || this.state.kind === 'running';
   }
 
   get stdin(): Writable {
@@ -96,12 +97,11 @@ export class ManagedStdioProcess {
   }
 
   start(): void {
-    if (this.state.kind !== 'unstarted' || this.shutdownPromise) {
+    if (this.state.kind !== 'unstarted' || this.disposal.started) {
       return;
     }
 
     const resolvedSpawnSpec = resolveWindowsCmdShimSpawnSpec(this.options);
-    this.resolvedSpawnSpec = resolvedSpawnSpec;
 
     let proc: ChildProcessWithoutNullStreams;
     try {
@@ -128,17 +128,9 @@ export class ManagedStdioProcess {
       && !proc.killed
     );
     this.state = alive
-      ? { kind: 'running', proc, spawnConfirmed: typeof proc.pid === 'number' }
+      ? { kind: typeof proc.pid === 'number' ? 'running' : 'spawning', proc, spawnSpec: resolvedSpawnSpec }
       : { kind: 'ended', proc, exit: { closed: false, code: proc.exitCode ?? null, signal: proc.signalCode ?? null } };
-    this.stderrDataListener = (chunk: Buffer | string) => {
-      if (Buffer.isBuffer(chunk)) {
-        this.#appendStderr(this.stderrDecoder.write(chunk));
-      } else if (chunk.length > 0) {
-        this.#finalizeStderr();
-        this.#appendStderr(chunk);
-      }
-    };
-    proc.stderr.on('data', this.stderrDataListener);
+    proc.stderr.on('data', this.handleStderr);
     proc.on('spawn', this.handleSpawn);
     proc.on('error', this.handleError);
     proc.on('exit', this.handleExit);
@@ -167,9 +159,9 @@ export class ManagedStdioProcess {
    */
   onTerminated(listener: TerminationListener, describe: TerminationDescriber): () => void {
     const entry = { listener, describe };
-    this.terminationListeners.add(entry);
+    this.terminationListeners?.add(entry);
     return () => {
-      this.terminationListeners.delete(entry);
+      this.terminationListeners?.delete(entry);
     };
   }
 
@@ -199,13 +191,12 @@ export class ManagedStdioProcess {
   }
 
   shutdown(): Promise<void> {
-    if (!this.shutdownPromise) {
+    return this.disposal.run(() => {
       const graceMs = this.options.stdinCloseGraceMs;
-      this.shutdownPromise = graceMs !== undefined && this.proc && this.alive
+      return graceMs !== undefined && this.proc && this.alive
         ? this.#closeStdin(this.proc.stdin, graceMs).then(() => this.#terminate())
         : this.#terminate();
-    }
-    return this.shutdownPromise;
+    });
   }
 
   /** A signal skips the child's own cleanup; on Windows it also stops only a WSL launcher, not its Linux command. */
@@ -220,59 +211,57 @@ export class ManagedStdioProcess {
   }
 
   #terminate(): Promise<void> {
-    const proc = this.proc;
-    if (!proc || !this.alive) {
-      if (proc) this.#killOwnedProcessGroup(proc, 'SIGKILL');
+    const state = this.state;
+    if (state.kind === 'unstarted') return Promise.resolve();
+    if (state.kind === 'ended') {
+      if (state.proc) this.#killOwnedProcessGroup(state.proc, 'SIGKILL');
       return Promise.resolve();
     }
 
+    const { proc, spawnSpec } = state;
     return new Promise<void>((resolve) => {
-      let settled = false;
-      let killTimer: number | null = null;
-      let finalTimer: number | null = null;
-      let unsubscribeExit: (() => void) | null = null;
-      let unsubscribeClose: (() => void) | null = null;
-
+      // One deadline is active at a time, first for graceful exit, then for the final drain.
       const finish = (): void => {
-        if (settled) return;
-        settled = true;
+        window.clearTimeout(deadline);
+        unsubscribeExit();
+        unsubscribeClose();
         // The root may exit before descendants that ignored its graceful signal.
         this.#killOwnedProcessGroup(proc, 'SIGKILL');
-        if (killTimer !== null) window.clearTimeout(killTimer);
-        if (finalTimer !== null) window.clearTimeout(finalTimer);
-        unsubscribeExit?.();
-        unsubscribeClose?.();
         resolve();
       };
-
-      unsubscribeExit = this.onExit(finish);
-      unsubscribeClose = this.onClose(finish);
-
-      killTimer = window.setTimeout(() => {
-        if (this.alive) {
-          this.#killProcess(proc, 'SIGKILL');
-        }
-        finalTimer = window.setTimeout(() => {
-          // The child never reported its exit; it is abandoned with its stdio destroyed.
-          const error = this.state.kind === 'running' ? this.state.error : undefined;
-          this.state = { kind: 'ended', proc, exit: { closed: false, code: null, ...(error ? { error } : {}), signal: null } };
-          this.#cleanupProcessListeners(proc);
-          destroyStdio(proc);
-          this.#clearLifecycleListeners();
-          finish();
-        }, DEFAULT_FINAL_SHUTDOWN_TIMEOUT_MS);
+      const abandon = (): void => {
+        const error = this.#recordedError();
+        this.state = { kind: 'ended', proc, exit: { closed: false, code: null, ...(error ? { error } : {}), signal: null } };
+        this.#cleanupProcessListeners(proc);
+        destroyStdio(proc);
+        this.#clearLifecycleListeners();
+        finish();
+      };
+      const unsubscribeExit = this.onExit(finish);
+      const unsubscribeClose = this.onClose(finish);
+      let deadline = window.setTimeout(() => {
+        deadline = window.setTimeout(abandon, DEFAULT_FINAL_SHUTDOWN_TIMEOUT_MS);
+        if (this.alive) this.#killProcess(proc, spawnSpec, 'SIGKILL');
       }, this.options.sigkillTimeoutMs ?? DEFAULT_SIGKILL_TIMEOUT_MS);
-
-      this.#killProcess(proc, 'SIGTERM');
+      this.#killProcess(proc, spawnSpec, 'SIGTERM');
     });
   }
+
+  private readonly handleStderr = (chunk: Buffer | string): void => {
+    if (Buffer.isBuffer(chunk)) {
+      this.#appendStderr(this.stderrDecoder.write(chunk));
+    } else if (chunk.length > 0) {
+      this.#finalizeStderr();
+      this.#appendStderr(chunk);
+    }
+  };
 
   private readonly handleError = (error: Error): void => {
     const state = this.state;
     if (state.kind === 'running') {
-      // An error before the spawn is confirmed means the child never ran.
-      if (state.spawnConfirmed) state.error = error;
-      else this.state = { kind: 'ended', proc: state.proc, exit: { closed: false, code: null, error, signal: null } };
+      state.error = error;
+    } else if (state.kind === 'spawning') {
+      this.state = { kind: 'ended', proc: state.proc, exit: { closed: false, code: null, error, signal: null } };
     } else if (state.kind === 'ended') {
       state.exit = { ...state.exit, closed: false, error };
     }
@@ -280,7 +269,7 @@ export class ManagedStdioProcess {
   };
 
   private readonly handleSpawn = (): void => {
-    if (this.state.kind === 'running') this.state.spawnConfirmed = true;
+    if (this.state.kind === 'spawning') this.state = { ...this.state, kind: 'running' };
   };
 
   private readonly handleExit = (
@@ -316,12 +305,12 @@ export class ManagedStdioProcess {
     return this.proc;
   }
 
-  #killProcess(proc: ChildProcessWithoutNullStreams, signal: NodeJS.Signals): boolean {
+  #killProcess(proc: ChildProcessWithoutNullStreams, spec: WindowsCmdShimSpawnSpec, signal: NodeJS.Signals): boolean {
     try {
       if (this.#ownsProcessGroup) {
         return this.#killOwnedProcessGroup(proc, signal);
       }
-      return terminateSpawnedProcess(proc, signal, spawn, this.resolvedSpawnSpec);
+      return terminateSpawnedProcess(proc, signal, spawn, spec);
     } catch {
       return false;
     }
@@ -350,10 +339,9 @@ export class ManagedStdioProcess {
   }
 
   #notifyTerminated(code: number | null, signal: NodeJS.Signals | null, error = this.#recordedError()): void {
-    if (this.terminationNotified) return;
-    this.terminationNotified = true;
-    const entries = [...this.terminationListeners];
-    this.terminationListeners.clear();
+    if (!this.terminationListeners) return;
+    const entries = this.terminationListeners;
+    this.terminationListeners = null;
     for (const { listener, describe } of entries) {
       const reported = error ?? (code === 0 && signal === null ? undefined : describe(code, signal));
       safelyNotify(() => listener(reported));
@@ -367,10 +355,7 @@ export class ManagedStdioProcess {
     proc.off('error', this.handleError);
     proc.off('exit', this.handleExit);
     proc.off('close', this.handleClose);
-    if (this.stderrDataListener) {
-      proc.stderr.off('data', this.stderrDataListener);
-      this.stderrDataListener = null;
-    }
+    proc.stderr.off('data', this.handleStderr);
   }
 
   #appendStderr(text: string): void {
@@ -390,7 +375,7 @@ export class ManagedStdioProcess {
     this.errorListeners.clear();
     this.exitListeners.clear();
     this.closeListeners.clear();
-    this.terminationListeners.clear();
+    this.terminationListeners = null;
   }
 }
 

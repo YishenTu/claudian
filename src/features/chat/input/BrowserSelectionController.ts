@@ -17,8 +17,8 @@ export class BrowserSelectionController {
   private inputEl: HTMLElement;
   private onUserSelectionChanged: (() => void) | null;
   private storedSelection: BrowserSelectionContext | null = null;
-  private pollGeneration = 0;
-  private pollInFlight: number | null = null;
+  // A refresh can be outstanding while the previous selection is still displayed.
+  private pollInFlight: symbol | null = null;
 
   constructor(
     app: App,
@@ -34,9 +34,9 @@ export class BrowserSelectionController {
 
   /** One polling tick; ComposerSelections owns the cadence. */
   async poll(): Promise<void> {
-    const generation = this.pollGeneration;
-    if (this.pollInFlight === generation) return;
-    this.pollInFlight = generation;
+    if (this.pollInFlight) return;
+    const poll = Symbol();
+    this.pollInFlight = poll;
     try {
       const browserView = this.#getActiveBrowserView();
       if (!browserView) {
@@ -46,7 +46,7 @@ export class BrowserSelectionController {
 
       const url = this.#extractViewUrl(browserView.view, browserView.containerEl);
       const selectedText = await this.extractSelectedText(browserView.containerEl, browserView.evidence);
-      if (generation !== this.pollGeneration) return;
+      if (this.pollInFlight !== poll) return;
       const active = this.#getActiveBrowserView();
       const sourceIsActive = active?.view === browserView.view && active.containerEl === browserView.containerEl;
       const currentView = this.app.workspace.getMostRecentLeaf?.()?.view as ItemView | undefined;
@@ -70,7 +70,7 @@ export class BrowserSelectionController {
     } catch {
       // Ignore transient polling errors to keep selection tracking resilient.
     } finally {
-      if (this.pollInFlight === generation) this.pollInFlight = null;
+      if (this.pollInFlight === poll) this.pollInFlight = null;
     }
   }
 
@@ -272,7 +272,7 @@ export class BrowserSelectionController {
   }
 
   clear(): void {
-    this.pollGeneration += 1;
+    this.pollInFlight = null;
     this.storedSelection = null;
     this.updateIndicator();
   }

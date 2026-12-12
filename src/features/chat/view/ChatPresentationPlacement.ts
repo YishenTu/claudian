@@ -12,19 +12,22 @@ export interface ChatPresentationContext {
  * and side-chat chip live, in the view footer or in attached zen slots.
  */
 export class ChatPresentationPlacement {
-  private chatPanelEl: HTMLElement | null = null;
-  private inputFooterEl: HTMLElement | null = null;
-  private sideChatChipHostEl: HTMLElement | null = null;
-  private backgroundTasksPanelHostEl: HTMLElement | null = null;
-  private inputNavRowHostEl: HTMLElement | null = null;
-  private activeInputSlotEl: HTMLElement | null = null;
-  private navRowContentEl: HTMLElement | null = null;
+  private footer: {
+    chatPanelEl: HTMLElement;
+    inputFooterEl: HTMLElement;
+    sideChatChipHostEl: HTMLElement;
+    backgroundTasksPanelHostEl: HTMLElement;
+    inputNavRowHostEl: HTMLElement;
+    activeInputSlotEl: HTMLElement;
+    navRowContentEl: HTMLElement | null;
+  } | null = null;
   /**
    * The runtime whose composer sits in the active input slot. Held by reference, not by id: a
    * rebind installs a new runtime under the same tab id, so an id match cannot tell whether the
    * composer in the slot still belongs to the active tab.
    */
   private activeInputTab: ChatTab | null = null;
+  // Chip hosts move independently on layout changes. A placed transcript survives until restored.
   private sideChatChipTab: ChatTab | null = null;
   private zenSlots: ZenModeSlots | null = null;
   private zenTranscript: { tab: ChatTab; placement: TabTranscriptPlacement } | null = null;
@@ -33,33 +36,37 @@ export class ChatPresentationPlacement {
 
   /** Builds the view-owned footer: background tasks panel slot, chip slot, navigation row host, and composer slot. */
   mount(chatPanelEl: HTMLElement): void {
-    this.chatPanelEl = chatPanelEl;
-    this.inputFooterEl = chatPanelEl.createDiv({ cls: 'claudian-input-footer' });
-    // Full width above the chip row, wherever the chip row sits.
-    this.backgroundTasksPanelHostEl = this.inputFooterEl.createDiv({ cls: 'claudian-background-tasks-panel-slot' });
-    this.sideChatChipHostEl = this.inputFooterEl.createDiv({ cls: 'claudian-side-chat-chip-slot' });
-    this.inputNavRowHostEl = this.inputFooterEl.createDiv({
-      cls: 'claudian-input-nav-row claudian-view-input-nav-row',
-    });
-    this.activeInputSlotEl = this.inputFooterEl.createDiv({ cls: 'claudian-active-input-slot' });
-    this.navRowContentEl = null;
+    const inputFooterEl = chatPanelEl.createDiv({ cls: 'claudian-input-footer' });
+    this.footer = {
+      chatPanelEl,
+      inputFooterEl,
+      // Full width above the chip row, wherever the chip row sits.
+      backgroundTasksPanelHostEl: inputFooterEl.createDiv({ cls: 'claudian-background-tasks-panel-slot' }),
+      sideChatChipHostEl: inputFooterEl.createDiv({ cls: 'claudian-side-chat-chip-slot' }),
+      inputNavRowHostEl: inputFooterEl.createDiv({
+        cls: 'claudian-input-nav-row claudian-view-input-nav-row',
+      }),
+      activeInputSlotEl: inputFooterEl.createDiv({ cls: 'claudian-active-input-slot' }),
+      navRowContentEl: null,
+    };
   }
 
   /** Moves the shared navigation row content into the footer's navigation host. */
   attachNavRow(navRowContentEl: HTMLElement): void {
-    this.navRowContentEl = navRowContentEl;
-    this.inputNavRowHostEl?.appendChild(navRowContentEl);
+    if (!this.footer) return;
+    this.footer.navRowContentEl = navRowContentEl;
+    this.footer.inputNavRowHostEl.appendChild(navRowContentEl);
   }
 
   /** View controls that keep the active tab's selection context while focused. */
   getSharedFocusScopeEls(): HTMLElement[] {
-    return this.inputNavRowHostEl ? [this.inputNavRowHostEl] : [];
+    return this.footer ? [this.footer.inputNavRowHostEl] : [];
   }
 
   /** Places the active composer in the footer slot, or the zen slot while zen owns presentation. */
   update(): void {
     const activeTab = this.context.getActiveTab();
-    const activeInputSlotEl = this.activeInputSlotEl;
+    const activeInputSlotEl = this.footer?.activeInputSlotEl;
     if (!activeInputSlotEl) return;
     this.updateChip();
     this.updateZenTranscript(activeTab);
@@ -93,14 +100,14 @@ export class ChatPresentationPlacement {
 
   /** Lends the side-chat chip and full height hosts to the active tab for the current layout. */
   updateChip(): void {
-    const hostEl = this.sideChatChipHostEl;
-    if (!hostEl) return;
+    if (!this.footer) return;
+    const { sideChatChipHostEl: hostEl, navRowContentEl, inputFooterEl, inputNavRowHostEl } = this.footer;
     const isWide = this.context.isWide();
-    if (this.navRowContentEl && this.inputFooterEl && this.inputNavRowHostEl) {
+    if (navRowContentEl) {
       const useNavRow = !isWide && this.context.getTabCount() === 1;
-      const parent = useNavRow ? this.navRowContentEl : this.inputFooterEl;
+      const parent = useNavRow ? navRowContentEl : inputFooterEl;
       if (hostEl.parentElement !== parent) {
-        parent.insertBefore(hostEl, useNavRow ? parent.firstChild : this.inputNavRowHostEl);
+        parent.insertBefore(hostEl, useNavRow ? parent.firstChild : inputNavRowHostEl);
       }
     }
     const chipTab = this.context.getActiveTab();
@@ -111,11 +118,11 @@ export class ChatPresentationPlacement {
     // Zen provides its own chip slot; the wide layout keeps the chip inside the composer. Outside
     // the footer, the background tasks panel opens right above its pill.
     chipTab?.placement.setChipHost(this.zenSlots?.sideChatChipEl ?? (isWide ? null : hostEl));
-    chipTab?.placement.setBackgroundTasksPanelHost(this.zenSlots || isWide ? null : this.backgroundTasksPanelHostEl);
+    chipTab?.placement.setBackgroundTasksPanelHost(this.zenSlots || isWide ? null : this.footer.backgroundTasksPanelHostEl);
     // Zen keeps only the chat: no background tasks pill or panel.
     chipTab?.placement.setBackgroundTasksPresented(!this.zenSlots);
     // The floating zen composer has no transcript of its own to give up.
-    chipTab?.placement.setFullHeightHost(this.zenSlots ? null : this.chatPanelEl);
+    chipTab?.placement.setFullHeightHost(this.zenSlots ? null : this.footer.chatPanelEl);
   }
 
   /** Lends presentation to zen slots until the returned release runs. */
@@ -147,7 +154,7 @@ export class ChatPresentationPlacement {
 
     this.#closeComposerPopups(this.activeInputTab);
     this.activeInputTab.placement.restoreComposer();
-    this.activeInputSlotEl?.empty();
+    this.footer?.activeInputSlotEl.empty();
     this.activeInputTab = null;
   }
 

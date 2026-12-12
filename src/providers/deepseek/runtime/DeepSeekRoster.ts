@@ -28,6 +28,14 @@ type Deliver = (event: Record<string, unknown>) => void;
 const isProjectionChange = (change: unknown): change is { key: string; val: unknown } =>
   isRecord(change) && typeof change.key === 'string';
 
+interface RosterSubscription {
+  phase: 'subscribed';
+  readonly off: Array<() => void>;
+  listing: { phase: 'initial' | 'recovering'; pending: unknown[] } | { phase: 'listed' };
+  // The separate control stream can baseline before or after the session list.
+  controlReady: boolean;
+}
+
 /**
  * The Host's only subscriber to process-global streams: session roster, control projections and
  * client events. Claimed roots receive the interactions of every agent they own natively.
@@ -39,40 +47,44 @@ export class DeepSeekRoster {
   private readonly unrouted = new Map<string, Record<string, unknown>>();
   private readonly changeListeners = new Set<() => void>();
   private readonly resetListeners = new Set<() => void>();
-  private subscriptions: Array<() => void> = [];
-  private generation = 0;
-  private listed = false;
-  private baselined = false;
-  private ended = false;
-  private resetting = false;
+  #state: { phase: 'idle' | 'reset' | 'disposed' } | RosterSubscription = { phase: 'idle' };
 
   constructor(private readonly client: DeepSeekRemoteClient, private readonly onFailure: (error: Error) => void) {}
 
-  get ready(): boolean { return this.listed && this.baselined; }
-  /** The Host is reconnecting after a dropped transport; its bounded budget ends in a new baseline or retirement. */
-  get recovering(): boolean { return this.resetting; }
-  /** The Host retired this process generation; its native work is gone and no reconnect follows. */
-  get disposed(): boolean { return this.ended; }
+  get ready(): boolean {
+    return this.#state.phase === 'subscribed' && this.#state.listing.phase === 'listed' && this.#state.controlReady;
+  }
+
+  /** The Host bounds recovery through session/list. A delayed control stream has its own deadline. */
+  get recovering(): boolean {
+    return this.#state.phase === 'reset' || (this.#state.phase === 'subscribed' && this.#state.listing.phase === 'recovering');
+  }
+
+  get disposed(): boolean { return this.#state.phase === 'disposed'; }
 
   /** Opens one baseline generation. Call again after the client reconnects. */
   async start(signal?: AbortSignal): Promise<void> {
+    const subscription: RosterSubscription = {
+      phase: 'subscribed', off: [], controlReady: false,
+      listing: { phase: this.recovering ? 'recovering' : 'initial', pending: [] },
+    };
     this.clear();
-    const generation = ++this.generation;
-    const pending: unknown[] = [];
-    const fail = (error: Error): void => { if (generation === this.generation) this.onFailure(error); };
-    this.subscriptions.push(this.client.onEvent(event => {
-      if (generation !== this.generation) return;
-      if (this.listed) this.event(event); else pending.push(event);
+    this.#state = subscription;
+    const fail = (error: Error): void => { if (subscription === this.#state) this.onFailure(error); };
+    subscription.off.push(this.client.onEvent(event => {
+      if (subscription !== this.#state) return;
+      if (subscription.listing.phase === 'listed') this.event(event);
+      else subscription.listing.pending.push(event);
     }));
-    this.subscriptions.push(this.client.subscribe('session/control', {}, value => {
-      if (generation !== this.generation) return;
+    subscription.off.push(this.client.subscribe('session/control', {}, value => {
+      if (subscription !== this.#state) return;
       if (!isRecord(value)) throw new Error('Malformed DeepSeek control state.');
       if (value.type === 'baseline' && isRecord(value.value) && isRecord(value.value.projections)) {
         this.projections.clear();
         for (const [id, projection] of Object.entries(value.value.projections)) {
           if (isRecord(projection) && isRecord(projection.values)) this.projections.set(id, projection.values);
         }
-        this.baselined = true;
+        subscription.controlReady = true;
       } else if (value.type === 'projection' && typeof value.sessionId === 'string') {
         // dsh 0.2.2 batches one event's changes as `{ key, val }`; earlier versions send one `key`/`value` per frame.
         const changes: unknown[] | undefined = Array.isArray(value.changes) ? value.changes
@@ -85,20 +97,19 @@ export class DeepSeekRoster {
       this.changed();
     }, fail));
     const roster = await this.client.call('session/list', { _request: {} }, signal ? { signal } : {});
-    if (generation !== this.generation) return;
+    if (subscription !== this.#state || subscription.listing.phase === 'listed') return;
     if (!isRecord(roster) || !Array.isArray(roster.items)) throw new Error('Malformed DeepSeek session roster.');
     for (const item of roster.items) this.upsert(item);
-    this.listed = true;
-    this.resetting = false;
+    const { pending } = subscription.listing;
+    subscription.listing = { phase: 'listed' };
     for (const event of pending) this.event(event);
     this.changed();
   }
 
   /** The transport dropped: all baselines and outstanding native interactions are void. */
   reset(): void {
-    this.resetting = true;
-    ++this.generation;
     this.clear();
+    this.#state = { phase: 'reset' };
     for (const listener of this.resetListeners) listener();
     this.changed();
   }
@@ -120,7 +131,7 @@ export class DeepSeekRoster {
   /** The roster alone resolves ancestry; sessions capture request lifetimes before any discovery wait. */
   callSessionTool(request: SessionToolRoutedCallRequest): Promise<SessionToolResult> {
     const denied: SessionToolResult = { isError: true, text: 'Unbound or ended Claudian session tool caller.' };
-    const generation = this.generation;
+    const generation = this.#state;
     const deadline = Date.now() + SESSION_TOOL_DEADLINE_MS;
     const owner = this.ready ? this.owner(request.callerNativeId) : undefined;
     // These are immutable candidates for this invocation, not another ownership registry. The live claim and
@@ -143,7 +154,7 @@ export class DeepSeekRoster {
       };
       const eligible = (candidate: typeof candidates[number]) => this.roots.get(candidate.rootId) === candidate.claim && !candidate.admission.signal.aborted;
       const reconcile = (): void => {
-        if (generation !== this.generation || request.signal.aborted || Date.now() >= deadline) { finish(); return; }
+        if (generation !== this.#state || request.signal.aborted || Date.now() >= deadline) { finish(); return; }
         const owner = this.ready ? this.owner(request.callerNativeId) : undefined;
         if (owner) { finish(candidates.find(candidate => candidate.rootId === owner && eligible(candidate))); return; }
         if (!candidates.some(eligible)) finish();
@@ -172,15 +183,17 @@ export class DeepSeekRoster {
   onReset(listener: () => void): () => void { this.resetListeners.add(listener); return () => this.resetListeners.delete(listener); }
 
   dispose(): void {
-    this.ended = true; this.resetting = false;
-    ++this.generation; this.clear(); this.roots.clear();
+    this.clear();
+    this.#state = { phase: 'disposed' };
+    this.roots.clear();
     this.changed();
     this.changeListeners.clear(); this.resetListeners.clear();
   }
 
   private clear(): void {
-    for (const off of this.subscriptions.splice(0)) off();
-    this.listed = false; this.baselined = false;
+    const state = this.#state;
+    this.#state = { phase: 'idle' };
+    if (state.phase === 'subscribed') for (const off of state.off) off();
     this.rows.clear(); this.projections.clear(); this.unrouted.clear();
   }
 

@@ -27,7 +27,7 @@ import {
   type ScheduledAnimationFrame,
 } from '@/features/chat/utils/animationFrame';
 import { ChatPresentationPlacement } from '@/features/chat/view/ChatPresentationPlacement';
-import { DualPaneLayout, type DualPaneLayoutElements } from '@/features/chat/view/DualPaneLayout';
+import { DualPaneLayout } from '@/features/chat/view/DualPaneLayout';
 import type { ZenModeSlots, ZenModeSource, ZenPresentationPort } from '@/features/chat/zen/types';
 import { t } from '@/i18n/i18n';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
@@ -42,12 +42,14 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
   // Tab management
   private tabManager: TabManager | null = null;
-  private tabBar: TabBar | null = null;
-  private tabBarContainerEl: HTMLElement | null = null;
-  private tabContentEl: HTMLElement | null = null;
-  private newTabButtonEl: HTMLElement | null = null;
-  private tabCloseUndo: TabCloseUndo | null = null;
-  private viewContainerEl: HTMLElement | null = null;
+  // The navigation controls mount before persistence finishes preparing the tab manager.
+  private nav: {
+    tabBar: TabBar;
+    tabBarContainerEl: HTMLElement;
+    newTabButtonEl: HTMLButtonElement;
+    tabCloseUndo: TabCloseUndo;
+    pendingUpdate?: ScheduledAnimationFrame;
+  } | null = null;
   private readonly mentionDataProvider: VaultMentionDataProvider;
   private releaseMentionCacheEvents: (() => void) | null = null;
 
@@ -55,13 +57,15 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   private zenPresentationListeners = new Set<() => void>();
   private zenSourceRegistration: (() => void) | null = null;
 
-  // Debouncing for tab bar updates
-  private pendingTabBarUpdate: ScheduledAnimationFrame | null = null;
   private readonly tabWorkspace: TabWorkspaceLifecycle;
   private readonly sessionNavigation: SessionNavigation;
   private readonly sessions: SessionManagerSurface;
   private readonly layout: DualPaneLayout;
   private readonly presentation: ChatPresentationPlacement;
+
+  private get tabBar(): TabBar | null {
+    return this.nav?.tabBar ?? null;
+  }
 
   constructor(leaf: WorkspaceLeaf, plugin: ChatFeatureHost) {
     super(leaf);
@@ -108,7 +112,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     this.layout = new DualPaneLayout({
       getSettings: () => this.plugin.settings,
       onWideChanged: () => {
-        this.tabCloseUndo?.hide();
+        this.nav?.tabCloseUndo.hide();
         this.presentation.updateChip();
         this.updateTabBarVisibility();
       },
@@ -256,14 +260,10 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       container = this.containerEl.createDiv();
     }
 
-    this.viewContainerEl = container;
-    this.viewContainerEl.empty();
-    this.viewContainerEl.addClass('claudian-container');
+    container.empty();
+    container.addClass('claudian-container');
 
-    const layoutElements = this.buildViewLayout(this.viewContainerEl);
-    if (!this.tabContentEl) return;
-    // Measure before restoration so restored tabs and the nav row see the final layout.
-    this.layout.initialize(layoutElements);
+    const { tabContentEl } = this.buildViewLayout(container);
     this.attachNavRowContentToInputFooter(this.buildNavRowContent());
 
     const tabStatePersistence = await this.tabWorkspace.preparePersistence(opening);
@@ -280,7 +280,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     };
     const tabManager: TabManager = new TabManager(
       this.plugin,
-      this.tabContentEl,
+      tabContentEl,
       this,
       {
         onTabCreated: (tab, restored) => {
@@ -383,10 +383,10 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     // Supersedes any pending compact transition before shutdown awaits.
     this.layout.dispose();
     this.sessions.dispose();
-    this.tabCloseUndo?.hide();
-    if (this.pendingTabBarUpdate !== null) {
-      cancelScheduledAnimationFrame(this.pendingTabBarUpdate);
-      this.pendingTabBarUpdate = null;
+    this.nav?.tabCloseUndo.hide();
+    if (this.nav?.pendingUpdate) {
+      cancelScheduledAnimationFrame(this.nav.pendingUpdate);
+      this.nav.pendingUpdate = undefined;
     }
 
     this.releaseMentionCacheEvents?.();
@@ -407,7 +407,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       } finally {
         if (this.tabManager === tabManager) this.tabManager = null;
         tabBar?.destroy();
-        if (this.tabBar === tabBar) this.tabBar = null;
+        if (this.tabBar === tabBar) this.nav = null;
         if (this.scope === scope) this.scope = null;
       }
     } finally {
@@ -423,15 +423,17 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   // UI Building
   // ============================================
 
-  private buildViewLayout(containerEl: HTMLElement): DualPaneLayoutElements {
+  private buildViewLayout(containerEl: HTMLElement): { tabContentEl: HTMLElement } {
     const chatPanelEl = containerEl.createDiv({ cls: 'claudian-chat-panel' });
-    this.tabContentEl = chatPanelEl.createDiv({ cls: 'claudian-tab-content-container' });
+    const tabContentEl = chatPanelEl.createDiv({ cls: 'claudian-tab-content-container' });
     this.presentation.mount(chatPanelEl);
 
     const resizerEl = containerEl.createDiv({ cls: 'claudian-session-resizer' });
     const sidebarEl = containerEl.createDiv({ cls: 'claudian-session-sidebar' });
     this.sessions.mountSidebar(sidebarEl);
-    return { containerEl, resizerEl, sidebarEl };
+    // Measure before restoration so restored tabs and the nav row see the final layout.
+    this.layout.initialize({ containerEl, resizerEl, sidebarEl });
+    return { tabContentEl };
   }
 
   /**
@@ -441,8 +443,8 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   private buildNavRowContent(): HTMLElement {
     const wrapper = this.containerEl.createDiv({ cls: 'claudian-input-nav-content' });
 
-    this.tabBarContainerEl = wrapper.createDiv({ cls: 'claudian-tab-bar-container' });
-    this.tabBar = new TabBar(this.tabBarContainerEl, {
+    const tabBarContainerEl = wrapper.createDiv({ cls: 'claudian-tab-bar-container' });
+    const tabBar = new TabBar(tabBarContainerEl, {
       onTabClick: (tabId) => this.handleTabClick(tabId),
       onTabClose: (tabId) => {
         void this.handleTabClose(tabId);
@@ -453,18 +455,18 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     });
 
     const navActionsEl = wrapper.createDiv({ cls: 'claudian-input-nav-actions' });
-    this.tabCloseUndo = new TabCloseUndo(navActionsEl, {
+    const tabCloseUndo = new TabCloseUndo(navActionsEl, {
       plugin: this.plugin,
       getTabs: () => this.getCompactTabManager(),
     });
 
-    this.newTabButtonEl = navActionsEl.createEl('button', {
+    const newTabButtonEl = navActionsEl.createEl('button', {
       cls: 'claudian-input-nav-btn claudian-new-tab-btn',
       attr: { type: 'button' },
     });
-    setIcon(this.newTabButtonEl, 'square-plus');
-    this.newTabButtonEl.setAttribute('aria-label', t('chat.tabNavigation.newTab'));
-    this.newTabButtonEl.addEventListener('click', () => this.requestNewTab());
+    setIcon(newTabButtonEl, 'square-plus');
+    newTabButtonEl.setAttribute('aria-label', t('chat.tabNavigation.newTab'));
+    newTabButtonEl.addEventListener('click', () => this.requestNewTab());
 
     const newBtn = navActionsEl.createEl('button', {
       cls: 'claudian-input-nav-btn claudian-new-conversation-btn',
@@ -476,6 +478,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
     this.sessions.mountHistoryControl(navActionsEl);
 
+    this.nav = { tabBar, tabBarContainerEl, tabCloseUndo, newTabButtonEl };
     return wrapper;
   }
 
@@ -550,7 +553,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   refreshDualPaneLayout(): void {
-    if (!this.viewContainerEl) return;
+    if (!this.layout.containerEl) return;
     this.presentation.updateChip();
     this.layout.refresh();
   }
@@ -573,17 +576,17 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   canReopenClosedTab(): boolean {
-    return this.tabCloseUndo?.canReopen() ?? false;
+    return this.nav?.tabCloseUndo.canReopen() ?? false;
   }
 
   reopenClosedTab(): void {
-    this.tabCloseUndo?.reopenLatest();
+    this.nav?.tabCloseUndo.reopenLatest();
   }
 
   /** User-initiated close; programmatic closes (archive, previews) never offer Undo. */
   private async handleTabClose(tabId: TabId): Promise<void> {
     try {
-      await this.tabCloseUndo?.close(tabId);
+      await this.nav?.tabCloseUndo.close(tabId);
       this.updateTabBarVisibility();
     } catch {
       new Notice(t('chat.tabNavigation.closeFailed'));
@@ -599,27 +602,21 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   private updateTabBar(): void {
-    if (!this.tabManager || !this.tabBar) return;
-
-    // Debounce tab bar updates using requestAnimationFrame
-    if (this.pendingTabBarUpdate !== null) {
-      cancelScheduledAnimationFrame(this.pendingTabBarUpdate);
-    }
-
-    this.pendingTabBarUpdate = scheduleAnimationFrame(() => {
-      this.pendingTabBarUpdate = null;
-      if (!this.tabManager || !this.tabBar) return;
-
-      const items = this.tabManager.getTabBarItems();
-      this.tabBar.update(items);
+    const { nav } = this;
+    if (!this.tabManager || !nav) return;
+    if (nav.pendingUpdate) cancelScheduledAnimationFrame(nav.pendingUpdate);
+    nav.pendingUpdate = scheduleAnimationFrame(() => {
+      nav.pendingUpdate = undefined;
+      if (!this.tabManager) return;
+      nav.tabBar.update(this.tabManager.getTabBarItems());
       this.updateTabBarVisibility();
     }, this.containerEl.ownerDocument.defaultView ?? null);
   }
 
   private updateTabBarVisibility(): void {
-    if (!this.tabBarContainerEl || !this.tabManager) return;
+    if (!this.nav || !this.tabManager) return;
 
-    this.tabBarContainerEl.toggleClass('claudian-hidden', !this.isTabBarVisible());
+    this.nav.tabBarContainerEl.toggleClass('claudian-hidden', !this.isTabBarVisible());
     this.presentation.updateChip();
     this.updateNewTabButtonVisibility();
   }
@@ -627,16 +624,17 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   private updateNewTabButtonVisibility(): void {
     if (!this.tabManager) return;
 
-    setControlAvailability(this.newTabButtonEl, this.tabManager.canCreateTab());
+    setControlAvailability(this.nav?.newTabButtonEl ?? null, this.tabManager.canCreateTab());
     this.sessions.refreshNewAvailability();
   }
 
   /** Sets `data-provider` on the root container so CSS brand color follows the active provider. */
   private syncProviderBrandColor(): void {
-    if (!this.viewContainerEl) return;
+    const { containerEl } = this.layout;
+    if (!containerEl) return;
     const providerId = this.resolveBrandProviderId();
-    if (providerId) this.viewContainerEl.dataset.provider = providerId;
-    else delete this.viewContainerEl.dataset.provider;
+    if (providerId) containerEl.dataset.provider = providerId;
+    else delete containerEl.dataset.provider;
     this.notifyZenPresentationChanged();
   }
 

@@ -1,12 +1,13 @@
 // @test-ci {"inputs":["tests/fixtures/providers/grok/runtime/models-list.json","tests/fixtures/providers/grok/runtime/models-list-byok.json","tests/fixtures/providers/grok/runtime/GrokModelCatalogProcess.mjs"]}
-import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
+import { ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import * as path from 'node:path';
+import { PassThrough } from 'node:stream';
 
 vi.mock('cross-spawn', () => ({ default: vi.fn() }));
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import spawn from 'cross-spawn';
 
-import { GrokModelDiscoveryService } from '@/providers/grok/runtime/GrokModelDiscoveryService';
+import { GrokModelDiscoveryService, SpawnGrokCatalogCommandRunner } from '@/providers/grok/runtime/GrokModelDiscoveryService';
 
 const fixture = path.resolve('tests/fixtures/providers/grok/runtime/GrokModelCatalogProcess.mjs');
 let children: ChildProcess[];
@@ -90,6 +91,23 @@ it.each(['unsupported', 'malformed', 'extension-error'])(
     expectProcessesClosed();
   },
 );
+
+it('terminates an oversized catalog once even when more output arrives before close', async () => {
+  const stdout = new PassThrough();
+  const kill = vi.fn(() => true);
+  const child = Object.assign(new ChildProcess(), { stdout, kill });
+  vi.mocked(spawn).mockReturnValueOnce(child);
+  const result = new SpawnGrokCatalogCommandRunner().run({
+    command: 'fixture-grok', args: ['models'], cwd: process.cwd(), env: {}, timeoutMs: 2_000,
+  });
+
+  stdout.write(Buffer.alloc(512 * 1024 + 1));
+  expect(kill).toHaveBeenCalledWith('SIGKILL');
+  stdout.end('trailing output');
+  child.emit('close', null, 'SIGKILL');
+  await expect(result).resolves.toEqual({ exitCode: null, stdout: '', termination: 'output-limit' });
+  expect(kill).toHaveBeenCalledTimes(1);
+});
 
 it('preserves an authoritative empty catalog', async () => {
   expect(await (await makeService('empty')).discoverCatalog()).toMatchObject({

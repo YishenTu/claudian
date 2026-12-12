@@ -19,13 +19,14 @@ import { SessionInteractions } from '@/features/chat/interactions/SessionInterac
 import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
 import { SideChatCommandSubmission } from '@/features/chat/side-chat/SideChatCommandSubmission';
-import { SideChatSession } from '@/features/chat/side-chat/SideChatSession';
+import { SideChatSession, type SideChatTurnStatus } from '@/features/chat/side-chat/SideChatSession';
 import type {
   SideChatSettingsProjection,
   SideChatSource,
   SideChatStatus,
 } from '@/features/chat/side-chat/SideChatTypes';
 import { ChatState } from '@/features/chat/state/ChatState';
+import { reportDeliveryOnce } from '@/features/chat/state/chatTurnRequest';
 import { BackgroundResponses } from '@/features/chat/turns/BackgroundResponses';
 import { renderSessionTaskNotification } from '@/features/chat/turns/BackgroundTurnRenderer';
 import { ResponseStream } from '@/features/chat/turns/ResponseStream';
@@ -35,6 +36,7 @@ import {
 } from '@/features/chat/turns/StreamController';
 import { TurnCoordinator } from '@/features/chat/turns/TurnCoordinator';
 import { t } from '@/i18n/i18n';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 
 export interface SideChatRuntimeDeps {
   readonly plugin: ChatFeatureHost;
@@ -73,8 +75,7 @@ export interface SideChatSubmission {
 export class SideChatRuntime {
   readonly state: ChatState;
   readonly #transcript: SessionTranscript;
-  #presentation: SideChatPresentation | null = null;
-  #visibilityObserver: IntersectionObserver | null = null;
+  #presentation: (SideChatPresentation & { visibilityObserver?: IntersectionObserver }) | null = null;
   readonly #stream: StreamController;
   readonly #subagents: SubagentManager;
   readonly #session: SideChatSession;
@@ -83,24 +84,22 @@ export class SideChatRuntime {
   readonly #settings: SideChatSettingsProjection;
   /** Fixed for the child's lifetime: its native context cannot follow later prompt-setting changes. */
   readonly #getSystemInstructions: () => Promise<ProviderSystemInstructions>;
-  #activeDelivery: SideChatSubmission['onDelivery'];
   readonly #steeredAnswers = new Map<string, { message: ChatMessage; echoed: boolean }>();
-  #sawInitialProviderUserMessage = false;
-  #awaitingProviderAssistantStart = true;
   readonly #responseStream: ResponseStream;
   /** Owns the requested side turn; presentation state derives from it. */
   readonly #turns = new TurnCoordinator();
   #lastError: string | null = null;
-  #disposed = false;
-  #disposal: Promise<void> | null = null;
-  #preparation: { controller: AbortController; pending: Promise<unknown> } | null = null;
-  #draining = false;
-  #requestedSettlement: Promise<void> | null = null;
+  readonly #disposal = new AsyncDisposal();
+  #submission:
+    | { phase: 'idle' | 'draining' }
+    | { phase: 'preparing'; controller: AbortController; pending: Promise<unknown> }
+    | { phase: 'submitting'; settled: Promise<void>; entry: SideChatSubmission | SideChatCommandSubmission }
+    = { phase: 'idle' };
   #sessionEventWork: Promise<void> = Promise.resolve();
   readonly #backgroundResponses: BackgroundResponses;
   readonly #queuedSubmissions: Array<SideChatSubmission | SideChatCommandSubmission> = [];
+  // Cancelled commands can still be resolving mentions after leaving the queue.
   readonly #pendingCommands = new Set<SideChatCommandSubmission>();
-  #activeCommand: SideChatCommandSubmission | null = null;
   #title: string | null = null;
   #titleService: TitleGenerationService | null = null;
 
@@ -186,17 +185,17 @@ export class SideChatRuntime {
   get renderer(): MessageRenderer | null { return this.#transcript.renderer; }
 
   attachPresentation(presentation: SideChatPresentation): void {
-    if (this.#disposed) throw new Error('Side chat is disposed');
+    if (this.#disposal.started) throw new Error('Side chat is disposed');
     if (this.#presentation) throw new Error('Side chat already attached');
-    this.#presentation = presentation;
+    this.#presentation = { ...presentation };
     try {
       this.#stream.setViewportVisible(true);
       const view = presentation.messagesEl.ownerDocument.defaultView;
       if (view?.IntersectionObserver) {
-        this.#visibilityObserver = new view.IntersectionObserver(entries => {
+        this.#presentation.visibilityObserver = new view.IntersectionObserver(entries => {
           this.#stream.setViewportVisible(entries[0]?.isIntersecting ?? true);
         });
-        this.#visibilityObserver.observe(presentation.messagesEl);
+        this.#presentation.visibilityObserver.observe(presentation.messagesEl);
       }
       const renderer = new MessageRenderer(this.deps.plugin, presentation.component,
         presentation.messagesEl, undefined, undefined, () => this.capabilities);
@@ -210,8 +209,7 @@ export class SideChatRuntime {
   }
 
   detachPresentation(): void {
-    this.#visibilityObserver?.disconnect();
-    this.#visibilityObserver = null;
+    this.#presentation?.visibilityObserver?.disconnect();
     this.#prompts.detachPresentation();
     this.#transcript.detach();
     this.#presentation = null;
@@ -221,7 +219,7 @@ export class SideChatRuntime {
     await deliverAsyncQuestion(tool, answers, {
       providerId: this.providerId,
       assertCurrent: () => {
-        if (this.#disposed || !this.state.messages.some(message => message.toolCalls?.includes(tool))) {
+        if (this.#disposal.started || !this.state.messages.some(message => message.toolCalls?.includes(tool))) {
           throw new Error(t('chat.questions.sideUnavailable'));
         }
         if (this.state.cancelRequested) throw new Error(t('chat.questions.notSent'));
@@ -247,15 +245,15 @@ export class SideChatRuntime {
             this.#steeredAnswers.delete(reply.content);
             return 'not-sent';
           }
-          if (!this.#disposed && generation === this.state.streamGeneration) {
+          if (!this.#disposal.started && generation === this.state.streamGeneration) {
             await this.#projectSteeredAnswer(answer.message, undefined, generation);
           }
           return 'accepted';
         },
         submit: async (onDelivery, assertBeforeHandoff) => {
-          const submission = { content: reply.content, displayContent: reply.displayContent, onDelivery };
+          const submission = { content: reply.content, displayContent: reply.displayContent };
           if (this.isWorking) onDelivery(this.enqueue(submission));
-          else await this.submit({ ...submission, assertBeforeHandoff });
+          else await this.submit({ ...submission, onDelivery, assertBeforeHandoff });
         },
       }),
     }, signal);
@@ -285,7 +283,7 @@ export class SideChatRuntime {
   }
 
   get isWorking(): boolean {
-    return this.#preparation !== null || this.#draining || Boolean(this.#session?.hasBackgroundWork);
+    return this.#submission.phase !== 'idle' || Boolean(this.#session?.hasBackgroundWork);
   }
 
   get queuedCount(): number {
@@ -310,10 +308,10 @@ export class SideChatRuntime {
 
   /** Preparation belongs to this child, including cancellation and disposal. */
   async prepareSubmission<T>(prepare: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    if (this.#disposed || this.isWorking) throw new Error('The side chat is busy.');
+    if (this.#disposal.started || this.isWorking) throw new Error('The side chat is busy.');
     const controller = new AbortController();
     const pending = prepare(controller.signal);
-    this.#preparation = { controller, pending };
+    this.#submission = { phase: 'preparing', controller, pending };
     this.#refreshStatus();
     let prepared = false;
     try {
@@ -322,15 +320,15 @@ export class SideChatRuntime {
       prepared = true;
       return result;
     } finally {
-      this.#preparation = null;
-      if (!this.#disposed) this.#refreshStatus();
+      this.#submission = { phase: 'idle' };
+      if (!this.#disposal.started) this.#refreshStatus();
       if (!prepared) this.#resumeQueuedSubmissions();
     }
   }
 
   /** Accept a detached snapshot without changing the shared composer's destination. */
   enqueue(submission: SideChatSubmission | SideChatCommandSubmission): boolean {
-    if (this.#disposed || !this.isWorking) return false;
+    if (this.#disposal.started || !this.isWorking) return false;
     if (submission instanceof SideChatCommandSubmission) {
       this.#trackCommand(submission);
       this.#queuedSubmissions.push(submission);
@@ -344,22 +342,22 @@ export class SideChatRuntime {
   }
 
   async submit(submission: SideChatSubmission | SideChatCommandSubmission): Promise<void> {
-    if (this.#disposed || this.isWorking) {
+    if (this.#disposal.started || this.isWorking) {
       if (submission instanceof SideChatCommandSubmission) submission.cancel();
       else submission.onDelivery?.(false);
       return;
     }
     if (submission instanceof SideChatCommandSubmission) this.#trackCommand(submission);
-    this.#draining = true;
+    this.#submission = { phase: 'draining' };
     this.#refreshStatus();
     try {
       let next: SideChatSubmission | SideChatCommandSubmission | undefined = submission;
-      while (next && !this.#disposed) {
+      while (next && !this.#disposal.started) {
         await this.#submitTurn(next);
         next = this.#session.hasBackgroundWork ? undefined : this.#queuedSubmissions.shift();
       }
     } finally {
-      this.#draining = false;
+      this.#submission = { phase: 'idle' };
       this.#refreshStatus();
     }
   }
@@ -372,24 +370,24 @@ export class SideChatRuntime {
   async #submitTurn(entry: SideChatSubmission | SideChatCommandSubmission): Promise<void> {
     let settle!: () => void;
     let submission: SideChatSubmission | null = null;
-    this.#requestedSettlement = new Promise(resolve => { settle = resolve; });
+    const settled = new Promise<void>(resolve => { settle = resolve; });
+    this.#submission = { phase: 'submitting', entry, settled };
     try {
       if (entry instanceof SideChatCommandSubmission) {
-        this.#activeCommand = entry;
         submission = await entry.settled;
         if (!entry.accept()) submission = null;
       } else submission = entry;
+      if (submission?.onDelivery) submission = { ...submission, onDelivery: reportDeliveryOnce(submission.onDelivery) };
       if (submission) await this.#runRequestedTurn(submission);
     } finally {
-      this.#activeCommand = null;
-      this.#requestedSettlement = null;
+      this.#submission = { phase: 'draining' };
       submission?.onDelivery?.(false);
       settle();
     }
   }
 
   async #runRequestedTurn(submission: SideChatSubmission): Promise<void> {
-    if (this.#disposed) return;
+    if (this.#disposal.started) return;
     const content = submission.content.trim();
     const images = [...(submission.images ?? [])];
     if (!content && images.length === 0) return;
@@ -416,23 +414,15 @@ export class SideChatRuntime {
 
     this.#turns.beginResponse();
     this.#stream.beginResponse();
-    const assistantMessage = this.#responseStream.start();
-    this.#sawInitialProviderUserMessage = false;
-    this.#awaitingProviderAssistantStart = true;
+    const assistantMessage = this.#responseStream.start(submission.onDelivery);
     this.#stream.thinkingIndicator.show();
     this.state.responseStartTime = performance.now();
     this.#refreshStatus();
 
-    let interrupted = false;
-    let failed = false;
-    let completed = false;
+    let outcome: SideChatTurnStatus = 'cancelled';
     try {
-      this.#activeDelivery = submission.onDelivery;
       const systemInstructions = await this.#getSystemInstructions();
-      if (signal.aborted) {
-        interrupted = true;
-        return;
-      }
+      if (signal.aborted) return;
       const result = await this.#session.execute({
         assertBeforeHandoff: submission.assertBeforeHandoff,
         ...(submission.context ? { context: submission.context } : {}),
@@ -444,31 +434,27 @@ export class SideChatRuntime {
       });
 
       if (result.accepted) submission.onDelivery?.(true);
+      outcome = result.status;
       if (result.status === 'completed') {
-        completed = true;
         const finalAssistant = this.#responseStream.active ?? assistantMessage;
         finalAssistant.completedAt = Date.now();
         if (result.checkpointId) finalAssistant.assistantMessageId = result.checkpointId;
-      }
-      if (result.status === 'cancelled') {
-        interrupted = true;
       } else if (result.status === 'error') {
-        failed = true;
-        this.#lastError = result.error?.message
+        this.#lastError = result.error.message
           ?? 'The side chat provider session is no longer available.';
-        await this.#stream.appendError(this.#lastError);
+        await this.#stream.appendError(this.#lastError, this.#responseStream.active ?? assistantMessage);
       }
     } catch (error) {
-      failed = true;
+      outcome = 'error';
       this.#lastError = error instanceof Error ? error.message : String(error);
-      await this.#stream.appendError(this.#lastError);
+      await this.#stream.appendError(this.#lastError, this.#responseStream.active ?? assistantMessage);
     } finally {
-      this.#activeDelivery = undefined;
       const finalAssistant = this.#responseStream.active ?? assistantMessage;
       // Native completion wins over a cancel that reached the provider too late.
-      const wasCancelled = interrupted || (this.state.cancelRequested && !completed);
+      const wasCancelled = outcome === 'cancelled' || (this.state.cancelRequested && outcome !== 'completed');
       if (wasCancelled) this.#discardQueuedSubmissions();
-      await this.#responseStream.finish(finalAssistant, { interrupted: wasCancelled, failed });
+      await this.#responseStream.finish(finalAssistant,
+        wasCancelled ? 'interrupted' : outcome === 'error' ? 'failed' : 'completed');
       this.#responseStream.clear();
       this.#refreshStatus();
     }
@@ -482,39 +468,43 @@ export class SideChatRuntime {
   }
 
   #resumeQueuedSubmissions(): void {
-    if (this.#disposed || this.isWorking) return;
+    if (this.#disposal.started || this.isWorking) return;
     const submission = this.#queuedSubmissions.shift();
     if (submission) void this.submit(submission).catch(error => this.deps.onError?.(error));
   }
 
+  #cancelSubmissions(): void {
+    const submission = this.#submission;
+    if (submission.phase === 'preparing') submission.controller.abort();
+    if (submission.phase === 'submitting' && submission.entry instanceof SideChatCommandSubmission) {
+      submission.entry.cancel();
+    }
+    this.#discardQueuedSubmissions();
+  }
+
   cancel(): void {
     this.#prompts.cancelAsyncSubmissions();
-    this.#activeCommand?.cancel();
-    this.#preparation?.controller.abort();
-    this.#discardQueuedSubmissions();
+    this.#cancelSubmissions();
     this.#refreshStatus();
     this.#turns.cancel('user');
     this.#session.cancel();
   }
 
   beginShutdown(): void {
-    if (this.#disposed) return;
-    this.#disposed = true;
+    if (!this.#disposal.begin()) return;
     this.#turns.cancel('shutdown');
     this.#session.cancel();
-    this.#activeCommand?.cancel();
-    this.#preparation?.controller.abort();
-    this.#discardQueuedSubmissions();
+    this.#cancelSubmissions();
   }
 
   dispose(): Promise<void> {
     this.beginShutdown();
-    return this.#disposal ??= this.#disposeOnce();
+    return this.#disposal.run(() => this.#disposeOnce());
   }
 
   async #disposeOnce(): Promise<void> {
     await Promise.allSettled([
-      this.#preparation?.pending,
+      this.#submission.phase === 'preparing' ? this.#submission.pending : undefined,
       ...[...this.#pendingCommands].map(command => command.settled),
     ]);
     this.#backgroundResponses.discard();
@@ -539,7 +529,7 @@ export class SideChatRuntime {
       const service = ProviderRegistry.createTitleGenerationService(this.deps.plugin.providerHost);
       this.#titleService = service;
       await service.generateTitle(initialMessage.id, initialMessage.content, async (_id, result) => {
-        if (this.#disposed || !result.success) return;
+        if (this.#disposal.started || !result.success) return;
         this.#title = result.title;
         this.#refreshStatus();
       });
@@ -551,7 +541,7 @@ export class SideChatRuntime {
   }
 
   #enqueueSessionEvent(event: ProviderSessionEvent, isCurrent: () => boolean): Promise<void> {
-    if (this.#disposed || !isCurrent()) return Promise.resolve();
+    if (this.#disposal.started || !isCurrent()) return Promise.resolve();
     // Display-only progress must reach running cards before the requested turn settles.
     if (event.type === 'subagent_updated') {
       this.#stream.subagents.handleSubagentUpdate(event.subagent);
@@ -585,7 +575,7 @@ export class SideChatRuntime {
   }
 
   async #handleSessionEvent(event: ProviderSessionEvent, isCurrent: () => boolean): Promise<void> {
-    if (this.#disposed || !isCurrent()) return;
+    if (this.#disposal.started || !isCurrent()) return;
     if (event.type === 'task_notification' && event.scope.kind === 'session') {
       const getRenderer = () => this.renderer;
       renderSessionTaskNotification({
@@ -594,8 +584,8 @@ export class SideChatRuntime {
       }, event.content, event.afterRequestedEvent, event.afterBackgroundEvent);
       return;
     }
-    await this.#requestedSettlement;
-    if (this.#disposed || !isCurrent()) return;
+    if (this.#submission.phase === 'submitting') await this.#submission.settled;
+    if (this.#disposal.started || !isCurrent()) return;
     if (event.type === 'permission_mode_changed') {
       this.#applyPermissionMode(event.permissionMode);
       return;
@@ -617,20 +607,15 @@ export class SideChatRuntime {
       this.#refreshStatus();
       return;
     }
-    await this.#backgroundResponses.handle(event.scope.sessionInstanceId, event, () => !this.#disposed && isCurrent());
+    await this.#backgroundResponses.handle(event.scope.sessionInstanceId, event, () => !this.#disposal.started && isCurrent());
   }
 
   async #handleExecutionEvent(event: Parameters<
     NonNullable<ConstructorParameters<typeof SideChatSession>[0]['onRequestedEvent']>
   >[0]): Promise<void> {
     if (event.type === 'permission_mode_changed') this.#applyPermissionMode(event.permissionMode);
-    if (event.type === 'turn_started' && event.accepted) this.#activeDelivery?.(true);
     if (event.type === 'user_message_started') {
-      this.#responseStream.observe(event);
-      if (!this.#sawInitialProviderUserMessage) {
-        this.#sawInitialProviderUserMessage = true;
-        return;
-      }
+      if (this.#responseStream.acceptUserStart(event) === 'prompt') return;
       const content = event.content ?? '';
       const answer = this.#steeredAnswers.get(content);
       if (answer) answer.echoed = true;
@@ -642,13 +627,7 @@ export class SideChatRuntime {
       return;
     }
     if (event.type === 'assistant_message_started') {
-      this.#responseStream.observe(event);
-      if (this.#awaitingProviderAssistantStart) this.#awaitingProviderAssistantStart = false;
-      else {
-        const previous = this.#responseStream.active;
-        if (previous) await this.#responseStream.flush(previous);
-        this.#responseStream.start(event.scope);
-      }
+      await this.#responseStream.acceptAssistantStart(event);
       return;
     }
     await this.#responseStream.handleEvent(event);
@@ -661,7 +640,7 @@ export class SideChatRuntime {
     const responseFollowsAnswer = () => !!this.#responseStream.active
       && this.state.messages.indexOf(this.#responseStream.active) > this.state.messages.indexOf(message);
     if (!scope) {
-      if (!this.#disposed && generation === this.state.streamGeneration && !alreadyProjected()) {
+      if (!this.#disposal.started && generation === this.state.streamGeneration && !alreadyProjected()) {
         this.state.addMessage(message);
         this.renderer?.addMessage(message);
       }
@@ -669,15 +648,14 @@ export class SideChatRuntime {
     }
     if (alreadyProjected() && responseFollowsAnswer()) return;
     if (previous) await this.#responseStream.flush(previous);
-    if (this.#disposed || generation !== this.state.streamGeneration) return;
+    if (this.#disposal.started || generation !== this.state.streamGeneration) return;
     if (!alreadyProjected() && message.content) {
       this.state.addMessage(message);
       this.renderer?.addMessage(message);
     }
     // An acknowledgement retains the answer; only its native boundary splits provider output.
     if (scope && this.#responseStream.active && !responseFollowsAnswer()) {
-      this.#responseStream.start(scope);
-      this.#awaitingProviderAssistantStart = true;
+      this.#responseStream.startAfterSteer(scope);
     }
   }
 

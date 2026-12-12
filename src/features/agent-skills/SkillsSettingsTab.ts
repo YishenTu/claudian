@@ -1,7 +1,7 @@
 import { type App } from 'obsidian';
 
 import { normalizeHiddenCommandList } from '@/core/providers/commands/hiddenCommands';
-import type { FolderLinkState, VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
+import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import type { ClaudianSettings } from '@/core/types/settings';
 import { AgentSkillManagementCoordinator } from '@/features/agent-skills/AgentSkillManagementCoordinator';
 import {
@@ -33,7 +33,8 @@ export interface SkillsSettingsHost extends Pick<FeatureHost, 'settings' | 'muta
  */
 export class SkillsSettingsTab {
   private activeSubTab: SkillsSubTab = 'claude';
-  private renderGeneration = 0;
+  /** A disposed tab has no generation. Its last panels stay mounted during a refresh. */
+  private renderGeneration: number | null = 0;
   private readonly panels: AgentSkillSettings[] = [];
   private readonly sync: ClaudeSkillSync;
   private readonly bodyEl: HTMLElement;
@@ -57,33 +58,32 @@ export class SkillsSettingsTab {
 
   dispose(): void {
     void this.textEdits.flush();
-    this.renderGeneration += 1;
+    this.renderGeneration = null;
     this.#disposePanels();
   }
 
   async render(): Promise<void> {
+    if (this.renderGeneration === null) return;
     const generation = ++this.renderGeneration;
-    let state: FolderLinkState | null = null;
-    let stateError: unknown = null;
-    try {
-      state = await this.sync.readState();
-    } catch (error) {
-      stateError = error;
-    }
+    const result = await this.sync.readState().then(
+      state => ({ state }),
+      (error: unknown) => ({ error }),
+    );
     if (generation !== this.renderGeneration) return;
 
     this.#disposePanels();
     this.bodyEl.empty();
 
-    if (state === null) {
+    if ('error' in result) {
       this.bodyEl.createDiv({
         cls: 'claudian-skills-status',
         text: t('settings.skills.status.error', {
-          message: stateError instanceof Error ? stateError.message : String(stateError),
+          message: result.error instanceof Error ? result.error.message : String(result.error),
         }),
       });
       return;
     }
+    const { state } = result;
     // The vault-wide flag says whether this vault was unified; the link on this
     // device is checked separately, so another device that lost the link gets Resync.
     const linked = state === 'linked';

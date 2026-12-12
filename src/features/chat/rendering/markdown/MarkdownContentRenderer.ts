@@ -65,6 +65,10 @@ function hasCrossBlockReference(markdown: string): boolean {
   return mayHoldReference(markdown) && mayHoldReference(blankCode(escapeRawHTMLTags(markdown)));
 }
 
+interface RendererLifetime {
+  widgets?: WidgetFrameHost;
+}
+
 /**
  * Which render of a text this is: a final one, or while streaming, a settled block that renders once or the
  * trailing block that re-renders as text arrives.
@@ -114,8 +118,7 @@ type StreamingTarget = Extract<RenderTarget, { kind: 'streaming' }>;
 export class MarkdownContentRenderer {
   readonly #renders = new Map<HTMLElement, RenderTarget>();
   /** Created with the first widget, so renders without widgets observe nothing. */
-  #widgets: WidgetFrameHost | null = null;
-  #isDisposed = false;
+  #owner: RendererLifetime | null = {};
 
   constructor(
     private readonly app: App,
@@ -125,7 +128,7 @@ export class MarkdownContentRenderer {
   ) {}
 
   get isDisposed(): boolean {
-    return this.#isDisposed;
+    return this.#owner === null;
   }
 
   /** Renders Markdown with code block enhancements, replacing any earlier render of `el`. */
@@ -134,7 +137,7 @@ export class MarkdownContentRenderer {
     markdown: string,
     options?: RenderContentOptions
   ): Promise<void> {
-    if (this.#isDisposed) return;
+    if (!this.#owner) return;
     this.#releaseOne(el);
     const target: RenderTarget = { kind: 'whole', scope: new MarkdownRenderScope() };
     this.#adopt(el, target, target.scope);
@@ -154,7 +157,7 @@ export class MarkdownContentRenderer {
    * A snapshot that does not extend the frozen text starts over.
    */
   async renderStreaming(el: HTMLElement, markdown: string, options: RenderContentOptions): Promise<void> {
-    if (this.#isDisposed) return;
+    if (!this.#owner) return;
     const streamOptions = {
       deferMath: options.deferMath === true,
       deferDiagrams: options.deferDiagrams === true,
@@ -179,7 +182,7 @@ export class MarkdownContentRenderer {
    * when they already match it; otherwise the whole text renders again.
    */
   async finishStreaming(el: HTMLElement, markdown: string, options: FinalRenderOptions = {}): Promise<void> {
-    if (this.#isDisposed) return;
+    if (!this.#owner) return;
     const target = this.#renders.get(el);
     if (
       target?.kind === 'streaming'
@@ -220,19 +223,21 @@ export class MarkdownContentRenderer {
   }
 
   dispose(): void {
-    this.#isDisposed = true;
+    if (!this.#owner) return;
+    const { widgets } = this.#owner;
+    this.#owner = null;
     this.release();
-    if (this.#widgets) this.component.removeChild(this.#widgets);
-    this.#widgets = null;
+    if (widgets) this.component.removeChild(widgets);
   }
 
-  #widgetHost(): WidgetFrameHost {
-    if (!this.#widgets) {
-      this.#widgets = new WidgetFrameHost(this.app, this.rootEl, () => this.getSettings().enableWidgets !== false);
-      this.component.addChild(this.#widgets);
-      this.#widgets.load();
+  #widgetHost(owner: RendererLifetime): WidgetFrameHost {
+    if (!owner.widgets) {
+      const host = new WidgetFrameHost(this.app, this.rootEl, () => this.getSettings().enableWidgets !== false);
+      owner.widgets = host;
+      this.component.addChild(host);
+      host.load();
     }
-    return this.#widgets;
+    return owner.widgets;
   }
 
   async #updateStream(
@@ -420,8 +425,9 @@ export class MarkdownContentRenderer {
     }
     let frame: LiveWidget | undefined;
     if (options?.widgets && !deferredWidgets) {
-      if (!isCurrent()) return null;
-      frame = renderWidgets(restoredFences, scope, () => this.#widgetHost(), liveWidget);
+      const owner = this.#owner;
+      if (!owner || !isCurrent()) return null;
+      frame = renderWidgets(restoredFences, scope, () => this.#widgetHost(owner), liveWidget);
     }
 
     // Process wikilinks only when the source can contain them; the DOM pass is expensive.
@@ -453,7 +459,7 @@ export class MarkdownContentRenderer {
   }
 
   #isCurrent(el: HTMLElement, target: RenderTarget): boolean {
-    return !this.#isDisposed && this.#renders.get(el) === target;
+    return this.#owner !== null && this.#renders.get(el) === target;
   }
 
   #showRenderError(el: HTMLElement): void {

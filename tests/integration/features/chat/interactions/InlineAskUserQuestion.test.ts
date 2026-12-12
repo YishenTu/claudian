@@ -436,14 +436,23 @@ describe('InlineAskUserQuestion', () => {
   });
 
   describe('abort lifecycle', () => {
-    it('resolves null when signal is aborted', () => {
+    it('settles an already aborted prompt without mounting it', () => {
+      const input = makeInput([{ question: 'Q', options: ['A'] }]);
+      const { container, resolve } = renderWidget(input, AbortSignal.abort());
+      expect(resolve).toHaveBeenCalledExactlyOnceWith(null);
+      expect(within(container).queryByRole('region', { name: 'Question' })).toBeNull();
+    });
+
+    it('mounts once and removes the prompt on abort', () => {
       const controller = new AbortController();
       const input = makeInput([{ question: 'Q', options: ['A'] }]);
-      const { resolve } = renderWidget(input, controller.signal);
-
+      const { container, resolve, widget } = renderWidget(input, controller.signal);
       expect(resolve).not.toHaveBeenCalled();
+      widget.render();
+      expect(within(container).getAllByRole('region', { name: 'Question' })).toHaveLength(1);
       controller.abort();
-      expect(resolve).toHaveBeenCalledWith(null);
+      expect(resolve).toHaveBeenCalledExactlyOnceWith(null);
+      expect(within(container).queryByRole('region', { name: 'Question' })).toBeNull();
     });
 
     it('does not double-resolve on abort after manual resolve', () => {

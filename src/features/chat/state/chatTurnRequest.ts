@@ -16,6 +16,19 @@ export function captureSelectionSnapshots(
   ];
 }
 
+/**
+ * The provider can acknowledge a message before its result arrives. A later result or
+ * cleanup settles delivery only if the earlier event did not reach the caller.
+ */
+export function reportDeliveryOnce(callback: (accepted: boolean) => void): (accepted: boolean) => void {
+  let pending: typeof callback | undefined = callback;
+  return accepted => {
+    const notify = pending;
+    pending = undefined;
+    notify?.(accepted);
+  };
+}
+
 export function createQueuedMessage(displayContent: string, turnRequest: ChatTurnRequest): QueuedMessage {
   return { content: displayContent, turnRequest };
 }

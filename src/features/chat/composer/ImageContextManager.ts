@@ -28,13 +28,12 @@ export class ImageContextManager {
   private contextTray: ComposerContextTray;
   private ownedContextTray: ComposerContextTray | null = null;
   private inputEl: ComposerInputElement;
-  private dropOverlay: HTMLElement | null = null;
-  private dropZoneEl: HTMLElement | null = null;
-  private attachedImages: Map<string, ImageAttachment> = new Map();
+  // Drag and paste handlers stay mounted across provider and draft changes.
+  private dropZone: { element: HTMLElement; overlay: HTMLElement } | null = null;
   private readonly imagePreviewModal = new ImagePreviewModal();
-  private destroyed = false;
-  private enabled = true;
-  private attachmentGeneration = 0;
+  private draft:
+    | { phase: 'enabled' | 'disabled'; images: Map<string, ImageAttachment> }
+    | { phase: 'destroyed' } = { phase: 'enabled', images: new Map() };
   private readonly dragEnterHandler = (event: DragEvent): void => this.handleDragEnter(event);
   private readonly dragOverHandler = (event: DragEvent): void => this.handleDragOver(event);
   private readonly dragLeaveHandler = (event: DragEvent): void => this.handleDragLeave(event);
@@ -74,47 +73,44 @@ export class ImageContextManager {
   }
 
   setEnabled(enabled: boolean): void {
-    this.enabled = enabled;
-    if (!enabled) {
-      this.clearImages();
+    if (this.draft.phase === 'destroyed') return;
+    if (enabled) {
+      this.draft.phase = 'enabled';
+    } else {
+      this.draft = { phase: 'disabled', images: new Map() };
+      this.updateImagePreview();
     }
   }
 
   getAttachedImages(): ImageAttachment[] {
-    return Array.from(this.attachedImages.values());
+    return this.draft.phase === 'destroyed' ? [] : Array.from(this.draft.images.values());
   }
 
-  clearImages() {
-    this.attachmentGeneration += 1;
-    this.attachedImages.clear();
-    this.updateImagePreview();
+  clearImages(): void {
+    this.setImages([]);
   }
 
-  /** Sets images directly (used for queued messages). */
-  setImages(images: ImageAttachment[]) {
-    this.attachmentGeneration += 1;
-    this.attachedImages.clear();
-    for (const image of images) {
-      this.attachedImages.set(image.id, image);
-    }
+  /** Replacing a draft invalidates both pending reads and the unread remainder of their batches. */
+  setImages(images: ImageAttachment[]): void {
+    if (this.draft.phase === 'destroyed') return;
+    this.draft = { phase: this.draft.phase, images: new Map(images.map(image => [image.id, image])) };
     this.updateImagePreview();
   }
 
   destroy(): void {
-    if (this.destroyed) return;
-    this.destroyed = true;
+    if (this.draft.phase === 'destroyed') return;
+    this.draft = { phase: 'destroyed' };
     this.inputEl.removeEventListener('paste', this.pasteHandler, true);
-    if (this.dropZoneEl) {
-      this.dropZoneEl.removeEventListener('dragenter', this.dragEnterHandler);
-      this.dropZoneEl.removeEventListener('dragover', this.dragOverHandler);
-      this.dropZoneEl.removeEventListener('dragleave', this.dragLeaveHandler);
-      this.dropZoneEl.removeEventListener('drop', this.dropHandler);
-      this.dropZoneEl = null;
+    if (this.dropZone) {
+      const { element, overlay } = this.dropZone;
+      this.dropZone = null;
+      element.removeEventListener('dragenter', this.dragEnterHandler);
+      element.removeEventListener('dragover', this.dragOverHandler);
+      element.removeEventListener('dragleave', this.dragLeaveHandler);
+      element.removeEventListener('drop', this.dropHandler);
+      overlay.remove();
     }
-    this.dropOverlay?.remove();
-    this.dropOverlay = null;
     this.imagePreviewModal.close();
-    this.attachedImages.clear();
     this.contextTray.clearItems('images');
     this.ownedContextTray?.destroy();
     this.ownedContextTray = null;
@@ -123,10 +119,9 @@ export class ImageContextManager {
   #setupDragAndDrop() {
     const inputWrapper = this.containerEl.querySelector('.claudian-input-wrapper') as HTMLElement;
     if (!inputWrapper) return;
-    this.dropZoneEl = inputWrapper;
-
-    this.dropOverlay = inputWrapper.createDiv({ cls: 'claudian-drop-overlay' });
-    const dropContent = this.dropOverlay.createDiv({ cls: 'claudian-drop-content' });
+    const overlay = inputWrapper.createDiv({ cls: 'claudian-drop-overlay' });
+    this.dropZone = { element: inputWrapper, overlay };
+    const dropContent = overlay.createDiv({ cls: 'claudian-drop-content' });
     const svg = dropContent.createSvg('svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('width', '32');
@@ -152,29 +147,29 @@ export class ImageContextManager {
   }
 
   private handleDragEnter(e: DragEvent) {
-    if (this.destroyed) return;
+    if (this.draft.phase === 'destroyed') return;
     e.preventDefault();
     e.stopPropagation();
 
     if (e.dataTransfer?.types.includes('Files')) {
-      this.dropOverlay?.addClass('visible');
+      this.dropZone?.overlay.addClass('visible');
     }
   }
 
   private handleDragOver(e: DragEvent) {
-    if (this.destroyed) return;
+    if (this.draft.phase === 'destroyed') return;
     e.preventDefault();
     e.stopPropagation();
   }
 
   private handleDragLeave(e: DragEvent) {
-    if (this.destroyed) return;
+    if (this.draft.phase === 'destroyed') return;
     e.preventDefault();
     e.stopPropagation();
 
     const inputWrapper = this.containerEl.querySelector('.claudian-input-wrapper');
     if (!inputWrapper) {
-      this.dropOverlay?.removeClass('visible');
+      this.dropZone?.overlay.removeClass('visible');
       return;
     }
 
@@ -185,31 +180,19 @@ export class ImageContextManager {
       e.clientY <= rect.top ||
       e.clientY >= rect.bottom
     ) {
-      this.dropOverlay?.removeClass('visible');
+      this.dropZone?.overlay.removeClass('visible');
     }
   }
 
   private async handleDrop(e: DragEvent) {
-    if (this.destroyed) return;
+    if (this.draft.phase === 'destroyed') return;
     e.preventDefault();
     e.stopPropagation();
-    this.dropOverlay?.removeClass('visible');
+    this.dropZone?.overlay.removeClass('visible');
 
     const files = e.dataTransfer?.files;
     if (!files) return;
-    if (!this.enabled && Array.from(files).some(file => this.isImageFile(file))) {
-      new Notice(t('chat.images.unsupportedProvider'));
-      return;
-    }
-
-    const generation = this.attachmentGeneration;
-    for (let i = 0; i < files.length; i++) {
-      if (this.destroyed || generation !== this.attachmentGeneration) return;
-      const file = files[i];
-      if (this.isImageFile(file)) {
-        await this.addImageFromFile(file, 'drop');
-      }
-    }
+    await this.attachBatch(Array.from(files).filter(file => this.isImageFile(file)), 'drop');
   }
 
   #setupPasteHandler() {
@@ -217,7 +200,7 @@ export class ImageContextManager {
   }
 
   async #handlePaste(e: ClipboardEvent): Promise<void> {
-    if (this.destroyed) return;
+    if (this.draft.phase === 'destroyed') return;
     const items = e.clipboardData?.items;
     if (!items) return;
 
@@ -235,15 +218,19 @@ export class ImageContextManager {
     }
     if (!hasImage) return;
     e.preventDefault();
-    if (!this.enabled && files.length > 0) {
+    await this.attachBatch(files, 'paste');
+  }
+
+  private async attachBatch(files: File[], source: 'paste' | 'drop'): Promise<void> {
+    const draft = this.draft;
+    if (!files.length || draft.phase === 'destroyed') return;
+    if (draft.phase === 'disabled') {
       new Notice(t('chat.images.unsupportedProvider'));
       return;
     }
-
-    const generation = this.attachmentGeneration;
     for (const file of files) {
-      if (this.destroyed || generation !== this.attachmentGeneration) return;
-      await this.addImageFromFile(file, 'paste');
+      if (this.draft !== draft) return;
+      await this.addImageFromFile(file, source);
     }
   }
 
@@ -257,8 +244,9 @@ export class ImageContextManager {
   }
 
   private async addImageFromFile(file: File, source: 'paste' | 'drop'): Promise<boolean> {
-    if (this.destroyed) return false;
-    if (!this.enabled) {
+    const draft = this.draft;
+    if (draft.phase === 'destroyed') return false;
+    if (draft.phase === 'disabled') {
       new Notice(t('chat.images.unsupportedProvider'));
       return false;
     }
@@ -274,10 +262,9 @@ export class ImageContextManager {
       return false;
     }
 
-    const generation = this.attachmentGeneration;
     try {
       const base64 = await this.fileToBase64(file);
-      if (this.destroyed || !this.enabled || generation !== this.attachmentGeneration) return false;
+      if (this.draft !== draft) return false;
 
       const attachment: ImageAttachment = {
         id: this.generateId(),
@@ -288,12 +275,12 @@ export class ImageContextManager {
         source,
       };
 
-      this.attachedImages.set(attachment.id, attachment);
+      draft.images.set(attachment.id, attachment);
       this.updateImagePreview();
       this.callbacks.onUserImagesChanged?.();
       return true;
     } catch (error) {
-      if (this.destroyed || !this.enabled || generation !== this.attachmentGeneration) return false;
+      if (this.draft !== draft) return false;
       this.notifyImageError(t('chat.images.attachFailed'), error);
       return false;
     }
@@ -310,12 +297,13 @@ export class ImageContextManager {
   // ============================================
 
   private updateImagePreview() {
-    if (this.attachedImages.size === 0) {
+    const draft = this.draft;
+    if (draft.phase === 'destroyed' || draft.images.size === 0) {
       this.contextTray.clearItems('images');
       return;
     }
 
-    const images = Array.from(this.attachedImages);
+    const images = Array.from(draft.images);
     this.contextTray.setItems('images', images.map(([id, image], index) => ({
       id,
       kind: 'image' as const,
@@ -323,7 +311,7 @@ export class ImageContextManager {
       ariaLabel: t('chat.images.attachment', { name: image.name, size: this.formatSize(image.size) }),
       onActivate: () => this.showFullImage(image),
       onRemove: () => {
-        this.attachedImages.delete(id);
+        draft.images.delete(id);
         this.updateImagePreview();
         this.callbacks.onUserImagesChanged?.();
       },
@@ -331,7 +319,7 @@ export class ImageContextManager {
   }
 
   private showFullImage(image: ImageAttachment) {
-    if (this.destroyed) return;
+    if (this.draft.phase === 'destroyed') return;
 
     const ownerDocument = this.containerEl.ownerDocument ?? window.document;
     this.imagePreviewModal.open(ownerDocument, imageAttachmentPreview(image), this.keymap);

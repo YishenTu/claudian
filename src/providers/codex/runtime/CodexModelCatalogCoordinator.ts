@@ -1,5 +1,7 @@
 /** Provider-owned discovery and generation-fenced catalog publication. */
 
+import { CatalogRefresh } from '@/core/providers/models/CatalogRefresh';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { equalSerializedJSON } from '@/utils/plainData';
 
 import { StartupProfiler } from '../../../core/performance/StartupProfiler';
@@ -41,15 +43,9 @@ export type CodexModelCatalogCommit = (
 ) => Promise<{ selectionChanged: boolean } | null>;
 
 export class CodexModelCatalogCoordinator {
-  private inFlightRefresh: {
-    generation: number;
-    promise: Promise<CodexCatalogResult>;
-    transitionOwner: boolean;
-  } | null = null;
-  private abortController: AbortController | null = null;
-  private disposed = false;
-  private disposePromise: Promise<void> | null = null;
-  private refreshGeneration = 0;
+  private readonly refreshes = new CatalogRefresh<CodexCatalogResult>();
+  private readonly disposal = new AsyncDisposal();
+  // Superseded refreshes are no longer publishable, but quiescence still waits for them to exit.
   private readonly pendingRefreshes = new Set<Promise<CodexCatalogResult>>();
 
   constructor(
@@ -71,56 +67,22 @@ export class CodexModelCatalogCoordinator {
     ) {
       return { kind: 'skipped', models: this.getCachedCatalog(), refreshed: false };
     }
-    if (this.disposed || signal?.aborted || !decodeCodexConfig(this.host.config).enabled) {
+    if (this.disposal.started || signal?.aborted || !decodeCodexConfig(this.host.config).enabled) {
       return { kind: 'skipped', models: this.getCachedCatalog(), refreshed: false };
     }
-    const transitionOwner = context?.providerTransitionOwner === true;
-    if (this.inFlightRefresh && (!transitionOwner || this.inFlightRefresh.transitionOwner)) {
-      return this.#waitForRefresh(this.inFlightRefresh, signal);
-    }
-
-    if (this.inFlightRefresh) {
-      this.abortController?.abort();
-    }
-    const generation = ++this.refreshGeneration;
-    const flight = {
-      generation,
-      promise: this.#runRefresh(generation, context),
-      transitionOwner,
-    };
-    this.inFlightRefresh = flight;
-    this.pendingRefreshes.add(flight.promise);
-    try {
-      return await this.#waitForRefresh(flight, signal);
-    } finally {
-      this.pendingRefreshes.delete(flight.promise);
-      if (this.inFlightRefresh === flight) {
-        this.inFlightRefresh = null;
+    return this.refreshes.run({ transitionOwner: context?.providerTransitionOwner === true }, async refreshSignal => {
+      const pending = this.#runRefresh(refreshSignal, context);
+      this.pendingRefreshes.add(pending);
+      try {
+        return await pending;
+      } finally {
+        this.pendingRefreshes.delete(pending);
       }
-    }
-  }
-
-  async #waitForRefresh(
-    flight: { generation: number; promise: Promise<CodexCatalogResult> },
-    signal?: AbortSignal,
-  ): Promise<CodexCatalogResult> {
-    const cancel = () => {
-      if (flight.generation === this.refreshGeneration) this.cancel();
-    };
-    signal?.addEventListener('abort', cancel, { once: true });
-    if (signal?.aborted) cancel();
-    try {
-      return await flight.promise;
-    } finally {
-      signal?.removeEventListener('abort', cancel);
-    }
+    }, signal);
   }
 
   cancel(): void {
-    this.refreshGeneration += 1;
-    this.abortController?.abort();
-    this.abortController = null;
-    this.inFlightRefresh = null;
+    this.refreshes.cancel();
   }
 
   beginEnvironmentTransition(): void {
@@ -137,21 +99,16 @@ export class CodexModelCatalogCoordinator {
   }
 
   dispose(): Promise<void> {
-    if (this.disposePromise) return this.disposePromise;
-    this.disposed = true;
-    this.transitionGate.dispose();
-    this.disposePromise = this.quiesceForEnvironmentChange();
-    return this.disposePromise;
+    return this.disposal.run(() => {
+      this.transitionGate.dispose();
+      return this.quiesceForEnvironmentChange();
+    });
   }
 
   async #runRefresh(
-    generation: number,
+    signal: AbortSignal,
     context?: ProviderTransitionOwnerContext,
   ): Promise<CodexCatalogResult> {
-    this.abortController?.abort();
-    const abortController = new AbortController();
-    this.abortController = abortController;
-
     const span = StartupProfiler.start('codex-model-discovery');
     try {
       let catalogFingerprint: string | null = null;
@@ -161,16 +118,16 @@ export class CodexModelCatalogCoordinator {
       } catch (error) {
         catalogFingerprintError = error;
       }
-      if (!this.#isCurrentRefresh(generation)) {
+      if (signal.aborted) {
         return this.#supersededResult();
       }
 
       const discoveryResult = await this.discovery.discoverModels(
-        abortController.signal,
+        signal,
         context,
       );
 
-      if (!this.#isCurrentRefresh(generation)) {
+      if (signal.aborted) {
         return this.#supersededResult();
       }
 
@@ -196,14 +153,11 @@ export class CodexModelCatalogCoordinator {
       const persistedResult = await this.#persistCatalog(
         discoveryResult.models,
         catalogFingerprint,
-        generation,
+        signal,
         context,
       );
-      if (!this.#isCurrentRefresh(generation)) return this.#supersededResult();
+      if (signal.aborted) return this.#supersededResult();
       if (!persistedResult.accepted) {
-        if (!this.#isCurrentRefresh(generation)) {
-          return this.#supersededResult();
-        }
         return {
           kind: 'completed',
           models: discoveryResult.models,
@@ -219,7 +173,7 @@ export class CodexModelCatalogCoordinator {
         refreshed: persistedResult.changed,
       };
     } catch (error) {
-      if (!this.#isCurrentRefresh(generation)) {
+      if (signal.aborted) {
         return this.#supersededResult();
       }
       const message = error instanceof Error ? error.message : 'Codex model discovery failed';
@@ -231,16 +185,13 @@ export class CodexModelCatalogCoordinator {
       };
     } finally {
       StartupProfiler.finish(span);
-      if (this.abortController === abortController) {
-        this.abortController = null;
-      }
     }
   }
 
   async #persistCatalog(
     models: CodexDiscoveredModel[],
     fingerprint: string,
-    generation: number,
+    signal: AbortSignal,
     context?: ProviderTransitionOwnerContext,
   ): Promise<{
     accepted: boolean;
@@ -249,9 +200,8 @@ export class CodexModelCatalogCoordinator {
     const timestamp = Date.now();
 
     let catalogChanged = false;
-    let configChanged = false;
     const committed = await this.commitCatalog(async (config) => {
-      if (!this.#isCurrentRefresh(generation)) {
+      if (signal.aborted) {
         return null;
       }
       let currentFingerprint: string;
@@ -261,7 +211,7 @@ export class CodexModelCatalogCoordinator {
         return null;
       }
       if (
-        !this.#isCurrentRefresh(generation)
+        signal.aborted
         || currentFingerprint !== fingerprint
       ) {
         return null;
@@ -271,7 +221,7 @@ export class CodexModelCatalogCoordinator {
       catalogChanged = !equalSerializedJSON(currentModels, models);
       const fingerprintChanged = currentSettings.catalogFingerprint !== fingerprint;
       const timestampChanged = currentSettings.catalogTimestamp !== timestamp;
-      configChanged = catalogChanged || fingerprintChanged || timestampChanged;
+      const configChanged = catalogChanged || fingerprintChanged || timestampChanged;
 
       if (configChanged) {
         updateCodexConfig(config, {
@@ -290,10 +240,6 @@ export class CodexModelCatalogCoordinator {
       accepted: true,
       changed: catalogChanged || committed.selectionChanged,
     };
-  }
-
-  #isCurrentRefresh(generation: number): boolean {
-    return !this.disposed && generation === this.refreshGeneration;
   }
 
   #supersededResult(): CodexCatalogResult {

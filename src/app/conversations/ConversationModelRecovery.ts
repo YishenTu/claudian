@@ -76,9 +76,11 @@ function applyModelRecoverySource(
  * recovery is best-effort and never overwrites a newer explicit selection.
  */
 export class ConversationModelRecovery {
-  private readonly recoveryPromises = new Map<string, Promise<HistoricalModelRecoveryResult>>();
-  /** Settled recoveries that found no model; only an unowned read lets them be retried. */
-  private readonly unresolvedRecoveries = new WeakSet<Promise<HistoricalModelRecoveryResult>>();
+  private readonly recoveries = new Map<string,
+    | { phase: 'pending'; promise: Promise<HistoricalModelRecoveryResult> }
+    | { phase: 'settled'; result: HistoricalModelRecoveryResult }
+  >();
+  // The original source survives an unresolved attempt so a later read can retry it.
   private readonly recoverySources = new Map<string, Conversation>();
   private readonly selectedModelMutationVersions = new WeakMap<Conversation, number>();
 
@@ -88,13 +90,13 @@ export class ConversationModelRecovery {
   ) {}
 
   clear(): void {
-    this.recoveryPromises.clear();
+    this.recoveries.clear();
     this.recoverySources.clear();
   }
 
   /** Drops recovery state captured for a superseded generation. */
   forget(id: string): void {
-    this.recoveryPromises.delete(id);
+    this.recoveries.delete(id);
     this.recoverySources.delete(id);
   }
 
@@ -103,12 +105,12 @@ export class ConversationModelRecovery {
    * the recovery source stays registered.
    */
   forgetUnresolved(id: string): void {
-    const recovery = this.recoveryPromises.get(id);
-    if (recovery && this.unresolvedRecoveries.has(recovery)) this.recoveryPromises.delete(id);
+    const recovery = this.recoveries.get(id);
+    if (recovery?.phase === 'settled' && recovery.result === 'unresolved') this.recoveries.delete(id);
   }
 
   hasPendingRecovery(id: string): boolean {
-    return this.recoverySources.has(id) || this.recoveryPromises.has(id);
+    return this.recoverySources.has(id) || this.recoveries.has(id);
   }
 
   registerSources(conversations: readonly Conversation[]): void {
@@ -282,8 +284,8 @@ export class ConversationModelRecovery {
       return null;
     }
 
-    const existing = this.recoveryPromises.get(conversation.id);
-    if (existing) return existing;
+    const existing = this.recoveries.get(conversation.id);
+    if (existing) return existing.phase === 'pending' ? existing.promise : Promise.resolve(existing.result);
 
     const recoverySource = this.recoverySources.get(conversation.id)
       ?? (conversation.modelRecoverySource
@@ -311,8 +313,13 @@ export class ConversationModelRecovery {
       recoverModelSelection,
       recoverySource,
     );
-    this.recoveryPromises.set(conversation.id, recovery);
-    void recovery.then(result => { if (result === 'unresolved') this.unresolvedRecoveries.add(recovery); });
+    this.recoveries.set(conversation.id, { phase: 'pending', promise: recovery });
+    void recovery.then(result => {
+      const attempt = this.recoveries.get(conversation.id);
+      if (attempt?.phase === 'pending' && attempt.promise === recovery) {
+        this.recoveries.set(conversation.id, { phase: 'settled', result });
+      }
+    });
     return recovery;
   }
 

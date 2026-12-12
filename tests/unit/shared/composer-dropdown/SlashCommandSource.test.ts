@@ -236,6 +236,22 @@ describe('SlashCommandSource', () => {
     source.destroy();
   });
 
+  it('drops queued discovery when the provider catalog is released before starting', async () => {
+    const old = discovery({ status: 'idle' });
+    const source = new SlashCommandSource({ providerDiscovery: old });
+    try {
+      source.onOpen();
+      expect(source.load(match('/'), new AbortController().signal)).toContainEqual(
+        expect.objectContaining({ state: 'loading' }),
+      );
+      source.clearProviderCatalog();
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(old.load).not.toHaveBeenCalled();
+    } finally {
+      source.destroy();
+    }
+  });
+
   it.each(['claude', 'codex', 'pi', 'grok', 'opencode', 'deepseek'])(
     'offers compact for %s independently of provider discovery', async providerId => {
       const providerDiscovery = discovery({ status: 'idle' });

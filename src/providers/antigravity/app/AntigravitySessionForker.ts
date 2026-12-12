@@ -15,7 +15,6 @@ const FORK_TIMEOUT_MS = 30_000;
  * another process runs a turn in it. The child outlives this process.
  */
 export class AntigravitySessionForker {
-  private disposeFlight: Promise<void> | null = null;
   private readonly forks = new OwnedProbeRegistry<AntigravityNativeConnection>({
     abortMessage: ABORT_MESSAGE,
     dispose: native => native.shutdown(),
@@ -64,9 +63,7 @@ export class AntigravitySessionForker {
   }
 
   dispose(): Promise<void> {
-    if (this.disposeFlight) return this.disposeFlight;
     this.transitionFence.dispose();
-    this.disposeFlight = this.forks.dispose();
-    return this.disposeFlight;
+    return this.forks.dispose();
   }
 }

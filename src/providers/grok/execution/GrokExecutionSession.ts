@@ -30,6 +30,7 @@ import {
   CANCELLED_ACP_PERMISSION_RESPONSE,
   isKnownACPSessionUpdate,
 } from '@/providers/acp';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 
 import {
   type ChatRewindMode,
@@ -125,8 +126,8 @@ interface GrokLoadedSession {
 }
 
 interface PendingInterjection {
-  accepted: boolean;
-  applied: boolean;
+  // The reply and the applied notification can arrive in either order. Both retire the entry.
+  phase: 'pending' | 'acknowledged' | 'applied';
   readonly text: string;
 }
 
@@ -141,27 +142,24 @@ interface ApprovalPolicy {
   readonly toolPolicy: ProviderExecutionRequest['toolPolicy'];
 }
 
-/** A prompt Grok received: `settled` once it answers, with the answer once accepted. */
-interface SentPrompt {
-  readonly settled: Promise<void>;
-  response?: ACPPromptResponse;
-  /** Grok answered the prompt as cancelled, so it took the prompt even if nothing streamed. */
-  answeredCancelled?: boolean;
-}
+type GrokPrompt =
+  | { phase: 'preparing' }
+  | { phase: 'sent'; response: Promise<ACPPromptResponse> }
+  | { phase: 'answered'; response: ACPPromptResponse };
 
 interface ActiveExecution {
   readonly abortController: AbortController;
   /** Sent as the prompt's `_meta.promptId`; Grok tags the prompt's updates and `turn_completed` with it. */
   readonly promptId: string;
-  /** Set once the prompt is sent. */
-  sent?: SentPrompt;
+  prompt: GrokPrompt;
   readonly request: ProviderExecutionRequest;
   readonly run: RequestedRunChannel;
   readonly turn: ACPRequestedTurn;
   promptUsage: ACPUsage | null;
   readonly interjections: Map<string, PendingInterjection>;
   observedTurnCompletions: number;
-  requiredTurnCompletions: number;
+  // A steer needs one completion after it applies. The total independently determines turn statistics.
+  awaitingSteerCompletion: boolean;
   /** Calls this run streamed; Grok omits the prompt id on a call's first progress update. */
   readonly toolCallIds: Set<string>;
   /** A UserPromptSubmit hook refused the prompt: Grok never records it, so it takes no native id. */
@@ -194,15 +192,16 @@ interface GrokNativeOwner {
   echoesPromptIds: boolean;
   closeUnsubscribe: () => void;
   readonly historyContext: GrokHistoryEnvironment;
-  initialized: boolean;
-  loaded: GrokLoadedSession | null;
+  state:
+    | { phase: 'initializing' | 'ready' }
+    | { phase: 'loaded'; session: GrokLoadedSession }
+    | { phase: 'stopping'; completion: Promise<void> };
   modeUnsubscribe: () => void;
   interjectionUnsubscribe: () => void;
   readonly modelContextKey: string;
   modelsUnsubscribe: () => void;
   readonly native: GrokExecutionNativeConnection;
   notificationUnsubscribe: () => void;
-  shutdownFlight: Promise<void> | null;
 }
 
 export class GrokExecutionSession
@@ -224,8 +223,7 @@ GrokSessionLeaseHolder {
   private wakePolicy: ApprovalPolicy | null = null;
   private sessionToolRoute: Promise<SessionToolRoute> | null = null;
   private cancellationFlight: Promise<void> | null = null;
-  private disposalFlight: Promise<void> | null = null;
-  private disposed = false;
+  private readonly disposal = new AsyncDisposal();
   private forkCreationFlight: Promise<string> | null = null;
   /** Sessions this one created that Claudian does not keep, deleted once it is disposed; null keeps them all. */
   readonly #discardedSessionIds: Set<string> | null;
@@ -238,8 +236,10 @@ GrokSessionLeaseHolder {
       owner.interjectionUnsubscribe();
       owner.modelsUnsubscribe();
     }
-    owner.shutdownFlight ??= Promise.resolve().then(() => owner.native.shutdown());
-    return owner.shutdownFlight;
+    if (owner.state.phase !== 'stopping') {
+      owner.state = { phase: 'stopping', completion: Promise.resolve().then(() => owner.native.shutdown()) };
+    }
+    return owner.state.completion;
   });
   private quarantineGeneration = 0;
   private readonly interactionController: ACPInteractionController;
@@ -247,8 +247,8 @@ GrokSessionLeaseHolder {
   private readonly mirrorDeduplicator = new GrokSessionNotificationMirrorDeduplicator();
   private providerSessionId: string | undefined;
   private readonly state: SessionSnapshotState;
-  private nativeAlwaysApproveOverride = false;
-  private selectedPermissionMode = 'normal';
+  private permissions: { source: 'selection' | 'native-override'; selected: string }
+    = { source: 'selection', selected: 'normal' };
   private readonly removeLeaseHolder: () => void;
 
   constructor(
@@ -282,7 +282,7 @@ GrokSessionLeaseHolder {
   }
 
   execute(request: ProviderExecutionRequest): ProviderExecutionRun {
-    if (this.disposed) throw new Error('Grok Build execution session is disposed.');
+    if (this.disposal.started) throw new Error('Grok Build execution session is disposed.');
     if (this.active) throw new Error('Grok Build execution session is already executing.');
     const run = new RequestedRunChannel({
       onCancel: source => {
@@ -293,10 +293,11 @@ GrokSessionLeaseHolder {
     const active: ActiveExecution = {
       abortController: new AbortController(),
       promptId: randomUUID(),
+      prompt: { phase: 'preparing' },
       promptUsage: null,
       interjections: new Map(),
       observedTurnCompletions: 0,
-      requiredTurnCompletions: 0,
+      awaitingSteerCompletion: false,
       request,
       toolCallIds: new Set(),
       run,
@@ -367,10 +368,11 @@ GrokSessionLeaseHolder {
   async releaseIdleNativeSession(sessionId: string): Promise<boolean> {
     const owner = this.nativeSlot.current;
     if (
-      !owner || owner.loaded?.id !== sessionId || !owner.native.closeSession || this.disposed || this.active
+      owner?.state.phase !== 'loaded' || owner.state.session.id !== sessionId
+      || !owner.native.closeSession || this.disposal.started || this.active
       || this.cancellationFlight || this.forkCreationFlight || this.blocksIdleRelease()
     ) return false;
-    owner.loaded = null;
+    owner.state = { phase: 'ready' };
     await owner.native.closeSession(sessionId);
     // A closed session announces no commands; the next send loads it, and Grok announces them again.
     if (owner.commandsBySession.delete(sessionId)) this.state.emit({ type: 'commands_changed' });
@@ -378,11 +380,9 @@ GrokSessionLeaseHolder {
   }
 
   dispose(): Promise<void> {
-    if (this.disposalFlight) return this.disposalFlight;
-    this.disposed = true;
-    this.removeLeaseHolder();
-    this.quarantineGeneration += 1;
-    this.disposalFlight = (async () => {
+    return this.disposal.run(async () => {
+      this.removeLeaseHolder();
+      this.quarantineGeneration += 1;
       try {
         const active = this.active;
         if (active) await this.#cancelRun(active.run, 'session-disposed');
@@ -399,15 +399,14 @@ GrokSessionLeaseHolder {
         this.state.clearListeners();
         this.#updateSnapshot('disposed');
       }
-    })();
-    return this.disposalFlight;
+    });
   }
 
   async steer(request: ProviderExecutionRequest): Promise<boolean> {
     try { assertGrokModelAvailable(this.host, request.configuration.model); }
     catch (error) { if (error instanceof ProviderModelUnavailableError) return false; throw error; }
     const active = this.active;
-    const native = this.nativeSlot.current?.initialized ? this.nativeSlot.current.native : null;
+    const native = this.#readyNative();
     if (
       !active
       || this.#isCancellationRequested(active)
@@ -418,12 +417,12 @@ GrokSessionLeaseHolder {
     const blocks = buildPromptBlocks(request);
     const interjectionId = randomUUID();
     const text = blocks.filter(block => block.type === 'text').map(block => block.text).join('\n');
-    const pending: PendingInterjection = { accepted: false, applied: false, text };
+    const pending: PendingInterjection = { phase: 'pending', text };
     active.interjections.set(interjectionId, pending);
     try {
       await native.interject({ content: blocks, interjectionId, sessionId: this.providerSessionId, text }, request.signal);
-      pending.accepted = true;
-      if (pending.applied) active.interjections.delete(interjectionId);
+      if (pending.phase === 'applied') active.interjections.delete(interjectionId);
+      else pending.phase = 'acknowledged';
       return true;
     } catch (error) {
       active.interjections.delete(interjectionId);
@@ -488,14 +487,11 @@ GrokSessionLeaseHolder {
           : buildPromptBlocks(active.request),
         sessionId,
       });
-      const sent: SentPrompt = {
-        settled: prompt.then(response => { sent.answeredCancelled = response.stopReason === 'cancelled'; }, () => {}),
-      };
-      active.sent = sent;
+      active.prompt = { phase: 'sent', response: prompt };
       const response = await Promise.race([closed, prompt]);
       if (this.#isCancellationRequested(active)) return;
       this.#acceptPrompt(active);
-      sent.response = response;
+      active.prompt = { phase: 'answered', response };
       active.promptUsage = parseGrokPromptUsage(response) ?? active.promptUsage;
       this.#finishCompletedIfReady(active);
       await Promise.race([closed, active.run.terminated]);
@@ -528,7 +524,7 @@ GrokSessionLeaseHolder {
     active?: ActiveExecution,
   ): Promise<GrokExecutionNativeConnection> {
     const owner = await this.nativeSlot.ensure(
-      current => current.initialized && current.native.isAlive?.() !== false,
+      current => this.#readyNative() === current.native && current.native.isAlive?.() !== false,
       () => this.#startNative(this.quarantineGeneration),
     );
     this.#throwIfCancellationRequested(active);
@@ -549,7 +545,7 @@ GrokSessionLeaseHolder {
       }, context.target),
       this.options.cliBuild.detect({ fresh: true }),
     ]);
-    if (quarantineGeneration !== this.quarantineGeneration || this.disposed) {
+    if (quarantineGeneration !== this.quarantineGeneration || this.disposal.started) {
       throw new Error('Grok Build native startup was cancelled.');
     }
     if (context.target.method === 'wsl' && !resolveGrokSessionHome(historyContext.environment, process.platform, context.target)) {
@@ -568,8 +564,7 @@ GrokSessionLeaseHolder {
     });
     const owner: GrokNativeOwner = {
       build, launch, historyContext,
-      initialized: false,
-      loaded: null,
+      state: { phase: 'initializing' },
       modeUnsubscribe: () => {},
       interjectionUnsubscribe: () => {},
       modelContextKey: computeGrokRuntimeInputHash(
@@ -592,7 +587,6 @@ GrokSessionLeaseHolder {
       closeUnsubscribe: () => {},
       native,
       notificationUnsubscribe: () => {},
-      shutdownFlight: null,
     };
     this.nativeSlot.install(owner);
     try {
@@ -632,12 +626,12 @@ GrokSessionLeaseHolder {
       await native.initialize();
       if (
         quarantineGeneration !== this.quarantineGeneration
-        || this.disposed
+        || this.disposal.started
         || !this.#isCurrentNativeOwner(owner)
       ) {
         throw new Error('Grok Build native startup was cancelled.');
       }
-      owner.initialized = true;
+      owner.state = { phase: 'ready' };
       return owner;
     } catch (error) {
       try {
@@ -659,10 +653,10 @@ GrokSessionLeaseHolder {
       ? this.#buildSessionConfigurationKey(request)
       : null;
     if (this.providerSessionId) {
-      if (owner.loaded?.id === this.providerSessionId) {
+      if (owner.state.phase === 'loaded' && owner.state.session.id === this.providerSessionId) {
         if (
           request
-          && owner.loaded.configurationKey !== sessionConfigurationKey
+          && owner.state.session.configurationKey !== sessionConfigurationKey
         ) {
           await this.#shutdownNative();
           this.#throwIfCancellationRequested(active);
@@ -701,7 +695,7 @@ GrokSessionLeaseHolder {
           } };
         });
       this.#throwIfCancellationRequested(active);
-      if (this.disposed) throw new GrokExecutionCancellationError();
+      if (this.disposal.started) throw new GrokExecutionCancellationError();
       const { sessionId } = await this.#loadProviderSession(native, forkedSessionId, {
         configurationKey: sessionConfigurationKey, meta: buildSessionMeta(request),
       }, active);
@@ -720,7 +714,10 @@ GrokSessionLeaseHolder {
     await this.#captureProviderSession(response.sessionId, null);
     // Stop may land while the history directory is looked up; its invalidation must stand.
     this.#throwIfCancellationRequested(active);
-    owner.loaded = { configurationKey: sessionConfigurationKey, id: response.sessionId, meta };
+    owner.state = {
+      phase: 'loaded',
+      session: { configurationKey: sessionConfigurationKey, id: response.sessionId, meta },
+    };
     this.#updateSnapshot(this.active ? 'executing' : 'idle');
     this.#emitCurrentSnapshot();
     await this.#publishSessionModels(response, owner.modelContextKey);
@@ -755,7 +752,7 @@ GrokSessionLeaseHolder {
         : undefined,
     );
     this.#throwIfCancellationRequested(active);
-    owner.loaded = { ...settings, id: loadedSessionId };
+    owner.state = { phase: 'loaded', session: { ...settings, id: loadedSessionId } };
     this.#updateSnapshot(this.active ? 'executing' : 'idle');
     this.#emitCurrentSnapshot();
     await this.#publishSessionModels(response, owner.modelContextKey);
@@ -776,7 +773,7 @@ GrokSessionLeaseHolder {
         signal: turn && toolPolicy ? AbortSignal.any([turn.signal, call.signal]) : AbortSignal.abort(),
       });
     }).then(route => {
-      if (this.disposed) {
+      if (this.disposal.started) {
         route.dispose();
         throw new GrokExecutionCancellationError();
       }
@@ -848,8 +845,7 @@ GrokSessionLeaseHolder {
     }
     const permissionMode = request.configuration.permissionMode;
     if (permissionMode !== undefined) {
-      this.selectedPermissionMode = permissionMode;
-      this.nativeAlwaysApproveOverride = false;
+      this.permissions = { source: 'selection', selected: permissionMode };
       await native.setMode({
         modeId: 'default',
         sessionId,
@@ -878,7 +874,7 @@ GrokSessionLeaseHolder {
     source: 'extension' | 'standard',
   ): void {
     if (
-      this.disposed
+      this.disposal.started
       || notification.sessionId !== this.providerSessionId
       || !this.mirrorDeduplicator.shouldProcess(notification, source)
     ) return;
@@ -937,6 +933,7 @@ GrokSessionLeaseHolder {
           ?? active.promptUsage;
         active.turnElapsedMs = (notification.update as unknown as { elapsed_ms?: unknown }).elapsed_ms;
         active.observedTurnCompletions += 1;
+        active.awaitingSteerCompletion = false;
         this.#finishCompletedIfReady(active);
       }
       return;
@@ -994,7 +991,7 @@ GrokSessionLeaseHolder {
   }
 
   #openWake(promptId: string): GrokWakeTurn | null {
-    if (!this.wakePolicy || this.disposed) return null;
+    if (!this.wakePolicy || this.disposal.started) return null;
     this.wake = new GrokWakeTurn(promptId, {
       notify: event => this.state.notify(event),
       providerSessionId: this.providerSessionId,
@@ -1014,7 +1011,7 @@ GrokSessionLeaseHolder {
     this.wake = null;
     this.nativeSlot.current?.claimedPromptIds.add(wake.promptId);
     wake.close(reason);
-    if (this.active || this.disposed) return;
+    if (this.active || this.disposal.started) return;
     this.#publishSettled();
   }
 
@@ -1100,9 +1097,10 @@ GrokSessionLeaseHolder {
       ?? (active.interjections.size === 1 ? active.interjections.keys().next().value : undefined);
     if (!id) return;
     const pending = active.interjections.get(id);
-    if (!pending || pending.applied) return;
-    pending.applied = true;
-    active.requiredTurnCompletions = Math.max(active.requiredTurnCompletions, active.observedTurnCompletions + 1);
+    if (!pending || pending.phase === 'applied') return;
+    if (pending.phase === 'acknowledged') active.interjections.delete(id);
+    else pending.phase = 'applied';
+    active.awaitingSteerCompletion = true;
     // The prompt's own boundary comes first, even when the steer applies before any output.
     this.#acceptPrompt(active);
     // Unified numbers a steer as a prompt of its own, under the id Claudian sent it with; 1.x runs it under the
@@ -1110,7 +1108,6 @@ GrokSessionLeaseHolder {
     const unified = this.nativeSlot.current?.build === 'unified';
     if (unified) active.latestSteerId = id;
     active.run.emit({ type: 'user_message_started', content: pending.text, ...(unified ? { nativeUserMessageId: id } : {}) });
-    if (pending.accepted) active.interjections.delete(id);
     this.#finishCompletedIfReady(active);
   }
 
@@ -1128,10 +1125,10 @@ GrokSessionLeaseHolder {
 
   #finishCompletedIfReady(active: ActiveExecution): void {
     if (this.#isCancellationRequested(active)
-      || !active.sent?.response
+      || active.prompt.phase !== 'answered'
       || active.interjections.size > 0
-      || active.observedTurnCompletions < active.requiredTurnCompletions) return;
-    const response = active.sent.response;
+      || active.awaitingSteerCompletion) return;
+    const response = active.prompt.response;
     if (active.promptUsage) {
       const model = active.request.configuration.model ?? '';
       const advertisedWindow = findGrokModel(
@@ -1178,13 +1175,13 @@ GrokSessionLeaseHolder {
     this.interactionRouter.dismissAll('cancelled');
     const native = this.nativeSlot.current?.native ?? null;
     this.cancellationFlight = (async () => {
-      let quarantined = true;
+      let outcome: CancelOutcome = 'quarantined';
       await this.#joinForkCreation();
       const sessionId = this.providerSessionId;
       if (native && sessionId) {
         // Grok's cancel stops only its running turn: a prompt queued behind Grok's own turn (which
         // may not have streamed yet) would run next. Removing a running prompt does nothing.
-        if (active.sent) native.removeQueuedPrompt?.(sessionId, active.promptId);
+        if (active.prompt.phase !== 'preparing') native.removeQueuedPrompt?.(sessionId, active.promptId);
         native.cancel(sessionId);
       }
       try {
@@ -1192,15 +1189,14 @@ GrokSessionLeaseHolder {
           native?.flush ? { flush: () => native.flush!() } : undefined,
         );
         // Disposal ends the process regardless.
-        quarantined = this.disposed || !active.sent
-          || !await settlesWithin(active.sent.settled, CANCEL_SETTLE_MS);
-        if (quarantined) await this.#shutdownNative();
+        if (!this.disposal.started) outcome = await cancelledPromptOutcome(active.prompt);
+        if (outcome === 'quarantined') await this.#shutdownNative();
       } catch {
         // Teardown failure cannot replace the already-requested cancellation terminal.
       } finally {
-        if (this.disposed) {
+        if (this.disposal.started) {
           // Disposal publishes its own state.
-        } else if (quarantined) {
+        } else if (outcome === 'quarantined') {
           this.#updateSnapshot('invalidated', {
             message: 'The cancelled Grok Build process was quarantined and will be replaced.',
             reason: 'cancelled',
@@ -1209,7 +1205,7 @@ GrokSessionLeaseHolder {
           this.#emitCurrentSnapshot();
         } else {
           // Unified keeps a started prompt Stop cancelled before any output under its id, so a rewind finds it.
-          if (active.sent?.answeredCancelled && this.nativeSlot.current?.build === 'unified') this.#acceptPrompt(active);
+          if (outcome === 'cancelled' && this.nativeSlot.current?.build === 'unified') this.#acceptPrompt(active);
           this.#publishSettled();
         }
         this.#endRun(active, {
@@ -1231,7 +1227,7 @@ GrokSessionLeaseHolder {
   }
 
   #isCancellationRequested(active: ActiveExecution): boolean {
-    return this.disposed
+    return this.disposal.started
       || active.run.isCancellationRequested
       || this.active !== active
       || active.run.isTerminal;
@@ -1248,8 +1244,8 @@ GrokSessionLeaseHolder {
     const sessionIds = [...this.#discardedSessionIds ?? []];
     this.#discardedSessionIds?.clear();
     if (sessionIds.length === 0) return;
-    const owner = this.nativeSlot.current;
-    const live = owner?.initialized && owner.native.isAlive?.() !== false ? owner.native : null;
+    const ready = this.#readyNative();
+    const live = ready?.isAlive?.() === false ? null : ready;
     const native = live ?? await this.#startCleanupNative().catch(() => null);
     if (!native) return;
     try {
@@ -1389,7 +1385,12 @@ GrokSessionLeaseHolder {
   }
 
   #isCurrentNativeOwner(owner: GrokNativeOwner): boolean {
-    return !this.disposed && this.nativeSlot.isCurrent(owner);
+    return !this.disposal.started && this.nativeSlot.isCurrent(owner);
+  }
+
+  #readyNative(): GrokExecutionNativeConnection | null {
+    const owner = this.nativeSlot.current;
+    return owner?.state.phase === 'ready' || owner?.state.phase === 'loaded' ? owner.native : null;
   }
 
   #getNativeOwner(
@@ -1456,7 +1457,8 @@ GrokSessionLeaseHolder {
     if (mode === 'code-and-conversation') return { error: t('chat.grok.rewindConversationOnly') };
     // A reload restarts the session, which ends the work it runs.
     if (this.blocksIdleRelease()) return { error: t('chat.grok.rewindBackgroundWork') };
-    const loaded = this.#getNativeOwner(native).loaded;
+    const { state } = this.#getNativeOwner(native);
+    const loaded = state.phase === 'loaded' ? state.session : null;
     const reload = await this.#loadProviderSession(
       native,
       sessionId,
@@ -1597,13 +1599,13 @@ GrokSessionLeaseHolder {
    * selected before Grok turned it on, or Ask when always-approve was selected.
    */
   #resolveNativeAlwaysApproveChange(alwaysApprove: boolean): string | null {
-    const selected = this.selectedPermissionMode;
+    const { selected } = this.permissions;
     if (alwaysApprove) {
-      this.nativeAlwaysApproveOverride = selected !== 'yolo';
+      if (selected !== 'yolo') this.permissions.source = 'native-override';
       return 'yolo';
     }
-    if (this.nativeAlwaysApproveOverride) {
-      this.nativeAlwaysApproveOverride = false;
+    if (this.permissions.source === 'native-override') {
+      this.permissions.source = 'selection';
       return selected;
     }
     return selected === 'yolo' ? 'normal' : null;
@@ -1702,11 +1704,18 @@ function readGrokPromptId(notification: ACPSessionNotification): string | undefi
   return typeof fromUpdate === 'string' ? fromUpdate : undefined;
 }
 
-async function settlesWithin(promise: Promise<void>, timeoutMs: number): Promise<boolean> {
+type CancelOutcome = 'quarantined' | 'cancelled' | 'settled';
+
+async function cancelledPromptOutcome(prompt: GrokPrompt): Promise<CancelOutcome> {
+  if (prompt.phase === 'preparing') return 'quarantined';
+  const outcome = (response: ACPPromptResponse) => response.stopReason === 'cancelled' ? 'cancelled' : 'settled';
+  if (prompt.phase === 'answered') return outcome(prompt.response);
   let timer: number | undefined;
-  const timedOut = new Promise<false>(resolve => { timer = window.setTimeout(() => resolve(false), timeoutMs); });
+  const timedOut = new Promise<CancelOutcome>(resolve => {
+    timer = window.setTimeout(() => resolve('quarantined'), CANCEL_SETTLE_MS);
+  });
   try {
-    return await Promise.race([promise.then(() => true as const), timedOut]);
+    return await Promise.race([prompt.response.then(outcome, () => 'settled' as const), timedOut]);
   } finally {
     window.clearTimeout(timer);
   }

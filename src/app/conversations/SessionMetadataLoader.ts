@@ -16,6 +16,11 @@ export interface SessionMetadataLoaderOptions {
   onAllMetadataLoaded?(): void;
 }
 
+type MetadataScan =
+  | { phase: 'pending' | 'incomplete' | 'complete' }
+  | { phase: 'scheduled'; timer: number }
+  | { phase: 'loading' | 'compacting'; promise: Promise<void> };
+
 /**
  * Loads session metadata for the conversation repository: the deferred
  * background scan after layout and on-demand loading of individual
@@ -25,46 +30,36 @@ export class SessionMetadataLoader {
   /** Set once disposal stops admission. */
   private disposal: Promise<void> | null = null;
   private readonly requestedLoads = new Set<Promise<void>>();
-  /** The background scan has not started; disposal also cancels it. */
-  private pendingScan = true;
-  private loadedAll = false;
-  private scheduledLoadTimer: number | null = null;
-  private remainingLoad: Promise<void> | null = null;
+  // Individual reads may run alongside the scan. Disposal joins both.
+  private scan: MetadataScan = { phase: 'pending' };
 
   constructor(private readonly options: SessionMetadataLoaderOptions) {}
 
   get hasLoadedAll(): boolean {
-    return this.loadedAll;
+    return this.scan.phase === 'compacting' || this.scan.phase === 'complete';
   }
 
   scheduleRemainingLoad(): void {
-    if (!this.pendingScan || this.isStopped()) {
-      return;
-    }
+    if (this.scan.phase !== 'pending' || this.isStopped()) return;
 
-    const schedule = (): void => {
-      if (!this.pendingScan || this.isStopped()) {
-        return;
-      }
-      this.scheduledLoadTimer = window.setTimeout(() => {
-        this.scheduledLoadTimer = null;
+    this.options.whenLayoutReady(() => {
+      if (this.scan.phase !== 'pending' || this.isStopped()) return;
+      const timer = window.setTimeout(() => {
         void this.startRemainingLoad().catch(() => undefined);
       }, 0);
-    };
-
-    this.options.whenLayoutReady(schedule);
+      this.scan = { phase: 'scheduled', timer };
+    });
   }
 
   /** Stop admission synchronously and join already-admitted repository operations. */
   dispose(): Promise<void> {
     if (this.disposal) return this.disposal;
-    this.pendingScan = false;
-    if (this.scheduledLoadTimer !== null) {
-      window.clearTimeout(this.scheduledLoadTimer);
-      this.scheduledLoadTimer = null;
+    if (this.scan.phase === 'scheduled') {
+      window.clearTimeout(this.scan.timer);
+      this.scan = { phase: 'incomplete' };
     }
     this.disposal = Promise.allSettled([
-      this.remainingLoad,
+      'promise' in this.scan ? this.scan.promise : undefined,
       ...this.requestedLoads,
     ]).then(() => undefined);
     return this.disposal;
@@ -182,8 +177,9 @@ export class SessionMetadataLoader {
     if (didChangeConversationList || recoveredModels.length > 0) {
       this.options.onConversationListChanged();
     }
-    if (scan.complete) {
-      this.loadedAll = true;
+    if (scan.complete && this.scan.phase === 'loading') {
+      // Membership is available immediately. Shutdown still joins compaction.
+      this.scan = { phase: 'compacting', promise: this.scan.promise };
       if (!this.isStopped()) this.options.onAllMetadataLoaded?.();
       if (!this.isStopped()) {
         StartupProfiler.recordCount(
@@ -196,9 +192,9 @@ export class SessionMetadataLoader {
 
   /** Loads complete membership before operations that target an entire project. */
   async ensureAllLoaded(): Promise<void> {
-    if (this.loadedAll) return;
+    if (this.hasLoadedAll) return;
     await this.startRemainingLoad();
-    if (!this.loadedAll || this.isStopped()) {
+    if (!this.hasLoadedAll || this.isStopped()) {
       throw new Error('Session metadata could not be fully loaded');
     }
   }
@@ -262,10 +258,10 @@ export class SessionMetadataLoader {
   }
 
   private startRemainingLoad(): Promise<void> {
-    if (this.remainingLoad) return this.remainingLoad;
-    if (this.loadedAll || this.isStopped()) return Promise.resolve();
+    if ('promise' in this.scan) return this.scan.promise;
+    if (this.hasLoadedAll || this.isStopped()) return Promise.resolve();
+    if (this.scan.phase === 'scheduled') window.clearTimeout(this.scan.timer);
 
-    this.pendingScan = false;
     const load = StartupProfiler.runAsync(
       'session-metadata-background-load',
       () => this.loadRemaining(),
@@ -273,11 +269,9 @@ export class SessionMetadataLoader {
       StartupProfiler.increment('session-metadata-background-failures');
       throw error;
     }).finally(() => {
-      if (this.remainingLoad === load) {
-        this.remainingLoad = null;
-      }
+      this.scan = { phase: this.hasLoadedAll ? 'complete' : 'incomplete' };
     });
-    this.remainingLoad = load;
+    this.scan = { phase: 'loading', promise: load };
     return load;
   }
 

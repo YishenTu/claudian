@@ -21,13 +21,8 @@ import { consumeExecutionEvents } from '@/features/chat/execution/consumeExecuti
 import { ExecutionInteractions } from '@/features/chat/execution/ExecutionInteractions';
 import { ExecutionSessionSupervisor } from '@/features/chat/execution/ExecutionSessionSupervisor';
 import { SessionEventStream } from '@/features/chat/execution/SessionEventStream';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { toError } from '@/utils/error';
-
-export type SideChatTurnStatus =
-  | 'completed'
-  | 'cancelled'
-  | 'error'
-  | 'invalidated';
 
 export interface SideChatTurnRequest {
   /** Revalidate transient interaction ownership after asynchronous preparation. */
@@ -39,13 +34,16 @@ export interface SideChatTurnRequest {
   readonly toolPolicy?: ProviderToolPolicy;
 }
 
-export interface SideChatTurnResult {
-  readonly status: SideChatTurnStatus;
+export type SideChatTurnResult = {
   readonly accepted: boolean;
-  readonly checkpointId?: string;
   readonly nativeUserMessageId?: string;
-  readonly error?: Extract<ProviderExecutionEvent, { type: 'execution_error' }>;
-}
+} & (
+  | { readonly status: 'completed'; readonly checkpointId?: string }
+  | { readonly status: 'cancelled' | 'invalidated' }
+  | { readonly status: 'error'; readonly error: Extract<ProviderExecutionEvent, { type: 'execution_error' }> }
+);
+
+export type SideChatTurnStatus = SideChatTurnResult['status'];
 
 export interface SideChatSessionDeps {
   readonly providerId: ProviderId;
@@ -69,13 +67,21 @@ export interface SideChatSessionDeps {
 }
 
 interface ActiveSideExecution {
+  readonly phase: 'active';
   readonly request: SideChatTurnRequest;
   readonly session: ProviderExecutionSession;
   readonly generation: number;
   readonly run: ProviderExecutionRun;
-  readonly model: string | undefined;
   readonly controller: AbortController;
   terminationOverride: 'cancelled' | 'invalidated' | null;
+}
+
+interface SideSessionBinding {
+  readonly phase: 'bound';
+  readonly events: SessionEventStream;
+  readonly tools?: SessionToolBinding;
+  model?: string;
+  lastSnapshotRevision: number;
 }
 
 /**
@@ -88,19 +94,15 @@ interface ActiveSideExecution {
 export class SideChatSession {
   readonly #supervisor: ExecutionSessionSupervisor;
   readonly #interactions: ExecutionInteractions;
-  #events: SessionEventStream | null = null;
-  #sessionTools: SessionToolBinding | undefined;
-  #model: string | undefined;
-  #childResumeStatePromise: Promise<Readonly<Record<string, unknown>>> | null = null;
+  #session:
+    | { phase: 'unbound' | 'ended' }
+    | SideSessionBinding
+    | { phase: 'disposed'; disposal: AsyncDisposal } = { phase: 'unbound' };
+  // The seed survives provider replacement. A turn can be preparing before a binding or settling after it.
   #seed: ProviderNativeResumeSeed | null = null;
-  #providerSessionId: string | undefined;
-  /** The foreground execution, holding its handed-off run once the provider accepts it. */
-  #execution: { readonly controller: AbortController; active: ActiveSideExecution | null } | null = null;
+  #execution: { phase: 'preparing' | 'settling'; controller: AbortController } | ActiveSideExecution | null = null;
+  // Admitted background deliveries finish independently of their native session.
   #pendingWorkCount = 0;
-  /** `ended` once an ephemeral child's native session is invalidated; disposal supersedes it. */
-  #availability: 'available' | 'ended' | 'disposed' = 'available';
-  #disposePromise: Promise<void> | null = null;
-  #lastSnapshotRevision = -1;
 
   constructor(private readonly deps: SideChatSessionDeps) {
     this.#supervisor = new ExecutionSessionSupervisor(deps.lifecycleRegistry);
@@ -113,19 +115,23 @@ export class SideChatSession {
 
   /** Native child identity once the provider established one; undefined before that. */
   get providerSessionId(): string | undefined {
-    return this.#providerSessionId;
+    return this.#seed?.providerSessionId;
   }
 
   get #active(): ActiveSideExecution | null {
-    return this.#execution?.active ?? null;
+    return this.#execution?.phase === 'active' ? this.#execution : null;
+  }
+
+  get #binding(): SideSessionBinding | null {
+    return this.#session.phase === 'bound' ? this.#session : null;
   }
 
   get #disposed(): boolean {
-    return this.#availability === 'disposed';
+    return this.#session.phase === 'disposed';
   }
 
   get hasBackgroundWork(): boolean {
-    return this.#events?.hasBackgroundWork || this.#pendingWorkCount > 0
+    return this.#binding?.events.hasBackgroundWork || this.#pendingWorkCount > 0
       || (this.#supervisor.current?.session.hasBackgroundWork?.() ?? false);
   }
 
@@ -134,20 +140,16 @@ export class SideChatSession {
     if (this.#execution) {
       throw new Error('A side chat execution is already active');
     }
-    const execution = { active: null, controller: new AbortController() };
-    this.#execution = execution;
+    const controller = new AbortController();
+    this.#execution = { phase: 'preparing', controller };
     try {
-      return await this.#executeRequest(request, execution);
+      return await this.#executeRequest(request, controller);
     } finally {
-      if (this.#execution === execution) this.#execution = null;
+      this.#execution = null;
     }
   }
 
-  async #executeRequest(
-    request: SideChatTurnRequest,
-    execution: { readonly controller: AbortController; active: ActiveSideExecution | null },
-  ): Promise<SideChatTurnResult> {
-    const { controller } = execution;
+  async #executeRequest(request: SideChatTurnRequest, controller: AbortController): Promise<SideChatTurnResult> {
     let session: ProviderExecutionSession;
     try {
       session = await this.#prepare(controller.signal);
@@ -159,12 +161,13 @@ export class SideChatSession {
       throw error;
     }
     const supervised = this.#supervisor.current;
-    if (!supervised || supervised.session !== session) {
+    const binding = this.#binding;
+    if (!binding || !supervised || supervised.session !== session) {
       throw new Error('Side chat execution session became stale before handoff');
     }
 
     request.assertBeforeHandoff?.();
-    this.#model = request.configuration.model;
+    binding.model = request.configuration.model;
     const run = session.execute({
       configuration: request.configuration,
       ...(request.context ? { context: request.context } : {}),
@@ -180,16 +183,16 @@ export class SideChatSession {
       controller,
       generation: supervised.generation,
       run,
-      model: request.configuration.model,
+      phase: 'active',
       session,
       terminationOverride: null,
     };
-    execution.active = active;
+    this.#execution = active;
     try {
       return await this.#consumeRun(active);
     } finally {
       this.#interactions.dismissTurn(active.run.turnId, 'native-rejected');
-      if (execution.active === active) execution.active = null;
+      this.#execution = { phase: 'settling', controller };
       this.#captureSnapshot();
     }
   }
@@ -197,7 +200,7 @@ export class SideChatSession {
   /** Deliver an answer to the current child turn without preparing or replacing its session. */
   async steer(text: string): Promise<boolean> {
     const active = this.#active;
-    if (this.#availability !== 'available' || !active || active.controller.signal.aborted
+    if (!this.#binding || !active || active.controller.signal.aborted
       || !this.#supervisor.isCurrent(active.session, active.generation)
       || !isSteerableExecutionSession(active.session)) return false;
     return active.session.steer({
@@ -212,28 +215,24 @@ export class SideChatSession {
     this.#execution?.controller.abort();
     const active = this.#active;
     if (!active) {
-      if (this.#events?.hasBackgroundWork || this.#supervisor.current?.session.hasBackgroundWork?.()) this.#supervisor.current?.session.cancel();
+      if (this.#binding?.events.hasBackgroundWork || this.#supervisor.current?.session.hasBackgroundWork?.()) this.#supervisor.current?.session.cancel();
       return;
     }
     active.terminationOverride = 'cancelled';
-    active.controller.abort();
     this.#interactions.dismissTurn(active.run.turnId, 'cancelled');
     active.run.cancel();
   }
 
   dispose(): Promise<void> {
-    if (this.#disposePromise) return this.#disposePromise;
-    this.#availability = 'disposed';
-    this.#execution?.controller.abort();
-    const active = this.#active;
-    if (active) {
-      active.terminationOverride = 'invalidated';
-      active.controller.abort();
-      active.run.cancel();
-    }
-    this.#interactions.dismissAll('session-disposed');
-    this.#disposePromise = this.#releaseSession();
-    return this.#disposePromise;
+    const binding = this.#binding;
+    if (this.#session.phase !== 'disposed') this.#session = { phase: 'disposed', disposal: new AsyncDisposal() };
+    return this.#session.disposal.run(() => {
+      this.#execution?.controller.abort();
+      this.#invalidateRun();
+      this.#interactions.dismissAll('session-disposed');
+      binding?.tools?.dispose();
+      return this.#supervisor.release();
+    });
   }
 
   async #prepare(signal: AbortSignal): Promise<ProviderExecutionSession> {
@@ -252,8 +251,7 @@ export class SideChatSession {
         `Side chat backend provider mismatch: expected ${this.deps.providerId}, got ${backend.providerId}`,
       );
     }
-    this.#lastSnapshotRevision = -1;
-    this.#releaseSessionTools();
+    this.#binding?.tools?.dispose();
     const sessionTools = this.deps.bindSessionTools?.();
     let supervised;
     try {
@@ -263,7 +261,7 @@ export class SideChatSession {
           interactionPort: this.#interactions,
           lifecycle: this.deps.ephemeral ? 'ephemeral' : 'persistent',
           nativePersistence: this.deps.ephemeral ? 'disabled-if-supported' : 'enabled',
-          ...(seed ? { resumeSeed: seed } : {}),
+          resumeSeed: seed,
           workingDirectory: this.deps.workingDirectory,
           ...(sessionTools ? { sessionTools: sessionTools.port } : {}),
         },
@@ -274,25 +272,19 @@ export class SideChatSession {
       sessionTools?.dispose();
       throw error;
     }
-    this.#sessionTools = sessionTools;
-    this.#events = new SessionEventStream(supervised.session.sessionInstanceId);
+    this.#session = {
+      phase: 'bound',
+      events: new SessionEventStream(supervised.session.sessionInstanceId),
+      tools: sessionTools,
+      lastSnapshotRevision: -1,
+    };
     return supervised.session;
   }
 
   async #resolveSeed(): Promise<ProviderNativeResumeSeed> {
     if (this.#seed) return this.#seed;
-    if (!this.#childResumeStatePromise) {
-      this.#childResumeStatePromise = Promise.resolve()
-        .then(() => this.deps.buildChildResumeState());
-    }
-    let providerState: Readonly<Record<string, unknown>>;
-    try {
-      providerState = await this.#childResumeStatePromise;
-    } catch (error) {
-      // Allow an explicit retry to rebuild against the same captured source.
-      this.#childResumeStatePromise = null;
-      throw error;
-    }
+    // Only the admitted foreground turn prepares a child. Failed preparation leaves the seed unset for retry.
+    const providerState = await this.deps.buildChildResumeState();
     // The parent's provider session id is deliberately absent: seeding it would
     // bypass pending-fork handling and risk resuming the source conversation.
     this.#seed = { providerState };
@@ -302,10 +294,9 @@ export class SideChatSession {
   async #consumeRun(active: ActiveSideExecution): Promise<SideChatTurnResult> {
     let accepted = false;
     let nativeUserMessageId: string | undefined;
-    let checkpointId: string | undefined;
 
     const terminal = await consumeExecutionEvents(
-      active.run, active.session.sessionInstanceId, active.model, () => this.#active === active,
+      active.run, active.session.sessionInstanceId, active.request.configuration.model, () => this.#active === active,
       async event => {
         if (event.type === 'turn_started' && event.accepted) {
           accepted = true;
@@ -314,8 +305,6 @@ export class SideChatSession {
           nativeUserMessageId = event.nativeUserMessageId ?? nativeUserMessageId;
         } else if (event.type === 'session_state_changed' || event.type === 'permission_mode_changed') {
           this.#applySnapshot(event.snapshot);
-        } else if (event.type === 'turn_completed') {
-          checkpointId = event.nativeAssistantId ?? event.nativeCheckpointId ?? checkpointId;
         }
 
         await this.#deliverRequestedEvent(event);
@@ -329,6 +318,7 @@ export class SideChatSession {
       return { accepted, status: 'cancelled' };
     }
     if (terminal.type === 'turn_completed') {
+      const checkpointId = terminal.nativeAssistantId ?? terminal.nativeCheckpointId;
       return { accepted, checkpointId, nativeUserMessageId, status: 'completed' };
     }
     if (terminal.type === 'cancelled') {
@@ -351,16 +341,16 @@ export class SideChatSession {
   }
 
   #handleSessionEvent(event: ProviderSessionEvent): void {
-    if (this.#disposed) return;
+    const binding = this.#binding;
     const current = this.#supervisor.current;
-    if (!current) return;
-    const admitted = this.#events?.accept(event, this.#model);
+    if (!binding || !current) return;
+    const admitted = binding.events.accept(event, binding.model);
     if (!admitted) return;
     if (event.type === 'background_turn_completed') {
       this.#interactions.dismissTurn(event.scope.turnId, 'native-rejected');
     } else if (event.type === 'session_error') {
-      this.#events?.endBackgroundTurns();
-      this.#model = undefined;
+      binding.events.endBackgroundTurns();
+      binding.model = undefined;
       this.#interactions.dismissAll('native-rejected');
     }
     if (event.type === 'session_state_changed' || event.type === 'permission_mode_changed') {
@@ -375,19 +365,22 @@ export class SideChatSession {
   }
 
   #handleInvalidation(reason: ProviderExecutionInvalidationReason): void {
-    this.#releaseSessionTools();
-    if (this.deps.ephemeral && this.#availability === 'available') this.#availability = 'ended';
-    this.#events = null;
-    this.#model = undefined;
+    const binding = this.#binding;
+    if (!this.#disposed) this.#session = { phase: this.deps.ephemeral ? 'ended' : 'unbound' };
+    binding?.tools?.dispose();
+    this.#invalidateRun();
+    this.#interactions.dismissAll('provider-transition');
+    this.deps.onInvalidated?.(reason);
+    this.deps.onBackgroundWorkChanged?.();
+  }
+
+  #invalidateRun(): void {
     const active = this.#active;
     if (active) {
       active.terminationOverride = 'invalidated';
       active.controller.abort();
       active.run.cancel();
     }
-    this.#interactions.dismissAll('provider-transition');
-    this.deps.onInvalidated?.(reason);
-    this.deps.onBackgroundWorkChanged?.();
   }
 
   #captureSnapshot(): void {
@@ -398,21 +391,15 @@ export class SideChatSession {
 
   /** Keeps the child's normalized resume state in memory only. */
   #applySnapshot(snapshot: ProviderSessionSnapshot): void {
-    if (
-      snapshot.providerId !== this.deps.providerId
-      || snapshot.revision <= this.#lastSnapshotRevision
-    ) {
-      return;
-    }
-    this.#lastSnapshotRevision = snapshot.revision;
-    if (snapshot.providerSessionId !== undefined) {
-      this.#providerSessionId = snapshot.providerSessionId;
-    }
+    const binding = this.#binding;
+    if (!binding || snapshot.providerId !== this.deps.providerId || snapshot.revision <= binding.lastSnapshotRevision) return;
+    binding.lastSnapshotRevision = snapshot.revision;
+    const providerSessionId = snapshot.providerSessionId ?? this.providerSessionId;
     const retained = { ...(this.#seed?.providerState ?? {}) };
     for (const key of snapshot.providerStateDeletes ?? []) delete retained[key];
     const providerState = { ...retained, ...snapshot.providerState };
     this.#seed = {
-      ...(this.#providerSessionId ? { providerSessionId: this.#providerSessionId } : {}),
+      ...(providerSessionId ? { providerSessionId } : {}),
       ...(Object.keys(providerState).length > 0 ? { providerState } : {}),
     };
   }
@@ -428,18 +415,6 @@ export class SideChatSession {
       });
   }
 
-  async #releaseSession(): Promise<void> {
-    this.#events = null;
-    this.#model = undefined;
-    this.#releaseSessionTools();
-    await this.#supervisor.release();
-  }
-
-  #releaseSessionTools(): void {
-    this.#sessionTools?.dispose();
-    this.#sessionTools = undefined;
-  }
-
   #isInteractionCurrent(request: {
     sessionInstanceId: string;
     turnId: string;
@@ -453,14 +428,14 @@ export class SideChatSession {
       return false;
     }
     return this.#active?.run.turnId === request.turnId
-      || (this.#events?.hasBackgroundTurn(request.turnId) ?? false);
+      || (this.#binding?.events.hasBackgroundTurn(request.turnId) ?? false);
   }
 
   #assertAvailable(): void {
     if (this.#disposed) {
       throw new Error('Side chat session is disposed');
     }
-    if (this.#availability === 'ended') {
+    if (this.#session.phase === 'ended') {
       throw new Error('This side chat has ended. Discard it and start a new side chat.');
     }
   }

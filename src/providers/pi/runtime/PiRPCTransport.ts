@@ -42,12 +42,12 @@ export class PiRPCResponseError extends Error {
 
 export class PiRPCTransport {
   private readonly closeListeners = new Set<(error?: Error) => void>();
-  private disposed = false;
+  #state:
+    | { phase: 'idle' | 'closed' }
+    | { phase: 'listening'; unsubscribe: () => void } = { phase: 'idle' };
   private readonly eventHandlers = new Set<PiRPCEventHandler>();
   private nextId = 1;
   private readonly pending = new Map<string, PendingRequest>();
-  private unregisterClose?: () => void;
-  private unsubscribeLines?: () => void;
   private readonly handleOutputError = (error: unknown): void => {
     this.dispose(error instanceof Error ? error : new Error(String(error)));
   };
@@ -63,36 +63,24 @@ export class PiRPCTransport {
   ) {}
 
   get isClosed(): boolean {
-    return this.disposed;
+    return this.#state.phase === 'closed';
   }
 
   start(): void {
-    if (this.unsubscribeLines || this.disposed) {
-      return;
-    }
+    if (this.#state.phase !== 'idle') return;
 
     this.streams.output.on('error', this.handleOutputError);
     this.streams.output.on('close', this.handleOutputClose);
-    this.unsubscribeLines = subscribeJSONLLines(
+    const unsubscribeLines = subscribeJSONLLines(
       this.streams.input,
-      (line) => this.#handleLine(line),
-      () => {
-        if (!this.disposed) {
-          this.dispose(new PiRPCTransportClosedError('Pi RPC input closed'));
-        }
-      },
-      (error) => {
-        if (!this.disposed) {
-          this.dispose(error);
-        }
-      },
+      line => this.#handleLine(line),
+      () => this.dispose(new PiRPCTransportClosedError('Pi RPC input closed')),
+      error => this.dispose(error),
     );
-
-    this.unregisterClose = this.streams.onClose?.((error) => {
-      if (!this.disposed) {
-        this.dispose(error ?? new PiRPCTransportClosedError());
-      }
-    });
+    const unregisterClose = this.streams.onClose?.(error => this.dispose(error ?? new PiRPCTransportClosedError()));
+    const unsubscribe = () => { unsubscribeLines(); unregisterClose?.(); };
+    if (this.isClosed) unsubscribe();
+    else this.#state = { phase: 'listening', unsubscribe };
   }
 
   onEvent(handler: PiRPCEventHandler): () => void {
@@ -116,7 +104,7 @@ export class PiRPCTransport {
     signal?: AbortSignal,
   ): Promise<T> {
     this.start();
-    if (this.disposed) {
+    if (this.isClosed) {
       return Promise.reject(new PiRPCTransportClosedError());
     }
 
@@ -176,23 +164,21 @@ export class PiRPCTransport {
 
   send(record: PiRPCRecord): void {
     this.start();
-    if (this.disposed) {
+    if (this.isClosed) {
       return;
     }
     this.#sendRaw(record);
   }
 
   dispose(error: Error = new PiRPCTransportClosedError('Pi RPC transport disposed')): void {
-    if (this.disposed) {
+    if (this.isClosed) {
       return;
     }
 
-    this.disposed = true;
-    // In-flight writes can fail after disposal; own their errors until the output closes.
-    this.unsubscribeLines?.();
-    this.unsubscribeLines = undefined;
-    this.unregisterClose?.();
-    this.unregisterClose = undefined;
+    const state = this.#state;
+    this.#state = { phase: 'closed' };
+    // In-flight writes can fail after disposal. Keep the output listeners until the stream closes.
+    if (state.phase === 'listening') state.unsubscribe();
     this.#rejectAllPending(error);
     for (const listener of this.closeListeners) {
       try {

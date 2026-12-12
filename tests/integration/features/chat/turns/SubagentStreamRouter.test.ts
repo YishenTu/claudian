@@ -1,6 +1,8 @@
 /** @vitest-environment jsdom */
 import '@/providers';
 
+import { deferred } from '@test/helpers/async';
+
 import { TOOL_SUBAGENT } from '@/core/tools/toolNames';
 import type { SubagentInfo } from '@/core/types';
 import {
@@ -11,8 +13,6 @@ import { SubagentManager } from '@/features/chat/rendering/subagents/SubagentMan
 import { ChatState } from '@/features/chat/state/ChatState';
 import { SubagentStreamRouter } from '@/features/chat/turns/SubagentStreamRouter';
 
-
-
 function createHarness() {
   const state = new ChatState({});
   const messagesEl = document.createElement('div');
@@ -21,33 +21,28 @@ function createHarness() {
     getByTaskId: vi.fn<SubagentManager['getByTaskId']>().mockReturnValue(undefined),
     refreshAsyncSubagent: vi.fn<SubagentManager['refreshAsyncSubagent']>(),
   });
-  const harness = {
-    providerSessionId: 'session-1' as string | null,
-    historyRecovery: undefined as unknown as AsyncSubagentHistoryRecoveryDeps,
-    indicator: { show: vi.fn() },
-    state,
-    subagentManager,
-    router: undefined as unknown as SubagentStreamRouter,
-  };
-  harness.historyRecovery = {
+  const session = { providerSessionId: 'session-1' };
+  const indicator = { show: vi.fn() };
+  const historyRecovery: AsyncSubagentHistoryRecoveryDeps = {
     subagentManager,
     getProviderId: () => 'claude',
-    getProviderSessionId: () => harness.providerSessionId,
+    getProviderSessionId: () => session.providerSessionId,
     loadSubagentFinalResult: vi.fn().mockResolvedValue(null),
     loadSubagentToolCalls: vi.fn().mockResolvedValue([]),
     enqueueBackgroundWork: work => work(),
     persistConversation: vi.fn().mockResolvedValue(undefined),
   };
-  harness.router = new SubagentStreamRouter({
+  const recovery = new AsyncSubagentHistoryRecovery(historyRecovery);
+  const router = new SubagentStreamRouter({
     state,
     subagentManager,
     getMessagesEl: () => messagesEl,
     getProviderId: () => 'claude',
-    asyncSubagentHistoryRecovery: new AsyncSubagentHistoryRecovery(harness.historyRecovery),
+    asyncSubagentHistoryRecovery: recovery,
     tools: { flush: vi.fn(), flushBefore: vi.fn(), detach: vi.fn(), remove: vi.fn() },
-    indicator: harness.indicator,
+    indicator,
   });
-  return harness;
+  return { session, indicator, historyRecovery, recovery, router, state, subagentManager };
 }
 
 describe('SubagentStreamRouter', () => {
@@ -59,6 +54,7 @@ describe('SubagentStreamRouter', () => {
   });
 
   afterEach(() => {
+    harness.recovery.dispose();
     vi.useRealTimers();
   });
 
@@ -216,12 +212,33 @@ describe('SubagentStreamRouter', () => {
         toolUseId: 'task-1',
         type: 'async_subagent_completion',
       });
-      harness.providerSessionId = 'session-2';
+      harness.session.providerSessionId = 'session-2';
       await vi.advanceTimersByTimeAsync(10_000);
 
       expect(harness.historyRecovery.loadSubagentFinalResult).toHaveBeenCalledTimes(1);
       expect(completedSubagent.result).toBe('Notification fallback');
       expect(harness.subagentManager.refreshAsyncSubagent).not.toHaveBeenCalled();
+    });
+
+    it('does not restart recovery when a history read finishes after shutdown', async () => {
+      const task: SubagentInfo = {
+        id: 'task', agentId: 'agent', mode: 'async', status: 'completed',
+        description: 'Finished', isExpanded: false, toolCalls: [],
+      };
+      harness.subagentManager.getByTaskId.mockReturnValue(task);
+      const reading = deferred();
+      const result = deferred<string | null>();
+      vi.mocked(harness.historyRecovery.loadSubagentFinalResult).mockImplementationOnce(() => {
+        reading.resolve();
+        return result.promise;
+      });
+      const recovery = harness.recovery.recover(task);
+      await reading.promise;
+      harness.recovery.dispose();
+      result.resolve(null);
+      await recovery;
+      await vi.runAllTimersAsync();
+      expect(harness.historyRecovery.loadSubagentFinalResult).toHaveBeenCalledTimes(1);
     });
 
     it('does not schedule transcript retries when the provider has no recovery service', async () => {

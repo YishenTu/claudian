@@ -264,8 +264,8 @@ export interface AgentSkillSettingsOptions {
 
 /** Lists one skills folder and, when the coordinator manages them, Claude commands. */
 export class AgentSkillSettings {
-  private renderGeneration = 0;
-  private disposed = false;
+  /** Disposal retires both current and future reads. */
+  private renderGeneration: number | null = 0;
   private readonly rootEl: HTMLDivElement;
 
   constructor(
@@ -280,12 +280,11 @@ export class AgentSkillSettings {
 
   /** Drops any in-flight render so a disposed panel never repaints. */
   dispose(): void {
-    this.disposed = true;
-    this.renderGeneration += 1;
+    this.renderGeneration = null;
   }
 
   async render(): Promise<void> {
-    if (this.disposed) return;
+    if (this.renderGeneration === null) return;
     const generation = ++this.renderGeneration;
     let result;
     let commands;
@@ -476,7 +475,7 @@ export class AgentSkillSettings {
       new Notice(t('settings.agentSkills.saveFailed', { message: errorMessage(error) }));
       return;
     }
-    if (this.disposed) return;
+    if (this.renderGeneration === null) return;
     this.#openEditor({
       title: t('settings.agentSkills.modal.titleFix'),
       initial: draft.input,

@@ -45,9 +45,12 @@ it('keeps and then persists the newer navigation draft when an older save comple
     await coordinator.persistCurrent();
     expect(buildNavMappingText(settings.keyboardNavigation)).toBe(latest);
     expect(saved).toContain(latest);
+    const savedBeforeBlur = saved.length;
     fireEvent.blur(input);
     await coordinator.persistCurrent();
     expect(input.value).toBe(latest);
+    // The explicit persistence barrier is the only new write.
+    expect(saved).toHaveLength(savedBeforeBlur + 1);
     vi.useRealTimers();
     usingFakeTimers = false;
     expect((await axe(row, { runOnly: ['aria-valid-attr', 'aria-valid-attr-value'] })).violations).toEqual([]);
@@ -55,5 +58,56 @@ it('keeps and then persists the newer navigation draft when an older save comple
     release();
     if (usingFakeTimers) { vi.clearAllTimers(); vi.useRealTimers(); }
     container.remove();
+  }
+});
+
+it('restores keyboard mappings when the panel reopens before the debounce expires', async () => {
+  const fixture = await createFeatureHostFixture({ settings: { enableAutoTitleGeneration: false } });
+  const { host, settings } = fixture;
+  const tab = new ClaudianSettingTab(host.app, createObsidianPlugin(host.app), host);
+  const container = document.body.createDiv();
+  const input = () => within(container).getByRole<HTMLTextAreaElement>('textbox', { name: t('settings.navMappings.name') });
+  let close = tab['renderSettings'](container);
+  const latest = 'map u scrollUp\nmap d scrollDown\nmap e focusInput';
+  try {
+    fireEvent.input(input(), { target: { value: latest } });
+    close();
+    close = tab['renderSettings'](container);
+    expect(input().value).toBe(latest);
+    await tab['textEdits'].flush();
+    expect(buildNavMappingText(settings.keyboardNavigation)).toBe(latest);
+  } finally {
+    close();
+    container.remove();
+    await fixture.dispose();
+  }
+});
+
+it('drops superseded navigation keys without discarding a pending change to another field', async () => {
+  const fixture = await createFeatureHostFixture({ settings: { enableAutoTitleGeneration: false } });
+  const { host, settings } = fixture;
+  const initial = buildNavMappingText(settings.keyboardNavigation);
+  const tab = new ClaudianSettingTab(host.app, createObsidianPlugin(host.app), host);
+  const container = document.body.createDiv();
+  const close = tab['renderSettings'](container);
+  try {
+    const controls = within(container);
+    const input = controls.getByRole<HTMLTextAreaElement>('textbox', { name: t('settings.navMappings.name') });
+    const name = controls.getByRole('textbox', { name: t('settings.userName.name') });
+    const valid = 'map u scrollUp\nmap d scrollDown\nmap e focusInput';
+    expect(initial).not.toBe(valid);
+    fireEvent.input(name, { target: { value: 'Ada' } });
+    fireEvent.input(input, { target: { value: valid } });
+    fireEvent.input(input, { target: { value: 'map u scrollUp' } });
+    fireEvent.blur(input);
+
+    expect(input.value).toBe(initial);
+    await tab['textEdits'].flush();
+    expect(settings.userName).toBe('Ada');
+    expect(buildNavMappingText(settings.keyboardNavigation)).toBe(initial);
+  } finally {
+    close();
+    container.remove();
+    await fixture.dispose();
   }
 });

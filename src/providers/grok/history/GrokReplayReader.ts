@@ -33,9 +33,11 @@ interface ReaderProcess {
   readonly collectors: Map<string, ACPSessionNotification[]>;
   readonly key: string;
   readonly native: GrokExecutionNativeConnection;
-  readonly ready: Promise<void>;
-  idleTimer?: number;
-  reads: number;
+  state:
+    | { phase: 'starting'; ready: Promise<void> }
+    | { phase: 'reading'; count: number }
+    | { phase: 'idle'; timer: number }
+    | { phase: 'retiring'; completion: Promise<void> };
   unsubscribe(): void;
 }
 
@@ -46,8 +48,6 @@ interface ReaderProcess {
  */
 export class GrokReplayReader {
   #current: ReaderProcess | null = null;
-  #disposed = false;
-  #retiring: Promise<void> | null = null;
   /** One read per session at a time: a second load of an open session would replay into the same collector. */
   readonly #sessionReads = new Map<string, Promise<GrokReplayRead>>();
   readonly #transitionFence = new ProviderTransitionFence({ abortMessage: DISPOSED_REASON });
@@ -78,34 +78,36 @@ export class GrokReplayReader {
 
   beginEnvironmentTransition(): void {
     this.#transitionFence.beginTransition();
-    this.#retiring = this.#retire(this.#current);
+    void this.#retire(this.#current);
   }
 
   /** Resolves once the process started under the previous environment has exited. */
-  async quiesceForEnvironmentChange(): Promise<void> {
-    await this.#retiring;
+  quiesceForEnvironmentChange(): Promise<void> {
+    return this.#retire(this.#current);
   }
 
   endEnvironmentTransition(): void {
     this.#transitionFence.endTransition();
   }
 
-  async dispose(): Promise<void> {
-    this.#disposed = true;
+  dispose(): Promise<void> {
     this.#transitionFence.dispose();
-    await this.#retire(this.#current);
+    return this.#retire(this.#current);
   }
 
   async #read(sessionId: string): Promise<GrokReplayRead> {
-    if (this.#disposed) return { kind: 'unavailable', reason: DISPOSED_REASON };
     let reader: ReaderProcess;
     try {
       reader = await this.#acquire();
     } catch (error) {
       return { kind: 'unavailable', reason: describe(error) };
     }
-    reader.reads += 1;
-    window.clearTimeout(reader.idleTimer);
+    if (reader !== this.#current || reader.state.phase === 'retiring') {
+      return { kind: 'unavailable', reason: DISPOSED_REASON };
+    }
+    if (reader.state.phase === 'idle') window.clearTimeout(reader.state.timer);
+    if (reader.state.phase === 'reading') reader.state.count++;
+    else reader.state = { phase: 'reading', count: 1 };
     const replay: ACPSessionNotification[] = [];
     reader.collectors.set(sessionId, replay);
     try {
@@ -126,24 +128,33 @@ export class GrokReplayReader {
       reader.collectors.delete(sessionId);
       // Grok leases a loaded session to this process until it closes it.
       await reader.native.closeSession?.(sessionId).catch(() => undefined);
-      reader.reads -= 1;
-      if (reader.reads === 0 && this.#current === reader) {
-        reader.idleTimer = window.setTimeout(() => { void this.#retire(reader); }, this.options.idleMs ?? DEFAULT_IDLE_MS);
-      }
+      this.#releaseRead(reader);
     }
   }
 
+  #releaseRead(reader: ReaderProcess): void {
+    if (this.#current !== reader || reader.state.phase !== 'reading' || --reader.state.count !== 0) return;
+    const timer = window.setTimeout(() => { void this.#retire(reader); }, this.options.idleMs ?? DEFAULT_IDLE_MS);
+    reader.state = { phase: 'idle', timer };
+  }
+
   async #acquire(): Promise<ReaderProcess> {
+    if (this.#transitionFence.isUnavailable() && !await this.#transitionFence.waitUntilAvailable()) {
+      throw new Error(DISPOSED_REASON);
+    }
     const context = await resolveGrokExecutionContext(this.host);
     const launch = buildTargetLaunchSpec({ ...context, args: ['agent', '--no-leader', 'stdio'] });
     const key = JSON.stringify([launch.command, launch.args, launch.env, launch.spawnCwd, launch.targetCwd]);
     const current = this.#current;
-    if (current?.key === key && current.native.isAlive?.() !== false) {
-      await current.ready;
+    if (current) {
+      if (current.state.phase === 'retiring' || current.key !== key || current.native.isAlive?.() === false) {
+        await this.#retire(current);
+        return this.#acquire();
+      }
+      if (current.state.phase === 'starting') await current.state.ready;
       return current;
     }
-    if (current) void this.#retire(current);
-    if (this.#disposed) throw new Error(DISPOSED_REASON);
+    if (this.#transitionFence.isUnavailable()) throw new Error(DISPOSED_REASON);
     const native = (this.options.nativeFactory ?? DEFAULT_NATIVE_FACTORY).create({
       ...launch,
       cwd: launch.spawnCwd,
@@ -157,13 +168,13 @@ export class GrokReplayReader {
       const meta = notification._meta as { isReplay?: unknown } | null | undefined;
       if (meta?.isReplay === true) collectors.get(notification.sessionId)?.push(notification);
     });
+    const ready = native.initialize();
     const reader: ReaderProcess = {
       collectors,
       cwd: launch.targetCwd,
       key,
       native,
-      ready: native.initialize(),
-      reads: 0,
+      state: { phase: 'starting', ready },
       unsubscribe: () => {
         unsubscribeNotifications();
         unsubscribeClose();
@@ -174,7 +185,7 @@ export class GrokReplayReader {
     }) ?? (() => undefined);
     this.#current = reader;
     try {
-      await reader.ready;
+      await ready;
     } catch (error) {
       await this.#retire(reader);
       throw error;
@@ -182,12 +193,17 @@ export class GrokReplayReader {
     return reader;
   }
 
-  async #retire(reader: ReaderProcess | null): Promise<void> {
-    if (!reader) return;
-    if (this.#current === reader) this.#current = null;
-    window.clearTimeout(reader.idleTimer);
+  #retire(reader: ReaderProcess | null): Promise<void> {
+    if (!reader) return Promise.resolve();
+    if (reader.state.phase === 'retiring') return reader.state.completion;
+    if (reader.state.phase === 'idle') window.clearTimeout(reader.state.timer);
     reader.unsubscribe();
-    await reader.native.shutdown().catch(() => undefined);
+    // Idle expiry, a launch change, and workspace shutdown join the same native exit.
+    const completion = reader.native.shutdown().catch(() => undefined).finally(() => {
+      if (this.#current === reader) this.#current = null;
+    });
+    reader.state = { phase: 'retiring', completion };
+    return completion;
   }
 }
 

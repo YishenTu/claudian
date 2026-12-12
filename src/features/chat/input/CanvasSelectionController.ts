@@ -20,8 +20,7 @@ export class CanvasSelectionController {
   private contextTray: ComposerContextTray;
   private inputEl: HTMLElement;
   private onUserSelectionChanged: (() => void) | null;
-  private storedSelection: CanvasSelectionContext | null = null;
-  private sourceView: CanvasViewLike | null = null;
+  private storedSelection: { source: CanvasViewLike; context: CanvasSelectionContext } | null = null;
 
   constructor(
     app: App,
@@ -38,12 +37,13 @@ export class CanvasSelectionController {
   /** One polling tick; ComposerSelections owns the cadence. */
   poll(): void {
     const canvasView = this.#getCanvasView();
+    const stored = this.storedSelection;
     if (!canvasView) {
       const activeView = this.app.workspace.getMostRecentLeaf?.()?.view;
       const ownInputHandoff = this.inputEl.contains(this.#getActiveElement())
         && activeView?.containerEl?.contains(this.inputEl)
-        && this.sourceView?.file?.path === this.storedSelection?.canvasPath
-        && this.app.workspace.getLeavesOfType('canvas').some(leaf => leaf.view === this.sourceView);
+        && stored && stored.source.file?.path === stored.context.canvasPath
+        && this.app.workspace.getLeavesOfType('canvas').some(leaf => leaf.view === stored.source);
       if (!ownInputHandoff) this.#clearSelection();
       return;
     }
@@ -60,19 +60,18 @@ export class CanvasSelectionController {
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
 
     if (nodeIds.length > 0) {
-      const sameSelection = this.sourceView === canvasView && this.storedSelection
-        && this.storedSelection.canvasPath === canvasPath
-        && this.storedSelection.nodeIds.length === nodeIds.length
-        && this.storedSelection.nodeIds.every(id => nodeIds.includes(id));
+      const sameSelection = stored?.source === canvasView
+        && stored.context.canvasPath === canvasPath
+        && stored.context.nodeIds.length === nodeIds.length
+        && stored.context.nodeIds.every(id => nodeIds.includes(id));
 
       if (!sameSelection) {
-        this.sourceView = canvasView;
-        this.storedSelection = { canvasPath, nodeIds };
+        this.storedSelection = { source: canvasView, context: { canvasPath, nodeIds } };
         this.updateIndicator();
         this.onUserSelectionChanged?.();
       }
     } else if (!this.inputEl.contains(this.#getActiveElement())
-      || this.sourceView !== canvasView || this.storedSelection?.canvasPath !== canvasPath) {
+      || stored?.source !== canvasView || stored.context.canvasPath !== canvasPath) {
       this.#clearSelection();
     }
   }
@@ -93,7 +92,7 @@ export class CanvasSelectionController {
 
   private updateIndicator(): void {
     if (this.storedSelection) {
-      const { nodeIds } = this.storedSelection;
+      const { nodeIds } = this.storedSelection.context;
       const label = t(nodeIds.length === 1 ? 'chat.selectedContext.node' : 'chat.selectedContext.nodes', { count: nodeIds.length });
       this.contextTray.setItems('canvas-selection', [{
         id: 'canvas-selection',
@@ -112,7 +111,7 @@ export class CanvasSelectionController {
   }
 
   getContext(): CanvasSelectionContext | null {
-    return this.storedSelection;
+    return this.storedSelection?.context ?? null;
   }
 
   #clearSelection(): void {
@@ -122,7 +121,6 @@ export class CanvasSelectionController {
   }
 
   clear(): void {
-    this.sourceView = null;
     this.storedSelection = null;
     this.updateIndicator();
   }

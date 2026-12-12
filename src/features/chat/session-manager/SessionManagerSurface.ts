@@ -48,9 +48,7 @@ export class SessionManagerSurface {
    * The element whose window paces refreshes, so a popped-out view refreshes on its own frames; null before
    * mounting and after disposal, when there is nothing to refresh.
    */
-  private mountedEl: HTMLElement | null = null;
-  /** The frame that brings the showing presentation up to date; one serves every change before it. */
-  private refreshFrame: ScheduledAnimationFrame | null = null;
+  private mounted: { el: HTMLElement; refreshFrame?: ScheduledAnimationFrame } | null = null;
 
   constructor(private readonly deps: SessionManagerSurfaceDeps) {
     this.browser = new SessionBrowser({
@@ -89,13 +87,13 @@ export class SessionManagerSurface {
 
   /** Builds the dual-pane sidebar surface inside `sidebarEl`. */
   mountSidebar(sidebarEl: HTMLElement): void {
-    this.mountedEl ??= sidebarEl;
+    this.mounted ??= { el: sidebarEl };
     this.sidebar.mount(sidebarEl);
   }
 
   /** Builds the single-pane history button and its drop-up menu inside `parentEl`. */
   mountHistoryControl(parentEl: HTMLElement): void {
-    this.mountedEl ??= parentEl;
+    this.mounted ??= { el: parentEl };
     this.dropdown.mount(parentEl);
   }
 
@@ -145,9 +143,8 @@ export class SessionManagerSurface {
   }
 
   dispose(): void {
-    if (this.refreshFrame) cancelScheduledAnimationFrame(this.refreshFrame);
-    this.refreshFrame = null;
-    this.mountedEl = null;
+    if (this.mounted?.refreshFrame) cancelScheduledAnimationFrame(this.mounted.refreshFrame);
+    this.mounted = null;
     this.browser.dispose();
     this.sidebar.dispose();
     this.dropdown.dispose();
@@ -169,17 +166,17 @@ export class SessionManagerSurface {
   }
 
   private scheduleRefresh(): void {
-    const mountedEl = this.mountedEl;
-    if (!mountedEl || this.refreshFrame) return;
+    const mounted = this.mounted;
+    if (!mounted || mounted.refreshFrame) return;
     let refreshed = false;
     const frame = scheduleAnimationFrame(() => {
       refreshed = true;
-      this.refreshFrame = null;
+      delete mounted.refreshFrame;
       this.dropdown.refresh();
       this.sidebar.refresh();
-    }, mountedEl.ownerDocument.defaultView);
+    }, mounted.el.ownerDocument.defaultView);
     // Without a window the refresh has already run.
-    if (!refreshed) this.refreshFrame = frame;
+    if (!refreshed) mounted.refreshFrame = frame;
   }
 
   /** Re-renders the showing presentation now, for a change the user made in its list. */

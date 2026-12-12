@@ -259,13 +259,14 @@ it('handles drag entry, over, leave and an empty drop without claiming a text pa
   expect(changed).not.toHaveBeenCalled();
 });
 
-it('does not attach a pending paste after destruction or intercept subsequent events', async () => {
+it('does not accept pending pastes, draft restoration or new events after destruction', async () => {
   let resolveBuffer!: (value: ArrayBuffer) => void;
   const pending = imageFile('pending.png');
   pending.arrayBuffer.mockImplementation(() => new Promise(resolve => { resolveBuffer = resolve; }));
   pasteFiles([pending]);
   expect(pending.arrayBuffer).toHaveBeenCalledTimes(1);
   manager.destroy();
+  manager.setImages([attachment()]);
   resolveBuffer(new ArrayBuffer(4));
   const ignored = imageFile('ignored.png');
   for (const event of [

@@ -20,6 +20,7 @@ import {
 } from '@/core/execution';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import { t } from '@/i18n/i18n';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { errorMessage } from '@/utils/error';
 
 import { ProviderModelUnavailableError } from '../../../core/providers/models/ProviderModelUnavailableError';
@@ -83,17 +84,11 @@ const NO_KERNEL: OpencodeKernelSlot = { phase: 'none' };
 /** One requested run and its live-output gate. */
 interface OpencodeActiveRun {
   readonly run: RequestedRunChannel;
-  /** Between the prompt being sent and the run ending; native output outside it is not this run's. */
-  liveOutput: boolean;
-  accepted: boolean;
-  /**
-   * Cancellation this session accepted: unlike the channel's request, a cancel arriving after native
-   * completion leaves it false so the run still completes.
-   */
-  cancellationRequested: boolean;
-  nativeCompleted: boolean;
-  /** Whether this run started or configured native work that cancellation must stop. */
-  ownsNativeWork: boolean;
+  state:
+    | { phase: 'waiting' | 'configuring' }
+    | { phase: 'opening'; resumeAttempt: string | null }
+    // Native acceptance may arrive with the first output, the response, or cleanup of a queued prompt.
+    | { phase: 'prompting' | 'completed' | 'cancelling'; accepted: boolean };
 }
 
 export class OpencodeExecutionSession implements ProviderExecutionSession, SteerableExecutionSession, RewindableExecutionSession {
@@ -116,10 +111,7 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
   private databasePath: string | null;
   private readonly seedProviderState: Readonly<Record<string, unknown>>;
   private readonly state: SessionSnapshotState;
-  // Separate on purpose: `disposed` flips before teardown runs listeners; the promise exists only after.
-  private disposePromise: Promise<void> | null = null;
-  private disposed = false;
-  private lifecycleGeneration = 0;
+  private readonly disposal = new AsyncDisposal();
   private readonly backgroundScopes = new Map<string, { id: string; sequence: number; originatingTurnId?: string }>();
   private backgroundTurn: { id: string; sequence: number } | null = null;
 
@@ -157,7 +149,7 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
 
   async #rewind(userId: string, mode: ChatRewindMode, preview: boolean) {
     const sessionId = this.nativeSessionId;
-    const idle = () => !this.disposed && !this.activeRun && !this.backgroundTurn && !this.blocksIdleRelease() && !this.#currentKernel()?.hasNativeWork;
+    const idle = () => !this.disposal.started && !this.activeRun && !this.backgroundTurn && !this.blocksIdleRelease() && !this.#currentKernel()?.hasNativeWork;
     if (!sessionId || this.state.hasProviderStateValue('forkSource')) return { canRewind: false, error: t('chat.rewind.targetMissing') };
     if (!idle()) return { canRewind: false, error: t('chat.rewind.busy') };
     const cwd = this.config.workingDirectory;
@@ -169,7 +161,7 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
   }
 
   execute(request: ProviderExecutionRequest): ProviderExecutionRun {
-    if (this.disposed) throw new Error('OpenCode execution session is disposed');
+    if (this.disposal.started) throw new Error('OpenCode execution session is disposed');
     if (this.activeRun || this.backgroundTurn) {
       throw new Error('OpenCode execution session already has an active run');
     }
@@ -177,17 +169,10 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       onCancel: () => this.#cancelRun(active),
       sessionInstanceId: this.sessionInstanceId,
     });
-    const active: OpencodeActiveRun = {
-      cancellationRequested: false,
-      nativeCompleted: false,
-      ownsNativeWork: false,
-      run,
-      liveOutput: false,
-      accepted: false,
-    };
+    const active: OpencodeActiveRun = { run, state: { phase: 'waiting' } };
     this.activeRun = active;
     run.attachAbortSignal(request.signal);
-    if (!active.cancellationRequested) {
+    if (this.#isRunCurrent(active)) {
       void this.#startRun(active, request);
     }
     return run;
@@ -198,8 +183,7 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       this.activeRun.run.cancel();
       return;
     }
-    if (this.disposed || (!this.backgroundTurn && this.backgroundScopes.size === 0)) return;
-    this.lifecycleGeneration += 1;
+    if (this.disposal.started || (!this.backgroundTurn && this.backgroundScopes.size === 0)) return;
     this.#interruptKernel();
     if (this.backgroundTurn) {
       // The native interrupt records the turn's `idle` outcome as interrupted, which history replays.
@@ -223,8 +207,6 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     const slot = this.kernelSlot;
     if (
       !active
-      || active.run.isTerminal
-      || active.cancellationRequested
       || !isAcceptingLiveOutput(active)
       || slot.phase !== 'open'
       || request.signal.aborted
@@ -256,23 +238,19 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
   }
 
   dispose(): Promise<void> {
-    if (this.disposePromise) return this.disposePromise;
-    this.disposed = true;
-    this.lifecycleGeneration += 1;
-    const active = this.activeRun;
-    if (active && !active.run.isTerminal) {
-      active.cancellationRequested = true;
-      active.liveOutput = false;
-      active.run.finish(active.nativeCompleted
-        ? { reason: 'completed', type: 'turn_completed' }
-        : { reason: 'session-disposed', type: 'cancelled' });
-    }
-    this.activeRun = null;
-    this.backgroundTurn = null;
-    this.state.clearListeners();
-    this.state.setStatus('disposed');
-    this.disposePromise = this.#disposeKernel().finally(() => this.persistence.dispose());
-    return this.disposePromise;
+    return this.disposal.run(() => {
+      const active = this.activeRun;
+      if (active && !active.run.isTerminal) {
+        active.run.finish(active.state.phase === 'completed'
+          ? { reason: 'completed', type: 'turn_completed' }
+          : { reason: 'session-disposed', type: 'cancelled' });
+      }
+      this.activeRun = null;
+      this.backgroundTurn = null;
+      this.state.clearListeners();
+      this.state.setStatus('disposed');
+      return this.#disposeKernel().finally(() => this.persistence.dispose());
+    });
   }
 
   async #startRun(
@@ -280,18 +258,15 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     request: ProviderExecutionRequest,
   ): Promise<void> {
     const { run } = active;
-    const generation = ++this.lifecycleGeneration;
-    let phase: 'connect' | 'open' | 'run' = 'connect';
-    let resumeAttempt: string | null = null;
     // A new kernel's catalog, published once the selected model is resolved against it.
     let openedModels: readonly OpencodeNativeModel[] | undefined;
     try {
       await this.options.serverService.waitUntilAvailable(request.signal);
-      if (!this.#isRunCurrent(active, generation)) return;
+      if (!this.#isRunCurrent(active)) return;
       assertOpencodeModelAvailable(this.host, request.configuration.model);
       if (this.kernelSlot.phase === 'disposing') {
         await this.kernelSlot.disposal;
-        if (!this.#isRunCurrent(active, generation)) return;
+        if (!this.#isRunCurrent(active)) return;
       }
       const profile = resolveProfile(request);
       // Instructions are fixed per kernel: a changed prompt reopens the native session on a new one at this turn.
@@ -307,24 +282,24 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
         // A new turn cannot reuse a retired generation or interrupt its descendants.
         if (this.kernelEpoch.retired) {
           await current.kernel.whenIdle();
-          if (!this.#isRunCurrent(active, generation)) return;
+          if (!this.#isRunCurrent(active)) return;
         }
         await this.#disposeKernel();
-        if (!this.#isRunCurrent(active, generation)) return;
+        if (!this.#isRunCurrent(active)) return;
         kernel = null;
         native = null;
       }
       if (!kernel || !native) {
-        active.ownsNativeWork = true;
-        const epoch = this.kernelEpoch = createKernelEpoch();
-        const isCurrentKernel = (): boolean => epoch === this.kernelEpoch && !this.disposed;
+        const epoch = createKernelEpoch();
+        this.kernelEpoch = epoch;
+        const isCurrentKernel = (): boolean => epoch === this.kernelEpoch && !this.disposal.started;
         kernel = this.createKernel({
           onNativeWorkChanged: () => {
             if (isCurrentKernel()) this.#releaseRetiredKernel();
           },
           // Also a replaced kernel's: disposing it clears its list, which the session no longer reads.
           onBackgroundTasksChanged: () => {
-            if (!this.disposed) this.state.emit({ type: 'background_tasks_changed' });
+            if (!this.disposal.started) this.state.emit({ type: 'background_tasks_changed' });
           },
           onSuperseded: () => {
             if (isCurrentKernel()) epoch.metadata.abort();
@@ -394,36 +369,34 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
           sessionInstanceId: this.sessionInstanceId,
         });
         this.kernelSlot = { phase: 'connecting', kernel };
-        resumeAttempt = this.nativeSessionId;
+        const resumeAttempt = this.nativeSessionId;
+        active.state = { phase: 'opening', resumeAttempt };
         await kernel.connect({
           profile,
           systemPrompt,
           ...(resumeAttempt ? { resumeSessionId: resumeAttempt } : {}),
         });
-        if (!this.#isRunCurrent(active, generation)) return;
-        phase = 'open';
+        if (!this.#isRunCurrent(active)) return;
         native = await kernel.openSession(resumeAttempt ?? undefined);
         this.#captureNativeSessionOwnership(native, active);
-        if (!this.#isRunCurrent(active, generation)) return;
-        phase = 'run';
+        if (!this.#isRunCurrent(active)) return;
         if (this.kernelSlot.phase === 'connecting' && this.kernelSlot.kernel === kernel) {
           this.kernelSlot = { phase: 'open', kernel, configurationKey: kernelConfigurationKey, native };
         }
         openedModels = native.models;
       } else {
         // Configuring a reused kernel is native work: cancellation must stop it.
-        active.ownsNativeWork = true;
         this.state.setStatus('executing');
-        phase = 'run';
       }
+      active.state = { phase: 'configuring' };
       const selectedModel = assertOpencodeModelAvailable(this.host, request.configuration.model);
       await this.#applyConfiguration(kernel, native, request, selectedModel, openedModels);
-      if (!this.#isRunCurrent(active, generation)) return;
+      if (!this.#isRunCurrent(active)) return;
 
       assertOpencodeModelAvailable(this.host, request.configuration.model);
       const text = getInputText(request);
       const compact = parseCompactCommand(text);
-      active.liveOutput = true;
+      active.state = { phase: 'prompting', accepted: false };
       const prompt = compact
         ? { text: text.trim(), files: [], userTextLength: 0 }
         : buildPrompt(request);
@@ -431,15 +404,15 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       const response = await kernel.prompt(native.sessionId, prompt, {
         toolPolicy: request.toolPolicy, signal: request.signal, autoApprove: request.configuration.permissionMode === 'yolo',
       });
-      if (!this.#isRunCurrent(active, generation)) return;
-      active.nativeCompleted = response.stopReason !== 'cancelled';
+      if (!this.#isRunCurrent(active)) return;
+      if (response.stopReason !== 'cancelled') active.state.phase = 'completed';
       this.#acceptRun(active, response.userMessageId);
       // Native completion is already authoritative: cancellation cannot rewrite the turn
       // while optional statistics load, and a failed read never fails it.
-      const turnStats = active.nativeCompleted
+      const turnStats = active.state.phase === 'completed'
         ? await kernel.readTurnStats(native.sessionId, { userMessageId: response.userMessageId, startedAt }).catch(() => undefined)
         : undefined;
-      if (!this.#isRunCurrent(active, generation)) return;
+      if (!this.#isRunCurrent(active)) return;
       this.state.settleActivity(Boolean(this.backgroundTurn) || this.backgroundScopes.size > 0);
       this.#emitRunSnapshot(active);
       run.finish(response.stopReason === 'cancelled'
@@ -448,12 +421,12 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       this.activeRun = null;
       this.#releaseRetiredKernel();
     } catch (error) {
-      if (!this.#isRunCurrent(active, generation)) return;
+      if (!this.#isRunCurrent(active)) return;
       // Connection refuses a resume whose database is inaccessible; opening reports a missing session.
-      const missing = phase !== 'run'
-        && resumeAttempt !== null
+      const missing = active.state.phase === 'opening'
+        && active.state.resumeAttempt !== null
         && error instanceof OpencodeSessionMissingError
-        && error.sessionId === resumeAttempt;
+        && error.sessionId === active.state.resumeAttempt;
       this.#invalidate(
         missing ? 'provider-session-missing' : 'provider-error',
         true,
@@ -551,11 +524,10 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
   }
 
   #cancelRun(active: OpencodeActiveRun): void {
-    if (!this.#isRunCurrent(active, this.lifecycleGeneration) || active.nativeCompleted) return;
-    active.cancellationRequested = true;
-    active.liveOutput = false;
-    const generation = ++this.lifecycleGeneration;
-    if (!active.ownsNativeWork) {
+    if (!this.#isRunCurrent(active) || active.state.phase === 'completed') return;
+    const previous = active.state;
+    active.state = { phase: 'cancelling', accepted: 'accepted' in previous && previous.accepted };
+    if (previous.phase === 'waiting') {
       // The kernel may still serve an earlier turn's descendants; only stop waiting.
       this.state.settleActivity(Boolean(this.backgroundTurn) || this.backgroundScopes.size > 0);
       this.#emitRunSnapshot(active);
@@ -570,7 +542,7 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     this.#invalidate('cancelled', true, new Error('Cancelled'));
     this.#emitRunSnapshot(active);
     void this.#disposeKernel().finally(() => {
-      if (this.disposed || generation !== this.lifecycleGeneration) return;
+      if (this.disposal.started || this.activeRun !== active) return;
       if (admittedPromptId) {
         this.#acceptRun(active);
         active.run.emit({ type: 'user_message_started', nativeUserMessageId: admittedPromptId });
@@ -589,8 +561,8 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
   ): void {
     if (epoch !== this.kernelEpoch) return;
     const active = this.activeRun;
-    if (!active || active.run.isTerminal || this.disposed) {
-      if (!this.disposed) {
+    if (!active || active.run.isTerminal || this.disposal.started) {
+      if (!this.disposal.started) {
         this.#invalidate('process-exited', true, error);
         this.#emitSessionSnapshot();
         this.#emitSessionError(error);
@@ -598,11 +570,10 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       void this.#disposeKernel();
       return;
     }
-    this.lifecycleGeneration += 1;
     this.#invalidate('process-exited', true, error);
     this.#emitRunSnapshot(active);
     // Native success stands; only the optional statistics read dies with the runtime.
-    active.run.finish(active.nativeCompleted
+    active.run.finish(active.state.phase === 'completed'
       ? { reason: 'completed', type: 'turn_completed' }
       : {
           category: 'process-exited',
@@ -618,7 +589,7 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     native: OpencodeNativeSessionInfo,
     active: OpencodeActiveRun,
   ): void {
-    if (this.disposed) return;
+    if (this.disposal.started) return;
     this.nativeSessionId = native.sessionId;
     this.databasePath = native.databasePath;
     // A fork's source is spent once its first send binds the forked session.
@@ -628,8 +599,8 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
 
   /** Emits `turn_started` once, after the native turn first proves it accepted this run. */
   #acceptRun(active: OpencodeActiveRun, nativeUserMessageId?: string | null): void {
-    if (active.accepted || active.run.isTerminal) return;
-    active.accepted = true;
+    if (!('accepted' in active.state) || active.state.accepted || active.run.isTerminal) return;
+    active.state.accepted = true;
     active.run.emit({
       accepted: true,
       ...(nativeUserMessageId ? { nativeUserMessageId } : {}),
@@ -642,8 +613,8 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     const isCurrentExecution = (
       this.activeRun === active
       && !active.run.isTerminal
-      && !active.cancellationRequested
-      && !this.disposed
+      && active.state.phase !== 'cancelling'
+      && !this.disposal.started
       && status !== 'invalidated'
       && status !== 'disposed'
     );
@@ -656,16 +627,8 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     }
   }
 
-  #isRunCurrent(
-    active: OpencodeActiveRun,
-    generation: number,
-  ): boolean {
-    return (
-      !this.disposed
-      && this.activeRun === active
-      && !active.run.isTerminal
-      && generation === this.lifecycleGeneration
-    );
+  #isRunCurrent(active: OpencodeActiveRun): boolean {
+    return !this.disposal.started && this.activeRun === active && !active.run.isTerminal && active.state.phase !== 'cancelling';
   }
 
   async #disposeKernel(): Promise<void> {
@@ -679,7 +642,7 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
       this.backgroundTurn = null;
     }
     const kernel = this.#currentKernel();
-    const releaseCleanup = this.kernelEpoch.retired && !this.disposed;
+    const releaseCleanup = this.kernelEpoch.retired && !this.disposal.started;
     this.kernelEpoch.metadata.abort();
     this.kernelEpoch = createKernelEpoch();
     this.kernelSlot = NO_KERNEL;
@@ -748,7 +711,7 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
 }
 
 function isAcceptingLiveOutput(active: OpencodeActiveRun): boolean {
-  return active.liveOutput && !active.run.isTerminal;
+  return (active.state.phase === 'prompting' || active.state.phase === 'completed') && !active.run.isTerminal;
 }
 
 function resolveProfile(request: ProviderExecutionRequest): OpencodeExecutionProfile {

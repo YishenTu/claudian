@@ -102,14 +102,13 @@ interface ToolIdentity {
 interface NormalizationState {
   readonly streamState: ReturnType<typeof createTransformStreamState>;
   readonly usageState: ReturnType<typeof createTransformUsageState>;
-  readonly toolScopes: Map<string, ToolIdentity>;
-  /** Shared tool name of each started tool call. */
-  readonly toolNames: Map<string, string>;
+  readonly tools: Map<string, { identity: ToolIdentity; name: string }>;
+  // A denial may arrive independently of the corresponding tool start.
   readonly blockedToolIds: Set<string>;
   lastUsage: UsageInfo | null;
   assistantStarted: boolean;
-  sawStreamText: boolean;
-  sawStreamThinking: boolean;
+  // Steers reopen the assistant message, but streamed content is deduplicated for the whole turn.
+  readonly streamed: Set<'text' | 'thinking'>;
 }
 
 export class ClaudeExecutionEventNormalizer {
@@ -215,16 +214,7 @@ export class ClaudeExecutionEventNormalizer {
   }
 
   reset(channel: ClaudeExecutionEventChannel): void {
-    const state = this.states[channel];
-    state.streamState.clearAll();
-    state.usageState.clear();
-    state.toolScopes.clear();
-    state.toolNames.clear();
-    state.blockedToolIds.clear();
-    state.lastUsage = null;
-    state.assistantStarted = false;
-    state.sawStreamText = false;
-    state.sawStreamThinking = false;
+    this.states[channel] = createNormalizationState();
   }
 
   /** Result modelUsage reports the model window, which supersedes any discovered compaction window. */
@@ -252,21 +242,9 @@ export class ClaudeExecutionEventNormalizer {
     state: NormalizationState,
     target: ClaudeNormalizedExecutionEvent[],
   ): void {
-    if (
-      (chunk.type === 'text' || chunk.type === 'thinking')
-      && message.type === 'stream_event'
-    ) {
-      if (chunk.type === 'text') state.sawStreamText = true;
-      if (chunk.type === 'thinking') state.sawStreamThinking = true;
-    }
-    if (
-      message.type === 'assistant'
-      && (
-        (chunk.type === 'text' && state.sawStreamText)
-        || (chunk.type === 'thinking' && state.sawStreamThinking)
-      )
-    ) {
-      return;
+    if (chunk.type === 'text' || chunk.type === 'thinking') {
+      if (message.type === 'stream_event') state.streamed.add(chunk.type);
+      if (message.type === 'assistant' && state.streamed.has(chunk.type)) return;
     }
 
     if (isAssistantOutputChunk(chunk) && !state.assistantStarted) {
@@ -293,13 +271,11 @@ function createNormalizationState(): NormalizationState {
   return {
     streamState: createTransformStreamState(),
     usageState: createTransformUsageState(),
-    toolScopes: new Map(),
-    toolNames: new Map(),
+    tools: new Map(),
     blockedToolIds: new Set(),
     lastUsage: null,
     assistantStarted: false,
-    sawStreamText: false,
-    sawStreamThinking: false,
+    streamed: new Set(),
   };
 }
 
@@ -359,8 +335,7 @@ function normalizeToolStarted(
     : {
       toolScope: { kind: 'main' },
     };
-  state.toolScopes.set(chunk.id, identity);
-  state.toolNames.set(chunk.id, chunk.name);
+  state.tools.set(chunk.id, { identity, name: chunk.name });
   return {
     type: 'tool_started',
     toolCallId: chunk.id,
@@ -379,7 +354,8 @@ function normalizeToolCompleted(
   if (chunk.isBlocked) {
     state.blockedToolIds.add(chunk.id);
   }
-  const identity = state.toolScopes.get(chunk.id) ?? (
+  const tool = state.tools.get(chunk.id);
+  const identity = tool?.identity ?? (
     chunk.type === 'subagent_tool_result'
       ? {
         parentToolCallId: chunk.subagentId,
@@ -391,7 +367,7 @@ function normalizeToolCompleted(
       : { toolScope: { kind: 'main' as const } }
   );
   const resultDetails = normalizeClaudeToolResultDetails(chunk.toolUseResult);
-  const providerPayload = chunk.toolUseResult !== undefined && carriesTaskResult(state.toolNames.get(chunk.id))
+  const providerPayload = chunk.toolUseResult !== undefined && carriesTaskResult(tool?.name)
     ? { rawOutput: chunk.toolUseResult }
     : undefined;
   return {

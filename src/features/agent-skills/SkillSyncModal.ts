@@ -20,6 +20,14 @@ interface ItemDraft {
   description: string;
 }
 
+interface SyncReview {
+  phase: 'preview' | 'confirming';
+  plan: SkillSyncPlan;
+  drafts: Map<string, ItemDraft>;
+}
+
+type SyncStep = SyncReview | { phase: 'loading' | 'executing' | 'result' | 'closed' };
+
 function problemText(reason: SkillSyncBlockingReason): string {
   if (reason.code === 'unreadable') return t('settings.skills.sync.problems.unreadable');
   if (reason.code === 'name-conflict') {
@@ -76,8 +84,7 @@ function itemLabel(item: SkillSyncItem): string {
  * user confirms the link step.
  */
 export class SkillSyncModal extends AccessibleModal {
-  private plan: SkillSyncPlan | null = null;
-  private readonly drafts = new Map<string, ItemDraft>();
+  #step: SyncStep = { phase: 'closed' };
 
   constructor(
     app: App,
@@ -96,32 +103,37 @@ export class SkillSyncModal extends AccessibleModal {
   }
 
   onClose(): void {
+    this.#step = { phase: 'closed' };
     this.contentEl.empty();
   }
 
   async #load(): Promise<void> {
+    const loading: SyncStep = { phase: 'loading' };
+    this.#step = loading;
+    let plan: SkillSyncPlan;
     try {
-      this.plan = await this.sync.plan();
+      plan = await this.sync.plan();
     } catch (error) {
-      this.#renderFailure(error);
+      if (this.#step === loading) this.#renderFailure(error);
       return;
     }
-    for (const item of this.plan.items) {
-      this.drafts.set(item.id, { choice: 'apply', name: item.proposedName, description: item.description });
+    if (this.#step !== loading) return;
+    const drafts = new Map<string, ItemDraft>();
+    for (const item of plan.items) {
+      drafts.set(item.id, { choice: 'apply', name: item.proposedName, description: item.description });
     }
-    if (this.plan.state === 'foreign-link' || this.plan.state === 'broken-link') {
+    if (plan.state === 'foreign-link' || plan.state === 'broken-link') {
       this.setTitle(t('settings.skills.sync.repairTitle'));
     }
-    if (this.plan.items.length > 0) {
-      this.#renderPreview();
-    } else {
-      this.#renderConfirm();
-    }
+    const review: SyncReview = { phase: 'preview', plan, drafts };
+    this.#step = review;
+    if (plan.items.length > 0) this.#renderPreview(review);
+    else this.#renderConfirm(review);
   }
 
-  #resolutions(): Map<string, SkillSyncResolution> {
+  #resolutions(drafts: Map<string, ItemDraft>): Map<string, SkillSyncResolution> {
     const resolutions = new Map<string, SkillSyncResolution>();
-    for (const [id, draft] of this.drafts) {
+    for (const [id, draft] of drafts) {
       resolutions.set(id, draft.choice === 'skip'
         ? { action: 'skip' }
         : {
@@ -134,8 +146,8 @@ export class SkillSyncModal extends AccessibleModal {
     return resolutions;
   }
 
-  #renderPreview(): void {
-    const plan = this.plan!;
+  #renderPreview(review: SyncReview): void {
+    const { plan, drafts } = review;
     this.contentEl.empty();
 
     this.contentEl.createEl('p', { text: t('settings.skills.sync.intro') });
@@ -168,24 +180,22 @@ export class SkillSyncModal extends AccessibleModal {
       text: t('settings.skills.sync.continue'),
       cls: 'mod-cta',
     });
-    next.addEventListener('click', () => this.#renderConfirm());
+    next.addEventListener('click', () => this.#renderConfirm(review));
 
     // Only items that need a decision get a card. An item joins once it blocks
     // (for example after another item is renamed onto its name) and then stays;
     // a card gains fields when a new problem needs them.
     const cards = new Map<string, (reasons: SkillSyncBlockingReason[]) => void>();
     const needs = new Map<string, CardNeeds>();
-    let rendered = false;
     const update = (): void => {
-      const blocking = this.sync.getBlockingReasons(plan, this.#resolutions());
-      let grown = !rendered;
+      const blocking = this.sync.getBlockingReasons(plan, this.#resolutions(drafts));
+      let grown = needs.size === 0;
       for (const [id, reasons] of blocking) {
         const merged = mergeNeeds(needs.get(id), cardNeeds(reasons));
         if (!sameNeeds(needs.get(id), merged)) grown = true;
         needs.set(id, merged);
       }
       if (grown) {
-        rendered = true;
         const focus = this.#captureFocus();
         attentionEl.empty();
         cards.clear();
@@ -194,7 +204,7 @@ export class SkillSyncModal extends AccessibleModal {
           attentionEl.createEl('p', { text: t('settings.skills.sync.nothingNeedsAttention') });
         }
         listed.forEach((item, index) => {
-          cards.set(item.id, this.#renderCard(attentionEl, item, index, needs.get(item.id)!, update));
+          cards.set(item.id, this.#renderCard(attentionEl, item, drafts.get(item.id)!, index, needs.get(item.id)!, update));
         });
         focus();
       }
@@ -228,11 +238,11 @@ export class SkillSyncModal extends AccessibleModal {
   #renderCard(
     container: HTMLElement,
     item: SkillSyncItem,
+    draft: ItemDraft,
     index: number,
     needs: CardNeeds,
     onChange: () => void,
   ): (reasons: SkillSyncBlockingReason[]) => void {
-    const draft = this.drafts.get(item.id)!;
     const card = container.createEl('fieldset', { cls: 'claudian-skill-sync-card' });
     card.createEl('legend', { text: itemLabel(item) });
     const status = card.createEl('p', { cls: 'claudian-skill-sync-status' });
@@ -282,8 +292,10 @@ export class SkillSyncModal extends AccessibleModal {
     };
   }
 
-  #renderConfirm(): void {
-    const plan = this.plan!;
+  #renderConfirm(review: SyncReview): void {
+    if (this.#step !== review) return;
+    review.phase = 'confirming';
+    const { plan } = review;
     this.contentEl.empty();
     this.setTitle(t('settings.skills.sync.confirmTitle'));
     if (plan.state === 'foreign-link' || plan.state === 'broken-link') {
@@ -313,21 +325,27 @@ export class SkillSyncModal extends AccessibleModal {
       cls: 'mod-warning',
     });
     confirm.addEventListener('click', () => {
+      if (this.#step !== review || review.phase !== 'confirming') return;
       confirm.disabled = true;
-      void this.#execute();
+      void this.#execute(review);
     });
   }
 
-  async #execute(): Promise<void> {
+  async #execute(review: SyncReview): Promise<void> {
+    const executing: SyncStep = { phase: 'executing' };
+    this.#step = executing;
     let result: SkillSyncResult;
     try {
-      result = await this.sync.execute(this.plan!, this.#resolutions());
+      result = await this.sync.execute(review.plan, this.#resolutions(review.drafts));
     } catch (error) {
-      this.#renderFailure(error);
+      if (this.#step === executing) this.#renderFailure(error);
       this.onFinished(null);
       return;
     }
+    // A confirmed sync still publishes its result if the dialog was closed meanwhile.
     this.onFinished(result);
+    if (this.#step !== executing) return;
+    this.#step = { phase: 'result' };
     // Success needs no report: the Skills tab shows the synced indicator.
     if (result.linked && result.failed.length === 0) {
       this.close();
@@ -356,6 +374,7 @@ export class SkillSyncModal extends AccessibleModal {
   }
 
   #renderFailure(error: unknown): void {
+    this.#step = { phase: 'result' };
     this.contentEl.empty();
     this.contentEl.createEl('p', {
       text: t('settings.skills.sync.failed', {

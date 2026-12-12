@@ -1,3 +1,4 @@
+import { deferred } from '@test/helpers/async';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { App } from 'obsidian';
 
@@ -158,6 +159,8 @@ describe('TabWorkspaceLifecycle', () => {
       const { host, lifecycle, workspace } = await createHarness({
         manager: { restoreState, getPersistedState: () => state },
       });
+      const initialized = deferred();
+      host.onInitialized.mockImplementation(() => initialized.resolve());
       workspace.layoutReady = false;
 
       await lifecycle.setState(viewState(state));
@@ -165,8 +168,7 @@ describe('TabWorkspaceLifecycle', () => {
 
       workspace.layoutReady = true;
       for (const [ready] of workspace.onLayoutReady.mock.calls) ready();
-      await Promise.resolve();
-      await Promise.resolve();
+      await initialized.promise;
 
       expect(restoreState).toHaveBeenCalledWith(state);
       expect(host.onInitialized).toHaveBeenCalledTimes(1);

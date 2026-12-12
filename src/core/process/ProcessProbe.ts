@@ -21,28 +21,31 @@ export async function runProcessProbe(
   const process = new ManagedStdioProcess(options);
   const output: Buffer[] = [];
   let outputBytes = 0;
-  let timer: number | undefined;
-  let onAbort: (() => void) | undefined;
+  let pending: { timer: number; abort: () => void } | null = null;
+  const clear = () => {
+    if (!pending) return;
+    window.clearTimeout(pending.timer);
+    options.signal?.removeEventListener('abort', pending.abort);
+    pending = null;
+  };
   try {
     return await new Promise<string | null>((resolve) => {
-      let settled = false;
       const finish = (value: string | null): void => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
+        if (!pending) return;
+        clear();
         resolve(value);
       };
-      onAbort = () => finish(null);
-      options.signal?.addEventListener('abort', onAbort, { once: true });
+      const abort = () => finish(null);
+      pending = { timer: window.setTimeout(abort, timeoutMs), abort };
+      options.signal?.addEventListener('abort', abort, { once: true });
       process.onError(() => finish(null));
       process.onClose(({ code, error }) => finish(
         code === 0 && !error ? Buffer.concat(output).toString('utf8') : null,
       ));
-      timer = window.setTimeout(() => finish(null), timeoutMs);
       process.start();
       process.stdin.end();
       process.stdout.on('data', (chunk: Buffer | string) => {
-        if (settled) return;
+        if (!pending) return;
         const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
         outputBytes += bytes.length;
         if (outputBytes > 16_384) {
@@ -55,8 +58,7 @@ export async function runProcessProbe(
   } catch {
     return null;
   } finally {
-    if (onAbort) options.signal?.removeEventListener('abort', onAbort);
-    window.clearTimeout(timer);
+    clear();
     await process.shutdown();
   }
 }

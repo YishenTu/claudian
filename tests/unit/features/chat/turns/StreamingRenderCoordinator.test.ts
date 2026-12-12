@@ -2,11 +2,6 @@ import { deferred } from '@test/helpers/async';
 
 import { StreamingRenderCoordinator } from '@/features/chat/turns/StreamingRenderCoordinator';
 
-async function flushMicrotasks(): Promise<void> {
-  await Promise.resolve();
-  await Promise.resolve();
-}
-
 describe('StreamingRenderCoordinator', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -34,28 +29,25 @@ describe('StreamingRenderCoordinator', () => {
     });
 
     coordinator.request('first');
-    vi.advanceTimersByTime(16);
-    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(16);
 
     coordinator.request('second');
     coordinator.request('latest');
-    vi.advanceTimersByTime(100);
-    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(100);
 
     expect(render).toHaveBeenCalledTimes(1);
     expect(render).toHaveBeenNthCalledWith(1, 'first');
 
     firstRender.resolve();
-    await flushMicrotasks();
-    vi.advanceTimersByTime(16);
-    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(16);
 
     expect(render).toHaveBeenCalledTimes(2);
     expect(render).toHaveBeenNthCalledWith(2, 'latest');
     expect(maxActiveRenders).toBe(1);
 
     secondRender.resolve();
-    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(0);
   });
 
   it('throttles successive renders using the latest requested snapshot', async () => {
@@ -67,18 +59,15 @@ describe('StreamingRenderCoordinator', () => {
     });
 
     coordinator.request('first');
-    vi.advanceTimersByTime(16);
-    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(16);
 
     coordinator.request('second');
     coordinator.request('latest');
-    vi.advanceTimersByTime(149);
-    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(149);
 
     expect(render).toHaveBeenCalledTimes(1);
 
-    vi.advanceTimersByTime(17);
-    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(17);
 
     expect(render).toHaveBeenCalledTimes(2);
     expect(render).toHaveBeenLastCalledWith('latest');
@@ -95,14 +84,12 @@ describe('StreamingRenderCoordinator', () => {
     coordinator.setAvailable(false);
     coordinator.request('hidden');
     coordinator.request('latest hidden');
-    vi.advanceTimersByTime(1000);
-    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(1000);
 
     expect(render).not.toHaveBeenCalled();
 
     coordinator.setAvailable(true);
-    vi.advanceTimersByTime(16);
-    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(16);
 
     expect(render).toHaveBeenCalledTimes(1);
     expect(render).toHaveBeenCalledWith('latest hidden');
@@ -125,7 +112,7 @@ describe('StreamingRenderCoordinator', () => {
     expect(render).toHaveBeenCalledWith('final content');
   });
 
-  it('runs a forced trailing render without waiting for a hidden animation frame', async () => {
+  it.each(['in flight', 'cancelled'])('flushes without a hidden frame after a %s render', async previous => {
     const firstRender = deferred();
     const render = vi.fn((content: string) => (
       content === 'streaming' ? firstRender.promise : Promise.resolve()
@@ -137,14 +124,15 @@ describe('StreamingRenderCoordinator', () => {
     });
 
     coordinator.request('streaming');
-    vi.advanceTimersByTime(16);
-    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(16);
 
+    if (previous === 'cancelled') coordinator.cancel();
     coordinator.setAvailable(false);
     coordinator.request('final');
     const flush = coordinator.flush();
     firstRender.resolve();
-
+    await vi.advanceTimersByTimeAsync(0);
+    expect(render).toHaveBeenCalledTimes(2);
     await flush;
 
     expect(render).toHaveBeenNthCalledWith(1, 'streaming');
@@ -161,8 +149,7 @@ describe('StreamingRenderCoordinator', () => {
 
     coordinator.request('stale');
     coordinator.cancel();
-    vi.advanceTimersByTime(1000);
-    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(1000);
 
     expect(render).not.toHaveBeenCalled();
   });
@@ -194,7 +181,7 @@ it('backs off after expensive renders while keeping final flush immediate', asyn
     await vi.advanceTimersByTimeAsync(16);
     await vi.advanceTimersByTimeAsync(200);
     finish();
-    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(0);
     coordinator.request('growing');
     await vi.advanceTimersByTimeAsync(170);
     expect(render).toHaveBeenCalledTimes(1);

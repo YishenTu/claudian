@@ -31,6 +31,26 @@ describe('StartupProfiler', () => {
     expect(report.totalDurationMs).toBeDefined();
   });
 
+  it('distinguishes a zero start time from an idle or restarted load', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      expect(StartupProfiler.getReport().totalDurationMs).toBeUndefined();
+      StartupProfiler.startOnload();
+      clock.mockReturnValue(5);
+      StartupProfiler.finishOnload();
+      expect(StartupProfiler.getReport()).toMatchObject({ onloadStartTime: 0, onloadEndTime: 5, totalDurationMs: 5 });
+
+      clock.mockReturnValue(12);
+      StartupProfiler.startOnload();
+      const restarted = StartupProfiler.getReport();
+      expect(restarted.onloadStartTime).toBe(12);
+      expect(restarted.onloadEndTime).toBeUndefined();
+      expect(restarted.totalDurationMs).toBeUndefined();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('records spans', () => {
     const span = StartupProfiler.start('test-span');
     StartupProfiler.finish(span);

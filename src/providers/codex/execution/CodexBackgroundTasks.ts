@@ -55,15 +55,15 @@ export class CodexBackgroundTasks {
   /** Start metadata by terminal item id; kept while the terminal is listed or not yet listed. */
   readonly #started = new Map<string, StartedTerminal>();
   #generation = 0;
+  // Another refresh can be queued while the current native list read is still in flight.
   #scheduled = false;
   /** When an undated task was first seen, so its running time does not restart on every re-list. */
   #firstSeen = new Map<string, number>();
-  #projection: readonly ProviderBackgroundTask[] = [];
-  #projectionKey = '[]';
+  #projection: { tasks: readonly ProviderBackgroundTask[]; key: string } = { tasks: [], key: '[]' };
 
   constructor(private readonly host: CodexBackgroundTasksHost) {}
 
-  get tasks(): readonly ProviderBackgroundTask[] { return this.#projection; }
+  get tasks(): readonly ProviderBackgroundTask[] { return this.#projection.tasks; }
 
   /** A live terminal dies when its thread unloads, so it must hold the thread's subscription. */
   get hasLiveTerminal(): boolean {
@@ -192,10 +192,9 @@ export class CodexBackgroundTasks {
     const projection = [...agentTasks, ...terminalTasks];
     const ids = new Set(projection.map(task => task.id));
     for (const id of this.#firstSeen.keys()) if (!ids.has(id)) this.#firstSeen.delete(id);
-    this.#projection = projection;
     const key = JSON.stringify(projection);
-    if (key === this.#projectionKey) return;
-    this.#projectionKey = key;
+    if (key === this.#projection.key) return;
+    this.#projection = { tasks: projection, key };
     this.host.changed();
   }
 

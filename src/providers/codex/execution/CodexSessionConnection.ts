@@ -30,12 +30,18 @@ interface Attachment {
   readonly scope: CodexThreadScope;
   readonly runtimeContext: CodexRuntimeContext;
   readonly detachListeners: () => void;
+  readonly tools: CodexDynamicToolRegistry;
 }
 
 export class CodexSessionConnection {
-  #attachment: Attachment | null = null;
-  #dynamicToolRegistry = new CodexDynamicToolRegistry();
-  #release: Promise<void> | null = null;
+  #state:
+    | { phase: 'detached' }
+    | { phase: 'attached'; attachment: Attachment }
+    | { phase: 'releasing'; pending: Promise<void> } = { phase: 'detached' };
+
+  get #attachment(): Attachment | null {
+    return this.#state.phase === 'attached' ? this.#state.attachment : null;
+  }
 
   constructor(
     private readonly host: CodexSessionConnectionHost,
@@ -67,7 +73,9 @@ export class CodexSessionConnection {
   }
 
   get dynamicToolRegistry(): CodexDynamicToolRegistry {
-    return this.#dynamicToolRegistry;
+    const attachment = this.#attachment;
+    if (!attachment) throw new Error('Codex thread scope is detached.');
+    return attachment.tools;
   }
 
   get pathMapper(): TargetLaunchSpec['pathMapper'] | undefined {
@@ -100,7 +108,7 @@ export class CodexSessionConnection {
 
   /** Settles an in-flight detachment before another attachment may start. */
   async settleRelease(): Promise<void> {
-    await this.#release;
+    if (this.#state.phase === 'releasing') await this.#state.pending;
   }
 
   /**
@@ -109,34 +117,36 @@ export class CodexSessionConnection {
    */
   async attach(connection: CodexAppServerConnection): Promise<CodexDynamicToolRegistry> {
     const runtimeContext = await connection.initialized;
-    this.#dynamicToolRegistry = new CodexDynamicToolRegistry();
-    this.#dynamicToolRegistry.register(createCodexWorkspaceDependencyTool(runtimeContext));
+    const tools = new CodexDynamicToolRegistry();
+    tools.register(createCodexWorkspaceDependencyTool(runtimeContext));
     if (this.sessionTools) {
-      for (const tool of createCodexSessionTools(this.sessionTools)) this.#dynamicToolRegistry.register(tool);
+      for (const tool of createCodexSessionTools(this.sessionTools)) tools.register(tool);
     }
     const scope = connection.createThreadScope(this.host.observer);
     const offExit = connection.onExit(() => {
       if (this.#attachment?.connection === connection) this.host.onExit();
     });
     const offRetire = connection.onRetired(() => this.host.onRetired());
-    this.#attachment = { connection, detachListeners: () => { offExit(); offRetire(); }, runtimeContext, scope };
-    return this.#dynamicToolRegistry;
+    this.#state = {
+      phase: 'attached',
+      attachment: { connection, detachListeners: () => { offExit(); offRetire(); }, runtimeContext, scope, tools },
+    };
+    return tools;
   }
 
   /** Detaches the thread scope; it keeps native cleanup ownership until closure. */
   release(): Promise<void> {
-    if (this.#release) return this.#release;
+    if (this.#state.phase === 'releasing') return this.#state.pending;
     const attachment = this.#attachment;
-    this.#attachment = null;
+    this.#state = { phase: 'detached' };
     attachment?.detachListeners();
-    const scope = attachment?.scope;
-    this.#dynamicToolRegistry = new CodexDynamicToolRegistry();
     this.host.onRelease();
-    const pending = scope?.detach() ?? Promise.resolve();
-    this.#release = pending;
-    void pending.finally(() => {
-      if (this.#release === pending) this.#release = null;
-    }).catch(() => undefined);
+    const pending = attachment?.scope.detach() ?? Promise.resolve();
+    this.#state = { phase: 'releasing', pending };
+    const clear = () => {
+      if (this.#state.phase === 'releasing' && this.#state.pending === pending) this.#state = { phase: 'detached' };
+    };
+    void pending.then(clear, clear);
     return pending;
   }
 

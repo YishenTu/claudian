@@ -71,14 +71,15 @@ export class SessionModel {
   readonly transcript: SessionTranscript;
   readonly events: SessionEvents;
   private presentation: SessionPresentation | null = null;
-  private hydration: Promise<void> | null = null;
   private readonly titleWork = new Set<Promise<void>>();
   private readonly recovery: AsyncSubagentHistoryRecovery;
-  #hydrationState: 'idle' | 'loading' | 'ready' | 'failed';
+  #hydration:
+    | { phase: 'idle' | 'ready' | 'failed' }
+    | { phase: 'loading' | 'publishing'; promise: Promise<void> };
 
   constructor(readonly session: ChatSessionRuntime, private readonly plugin: ChatFeatureHost) {
     const getRenderer = () => this.transcript?.renderer ?? null;
-    this.#hydrationState = session.conversationId ? 'idle' : 'ready';
+    this.#hydration = { phase: session.conversationId ? 'idle' : 'ready' };
     this.state = new ChatState({
       onStreamingStateChanged: streaming => {
         if (streaming) this.presentation?.suggestions.beginTurn();
@@ -165,7 +166,11 @@ export class SessionModel {
       getSelectedModel: () => getSessionSelectedModel(session, plugin),
       isClosing: () => session.isDisposed,
       isConversationHydrated: () => this.hydrationState === 'ready',
-      onConversationHydrated: () => { this.#hydrationState = 'ready'; },
+      onConversationHydrated: () => {
+        // The transcript is writable before loadActive finishes notifying its observers.
+        if ('promise' in this.#hydration) this.#hydration.phase = 'publishing';
+        else this.#hydration = { phase: 'ready' };
+      },
       onPersistenceChanged: () => session.notifyChanged(),
       onBranchPreviewCancelled: () => this.publish('work'),
       // Presentation-only: the seed is no session status, so only the attached composer hears it.
@@ -321,7 +326,7 @@ export class SessionModel {
 
   /** Nothing but the presentation depends on the loaded history, so it can be read again in place. */
   get canRefreshHistory(): boolean {
-    return !this.hydration && this.titleWork.size === 0 && !this.recovery.hasPendingWork
+    return !('promise' in this.#hydration) && this.titleWork.size === 0 && !this.recovery.hasPendingWork
       && !this.conversationController.hasPendingPersistence && !this.conversationController.hasBranchDraft
       && (!this.composer.hasRecovery || !this.session.conversationId);
   }
@@ -338,7 +343,7 @@ export class SessionModel {
     this.publish('work');
     try {
       if (!await reload()) return;
-      if (this.#hydrationState === 'ready') this.#hydrationState = 'idle';
+      if (this.#hydration.phase === 'ready') this.#hydration = { phase: 'idle' };
       this.historyRefresh = 'reloading';
       await this.hydrate().catch(() => undefined);
     } finally {
@@ -422,25 +427,26 @@ export class SessionModel {
 
   /** Whether the shown transcript is loaded; only this model's loads and conversation changes move it. */
   get hydrationState(): 'idle' | 'loading' | 'ready' | 'failed' {
-    return this.#hydrationState;
+    return this.#hydration.phase === 'publishing' ? 'ready' : this.#hydration.phase;
   }
 
   async hydrate(): Promise<void> {
-    if (this.#hydrationState === 'ready') return;
-    if (this.hydration) return this.hydration;
-    this.#hydrationState = 'loading';
-    this.hydration = this.conversationController.loadActive()
-      .then(() => {
-        this.#hydrationState = 'ready';
-        if (this.historyRefresh === 'reloading') {
-          this.historyRefresh = null;
-          this.publish('work');
-        }
-        this.session.notifyHydrated();
-      })
-      .catch(error => { this.#hydrationState = 'failed'; throw error; })
-      .finally(() => { this.hydration = null; });
-    return this.hydration;
+    if (this.hydrationState === 'ready') return;
+    if ('promise' in this.#hydration) return this.#hydration.promise;
+    const promise = this.conversationController.loadActive().then(() => {
+      if ('promise' in this.#hydration) this.#hydration.phase = 'publishing';
+      if (this.historyRefresh === 'reloading') {
+        this.historyRefresh = null;
+        this.publish('work');
+      }
+      this.session.notifyHydrated();
+      this.#hydration = { phase: 'ready' };
+    }).catch(error => {
+      this.#hydration = { phase: 'failed' };
+      throw error;
+    });
+    this.#hydration = { phase: 'loading', promise };
+    return promise;
   }
 
   async ensureExecutionInitialized(): Promise<boolean> {

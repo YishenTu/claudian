@@ -23,10 +23,9 @@ export class ClaudeTurnInputs {
   readonly #ids: string[] = [];
   readonly #unconsumed = new Set<string>();
   readonly #undeliveredSteers = new Map<string, ClaudeSteerDelivery>();
+  #phase: 'sending' | 'tracking-session' | 'awaiting-idle' | 'settled' = 'sending';
+  // Cancellation ends delivery to the caller. Native consumption can still settle after abandonment.
   #abandoned = false;
-  #reportsSessionState = false;
-  #awaitingIdle = false;
-  #settled = false;
 
   constructor(primaryId: string) {
     this.#ids.push(primaryId);
@@ -43,11 +42,11 @@ export class ClaudeTurnInputs {
 
   /** True once a result consumed every owned send, or Claude finished without consuming the rest. */
   get settled(): boolean {
-    return this.#settled;
+    return this.#phase === 'settled';
   }
 
   addSteer(id: string, delivery: ClaudeSteerDelivery): void {
-    if (this.#settled) throw new Error('Claude Code turn inputs are already settled');
+    if (this.settled) throw new Error('Claude Code turn inputs are already settled');
     this.#ids.push(id);
     this.#unconsumed.add(id);
     this.#undeliveredSteers.set(id, delivery);
@@ -87,10 +86,10 @@ export class ClaudeTurnInputs {
 
   /** Records native consumption and turn-over evidence. Replays are delivered through `deliver`. */
   observe(message: SDKMessage): void {
-    if (this.#settled) return;
+    if (this.settled) return;
     if (message.type === 'system' && message.subtype === 'session_state_changed') {
-      this.#reportsSessionState = true;
-      if (message.state === 'idle' && this.#awaitingIdle) this.#settled = true;
+      if (this.#phase === 'sending') this.#phase = 'tracking-session';
+      if (message.state === 'idle' && this.#phase === 'awaiting-idle') this.#phase = 'settled';
       return;
     }
     if (message.type !== 'result' || this.matches(message) === false) return;
@@ -105,18 +104,18 @@ export class ClaudeTurnInputs {
     if (!consumed) {
       // Producers without consumption echoes end the run on its first result.
       for (const id of this.#unconsumed) this.#consume(id, confirms);
-      this.#settled = true;
+      this.#phase = 'settled';
       return;
     }
     for (const id of consumed) this.#consume(id, confirms);
     if (this.#unconsumed.size === 0) {
-      this.#settled = true;
-    } else if (this.#reportsSessionState) {
+      this.#phase = 'settled';
+    } else if (this.#phase !== 'sending') {
       // queued_turn_count stays 0 while a steer waits to run as the next native
       // turn; going idle is Claude's authoritative turn-over signal.
-      this.#awaitingIdle = true;
+      this.#phase = 'awaiting-idle';
     } else if ((message.queued_turn_count ?? 0) === 0) {
-      this.#settled = true;
+      this.#phase = 'settled';
     }
   }
 

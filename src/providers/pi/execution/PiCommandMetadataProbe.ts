@@ -23,7 +23,6 @@ type PiCommandMetadataProbeSession = {
 };
 
 export class PiCommandMetadataProbe {
-  private disposeFlight: Promise<void> | null = null;
   private readonly probes: OwnedProbeRegistry<PiCommandMetadataProbeSession>;
   private readonly transitionFence = new ProviderTransitionFence({
     abortMessage: ABORT_MESSAGE,
@@ -120,13 +119,8 @@ export class PiCommandMetadataProbe {
   }
 
   dispose(): Promise<void> {
-    if (this.disposeFlight) return this.disposeFlight;
     this.transitionFence.dispose();
-    this.disposeFlight = (async () => {
-      await this.quiesceForEnvironmentChange();
-      await this.probes.dispose();
-    })();
-    return this.disposeFlight;
+    return this.probes.dispose();
   }
 }
 

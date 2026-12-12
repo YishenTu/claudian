@@ -91,8 +91,6 @@ export class BackgroundTasksControl {
     | { readonly phase: 'destroyed' } = { phase: 'closed' };
   /** The list as the last refresh read it. */
   #tasks: BackgroundTaskList = EMPTY_BACKGROUND_TASK_LIST;
-  /** Running tasks. */
-  #count = 0;
   /** Stop requests in flight; a key leaves once its task does or the request fails. */
   readonly #stopping = new Set<string>();
   /** What the list last showed; unrelated session changes must not rebuild rows under the pointer. */
@@ -208,7 +206,7 @@ export class BackgroundTasksControl {
     this.#tasks = this.source.getTasks();
     const live = new Set(keys(this.#tasks.running));
     for (const key of this.#stopping) if (!live.has(key)) this.#stopping.delete(key);
-    const count = this.#count = this.#tasks.running.length;
+    const count = this.#tasks.running.length;
     const finished = this.#tasks.finished.length;
     if (!this.#shown) this.#transition(false);
     // Settle the open agent first: one that left the transcript must not keep the lower part covered.
@@ -268,7 +266,7 @@ export class BackgroundTasksControl {
 
   /** Whether the pill shows: the layout presents it, and something runs or the conversation has finished agents. */
   get #shown(): boolean {
-    return this.#presented && (this.#count > 0 || this.#tasks.finished.length > 0);
+    return this.#presented && (this.#tasks.running.length > 0 || this.#tasks.finished.length > 0);
   }
 
   /** Hidden, the control leaves the DOM, so a lent chip slot still collapses while empty. */

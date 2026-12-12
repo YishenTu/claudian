@@ -89,9 +89,15 @@ export interface SlashCommandSourceOptions {
 export class SlashCommandSource implements ComposerDropdownSource {
   readonly id = 'slash-commands';
 
-  private discovery: ProviderCommandDiscoverySource<ProviderCommandEntry> | null;
-  private watchController: AbortController | null = null;
-  private discoveryUnsubscribe: (() => void) | null = null;
+  // The menu can stay open across catalog changes. Built-ins and trigger configuration
+  // also work without a provider discovery source.
+  private menu:
+    | { phase: 'closed' | 'destroyed' }
+    | { phase: 'open'; watch: AbortController | null } = { phase: 'closed' };
+  private binding: {
+    source: ProviderCommandDiscoverySource<ProviderCommandEntry>;
+    unsubscribe: () => void;
+  } | null = null;
   private hiddenCommands: ReadonlySet<string>;
   private includeBuiltIns: boolean;
   private readonly listeners = new Set<() => void>();
@@ -101,46 +107,48 @@ export class SlashCommandSource implements ComposerDropdownSource {
   #providerCommandKinds: ReadonlyMap<string, ProviderCommandKind> | null = null;
 
   constructor(options: SlashCommandSourceOptions = {}) {
-    this.discovery = options.providerDiscovery ?? null;
     this.hiddenCommands = options.hiddenCommands ?? new Set();
     this.includeBuiltIns = options.includeBuiltIns ?? true;
     this.providerConfig = options.providerConfig ?? null;
     this.providerId = options.providerId ?? options.providerConfig?.providerId ?? null;
-    this.#bindDiscovery();
+    this.#bindDiscovery(options.providerDiscovery ?? null);
   }
 
   onOpen(): void {
+    if (this.menu.phase !== 'closed') return;
+    this.menu = { phase: 'open', watch: null };
     this.#watchDiscovery();
-    if (this.providerConfig?.refreshOnOpen && this.discovery?.getSnapshot().status !== 'idle') {
+    if (this.providerConfig?.refreshOnOpen && this.binding?.source.getSnapshot().status !== 'idle') {
       this.#startDiscovery('retry');
     }
   }
 
   onClose(): void {
-    this.watchController?.abort();
-    this.watchController = null;
+    if (this.menu.phase !== 'open') return;
+    const { watch } = this.menu;
+    this.menu = { phase: 'closed' };
+    watch?.abort();
   }
 
   #watchDiscovery(): void {
-    this.watchController?.abort();
-    this.watchController = new AbortController();
-    this.discovery?.watch?.(this.watchController.signal);
+    if (this.menu.phase !== 'open') return;
+    this.menu.watch?.abort();
+    const source = this.binding?.source;
+    const watch = source?.watch ? new AbortController() : null;
+    this.menu.watch = watch;
+    if (watch) source?.watch?.(watch.signal);
   }
 
   clearProviderCatalog(): void {
-    this.watchController?.abort();
-    this.discoveryUnsubscribe?.();
-    this.discoveryUnsubscribe = null;
-    this.discovery = null;
     this.providerConfig = null;
+    this.#bindDiscovery(null);
     this.notify();
   }
 
   destroy(): void {
     this.onClose();
-    this.discoveryUnsubscribe?.();
-    this.discoveryUnsubscribe = null;
-    this.discovery = null;
+    this.menu = { phase: 'destroyed' };
+    this.#bindDiscovery(null);
     this.#providerCommandKinds = null;
     this.listeners.clear();
   }
@@ -149,7 +157,7 @@ export class SlashCommandSource implements ComposerDropdownSource {
     match: ComposerTriggerMatch,
     _signal: AbortSignal,
   ): readonly ComposerDropdownItem[] {
-    const snapshot = this.discovery?.getSnapshot();
+    const snapshot = this.binding?.source.getSnapshot();
     let result = snapshot;
     if (snapshot?.status === 'idle') {
       this.#startDiscovery('load');
@@ -250,7 +258,7 @@ export class SlashCommandSource implements ComposerDropdownSource {
 
   #indexProviderCommands(): ReadonlyMap<string, ProviderCommandKind> {
     const kinds = new Map<string, ProviderCommandKind>();
-    const snapshot = this.discovery?.getSnapshot();
+    const snapshot = this.binding?.source.getSnapshot();
     if (snapshot?.status !== 'ready') return kinds;
     for (const item of snapshot.items) {
       if (this.hiddenCommands.has(item.name.toLocaleLowerCase())) continue;
@@ -277,11 +285,10 @@ export class SlashCommandSource implements ComposerDropdownSource {
     config: ProviderCommandDropdownConfig,
     discovery: ProviderCommandDiscoverySource<ProviderCommandEntry>,
   ): void {
-    this.discoveryUnsubscribe?.();
+    if (this.menu.phase === 'destroyed') return;
     this.providerConfig = config;
     this.providerId = config.providerId;
-    this.discovery = discovery;
-    this.#bindDiscovery();
+    this.#bindDiscovery(discovery);
     this.notify();
   }
 
@@ -295,15 +302,18 @@ export class SlashCommandSource implements ComposerDropdownSource {
     return () => this.listeners.delete(listener);
   }
 
-  #bindDiscovery(): void {
-    if (this.watchController) this.#watchDiscovery();
-    this.discoveryUnsubscribe = this.discovery?.subscribe(() => this.notify()) ?? null;
+  #bindDiscovery(source: ProviderCommandDiscoverySource<ProviderCommandEntry> | null): void {
+    this.binding?.unsubscribe();
+    this.binding = source ? { source, unsubscribe: source.subscribe(() => this.notify()) } : null;
+    this.#watchDiscovery();
   }
 
   #startDiscovery(action: 'load' | 'retry'): void {
-    const discovery = this.discovery;
-    if (!discovery) return;
-    void Promise.resolve().then(() => discovery[action]()).catch(() => undefined);
+    const binding = this.binding;
+    if (!binding) return;
+    void Promise.resolve().then(() => {
+      if (this.binding === binding) return binding.source[action]();
+    }).catch(() => undefined);
   }
 
   #buildItems(

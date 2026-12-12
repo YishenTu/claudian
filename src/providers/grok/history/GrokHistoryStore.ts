@@ -70,16 +70,13 @@ interface StoredTool {
 
 interface PendingTurn {
   assistantContent: string;
-  /** Native `stop_reason: cancelled`: the user stopped the turn. */
-  interrupted?: boolean;
-  durationSeconds?: number;
-  completedAt?: number;
+  /** Replays may end at a boundary without a native completion event. */
+  end?: { kind: 'interrupted' } | { kind: 'completed'; at: number };
   assistantId?: string;
   blocks: ContentBlock[];
   images: ImageAttachment[];
-  isInterjection: boolean;
-  /** Grok started this turn on its own, under a prompt it hides from scrollback; only its reply shows. */
-  isWake?: boolean;
+  /** A wake hides the prompt, and a 1.x interjection has no independent rewind point. */
+  kind: 'prompt' | 'interjection' | 'wake';
   promptIndex: number | null;
   timelinePromptIndex: number | null;
   startedAt: number;
@@ -209,7 +206,7 @@ function createGrokHistoryRecordParser(
       promptId,
       promptIndex: turn.timelinePromptIndex,
     });
-    if (turn.interrupted) {
+    if (turn.end?.kind === 'interrupted') {
       // Steers split one native prompt into several displayed replies.
       for (const segment of completedTurns.filter(item => item.promptIndex === turn.timelinePromptIndex)) {
         for (const message of segment.messages) {
@@ -294,10 +291,9 @@ function createGrokHistoryRecordParser(
       // The reminder Grok Build unified opens its own turn with; it takes no prompt index. A replay has no turn
       // completion, so a reminder of another id starts the next of Grok's own turns.
       const reminderId = trimmedStringOrUndefined(asRecord(update._meta)?.messageId);
-      if (!pending?.isWake || pending.userId !== reminderId) {
+      if (pending?.kind !== 'wake' || pending.userId !== reminderId) {
         if (pending) commitPending(pending);
-        pending = createPendingTurn(turnIndex, record.timestamp);
-        pending.isWake = true;
+        pending = createPendingTurn(turnIndex, record.timestamp, 'wake');
         pending.timelinePromptIndex = activePromptIndex ?? nextFallbackPromptIndex;
         pending.userId = reminderId;
       }
@@ -305,10 +301,9 @@ function createGrokHistoryRecordParser(
       return;
     }
     if (updateType === 'user_message_chunk' && isSyntheticPrompt(update)) {
-      if (pending && !pending.isWake) commitPending(pending);
-      if (!pending?.isWake) {
-        pending = createPendingTurn(turnIndex, record.timestamp);
-        pending.isWake = true;
+      if (pending && pending.kind !== 'wake') commitPending(pending);
+      if (pending?.kind !== 'wake') {
+        pending = createPendingTurn(turnIndex, record.timestamp, 'wake');
         // Grok numbers it as a prompt of its own.
         const promptIndex = readPromptIndex(update) ?? nextFallbackPromptIndex;
         pending.timelinePromptIndex = promptIndex;
@@ -332,7 +327,7 @@ function createGrokHistoryRecordParser(
         && incomingPromptIndex === null
         && (
           pending.promptIndex !== null
-          || (pending.isInterjection && hasPendingUserContent && isTextContent(update.content))
+          || (pending.kind === 'interjection' && hasPendingUserContent && isTextContent(update.content))
         ),
       );
       const startsNewTurn = pending && (
@@ -360,7 +355,7 @@ function createGrokHistoryRecordParser(
         pending = createPendingTurn(
           turnIndex,
           record.timestamp,
-          startsEarlyInterjection,
+          startsEarlyInterjection ? 'interjection' : 'prompt',
         );
       } else if (!pending) {
         pending = createPendingTurn(turnIndex, record.timestamp);
@@ -374,7 +369,7 @@ function createGrokHistoryRecordParser(
           incomingPromptIndex + 1,
         );
       } else if (pending.timelinePromptIndex === null) {
-        if (pending.isInterjection && activePromptIndex !== null) {
+        if (pending.kind === 'interjection' && activePromptIndex !== null) {
           pending.timelinePromptIndex = activePromptIndex;
         } else {
           pending.timelinePromptIndex = nextFallbackPromptIndex;
@@ -425,12 +420,12 @@ function createGrokHistoryRecordParser(
     if (updateType === 'turn_completed') {
       const completedAt = normalizeTimestamp(record.timestamp);
       const stopReason = trimmedStringOrUndefined(update.stop_reason) ?? trimmedStringOrUndefined(update.stopReason);
-      pending.interrupted = stopReason === 'cancelled';
-      if (stopReason !== 'cancelled' && stopReason !== 'error'
+      if (stopReason === 'cancelled') {
+        pending.end = { kind: 'interrupted' };
+      } else if (stopReason !== 'error'
         && Number.isFinite(pending.startedAt) && pending.startedAt > 0
         && Number.isFinite(completedAt) && completedAt >= pending.startedAt) {
-        pending.completedAt = completedAt;
-        pending.durationSeconds = Math.floor((completedAt - pending.startedAt) / 1_000);
+        pending.end = { kind: 'completed', at: completedAt };
       }
       const promptId = trimmedStringOrUndefined(update.prompt_id) ?? trimmedStringOrUndefined(update.promptId);
       commitPending(pending, promptId);
@@ -586,13 +581,13 @@ async function readGrokUpdates<T>(
 function createPendingTurn(
   turnIndex: number,
   timestamp: number,
-  isInterjection = false,
+  kind: PendingTurn['kind'] = 'prompt',
 ): PendingTurn {
   return {
     assistantContent: '',
     blocks: [],
     images: [],
-    isInterjection,
+    kind,
     promptIndex: null,
     timelinePromptIndex: null,
     startedAt: normalizeTimestamp(timestamp),
@@ -669,7 +664,7 @@ function finalizeTurn(
   sessionId: string,
   promptId?: string,
 ): ChatMessage[] {
-  if (!turn.isWake && !turn.userContent && turn.images.length === 0) {
+  if (turn.kind !== 'wake' && !turn.userContent && turn.images.length === 0) {
     return [];
   }
   const scope = sanitizeId(sessionId);
@@ -684,14 +679,14 @@ function finalizeTurn(
     id: userId,
     role: 'user',
     timestamp: turn.startedAt,
-    ...(!turn.isInterjection ? { userMessageId: userId } : {}),
+    ...(turn.kind !== 'interjection' ? { userMessageId: userId } : {}),
     ...(turn.images.length > 0 ? { images: turn.images } : {}),
   };
 
   if (!turn.assistantContent && turn.blocks.length === 0 && turn.tools.size === 0) {
-    if (turn.isWake) return [];
+    if (turn.kind === 'wake') return [];
     // A turn stopped before any output keeps a bare marker, as the live Stop renders it.
-    return turn.interrupted
+    return turn.end?.kind === 'interrupted'
       ? [user, { id: assistantId, role: 'assistant', content: '', timestamp: turn.startedAt, isInterrupt: true, turnId: promptId ?? assistantId }]
       : [user];
   }
@@ -734,17 +729,17 @@ function finalizeTurn(
     // The native prompt ID its `turn_completed` reports.
     turnId: promptId ?? assistantId,
     content: turn.assistantContent,
-    completedAt: turn.completedAt,
-    ...(turn.durationSeconds !== undefined ? { durationSeconds: turn.durationSeconds } : {}),
-    ...(turn.interrupted ? { isInterrupt: true } : {}),
-    ...(turn.isWake ? { isAutomaticResponse: true } : {}),
+    ...(turn.end?.kind === 'completed'
+      ? { completedAt: turn.end.at, durationSeconds: Math.floor((turn.end.at - turn.startedAt) / 1_000) } : {}),
+    ...(turn.end?.kind === 'interrupted' ? { isInterrupt: true } : {}),
+    ...(turn.kind === 'wake' ? { isAutomaticResponse: true } : {}),
     ...(turn.blocks.length > 0 ? { contentBlocks: turn.blocks } : {}),
     id: assistantId,
     role: 'assistant',
     timestamp: turn.startedAt,
     ...(toolCalls.length > 0 ? { toolCalls } : {}),
   };
-  return turn.isWake ? [assistant] : [user, assistant];
+  return turn.kind === 'wake' ? [assistant] : [user, assistant];
 }
 
 /** The reminder Grok Build unified opens a turn of its own with, which it hides from scrollback. */

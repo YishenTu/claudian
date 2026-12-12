@@ -54,7 +54,7 @@ describe('RequestedTurnIdentity', () => {
 
     attachRequestedTurnIdentity(pair, identity);
 
-    expect(identity).toMatchObject({ nativeUserMessageId: 'native-user', bindsSubmittedMessages: false });
+    expect(identity).toMatchObject({ nativeUserMessageId: 'native-user', phase: 'steered' });
     expect(pair.user.userMessageId).toBeUndefined();
     expect(pair.assistant.assistantMessageId).toBeUndefined();
   });

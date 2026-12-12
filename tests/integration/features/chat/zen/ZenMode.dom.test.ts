@@ -232,7 +232,7 @@ it('follows the view brand provider after it changes while zen is open', async (
   conversation.providerId = 'codex';
   view['syncProviderBrandColor']();
 
-  expect(view['viewContainerEl']!.dataset.provider).toBe('codex');
+  expect(view.contentEl.dataset.provider).toBe('codex');
   expect(zenPanel()!.dataset.provider).toBe('codex');
 });
 
@@ -261,8 +261,7 @@ it('waits for ordinary restoration before presenting an already collapsed sideba
   expect(zenPanel()).toBeNull();
   expect(fixture.sessions).toHaveLength(0);
 
-  fixture.view['tabWorkspace']['initializedRevision'] = 1;
-  fixture.view['notifyZenPresentationChanged']();
+  await fixture.view.setState({}, { history: false });
 
   expect(zenPanel()!.contains(fixture.tab.dom.inputComposerEl)).toBe(true);
   expect(fixture.sessions).toHaveLength(0);

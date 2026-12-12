@@ -1,3 +1,5 @@
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
+
 import { toError } from '../../utils/error';
 import type { ProviderId } from '../types/provider';
 import type {
@@ -118,28 +120,33 @@ class AsyncLock {
 
 class ProviderExecutionSessionLeaseImpl
   implements ProviderExecutionSessionLease {
-  private invalidationReason: ProviderExecutionInvalidationReason | null = null;
+  // Invalidation is observable even after release. A voluntary release never invalidates.
+  private validity:
+    | { phase: 'current'; generation: number }
+    | { phase: 'invalidated'; reason: ProviderExecutionInvalidationReason };
   private readonly invalidationListeners = new Set<
     (reason: ProviderExecutionInvalidationReason) => void
   >();
-  private releasePromise: Promise<void> | null = null;
-  private released = false;
-  private acceptedGeneration: number;
+  private readonly disposal = new AsyncDisposal();
 
   constructor(
     readonly generation: number,
     readonly session: ProviderExecutionSession,
     readonly owner: ProviderExecutionOwnerKind,
     private readonly state: ProviderLifecycleState,
-  ) { this.acceptedGeneration = generation; }
+  ) {
+    this.validity = { phase: 'current', generation };
+  }
 
-  preserveAcrossTransition(): void { this.acceptedGeneration = this.state.generation; }
+  preserveAcrossTransition(): void {
+    if (this.validity.phase === 'current') this.validity.generation = this.state.generation;
+  }
 
   isCurrent(): boolean {
     return (
-      !this.released &&
-      this.invalidationReason === null &&
-      this.state.generation === this.acceptedGeneration &&
+      !this.disposal.started &&
+      this.validity.phase === 'current' &&
+      this.state.generation === this.validity.generation &&
       this.state.leases.has(this)
     );
   }
@@ -147,11 +154,12 @@ class ProviderExecutionSessionLeaseImpl
   onInvalidated(
     listener: (reason: ProviderExecutionInvalidationReason) => void,
   ): () => void {
-    if (this.invalidationReason) {
-      this.#notifyListener(listener, this.invalidationReason);
+    if (this.validity.phase === 'invalidated') {
+      this.#notifyListener(listener, this.validity.reason);
       return () => undefined;
     }
 
+    if (this.disposal.started) return () => undefined;
     this.invalidationListeners.add(listener);
     return () => {
       this.invalidationListeners.delete(listener);
@@ -159,29 +167,22 @@ class ProviderExecutionSessionLeaseImpl
   }
 
   release(): Promise<void> {
-    if (this.releasePromise) return this.releasePromise;
-
-    this.released = true;
-    this.invalidationListeners.clear();
-    let disposal: Promise<void>;
-    try {
-      disposal = this.session.dispose();
-    } catch (error) {
-      disposal = Promise.reject(toError(
-        error,
-        'Provider execution session disposal failed',
-      ));
-    }
-    this.releasePromise = disposal.finally(() => {
-      this.state.leases.delete(this);
+    return this.disposal.run(() => {
+      this.invalidationListeners.clear();
+      let disposal: Promise<void>;
+      try {
+        disposal = this.session.dispose();
+      } catch (error) {
+        disposal = Promise.reject(toError(error, 'Provider execution session disposal failed'));
+      }
+      return disposal.finally(() => this.state.leases.delete(this));
     });
-    return this.releasePromise;
   }
 
   invalidate(reason: ProviderExecutionInvalidationReason): void {
-    if (this.invalidationReason || this.released) return;
+    if (this.validity.phase === 'invalidated' || this.disposal.started) return;
 
-    this.invalidationReason = reason;
+    this.validity = { phase: 'invalidated', reason };
     const listeners = [...this.invalidationListeners];
     this.invalidationListeners.clear();
     for (const listener of listeners) {
@@ -211,8 +212,7 @@ export class ProviderExecutionLifecycleRegistry {
   private readonly states = new Map<ProviderId, ProviderLifecycleState>();
   private readonly activeTransitionScopes =
     new WeakSet<ProviderExecutionTransitionScope>();
-  private disposed = false;
-  private disposePromise: Promise<void> | null = null;
+  private readonly disposal = new AsyncDisposal();
 
   acquire(
     backend: ProviderExecutionBackend,
@@ -307,8 +307,7 @@ export class ProviderExecutionLifecycleRegistry {
       });
 
       const errors: unknown[] = [];
-      let result: T | undefined;
-      let hasResult = false;
+      let result: { value: T } | undefined;
       const transitionHooks = states.map(({ state }) => [...state.hooks]);
       const isPreserved = (state: ProviderLifecycleState, lease: ProviderExecutionSessionLeaseImpl) => (
         [...state.hooks].some(hook => hook.preserveSessions?.(lease.session))
@@ -345,8 +344,7 @@ export class ProviderExecutionLifecycleRegistry {
           }
 
           if (errors.length === 0) {
-            result = await mutation();
-            hasResult = true;
+            result = { value: await mutation() };
           }
         }
       } catch (error) {
@@ -375,10 +373,10 @@ export class ProviderExecutionLifecycleRegistry {
       if (errors.length > 0) {
         throw combineErrors(errors, 'Provider execution transition failed');
       }
-      if (!hasResult) {
+      if (!result) {
         throw new Error('Provider execution transition completed without a result');
       }
-      return result as T;
+      return result.value;
     } finally {
       for (const { state } of states) {
         state.transitionReservations -= 1;
@@ -406,11 +404,7 @@ export class ProviderExecutionLifecycleRegistry {
   }
 
   dispose(): Promise<void> {
-    if (this.disposePromise) return this.disposePromise;
-
-    this.disposed = true;
-    this.disposePromise = this.#disposeAll();
-    return this.disposePromise;
+    return this.disposal.run(() => this.#disposeAll());
   }
 
   async #disposeAll(): Promise<void> {
@@ -452,7 +446,7 @@ export class ProviderExecutionLifecycleRegistry {
   }
 
   #assertAvailable(): void {
-    if (this.disposed) {
+    if (this.disposal.started) {
       throw new ProviderExecutionRegistryDisposedError();
     }
   }

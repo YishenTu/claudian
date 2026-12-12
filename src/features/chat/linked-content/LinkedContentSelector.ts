@@ -32,22 +32,36 @@ interface PickerResults {
   activeIndex: number;
 }
 
+interface OpenPicker {
+  readonly pickerEl: HTMLElement;
+  readonly searchInput: HTMLInputElement;
+  readonly keyTarget: Window | null;
+  readonly items: readonly LinkedContentPickerItem[];
+  // A new result set for every query lets us ignore scroll events from replaced lists.
+  results: PickerResults | null;
+}
+
+type Selector =
+  | { phase: 'hidden' | 'destroyed' }
+  | {
+    phase: 'mounted';
+    row: HTMLElement;
+    button: HTMLButtonElement;
+    value: LinkedContentSelectorState;
+    picker: OpenPicker | null;
+  };
+
 /** Rows rendered at a time; scrolling or arrowing near the end of the loaded rows appends the next page. */
 const PAGE_SIZE = 50;
 
 export class LinkedContentSelector {
   private readonly prefixId = `claudian-linked-content-prefix-${++linkedContentSelectorSequence}`;
   private readonly listId = `${this.prefixId}-list`;
-  private selectorRow: HTMLElement | null = null;
-  private selectorButton: HTMLButtonElement | null = null;
-  private pickerEl: HTMLElement | null = null;
-  private searchInput: HTMLInputElement | null = null;
-  private pickerKeyTarget: Window | null = null;
-  private destroyed = false;
-  private state: LinkedContentSelectorState | null = null;
-  private items: readonly LinkedContentPickerItem[] = [];
-  /** The shown query's results; null while none are shown. Each query gets a new one, so a replaced list's late events are ignored. */
-  private results: PickerResults | null = null;
+  private selector: Selector = { phase: 'hidden' };
+
+  private get picker(): OpenPicker | null {
+    return this.selector.phase === 'mounted' ? this.selector.picker : null;
+  }
 
   constructor(
     private readonly mountEl: HTMLElement,
@@ -55,33 +69,30 @@ export class LinkedContentSelector {
   ) {}
 
   render(state: LinkedContentSelectorState): void {
-    if (this.destroyed) return;
-    this.state = state;
+    if (this.selector.phase === 'destroyed') return;
     if (state.mode === 'submitting' || state.mode === 'locked') {
-      this.#clearDom();
+      this.#clearDom('hidden');
       return;
     }
-    if (!this.selectorButton) this.#buildSelectorButton();
-    this.#updateSelectorButton();
+    if (this.selector.phase !== 'mounted') this.selector = this.#buildSelectorButton(state);
+    this.selector.value = state;
+    this.selector.button.setText(state.label ?? t('common.none'));
   }
 
   destroy(): void {
-    if (this.destroyed) return;
-    this.destroyed = true;
-    this.#clearDom();
-    this.state = null;
+    this.#clearDom('destroyed');
   }
 
-  #buildSelectorButton(): void {
-    this.selectorRow = this.mountEl.createDiv({ cls: 'claudian-linked-content-selector-row' });
-    const iconEl = this.selectorRow.createSpan({ cls: 'claudian-linked-content-selector-icon' });
+  #buildSelectorButton(value: LinkedContentSelectorState): Extract<Selector, { phase: 'mounted' }> {
+    const row = this.mountEl.createDiv({ cls: 'claudian-linked-content-selector-row' });
+    const iconEl = row.createSpan({ cls: 'claudian-linked-content-selector-icon' });
     setIcon(iconEl, 'link');
-    const prefixEl = this.selectorRow.createSpan({
+    const prefixEl = row.createSpan({
       cls: 'claudian-linked-content-selector-prefix',
       text: t('chat.linkedContent.label'),
     });
     prefixEl.setAttribute('id', this.prefixId);
-    this.selectorButton = this.selectorRow.createEl('button', {
+    const button = row.createEl('button', {
       cls: 'claudian-linked-content-selector',
       attr: {
         type: 'button',
@@ -89,17 +100,12 @@ export class LinkedContentSelector {
         'aria-expanded': 'false',
       },
     });
-    this.selectorButton.addEventListener('click', this.handleSelectorClick);
-  }
-
-  #updateSelectorButton(): void {
-    if (!this.selectorButton || !this.state) return;
-    const value = this.state.label ?? t('common.none');
-    this.selectorButton.setText(value);
+    button.addEventListener('click', this.handleSelectorClick);
+    return { phase: 'mounted', row, button, value, picker: null };
   }
 
   private readonly handleSelectorClick = (): void => {
-    if (this.pickerEl) {
+    if (this.picker) {
       this.#closePicker(true);
       return;
     }
@@ -107,11 +113,12 @@ export class LinkedContentSelector {
   };
 
   #openPicker(): void {
-    if (this.destroyed || !this.selectorButton || !this.selectorRow) return;
-    const selectorRect = this.selectorButton.getBoundingClientRect();
-    this.selectorButton.setAttribute('aria-expanded', 'true');
-    this.selectorRow.addClass('is-editing');
-    this.searchInput = this.selectorRow.createEl('input', {
+    if (this.selector.phase !== 'mounted') return;
+    const { row, button, value } = this.selector;
+    const selectorRect = button.getBoundingClientRect();
+    button.setAttribute('aria-expanded', 'true');
+    row.addClass('is-editing');
+    const searchInput = row.createEl('input', {
       cls: 'claudian-linked-content-picker-search',
       attr: {
         type: 'text',
@@ -123,26 +130,18 @@ export class LinkedContentSelector {
         'aria-haspopup': 'listbox',
       },
     });
-    this.searchInput.addEventListener('input', this.handleSearchInput);
-    this.searchInput.addEventListener('keydown', this.handleSearchKeydown);
-    this.#sizeSearchInputToSelector(selectorRect);
-    this.pickerEl = this.mountEl.createDiv({
+    searchInput.addEventListener('input', this.handleSearchInput);
+    searchInput.addEventListener('keydown', this.handleSearchKeydown);
+    this.#sizeSearchInputToSelector(searchInput, selectorRect, value.label);
+    const pickerEl = this.mountEl.createDiv({
       cls: 'claudian-composer-dropdown claudian-linked-content-picker',
     });
-    this.pickerEl.addEventListener('keydown', this.handlePickerBoundaryKeydown);
-    this.pickerKeyTarget = this.mountEl.ownerDocument.defaultView;
-    this.pickerKeyTarget?.addEventListener('keydown', this.handleWindowKeydown, true);
-    this.items = this.options.listItems();
-    this.searchInput.focus();
+    pickerEl.addEventListener('keydown', this.handlePickerBoundaryKeydown);
+    const keyTarget = this.mountEl.ownerDocument.defaultView;
+    keyTarget?.addEventListener('keydown', this.handleWindowKeydown, true);
+    this.selector.picker = { pickerEl, searchInput, keyTarget, items: this.options.listItems(), results: null };
+    searchInput.focus();
   }
-
-  private readonly handleSearchInput = (): void => {
-    if (!this.#getSearchQuery()) {
-      this.#hidePickerResults();
-      return;
-    }
-    this.#filterAndRenderItems();
-  };
 
   private readonly handleSearchKeydown = (event: KeyboardEvent): void => {
     if (event.isComposing) return;
@@ -164,14 +163,15 @@ export class LinkedContentSelector {
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      const option = this.results?.options[this.results.activeIndex];
+      const results = this.picker?.results;
+      const option = results?.options[results.activeIndex];
       if (option) this.select(option.item);
     }
   };
 
   private readonly handlePickerBoundaryKeydown = (event: KeyboardEvent): void => {
     if (event.isComposing) return;
-    if (event.key !== 'Escape' || event.target === this.searchInput) return;
+    if (event.key !== 'Escape' || event.target === this.picker?.searchInput) return;
     event.preventDefault();
     event.stopPropagation();
     this.#closePicker(true);
@@ -179,35 +179,35 @@ export class LinkedContentSelector {
 
   private readonly handleWindowKeydown = (event: KeyboardEvent): void => {
     if (event.isComposing) return;
-    if (event.key !== 'Escape' || !this.pickerEl) return;
+    if (event.key !== 'Escape' || !this.picker) return;
     event.preventDefault();
     event.stopPropagation();
     this.#closePicker(true);
   };
 
-  #filterAndRenderItems(): void {
-    if (!this.pickerEl) return;
-    const query = this.#getSearchQuery();
-    if (!query) {
-      this.#hidePickerResults();
-      return;
-    }
-    const linkedPath = this.state?.path;
-    const matches = this.items.filter(item => matchesLinkedContentQuery(item, query));
+  private readonly handleSearchInput = (): void => {
+    if (this.selector.phase !== 'mounted' || !this.selector.picker) return;
+    const { value, picker } = this.selector;
+    const { searchInput, pickerEl } = picker;
+    const query = searchInput.value.trim().toLocaleLowerCase();
+    this.#releaseResults(picker);
+    searchInput.setAttribute('aria-expanded', String(!!query));
+    pickerEl.toggleClass('is-visible', !!query);
+    if (!query) return;
+    const linkedPath = value.path;
+    const matches = picker.items.filter(item => matchesLinkedContentQuery(item, query));
     // A linked choice beyond the first page leads it, so it is shown and active on open.
     const linkedIndex = matches.findIndex(item => item.path === linkedPath);
     if (linkedIndex >= PAGE_SIZE) matches.unshift(...matches.splice(linkedIndex, 1));
-    this.#clearPickerResults();
-    this.#showPickerResults();
-    const listEl = this.pickerEl.createDiv({ cls: 'claudian-linked-content-picker-list' });
+    const listEl = pickerEl.createDiv({ cls: 'claudian-linked-content-picker-list' });
     listEl.setAttribute('id', this.listId);
     listEl.setAttribute('role', 'listbox');
-    this.searchInput?.setAttribute('aria-controls', this.listId);
+    searchInput.setAttribute('aria-controls', this.listId);
     listEl.setAttribute('aria-label', t('chat.linkedContent.choices'));
     const results: PickerResults = {
       listEl, matches, options: [], activeIndex: linkedIndex >= PAGE_SIZE ? 0 : Math.max(linkedIndex, 0),
     };
-    this.results = results;
+    picker.results = results;
 
     if (matches.length === 0) {
       listEl.createDiv({
@@ -218,12 +218,12 @@ export class LinkedContentSelector {
     }
     // Loads the next page once less than half a viewport of unseen rows remains below.
     listEl.addEventListener('scroll', () => {
-      if (this.results === results && listEl.scrollTop + 1.5 * listEl.clientHeight >= listEl.scrollHeight) {
+      if (picker.results === results && listEl.scrollTop + 1.5 * listEl.clientHeight >= listEl.scrollHeight) {
         this.#appendPage(results);
       }
     });
     this.#appendPage(results);
-  }
+  };
 
   /** Appends the next page of matches, if any remain. */
   #appendPage(results: PickerResults): void {
@@ -266,7 +266,7 @@ export class LinkedContentSelector {
    * page; moving up from the first row wraps to the last loaded row, so one key never renders the whole vault.
    */
   #moveActive(delta: number): void {
-    const results = this.results;
+    const results = this.picker?.results;
     if (!results || results.options.length === 0) return;
     const previousEl = results.options[results.activeIndex]?.element;
     if (results.activeIndex + delta >= results.options.length && results.options.length < results.matches.length) {
@@ -284,7 +284,7 @@ export class LinkedContentSelector {
   #setOptionActive(optionEl: HTMLElement, active: boolean): void {
     optionEl.toggleClass('is-selected', active);
     optionEl.setAttribute('aria-selected', String(active));
-    if (active) this.searchInput?.setAttribute('aria-activedescendant', optionEl.id);
+    if (active) this.picker?.searchInput.setAttribute('aria-activedescendant', optionEl.id);
   }
 
   private select(item: LinkedContentPickerItem): void {
@@ -292,58 +292,37 @@ export class LinkedContentSelector {
     this.#closePicker(true);
   }
 
-  #getSearchQuery(): string {
-    return (this.searchInput?.value ?? '').trim().toLocaleLowerCase();
-  }
-
-  #sizeSearchInputToSelector(selectorRect: DOMRect): void {
-    if (!this.searchInput) return;
-    const fallbackWidth = Math.max(1, Array.from(this.state?.label || t('common.none')).length);
-    this.searchInput.style.width = selectorRect.width > 0
+  #sizeSearchInputToSelector(searchInput: HTMLInputElement, selectorRect: DOMRect, label: string | null): void {
+    const fallbackWidth = Math.max(1, Array.from(label || t('common.none')).length);
+    searchInput.style.width = selectorRect.width > 0
       ? `${selectorRect.width}px`
       : `${fallbackWidth}ch`;
     if (selectorRect.height > 0) {
-      this.searchInput.style.height = `${selectorRect.height}px`;
+      searchInput.style.height = `${selectorRect.height}px`;
     }
   }
 
-  #showPickerResults(): void {
-    this.searchInput?.setAttribute('aria-expanded', 'true');
-    this.pickerEl?.addClass('is-visible');
-  }
-
-  #hidePickerResults(): void {
-    this.#clearPickerResults();
-    this.searchInput?.setAttribute('aria-expanded', 'false');
-    this.pickerEl?.removeClass('is-visible');
-  }
-
-  #clearPickerResults(): void {
-    this.searchInput?.removeAttribute('aria-activedescendant');
-    this.searchInput?.removeAttribute('aria-controls');
-    this.#releaseResults();
-  }
-
   #closePicker(returnFocus: boolean): void {
-    if (!this.pickerEl) return;
-    this.#releaseResults();
-    this.searchInput?.removeEventListener('input', this.handleSearchInput);
-    this.searchInput?.removeEventListener('keydown', this.handleSearchKeydown);
-    this.searchInput?.remove();
-    this.selectorRow?.removeClass('is-editing');
-    this.pickerEl.removeEventListener('keydown', this.handlePickerBoundaryKeydown);
-    this.pickerKeyTarget?.removeEventListener('keydown', this.handleWindowKeydown, true);
-    this.pickerKeyTarget = null;
-    this.searchInput = null;
-    this.pickerEl.remove();
-    this.pickerEl = null;
-    this.selectorButton?.setAttribute('aria-expanded', 'false');
-    if (returnFocus) this.selectorButton?.focus();
+    if (this.selector.phase !== 'mounted' || !this.selector.picker) return;
+    const { picker, row, button } = this.selector;
+    this.selector.picker = null;
+    this.#releaseResults(picker);
+    picker.searchInput.removeEventListener('input', this.handleSearchInput);
+    picker.searchInput.removeEventListener('keydown', this.handleSearchKeydown);
+    picker.searchInput.remove();
+    row.removeClass('is-editing');
+    picker.pickerEl.removeEventListener('keydown', this.handlePickerBoundaryKeydown);
+    picker.keyTarget?.removeEventListener('keydown', this.handleWindowKeydown, true);
+    picker.pickerEl.remove();
+    button.setAttribute('aria-expanded', 'false');
+    if (returnFocus) button.focus();
   }
 
-  #releaseResults(): void {
-    const results = this.results;
-    this.results = null;
+  #releaseResults(picker: OpenPicker): void {
+    picker.searchInput.removeAttribute('aria-activedescendant');
+    picker.searchInput.removeAttribute('aria-controls');
+    const { results } = picker;
+    picker.results = null;
     if (!results) return;
     for (const { element, listener } of results.options) {
       element.removeEventListener('click', listener);
@@ -351,11 +330,13 @@ export class LinkedContentSelector {
     results.listEl.remove();
   }
 
-  #clearDom(): void {
-    this.#closePicker(false);
-    this.selectorButton?.removeEventListener('click', this.handleSelectorClick);
-    this.selectorButton = null;
-    this.selectorRow = null;
+  #clearDom(phase: 'hidden' | 'destroyed'): void {
+    if (this.selector.phase === 'destroyed') return;
+    if (this.selector.phase === 'mounted') {
+      this.#closePicker(false);
+      this.selector.button.removeEventListener('click', this.handleSelectorClick);
+    }
+    this.selector = { phase };
     this.mountEl.empty();
   }
 }

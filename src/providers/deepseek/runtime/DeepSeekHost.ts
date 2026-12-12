@@ -122,27 +122,26 @@ export class DeepSeekHost {
           if (released) throw new Error('DeepSeek Host lease is released.');
           if (generation.phase.kind === 'retiring') throw new Error('DeepSeek process ended before the fork started.');
           const withdraw = ephemeralFork ? await process.offerEphemeralFork(request.sessionId, request.atSeq) : undefined;
-          let unresolved = false;
-          let forked = false;
+          let outcome: 'pending' | 'forked' | 'retired' = 'pending';
+          const timeout = new Error('DeepSeek fork did not finish.');
           let watchdog: number | undefined;
-          let expired = false;
           try {
             // Native forks cannot be cancelled, so no client deadline may end one while native continues; only the Host's
             // watchdog does, by ending the process.
             const call = process.client.call('session/fork', { request: { sessionId: request.sessionId, atSeq: request.atSeq } }, { timeoutMs: 'none' });
-            call.catch(() => undefined);
             const fork = await Promise.race([call, new Promise<never>((_, reject) => {
-              watchdog = window.setTimeout(() => { expired = true; reject(new Error('DeepSeek fork did not finish.')); }, FORK_WATCHDOG_MS);
+              watchdog = window.setTimeout(() => reject(timeout), FORK_WATCHDOG_MS);
             })]);
-            forked = true;
+            outcome = 'forked';
             if (!isRecord(fork) || typeof fork.sessionId !== 'string') throw new Error('Malformed DeepSeek fork response.');
             return fork.sessionId;
           } catch (error) {
             // Only a native refusal proves no fork exists. Otherwise the unfinished fork may still claim a token, its own
             // after withdrawal or a later fork's, so the process ends first and its token file goes with it. A fork the
             // watchdog gave up on would also complete after Claudian reported it failed, whatever the plugin state.
-            unresolved = expired || (ephemeral && !(error instanceof DeepSeekRemoteError && error.code !== undefined));
-            if (unresolved) {
+            const refused = error instanceof DeepSeekRemoteError && error.code !== undefined;
+            if (error === timeout || (ephemeral && !refused)) {
+              outcome = 'retired';
               this.lose(generation, 'transport', error instanceof Error ? error : new Error('DeepSeek fork failed.'));
               await this.retire(generation);
             }
@@ -151,8 +150,8 @@ export class DeepSeekHost {
             window.clearTimeout(watchdog);
             // A completed fork claimed its token, which can never be claimed again. A refused fork's unclaimed token
             // must not outlive a failed withdrawal, or a later fork of that checkpoint would take it.
-            if (!unresolved && withdraw) await withdraw().catch(async () => {
-              if (forked) return;
+            if (outcome !== 'retired' && withdraw) await withdraw().catch(async () => {
+              if (outcome === 'forked') return;
               this.lose(generation, 'transport', new Error('DeepSeek could not withdraw a fork token.'));
               await this.retire(generation);
             });
