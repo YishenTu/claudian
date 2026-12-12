@@ -4,6 +4,7 @@ import '@/providers';
 import { deserialize, serialize } from 'node:v8';
 
 import { axe } from '@test/helpers/accessibility';
+import { deferred } from '@test/helpers/async';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { createHarness, releaseSideChatHarnesses } from '@test/helpers/features/chat/SideChatDOMHarness';
 import { FakeSideSession } from '@test/helpers/features/chat/SideChatSessionHarness';
@@ -402,7 +403,7 @@ it.each(modelCatalogCases)('$id keeps displayed and submitted reasoning independ
   }
 });
 
-it('restores the tab effort when returning to a previously selected model', async () => {
+function createTwoModelHarness() {
   const entry = modelCatalogCases.find(candidate => candidate.id === 'codex')!;
   const settings = createSettings(entry);
   const catalog = getCodexProviderSettings(settings).discoveredModels;
@@ -410,7 +411,36 @@ it('restores the tab effort when returning to a previously selected model', asyn
     visibleModels: [entry.selected, 'gpt-alternate'],
     discoveredModels: [catalog[0], { ...catalog[0], model: 'gpt-alternate', displayName: 'Alternate' }],
   });
-  const { createTab, sessions, tabs } = (await createChatHarness(settings, entry.id, entry.selected));
+  return createChatHarness(settings, entry.id, entry.selected);
+}
+
+it('keeps the latest model choice when the previous conversation write is pending', async () => {
+  const { createTab, tabs, plugin } = await createTwoModelHarness();
+  const gate = deferred();
+  const write = plugin.updateConversation.bind(plugin);
+  const update = vi.spyOn(plugin, 'updateConversation').mockImplementation(async (...args) => {
+    await gate.promise;
+    await write(...args);
+  });
+  try {
+    const tab = await createTab();
+    const ui = expandModel(tab);
+    fireEvent.click(ui.getByRole('button', { name: 'Change model (GPT-5.5)' }));
+    fireEvent.click(ui.getByRole('option', { name: 'Alternate' }));
+    expect(update).toHaveBeenCalledWith(tab.conversationId, { selectedModel: 'openai-codex/gpt-alternate' });
+    fireEvent.click(ui.getByRole('option', { name: 'GPT-5.5', selected: true }));
+    gate.resolve();
+    await waitFor(() => expect(plugin.settings.lastSelectedChatModel?.model).toBe('openai-codex/gpt-5.5'));
+    expect(plugin.getConversationSummary(tab.conversationId!)?.selectedModel).toBe('openai-codex/gpt-5.5');
+    expect(ui.getByRole('button', { name: 'Change model (GPT-5.5)' })).toBe(document.activeElement);
+  } finally {
+    gate.resolve();
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('restores the tab effort when returning to a previously selected model', async () => {
+  const { createTab, sessions, tabs } = await createTwoModelHarness();
   try {
     const tab = await createTab();
     const ui = within(tab.dom.inputComposerEl);
@@ -430,14 +460,7 @@ it('restores the tab effort when returning to a previously selected model', asyn
 });
 
 it('keeps the displayed SDK report across model selection until the new model reports a window', async () => {
-  const entry = modelCatalogCases.find(candidate => candidate.id === 'codex')!;
-  const settings = createSettings(entry);
-  const catalog = getCodexProviderSettings(settings).discoveredModels;
-  updateCodexProviderSettings(settings, {
-    visibleModels: [entry.selected, 'gpt-alternate'],
-    discoveredModels: [catalog[0], { ...catalog[0], model: 'gpt-alternate', displayName: 'Alternate' }],
-  });
-  const { createTab, tabs } = (await createChatHarness(settings, entry.id, entry.selected));
+  const { createTab, tabs } = await createTwoModelHarness();
   try {
     const tab = await createTab();
     const ui = within(tab.dom.inputComposerEl);
@@ -490,7 +513,7 @@ it('keeps the previous tab effort and future-tab seed when saving a selection fa
   }
 });
 
-it('restores the previous slider level after Persistent and resets effort and speed together', async () => {
+function createPersistentHarness() {
   const entry = modelCatalogCases.find(candidate => candidate.id === 'codex')!;
   const settings = createSettings(entry);
   const [model] = getCodexProviderSettings(settings).discoveredModels;
@@ -502,7 +525,58 @@ it('restores the previous slider level after Persistent and resets effort and sp
       { value: 'persistent', description: '' },
     ],
   }] });
-  const { createTab, sessions, tabs, persist } = await createChatHarness(settings, entry.id, entry.selected);
+  return createChatHarness(settings, entry.id, entry.selected);
+}
+
+it('remembers separate Persistent return levels for main and side chat on the same model', async () => {
+  const { createTab, tabs, sessions } = await createPersistentHarness();
+  vi.spyOn(ProviderRegistry.getConversationHistoryService('codex'), 'buildForkProviderState')
+    .mockImplementation(async (sessionId, resumeAt) => ({ forkSource: { sessionId, resumeAt } }));
+  try {
+    const tab = await createTab();
+    const side = tab.controllers.sideChatController;
+    const started = side.handleCommandSubmission('Explore settings', []);
+    await waitFor(() => expect(sessions[0]?.requests).toHaveLength(1));
+    sessions[0].establishChild('child-session');
+    sessions[0].complete();
+    await started;
+    side.collapse();
+    await selectReasoning(tab, 'low');
+    await selectReasoning(tab, 'persistent', '∞');
+    side.expand();
+    await selectReasoning(tab, 'medium');
+    await selectReasoning(tab, 'persistent', '∞');
+    side.collapse();
+    const ui = expandModel(tab);
+    fireEvent.click(ui.getByRole('button', { name: 'Persistent', pressed: true }));
+    await waitFor(() => expect(ui.getByRole('slider').getAttribute('aria-valuetext')).toBe('Low'));
+    side.expand();
+    fireEvent.click(ui.getByRole('button', { name: 'Persistent', pressed: true }));
+    expect(ui.getByRole('slider').getAttribute('aria-valuetext')).toBe('Medium');
+  } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('retains the Persistent return level when the conversation gets a new toolbar', async () => {
+  const { createTab, tabs } = await createPersistentHarness();
+  try {
+    const first = await createTab();
+    await selectReasoning(first, 'medium');
+    await selectReasoning(first, 'persistent', '∞');
+    const id = first.conversationId!;
+    await destroyTab(first);
+    const reopened = await createTab(false, id);
+    const ui = expandModel(reopened);
+    fireEvent.click(ui.getByRole('button', { name: 'Persistent', pressed: true }));
+    await waitFor(() => expect(ui.getByRole('slider').getAttribute('aria-valuetext')).toBe('Medium'));
+  } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('restores the previous slider level after Persistent and resets effort and speed together', async () => {
+  const { createTab, sessions, tabs, persist } = await createPersistentHarness();
   try {
     const tab = await createTab();
     await selectReasoning(tab, 'medium');

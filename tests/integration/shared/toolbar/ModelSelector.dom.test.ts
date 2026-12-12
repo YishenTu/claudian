@@ -113,7 +113,7 @@ it('renders saved model order top-to-bottom through the real provider UI config'
   // A single-provider list takes the view's active-provider brand; rows name no provider.
   expect(within(host).getAllByRole('option').map(node => node.getAttribute('data-provider'))).toEqual([null, null, null]);
   config.visibleModels = ['sonnet', 'opus', 'haiku'];
-  selector.renderOptions();
+  selector.updateDisplay();
   expect(labels()).toEqual(['sonnet', 'opus', 'haiku']);
 });
 

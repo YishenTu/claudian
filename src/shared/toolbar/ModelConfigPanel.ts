@@ -49,8 +49,6 @@ export class ModelConfigPanel {
   private readonly slider: HTMLInputElement;
   private readonly single: HTMLButtonElement;
   private readonly infinity: HTMLButtonElement;
-  /** Only the return point is local. The active effort always comes from the session. */
-  private readonly returnEfforts = new Map<string, string>();
 
   constructor(
     menu: ToolbarMenu,
@@ -90,23 +88,15 @@ export class ModelConfigPanel {
     setIcon(this.infinity, 'infinity');
   }
 
-  get available(): boolean {
-    return !this.controls.hidden || !this.tier.hidden;
-  }
-
-  get expanded(): boolean {
-    return !this.root.hasAttribute('inert');
-  }
-
   set expanded(value: boolean) {
-    if (this.expanded === value) return;
+    if (this.root.hasAttribute('inert') === !value) return;
     this.root.toggleAttribute('inert', !value);
     this.root.setAttribute('aria-hidden', String(!value));
     if (value) this.caption.focus({ preventScroll: true });
   }
 
   /** Return the descriptions for the chip, even when the panel is folded away. */
-  update(settings: ModelPickerSettings, modelLabel: string): string[] {
+  update(settings: ModelPickerSettings, modelLabel: string): { details: string[]; available: boolean } {
     this.caption.setText(modelLabel);
     this.caption.title = t('chat.modelPicker.changeModel', { label: modelLabel });
     this.caption.setAttribute('aria-label', this.caption.title);
@@ -145,7 +135,7 @@ export class ModelConfigPanel {
     const tier = policy?.selection.kind === 'accelerated' ? policy.standard.value : undefined;
     this.reset.disabled = effort === undefined && tier === undefined;
     this.reset.onclick = () => this.#save(effort, tier);
-    return details;
+    return { details, available: !hidden || !!policy };
   }
 
   #updateEffort(settings: ModelPickerSettings, options: ProviderUIOption[], defaultValue: string | null): string {
@@ -158,7 +148,8 @@ export class ModelConfigPanel {
     const stops = options.filter(option => option.effortStyle !== 'infinity');
     const toggle = options.find(option => option.effortStyle === 'infinity');
     const active = current?.effortStyle === 'infinity';
-    const resume = stops.find(stop => stop.value === this.returnEfforts.get(model))
+    const returnValue = active ? this.callbacks.getEffortReturnPoints().get(model) : undefined;
+    const resume = stops.find(stop => stop.value === returnValue)
       ?? stops.find(stop => stop.value === defaultValue) ?? stops.at(-1);
     this.infinity.hidden = !toggle;
     if (toggle) {
@@ -167,7 +158,7 @@ export class ModelConfigPanel {
       this.infinity.setAttribute('aria-pressed', String(active));
       this.infinity.disabled = active && !resume;
       this.infinity.onclick = () => {
-        if (current && !active) this.returnEfforts.set(model, current.value);
+        if (current && !active) this.callbacks.getEffortReturnPoints().set(model, current.value);
         this.#save(active ? resume?.value : toggle.value);
       };
     }

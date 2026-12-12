@@ -11,6 +11,8 @@ export interface ModelPickerCallbacks {
   /** Reset can restore both controls in one settings update. */
   onEffortLevelChange: (effort: string, serviceTier?: string) => Promise<void>;
   onServiceTierChange?: (serviceTier: string) => Promise<void>;
+  /** Last finite effort per model for the destination that owns this selection. */
+  getEffortReturnPoints: () => Map<string, string>;
   getSettings: () => ModelPickerSettings;
   getEnvironmentVariables?: () => string;
   getUIConfig: () => ProviderChatUIConfig;

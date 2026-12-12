@@ -363,6 +363,7 @@ export class InlineEditSession {
   /** This edit's model and effort; undefined follows the provider's saved selection. */
   private modelOverride: string | undefined;
   private reasoningOverride: string | undefined;
+  private readonly effortReturnPoints = new Map<string, string>();
   private mentionDataProvider: VaultMentionDataProvider;
   private releaseMentionCacheEvents: (() => void) | null = null;
   private readonly previewScopes = new Map<HTMLElement, MarkdownRenderScope>();
@@ -629,6 +630,7 @@ export class InlineEditSession {
 
   #modelPickerCallbacks(): ModelPickerCallbacks {
     return {
+      getEffortReturnPoints: () => this.effortReturnPoints,
       getSettings: () => this.#getModelPickerSettings(),
       getUIConfig: () => this.#getModelPickerUIConfig(),
       getCapabilities: () => ProviderRegistry.getCapabilities(this.pickedProviderId),
@@ -667,10 +669,7 @@ export class InlineEditSession {
 
   /** The chip shows a pick at once; saving it as the inline default does not hold it back. */
   #showPick(): void {
-    const resources = this.inputResources;
-    if (!resources) return;
-    resources.modelSelector.updateDisplay();
-    resources.modelSelector.renderOptions();
+    this.inputResources?.modelSelector.updateDisplay();
   }
 
   /** Until a request starts a conversation, the picker offers every enabled provider's models. */

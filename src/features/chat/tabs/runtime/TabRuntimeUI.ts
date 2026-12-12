@@ -183,6 +183,7 @@ function buildInputToolbar(
       return getSessionChatUIConfig(core, plugin);
     },
     getCapabilities: () => getSessionCapabilities(core, plugin),
+    getEffortReturnPoints: () => (getSelectedSideChat()?.runtime ?? core.session.runtime).effortReturnPoints,
     getSettings: () => {
       const base = getSessionSettingsSnapshot(core.session.runtime, plugin);
       const sideSettings = getSelectedSideChat()?.runtime?.settings;
@@ -250,7 +251,6 @@ function buildInputToolbar(
         );
         if (!isSelectionTargetCurrent()) return;
         tab.ui.modelSelector.updateDisplay();
-        tab.ui.modelSelector.renderOptions();
         applyProviderUIGating(tab, plugin);
         return;
       }
@@ -308,7 +308,6 @@ function buildInputToolbar(
       );
       if (!isSelectionTargetCurrent()) return;
       tab.ui.modelSelector.updateDisplay();
-      tab.ui.modelSelector.renderOptions();
     },
     onEffortLevelChange: async (effort: string, serviceTier?: string) => {
       if (applySideSetting({ reasoning: effort, ...(serviceTier !== undefined && { serviceTier }) })) return;

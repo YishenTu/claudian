@@ -76,7 +76,9 @@ function renderToolbar(fixture: FixtureOptions = {}) {
       });
     },
   };
+  const effortReturnPoints = new Map<string, string>();
   const callbacks = {
+    getEffortReturnPoints: () => effortReturnPoints,
     onModelChange: vi.fn(async (model: string) => { settings.model = model; }),
     onEffortLevelChange: vi.fn(async (effort: string, serviceTier?: string) => {
       settings.reasoning = effort;
@@ -165,7 +167,7 @@ describe('model button', () => {
     fireEvent.click(back);
     expect(ui.queryByRole('slider')).toBeNull();
     expect(ui.getAllByRole('option')).toHaveLength(3);
-    expect(document.activeElement).toBe(selected);
+    expect(document.activeElement).toBe(ui.getByRole('option', { name: 'Sonnet', selected: true }));
 
     fireEvent.click(button);
     expect(ui.queryByRole('dialog')).toBeNull();

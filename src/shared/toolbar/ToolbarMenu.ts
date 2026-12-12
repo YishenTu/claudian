@@ -78,7 +78,7 @@ const FLOATING_MENU_VIEWPORT_MARGIN = 8;
 const FLOATING_MENU_MIN_WIDTH = 160;
 
 interface ToolbarMenuItemOptions {
-  role: 'menuitemradio' | 'menuitemcheckbox' | 'option' | 'tab' | 'switch';
+  role: 'menuitemradio' | 'option' | 'tab';
   /** Options and tabs report aria-selected; the other roles report aria-checked. */
   checked: boolean;
   /** Dialog controls take one tab stop each; menu items are reached with arrow keys only. */
@@ -89,7 +89,6 @@ interface ToolbarMenuItemOptions {
   cls?: string;
   detail?: string;
   title?: string;
-  leadingIcon?: string;
   showCheck?: boolean;
   onSelect: () => void;
 }
@@ -161,9 +160,6 @@ export class ToolbarMenu {
         'data-menu-key': `${options.role}:${options.key ?? options.label}`,
       },
     });
-    if (options.leadingIcon) {
-      setIcon(itemEl.createSpan({ cls: 'claudian-toolbar-popover-option-icon' }), options.leadingIcon);
-    }
     // Labels stay direct children of the item unless a detail line needs a stacked copy block.
     const copyEl = options.detail
       ? itemEl.createSpan({ cls: 'claudian-toolbar-popover-option-copy' })
@@ -298,31 +294,21 @@ export class ToolbarMenu {
     const checked = target === 'checked'
       ? items.find(item => item.hasAttribute('data-menu-default')
         || (item.getAttribute('role') === 'option' && item.getAttribute('aria-selected') === 'true')
-        || (item.getAttribute('role')?.startsWith('menuitem') && item.getAttribute('aria-checked') === 'true'))
+        || (item.getAttribute('role') === 'menuitemradio' && item.getAttribute('aria-checked') === 'true'))
       : undefined;
     const item = target === 'last' ? items[items.length - 1] : checked ?? items[0];
     (item ?? this.menuEl).focus();
   }
 
-  /** Up and Down step through every control; Left and Right step within a horizontal list. */
+  /** Native sliders handle their own arrow keys, Home and End. */
   #moveFocus(event: KeyboardEvent): boolean {
     const target = event.target as HTMLElement;
     if (target.matches('input[type="range"]')) return false;
     const items = this.#items();
     const current = items.indexOf(target);
     if (current < 0) return false;
-    const row = target.closest<HTMLElement>('[aria-orientation="horizontal"]');
 
     switch (event.key) {
-      case 'ArrowRight':
-      case 'ArrowLeft': {
-        if (!row) return false;
-        // Left and Right wrap within the row; Up and Down leave it.
-        const rowItems = this.#items(row);
-        const step = event.key === 'ArrowRight' ? 1 : -1;
-        rowItems[(rowItems.indexOf(target) + step + rowItems.length) % rowItems.length].focus();
-        return true;
-      }
       case 'ArrowDown':
         items[(current + 1) % items.length].focus();
         return true;

@@ -65,7 +65,6 @@ export async function toggleTabServiceTier(
 
 export function refreshTabProviderUI(tab: AssembledTabRuntime): void {
   tab.ui.modelSelector.updateDisplay();
-  tab.ui.modelSelector.renderOptions();
   tab.ui.permissionToggle.updateDisplay();
 }
 

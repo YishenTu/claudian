@@ -9,7 +9,7 @@ import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProvid
 import { createClaudianView } from '@test/helpers/features/chat/ClaudianViewHarness';
 import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
-import { fireEvent, within } from '@testing-library/dom';
+import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { App, Component, MarkdownRenderer, WorkspaceLeaf } from 'obsidian';
 import type { Mock, MockInstance } from 'vitest';
 
@@ -464,7 +464,7 @@ describe('Tab provider execution ownership', () => {
   it('refreshes every provider control without starting command discovery', async () => {
     const getProviderCatalogConfig = vi.fn().mockReturnValue(null);
     const tab = await createTestTab(
-      { plugin: await createPlugin(), containerEl: document.createElement('div') },
+      { plugin: await createPlugin(), containerEl: document.body.createDiv() },
       { getProviderCatalogConfig },
     );
     const controls = [
@@ -472,12 +472,18 @@ describe('Tab provider execution ownership', () => {
       tab.ui.permissionToggle,
     ];
     const updates = controls.map((control) => vi.spyOn(control, 'updateDisplay'));
-    const optionRenders = [vi.spyOn(tab.ui.modelSelector, 'renderOptions')];
+    const ui = within(tab.dom.inputWrapper);
+    fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
+    expect(ui.getByRole('option', { name: 'Claude Alternate' })).toBeDefined();
+    const config = ProviderRegistry.getChatUIConfig('claude');
+    vi.mocked(config.getModelOptions).mockReturnValue([{ value: 'claude-default', label: 'Claude Default' }]);
     getProviderCatalogConfig.mockClear();
 
     tab.refreshProviderControls();
 
-    for (const spy of [...updates, ...optionRenders]) expect(spy).toHaveBeenCalled();
+    for (const spy of updates) expect(spy).toHaveBeenCalled();
+    expect(ui.getByRole('option', { name: 'Claude Default', selected: true })).toBeDefined();
+    expect(ui.queryByRole('option', { name: 'Claude Alternate' })).toBeNull();
     expect(getProviderCatalogConfig).not.toHaveBeenCalled();
   });
 
@@ -1347,6 +1353,33 @@ describe('Tab provider execution ownership', () => {
     await new Promise<void>(resolve => setImmediate(resolve));
 
     expect(plugin.settings.lastSelectedChatModel).toBeNull();
+  });
+
+  it('keeps the last pick across provider tabs while the first provider switch is pending', async () => {
+    const startup = deferred();
+    const plugin = await createPlugin({ settings: { providerConfigs: { codex: { enabled: true } } } });
+    const tab = await createTestTab({ plugin, containerEl: document.body.createDiv() }, {
+      onProviderChanged: () => startup.promise,
+    });
+    const ui = within(tab.dom.inputWrapper);
+    const pick = (provider: string, model: string) => {
+      fireEvent.click(ui.getByRole('tab', { name: provider }));
+      fireEvent.click(ui.getByRole('option', { name: model }));
+    };
+    fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
+    try {
+      pick('Codex', 'Codex');
+      expect(tab.providerId).toBe('codex');
+      pick('Claude Code', 'Claude Default');
+      pick('Codex', 'Codex');
+    } finally {
+      startup.resolve();
+    }
+    await waitFor(() => expect(plugin.settings.lastSelectedChatModel).toEqual({
+      providerId: 'codex', model: 'codex-default',
+    }));
+    expect(tab.providerId).toBe('codex');
+    expect(ui.getByRole('button', { name: /^Change model \(Codex\)/ })).toBe(document.activeElement);
   });
 
   it('does not seed an uninitialized provider after overlapping same-provider choices fail', async () => {
