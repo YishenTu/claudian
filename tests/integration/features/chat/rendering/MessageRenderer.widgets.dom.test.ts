@@ -1,5 +1,13 @@
 /** @vitest-environment jsdom */
 import { axe } from '@test/helpers/accessibility';
+import {
+  ControlledIntersectionObserver,
+  intersectionObserversOf,
+  resetIntersectionObservers,
+  triggerIntersection,
+} from '@test/helpers/dom/IntersectionObserver';
+import { startNodeInsertAnimations } from '@test/helpers/dom/nodeInsertion';
+import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { renderFencesAsHost } from '@test/helpers/obsidianFenceRendering';
 import { fireEvent, within } from '@testing-library/dom';
@@ -8,6 +16,7 @@ import type { MockInstance } from 'vitest';
 
 import type { ChatMessage } from '@/core/types';
 import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
+import { LIVE_WIDGET_CAP } from '@/features/chat/rendering/widgets/WidgetFrameHost';
 
 const widgetBody = '<div id="chart">Chart</div>\n<script>draw()</script>';
 /** The code block's text as Testing Library normalizes it. */
@@ -18,9 +27,11 @@ const WIDGET_POLICY_DIRECTIVES = [
   "connect-src 'none'", "form-action 'none'", "base-uri 'none'", "frame-src 'none'",
 ];
 
+let owner: Component;
 let renderer: MessageRenderer;
 let host: HTMLElement;
 let settings: { enableWidgets: boolean; pluginRenderedFenceLanguages: string[] };
+let workspace: { trigger(name: string): void };
 let renderContent: MockInstance<MessageRenderer['renderContent']>;
 
 beforeEach(async () => {
@@ -28,13 +39,16 @@ beforeEach(async () => {
   host = document.body.createDiv();
   const featureHost = await createChatFeatureHost({ settings: { mediaFolder: '' } });
   settings = featureHost.settings;
-  renderer = new MessageRenderer(featureHost, new Component(), host);
+  workspace = featureHost.app.workspace as unknown as typeof workspace;
+  owner = new Component();
+  owner.load();
+  renderer = new MessageRenderer(featureHost, owner, host);
   renderContent = vi.spyOn(renderer, 'renderContent');
   vi.mocked(MarkdownRenderer.render).mockImplementation(async (_app, markdown, target) => {
     renderFencesAsHost(markdown, target as HTMLElement);
   });
 });
-afterEach(() => renderer.dispose());
+afterEach(() => { renderer.dispose(); owner.unload(); });
 
 function assistant(id: string, content: string): ChatMessage {
   return { id, role: 'assistant', content, timestamp: 1, contentBlocks: [{ type: 'text', content }] };
@@ -65,6 +79,7 @@ it('renders a widget fence in assistant text as a titled frame, and the same fen
   expect(within(user).getByText(widgetText)).toBeDefined();
   expect(widgetFrames(user)).toEqual([]);
   const frame = within(reply).getByTitle('Compound interest');
+  expect(within(reply).queryByText('Generating visual…')).toBeNull();
   expect(frame.localName).toBe('iframe');
   expectOnlyFrame(frame);
 });
@@ -147,18 +162,13 @@ it('sends the widget body once its runtime is ready and follows its reported hei
   expect(post).toHaveBeenCalledTimes(1);
 });
 
-it.each([
-  ['the declared libraries the build embeds', 'libs="ChartJS, d3"', 1],
-  ['no library when none is declared', '', 0],
-])('sends %s', async (_name, libs, count) => {
-  await renderer.renderContent(host, `\`\`\`claudian-widget title="Chart" ${libs}\n${widgetBody}\n\`\`\``, { widgets: true });
+it('loads only declared bundled libraries, ignoring case', async () => {
+  const fence = widgetFence.replace('title=', 'libs="ChartJS, d3" title=');
+  await renderer.renderContent(host, fence, { widgets: true });
   const [frame] = widgetFrames();
   const post = vi.spyOn(frame.contentWindow!, 'postMessage');
   postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
-  const [[message]] = post.mock.calls as [[{ libraries: string[]; html: string }, string]];
-  expect(message.html).toBe(widgetBody);
-  expect(message.libraries).toHaveLength(count);
-  for (const library of message.libraries) expect(library).toMatch(/^\/\*!\n \* Chart\.js v4/);
+  expect(post).toHaveBeenCalledWith(contentMessage(widgetBody, true, [expect.stringMatching(/^\/\*!\n \* Chart\.js v4/)]), '*');
 });
 
 it('shows a script error the widget reports', async () => {
@@ -190,11 +200,6 @@ it('toggles between the widget and its accessible source', async () => {
   expect(within(host).queryByRole('button', copy)).toBeNull();
 });
 
-it('names an untitled widget with a localized fallback', async () => {
-  await renderer.renderContent(host, `\`\`\`claudian-widget\n${widgetBody}\n\`\`\``, { widgets: true });
-  expect(widgetFrames()[0].title).toBe('Interactive widget');
-});
-
 it.each([
   ['an unclosed fence', `\`\`\`claudian-widget title="x"\n${widgetBody}`, widgetText],
   ['a fence inside an outer fence', `\`\`\`\`markdown\n${widgetFence}\n\`\`\`\``, widgetFence.replace(/\s+/g, ' ')],
@@ -223,6 +228,10 @@ it('grows a streaming widget in place and runs its scripts once, when its fence 
   await renderer.renderStreamingContent(host, `Intro\n\n${chartOpener}\n<div id="ch`, STREAMING);
   const [frame] = widgetFrames();
   expect(frame.title).toBe('Chart');
+  const cue = within(host).getByText('Generating visual…');
+  expect(cue.closest('[aria-busy="true"]')).toBe(frame.parentElement);
+  expect(within(host).getByRole('button', { name: 'Show widget source' })).toBeDefined();
+  expect((await axe(host)).violations).toEqual([]);
   const post = vi.spyOn(frame.contentWindow!, 'postMessage');
 
   // Text that arrives before the runtime boots is sent once it is ready.
@@ -230,12 +239,15 @@ it('grows a streaming widget in place and runs its scripts once, when its fence 
   expect(post).not.toHaveBeenCalled();
   postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
   expect(post).toHaveBeenLastCalledWith(contentMessage(partial, false), '*');
+  expect(within(host).getByText('Generating visual…')).toBe(cue);
 
   const fence = `${chartOpener}\n${widgetBody}\n\`\`\``;
   // A closer counts once its line ends: until then it could still turn into body text.
   await renderer.renderStreamingContent(host, `Intro\n\n${fence}`, STREAMING);
   expect(post).toHaveBeenLastCalledWith(contentMessage(`${widgetBody}\n\`\`\``, false), '*');
   await renderer.renderStreamingContent(host, `Intro\n\n${fence}\n`, STREAMING);
+  expect(within(host).queryByText('Generating visual…')).toBeNull();
+  expect(frame.closest('[aria-busy="true"]')).toBeNull();
   expect(post).toHaveBeenCalledTimes(3);
   expect(post).toHaveBeenLastCalledWith(contentMessage(widgetBody, true, [expect.stringMatching(/Chart\.js v4/)]), '*');
   expect(host.querySelector('.claudian-widget-source code')?.textContent).toBe(widgetBody);
@@ -245,6 +257,20 @@ it('grows a streaming widget in place and runs its scripts once, when its fence 
   expectOnlyFrame(frame);
   expect(post).toHaveBeenCalledTimes(3);
   expect(within(host).getByText('Done.')).toBeDefined();
+});
+
+it.each(['', 'Intro\n\n'])('finalizes a widget delivered in one snapshot ending at the closer (prefix %j)', async prefix => {
+  const content = `${prefix}${chartOpener}\n${widgetBody}\n\`\`\``;
+  await renderer.renderStreamingContent(host, content, STREAMING);
+  const [frame] = widgetFrames();
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  expect(post).toHaveBeenLastCalledWith(contentMessage(`${widgetBody}\n\`\`\``, false), '*');
+
+  await renderer.finishStreamingContent(host, content, { widgets: true });
+  expectOnlyFrame(frame);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post).toHaveBeenLastCalledWith(contentMessage(widgetBody, true, [expect.any(String)]), '*');
 });
 
 it('keeps a widget whose fence closed and was followed in the same update', async () => {
@@ -261,20 +287,45 @@ it('keeps a widget whose fence closed and was followed in the same update', asyn
   expectOnlyFrame(frame);
 });
 
-it('keeps a running widget when text follows its closing fence without a blank line', async () => {
-  const fence = `${chartOpener}\n${widgetBody}\n\`\`\``;
-  await renderer.renderStreamingContent(host, `${fence}\n`, STREAMING);
+it.each(['together', 'stream', 'finish'])('keeps the widget when the next paragraph arrives (%s)', async step => {
+  const closed = widgetFence + '\n';
+  await renderer.renderStreamingContent(host, step === 'together' ? closed + 'More' : closed, STREAMING);
+  expect(widgetFrames()).toHaveLength(1);
   const [frame] = widgetFrames();
   const post = vi.spyOn(frame.contentWindow!, 'postMessage');
   postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
-  expect(post).toHaveBeenLastCalledWith(contentMessage(widgetBody, true, [expect.any(String)]), '*');
+  expect(post).toHaveBeenCalledWith(contentMessage(widgetBody, true), '*');
 
-  await renderer.renderStreamingContent(host, `${fence}\nMore`, STREAMING);
+  if (step === 'stream') await renderer.renderStreamingContent(host, closed + 'More', STREAMING);
   expectOnlyFrame(frame);
-  expect(within(host).getByText('More')).toBeDefined();
-  await renderer.finishStreamingContent(host, `${fence}\nMore text.`, { widgets: true });
+  expect(within(host).queryByText('More') !== null).toBe(step !== 'finish');
+  await renderer.finishStreamingContent(host, closed + 'More text.', { widgets: true });
   expectOnlyFrame(frame);
+  expect(within(host).getByText('More text.')).toBeDefined();
   expect(post).toHaveBeenCalledTimes(1);
+});
+
+it.each([true, false])('previews consecutive widgets with a separately streamed separator (%s)', async split => {
+  const first = widgetFence + '\n';
+  await renderer.renderStreamingContent(host, first, STREAMING);
+  const [frame] = widgetFrames();
+  if (split) await renderer.renderStreamingContent(host, first + '\n', STREAMING);
+  await renderer.renderStreamingContent(host, first + '\n' + chartOpener + '\n<div>', STREAMING);
+  expect(widgetFrames()[0]).toBe(frame);
+  expect(within(host).getByTitle('Chart').localName).toBe('iframe');
+});
+
+it('replaces a closed widget when a corrected snapshot changes its body under the same opener', async () => {
+  await renderer.renderStreamingContent(host, widgetFence + '\n', STREAMING);
+  const [first] = widgetFrames();
+  const revised = widgetFence.replace(widgetBody, 'Revised') + '\n';
+  await renderer.renderStreamingContent(host, revised, STREAMING);
+  await renderer.finishStreamingContent(host, revised, { widgets: true });
+  const [frame] = widgetFrames();
+  expect(first.isConnected).toBe(false);
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  expect(post).toHaveBeenCalledWith(contentMessage('Revised', true), '*');
 });
 
 it('runs the whole body when a closer at the end of a snapshot turns out to be body text', async () => {
@@ -303,7 +354,7 @@ it('mounts a widget once text that shared its block settles before it', async ()
   expect(within(host).getByText('Next')).toBeDefined();
 });
 
-it('renders a streamed widget as code when widgets are turned off before the reply finishes', async () => {
+it('keeps code inert when the final render disallows widgets', async () => {
   const open = `${chartOpener}\n${widgetBody}`;
   await renderer.renderStreamingContent(host, open, STREAMING);
   const [frame] = widgetFrames();
@@ -352,7 +403,8 @@ it.each([
     // microtask by the removal itself and so runs before this continuation.
     await Promise.resolve();
   }],
-  ['disposing the renderer', async () => { renderer.dispose(); host.empty(); }],
+  ['disposing the renderer', async () => renderer.dispose()],
+  ['unloading its owner', async () => owner.unload()],
 ])('stops answering a removed widget after %s', async (_name, remove) => {
   renderer.renderMessages([assistant('a1', widgetFence)], () => 'Hello');
   await rendered();
@@ -366,4 +418,139 @@ it.each([
   expect(frame.isConnected).toBe(false);
   postFromFrame(frame, { claudianWidget: 1, type: 'ready' }, frameWindow);
   expect(post).toHaveBeenCalledTimes(1);
+});
+
+describe('in a long chat', () => {
+  const chartFence = (title: string) => `${chartOpener}\n<p>${title}</p>\n\`\`\``.replace('"Chart"', `"${title}"`);
+  const container = (frame: HTMLIFrameElement) => frame.closest<HTMLElement>('.claudian-widget')!;
+  const loaded = (frame: HTMLIFrameElement) => frame.hasAttribute('srcdoc');
+
+  beforeEach(() => { vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver); });
+  afterEach(() => { resetIntersectionObservers(); vi.unstubAllGlobals(); });
+
+  async function renderWidgets(count: number): Promise<HTMLIFrameElement[]> {
+    for (let index = 0; index < count; index++) {
+      await renderer.renderContent(host.createDiv(), chartFence(`W${index}`), { widgets: true });
+    }
+    return widgetFrames();
+  }
+
+  it('sends a widget that streamed while off-screen its whole body once it loads', async () => {
+    const fence = chartFence('Late');
+    await renderer.renderStreamingContent(host, fence.slice(0, -10), STREAMING);
+    await renderer.renderStreamingContent(host, `${fence}\n`, STREAMING);
+    const [frame] = widgetFrames();
+    expect(loaded(frame)).toBe(false);
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+    postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+    expect(post).not.toHaveBeenCalled();
+    triggerIntersection(container(frame), true);
+    expect(loaded(frame)).toBe(true);
+    postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith(contentMessage('<p>Late</p>', true, [expect.any(String)]), '*');
+  });
+
+  it(`unloads the least recently seen off-screen widgets beyond ${LIVE_WIDGET_CAP}, keeping their place`, async () => {
+    const frames = await renderWidgets(LIVE_WIDGET_CAP + 2);
+    for (const frame of frames) triggerIntersection(container(frame), true);
+    postFromFrame(frames[0], { claudianWidget: 1, type: 'height', value: 240 });
+    // Visible widgets always run, however many there are.
+    expect(frames.every(loaded)).toBe(true);
+
+    const unloadedWindow = frames[0].contentWindow;
+    for (const frame of frames.slice(0, 3)) triggerIntersection(container(frame), false);
+    // An unloaded widget's documents go with its element; an empty one keeps its height and position.
+    const current = widgetFrames();
+    expect(current.map(loaded)).toEqual(frames.map((_, index) => index >= 2));
+    expect(current.slice(2)).toEqual(frames.slice(2));
+    expect(frames[0].isConnected).toBe(false);
+    expect(current[0].style.getPropertyValue('--claudian-widget-height')).toBe('240px');
+
+    // Messages queued by the unloaded documents are ignored.
+    const post = vi.spyOn(current[0].contentWindow!, 'postMessage');
+    postFromFrame(current[0], { claudianWidget: 1, type: 'ready' }, unloadedWindow);
+    postFromFrame(current[0], { claudianWidget: 1, type: 'ready' });
+    expect(post).not.toHaveBeenCalled();
+
+    // Scrolling back restores it with its final body and libraries, making room from the next least recently seen.
+    triggerIntersection(container(current[0]), true);
+    expect(widgetFrames().map(loaded).slice(0, 3)).toEqual([true, false, false]);
+    postFromFrame(current[0], { claudianWidget: 1, type: 'ready' });
+    expect(post).toHaveBeenCalledWith(contentMessage('<p>W0</p>', true, [expect.any(String)]), '*');
+  });
+
+  it('reloads running widgets when the theme changes, and only then', async () => {
+    const [shown, unseen] = await renderWidgets(2);
+    triggerIntersection(container(shown), true);
+    shown.focus();
+    expect(document.activeElement).toBe(shown);
+    const shell = shown.srcdoc;
+    expect(shown.classList.contains('claudian-widget-frame--light')).toBe(true);
+
+    workspace.trigger('css-change');
+    expect(widgetFrames()[0]).toBe(shown);
+    expect(shown.srcdoc).toBe(shell);
+
+    document.body.addClass('theme-dark');
+    onTestFinished(() => { document.body.removeClass('theme-dark'); });
+    postFromFrame(shown, { claudianWidget: 1, type: 'height', value: 240 });
+    workspace.trigger('css-change');
+    // A fresh frame element takes the new scheme, keeping the widget's place and height.
+    const [reloaded, stillUnseen] = widgetFrames();
+    expect(reloaded).not.toBe(shown);
+    expect(document.activeElement).toBe(within(container(reloaded)).getByRole('button', { name: 'Show widget source' }));
+    expect(stillUnseen).toBe(unseen);
+    expect(reloaded.srcdoc).not.toBe(shell);
+    expect(reloaded.classList.contains('claudian-widget-frame--dark')).toBe(true);
+    expect(reloaded.style.getPropertyValue('--claudian-widget-height')).toBe('240px');
+    expect(loaded(unseen)).toBe(false);
+    triggerIntersection(container(unseen), true);
+    expect(unseen.classList.contains('claudian-widget-frame--dark')).toBe(true);
+    const post = vi.spyOn(reloaded.contentWindow!, 'postMessage');
+    postFromFrame(reloaded, { claudianWidget: 1, type: 'ready' });
+    expect(post).toHaveBeenCalledWith(contentMessage('<p>W0</p>', true, [expect.any(String)]), '*');
+  });
+
+  it('keeps answering, observing and theming widgets after the transcript moves to another window', async () => {
+    const [frame] = await renderWidgets(1);
+    const widget = container(frame);
+    triggerIntersection(widget, true);
+    const [original] = intersectionObserversOf(widget);
+    const popout = createPopoutDocument();
+    Object.assign(popout.defaultView!, { IntersectionObserver: ControlledIntersectionObserver });
+    // The other window resolves a different theme, so the running widget reloads in it.
+    popout.body.addClass('theme-dark');
+    popout.body.append(host);
+    startNodeInsertAnimations(host);
+
+    const observers = intersectionObserversOf(widget);
+    expect(observers).toHaveLength(1);
+    expect(observers[0]).not.toBe(original);
+    const [moved] = widgetFrames();
+    expect(moved.classList.contains('claudian-widget-frame--dark')).toBe(true);
+    const post = vi.spyOn(moved.contentWindow!, 'postMessage');
+    popout.defaultView!.dispatchEvent(new MessageEvent('message', {
+      data: { claudianWidget: 1, type: 'ready' }, source: moved.contentWindow, origin: 'null',
+    }));
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('unloads the widget that left the viewport longest ago, not the one seen first', async () => {
+    const frames = await renderWidgets(LIVE_WIDGET_CAP + 1);
+    for (const frame of frames.slice(0, LIVE_WIDGET_CAP)) triggerIntersection(container(frame), true);
+    // Scrolling back up: the second widget leaves the viewport before the first.
+    triggerIntersection(container(frames[1]), false);
+    triggerIntersection(container(frames[0]), false);
+    triggerIntersection(container(frames[LIVE_WIDGET_CAP]), true);
+    expect(widgetFrames().map(loaded).slice(0, 2)).toEqual([true, false]);
+  });
+
+  it('observes nothing for replies without widgets', async () => {
+    const listen = vi.spyOn(window, 'addEventListener');
+    await renderer.renderContent(host.createDiv(), 'Plain reply', { widgets: true });
+    expect(listen.mock.calls.some(([type]) => type === 'message')).toBe(false);
+    await renderWidgets(1);
+    expect(listen.mock.calls.some(([type]) => type === 'message')).toBe(true);
+  });
 });

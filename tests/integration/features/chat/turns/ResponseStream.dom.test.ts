@@ -3,6 +3,7 @@ import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
+import { renderFencesAsHost } from '@test/helpers/obsidianFenceRendering';
 import { useClaudeSessionFiles } from '@test/helpers/providers/claudeHistory';
 import { parseGrokHistoryContent } from '@test/helpers/providers/grokHistory';
 import { testDate, testTime } from '@test/helpers/testClock';
@@ -98,6 +99,21 @@ const expectedTurn = {
   collapsed: { expanded: 'false', visible: [INTERRUPTED], actions: 0, header: ['Interrupted', '· What should Claudian do instead?'] },
   expanded: { expanded: 'true', ordered: true, hidden: false, indicatorInBody: false, worked: 0 },
 };
+
+it('clears widget feedback when stopped during a script-only preview', async () => {
+  vi.mocked(MarkdownRenderer.render).mockImplementation(async (_app, markdown, el) => renderFencesAsHost(markdown, el as HTMLElement));
+  const { response, stream, messagesEl } = await createSession();
+  const live = response.start();
+  await stream.handleStreamChunk({ type: 'text', content: '```claudian-widget title="Growth"\n<script>widget.slider(' }, live);
+  const view = within(messagesEl);
+  await view.findByText('Generating visual…');
+  expect(view.getByTitle('Growth')).toBeDefined();
+  await response.finish(live, { interrupted: true, failed: false });
+  fireEvent.click(view.getByRole('button', { name: INTERRUPTED }));
+  expect(view.getByText('<script>widget.slider(')).toBeDefined();
+  expect(view.queryByText('Generating visual…')).toBeNull();
+  expect(view.queryByTitle('Growth')).toBeNull();
+});
 
 it('collapses a stopped turn under Interrupted and renders it identically on rerender and every provider reload', async () => {
   const session = (await createSession());

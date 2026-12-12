@@ -82,6 +82,7 @@
       "showSource": "Show diagram source"
     },
     "widget": {
+      "generating": "Generating visual…",
       "frameTitle": "Interactive widget",
       "showSource": "Show widget source",
       "scriptError": "Widget script error: {message}"

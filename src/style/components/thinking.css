@@ -1,9 +1,19 @@
-.claudian-thinking {
+.claudian-thinking,
+.claudian-container .claudian-widget-generating {
   color: var(--claudian-brand);
   font-style: italic;
-  padding: 4px 0;
   text-align: start;
   animation: thinking-pulse 1.5s ease-in-out infinite;
+}
+
+.claudian-thinking {
+  padding: 4px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .claudian-container .claudian-widget-generating {
+    animation: none;
+  }
 }
 
 .claudian-thinking-hint {

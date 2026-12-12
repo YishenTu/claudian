@@ -10,9 +10,9 @@ const AT_BOTTOM_THRESHOLD = 20;
  *   shown), then follows as `following`.
  * - `following`: at the bottom; content growth is followed when "Auto-scroll during streaming" allows.
  * - `paused`: the reader moved away.
- * - `navigating-*`: a navigation scroll is in flight; geometry-only scroll events cannot change it.
+ * - `navigating-away`: keep the reader paused while navigation starts at the bottom.
  */
-type FollowPhase = 'landing' | 'following' | 'paused' | 'navigating-bottom' | 'navigating-away';
+type FollowPhase = 'landing' | 'following' | 'paused' | 'navigating-away';
 
 export type NavigationScrollIntent = 'away' | 'bottom';
 
@@ -123,7 +123,8 @@ export class TranscriptFollow {
   }
 
   setNavigationIntent(intent: NavigationScrollIntent): void {
-    this.#setPhase(intent === 'bottom' ? 'navigating-bottom' : 'navigating-away');
+    // A smooth scroll down is already following. At the bottom it produces no scroll event.
+    this.#setPhase(intent === 'bottom' ? 'following' : 'navigating-away');
   }
 
   capture(): TranscriptScrollSnapshot {
@@ -160,14 +161,13 @@ export class TranscriptFollow {
   #isFollowing(): boolean {
     switch (this.#phase) {
       case 'landing': return true;
-      case 'following':
-      case 'navigating-bottom': return this.getSettings().enableAutoScroll ?? true;
+      case 'following': return this.getSettings().enableAutoScroll ?? true;
       default: return false;
     }
   }
 
-  #isAtBottom(): boolean {
-    const { scrollTop, scrollHeight, clientHeight } = this.messagesEl;
+  #isAtBottom(scrollTop = this.messagesEl.scrollTop): boolean {
+    const { scrollHeight, clientHeight } = this.messagesEl;
     return scrollHeight - scrollTop - clientHeight <= AT_BOTTOM_THRESHOLD;
   }
 
@@ -190,11 +190,15 @@ export class TranscriptFollow {
   }
 
   #onScroll = (): void => {
+    const previousTop = this.#readingTop;
     if (this.messagesEl.clientHeight > 0) this.#readingTop = this.messagesEl.scrollTop;
-    if (this.#phase === 'navigating-bottom') return;
     if (!this.#isAtBottom()) {
-      // Layout changes also emit scroll events; only the reader's intent pauses following.
-      if (this.#phase === 'navigating-away' || this.#pointerHeld) this.#setPhase('paused');
+      // Scrolling chains out of an iframe without its wheel event bubbling to the transcript.
+      // Count upward movement if the previous position would still be at the bottom.
+      // This excludes a growing reply and keeps the decision independent of widget messages.
+      const scrolledFromFrame = this.#phase === 'following' && this.#readingTop < previousTop
+        && this.#isAtBottom(previousTop) && this.messagesEl.querySelector('.claudian-widget-frame') !== null;
+      if (this.#phase === 'navigating-away' || this.#pointerHeld || scrolledFromFrame) this.#setPhase('paused');
       return;
     }
     if (this.#phase === 'paused') this.#setPhase('following');
@@ -207,7 +211,7 @@ export class TranscriptFollow {
   #onUserScrollIntent = (event: Event): void => {
     if (event.type === 'wheel' && (event as WheelEvent).deltaY > 0 && this.#isAtBottom()) {
       // Downward momentum at the bottom keeps following, unless navigation just moved away.
-      if (this.#phase !== 'navigating-away' && this.#phase !== 'navigating-bottom') this.#setPhase('following');
+      if (this.#phase !== 'navigating-away') this.#setPhase('following');
       return;
     }
     if (event.type === 'keydown' && !this.#isScrollKey(event as KeyboardEvent)) return;

@@ -82,6 +82,7 @@
       "showSource": "Diagrammquelltext anzeigen"
     },
     "widget": {
+      "generating": "Visualisierung wird erstellt…",
       "frameTitle": "Interaktives Widget",
       "showSource": "Widget-Quelltext anzeigen",
       "scriptError": "Skriptfehler im Widget: {message}"

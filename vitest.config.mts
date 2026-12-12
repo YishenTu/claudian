@@ -4,7 +4,8 @@ import { availableParallelism, cpus, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vitest/config';
 
-const { readWidgetLibraries } = createRequire(import.meta.url)('./scripts/compressedStaticAssets.js') as {
+const { readWidgetLibraries, widgetLibraryNames } = createRequire(import.meta.url)('./scripts/compressedStaticAssets.js') as {
+  widgetLibraryNames: string[];
   readWidgetLibraries: (root?: string) => Record<string, string>;
 };
 const widgetLibrariesModule = '\0claudian:widget-libraries';
@@ -15,7 +16,7 @@ const widgetLibrariesPlugin: Plugin = {
   load: id => (id === widgetLibrariesModule
     ? [
       `const libraries = ${JSON.stringify(readWidgetLibraries())};`,
-      'export const widgetLibraryNames = Object.freeze(Object.keys(libraries));',
+      `export const widgetLibraryNames = Object.freeze(${JSON.stringify(widgetLibraryNames)});`,
       'export function loadWidgetLibrary(name) {',
       '  if (!(name in libraries)) throw new Error(`Unknown widget library: ${name}`);',
       '  return libraries[name];',

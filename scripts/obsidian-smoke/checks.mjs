@@ -280,6 +280,30 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     assert.deepEqual(mismatches, [], 'A finished streamed reply must match its whole render');
     return result;
   });
+  await check('widget-transcript', async () => {
+    try {
+      const { initial, resized, x, y } = await evaluate('__claudianSmokeProbe.widgetTranscript()');
+      const position = () => evaluate('__claudianWidgetTranscript.position()');
+      const start = await until(async () => {
+        const current = await position();
+        return current.top > 0 && Math.abs(current.top - current.bottom) <= 1 && current;
+      }, 'widget transcript lands', signal);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, main.sessionId);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -100 }, main.sessionId);
+      const scrolled = await until(async () => {
+        const current = await position();
+        return current.top < start.top - 90 && current;
+      }, 'wheel over widget moves transcript', signal);
+      const grown = await evaluate('__claudianWidgetTranscript.grow()');
+      assert.ok(grown.bottom > scrolled.bottom, 'The reply grew');
+      assert.equal(grown.top, scrolled.top, 'Scrolling up over a widget pauses follow');
+      assert.ok(initial.expected > resized.expected, 'The chat scale changed');
+      for (const { actual, expected } of [initial, resized]) {
+        assert.ok(Math.abs(actual - expected) <= 1, `10em in the widget and reply agree (${actual} vs ${expected})`);
+      }
+      return { initial, resized, start, scrolled, grown };
+    } finally { await evaluate('window.__claudianWidgetTranscript?.cleanup()'); }
+  });
   await check('widget-sandbox', async () => {
     const hits = [];
     const server = createServer((request, response) => { hits.push(request.url); response.end('ok'); });
@@ -289,6 +313,7 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
       const result = await evaluate(`__claudianSmokeProbe.widgetSandbox(${JSON.stringify(base)})`);
       assert.equal(result.frames, 1, 'The widget renders as one outer frame');
       assert.match(result.notice ?? '', /widget-ran:undefined,undefined,SecurityError/, 'Widget scripts run without Node or host access');
+      assert.match(result.notice ?? '', /SecurityError,undefined,undefined$/, 'The widget has no WebRTC peer connection constructors');
       assert.deepEqual(hits, [], 'No widget request or navigation reaches the network');
       const [height, settled] = result.heights;
       assert.ok(height > 0 && height !== 150, `The frame takes its content's reported height, not the default (${height})`);
@@ -298,8 +323,9 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
   });
   await check('widget-transparent-backdrop', async () => {
     const results = {};
-    for (const scheme of ['dark', 'light']) {
-      const point = await evaluate(`__claudianSmokeProbe.widgetBackdrop(${JSON.stringify(scheme)})`);
+    // The last case mounts under the light theme and switches to dark, which reloads the widget in the new scheme.
+    for (const [label, scheme, mountScheme] of [['dark', 'dark', 'dark'], ['light', 'light', 'light'], ['switched', 'dark', 'light']]) {
+      const point = await evaluate(`__claudianSmokeProbe.widgetBackdrop(${JSON.stringify(scheme)}, ${JSON.stringify(mountScheme)})`);
       try {
         assert.equal(point.height, 60, 'The widget reported its height');
         await new Promise(resolve => setTimeout(resolve, 300));
@@ -308,14 +334,19 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
           return firstPNGPixel(Buffer.from(data, 'base64'));
         };
         // Screenshots are color-managed, so compare with the backdrop as captured rather than its CSS value.
-        results[scheme] = { frame: await pixel(point.y), backdrop: await pixel(point.referenceY) };
+        results[label] = { frame: await pixel(point.y), backdrop: await pixel(point.referenceY) };
       } finally { await evaluate('__claudianSmokeBackdropCleanup()'); }
-      const { frame, backdrop } = results[scheme];
-      assert.equal(point.textColors.widget, point.textColors.host, `The ${scheme} widget text uses the host's text color`);
+      const { frame, backdrop } = results[label];
+      assert.equal(point.textColors.widget, point.textColors.host, `The ${label} widget text uses the host's text color`);
       assert.ok(frame.every((channel, index) => Math.abs(channel - backdrop[index]) <= 8),
-        `The ${scheme} widget frame shows the chat background through (${frame} vs ${backdrop})`);
+        `The ${label} widget frame shows the chat background through (${frame} vs ${backdrop})`);
     }
     return results;
+  });
+  await check('widget-overflow', async () => {
+    const notice = await evaluate('__claudianSmokeProbe.widgetOverflow()');
+    assert.match(notice ?? '', /overflow:none,none:100,80$/, `Tall widgets and wide regions scroll without visible bars (${notice})`);
+    return notice;
   });
   await check('widget-late-content', async () => {
     const heights = await evaluate('__claudianSmokeProbe.widgetLateContent()');
@@ -324,16 +355,44 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
   });
   await check('widget-streaming', async () => {
     const result = await evaluate('__claudianSmokeProbe.widgetStreaming()');
-    // Previews hold 60 then 100 px of markup; the script's one run adds 20 px.
-    assert.deepEqual(result.heights, [60, 100, 120], 'A streaming widget shows its markup so far, then runs its script once');
+    // The empty preview starts at zero, grows with the markup, then the script adds 20 px.
+    assert.deepEqual(result.heights, [0, 60, 100, 120], 'A streaming widget shows its markup so far, then runs its script once');
+    assert.equal(result.visible, true, 'The initial indicator fits beside the source toggle');
     assert.equal(result.ranEarly, false, 'A preview reports no error, even from an inline handler calling what the script has yet to define');
     assert.equal(result.sameFrame, true, 'A streaming widget keeps its frame through the end of the reply');
     assert.match(result.notice ?? '', /ran:1$/, 'The finished widget runs its script once');
     return result;
   });
+  await check('widget-long-chat', async () => {
+    const count = 14;
+    const result = await evaluate(`__claudianSmokeProbe.widgetLongChat(${count})`);
+    const loadedCount = list => list.filter(Boolean).length;
+    assert.ok(loadedCount(result.atTop) <= 3 && result.atTop[0], `Only widgets near the viewport load (${result.atTop})`);
+    assert.ok(loadedCount(result.atBottom) <= 8 && result.atBottom.at(-1), `Widgets scrolled past unload beyond the cap of 8 (${result.atBottom})`);
+    assert.equal(result.atBottom[0], false, 'The first widget unloaded');
+    assert.equal(result.firstRestored, true, `Scrolling back loads and runs it again (${result.firstMessages} messages)`);
+    return result;
+  });
+  await check('widget-popout-migration', async () => {
+    const result = await evaluate('__claudianSmokeProbe.widgetMigration()');
+    assert.deepEqual(result, { before: true, after: true, inPopout: true }, 'A widget moved into a pop-out window reloads and is answered there');
+    return result;
+  });
+  await check('widget-shortcuts', async () => {
+    const report = await evaluate('__claudianSmokeProbe.widgetShortcuts()');
+    assert.match(report.result ?? '', /revealed[|]320[|]C 32 ms, D 19 ms[|]true$/, JSON.stringify(report));
+    assert.ok(report.preview > 260 && report.preview < 400, 'The preview reserves one plot and hides the second');
+    assert.match(report.malformed ?? '', /data-values/, 'Malformed values produce a visible error');
+    return report;
+  });
   await check('widget-chart', async () => {
     const notice = await evaluate('__claudianSmokeProbe.widgetChart()');
-    assert.match(notice ?? '', /chart:rgb\(10, 20, 30\):255,0,0,255$/, 'Chart.js draws its bars under the widget policy, on an opaque surface under a translucent theme');
+    const [raw, summary] = (notice ?? '').split('|');
+    assert.match(raw, /chart:rgb\(10, 20, 30\):255,0,0,255$/, `Raw Chart.js still draws alongside the helper on an opaque surface (${notice})`);
+    assert.deepEqual(JSON.parse(summary), {
+      compact: true, precise: true, name: 'Revenue',
+      bars: 'A 3%, B 5%', baseline: 0, widths: [400, 400],
+    }, 'Charts fit the frame, bars start at zero and compact ticks keep close values distinct after updates');
     return notice;
   });
   await check('view-close-reopen', async () => {

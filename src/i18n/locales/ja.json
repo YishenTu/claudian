@@ -82,6 +82,7 @@
       "showSource": "図のソースを表示"
     },
     "widget": {
+      "generating": "ビジュアルを生成中…",
       "frameTitle": "インタラクティブウィジェット",
       "showSource": "ウィジェットのソースを表示",
       "scriptError": "ウィジェットのスクリプトエラー: {message}"

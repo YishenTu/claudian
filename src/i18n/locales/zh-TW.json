@@ -82,6 +82,7 @@
       "showSource": "顯示圖表原始碼"
     },
     "widget": {
+      "generating": "正在產生視覺化內容…",
       "frameTitle": "互動式元件",
       "showSource": "顯示元件原始碼",
       "scriptError": "元件指令碼錯誤：{message}"

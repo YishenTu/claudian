@@ -167,10 +167,7 @@ export class MessageRenderer {
       supportsTurnSteer: false,
       reasoningControl: 'none' as const,
     }));
-    this.#markdown = new MarkdownContentRenderer(
-      this.app, component, messagesEl, () => this.plugin.settings.mediaFolder,
-      () => this.plugin.settings.pluginRenderedFenceLanguages,
-    );
+    this.#markdown = new MarkdownContentRenderer(this.app, component, messagesEl, () => this.plugin.settings);
     this.#actions = new MessageActions(messagesEl, this.getCapabilities, {
       rewind: rewindCallback,
       fork: forkCallback,
@@ -475,7 +472,7 @@ export class MessageRenderer {
       textEl.setText(text.copy);
       this.#pass.text.set(textEl, text);
     } else {
-      void this.renderContent(textEl, text.markdown, this.#replyTextOptions());
+      void this.renderContent(textEl, text.markdown, { widgets: true });
     }
     this.addTextCopyButton(textEl, text.copy);
   }
@@ -483,7 +480,7 @@ export class MessageRenderer {
   /** Renders held text, keeping the copy button the response layout left on it. */
   #renderText(textEl: HTMLElement, { markdown }: StoredText): void {
     const copyButton = textEl.querySelector(':scope > .claudian-text-copy-btn');
-    void this.renderContent(textEl, markdown, this.#replyTextOptions());
+    void this.renderContent(textEl, markdown, { widgets: true });
     if (copyButton) textEl.append(copyButton);
   }
 
@@ -891,10 +888,7 @@ export class MessageRenderer {
    * transcript's do, and its formulas copy as TeX. The surface's owner disposes it when the surface leaves.
    */
   createContentSurface(rootEl: HTMLElement): ContentSurface {
-    const markdown = new MarkdownContentRenderer(
-      this.app, this.#component, rootEl, () => this.plugin.settings.mediaFolder,
-      () => this.plugin.settings.pluginRenderedFenceLanguages,
-    );
+    const markdown = new MarkdownContentRenderer(this.app, this.#component, rootEl, () => this.plugin.settings);
     rootEl.addEventListener('click', this.#onEmbeddedImageClick);
     const removeFileLinks = registerFileLinkHandler(this.app, rootEl);
     const removeSessionLinks = registerSessionLinkHandler(rootEl, id => { void this.#openSession(id); }, id => {
@@ -932,11 +926,6 @@ export class MessageRenderer {
   /** Brings a streamed element to its final render, keeping blocks that already match it. */
   finishStreamingContent(el: HTMLElement, markdown: string, options?: Pick<RenderContentOptions, 'widgets'>): Promise<void> {
     return this.#markdown.finishStreaming(el, markdown, options);
-  }
-
-  /** Render options for assistant reply text, the only text that may hold widgets. */
-  #replyTextOptions(): RenderContentOptions {
-    return { widgets: this.plugin.settings.enableWidgets !== false };
   }
 
   private findMessageEl(id: string): HTMLElement | null {

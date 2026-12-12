@@ -10,205 +10,256 @@ const FENCE = '```';
 
 const README = `# Claudian widgets
 
-A fenced block with the language \`claudian-widget\` in your reply renders in the chat as a live, sandboxed web view. Use one when a chart, a diagram, an interactive explainer or a UI sketch makes the answer clearer than prose, a table or code. Plain text stays the default: never add a widget for decoration.
+Use a widget when a visual comparison or changing an input helps answer the question. Give the takeaway in the reply. Use Markdown for a few exact values and Mermaid for a simple flow.
 
-${FENCE}claudian-widget title="Loan payments" libs="chartjs"
-<style>…</style>
-<div class="card">…</div>
-<script>…</script>
+Adapt one of these examples directly. Keep a blank line around each top-level fence and give it a short plain-text title without quotes or backticks. The title names the frame for assistive technology. Keep data inline. Network requests fail and interactions stay local.
+
+## Number and chart
+
+${FENCE}claudian-widget title="Monthly revenue in US dollars" libs="chartjs"
+<div data-kpi="June revenue · USD" data-note="Double January's $12,000">$24,000</div>
+<canvas data-chart="line" data-labels="Jan,Feb,Mar,Apr,May,Jun" data-values="12000,15000,14000,19000,23000,24000" data-format="USD" aria-label="Monthly revenue"></canvas>
 ${FENCE}
 
-## Fence
+- Put the answer first. A \`data-kpi\` div takes a label, plain text value and optional note. Use it alone or group several in \`<div class="w-grid">\`.
+- Use \`line\` for trends at even intervals or \`bar\` for categories. Include \`libs="chartjs"\` only for charts. Give one raw number per label. Omit \`data-format\` for plain numbers, give a currency code, or use \`data-unit=" ms"\` for a suffix. For labels with commas use \`data-labels='["1,000","2,000"]'\`.
+- Markup previews as you write. Charts and scripts run once the fence closes. Label illustrative data and keep units visible.
 
-- \`title="…"\` (required): a short name. Readers of assistive technology hear it as the widget's name.
-- \`libs="chartjs"\` (optional): libraries to load before your scripts. \`chartjs\` (Chart.js 4, global \`Chart\`) is the only one. Everything else is plain HTML, SVG, CSS and JavaScript.
-- The body is an HTML fragment: no \`<html>\`, \`<head>\` or \`<body>\`. If the body itself contains three backticks, open and close the fence with four.
-- Write it in this order: \`<style>\`, then markup, then \`<script>\`. The reader watches the markup appear as it streams; scripts run once, in order, when the block is complete. Attach behavior in the script rather than in inline handlers such as \`onclick\`, which can fire before the widget is complete.
+## Switch views and show a share
 
-## The sandbox
+${FENCE}claudian-widget title="Plan pricing"
+<div class="w-tabs">
+  <section data-tab="Monthly"><div data-kpi="Per month">$12</div></section>
+  <section data-tab="Annual">
+    <div data-kpi="Per year">$120</div>
+    <div data-share="16.67" data-left="Save $24" data-right="Pay $120"></div>
+  </section>
+</div>
+${FENCE}
 
-The widget runs in an isolated frame with no access to the Vault, the chat or Obsidian.
+Each direct section becomes a view. The first opens by default. A \`data-share\` div works anywhere. Supply a percentage from 0 to 100 and label both parts, highlighted share first.
 
-- Request nothing from the network: \`fetch\`, images or fonts by URL, CDNs, iframes and WebSockets fail. Put data inline in the script; use \`data:\` URIs for small images.
-- No storage (\`localStorage\` throws), no cookies, no pop-ups, no form submission, no navigation. Links do nothing.
-- Uncaught errors are shown to the reader under the widget, so keep scripts short and check them before you write them.
-- The widget cannot send anything back to you. Put conclusions in your reply text, not only in the widget.
+## Live calculation
 
-## Theme
-
-The page background is transparent: the chat shows through. Use these CSS variables, already set for the reader's light or dark theme, instead of fixed colors:
-
-| Variable | Use |
-|---|---|
-| \`--text\`, \`--text-muted\`, \`--text-faint\` | Text, secondary text, hints |
-| \`--surface\` | Opaque background for cards, tooltips and panels |
-| \`--surface-raised\` | Slightly contrasting fill: tracks, table stripes, wells |
-| \`--border\` | Hairlines and outlines |
-| \`--accent\`, \`--text-on-accent\` | One emphasized element and text on it |
-| \`--palette-1\` … \`--palette-6\` | Data series, in this order: blue, orange, green, red, purple, cyan |
-| \`--font\`, \`--font-mono\`, \`--font-size\` | The chat's fonts and base size (already applied to the page) |
-
-In scripts, read them with \`getComputedStyle(document.documentElement).getPropertyValue('--palette-1')\`.
-
-## Size and layout
-
-- Width is the chat column, often 350–700 px. Use fluid widths (\`width: 100%\`, \`max-width\`, wrapping flex or grid) and test mentally at 360 px.
-- Height follows your content, up to 2000 px. Never size anything from the viewport (\`vh\`, \`height: 100%\` on the page, \`innerHeight\`): the frame's height comes from the content, so viewport units feed back into themselves.
-- Keep a widget compact: most answers need 200–500 px. Spacing in multiples of 4 px; 8 px corner radius on cards.
-
-## Accessibility
-
-- Every control has a visible \`<label>\`; use native \`<input type="range">\`, \`<select>\`, \`<button type="button">\`.
-- Charts and diagrams also state the key numbers or relationships in text, either in the widget or in your reply.
-- Do not rely on color alone: label series directly or pair color with text.
-- Check \`matchMedia('(prefers-reduced-motion: reduce)')\` before animating.
-
-## Next
-
-Read the module for the kind of visual you are making, from this folder:
-
-- \`charts.md\`: quantitative data with Chart.js.
-- \`diagrams.md\`: structures, flows and relationships in SVG.
-- \`explainers.md\`: interactive models with controls.
-- \`mockups.md\`: static sketches of an interface.
-`;
-
-const CHARTS = `# Charts
-
-Use Chart.js (\`libs="chartjs"\`) for standard quantitative charts. A small table in Markdown is better than a chart for fewer than about five values, or when readers need exact numbers.
-
-## Choosing a form
-
-- Change over time: line (continuous) or bar (discrete periods).
-- Comparison across categories: horizontal bar, sorted, when labels are long.
-- Parts of a whole: stacked bar. Use a doughnut only for two to four parts.
-- Relationship between two measures: scatter.
-- Distribution: bar chart of binned counts.
-
-## Setup
-
-${FENCE}html
-<div class="chart"><canvas id="chart" aria-label="Monthly revenue, January to June" role="img"></canvas></div>
-<style>.chart { position: relative; height: 280px; }</style>
+${FENCE}claudian-widget title="Ten years of compound interest"
 <script>
-const token = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-Chart.defaults.color = token('--text-muted');
-Chart.defaults.borderColor = token('--border');
-Chart.defaults.font.family = token('--font');
-new Chart(document.getElementById('chart'), {
-  type: 'line',
-  data: {
-    labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
-    datasets: [{ label: 'Revenue', data: [12, 15, 14, 19, 23, 26], borderColor: token('--palette-1'), backgroundColor: token('--palette-1'), tension: 0.3 }],
-  },
-  options: {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: { legend: { display: false } },
-    scales: { y: { title: { display: true, text: 'USD thousands' } } },
-  },
+const usd = n => widget.format(Math.round(n), 'USD');
+widget.slider({label:'Annual rate', value:5, max:15, step:0.5, unit:'%'}, r => {
+  const total = 1000 * (1 + r/100) ** 10;
+  return {label:'10-year balance in USD, compounded annually', value:usd(total),
+    share:100*(total-1000)/total, left:'Interest '+usd(total-1000), right:'Deposit $1,000'};
 });
 </script>
 ${FENCE}
 
-- Always wrap the canvas in a container with \`position: relative\` and a fixed height, and set \`maintainAspectRatio: false\`. Without that, the chart and the frame resize each other.
-- Take colors from the palette tokens in series order. Use \`--accent\` only to highlight one series.
-- Show the legend only for two or more series; otherwise name the series in the title or axis.
-- Label axes with units. Format numbers with \`Intl.NumberFormat\` in ticks and tooltips.
-- Keep data inline and small (hundreds of points at most). Round to the precision readers need.
-- Add a short sentence in your reply with the takeaway the chart shows.
+Call \`widget.slider\` directly in the inline script where the card should appear. Set \`label\` and \`value\`. Defaults are \`min:0, max:100, step:1\` and no unit. Return a label and value, optionally a note and the three share fields. Check both endpoints. Round only for display.
+
+## Custom HTML
+
+For custom work read \`html.md\` for built-in classes, theme and sandbox rules. Examples in this folder include \`charts.md\` for Chart.js and updates, \`diagrams.md\` for SVG, \`explainers.md\` for custom controls or \`mockups.md\` for interface sketches.
+`;
+
+const HTML = `# Custom HTML widgets
+
+## Write the fence
+
+- Put the fence at the top level, unindented, with a blank line before and after the block. Open with three backticks followed by \`claudian-widget title="Monthly revenue"\`. Close on its own line. Use four backticks at both ends if the body contains three.
+- Give every widget a short plain-text title without double quotes or backticks. It names the frame for assistive technology. Put any visible heading in the markup.
+- Add \`libs="chartjs"\` to the opening line only when using Chart.js 4 (global \`Chart\`). It is the only bundled library.
+- Write an HTML fragment. Skip \`<style>\` unless you need custom CSS. Put any styles first, then markup with useful starting values, then a plain inline \`<script>\` if needed. Omit page wrappers. The reader sees the markup as it streams. Scripts run in order once the fence closes.
+- Run setup directly at the end of the script. The page may have fired \`DOMContentLoaded\` and \`load\` before your script arrives. Attach listeners in the script with \`addEventListener\`. Inline event handlers can fire during a partial preview.
+
+## Built-in styles
+
+Use these classes first. They work while the widget streams, follow the chat theme and need no setup.
+
+- \`w-card\` groups controls in a panel. Separate sections with \`<hr>\`. \`w-row\` spaces items across a wrapping row. \`w-grid\` fits as many columns as the width allows.
+- Use \`w-hero\` for one main number, \`w-metric\` for inline values and \`w-caption\` for labels or context.
+- \`w-control\` makes a slider or select full width. Use \`w-button\` for the primary action. A plain button inside \`w-card\` has a quieter style.
+- \`w-bar\` highlights one share against a neutral track. Set its only child's width to that percentage and label both parts in text, highlighted share first.
+- \`w-tabs\` groups direct \`<section data-tab="Name">\` children into switchable views. Give each a short unique name.
+- \`w-plot\` reserves space for a chart. Put only the canvas inside.
+
+## Make the answer easy to see
+
+- Emphasize one number, comparison or path. Use a short visible label with units and a quieter line of context. Skip a heading if the surrounding reply already supplies it.
+- Start with one column at 320 px. Let rows wrap, set \`min-width: 0\` on flexible children, and stack controls before shrinking labels.
+- Claudian hides scrollbars inside widgets. Let content grow vertically and avoid nested scrolling. If a wide table must scroll, use an \`overflow-x: auto\` wrapper and add a visible hint that more columns are available.
+- Keep the background transparent. Charts and diagrams can sit directly on the page. When controls need grouping, use one panel with a thin border, 8 px corners and 16 px padding. Use spacing and alignment within it. Skip nested cards, decorative gradients and edge shadows.
+- Inherit the chat font and size. Use \`em\` for relative sizes, about \`0.81em\` for secondary labels and weight 600 for emphasis. Use \`font: inherit\` on controls and \`font-variant-numeric: tabular-nums\` on changing values.
+- Keep essential information visible without hover or color cues. Use native controls, label inputs, give buttons action names and \`type="button"\`, and keep keyboard focus visible. Use motion only to explain a change and honor reduced motion.
+
+## Theme
+
+Use the supplied light or dark theme by default. If the reader requests specific brand colors, choose contrasting foreground and background pairs.
+
+| Variable | Use |
+|---|---|
+| \`--text\`, \`--text-muted\`, \`--text-faint\` | Main text, supporting labels, nonessential hints |
+| \`--surface\` | Opaque fill for panels and tooltips |
+| \`--surface-raised\` | Table stripes and grouped areas |
+| \`--border\` | Separation, even when the two surfaces look alike |
+| \`--accent\`, \`--text-on-accent\` | Primary control and its foreground |
+| \`--palette-1\` … \`--palette-6\` | Data series in order (blue, orange, green, red, purple, cyan) |
+| \`--font\`, \`--font-mono\`, \`--font-size\` | Chat fonts and base size. The body already uses the chat font and size. |
+
+In scripts, read them with \`getComputedStyle(document.documentElement).getPropertyValue('--palette-1').trim()\`. The result can be \`rgb(...)\` or \`color(...)\`. Never append hex opacity digits. For a CSS or SVG tint use \`color-mix(in srgb, var(--palette-1) 15%, var(--surface))\` and keep labels in \`--text\`.
+
+## Check before sending
+
+- Height follows content up to 2000 px. Aim for 200–500 px for most widgets. Keep content in normal flow so the frame measures it. Avoid page heights based on \`vh\`, \`100%\` or \`innerHeight\`. Floating details may clip at the edges.
+- Keep data and scripts inline. Use \`data:\` for small images. The sandbox has no access to the Vault, Obsidian or chat. Avoid network requests, external assets, storage, cookies, frames, links, navigation, dialogs, downloads, form submission, \`eval\` and \`new Function\`.
+- Check IDs, units, long labels and extreme inputs. Script errors appear below the widget. Changing the theme or font size, moving to a pop-out or scrolling away in a long chat can reset the widget. Choose defaults that work on every load. Interactions stay local and cannot send results back to you.
+`;
+
+const CHARTS = `# Charts
+
+For a fixed line or bar use \`canvas[data-chart]\` from the quick start. Use \`widget.chart\` to update a series from code. Include \`libs="chartjs"\` in the fence. The helper handles sizing, colors, fonts, axes, hover values and accessible text. Show the takeaway while the chart loads.
+
+${FENCE}claudian-widget title="Monthly revenue in US dollars" libs="chartjs"
+<div class="w-caption">June revenue · USD</div>
+<div class="w-hero">$24,000</div>
+<div class="w-caption">Double January's $12,000</div>
+<div class="w-plot"><canvas id="revenue" aria-label="Monthly revenue"></canvas></div>
+<script>
+widget.chart('revenue', {
+  type: 'line',
+  labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
+  values: [12000, 15000, 14000, 19000, 23000, 24000],
+  format: 'USD'
+});
+</script>
+${FENCE}
+
+- Pass the canvas ID without \`#\`. The \`w-plot\` wrapper reserves 200–280 px during streaming, depending on width. A bare canvas gets a wrapper when the script runs.
+- Choose \`type: 'line'\` for trends or \`type: 'bar'\` for categories and discrete periods. Supply short \`labels\` and one numeric entry in \`values\` per label. Bars start at zero.
+- Omit \`format\` for plain numbers. Pass a currency code like \`'EUR'\` or a function like \`n => n + ' ms'\` for other units. Large axis labels can shorten to $25K. Hover for the full value.
+- Save the returned Chart instance to update it from controls as in \`explainers.md\`. The text alternative updates with the chart. Keep any visible summary in sync too.
+- Use the supplied data, label illustrative values and round only for display.
+
+## Custom charts
+
+Use \`new Chart(canvas, config)\` directly for multiple series, horizontal bars, stacked bars, scatter plots or custom scales. Give the canvas a dedicated \`w-plot\` parent, set \`maintainAspectRatio: false\` and \`animation: false\`, and use the theme tokens for fonts, data, grid and tooltips. Label the canvas and include the key values in text.
+
+- Use category labels for evenly spaced dates. For uneven dates, use numeric timestamps on a \`linear\` x-axis and format ticks and tooltips as dates. The bundle has no date adapter for \`time\` scales.
+- For long names use \`indexAxis: 'y'\`, allow about 28 px per row plus 40 px for the axis and wrap labels with arrays of lines. Start bars at zero.
+- Use one palette color per series, distinguish overlapping lines with dashes or point shapes and put the legend below the plot. Mute context series to emphasize one trend.
 `;
 
 const DIAGRAMS = `# Diagrams
 
-Draw structures, flows and relationships as inline SVG. For a simple flowchart or sequence that needs no custom layout, a \`mermaid\` code block is usually better than a widget.
+Use inline SVG when placement or emphasis matters. Here the API is the only component the browser talks to directly.
 
-## Setup
-
-${FENCE}html
-<svg viewBox="0 0 640 220" role="img" aria-labelledby="t">
-  <title id="t">Request flow from browser to database</title>
+${FENCE}claudian-widget title="How a browser reaches the database"
+<style>
+svg { display: block; width: 100%; max-width: 440px; height: auto; margin: auto; color: var(--text-muted); }
+rect, line { vector-effect: non-scaling-stroke; }
+rect { fill: var(--surface); stroke: var(--border); }
+.api { fill: color-mix(in srgb, var(--palette-1) 12%, var(--surface)); stroke: var(--palette-1); }
+text { fill: var(--text); font-size: 16px; text-anchor: middle; dominant-baseline: central; }
+.sub { fill: var(--text-muted); font-size: 13px; }
+line { stroke: currentColor; stroke-width: 1.25; marker-end: url(#arrow); }
+</style>
+<svg viewBox="0 0 360 68" role="img" aria-labelledby="flow">
+  <title id="flow">The browser sends a request to the API, which queries the database.</title>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
-      <path d="M0 0L10 5L0 10z" fill="currentColor" />
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="currentColor"/>
     </marker>
   </defs>
-  <g class="node"><rect x="20" y="80" width="140" height="56" rx="8" /><text x="90" y="113">Browser</text></g>
-  <line x1="160" y1="108" x2="240" y2="108" marker-end="url(#arrow)" />
+  <rect x="1" y="4" width="98" height="60" rx="7"/>
+  <text x="50" y="25">Browser</text><text class="sub" x="50" y="45">Client</text>
+  <line x1="103" y1="34" x2="127" y2="34"/>
+  <rect class="api" x="131" y="4" width="98" height="60" rx="7"/>
+  <text x="180" y="25" font-weight="600">API</text><text class="sub" x="180" y="45">REST</text>
+  <line x1="233" y1="34" x2="257" y2="34"/>
+  <rect x="261" y="4" width="98" height="60" rx="7"/>
+  <text x="310" y="25">Database</text><text class="sub" x="310" y="45">Postgres</text>
 </svg>
-<style>
-svg { width: 100%; height: auto; color: var(--text-muted); font-family: var(--font); }
-.node rect { fill: var(--surface); stroke: var(--border); }
-.node text { fill: var(--text); font-size: 14px; text-anchor: middle; }
-line, path.edge { stroke: currentColor; stroke-width: 1.5; fill: none; }
-</style>
 ${FENCE}
 
-- Set \`viewBox\` and \`width: 100%; height: auto\`; never fixed pixel width. Design for a 640-unit-wide canvas and keep text at 12–16 units so it stays legible when the column is narrow.
-- Lay nodes out on a grid (multiples of 20 units), aligned in rows or columns. Leave at least 40 units between nodes for arrows and labels.
-- Keep labels to a few words; long text belongs in your reply. SVG text does not wrap: split long labels into \`<tspan>\` lines.
-- Use \`currentColor\` and the theme tokens. Group related nodes with a \`--surface-raised\` background rectangle and a small caption.
-- Use arrow markers for direction, and dashed lines (\`stroke-dasharray\`) for optional or asynchronous links. Explain any encoding in a short legend.
-- Give the SVG \`role="img"\` and a \`<title>\`.
-- Hover highlights are welcome (CSS \`:hover\` on a group), but the diagram must read fully without them.
+## Fit the labels first
+
+- Start with a \`viewBox\` 320–360 units wide and 15–16 unit labels. At 320 px wide, the example renders 16-unit text at about 14 px. Cap the displayed width so labels stay in proportion to the chat.
+- Budget roughly half a font size per Latin letter and a full one per CJK character, plus padding. Check wide letters. Center labels on the node. Add a quieter second line only when it supplies useful detail. SVG text needs explicit line breaks with \`<tspan x="…" dy="1.2em">\`.
+- Keep at least 24 units clear for each arrow. For longer labels or more steps, stack nodes vertically or split the flow into stages. Avoid crossing connectors.
+- Highlight the step under discussion with an outline and a light tint. Use dashed lines for optional paths and explain the distinction in text. Include the relationship in the SVG title.
 `;
 
 const EXPLAINERS = `# Interactive explainers
 
-An explainer lets the reader change an input and see the effect: a slider that changes an interest rate, a toggle between two algorithms, a step-through of a process.
+For a single slider use \`widget.slider\` from the quick start. For custom controls, adapt this full example. Let the reader change one assumption and see both the result and what drives it. Start with a useful example. Here the deposit stays fixed. The bar shows how much of the final balance comes from interest.
 
-## Structure
-
-- One idea per widget. Controls first, then the result, then a one-line caption that states what to notice.
-- Keep all state in one object and redraw everything from it in one \`render()\` function, called once at start and on every input event.
-- Show the current value next to each slider, with units.
-- Choose defaults that already show the interesting behavior.
-
-${FENCE}html
-<div class="card">
-  <label>Rate <input id="rate" type="range" min="0" max="15" step="0.5" value="5"> <output id="rate-value"></output></label>
-  <p class="result">After 10 years: <strong id="total"></strong></p>
+${FENCE}claudian-widget title="Ten years of compound interest"
+<div class="w-card">
+  <div class="w-row">
+    <label for="rate">Annual rate</label>
+    <output class="w-metric" for="rate" id="percent">5%</output>
+  </div>
+  <input class="w-control" id="rate" type="range" min="0" max="15" step="0.5" value="5">
+  <hr>
+  <div class="w-caption">10-year balance in USD, compounded annually</div>
+  <output class="w-hero" for="rate" id="total">$1,629</output>
+  <div class="w-bar" aria-hidden="true"><div id="interest" style="width: 38.61%"></div></div>
+  <div class="w-row w-caption"><span>Interest <span id="gain">$629</span></span><span>Deposit $1,000</span></div>
 </div>
-<style>
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
-label { display: flex; gap: 8px; align-items: center; color: var(--text-muted); }
-input[type="range"] { flex: 1; accent-color: var(--accent); }
-</style>
 <script>
-const state = { rate: 5 };
-const money = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const byId = id => document.getElementById(id);
+const rate = byId('rate');
+const usd = new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD', maximumFractionDigits: 0
+}).format;
 function render() {
-  document.getElementById('rate-value').textContent = state.rate + '%';
-  document.getElementById('total').textContent = money.format(1000 * (1 + state.rate / 100) ** 10);
+  const r = rate.valueAsNumber;
+  const total = 1000 * (1 + r / 100) ** 10;
+  byId('percent').value = r + '%';
+  byId('total').value = usd(total);
+  byId('gain').textContent = usd(total - 1000);
+  byId('interest').style.width = ((total - 1000) / total * 100) + '%';
 }
-document.getElementById('rate').addEventListener('input', event => { state.rate = Number(event.target.value); render(); });
+rate.addEventListener('input', render);
 render();
 </script>
 ${FENCE}
 
-## Motion and canvas
+## Adapt it
 
-- Animate with \`requestAnimationFrame\`, and stop the loop when nothing changes. Offer a play/pause \`<button type="button">\` for anything that runs longer than a few seconds.
-- If \`prefers-reduced-motion\` is set, jump to the end state instead of animating.
-- For \`<canvas>\`, size the backing store by \`devicePixelRatio\` and redraw on resize (\`ResizeObserver\` on the canvas container), or prefer SVG for fewer than a few hundred shapes.
-- Never block the page with long loops; precompute in small steps.
+- Match the starting HTML to the first render. Read current inputs in one function and update just the outputs and marks. Keep the controls in place so dragging and keyboard focus survive each update. Test both ends of the range.
+- With several inputs, offer presets or a reset button. Set the values and call \`render()\`. Keep native focus rings or add a clear \`:focus-visible\` outline.
+- For a live chart, add \`libs="chartjs"\` and save \`const chart = widget.chart(id, options)\` once as in \`charts.md\`. Inside \`render()\` set \`chart.data.datasets[0].data\` to the new values and call \`chart.update('none')\`. Update the visible takeaway and units to match.
+
+## Motion and drawing
+
+- Prefer SVG for a few shapes. For custom canvas drawing, scale the backing store by \`devicePixelRatio\` and redraw on container resize with \`ResizeObserver\`.
+- Use \`requestAnimationFrame\` while something changes. Bound the work per frame and stop when idle. Provide play and pause for longer sequences. Show the end state immediately when \`matchMedia('(prefers-reduced-motion: reduce)').matches\`.
 `;
 
 const MOCKUPS = `# Mockups
 
-A mockup is a static sketch of an interface: a settings panel, a form, a dashboard layout. Use one when the user is designing or discussing a UI.
+Sketch only the part of the interface the reader is deciding about. Use realistic sample content and label the sketch visibly. This example lets a settings row wrap when the action no longer fits beside the description.
 
-- Build it from plain HTML and CSS with the theme tokens, so it matches the reader's theme.
-- Mark it as illustrative: a small caption such as "Sketch" in \`--text-faint\`.
-- Use realistic but clearly placeholder content (names like "Project Atlas", round numbers).
-- Spacing in multiples of 4 px; 8 px radius; one accent color for the primary action.
-- Controls can be real elements, but they should not pretend to save or submit anything.
-- Keep it to the part under discussion; a full application screen is rarely needed.
+${FENCE}claudian-widget title="Sketch of export settings"
+<div class="w-caption">Sketch · Export settings</div>
+<div class="w-card">
+  <div class="w-row">
+    <div>Export folder<div class="w-caption">Atlas / Reports</div></div>
+    <button type="button" disabled>Change</button>
+  </div>
+  <hr>
+  <div class="w-row">
+    <div>Export notes<div class="w-caption">12 notes changed</div></div>
+    <button type="button" class="w-button" disabled>Export</button>
+  </div>
+</div>
+${FENCE}
+
+Use HTML and CSS alone for a static sketch. Reserve the accent for the primary action. Disable illustrative controls and omit window chrome. If the reader wants to try an interaction, use \`explainers.md\` and make clear which changes last only in the preview.
 `;
 
 /** Guide files by name, written into `WIDGET_GUIDE_FOLDER`. */
 export const WIDGET_GUIDE_FILES: Readonly<Record<string, string>> = {
   'README.md': README,
+  'html.md': HTML,
   'charts.md': CHARTS,
   'diagrams.md': DIAGRAMS,
   'explainers.md': EXPLAINERS,
@@ -220,7 +271,7 @@ export function getWidgetInstructions(vaultPath: string | undefined): string {
   const guide = `${vaultPath ? `${vaultPath.replace(/[\\/]+$/, '')}/` : ''}${WIDGET_GUIDE_FOLDER}/README.md`;
   return `## Interactive Widgets
 
-When a chart, diagram, interactive explainer or UI mockup would make an answer clearer than prose, a table or code, include it as a fenced code block with the language \`claudian-widget\`; Claudian renders it as a live, sandboxed visual in the chat. Before writing the first widget in a conversation, read \`${guide}\` and the module it points to.
+When a chart, diagram, interactive explainer or UI mockup clarifies the answer, use a \`claudian-widget\` fence. Before the first widget in a conversation, read \`${guide}\` for common charts, numbers, comparisons, tabs and sliders. For custom HTML, read html.md and the relevant example together (charts.md, diagrams.md, explainers.md or mockups.md) in the same folder.
 
-If the guide is unavailable: write an HTML fragment (style, then markup, then script), give the fence a \`title="…"\`, add \`libs="chartjs"\` to use Chart.js, and request nothing from the network; such requests fail. Use widgets only when they add something.`;
+If the guide is unavailable, give the fence a \`title="…"\`, add \`libs="chartjs"\` for Chart.js and write an HTML fragment with styles first, markup then script. Widgets run in a sandbox without network access.`;
 }

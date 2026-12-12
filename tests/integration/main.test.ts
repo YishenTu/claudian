@@ -6,11 +6,14 @@ import { EventEmitter } from 'node:events';
 
 import { deferred } from '@test/helpers/async';
 import { DEFAULT_CLAUDIAN_SETTINGS as DEFAULT_SETTINGS } from '@test/helpers/defaultSettings';
+import { ControlledIntersectionObserver, resetIntersectionObservers, triggerIntersection } from '@test/helpers/dom/IntersectionObserver';
+import { renderFencesAsHost } from '@test/helpers/obsidianFenceRendering';
 import { grokEnvironmentHash, writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFingerprint';
 import { testClock } from '@test/helpers/testClock';
 import { createWSLDistroFixture } from '@test/helpers/WSLProcessFixture';
-import { App, Events, Notice, type PluginManifest, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
+import { within } from '@testing-library/dom';
+import { App, Component, Events, MarkdownRenderer, Notice, type PluginManifest, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 
 import type { ConversationRepository } from '@/app/conversations/ConversationRepository';
 import { ProjectStore } from '@/app/projects/ProjectStore';
@@ -34,6 +37,7 @@ import { type ClaudianSettings, type Conversation, type SessionMetadata, VIEW_TY
 import { ClaudianView } from '@/features/chat/ClaudianView';
 import { resolveSessionMentions } from '@/features/chat/composer/resolveSessionMentions';
 import { ConversationTitleGeneration } from '@/features/chat/conversation/ConversationTitleGeneration';
+import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { SessionRuntimePool } from '@/features/chat/sessions/SessionRuntimePool';
 import { ZenModeController } from '@/features/chat/zen/ZenModeController';
@@ -451,6 +455,43 @@ describe('ClaudianPlugin', () => {
         .toHaveLength(1);
       expect(refresh).toHaveBeenCalledTimes(1);
       expect(await distros.invocations()).toBe(1);
+    });
+
+    it('applies the committed widget setting to running and off-screen frames without reopening chat', async () => {
+      const events = new Events();
+      Object.assign(mockApp.workspace, {
+        on: events.on.bind(events), offref: events.offref.bind(events), trigger: events.trigger.bind(events),
+      });
+      await plugin.onload();
+      vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver);
+      const root = document.body.createDiv();
+      const chat = chatHostOf(plugin);
+      const renderer = new MessageRenderer(chat, new Component(), root);
+      onTestFinished(() => {
+        renderer.dispose();
+        root.remove();
+        resetIntersectionObservers();
+        vi.unstubAllGlobals();
+      });
+      vi.spyOn(MarkdownRenderer, 'render').mockImplementation(async (_app, text, el) => renderFencesAsHost(text, el as HTMLElement));
+      const source = '~~~claudian-widget\nChart\n~~~';
+      await renderer.renderContent(root, source + '\n\n' + source, { widgets: true });
+      const [visible, unseen] = root.querySelectorAll('iframe');
+      const pending = unseen.closest('.claudian-widget')!;
+      triggerIntersection(visible.closest('.claudian-widget')!, true);
+      expect(visible.hasAttribute('srcdoc')).toBe(true);
+      expect(unseen.hasAttribute('srcdoc')).toBe(false);
+
+      await chat.mutateSettings(settings => { settings.enableWidgets = false; });
+      triggerIntersection(pending, true);
+      expect(unseen.hasAttribute('srcdoc')).toBe(false);
+      expect(root.querySelector('iframe')).toBeNull();
+      expect(within(root).getAllByRole('button', { name: 'Copy claudian-widget code' })).toHaveLength(2);
+
+      await chat.mutateSettings(settings => { settings.enableWidgets = true; });
+      const restored = root.querySelector('iframe')!;
+      triggerIntersection(restored.closest('.claudian-widget')!, true);
+      expect(restored.hasAttribute('srcdoc')).toBe(true);
     });
 
     it('writes the widget guide after layout while widgets are on, and again when they are turned back on', async () => {
