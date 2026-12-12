@@ -129,7 +129,7 @@ it('sends the widget body once its runtime is ready and follows its reported hei
   postFromFrame(frame, { claudianWidget: 1, type: 'ready' }, null);
   expect(post).not.toHaveBeenCalled();
   postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
-  expect(post).toHaveBeenCalledWith({ claudianWidget: 1, type: 'content', html: widgetBody, final: true }, '*');
+  expect(post).toHaveBeenCalledWith({ claudianWidget: 1, type: 'content', html: widgetBody, libraries: [], final: true }, '*');
 
   const height = () => frame.style.getPropertyValue('--claudian-widget-height');
   postFromFrame(frame, { claudianWidget: 1, type: 'height', value: 240 }, window);
@@ -145,6 +145,20 @@ it('sends the widget body once its runtime is ready and follows its reported hei
   post.mockClear();
   postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
   expect(post).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['the declared libraries the build embeds', 'libs="ChartJS, d3"', 1],
+  ['no library when none is declared', '', 0],
+])('sends %s', async (_name, libs, count) => {
+  await renderer.renderContent(host, `\`\`\`claudian-widget title="Chart" ${libs}\n${widgetBody}\n\`\`\``, { widgets: true });
+  const [frame] = widgetFrames();
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  const [[message]] = post.mock.calls as [[{ libraries: string[]; html: string }, string]];
+  expect(message.html).toBe(widgetBody);
+  expect(message.libraries).toHaveLength(count);
+  for (const library of message.libraries) expect(library).toMatch(/^\/\*!\n \* Chart\.js v4/);
 });
 
 it('shows a script error the widget reports', async () => {

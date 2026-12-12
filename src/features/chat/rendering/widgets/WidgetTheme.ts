@@ -22,6 +22,15 @@ const VALUE_TOKENS: ReadonlyArray<readonly [token: string, variable: string]> = 
   ['--font-mono', '--font-monospace'],
 ];
 
+/** Every token a widget document's `:root` can declare; the widget guide documents these names. */
+export const WIDGET_THEME_TOKENS: readonly string[] = [
+  ...COLOR_TOKENS.map(([token]) => token),
+  '--surface',
+  '--font',
+  '--font-size',
+  ...VALUE_TOKENS.map(([token]) => token),
+];
+
 /** Keeps a theme value inside its declaration. */
 function declarationValue(value: string): string {
   return value.replace(/[<>{};]/g, '').trim();

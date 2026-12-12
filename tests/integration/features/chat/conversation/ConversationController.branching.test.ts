@@ -156,10 +156,10 @@ it('carries the live project paragraph on branch navigation and recovery, and dr
   await controller.commitBranchDraft();
 
   const member = { model: 'model-a', systemInstructions: {
-    kind: 'main-agent', instructions: buildSystemPrompt({ userName: '', vaultPath: '/vault', sessionInstructions: renderProjectMemberInstructions(record) }),
+    kind: 'main-agent', instructions: buildSystemPrompt({ userName: '', vaultPath: '/vault', sessionInstructions: renderProjectMemberInstructions(record), widgets: true }),
   } };
   expect(coordinator.navigateConversationBranch).toHaveBeenCalledWith(expect.objectContaining({ configuration: member }));
   // Each recovery attempt resolves the project again: the first follows navigation, the later two the deletion.
-  const normal = { model: 'model-a', systemInstructions: { kind: 'main-agent', instructions: buildSystemPrompt({ userName: '', vaultPath: '/vault' }) } };
+  const normal = { model: 'model-a', systemInstructions: { kind: 'main-agent', instructions: buildSystemPrompt({ userName: '', vaultPath: '/vault', widgets: true }) } };
   expect(coordinator.reconcileConversationBranch.mock.calls.map(([request]) => request.configuration)).toEqual([member, normal, normal]);
 });

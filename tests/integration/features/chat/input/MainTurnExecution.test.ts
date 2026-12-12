@@ -173,10 +173,21 @@ describe('MainTurnExecution', () => {
       input: [{ type: 'text', text: 'list my projects' }],
       configuration: { systemInstructions: {
         kind: 'main-agent',
-        instructions: buildSystemPrompt({ customPrompt: 'Prefer short answers.', mediaFolder: 'media', userName: 'Ada', vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined }),
+        instructions: buildSystemPrompt({ customPrompt: 'Prefer short answers.', mediaFolder: 'media', userName: 'Ada', vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined, widgets: true }),
       } },
     });
     expect(fixture.state.messages[0]?.content).toBe('list my projects');
+  });
+
+  it('leaves widget instructions out of the prompt when widgets are off', async () => {
+    const fixture = await createFixture();
+    Object.assign(fixture.plugin.settings, { enableWidgets: false });
+
+    await fixture.controller.sendMessage({ content: 'chart this' });
+
+    expect(fixture.native.requests[0].configuration.systemInstructions).toEqual({
+      kind: 'main-agent', instructions: buildSystemPrompt({ vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined }),
+    });
   });
 
   it('names the working directory the session runs in, not a later host value', async () => {
@@ -188,7 +199,7 @@ describe('MainTurnExecution', () => {
 
     const submission = fixture.native.requests[0];
     expect(submission.configuration.systemInstructions).toEqual({
-      kind: 'main-agent', instructions: buildSystemPrompt({ vaultPath: '/session-vault' }),
+      kind: 'main-agent', instructions: buildSystemPrompt({ vaultPath: '/session-vault', widgets: true }),
     });
   });
 
@@ -198,7 +209,7 @@ describe('MainTurnExecution', () => {
       fixture.native.requests[call].configuration.systemInstructions
     );
     const mainAgent = (fixture: Awaited<ReturnType<typeof createFixture>>, sessionInstructions?: string) => ({
-      kind: 'main-agent', instructions: buildSystemPrompt({ vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined, sessionInstructions }),
+      kind: 'main-agent', instructions: buildSystemPrompt({ vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined, sessionInstructions, widgets: true }),
     });
 
     async function memberFixture() {

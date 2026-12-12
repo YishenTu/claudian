@@ -203,3 +203,19 @@ describe('systemPrompt', () => {
   });
 
 });
+
+describe('widget instructions', () => {
+  it('points the agent at the Vault copy of the widget guide, before custom instructions', () => {
+    const prompt = buildSystemPrompt({ vaultPath: '/vault/', customPrompt: 'Be brief.', widgets: true });
+    expect(prompt).toContain('## Interactive Widgets');
+    expect(prompt).toContain('`/vault/.claudian/widget-guide/README.md`');
+    expect(prompt).toContain('`claudian-widget`');
+    expect(prompt.indexOf('## Interactive Widgets')).toBeLessThan(prompt.indexOf('## Custom Instructions'));
+  });
+
+  it('leaves the prompt unchanged when widgets are off', () => {
+    const settings = { vaultPath: '/vault', customPrompt: 'Be brief.' };
+    expect(buildSystemPrompt({ ...settings, widgets: false })).toBe(buildSystemPrompt(settings));
+    expect(buildSystemPrompt(settings)).not.toContain('claudian-widget');
+  });
+});

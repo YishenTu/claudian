@@ -13,7 +13,7 @@ import * as compressedStaticAssetsHelpers from '../../../scripts/compressedStati
 import * as desktopRuntimeAliasHelpers from '../../../scripts/desktopRuntimeAliases.js';
 
 
-const { createCompressedStaticAssetsPlugin } = compressedStaticAssetsHelpers;
+const { createCompressedStaticAssetsPlugin, readWidgetLibraries } = compressedStaticAssetsHelpers;
 const { createDesktopRuntimeAliases, createDesktopRuntimeDefines } = desktopRuntimeAliasHelpers;
 
 describe('Desktop dependency envelope', () => {
@@ -95,6 +95,42 @@ describe('Desktop dependency envelope', () => {
     expect(i18n.setLocale('en')).toBe(true);
     expect(i18n.t('common.delete')).toBe('Delete');
     expect(decodes).toBe(2);
+  });
+
+  it('embeds each widget library compressed, decoding it once on first use', async () => {
+    const root = path.resolve(__dirname, '../../..');
+    const result = await build({
+      absWorkingDir: root,
+      bundle: true,
+      charset: 'utf8',
+      external: ['node:zlib'],
+      format: 'cjs',
+      minify: true,
+      plugins: [createCompressedStaticAssetsPlugin()],
+      stdin: { contents: "module.exports = require('claudian:widget-libraries');", resolveDir: root },
+      target: 'es2022',
+      write: false,
+    });
+    const source = readWidgetLibraries(root).chartjs;
+    const output = result.outputFiles[0].text;
+    expect(output).not.toContain('Chart.js v4');
+    const zlib = actualModule0;
+    let decodes = 0;
+    const module = { exports: {} as { loadWidgetLibrary: (name: string) => string } };
+    Function('module', 'exports', 'require', output)(module, module.exports, (id: string) => id === 'node:zlib' ? {
+      ...zlib,
+      brotliDecompressSync: (input: Buffer) => {
+        decodes += 1;
+        return zlib.brotliDecompressSync(input);
+      },
+    } : require(id));
+    expect(decodes).toBe(0);
+    expect(module.exports.loadWidgetLibrary('chartjs')).toBe(source);
+    expect(module.exports.loadWidgetLibrary('chartjs')).toBe(source);
+    expect(decodes).toBe(1);
+    expect(source.startsWith('/*!\n * Chart.js v4')).toBe(true);
+    expect(source).not.toContain('sourceMappingURL');
+    expect(() => module.exports.loadWidgetLibrary('d3')).toThrow('Unknown widget library: d3');
   });
 
   it('resolves desktop WebSocket and a single Markdown parser entry', () => {

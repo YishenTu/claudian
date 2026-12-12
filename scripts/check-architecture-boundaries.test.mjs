@@ -786,16 +786,19 @@ test('performance policy enforces the main bundle budget and reports health delt
 test('bundle-critical runtime dependencies require exact manifest and lock agreement', () => {
   assert.deepEqual(bundleCriticalRuntimeDependencies, [
     '@anthropic-ai/claude-agent-sdk',
+    'chart.js',
   ]);
   const packageJson = {
     dependencies: {
       '@anthropic-ai/claude-agent-sdk': '0.3.226',
+      'chart.js': '4.6.3',
     },
   };
   const packageLock = {
     packages: {
       '': { dependencies: { ...packageJson.dependencies } },
       'node_modules/@anthropic-ai/claude-agent-sdk': { version: '0.3.226' },
+      'node_modules/chart.js': { version: '4.6.3' },
     },
   };
   const bunLock = {
@@ -804,6 +807,7 @@ test('bundle-critical runtime dependencies require exact manifest and lock agree
     },
     packages: {
       '@anthropic-ai/claude-agent-sdk': ['@anthropic-ai/claude-agent-sdk@0.3.226'],
+      'chart.js': ['chart.js@4.6.3'],
     },
   };
 
@@ -819,6 +823,14 @@ test('bundle-critical runtime dependencies require exact manifest and lock agree
       expected: 'an exact version',
       source: 'package.json',
     }],
+  );
+
+  // An embedded widget library is copied into main.js as installed, so its pin must be exact too.
+  const rangedLibrary = structuredClone(packageJson);
+  rangedLibrary.dependencies['chart.js'] = '^4.6.3';
+  assert.deepEqual(
+    inspectRuntimeDependencyParity({ bunLock, packageJson: rangedLibrary, packageLock }),
+    [{ actual: '^4.6.3', dependency: 'chart.js', expected: 'an exact version', source: 'package.json' }],
   );
 
   const staleNpmLock = structuredClone(packageLock);

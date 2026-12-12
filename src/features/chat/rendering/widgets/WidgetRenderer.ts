@@ -1,3 +1,4 @@
+import { loadWidgetLibrary, widgetLibraryNames } from 'claudian:widget-libraries';
 import type { Component } from 'obsidian';
 import { setIcon } from 'obsidian';
 
@@ -14,10 +15,20 @@ export function isWidgetFence(fence: DisplayOnlyCodeFence): boolean {
   return fence.originalLanguage.toLowerCase() === WIDGET_FENCE_LANGUAGE;
 }
 
-/** The `title` attribute of a widget fence's info string, quoted or bare. */
-function widgetTitle(attributes: string): string | undefined {
-  const match = attributes.match(/(?:^|\s)title=(?:"([^"]*)"|'([^']*)'|(\S+))/);
+
+/** Libraries a widget may declare with `libs="…"`: those the build embeds, never fetched. */
+export const WIDGET_LIBRARIES: readonly string[] = widgetLibraryNames;
+
+/** An attribute of a widget fence's info string, quoted or bare. */
+function widgetAttribute(attributes: string, name: string): string | undefined {
+  const match = attributes.match(new RegExp(`(?:^|\\s)${name}=(?:"([^"]*)"|'([^']*)'|(\\S+))`));
   return (match?.[1] ?? match?.[2] ?? match?.[3])?.trim() || undefined;
+}
+
+/** The declared libraries this build embeds, in declaration order; unknown names are ignored. */
+function widgetLibraries(attributes: string): string[] {
+  const declared = (widgetAttribute(attributes, 'libs') ?? '').split(',').map(name => name.trim().toLowerCase());
+  return WIDGET_LIBRARIES.filter(name => declared.includes(name));
 }
 
 /**
@@ -33,7 +44,8 @@ export function renderWidgets(restored: readonly RestoredCodeFence[], scope: Com
     if (!wrapper) continue;
     mountWidget(wrapper, {
       body: code.textContent ?? '',
-      title: widgetTitle(fence.attributes) ?? t('chat.widget.frameTitle'),
+      title: widgetAttribute(fence.attributes, 'title') ?? t('chat.widget.frameTitle'),
+      libraries: widgetLibraries(fence.attributes),
       theme,
     }, scope);
   }
@@ -41,7 +53,7 @@ export function renderWidgets(restored: readonly RestoredCodeFence[], scope: Com
 
 function mountWidget(
   wrapper: HTMLElement,
-  { body, title, theme }: { body: string; title: string; theme: WidgetTheme },
+  { body, title, libraries, theme }: { body: string; title: string; libraries: string[]; theme: WidgetTheme },
   scope: Component,
 ): void {
   const ownerWindow = wrapper.ownerDocument.defaultView;
@@ -81,7 +93,8 @@ function mountWidget(
     switch (message?.type) {
       case 'ready':
         // A frame reloads when the transcript moves it; each fresh runtime gets the body again.
-        frameWindow.postMessage(widgetContentMessage(body), '*');
+        // Library sources decompress on first use and are cached for every later widget.
+        frameWindow.postMessage(widgetContentMessage(body, libraries.map(loadWidgetLibrary)), '*');
         notice.hidden = true;
         break;
       case 'height':

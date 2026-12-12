@@ -62,6 +62,7 @@ it.each([true, false])('freezes the side-chat Main Agent prompt and project text
     kind: 'main-agent',
     instructions: buildSystemPrompt({
       vaultPath: harness.plugin.providerHost.workingDirectory!, sessionInstructions: live ? renderProjectMemberInstructions(record) : undefined,
+      widgets: true,
     }),
   };
   expect(harness.backend.latest.requests.map(request => request.configuration.systemInstructions)).toEqual([expected, expected]);

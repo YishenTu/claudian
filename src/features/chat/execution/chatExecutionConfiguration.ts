@@ -13,7 +13,7 @@ export function getChatWorkingDirectory(host: Pick<FeatureHost, 'providerHost'>)
  * the execution-visible Vault working directory, and the session's own instructions (for example, a project paragraph).
  */
 export function resolveChatSystemInstructions(
-  settings: Pick<ClaudianSettings, 'mediaFolder' | 'systemPrompt' | 'userName'>,
+  settings: Pick<ClaudianSettings, 'mediaFolder' | 'systemPrompt' | 'userName' | 'enableWidgets'>,
   workingDirectory: string,
   sessionInstructions?: string,
 ): ProviderSystemInstructions {
@@ -25,6 +25,7 @@ export function resolveChatSystemInstructions(
       userName: settings.userName,
       vaultPath: workingDirectory,
       sessionInstructions,
+      widgets: settings.enableWidgets !== false,
     }),
   };
 }

@@ -132,6 +132,30 @@ export default class SmokeProbe extends Plugin {
           return heights;
         } finally { markdown.dispose(); component.unload(); root.remove(); }
       },
+      // A Chart.js widget under a translucent theme: the library runs under the widget policy, and cards get an
+      // opaque surface even though the primary background is transparent.
+      widgetChart: async () => {
+        const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 400px; z-index: 1000; --background-primary: rgba(0, 0, 0, 0); --background-secondary: rgb(10, 20, 30)' } });
+        const component = new Component(); component.load();
+        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const widget = [
+          '<div style="position: relative; height: 200px"><canvas id="c"></canvas></div>',
+          '<script>',
+          "const chart = new Chart(document.getElementById('c'), { type: 'bar', data: { labels: ['a', 'b'], datasets: [{ data: [1, 2], backgroundColor: 'rgb(255, 0, 0)' }] }, options: { animation: false, maintainAspectRatio: false } });",
+          "const surface = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim();",
+          // The middle of the second bar, read from the canvas: drawn bars are opaque in their color.
+          "const bar = chart.getDatasetMeta(0).data[1]; const ratio = chart.currentDevicePixelRatio;",
+          "const pixel = chart.ctx.getImageData(Math.round(bar.x * ratio), Math.round((bar.y + bar.base) / 2 * ratio), 1, 1).data;",
+          'throw new Error(`chart:${surface}:${Array.from(pixel).join(",")}`);',
+          '</script>',
+        ].join('\n');
+        try {
+          await markdown.render(root.createDiv(), `\`\`\`claudian-widget title="Chart" libs="chartjs"\n${widget}\n\`\`\``, { widgets: true });
+          const notice = root.querySelector('.claudian-widget-error');
+          for (let waited = 0; waited < 10000 && notice.hidden; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+          return notice.hidden ? null : notice.textContent;
+        } finally { markdown.dispose(); component.unload(); root.remove(); }
+      },
       streamingParity: async () => {
         const name = 'smoke-embed.png';
         if (!this.app.vault.getAbstractFileByPath(name)) {

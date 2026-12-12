@@ -322,6 +322,11 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     assert.equal(heights.at(-1), 80, `A widget that starts empty still reaches its content height (${heights})`);
     return heights;
   });
+  await check('widget-chart', async () => {
+    const notice = await evaluate('__claudianSmokeProbe.widgetChart()');
+    assert.match(notice ?? '', /chart:rgb\(10, 20, 30\):255,0,0,255$/, 'Chart.js draws its bars under the widget policy, on an opaque surface under a translucent theme');
+    return notice;
+  });
   await check('view-close-reopen', async () => {
     await evaluate(`window.__claudianSmokeOldView=app.workspace.getLeavesOfType('claudian-view')[0].view;app.workspace.getLeavesOfType('claudian-view')[0].detach();`);
     await until(async () => !await cdp.locate('textbox', 'Message', false), 'view closes', signal);

@@ -13,6 +13,7 @@ import { clearTimeout, setTimeout } from 'node:timers';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import compressedStaticAssets from './compressedStaticAssets.js';
 import { CDP, until } from './obsidian-smoke/cdp.mjs';
 import { enableTemporaryPlugins, stagePluginBootstrap } from './obsidian-smoke/bootstrap.mjs';
 import { checkHost } from './obsidian-smoke/checks.mjs';
@@ -48,7 +49,7 @@ failure, SIGINT or SIGTERM. Logs and AX snapshots remain in .context/local/obsid
 Tests: plugin/view activation, modal ARIA and native Escape scope ownership (including both snippet
 fields), project memory/confirm, shared skill modals, image preview, settings roles, production
 fork/Pi modals in-host, Component/ItemView lifecycle, hidden image-embed render, streamed Markdown
-parity, widget sandbox isolation, math copy, view reopen, inline editor, unload, and renderer errors. No native-provider, screen-reader or Linux claim.
+parity, widget sandbox isolation and Chart.js, math copy, view reopen, inline editor, unload, and renderer errors. No native-provider, screen-reader or Linux claim.
 
 Options:
   --app PATH         Installed .app bundle (default /Applications/Obsidian.app).
@@ -207,7 +208,7 @@ export async function runSmoke(options) {
     });
     const probeDir = path.join(vault, '.obsidian/plugins/claudian-smoke-probe');
     mkdirSync(probeDir, { recursive: true });
-    await build({ absWorkingDir: checkout, entryPoints: ['scripts/obsidian-smoke/probe.mjs'], outfile: path.join(probeDir, 'main.js'), bundle: true, platform: 'node', format: 'cjs', external: ['obsidian'], logLevel: 'silent' });
+    await build({ absWorkingDir: checkout, entryPoints: ['scripts/obsidian-smoke/probe.mjs'], outfile: path.join(probeDir, 'main.js'), bundle: true, platform: 'node', format: 'cjs', external: ['obsidian'], logLevel: 'silent', plugins: [compressedStaticAssets.createCompressedStaticAssetsPlugin({ root: checkout })] });
     writeFileSync(path.join(probeDir, 'manifest.json'), JSON.stringify({ id: 'claudian-smoke-probe', name: 'Local smoke probe', version: '1.0.0', minAppVersion: '1.0.0', author: 'Claudian tests', isDesktopOnly: true }));
     writeFileSync(path.join(vault, 'Smoke.md'), '# Smoke fixture\n\nTemporary local host check.\n');
     const skillDir = path.join(vault, '.agents/skills/smoke-skill');

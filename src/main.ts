@@ -197,6 +197,9 @@ export default class ClaudianPlugin extends Plugin {
           this.sessionInputCleanup = this.storage.cleanupObsoleteSessionInputs(this.lifetime.signal);
         }, 0);
       });
+      this.app.workspace.onLayoutReady(() => {
+        if (!this.isUnloading && this.settings.enableWidgets) this.ensureWidgetGuide();
+      });
       // Started early so the first provider launch rarely waits for the shell.
       this.app.workspace.onLayoutReady(() => { void resolveLoginShellPath(); });
       this.app.workspace.onLayoutReady(() => {
@@ -208,6 +211,14 @@ export default class ClaudianPlugin extends Plugin {
     } finally {
       StartupProfiler.finishOnload();
     }
+  }
+
+  /**
+   * Writes the widget guide the system prompt points agents to. A failed write is not reported: an agent
+   * that cannot read the guide still has the prompt's own widget rules.
+   */
+  private ensureWidgetGuide(): void {
+    void this.storage.widgetGuide.ensure().catch(() => undefined);
   }
 
   private get isUnloading(): boolean {
@@ -241,7 +252,10 @@ export default class ClaudianPlugin extends Plugin {
       providers: ProviderRegistry,
       providerSettings: ProviderSettingsCoordinator,
       isUnloading: () => this.isUnloading,
-      publishCommittedSettings: async (settings, previous) => this.chatViews.publishSettings(settings, previous),
+      publishCommittedSettings: async (settings, previous) => {
+        if (settings.enableWidgets && !previous.enableWidgets) this.ensureWidgetGuide();
+        return this.chatViews.publishSettings(settings, previous);
+      },
       // No chat view can hold tabs before loading completes and assigns the lifecycle.
       onConversationDeleted: conversationId => this.conversationLifecycle.resetDeletedConversationTabs(conversationId),
       onConversationListChanged: () => this.chatViews.notifyConversationListChanged(),

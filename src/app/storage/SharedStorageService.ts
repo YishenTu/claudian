@@ -10,6 +10,7 @@ import { ClaudianSettingsStorage, type StoredClaudianSettings } from '../setting
 import { ConversationPersistenceStore } from './ConversationPersistenceStore';
 import { migrateSessionSidecars } from './migrateSessionSidecars';
 import { SessionStorage } from './SessionStorage';
+import { WidgetGuideStore } from './WidgetGuideStore';
 
 export class SharedStorageService implements SharedAppStorage {
   readonly installationKey: InstallationKey;
@@ -17,6 +18,7 @@ export class SharedStorageService implements SharedAppStorage {
   readonly sessions: SessionStorage;
   readonly conversationPersistence: ConversationPersistenceStore;
   readonly projects: ProjectStore;
+  readonly widgetGuide: WidgetGuideStore;
 
   private adapter: VaultFileAdapter;
   private obsoleteSessionInputs: string[] = [];
@@ -28,6 +30,7 @@ export class SharedStorageService implements SharedAppStorage {
     this.sessions = new SessionStorage(this.adapter, deviceKey);
     this.conversationPersistence = new ConversationPersistenceStore(this.adapter, deviceKey);
     this.projects = new ProjectStore(this.adapter);
+    this.widgetGuide = new WidgetGuideStore(this.adapter);
   }
 
   async initialize(): Promise<{ claudian: Record<string, unknown> }> {
