@@ -1,5 +1,7 @@
 import type { EventRef, Workspace } from 'obsidian';
 
+import { CHAT_FONT_SCALE_CHANGE } from '@/features/chat/utils/ownerDocument';
+
 const SCALE_PROPERTY = '--claudian-font-scale';
 
 export interface ChatFontScaleDeps {
@@ -31,7 +33,12 @@ export class ChatFontScale {
 
   /** Applies the committed scale after a settings change. */
   reconcile(): void {
-    for (const body of this.#bodies) this.#apply(body);
+    for (const body of this.#bodies) {
+      this.#apply(body);
+      const doc = body.ownerDocument;
+      const win = doc.defaultView;
+      if (win) doc.dispatchEvent(new win.Event(CHAT_FONT_SCALE_CHANGE));
+    }
   }
 
   dispose(): void {

@@ -441,7 +441,8 @@ export class MarkdownContentRenderer {
     if (!isCurrent()) return null;
     if (processedMarkdown.includes('[[')) processFileLinks(this.app, el);
     return {
-      provisional: deferredMath || deferredDiagrams || deferredWidgets
+      // Markdown accepts a closer at EOF. The live preview still needs the final snapshot to confirm it.
+      provisional: deferredMath || deferredDiagrams || deferredWidgets || liveWidget?.closed === false
         || (stage !== 'final' && fences.some(fence => !fence.closed)),
       deferredWidgets,
       widget,

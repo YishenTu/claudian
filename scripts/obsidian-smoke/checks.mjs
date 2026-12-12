@@ -280,6 +280,30 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     assert.deepEqual(mismatches, [], 'A finished streamed reply must match its whole render');
     return result;
   });
+  await check('widget-transcript', async () => {
+    try {
+      const { initial, resized, x, y } = await evaluate('__claudianSmokeProbe.widgetTranscript()');
+      const position = () => evaluate('__claudianWidgetTranscript.position()');
+      const start = await until(async () => {
+        const current = await position();
+        return current.top > 0 && Math.abs(current.top - current.bottom) <= 1 && current;
+      }, 'widget transcript lands', signal);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, main.sessionId);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -100 }, main.sessionId);
+      const scrolled = await until(async () => {
+        const current = await position();
+        return current.top < start.top - 90 && current;
+      }, 'wheel over widget moves transcript', signal);
+      const grown = await evaluate('__claudianWidgetTranscript.grow()');
+      assert.ok(grown.bottom > scrolled.bottom, 'The reply grew');
+      assert.equal(grown.top, scrolled.top, 'Scrolling up over a widget pauses follow');
+      assert.ok(initial.expected > resized.expected, 'The chat scale changed');
+      for (const { actual, expected } of [initial, resized]) {
+        assert.ok(Math.abs(actual - expected) <= 1, `10em in the widget and reply agree (${actual} vs ${expected})`);
+      }
+      return { initial, resized, start, scrolled, grown };
+    } finally { await evaluate('window.__claudianWidgetTranscript?.cleanup()'); }
+  });
   await check('widget-sandbox', async () => {
     const hits = [];
     const server = createServer((request, response) => { hits.push(request.url); response.end('ok'); });
@@ -289,6 +313,7 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
       const result = await evaluate(`__claudianSmokeProbe.widgetSandbox(${JSON.stringify(base)})`);
       assert.equal(result.frames, 1, 'The widget renders as one outer frame');
       assert.match(result.notice ?? '', /widget-ran:undefined,undefined,SecurityError/, 'Widget scripts run without Node or host access');
+      assert.match(result.notice ?? '', /SecurityError,undefined,undefined$/, 'The widget has no WebRTC peer connection constructors');
       assert.deepEqual(hits, [], 'No widget request or navigation reaches the network');
       const [height, settled] = result.heights;
       assert.ok(height > 0 && height !== 150, `The frame takes its content's reported height, not the default (${height})`);

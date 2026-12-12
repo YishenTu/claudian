@@ -2,7 +2,7 @@ import type { App } from 'obsidian';
 import { Component } from 'obsidian';
 
 import { readWidgetTheme, type WidgetTheme } from '@/features/chat/rendering/widgets/WidgetTheme';
-import { bindToOwnerDocument } from '@/features/chat/utils/ownerDocument';
+import { bindToOwnerDocument, CHAT_FONT_SCALE_CHANGE } from '@/features/chat/utils/ownerDocument';
 
 /**
  * Widgets kept running per transcript; beyond it the least recently seen off-screen ones are unloaded, while visible
@@ -49,7 +49,7 @@ export class WidgetFrameHost extends Component {
     this.#widgets.set(widget.container, widget);
     // Without viewport observation every widget runs, uncapped.
     if (this.#observer) this.#observer.observe(widget.container);
-    else widget.boot(this.#currentTheme());
+    else widget.boot(this.#currentTheme(widget));
   }
 
   remove(widget: HostedWidget): void {
@@ -71,6 +71,8 @@ export class WidgetFrameHost extends Component {
       }
     };
     win.addEventListener('message', onMessage);
+    const onFontScaleChange = () => this.#refreshTheme();
+    doc.addEventListener(CHAT_FONT_SCALE_CHANGE, onFontScaleChange);
     // A widget's viewport is its window's, so a moved transcript is observed again from scratch.
     this.#visible.clear();
     this.#observer = win.IntersectionObserver
@@ -81,6 +83,7 @@ export class WidgetFrameHost extends Component {
     this.#refreshTheme();
     return () => {
       win.removeEventListener('message', onMessage);
+      doc.removeEventListener(CHAT_FONT_SCALE_CHANGE, onFontScaleChange);
       this.#observer?.disconnect();
       this.#observer = null;
     };
@@ -93,7 +96,7 @@ export class WidgetFrameHost extends Component {
       if (entry.isIntersecting) {
         this.#visible.add(widget);
         this.#seen.set(widget, ++this.#clock);
-        widget.boot(this.#currentTheme());
+        widget.boot(this.#currentTheme(widget));
       } else if (this.#visible.delete(widget)) {
         // Last seen as it leaves: scrolling back up, the widget that left first is the one seen longest ago.
         this.#seen.set(widget, ++this.#clock);
@@ -110,16 +113,20 @@ export class WidgetFrameHost extends Component {
     }
   }
 
-  #currentTheme(): WidgetTheme {
-    return this.#theme ??= readWidgetTheme(this.rootEl);
+  #currentTheme(widget: HostedWidget): WidgetTheme {
+    // Reply text inherits the chat scale at the message content, below the transcript root.
+    return this.#theme ??= readWidgetTheme(widget.container.closest<HTMLElement>('.claudian-message-content') ?? this.rootEl);
   }
 
-  /** Obsidian reports any style change; running widgets reload only when the colors they show actually changed. */
+  /** Reload running widgets only when their colors or typography actually changed. */
   #refreshTheme(): void {
-    if (!this.#theme) return;
-    const theme = readWidgetTheme(this.rootEl);
-    if (theme.colorScheme === this.#theme.colorScheme && theme.css === this.#theme.css) return;
-    this.#theme = theme;
+    const previous = this.#theme;
+    if (!previous) return;
+    this.#theme = null;
+    const first = this.#widgets.values().next().value;
+    if (!first) return;
+    const theme = this.#currentTheme(first);
+    if (theme.colorScheme === previous.colorScheme && theme.css === previous.css) return;
     for (const widget of this.#widgets.values()) widget.retheme(theme);
   }
 }

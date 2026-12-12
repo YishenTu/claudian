@@ -3,7 +3,9 @@
 import { apiVersion, Component, ItemView, Plugin } from 'obsidian';
 import { MarkdownContentRenderer } from '../../src/features/chat/rendering/markdown/MarkdownContentRenderer';
 import { registerMathCopyHandler } from '../../src/features/chat/rendering/markdown/renderedMath';
+import { TranscriptFollow } from '../../src/features/chat/rendering/TranscriptFollow';
 import { chooseForkTarget } from '../../src/features/chat/tabs/forking/ForkTargetModal';
+import { ChatFontScale } from '../../src/features/chat/view/ChatFontScale';
 import { ObsidianPiExtensionUIRenderer } from '../../src/providers/pi/ui/ObsidianPiExtensionUIRenderer';
 
 export default class SmokeProbe extends Plugin {
@@ -43,8 +45,63 @@ export default class SmokeProbe extends Plugin {
           return { loaded: el.querySelector('img')?.naturalWidth === 1, settled };
         } finally { markdown.dispose(); component.unload(); root.remove(); }
       },
-      // A streamed reply, rendered block by block into detached elements and finished, must end as
-      // the whole attached render of the same text does.
+      // The iframe's 10em content measures its actual font against the surrounding reply. CDP wheels
+      // over that same frame before the reply grows, so the browser handles cross-frame scrolling.
+      widgetTranscript: async () => {
+        const body = window.document.body;
+        const root = body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 450px; height: 420px; z-index: 1000' } });
+        const messages = root.createDiv({ cls: 'claudian-messages' });
+        const component = new Component(); component.load();
+        const markdown = new MarkdownContentRenderer(this.app, component, messages, () => '', () => []);
+        const follow = new TranscriptFollow(messages, () => ({
+          enableAutoScroll: true, keyboardNavigation: { scrollUpKey: 'k', scrollDownKey: 'j' },
+        }));
+        const original = body.style.getPropertyValue('--claudian-font-scale');
+        let percent = 120;
+        const scale = new ChatFontScale({ workspace: this.app.workspace, getPercent: () => percent });
+        scale.start();
+        const reply = messages.createDiv({ cls: 'claudian-message claudian-message-assistant' });
+        const content = reply.createDiv({ cls: 'claudian-message-content' });
+        content.createDiv({ attr: { style: 'height: 1200px' } });
+        const target = content.createDiv({ cls: 'claudian-text-block' });
+        const tail = content.createDiv({ attr: { style: 'height: 60px' } });
+        const position = () => ({ top: messages.scrollTop, bottom: messages.scrollHeight - messages.clientHeight });
+        window.__claudianWidgetTranscript = {
+          position,
+          grow: () => new Promise(resolve => {
+            const observer = new window.ResizeObserver(() => {
+              observer.disconnect();
+              window.requestAnimationFrame(() => resolve(position()));
+            });
+            observer.observe(reply);
+            tail.style.height = '100px';
+          }),
+          cleanup: () => {
+            follow.dispose(); markdown.dispose(); component.unload(); root.remove();
+            scale.dispose();
+            body.style.setProperty('--claudian-font-scale', original);
+            delete window.__claudianWidgetTranscript;
+          },
+        };
+        await markdown.render(target, '```claudian-widget\n<div style="height: 10em">Chart</div>\n```', { widgets: true });
+        follow.land();
+        const measure = async () => {
+          const expected = 10 * parseFloat(window.getComputedStyle(content).fontSize);
+          const height = () => target.querySelector('iframe').getBoundingClientRect().height;
+          for (let waited = 0; waited < 5000 && Math.abs(height() - expected) > 1; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+          return { actual: height(), expected };
+        };
+        const initial = await measure();
+        percent = 110;
+        scale.reconcile();
+        const resized = await measure();
+        const frame = target.querySelector('iframe');
+        const rect = frame.getBoundingClientRect();
+        const x = rect.x + rect.width / 2;
+        const y = rect.y + rect.height / 2;
+        if (window.document.elementFromPoint(x, y) !== frame) throw new Error('Wheel target is outside the widget');
+        return { initial, resized, x, y };
+      },
       // A hostile widget rendered through the real renderer: every request and its own navigation must stay
       // inside the sandbox, while its scripts still run without Node or host access.
       widgetSandbox: async base => {
@@ -63,7 +120,7 @@ export default class SmokeProbe extends Plugin {
           'setTimeout(() => {',
           `  location.href = '${base}navigation';`,
           "  const access = (() => { try { return typeof parent.document; } catch (error) { return error.name; } })();",
-          "  throw new Error(`widget-ran:${typeof require},${typeof process},${access}`);",
+          "  throw new Error(`widget-ran:${typeof require},${typeof process},${access},${typeof RTCPeerConnection},${typeof webkitRTCPeerConnection}`);",
           '}, 100);',
           '</script>',
         ].join('\n');
@@ -262,6 +319,7 @@ export default class SmokeProbe extends Plugin {
           return notice.hidden ? null : notice.textContent;
         } finally { markdown.dispose(); component.unload(); root.remove(); }
       },
+      // A finished streamed reply must match the whole attached render of the same text.
       streamingParity: async () => {
         const name = 'smoke-embed.png';
         if (!this.app.vault.getAbstractFileByPath(name)) {

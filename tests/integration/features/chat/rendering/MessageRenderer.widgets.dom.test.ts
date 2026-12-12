@@ -258,6 +258,20 @@ it('grows a streaming widget in place and runs its scripts once, when its fence 
   expect(within(host).getByText('Done.')).toBeDefined();
 });
 
+it.each(['', 'Intro\n\n'])('finalizes a widget delivered in one snapshot ending at the closer (prefix %j)', async prefix => {
+  const content = `${prefix}${chartOpener}\n${widgetBody}\n\`\`\``;
+  await renderer.renderStreamingContent(host, content, STREAMING);
+  const [frame] = widgetFrames();
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  expect(post).toHaveBeenLastCalledWith(contentMessage(`${widgetBody}\n\`\`\``, false), '*');
+
+  await renderer.finishStreamingContent(host, content, { widgets: true });
+  expectOnlyFrame(frame);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post).toHaveBeenLastCalledWith(contentMessage(widgetBody, true, [expect.any(String)]), '*');
+});
+
 it('keeps a widget whose fence closed and was followed in the same update', async () => {
   await renderer.renderStreamingContent(host, `${chartOpener}\n<div>`, STREAMING);
   const [frame] = widgetFrames();

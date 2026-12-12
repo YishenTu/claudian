@@ -166,8 +166,8 @@ export class TranscriptFollow {
     }
   }
 
-  #isAtBottom(): boolean {
-    const { scrollTop, scrollHeight, clientHeight } = this.messagesEl;
+  #isAtBottom(scrollTop = this.messagesEl.scrollTop): boolean {
+    const { scrollHeight, clientHeight } = this.messagesEl;
     return scrollHeight - scrollTop - clientHeight <= AT_BOTTOM_THRESHOLD;
   }
 
@@ -190,11 +190,16 @@ export class TranscriptFollow {
   }
 
   #onScroll = (): void => {
+    const previousTop = this.#readingTop;
     if (this.messagesEl.clientHeight > 0) this.#readingTop = this.messagesEl.scrollTop;
     if (this.#phase === 'navigating-bottom') return;
     if (!this.#isAtBottom()) {
-      // Layout changes also emit scroll events; only the reader's intent pauses following.
-      if (this.#phase === 'navigating-away' || this.#pointerHeld) this.#setPhase('paused');
+      // Scrolling chains out of an iframe without its wheel event bubbling to the transcript.
+      // Count upward movement if the previous position would still be at the bottom.
+      // This excludes a growing reply and keeps the decision independent of widget messages.
+      const scrolledFromFrame = this.#phase === 'following' && this.#readingTop < previousTop
+        && this.#isAtBottom(previousTop) && this.messagesEl.querySelector('.claudian-widget-frame') !== null;
+      if (this.#phase === 'navigating-away' || this.#pointerHeld || scrolledFromFrame) this.#setPhase('paused');
       return;
     }
     if (this.#phase === 'paused') this.#setPhase('following');

@@ -1,3 +1,6 @@
+/** Document event for an inline chat scale change, which does not fire Obsidian's css-change. */
+export const CHAT_FONT_SCALE_CHANGE = 'claudian-chat-font-scale-change';
+
 /**
  * Keeps document- and window-level listeners on the document that currently holds `el`.
  * Zen mode and pop-out tabs move chat nodes into other windows, where listeners bound once

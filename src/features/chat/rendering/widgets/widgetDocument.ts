@@ -8,7 +8,7 @@ import type { WidgetTheme } from '@/features/chat/rendering/widgets/WidgetTheme'
 export const WIDGET_FRAME_SANDBOX = 'allow-scripts';
 
 /**
- * Blocks every request a widget could use to send data out; libraries are inlined, so no host is allowed.
+ * Blocks network resource loads; libraries are inlined, so no host is allowed.
  * A frame can still navigate itself, which no directive covers; the outer document's `frame-src 'none'`
  * governs the inner frame's navigations, which is why each widget is two nested frames.
  */
@@ -41,6 +41,10 @@ const RELAY_SCRIPT = `addEventListener('message', e => {
  * the libraries it declared, then recreates each of its scripts so it executes, in document order, once.
  */
 const RUNTIME_SCRIPT = `(() => {
+  // Remove direct WebRTC access before any preview markup. This cannot rule out WebRTC in
+  // other realms or DNS lookups, as the widget setting explains.
+  delete window.RTCPeerConnection;
+  delete window.webkitRTCPeerConnection;
   const TAG = ${JSON.stringify(WIDGET_MESSAGE_TAG)};
   const root = document.getElementById('claudian-widget-root');
   const post = (type, payload) => parent.postMessage({ [TAG]: 1, type, ...payload }, '*');
