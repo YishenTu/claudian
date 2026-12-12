@@ -357,7 +357,7 @@
       "current": "Modo de permisos: {mode}",
       "changeFailed": "No se pudo cambiar el modo de permisos",
       "antigravity": {
-        "autoDesc": "Aprobar comandos aislados y ediciones, incluidas algunas fuera de la bóveda; revisar accesos más riesgosos"
+        "autoDesc": "Aprobar comandos aislados y ediciones según las reglas de agy, incluso algunas fuera de la bóveda. Revisar accesos de mayor riesgo"
       },
       "claude": {
         "autoDesc": "Claude decide los permisos",

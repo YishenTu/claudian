@@ -6,11 +6,15 @@ import {
 import type { ProviderPermissionModeOption } from '../../core/providers/types';
 
 const ANTIGRAVITY_PERMISSION_MODES: readonly ProviderPermissionModeDefinition[] = Object.freeze([
-  { value: 'normal', label: 'Ask', description: 'Ask before edits and commands' },
+  {
+    value: 'normal',
+    label: 'Ask',
+    description: 'Ask when agy rules require approval.',
+  },
   {
     value: 'acceptEdits',
     label: 'Accept edits',
-    description: 'Approve file edits in the workspace without asking',
+    description: 'Approve workspace edits per agy rules.',
   },
   {
     value: 'auto',
@@ -20,7 +24,7 @@ const ANTIGRAVITY_PERMISSION_MODES: readonly ProviderPermissionModeDefinition[] 
   {
     value: 'yolo',
     label: 'YOLO',
-    description: 'Accept all permissions without asking',
+    description: 'Skip prompts. Deny rules still apply.',
     bypassesApprovals: true,
   },
 ]);

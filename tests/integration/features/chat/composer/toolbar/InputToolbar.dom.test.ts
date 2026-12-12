@@ -147,7 +147,8 @@ describe('model button', () => {
     // Each list is one tab stop: its selected entry.
     expect(within(models).getAllByRole('option').map(option => option.tabIndex)).toEqual([-1, 0, -1]);
     // A model's description is its second line.
-    expect(within(models).getByRole('option', { name: 'Haiku' }).textContent).toBe('HaikuFast and efficient');
+    const haiku = within(models).getByRole('option', { name: 'Haiku', description: 'Fast and efficient' });
+    expect(haiku.textContent).toBe('HaikuFast and efficient');
     // A session's own provider is fixed, so there is no provider column.
     expect(within(dialog).queryByRole('tablist')).toBeNull();
 
@@ -650,12 +651,17 @@ describe('permission button', () => {
     expect(ui.getByRole('button', { name: 'Permission mode: YOLO' })).toBe(button);
   });
 
-  it('selects Antigravity Auto without marking it as bypassing approvals', async () => {
+  it('explains Antigravity permission rules and selects Auto without marking it as bypassing approvals', async () => {
     const { callbacks, host, ui } = renderToolbar({
       permissionModes: antigravityChatUIConfig.getPermissionModeOptions?.() ?? undefined,
     });
     fireEvent.click(ui.getByRole('button', { name: 'Permission mode: Ask' }));
-    fireEvent.click(ui.getByRole('menuitemradio', { name: /^Auto/ }));
+    expect(ui.getByRole('menuitemradio', { name: 'Ask', description: /agy rules/i })).toBeDefined();
+    expect(ui.getByRole('menuitemradio', { name: 'Accept edits', description: /agy rules/i })).toBeDefined();
+    expect(ui.getByRole('menuitemradio', { name: 'YOLO', description: /deny rules still apply/i })).toBeDefined();
+    const auto = ui.getByRole('menuitemradio', { name: 'Auto', description: /agy rules.*outside the vault/i });
+    expect(auto.title).toBe(t('chat.permissionMode.antigravity.autoDesc'));
+    fireEvent.click(auto);
     await flush();
     expect(callbacks.onPermissionModeChange).toHaveBeenCalledWith('auto');
     const button = ui.getByRole('button', { name: 'Permission mode: Auto' });

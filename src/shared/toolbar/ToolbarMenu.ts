@@ -88,7 +88,6 @@ interface ToolbarMenuItemOptions {
   key?: string;
   cls?: string;
   detail?: string;
-  title?: string;
   showCheck?: boolean;
   onSelect: () => void;
 }
@@ -166,9 +165,14 @@ export class ToolbarMenu {
       : itemEl;
     copyEl.createSpan({ cls: 'claudian-toolbar-popover-option-label', text: options.label });
     if (options.detail) {
-      copyEl.createSpan({ cls: 'claudian-toolbar-popover-option-detail', text: options.detail });
+      // The title exposes the full description on hover and keeps it separate from the accessible name.
+      itemEl.title = options.detail;
+      copyEl.createSpan({
+        cls: 'claudian-toolbar-popover-option-detail',
+        text: options.detail,
+        attr: { 'aria-hidden': 'true' },
+      });
     }
-    if (options.title) itemEl.setAttribute('title', options.title);
     if (options.showCheck && options.checked) {
       setIcon(itemEl.createSpan({ cls: 'claudian-toolbar-popover-option-check' }), 'check');
     }

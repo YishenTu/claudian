@@ -357,7 +357,7 @@
       "current": "Permission mode: {mode}",
       "changeFailed": "Failed to change permission mode",
       "antigravity": {
-        "autoDesc": "Approve sandboxed commands and edits, including some outside the vault; review riskier access"
+        "autoDesc": "Auto-approve sandboxed commands and edits under agy rules, including some outside the vault. Review riskier access"
       },
       "claude": {
         "autoDesc": "Claude handles permission decisions",
