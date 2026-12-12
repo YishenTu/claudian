@@ -18,6 +18,7 @@ describe('built-in ProviderModule catalog', () => {
       'codex',
       'deepseek',
       'grok',
+      'kiro',
       'opencode',
       'pi',
     ]);
@@ -61,6 +62,7 @@ describe('built-in ProviderModule catalog', () => {
       claude: true,
       codex: false,
       grok: false,
+      kiro: false,
       opencode: false,
       pi: false,
       deepseek: false,

@@ -604,6 +604,9 @@
       "rewindBackgroundWork": "请先停止 Grok Build 的后台任务：回退会重新加载会话，从而结束这些任务。",
       "rewindConversationOnly": "Grok Build 只能回退对话，不能回退文件。"
     },
+    "kiro": {
+      "mcpAuthorizationRequired": "登录前，Kiro 无法使用 MCP 服务器 **{server}**。请[授权 {server}]({url})，然后重新发送消息。"
+    },
     "sessionMessage": {
       "undelivered": "无法投递来自 {senders} 的消息。",
       "fromLabel": "来自会话："
@@ -1123,6 +1126,16 @@
       "environment": {
         "name": "Codex 环境",
         "desc": "仅用于 Codex 的运行时环境变量，适用于 OPENAI_* 和 CODEX_* 配置。如果 Codex 无法自动检测，请将其安装目录添加到“共享环境”的 PATH 中，而不是此处。"
+      }
+    },
+    "kiro": {
+      "agentEngine": {
+        "name": "代理引擎版本",
+        "desc": "V3 提供与 Kiro IDE 和网页版共享的统一体验。V2 是旧版引擎。"
+      },
+      "environment": {
+        "name": "Kiro CLI 环境变量",
+        "desc": "仅传递给 Kiro CLI 的环境变量。"
       }
     },
     "agentSkills": {

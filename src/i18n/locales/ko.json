@@ -604,6 +604,9 @@
       "rewindBackgroundWork": "먼저 Grok Build의 백그라운드 작업을 중지하세요. 되감기는 세션을 다시 불러오며 작업이 종료됩니다.",
       "rewindConversationOnly": "Grok Build는 파일이 아닌 대화만 되감을 수 있습니다."
     },
+    "kiro": {
+      "mcpAuthorizationRequired": "로그인하기 전까지 Kiro는 **{server}** MCP 서버를 사용할 수 없습니다. [{server} 승인]({url}) 후 메시지를 다시 보내세요."
+    },
     "sessionMessage": {
       "undelivered": "{senders}의 메시지를 전달하지 못했습니다.",
       "fromLabel": "보낸 세션:"
@@ -1123,6 +1126,16 @@
       "environment": {
         "name": "Codex 환경",
         "desc": "Codex 전용 런타임 변수만 입력하세요. OPENAI_* 및 CODEX_* 설정에 사용합니다. Codex가 자동으로 감지되지 않으면 이 제공자 섹션 대신 공유 PATH에 설치 디렉터리를 추가하세요."
+      }
+    },
+    "kiro": {
+      "agentEngine": {
+        "name": "에이전트 엔진 버전",
+        "desc": "V3는 Kiro IDE 및 웹과 공유되는 통합 환경을 제공합니다. V2는 레거시 엔진입니다."
+      },
+      "environment": {
+        "name": "Kiro CLI 환경 변수",
+        "desc": "Kiro CLI에만 전달되는 환경 변수입니다."
       }
     },
     "agentSkills": {

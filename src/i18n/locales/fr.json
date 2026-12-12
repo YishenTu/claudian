@@ -604,6 +604,9 @@
       "rewindBackgroundWork": "Arrêtez d'abord les tâches en arrière-plan de Grok Build : le retour en arrière recharge la session, ce qui les arrête.",
       "rewindConversationOnly": "Grok Build ne peut revenir en arrière que dans la conversation, pas dans les fichiers."
     },
+    "kiro": {
+      "mcpAuthorizationRequired": "Kiro ne peut pas utiliser le serveur MCP **{server}** tant que vous ne vous êtes pas connecté. [Autorisez {server}]({url}), puis renvoyez votre message."
+    },
     "sessionMessage": {
       "undelivered": "Les messages de {senders} n’ont pas pu être remis.",
       "fromLabel": "De la session :"
@@ -1123,6 +1126,16 @@
       "environment": {
         "name": "Environnement Codex",
         "desc": "Variables d’exécution appartenant uniquement à Codex. Utilisez ce champ pour les paramètres OPENAI_* et CODEX_*. Si la détection automatique de Codex échoue, ajoutez son répertoire d’installation au PATH partagé plutôt qu’à cette section du fournisseur."
+      }
+    },
+    "kiro": {
+      "agentEngine": {
+        "name": "Version du moteur d'agent",
+        "desc": "V3 offre l'expérience unifiée partagée avec l'IDE Kiro et le web. V2 est le moteur historique."
+      },
+      "environment": {
+        "name": "Variables d'environnement de Kiro CLI",
+        "desc": "Variables d'environnement transmises uniquement à Kiro CLI."
       }
     },
     "agentSkills": {

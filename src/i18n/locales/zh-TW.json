@@ -604,6 +604,9 @@
       "rewindBackgroundWork": "請先停止 Grok Build 的背景工作：倒回會重新載入工作階段，進而結束這些工作。",
       "rewindConversationOnly": "Grok Build 只能倒回對話，不能倒回檔案。"
     },
+    "kiro": {
+      "mcpAuthorizationRequired": "登入前，Kiro 無法使用 MCP 伺服器 **{server}**。請[授權 {server}]({url})，然後重新傳送訊息。"
+    },
     "sessionMessage": {
       "undelivered": "無法傳遞來自 {senders} 的訊息。",
       "fromLabel": "來自工作階段："
@@ -1123,6 +1126,16 @@
       "environment": {
         "name": "Codex 環境",
         "desc": "僅限 Codex 使用的執行階段變數，用於 OPENAI_* 與 CODEX_* 設定。若 Codex 自動偵測需要協助，請將安裝目錄加入共用 PATH，而非此提供者環境。"
+      }
+    },
+    "kiro": {
+      "agentEngine": {
+        "name": "代理引擎版本",
+        "desc": "V3 提供與 Kiro IDE 和網頁版共用的統一體驗。V2 是舊版引擎。"
+      },
+      "environment": {
+        "name": "Kiro CLI 環境變數",
+        "desc": "僅傳遞給 Kiro CLI 的環境變數。"
       }
     },
     "agentSkills": {
