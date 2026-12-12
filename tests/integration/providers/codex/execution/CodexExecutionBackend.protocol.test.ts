@@ -3461,7 +3461,7 @@ describe('CodexExecutionBackend', () => {
     await session.dispose();
   });
 
-  it('forwards request-scoped ultra effort and mode configuration on a later turn', async () => {
+  it.each(['ultra', 'persistent'])('forwards request-scoped %s effort and mode configuration on a later turn', async effort => {
     let turnIndex = 0;
     nativeRequest.mockImplementation(async (method: string) => {
       if (method === 'initialize') {
@@ -3487,13 +3487,12 @@ describe('CodexExecutionBackend', () => {
     const codexConfig = (
       plugin.settings.providerConfigs as Record<string, Record<string, unknown>>
     ).codex;
-    codexConfig.enableUltraEffort = true;
     codexConfig.discoveredModels = [
       {
         ...(codexConfig.discoveredModels as Array<Record<string, unknown>>)[0],
         supportedReasoningEfforts: [
           { value: 'high', description: 'Deep reasoning' },
-          { value: 'ultra', description: 'Automatic task delegation' },
+          { value: effort, description: '' },
         ],
         defaultReasoningEffort: 'high',
       },
@@ -3506,7 +3505,7 @@ describe('CodexExecutionBackend', () => {
         configuration: {
           systemInstructions: { kind: 'explicit', purpose: 'title', instructions: 'Plan.' },
           model: TEST_CODEX_MODEL,
-          reasoning: 'ultra',
+          reasoning: effort,
           serviceTier: 'priority',
           permissionMode: 'yolo',
         },
@@ -3516,9 +3515,9 @@ describe('CodexExecutionBackend', () => {
     const secondTurnParams = nativeRequest.mock.calls
       .filter(call => call[0] === 'turn/start')[1][1];
     expect(secondTurnParams).toEqual(expect.objectContaining({
-      effort: 'ultra',
+      effort,
       collaborationMode: expect.objectContaining({
-        settings: expect.objectContaining({ reasoning_effort: 'ultra' }),
+        settings: expect.objectContaining({ reasoning_effort: effort }),
       }),
       serviceTier: 'priority',
       approvalPolicy: 'never',
@@ -3564,7 +3563,7 @@ describe('CodexExecutionBackend', () => {
     await session.dispose();
   });
 
-  it.each([false, true])('validates saved ultra effort against the setting and auxiliary request model (qualified: %s)', async qualified => {
+  it.each([false, true])('validates saved ultra effort against the auxiliary request model (qualified: %s)', async qualified => {
     let turnIndex = 0;
     nativeRequest.mockImplementation(async (method: string) => {
       if (method === 'initialize') {
@@ -3628,7 +3627,6 @@ describe('CodexExecutionBackend', () => {
     );
 
     await collectEvents(session.execute(createAuxiliaryRequest(TEST_CODEX_MODEL)).events);
-    providerConfigs.codex.enableUltraEffort = true;
     await collectEvents(session.execute(createAuxiliaryRequest('gpt-5.6-luna')).events);
 
     const turnParams = nativeRequest.mock.calls
@@ -3636,9 +3634,9 @@ describe('CodexExecutionBackend', () => {
       .map(call => call[1]);
     expect(turnParams[0]).toEqual(expect.objectContaining({
       model: TEST_CODEX_MODEL,
-      effort: 'high',
+      effort: 'ultra',
       collaborationMode: expect.objectContaining({
-        settings: expect.objectContaining({ reasoning_effort: 'high' }),
+        settings: expect.objectContaining({ reasoning_effort: 'ultra' }),
       }),
     }));
     expect(turnParams[1]).toEqual(expect.objectContaining({

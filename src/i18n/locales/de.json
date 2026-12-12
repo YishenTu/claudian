@@ -654,6 +654,7 @@
       "guidance": "Wähle in den Anbietereinstellungen ein aktiviertes Modell aus. Falls die Erkennung fehlgeschlagen ist, aktualisiere die Modellliste.",
       "model": "Modell",
       "empty": "Keine Modelle verfügbar. Prüfe die Anbietereinstellungen und aktualisiere die Modellliste, falls die Erkennung fehlgeschlagen ist.",
+      "changeModel": "Modell wechseln ({label})",
       "changeModelFailed": "Modell konnte nicht geändert werden",
       "defaultEffort": "Standard",
       "effortLabel": "Denkaufwand {label}",
@@ -665,6 +666,8 @@
       "speed": "Geschwindigkeit",
       "speedActive": "Geschwindigkeit {label}",
       "standard": "Standard",
+      "resetModelSettings": "Modelleinstellungen zurücksetzen",
+      "extraHigh": "Sehr hoch",
       "changeTierFailed": "Servicestufe konnte nicht geändert werden"
     },
     "navigation": {
@@ -1116,10 +1119,6 @@
         "concise": "Kurz",
         "detailed": "Ausführlich",
         "off": "Aus"
-      },
-      "ultraEffort": {
-        "name": "Ultra-Denkaufwand aktivieren",
-        "desc": "Ultra in der Auswahl für Codex-Modelle anzeigen, die es unterstützen. Ultra nutzt maximalen Denkaufwand mit automatischer Aufgabendelegation."
       },
       "environment": {
         "name": "Codex-Umgebung",

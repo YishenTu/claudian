@@ -280,12 +280,14 @@ it('opens the model menu outside the clipped editor widget, above its chip, and 
   expect(screen.getByRole('dialog', { name: 'Model options' })).toBe(menu);
 
   // Escape closes the menu first and leaves the edit open.
+  fireEvent.keyDown(screen.getByRole('slider'), { key: 'Escape' });
   fireEvent.keyDown(screen.getByRole('option', { name: 'Sonnet' }), { key: 'Escape' });
   expect(screen.queryByRole('dialog', { name: 'Model options' })).toBeNull();
   expect(h.settled).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(chip);
 
   fireEvent.click(chip);
+  fireEvent.click(screen.getByRole('button', { name: 'Change model (Sonnet)' }));
   fireEvent.click(screen.getByRole('option', { name: 'Opus' }));
   await screen.findByRole('button', { name: 'Model: Opus, effort High' });
   expect(screen.getByRole('dialog', { name: 'Model options' })).toBeDefined();
@@ -300,9 +302,10 @@ it('saves the model and effort chosen on its composer chip as the inline edit de
   h.createSession().show();
   expect(await axe(input().closest('.claudian-inline-input-container')!)).toHaveNoViolations();
   fireEvent.click(screen.getByRole('button', { name: 'Model: Sonnet, effort High' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Change model (Sonnet)' }));
   fireEvent.click(screen.getByRole('option', { name: 'Opus' }));
   await screen.findByRole('button', { name: 'Model: Opus, effort High' });
-  fireEvent.click(within(screen.getByRole('listbox', { name: 'Thinking' })).getByRole('option', { name: 'Low' }));
+  fireEvent.change(screen.getByRole('slider', { name: 'Thinking' }), { target: { value: '0' } });
   await screen.findByRole('button', { name: 'Model: Opus, effort Low' });
   submitInstruction();
   await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));

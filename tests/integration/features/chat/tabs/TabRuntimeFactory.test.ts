@@ -468,8 +468,8 @@ describe('Tab provider execution ownership', () => {
       { getProviderCatalogConfig },
     );
     const controls = [
-      tab.ui.modelSelector, tab.ui.effortSelector,
-      tab.ui.permissionToggle, tab.ui.serviceTierToggle,
+      tab.ui.modelSelector,
+      tab.ui.permissionToggle,
     ];
     const updates = controls.map((control) => vi.spyOn(control, 'updateDisplay'));
     const optionRenders = [vi.spyOn(tab.ui.modelSelector, 'renderOptions')];
@@ -863,9 +863,7 @@ describe('Tab provider execution ownership', () => {
       expect(tab?.ui.fileContextManager).not.toBeNull();
       expect(tab?.ui.imageContextManager).not.toBeNull();
       expect(tab?.ui.modelSelector).not.toBeNull();
-      expect(tab?.ui.effortSelector).not.toBeNull();
       expect(tab?.ui.permissionToggle).not.toBeNull();
-      expect(tab?.ui.serviceTierToggle).not.toBeNull();
       expect(tab?.ui.composerDropdown).not.toBeNull();
       expect(tab?.ui.contextUsageMeter).not.toBeNull();
       const contentChildren = Array.from(tab!.dom.contentEl.children);

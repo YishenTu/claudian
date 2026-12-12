@@ -148,11 +148,11 @@
   max-width: 280px;
 }
 
-.claudian-toolbar-popover[hidden] {
+.claudian-toolbar-popover[hidden],
+.claudian-model-column[hidden] {
   display: none;
 }
 
-.claudian-toolbar-popover-section + .claudian-toolbar-popover-section,
 .claudian-toolbar-popover-group + .claudian-toolbar-popover-group {
   margin-top: 4px;
   padding-top: 4px;
@@ -256,8 +256,8 @@
 }
 
 /*
- * Model popover: columns side by side (providers, models, then reasoning and fast mode), each
- * scrolling on its own. Its size is fixed, so browsing providers or models never reshapes it:
+ * Model popover: provider tabs beside the models and inline settings, each
+ * scrolling on its own. While browsing providers the list keeps a fixed size:
  * the height fits the model heading and four models with a one-line description, and longer
  * lists scroll. Fixed line heights keep that sum exact under any theme.
  */
@@ -327,26 +327,34 @@
 }
 
 .claudian-model-options {
-  flex: 0 1 220px;
-  width: 220px;
+  flex: 1 1 286px;
+  width: 286px;
 }
 
-.claudian-model-parts {
-  flex: 0 0 116px;
-  width: 116px;
-  transition: opacity 0.15s ease;
-  border-inline-start: 1px solid var(--background-modifier-border);
+.claudian-model-options > div {
+  flex-shrink: 0;
 }
 
-/* While another provider is browsed, the current model's settings fade and cannot be changed. */
-.claudian-model-parts--inert {
-  opacity: 0.45;
+.claudian-toolbar-popover.claudian-model-popover--config {
+  --claudian-config-scale: 0.9;
+
+  max-width: calc((100cqi - 12px) * var(--claudian-config-scale));
+  height: min(60vh, calc((82px + 38 * var(--claudian-font-px)) * var(--claudian-config-scale)));
 }
 
-/* The columns' own sections stack without the menu's separators. */
-.claudian-model-parts > .claudian-toolbar-popover-section + .claudian-toolbar-popover-section {
-  margin-top: 0;
-  border-top: 0;
+/* Keep the floating popover's viewport offsets in unscaled pixels. */
+.claudian-model-popover--config .claudian-model-options {
+  zoom: var(--claudian-config-scale);
+}
+
+.claudian-model-popover--config .claudian-model-config {
+  margin-block: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .claudian-toolbar-popover.claudian-model-popover {
+    transition: height 220ms ease;
+  }
 }
 
 .claudian-toolbar-popover button.claudian-toolbar-popover-option {
@@ -358,13 +366,11 @@
   line-height: calc(16 * var(--claudian-font-px));
 }
 
-/* A description wraps to two lines at most; its full text stays in the row's tooltip. */
+/* Keep the description on one line with the full text in the row tooltip. */
 .claudian-model-option .claudian-toolbar-popover-option-detail {
-  display: -webkit-box;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   line-height: calc(14 * var(--claudian-font-px));
 }
 

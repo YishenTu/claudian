@@ -14,10 +14,6 @@ import {
   shouldDisableCodexReasoningSummary,
   updateCodexConfig,
 } from './config';
-import {
-  findCodexModel,
-  getCodexDefaultReasoningEffort,
-} from './models';
 
 export interface NormalizeCodexStoredConfigContext {
   platform?: NodeJS.Platform;
@@ -33,12 +29,7 @@ export function applyCodexModelDefaults(
   model: string,
   settings: Record<string, unknown>,
 ): void {
-  const codexSettings = getCodexProviderSettings(settings);
-  const modelMetadata = findCodexModel(codexSettings.discoveredModels, model);
-  settings.effortLevel = modelMetadata
-    ? getCodexDefaultReasoningEffort(modelMetadata, codexSettings.enableUltraEffort)
-      ?? DEFAULT_REASONING_VALUE
-    : DEFAULT_REASONING_VALUE;
+  settings.effortLevel = DEFAULT_REASONING_VALUE;
   if (shouldDisableCodexReasoningSummary(model)) {
     updateCodexProviderSettings(settings, { reasoningSummary: 'none' });
   }
@@ -53,6 +44,8 @@ function getNormalizedCodexStoredConfigContext(
   };
 }
 
+const RETIRED_SETTINGS = ['customModels', 'enableUltraEffort'];
+
 function projectStoredCodexConfigNormalization(
   originalConfig: Record<string, unknown>,
   normalizedConfig: Record<string, unknown>,
@@ -63,7 +56,7 @@ function projectStoredCodexConfigNormalization(
       projected[key] = normalizedConfig[key];
     }
   }
-  delete projected.customModels;
+  for (const key of RETIRED_SETTINGS) delete projected[key];
   return projected;
 }
 
@@ -85,7 +78,7 @@ export function normalizeCodexStoredConfig(
     installationMethodsByHost,
     wslDistroOverridesByHost,
   };
-  delete normalizedConfig.customModels;
+  for (const key of RETIRED_SETTINGS) delete normalizedConfig[key];
 
   const projectedConfig = projectStoredCodexConfigNormalization(originalConfig, normalizedConfig);
   return {
@@ -122,6 +115,6 @@ export function projectCodexModelSettings(settings: Record<string, unknown>): Re
     modelAliases: selectModelMetadata(current.modelAliases, selected),
     selectedModels: current.discoveredModels.filter(model => selected.has(model.model)),
   };
-  for (const key of ['discoveredModels', 'catalogTimestamp', 'catalogFingerprint', 'availableModes', 'customModels']) delete (config as Record<string, unknown>)[key];
+  for (const key of ['discoveredModels', 'catalogTimestamp', 'catalogFingerprint', 'availableModes', ...RETIRED_SETTINGS]) delete (config as Record<string, unknown>)[key];
   return config;
 }

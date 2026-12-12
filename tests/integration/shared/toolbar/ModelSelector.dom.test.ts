@@ -12,7 +12,6 @@ import { claudeChatUIConfig } from '@/providers/claude/ui/ClaudeChatUIConfig';
 import { updateCodexProviderSettings } from '@/providers/codex/settings';
 import { codexChatUIConfig } from '@/providers/codex/ui/CodexChatUIConfig';
 import { createProviderIconSvg } from '@/shared/icons';
-import { EffortSelector } from '@/shared/toolbar/EffortSelector';
 import { ModelSelector } from '@/shared/toolbar/ModelSelector';
 import { getProviderPickerModelOptions } from '@/shared/toolbar/providerPickerModelOptions';
 import { ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
@@ -76,6 +75,7 @@ it.each([
   const menus = new ToolbarMenuGroup();
   mountedMenus.push(menus);
   new ModelSelector(host, {
+    getCapabilities: () => ({ reasoningControl: 'none' }),
     getSettings: () => settings,
     getUIConfig: () => codexChatUIConfig,
     onModelChange: async (model: string) => { settings.model = model; },
@@ -103,6 +103,7 @@ it('renders saved model order top-to-bottom through the real provider UI config'
     visibleModels: ['haiku', 'sonnet', 'opus'],
   };
   const selector = new ModelSelector(host, {
+    getCapabilities: () => ({ reasoningControl: 'none' }),
     getSettings: () => ({ model: 'haiku', providerConfigs: { claude: config } }),
     getUIConfig: () => claudeChatUIConfig,
   } as unknown as ToolbarCallbacks);
@@ -126,6 +127,7 @@ it('keeps the session provider\'s icon on an unavailable model in a new session\
     },
   };
   new ModelSelector(host, {
+    getCapabilities: () => ({ reasoningControl: 'none' }),
     getSettings: () => settings,
     getUIConfig: () => ({
       ...codexChatUIConfig,
@@ -135,26 +137,6 @@ it('keeps the session provider\'s icon on an unavailable model in a new session\
   const button = within(host).getByRole('button', { name: 'Model unavailable' });
   const expected = createProviderIconSvg(codexChatUIConfig.getProviderIcon!()!, { parent: document.createElement('div') });
   expect(button.querySelector('svg')!.innerHTML).toBe(expected.innerHTML);
-});
-
-it('hides the parts column while none of its parts is shown', () => {
-  const host = document.body.createDiv();
-  let reasoningControl = 'none';
-  const callbacks = {
-    getSettings: () => ({ model: 'opus', reasoning: 'high' }),
-    getUIConfig: () => ({
-      getModelOptions: () => [{ value: 'opus', label: 'opus' }],
-      getReasoningOptions: () => [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }],
-      getDefaultReasoningValue: () => 'low',
-    }),
-    getCapabilities: () => ({ reasoningControl }),
-  } as unknown as ToolbarCallbacks;
-  const effort = new EffortSelector(new ModelSelector(host, callbacks), callbacks);
-  const parts = host.querySelector('.claudian-model-parts')!;
-  expect(parts.classList.contains('claudian-hidden')).toBe(true);
-  reasoningControl = 'effort';
-  effort.updateDisplay();
-  expect(parts.classList.contains('claudian-hidden')).toBe(false);
 });
 
 it('lists a new session\'s providers in their own column and shows one provider\'s models at a time', async () => {
@@ -200,10 +182,14 @@ it('lists a new session\'s providers in their own column and shows one provider\
     getCapabilities: () => ({ reasoningControl: 'effort' }),
     onModelChange,
   } as unknown as ToolbarCallbacks;
-  new EffortSelector(new ModelSelector(host, callbacks), callbacks);
+  new ModelSelector(host, callbacks);
   const button = within(host).getByRole('button', { name: /^Model: opus/ });
   fireEvent.click(button);
 
+  expect(within(host).queryByRole('tablist')).toBeNull();
+  expect(within(host).queryByRole('listbox')).toBeNull();
+  expect(within(host).getByRole('slider').getAttribute('aria-valuetext')).toBe('High');
+  fireEvent.click(within(host).getByRole('button', { name: 'Change model (opus)' }));
   const providers = within(host).getByRole('tablist', { name: 'Provider' });
   const tab = (name: string) => within(providers).getByRole('tab', { name });
   const modelList = () => within(host).getByRole('listbox', { name: 'Model' });
@@ -214,7 +200,7 @@ it('lists a new session\'s providers in their own column and shows one provider\
     .toEqual([['Claude Code', 'true'], ['Codex', 'false'], ['OpenCode', 'false'], ['Pi', 'false']]);
   expect(shown()).toEqual(['haiku', 'opus']);
   expect(within(modelList()).getByRole('option', { name: 'opus' }).getAttribute('aria-selected')).toBe('true');
-  // The selected model, not the selected provider, takes focus when the popover opens.
+  // Opening the list puts focus on the selected model.
   expect(document.activeElement).toBe(within(modelList()).getByRole('option', { name: 'opus' }));
   // Each tab names its provider so its icon carries that provider's brand colour.
   expect(tab('Codex').getAttribute('data-provider')).toBe('codex');
@@ -230,26 +216,28 @@ it('lists a new session\'s providers in their own column and shows one provider\
   expect(shown()).toEqual(['GPT-5.4 Mini', 'GPT-5.5']);
   expect(onModelChange).not.toHaveBeenCalled();
   expect(within(modelList()).queryAllByRole('option', { selected: true })).toEqual([]);
-  // With no model chosen in the browsed provider, no thinking level is chosen either, and the
-  // current model's levels cannot be changed from here.
-  const levels = () => within(host).getAllByRole('option', { name: /^(Low|High)$/, hidden: true });
-  expect(levels().map(level => level.getAttribute('aria-selected'))).toEqual(['false', 'false']);
-  expect(host.querySelector('.claudian-model-parts')?.hasAttribute('inert')).toBe(true);
-  // Arrow keys skip the faded column: Down from the last model wraps to the first provider.
+  expect(within(host).queryByRole('slider')).toBeNull();
   fireEvent.keyDown(within(modelList()).getByRole('option', { name: 'GPT-5.5' }), { key: 'ArrowDown' });
   expect(document.activeElement).toBe(tab('Claude Code'));
-  // Browsing back to the current model's provider restores its level.
   fireEvent.click(tab('Claude Code'));
-  expect(levels().map(level => level.getAttribute('aria-selected'))).toEqual(['true', 'false']);
-  expect(host.querySelector('.claudian-model-parts')?.hasAttribute('inert')).toBe(false);
+  fireEvent.click(within(modelList()).getByRole('option', { name: 'opus' }));
+  expect(within(host).queryByRole('listbox')).toBeNull();
+  expect(within(host).getByRole('button', { name: 'Change model (opus)' })).toBeDefined();
+  expect(within(host).getByRole('slider').getAttribute('aria-valuetext')).toBe('High');
+  expect(within(host).queryByRole('tablist')).toBeNull();
+  fireEvent.click(within(host).getByRole('button', { name: 'Change model (opus)' }));
   fireEvent.click(tab('Codex'));
-
+  expect(within(host).queryByRole('slider')).toBeNull();
   fireEvent.click(within(modelList()).getByRole('option', { name: 'GPT-5.5' }));
   await waitFor(() => expect(button.getAttribute('aria-label')).toBe('Model: GPT-5.5, effort High'));
   expect(onModelChange).toHaveBeenCalledWith(expect.stringContaining('gpt-5.5'));
-  // Once a model of the browsed provider is chosen, its level is shown and editable again.
-  expect(levels().map(level => level.getAttribute('aria-selected'))).toEqual(['true', 'false']);
-  expect(host.querySelector('.claudian-model-parts')?.hasAttribute('inert')).toBe(false);
+  expect(within(host).queryByRole('listbox')).toBeNull();
+  expect(within(host).getByRole('button', { name: 'Change model (GPT-5.5)' })).toBeDefined();
+  expect(within(host).getByRole('slider').getAttribute('aria-valuetext')).toBe('High');
+
+  expect(within(host).queryByRole('tablist')).toBeNull();
+  fireEvent.click(within(host).getByRole('button', { name: 'Change model (GPT-5.5)' }));
+  expect(tab('Codex').getAttribute('aria-selected')).toBe('true');
 
   // A provider's upstream groups keep their headings in a new session, as in a started one.
   fireEvent.click(tab('Pi'));
@@ -261,32 +249,8 @@ it('lists a new session\'s providers in their own column and shows one provider\
   // Reopening starts on the provider of the model now in use.
   fireEvent.click(button);
   fireEvent.click(button);
+  expect(within(host).queryByRole('tablist')).toBeNull();
+  fireEvent.click(within(host).getByRole('button', { name: 'Change model (GPT-5.5)' }));
   expect(tab('Codex').getAttribute('aria-selected')).toBe('true');
   expect(within(modelList()).getByRole('option', { name: 'GPT-5.5', selected: true })).toBe(document.activeElement);
-});
-
-it.each([
-  { levels: ['Low', 'High'], bars: [4, 2] },
-  { levels: ['Low', 'Medium', 'High', 'X-High'], bars: [4, 3, 2, 1] },
-  { levels: ['Low', 'Medium', 'High', 'X-High', 'Max'], bars: [5, 4, 3, 2, 1] },
-])('gives each of $levels.length thinking levels its own strength glyph, deepest on top', ({ levels, bars }) => {
-  const host = document.body.createDiv();
-  const callbacks = {
-    getSettings: () => ({ model: 'opus', reasoning: levels[0] }),
-    getUIConfig: () => ({
-      getModelOptions: () => [{ value: 'opus', label: 'opus' }],
-      getReasoningOptions: () => levels.map(label => ({ value: label, label })),
-      getDefaultReasoningValue: () => levels[0],
-    }),
-    getCapabilities: () => ({ reasoningControl: 'effort' }),
-  } as unknown as ToolbarCallbacks;
-  new EffortSelector(new ModelSelector(host, callbacks), callbacks);
-  fireEvent.click(within(host).getByRole('button', { name: /^Model: opus/ }));
-
-  const rows = within(within(host).getByRole('listbox', { name: 'Thinking' })).getAllByRole('option');
-  expect(rows.map(row => row.textContent)).toEqual([...levels].reverse());
-  // Every glyph has the same number of bars; only the filled count tells the levels apart.
-  const glyphs = rows.map(row => [...row.querySelectorAll('.claudian-thinking-strength > span')]);
-  expect(new Set(glyphs.map(glyph => glyph.length))).toEqual(new Set([Math.max(4, levels.length)]));
-  expect(glyphs.map(glyph => glyph.filter(bar => bar.classList.contains('is-filled')).length)).toEqual(bars);
 });

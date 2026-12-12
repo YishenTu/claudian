@@ -160,12 +160,14 @@ describe('Claude model picker', () => {
       onModelChange: async () => { throw new Error('Unexpected model selection'); },
       onEffortLevelChange: async () => { throw new Error('Unexpected effort change'); },
     }, group);
-    expect(within(toolbar).getByText('Model unavailable').parentElement?.title).toMatch(/refresh/i);
-    fireEvent.click(within(toolbar).getByRole('button', { name: 'Model unavailable' }));
+    const chip = within(toolbar).getByRole('button', { name: 'Model unavailable' });
+    expect(chip.title).toMatch(/refresh/i);
+    fireEvent.click(chip);
     expect(within(toolbar).getByRole('status').textContent).toMatch(/refresh/i);
     settings.providerConfigs.claude.discoveredModels = [{ value: 'sonnet', label: 'Sonnet' }];
     selector.updateDisplay();
-    expect(within(toolbar).getByText('Sonnet').parentElement?.title).toBe('');
+    expect(within(chip).getByText('Sonnet')).toBeDefined();
+    expect(chip.title).toBe('');
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Model: Sonnet' }));
   });
 

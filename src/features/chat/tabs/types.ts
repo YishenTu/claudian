@@ -13,7 +13,6 @@ import type { MainChatComposerDropdown } from '@/features/chat/composer/MainChat
 import type { PromptHistoryNavigation } from '@/features/chat/composer/PromptHistoryNavigation';
 import type { ContextUsageMeter } from '@/features/chat/composer/toolbar/ContextUsageMeter';
 import type { PermissionToggle } from '@/features/chat/composer/toolbar/PermissionToggle';
-import type { ServiceTierToggle } from '@/features/chat/composer/toolbar/ServiceTierToggle';
 import type { ConversationController } from '@/features/chat/conversation/ConversationController';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { BuiltInCommandController } from '@/features/chat/input/BuiltInCommandController';
@@ -34,7 +33,6 @@ import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';
 import type { TabSession } from '@/features/chat/tabs/TabSession';
 import type { StreamController } from '@/features/chat/turns/StreamController';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
-import type { EffortSelector } from '@/shared/toolbar/EffortSelector';
 import type { ModelSelector } from '@/shared/toolbar/ModelSelector';
 import type { ToolbarMenus } from '@/shared/toolbar/ToolbarMenu';
 
@@ -108,9 +106,7 @@ export interface TabUIComponents {
   readonly linkedContentController: LinkedContentController;
   readonly imageContextManager: ImageContextManager;
   readonly modelSelector: ModelSelector;
-  readonly effortSelector: EffortSelector;
   readonly permissionToggle: PermissionToggle;
-  readonly serviceTierToggle: ServiceTierToggle;
   readonly composerDropdown: MainChatComposerDropdown;
   readonly contextUsageMeter: ContextUsageMeter;
   /** Toolbar menus; Escape closes an open one before it can cancel a turn. */

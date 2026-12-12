@@ -320,7 +320,7 @@ describe('CodexChatUIConfig', () => {
         'xhigh',
         'max',
       ]);
-      expect(options.find(option => option.value === 'xhigh')?.label).toBe('xHigh');
+      expect(options.find(option => option.value === 'xhigh')?.label).toBe('Extra High');
     });
 
     it('uses the selected model effort levels from app-server', () => {
@@ -352,7 +352,7 @@ describe('CodexChatUIConfig', () => {
       expect(codexChatUIConfig.getDefaultReasoningValue('gpt-5.6-sol', settings)).toBe('high');
     });
 
-    it('exposes ultra only when it is enabled and advertised by the selected model', () => {
+    it('offers Ultra and Persistent only when advertised by the selected model', () => {
       const discoveredModels = [
         {
           model: 'gpt-5.6-sol',
@@ -361,6 +361,7 @@ describe('CodexChatUIConfig', () => {
           supportedReasoningEfforts: [
             { value: 'max', description: 'Maximum reasoning' },
             { value: 'ultra', description: 'Automatic task delegation' },
+            { value: 'persistent', description: 'Keep working' },
           ],
           defaultReasoningEffort: 'max',
           serviceTiers: [],
@@ -382,21 +383,17 @@ describe('CodexChatUIConfig', () => {
           isDefault: false,
         },
       ];
-      const disabledSettings = {
-        providerConfigs: { codex: { discoveredModels } },
-      };
-      const enabledSettings = {
-        providerConfigs: { codex: { discoveredModels, enableUltraEffort: true } },
+      const settings = {
+        providerConfigs: { codex: { discoveredModels, enableUltraEffort: false } },
       };
 
-      expect(codexChatUIConfig.getReasoningOptions('gpt-5.6-sol', disabledSettings))
-        .toEqual([{ value: 'max', label: 'Max', description: 'Maximum reasoning' }]);
-      expect(codexChatUIConfig.getReasoningOptions('gpt-5.6-sol', enabledSettings))
+      expect(codexChatUIConfig.getReasoningOptions('gpt-5.6-sol', settings))
         .toEqual([
           { value: 'max', label: 'Max', description: 'Maximum reasoning' },
-          { value: 'ultra', label: 'Ultra', description: 'Automatic task delegation' },
+          { value: 'ultra', label: 'Ultra', effortStyle: 'sparkles', description: 'Automatic task delegation' },
+          { value: 'persistent', label: '∞', ariaLabel: 'Persistent', effortStyle: 'infinity', description: 'Keep working' },
         ]);
-      expect(codexChatUIConfig.getReasoningOptions('gpt-5.6-luna', enabledSettings))
+      expect(codexChatUIConfig.getReasoningOptions('gpt-5.6-luna', settings))
         .toEqual([{ value: 'max', label: 'Max', description: 'Maximum reasoning' }]);
     });
 
@@ -419,12 +416,9 @@ describe('CodexChatUIConfig', () => {
       expect(codexChatUIConfig.getDefaultReasoningValue('gpt-5.6-sol', {
         providerConfigs: { codex: { discoveredModels } },
       })).toBe('high');
-      expect(codexChatUIConfig.getDefaultReasoningValue('gpt-5.6-sol', {
-        providerConfigs: { codex: { discoveredModels, enableUltraEffort: true } },
-      })).toBe('high');
     });
 
-    it('makes an ultra-only model unavailable while ultra effort is disabled', () => {
+    it('offers an Ultra-only model by default', () => {
       const discoveredModels = [{
         model: 'gpt-ultra-only',
         displayName: 'GPT Ultra Only',
@@ -449,18 +443,8 @@ describe('CodexChatUIConfig', () => {
         },
       };
 
-      expect(codexChatUIConfig.getReasoningOptions('gpt-ultra-only', settings)).toEqual([]);
-      expect(codexChatUIConfig.getModelOptions(settings)).toEqual([]);
-      expect(codexChatUIConfig.getDefaultModel?.(settings)).toBeNull();
-      expect(codexChatUIConfig.getModelOptions({
-        providerConfigs: {
-          codex: {
-            discoveredModels,
-            enableUltraEffort: true,
-            visibleModels: ['gpt-ultra-only'],
-          },
-        },
-      })).toEqual([
+      expect(codexChatUIConfig.getDefaultModel?.(settings)).toBe('openai-codex/gpt-ultra-only');
+      expect(codexChatUIConfig.getModelOptions(settings)).toEqual([
         {
           value: 'openai-codex/gpt-ultra-only',
           label: 'GPT Ultra Only',

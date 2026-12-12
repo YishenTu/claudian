@@ -148,20 +148,6 @@ export function createCodexSettingsTabRenderer(
 
       const modelPicker = renderProviderModelsSection(container, 'codex', 'Codex', codexWorkspace.modelCatalog, () => modelWarning.refresh());
 
-      new AccessibleSetting(container)
-        .setName(t('settings.codex.ultraEffort.name'))
-        .setDesc(t('settings.codex.ultraEffort.desc'))
-        .addToggle(toggle => toggle
-          .setValue(codexSettings.enableUltraEffort)
-          .onChange(async (value) => {
-            await context.plugin.mutateSettings((settings) => {
-              updateCodexProviderSettings(settings, { enableUltraEffort: value });
-              ProviderSettingsCoordinator.normalizeAllModelVariants(settings);
-            });
-            modelPicker.refresh();
-            context.notifyProviderModelOptionsChanged('codex');
-          }));
-
       // --- Responses ---
 
       new AccessibleSetting(container).setName(t('settings.responses')).setHeading();

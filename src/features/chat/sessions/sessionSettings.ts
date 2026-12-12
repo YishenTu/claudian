@@ -122,12 +122,14 @@ export async function updateSessionReasoning(
   tab: ChatSessionRuntime,
   plugin: ChatFeatureHost,
   reasoning: string,
+  serviceTier?: string,
 ): Promise<void> {
   const providerId = requireSessionProviderId(tab, plugin);
   const model = getSessionSettingsSnapshot(tab, plugin).model;
   const uiConfig = ProviderRegistry.getChatUIConfig(providerId);
   const committed = await updateSessionProviderSettings(tab, plugin, snapshot => {
     snapshot.effortLevel = reasoning;
+    if (serviceTier !== undefined) snapshot.serviceTier = serviceTier;
     uiConfig.applyReasoningSelection?.(model, reasoning, snapshot);
   });
   if (committed) tab.reasoningSelections.set(reasoningSelectionKey(providerId, model), reasoning);

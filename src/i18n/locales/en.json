@@ -654,6 +654,7 @@
       "guidance": "Choose an enabled model in provider settings. If discovery failed, refresh the model list.",
       "model": "Model",
       "empty": "No models available. Check provider settings and refresh the model list if discovery failed.",
+      "changeModel": "Change model ({label})",
       "changeModelFailed": "Failed to change model",
       "defaultEffort": "Default",
       "effortLabel": "effort {label}",
@@ -665,6 +666,8 @@
       "speed": "Speed",
       "speedActive": "speed {label}",
       "standard": "Standard",
+      "resetModelSettings": "Reset model settings",
+      "extraHigh": "Extra High",
       "changeTierFailed": "Failed to change service tier"
     },
     "navigation": {
@@ -1116,10 +1119,6 @@
         "concise": "Concise",
         "detailed": "Detailed",
         "off": "Off"
-      },
-      "ultraEffort": {
-        "name": "Enable ultra effort",
-        "desc": "Allow Ultra in the effort selector for Codex models that advertise support. Ultra uses maximum reasoning with automatic task delegation."
       },
       "environment": {
         "name": "Codex environment",

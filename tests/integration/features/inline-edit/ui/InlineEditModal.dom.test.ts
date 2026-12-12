@@ -140,13 +140,14 @@ it('switches provider from the model picker until the first request, then keeps 
 
   try {
     fireEvent.click(screen.getByRole('button', { name: 'Model: Sonnet, effort High' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change model (Sonnet)' }));
     const providers = within(screen.getByRole('dialog', { name: 'Model options' })).getAllByRole('tab');
     expect(providers.map(tab => tab.getAttribute('aria-label'))).toEqual(['claude', 'codex']);
     fireEvent.click(within(screen.getByRole('tablist', { name: 'Provider' })).getByRole('tab', { name: 'codex' }));
     fireEvent.click(screen.getByRole('option', { name: 'GPT' }));
     // The chip shows the pick while its provider starts, and an effort chosen meanwhile is kept.
     await screen.findByRole('button', { name: 'Model: GPT, effort High' });
-    fireEvent.click(within(screen.getByRole('listbox', { name: 'Thinking' })).getByRole('option', { name: 'Low' }));
+    fireEvent.change(screen.getByRole('slider', { name: 'Thinking' }), { target: { value: '0' } });
     await screen.findByRole('button', { name: 'Model: GPT, effort Low' });
     // Enter while the provider starts sends nothing until the edit runs on it.
     fireEvent.keyDown(input(), { key: 'Enter' });
@@ -159,7 +160,7 @@ it('switches provider from the model picker until the first request, then keeps 
     await waitFor(() => expect(codex.sessions[0]?.requests).toHaveLength(1));
     expect(h.backend.sessions).toHaveLength(0);
     expect(codex.sessions[0].requests[0].configuration).toMatchObject({ model: 'gpt', reasoning: 'low' });
-    // The instruction typed before the switch survives the composer's rebuild.
+    // The instruction typed before the switch survives provider startup.
     expect(codex.sessions[0].requests[0].input[0]).toMatchObject({ text: expect.stringContaining('Make it formal') });
     // Sending the local low pick does not wait for its default to become durable.
     expect(h.plugin.settings.inlineEditModel).toEqual({ providerId: 'codex', model: 'gpt', reasoning: 'high' });
@@ -172,9 +173,14 @@ it('switches provider from the model picker until the first request, then keeps 
     await waitFor(() => expect(input().placeholder).toBe('Reply to continue...'));
     fireEvent.click(screen.getByRole('button', { name: 'Model: GPT, effort Low' }));
     const menu = screen.getByRole('dialog', { name: 'Model options' });
+    fireEvent.click(within(menu).getByRole('button', { name: 'Change model (GPT)' }));
     expect(within(menu).getAllByRole('option').map(option => option.textContent)).toContain('GPT');
     expect(within(menu).queryAllByRole('tab')).toEqual([]);
-    expect(within(within(menu).getByRole('listbox', { name: 'Thinking' })).getByRole('option', { name: 'Max' })).toBeDefined();
+    fireEvent.click(within(menu).getByRole('option', { name: 'GPT' }));
+    const slider = within(menu).getByRole<HTMLInputElement>('slider', { name: 'Thinking' });
+    fireEvent.input(slider, { target: { value: slider.max } });
+    expect(slider.getAttribute('aria-valuetext')).toBe('Max');
+    fireEvent.keyDown(slider, { key: 'Escape' });
     fireEvent.keyDown(h.editorView.contentDOM, { key: 'Escape' });
     fireEvent.keyDown(h.editorView.contentDOM, { key: 'Escape' });
     await expect(result).resolves.toEqual({ decision: 'reject' });
@@ -193,10 +199,23 @@ describe('a submit waiting for a picked provider to start', () => {
     await screen.findByRole('textbox', { name: 'Edit instructions' });
     const start = holdProviderStart('codex');
     fireEvent.click(screen.getByRole('button', { name: 'Model: Sonnet, effort High' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change model (Sonnet)' }));
     fireEvent.click(within(screen.getByRole('tablist', { name: 'Provider' })).getByRole('tab', { name: 'codex' }));
     fireEvent.click(screen.getByRole('option', { name: 'GPT' }));
     return { h, codex, result, start };
   }
+
+  it('keeps the expanded picker and slider focus when the picked provider finishes starting', async () => {
+    const { start } = await openWithHeldCodexStart();
+    const slider = screen.getByRole('slider', { name: 'Thinking' });
+    slider.focus();
+    start.finish();
+    await waitFor(() => expect(input().closest('.claudian-inline-input-container')?.getAttribute('data-provider')).toBe('codex'));
+    expect(screen.getByRole('slider', { name: 'Thinking' })).toBe(slider);
+    expect(document.activeElement).toBe(slider);
+    expect(screen.queryByRole('option', { name: 'GPT' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Change model (GPT)' })).toBeDefined();
+  });
 
   it('sends nothing when the picked provider fails to start, and retries it on the next submit', async () => {
     const { h, codex, result, start } = await openWithHeldCodexStart();
@@ -220,6 +239,7 @@ describe('a submit waiting for a picked provider to start', () => {
 
   it('sends at once on the current provider when a later pick returns to it', async () => {
     const { h, codex, result } = await openWithHeldCodexStart();
+    fireEvent.click(screen.getByRole('button', { name: 'Change model (GPT)' }));
     fireEvent.click(within(screen.getByRole('tablist', { name: 'Provider' })).getByRole('tab', { name: 'claude' }));
     fireEvent.click(screen.getByRole('option', { name: 'Opus' }));
     await screen.findByRole('button', { name: 'Model: Opus, effort High' });
@@ -242,9 +262,10 @@ it('shows a model or effort pick on the chip without waiting for it to save as t
   });
   h.createSession().show();
   fireEvent.click(screen.getByRole('button', { name: 'Model: Sonnet, effort High' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Change model (Sonnet)' }));
   fireEvent.click(screen.getByRole('option', { name: 'Opus' }));
   await screen.findByRole('button', { name: 'Model: Opus, effort High' });
-  fireEvent.click(within(screen.getByRole('listbox', { name: 'Thinking' })).getByRole('option', { name: 'Low' }));
+  fireEvent.change(screen.getByRole('slider', { name: 'Thinking' }), { target: { value: '0' } });
   await screen.findByRole('button', { name: 'Model: Opus, effort Low' });
   expect(h.plugin.settings.inlineEditModel).toBeNull();
   for (const save of saves) save();
@@ -257,6 +278,7 @@ it('keeps the provider when a picked model is not uniquely owned by one enabled 
   const result = h.createModal().openAndWait();
   await screen.findByRole('textbox', { name: 'Edit instructions' });
   fireEvent.click(screen.getByRole('button', { name: 'Model: Sonnet, effort High' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Change model (Sonnet)' }));
   fireEvent.click(within(screen.getByRole('tablist', { name: 'Provider' })).getByRole('tab', { name: 'codex' }));
   fireEvent.click(screen.getByRole('option', { name: 'Opus' }));
   // Like a new chat, a model both providers own resolves to neither.
@@ -571,16 +593,16 @@ it('keeps the floating model menu inside the viewport near the top and after scr
   expect(bounds().bottom).toBeLessThanOrEqual(window.innerHeight - 8);
   expect(menu.style.getPropertyValue('--claudian-toolbar-popover-top')).toBe('60px');
   expect(menu.style.getPropertyValue('--claudian-toolbar-popover-bottom')).toBe('auto');
-  // The chip's chevron points toward the side the menu opened on.
   expect(chip.getAttribute('data-menu-placement')).toBe('below');
   const limitBelow = window.innerHeight - 52 - 8 - 8;
   expect(menu.style.getPropertyValue('--claudian-toolbar-popover-max-height')).toBe(`${limitBelow}px`);
   expect((await axe(menu)).violations).toEqual([]);
+  fireEvent.click(within(menu).getByRole('button', { name: 'Change model (Sonnet)' }));
   fireEvent.click(within(menu).getByRole('option', { name: 'Opus' }));
   await waitFor(() => expect(h.plugin.settings.inlineEditModel?.model).toBe('opus'));
   measureMenu.mockClear();
   const placement = menu.style.cssText;
-  fireEvent.scroll(within(menu).getByRole('listbox', { name: 'Model' }));
+  fireEvent.scroll(within(menu).getByRole('slider', { name: 'Thinking' }));
   expect(measureMenu).not.toHaveBeenCalled();
   expect(menu.style.cssText).toBe(placement);
   chipTop = window.innerHeight - 60;
@@ -600,6 +622,9 @@ it('keeps the floating model menu inside the viewport near the top and after scr
   } finally {
     window.innerHeight = viewport;
   }
+  fireEvent.keyDown(menu, { key: 'Escape' });
+  expect(within(menu).queryByRole('slider')).toBeNull();
+  expect(menu.hidden).toBe(false);
   fireEvent.keyDown(menu, { key: 'Escape' });
   expect(menu.hidden).toBe(true);
   expect(document.activeElement).toBe(chip);

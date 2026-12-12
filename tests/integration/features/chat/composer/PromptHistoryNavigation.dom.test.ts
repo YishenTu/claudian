@@ -584,6 +584,9 @@ it('gives the actual resume picker and toolbar menu priority over active history
     fireEvent.click(modelButton);
     expect(modelButton.getAttribute('aria-expanded')).toBe('true');
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(within(view.tab.dom.inputWrapper).getByRole('option', { selected: true })).toBe(document.activeElement);
+    expect(view.tab.dom.inputEl.value).toBe('Existing prompt');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(modelButton.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(modelButton);
     expect(view.tab.dom.inputEl.value).toBe('Existing prompt');

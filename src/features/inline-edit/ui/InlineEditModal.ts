@@ -37,7 +37,6 @@ import {
   SlashCommandSource,
 } from '@/shared/composer-dropdown';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
-import { EffortSelector } from '@/shared/toolbar/EffortSelector';
 import { ModelSelector } from '@/shared/toolbar/ModelSelector';
 import { getProviderPickerModelOptions } from '@/shared/toolbar/providerPickerModelOptions';
 import { ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
@@ -356,9 +355,9 @@ export class InlineEditSession {
   private inputResources: {
     container: HTMLElement;
     dropdown: ComposerDropdownController;
-    effortSelector: EffortSelector;
     modelSelector: ModelSelector;
     menus: ToolbarMenuGroup;
+    bindProvider(providerId: ProviderId): void;
     dispose(): void;
   } | null = null;
   /** This edit's model and effort; undefined follows the provider's saved selection. */
@@ -532,10 +531,7 @@ export class InlineEditSession {
   createInputDOM(): HTMLElement {
     if (this.inputResources) this.destroyInputDOM(this.inputResources.container);
     const ownerDocument = this.getOwnerDocument();
-    const container = createDiv({
-      cls: 'claudian-inline-input-container',
-      attr: { 'data-provider': this.#inlineEdit.providerId },
-    });
+    const container = createDiv({ cls: 'claudian-inline-input-container' });
     this.composerEl = container;
 
     // The widget root only spaces the card: Obsidian zeroes editor widget margins.
@@ -561,29 +557,30 @@ export class InlineEditSession {
     this.modelToolbarEl = inputWrap.createDiv({ cls: 'claudian-input-toolbar claudian-inline-model-toolbar' });
     const menus = new ToolbarMenuGroup();
     // Obsidian clips editor widgets, so the open model menu floats in a layer outside the editor.
-    const menuLayer = ownerDocument.body.createDiv({
-      cls: 'claudian-inline-menu-layer',
-      attr: { 'data-provider': this.#inlineEdit.providerId },
-    });
+    const menuLayer = ownerDocument.body.createDiv({ cls: 'claudian-inline-menu-layer' });
     const modelSelector = new ModelSelector(this.modelToolbarEl, this.#modelPickerCallbacks(), menus, menuLayer);
-    const effortSelector = new EffortSelector(modelSelector, this.#modelPickerCallbacks());
     this.#showGenerating(this.#phase.name === 'generating');
 
     // The composer's commands and brand belong to the provider requests run on.
-    const commandProviderId = this.#inlineEdit.providerId;
-    const inlineCatalog = ProviderWorkspaceRegistry.getCommandCatalog(commandProviderId);
-    const discovery = inlineCatalog
-      ? createCatalogCommandDiscoveryStore(inlineCatalog, discoverSessionlessCommands(this.host.providerHost, commandProviderId))
-      : null;
     const slashSource = new SlashCommandSource({
       includeBuiltIns: false,
-      providerId: commandProviderId,
       hiddenCommands: getHiddenCommandSet(this.host.settings),
-      ...(inlineCatalog && discovery ? {
-        providerConfig: inlineCatalog.getDropdownConfig(),
-        providerDiscovery: discovery,
-      } : {}),
     });
+    let discovery: ReturnType<typeof createCatalogCommandDiscoveryStore> | null = null;
+    const bindProvider = (providerId: ProviderId) => {
+      container.dataset.provider = menuLayer.dataset.provider = providerId;
+      slashSource.clearProviderCatalog();
+      discovery?.invalidate();
+      const catalog = ProviderWorkspaceRegistry.getCommandCatalog(providerId);
+      if (catalog) {
+        discovery = createCatalogCommandDiscoveryStore(catalog, discoverSessionlessCommands(this.host.providerHost, providerId));
+        slashSource.setProviderCatalog(catalog.getDropdownConfig(), discovery);
+      } else {
+        discovery = null;
+        slashSource.setProviderId(providerId);
+      }
+    };
+    bindProvider(this.#inlineEdit.providerId);
     const mentionSource = new MentionSource({
       // Inline Edit resolves @mentions at send time from input text.
       getCachedVaultFolders: () => this.mentionDataProvider.getCachedVaultFolders(),
@@ -611,9 +608,9 @@ export class InlineEditSession {
     this.inputResources = {
       container,
       dropdown,
-      effortSelector,
       modelSelector,
       menus,
+      bindProvider,
       dispose: () => {
         window.clearTimeout(focusTimer);
         menus.destroy();
@@ -674,7 +671,6 @@ export class InlineEditSession {
     if (!resources) return;
     resources.modelSelector.updateDisplay();
     resources.modelSelector.renderOptions();
-    resources.effortSelector.updateDisplay();
   }
 
   /** Until a request starts a conversation, the picker offers every enabled provider's models. */
@@ -710,12 +706,12 @@ export class InlineEditSession {
       // Metadata is opportunistic; the request still runs with the efforts already known.
       return;
     }
-    if (!this.#isSettled) this.inputResources?.effortSelector.updateDisplay();
+    if (!this.#isSettled) this.inputResources?.modelSelector.updateDisplay();
   }
 
   /**
-   * Moves requests onto the chip's provider, starting it first, and rebuilds the composer for its
-   * commands and brand. Follows the chip if it changes meanwhile; false when the provider cannot start.
+   * Switch commands and branding in place so provider startup keeps the open picker and focus.
+   * Follows the chip if it changes meanwhile; false when the provider cannot start.
    */
   async #runPickedProvider(): Promise<boolean> {
     const providerId = this.pickedProviderId;
@@ -728,7 +724,7 @@ export class InlineEditSession {
     if (providerId !== this.#inlineEdit.providerId) {
       this.#inlineEdit.service.end();
       this.#inlineEdit = { providerId, service: ProviderRegistry.createInlineEditService(this.host.providerHost, providerId) };
-      this.#render();
+      this.inputResources?.bindProvider(providerId);
     }
     return true;
   }

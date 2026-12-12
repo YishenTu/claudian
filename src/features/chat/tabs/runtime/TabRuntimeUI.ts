@@ -171,9 +171,7 @@ function buildInputToolbar(
     sideChat.updateSideSettings(patch);
     const tab = runtimeRef.requirePublished();
     tab.ui.modelSelector.updateDisplay();
-    tab.ui.effortSelector.updateDisplay();
     tab.ui.permissionToggle.updateDisplay();
-    tab.ui.serviceTierToggle.updateDisplay();
     return true;
   };
 
@@ -251,8 +249,6 @@ function buildInputToolbar(
           { plugin: plugin.providerHost },
         );
         if (!isSelectionTargetCurrent()) return;
-        tab.ui.effortSelector.updateDisplay();
-        tab.ui.serviceTierToggle.updateDisplay();
         tab.ui.modelSelector.updateDisplay();
         tab.ui.modelSelector.renderOptions();
         applyProviderUIGating(tab, plugin);
@@ -311,15 +307,13 @@ function buildInputToolbar(
         { plugin: plugin.providerHost },
       );
       if (!isSelectionTargetCurrent()) return;
-      tab.ui.effortSelector.updateDisplay();
-      tab.ui.serviceTierToggle.updateDisplay();
       tab.ui.modelSelector.updateDisplay();
       tab.ui.modelSelector.renderOptions();
     },
-    onEffortLevelChange: async (effort: string) => {
-      if (applySideSetting({ reasoning: effort })) return;
+    onEffortLevelChange: async (effort: string, serviceTier?: string) => {
+      if (applySideSetting({ reasoning: effort, ...(serviceTier !== undefined && { serviceTier }) })) return;
       const tab = runtimeRef.requirePublished();
-      await updateSessionReasoning(tab.session.runtime, plugin, effort);
+      await updateSessionReasoning(tab.session.runtime, plugin, effort, serviceTier);
       onUserModified();
     },
     onServiceTierChange: async (serviceTier: string) => {
@@ -409,9 +403,7 @@ export function buildTabRuntimeUI(
     contextTray,
     ...contextManagers,
     modelSelector: toolbar.modelSelector,
-    effortSelector: toolbar.effortSelector,
     permissionToggle: toolbar.permissionToggle,
-    serviceTierToggle: toolbar.serviceTierToggle,
     composerDropdown,
     contextUsageMeter: toolbar.contextUsageMeter,
     toolbarMenus: toolbar.menus,

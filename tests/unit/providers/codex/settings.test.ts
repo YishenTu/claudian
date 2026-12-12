@@ -52,13 +52,13 @@ describe('codex settings', () => {
     expect(normalizeCodexStoredConfig(settings).config.responseVerbosity).toBe('default');
   });
 
-  it('defaults installationMethod to native-windows, ultra effort off, and leaves wslDistroOverride empty', () => {
+  it('defaults installationMethod to native-windows and leaves wslDistroOverride empty', () => {
     const settings = getCodexProviderSettings({});
 
     expect(settings).not.toHaveProperty('customModels');
     expect(settings.modelAliases).toEqual({});
     expect(settings.visibleModels).toBeNull();
-    expect(settings.enableUltraEffort).toBe(false);
+    expect(settings).not.toHaveProperty('enableUltraEffort');
     expect(settings.installationMethod).toBe('native-windows');
     expect(settings.wslDistroOverride).toBe('');
     expect(settings.installationMethod).toBe(DEFAULT_INSTALLATION_SETTINGS.installationMethod);
@@ -219,21 +219,6 @@ describe('codex settings', () => {
     });
   });
 
-  it('persists ultra effort as an explicit Codex opt-in', () => {
-    const settingsBag: Record<string, unknown> = {};
-
-    updateCodexProviderSettings(settingsBag, { enableUltraEffort: true });
-
-    expect(getCodexProviderSettings(settingsBag).enableUltraEffort).toBe(true);
-    expect(settingsBag).toMatchObject({
-      providerConfigs: {
-        codex: {
-          enableUltraEffort: true,
-        },
-      },
-    });
-  });
-
   it('preserves global Codex projections when their model is hidden', () => {
     const settingsBag: Record<string, unknown> = {
       settingsProvider: 'codex',
@@ -265,12 +250,13 @@ describe('codex settings', () => {
     });
   });
 
-  it('preserves projections when only another ordered model is available', () => {
+  it('preserves projections when the ordered models exclude the current model', () => {
     const ultraOnlyModel = {
       ...TEST_CODEX_CATALOG[1],
       model: 'gpt-ultra-only',
       displayName: 'GPT Ultra Only',
       supportedReasoningEfforts: [{ value: 'ultra', description: 'Ultra' }],
+      defaultReasoningEffort: 'ultra',
     };
     const settingsBag: Record<string, unknown> = {
       settingsProvider: 'codex',
@@ -279,7 +265,6 @@ describe('codex settings', () => {
       providerConfigs: {
         codex: {
           discoveredModels: [ultraOnlyModel, ...TEST_CODEX_CATALOG],
-          enableUltraEffort: false,
           visibleModels: null,
         },
       },
@@ -551,10 +536,15 @@ describe('codex settings', () => {
   });
 });
 
-it('strips legacy manual models when decoding, writing, and projecting settings', () => {
-  const settings = { providerConfigs: { codex: { customModels: 'legacy-endpoint-model' } } };
-  expect(normalizeCodexStoredConfig(settings).config).not.toHaveProperty('customModels');
-  expect(projectCodexModelSettings(settings)).not.toHaveProperty('customModels');
+it.each([
+  ['customModels', 'legacy-endpoint-model'],
+  ['enableUltraEffort', false],
+] as const)('strips retired %s when normalizing, projecting, and writing settings', (key, value) => {
+  const settings = { providerConfigs: { codex: { [key]: value } } };
+  const normalized = normalizeCodexStoredConfig(settings);
+  expect(normalized.changed).toBe(true);
+  expect(normalized.config).not.toHaveProperty(key);
+  expect(projectCodexModelSettings(settings)).not.toHaveProperty(key);
   updateCodexProviderSettings(settings, { responseStyle: 'friendly' });
-  expect(settings.providerConfigs.codex).not.toHaveProperty('customModels');
+  expect(settings.providerConfigs.codex).not.toHaveProperty(key);
 });
