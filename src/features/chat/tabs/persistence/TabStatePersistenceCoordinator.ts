@@ -10,7 +10,7 @@ type SaveState =
 /**
  * Detects tab-state changes and serializes the writes that persist them. It keeps no snapshot:
  * `write` persists whatever the host currently reports (Obsidian pulls the view's `getState()`),
- * and an update is acknowledged once a write that started after it settles.
+ * and an update is acknowledged once a write that started after it succeeds.
  */
 export class TabStatePersistenceCoordinator {
   private state: SaveState = { phase: 'idle' };
@@ -37,11 +37,7 @@ export class TabStatePersistenceCoordinator {
       this.state = { phase: 'idle' };
       return;
     }
-    const timer = this.timerHost.setTimeout(() => {
-      // Failed writes stay pending for a later update or close flush.
-      void this.flush().catch(() => undefined);
-    }, this.debounceMs);
-    this.state = { phase: 'pending', latest, timer };
+    this.state = { phase: 'pending', latest, timer: this.#scheduleFlush() };
   }
 
   /** Writes until the latest recorded change is acknowledged. */
@@ -65,12 +61,21 @@ export class TabStatePersistenceCoordinator {
       try {
         await this.write();
       } catch (error) {
-        this.state = { phase: 'pending', latest: this.state.latest, timer: null };
+        // A newer change still needs its own save. Don't retry the failed snapshot on a timer.
+        const { latest } = this.state;
+        const timer = !this.disposed && latest !== serialized ? this.#scheduleFlush() : null;
+        this.state = { phase: 'pending', latest, timer };
         throw error;
       }
       this.acknowledged = serialized;
       if (this.state.latest === serialized) this.state = { phase: 'idle' };
     }
+  }
+
+  #scheduleFlush(): number {
+    return this.timerHost.setTimeout(() => {
+      void this.flush().catch(() => undefined);
+    }, this.debounceMs);
   }
 
   #cancelTimer(): void {

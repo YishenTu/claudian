@@ -109,6 +109,44 @@ test('serializes a change received during an in-flight workspace save and flushe
   }
 });
 
+test.each([
+  { scenario: 'newer selection', activeTabId: 'second', dispose: false, autosave: true },
+  { scenario: 'unchanged selection', activeTabId: 'first', dispose: false, autosave: false },
+  { scenario: 'disposed view', activeTabId: 'second', dispose: true, autosave: false },
+])('after a failed workspace save only a newer live selection is saved automatically ($scenario)', async ({
+  activeTabId, dispose, autosave,
+}) => {
+  const state = {
+    activeTabId: 'first',
+    openTabs: [{ tabId: 'first', conversationId: null }, { tabId: 'second', conversationId: null }],
+  };
+  const view = await createClaudianView({ tabManager: { getPersistedState: () => state } });
+  const { lifecycle, persistence, saved, save } = await installPersistence(view);
+  const writing = deferred();
+  save.mockReturnValueOnce(writing.promise);
+  try {
+    lifecycle.persist();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(save).toHaveBeenCalledTimes(1);
+
+    state.activeTabId = activeTabId;
+    lifecycle.persist();
+    if (dispose) persistence.dispose();
+    writing.reject(new Error('Layout save failed'));
+    await vi.advanceTimersByTimeAsync(299);
+    expect(save).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    const snapshot = { tabWorkspace: { version: 1, ...state } };
+    expect(saved).toEqual(autosave ? [snapshot] : []);
+
+    await persistence.flush();
+    expect(saved).toEqual([snapshot]);
+  } finally {
+    writing.resolve();
+    persistence.dispose();
+  }
+});
+
 test('flush waits for a save in progress even after switching back to the last saved tab', async () => {
   const original = { openTabs: [{ tabId: 'first', conversationId: null }], activeTabId: 'first' };
   let state = original;
