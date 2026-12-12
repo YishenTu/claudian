@@ -312,7 +312,8 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
       const base = `http://127.0.0.1:${server.address().port}/hit?c=`;
       const result = await evaluate(`__claudianSmokeProbe.widgetSandbox(${JSON.stringify(base)})`);
       assert.equal(result.frames, 1, 'The widget renders as one outer frame');
-      assert.match(result.notice ?? '', /widget-ran:undefined,undefined,SecurityError/, 'Widget scripts run without Node or host access');
+      assert.match(result.notice ?? '', /widget-ran:1,0,/, 'Inline scripts run in order and external scripts are removed');
+      assert.match(result.notice ?? '', /,undefined,undefined,SecurityError/, 'Widget scripts run without Node or host access');
       assert.match(result.notice ?? '', /SecurityError,undefined,undefined$/, 'The widget has no WebRTC peer connection constructors');
       assert.deepEqual(hits, [], 'No widget request or navigation reaches the network');
       const [height, settled] = result.heights;
