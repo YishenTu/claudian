@@ -27,21 +27,58 @@ export const WIDGET_CONTENT_SECURITY_POLICY = [
 ].join('; ');
 
 /**
- * Forwards between the host and the inner frame only. Electron does not let the host address the inner
- * frame through the outer one, so the host talks to the outer window and trusts messages from it alone.
+ * Only the host can supply content. Stream previews to the running inner frame, then load one
+ * complete srcdoc so the HTML parser runs bundled libraries and inline scripts in order.
+ * The outer frame only parses widget markup in an inert template.
  */
-const RELAY_SCRIPT = `addEventListener('message', e => {
-  const child = frames[0];
-  if (!child) return;
-  if (e.source === parent) child.postMessage(e.data, '*');
-  else if (e.source === child) parent.postMessage(e.data, '*');
-});`;
+const RELAY_SCRIPT = `(() => {
+  const frame = document.querySelector('iframe');
+  const TAG = ${JSON.stringify(WIDGET_MESSAGE_TAG)};
+  // HTML's classic JavaScript MIME types and the other script types the parser processes.
+  const scriptTypes = new Set([
+    '', 'module', 'importmap', 'speculationrules',
+    'application/javascript', 'application/ecmascript', 'application/x-javascript', 'application/x-ecmascript',
+    'text/javascript', 'text/ecmascript', 'text/x-javascript', 'text/x-ecmascript', 'text/jscript', 'text/livescript',
+    'text/javascript1.0', 'text/javascript1.1', 'text/javascript1.2',
+    'text/javascript1.3', 'text/javascript1.4', 'text/javascript1.5',
+  ]);
+  let finished = false;
+  addEventListener('message', e => {
+    const data = e.data;
+    if (e.source === frame.contentWindow) {
+      parent.postMessage(data, '*');
+      return;
+    }
+    if (e.source !== parent || finished || !data || data[TAG] !== 1 || data.type !== 'content') return;
+    if (!data.final) {
+      frame.contentWindow.postMessage(data, '*');
+      return;
+    }
+    finished = true;
+    const body = document.createElement('template');
+    body.innerHTML = data.html;
+    const scripts = [];
+    for (const script of body.content.querySelectorAll('script')) {
+      if (script.hasAttribute('src') || !(script instanceof HTMLScriptElement)) {
+        script.remove();
+        continue;
+      }
+      // Leave inert data blocks in their original containers for scripts to read.
+      if (!scriptTypes.has(script.type.trim().toLowerCase())) continue;
+      // Keep the original insertion point for widget.slider even though scripts run after all markup.
+      const slot = document.createElement('template');
+      slot.dataset.claudianWidgetSlot = script.dataset.claudianWidgetSlot = scripts.length;
+      script.replaceWith(slot);
+      scripts.push(script.outerHTML);
+    }
+    const content = { body: body.outerHTML, scripts: scripts.join('') };
+    frame.srcdoc = frame.srcdoc
+      .replace('/*widget-libraries*/', () => data.libraries.join('\\n;\\n'))
+      .replace(/<!--widget-(body|scripts)-->/g, (_, key) => content[key]);
+  });
+})();`;
 
-/**
- * Runs beside the widget's own scripts in the inner frame, so it has no authority the widget lacks.
- * While the fence streams it shows each partial body, whose script elements stay inert. The final body also runs
- * the libraries it declared, then recreates each of its scripts so it executes, in document order, once.
- */
+/** Runs inside the inner sandbox, before any widget code or active markup. */
 function runtimeScript(): string {
   return `(() => {
   ${loadWidgetLibrary('components')}
@@ -51,63 +88,50 @@ function runtimeScript(): string {
   delete window.webkitRTCPeerConnection;
   const TAG = ${JSON.stringify(WIDGET_MESSAGE_TAG)};
   const root = document.getElementById('claudian-widget-root');
+  const body = root.querySelector('template');
   window.widget = {
     format: components.format,
     wrapPlot: components.wrapPlot,
-    slider: (...args) => document.currentScript.before(components.createSlider(...args)),
+    slider: (...args) => {
+      const index = document.currentScript.dataset.claudianWidgetSlot;
+      const slot = root.querySelector('template[data-claudian-widget-slot="' + index + '"]');
+      slot.before(components.createSlider(...args));
+    },
   };
   const post = (type, payload) => parent.postMessage({ [TAG]: 1, type, ...payload }, '*');
   const describe = value => String(value && value.message ? value.message : value);
-  let rendered = false;
-  let observer;
-  const observe = () => {
-    if (observer && !rendered) return;
-    // Keep the preview from bouncing as partial markup reflows. Measure afresh on close
-    // even if the final body is the same size as the last (smaller) preview.
-    observer?.disconnect();
-    let peak = 0;
-    observer = new ResizeObserver(() => {
-      const value = document.body.getBoundingClientRect().height;
-      if (!rendered && value < peak) return;
-      peak = value;
-      post('height', { value });
-    });
-    observer.observe(document.body);
-  };
-  // A preview's inline handlers may call what the unfinished script has yet to define; only the final body reports.
-  addEventListener('error', e => { if (rendered) post('error', { message: describe(e.error || e.message) }); });
-  addEventListener('unhandledrejection', e => { if (rendered) post('error', { message: describe(e.reason) }); });
-  addEventListener('message', e => {
-    const data = e.data;
-    if (e.source !== parent || rendered || !data || data[TAG] !== 1 || data.type !== 'content') return;
-    const html = String(data.html);
-    rendered = data.final;
-    root.toggleAttribute('data-preview', !rendered);
-    // Hide the tag currently being written. A '<' that cannot start a tag, as in 'a < b', is text already.
-    const partial = rendered ? null : /<(?:[A-Za-z!/?][^<>]*)?$/.exec(html);
-    root.innerHTML = partial ? html.slice(0, partial.index) : html;
-    components.prepare(root);
-    observe();
-    if (!rendered) return;
-    for (const source of Array.isArray(data.libraries) ? data.libraries : []) {
-      const library = document.createElement('script');
-      library.textContent = String(source);
-      document.head.appendChild(library);
-    }
-    if (root.querySelector('canvas[data-chart]') && !window.widget.chart) {
-      post('error', { message: 'data-chart requires libs="chartjs"' });
-    }
-    for (const inert of Array.from(root.querySelectorAll('script'))) {
-      const script = document.createElement('script');
-      for (const attribute of Array.from(inert.attributes)) script.setAttribute(attribute.name, attribute.value);
-      script.textContent = inert.textContent;
-      inert.replaceWith(script);
-    }
+  // Keep the preview from bouncing as partial markup reflows. The final document measures afresh.
+  let peak = 0;
+  const observer = new ResizeObserver(() => {
+    const value = document.body.getBoundingClientRect().height;
+    if (!body && value < peak) return;
+    peak = value;
+    post('height', { value });
   });
   // A navigation could only blank the frame; links open nothing here.
   document.addEventListener('click', e => {
     if (e.target instanceof Element && e.target.closest('a[href]')) e.preventDefault();
   }, true);
+  if (body) {
+    addEventListener('error', e => post('error', { message: describe(e.error || e.message) }));
+    addEventListener('unhandledrejection', e => post('error', { message: describe(e.reason) }));
+    root.replaceChildren(body.content);
+    components.prepare(root);
+    observer.observe(document.body);
+    return;
+  }
+  // A preview's inline handlers may call what the unfinished script has yet to define.
+  root.toggleAttribute('data-preview', true);
+  addEventListener('message', e => {
+    const data = e.data;
+    if (e.source !== parent || !data || data[TAG] !== 1 || data.type !== 'content') return;
+    const html = String(data.html);
+    // Hide the tag currently being written. A '<' that cannot start a tag, as in 'a < b', is text already.
+    const partial = /<(?:[A-Za-z!/?][^<>]*)?$/.exec(html);
+    root.innerHTML = partial ? html.slice(0, partial.index) : html;
+    components.prepare(root);
+    observer.observe(document.body);
+  });
   post('ready', {});
 })();`;
 }
@@ -195,14 +219,21 @@ function htmlDocument(head: string, body: string): string {
 }
 
 /**
- * The outer frame's document: it holds the inner frame that runs the widget, and only relays messages.
- * The widget body is not part of it; the host sends it once the inner runtime reports ready.
+ * The host sends the widget body only after the inner runtime reports ready. Both the preview
+ * and final document use the same shell, with the same policy ahead of the widget content.
  */
 export function buildWidgetShell(options: { title: string; theme: WidgetTheme }): string {
   const scheme = `:root, iframe { color-scheme: ${options.theme.colorScheme}; }`;
   const content = htmlDocument(
     `<style>${scheme}\n${options.theme.css}\n${CONTENT_STYLE}</style>`,
-    `<div id="claudian-widget-root"></div><script>${runtimeScript()}</script>`,
+    `<div id="claudian-widget-root"><!--widget-body--></div>
+<script>${runtimeScript()}</script>
+<script>/*widget-libraries*/
+if (document.querySelector('canvas[data-chart]') && !window.widget.chart) {
+  throw new Error('data-chart requires libs="chartjs"');
+}
+</script>
+<!--widget-scripts-->`,
   );
   return htmlDocument(
     `<style>${scheme} html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }`

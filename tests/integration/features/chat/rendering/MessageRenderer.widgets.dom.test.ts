@@ -132,7 +132,9 @@ it('isolates the widget in a nested sandbox whose documents block every network 
   expect(inner.getAttribute('sandbox')).toBe('allow-scripts');
   const content = new DOMParser().parseFromString(inner.getAttribute('srcdoc')!, 'text/html');
   for (const directive of WIDGET_POLICY_DIRECTIVES) expect(policy(content)).toContain(directive);
-  // The model's markup never enters a document as markup; it is sent to the runtime as data.
+  // The plugin scanner rejects runtime script creation even inside the sandbox's bundled source.
+  expect(outer.srcdoc).not.toMatch(/createElement\(\s*['"`]script['"`]/);
+  // The host only sends the model's markup after the sandbox is ready.
   expect(outer.srcdoc).not.toContain('draw()');
 });
 
