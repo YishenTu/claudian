@@ -322,6 +322,15 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     assert.equal(heights.at(-1), 80, `A widget that starts empty still reaches its content height (${heights})`);
     return heights;
   });
+  await check('widget-streaming', async () => {
+    const result = await evaluate('__claudianSmokeProbe.widgetStreaming()');
+    // Previews hold 60 then 100 px of markup; the script's one run adds 20 px.
+    assert.deepEqual(result.heights, [60, 100, 120], 'A streaming widget shows its markup so far, then runs its script once');
+    assert.equal(result.ranEarly, false, 'A preview reports no error, even from an inline handler calling what the script has yet to define');
+    assert.equal(result.sameFrame, true, 'A streaming widget keeps its frame through the end of the reply');
+    assert.match(result.notice ?? '', /ran:1$/, 'The finished widget runs its script once');
+    return result;
+  });
   await check('widget-chart', async () => {
     const notice = await evaluate('__claudianSmokeProbe.widgetChart()');
     assert.match(notice ?? '', /chart:rgb\(10, 20, 30\):255,0,0,255$/, 'Chart.js draws its bars under the widget policy, on an opaque surface under a translucent theme');

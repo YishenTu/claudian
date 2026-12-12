@@ -189,6 +189,7 @@ describe('a streamed reply finishes as its whole render', () => {
 
   it.each([
     ['a fence that escaping an HTML block exposes', '<div>\n```\nalpha\n\nbeta\n```\n\nend\n'],
+    ['a link definition after a fence that escaping an HTML block exposes', 'See [docs][d].\n\n<div>\n```js\nalpha\n\nbeta\n```\n\n[d]: /guide\n'],
     ['inline footnotes in separate paragraphs', 'First.^[one]\n\nSecond.^[two]\n'],
     ['a table between paragraphs', 'Intro\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nAfter\n'],
     ['a link definition with a multiline label', 'See [multi line].\n\n[multi\nline]: /url\n'],

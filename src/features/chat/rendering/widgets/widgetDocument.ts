@@ -37,8 +37,8 @@ const RELAY_SCRIPT = `addEventListener('message', e => {
 
 /**
  * Runs beside the widget's own scripts in the inner frame, so it has no authority the widget lacks.
- * It inserts the body it is sent, runs the libraries it declared, then recreates each of its scripts so it
- * executes, in document order, once.
+ * While the fence streams it shows each partial body, whose script elements stay inert. The final body also runs
+ * the libraries it declared, then recreates each of its scripts so it executes, in document order, once.
  */
 const RUNTIME_SCRIPT = `(() => {
   const TAG = ${JSON.stringify(WIDGET_MESSAGE_TAG)};
@@ -46,13 +46,31 @@ const RUNTIME_SCRIPT = `(() => {
   const post = (type, payload) => parent.postMessage({ [TAG]: 1, type, ...payload }, '*');
   const describe = value => String(value && value.message ? value.message : value);
   let rendered = false;
-  addEventListener('error', e => post('error', { message: describe(e.error || e.message) }));
-  addEventListener('unhandledrejection', e => post('error', { message: describe(e.reason) }));
+  let observed = false;
+  // Observed only once a body is in, so the frame does not collapse to an empty document first.
+  const observe = () => {
+    if (observed) return;
+    observed = true;
+    new ResizeObserver(() => post('height', { value: document.body.getBoundingClientRect().height }))
+      .observe(document.body);
+  };
+  // A preview's inline handlers may call what the unfinished script has yet to define; only the final body reports.
+  addEventListener('error', e => { if (rendered) post('error', { message: describe(e.error || e.message) }); });
+  addEventListener('unhandledrejection', e => { if (rendered) post('error', { message: describe(e.reason) }); });
   addEventListener('message', e => {
     const data = e.data;
     if (e.source !== parent || rendered || !data || data[TAG] !== 1 || data.type !== 'content') return;
+    const html = String(data.html);
+    if (!data.final) {
+      // A tag still being written would show as text; it appears once its closing bracket arrives. A '<' that
+      // cannot start a tag, as in 'a < b', is text already.
+      const partial = /<(?:[A-Za-z!/?][^<>]*)?$/.exec(html);
+      root.innerHTML = partial ? html.slice(0, partial.index) : html;
+      observe();
+      return;
+    }
     rendered = true;
-    root.innerHTML = String(data.html);
+    root.innerHTML = html;
     for (const source of Array.isArray(data.libraries) ? data.libraries : []) {
       const library = document.createElement('script');
       library.textContent = String(source);
@@ -64,9 +82,7 @@ const RUNTIME_SCRIPT = `(() => {
       script.textContent = inert.textContent;
       inert.replaceWith(script);
     }
-    // Observed only once the body is in, so the frame does not collapse to an empty document first.
-    new ResizeObserver(() => post('height', { value: document.body.getBoundingClientRect().height }))
-      .observe(document.body);
+    observe();
   });
   // A navigation could only blank the frame; links open nothing here.
   document.addEventListener('click', e => {

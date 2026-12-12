@@ -263,20 +263,21 @@ describe('StreamController - Text Content', () => {
       expect(textEl.textContent).toBe(content);
     });
 
-    it('shows a widget fence as code while the reply streams and as a widget once the block completes', async () => {
+    it('shows a reply widget while it streams and keeps it when the block completes', async () => {
       const hostRender = vi.mocked(MarkdownRenderer.render);
       const original = hostRender.getMockImplementation();
       onTestFinished(() => { hostRender.mockImplementation(original!); });
       hostRender.mockImplementation(async (_app, markdown, el) => renderFencesAsHost(markdown, el as HTMLElement));
       const msg = streamedMessage();
-      await controller.handleStreamChunk({ type: 'text', content: '```claudian-widget title="Rates"\n<p>Rates</p>\n```' }, msg);
+      await controller.handleStreamChunk({ type: 'text', content: '```claudian-widget title="Rates"\n<p>Rates</p>' }, msg);
       await vi.advanceTimersByTimeAsync(600);
       const textEl = deps.state.currentTextEl!;
-      expect(textEl.querySelector('code')?.textContent).toBe('<p>Rates</p>');
-      expect(textEl.querySelector('iframe')).toBeNull();
+      const frame = within(textEl).getByTitle('Rates');
+      expect(frame.localName).toBe('iframe');
 
+      await controller.handleStreamChunk({ type: 'text', content: '\n```' }, msg);
       await controller.finalizeCurrentTextBlock(msg);
-      expect(within(textEl).getByTitle('Rates').localName).toBe('iframe');
+      expect(within(textEl).getByTitle('Rates')).toBe(frame);
     });
 
     it('hands each completed block to Obsidian once while a long reply streams', async () => {
