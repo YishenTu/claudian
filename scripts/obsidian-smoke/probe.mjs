@@ -361,19 +361,21 @@ export default class SmokeProbe extends Plugin {
           '<section data-tab="Before"><canvas height="1" data-chart="bar" data-labels="C,D" data-values="32,19" data-unit=" ms"></canvas></section></div>',
         ].join('\n');
         const script = [
-          '<script>',
+          '<template data-slot="0"></template>',
+          '<div id="pricing"><script type="text/javascript" data-slot="cost">',
+          'const slot = document.currentScript.dataset.slot;',
           'widget.slider({label:"Time", value:5}, n => ({label:"Price", value:widget.format(n,"USD")}));',
           'const canvas = document.querySelectorAll("canvas")[1];',
           'document.querySelectorAll("button")[1].click();',
           'function report() {',
           '  const chart = Chart.getChart(canvas);',
           '  if (!chart?.width) return requestAnimationFrame(report);',
-          '  const price = document.querySelector("output.w-hero").textContent;',
+          '  const price = document.querySelector("#pricing output.w-hero")?.textContent;',
           '  const expected = (5).toLocaleString(undefined, { style:"currency", currency:"USD", minimumFractionDigits:0 });',
-          '  throw new Error(["revealed", chart.width, canvas.ariaLabel, price === expected].join("|"));',
+          '  throw new Error(["revealed", chart.width, canvas.ariaLabel, price === expected, slot].join("|"));',
           '}',
           'requestAnimationFrame(report);',
-          '</script>',
+          '</script></div>',
         ].join('\n');
         const waitFor = async read => {
           for (let i = 0; i < 100 && !read(); i++) await new Promise(resolve => setTimeout(resolve, 50));
@@ -400,12 +402,15 @@ export default class SmokeProbe extends Plugin {
         const widget = [
           '<div class="w-plot"><canvas id="trend" aria-label="Revenue"></canvas>',
           '<script type="application/json">[10000,15000]</script></div>',
-          '<canvas id="counts"></canvas>',
+          '<div id="bars"><canvas id="counts"></canvas>',
+          '<script type="text/csv">A,B</script>',
+          '<script type="application/json; charset=UTF-8">[3,5]</script></div>',
           '<div style="position: relative; height: 200px"><canvas id="c"></canvas></div>',
           '<script>',
           "const values = JSON.parse(document.querySelector('.w-plot script').textContent);",
           "const trend = widget.chart('trend', { type: 'line', labels: ['Jan', 'Feb'], values, format: 'USD' });",
-          "const counts = widget.chart('counts', { type: 'bar', labels: ['A','B'], values: [3, 5], format: n => n + '%' });",
+          "const [labels, bars] = document.querySelectorAll('#bars script');",
+          "const counts = widget.chart('counts', { type: 'bar', labels: labels.textContent.split(','), values: JSON.parse(bars.textContent), format: n => n + '%' });",
           'const axis = () => trend.scales.y.ticks.map(tick => tick.label);',
           'const usd = { style:"currency", currency:"USD", minimumFractionDigits:0, maximumFractionDigits:4 };',
           'const compact = axis().includes((10000).toLocaleString(undefined, {...usd, notation:"compact", maximumFractionDigits:1}));',

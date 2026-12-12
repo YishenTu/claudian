@@ -381,7 +381,7 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
   });
   await check('widget-shortcuts', async () => {
     const report = await evaluate('__claudianSmokeProbe.widgetShortcuts()');
-    assert.match(report.result ?? '', /revealed[|]320[|]C 32 ms, D 19 ms[|]true$/, JSON.stringify(report));
+    assert.match(report.result ?? '', /revealed[|]320[|]C 32 ms, D 19 ms[|]true[|]cost$/, JSON.stringify(report));
     assert.ok(report.preview > 260 && report.preview < 400, 'The preview reserves one plot and hides the second');
     assert.match(report.malformed ?? '', /data-values/, 'Malformed values produce a visible error');
     return report;

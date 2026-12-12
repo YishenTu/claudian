@@ -34,6 +34,14 @@ export const WIDGET_CONTENT_SECURITY_POLICY = [
 const RELAY_SCRIPT = `(() => {
   const frame = document.querySelector('iframe');
   const TAG = ${JSON.stringify(WIDGET_MESSAGE_TAG)};
+  // HTML's classic JavaScript MIME types and the other script types the parser processes.
+  const scriptTypes = new Set([
+    '', 'module', 'importmap', 'speculationrules',
+    'application/javascript', 'application/ecmascript', 'application/x-javascript', 'application/x-ecmascript',
+    'text/javascript', 'text/ecmascript', 'text/x-javascript', 'text/x-ecmascript', 'text/jscript', 'text/livescript',
+    'text/javascript1.0', 'text/javascript1.1', 'text/javascript1.2',
+    'text/javascript1.3', 'text/javascript1.4', 'text/javascript1.5',
+  ]);
   let finished = false;
   addEventListener('message', e => {
     const data = e.data;
@@ -55,11 +63,11 @@ const RELAY_SCRIPT = `(() => {
         script.remove();
         continue;
       }
-      // Charts can read inline JSON from their own container before any other script runs.
-      if (script.type.trim().toLowerCase() === 'application/json') continue;
+      // Leave inert data blocks in their original containers for scripts to read.
+      if (!scriptTypes.has(script.type.trim().toLowerCase())) continue;
       // Keep the original insertion point for widget.slider even though scripts run after all markup.
       const slot = document.createElement('template');
-      slot.dataset.slot = script.dataset.slot = scripts.length;
+      slot.dataset.claudianWidgetSlot = script.dataset.claudianWidgetSlot = scripts.length;
       script.replaceWith(slot);
       scripts.push(script.outerHTML);
     }
@@ -85,7 +93,8 @@ function runtimeScript(): string {
     format: components.format,
     wrapPlot: components.wrapPlot,
     slider: (...args) => {
-      const slot = root.querySelector('template[data-slot="' + document.currentScript.dataset.slot + '"]');
+      const index = document.currentScript.dataset.claudianWidgetSlot;
+      const slot = root.querySelector('template[data-claudian-widget-slot="' + index + '"]');
       slot.before(components.createSlider(...args));
     },
   };
