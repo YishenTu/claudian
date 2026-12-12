@@ -80,7 +80,8 @@
       "noNext": "Kein nächster Zweig.",
       "savedRequired": "Ein neuer Zweig ist verfügbar, sobald diese Eingabe gespeichert ist.",
       "collapseSide": "Klappe den Seitenchat ein, bevor du den Konversationszweig wechselst.",
-      "clearDraft": "Speichere oder verwerfe deinen Entwurf, bevor du den Konversationszweig wechselst."
+      "clearDraft": "Speichere oder verwerfe deinen Entwurf, bevor du den Konversationszweig wechselst.",
+      "reconcileFailed": "Konversationszweig konnte nicht abgeglichen werden: {error}"
     },
     "quote": {
       "buttonLabel": "Zitieren"

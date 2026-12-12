@@ -80,7 +80,8 @@
       "noNext": "没有下一个分支。",
       "savedRequired": "保存此提示后才能创建分支。",
       "collapseSide": "更改对话分支前，请先收起侧边聊天。",
-      "clearDraft": "更改对话分支前，请保存或清空草稿。"
+      "clearDraft": "更改对话分支前，请保存或清空草稿。",
+      "reconcileFailed": "无法同步对话分支：{error}"
     },
     "quote": {
       "buttonLabel": "引用"

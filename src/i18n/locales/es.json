@@ -80,7 +80,8 @@
       "noNext": "No hay una rama siguiente.",
       "savedRequired": "Podrás crear una rama cuando se guarde este mensaje.",
       "collapseSide": "Contrae el chat lateral antes de cambiar de rama.",
-      "clearDraft": "Guarda o borra el borrador antes de cambiar de rama."
+      "clearDraft": "Guarda o borra el borrador antes de cambiar de rama.",
+      "reconcileFailed": "No se pudo sincronizar la rama de la conversación: {error}"
     },
     "quote": {
       "buttonLabel": "Citar"

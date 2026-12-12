@@ -195,7 +195,7 @@ export class ConversationBranching {
       return result;
     } catch (error) {
       result = { status: 'recovery-required', error: String(error) };
-      new Notice(`Could not reconcile conversation branch: ${result.error}`);
+      new Notice(t('chat.branching.reconcileFailed', { error: result.error }));
       return result;
     } finally {
       if (!isCurrent()) this.#state = { kind: 'idle' };

@@ -80,7 +80,8 @@
       "noNext": "Não há um próximo ramo.",
       "savedRequired": "Você poderá criar um ramo depois que esta mensagem for salva.",
       "collapseSide": "Recolha o chat lateral antes de mudar de ramo.",
-      "clearDraft": "Salve ou limpe o rascunho antes de mudar de ramo."
+      "clearDraft": "Salve ou limpe o rascunho antes de mudar de ramo.",
+      "reconcileFailed": "Não foi possível sincronizar o ramo da conversa: {error}"
     },
     "quote": {
       "buttonLabel": "Citar"
