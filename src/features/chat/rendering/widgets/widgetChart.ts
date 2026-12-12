@@ -28,8 +28,6 @@ function chart(id: string | HTMLCanvasElement, { type, labels, values, format }:
     if (typeof value !== 'number') return '—';
     return typeof format === 'function' ? format(value) : helpers.format(value, format);
   };
-  const tick = (value: number) => typeof format === 'function' || Math.abs(value) < 1000
-    ? display(value) : helpers.format(value, format, true);
   const style = getComputedStyle(doc.documentElement);
   const token = (name: string) => style.getPropertyValue(name).trim();
   const color = token('--palette-1');
@@ -70,12 +68,12 @@ function chart(id: string | HTMLCanvasElement, { type, labels, values, format }:
           ticks: {
             color: muted, font, padding: 8, maxTicksLimit: 5,
             callback(value, index, ticks) {
-              const label = tick(Number(value));
+              const n = Number(value);
+              if (typeof format === 'function' || Math.abs(n) < 1000) return display(n);
+              const compact = (v: number) => helpers.format(v, format, true);
+              const label = compact(n);
               // A close range can round neighboring ticks to the same compact label.
-              if (typeof format !== 'function' && ticks.some((t, i) => i !== index && tick(t.value) === label)) {
-                return display(Number(value));
-              }
-              return label;
+              return ticks.some((t, i) => i !== index && compact(t.value) === label) ? display(n) : label;
             },
           },
         },

@@ -158,11 +158,11 @@ export class StreamController {
     for (const stream of this.backgroundStreams) stream.restorePresentation();
   }
 
-  /** `replyText` marks the assistant reply, the only streamed text that may hold widgets. */
+  /** `widgets` marks the assistant reply, the only streamed text that may hold widgets. */
   #createRenderCoordinator(
     getOwnerWindow: () => Window | null,
     prepareContent: (content: string) => string = content => content,
-    replyText = false,
+    widgets = false,
   ): StreamingRenderCoordinator<StreamingContentSnapshot> {
     return new StreamingRenderCoordinator({
       getOwnerWindow,
@@ -170,7 +170,6 @@ export class StreamController {
       maxIntervalMs: 500,
       render: async ({ el, content, final }) => {
         content = prepareContent(content);
-        const widgets = replyText && this.deps.plugin.settings.enableWidgets !== false;
         // Defer by policy; the render pipeline already recognizes protected math and fences
         // and reports whether the final render must differ.
         if (final) {

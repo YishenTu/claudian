@@ -38,6 +38,13 @@ it('treats captions as plain text and skips invalid preview percentages', () => 
   expect(within(root).queryByText('Missing')).toBeNull();
 });
 
+it.each([undefined, 'USD'])('preserves small differences in %s values', currency => {
+  const expected = new Intl.NumberFormat(undefined, {
+    ...(currency && { style: 'currency', currency }), maximumFractionDigits: 4,
+  });
+  for (const value of [0.0001, 0.0002, 12000.0001]) expect(format(value, currency)).toBe(expected.format(value));
+});
+
 it('keeps slider focus while updating the input, accessible result and both parts of the comparison', async () => {
   root.append(createSlider({ label: 'Rate', value: 5, max: 15, step: 0.5, unit: '%' }, rate => ({
     label: 'Balance', value: format(100 + rate, 'USD'), share: rate, left: 'Gain ' + rate, right: 'Base 100',
@@ -45,13 +52,14 @@ it('keeps slider focus while updating the input, accessible result and both part
   const view = within(root);
   const slider = view.getByRole('slider', { name: 'Rate' });
   const result = view.getByRole('status', { name: 'Balance' });
-  expect(result.textContent).toBe('$105');
+  const usd = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 0 });
+  expect(result.textContent).toBe(usd.format(105));
   slider.focus();
   for (const value of [0, 12.5, 15]) {
     fireEvent.input(slider, { target: { value: String(value) } });
     expect(document.activeElement).toBe(slider);
     expect(slider.getAttribute('aria-valuetext')).toBe(value + '%');
-    expect(result.textContent).toBe('$' + (100 + value));
+    expect(result.textContent).toBe(usd.format(100 + value));
     expect(view.getByText('Gain ' + value)).toBeDefined();
     expect(view.getByText('Base 100')).toBeDefined();
     expect(root.querySelector<HTMLElement>('.w-bar > *')!.style.width).toBe(value + '%');

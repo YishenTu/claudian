@@ -32,6 +32,7 @@ import { VIEW_TYPE_CLAUDIAN } from './core/types';
 import { ClaudianView } from './features/chat/ClaudianView';
 import { ConversationLifecycle } from './features/chat/conversation/ConversationLifecycle';
 import { InactiveSessionArchiver } from './features/chat/conversation/InactiveSessionArchiver';
+import { WIDGET_SETTING_CHANGE } from './features/chat/rendering/widgets/WidgetFrameHost';
 import {
   CLAUDIAN_TURN_ENDED_EVENT,
   type ClaudianAPI,
@@ -253,7 +254,10 @@ export default class ClaudianPlugin extends Plugin {
       providerSettings: ProviderSettingsCoordinator,
       isUnloading: () => this.isUnloading,
       publishCommittedSettings: async (settings, previous) => {
-        if (settings.enableWidgets && !previous.enableWidgets) this.ensureWidgetGuide();
+        if (settings.enableWidgets !== previous.enableWidgets) {
+          if (settings.enableWidgets) this.ensureWidgetGuide();
+          this.app.workspace.trigger(WIDGET_SETTING_CHANGE);
+        }
         return this.chatViews.publishSettings(settings, previous);
       },
       // No chat view can hold tabs before loading completes and assigns the lifecycle.

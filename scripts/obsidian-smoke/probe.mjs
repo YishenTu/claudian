@@ -1,12 +1,15 @@
 /* global window, AbortController, setTimeout */
 // Installed only in the temporary smoke vault, never bundled with Claudian.
 import { apiVersion, Component, ItemView, Plugin } from 'obsidian';
+import { NavigationSidebar } from '../../src/features/chat/navigation/NavigationSidebar';
 import { MarkdownContentRenderer } from '../../src/features/chat/rendering/markdown/MarkdownContentRenderer';
 import { registerMathCopyHandler } from '../../src/features/chat/rendering/markdown/renderedMath';
 import { TranscriptFollow } from '../../src/features/chat/rendering/TranscriptFollow';
 import { chooseForkTarget } from '../../src/features/chat/tabs/forking/ForkTargetModal';
 import { ChatFontScale } from '../../src/features/chat/view/ChatFontScale';
 import { ObsidianPiExtensionUIRenderer } from '../../src/providers/pi/ui/ObsidianPiExtensionUIRenderer';
+
+const renderSettings = () => ({ mediaFolder: '', pluginRenderedFenceLanguages: [], enableWidgets: true });
 
 export default class SmokeProbe extends Plugin {
   onload() {
@@ -34,7 +37,7 @@ export default class SmokeProbe extends Plugin {
         }
         const root = window.document.body.createDiv({ attr: { style: 'display: none' } });
         const component = new Component(); component.load();
-        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const markdown = new MarkdownContentRenderer(this.app, component, root, renderSettings);
         const el = root.createDiv();
         try {
           const settled = await Promise.race([
@@ -52,10 +55,12 @@ export default class SmokeProbe extends Plugin {
         const root = body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 450px; height: 420px; z-index: 1000' } });
         const messages = root.createDiv({ cls: 'claudian-messages' });
         const component = new Component(); component.load();
-        const markdown = new MarkdownContentRenderer(this.app, component, messages, () => '', () => []);
+        const markdown = new MarkdownContentRenderer(this.app, component, messages, renderSettings);
         const follow = new TranscriptFollow(messages, () => ({
           enableAutoScroll: true, keyboardNavigation: { scrollUpKey: 'k', scrollDownKey: 'j' },
         }));
+        const sidebar = new NavigationSidebar(root, messages);
+        sidebar.setOnScrollIntent(intent => follow.setNavigationIntent(intent));
         const original = body.style.getPropertyValue('--claudian-font-scale');
         let percent = 120;
         const scale = new ChatFontScale({ workspace: this.app.workspace, getPercent: () => percent });
@@ -77,7 +82,7 @@ export default class SmokeProbe extends Plugin {
             tail.style.height = '100px';
           }),
           cleanup: () => {
-            follow.dispose(); markdown.dispose(); component.unload(); root.remove();
+            sidebar.destroy(); follow.dispose(); markdown.dispose(); component.unload(); root.remove();
             scale.dispose();
             body.style.setProperty('--claudian-font-scale', original);
             delete window.__claudianWidgetTranscript;
@@ -95,6 +100,13 @@ export default class SmokeProbe extends Plugin {
         percent = 110;
         scale.reconcile();
         const resized = await measure();
+        const settled = () => new Promise(resolve => messages.addEventListener('scrollend', resolve, { once: true }));
+        const atTop = settled();
+        messages.scrollTop = 0;
+        await atTop;
+        const atBottom = settled();
+        root.querySelector('.claudian-nav-btn-bottom').click();
+        await atBottom;
         const frame = target.querySelector('iframe');
         const rect = frame.getBoundingClientRect();
         const x = rect.x + rect.width / 2;
@@ -108,7 +120,7 @@ export default class SmokeProbe extends Plugin {
         // In the viewport: Chromium pauses rendering, and so height reports, in off-screen cross-origin frames.
         const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 600px; z-index: 1000' } });
         const component = new Component(); component.load();
-        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const markdown = new MarkdownContentRenderer(this.app, component, root, renderSettings);
         const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
         const body = [
           `<img src="${base}img"><div style="background: url(${base}css-background)">x</div>`,
@@ -150,7 +162,7 @@ export default class SmokeProbe extends Plugin {
         body.addClass(`theme-${mountScheme}`);
         const root = body.createDiv({ cls: 'claudian-container claudian-smoke-widget-backdrop', attr: { style: 'position: fixed; left: 0; top: 0; width: 300px; z-index: 1000; background: rgb(255, 0, 255)' } });
         const component = new Component(); component.load();
-        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const markdown = new MarkdownContentRenderer(this.app, component, root, renderSettings);
         // The widget reports its resolved text color through the error notice, the one channel it has to the host.
         const widget = '<div style="height: 60px"></div>\n<script>throw new Error(`color:${getComputedStyle(document.body).color}`)</script>';
         await markdown.render(root.createDiv(), `\`\`\`claudian-widget title="Backdrop"\n${widget}\n\`\`\``, { widgets: true });
@@ -186,7 +198,7 @@ export default class SmokeProbe extends Plugin {
       widgetLongChat: async count => {
         const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 300px; height: 300px; overflow: auto; z-index: 1000' } });
         const component = new Component(); component.load();
-        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const markdown = new MarkdownContentRenderer(this.app, component, root, renderSettings);
         // Each widget changes its height every 50 ms, so a running one that is shown keeps posting to the host.
         const widget = '<div id="h" style="height: 200px"></div>\n<script>let i = 0; setInterval(() => { document.getElementById("h").style.height = `${200 + (i++ % 2)}px`; }, 50)</script>';
         const until = async condition => {
@@ -224,7 +236,7 @@ export default class SmokeProbe extends Plugin {
         for (let waited = 0; waited < 5000 && popout.document.readyState !== 'complete'; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
         const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 300px; z-index: 1000' } });
         const component = new Component(); component.load();
-        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const markdown = new MarkdownContentRenderer(this.app, component, root, renderSettings);
         const widget = '<div style="height: 60px"></div>\n<script>throw new Error(`window:${parent === top ? "?" : "ok"}`)</script>';
         const reported = async notice => {
           for (let waited = 0; waited < 5000 && notice.hidden; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
@@ -245,7 +257,7 @@ export default class SmokeProbe extends Plugin {
       widgetOverflow: async () => {
         const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 320px; z-index: 1000' } });
         const component = new Component(); component.load();
-        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const markdown = new MarkdownContentRenderer(this.app, component, root, renderSettings);
         const widget = [
           '<div id="wide" style="overflow-x: auto"><div style="width: 640px; height: 40px"></div></div>',
           '<div style="height: 2400px"></div>',
@@ -271,7 +283,7 @@ export default class SmokeProbe extends Plugin {
       widgetLateContent: async () => {
         const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 300px; z-index: 1000' } });
         const component = new Component(); component.load();
-        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const markdown = new MarkdownContentRenderer(this.app, component, root, renderSettings);
         const widget = '<div id="late"></div>\n<script>setTimeout(() => { document.getElementById("late").style.height = "80px"; }, 500)</script>';
         try {
           await markdown.render(root.createDiv(), `\`\`\`claudian-widget title="Late"\n${widget}\n\`\`\``, { widgets: true });
@@ -291,7 +303,7 @@ export default class SmokeProbe extends Plugin {
       widgetStreaming: async () => {
         const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 300px; z-index: 1000' } });
         const component = new Component(); component.load();
-        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const markdown = new MarkdownContentRenderer(this.app, component, root, renderSettings);
         const el = root.createDiv();
         const opener = '```claudian-widget title="Streaming"\n';
         // The image's handler calls a function only the finished script defines; it fails while previewing.
@@ -334,7 +346,7 @@ export default class SmokeProbe extends Plugin {
       widgetShortcuts: async () => {
         const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; top: 0; left: 0; width: 320px' } });
         const component = new Component(); component.load();
-        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const markdown = new MarkdownContentRenderer(this.app, component, root, renderSettings);
         const el = root.createDiv();
         const opener = '```claudian-widget title="Timing" libs="chartjs"\n';
         const closer = '\n```';
@@ -353,7 +365,8 @@ export default class SmokeProbe extends Plugin {
           '  const chart = Chart.getChart(canvas);',
           '  if (!chart?.width) return requestAnimationFrame(report);',
           '  const price = document.querySelector("output.w-hero").textContent;',
-          '  throw new Error(["revealed", chart.width, canvas.ariaLabel, price].join("|"));',
+          '  const expected = (5).toLocaleString(undefined, { style:"currency", currency:"USD", minimumFractionDigits:0 });',
+          '  throw new Error(["revealed", chart.width, canvas.ariaLabel, price === expected].join("|"));',
           '}',
           'requestAnimationFrame(report);',
           '</script>',
@@ -379,7 +392,7 @@ export default class SmokeProbe extends Plugin {
       widgetChart: async () => {
         const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 400px; z-index: 1000; --background-primary: rgba(0, 0, 0, 0); --background-secondary: rgb(10, 20, 30)' } });
         const component = new Component(); component.load();
-        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const markdown = new MarkdownContentRenderer(this.app, component, root, renderSettings);
         const widget = [
           '<div class="w-plot"><canvas id="trend" aria-label="Revenue"></canvas></div>',
           '<canvas id="counts"></canvas>',
@@ -388,10 +401,14 @@ export default class SmokeProbe extends Plugin {
           "const trend = widget.chart('trend', { type: 'line', labels: ['Jan', 'Feb'], values: [10000, 15000], format: 'USD' });",
           "const counts = widget.chart('counts', { type: 'bar', labels: ['A','B'], values: [3, 5], format: n => n + '%' });",
           'const axis = () => trend.scales.y.ticks.map(tick => tick.label);',
-          'const compact = axis().includes("$10K");',
-          'trend.data.datasets[0].data = [12000, 12002]; trend.update("none");',
-          'const distinct = axis().length > 1 && new Set(axis()).size === axis().length;',
-          'const summary = { compact, distinct, name: trend.canvas.ariaLabel, values: trend.canvas.ariaDescription,',
+          'const usd = { style:"currency", currency:"USD", minimumFractionDigits:0, maximumFractionDigits:4 };',
+          'const compact = axis().includes((10000).toLocaleString(undefined, {...usd, notation:"compact", maximumFractionDigits:1}));',
+          'const precise = [[12000,12002], [0.0001,0.0002], [12000.0001,12000.0002]].every(([a,b]) => {',
+          '  trend.data.datasets[0].data = [a,b]; trend.update("none");',
+          '  const expected = "Jan " + a.toLocaleString(undefined, usd) + ", Feb " + b.toLocaleString(undefined, usd);',
+          '  return axis().length > 1 && new Set(axis()).size === axis().length && trend.canvas.ariaDescription === expected;',
+          '});',
+          'const summary = { compact, precise, name: trend.canvas.ariaLabel,',
           '  bars: counts.canvas.ariaLabel, baseline: counts.scales.y.min, widths: [trend.width, counts.width] };',
           "const chart = new Chart(document.getElementById('c'), { type: 'bar', data: { labels: ['a', 'b'], datasets: [{ data: [1, 2], backgroundColor: 'rgb(255, 0, 0)' }] }, options: { animation: false, maintainAspectRatio: false } });",
           "const surface = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim();",
@@ -426,7 +443,7 @@ export default class SmokeProbe extends Plugin {
         };
         const root = window.document.body.createDiv();
         const component = new Component(); component.load();
-        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const markdown = new MarkdownContentRenderer(this.app, component, root, renderSettings);
         // Waits for every image either render shows to load or fail, rather than for a guessed delay.
         const imagesSettled = (...els) => Promise.all(els.flatMap(el => Array.from(el.querySelectorAll('img'))).map(img => (
           img.complete ? null : new Promise(resolve => {
@@ -486,7 +503,7 @@ export default class SmokeProbe extends Plugin {
         message.createDiv({ cls: 'claudian-tool-call' }).createDiv({ cls: 'claudian-tool-header', text: 'Read notes.md' });
         const el = message.createDiv({ cls: 'claudian-message-content' });
         const component = new Component(); component.load();
-        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const markdown = new MarkdownContentRenderer(this.app, component, root, renderSettings);
         const removeCopy = registerMathCopyHandler(root);
         const selection = window.getSelection();
         const copy = (start, end) => {

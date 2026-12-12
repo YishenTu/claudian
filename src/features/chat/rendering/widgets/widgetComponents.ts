@@ -14,7 +14,8 @@ export function format(value: number, currency?: string, compact = false): strin
   if (!formatter) {
     formatter = new Intl.NumberFormat(undefined, {
       ...(currency ? { style: 'currency', currency, minimumFractionDigits: 0 } : {}),
-      ...(compact ? { notation: 'compact', maximumFractionDigits: 1 } : {}),
+      // Full values also serve tooltips, accessible descriptions and colliding compact ticks.
+      ...(compact ? { notation: 'compact', maximumFractionDigits: 1 } : { maximumSignificantDigits: 17 }),
     });
     formats.set(key, formatter);
   }

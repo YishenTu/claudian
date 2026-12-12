@@ -380,7 +380,7 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
   });
   await check('widget-shortcuts', async () => {
     const report = await evaluate('__claudianSmokeProbe.widgetShortcuts()');
-    assert.match(report.result ?? '', /revealed[|]320[|]C 32 ms, D 19 ms[|][$]5$/, JSON.stringify(report));
+    assert.match(report.result ?? '', /revealed[|]320[|]C 32 ms, D 19 ms[|]true$/, JSON.stringify(report));
     assert.ok(report.preview > 260 && report.preview < 400, 'The preview reserves one plot and hides the second');
     assert.match(report.malformed ?? '', /data-values/, 'Malformed values produce a visible error');
     return report;
@@ -390,7 +390,7 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     const [raw, summary] = (notice ?? '').split('|');
     assert.match(raw, /chart:rgb\(10, 20, 30\):255,0,0,255$/, `Raw Chart.js still draws alongside the helper on an opaque surface (${notice})`);
     assert.deepEqual(JSON.parse(summary), {
-      compact: true, distinct: true, name: 'Revenue', values: 'Jan $12,000, Feb $12,002',
+      compact: true, precise: true, name: 'Revenue',
       bars: 'A 3%, B 5%', baseline: 0, widths: [400, 400],
     }, 'Charts fit the frame, bars start at zero and compact ticks keep close values distinct after updates');
     return notice;

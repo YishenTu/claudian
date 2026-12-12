@@ -64,6 +64,23 @@ it.each([true, false])('follows late content growth after opening only as the se
   expect(messagesEl.scrollTop).toBe(autoScroll ? geometry.bottom() : before);
 });
 
+it.each([true, false])('respects upward widget scrolling after bottom navigation (already there: %s)', async atEnd => {
+  const { messagesEl, renderer, geometry, growLastReply } = await openTranscript(true);
+  messagesEl.createEl('iframe', { cls: 'claudian-widget-frame' });
+  if (!atEnd) messagesEl.scrollTop = 0;
+  fireEvent.scroll(messagesEl);
+  renderer.follow.setNavigationIntent('bottom');
+  if (!atEnd) {
+    messagesEl.scrollTop = geometry.bottom();
+    fireEvent.scroll(messagesEl);
+  }
+  const reading = messagesEl.scrollTop - 100;
+  messagesEl.scrollTop = reading;
+  fireEvent.scroll(messagesEl);
+  growLastReply();
+  expect(messagesEl.scrollTop).toBe(reading);
+});
+
 it('leaves a reader who scrolled up in place when late content grows', async () => {
   const { messagesEl, growLastReply } = await openTranscript(true);
   fireEvent.wheel(messagesEl, { deltaY: -100 });

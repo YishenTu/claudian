@@ -1,4 +1,4 @@
-import type { App } from 'obsidian';
+import type { App, Events } from 'obsidian';
 import { Component } from 'obsidian';
 
 import { readWidgetTheme, type WidgetTheme } from '@/features/chat/rendering/widgets/WidgetTheme';
@@ -9,12 +9,14 @@ import { bindToOwnerDocument, CHAT_FONT_SCALE_CHANGE } from '@/features/chat/uti
  * widgets always run. Chosen, not measured: a few charts scrolled past stay instant to scroll back to.
  */
 export const LIVE_WIDGET_CAP = 8;
+export const WIDGET_SETTING_CHANGE = 'claudian:widget-setting-change';
 
 /** A widget the host keeps: loaded when seen, unloaded when the cap needs room, reloaded when the theme changes. */
 export interface HostedWidget {
   /** The element whose visibility decides when the widget runs, shown even while its source is. */
   readonly container: HTMLElement;
   readonly running: boolean;
+  setEnabled(enabled: boolean): void;
   receives(source: MessageEventSource | null): boolean;
   receive(data: unknown): void;
   boot(theme: WidgetTheme): void;
@@ -28,25 +30,40 @@ export interface HostedWidget {
  */
 export class WidgetFrameHost extends Component {
   readonly #widgets = new Map<Element, HostedWidget>();
-  /** When each widget was last in the viewport, by a counter; currently visible ones are in `#visible`. */
-  readonly #seen = new Map<HostedWidget, number>();
-  readonly #visible = new Set<HostedWidget>();
-  #clock = 0;
+  /** Insertion order is exit order. Re-entering the viewport withdraws a frame from eviction. */
+  readonly #offscreen = new Set<HostedWidget>();
   #observer: IntersectionObserver | null = null;
   /** The theme of the last boot or change; null until a widget needs one. */
   #theme: WidgetTheme | null = null;
 
-  constructor(private readonly app: App, private readonly rootEl: HTMLElement) {
+  constructor(
+    private readonly app: App,
+    private readonly rootEl: HTMLElement,
+    private readonly enabled: () => boolean,
+  ) {
     super();
   }
 
   onload(): void {
     this.register(bindToOwnerDocument(this.rootEl, doc => this.#bind(doc)));
-    this.registerEvent(this.app.workspace.on('css-change', () => this.#refreshTheme()));
+    const workspace: Events = this.app.workspace;
+    this.registerEvent(workspace.on('css-change', () => this.#refreshTheme()));
+    this.registerEvent(workspace.on(WIDGET_SETTING_CHANGE, () => {
+      this.#observer?.disconnect();
+      this.#offscreen.clear();
+      for (const widget of this.#widgets.values()) this.#present(widget);
+    }));
   }
 
   add(widget: HostedWidget): void {
     this.#widgets.set(widget.container, widget);
+    this.#present(widget);
+  }
+
+  #present(widget: HostedWidget): void {
+    const enabled = this.enabled();
+    widget.setEnabled(enabled);
+    if (!enabled) return;
     // Without viewport observation every widget runs, uncapped.
     if (this.#observer) this.#observer.observe(widget.container);
     else widget.boot(this.#currentTheme(widget));
@@ -54,9 +71,9 @@ export class WidgetFrameHost extends Component {
 
   remove(widget: HostedWidget): void {
     this.#widgets.delete(widget.container);
-    this.#seen.delete(widget);
-    this.#visible.delete(widget);
+    this.#offscreen.delete(widget);
     this.#observer?.unobserve(widget.container);
+    widget.container.remove();
   }
 
   #bind(doc: Document): () => void {
@@ -74,11 +91,11 @@ export class WidgetFrameHost extends Component {
     const onFontScaleChange = () => this.#refreshTheme();
     doc.addEventListener(CHAT_FONT_SCALE_CHANGE, onFontScaleChange);
     // A widget's viewport is its window's, so a moved transcript is observed again from scratch.
-    this.#visible.clear();
+    this.#offscreen.clear();
     this.#observer = win.IntersectionObserver
       ? new win.IntersectionObserver(entries => this.#onIntersection(entries))
       : null;
-    for (const container of this.#widgets.keys()) this.#observer?.observe(container);
+    if (this.enabled()) for (const container of this.#widgets.keys()) this.#observer?.observe(container);
     // Another window can resolve another theme; on first binding no widget has one yet.
     this.#refreshTheme();
     return () => {
@@ -90,25 +107,23 @@ export class WidgetFrameHost extends Component {
   }
 
   #onIntersection(entries: IntersectionObserverEntry[]): void {
+    if (!this.enabled()) return;
     for (const entry of entries) {
       const widget = this.#widgets.get(entry.target);
       if (!widget) continue;
       if (entry.isIntersecting) {
-        this.#visible.add(widget);
-        this.#seen.set(widget, ++this.#clock);
+        this.#offscreen.delete(widget);
         widget.boot(this.#currentTheme(widget));
-      } else if (this.#visible.delete(widget)) {
-        // Last seen as it leaves: scrolling back up, the widget that left first is the one seen longest ago.
-        this.#seen.set(widget, ++this.#clock);
+      } else if (widget.running) {
+        this.#offscreen.add(widget);
       }
     }
-    const running = [...this.#widgets.values()].filter(widget => widget.running);
-    let excess = running.length - LIVE_WIDGET_CAP;
-    const hidden = running
-      .filter(widget => !this.#visible.has(widget))
-      .sort((a, b) => (this.#seen.get(a) ?? 0) - (this.#seen.get(b) ?? 0));
-    for (const widget of hidden) {
-      if (excess-- <= 0) break;
+    if (!this.#offscreen.size || this.#widgets.size <= LIVE_WIDGET_CAP) return;
+    let running = 0;
+    for (const widget of this.#widgets.values()) if (widget.running) running++;
+    for (const widget of this.#offscreen) {
+      if (running-- <= LIVE_WIDGET_CAP) break;
+      this.#offscreen.delete(widget);
       widget.suspend();
     }
   }
