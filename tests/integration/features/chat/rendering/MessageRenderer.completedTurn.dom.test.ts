@@ -31,13 +31,13 @@ import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvi
 
 let defaultHost: Awaited<ReturnType<typeof createChatFeatureHost>>;
 
-function setup(providerId = 'claude') {
+function setup(providerId = 'claude', capabilities = ProviderRegistry.getCapabilities(providerId)) {
   const messagesEl = document.body.createDiv();
   const fork = vi.fn().mockResolvedValue(undefined);
   const renderer = new MessageRenderer(
     defaultHost,
     new Component(),
-    messagesEl, undefined, fork, () => ProviderRegistry.getCapabilities(providerId),
+    messagesEl, undefined, fork, () => capabilities,
   );
   return { renderer, messagesEl, fork };
 }
@@ -542,7 +542,22 @@ it('shows only final whole-turn OpenCode throughput across consecutive compactio
   renderer.dispose();
 });
 
-it.each(['claude', 'pi', 'opencode', 'codex'])('shows native throughput for %s on replay', async (provider) => {
+it('shows a restored agent card and the reasoning and first output breakdown', () => {
+  const { renderer, messagesEl } = setup('antigravity');
+  const agent = { id: 'spawn', description: 'Reader', isExpanded: false, status: 'completed' as const, toolCalls: [], result: 'Reported' };
+  renderer.renderMessages([messages[0], {
+    ...messages[2], turnStats: { outputTokens: 160, durationMs: 4440, reasoningTokens: 84, firstOutputMs: 1250 },
+    toolCalls: [{ id: 'spawn', name: 'spawn_agent', status: 'completed', input: { target: 'Reader' }, subagent: agent }],
+    contentBlocks: [{ type: 'tool_use', toolId: 'spawn' }, { type: 'text', content: 'Done' }],
+  }], () => 'Hello');
+  expect(within(messagesEl).getByText('36.0 tok/s').getAttribute('aria-label'))
+    .toBe('160 tokens · 4.4s · 84 reasoning tokens · First output in 1.3s');
+  fireEvent.click(within(messagesEl).getByRole('button', { name: 'Worked for 01:05' }));
+  expect(within(messagesEl).getByRole('button', { name: 'Open Reader in the task panel' })).toBeDefined();
+  renderer.dispose();
+});
+
+it.each(['claude', 'pi', 'opencode', 'codex', 'antigravity'])('shows native throughput for %s on replay', async (provider) => {
   const { renderer, messagesEl } = setup(provider);
   const response = { ...messages[2], turnStats: { outputTokens: 125, durationMs: 2500 } };
   renderer.renderMessages([messages[0], response], () => 'Hello');
@@ -556,11 +571,14 @@ it.each(['claude', 'pi', 'opencode', 'codex'])('shows native throughput for %s o
 });
 
 it.each([
-  ['antigravity', { outputTokens: 125, durationMs: 2500 }],
-  ['claude', undefined],
-])('omits unavailable or unsupported throughput (%s, %j)', (provider, turnStats) => {
-  const { renderer, messagesEl } = setup(provider as string);
-  renderer.renderMessages([messages[0], { ...messages[2], turnStats } as ChatMessage], () => 'Hello');
+  { supported: false, turnStats: { outputTokens: 125, durationMs: 2500 } },
+  { supported: true, turnStats: undefined },
+])('omits unavailable or unsupported throughput (supported: $supported)', ({ supported, turnStats }) => {
+  const { renderer, messagesEl } = setup('antigravity', {
+    ...ProviderRegistry.getCapabilities('antigravity'), supportsResponseThroughput: supported,
+  });
+  renderer.renderMessages([messages[0], { ...messages[2], turnStats }], () => 'Hello');
+  expect(within(messagesEl).getByText('Fixed the bug.')).toBeDefined();
   expect(within(messagesEl).queryByText(/tok\/s/)).toBeNull();
   renderer.dispose();
 });

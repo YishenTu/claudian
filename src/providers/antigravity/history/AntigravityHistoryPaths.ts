@@ -39,3 +39,8 @@ export function resolveAntigravityTranscriptPaths(storeRoot: string, sessionId: 
   const logs = paths.join(storeRoot, 'brain', sessionId, '.system_generated', 'logs');
   return [paths.join(logs, 'transcript_full.jsonl'), paths.join(logs, 'transcript.jsonl')];
 }
+
+export function resolveAntigravityDatabasePath(storeRoot: string, sessionId: string): string | null {
+  if (!SESSION_ID_PATTERN.test(sessionId)) return null;
+  return antigravityStorePaths(storeRoot).join(storeRoot, 'conversations', sessionId + '.db');
+}

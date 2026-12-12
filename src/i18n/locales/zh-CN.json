@@ -302,6 +302,11 @@
       "agentCount": "{count} 个 Agent",
       "agentCountPlural": "{count} 个 Agent"
     },
+    "antigravityTurnFailed": "Antigravity 未能执行此请求。",
+    "throughput": {
+      "reasoning": "{count} 个推理 token",
+      "firstOutput": "首次输出耗时 {time}"
+    },
     "subagentUI": {
       "taskCompleted": "后台任务已完成。",
       "taskStopped": "后台任务已停止。",

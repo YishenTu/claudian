@@ -302,6 +302,11 @@
       "agentCount": "Agent {count}개",
       "agentCountPlural": "Agent {count}개"
     },
+    "antigravityTurnFailed": "Antigravity가 이 요청을 실행하지 못했습니다.",
+    "throughput": {
+      "reasoning": "추론 토큰 {count}개",
+      "firstOutput": "첫 출력까지 {time}"
+    },
     "subagentUI": {
       "taskCompleted": "백그라운드 작업이 완료되었습니다.",
       "taskStopped": "백그라운드 작업이 중지되었습니다.",

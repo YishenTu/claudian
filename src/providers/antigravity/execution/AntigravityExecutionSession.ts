@@ -49,7 +49,7 @@ import {
   type SteerableExecutionSession,
 } from '../../../core/execution';
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
-import type { SlashCommand } from '../../../core/types';
+import type { SlashCommand, TurnStats } from '../../../core/types';
 import { filterAntigravityCommands } from '../commands/AntigravityCommandCatalog';
 import { type AntigravityNativeStore, resolveAntigravityNativeStore } from '../history/AntigravityHistoryEnvironment';
 import {
@@ -59,6 +59,13 @@ import {
   readAntigravityLatestStep,
   resolveAntigravityForkInheritance,
 } from '../history/AntigravityHistoryStore';
+import {
+  antigravityTurnStats,
+  hasAntigravityCheckpoint,
+  isAntigravityTerminalError,
+  readAntigravityToolOutput,
+  readAntigravityTurnTiming,
+} from '../history/AntigravitySessionSteps';
 import {
   ANTIGRAVITY_MODE_CONFIG_ID,
   ANTIGRAVITY_MODEL_CONFIG_ID,
@@ -481,20 +488,35 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       if (previousStep !== undefined) active.promptId = encodeAntigravityPromptId(previousStep);
       // Until a fork receives a prompt it has no steps of its own; history needs its fork id to fork it until then.
       if ('forkSessionId' in this.state.providerState) this.state.deleteProviderStateValue('forkSessionId');
+      const startedAt = Date.now();
       const promptIndex = this.#sendPrompt(active, owner.native, sessionId, blocks);
       // Consumers treat the first user boundary as the turn's own input; only later ones mark steers.
       active.run.emit({ content: getInputText(active.request), type: 'user_message_started' });
       const response = await Promise.race([closed, this.#waitForLatestPrompt(active)]);
       if (this.#isCancellationRequested(active)) return;
-      // agy reports compaction only in its transcript; a completed `/compact` prompt (not a steer that took
-      // over its turn) has compacted the context.
-      const compacted = compact !== null && response.stopReason === 'end_turn' && active.latestPrompt === promptIndex;
-      if (compacted) active.run.emit({ type: 'context_compacted' });
       // Completion confirms steers whose handoff it raced, so they still need their boundary.
       if (response.stopReason !== 'cancelled') {
         for (const steer of active.steers) this.#applySteer(active, steer);
       }
-      this.#finishCompleted(active, response, compacted);
+      const last = parseAntigravityStepId(active.lastStep ?? '');
+      // Executor setup failures stream their warning under the error step id, then return end_turn without usage.
+      if (response.stopReason === 'end_turn' && !response.usage && owner.store && last !== null
+        && isAntigravityTerminalError(owner.store.root, sessionId, last)) {
+        this.#failRecoverable(active, new Error(t('chat.antigravityTurnFailed')), 'provider');
+        return;
+      }
+      // A steer's response confirms neither the original /compact nor usage for the whole run.
+      const finishedOriginal = response.stopReason === 'end_turn' && active.latestPrompt === promptIndex;
+      const compacted = finishedOriginal && compact !== null;
+      let turnStats: TurnStats | undefined;
+      if (compacted) {
+        active.run.emit({ type: 'context_compacted' });
+      } else if (finishedOriginal && response.usage) {
+        const elapsed = Date.now() - startedAt;
+        const timing = owner.store && last !== null ? readAntigravityTurnTiming(owner.store.root, sessionId, last) : undefined;
+        turnStats = antigravityTurnStats(response.usage.outputTokens, timing, elapsed, response.usage.thoughtTokens ?? undefined);
+      }
+      this.#finishCompleted(active, response, compacted, turnStats);
     } catch (error) {
       if (this.#isCancellationRequested(active)) return;
       this.#failRecoverable(active, error);
@@ -890,7 +912,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     if (step) this.promptAnchor = { previousStep: step, sessionId: notification.sessionId };
     const reported = withoutStepMessageId(notification.update);
     trackDaemon(owner.daemons, reported);
-    const update = (reported.sessionUpdate === 'tool_call' || reported.sessionUpdate === 'tool_call_update'
+    let update = (reported.sessionUpdate === 'tool_call' || reported.sessionUpdate === 'tool_call_update'
       ? mapAntigravityToolCallPaths(reported, owner.store?.pathMapper)
       : reported) as ACPSessionNotification['update'] & { name?: unknown };
     switch (update.sessionUpdate) {
@@ -907,6 +929,11 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       const active = this.active;
       if (update.sessionUpdate === 'tool_call' && active && !this.#isCancellationRequested(active)) this.lateWork = { phase: 'idle' };
     }
+    if (owner.store && update.sessionUpdate === 'tool_call_update' && update.status === 'completed'
+      && !update.content?.length && update.rawOutput == null && (update.name === 'search_web' || update.name === 'manage_task')) {
+      const text = readAntigravityToolOutput(owner.store.root, notification.sessionId, update.toolCallId, update.name);
+      if (text) update = { ...update, content: [{ type: 'content', content: { type: 'text', text } }] };
+    }
     const background = this.#backgroundFor(notification.sessionId, ANTIGRAVITY_REPLY_OUTPUT_KINDS.has(update.sessionUpdate));
     let metadata: ACPNormalizedUpdate | undefined;
     if (background) {
@@ -914,7 +941,19 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     } else {
       const active = this.active;
       if (!active || this.#isCancellationRequested(active)) return;
-      if (step) active.lastStep = step;
+      if (step && step !== active.lastStep) {
+        // ACP has no checkpoint event. A new reply step bounds the gap since the last streamed call.
+        if (owner.store && active.turn.acceptingLiveOutput) {
+          const previous = active.lastStep ?? (active.promptId ? parseAntigravityPromptId(active.promptId)?.previousStep : undefined);
+          const after = previous === null ? -1 : parseAntigravityStepId(previous ?? '');
+          const before = parseAntigravityStepId(step);
+          if (after !== null && before !== null && hasAntigravityCheckpoint(owner.store.root, notification.sessionId, after, before)) {
+            active.turn.accept();
+            active.run.emit({ type: 'context_compacted' });
+          }
+        }
+        active.lastStep = step;
+      }
       metadata = active.turn.handleUpdate(presentAntigravityUpdate(active.toolCallIds, update));
     }
     if (metadata?.type === 'config_options') this.#adoptConfigOptions(owner, metadata.configOptions);
@@ -968,7 +1007,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     return this.#backgroundTurn()?.turnId ?? this.active?.run.turnId ?? null;
   }
 
-  #finishCompleted(active: ActiveExecution, response: ACPPromptResponse, compacted: boolean): void {
+  #finishCompleted(active: ActiveExecution, response: ACPPromptResponse, compacted: boolean, turnStats?: TurnStats): void {
     // A successful response proves acceptance even when agy streamed no output for it.
     active.turn.accept();
     if (response.usage) {
@@ -991,15 +1030,15 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     active.abortController.abort();
     this.#endRun(active, {
       ...(active.lastStep ? { nativeAssistantId: active.lastStep } : {}),
+      ...(turnStats ? { turnStats } : {}),
       providerPayload: response,
       reason: response.stopReason === 'max_tokens' ? 'max-tokens' : response.stopReason === 'end_turn' ? 'completed' : 'provider-ended',
       type: 'turn_completed',
     });
   }
 
-  #failRecoverable(active: ActiveExecution, error: unknown): void {
+  #failRecoverable(active: ActiveExecution, error: unknown, category: ReturnType<typeof classifyError> | 'provider' = classifyError(error)): void {
     const message = describeError(error);
-    const category = classifyError(error);
     this.#updateSnapshot('invalidated', {
       message,
       reason: category === 'provider-session-missing'

@@ -302,6 +302,11 @@
       "agentCount": "{count} Agent",
       "agentCountPlural": "{count} Agents"
     },
+    "antigravityTurnFailed": "Antigravity konnte diese Anfrage nicht ausführen.",
+    "throughput": {
+      "reasoning": "{count} Reasoning-Token",
+      "firstOutput": "Erste Ausgabe nach {time}"
+    },
     "subagentUI": {
       "taskCompleted": "Hintergrundaufgabe abgeschlossen.",
       "taskStopped": "Hintergrundaufgabe gestoppt.",

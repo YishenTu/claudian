@@ -38,10 +38,10 @@ export function resolveTranscriptSubagent(
   providerId: ProviderId, toolCall: ToolCallInfo, siblings: readonly ToolCallInfo[], tracked = false,
 ): SubagentInfo | null {
   const adapter = resolveSubagentAdapter(providerId, toolCall.name);
-  if (adapter?.protocol === 'managed-agent') {
+  if (!adapter) return toolCall.subagent ?? null;
+  if (adapter.protocol === 'managed-agent') {
     return adapter.isSpawnTool(toolCall.name) ? resolveStoredTaskSubagent(toolCall) : null;
   }
-  if (adapter?.protocol !== 'lifecycle') return null;
   if (!adapter.isSpawnTool(toolCall.name) && toolCall.subagent?.lifecycleSource !== 'session') return null;
   // As the transcript's card does: a tracked agent shows its live record; a settled one the record its
   // adapter builds, which folds in sibling calls such as a later wait's result.

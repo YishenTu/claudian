@@ -3,7 +3,8 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { testClock } from '@test/helpers/testClock';
+import { installAntigravitySteps, planner, promptStep, resultStep, timedReply } from '@test/helpers/providers/antigravity/AntigravityStepFixture';
+import { testClock, testDate } from '@test/helpers/testClock';
 
 import type { ChatMessage } from '@/core/types';
 import { isInterruptedResponse, isInterruptMarker } from '@/features/chat/rendering/ResponseLayout';
@@ -28,8 +29,8 @@ async function installTranscripts(...names: string[]): Promise<void> {
 }
 
 /** Writes a full transcript of steps shaped as agy records them. */
-async function installSteps(steps: Record<string, unknown>[]): Promise<void> {
-  const logs = path.join(storeRoot, 'brain', SESSION_ID, '.system_generated', 'logs');
+async function installSteps(steps: Record<string, unknown>[], sessionId = SESSION_ID): Promise<void> {
+  const logs = path.join(storeRoot, 'brain', sessionId, '.system_generated', 'logs');
   await fs.mkdir(logs, { recursive: true });
   await fs.writeFile(path.join(logs, 'transcript_full.jsonl'), steps.map(step => JSON.stringify(step)).join('\n') + '\n');
 }
@@ -59,6 +60,117 @@ function summarize(messages: ChatMessage[]) {
 }
 
 describe('loadAntigravityHistory', () => {
+  it.each([
+    ['complete IDs', ['call_a', 'call_b'], 'call_b', 'BA'],
+    ['repeated IDs use transcript order', ['call_a', 'call_a'], 'call_b', 'AB'],
+    ['missing first result ID', ['call_a', 'call_b'], '', 'BA'],
+    ['missing second call ID', ['call_a', ''], 'call_b', 'BA'],
+    ['missing first call and result IDs', ['', 'call_b'], '', 'BA'],
+  ] as const)('reserves known matches before pairing out-of-order results by position (%s)', async (_, ids, first, output) => {
+    const calls = ['a', 'b'].map(Path => ({ name: 'read_file', args: { Path } }));
+    await installSteps([
+      userStep(0, 'Read both'), replyStep(1, { tool_calls: calls }),
+      { type: 'GENERIC', step_index: 2, status: 'DONE', content: output[0] },
+      { type: 'GENERIC', step_index: 3, status: 'DONE', content: output[1] },
+      replyStep(4, { content: 'Done.' }),
+    ]);
+    await installAntigravitySteps(storeRoot, SESSION_ID, [
+      planner(1, ids), resultStep(2, first, 'read_file', output[0]), resultStep(3, 'call_a', 'read_file', output[1]),
+    ]);
+    const [, answer] = await loadAntigravityHistory(storeRoot, SESSION_ID);
+    expect(answer.toolCalls?.map(call => [call.input.file_path, call.result])).toEqual([['a', 'A'], ['b', 'B']]);
+  });
+
+  it('attaches a reported child’s own tools to a stored launch only when the child confirms its parent', async () => {
+    const report = (sender: string, content: string) => ({ step_index: 3, type: 'SYSTEM_MESSAGE', status: 'DONE',
+      content: `<SYSTEM_MESSAGE>\n[Message] sender=${sender} priority=MESSAGE_PRIORITY_HIGH content=${content}\n</SYSTEM_MESSAGE>` });
+    await installSteps([
+      userStep(0, 'Delegate'), replyStep(1, { tool_calls: [{ name: 'invoke_subagent', args: { Role: 'Reader', Prompt: 'Read a' } }] }),
+      { type: 'GENERIC', step_index: 2, status: 'DONE', content: 'Created the following subagent:\n{\n  "conversationId": "child-1"\n}\nMore instructions' },
+      report('child-1', 'File contents'), replyStep(4, { content: 'Done.' }),
+      userStep(5, 'Continue'), { ...report('child-1', 'Second report'), step_index: 6 }, replyStep(7, { content: 'Finished.' }),
+    ]);
+    const load = async (parent: string) => {
+      await installSteps([
+        { ...report(parent, 'Read a'), step_index: 0 },
+        replyStep(1, { tool_calls: [{ name: 'read_file', args: { Path: 'a' } }] }),
+        { type: 'GENERIC', step_index: 2, status: 'DONE', content: 'File contents' },
+        replyStep(3, { content: 'Reported.' }),
+        { ...report(parent, 'Read b'), step_index: 4 },
+        replyStep(5, { tool_calls: [{ name: 'read_file', args: { Path: 'b' } }] }),
+        { type: 'GENERIC', step_index: 6, status: 'DONE', content: 'Later contents' },
+        replyStep(7, { content: 'Reported again.' }),
+      ], 'child-1');
+      const [, answer] = await loadAntigravityHistory(storeRoot, SESSION_ID);
+      return answer.toolCalls?.[0];
+    };
+    expect((await load('other'))?.subagent).toBeUndefined();
+    expect((await load(SESSION_ID))?.subagent).toMatchObject({
+      agentId: 'child-1', description: 'Reader', prompt: 'Read a', result: 'Second report', status: 'completed',
+      toolCalls: [{ name: 'Read', result: 'File contents' }, { name: 'Read', result: 'Later contents' }],
+    });
+    const inherited = await loadAntigravityHistory(storeRoot, SESSION_ID, undefined, 5);
+    expect(inherited[1].toolCalls?.[0]).toMatchObject({ status: 'completed' });
+    expect(inherited[1].toolCalls?.[0].subagent).toBeUndefined();
+    expect(inherited[2].contentBlocks).toContainEqual({ type: 'task_notification', content: 'File contents' });
+  });
+
+  it.each([100, null])('uses only the first call for latency (%s ms) and keeps transcript fallback after cleanup', async firstOutputMs => {
+    const start = testDate().getTime();
+    const at = new Date(start).toISOString();
+    const steps = [
+      userStep(9, 'Read it', { created_at: at }),
+      replyStep(10, { created_at: at, output_tokens: 141, tool_calls: [{ name: 'read_file', args: { Path: 'a' } }] }),
+      { step_index: 11, type: 'GENERIC', status: 'DONE', content: 'OK', created_at: at },
+      replyStep(12, { created_at: at, output_tokens: 19, content: 'Done' }),
+    ];
+    await installSteps(steps);
+    await installAntigravitySteps(storeRoot, SESSION_ID, [
+      promptStep(0, start - 5000), timedReply(1, start - 4750, start - 1000),
+      promptStep(9, start), timedReply(10, firstOutputMs === null ? null : start + firstOutputMs, start + 1500, 80),
+      timedReply(12, start + 2200, start + 4440, 4),
+    ]);
+
+    const [, reply] = await loadAntigravityHistory(storeRoot, SESSION_ID);
+    expect(reply).toMatchObject({
+      content: 'Done', durationSeconds: 4, completedAt: start + 4440,
+      turnStats: { outputTokens: 160, durationMs: 4440, reasoningTokens: 84 },
+    });
+    expect(reply.turnStats?.firstOutputMs).toBe(firstOutputMs ?? undefined);
+    const [, inherited] = await loadAntigravityHistory(storeRoot, SESSION_ID, undefined, 13);
+    expect(inherited.turnStats).toEqual(reply.turnStats);
+    await fs.unlink(path.join(storeRoot, 'conversations', SESSION_ID + '.db'));
+    const [, cleaned] = await loadAntigravityHistory(storeRoot, SESSION_ID);
+    expect(cleaned).toMatchObject({ content: 'Done', durationSeconds: 0, completedAt: start });
+    expect(cleaned.turnStats).toBeUndefined();
+  });
+
+  it('omits rates with malformed timestamps, missing model usage or a stopped reply without losing adjacent history', async () => {
+    const start = testDate().getTime();
+    const at = new Date(start).toISOString();
+    await installSteps([
+      userStep(0, 'First', { created_at: at }),
+      replyStep(1, { created_at: at, content: 'No finish', output_tokens: 17 }),
+      userStep(2, 'Second', { created_at: at }),
+      replyStep(3, { created_at: at, thinking: 'Planning' }),
+      replyStep(4, { created_at: at, content: 'Missing earlier usage', output_tokens: 40 }),
+      userStep(5, 'Third', { created_at: at }),
+      replyStep(6, { created_at: at, content: 'Stopped', status: 'CANCELED', output_tokens: 13 }),
+      userStep(7, 'Fourth', { created_at: at }),
+      replyStep(8, { created_at: at, content: 'Done', output_tokens: 100 }),
+    ]);
+    await installAntigravitySteps(storeRoot, SESSION_ID, [
+      promptStep(0, start), timedReply(1, start + 250, null),
+      promptStep(2, start), timedReply(4, start + 250, start + 2000),
+      promptStep(5, start), timedReply(6, start + 250, start + 3000),
+      promptStep(7, start), timedReply(8, start + 250, start + 4000),
+    ]);
+
+    const replies = (await loadAntigravityHistory(storeRoot, SESSION_ID)).filter(message => message.role === 'assistant');
+    expect(replies.map(message => message.durationSeconds)).toEqual([0, 2, undefined, 4]);
+    expect(replies.map(message => message.turnStats)).toEqual([undefined, undefined, undefined, { outputTokens: 100, durationMs: 4000, firstOutputMs: 250 }]);
+  });
+
   it('rebuilds turns, tool results and background responses from the full transcript', async () => {
     await installTranscripts('transcript_full.jsonl', 'transcript.jsonl');
 
@@ -523,6 +635,27 @@ describe('loadAntigravityHistory', () => {
       ['user', false, undefined, undefined],
       ['assistant', false, 63, ['task_notification', 'tool_use', 'text']],
     ]);
+  });
+
+  it.each([
+    ['Command exited with code 0.\n\nCommand output:\npebble\r\n', 'completed', 'pebble'],
+    ['Command exited with code 1.\n\nNo output from the command.', 'error', 'exit: 1'],
+  ])('restores a background command from its finished database row (%s)', async (output, status, result) => {
+    await installSteps([
+      userStep(0, 'Start'),
+      replyStep(1, { tool_calls: [{ name: 'run_command', args: { CommandLine: 'sleep 3' } }] }),
+      { step_index: 2, type: 'GENERIC', status: 'RUNNING', content: 'Tool is running as a background task with task id: s/task-2' },
+      replyStep(3, { content: 'Started' }),
+    ]);
+    await installAntigravitySteps(storeRoot, SESSION_ID, [
+      planner(1, ['call_bg']), resultStep(2, 'call_bg', 'run_command', 'Duration: 3s\n' + output),
+    ]);
+    const [, reply] = await loadAntigravityHistory(storeRoot, SESSION_ID);
+    expect(reply.toolCalls?.[0]).toMatchObject({ status, result });
+    const [, inherited] = await loadAntigravityHistory(storeRoot, SESSION_ID, undefined, 4);
+    expect(inherited.toolCalls?.[0]).toMatchObject({
+      status: 'completed', result: 'Tool is running as a background task with task id: s/task-2',
+    });
   });
 
   it('shows a background launch without agy\'s instructions to the model', async () => {

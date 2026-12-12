@@ -87,6 +87,10 @@ export type ContentBlock =
 /** Authoritative main-agent output across a completed turn, including reasoning. */
 export interface TurnStats {
   outputTokens: number;
+  /** Reported subset of output spent on reasoning. */
+  reasoningTokens?: number;
+  /** Time from the user prompt to the first model output, including thinking or tool calls. */
+  firstOutputMs?: number;
   /** Total elapsed turn time, including tools and waits. */
   durationMs: number;
 }

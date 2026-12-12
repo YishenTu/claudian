@@ -76,7 +76,7 @@ const HIDDEN_RESULT_PATTERNS: Readonly<Record<string, RegExp>> = {
 const RESULT_HEADER_PATTERN = /^(?:(?:Created|Completed) At: [^\n]*\r?\n)+/;
 const SUBAGENT_LIST_PATTERN = /^You have \d+ active subagent\(s\):\s*(\[[\s\S]*\])\s*$/;
 
-const COMMAND_OUTPUT_PATTERN = /^Command exited with code (-?\d+)\.\s*(?:Command output:\n?|No output from the command\.\s*$)?([\s\S]*)$/;
+const COMMAND_OUTPUT_PATTERN = /^(?:Duration: [^\n]+\n)?Command exited with code (-?\d+)\.\s*(?:Command output:\n?|No output from the command\.\s*$)?([\s\S]*)$/;
 
 export function normalizeAntigravityToolName(rawName: string, rawInput?: unknown): string {
   const name = rawName.trim();
@@ -147,7 +147,7 @@ export function stripAntigravityResultHeader(text: string): string {
 
 /**
  * agy reports command outcomes as text (`Command exited with code N.`), so a nonzero exit is the
- * failure signal. Results agy never streams (web search, `manage_task`) stay empty instead of showing
+ * failure signal. Results missing from both ACP and native storage stay empty instead of showing
  * a generic completion placeholder.
  */
 export function normalizeAntigravityToolResult(

@@ -6,7 +6,14 @@ import { normalizeImageMediaType } from '@/core/execution/imageAttachment';
 import type { ExecutionPathMapper } from '@/core/process/execution-target/types';
 import { resolveToolDiffData } from '@/core/tools/toolDiff';
 import { isWriteEditTool } from '@/core/tools/toolNames';
-import type { AskUserAnswers, ChatMessage, ContentBlock, ImageAttachment, ToolCallInfo } from '@/core/types';
+import {
+  type AskUserAnswers,
+  type ChatMessage,
+  type ContentBlock,
+  type ImageAttachment,
+  isTokenCount,
+  type ToolCallInfo,
+} from '@/core/types';
 import { readFileRevision } from '@/utils/fileRevision';
 import { forEachJSONLLine } from '@/utils/jsonlFile';
 
@@ -20,12 +27,14 @@ import {
 } from '../normalization/antigravityToolNormalization';
 import type { AntigravityInheritedHistory } from '../types';
 import { antigravityStorePaths, resolveAntigravityTranscriptPaths } from './AntigravityHistoryPaths';
+import { type AntigravitySessionSteps, antigravityTurnStats, readAntigravitySessionSteps } from './AntigravitySessionSteps';
 
 interface TranscriptStep {
   content?: string;
   created_at?: string;
   error?: string;
   media?: Array<{ mime_type?: string; uri?: string }>;
+  output_tokens?: number;
   source?: string;
   status?: string;
   step_index?: number;
@@ -38,15 +47,16 @@ interface PendingTool {
   readonly call: ToolCallInfo;
   readonly rawInput: Record<string, unknown>;
   readonly rawName: string;
+  readonly nativeId?: string;
 }
 
 interface TurnBuilder {
   readonly assistant: ChatMessage;
   readonly blocks: ContentBlock[];
-  readonly pending: PendingTool[];
   readonly toolCalls: ToolCallInfo[];
-  /** Request time of a user turn; automatic responses have none. */
-  readonly requestedAt?: number;
+  /** Automatic responses have no user request to measure from. */
+  readonly request?: TranscriptStep;
+  outputTokens: number | undefined;
   lastStep?: TranscriptStep;
 }
 
@@ -105,9 +115,52 @@ export async function loadAntigravityHistory(
   const steps = endStep === undefined
     ? transcript.steps
     : transcript.steps.filter(step => (step.step_index ?? Number.POSITIVE_INFINITY) < endStep);
-  const messages = parseAntigravityTranscript(steps, sessionId, transcript.argumentsEncoded, pathMapper);
+  // A fork cuts the parent's steps, but neither a rewritten launch row nor a child's transcript has that cut.
+  const inherited = endStep !== undefined;
+  const native = readHistorySteps(storeRoot, sessionId, steps, inherited);
+  const { messages, children } = parseAntigravityTranscript(steps, sessionId, transcript.argumentsEncoded, pathMapper, native);
+  if (!inherited) await attachReportedChildren(storeRoot, sessionId, children, pathMapper);
   await attachUploadedImages(messages, steps, storeRoot, sessionId, pathMapper);
   return messages;
+}
+
+function readHistorySteps(
+  root: string, sessionId: string, steps: readonly TranscriptStep[], inherited = false,
+): AntigravitySessionSteps | undefined {
+  const toolSteps = new Set<number>();
+  for (const step of steps) {
+    if (step.step_index === undefined) continue;
+    if (step.tool_calls?.length || (!inherited && step.status === 'RUNNING')) toolSteps.add(step.step_index);
+  }
+  return readAntigravitySessionSteps(root, sessionId, steps[0]?.step_index, steps.at(-1)?.step_index, toolSteps);
+}
+
+type ChildLaunch =
+  | { phase: 'launched'; call: ToolCallInfo }
+  | { phase: 'reported'; call: ToolCallInfo; result: string };
+
+/** Verify the child's originating message once, using the latest report from that child. */
+async function attachReportedChildren(
+  root: string, sessionId: string, children: ReadonlyMap<string, ChildLaunch>, pathMapper?: ExecutionPathMapper,
+): Promise<void> {
+  for (const [childId, launch] of children) {
+    if (launch.phase !== 'reported') continue;
+    const { call, result } = launch;
+    const child = await readAntigravityTranscript(root, childId).catch(() => null);
+    if (!child) continue;
+    const first = child.steps[0];
+    const last = child.steps.at(-1);
+    if (first?.type !== 'SYSTEM_MESSAGE' || SYSTEM_REPORT_PATTERN.exec(first.content ?? '')?.[1] !== sessionId
+      || last?.type !== 'PLANNER_RESPONSE' || last.status !== 'DONE' || last.tool_calls?.length) continue;
+    const native = readHistorySteps(root, childId, child.steps);
+    const { messages } = parseAntigravityTranscript(child.steps, childId, child.argumentsEncoded, pathMapper, native);
+    call.subagent = {
+      id: call.id, agentId: childId, status: 'completed', isExpanded: false, result,
+      description: typeof call.input.target === 'string' ? call.input.target : call.name,
+      prompt: typeof call.input.message === 'string' ? call.input.message : undefined,
+      toolCalls: messages.flatMap(message => message.toolCalls ?? []),
+    };
+  }
 }
 
 /**
@@ -157,29 +210,55 @@ export async function readAntigravityHistoryRevision(storeRoot: string, sessionI
 }
 
 /**
- * Builds chat messages from transcript steps. Parallel tool calls in one planner step are
- * followed by their result steps in call order; agy records no tool-call ids.
+ * Builds chat messages from transcript steps. SQLite identifies parallel calls and their results.
+ * Transcript-only sessions pair the results in order.
  */
-export function parseAntigravityTranscript(
+function parseAntigravityTranscript(
   steps: readonly TranscriptStep[],
   sessionId: string,
-  argumentsEncoded = false,
-  pathMapper?: ExecutionPathMapper,
-): ChatMessage[] {
+  argumentsEncoded: boolean,
+  pathMapper: ExecutionPathMapper | undefined,
+  native: AntigravitySessionSteps | undefined,
+) {
   const messages: ChatMessage[] = [];
+  const children = new Map<string, ChildLaunch>();
   let turn: TurnBuilder | null = null;
+  const pending: PendingTool[] = [];
+  const unmatched: { step: TranscriptStep; id?: string }[] = [];
 
-  const abortPendingTools = (): void => {
-    for (const pending of (turn)?.pending.splice(0) ?? []) {
-      pending.call.status = 'error';
-      pending.call.result = ABORTED_TOOL_RESULT;
+  const complete = (tool: PendingTool, step: TranscriptStep): void => {
+    completeTool(tool, step);
+    if (tool.rawName !== 'invoke_subagent' || tool.call.status !== 'completed') return;
+    const child = /^Created the following subagent:\s*\{\s*"conversationId":\s*"([\w-]+)"/.exec(stripAntigravityResultHeader(step.content ?? ''));
+    if (child) children.set(child[1], { phase: 'launched', call: tool.call });
+  };
+
+  // Exact matches consume their calls first. A result without an id must not take a later result's call.
+  const finishBatch = (atEnd = false): void => {
+    // A remaining named result can only belong to an unnamed call. Reserve those slots before positional
+    // matching. With no call ids at all, preserve transcript order even if some results have ids.
+    if (pending.some(tool => tool.nativeId)) {
+      unmatched.sort((a, b) => Number(b.id !== undefined) - Number(a.id !== undefined));
     }
+    for (const { step, id } of unmatched) {
+      if (!pending.length) break;
+      const index = id ? pending.findIndex(tool => !tool.nativeId) : 0;
+      if (index >= 0) complete(pending.splice(index, 1)[0], step);
+    }
+    unmatched.length = 0;
+    // At the end of a snapshot, a call without a result can still be running.
+    if (atEnd) return;
+    for (const tool of pending) {
+      tool.call.status = 'error';
+      tool.call.result = ABORTED_TOOL_RESULT;
+    }
+    pending.length = 0;
   };
 
   const finishTurn = (endOfTranscript = false): void => {
     if (!turn) return;
     // Calls without a result at the end of the transcript may still be running.
-    const { assistant, blocks, lastStep, requestedAt, toolCalls } = turn;
+    const { assistant, blocks, lastStep, request, toolCalls } = turn;
     // A final model reply, compaction, or permission denial ends the run. A stopped model call or tool is
     // recorded as CANCELED (steers wait for the running step instead); without that record, user inputs and task
     // reports can split an ongoing run, so only infer a stop at the transcript end.
@@ -189,7 +268,14 @@ export function parseAntigravityTranscript(
       || isPermissionDenial(lastStep));
     if (lastStep && !completed && (stopped || endOfTranscript)) assistant.isInterrupt = true;
     const lastStepAt = lastStep?.type === 'CHECKPOINT' ? 0 : parseTimestamp(lastStep?.created_at);
-    if (completed && requestedAt && lastStepAt && lastStepAt >= requestedAt) {
+    const requestedAt = parseTimestamp(request?.created_at);
+    const timing = completed && lastStep?.type === 'PLANNER_RESPONSE' && lastStep.status === 'DONE' && lastStep.step_index !== undefined
+      ? native?.timings.get(lastStep.step_index) : undefined;
+    if (timing && timing.promptStep === request?.step_index) {
+      assistant.completedAt = timing.completedAt;
+      assistant.durationSeconds = Math.floor(timing.durationMs / 1000);
+      assistant.turnStats = antigravityTurnStats(turn.outputTokens, timing);
+    } else if (completed && requestedAt && lastStepAt && lastStepAt >= requestedAt) {
       assistant.completedAt = lastStepAt;
       assistant.durationSeconds = Math.floor((lastStepAt - requestedAt) / 1_000);
     }
@@ -217,8 +303,8 @@ export function parseAntigravityTranscript(
         ...(automatic ? { isAutomaticResponse: true } : {}),
       },
       blocks: [],
-      pending: [],
-      ...(automatic ? {} : { requestedAt: timestamp }),
+      ...(automatic ? {} : { request: step }),
+      outputTokens: 0,
       toolCalls: [],
     };
     return turn;
@@ -228,7 +314,7 @@ export function parseAntigravityTranscript(
     const stepId = String(step.step_index ?? messages.length);
     const timestamp = parseTimestamp(step.created_at);
     if (step.type === 'USER_INPUT' || step.type === 'SYSTEM_MESSAGE' || step.type === 'PLANNER_RESPONSE') {
-      abortPendingTools();
+      finishBatch();
     }
     switch (step.type) {
       case 'USER_INPUT': {
@@ -253,7 +339,11 @@ export function parseAntigravityTranscript(
         const target = !current || answered ? startTurn(step, stepId, timestamp, true) : current;
         const report = SYSTEM_REPORT_PATTERN.exec(step.content ?? '');
         if (report && report[1] !== 'system' && report[2].trim()) {
-          target.blocks.push({ content: report[2].trim(), type: 'task_notification' });
+          const [, sender, text] = report;
+          const result = text.trim();
+          target.blocks.push({ content: result, type: 'task_notification' });
+          const child = children.get(sender);
+          if (child) children.set(sender, { phase: 'reported', call: child.call, result });
         }
         break;
       }
@@ -266,12 +356,17 @@ export function parseAntigravityTranscript(
       }
       case 'PLANNER_RESPONSE': {
         const current: TurnBuilder = turn ?? startTurn(step, stepId, timestamp, true);
+        // The planner count already includes reasoning. A missing call would undercount the whole turn.
+        current.outputTokens = current.outputTokens !== undefined && step.status === 'DONE' && isTokenCount(step.output_tokens)
+          ? current.outputTokens + step.output_tokens : undefined;
         if (step.thinking) appendBlock(current.blocks, 'thinking', step.thinking);
         if (step.content) {
           appendBlock(current.blocks, 'text', step.content);
           current.assistant.content += current.assistant.content ? `\n\n${step.content}` : step.content;
         }
+        const ids = step.step_index === undefined ? undefined : native?.plannerCalls.get(step.step_index);
         for (const [index, toolCall] of (step.tool_calls ?? []).entries()) {
+          const nativeId = ids && ids.length === step.tool_calls?.length ? ids[index] : undefined;
           const rawName = typeof toolCall.name === 'string' ? toolCall.name : 'tool';
           const rawInput = mapAntigravityArgumentPaths(decodeArguments(toolCall.args, argumentsEncoded), pathMapper);
           const call: ToolCallInfo = {
@@ -283,13 +378,21 @@ export function parseAntigravityTranscript(
           };
           current.toolCalls.push(call);
           current.blocks.push({ toolId: call.id, type: 'tool_use' });
-          current.pending.push({ call, rawInput, rawName });
+          pending.push({ call, rawInput, rawName, nativeId });
         }
         break;
       }
       case 'GENERIC': {
-        const pending = (turn as TurnBuilder | null)?.pending.shift();
-        if (pending) completeTool(pending, step);
+        if (!pending.length) break;
+        const result = step.step_index === undefined ? undefined : native?.resultCalls.get(step.step_index);
+        const index = result ? pending.findIndex(tool => tool.nativeId === result.id) : -1;
+        if (!result || index < 0) {
+          unmatched.push({ step, id: result?.id });
+          break;
+        }
+        const [tool] = pending.splice(index, 1);
+        const output = tool.rawName === 'run_command' && result.commandOutput;
+        complete(tool, output ? { ...step, content: output, status: 'DONE' } : step);
         break;
       }
       default:
@@ -302,8 +405,9 @@ export function parseAntigravityTranscript(
       current.lastStep = step;
     }
   }
+  finishBatch(true);
   finishTurn(true);
-  return messages;
+  return { messages, children };
 }
 
 /** agy's id for a transcript step, as its live chunks carry it and `session/fork` accepts it. */
