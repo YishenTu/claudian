@@ -165,7 +165,7 @@ export class ModelSelector {
       lastGroup = model.group;
 
       const selected = model.value === currentModel;
-      const itemEl = this.menu.createItem(model.group && groupEl ? groupEl : listEl, {
+      this.menu.createItem(model.group && groupEl ? groupEl : listEl, {
         role: 'option',
         key: `model:${model.value}`,
         checked: selected,
@@ -174,12 +174,9 @@ export class ModelSelector {
         label: model.label,
         detail: model.description,
         cls: 'claudian-model-option',
-        title: model.description,
         showCheck: true,
         onSelect: () => this.#select(model.value, providerId),
       });
-      // The model's name is the option's name; its title already carries the description.
-      itemEl.querySelector('.claudian-toolbar-popover-option-detail')?.setAttribute('aria-hidden', 'true');
     }
   }
 
@@ -227,7 +224,6 @@ export class ModelSelector {
         tabbable: selected,
         label: name,
         cls: 'claudian-model-provider-tab',
-        title: name,
         onSelect: () => {
           if (selected) return;
           // Browsing does not supersede a pending model choice.
@@ -237,6 +233,7 @@ export class ModelSelector {
       });
       // The tab shows only its icon; the provider's name stays its accessible name.
       tabEl.empty();
+      tabEl.title = name;
       tabEl.setAttribute('aria-label', name);
       tabEl.setAttribute('aria-controls', this.listId);
       tabEl.dataset.provider = providerId;

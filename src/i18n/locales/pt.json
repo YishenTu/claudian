@@ -357,7 +357,7 @@
       "current": "Modo de permissões: {mode}",
       "changeFailed": "Não foi possível alterar o modo de permissões",
       "antigravity": {
-        "autoDesc": "Aprovar comandos em sandbox e edições, incluindo algumas fora do cofre; revisar acessos mais arriscados"
+        "autoDesc": "Aprovar comandos em sandbox e edições conforme as regras do agy, incluindo algumas fora do cofre. Revisar acessos de maior risco"
       },
       "claude": {
         "autoDesc": "O Claude decide as permissões",

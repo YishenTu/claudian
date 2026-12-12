@@ -357,7 +357,7 @@
       "current": "權限模式：{mode}",
       "changeFailed": "切換權限模式失敗",
       "antigravity": {
-        "autoDesc": "核准沙盒指令與編輯（包含部分儲存庫外的編輯）；審查風險較高的存取"
+        "autoDesc": "依 agy 規則自動核准沙盒指令與編輯（包含部分儲存庫外的編輯），並審查風險較高的存取"
       },
       "claude": {
         "autoDesc": "由 Claude 決定是否授權",

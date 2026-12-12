@@ -357,7 +357,7 @@
       "current": "Berechtigungsmodus: {mode}",
       "changeFailed": "Berechtigungsmodus konnte nicht geändert werden",
       "antigravity": {
-        "autoDesc": "Befehle in der Sandbox und Änderungen genehmigen, teils auch außerhalb des Vaults; riskantere Zugriffe prüfen"
+        "autoDesc": "Sandbox-Befehle und Änderungen nach agy-Regeln automatisch genehmigen, teils auch außerhalb des Vaults. Riskantere Zugriffe prüfen"
       },
       "claude": {
         "autoDesc": "Claude entscheidet über Berechtigungen",

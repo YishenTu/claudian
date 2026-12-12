@@ -211,12 +211,18 @@
   outline-offset: -2px;
 }
 
-.claudian-toolbar-popover-option-label {
-  flex: 1 1 auto;
+.claudian-toolbar-popover-option-label,
+.claudian-toolbar-popover-option-detail {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.claudian-toolbar-popover-option-label {
+  flex: 1 1 auto;
+  font-weight: 500;
+  line-height: calc(16 * var(--claudian-font-px));
 }
 
 .claudian-toolbar-popover-option-copy {
@@ -230,7 +236,7 @@
 .claudian-toolbar-popover-option-detail {
   color: var(--text-muted);
   font-size: calc(11 * var(--claudian-font-px));
-  line-height: 1.3;
+  line-height: calc(14 * var(--claudian-font-px));
 }
 
 .claudian-toolbar-popover-option-check {
@@ -357,19 +363,6 @@
 
 .claudian-toolbar-popover button.claudian-toolbar-popover-option {
   border-radius: 7px;
-}
-
-.claudian-model-option .claudian-toolbar-popover-option-label {
-  font-weight: 500;
-  line-height: calc(16 * var(--claudian-font-px));
-}
-
-/* Keep the description on one line with the full text in the row tooltip. */
-.claudian-model-option .claudian-toolbar-popover-option-detail {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: calc(14 * var(--claudian-font-px));
 }
 
 /*
