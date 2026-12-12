@@ -241,6 +241,32 @@ export default class SmokeProbe extends Plugin {
           return { before, after, inPopout: root.ownerDocument === popout.document };
         } finally { markdown.dispose(); component.unload(); root.remove(); leaf.detach(); }
       },
+      // Check both the capped document and a wide region inside it in the real sandbox.
+      widgetOverflow: async () => {
+        const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 320px; z-index: 1000' } });
+        const component = new Component(); component.load();
+        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const widget = [
+          '<div id="wide" style="overflow-x: auto"><div style="width: 640px; height: 40px"></div></div>',
+          '<div style="height: 2400px"></div>',
+          '<script>',
+          'const page = document.scrollingElement, wide = document.getElementById("wide");',
+          'function measure() {',
+          '  if (page.clientHeight !== 2000) return;',
+          '  page.scrollTop = 100; wide.scrollLeft = 80;',
+          '  const bars = [page, wide].map(el => getComputedStyle(el).scrollbarWidth);',
+          '  throw new Error(`overflow:${bars.join(",")}:${page.scrollTop},${wide.scrollLeft}`);',
+          '}',
+          'addEventListener("resize", measure); measure();',
+          '</script>',
+        ].join('\n');
+        try {
+          await markdown.render(root.createDiv(), `\`\`\`claudian-widget title="Overflow"\n${widget}\n\`\`\``, { widgets: true });
+          const notice = root.querySelector('.claudian-widget-error');
+          for (let waited = 0; waited < 5000 && notice.hidden; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+          return notice.hidden ? null : notice.textContent;
+        } finally { markdown.dispose(); component.unload(); root.remove(); }
+      },
       // A widget whose body starts empty reports height 0, then grows: the frame must still reach its content height.
       widgetLateContent: async () => {
         const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; left: 0; top: 0; width: 300px; z-index: 1000' } });
@@ -270,9 +296,11 @@ export default class SmokeProbe extends Plugin {
         const opener = '```claudian-widget title="Streaming"\n';
         // The image's handler calls a function only the finished script defines; it fails while previewing.
         const image = '<img src="x" alt="" style="display: none" onerror="init()">';
-        const first = `${image}<div style="height: 60px"></div>\n<div style="height:`;
+        // The built-in row must already lay out both blocks side by side during preview.
+        const row = '<div class="w-row"><div style="height: 60px">A</div><div style="height: 60px">B</div></div>';
+        const first = `${image}${row}\n<div style="height:`;
         // Each run adds 20 px and counts itself, so a script that ran early or twice shows in both.
-        const body = `${image}<div style="height: 60px"></div>\n<div style="height: 40px"></div>\n<script>function init() {}\n`
+        const body = `${image}${row}\n<div style="height: 40px"></div>\n<script>function init() {}\n`
           + 'window.runs = (window.runs ?? 0) + 1; const grown = document.createElement("div"); grown.style.height = "20px"; document.body.append(grown);\n'
           + 'throw new Error(`ran:${window.runs}`)</script>';
         const options = { deferMath: true, deferDiagrams: true, widgets: true };
@@ -295,6 +323,49 @@ export default class SmokeProbe extends Plugin {
           return { heights, ranEarly, sameFrame: root.querySelector('iframe') === frame, notice: notice.hidden ? null : notice.textContent };
         } finally { markdown.dispose(); component.unload(); root.remove(); }
       },
+      widgetShortcuts: async () => {
+        const root = window.document.body.createDiv({ cls: 'claudian-container', attr: { style: 'position: fixed; top: 0; left: 0; width: 320px' } });
+        const component = new Component(); component.load();
+        const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
+        const el = root.createDiv();
+        const opener = '```claudian-widget title="Timing" libs="chartjs"\n';
+        const closer = '\n```';
+        const body = [
+          '<div data-kpi="Latency">12 ms</div>',
+          // The canvases themselves contribute almost no height. Only the preview wrapper reserves the plot.
+          '<div class="w-tabs"><section data-tab="Now"><canvas height="1" data-chart="line" data-labels="A,B" data-values="12,15"></canvas></section>',
+          '<section data-tab="Before"><canvas height="1" data-chart="bar" data-labels="C,D" data-values="32,19" data-unit=" ms"></canvas></section></div>',
+        ].join('\n');
+        const script = [
+          '<script>',
+          'widget.slider({label:"Time", value:5}, n => ({label:"Price", value:widget.format(n,"USD")}));',
+          'const canvas = document.querySelectorAll("canvas")[1];',
+          'document.querySelectorAll("button")[1].click();',
+          'function report() {',
+          '  const chart = Chart.getChart(canvas);',
+          '  if (!chart?.width) return requestAnimationFrame(report);',
+          '  const price = document.querySelector("output.w-hero").textContent;',
+          '  throw new Error(["revealed", chart.width, canvas.ariaLabel, price].join("|"));',
+          '}',
+          'requestAnimationFrame(report);',
+          '</script>',
+        ].join('\n');
+        const waitFor = async read => {
+          for (let i = 0; i < 100 && !read(); i++) await new Promise(resolve => setTimeout(resolve, 50));
+          return read();
+        };
+        const error = () => el.querySelector('.claudian-widget-error:not([hidden])')?.textContent;
+        try {
+          await markdown.renderStreaming(el, opener + body, { widgets: true });
+          const frame = el.querySelector('iframe');
+          await waitFor(() => frame.style.getPropertyValue('--claudian-widget-height'));
+          const preview = frame.getBoundingClientRect().height;
+          await markdown.finishStreaming(el, opener + body + script + closer, { widgets: true });
+          const result = await waitFor(error);
+          await markdown.render(el, opener + '<canvas data-chart="line" data-labels="A,B" data-values="1,"></canvas>' + closer, { widgets: true });
+          return { preview, result, malformed: await waitFor(error) };
+        } finally { markdown.dispose(); component.unload(); root.remove(); }
+      },
       // A Chart.js widget under a translucent theme: the library runs under the widget policy, and cards get an
       // opaque surface even though the primary background is transparent.
       widgetChart: async () => {
@@ -302,14 +373,24 @@ export default class SmokeProbe extends Plugin {
         const component = new Component(); component.load();
         const markdown = new MarkdownContentRenderer(this.app, component, root, () => '', () => []);
         const widget = [
+          '<div class="w-plot"><canvas id="trend" aria-label="Revenue"></canvas></div>',
+          '<canvas id="counts"></canvas>',
           '<div style="position: relative; height: 200px"><canvas id="c"></canvas></div>',
           '<script>',
+          "const trend = widget.chart('trend', { type: 'line', labels: ['Jan', 'Feb'], values: [10000, 15000], format: 'USD' });",
+          "const counts = widget.chart('counts', { type: 'bar', labels: ['A','B'], values: [3, 5], format: n => n + '%' });",
+          'const axis = () => trend.scales.y.ticks.map(tick => tick.label);',
+          'const compact = axis().includes("$10K");',
+          'trend.data.datasets[0].data = [12000, 12002]; trend.update("none");',
+          'const distinct = axis().length > 1 && new Set(axis()).size === axis().length;',
+          'const summary = { compact, distinct, name: trend.canvas.ariaLabel, values: trend.canvas.ariaDescription,',
+          '  bars: counts.canvas.ariaLabel, baseline: counts.scales.y.min, widths: [trend.width, counts.width] };',
           "const chart = new Chart(document.getElementById('c'), { type: 'bar', data: { labels: ['a', 'b'], datasets: [{ data: [1, 2], backgroundColor: 'rgb(255, 0, 0)' }] }, options: { animation: false, maintainAspectRatio: false } });",
           "const surface = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim();",
           // The middle of the second bar, read from the canvas: drawn bars are opaque in their color.
           "const bar = chart.getDatasetMeta(0).data[1]; const ratio = chart.currentDevicePixelRatio;",
           "const pixel = chart.ctx.getImageData(Math.round(bar.x * ratio), Math.round((bar.y + bar.base) / 2 * ratio), 1, 1).data;",
-          'throw new Error(`chart:${surface}:${Array.from(pixel).join(",")}`);',
+          'throw new Error(`chart:${surface}:${Array.from(pixel).join(",")}|${JSON.stringify(summary)}`);',
           '</script>',
         ].join('\n');
         try {

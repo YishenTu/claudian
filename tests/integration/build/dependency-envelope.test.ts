@@ -1,4 +1,4 @@
-// @test-ci {"inputs":["src/i18n/locales/**/*.json","src/i18n/i18n.ts"]}
+// @test-ci {"inputs":["src/i18n/locales/**/*.json","src/i18n/i18n.ts","src/features/chat/rendering/widgets/widgetChart.ts","src/features/chat/rendering/widgets/widgetComponents.ts"]}
 const actualModule0 = await import('node:zlib');
 import { builtinModules, createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -111,12 +111,12 @@ describe('Desktop dependency envelope', () => {
       target: 'es2022',
       write: false,
     });
-    const source = readWidgetLibraries(root).chartjs;
+    const { chartjs: source, components } = readWidgetLibraries(root);
     const output = result.outputFiles[0].text;
     expect(output).not.toContain('Chart.js v4');
     const zlib = actualModule0;
     let decodes = 0;
-    const module = { exports: {} as { loadWidgetLibrary: (name: string) => string } };
+    const module = { exports: {} as { widgetLibraryNames: string[]; loadWidgetLibrary: (name: string) => string } };
     Function('module', 'exports', 'require', output)(module, module.exports, (id: string) => id === 'node:zlib' ? {
       ...zlib,
       brotliDecompressSync: (input: Buffer) => {
@@ -128,6 +128,9 @@ describe('Desktop dependency envelope', () => {
     expect(module.exports.loadWidgetLibrary('chartjs')).toBe(source);
     expect(module.exports.loadWidgetLibrary('chartjs')).toBe(source);
     expect(decodes).toBe(1);
+    expect(module.exports.widgetLibraryNames).toEqual(['chartjs']);
+    expect(module.exports.loadWidgetLibrary('components')).toBe(components);
+    expect(decodes).toBe(2);
     expect(source.startsWith('/*!\n * Chart.js v4')).toBe(true);
     expect(source).not.toContain('sourceMappingURL');
     expect(() => module.exports.loadWidgetLibrary('d3')).toThrow('Unknown widget library: d3');

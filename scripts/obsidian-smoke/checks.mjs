@@ -343,6 +343,11 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     }
     return results;
   });
+  await check('widget-overflow', async () => {
+    const notice = await evaluate('__claudianSmokeProbe.widgetOverflow()');
+    assert.match(notice ?? '', /overflow:none,none:100,80$/, `Tall widgets and wide regions scroll without visible bars (${notice})`);
+    return notice;
+  });
   await check('widget-late-content', async () => {
     const heights = await evaluate('__claudianSmokeProbe.widgetLateContent()');
     assert.equal(heights.at(-1), 80, `A widget that starts empty still reaches its content height (${heights})`);
@@ -372,9 +377,21 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
     assert.deepEqual(result, { before: true, after: true, inPopout: true }, 'A widget moved into a pop-out window reloads and is answered there');
     return result;
   });
+  await check('widget-shortcuts', async () => {
+    const report = await evaluate('__claudianSmokeProbe.widgetShortcuts()');
+    assert.match(report.result ?? '', /revealed[|]320[|]C 32 ms, D 19 ms[|][$]5$/, JSON.stringify(report));
+    assert.ok(report.preview > 260 && report.preview < 400, 'The preview reserves one plot and hides the second');
+    assert.match(report.malformed ?? '', /data-values/, 'Malformed values produce a visible error');
+    return report;
+  });
   await check('widget-chart', async () => {
     const notice = await evaluate('__claudianSmokeProbe.widgetChart()');
-    assert.match(notice ?? '', /chart:rgb\(10, 20, 30\):255,0,0,255$/, 'Chart.js draws its bars under the widget policy, on an opaque surface under a translucent theme');
+    const [raw, summary] = (notice ?? '').split('|');
+    assert.match(raw, /chart:rgb\(10, 20, 30\):255,0,0,255$/, `Raw Chart.js still draws alongside the helper on an opaque surface (${notice})`);
+    assert.deepEqual(JSON.parse(summary), {
+      compact: true, distinct: true, name: 'Revenue', values: 'Jan $12,000, Feb $12,002',
+      bars: 'A 3%, B 5%', baseline: 0, widths: [400, 400],
+    }, 'Charts fit the frame, bars start at zero and compact ticks keep close values distinct after updates');
     return notice;
   });
   await check('view-close-reopen', async () => {
