@@ -7,7 +7,7 @@ import type { ProviderCapabilities } from '../../core/providers/types';
 export const ANTIGRAVITY_PROVIDER_CAPABILITIES: Readonly<ProviderCapabilities> = Object.freeze({
   providerId: 'antigravity',
   rewindModes: Object.freeze(['conversation'] as const),
-  supportsResponseThroughput: false,
+  supportsResponseThroughput: true,
   supportsNativeHistory: true,
   supportsEphemeralSessions: false,
   supportsFork: true,

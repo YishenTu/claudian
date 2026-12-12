@@ -109,10 +109,17 @@ export class MessageActions {
     const stats = msg.turnStats;
     if (msg.role === 'assistant' && !msg.isInterrupt && stats && this.getCapabilities().supportsResponseThroughput) {
       const rate = (stats.outputTokens / (stats.durationMs / 1000)).toFixed(1);
+      const details = [t('chat.subagentUI.tokens', { value: stats.outputTokens.toLocaleString() }), formatTurnDuration(stats.durationMs)];
+      if (stats.reasoningTokens !== undefined) {
+        details.push(t('chat.throughput.reasoning', { count: stats.reasoningTokens.toLocaleString() }));
+      }
+      if (stats.firstOutputMs !== undefined) {
+        details.push(t('chat.throughput.firstOutput', { time: formatTurnDuration(stats.firstOutputMs) }));
+      }
       // Obsidian renders aria-label as its tooltip; a title would duplicate it.
       toolbar.createSpan({
         cls: 'claudian-response-throughput', text: `${rate} tok/s`,
-        attr: { 'aria-label': `${stats.outputTokens.toLocaleString()} tokens · ${formatTurnDuration(stats.durationMs)}` },
+        attr: { 'aria-label': details.join(' · ') },
       });
     }
     this.appendTimestamp(msgEl, msg.role === 'user' ? msg.timestamp : msg.completedAt);

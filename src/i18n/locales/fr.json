@@ -302,6 +302,11 @@
       "agentCount": "{count} Agent",
       "agentCountPlural": "{count} Agents"
     },
+    "antigravityTurnFailed": "Antigravity n’a pas pu traiter cette demande.",
+    "throughput": {
+      "reasoning": "{count} jetons de raisonnement",
+      "firstOutput": "Première sortie après {time}"
+    },
     "subagentUI": {
       "taskCompleted": "Tâche en arrière-plan terminée.",
       "taskStopped": "Tâche en arrière-plan arrêtée.",

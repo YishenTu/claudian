@@ -302,6 +302,11 @@
       "agentCount": "{count} Agent",
       "agentCountPlural": "Agents: {count}"
     },
+    "antigravityTurnFailed": "Antigravity не удалось выполнить этот запрос.",
+    "throughput": {
+      "reasoning": "Токены рассуждения — {count}",
+      "firstOutput": "Первый вывод через {time}"
+    },
     "subagentUI": {
       "taskCompleted": "Фоновая задача завершена.",
       "taskStopped": "Фоновая задача остановлена.",

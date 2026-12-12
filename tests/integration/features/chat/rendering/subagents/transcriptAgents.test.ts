@@ -20,6 +20,10 @@ it.each<[ProviderId, ToolCallInfo[], Array<[agentId: string | null, runs: string
     { id: 'agent-call', name: 'Agent', input: { description: 'Survey', prompt: 'Survey' }, status: 'completed', result: 'Done' },
     shell,
   ], [[null, ['agent-call']]]],
+  ['antigravity', [
+    { id: 'plain', name: 'spawn_agent', input: {}, status: 'completed' },
+    { id: 'spawn', name: 'spawn_agent', input: {}, status: 'completed', subagent: record('spawn', { agentId: 'child' }) },
+  ], [['child', ['spawn']]]],
   ['codex', [
     { id: 'spawn', name: 'spawn_agent', input: { message: 'Explore' }, status: 'completed',
       subagent: record('spawn', { agentId: 'thread-1', lifecycleSource: 'session' }) },

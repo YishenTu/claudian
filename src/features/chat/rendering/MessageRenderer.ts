@@ -731,7 +731,10 @@ export class MessageRenderer {
     if (!this.#shouldRenderToolCall(toolCall, msg)) return;
     const subagentAdapter = this.#resolveSubagentAdapter(toolCall.name);
 
-    if (
+    if (!subagentAdapter && toolCall.subagent) {
+      // A provider can reconstruct a finished agent from history without a live lifecycle protocol.
+      renderAgentToolCard(contentEl, toolCall.subagent, 'stored', toolCall);
+    } else if (
       subagentAdapter?.protocol === 'managed-agent'
       && subagentAdapter.isSpawnTool(toolCall.name)
     ) {

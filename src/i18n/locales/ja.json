@@ -302,6 +302,11 @@
       "agentCount": "Agent {count} 件",
       "agentCountPlural": "Agent {count} 件"
     },
+    "antigravityTurnFailed": "Antigravity はこのリクエストを実行できませんでした。",
+    "throughput": {
+      "reasoning": "推論トークン数 {count}",
+      "firstOutput": "最初の出力まで {time}"
+    },
     "subagentUI": {
       "taskCompleted": "バックグラウンドタスクが完了しました。",
       "taskStopped": "バックグラウンドタスクを停止しました。",
