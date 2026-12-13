@@ -134,9 +134,10 @@ export class ConversationRepository {
    * releasing a session keeps it.
    */
   private readonly historySeeds = new Map<string, ChatMessage[]>();
-  /** In-flight history reads by the record generation they started under; later callers join only a current one. */
+  /** A session may join an ordinary read. It owns the binding until hydration fails or the session releases it. */
   private readonly historyLoads = new Map<string, {
     generation: number;
+    forSession: boolean;
     promise: Promise<{ record: Conversation; messages: ChatMessage[] } | null>;
   }>();
   private conversationGenerations = new Map<string, number>();
@@ -272,8 +273,10 @@ export class ConversationRepository {
           const record = this.#resolveSnapshot(shell.snapshot);
           // A pending write, explicit assignment or live session has taken ownership. This check and
           // removal are synchronous, before any later mutation can enter the persistence queue.
+          const load = this.historyLoads.get(id);
           if (!record || this.persistenceQueues.has(id) || this.metadataTargets.get(id) !== shell.source
-            || this.executionBindings.get(id) || this.historySeeds.has(id) || this.bindingChecks.has(id)) continue;
+            || this.executionBindings.get(id) || this.historySeeds.has(id) || this.#isReconciled(id)
+            || (load?.forSession && load.generation === this.#getConversationGeneration(id))) continue;
           const { messages: _messages, ...metadata } = record;
           if (!equalPlainData(metadata, shell.snapshot)) continue;
           this.discardUnresolvedMetadataShells([shell.snapshot]);
@@ -928,26 +931,23 @@ export class ConversationRepository {
    */
   async loadHistory(id: string, options: { forSession?: boolean } = {}): Promise<Conversation | null> {
     const generation = this.#getConversationGeneration(id);
-    const inFlight = this.historyLoads.get(id);
-    const joined = inFlight?.generation === generation;
-    let load = joined ? inFlight.promise : null;
-    if (!load) {
-      const started = this.#loadHistory(id).finally(() => {
-        if (this.historyLoads.get(id)?.promise === started) this.historyLoads.delete(id);
-      });
-      this.historyLoads.set(id, { generation, promise: started });
-      load = started;
+    let load = this.historyLoads.get(id);
+    const joined = load?.generation === generation;
+    if (!load || !joined) {
+      load = { generation, promise: this.#loadHistory(id), forSession: false };
+      this.historyLoads.set(id, load);
     }
-    let loaded: Awaited<typeof load>;
+    if (options.forSession) load.forSession = true;
     try {
-      loaded = await load;
+      const loaded = await load.promise;
+      if (!loaded || this.#getRecord(id) !== loaded.record) return null;
+      if (load.forSession) this.#keepReconciled(id, generation);
+      // Callers joining a load get their own copy; the transcript is otherwise handed over as read.
+      return this.#snapshotWith(loaded.record, joined ? structuredClone(loaded.messages) : loaded.messages);
     } finally {
+      if (this.historyLoads.get(id) === load) this.historyLoads.delete(id);
       if (!options.forSession) this.modelRecovery.forgetUnresolved(id);
     }
-    if (!loaded || this.#getRecord(id) !== loaded.record) return null;
-    if (options.forSession) this.#keepReconciled(id, generation);
-    // Callers joining a load get their own copy; the transcript is otherwise handed over as read.
-    return this.#snapshotWith(loaded.record, joined ? structuredClone(loaded.messages) : loaded.messages);
   }
 
   async #loadHistory(id: string): Promise<{ record: Conversation; messages: ChatMessage[] } | null> {

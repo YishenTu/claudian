@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
+import { deferred } from '@test/helpers/async';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
 import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOptions';
@@ -632,6 +633,50 @@ test.each(['device', 'unscoped'] as const)('preserves a corrected %s binding and
     source, metadata: { title: 'Local title', isPinned: true, sessionId: 'corrected-session' },
   });
 });
+
+test.each(['removed', 'corrected', 'promoted', 'session joins'] as const)(
+  'revalidates a provisional record during a history read (%s)', async change => {
+    const repository = createRepository();
+    const history = ProviderRegistry.getConversationHistoryService('claude');
+    const reading = deferred();
+    const recovery = deferred<string | null>();
+    vi.spyOn(history, 'recoverConversationModelSelection').mockImplementationOnce(() => {
+      reading.resolve();
+      return recovery.promise;
+    });
+    vi.spyOn(history, 'hydrateConversationHistory').mockResolvedValue({ messages: [] });
+    await store.saveMetadata({ ...metadata, sessionId: 'old' }, 'unscoped');
+    const scan = repository.beginMetadataScan();
+    const { records } = await store.metadataReader.scan({ onBatch: scan.publishBatch });
+    const read = repository.loadHistory(metadata.id);
+    await reading.promise;
+    const session = change === 'session joins' ? repository.loadHistory(metadata.id, { forSession: true }) : null;
+    if (change === 'removed') {
+      await vault.remove(`${SESSIONS_PATH}/${metadata.id}.meta.json`);
+    } else {
+      await store.saveMetadata({ ...metadata, sessionId: 'new-session', isPinned: true },
+        change === 'promoted' ? 'device' : 'unscoped');
+    }
+
+    await scan.finalize(await store.metadataReader.revalidate(records));
+    recovery.resolve(change === 'removed' ? 'sonnet' : null);
+    const result = await read;
+    if (session) {
+      expect(await session).toMatchObject({ sessionId: 'old' });
+      expect(repository.getMetadataSync(metadata.id)?.sessionId).toBe('old');
+    } else if (change === 'removed') {
+      expect(await store.metadataReader.load(metadata.id)).toBeNull();
+      expect(result).toBeNull();
+    } else {
+      await repository.rename(metadata.id, 'Renamed after sync');
+      expect(await store.metadataReader.load(metadata.id)).toMatchObject({
+        source: change === 'promoted' ? 'device' : 'unscoped',
+        metadata: { sessionId: 'new-session', isPinned: true, title: 'Renamed after sync' },
+      });
+      expect(result).toBeNull();
+    }
+  },
+);
 
 test('device metadata that arrives before revalidation replaces only an untouched published unscoped shell', async () => {
   const synced = { ...metadata, id: 'synced' };
