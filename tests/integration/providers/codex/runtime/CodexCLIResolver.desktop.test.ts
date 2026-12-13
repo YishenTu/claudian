@@ -74,6 +74,7 @@ it.each(['removed', 'incomplete', 'retained'])('discovers an updated desktop run
   };
   try {
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    vi.stubEnv('SystemRoot', undefined);
     process.env.LOCALAPPDATA = temp;
     process.env.PATH = '';
     delete process.env.CODEX_INSTALL_DIR;
@@ -92,6 +93,7 @@ it.each(['removed', 'incomplete', 'retained'])('discovers an updated desktop run
     expect(await resolver.resolveFromSettings(settings, context)).toBe(replacementPath);
   } finally {
     Object.defineProperty(process, 'platform', originalPlatform);
+    vi.unstubAllEnvs();
     if (originalLocal === undefined) delete process.env.LOCALAPPDATA;
     else process.env.LOCALAPPDATA = originalLocal;
     if (originalInstall === undefined) delete process.env.CODEX_INSTALL_DIR;

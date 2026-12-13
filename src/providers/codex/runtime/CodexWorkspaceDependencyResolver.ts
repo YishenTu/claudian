@@ -1,9 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { runProcessProbe } from '@/core/process/ProcessProbe';
-
 import type { CodexRuntimeContext } from './CodexRuntimeContext';
+import { getCodexPackageLocations } from './codexWindowsPackages';
 
 const RUNTIME_DEPENDENCY_ENV_KEYS = [
   'CODEX_RUNTIME_DEPENDENCIES',
@@ -126,24 +125,8 @@ async function* resolveDependencyRoots(context: CodexRuntimeContext): AsyncGener
   yield* roots;
 
   if (context.launchSpec.target.method !== 'native-windows') return;
-  const systemRoot = process.env.SystemRoot;
-  if (!systemRoot) return;
-
-  // The Store package name changes with the runtime version and its volume can be relocated.
-  const locations = await runProcessProbe({
-    command: path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-    args: ['-NoProfile', '-NonInteractive', '-Command', [
-      '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false);',
-      "Get-AppxPackage -Name 'OpenAI.CodexPrimaryRuntime*'",
-      "| Where-Object PublisherId -eq '3k8sg7r9htsxt'",
-      '| Sort-Object { [version]$_.Version } -Descending',
-      '| Select-Object -ExpandProperty InstallLocation',
-    ].join(' ')],
-    cwd: systemRoot,
-    env: process.env,
-  });
-  for (const location of locations?.split(/\r?\n/u) ?? []) {
-    if (path.win32.isAbsolute(location)) yield path.win32.join(location, 'dependencies');
+  for (const location of await getCodexPackageLocations('workspace')) {
+    yield path.win32.join(location, 'dependencies');
   }
 }
 

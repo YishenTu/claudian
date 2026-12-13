@@ -107,6 +107,8 @@ test('real dependency discovery retains native launch checks for shared process 
     'tests/integration/providers/codex/execution/CodexBackgroundTasks.test.ts',
     'tests/integration/providers/codex/execution/CodexExecutionBackend.protocol.test.ts',
     'tests/integration/providers/codex/execution/CodexExecutionBackend.test.ts',
+    'tests/integration/providers/codex/runtime/CodexCLIResolver.desktop.test.ts',
+    'tests/integration/providers/codex/runtime/CodexCLIResolver.test.ts',
     'tests/integration/providers/codex/runtime/CodexSharedRuntime.test.ts',
     'tests/integration/providers/codex/runtime/CodexWorkspaceDependencyResolver.test.ts',
     'tests/integration/providers/deepseek/app/DeepSeekWorkspaceServices.test.ts',

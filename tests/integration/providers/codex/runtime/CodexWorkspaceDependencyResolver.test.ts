@@ -1,6 +1,7 @@
 // @test-ci {"native":true}
 import { spawn as spawnProcess } from 'node:child_process';
 
+import { packageQueryFixture } from '@test/helpers/providers/codex/codexWindowsPackages';
 import spawn from 'cross-spawn';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -195,20 +196,10 @@ describe('CodexWorkspaceDependencyResolver', () => {
     const otherPublisher = registration('26.1202.100.0', 'anotherpublisher');
     fs.unlinkSync(path.join(tempDir, path.win32.basename(incomplete.InstallLocation), 'runtime.json'));
 
-    vi.mocked(spawn).mockImplementation((command, args, options) => {
-      if (process.platform === 'win32' && Array.isArray(args)) {
-        // Substitute the installed package records, leaving the production PowerShell pipeline intact.
-        const registrations = [older, otherPublisher, newestValid, incomplete];
-        const fixture = 'function Get-AppxPackage($Name) { (ConvertFrom-Json $env:TEST_PACKAGES) | Where-Object Name -like $Name };';
-        return spawnProcess(command, [...args.slice(0, -1), fixture + args.at(-1)], {
-          ...options,
-          env: { ...options?.env, TEST_PACKAGES: JSON.stringify(registrations) },
-        });
-      }
-      // On other hosts, exercise the resolver with the locations a successful query would emit.
-      const stdout = [incomplete.InstallLocation, newestValid.InstallLocation, older.InstallLocation, ''].join('\r\n');
-      return spawnProcess(process.execPath, ['-e', 'process.stdout.write(process.argv[1])', stdout]);
-    });
+    vi.mocked(spawn).mockImplementation(packageQueryFixture(
+      [older, otherPublisher, newestValid, incomplete],
+      [incomplete, newestValid, older],
+    ));
 
     const result = await resolveCodexWorkspaceDependencies(context);
 

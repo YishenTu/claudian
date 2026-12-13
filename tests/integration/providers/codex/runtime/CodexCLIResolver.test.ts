@@ -1,18 +1,23 @@
 // @test-ci {"native":true}
-const mockFS = await import('fs');
+import { spawn as spawnProcess } from 'node:child_process';
+
+import { packageQueryFixture } from '@test/helpers/providers/codex/codexWindowsPackages';
+import { testClock, testDate } from '@test/helpers/testClock';
+import spawn from 'cross-spawn';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
 import { getInstallationKey as getHostnameKey } from '@/core/device/InstallationKey';
-import {
-  findCodexBinaryPath,
-} from '@/providers/codex/runtime/CodexBinaryLocator';
 import { CodexCLIResolver } from '@/providers/codex/runtime/CodexCLIResolver';
 
+const mockFS = await import('fs');
 
-describe('CodexBinaryLocator', () => {
+vi.mock('cross-spawn', () => ({ default: vi.fn() }));
+
+describe('CodexCLIResolver', () => {
   let tempDir: string;
+  const systemRoot = process.env.SystemRoot ?? 'C:\\Windows';
   const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   const originalEnvironment = {
     CODEX_INSTALL_DIR: process.env.CODEX_INSTALL_DIR,
@@ -33,6 +38,13 @@ describe('CodexBinaryLocator', () => {
     }
   }
 
+  function resolveOnPlatform(platform: NodeJS.Platform, additionalPath = '') {
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+    return new CodexCLIResolver().resolveFromSettings({
+      sharedEnvironmentVariables: additionalPath ? `PATH=${additionalPath}` : '',
+    });
+  }
+
   function createCompleteWindowsCodexRuntime(dir: string): string {
     fs.mkdirSync(dir, { recursive: true });
     const cliPath = path.join(dir, 'codex.exe');
@@ -42,12 +54,15 @@ describe('CodexBinaryLocator', () => {
   }
 
   beforeEach(() => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-binary-locator-'));
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-cli-resolver-'));
     process.env.PATH = '';
+    vi.stubEnv('SystemRoot', undefined);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.mocked(spawn).mockReset();
     Object.defineProperty(process, 'platform', originalPlatform);
     restoreEnvironmentVariable('CODEX_INSTALL_DIR');
     restoreEnvironmentVariable('HOME');
@@ -57,43 +72,43 @@ describe('CodexBinaryLocator', () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it('finds a codex executable on PATH', () => {
+  it('finds a codex executable on PATH', async () => {
     const pathDir = path.join(tempDir, 'bin');
     const pathBinary = path.join(pathDir, process.platform === 'win32' ? 'codex.exe' : 'codex');
     fs.mkdirSync(pathDir, { recursive: true });
     fs.writeFileSync(pathBinary, '', { mode: 0o755 });
 
-    expect(findCodexBinaryPath(pathDir, process.platform)).toBe(pathBinary);
+    expect(await resolveOnPlatform(process.platform, pathDir)).toBe(pathBinary);
   });
 
-  it('finds a Windows codex.cmd shim on PATH', () => {
+  it('finds a Windows codex.cmd shim on PATH', async () => {
     const pathDir = path.join(tempDir, 'bin');
     const pathBinary = path.join(pathDir, 'codex.cmd');
     fs.mkdirSync(pathDir, { recursive: true });
     fs.writeFileSync(pathBinary, '', { mode: 0o755 });
 
-    expect(findCodexBinaryPath(pathDir, 'win32')).toBe(pathBinary);
+    expect(await resolveOnPlatform('win32', pathDir)).toBe(pathBinary);
   });
 
-  it('finds a complete Codex install from CODEX_INSTALL_DIR on Windows', () => {
+  it('finds a complete Codex install from CODEX_INSTALL_DIR on Windows', async () => {
     const installDir = path.join(tempDir, 'custom-codex-install');
     const cliPath = createCompleteWindowsCodexRuntime(installDir);
     process.env.CODEX_INSTALL_DIR = installDir;
     process.env.LOCALAPPDATA = path.join(tempDir, 'empty-local-app-data');
 
-    expect(findCodexBinaryPath('', 'win32')).toBe(cliPath);
+    expect(await resolveOnPlatform('win32')).toBe(cliPath);
   });
 
-  it('finds the default standalone Codex install on Windows', () => {
+  it('finds the default standalone Codex install on Windows', async () => {
     process.env.LOCALAPPDATA = tempDir;
     delete process.env.CODEX_INSTALL_DIR;
     const installDir = path.join(tempDir, 'Programs', 'OpenAI', 'Codex', 'bin');
     const cliPath = createCompleteWindowsCodexRuntime(installDir);
 
-    expect(findCodexBinaryPath('', 'win32')).toBe(cliPath);
+    expect(await resolveOnPlatform('win32')).toBe(cliPath);
   });
 
-  it('finds the newest complete Codex desktop runtime on Windows', () => {
+  it('finds the newest complete Codex desktop runtime on Windows', async () => {
     process.env.LOCALAPPDATA = tempDir;
     delete process.env.CODEX_INSTALL_DIR;
     const runtimeRoot = path.join(tempDir, 'OpenAI', 'Codex', 'bin');
@@ -105,42 +120,34 @@ describe('CodexBinaryLocator', () => {
     fs.mkdirSync(incompleteDir, { recursive: true });
     const incompleteCliPath = path.join(incompleteDir, 'codex.exe');
     fs.writeFileSync(incompleteCliPath, '', { mode: 0o755 });
-    fs.utimesSync(
-      olderCompleteCliPath,
-      new Date('2026-01-01T00:00:00Z'),
-      new Date('2026-01-01T00:00:00Z'),
-    );
-    fs.utimesSync(
-      newerCompleteCliPath,
-      new Date('2027-01-01T00:00:00Z'),
-      new Date('2027-01-01T00:00:00Z'),
-    );
-    fs.utimesSync(
-      incompleteCliPath,
-      new Date('2028-01-01T00:00:00Z'),
-      new Date('2028-01-01T00:00:00Z'),
-    );
+    const older = testDate({ days: -1 });
+    const newer = testDate();
+    const newest = testDate({ days: 1 });
+    fs.utimesSync(olderCompleteCliPath, older, older);
+    fs.utimesSync(newerCompleteCliPath, newer, newer);
+    fs.utimesSync(incompleteCliPath, newest, newest);
 
-    expect(findCodexBinaryPath('', 'win32')).toBe(newerCompleteCliPath);
+    expect(await resolveOnPlatform('win32')).toBe(newerCompleteCliPath);
   });
 
-  it('breaks equal desktop runtime timestamps by path regardless of directory enumeration order', () => {
+  it('breaks equal desktop runtime timestamps by path regardless of directory enumeration order', async () => {
     process.env.LOCALAPPDATA = tempDir;
     delete process.env.CODEX_INSTALL_DIR;
     const root = path.join(tempDir, 'OpenAI', 'Codex', 'bin');
     const first = createCompleteWindowsCodexRuntime(path.join(root, 'aaa'));
     const second = createCompleteWindowsCodexRuntime(path.join(root, 'bbb'));
-    const timestamp = new Date('2026-01-01T00:00:00Z');
+    const timestamp = testDate();
     fs.utimesSync(first, timestamp, timestamp);
     fs.utimesSync(second, timestamp, timestamp);
     const entries = fs.readdirSync(root, { withFileTypes: true });
     entries.sort((left, right) => right.name.localeCompare(left.name));
     vi.spyOn(mockFS, 'readdirSync').mockReturnValueOnce(entries as never);
 
-    expect(findCodexBinaryPath('', 'win32')).toBe(first);
+    expect(await resolveOnPlatform('win32')).toBe(first);
   });
 
-  it('resolves Windows CLI settings, install overrides, inherited PATH, and automatic installs in priority order', () => {
+  it('resolves Windows CLI settings, install overrides, inherited PATH, and automatic installs in priority order', async () => {
+    vi.stubEnv('SystemRoot', systemRoot);
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
     process.env.LOCALAPPDATA = tempDir;
     const desktop = createCompleteWindowsCodexRuntime(path.join(tempDir, 'OpenAI', 'Codex', 'bin', 'hash'));
@@ -177,11 +184,107 @@ describe('CodexBinaryLocator', () => {
 
     process.env.PATH = path.join(tempDir, 'missing');
     expect(resolveCodexCLIPath('', '', { method: 'native-windows' })).toBe(standalone);
+    expect(spawn).not.toHaveBeenCalled();
     fs.unlinkSync(standalone);
-    expect(resolveCodexCLIPath('', '', { method: 'native-windows' })).toBe(desktop);
+    vi.mocked(spawn).mockImplementationOnce(() => { throw new Error('PowerShell unavailable'); });
+    expect(await resolveCodexCLIPath('', '', { method: 'native-windows' })).toBe(desktop);
   });
 
-  it.each(['darwin', 'linux'] as const)('prefers inherited PATH over automatic %s installations', (platform) => {
+  function windowsDesktop() {
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    vi.stubEnv('SystemRoot', systemRoot);
+    process.env.LOCALAPPDATA = tempDir;
+    delete process.env.CODEX_INSTALL_DIR;
+    const extracted = createCompleteWindowsCodexRuntime(path.join(tempDir, 'OpenAI', 'Codex', 'bin', 'hash'));
+    const resolver = new CodexCLIResolver();
+    const resolve = () => resolver.resolveFromSettings({}, {
+      executionTarget: { method: 'native-windows', platformFamily: 'windows', platformOs: 'windows' },
+    });
+    return { extracted, resolver, resolve };
+  }
+
+  function desktopRegistration(version: string, publisherId = '2p2nqsd0c76g0', name = 'OpenAI.Codex') {
+    const folder = `${name}_${version}_x64__${publisherId}`;
+    const installLocation = path.join(tempDir, 'Program Files', 'WindowsApps', folder);
+    const command = createCompleteWindowsCodexRuntime(path.join(installLocation, 'app', 'resources'));
+    return { Name: name, PublisherId: publisherId, Version: version, InstallLocation: installLocation, command };
+  }
+
+  function codexVersion() {
+    return spawnProcess(process.execPath, ['-e', 'process.stdout.write("codex-cli 0.174.0-alpha.17")']);
+  }
+
+  it('selects the newest usable registered desktop package ahead of an extracted copy', { timeout: 30_000 }, async () => {
+    const { resolve, resolver, extracted } = windowsDesktop();
+    const older = desktopRegistration('26.9.100.0');
+    const current = desktopRegistration('26.1201.5006.0');
+    const denied = desktopRegistration('26.1202.100.0');
+    const unrelated = desktopRegistration('26.1203.100.0', current.PublisherId, 'OpenAI.CodexPrimaryRuntime.v1');
+    const otherPublisher = desktopRegistration('26.1204.100.0', 'anotherpublisher');
+    const query = packageQueryFixture([older, otherPublisher, unrelated, denied, current], [denied, current, older]);
+    vi.mocked(spawn).mockImplementation((command, args, options) => {
+      if (command === denied.command) throw new Error('Access denied');
+      if (args?.[0] === '--version') return codexVersion();
+      return query(command, args, options);
+    });
+
+    expect(await resolve()).toBe(current.command);
+    expect(spawn).toHaveBeenCalledWith(
+      expect.stringMatching(/powershell\.exe$/i),
+      expect.arrayContaining([expect.stringMatching(/Get-AppxPackage -Name 'OpenAI\.Codex'.*PublisherId -eq '2p2nqsd0c76g0'/u)]),
+      expect.anything(),
+    );
+    expect(spawn).toHaveBeenCalledWith(current.command, ['--version'], expect.anything());
+
+    // When the denied package is the only complete one, retain the extracted fallback.
+    fs.unlinkSync(current.command);
+    fs.unlinkSync(older.command);
+    resolver.reset();
+    expect(await resolve()).toBe(extracted);
+  });
+
+  it('shares desktop probes across concurrent and repeated resolutions, then refreshes the registration', async () => {
+    const { resolve, resolver, extracted } = windowsDesktop();
+    const clock = testClock();
+    vi.spyOn(Date, 'now').mockImplementation(() => clock().getTime());
+    const first = desktopRegistration('26.1201.5006.0');
+    const next = desktopRegistration('26.1202.100.0');
+    let registration = first;
+    vi.mocked(spawn).mockImplementation((_command, args) => {
+      if (args?.[0] === '--version') return codexVersion();
+      return spawnProcess(process.execPath, ['-e', 'process.stdout.write(process.argv[1])', registration.InstallLocation]);
+    });
+
+    expect(await Promise.all([resolve(), resolve()])).toEqual([first.command, first.command]);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    registration = next;
+    clock.advance({ minutes: 9 });
+    expect(await resolve()).toBe(first.command);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    const standalone = createCompleteWindowsCodexRuntime(path.join(tempDir, 'Programs', 'OpenAI', 'Codex', 'bin'));
+    expect(await resolve()).toBe(standalone);
+    fs.unlinkSync(standalone);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    clock.advance({ minutes: 1 });
+    expect(await resolve()).toBe(next.command);
+    expect(spawn).toHaveBeenCalledTimes(4);
+
+    fs.unlinkSync(path.join(path.dirname(next.command), 'codex-code-mode-host.exe'));
+    expect(await resolve()).toBe(extracted);
+    expect(spawn).toHaveBeenCalledTimes(5);
+    registration = first;
+    clock.advance({ minutes: 4 });
+    expect(await resolve()).toBe(extracted);
+    clock.advance({ minutes: 1 });
+    expect(await resolve()).toBe(first.command);
+
+    createCompleteWindowsCodexRuntime(path.dirname(next.command));
+    registration = next;
+    resolver.reset();
+    expect(await resolve()).toBe(next.command);
+  });
+
+  it.each(['darwin', 'linux'] as const)('prefers inherited PATH over automatic %s installations', async (platform) => {
     // A POSIX PATH cannot contain the drive colon of a Windows temporary directory.
     // Model only the filesystem boundary while retaining the real PATH parsing and lookup order.
     process.env.HOME = '/mock/home';
@@ -201,13 +304,14 @@ describe('CodexBinaryLocator', () => {
     vi.spyOn(mockFS, 'accessSync').mockImplementation(() => undefined);
     process.env.PATH = pathDir;
 
-    expect(findCodexBinaryPath('', platform)).toBe(pathBinary);
+    expect(await resolveOnPlatform(platform)).toBe(pathBinary);
     process.env.PATH = '';
-    expect(findCodexBinaryPath('', platform)).toBe(path.join(automaticDir, 'codex'));
+    expect(await resolveOnPlatform(platform)).toBe(path.join(automaticDir, 'codex'));
   });
 
-  it('falls back from an incomplete install override to a complete desktop runtime', () => {
+  it('falls back from an incomplete install override to a complete desktop runtime', async () => {
     process.env.LOCALAPPDATA = tempDir;
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
     const override = path.join(tempDir, 'incomplete');
     fs.mkdirSync(override);
     fs.writeFileSync(path.join(override, 'codex.exe'), '', { mode: 0o755 });
@@ -216,10 +320,10 @@ describe('CodexBinaryLocator', () => {
       path.join(tempDir, 'OpenAI', 'Codex', 'bin', 'hash'),
     );
 
-    expect(findCodexBinaryPath('', 'win32')).toBe(desktop);
+    expect(await resolveCodexCLIPath('', '', { method: 'native-windows' })).toBe(desktop);
   });
 
-  it('prefers the macOS Codex app bundle over the ChatGPT app fallback', () => {
+  it('prefers the macOS Codex app bundle over the ChatGPT app fallback', async () => {
     process.env.HOME = tempDir;
     const appDir = path.join(tempDir, 'Applications', 'Codex.app', 'Contents', 'Resources');
     const appBinary = path.join(appDir, 'codex');
@@ -235,20 +339,20 @@ describe('CodexBinaryLocator', () => {
     fs.writeFileSync(appBinary, '', { mode: 0o755 });
     fs.writeFileSync(path.join(chatGptAppDir, 'codex'), '', { mode: 0o755 });
 
-    expect(findCodexBinaryPath('', 'darwin')).toBe(appBinary);
+    expect(await resolveOnPlatform('darwin')).toBe(appBinary);
   });
 
-  it('falls back to the unified macOS ChatGPT app bundle', () => {
+  it('falls back to the unified macOS ChatGPT app bundle', async () => {
     process.env.HOME = tempDir;
     const appDir = path.join(tempDir, 'Applications', 'ChatGPT.app', 'Contents', 'Resources');
     const appBinary = path.join(appDir, 'codex');
     fs.mkdirSync(appDir, { recursive: true });
     fs.writeFileSync(appBinary, '', { mode: 0o755 });
 
-    expect(findCodexBinaryPath('', 'darwin')).toBe(appBinary);
+    expect(await resolveOnPlatform('darwin')).toBe(appBinary);
   });
 
-  it('prefers a user-local Codex binary over the ChatGPT app fallback', () => {
+  it('prefers a user-local Codex binary over the ChatGPT app fallback', async () => {
     process.env.HOME = tempDir;
     const localDir = path.join(tempDir, '.local', 'bin');
     const localBinary = path.join(localDir, 'codex');
@@ -258,10 +362,10 @@ describe('CodexBinaryLocator', () => {
     fs.writeFileSync(localBinary, '', { mode: 0o755 });
     fs.writeFileSync(path.join(appDir, 'codex'), '', { mode: 0o755 });
 
-    expect(findCodexBinaryPath('', 'darwin')).toBe(localBinary);
+    expect(await resolveOnPlatform('darwin')).toBe(localBinary);
   });
 
-  it('honors an explicit runtime PATH before preferred macOS Codex locations', () => {
+  it('honors an explicit runtime PATH before preferred macOS Codex locations', async () => {
     process.env.HOME = tempDir;
     const explicitDir = path.join(tempDir, 'explicit-bin');
     const explicitBinary = path.join(explicitDir, process.platform === 'win32' ? 'codex.exe' : 'codex');
@@ -271,17 +375,17 @@ describe('CodexBinaryLocator', () => {
     fs.writeFileSync(explicitBinary, '', { mode: 0o755 });
     fs.writeFileSync(path.join(appDir, 'codex'), '', { mode: 0o755 });
 
-    expect(findCodexBinaryPath(explicitDir, process.platform)).toBe(explicitBinary);
+    expect(await resolveOnPlatform(process.platform, explicitDir)).toBe(explicitBinary);
   });
 
-  it('prefers a user-local Codex binary before generic Unix PATH auto-detection', () => {
+  it('prefers a user-local Codex binary before generic Unix PATH auto-detection', async () => {
     process.env.HOME = tempDir;
     const localDir = path.join(tempDir, '.local', 'bin');
     const localBinary = path.join(localDir, 'codex');
     fs.mkdirSync(localDir, { recursive: true });
     fs.writeFileSync(localBinary, '', { mode: 0o755 });
 
-    expect(findCodexBinaryPath('', 'linux')).toBe(localBinary);
+    expect(await resolveOnPlatform('linux')).toBe(localBinary);
   });
 
   it('resolves a configured path for this host', () => {
