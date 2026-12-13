@@ -129,6 +129,24 @@ describe('SkillSyncModal', () => {
     expect((within(dialog).getByRole('button', { name: t('settings.skills.sync.continue') }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('asks before moving a skill whose relative link could point elsewhere', async () => {
+    const source = `${CLAUDE_SKILLS_ROOT}/demo`;
+    await vault.write(`${source}/SKILL.md`, skill('demo'));
+    await vault.symlink(`${source}/reference`, '../../templates');
+    const dialog = await open();
+    const next = within(dialog).getByRole<HTMLButtonElement>('button', { name: t('settings.skills.sync.continue') });
+    expect(next.disabled).toBe(true);
+    const card = within(dialog).getByRole('group', { name: 'demo' });
+    expect(card.textContent).toContain('reference');
+    const approve = within(card).getByRole('checkbox', { name: 'Move with these links' });
+    expect((await axe(dialog)).violations).toEqual([]);
+    fireEvent.click(approve);
+    expect(next.disabled).toBe(false);
+    fireEvent.click(next);
+    fireEvent.click(within(dialog).getByRole('button', { name: t('settings.skills.sync.confirm') }));
+    await waitFor(() => expect(onFinished).toHaveBeenCalledWith(expect.objectContaining({ moved: [source] })));
+  });
+
   it('offers no Fix for a command without instructions', async () => {
     await vault.write(`${CLAUDE_COMMANDS_ROOT}/empty.md`, '---\ndescription: Empty\n---\n');
     const dialog = await open();
@@ -222,6 +240,26 @@ describe('SkillSyncModal', () => {
     });
 
     expect(next.disabled).toBe(false);
+  });
+
+  it('reviews a replacement first encountered while editing a name', async () => {
+    await seedConflict();
+    const target = `${AGENT_SKILLS_ROOT}/other/SKILL.md`;
+    await vault.write(target, skill('other'));
+    const dialog = await open();
+    const card = within(dialog).getByRole('group', { name: 'review' });
+    fireEvent.input(within(card).getByRole('textbox', { name: t('settings.skills.sync.nameField') }), {
+      target: { value: 'other' },
+    });
+    fireEvent.click(within(card).getByRole('radio', { name: t('settings.skills.sync.options.replace') }));
+    const next = within(dialog).getByRole<HTMLButtonElement>('button', { name: t('settings.skills.sync.continue') });
+    await waitFor(() => expect(next.disabled).toBe(false));
+    fireEvent.click(next);
+    await vault.write(target, skill('other', 'Changed during confirmation'));
+    fireEvent.click(within(dialog).getByRole('button', { name: t('settings.skills.sync.confirm') }));
+    await waitFor(() => expect(onFinished).toHaveBeenCalledWith(expect.objectContaining({ linked: false })));
+    expect(await vault.read(target)).toContain('Changed during confirmation');
+    expect(await vault.exists(`${CLAUDE_SKILLS_ROOT}/review/SKILL.md`)).toBe(true);
   });
 
   it('confirms before linking and leaves the vault untouched when cancelled', async () => {

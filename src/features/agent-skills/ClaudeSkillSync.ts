@@ -34,7 +34,10 @@ const FRONTMATTER_START = /^\uFEFF?---\r?\n/;
  */
 export type SkillSyncItemKind = 'package' | 'command' | 'unreadable' | 'link' | 'leftover';
 
+type RelativeLinkWarning = { code: 'link-change'; paths: string[] };
+
 export type SkillSyncIssue =
+  | RelativeLinkWarning
   | { code: 'already-shared' }
   | { code: 'unreadable'; message: string }
   | { code: 'dropped-frontmatter'; keys: string[] }
@@ -55,18 +58,19 @@ export interface SkillSyncItem {
 interface SharedPackage {
   path: string;
   type: 'folder' | 'link';
-  fingerprint: string;
+  review: { phase: 'listed' | 'checking' | 'unavailable' } | { phase: 'reviewed'; fingerprint: string };
 }
 
 interface InspectedEntry {
   fingerprint: string;
   markdown: string | undefined;
   extraFiles: number;
+  outsideLinks: string[];
 }
 
 export type SkillSyncPlan = {
   items: SkillSyncItem[];
-  /** A name can be edited in the preview, so any shared package can become a replacement. */
+  /** All occupied names, with content revisions only for targets encountered in the preview. */
   shared: SharedPackage[];
 } & (
   | { state: 'foreign-link' | 'broken-link'; linkTarget: string }
@@ -74,14 +78,15 @@ export type SkillSyncPlan = {
 );
 
 export type SkillSyncResolution =
-  | { action: 'apply'; name?: string; description?: string; replaceExisting?: boolean }
+  | { action: 'apply'; name?: string; description?: string; replaceExisting?: boolean; allowLinkChange?: boolean }
   | { action: 'skip' };
 
 export type SkillSyncResolutions = ReadonlyMap<string, SkillSyncResolution>;
 
 export type SkillSyncBlockingReason =
+  | RelativeLinkWarning
   | { code: 'invalid'; field: 'name' | 'description' | 'instructions'; message: string }
-  | { code: 'name-conflict'; with: 'shared' | 'item'; name: string }
+  | { code: 'name-conflict'; with: 'shared' | 'item' | 'unavailable'; name: string }
   | { code: 'unreadable'; message: string };
 
 export interface SkillSyncResult {
@@ -160,15 +165,43 @@ export class ClaudeSkillSync {
       ...state === 'folder' ? await this.#planClaudeSkills() : [],
       ...await this.#planCommands(),
     ];
-    const shared = items.some(isMovable) ? await this.#sharedPackages() : [];
+    const targets = new Set<string>();
+    for (const item of items.filter(isMovable)) {
+      targets.add(item.proposedName.toLowerCase());
+      if (item.kind === 'package') targets.add(path.posix.basename(item.id).toLowerCase());
+    }
+    const shared = targets.size ? await this.#sharedPackages() : [];
+    for (const entry of shared) {
+      if (targets.has(packageKey(entry))) await this.#review(entry);
+    }
     for (const item of items) {
-      if (item.kind !== 'package') continue;
+      // Equal link text can point to different resources under the two skill roots.
+      if (item.kind !== 'package' || item.issues.some(issue => issue.code === 'link-change')) continue;
       const target = `${AGENT_SKILLS_ROOT}/${path.posix.basename(item.id)}`;
-      if (shared.some(entry => entry.path === target && entry.fingerprint === item.fingerprint)) {
+      if (shared.some(entry => entry.path === target && entry.review.phase === 'reviewed'
+        && entry.review.fingerprint === item.fingerprint)) {
         item.issues.push({ code: 'already-shared' });
       }
     }
     return { state, items, shared };
+  }
+
+  /** Edited names can introduce a conflict. Capture the target once, before allowing replacement. */
+  reviewTarget(plan: SkillSyncPlan, name: string): Promise<void> | undefined {
+    const key = name.toLowerCase();
+    const pending = plan.shared.filter(entry => packageKey(entry) === key && entry.review.phase === 'listed');
+    if (pending.length) return Promise.all(pending.map(entry => this.#review(entry))).then(() => undefined);
+  }
+
+  async #review(entry: SharedPackage): Promise<void> {
+    entry.review = { phase: 'checking' };
+    try {
+      const { fingerprint } = await this.#inspect(entry);
+      entry.review = { phase: 'reviewed', fingerprint };
+    } catch {
+      // Keep the name occupied. A failed read never authorizes replacement or duplicate disposal.
+      entry.review = { phase: 'unavailable' };
+    }
   }
 
   /** Items that still need a user decision before `execute` may run. */
@@ -180,7 +213,11 @@ export class ClaudeSkillSync {
     const add = (id: string, reason: SkillSyncBlockingReason): void => {
       blocking.set(id, [...blocking.get(id) ?? [], reason]);
     };
-    const shared = new Set(plan.shared.map(packageKey));
+    const shared = new Map<string, SharedPackage[]>();
+    for (const entry of plan.shared) {
+      const key = packageKey(entry);
+      shared.set(key, [...shared.get(key) ?? [], entry]);
+    }
     const claimed = new Map<string, string[]>();
 
     for (const item of plan.items) {
@@ -192,12 +229,17 @@ export class ClaudeSkillSync {
         continue;
       }
       if (!isMovable(item)) continue;
+      const links = item.issues.find(issue => issue.code === 'link-change');
+      if (links && !resolution?.allowLinkChange) add(item.id, links);
       const input = this.#resolveInput(item, resolution);
       for (const error of collectAgentSkillInputErrors(input)) {
         add(item.id, { code: 'invalid', field: error.field, message: error.message });
       }
       const key = input.name.toLowerCase();
-      if (shared.has(key) && !(resolution?.action === 'apply' && resolution.replaceExisting)) {
+      const matches = shared.get(key);
+      if (matches?.some(entry => entry.review.phase === 'unavailable')) {
+        add(item.id, { code: 'name-conflict', with: 'unavailable', name: input.name });
+      } else if (matches && (!resolution?.replaceExisting || matches.some(entry => entry.review.phase !== 'reviewed'))) {
         add(item.id, { code: 'name-conflict', with: 'shared', name: input.name });
       }
       claimed.set(key, [...claimed.get(key) ?? [], item.id]);
@@ -391,9 +433,11 @@ export class ClaudeSkillSync {
     const key = name.toLowerCase();
     const reviewed = shared.filter(entry => packageKey(entry) === key);
     const matches = await this.#sharedPackages(key);
-    if (matches.length !== reviewed.length || matches.some((entry, i) =>
-      entry.path !== reviewed[i].path || entry.fingerprint !== reviewed[i].fingerprint)) {
-      throw new SkillSyncStaleError();
+    if (matches.length !== reviewed.length) throw new SkillSyncStaleError();
+    for (const [index, entry] of matches.entries()) {
+      const { path, review } = reviewed[index];
+      if (entry.path !== path || review.phase !== 'reviewed'
+        || (await this.#inspect(entry)).fingerprint !== review.fingerprint) throw new SkillSyncStaleError();
     }
     return matches;
   }
@@ -416,8 +460,7 @@ export class ClaudeSkillSync {
       const { type } = entry;
       // Directory links claim a name. Read only the link for the revision, never the linked files.
       if (type !== 'folder' && !(type === 'link' && await this.files.isManagedDirectory(entry.path))) continue;
-      const { fingerprint } = await this.#inspect(entry);
-      packages.push({ path: entry.path, type, fingerprint });
+      packages.push({ path: entry.path, type, review: { phase: 'listed' } });
     }
     return packages.sort((a, b) => a.path.localeCompare(b.path));
   }
@@ -428,6 +471,7 @@ export class ClaudeSkillSync {
     let skillPath = `${root.path}/${SKILL_FILENAME}`;
     let markdown: string | undefined;
     let extraFiles = 0;
+    const outsideLinks: string[] = [];
     const visit = async (entry: ManagedFolderEntry): Promise<void> => {
       const relative = entry.path.slice(root.path.length + 1);
       const part = [relative, entry.type];
@@ -442,7 +486,13 @@ export class ClaudeSkillSync {
         }
         for (const child of children) await visit(child);
       } else if (entry.type === 'link') {
-        part.push(await this.files.readManagedLink(entry.path));
+        const target = await this.files.readManagedLink(entry.path);
+        part.push(target);
+        // Resolve only the path components. Never follow a link while reviewing a package.
+        if (relative && !path.isAbsolute(target)) {
+          const destination = path.join(path.dirname(relative), target);
+          if (destination === '..' || destination.startsWith(`..${path.sep}`)) outsideLinks.push(relative);
+        }
         extraFiles++;
       } else if (entry.type === 'file') {
         const bytes = Buffer.from(await this.files.readManagedBinary(entry.path));
@@ -453,7 +503,7 @@ export class ClaudeSkillSync {
     };
     await visit(root);
     parts.sort(([a], [b]) => a.localeCompare(b));
-    return { fingerprint: contentDigest(JSON.stringify(parts)), markdown, extraFiles };
+    return { fingerprint: contentDigest(JSON.stringify(parts)), markdown, extraFiles, outsideLinks };
   }
 
   async #planClaudeSkills(): Promise<SkillSyncItem[]> {
@@ -503,6 +553,7 @@ export class ClaudeSkillSync {
     };
     this.#addContentIssues(item, parsed.frontmatter);
 
+    if (inspected.outsideLinks.length) item.issues.push({ code: 'link-change', paths: inspected.outsideLinks });
     if (extraFiles > 0) item.issues.push({ code: 'extra-files', count: extraFiles });
     return item;
   }

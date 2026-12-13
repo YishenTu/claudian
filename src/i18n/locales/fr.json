@@ -1349,13 +1349,16 @@
           "instructions": "Aucune instruction. Ajoutez-les au fichier et resynchronisez.",
           "unreadable": "Le frontmatter est illisible. Corrigez le fichier et resynchronisez.",
           "sharedConflict": "Un skill partagé nommé « {name} » existe déjà.",
-          "itemConflict": "Un autre élément s’appelle aussi « {name} »."
+          "itemConflict": "Un autre élément s’appelle aussi « {name} ».",
+          "linkChange": "Le déplacement de cette compétence peut modifier la destination de ces liens ({paths}).",
+          "sharedUnavailable": "Impossible de lire la compétence partagée « {name} ». Choisissez un autre nom ou vérifiez les droits d’accès."
         },
         "options": {
           "fix": "Corriger",
           "replace": "Remplacer le skill partagé",
           "discard": "Abandonner (mettre à la corbeille)",
-          "keep": "Garder comme commande"
+          "keep": "Garder comme commande",
+          "allowLinkChange": "Déplacer avec ces liens"
         },
         "continue": "Continuer",
         "confirmTitle": "Remplacer .claude/skills par un lien ?",

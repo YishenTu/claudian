@@ -1349,13 +1349,16 @@
           "instructions": "지침이 없습니다. 파일에 추가한 뒤 다시 동기화하세요.",
           "unreadable": "프론트매터를 읽을 수 없습니다. 파일을 수정한 뒤 다시 동기화하세요.",
           "sharedConflict": "\"{name}\" 공유 스킬이 이미 있습니다.",
-          "itemConflict": "다른 항목에서도 \"{name}\" 이름을 이미 사용 중입니다."
+          "itemConflict": "다른 항목에서도 \"{name}\" 이름을 이미 사용 중입니다.",
+          "linkChange": "이 스킬을 이동하면 다음 링크의 대상이 바뀔 수 있습니다 ({paths}).",
+          "sharedUnavailable": "공유 스킬 “{name}”을 읽을 수 없습니다. 다른 이름을 선택하거나 접근 권한을 확인하세요."
         },
         "options": {
           "fix": "수정",
           "replace": "공유 스킬 교체",
           "discard": "버리기(휴지통으로 이동)",
-          "keep": "명령어로 유지"
+          "keep": "명령어로 유지",
+          "allowLinkChange": "이 링크를 포함하여 이동"
         },
         "continue": "계속",
         "confirmTitle": ".claude/skills를 링크로 바꿀까요?",

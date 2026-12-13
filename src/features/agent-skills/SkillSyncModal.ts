@@ -16,6 +16,7 @@ type ItemChoice = 'apply' | 'replace' | 'skip';
 
 interface ItemDraft {
   choice: ItemChoice;
+  allowLinkChange?: boolean;
   name: string;
   description: string;
 }
@@ -29,8 +30,10 @@ interface SyncReview {
 type SyncStep = SyncReview | { phase: 'loading' | 'executing' | 'result' | 'closed' };
 
 function problemText(reason: SkillSyncBlockingReason): string {
+  if (reason.code === 'link-change') return t('settings.skills.sync.problems.linkChange', { paths: reason.paths.join(', ') });
   if (reason.code === 'unreadable') return t('settings.skills.sync.problems.unreadable');
   if (reason.code === 'name-conflict') {
+    if (reason.with === 'unavailable') return t('settings.skills.sync.problems.sharedUnavailable', { name: reason.name });
     return reason.with === 'shared'
       ? t('settings.skills.sync.problems.sharedConflict', { name: reason.name })
       : t('settings.skills.sync.problems.itemConflict', { name: reason.name });
@@ -141,6 +144,7 @@ export class SkillSyncModal extends AccessibleModal {
           name: draft.name,
           description: draft.description,
           replaceExisting: draft.choice === 'replace',
+          allowLinkChange: draft.allowLinkChange,
         });
     }
     return resolutions;
@@ -191,6 +195,13 @@ export class SkillSyncModal extends AccessibleModal {
       const blocking = this.sync.getBlockingReasons(plan, this.#resolutions(drafts));
       let grown = needs.size === 0;
       for (const [id, reasons] of blocking) {
+        for (const reason of reasons) {
+          if (reason.code === 'name-conflict' && reason.with === 'shared') {
+            void this.sync.reviewTarget(plan, reason.name)?.then(() => {
+              if (this.#step === review && review.phase === 'preview') update();
+            });
+          }
+        }
         const merged = mergeNeeds(needs.get(id), cardNeeds(reasons));
         if (!sameNeeds(needs.get(id), merged)) grown = true;
         needs.set(id, merged);
@@ -267,6 +278,16 @@ export class SkillSyncModal extends AccessibleModal {
     }
 
     const choices = card.createDiv({ cls: 'claudian-skill-sync-choices' });
+    if (!needs.unfixable && item.issues.some(issue => issue.code === 'link-change')) {
+      const label = choices.createEl('label');
+      const checkbox = label.createEl('input', { attr: { type: 'checkbox' } });
+      checkbox.checked = !!draft.allowLinkChange;
+      checkbox.addEventListener('change', () => {
+        draft.allowLinkChange = checkbox.checked;
+        onChange();
+      });
+      label.appendText(` ${t('settings.skills.sync.options.allowLinkChange')}`);
+    }
     const options: Array<[ItemChoice, Parameters<typeof t>[0]]> = [];
     if (!needs.unfixable) options.push(['apply', 'settings.skills.sync.options.fix']);
     if (needs.replace && !needs.unfixable) options.push(['replace', 'settings.skills.sync.options.replace']);

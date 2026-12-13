@@ -1349,13 +1349,16 @@
           "instructions": "指示がありません。ファイルに追加してから再度同期してください。",
           "unreadable": "フロントマターを読み取れません。ファイルを修正してから再度同期してください。",
           "sharedConflict": "「{name}」という共有スキルはすでに存在します。",
-          "itemConflict": "別の項目も「{name}」という名前です。"
+          "itemConflict": "別の項目も「{name}」という名前です。",
+          "linkChange": "このスキルを移動すると、次のリンクの参照先が変わる可能性があります ({paths})。",
+          "sharedUnavailable": "共有スキル「{name}」を読み取れません。別の名前を選ぶか、アクセス権を確認してください。"
         },
         "options": {
           "fix": "修正",
           "replace": "共有スキルを置き換える",
           "discard": "破棄（ゴミ箱へ移動）",
-          "keep": "コマンドのまま残す"
+          "keep": "コマンドのまま残す",
+          "allowLinkChange": "リンクを含めて移動"
         },
         "continue": "続行",
         "confirmTitle": ".claude/skills をリンクに置き換えますか？",

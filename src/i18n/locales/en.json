@@ -1349,13 +1349,16 @@
           "instructions": "No instructions. Add them to the file and sync again.",
           "unreadable": "Its frontmatter can't be read. Fix the file and sync again.",
           "sharedConflict": "A shared skill named \"{name}\" already exists.",
-          "itemConflict": "Another item is also named \"{name}\"."
+          "itemConflict": "Another item is also named \"{name}\".",
+          "linkChange": "These links may point elsewhere after the move ({paths}).",
+          "sharedUnavailable": "Could not read the shared skill “{name}”. Choose another name or check file access."
         },
         "options": {
           "fix": "Fix",
           "replace": "Replace shared skill",
           "discard": "Discard (move to trash)",
-          "keep": "Keep as command"
+          "keep": "Keep as command",
+          "allowLinkChange": "Move with these links"
         },
         "continue": "Continue",
         "confirmTitle": "Replace .claude/skills with a link?",

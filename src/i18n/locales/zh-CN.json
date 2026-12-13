@@ -1349,13 +1349,16 @@
           "instructions": "没有指令。请在文件中补充后重新同步。",
           "unreadable": "无法读取其 frontmatter。请修正文件后重新同步。",
           "sharedConflict": "名为“{name}”的共享技能已存在。",
-          "itemConflict": "另一个条目也名为“{name}”。"
+          "itemConflict": "另一个条目也名为“{name}”。",
+          "linkChange": "移动此技能可能会改变以下链接的指向 ({paths})。",
+          "sharedUnavailable": "无法读取共享技能“{name}”。请选择其他名称或检查文件访问权限。"
         },
         "options": {
           "fix": "修复",
           "replace": "替换共享技能",
           "discard": "放弃（移至回收站）",
-          "keep": "保留为命令"
+          "keep": "保留为命令",
+          "allowLinkChange": "保留这些链接并移动"
         },
         "continue": "继续",
         "confirmTitle": "是否用链接替换 .claude/skills？",

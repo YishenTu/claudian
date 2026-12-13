@@ -1349,13 +1349,16 @@
           "instructions": "Keine Anweisungen. Ergänze sie in der Datei und synchronisiere erneut.",
           "unreadable": "Das Frontmatter kann nicht gelesen werden. Korrigiere die Datei und synchronisiere erneut.",
           "sharedConflict": "Ein gemeinsamer Skill namens „{name}“ existiert bereits.",
-          "itemConflict": "Ein anderes Element heißt ebenfalls „{name}“."
+          "itemConflict": "Ein anderes Element heißt ebenfalls „{name}“.",
+          "linkChange": "Beim Verschieben des Skills können sich die Ziele dieser Links ändern ({paths}).",
+          "sharedUnavailable": "Der gemeinsame Skill „{name}“ konnte nicht gelesen werden. Wähle einen anderen Namen oder prüfe die Zugriffsrechte."
         },
         "options": {
           "fix": "Korrigieren",
           "replace": "Gemeinsamen Skill ersetzen",
           "discard": "Verwerfen (in den Papierkorb)",
-          "keep": "Als Befehl behalten"
+          "keep": "Als Befehl behalten",
+          "allowLinkChange": "Mit diesen Links verschieben"
         },
         "continue": "Weiter",
         "confirmTitle": ".claude/skills durch einen Link ersetzen?",

@@ -1349,13 +1349,16 @@
           "instructions": "沒有指示。請在檔案中補上後重新同步。",
           "unreadable": "無法讀取其 frontmatter。請修正檔案後重新同步。",
           "sharedConflict": "名為「{name}」的共用技能已存在。",
-          "itemConflict": "已有另一個名為「{name}」的項目。"
+          "itemConflict": "已有另一個名為「{name}」的項目。",
+          "linkChange": "移動此技能可能會改變以下連結的指向 ({paths})。",
+          "sharedUnavailable": "無法讀取共用技能「{name}」。請選擇其他名稱或檢查檔案存取權限。"
         },
         "options": {
           "fix": "修正",
           "replace": "取代共用技能",
           "discard": "捨棄（移至垃圾桶）",
-          "keep": "保留為指令"
+          "keep": "保留為指令",
+          "allowLinkChange": "保留這些連結並移動"
         },
         "continue": "繼續",
         "confirmTitle": "確定要以連結取代 .claude/skills 嗎？",

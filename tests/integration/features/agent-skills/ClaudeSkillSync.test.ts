@@ -202,6 +202,37 @@ describe('ClaudeSkillSync', () => {
       ]);
     });
 
+    it.each([false, true])('requires a decision for a link that leaves the package (matching shared copy %s)', async duplicate => {
+      const source = `${CLAUDE_SKILLS_ROOT}/demo`;
+      const shared = `${AGENT_SKILLS_ROOT}/demo`;
+      await vault.write('.claude/templates/notes.txt', 'Claude instructions');
+      await vault.write('.agents/templates/notes.txt', 'Different instructions');
+      const target = '../../templates';
+      for (const folder of duplicate ? [source, shared] : [source]) {
+        await vault.write(`${folder}/SKILL.md`, skill('demo'));
+        await vault.symlink(`${folder}/reference`, target);
+      }
+      const plan = await sync.plan();
+      const decisions = resolutions([[source, { action: 'apply', replaceExisting: duplicate }]]);
+      await expect(sync.execute(plan, decisions)).rejects.toBeInstanceOf(SkillSyncBlockedError);
+      expect(await vault.readlink(`${source}/reference`)).toBe(target);
+      expect(vault.trashed).toEqual([]);
+      const confirmed = resolutions([[source, { action: 'apply', replaceExisting: duplicate, allowLinkChange: true }]]);
+      const result = await sync.execute(plan, confirmed);
+      expect(result).toMatchObject({ linked: true, moved: [source], trashed: duplicate ? [shared] : [] });
+    });
+
+    it('recognizes matching links inside both packages and matching absolute links', async () => {
+      for (const root of [CLAUDE_SKILLS_ROOT, AGENT_SKILLS_ROOT]) {
+        await vault.write(`${root}/demo/SKILL.md`, skill('demo'));
+        await vault.write(`${root}/demo/templates/notes.txt`, 'Shared instructions');
+        await vault.symlink(`${root}/demo/nested/ref`, '../templates');
+        await vault.symlink(`${root}/demo/absolute`, vault.resolve('elsewhere'));
+      }
+      const result = await sync.execute(await sync.plan(), resolutions());
+      expect(result).toMatchObject({ linked: true, moved: [], trashed: [`${CLAUDE_SKILLS_ROOT}/demo`] });
+    });
+
     it('unlinks a dangling per-skill link that listing cannot follow', async () => {
       await vault.write(`${CLAUDE_SKILLS_ROOT}/real/SKILL.md`, skill('real'));
       await vault.symlink(`${CLAUDE_SKILLS_ROOT}/dangling`, vault.resolve('gone'));
@@ -300,6 +331,36 @@ describe('ClaudeSkillSync', () => {
         expect.objectContaining({ code: 'invalid', field: 'description' }),
         expect.objectContaining({ code: 'invalid', field: 'instructions' }),
       ]);
+    });
+
+    async function sharedSkillWithUnreadableAttachment(command: string) {
+      const source = `${CLAUDE_COMMANDS_ROOT}/${command}.md`;
+      const asset = `${AGENT_SKILLS_ROOT}/other/private.txt`;
+      await vault.write(source, '---\ndescription: Incoming\n---\nInstructions\n');
+      await vault.write(`${AGENT_SKILLS_ROOT}/other/SKILL.md`, skill('other'));
+      await vault.write(asset, 'Private');
+      const adapter = vault.app.vault.adapter;
+      const read = adapter.readBinary.bind(adapter);
+      const reads = vi.spyOn(adapter, 'readBinary').mockImplementation(async path => {
+        if (path === asset) throw new Error('Access denied');
+        return read(path);
+      });
+      return { source, asset, reads, plan: await sync.plan() };
+    }
+
+    it('syncs a command without reading an unrelated shared attachment', async () => {
+      const { source, asset, reads, plan } = await sharedSkillWithUnreadableAttachment('fresh');
+      expect(await sync.execute(plan, resolutions())).toMatchObject({ linked: true, converted: [source], failed: [] });
+      expect(reads).not.toHaveBeenCalledWith(asset);
+      expect(await vault.read(asset)).toBe('Private');
+    });
+
+    it('reserves a shared name and blocks replacement when its contents are unreadable', async () => {
+      const { source, asset, plan } = await sharedSkillWithUnreadableAttachment('other');
+      await expect(sync.execute(plan, resolutions([[source, { action: 'apply', replaceExisting: true }]])))
+        .rejects.toBeInstanceOf(SkillSyncBlockedError);
+      expect(await vault.exists(source)).toBe(true);
+      expect(await vault.read(asset)).toBe('Private');
     });
 
     it('blocks invalid names, missing descriptions and case-insensitive conflicts until resolved', async () => {

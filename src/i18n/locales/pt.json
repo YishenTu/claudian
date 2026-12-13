@@ -1349,13 +1349,16 @@
           "instructions": "Sem instruções. Adicione-as ao arquivo e sincronize novamente.",
           "unreadable": "Não é possível ler o frontmatter. Corrija o arquivo e sincronize novamente.",
           "sharedConflict": "Já existe um skill compartilhado chamado \"{name}\".",
-          "itemConflict": "Outro item também se chama \"{name}\"."
+          "itemConflict": "Outro item também se chama \"{name}\".",
+          "linkChange": "Mover esta habilidade pode mudar o destino destes links ({paths}).",
+          "sharedUnavailable": "Não foi possível ler a habilidade compartilhada “{name}”. Escolha outro nome ou verifique as permissões de acesso."
         },
         "options": {
           "fix": "Corrigir",
           "replace": "Substituir o skill compartilhado",
           "discard": "Descartar (mover para a lixeira)",
-          "keep": "Manter como comando"
+          "keep": "Manter como comando",
+          "allowLinkChange": "Mover com estes links"
         },
         "continue": "Continuar",
         "confirmTitle": "Substituir .claude/skills por um link?",
