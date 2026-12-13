@@ -240,6 +240,13 @@ export class ProviderExecutionLifecycleRegistry {
     return this.states.get(providerId)?.generation ?? 0;
   }
 
+  /** A probe blocked during a transition cannot populate the cache for its released generation. */
+  getProviderCacheKey(providerId: ProviderId): string {
+    const generation = this.getProviderGeneration(providerId);
+    const phase = this.states.get(providerId)?.transitionReservations ? 'transition' : 'ready';
+    return `${providerId}:${generation}:${phase}`;
+  }
+
   /**
    * Runs a provider transition with explicit ownership across async boundaries.
    * Work that can start another transition must forward the received scope as

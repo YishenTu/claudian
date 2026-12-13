@@ -27,10 +27,11 @@ export function resolveCommandDiscoveryTimeoutMs(
 export function createCatalogCommandDiscoveryStore(
   catalog: ProviderCommandCatalog,
   discover: (signal: AbortSignal) => Promise<ProviderCommandLoaderDiscovery>,
+  getContextKey?: () => string,
 ): ProviderCommandDiscoveryStore<ProviderCommandEntry> {
   return new ProviderCommandDiscoveryStore(
     async signal => listDiscoveredCommandEntries(catalog, await discover(signal), signal),
-    { resolveTimeoutMs: () => resolveCommandDiscoveryTimeoutMs(catalog.getDropdownConfig()) },
+    { getContextKey, resolveTimeoutMs: () => resolveCommandDiscoveryTimeoutMs(catalog.getDropdownConfig()) },
   );
 }
 

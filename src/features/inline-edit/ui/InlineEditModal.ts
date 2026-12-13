@@ -560,7 +560,12 @@ export class InlineEditSession {
       discovery?.invalidate();
       const catalog = ProviderWorkspaceRegistry.getIfInitialized(providerId)?.commandCatalog;
       if (catalog) {
-        discovery = createCatalogCommandDiscoveryStore(catalog, discoverSessionlessCommands(this.host.providerHost, providerId));
+        const { providerHost } = this.host;
+        discovery = createCatalogCommandDiscoveryStore(
+          catalog,
+          discoverSessionlessCommands(providerHost, providerId),
+          () => providerHost.executionLifecycleRegistry.getProviderCacheKey(providerId),
+        );
         slashSource.setProviderCatalog(catalog.getDropdownConfig(), discovery);
       } else {
         discovery = null;

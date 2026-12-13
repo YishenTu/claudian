@@ -140,7 +140,7 @@ it('rejects command context loaded for a conversation rebound during lookup', as
   expect(provider.loadCommands).toHaveBeenCalledWith(expect.objectContaining({ conversation: conversationB }));
 });
 
-it('reopens the Claude picker with commands from the newly configured CLI', async () => {
+it.each([false, true])('reopens the Claude picker with the new CLI commands (queried during transition: %s)', async during => {
   const probe = vi.fn(async () => [command('review')]);
   provider.initialize.mockImplementation(({ plugin }) => createClaudeWorkspaceServices(plugin, {
     commandProbe: probe,
@@ -158,9 +158,19 @@ it('reopens the Claude picker with commands from the newly configured CLI', asyn
   probe.mockResolvedValue([command('updated')]);
   const key = plugin.providerHost.storage.installationKey;
   const cliPath = '/usr/local/test/alternate-cli';
+  let blockedStatus: string | undefined;
   await plugin.providerHost.applyProviderRuntimeSettings(['claude'], settings => {
     updateClaudeProviderSettings(settings, { cliPathsByHost: { [key]: cliPath } });
-  }, () => ProviderWorkspaceRegistry.getIfInitialized('claude')!.cliResolver!.reset());
+  }, async () => {
+    ProviderWorkspaceRegistry.getIfInitialized('claude')!.cliResolver!.reset();
+    if (during) {
+      picker.onOpen();
+      entries();
+      blockedStatus = (await discovery.load()).status;
+      picker.onClose();
+    }
+  });
+  expect(blockedStatus).toBe(during ? 'empty' : undefined);
   expect(getClaudeProviderSettings(plugin.settings).cliPathsByHost[key]).toBe(cliPath);
   picker.onOpen();
   expect(entries()).not.toContain('/review');

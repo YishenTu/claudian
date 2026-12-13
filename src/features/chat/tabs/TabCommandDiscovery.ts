@@ -266,8 +266,8 @@ export class TabCommandDiscovery {
   /** Live snapshots, loader answers and catalog projections share this validity boundary. */
   #contextKey(tab: AssembledTabRuntime, providerId: ProviderId): string {
     return JSON.stringify([
-      providerId, tab.conversationId, this.tabs.get(tab.id)?.commandContextRevision ?? 0,
-      this.plugin.providerHost.executionLifecycleRegistry.getProviderGeneration(providerId),
+      this.plugin.providerHost.executionLifecycleRegistry.getProviderCacheKey(providerId),
+      tab.conversationId, this.tabs.get(tab.id)?.commandContextRevision ?? 0,
       this.#getProviderResourceGeneration(providerId),
     ]);
   }

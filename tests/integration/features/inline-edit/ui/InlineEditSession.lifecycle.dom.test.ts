@@ -555,14 +555,15 @@ it('uses provider-scoped hidden commands and cancels widget-owned discovery on r
   expect(screen.queryByRole('listbox')).toBeNull();
 });
 
-it('discovers commands as a blank chat tab does when the provider reports them through its loader', async () => {
+it('discovers commands without a chat session and refreshes the same widget after a provider change', async () => {
   const h = await createHarness();
   // A runtime catalog lists only what a session or loader reported; nothing has chatted in this run.
   const catalog = new RuntimeCommandCatalog({
     dropdownConfig: { providerId: 'claude', triggerChars: ['/'] },
   });
+  let name = 'summarize';
   const loadCommands = vi.fn(async () => ({ status: 'ready' as const, items: [
-    { id: 'skill:summarize', name: 'summarize', description: 'Summarize', content: '', kind: 'skill' as const },
+    { id: 'skill:' + name, name, description: name, content: '', kind: 'skill' as const },
   ] as [ProviderCommandEntry] }));
   ProviderWorkspaceRegistry.register('claude', {
     initialize: async () => ({
@@ -576,6 +577,14 @@ it('discovers commands as a blank chat tab does when the provider reports them t
   await screen.findByRole('option', { name: /^\/summarize\b/ });
   expect(loadCommands).toHaveBeenCalledWith(expect.objectContaining({ allowIsolatedMetadataCreation: true, conversation: null }));
   expect(screen.queryByRole('option', { name: '/clear' })).toBeNull();
+
+  fireEvent.keyDown(input(), { key: 'Escape' });
+  expect(screen.getByRole('listbox').classList.contains('is-visible')).toBe(false);
+  typeInstruction('');
+  await h.plugin.providerHost.executionLifecycleRegistry.runTransition(['claude'], async () => { name = 'updated'; });
+  typeInstruction('/');
+  await screen.findByRole('option', { name: /^\/updated\b/ });
+  expect(screen.queryByRole('option', { name: /^\/summarize\b/ })).toBeNull();
 });
 
 async function rejectAfterSourceChange(h: Awaited<ReturnType<typeof createHarness>>, expectedRequests: number): Promise<void> {
