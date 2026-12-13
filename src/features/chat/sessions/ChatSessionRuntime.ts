@@ -27,6 +27,9 @@ export type SessionSignal =
   | { readonly type: 'progress'; readonly progress: ResponseProgress }
   | { readonly type: 'interaction'; readonly interactionId: string; readonly pending: boolean };
 
+/** Automatic replies arrive outside the foreground turn coordinator. The pool owns their completion events. */
+type RuntimeSignal = SessionSignal | { readonly type: 'automatic-reply' };
+
 let nextSessionKey = 0;
 
 export class ChatSessionRuntime {
@@ -39,7 +42,7 @@ export class ChatSessionRuntime {
   private childOwner: SideChatController | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly hydrationListeners = new Set<() => void>();
-  private readonly signalListeners = new Set<(signal: SessionSignal) => void>();
+  private readonly signalListeners = new Set<(signal: RuntimeSignal) => void>();
   private pendingBackgroundWork = 0;
   private readonly modelWork = new Set<Promise<unknown>>();
   private readonly disposal = new AsyncDisposal();
@@ -135,12 +138,12 @@ export class ChatSessionRuntime {
   }
 
   /** Listeners run synchronously for every streamed chunk and must stay cheap. */
-  subscribeSignals(listener: (signal: SessionSignal) => void): () => void {
+  subscribeSignals(listener: (signal: RuntimeSignal) => void): () => void {
     this.signalListeners.add(listener);
     return () => this.signalListeners.delete(listener);
   }
 
-  signal(signal: SessionSignal): void {
+  signal(signal: RuntimeSignal): void {
     for (const listener of this.signalListeners) listener(signal);
   }
 

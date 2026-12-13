@@ -795,7 +795,7 @@ describe('outside-client API', () => {
     expect((await h.binding.port.read({ sessionId: 'recipient' }, signal())).content).toContain('Checking the result.');
   });
 
-  it('lets a completion listener read an automatic reply queued behind a notification save', async () => {
+  it.each([1, 2])('preserves each completion when %i automatic replies queue behind a save', async count => {
     const reads: Promise<string>[] = [];
     const h = await setup({ onTurnEnded: id => reads.push(api.read(id)) });
     const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
@@ -821,16 +821,23 @@ describe('outside-client API', () => {
     try {
       native.emitSessionEvent({ type: 'task_notification', content: 'An earlier task finished.' });
       await saving.promise;
-      native.emitBackgroundEvent({ type: 'background_turn_started' });
-      native.emitBackgroundEvent({ type: 'text_delta', text: 'Automatic reply' });
-      native.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'completed', nativeAssistantId: 'automatic' });
+      // A provider can close one automatic turn and open the next in the same callback.
+      for (let index = 1; index <= count; index++) {
+        const id = 'automatic-' + index;
+        native.emitBackgroundEvent({ type: 'background_turn_started' }, id);
+        native.emitBackgroundEvent({ type: 'text_delta', text: 'Automatic reply ' + index }, id);
+        native.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'completed', nativeAssistantId: id }, id);
+      }
       await new Promise<void>(resolve => setImmediate(resolve));
       expect(h.settled).toEqual(['recipient']);
     } finally {
       release.resolve();
       await runtime.awaitBackgroundWork();
     }
-    expect(await Promise.all(reads)).toEqual(['Previous reply', 'Automatic reply']);
+    expect(h.settled).toEqual(Array<string>(count + 1).fill('recipient'));
+    const replies = await Promise.all(reads.slice(1));
+    expect(replies).not.toContain('Previous reply');
+    expect(replies.at(-1)).toBe('Automatic reply ' + count);
   });
 
   it('reads turns after a provider transition replaced the session an automatic turn was streaming in', async () => {

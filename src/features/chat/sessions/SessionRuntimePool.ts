@@ -336,6 +336,11 @@ export class SessionRuntimePool {
       void this.observeHydratedRevision(record);
     });
     const unsubscribeSignals = runtime.subscribeSignals(signal => {
+      if (signal.type === 'automatic-reply') {
+        // Several automatic replies can finish rendering in one uninterrupted busy period.
+        record.pendingTurnEnds++;
+        return;
+      }
       const conversationId = runtime.conversationId;
       if (conversationId) this.deps.onSessionSignal?.(conversationId, signal);
     });
@@ -410,7 +415,7 @@ export class SessionRuntimePool {
     if (previous.hasActiveTurn && !hasActiveTurn) record.pendingTurnEnds++;
     if (hasPendingTurnWork) return;
 
-    // An automatic provider reply or preparation can settle without an admitted foreground turn.
+    // Preserve completions for work that settles without a foreground turn or visible reply.
     const standalone = previous.hasPendingTurnWork && !hasActiveTurn;
     const count = record.pendingTurnEnds || (standalone ? 1 : 0);
     record.pendingTurnEnds = 0;

@@ -97,6 +97,7 @@ export class SessionEvents {
     }
     const hasVisibleOutput = await this.responses.handle(context.bindingId, event, isCurrent);
     if (hasVisibleOutput !== undefined && isCurrent()) {
+      if (hasVisibleOutput) host.session.signal({ type: 'automatic-reply' });
       const reportReviewableSettlement = hasVisibleOutput ? host.captureReviewableSettlement?.('completed') : null;
       try {
         await host.persistence.save(true);
