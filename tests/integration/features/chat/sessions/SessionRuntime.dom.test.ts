@@ -72,7 +72,7 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
     },
     projects: createProjectsFake(),
   });
-  await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'claude');
+  const workspace = await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'claude');
   const attach = async (options: { blank?: boolean; openConversation?: (id: string) => Promise<void> } = {}) => {
     const tab = await createTabRuntime({
       plugin, conversation: options.blank ? undefined : conversation, component: new Component(), containerEl: document.body.createDiv(),
@@ -83,7 +83,7 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
     activateTab(tab);
     return tab;
   };
-  return { attach, pool, plugin, backend, messaging, saves, statusChanges, mentionable, setNativeHistory: (messages: Conversation['messages']) => { nativeHistory = messages; } };
+  return { attach, pool, plugin, backend, workspace, messaging, saves, statusChanges, mentionable, setNativeHistory: (messages: Conversation['messages']) => { nativeHistory = messages; } };
 }
 
 it('reattaches a held blank draft session, with its selections, to the next presentation', async () => {
@@ -1394,7 +1394,7 @@ it('follows native read visibility into a pop-out and skips a branch preview', a
   onTestFinished(() => { resetIntersectionObservers(); vi.unstubAllGlobals(); });
   const h = await setup();
   const markReplyRead = vi.fn(async () => undefined);
-  ProviderWorkspaceRegistry.setServices('claude', { markReplyRead });
+  h.workspace.markReplyRead = markReplyRead;
   const messages = branchHistory();
   messages.at(-1)!.completedAt = messages.at(-1)!.timestamp;
   h.setNativeHistory(messages);
@@ -1433,7 +1433,7 @@ it('follows native read visibility into a pop-out and skips a branch preview', a
 it('reports a live completion only when visible and leaves local attention independent of native failures', async () => {
   const h = await setup();
   const markReplyRead = vi.fn(async () => { throw new Error('Unavailable'); });
-  ProviderWorkspaceRegistry.setServices('claude', { markReplyRead });
+  h.workspace.markReplyRead = markReplyRead;
   const tab = await h.attach();
   const send = async (id: string, count: number) => {
     tab.controllers.drafts.restore('main', { content: id });

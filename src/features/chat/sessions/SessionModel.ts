@@ -409,7 +409,7 @@ export class SessionModel {
   scheduleReplyRead(): void {
     const { conversationId, providerId } = this.session;
     if (!conversationId || !providerId || !this.presentation) return;
-    const services = ProviderWorkspaceRegistry.getServices(providerId);
+    const services = ProviderWorkspaceRegistry.getIfInitialized(providerId);
     if (!services?.markReplyRead) return;
 
     // Never fall back to an earlier checkpoint when the displayed tail has no confirmed completion.
