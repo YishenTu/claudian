@@ -74,7 +74,7 @@ function createSettings({ id, populate }: typeof modelCatalogCases[number], adve
 
 async function createChatHarness(settings: ClaudianSettings, id: ProviderId, selected: string) {
   const harness = await createHarness({ settings });
-  ProviderWorkspaceRegistry.setServices(id, {});
+  ProviderWorkspaceRegistry.register(id, { initialize: async () => ({}) });
   const app = new App();
   Object.assign(app.vault.adapter, { basePath: '/vault' });
   Object.assign(app.vault, { on: () => ({}), offref: () => undefined });

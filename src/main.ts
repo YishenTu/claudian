@@ -271,9 +271,9 @@ export default class ClaudianPlugin extends Plugin {
       onConversationDeleted: conversationId => this.conversationLifecycle.resetDeletedConversationTabs(conversationId),
       onConversationListChanged: () => this.chatViews.notifyConversationListChanged(),
       onAllMetadataLoaded: () => this.inactiveSessionArchiver.request(),
-      ensureProviderWorkspace: providerId => (
-        ProviderWorkspaceRegistry.ensureInitialized(this.providerHost, providerId, 'history')
-      ),
+      ensureProviderWorkspace: async providerId => {
+        await ProviderWorkspaceRegistry.ensureInitialized(this.providerHost, providerId);
+      },
       getSessionArchive: providerId => this.providerHost.getSessionArchive(providerId),
     });
     const settings = domains.settings;

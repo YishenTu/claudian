@@ -20,6 +20,7 @@ import { App, Component, Events, MarkdownRenderer, Notice, type PluginManifest, 
 import type { ConversationRepository } from '@/app/conversations/ConversationRepository';
 import { ProjectStore } from '@/app/projects/ProjectStore';
 import { PinnedLinkedContentPathCoordinator } from '@/app/settings/PinnedLinkedContentPathCoordinator';
+import * as metadataMigration from '@/app/settings/SelectedModelMetadataMigration';
 import { ConversationPersistenceStore } from '@/app/storage/ConversationPersistenceStore';
 import type { SessionMetadataReadResult } from '@/app/storage/SessionStorage';
 import { SessionStorage } from '@/app/storage/SessionStorage';
@@ -29,7 +30,6 @@ import type { ClaudianViews } from '@/composition/ClaudianViews';
 import { getDeviceSessionsPath } from '@/core/bootstrap/storagePaths';
 import { getInstallationKey as getHostnameKey } from '@/core/device/InstallationKey';
 import { endWithApp } from '@/core/process/appLifetimeProcesses';
-import { ProviderModelCatalogController } from '@/core/providers/models/ProviderModelCatalog';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
@@ -43,13 +43,17 @@ import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { SessionRuntimePool } from '@/features/chat/sessions/SessionRuntimePool';
 import { ZenModeController } from '@/features/chat/zen/ZenModeController';
+import { claudeWorkspaceRegistration, createClaudeWorkspaceServices } from '@/providers/claude/app/ClaudeWorkspaceServices';
 import * as sdkSession from '@/providers/claude/history/ClaudeHistoryStore';
+import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { createCodexModelCatalogCommit } from '@/providers/codex/app/CodexWorkspaceServices';
+import { codexProviderRegistration } from '@/providers/codex/registration';
 import { CodexModelCatalogCoordinator } from '@/providers/codex/runtime/CodexModelCatalogCoordinator';
 import {
   getCodexProviderSettings,
   updateCodexProviderSettings,
 } from '@/providers/codex/settings';
+import { grokProviderRegistration } from '@/providers/grok/registration';
 import { GrokCLIResolver } from '@/providers/grok/runtime/GrokCLIResolver';
 import { GrokModelCatalogCoordinator } from '@/providers/grok/runtime/GrokModelCatalogCoordinator';
 import { GrokModelDiscoveryService } from '@/providers/grok/runtime/GrokModelDiscoveryService';
@@ -65,19 +69,6 @@ vi.mock('fs');
 import type { Mock, MockInstance } from 'vitest';
 
 import ClaudianPlugin from '@/main';
-
-
-
-function catalogWith(overrides: Partial<import('@/core/providers/models/ProviderModelCatalog').ProviderModelCatalog>) {
-  return Object.assign(new ProviderModelCatalogController({
-    providerName: 'Test',
-    store: {
-      read: () => ({ enabled: true, models: [], selectedIds: [], aliases: {} }),
-      write: async () => {}, notifyChatOptionsChanged: () => {},
-    },
-    discover: async () => ({ changed: false }),
-  }), overrides);
-}
 
 describe('ClaudianPlugin', () => {
   let plugin: ClaudianPlugin;
@@ -429,48 +420,73 @@ describe('ClaudianPlugin', () => {
   });
 
   describe('onload', () => {
-    it.each([true, false])('migrates missing selected effort metadata after layout when enabled: %s', async enabled => {
-      const initialize = vi.spyOn(ProviderWorkspaceRegistry, 'ensureInitialized').mockResolvedValue(undefined);
-      const refresh = vi.fn().mockResolvedValue({ changed: true });
+    async function loadWithIncompleteModel(enabled: boolean, deferWSL = false) {
+      const settingsPath = '.claudian/claudian-settings.json';
+      const files = installVaultFiles({ [settingsPath]: JSON.stringify({ providerConfigs: {
+        claude: { enabled, visibleModels: ['sonnet'], selectedModels: [] },
+        ...(deferWSL ? {
+          codex: { enabled: true, environmentHash: 'old-hash', installationMethodsByHost: { [getHostnameKey()]: 'wsl' } },
+        } : {}),
+      } }) });
+      const catalogProbe = vi.fn(async () => ({
+        models: [{ value: 'sonnet', label: 'Sonnet', description: '', supportedEffortLevels: ['high' as const] }],
+        outputStyles: [],
+      }));
+      const initialize = vi.spyOn(claudeWorkspaceRegistration, 'initialize')
+        .mockImplementation(({ plugin: host }) => createClaudeWorkspaceServices(host, { catalogProbe }));
+      const migration = vi.spyOn(metadataMigration, 'migrateSelectedModelMetadata');
       await plugin.onload();
-      plugin.settings.providerConfigs.claude = {
-        ...plugin.settings.providerConfigs.claude, enabled, visibleModels: ['sonnet'], discoveredModels: [],
+      expect(ProviderWorkspaceRegistry.getIfInitialized('claude')).toBeNull();
+      expect(initialize).not.toHaveBeenCalled();
+      expect(catalogProbe).not.toHaveBeenCalled();
+      expect(ProviderRegistry.getSettingsStorageAdapter('claude').needsReasoningMetadata!(plugin.settings)).toBe(true);
+      const selected = () => JSON.parse(files.get(settingsPath)!).providerConfigs.claude.selectedModels;
+      const layoutReady = () => {
+        for (const [ready] of mockApp.workspace.onLayoutReady.mock.calls) ready();
+        expect(migration).toHaveBeenCalledTimes(1);
+        return migration.mock.results[0].value;
       };
-      ProviderWorkspaceRegistry.setServices('claude', { modelCatalog: catalogWith({ refresh }) });
-      expect(refresh).not.toHaveBeenCalled();
-      for (const [ready] of mockApp.workspace.onLayoutReady.mock.calls) ready();
-      await plugin['modelMetadataMigration'];
-      expect(initialize.mock.calls.filter(([, id, reason]) => id === 'claude' && reason === 'model-metadata-migration'))
-        .toHaveLength(enabled ? 1 : 0);
-      expect(refresh).toHaveBeenCalledTimes(enabled ? 1 : 0);
+      return { initialize, catalogProbe, selected, layoutReady };
+    }
+
+    it('publishes the workspace at layout and persists missing selected effort metadata', async () => {
+      const { initialize, catalogProbe, selected, layoutReady } = await loadWithIncompleteModel(true);
+      await layoutReady();
+
+      expect(initialize).toHaveBeenCalledTimes(1);
+      expect(ProviderWorkspaceRegistry.getIfInitialized('claude')?.modelCatalog).toBeDefined();
+      expect(catalogProbe).toHaveBeenCalledTimes(1);
+      expect(selected()).toMatchObject([{ value: 'sonnet', supportedEffortLevels: ['high'] }]);
+    });
+
+    it('leaves an incomplete disabled provider cold after layout', async () => {
+      const { initialize, catalogProbe, layoutReady } = await loadWithIncompleteModel(false);
+      await layoutReady();
+
+      expect(ProviderWorkspaceRegistry.getIfInitialized('claude')).toBeNull();
+      expect(initialize).not.toHaveBeenCalled();
+      expect(catalogProbe).not.toHaveBeenCalled();
     });
 
     // The distro fixture is a POSIX executable standing in for wsl.exe.
-    it.skipIf(process.platform === 'win32')('starts the metadata migration after the default WSL distro lookup that startup deferred', async () => {
+    it.skipIf(process.platform === 'win32')('defers discovery until the default WSL distro lookup completes', async () => {
       const distros = await createWSLDistroFixture(Buffer.from('* Ubuntu  Running  2', 'utf16le'));
       await distros.hold();
       const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
       Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
       onTestFinished(() => { Object.defineProperty(process, 'platform', platform); });
-      const initialize = vi.spyOn(ProviderWorkspaceRegistry, 'ensureInitialized').mockResolvedValue(undefined);
-      const refresh = vi.fn().mockResolvedValue({ changed: true });
-      installVaultFiles({ '.claudian/claudian-settings.json': JSON.stringify({ providerConfigs: {
-        codex: { enabled: true, environmentHash: 'old-hash', installationMethodsByHost: { [getHostnameKey()]: 'wsl' } },
-      } }) });
-      await plugin.onload();
-      plugin.settings.providerConfigs.claude = {
-        ...plugin.settings.providerConfigs.claude, enabled: true, visibleModels: ['sonnet'], discoveredModels: [],
-      };
-      ProviderWorkspaceRegistry.setServices('claude', { modelCatalog: catalogWith({ refresh }) });
-
-      for (const [ready] of mockApp.workspace.onLayoutReady.mock.calls) ready();
-      await new Promise(resolve => setTimeout(resolve, 0));
-      expect(initialize.mock.calls.filter(([, , reason]) => reason === 'model-metadata-migration')).toEqual([]);
-      await distros.release();
-      await plugin['modelMetadataMigration'];
-      expect(initialize.mock.calls.filter(([, id, reason]) => id === 'claude' && reason === 'model-metadata-migration'))
-        .toHaveLength(1);
-      expect(refresh).toHaveBeenCalledTimes(1);
+      const { initialize, catalogProbe, selected, layoutReady } = await loadWithIncompleteModel(true, true);
+      const migration = layoutReady();
+      try {
+        await vi.waitFor(async () => expect(await distros.invocations()).toBe(1));
+        expect(initialize).not.toHaveBeenCalled();
+        expect(catalogProbe).not.toHaveBeenCalled();
+      } finally {
+        await distros.release();
+      }
+      await migration;
+      expect(catalogProbe).toHaveBeenCalledTimes(1);
+      expect(selected()).toMatchObject([{ value: 'sonnet', supportedEffortLevels: ['high'] }]);
       expect(await distros.invocations()).toBe(1);
     });
 
@@ -1809,7 +1825,8 @@ describe('ClaudianPlugin', () => {
         reset: vi.fn(),
         resolveFromSettings: vi.fn().mockReturnValue('/owned/codex'),
       };
-      ProviderWorkspaceRegistry.setServices('codex', { cliResolver });
+      vi.spyOn(codexProviderRegistration.workspace, 'initialize').mockResolvedValue({ cliResolver });
+      await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'codex');
 
       await expect(plugin.providerHost.getResolvedProviderCliPath('codex', {
         providerTransitionOwner: true,
@@ -1822,14 +1839,12 @@ describe('ClaudianPlugin', () => {
 
     it('does not initialize a cold provider for transition-owner CLI resolution', async () => {
       await plugin.onload();
-      ProviderWorkspaceRegistry.setServices('grok', undefined);
-      const initialize = vi.fn(async () => ({
+      const initialize = vi.spyOn(grokProviderRegistration.workspace, 'initialize').mockResolvedValue({
         cliResolver: {
           reset: vi.fn(),
           resolveFromSettings: vi.fn().mockReturnValue('/cold/grok'),
         },
-      }));
-      ProviderWorkspaceRegistry.register('grok', { initialize });
+      });
 
       await expect(plugin.providerHost.getResolvedProviderCliPath('grok', {
         providerTransitionOwner: true,
@@ -1859,9 +1874,8 @@ describe('ClaudianPlugin', () => {
       });
       const coordinator = new GrokModelCatalogCoordinator(plugin.providerHost.getRuntimeHost('grok'), service);
       const cliResolver = new GrokCLIResolver();
-      ProviderWorkspaceRegistry.setServices('grok', {
-        cliResolver,
-      });
+      vi.spyOn(grokProviderRegistration.workspace, 'initialize').mockResolvedValue({ cliResolver });
+      await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'grok');
 
       const refresh = coordinator.refresh({
         providerTransitionOwner: true,
@@ -1904,9 +1918,8 @@ describe('ClaudianPlugin', () => {
         reset: vi.fn(),
         resolveFromSettings: vi.fn().mockReturnValue('/owned/codex'),
       };
-      ProviderWorkspaceRegistry.setServices('codex', {
-        cliResolver,
-      });
+      vi.spyOn(codexProviderRegistration.workspace, 'initialize').mockResolvedValue({ cliResolver });
+      await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'codex');
 
       const refresh = coordinator.refresh({
         providerTransitionOwner: true,
@@ -1945,7 +1958,7 @@ describe('ClaudianPlugin', () => {
         updateCodexProviderSettings(plugin.settings, { enabled: true, visibleModels: ['committed-model'] });
         // A raw runtime ID that model normalization encodes once the catalog lists it.
         Object.assign(plugin.settings, { settingsProvider: 'codex', model: 'committed-model' });
-        ProviderWorkspaceRegistry.setServices('codex', {
+        vi.spyOn(codexProviderRegistration.workspace, 'initialize').mockResolvedValue({
           cliResolver: { reset: vi.fn(), resolveFromSettings: vi.fn().mockReturnValue('/owned/codex') },
         });
         const coordinator = new CodexModelCatalogCoordinator(
@@ -2004,13 +2017,8 @@ describe('ClaudianPlugin', () => {
       const publicationError = new Error('post-commit publication failed');
       const publishSpy = vi.spyOn(plugin['chatViews'], 'publishSettings')
         .mockRejectedValueOnce(publicationError);
-      const markStale = vi.fn();
-      const unregister = plugin.executionLifecycleRegistry.registerTransitionHook('grok', {
-        beforeTransition: () => markStale(),
-      });
-      ProviderWorkspaceRegistry.setServices('grok', {
-        modelCatalog: catalogWith({ markStale }),
-      });
+      const { modelCatalog } = await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'grok');
+      const markStale = vi.spyOn(modelCatalog!, 'markStale');
       const invalidateProviderCommandCaches = vi.fn();
       const refreshModelSelector = vi.fn();
       vi.spyOn(viewsOf(plugin), 'getAllViews').mockReturnValue([createUnopenedView({
@@ -2043,7 +2051,7 @@ describe('ClaudianPlugin', () => {
         expect(plugin.executionLifecycleRegistry.getProviderGeneration('grok'))
           .toBe(initialGeneration + 2);
       } finally {
-        unregister();
+        markStale.mockRestore();
         publishSpy.mockRestore();
       }
     });
@@ -3008,7 +3016,7 @@ describe('ClaudianPlugin', () => {
     it('mirrors archive and restore onto the native Codex thread', async () => {
       await plugin.onload();
       const setSessionsArchived = vi.fn().mockResolvedValue(undefined);
-      ProviderWorkspaceRegistry.setServices('codex', { sessionArchive: { setSessionsArchived } });
+      vi.spyOn(codexProviderRegistration.workspace, 'initialize').mockResolvedValue({ sessionArchive: { setSessionsArchived } });
       const conversation = await createBoundConversation('codex', 'thread-1');
 
       await chatHostOf(plugin).conversationLifecycle.setArchived(conversation.id, true);
@@ -3024,7 +3032,7 @@ describe('ClaudianPlugin', () => {
     it('mirrors bulk archive and restore in one native batch', async () => {
       await plugin.onload();
       const setSessionsArchived = vi.fn().mockResolvedValue(undefined);
-      ProviderWorkspaceRegistry.setServices('codex', { sessionArchive: { setSessionsArchived } });
+      vi.spyOn(codexProviderRegistration.workspace, 'initialize').mockResolvedValue({ sessionArchive: { setSessionsArchived } });
       const first = await createBoundConversation('codex', 'thread-1');
       const second = await createBoundConversation('codex', 'thread-2');
 
@@ -3040,7 +3048,7 @@ describe('ClaudianPlugin', () => {
       const setSessionsArchived = vi.fn()
         .mockImplementationOnce(() => new Promise<void>((resolve) => { releaseArchive = resolve; }))
         .mockResolvedValue(undefined);
-      ProviderWorkspaceRegistry.setServices('codex', { sessionArchive: { setSessionsArchived } });
+      vi.spyOn(codexProviderRegistration.workspace, 'initialize').mockResolvedValue({ sessionArchive: { setSessionsArchived } });
       const conversation = await createBoundConversation('codex', 'thread-1');
 
       const archive = chatHostOf(plugin).conversationLifecycle.setArchived(conversation.id, true);
@@ -3059,7 +3067,7 @@ describe('ClaudianPlugin', () => {
       await plugin.onload();
       let releaseArchive!: () => void;
       const setSessionsArchived = vi.fn(() => new Promise<void>((resolve) => { releaseArchive = resolve; }));
-      ProviderWorkspaceRegistry.setServices('codex', { sessionArchive: { setSessionsArchived } });
+      vi.spyOn(codexProviderRegistration.workspace, 'initialize').mockResolvedValue({ sessionArchive: { setSessionsArchived } });
       const disposeWorkspaces = vi.spyOn(ProviderWorkspaceRegistry, 'disposeInitialized');
       const conversation = await createBoundConversation('codex', 'thread-1');
       const archive = chatHostOf(plugin).conversationLifecycle.setArchived(conversation.id, true);
@@ -3077,7 +3085,7 @@ describe('ClaudianPlugin', () => {
 
     it('keeps the local archive when the native archive fails', async () => {
       await plugin.onload();
-      ProviderWorkspaceRegistry.setServices('codex', {
+      vi.spyOn(codexProviderRegistration.workspace, 'initialize').mockResolvedValue({
         sessionArchive: { setSessionsArchived: vi.fn().mockRejectedValue(new Error('codex unavailable')) },
       });
       const conversation = await createBoundConversation('codex', 'thread-1');
@@ -4375,7 +4383,7 @@ describe('ClaudianPlugin', () => {
         settings.allowPluginAPIActions = true;
         settings.enableAutoTitleGeneration = false;
       });
-      ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({}) });
+      vi.spyOn(claudeProviderRegistration.workspace, 'initialize').mockResolvedValue({});
       const { id } = await host.createConversation({ providerId: 'claude', selectedModel: host.settings.model });
       const runtime = host.sessionRuntimes.ensure({ conversationId: id, providerId: 'claude', draftModel: null });
       const reads: Promise<string>[] = [];

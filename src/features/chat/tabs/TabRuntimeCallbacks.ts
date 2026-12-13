@@ -95,7 +95,7 @@ export function createTabRuntimeCallbacks(
     onProviderChanged: async (runtime, providerId) => {
       if (!membership.isTabAlive(runtime)) return;
       commandDiscovery.invalidateTab(runtime.id);
-      if (!await providerPresence.ensureWorkspaceServices(runtime, providerId, 'provider-selection')) return;
+      if (!await providerPresence.ensureWorkspaceServices(runtime, providerId)) return;
       callbacks.onTabProviderChanged?.(runtime.id, providerId);
     },
   };

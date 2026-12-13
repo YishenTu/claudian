@@ -67,7 +67,7 @@ export const opencodeWorkspaceRegistration: ProviderWorkspaceRegistration<Openco
 };
 
 export function maybeGetOpencodeWorkspaceServices(): OpencodeWorkspaceServices | null {
-  return ProviderWorkspaceRegistry.getServices('opencode') as OpencodeWorkspaceServices | null;
+  return ProviderWorkspaceRegistry.getIfInitialized('opencode') as OpencodeWorkspaceServices | null;
 }
 
 export function getOpencodeWorkspaceServices(): OpencodeWorkspaceServices {

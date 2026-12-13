@@ -180,7 +180,7 @@ function createSettings(enabled: boolean): ClaudianSettings {
 
 export async function createChatWorkspaceFixture(options: { enabled?: boolean; ready?: boolean } = {}) {
   const settings = createSettings(options.enabled ?? true);
-  ProviderWorkspaceRegistry.setServices('claude', {});
+  ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({}) });
   const { App: HostApp } = await vi.importActual<typeof import('@test/__mocks__/obsidian')>('obsidian');
   const app = new App();
   if (!(app instanceof HostApp)) throw new Error('Expected the shared Obsidian App');

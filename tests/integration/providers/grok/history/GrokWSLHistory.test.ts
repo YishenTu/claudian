@@ -38,10 +38,10 @@ const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 // The configured CLI is Grok 1.x, whose history is its saved updates files.
 beforeEach(() => {
   const workspace: GrokHistoryWorkspace & ProviderWorkspaceServices = legacyGrokHistoryWorkspace();
-  ProviderWorkspaceRegistry.setServices('grok', workspace);
+  ProviderWorkspaceRegistry.register('grok', { initialize: async () => workspace });
 });
-afterEach(() => {
-  ProviderWorkspaceRegistry.setServices('grok', undefined);
+afterEach(async () => {
+  await ProviderWorkspaceRegistry.disposeInitialized();
   Object.defineProperty(process, 'platform', platform);
   vi.restoreAllMocks();
 });
@@ -60,6 +60,7 @@ describe.skipIf(path.sep === '\\')('Grok WSL history on a simulated Windows host
     const fixture = await createFeatureHostFixture({ settings: { providerConfigs: { grok: {
       enabled: true, installationMethodsByHost: { [key]: 'wsl' }, wslDistroOverridesByHost: { [key]: 'Ubuntu' },
     } } } });
+    await ProviderWorkspaceRegistry.ensureInitialized(fixture.providerHost, 'grok');
     Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
     const root = homeKey === 'HOME' ? '\\\\wsl$\\Ubuntu\\home\\alice\\.grok\\sessions' : '\\\\wsl$\\Ubuntu\\opt\\grok\\sessions';
     // Prior-cwd transcripts require enumeration after rejecting the wrong-distro hint.
@@ -109,6 +110,7 @@ describe.skipIf(path.sep === '\\')('Grok WSL history on a simulated Windows host
     const fixture = await createFeatureHostFixture({ settings: { providerConfigs: { grok: {
       enabled: true, installationMethodsByHost: { [key]: 'wsl' }, wslDistroOverridesByHost: { [key]: 'Ubuntu' },
     } } } });
+    await ProviderWorkspaceRegistry.ensureInitialized(fixture.providerHost, 'grok');
     Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
     const repository = new ConversationRepository({
       providers: ProviderRegistry, providerSettings: ProviderSettingsCoordinator,

@@ -28,9 +28,9 @@ export class TabProviderPresence {
       || !ProviderRegistry.getCapabilities(providerId).startsSharedRuntimeOnTabPresence
       || this.#runtimeStarts.has(providerId)) return;
     const startup = (async () => {
-      await ProviderWorkspaceRegistry.ensureInitialized(this.plugin.providerHost, providerId, 'tab-presence');
+      const services = await ProviderWorkspaceRegistry.ensureInitialized(this.plugin.providerHost, providerId);
       if (this.membership.isDestroyed() || !this.hasCommittedTabFor(providerId)) return;
-      await ProviderWorkspaceRegistry.getIfInitialized(providerId)?.startRuntime?.();
+      await services.startRuntime?.();
     })();
     this.#runtimeStarts.set(providerId, startup);
     void startup.catch(() => undefined).finally(() => {
@@ -45,14 +45,9 @@ export class TabProviderPresence {
   async ensureWorkspaceServices(
     tab: AssembledTabRuntime,
     providerId: ProviderId | null,
-    reason: string,
   ): Promise<boolean> {
     if (providerId) {
-      await ProviderWorkspaceRegistry.ensureInitialized(
-        this.plugin.providerHost,
-        providerId,
-        reason,
-      );
+      await ProviderWorkspaceRegistry.ensureInitialized(this.plugin.providerHost, providerId);
     }
     if (!this.membership.isTabAlive(tab)) {
       return false;

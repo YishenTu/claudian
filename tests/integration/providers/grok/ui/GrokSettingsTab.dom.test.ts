@@ -15,7 +15,6 @@ import { fireEvent, waitFor, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
-import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { ClaudianSettings } from '@/core/types';
 import { t } from '@/i18n/i18n';
@@ -24,7 +23,6 @@ import { createGrokWorkspaceServices, type GrokWorkspaceServices } from '@/provi
 import { grokProviderRegistration } from '@/providers/grok/registration';
 import { GrokCLIBuildDetector } from '@/providers/grok/runtime/GrokCLIBuildDetector';
 import { getGrokProviderSettings, updateGrokProviderSettings } from '@/providers/grok/settings';
-import { grokSettingsTabRenderer } from '@/providers/grok/ui/GrokSettingsTab';
 import { refreshCLIInstallations } from '@/shared/settings/CLIInstallationSetting';
 
 registerProviderModules([claudeProviderRegistration, grokProviderRegistration]);
@@ -63,7 +61,6 @@ beforeEach(async () => {
   });
   writeGrokCatalog(fixture.settings, makeCatalog());
   workspace = await createGrokWorkspaceServices(fixture.host);
-  ProviderWorkspaceRegistry.setServices('grok', workspace);
   container = document.body.createDiv();
   vi.mocked(spawn).mockClear();
 });
@@ -72,14 +69,13 @@ afterEach(async () => {
   renderer?.dispose();
   renderer = undefined;
   await workspace.dispose();
-  ProviderWorkspaceRegistry.setServices('grok', undefined);
   await fixture.dispose();
   container.remove();
   vi.restoreAllMocks();
 });
 
 async function render(): Promise<void> {
-  const rendered = grokSettingsTabRenderer.render(container, {
+  const rendered = workspace.settingsTabRenderer?.render(container, {
     plugin: fixture.host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: notify,
   });
   if (!rendered) throw new Error('Grok settings must expose cleanup');
@@ -265,7 +261,6 @@ it.each([
   workspace = await createGrokWorkspaceServices(fixture.host, {
     cliBuild: new GrokCLIBuildDetector(fixture.host.getRuntimeHost('grok'), createGrokVersionRunner(version)),
   });
-  ProviderWorkspaceRegistry.setServices('grok', workspace);
   const file = await executable();
   vi.spyOn(fixture.host, 'getResolvedProviderCliPath').mockResolvedValue(file);
   await render();
@@ -285,7 +280,6 @@ it('drops the switch notice once the CLI is updated in place to the unified buil
   workspace = await createGrokWorkspaceServices(fixture.host, {
     cliBuild: new GrokCLIBuildDetector(fixture.host.getRuntimeHost('grok'), runner),
   });
-  ProviderWorkspaceRegistry.setServices('grok', workspace);
   vi.spyOn(fixture.host, 'getResolvedProviderCliPath').mockResolvedValue(await executable());
   await render();
   const prompt = t('settings.grok.switchToUnified');

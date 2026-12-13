@@ -38,7 +38,7 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
   Object.assign(app.vault.adapter, { basePath: '/vault' });
   const backend = new FakeSideBackend();
   vi.spyOn(ProviderRegistry, 'createExecutionBackend').mockReturnValue(backend);
-  ProviderWorkspaceRegistry.setServices('claude', {});
+  ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({}) });
   const settings: ClaudianSettings = Object.assign(structuredClone(DEFAULT_CLAUDIAN_SETTINGS), {
     model: 'claude-sonnet-4-5', permissionMode: 'normal', effortLevel: 'high', excludedTags: [],
     providerConfigs: { claude: claudeCatalogFixture(['claude-sonnet-4-5'], ['low', 'high']) },
@@ -72,6 +72,7 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
     },
     projects: createProjectsFake(),
   });
+  await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'claude');
   const attach = async (options: { blank?: boolean; openConversation?: (id: string) => Promise<void> } = {}) => {
     const tab = await createTabRuntime({
       plugin, conversation: options.blank ? undefined : conversation, component: new Component(), containerEl: document.body.createDiv(),

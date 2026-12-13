@@ -45,7 +45,7 @@ it.each([false, true])('updates an open command menu while preserving focus and 
   const catalog = new OpencodeCommandCatalog();
   ProviderWorkspaceRegistry.clear();
   ProviderWorkspaceRegistry.register('opencode', { initialize: async () => ({ commandCatalog: catalog, commandLoader: new OpencodeCommandLoader(service) }) });
-  await ProviderWorkspaceRegistry.ensureInitialized(host, 'opencode', 'command-picker');
+  await ProviderWorkspaceRegistry.ensureInitialized(host, 'opencode');
   const tab = { id: 'tab', draftModel: 'opencode:deepseek/chat', providerId: 'opencode', conversationId: null, lifecycleState: 'ready', executionCoordinator: { getCommandSnapshot: () => undefined } } as unknown as AssembledTabRuntime;
   let alive = true;
   let activeTabId = tab.id;

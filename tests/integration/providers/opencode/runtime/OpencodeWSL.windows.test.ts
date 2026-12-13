@@ -27,7 +27,7 @@ import { registerProviderModules } from '@/core/providers/registerProviderModule
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
-import { createOpencodeWorkspaceServices } from '@/providers/opencode/app/OpencodeWorkspaceServices';
+import { getOpencodeWorkspaceServices } from '@/providers/opencode/app/OpencodeWorkspaceServices';
 import { OpencodeHTTPSessionKernel } from '@/providers/opencode/execution/OpencodeHTTPSessionKernel';
 import { OpencodeSessionPersistence } from '@/providers/opencode/execution/OpencodeSessionPersistence';
 import { opencodeProviderRegistration } from '@/providers/opencode/registration';
@@ -105,8 +105,8 @@ describe.skipIf(!available || !cli)('native OpenCode WSL adoption', () => {
       } } },
       providerOverrides: { workingDirectory: root, getResolvedProviderCliPath: async () => cli! },
     });
-    const workspace = await createOpencodeWorkspaceServices(fixture.providerHost);
-    const service = workspace.serverService;
+    await ProviderWorkspaceRegistry.ensureInitialized(fixture.providerHost, 'opencode');
+    const service = getOpencodeWorkspaceServices().serverService;
     const host = fixture.providerHost.getRuntimeHost('opencode');
     const config: ProviderSessionConfig = { workingDirectory: root, lifecycle: 'persistent', nativePersistence: 'provider-default', interactionPort: { requestApproval: async request => ({ interactionId: request.interactionId, value: 'Allow once' }), askUserQuestion: async request => ({ interactionId: request.interactionId, answers: {} }), dismissInteraction() {} }, sessionTools: { list, read: async () => { throw new Error('unused'); }, send: async () => { throw new Error('unused'); } } };
     const output: unknown[] = [];
@@ -140,7 +140,6 @@ describe.skipIf(!available || !cli)('native OpenCode WSL adoption', () => {
         expect(await control.request(`/api/session/${session.sessionId}`)).toMatchObject({ data: { location: { directory: targetRoot } } });
       } finally { await control.dispose(); }
       // The public API must hydrate the Linux database through the same provider policy.
-      ProviderWorkspaceRegistry.setServices('opencode', workspace);
       const repository = new ConversationRepository({
         providers: ProviderRegistry, providerSettings: ProviderSettingsCoordinator, getSettings: () => fixture.settings, getVaultPath: () => root, onConversationDeleted: async () => undefined,
         persistence: new ConversationPersistenceStore(fixture.vault.files, fixture.storage.installationKey),
@@ -157,9 +156,8 @@ describe.skipIf(!available || !cli)('native OpenCode WSL adoption', () => {
       expect(requests.flatMap(request => request.messages ?? [])).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'tool', content: expect.stringContaining('WSL relay 中文') })]));
     } finally {
       await messaging?.dispose();
-      ProviderWorkspaceRegistry.setServices('opencode', undefined);
       await kernel.dispose();
-      await workspace.dispose?.();
+      await ProviderWorkspaceRegistry.disposeInitialized();
       await fixture.dispose();
       // EOF closes the Linux fixture itself; killing wsl.exe does not prove that.
       model.stdin.end();

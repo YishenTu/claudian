@@ -116,10 +116,10 @@ export class ClaudianProviderHost implements ProviderHost {
   ): Promise<string | null> {
     // Provider launches resolve their CLI here first, so the login-shell PATH is ready for them.
     await resolveLoginShellPath();
-    if (context?.providerTransitionOwner !== true) {
-      await ProviderWorkspaceRegistry.ensureInitialized(this, providerId, 'cli-resolution');
-    }
-    const cliResolver = ProviderWorkspaceRegistry.getCliResolver(providerId);
+    const services = context?.providerTransitionOwner
+      ? ProviderWorkspaceRegistry.getIfInitialized(providerId)
+      : await ProviderWorkspaceRegistry.ensureInitialized(this, providerId);
+    const cliResolver = services?.cliResolver;
     if (!cliResolver) {
       if (context?.providerTransitionOwner === true) {
         throw new Error(
@@ -135,8 +135,8 @@ export class ClaudianProviderHost implements ProviderHost {
   /** Null when the provider has no native archive; initializes only archive providers. */
   async getSessionArchive(providerId: ProviderId): Promise<ProviderSessionArchive | null> {
     if (!ProviderWorkspaceRegistry.providesSessionArchive(providerId)) return null;
-    await ProviderWorkspaceRegistry.ensureInitialized(this, providerId, 'session-archive');
-    return ProviderWorkspaceRegistry.getIfInitialized(providerId)?.sessionArchive ?? null;
+    const services = await ProviderWorkspaceRegistry.ensureInitialized(this, providerId);
+    return services.sessionArchive ?? null;
   }
 
   runProviderExecutionTransition<T>(

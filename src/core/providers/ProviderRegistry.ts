@@ -82,9 +82,9 @@ export class ProviderRegistry {
   static createTitleGenerationService(plugin: ProviderHost): TitleGenerationService {
     return new RoutedTitleGenerationService({
       resolveProviderId: () => this.resolveTitleGenerationSelection(plugin.settings)?.providerId ?? null,
-      initializeProvider: provider => ProviderWorkspaceRegistry.ensureInitialized(
-        plugin, provider, 'title-generation',
-      ),
+      initializeProvider: async provider => {
+        await ProviderWorkspaceRegistry.ensureInitialized(plugin, provider);
+      },
       createService: providerId => {
         const registration = this.getProviderRegistration(providerId);
         return new SharedTitleGenerationService({

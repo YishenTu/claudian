@@ -1410,7 +1410,6 @@ describe('Tab provider execution ownership', () => {
     expect(ensureInitialized).toHaveBeenCalledWith(
       plugin.providerHost,
       'claude',
-      'session-execution',
     );
     expect(coordinator.bindConversation).toHaveBeenCalledWith({
       conversationId: 'conversation-1',

@@ -253,8 +253,10 @@ it.each([
 ])('offers the rewinds %s supports, from its detected build', async (_label, version, modes) => {
   const { host, lifecycle } = await createFixture();
   const cliBuild = new GrokCLIBuildDetector(host.getRuntimeHost('grok'), createGrokVersionRunner(version));
-  const services = await createGrokWorkspaceServices(host, { cliBuild });
-  ProviderWorkspaceRegistry.setServices('grok', services);
+  ProviderWorkspaceRegistry.register('grok', {
+    initialize: ({ plugin }) => createGrokWorkspaceServices(plugin, { cliBuild }),
+  });
+  await ProviderWorkspaceRegistry.ensureInitialized(host, 'grok');
   try {
     // Until a check, chat offers what unified, the current build, supports.
     expect(grokProviderRegistration.capabilities.rewindModes).toEqual(['conversation']);
@@ -264,8 +266,7 @@ it.each([
     await lifecycle.runTransition(['grok'], async () => undefined);
     expect(grokProviderRegistration.capabilities.rewindModes).toEqual(['conversation']);
   } finally {
-    ProviderWorkspaceRegistry.setServices('grok', undefined);
-    await services.dispose();
+    await ProviderWorkspaceRegistry.disposeInitialized();
   }
 });
 
@@ -273,8 +274,10 @@ it('forgets a build once the CLI no longer reports its version', async () => {
   const { host } = await createFixture();
   const runner = createGrokVersionRunner(GROK_LEGACY_VERSION);
   const cliBuild = new GrokCLIBuildDetector(host.getRuntimeHost('grok'), runner);
-  const services = await createGrokWorkspaceServices(host, { cliBuild });
-  ProviderWorkspaceRegistry.setServices('grok', services);
+  ProviderWorkspaceRegistry.register('grok', {
+    initialize: ({ plugin }) => createGrokWorkspaceServices(plugin, { cliBuild }),
+  });
+  await ProviderWorkspaceRegistry.ensureInitialized(host, 'grok');
   try {
     expect(await cliBuild.detect()).toBe('legacy');
     expect(grokProviderRegistration.capabilities.rewindModes).toEqual(['conversation', 'code-and-conversation']);
@@ -284,7 +287,6 @@ it('forgets a build once the CLI no longer reports its version', async () => {
     expect(await cliBuild.detect()).toBeNull();
     expect(grokProviderRegistration.capabilities.rewindModes).toEqual(['conversation']);
   } finally {
-    ProviderWorkspaceRegistry.setServices('grok', undefined);
-    await services.dispose();
+    await ProviderWorkspaceRegistry.disposeInitialized();
   }
 });

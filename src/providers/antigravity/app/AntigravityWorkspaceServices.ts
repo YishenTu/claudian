@@ -10,7 +10,7 @@ import { AntigravityCLIResolver } from '../runtime/AntigravityCLIResolver';
 import { AntigravityModelCatalog } from '../runtime/AntigravityModelCatalog';
 import { createAntigravityModels } from '../runtime/AntigravityModels';
 import { ANTIGRAVITY_PROVIDER_ID } from '../settings';
-import { antigravitySettingsTabRenderer } from '../ui/AntigravitySettingsTab';
+import { createAntigravitySettingsTabRenderer } from '../ui/AntigravitySettingsTab';
 import { AntigravityCommandLoader } from './AntigravityCommandLoader';
 import { AntigravityMetadataProbe } from './AntigravityMetadataProbe';
 import { AntigravitySessionForker } from './AntigravitySessionForker';
@@ -51,14 +51,15 @@ export async function createAntigravityWorkspaceServices(plugin: ProviderHost): 
     },
   });
 
+  const cliResolver = new AntigravityCLIResolver();
   return {
-    cliResolver: new AntigravityCLIResolver(),
+    cliResolver,
     commandCatalog: new AntigravityCommandCatalog(),
     commandLoader: new AntigravityCommandLoader(metadataProbe),
     modelCatalog,
     modelCatalogOwner,
     sessionForker,
-    settingsTabRenderer: antigravitySettingsTabRenderer,
+    settingsTabRenderer: createAntigravitySettingsTabRenderer({ cliResolver, modelCatalog }),
     async dispose() {
       unregisterTransitionHook();
       modelCatalogOwner.dispose();

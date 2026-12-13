@@ -55,10 +55,10 @@ async function makeHost() {
 }
 
 beforeEach(() => {
-  vi.spyOn(ProviderWorkspaceRegistry, 'ensureInitialized').mockResolvedValue();
+  vi.spyOn(ProviderWorkspaceRegistry, 'ensureInitialized');
 });
-afterEach(() => {
-  for (const { id } of cases) ProviderWorkspaceRegistry.setServices(id, undefined);
+afterEach(async () => {
+  await ProviderWorkspaceRegistry.disposeInitialized();
   vi.restoreAllMocks();
 });
 
@@ -86,7 +86,7 @@ it.each([false, true])('repairs saved Claude family aliases through startup disc
   const probe = vi.fn(async () => ({ models: rows, outputStyles: [] }));
   const claudeHost = host.getRuntimeHost('claude');
   const catalog = createClaudeModels(claudeHost, signal => discoverClaudeModels(claudeHost, signal, probe));
-  ProviderWorkspaceRegistry.setServices('claude', { modelCatalog: catalog });
+  ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({ modelCatalog: catalog }) });
 
   await migrateSelectedModelMetadata(host, new AbortController().signal);
 
@@ -135,7 +135,7 @@ it('keeps saved family aliases enabled after discovering a newer unselected vers
     }], outputStyles: [] });
   const claudeHost = host.getRuntimeHost('claude');
   const catalog = createClaudeModels(claudeHost, signal => discoverClaudeModels(claudeHost, signal, probe));
-  ProviderWorkspaceRegistry.setServices('claude', { modelCatalog: catalog });
+  ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({ modelCatalog: catalog }) });
   await migrateSelectedModelMetadata(host, new AbortController().signal);
   expect(ProviderRegistry.resolveTitleGenerationSelection(host.settings)?.model).toBe('claude-code/claude-fable-5-10');
 
@@ -196,7 +196,7 @@ it.each(cases.flatMap(entry => [false, true].map(deselectDuringQuery => ({ ...en
       enabled: true, selectedIds: settings.providerConfigs[id]!.visibleModels as string[], models: [], aliases: {},
     }), (settings, patch) => update[id](settings, patch)),
   });
-  ProviderWorkspaceRegistry.setServices(id, { modelCatalog: catalog });
+  ProviderWorkspaceRegistry.register(id, { initialize: async () => ({ modelCatalog: catalog }) });
   expect(ProviderRegistry.getSettingsStorageAdapter(id).needsReasoningMetadata!(host.settings)).toBe(true);
 
   await migrateSelectedModelMetadata(host, new AbortController().signal);
@@ -231,11 +231,13 @@ it.each(['deselected', 'disabled', 'cancelled'] as const)('rechecks %s state aft
   cases[0].populate(host.settings);
   const controller = new AbortController();
   const refresh = vi.fn();
-  ProviderWorkspaceRegistry.setServices('claude', { modelCatalog: catalogWith({ refresh }) });
-  vi.mocked(ProviderWorkspaceRegistry.ensureInitialized).mockImplementation(async () => {
-    if (change === 'deselected') updateClaudeProviderSettings(host.settings, { visibleModels: [] });
-    if (change === 'disabled') updateClaudeProviderSettings(host.settings, { enabled: false });
-    if (change === 'cancelled') controller.abort();
+  ProviderWorkspaceRegistry.register('claude', {
+    async initialize() {
+      if (change === 'deselected') updateClaudeProviderSettings(host.settings, { visibleModels: [] });
+      if (change === 'disabled') updateClaudeProviderSettings(host.settings, { enabled: false });
+      if (change === 'cancelled') controller.abort();
+      return { modelCatalog: catalogWith({ refresh }) };
+    },
   });
   await migrateSelectedModelMetadata(host, controller.signal);
   expect(refresh).not.toHaveBeenCalled();
@@ -247,7 +249,7 @@ it.each(['fails', 'settles after unload'] as const)('waits for a deferred startu
   cases[0].populate(host.settings);
   const controller = new AbortController();
   const refresh = vi.fn().mockResolvedValue({ changed: false });
-  ProviderWorkspaceRegistry.setServices('claude', { modelCatalog: catalogWith({ refresh }) });
+  ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({ modelCatalog: catalogWith({ refresh }) }) });
   const reconciliation = deferred<void>();
 
   const migration = migrateSelectedModelMetadata(host, controller.signal, reconciliation.promise);
@@ -268,7 +270,7 @@ it('preserves incomplete selections after a failed query and retries on a later 
   cases[0].populate(host.settings);
   const before = structuredClone(host.settings);
   const refresh = vi.fn().mockRejectedValue(new Error('CLI unavailable'));
-  ProviderWorkspaceRegistry.setServices('claude', { modelCatalog: catalogWith({ refresh }) });
+  ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({ modelCatalog: catalogWith({ refresh }) }) });
   await migrateSelectedModelMetadata(host, new AbortController().signal);
   await migrateSelectedModelMetadata(host, new AbortController().signal);
   expect(refresh).toHaveBeenCalledTimes(2);
@@ -332,7 +334,7 @@ it('cancels an active native query on unload', async () => {
       started();
     }),
   });
-  ProviderWorkspaceRegistry.setServices('claude', { modelCatalog: catalog });
+  ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({ modelCatalog: catalog }) });
   const flight = migrateSelectedModelMetadata(host, controller.signal);
   await ready;
   controller.abort();

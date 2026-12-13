@@ -23,7 +23,7 @@ describe('provider execution registration', () => {
   it('constructs every registered backend over its real initialized workspace services', async () => {
     const host = await createHost();
     for (const id of ['codex', 'grok', 'opencode', 'pi'] as const) {
-      await ProviderWorkspaceRegistry.ensureInitialized(host, id, 'registration-test');
+      await ProviderWorkspaceRegistry.ensureInitialized(host, id);
     }
 
     expect(ProviderRegistry.createExecutionBackend(host, 'claude'))

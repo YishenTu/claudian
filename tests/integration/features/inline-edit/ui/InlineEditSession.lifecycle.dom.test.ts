@@ -154,7 +154,6 @@ it.each(['plugin unload', 'editor destruction', 'second invocation'] as const)(
     let initialized = false;
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
-    ProviderWorkspaceRegistry.setServices('claude', undefined);
     ProviderWorkspaceRegistry.register('claude', {
       async initialize() { initialized = true; await gate; return {}; },
     });
@@ -165,7 +164,7 @@ it.each(['plugin unload', 'editor destruction', 'second invocation'] as const)(
     else await h.createModal().openAndWait();
     await expect(result).resolves.toEqual({ decision: 'reject' });
     release();
-    await ProviderWorkspaceRegistry.ensureInitialized(h.plugin.providerHost, 'claude', 'test-settlement');
+    await ProviderWorkspaceRegistry.ensureInitialized(h.plugin.providerHost, 'claude');
     expect(screen.queryByRole('textbox', { name: 'Edit instructions' })).toBeNull();
     expect(h.backend.sessions).toHaveLength(0);
   },
@@ -180,7 +179,6 @@ it.each(['cursor', 'selection'] as const)('rejects changed %s context during pro
   let initialized = false;
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  ProviderWorkspaceRegistry.setServices('claude', undefined);
   ProviderWorkspaceRegistry.register('claude', {
     async initialize() { initialized = true; await gate; return {}; },
   });
@@ -536,7 +534,8 @@ it('uses provider-scoped hidden commands and cancels widget-owned discovery on r
     getDropdownConfig: () => ({ providerId: 'claude', triggerChars: ['/'] }),
     async listDropdownEntries({ signal }) { signals.push(signal!); return entries; },
   };
-  ProviderWorkspaceRegistry.setServices('claude', { commandCatalog: catalog });
+  ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({ commandCatalog: catalog }) });
+  await ProviderWorkspaceRegistry.ensureInitialized(h.plugin.providerHost, 'claude');
   await h.plugin.mutateSettings(settings => { settings.hiddenCommands = ['analyze']; });
   const session = h.createSession();
   session.show();
@@ -565,10 +564,13 @@ it('discovers commands as a blank chat tab does when the provider reports them t
   const loadCommands = vi.fn(async () => ({ status: 'ready' as const, items: [
     { id: 'skill:summarize', name: 'summarize', description: 'Summarize', content: '', kind: 'skill' as const },
   ] as [ProviderCommandEntry] }));
-  ProviderWorkspaceRegistry.setServices('claude', {
-    commandCatalog: catalog,
-    commandLoader: { getCacheFingerprint: () => 'test', isAvailable: () => true, loadCommands },
+  ProviderWorkspaceRegistry.register('claude', {
+    initialize: async () => ({
+      commandCatalog: catalog,
+      commandLoader: { getCacheFingerprint: () => 'test', isAvailable: () => true, loadCommands },
+    }),
   });
+  await ProviderWorkspaceRegistry.ensureInitialized(h.plugin.providerHost, 'claude');
   h.createSession().show();
   typeInstruction('/');
   await screen.findByRole('option', { name: /^\/summarize\b/ });

@@ -2,15 +2,22 @@
 import '@/providers';
 
 import { claudeCatalogFixture } from '@test/helpers/claudeModels';
-import { createHarness, releaseSideChatHarnesses, startSideChat } from '@test/helpers/features/chat/SideChatDOMHarness';
+import { createHarness as createSideHarness, releaseSideChatHarnesses, startSideChat } from '@test/helpers/features/chat/SideChatDOMHarness';
 import { screen, waitFor } from '@testing-library/dom';
 
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 
-beforeEach(() => ProviderWorkspaceRegistry.setServices('claude', {}));
+async function createHarness(options: Parameters<typeof createSideHarness>[0]) {
+  const harness = await createSideHarness(options);
+  // A side chat starts inside a main chat with its provider already initialized.
+  ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({}) });
+  await ProviderWorkspaceRegistry.ensureInitialized(harness.plugin.providerHost, 'claude');
+  return harness;
+}
+
 afterEach(async () => {
   await releaseSideChatHarnesses();
-  ProviderWorkspaceRegistry.clear();
+  await ProviderWorkspaceRegistry.disposeInitialized();
 });
 
 it('generates a side title from its initial prompt without blocking chat or changing destination', async () => {

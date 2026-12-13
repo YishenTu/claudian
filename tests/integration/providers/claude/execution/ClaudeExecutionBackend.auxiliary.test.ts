@@ -111,7 +111,6 @@ describe('Claude auxiliary execution', () => {
   it('releases a non-persistent title query after its single response', async () => {
     const context = await createContext();
     updateClaudeProviderSettings(context.host.settings, { promptSuggestions: true });
-    ProviderWorkspaceRegistry.setServices('claude', {});
     const service = ProviderRegistry.createTitleGenerationService(context.host);
     const callback = vi.fn();
     try {
@@ -131,7 +130,7 @@ describe('Claude auxiliary execution', () => {
     } finally {
       service.cancel();
       await context.lifecycleRegistry.dispose();
-      ProviderWorkspaceRegistry.clear();
+      await ProviderWorkspaceRegistry.disposeInitialized();
     }
   });
 });

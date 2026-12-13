@@ -37,7 +37,7 @@ it('validates cached workspace ownership during command lookup', async () => {
   const vaultA = await DesktopVault.create();
   onTestFinished(() => vaultA.dispose());
   const hostA = await createFeatureHostFixture({ vault: vaultA });
-  await ProviderWorkspaceRegistry.ensureInitialized(hostA.providerHost, 'claude', 'host-a');
+  await ProviderWorkspaceRegistry.ensureInitialized(hostA.providerHost, 'claude');
   await expect(reloadDiscovery(tab)).resolves.toMatchObject({ status: 'error' });
   expect(provider.loadCommands).not.toHaveBeenCalled();
 });
@@ -94,7 +94,7 @@ it('does not admit command observation after its tab becomes inactive during ini
   initialized.resolve();
   await switching;
   // Joining the same initializer and a discovery request also joins observer admission.
-  await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'claude', 'verify');
+  await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'claude');
   await reloadDiscovery(second);
   expect(watchCommands).not.toHaveBeenCalled();
   controller.abort();
@@ -160,7 +160,7 @@ it('reopens the Claude picker with commands from the newly configured CLI', asyn
   const cliPath = '/usr/local/test/alternate-cli';
   await plugin.providerHost.applyProviderRuntimeSettings(['claude'], settings => {
     updateClaudeProviderSettings(settings, { cliPathsByHost: { [key]: cliPath } });
-  }, () => ProviderWorkspaceRegistry.getCliResolver('claude')!.reset());
+  }, () => ProviderWorkspaceRegistry.getIfInitialized('claude')!.cliResolver!.reset());
   expect(getClaudeProviderSettings(plugin.settings).cliPathsByHost[key]).toBe(cliPath);
   picker.onOpen();
   expect(entries()).not.toContain('/review');

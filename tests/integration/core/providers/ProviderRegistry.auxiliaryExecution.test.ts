@@ -16,7 +16,8 @@ it.each([true, false])('selects auxiliary persistence from ephemeral support (%s
     modelPolicy: { ...claudeProviderRegistration.modelPolicy, getModelOptions: () => [{ value: 'explicit-title-model', label: 'Title' }] },
   });
   const { host, lifecycle } = await createProviderHostFixture({ settings: { titleGenerationModel: 'explicit-title-model' } });
-  ProviderWorkspaceRegistry.setServices('claude', {});
+  ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({}) });
+  await ProviderWorkspaceRegistry.ensureInitialized(host, 'claude');
   const title = ProviderRegistry.createTitleGenerationService(host);
   const inlineEdit = ProviderRegistry.createInlineEditService(host, 'claude');
   try {

@@ -21,8 +21,13 @@ const titleCases = modelCatalogCases.map(provider => ({
   }[provider.id],
 }));
 
-beforeEach(() => vi.spyOn(ProviderWorkspaceRegistry, 'ensureInitialized').mockResolvedValue(undefined));
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  for (const { id } of titleCases) ProviderWorkspaceRegistry.register(id, { initialize: async () => ({}) });
+});
+afterEach(async () => {
+  await ProviderWorkspaceRegistry.disposeInitialized();
+  vi.restoreAllMocks();
+});
 
 /** Runs one title generation over a fake backend; returns the requests it sent and its result callback. */
 async function runTitleGeneration(host: ProviderHost, providerId: string) {
@@ -66,8 +71,11 @@ it.each(titleCases)('$id rejects a title model cleared after routing instead of 
   const { host, settings } = await createProviderHostFixture();
   populate(settings);
   settings.titleGenerationModel = forms[0];
-  vi.mocked(ProviderWorkspaceRegistry.ensureInitialized).mockImplementation(async () => {
-    settings.titleGenerationModel = '';
+  ProviderWorkspaceRegistry.register(id, {
+    async initialize() {
+      settings.titleGenerationModel = '';
+      return {};
+    },
   });
   const { requests, callback } = await runTitleGeneration(host, id);
   expect(requests).toHaveLength(0);

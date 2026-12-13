@@ -59,7 +59,7 @@ describe('Startup optimization', () => {
       settings: { providerConfigs: { codex: { ...DEFAULT_CODEX_PROVIDER_CONFIG, enabled: true } } },
       overrides: { getResolvedProviderCliPath: async () => '/usr/bin/codex' },
     });
-    const initPromise = ProviderWorkspaceRegistry.ensureInitialized(host, 'codex', 'startup-test');
+    const initPromise = ProviderWorkspaceRegistry.ensureInitialized(host, 'codex');
     expect(discovery.discoverModels).not.toHaveBeenCalled();
 
     await initPromise;

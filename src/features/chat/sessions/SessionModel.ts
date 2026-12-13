@@ -491,7 +491,7 @@ export class SessionModel {
     if (coordinator.state === 'idle' || coordinator.state === 'active') return true;
     try {
       const providerId = requireSessionProviderId(this.session, this.plugin);
-      await ProviderWorkspaceRegistry.ensureInitialized(this.plugin.providerHost, providerId, 'session-execution');
+      await ProviderWorkspaceRegistry.ensureInitialized(this.plugin.providerHost, providerId);
       if (this.session.isDisposed) return false;
       const conversation = this.session.conversationId ? await this.plugin.getReconciledConversation(this.session.conversationId) : null;
       if (this.session.isDisposed) return false;

@@ -18,7 +18,7 @@ import { registerProviderModules } from '@/core/providers/registerProviderModule
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
-import { createDeepSeekWorkspaceServices } from '@/providers/deepseek/app/DeepSeekWorkspaceServices';
+import { createDeepSeekWorkspaceServices, getDeepSeekWorkspaceServices } from '@/providers/deepseek/app/DeepSeekWorkspaceServices';
 import { deepseekProviderRegistration } from '@/providers/deepseek/registration';
 import { updateDeepSeekProviderSettings } from '@/providers/deepseek/settings';
 
@@ -49,9 +49,12 @@ async function createWSLWorkspace(vaultPath: string, linuxEnvironment: Record<st
   });
   Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
   const { start, lifecycle } = peer.process();
-  const workspace = createDeepSeekWorkspaceServices(fixture.providerHost, start);
-  ProviderWorkspaceRegistry.setServices('deepseek', workspace);
-  onTestFinished(async () => { await workspace.dispose?.(); ProviderWorkspaceRegistry.setServices('deepseek', undefined); });
+  ProviderWorkspaceRegistry.register('deepseek', {
+    initialize: async ({ plugin }) => createDeepSeekWorkspaceServices(plugin, start),
+  });
+  await ProviderWorkspaceRegistry.ensureInitialized(fixture.providerHost, 'deepseek');
+  onTestFinished(() => ProviderWorkspaceRegistry.disposeInitialized());
+  const workspace = getDeepSeekWorkspaceServices();
   const repository = new ConversationRepository({
     providers: ProviderRegistry, providerSettings: ProviderSettingsCoordinator,
     getSettings: () => fixture.settings, getVaultPath: () => vaultPath, onConversationDeleted: async () => undefined,

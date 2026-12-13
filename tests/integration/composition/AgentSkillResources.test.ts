@@ -31,7 +31,7 @@ describe('AgentSkillResources', () => {
           },
         }),
       });
-      await ProviderWorkspaceRegistry.ensureInitialized(host, id, 'test');
+      await ProviderWorkspaceRegistry.ensureInitialized(host, id);
     }
     const resources = new AgentSkillResources(() => [
       { invalidateProviderResources() { seen.push('first'); throw closed; } },
@@ -51,9 +51,12 @@ describe('AgentSkillResources', () => {
     const refresh = vi.fn().mockReturnValue(new Promise<void>(resolve => {
       finishRefresh = resolve;
     }));
-    ProviderWorkspaceRegistry.setServices('codex', {
-      onAgentSkillsChanged: refresh,
+    const { host } = await createProviderHostFixture();
+    const codex = BUILT_IN_PROVIDER_MODULES.find(provider => provider.id === 'codex')!;
+    ProviderWorkspaceRegistry.register('codex', {
+      ...codex.workspace, initialize: async () => ({ onAgentSkillsChanged: refresh }),
     });
+    await ProviderWorkspaceRegistry.ensureInitialized(host, 'codex');
     const invalidateProviderResources = vi.fn();
     const resources = new AgentSkillResources(() => [{ invalidateProviderResources }]);
 
@@ -74,10 +77,13 @@ describe('AgentSkillResources', () => {
   it('invalidates registered skill consumers without initializing their workspaces', async () => {
     const initialize = vi.fn();
     const onAgentSkillsChanged = vi.fn();
-    ProviderWorkspaceRegistry.register('test-skills', { consumesAgentSkills: true, initialize });
+    const { host } = await createProviderHostFixture();
+    ProviderWorkspaceRegistry.register('test-skills', {
+      consumesAgentSkills: true, initialize: async () => ({ onAgentSkillsChanged }),
+    });
     ProviderWorkspaceRegistry.register('test-lazy', { consumesAgentSkills: true, initialize });
     ProviderWorkspaceRegistry.register('test-unrelated', { initialize });
-    ProviderWorkspaceRegistry.setServices('test-skills', { onAgentSkillsChanged });
+    await ProviderWorkspaceRegistry.ensureInitialized(host, 'test-skills');
     const invalidateProviderResources = vi.fn();
     await new AgentSkillResources(() => [{ invalidateProviderResources }]).notifyChanged();
     const [ids] = invalidateProviderResources.mock.calls[0];

@@ -305,7 +305,6 @@ export class InlineEditModal {
       void ProviderWorkspaceRegistry.ensureInitialized(
         this.host.providerHost,
         providerContext.providerId,
-        'inline-edit',
       ).then(() => {
         if (opening.phase !== 'starting') return;
         if (editorView.state.doc !== sourceDoc) {
@@ -559,7 +558,7 @@ export class InlineEditSession {
       container.dataset.provider = menuLayer.dataset.provider = providerId;
       slashSource.clearProviderCatalog();
       discovery?.invalidate();
-      const catalog = ProviderWorkspaceRegistry.getCommandCatalog(providerId);
+      const catalog = ProviderWorkspaceRegistry.getIfInitialized(providerId)?.commandCatalog;
       if (catalog) {
         discovery = createCatalogCommandDiscoveryStore(catalog, discoverSessionlessCommands(this.host.providerHost, providerId));
         slashSource.setProviderCatalog(catalog.getDropdownConfig(), discovery);
@@ -722,7 +721,7 @@ export class InlineEditSession {
 
   async #startProvider(providerId: ProviderId): Promise<boolean> {
     try {
-      await ProviderWorkspaceRegistry.ensureInitialized(this.host.providerHost, providerId, 'inline-edit');
+      await ProviderWorkspaceRegistry.ensureInitialized(this.host.providerHost, providerId);
       return true;
     } catch {
       if (!this.#isSettled && providerId === this.pickedProviderId) {

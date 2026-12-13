@@ -152,8 +152,8 @@ export class TabManager implements TabManagerInterface {
       membership,
       callbacks,
       assembleRestored: identity => this.#assembleRestoredTab(identity),
-      ensureWorkspaceServices: (tab, providerId, reason) => (
-        this.providerPresence.ensureWorkspaceServices(tab, providerId, reason)
+      ensureWorkspaceServices: (tab, providerId) => (
+        this.providerPresence.ensureWorkspaceServices(tab, providerId)
       ),
       revalidateSession: tab => {
         const { conversationId } = tab;

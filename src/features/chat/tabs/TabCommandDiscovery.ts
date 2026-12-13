@@ -11,7 +11,7 @@ import { ProviderCommandDiscoveryStore } from '@/core/providers/commands/Provide
 import type { ProviderCommandEntry } from '@/core/providers/commands/ProviderCommandEntry';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
-import type { ProviderId } from '@/core/providers/types';
+import type { ProviderCommandLoader, ProviderId } from '@/core/providers/types';
 import type { ConversationMetadataSnapshot, SlashCommand } from '@/core/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
@@ -40,6 +40,7 @@ type ProviderCommandLookup = {
 type ProviderCommandContext = ProviderCommandLookup & {
   allowIsolatedMetadataCreation: boolean;
   cacheKey: string;
+  loader: ProviderCommandLoader;
 };
 
 type SDKCommandDiscovery = ProviderCommandLoaderDiscovery;
@@ -111,7 +112,7 @@ export class TabCommandDiscovery {
 
     const providerId = getSessionProviderId(tab, this.plugin);
     if (!providerId) return null;
-    const catalog = ProviderWorkspaceRegistry.getCommandCatalog(providerId);
+    const catalog = ProviderWorkspaceRegistry.getIfInitialized(providerId)?.commandCatalog;
     if (!catalog) return null;
 
     return {
@@ -133,7 +134,7 @@ export class TabCommandDiscovery {
     const discovery = await this.#getSdkCommandDiscovery(targetTab.id, signal);
     throwIfAborted(signal, ABORT_MESSAGE);
     if (!this.#isTabProviderCurrent(targetTab, providerId)) return { status: 'empty' };
-    const catalog = ProviderWorkspaceRegistry.getCommandCatalog(providerId);
+    const catalog = ProviderWorkspaceRegistry.getIfInitialized(providerId)?.commandCatalog;
     if (!catalog) {
       const { result } = discovery;
       return result.status === 'error' || result.status === 'requires-session' ? result : { status: 'empty' };
@@ -184,7 +185,7 @@ export class TabCommandDiscovery {
 
     const providerId = getSessionProviderId(targetTab, this.plugin);
     if (!providerId) return { result: { status: 'empty' } };
-    await ProviderWorkspaceRegistry.ensureInitialized(this.plugin.providerHost, providerId, 'command-picker');
+    const { commandLoader } = await ProviderWorkspaceRegistry.ensureInitialized(this.plugin.providerHost, providerId);
     throwIfAborted(signal, ABORT_MESSAGE);
     if (!this.#isTabProviderCurrent(targetTab, providerId)) return { result: { status: 'empty' } };
 
@@ -203,22 +204,20 @@ export class TabCommandDiscovery {
       };
     }
 
-    const commandLoader = ProviderWorkspaceRegistry.getCommandLoader(providerId);
+    // Without a loader the catalog discovers on its own.
+    if (!commandLoader) return { result: { status: 'empty' } };
     const lookup = await this.#buildLookup(targetTab, providerId);
     throwIfAborted(signal, ABORT_MESSAGE);
-    const commandContext = this.#buildContext(targetTab, providerId, lookup);
+    const commandContext = this.#buildContext(targetTab, commandLoader, lookup);
     if (!this.#isContextCurrent(targetTab, providerId, commandContext)) {
       return { result: { status: 'empty' } };
     }
     if (
       targetTab.conversationId === null
-      && commandLoader
       && targetTab.id !== this.membership.getActiveTabId()
     ) {
       return { result: { status: 'empty' }, commandSnapshot: [] };
     }
-    // Without a loader the catalog discovers on its own.
-    if (!commandLoader) return { result: { status: 'empty' } };
     const result = await this.#ensureRuntimeCommands(targetTab, providerId, commandContext, signal);
     if (!this.#isTabProviderCurrent(targetTab, providerId)) {
       return { result: { status: 'empty' } };
@@ -236,7 +235,7 @@ export class TabCommandDiscovery {
     const cached = this.tabs.get(tab.id)?.runtimeCommands;
     if (cached?.key === context.cacheKey) return cached.result;
 
-    const result = await loadProviderCommands(providerId, {
+    const result = await loadProviderCommands(context.loader, {
       allowIsolatedMetadataCreation: context.allowIsolatedMetadataCreation,
       conversation: context.conversation,
       plugin: this.plugin.providerHost,
@@ -299,16 +298,16 @@ export class TabCommandDiscovery {
 
   #buildContext(
     tab: AssembledTabRuntime,
-    providerId: ProviderId,
+    loader: ProviderCommandLoader,
     lookup: ProviderCommandLookup,
   ): ProviderCommandContext {
-    const loader = ProviderWorkspaceRegistry.getCommandLoader(providerId);
-    const fingerprint = loader?.getCacheFingerprint(this.plugin.settings) ?? 'catalog';
+    const fingerprint = loader.getCacheFingerprint(this.plugin.settings);
     // Isolated metadata processes start only for the tab whose picker asked.
     const allowIsolatedMetadataCreation = tab.id === this.membership.getActiveTabId();
 
     return {
       ...lookup,
+      loader,
       allowIsolatedMetadataCreation,
       cacheKey: [lookup.contextKey, fingerprint, allowIsolatedMetadataCreation ? 1 : 0].join('|'),
     };
@@ -319,14 +318,14 @@ export class TabCommandDiscovery {
     if (!tab || !this.membership.isTabAlive(tab) || tabId !== this.membership.getActiveTabId()) return;
     const providerId = getSessionProviderId(tab, this.plugin);
     if (!providerId) return;
-    await ProviderWorkspaceRegistry.ensureInitialized(this.plugin.providerHost, providerId, 'command-picker');
+    const { commandLoader } = await ProviderWorkspaceRegistry.ensureInitialized(this.plugin.providerHost, providerId);
     signal.throwIfAborted();
     if (!this.#isTabProviderCurrent(tab, providerId) || tabId !== this.membership.getActiveTabId()) return;
-    const loader = ProviderWorkspaceRegistry.getCommandLoader(providerId);
+    if (!commandLoader?.watchCommands) return;
     const lookup = await this.#buildLookup(tab, providerId);
     signal.throwIfAborted();
     if (!this.#isTabProviderCurrent(tab, providerId) || tabId !== this.membership.getActiveTabId()) return;
-    await loader?.watchCommands?.({
+    await commandLoader.watchCommands({
       allowIsolatedMetadataCreation: true, conversation: lookup.conversation, plugin: this.plugin.providerHost, signal,
     }, () => { if (!signal.aborted && this.#isTabProviderCurrent(tab, providerId) && tabId === this.membership.getActiveTabId()) onChange(); });
   }
@@ -355,7 +354,7 @@ export class TabCommandDiscovery {
           if (!tab || !this.membership.isTabAlive(tab)) return undefined;
           const providerId = getSessionProviderId(tab, this.plugin);
           if (!providerId) return undefined;
-          const catalog = ProviderWorkspaceRegistry.getCommandCatalog(providerId);
+          const catalog = ProviderWorkspaceRegistry.getIfInitialized(providerId)?.commandCatalog;
           return catalog
             ? resolveCommandDiscoveryTimeoutMs(catalog.getDropdownConfig())
             : undefined;

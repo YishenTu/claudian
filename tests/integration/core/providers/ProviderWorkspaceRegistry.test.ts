@@ -1,17 +1,10 @@
-import '@/providers';
-
+import { deferred } from '@test/helpers/async';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
-import type { Mock } from 'vitest';
 
-import type { ProviderCommandCatalog } from '@/core/providers/commands/ProviderCommandCatalog';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
-import type { ProviderCommandLoader } from '@/core/providers/types';
+import type { ProviderWorkspaceServices } from '@/core/providers/types';
 
 async function createProviderHost() { return (await createProviderHostFixture()).host; }
-
-async function flushAsyncWork(): Promise<void> {
-  await new Promise(resolve => setImmediate(resolve));
-}
 
 describe('ProviderWorkspaceRegistry', () => {
   afterEach(async () => {
@@ -24,52 +17,35 @@ describe('ProviderWorkspaceRegistry', () => {
     ProviderWorkspaceRegistry.register('claude', { initialize });
     const owner = await createProviderHost();
     const other = await createProviderHost();
-    await ProviderWorkspaceRegistry.ensureInitialized(owner, 'claude', 'test');
-    await expect(ProviderWorkspaceRegistry.ensureInitialized(other, 'claude', 'test'))
+    await ProviderWorkspaceRegistry.ensureInitialized(owner, 'claude');
+    await expect(ProviderWorkspaceRegistry.ensureInitialized(other, 'claude'))
       .rejects.toThrow('workspace host');
     expect(initialize).toHaveBeenCalledTimes(1);
     await ProviderWorkspaceRegistry.disposeInitialized();
-    await ProviderWorkspaceRegistry.ensureInitialized(other, 'claude', 'test');
+    await ProviderWorkspaceRegistry.ensureInitialized(other, 'claude');
     expect(initialize).toHaveBeenCalledTimes(2);
   });
 
-  it('returns the assigned catalog for a provider', () => {
-    const mockCatalog: ProviderCommandCatalog = {
-      listDropdownEntries: vi.fn(async () => []),
-      getDropdownConfig: () => ({ providerId: 'claude', triggerChars: ['/'] }),
-    };
-
-    ProviderWorkspaceRegistry.setServices('claude', {
-      commandCatalog: mockCatalog,
+  it('shares the published services between concurrent, warm and passive callers', async () => {
+    const starting = deferred();
+    const pending = deferred<ProviderWorkspaceServices>();
+    const initialize = vi.fn(() => {
+      starting.resolve();
+      return pending.promise;
     });
-
-    expect(ProviderWorkspaceRegistry.getCommandCatalog('claude')).toBe(mockCatalog);
-  });
-
-  it('returns the command loader for a provider', () => {
-    const commandLoader: ProviderCommandLoader = {
-      getCacheFingerprint: vi.fn().mockReturnValue('enabled:bundled-cli'),
-      isAvailable: vi.fn().mockReturnValue(true),
-      loadCommands: vi.fn().mockResolvedValue({ status: 'empty' }),
-    };
-
-    ProviderWorkspaceRegistry.setServices('opencode', {
-      commandLoader,
-    });
-
-    expect(ProviderWorkspaceRegistry.getCommandLoader('opencode')).toBe(commandLoader);
-  });
-
-  it('deduplicates concurrent provider initialization', async () => {
-    const initialize = vi.fn(async () => ({}));
     ProviderWorkspaceRegistry.register('codex', { initialize });
     const host = await createProviderHost();
+    const first = ProviderWorkspaceRegistry.ensureInitialized(host, 'codex');
+    const second = ProviderWorkspaceRegistry.ensureInitialized(host, 'codex');
+    await starting.promise;
+    expect(ProviderWorkspaceRegistry.getIfInitialized('codex')).toBeNull();
 
-    await Promise.all([
-      ProviderWorkspaceRegistry.ensureInitialized(host, 'codex', 'first'),
-      ProviderWorkspaceRegistry.ensureInitialized(host, 'codex', 'second'),
-    ]);
-
+    const services = { startRuntime: vi.fn() };
+    pending.resolve(services);
+    await expect(first).resolves.toBe(services);
+    await expect(second).resolves.toBe(services);
+    expect(ProviderWorkspaceRegistry.getIfInitialized('codex')).toBe(services);
+    await expect(ProviderWorkspaceRegistry.ensureInitialized(host, 'codex')).resolves.toBe(services);
     expect(initialize).toHaveBeenCalledTimes(1);
   });
 
@@ -81,11 +57,11 @@ describe('ProviderWorkspaceRegistry', () => {
     const host = await createProviderHost();
 
     await expect(
-      ProviderWorkspaceRegistry.ensureInitialized(host, 'codex', 'first'),
+      ProviderWorkspaceRegistry.ensureInitialized(host, 'codex'),
     ).rejects.toThrow('temporary failure');
     await expect(
-      ProviderWorkspaceRegistry.ensureInitialized(host, 'codex', 'retry'),
-    ).resolves.toBeUndefined();
+      ProviderWorkspaceRegistry.ensureInitialized(host, 'codex'),
+    ).resolves.toEqual({});
 
     expect(initialize).toHaveBeenCalledTimes(2);
     expect(ProviderWorkspaceRegistry.getIfInitialized('codex')).not.toBeNull();
@@ -97,25 +73,12 @@ describe('ProviderWorkspaceRegistry', () => {
     ProviderWorkspaceRegistry.register('codex', { initialize });
     const host = await createProviderHost();
 
-    await ProviderWorkspaceRegistry.ensureInitialized(host, 'codex', 'first');
+    await ProviderWorkspaceRegistry.ensureInitialized(host, 'codex');
     await ProviderWorkspaceRegistry.disposeInitialized();
-    await ProviderWorkspaceRegistry.ensureInitialized(host, 'codex', 'second');
+    await ProviderWorkspaceRegistry.ensureInitialized(host, 'codex');
 
     expect(dispose).toHaveBeenCalledTimes(1);
     expect(initialize).toHaveBeenCalledTimes(2);
-  });
-
-  it('reinitializes a provider after its assigned services are cleared', async () => {
-    const initialize = vi.fn(async () => ({}));
-    ProviderWorkspaceRegistry.register('codex', { initialize });
-    const host = await createProviderHost();
-
-    await ProviderWorkspaceRegistry.ensureInitialized(host, 'codex', 'first');
-    ProviderWorkspaceRegistry.setServices('codex', undefined);
-    await ProviderWorkspaceRegistry.ensureInitialized(host, 'codex', 'second');
-
-    expect(initialize).toHaveBeenCalledTimes(2);
-    expect(ProviderWorkspaceRegistry.getIfInitialized('codex')).not.toBeNull();
   });
 
   it.each(['throw', 'reject'])('disposes every initialized provider when one cleanup fails via %s', async failure => {
@@ -128,8 +91,8 @@ describe('ProviderWorkspaceRegistry', () => {
     ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({ dispose: disposeClaude }) });
     ProviderWorkspaceRegistry.register('codex', { initialize: async () => ({ dispose: disposeCodex }) });
     const host = await createProviderHost();
-    await ProviderWorkspaceRegistry.ensureInitialized(host, 'claude', 'test');
-    await ProviderWorkspaceRegistry.ensureInitialized(host, 'codex', 'test');
+    await ProviderWorkspaceRegistry.ensureInitialized(host, 'claude');
+    await ProviderWorkspaceRegistry.ensureInitialized(host, 'codex');
 
     await expect(ProviderWorkspaceRegistry.disposeInitialized()).resolves.toBeUndefined();
 
@@ -137,32 +100,31 @@ describe('ProviderWorkspaceRegistry', () => {
     expect(disposeCodex).toHaveBeenCalledTimes(1);
     expect(ProviderWorkspaceRegistry.getIfInitialized('claude')).toBeNull();
     expect(ProviderWorkspaceRegistry.getIfInitialized('codex')).toBeNull();
-    await expect(ProviderWorkspaceRegistry.ensureInitialized(await createProviderHost(), 'codex', 'replacement'))
-      .resolves.toBeUndefined();
+    await expect(ProviderWorkspaceRegistry.ensureInitialized(await createProviderHost(), 'codex'))
+      .resolves.toEqual({ dispose: disposeCodex });
   });
 
-  it('disposes services that finish initializing after provider disposal', async () => {
-    let finishInitialization!: (services: { dispose: Mock }) => void;
-    const dispose = vi.fn().mockResolvedValue(undefined);
-    const initialize = vi.fn(() => new Promise<{ dispose: Mock }>((resolve) => {
-      finishInitialization = resolve;
-    }));
-    ProviderWorkspaceRegistry.register('codex', { initialize });
+  it('rejects a superseded start, disposes its late result and preserves the new owner', async () => {
+    const starting = deferred();
+    const pending = deferred<ProviderWorkspaceServices>();
+    const dispose = vi.fn();
+    ProviderWorkspaceRegistry.register('codex', { initialize: () => {
+      starting.resolve();
+      return pending.promise;
+    } });
     const host = await createProviderHost();
-
-    const initialization = ProviderWorkspaceRegistry.ensureInitialized(
-      host,
-      'codex',
-      'cold-start',
-    );
-    await flushAsyncWork();
-    expect(initialize).toHaveBeenCalledTimes(1);
+    const initialization = ProviderWorkspaceRegistry.ensureInitialized(host, 'codex');
+    await starting.promise;
     await ProviderWorkspaceRegistry.disposeInitialized();
-    finishInitialization({ dispose });
-    await initialization;
+    const replacement = { dispose: vi.fn() };
+    ProviderWorkspaceRegistry.register('codex', { initialize: async () => replacement });
+    await ProviderWorkspaceRegistry.ensureInitialized(await createProviderHost(), 'codex');
 
+    pending.resolve({ dispose });
+    await expect(initialization).rejects.toThrow('superseded');
     expect(dispose).toHaveBeenCalledTimes(1);
-    expect(ProviderWorkspaceRegistry.getIfInitialized('codex')).toBeNull();
+    expect(ProviderWorkspaceRegistry.getIfInitialized('codex')).toBe(replacement);
+    expect(replacement.dispose).not.toHaveBeenCalled();
   });
 
   it('runs cold provider initialization inside the execution lifecycle transition', async () => {
@@ -183,7 +145,7 @@ describe('ProviderWorkspaceRegistry', () => {
       }),
     });
 
-    await ProviderWorkspaceRegistry.ensureInitialized(host, 'grok', 'cold-query');
+    await ProviderWorkspaceRegistry.ensureInitialized(host, 'grok');
 
     expect(events).toEqual(['before', 'initialize', 'after']);
     expect(host.executionLifecycleRegistry.getProviderGeneration('grok')).toBe(1);
@@ -207,7 +169,6 @@ describe('ProviderWorkspaceRegistry', () => {
     const initialization = ProviderWorkspaceRegistry.ensureInitialized(
       host,
       'grok',
-      'nested-transition',
     );
     const outcome = await Promise.race([
       initialization.then(

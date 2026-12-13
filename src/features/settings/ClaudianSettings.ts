@@ -134,14 +134,11 @@ export class ClaudianSettingTab extends PluginSettingTab {
       });
 
       try {
-        await ProviderWorkspaceRegistry.ensureInitialized(
-          this.host.providerHost,
-          providerId,
-          'settings-tab',
+        const { settingsTabRenderer: renderer } = await ProviderWorkspaceRegistry.ensureInitialized(
+          this.host.providerHost, providerId,
         );
         if (panel !== this.panel) return;
         providerContent.empty();
-        const renderer = ProviderWorkspaceRegistry.getSettingsTabRenderer(providerId);
         if (!renderer) {
           panel.providers.set(providerId, { phase: 'rendered' });
           providerContent.createDiv({ text: t('settings.providerSettings.unavailable') });
