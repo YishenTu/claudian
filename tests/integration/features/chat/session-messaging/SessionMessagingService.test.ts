@@ -34,7 +34,11 @@ const isProgress = (entry: SignalEntry) => entry.signal.type === 'progress';
 const isInteraction = (interactionId: string, pending: boolean) => (entry: SignalEntry) =>
   entry.signal.type === 'interaction' && entry.signal.interactionId === interactionId && entry.signal.pending === pending;
 
-async function setup(options: { projects?: ChatFeatureHost['projects']; members?: Record<string, string> } = {}) {
+async function setup(options: {
+  projects?: ChatFeatureHost['projects'];
+  members?: Record<string, string>;
+  onTurnEnded?: (id: string) => void;
+} = {}) {
   const app = new App();
   Object.assign(app.vault.adapter, { basePath: '/vault' });
   const backend = new FakeSideBackend();
@@ -77,7 +81,10 @@ async function setup(options: { projects?: ChatFeatureHost['projects']; members?
     signalWaiters.add({ matches, resolve });
   });
   const pool = createSessionRuntimePool(() => host, {
-    onTurnEnded: id => settled.push(id),
+    onTurnEnded: id => {
+      settled.push(id);
+      options.onTurnEnded?.(id);
+    },
     onSessionSignal: (sessionId, signal) => {
       const entry = { sessionId, signal: structuredClone(signal) };
       signals.push(entry);
@@ -786,6 +793,44 @@ describe('outside-client API', () => {
     expect(h.settled).toEqual(['recipient', 'recipient']);
     expect(await api.read('recipient')).toBe('Checking the result.');
     expect((await h.binding.port.read({ sessionId: 'recipient' }, signal())).content).toContain('Checking the result.');
+  });
+
+  it('lets a completion listener read an automatic reply queued behind a notification save', async () => {
+    const reads: Promise<string>[] = [];
+    const h = await setup({ onTurnEnded: id => reads.push(api.read(id)) });
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    const { attachment } = h.pool.acquire({ conversationId: 'recipient', providerId: 'claude', draftModel: null }, { reveal() {} });
+    onTestFinished(() => h.pool.release(attachment));
+    await api.send('recipient', { text: 'Start the job' });
+    await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
+    const native = h.backend.latest;
+    native.emitText('Previous reply');
+    native.complete();
+    const runtime = h.pool.get('recipient')!;
+    await runtime.turns.drain();
+    expect(await Promise.all(reads)).toEqual(['Previous reply']);
+
+    const saving = deferred<void>();
+    const release = deferred<void>();
+    const update = h.host.updateConversation.bind(h.host);
+    vi.spyOn(h.host, 'updateConversation').mockImplementationOnce(async (...args) => {
+      saving.resolve();
+      await release.promise;
+      return update(...args);
+    });
+    try {
+      native.emitSessionEvent({ type: 'task_notification', content: 'An earlier task finished.' });
+      await saving.promise;
+      native.emitBackgroundEvent({ type: 'background_turn_started' });
+      native.emitBackgroundEvent({ type: 'text_delta', text: 'Automatic reply' });
+      native.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'completed', nativeAssistantId: 'automatic' });
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(h.settled).toEqual(['recipient']);
+    } finally {
+      release.resolve();
+      await runtime.awaitBackgroundWork();
+    }
+    expect(await Promise.all(reads)).toEqual(['Previous reply', 'Automatic reply']);
   });
 
   it('reads turns after a provider transition replaced the session an automatic turn was streaming in', async () => {

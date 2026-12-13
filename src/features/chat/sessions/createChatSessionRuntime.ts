@@ -35,15 +35,14 @@ export function createChatSessionRuntime(
       if (event.type === 'turn_started') model.bindSuggestion(event.scope.turnId, () => coordinator.isEventContextCurrent(context));
       return model.inputController.handleExecutionEvent(event);
     },
-    onSessionEvent: async (event, context) => {
+    onSessionEvent: (event, context): Promise<void> | void => {
       if (runtime.isDisposed || !coordinator.isEventContextCurrent(context)) return;
       const current = runtime.peekModel;
       if (current?.hydrationState === 'ready') {
-        if (event.type === 'commands_changed') current.publish('commands');
-        else await current.events.enqueue(event, context);
-        return;
+        if (event.type === 'commands_changed') return current.publish('commands');
+        return current.events.enqueue(event, context);
       }
-      await runtime.withModel(async model => {
+      return runtime.withModel(async model => {
         if (runtime.isDisposed || !coordinator.isEventContextCurrent(context)) return;
         if (event.type === 'commands_changed') model.publish('commands');
         else await model.events.enqueue(event, context);

@@ -347,6 +347,8 @@ export class SideChatSession {
     const admitted = binding.events.accept(event, binding.model);
     if (!admitted) return;
     if (event.type === 'background_turn_completed') {
+      // The child tracks queued rendering separately in #trackWork.
+      binding.events.settleBackgroundTurn(event.scope.turnId);
       this.#interactions.dismissTurn(event.scope.turnId, 'native-rejected');
     } else if (event.type === 'session_error') {
       binding.events.endBackgroundTurns();

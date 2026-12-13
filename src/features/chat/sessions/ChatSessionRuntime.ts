@@ -231,12 +231,13 @@ export class ChatSessionRuntime {
 
   /** Work that can delay a main turn's completion. A queued prompt belongs to the next turn. */
   get hasPendingTurnWork(): boolean {
-    return this.coordinator.isWritingNativeHistory || this.hasMainBackgroundWork || !!this.currentModel?.hasPendingWork;
+    return this.hasMainBackgroundWork || !!this.currentModel?.hasPendingWork;
   }
 
   /** Main transcript work, excluding the independently owned side chat. */
   get isMainWorking(): boolean {
-    return this.hasActiveTurn || this.hasPendingTurnWork || !!this.currentModel?.hasQueuedInput;
+    // An idle approval can write native history without generating a response.
+    return this.coordinator.isWritingNativeHistory || this.hasActiveTurn || this.hasPendingTurnWork || !!this.currentModel?.hasQueuedInput;
   }
 
   /** Any foreground or background work a user can see. */

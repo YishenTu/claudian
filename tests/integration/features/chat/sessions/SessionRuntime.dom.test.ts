@@ -235,7 +235,8 @@ async function selectDenialDuringBaselineRead() {
   let holdRead = false;
   const reading = deferred<void>();
   const releaseRead = deferred<void>();
-  const s = await setupRevisionedSession({ readNativeHistoryRevision: async () => {
+  const ended = vi.fn();
+  const s = await setupRevisionedSession({ onTurnEnded: ended, readNativeHistoryRevision: async () => {
     if (holdRead) {
       reading.resolve();
       await releaseRead.promise;
@@ -257,7 +258,7 @@ async function selectDenialDuringBaselineRead() {
   holdRead = true;
   fireEvent.click(first);
   await reading.promise;
-  return { s, approval, denials, finishRead(changedTo?: string) {
+  return { s, approval, denials, ended, finishRead(changedTo?: string) {
     if (changedTo) revision = changedTo;
     holdRead = false;
     releaseRead.resolve();
@@ -265,7 +266,7 @@ async function selectDenialDuringBaselineRead() {
 }
 
 it('dismisses a selected denial when native history changed outside Claudian before the approval', async () => {
-  const { s, approval, denials, finishRead } = await selectDenialDuringBaselineRead();
+  const { s, approval, denials, ended, finishRead } = await selectDenialDuringBaselineRead();
   finishRead('rewound elsewhere');
   expect(await approval).toBe('dismissed');
   expect(denials).toEqual(['First command', 'Second command']);
@@ -274,15 +275,17 @@ it('dismisses a selected denial when native history changed outside Claudian bef
   fireEvent.click(await within(s.first.dom.contentEl).findByRole('button', { name: 'First command' }));
   expect(await retry).toBe('dismissed');
   expect(denials).toEqual(['First command', 'Second command']);
+  expect(ended).not.toHaveBeenCalled();
   await destroyTab(s.first);
 });
 
 it('checks write authority after reading the idle approval baseline', async () => {
-  const { s, approval, denials, finishRead } = await selectDenialDuringBaselineRead();
+  const { s, approval, denials, ended, finishRead } = await selectDenialDuringBaselineRead();
   vi.spyOn(s.h.plugin.executionPersistence, 'assertConversationExecutionAuthority').mockRejectedValue(new Error('Write authority revoked'));
   finishRead();
   await expect(approval).rejects.toThrow('Write authority revoked');
   expect(denials).toEqual(['First command', 'Second command']);
+  expect(ended).not.toHaveBeenCalled();
   await destroyTab(s.first);
 });
 
