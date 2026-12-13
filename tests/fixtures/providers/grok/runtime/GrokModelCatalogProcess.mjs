@@ -9,9 +9,14 @@ const write = message => process.stdout.write(`${JSON.stringify(message)}\n`);
 if (process.argv.includes('--version')) {
   process.stdout.write('grok 1.0.40\n');
 } else if (process.argv.includes('models')) {
-  process.stdout.write(scenario === 'legacy-catalog'
-    ? 'Default model: new-model\nAvailable models:\n  new-model\n  model-a\n'
-    : 'Default model: legacy-model\nAvailable models:\n  legacy-model\n');
+  if (scenario === 'oversized-catalog') {
+    // Several pipe reads beyond the 512 KiB limit, so output keeps arriving after the reader gives up.
+    process.stdout.write(Buffer.alloc(2 * 1024 * 1024, 'x'));
+  } else {
+    process.stdout.write(scenario === 'legacy-catalog'
+      ? 'Default model: new-model\nAvailable models:\n  new-model\n  model-a\n'
+      : 'Default model: legacy-model\nAvailable models:\n  legacy-model\n');
+  }
 } else {
   let initialized = false;
   createInterface({ input: process.stdin }).on('line', line => {

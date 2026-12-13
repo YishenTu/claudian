@@ -1310,8 +1310,8 @@ export class ConversationRepository {
 
   /**
    * Runs after the durable removal leaves the persistence queue: feature cleanup can await
-   * session work that writes or releases this record through the same queue. Concurrent
-   * retries join the cleanup already in flight.
+   * session work that writes or releases this record through the same queue. `delete()`
+   * joins concurrent callers, so one cleanup runs at a time.
    */
   async #finalizeDeletedConversation(id: string): Promise<void> {
     let callbackError: unknown;

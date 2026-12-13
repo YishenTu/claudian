@@ -186,11 +186,16 @@ describe('ClaudeExecutionBackend', () => {
       .createSession(createConfig());
     try {
       await collectEvents(session.execute(createRequest()).events);
-      const dispose = () => session.dispose().then(() => session.getSnapshot().status);
+      const statusAtSettlement: string[] = [];
+      const dispose = () => session.dispose().then(() => { statusAtSettlement.push(session.getSnapshot().status); });
       const closing = Promise.all([dispose(), dispose()]);
       expect(sdkMock.getLastResponse()?.interrupt).toHaveBeenCalledTimes(1);
+      // The query has not ended. A macrotask bounds the settlement that must not happen.
+      await new Promise(resolve => setImmediate(resolve));
+      expect(statusAtSettlement).toEqual([]);
       end.resolve(null);
-      await expect(closing).resolves.toEqual(['disposed', 'disposed']);
+      await closing;
+      expect(statusAtSettlement).toEqual(['disposed', 'disposed']);
     } finally {
       end.resolve(null);
       await session.dispose();

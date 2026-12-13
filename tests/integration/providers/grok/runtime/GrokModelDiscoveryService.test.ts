@@ -1,7 +1,6 @@
 // @test-ci {"inputs":["tests/fixtures/providers/grok/runtime/models-list.json","tests/fixtures/providers/grok/runtime/models-list-byok.json","tests/fixtures/providers/grok/runtime/GrokModelCatalogProcess.mjs"]}
-import { ChildProcess, spawn as nodeSpawn } from 'node:child_process';
+import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import * as path from 'node:path';
-import { PassThrough } from 'node:stream';
 
 vi.mock('cross-spawn', () => ({ default: vi.fn() }));
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
@@ -93,20 +92,18 @@ it.each(['unsupported', 'malformed', 'extension-error'])(
 );
 
 it('terminates an oversized catalog once even when more output arrives before close', async () => {
-  const stdout = new PassThrough();
-  const kill = vi.fn(() => true);
-  const child = Object.assign(new ChildProcess(), { stdout, kill });
-  vi.mocked(spawn).mockReturnValueOnce(child);
   const result = new SpawnGrokCatalogCommandRunner().run({
-    command: 'fixture-grok', args: ['models'], cwd: process.cwd(), env: {}, timeoutMs: 2_000,
+    command: 'fixture-grok', args: ['models'], cwd: process.cwd(),
+    env: { GROK_CATALOG_SCENARIO: 'oversized-catalog' }, timeoutMs: 2_000,
   });
+  const child = children[0]!;
+  const kill = vi.spyOn(child, 'kill');
+  const closed = new Promise(resolve => child.once('close', resolve));
 
-  stdout.write(Buffer.alloc(512 * 1024 + 1));
-  expect(kill).toHaveBeenCalledWith('SIGKILL');
-  stdout.end('trailing output');
-  child.emit('close', null, 'SIGKILL');
   await expect(result).resolves.toEqual({ exitCode: null, stdout: '', termination: 'output-limit' });
-  expect(kill).toHaveBeenCalledTimes(1);
+  // Close follows the last stdout chunk, so every read after the limit has been handled.
+  await closed;
+  expect(kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
 });
 
 it('preserves an authoritative empty catalog', async () => {

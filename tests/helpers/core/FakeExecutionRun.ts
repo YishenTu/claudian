@@ -52,7 +52,10 @@ interface WaitingReader<T> {
   reject(error: unknown): void;
 }
 
-/** An external provider can supply queued events even after termination has been reported. */
+/**
+ * Values queued before termination still drain, as in production. A push after `end()` is also
+ * delivered, only so a test can drive a peer that keeps emitting; production drops those.
+ */
 export class FakeEventQueue<T> implements AsyncIterable<T>, AsyncIterator<T> {
   private readonly values: T[] = [];
   private state:

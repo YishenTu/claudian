@@ -51,10 +51,15 @@ it('releases a late lease before any concurrent disposal caller can reuse it', a
   void connection.catch(() => undefined);
   await acquiring;
   expect(lease.isReusable()).toBe(true);
-  const first = kernel.dispose().then(() => lease.isReusable());
-  const second = kernel.dispose().then(() => lease.isReusable());
+  const reusableAtSettlement: boolean[] = [];
+  const dispose = () => kernel.dispose().then(() => { reusableAtSettlement.push(lease.isReusable()); });
+  const closing = Promise.all([dispose(), dispose()]);
+  // Disposal joins the acquisition still in flight. A macrotask bounds the settlement that must not happen.
+  await new Promise(resolve => setImmediate(resolve));
+  expect(reusableAtSettlement).toEqual([]);
   release();
-  expect(await Promise.all([first, second])).toEqual([false, false]);
+  await closing;
+  expect(reusableAtSettlement).toEqual([false, false]);
   expect(lease.dispose).toHaveBeenCalledTimes(1);
   await expect(connection).rejects.toThrow();
   await expect(kernel.steer('ses', prompt)).resolves.toBe(false);
