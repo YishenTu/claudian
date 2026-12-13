@@ -15,6 +15,11 @@ const mockedStat = fs.statSync as Mock;
 describe('CodexCLIResolver', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('SystemRoot', undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('uses the current host path instead of another synced host path', async () => {
@@ -38,7 +43,7 @@ describe('CodexCLIResolver', () => {
 
   it.each(['host-native', 'native-windows'] as const)(
     'preserves the cache policy for %s installations',
-    (method) => {
+    async (method) => {
       const files = new Set(['/current/codex']);
       mockedStat.mockImplementation((filePath: string) => ({ isFile: () => files.has(filePath) }));
       const resolver = new CodexCLIResolver();
@@ -47,12 +52,12 @@ describe('CodexCLIResolver', () => {
       };
       const context: ProviderCLIResolutionContext = { executionTarget: { method, platformFamily: 'windows', platformOs: 'windows' } };
 
-      expect(resolver.resolveFromSettings(settings, context)).toBe('/current/codex');
+      expect(await resolver.resolveFromSettings(settings, context)).toBe('/current/codex');
       files.delete('/current/codex');
-      expect(resolver.resolveFromSettings(settings, context))
+      expect(await resolver.resolveFromSettings(settings, context))
         .toBe(method === 'native-windows' ? null : '/current/codex');
       resolver.reset();
-      expect(resolver.resolveFromSettings(settings, context)).toBeNull();
+      expect(await resolver.resolveFromSettings(settings, context)).toBeNull();
     },
   );
 
