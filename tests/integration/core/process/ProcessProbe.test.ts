@@ -8,7 +8,8 @@ import { probeCLIInstallation } from '@/core/providers/cli/CLIInstallationProbe'
 
 const describePosix = process.platform === 'win32' ? describe.skip : describe;
 
-describe('process probe subprocess integration', () => {
+// Allow the native probe's 15 s deadline plus cleanup on slow Windows runners.
+describe('process probe subprocess integration', { timeout: 20_000 }, () => {
   it('closes stdin and collects stdout through process close without mixing in stderr', async () => {
     const output = await runProcessProbe({
       command: process.execPath,
