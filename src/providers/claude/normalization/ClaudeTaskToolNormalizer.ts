@@ -18,15 +18,17 @@ interface StoredTask extends TodoItem {
   id?: string;
 }
 
-interface TaskCallState {
-  rawName: ClaudeTaskToolName;
-  rawInput: Record<string, unknown>;
-  settled?: boolean;
-  taskKey?: string;
-  updateTaskId?: string;
-  updateTaskBefore?: StoredTask;
-  updateTaskAfter?: StoredTask;
+interface PendingUpdate {
+  readonly taskId: string;
+  before: StoredTask | undefined;
+  readonly after: StoredTask | undefined;
 }
+
+type PendingTaskCall = { readonly rawInput: Record<string, unknown> } & (
+  | { readonly rawName: 'TaskCreate'; readonly taskKey: string }
+  | { readonly rawName: 'TaskUpdate'; readonly update: PendingUpdate | null }
+  | { readonly rawName: 'TaskGet' | 'TaskList' }
+);
 
 export interface NormalizedClaudeTaskToolCall {
   name: typeof TOOL_TODO_WRITE;
@@ -47,7 +49,7 @@ export interface ClaudeTaskToolResultOptions {
  * tools (`DISABLED_BUILTIN_TASK_TOOLS`), so only history replay uses this.
  */
 export class ClaudeTaskToolNormalizer {
-  private readonly calls = new Map<string, TaskCallState>();
+  private readonly pendingCalls = new Map<string, PendingTaskCall>();
   private readonly tasks = new Map<string, StoredTask>();
 
   normalizeToolUse(
@@ -57,21 +59,28 @@ export class ClaudeTaskToolNormalizer {
   ): NormalizedClaudeTaskToolCall | null {
     if (!isClaudeTaskToolName(rawName)) return null;
 
-    const call = this.#getOrCreateCall(toolCallId, rawName);
-    call.rawInput = { ...rawInput };
-
+    const input = { ...rawInput };
+    let call: PendingTaskCall;
     switch (rawName) {
-      case 'TaskCreate':
-        this.#applyCreate(toolCallId, call, rawInput);
+      case 'TaskCreate': {
+        const taskKey = `pending:${toolCallId}`;
+        this.#applyCreate(taskKey, input);
+        call = { rawName, rawInput: input, taskKey };
         break;
-      case 'TaskUpdate':
-        this.#applyUpdate(call, rawInput);
+      }
+      case 'TaskUpdate': {
+        const previous = this.pendingCalls.get(toolCallId);
+        const update = this.#applyUpdate(previous?.rawName === rawName ? previous.update : null, input);
+        call = { rawName, rawInput: input, update };
         break;
+      }
       case 'TaskGet':
       case 'TaskList':
+        call = { rawName, rawInput: input };
         break;
     }
 
+    this.pendingCalls.set(toolCallId, call);
     return this.#buildNormalizedCall(call);
   }
 
@@ -80,8 +89,9 @@ export class ClaudeTaskToolNormalizer {
     rawOutput: unknown,
     options: ClaudeTaskToolResultOptions = {},
   ): NormalizedClaudeTaskToolCall | null {
-    const call = this.calls.get(toolCallId);
+    const call = this.pendingCalls.get(toolCallId);
     if (!call) return null;
+    this.pendingCalls.delete(toolCallId);
 
     const effectiveOutput = rawOutput ?? options.fallbackContent;
     const outputRecord = asRecord(effectiveOutput);
@@ -90,52 +100,33 @@ export class ClaudeTaskToolNormalizer {
     switch (call.rawName) {
       case 'TaskCreate':
         if (failed) {
-          if (call.taskKey) this.tasks.delete(call.taskKey);
+          this.tasks.delete(call.taskKey);
         } else {
-          this.#bindCreatedTask(call, effectiveOutput, options.fallbackContent);
+          this.#bindCreatedTask(call.taskKey, effectiveOutput, options.fallbackContent);
         }
         break;
       case 'TaskUpdate':
         if (failed) {
-          this.#restoreUpdate(call);
+          this.#restoreUpdate(call.update);
         } else {
-          this.#applyAuthoritativeUpdate(call, outputRecord);
+          this.#applyAuthoritativeUpdate(call.update, call.rawInput, outputRecord);
         }
         break;
       case 'TaskList':
         if (!failed) this.#applyTaskList(outputRecord);
         break;
       case 'TaskGet':
-        if (!failed) this.#applyTaskGet(call, outputRecord);
+        if (!failed) this.#applyTaskGet(call.rawInput, outputRecord);
         break;
     }
 
-    call.settled = true;
     return this.#buildNormalizedCall(call, effectiveOutput);
   }
 
-  #getOrCreateCall(toolCallId: string, rawName: ClaudeTaskToolName): TaskCallState {
-    const existing = this.calls.get(toolCallId);
-    if (existing?.rawName === rawName) return existing;
-
-    const call: TaskCallState = {
-      rawName,
-      rawInput: {},
-    };
-    this.calls.set(toolCallId, call);
-    return call;
-  }
-
-  #applyCreate(
-    toolCallId: string,
-    call: TaskCallState,
-    input: Record<string, unknown>,
-  ): void {
+  #applyCreate(taskKey: string, input: Record<string, unknown>): void {
     const subject = nonBlankStringOrNull(input.subject);
     if (!subject) return;
 
-    const taskKey = call.taskKey ?? `pending:${toolCallId}`;
-    call.taskKey = taskKey;
     const current = this.tasks.get(taskKey);
     this.tasks.set(taskKey, {
       ...(current?.id ? { id: current.id } : {}),
@@ -145,23 +136,15 @@ export class ClaudeTaskToolNormalizer {
     });
   }
 
-  #applyUpdate(call: TaskCallState, input: Record<string, unknown>): void {
+  #applyUpdate(previous: PendingUpdate | null, input: Record<string, unknown>): PendingUpdate | null {
     const taskId = nonBlankStringOrNull(input.taskId);
-    if (!taskId) return;
+    if (!taskId) return previous;
 
-    if (call.updateTaskId !== taskId) {
-      call.updateTaskId = taskId;
-      call.updateTaskBefore = this.tasks.get(taskId);
-    }
-
-    const before = call.updateTaskBefore;
-    if (!before) return;
-
+    const before = previous?.taskId === taskId ? previous.before : this.tasks.get(taskId);
     const status = readTaskUpdateStatus(input.status);
-    if (status === 'deleted') {
-      call.updateTaskAfter = undefined;
-      this.tasks.delete(taskId);
-      return;
+    if (!before || status === 'deleted') {
+      if (before) this.tasks.delete(taskId);
+      return { taskId, before, after: undefined };
     }
 
     const subject = nonBlankStringOrNull(input.subject);
@@ -172,24 +155,22 @@ export class ClaudeTaskToolNormalizer {
       ...(activeForm ? { activeForm } : {}),
       ...(status ? { status } : {}),
     };
-    call.updateTaskAfter = updated;
     this.tasks.set(taskId, updated);
+    return { taskId, before, after: updated };
   }
 
   #bindCreatedTask(
-    call: TaskCallState,
+    taskKey: string,
     output: unknown,
     fallbackContent?: string,
   ): void {
-    if (!call.taskKey) return;
-
     const taskRecord = asRecord(asRecord(output)?.task);
     const taskId = nonBlankStringOrNull(taskRecord?.id)
       ?? extractCreatedTaskId(fallbackContent)
       ?? extractCreatedTaskId(typeof output === 'string' ? output : undefined);
     if (!taskId) return;
 
-    const pendingTask = this.tasks.get(call.taskKey);
+    const pendingTask = this.tasks.get(taskKey);
     if (!pendingTask) return;
 
     const subject = nonBlankStringOrNull(taskRecord?.subject);
@@ -198,29 +179,29 @@ export class ClaudeTaskToolNormalizer {
       id: taskId,
       ...(subject ? { content: subject } : {}),
     };
-    this.#replaceTaskKey(call.taskKey, taskId, createdTask);
-    call.taskKey = taskId;
+    this.#replaceTaskKey(taskKey, taskId, createdTask);
   }
 
-  #restoreUpdate(call: TaskCallState): void {
-    if (!call.updateTaskId || this.tasks.get(call.updateTaskId) !== call.updateTaskAfter) return;
-    if (call.updateTaskBefore) {
-      this.tasks.set(call.updateTaskId, call.updateTaskBefore);
+  #restoreUpdate(update: PendingUpdate | null): void {
+    if (!update || this.tasks.get(update.taskId) !== update.after) return;
+    if (update.before) {
+      this.tasks.set(update.taskId, update.before);
     } else {
-      this.tasks.delete(call.updateTaskId);
+      this.tasks.delete(update.taskId);
     }
   }
 
   #applyAuthoritativeUpdate(
-    call: TaskCallState,
+    update: PendingUpdate | null,
+    input: Record<string, unknown>,
     output: Record<string, unknown> | null,
   ): void {
-    const taskId = nonBlankStringOrNull(output?.taskId) ?? call.updateTaskId;
+    const taskId = nonBlankStringOrNull(output?.taskId) ?? update?.taskId;
     if (!taskId) return;
 
     const statusChange = asRecord(output?.statusChange);
     const status = readTaskUpdateStatus(statusChange?.to);
-    if (status === 'deleted' || (status === null && output?.success === true && call.rawInput.status === 'deleted')) {
+    if (status === 'deleted' || (status === null && output?.success === true && input.status === 'deleted')) {
       this.tasks.delete(taskId);
       this.#rebasePendingUpdates(taskId);
     } else if (status) {
@@ -255,12 +236,12 @@ export class ClaudeTaskToolNormalizer {
   }
 
   #applyTaskGet(
-    call: TaskCallState,
+    input: Record<string, unknown>,
     output: Record<string, unknown> | null,
   ): void {
     if (!output || !Object.prototype.hasOwnProperty.call(output, 'task')) return;
 
-    const requestedTaskId = nonBlankStringOrNull(call.rawInput.taskId);
+    const requestedTaskId = nonBlankStringOrNull(input.taskId);
     if (output.task === null) {
       if (requestedTaskId) {
         this.tasks.delete(requestedTaskId);
@@ -287,9 +268,10 @@ export class ClaudeTaskToolNormalizer {
 
   /** A native read supersedes rollback snapshots, including a confirmed missing task. */
   #rebasePendingUpdates(taskId?: string): void {
-    for (const call of this.calls.values()) {
-      if (!call.settled && call.updateTaskId && (taskId === undefined || call.updateTaskId === taskId)) {
-        call.updateTaskBefore = this.tasks.get(call.updateTaskId);
+    for (const call of this.pendingCalls.values()) {
+      if (call.rawName !== 'TaskUpdate' || !call.update) continue;
+      if (taskId === undefined || call.update.taskId === taskId) {
+        call.update.before = this.tasks.get(call.update.taskId);
       }
     }
   }
@@ -303,7 +285,7 @@ export class ClaudeTaskToolNormalizer {
   }
 
   #buildNormalizedCall(
-    call: TaskCallState,
+    call: PendingTaskCall,
     rawOutput?: unknown,
   ): NormalizedClaudeTaskToolCall {
     const hasRawOutput = rawOutput !== undefined;

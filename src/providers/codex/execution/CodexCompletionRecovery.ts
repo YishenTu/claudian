@@ -11,8 +11,7 @@ const THREAD_READ_RECOVERY_TIMEOUT_MS = 5_000;
 interface RecoveryAttempt {
   readonly active: CodexActiveRun;
   attempt: number;
-  inFlight: boolean;
-  timer: number | null;
+  state: { phase: 'waiting' | 'reading' } | { phase: 'scheduled'; timer: number };
 }
 
 /** Releasing or cancelling the run calls `cancel()`, so a recovery is current while it is the pending one. */
@@ -38,7 +37,7 @@ export class CodexCompletionRecovery {
     let recovery = this.#recovery;
     if (!recovery || recovery.active !== active) {
       this.cancel();
-      recovery = { active, attempt: 0, inFlight: false, timer: null };
+      recovery = { active, attempt: 0, state: { phase: 'waiting' } };
       this.#recovery = recovery;
     }
     this.#schedule(recovery, MISSED_TURN_COMPLETION_GRACE_MS);
@@ -54,37 +53,29 @@ export class CodexCompletionRecovery {
 
   cancel(): void {
     const recovery = this.#recovery;
-    if (recovery && recovery.timer !== null) {
-      window.clearTimeout(recovery.timer);
+    if (recovery?.state.phase === 'scheduled') {
+      window.clearTimeout(recovery.state.timer);
     }
     this.#recovery = null;
   }
 
   #schedule(recovery: RecoveryAttempt, delayMs: number): void {
-    if (
-      this.#recovery !== recovery
-      || recovery.timer !== null
-      || recovery.inFlight
-      || !recovery.active.nativeTurnId
-    ) {
-      return;
-    }
-    recovery.timer = window.setTimeout(() => {
-      recovery.timer = null;
-      void this.#recover(recovery);
-    }, delayMs);
+    if (this.#recovery !== recovery || recovery.state.phase !== 'waiting' || !('turnId' in recovery.active.native)) return;
+    const timer = window.setTimeout(() => { void this.#recover(recovery); }, delayMs);
+    recovery.state = { phase: 'scheduled', timer };
   }
 
   async #recover(recovery: RecoveryAttempt): Promise<void> {
-    const { active } = recovery;
+    if (this.#recovery !== recovery) return;
+    const { native } = recovery.active;
     const transport = this.host.transport();
-    const threadId = active.nativeThreadId;
-    const turnId = active.nativeTurnId;
-    if (!transport || !threadId || !turnId || this.#recovery !== recovery) {
+    if (!transport || !('turnId' in native)) {
+      recovery.state = { phase: 'waiting' };
       return;
     }
+    const { threadId, turnId } = native;
     recovery.attempt += 1;
-    recovery.inFlight = true;
+    recovery.state = { phase: 'reading' };
 
     let result: ThreadReadResult;
     try {
@@ -94,12 +85,10 @@ export class CodexCompletionRecovery {
         THREAD_READ_RECOVERY_TIMEOUT_MS,
       );
     } catch {
-      recovery.inFlight = false;
       this.#retryOrFail(recovery);
       return;
     }
     if (this.#recovery !== recovery) return;
-    recovery.inFlight = false;
     const turn = result.thread.turns.find(candidate => candidate.id === turnId);
     if (result.thread.id !== threadId || !turn || turn.status === 'inProgress') {
       this.#retryOrFail(recovery);
@@ -115,6 +104,7 @@ export class CodexCompletionRecovery {
     if (this.#recovery !== recovery) return;
     if (recovery.attempt < MISSED_TURN_COMPLETION_MAX_ATTEMPTS) {
       const retryDelay = MISSED_TURN_COMPLETION_RETRY_BASE_MS * (2 ** (recovery.attempt - 1));
+      recovery.state = { phase: 'waiting' };
       this.#schedule(recovery, retryDelay);
       return;
     }

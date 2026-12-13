@@ -91,6 +91,30 @@ test('two runtime owners cannot both hand off the same conversation to native ex
   }
 });
 
+test('an immediate metadata scan consumes the scheduled scan even when incomplete', async () => {
+  const { repository, persistence } = fixture();
+  const sessions = persistence.metadataReader;
+  sessions.scan.mockResolvedValueOnce({ records: [], complete: false, invalidMetadataCount: 0 });
+  const loader = new SessionMetadataLoader({
+    sessions, conversations: repository,
+    isUnloading: () => false, whenLayoutReady: callback => callback(),
+    onConversationListChanged: () => undefined,
+  });
+  vi.useFakeTimers();
+  try {
+    loader.scheduleRemainingLoad();
+    await expect(loader.ensureAllLoaded()).rejects.toThrow('could not be fully loaded');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sessions.scan).toHaveBeenCalledTimes(1);
+    expect(loader.hasLoadedAll).toBe(false);
+    await loader.ensureAllLoaded();
+    expect(loader.hasLoadedAll).toBe(true);
+  } finally {
+    await loader.dispose();
+    vi.useRealTimers();
+  }
+});
+
 test('a metadata scan paused during source resolution cannot publish writes after unload', async () => {
   const { repository, persistence, conversation } = fixture();
   repository.replaceAll([]);

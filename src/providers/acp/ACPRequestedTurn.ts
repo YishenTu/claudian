@@ -28,16 +28,16 @@ export interface ACPRequestedTurnOptions {
 export class ACPRequestedTurn {
   readonly #options: ACPRequestedTurnOptions;
   readonly #normalizer: ACPExecutionEventNormalizer;
+  // An explicit acknowledgement may precede live output. Replay drops output even after acknowledgement.
   #accepted = false;
-  #acceptingLiveOutput = false;
-  #contextUsage: ACPUsageUpdate | null = null;
+  #live: { contextUsage: ACPUsageUpdate | null } | null = null;
 
   constructor(options: ACPRequestedTurnOptions) {
     this.#options = options;
     const { run } = options;
     this.#normalizer = new ACPExecutionEventNormalizer({
       mapUsage: usage => {
-        if (this.acceptingLiveOutput) this.#contextUsage = usage;
+        if (this.#live && !this.#options.run.isTerminal) this.#live.contextUsage = usage;
         return buildACPUsageInfo({ contextWindow: usage });
       },
       scope: {
@@ -52,18 +52,18 @@ export class ACPRequestedTurn {
 
   /** True after `beginLiveOutput()` while the run is open. */
   get acceptingLiveOutput(): boolean {
-    return this.#acceptingLiveOutput && !this.#options.run.isTerminal;
+    return this.#live !== null && !this.#options.run.isTerminal;
   }
 
   /** Latest context-window usage reported during live output. */
   get contextUsage(): ACPUsageUpdate | null {
-    return this.#contextUsage;
+    return this.#live?.contextUsage ?? null;
   }
 
   /** Starts live output for the prompt about to be sent; earlier replay state is discarded. */
   beginLiveOutput(): void {
     this.#normalizer.reset();
-    this.#acceptingLiveOutput = true;
+    this.#live ??= { contextUsage: null };
   }
 
   /** True once `turn_started` was emitted. */

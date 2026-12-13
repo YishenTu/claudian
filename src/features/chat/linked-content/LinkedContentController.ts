@@ -61,7 +61,8 @@ interface ActiveSubmission {
 
 /** Only a submission in flight holds a checkpoint and queues path events until it settles. */
 type LinkedContentState =
-  | { readonly mode: Exclude<LinkedContentMode, 'submitting'> }
+  | DraftCheckpoint
+  | { readonly mode: 'locked'; readonly path: string | null }
   | { readonly mode: 'submitting'; readonly submission: ActiveSubmission };
 
 function isSameOrDescendant(path: string, parentPath: string, includeDescendants: boolean): boolean {
@@ -86,8 +87,8 @@ export class LinkedContentController {
   private readonly app: App;
   private readonly options: LinkedContentControllerOptions;
   private readonly pickerSource: LinkedContentPickerSource;
-  private state: LinkedContentState = { mode: 'auto-draft' };
-  private path: string | null = null;
+  private state: LinkedContentState = { mode: 'auto-draft', path: null };
+  // The selector and chip mount independently. The last snapshot outlives both presentations.
   private selector: LinkedContentSelector | null = null;
   private chip: LinkedContentChip | null = null;
   private destroyed = false;
@@ -105,6 +106,10 @@ export class LinkedContentController {
     return this.state.mode;
   }
 
+  private get path(): string | null {
+    return this.state.mode === 'submitting' ? this.state.submission.token.path ?? null : this.state.path;
+  }
+
   getSnapshot(): LinkedContentSnapshot {
     return {
       mode: this.mode,
@@ -114,8 +119,7 @@ export class LinkedContentController {
 
   resetAutoDraft(): void {
     this.#assertLive();
-    this.state = { mode: 'auto-draft' };
-    this.path = this.#eligibleActiveFilePath(this.app.workspace.getActiveFile());
+    this.state = { mode: 'auto-draft', path: this.#eligibleActiveFilePath(this.app.workspace.getActiveFile()) };
     this.publish();
   }
 
@@ -133,8 +137,7 @@ export class LinkedContentController {
     if (this.mode === 'locked') {
       throw new Error('Linked content is locked for this Conversation');
     }
-    this.state = { mode: 'explicit-draft' };
-    this.path = path === null ? null : assertLinkedContentPath(path);
+    this.state = { mode: 'explicit-draft', path: path === null ? null : assertLinkedContentPath(path) };
     this.publish();
   }
 
@@ -152,20 +155,19 @@ export class LinkedContentController {
 
   lock(path: string | undefined): void {
     this.#assertLive();
-    this.state = { mode: 'locked' };
-    this.path = path === undefined ? null : assertLinkedContentPath(path);
+    this.state = { mode: 'locked', path: path === undefined ? null : assertLinkedContentPath(path) };
     this.publish();
   }
 
   beginSubmission(): LinkedContentSubmissionToken {
     this.#assertLive();
-    if (this.mode !== 'auto-draft' && this.mode !== 'explicit-draft') {
+    if (this.state.mode !== 'auto-draft' && this.state.mode !== 'explicit-draft') {
       throw new Error('Linked content submission requires an editable draft');
     }
-    const checkpoint: DraftCheckpoint = { mode: this.mode, path: this.path };
+    const checkpoint = this.state;
     const token = Object.freeze(
-      this.path === null ? {} : { path: this.path },
-    ) as LinkedContentSubmissionToken;
+      checkpoint.path === null ? {} : { path: checkpoint.path },
+    );
     this.state = { mode: 'submitting', submission: { token, checkpoint, queuedEvents: [] } };
     this.publish();
     return token;
@@ -174,8 +176,7 @@ export class LinkedContentController {
   commitSubmission(token: LinkedContentSubmissionToken): void {
     this.#assertLive();
     const submission = this.#requireSubmission(token);
-    this.state = { mode: 'locked' };
-    this.path = token.path ?? null;
+    this.state = { mode: 'locked', path: token.path ?? null };
     for (const event of submission.queuedEvents) this.#applyPathEvent(event);
     this.publish();
   }
@@ -183,8 +184,7 @@ export class LinkedContentController {
   rollbackSubmission(token: LinkedContentSubmissionToken): void {
     this.#assertLive();
     const submission = this.#requireSubmission(token);
-    this.state = { mode: submission.checkpoint.mode };
-    this.path = submission.checkpoint.path;
+    this.state = submission.checkpoint;
     for (const event of submission.queuedEvents) this.#applyPathEvent(event);
     this.publish();
   }
@@ -201,10 +201,6 @@ export class LinkedContentController {
       newPath: assertLinkedContentPath(newPath),
       includeDescendants,
     };
-    if (this.state.mode === 'submitting') {
-      this.state.submission.queuedEvents.push(event);
-      return;
-    }
     if (this.#applyPathEvent(event)) this.publish();
   }
 
@@ -215,10 +211,6 @@ export class LinkedContentController {
       path: assertLinkedContentPath(path),
       includeDescendants,
     };
-    if (this.state.mode === 'submitting') {
-      this.state.submission.queuedEvents.push(event);
-      return;
-    }
     if (this.#applyPathEvent(event)) this.publish();
   }
 
@@ -301,29 +293,33 @@ export class LinkedContentController {
   }
 
   #applyPathEvent(event: LinkedContentPathEvent): boolean {
-    if (this.path === null) return false;
+    if (this.state.mode === 'submitting') {
+      this.state.submission.queuedEvents.push(event);
+      return false;
+    }
+    const { path, mode } = this.state;
+    if (path === null) return false;
     if (event.kind === 'rename') {
       const renamed = rewritePath(
-        this.path,
+        path,
         event.oldPath,
         event.newPath,
         event.includeDescendants,
       );
       if (!renamed) return false;
-      this.path = assertLinkedContentPath(renamed);
+      this.state = { mode, path: assertLinkedContentPath(renamed) };
       return true;
     }
-    if (!isSameOrDescendant(this.path, event.path, event.includeDescendants)) return false;
-    if (this.mode === 'locked') return true;
-    this.state = { mode: 'explicit-draft' };
-    this.path = null;
+    if (!isSameOrDescendant(path, event.path, event.includeDescendants)) return false;
+    if (mode === 'locked') return true;
+    this.state = { mode: 'explicit-draft', path: null };
     return true;
   }
 
   #reconcileAutoDraftPath(file: TFile | null): void {
     const nextPath = this.#eligibleActiveFilePath(file);
     if (nextPath === this.path) return;
-    this.path = nextPath;
+    this.state = { mode: 'auto-draft', path: nextPath };
     this.publish();
   }
 

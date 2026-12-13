@@ -27,13 +27,8 @@ describe('NavigationController', () => {
     originalCancelRaf = global.cancelAnimationFrame;
 
     // Mock requestAnimationFrame
-    let rafId = 0;
-    mockRaf = vi.fn((cb: FrameRequestCallback) => {
-      rafId++;
-      setTimeout(() => cb(performance.now()), 16);
-      return rafId;
-    });
-    mockCancelRaf = vi.fn();
+    mockRaf = vi.fn((cb: FrameRequestCallback) => window.setTimeout(() => cb(performance.now()), 16));
+    mockCancelRaf = vi.fn((id: number) => window.clearTimeout(id));
     global.requestAnimationFrame = mockRaf;
     global.cancelAnimationFrame = mockCancelRaf;
 

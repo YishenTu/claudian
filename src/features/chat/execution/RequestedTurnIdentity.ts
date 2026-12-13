@@ -3,21 +3,14 @@ import type { ChatTurnMessageBinding, ChatTurnSubmission } from '@/features/chat
 
 /** Native identity a requested turn learns from its provider events. */
 export interface RequestedTurnIdentity {
-  readonly accepted: boolean;
+  /** Only the first user echo belongs to the original submission. */
+  readonly phase: 'pending' | 'accepted' | 'echoed' | 'steered';
   readonly nativeUserMessageId?: string;
   readonly nativeAssistantMessageId?: string;
   readonly nativeCheckpointId?: string;
-  /** The submitted user message was echoed; a later echo starts a steered exchange. */
-  readonly sawSubmittedUserMessage: boolean;
-  /** Cleared at a steer boundary: later messages belong to the steered exchange, not this submission's pair. */
-  readonly bindsSubmittedMessages: boolean;
 }
 
-export const INITIAL_REQUESTED_TURN_IDENTITY: RequestedTurnIdentity = {
-  accepted: false,
-  sawSubmittedUserMessage: false,
-  bindsSubmittedMessages: true,
-};
+export const INITIAL_REQUESTED_TURN_IDENTITY: RequestedTurnIdentity = { phase: 'pending' };
 
 /** Returns the identity after an event; events that carry no identity return the same object. */
 export function reduceRequestedTurnIdentity(
@@ -29,15 +22,15 @@ export function reduceRequestedTurnIdentity(
       if (!event.accepted) return identity;
       return {
         ...identity,
-        accepted: true,
+        phase: identity.phase === 'pending' ? 'accepted' : identity.phase,
         nativeUserMessageId: event.nativeUserMessageId ?? identity.nativeUserMessageId,
       };
     case 'user_message_started':
-      if (!identity.accepted) return identity;
-      if (identity.sawSubmittedUserMessage) return { ...identity, bindsSubmittedMessages: false };
+      if (identity.phase === 'pending' || identity.phase === 'steered') return identity;
+      if (identity.phase === 'echoed') return { ...identity, phase: 'steered' };
       return {
         ...identity,
-        sawSubmittedUserMessage: true,
+        phase: 'echoed',
         nativeUserMessageId: event.nativeUserMessageId ?? identity.nativeUserMessageId,
       };
     case 'assistant_message_started':
@@ -48,7 +41,7 @@ export function reduceRequestedTurnIdentity(
     case 'turn_completed':
       return {
         ...identity,
-        ...(identity.bindsSubmittedMessages
+        ...(identity.phase !== 'steered'
           ? { nativeUserMessageId: event.nativeUserMessageId ?? identity.nativeUserMessageId }
           : {}),
         nativeAssistantMessageId: event.nativeAssistantId ?? identity.nativeAssistantMessageId,
@@ -64,7 +57,7 @@ export function attachRequestedTurnIdentity(
   messages: ChatTurnMessageBinding | undefined,
   identity: RequestedTurnIdentity,
 ): void {
-  if (!messages || !identity.bindsSubmittedMessages) return;
+  if (!messages || identity.phase === 'steered') return;
   if (identity.nativeUserMessageId) messages.user.userMessageId = identity.nativeUserMessageId;
   // A provider without assistant message ids anchors the response at its checkpoint.
   const assistantId = identity.nativeAssistantMessageId ?? identity.nativeCheckpointId;

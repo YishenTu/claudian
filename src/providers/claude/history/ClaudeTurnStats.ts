@@ -16,24 +16,35 @@ import { readSDKRecordsBackwards } from './sdkSessionReverseReader';
 
 /** Finalized JSONL response IDs may occur in several content-block records. */
 export class ClaudeTurnStats {
-  private readonly tokens = new Map<string, number>();
-  private complete = true;
+  // Any missing usage invalidates the total. A later terminal stop reason cannot repair it.
+  private tokens: Map<string, number> | null = new Map();
   private stopReason: string | null | undefined;
 
   add(record: SDKNativeMessage): void {
     const id = record.message?.id;
     const output = record.message?.usage?.output_tokens;
-    if (!id || !isTokenCount(output)) this.complete = false;
-    else this.tokens.set(id, output);
+    if (!id || !isTokenCount(output)) this.tokens = null;
+    else this.tokens?.set(id, output);
     this.stopReason = record.message?.stop_reason;
   }
 
   finish(startedAt: number | undefined, completedAt: number | undefined): TurnStats | undefined {
-    if (!this.complete || this.tokens.size === 0
+    if (!this.tokens?.size
       || !['end_turn', 'max_tokens', 'stop_sequence'].includes(this.stopReason ?? '')) return undefined;
     return createTurnStats([...this.tokens.values()].reduce((sum, count) => sum + count, 0),
       startedAt !== undefined && completedAt !== undefined ? completedAt - startedAt : undefined);
   }
+}
+
+type StatsSearch =
+  | { phase: 'seeking' }
+  | { phase: 'collecting'; records: SDKNativeMessage[] }
+  | { phase: 'following'; queued: SDKNativeMessage[]; stats: ClaudeTurnStats; completedAt?: number };
+
+/** A folded queued prompt is timed from the record it follows, through any consecutive folds. */
+function measureFoldedTurn(search: Extract<StatsSearch, { phase: 'following' }>, startedAt?: string): TurnStats | undefined {
+  for (const queued of search.queued.reverse()) startedAt = getSDKUserMessageTimestamp(queued, startedAt);
+  return search.stats.finish(timestamp(startedAt), search.completedAt);
 }
 
 /** Read backwards only to this turn's user; never hydrate messages or subagents. */
@@ -45,28 +56,24 @@ export async function loadClaudeTurnStats(
 ): Promise<TurnStats | undefined> {
   const file = await fs.open(await resolveSDKSessionFilePath(vaultPath, sessionId, context), 'r');
   try {
-    const records: SDKNativeMessage[] = [];
-    let foundAssistant = false;
-    let measure: ((followedAt: string | undefined) => TurnStats | undefined) | null = null;
-    // A folded queued prompt is timed from the record it follows, through any consecutive folds.
-    const queuedPrompts: SDKNativeMessage[] = [];
+    let search: StatsSearch = { phase: 'seeking' };
     for await (const record of readSDKRecordsBackwards(file)) {
       if (record.isSidechain) continue;
-      if (measure) {
-        if (record.uuid !== queuedPrompts.at(-1)?.parentUuid) continue;
+      if (search.phase === 'following') {
+        if (record.uuid !== search.queued.at(-1)?.parentUuid) continue;
         if (isQueuedPromptAttachment(record) && record.parentUuid) {
-          queuedPrompts.push(record);
+          search.queued.push(record);
           continue;
         }
-        return measure(record.timestamp);
+        return measureFoldedTurn(search, record.timestamp);
       }
-      if (record.uuid === assistantId) foundAssistant = true;
+      if (search.phase === 'seeking' && record.uuid === assistantId) search = { phase: 'collecting', records: [] };
       const isUser = (record.type === 'user' && !isSystemInjectedMessage(record))
         || (record.type === 'attachment' && record.attachment?.commandMode === 'prompt');
-      if (foundAssistant) records.push(record);
+      if (search.phase === 'collecting') search.records.push(record);
       if (isUser) {
-        if (!foundAssistant || !isCanonicalSDKUserMessage(record)) return undefined;
-        const branch = filterActiveBranch(records.reverse(), assistantId);
+        if (search.phase !== 'collecting' || !isCanonicalSDKUserMessage(record)) return undefined;
+        const branch = filterActiveBranch(search.records.reverse(), assistantId);
         if (!branch.includes(record)) return undefined;
         const stats = new ClaudeTurnStats();
         let completedAt: number | undefined;
@@ -76,16 +83,11 @@ export async function loadClaudeTurnStats(
           stats.add(entry);
           completedAt = timestamp(entry.timestamp);
         }
-        measure = followedAt => {
-          let startedAt = followedAt;
-          for (const queued of queuedPrompts.reverse()) startedAt = getSDKUserMessageTimestamp(queued, startedAt);
-          return stats.finish(timestamp(startedAt), completedAt);
-        };
         if (!isQueuedPromptAttachment(record) || !record.parentUuid) return stats.finish(timestamp(record.timestamp), completedAt);
-        queuedPrompts.push(record);
+        search = { phase: 'following', queued: [record], stats, completedAt };
       }
     }
-    return measure?.(undefined);
+    return search.phase === 'following' ? measureFoldedTurn(search) : undefined;
   } finally {
     await file.close();
   }

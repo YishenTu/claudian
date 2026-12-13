@@ -12,215 +12,129 @@ export interface StreamingRenderCoordinatorOptions<TSnapshot> {
   maxIntervalMs?: number;
 }
 
-interface RenderWaiter {
-  version: number;
-  resolve: () => void;
+interface RenderRequest<T> {
+  snapshot: T;
+  /** A flush follows this request through coalescing, and bypasses frames and throttling. */
+  readonly waiters: Array<() => void>;
 }
 
 export class StreamingRenderCoordinator<TSnapshot> {
-  private readonly render: (snapshot: TSnapshot) => Promise<void>;
-  private readonly getOwnerWindow: () => Window | null;
-  private readonly minIntervalMs: number;
-  private readonly maxIntervalMs: number;
-  private nextIntervalMs: number;
+  #job:
+    | { phase: 'idle' | 'draining' | 'disposed' }
+    | { phase: 'scheduled'; frame: ScheduledAnimationFrame }
+    | { phase: 'rendering'; request: RenderRequest<TSnapshot> } = { phase: 'idle' };
+  // Visibility and the next snapshot can both change while the renderer is busy.
+  #available = true;
+  #pending: RenderRequest<TSnapshot> | null = null;
+  #nextRenderAt = 0;
 
-  private latestSnapshot: TSnapshot | null = null;
-  private requestedVersion = 0;
-  private renderedVersion = 0;
-  private forceThroughVersion = 0;
-  private lastRenderCompletedAt = Number.NEGATIVE_INFINITY;
-  private scheduledFrame: ScheduledAnimationFrame | null = null;
-  private renderRunning = false;
-  private available = true;
-  private bypassThrottle = false;
-  private generation = 0;
-  private disposed = false;
-  private waiters: RenderWaiter[] = [];
-
-  constructor(options: StreamingRenderCoordinatorOptions<TSnapshot>) {
-    this.render = options.render;
-    this.getOwnerWindow = options.getOwnerWindow;
-    this.minIntervalMs = options.minIntervalMs;
-    this.maxIntervalMs = Math.max(options.minIntervalMs, options.maxIntervalMs ?? options.minIntervalMs);
-    this.nextIntervalMs = options.minIntervalMs;
-  }
+  constructor(private readonly options: StreamingRenderCoordinatorOptions<TSnapshot>) {}
 
   get isRendering(): boolean {
-    return this.renderRunning;
+    return this.#job.phase === 'rendering' || this.#job.phase === 'draining';
   }
 
   request(snapshot: TSnapshot): void {
-    if (this.disposed) return;
-
-    this.latestSnapshot = snapshot;
-    this.requestedVersion += 1;
-    this.schedule();
+    if (this.#job.phase === 'disposed') return;
+    if (this.#pending) this.#pending.snapshot = snapshot;
+    else this.#pending = { snapshot, waiters: [] };
+    this.#schedule();
   }
 
   setAvailable(available: boolean): void {
-    if (this.disposed || this.available === available) return;
-
-    this.available = available;
-    if (!available) {
-      if (this.forceThroughVersion <= this.renderedVersion) {
-        this.#cancelScheduledFrame();
-      }
-      return;
-    }
-
-    this.schedule(true);
+    if (this.#job.phase === 'disposed' || this.#available === available) return;
+    this.#available = available;
+    if (available) this.#schedule(true);
+    else this.#cancelScheduledFrame();
   }
 
-  async flush(): Promise<void> {
-    if (this.disposed || this.requestedVersion <= this.renderedVersion) return;
-
-    const targetVersion = this.requestedVersion;
-    this.forceThroughVersion = Math.max(this.forceThroughVersion, targetVersion);
-    this.bypassThrottle = true;
+  flush(): Promise<void> {
+    const request = this.#pending ?? (this.#job.phase === 'rendering' ? this.#job.request : null);
+    if (!request) return Promise.resolve();
+    const completion = new Promise<void>(resolve => request.waiters.push(resolve));
     this.#cancelScheduledFrame();
-
-    const completion = this.#waitForVersion(targetVersion);
-    if (!this.renderRunning) {
-      void this.#runRender();
-    }
-    await completion;
+    this.#schedule();
+    return completion;
   }
 
   cancel(): void {
-    this.generation += 1;
     this.#cancelScheduledFrame();
-    this.latestSnapshot = null;
-    this.requestedVersion = 0;
-    this.renderedVersion = 0;
-    this.forceThroughVersion = 0;
-    this.lastRenderCompletedAt = Number.NEGATIVE_INFINITY;
-    this.nextIntervalMs = this.minIntervalMs;
-    this.bypassThrottle = false;
-    this.#resolveAllWaiters();
+    if (this.#job.phase === 'rendering') {
+      this.#resolve(this.#job.request);
+      // An asynchronous renderer must finish before another render can use its surface.
+      this.#job = { phase: 'draining' };
+    }
+    if (this.#pending) this.#resolve(this.#pending);
+    this.#pending = null;
+    this.#nextRenderAt = 0;
   }
 
   dispose(): void {
     this.cancel();
-    this.disposed = true;
+    this.#job = { phase: 'disposed' };
   }
 
-  private schedule(bypassThrottle = false): void {
-    if (this.disposed || this.renderRunning || this.scheduledFrame) return;
-    if (!this.latestSnapshot || this.requestedVersion <= this.renderedVersion) return;
-
-    const forcePending = this.forceThroughVersion > this.renderedVersion;
-    if (!this.available && !forcePending) return;
-
-    this.bypassThrottle ||= bypassThrottle;
-    const ownerWindow = this.getOwnerWindow();
+  #schedule(bypassThrottle = false): void {
+    if (this.#job.phase !== 'idle' || !this.#pending) return;
+    if (this.#pending.waiters.length) {
+      void this.#runRender();
+      return;
+    }
+    if (!this.#available) return;
+    const ownerWindow = this.options.getOwnerWindow();
     if (!ownerWindow) {
       void this.#runRender();
       return;
     }
 
-    this.scheduledFrame = scheduleAnimationFrame(() => {
-      this.scheduledFrame = null;
-      void this.#runRender();
+    const frame = scheduleAnimationFrame(() => {
+      const delay = this.#nextRenderAt - Date.now();
+      if (!bypassThrottle && delay > 0) {
+        const delayed = scheduleDelayedFrame(() => {
+          this.#job = { phase: 'idle' };
+          this.#schedule();
+        }, delay, ownerWindow);
+        this.#job = { phase: 'scheduled', frame: delayed };
+      } else {
+        void this.#runRender();
+      }
     }, ownerWindow);
+    this.#job = { phase: 'scheduled', frame };
   }
 
   async #runRender(): Promise<void> {
-    if (this.disposed || this.renderRunning) return;
-    if (!this.latestSnapshot || this.requestedVersion <= this.renderedVersion) {
-      this.#resolveCompletedWaiters();
-      return;
-    }
-
-    const forcePending = this.forceThroughVersion > this.renderedVersion;
-    if (!this.available && !forcePending) return;
-
-    const throttleWait = this.nextIntervalMs - (Date.now() - this.lastRenderCompletedAt);
-    if (!forcePending && !this.bypassThrottle && throttleWait > 0) {
-      const ownerWindow = this.getOwnerWindow();
-      if (!ownerWindow) {
-        this.bypassThrottle = true;
-        void this.#runRender();
-        return;
-      }
-
-      this.scheduledFrame = scheduleDelayedFrame(() => {
-        this.scheduledFrame = null;
-        this.schedule();
-      }, throttleWait, ownerWindow);
-      return;
-    }
-
-    this.bypassThrottle = false;
-    const snapshot = this.latestSnapshot;
-    const version = this.requestedVersion;
-    const renderGeneration = this.generation;
-    this.renderRunning = true;
+    const request = this.#pending;
+    if (!request) return;
+    this.#pending = null;
+    this.#job = { phase: 'rendering', request };
     const startedAt = Date.now();
-
     try {
-      await this.render(snapshot);
+      await this.options.render(request.snapshot);
     } catch {
-      // Rendering owns user-visible fallback. Treat the snapshot as consumed so
-      // a renderer failure cannot stall stream finalization.
-    } finally {
-      this.renderRunning = false;
+      // Rendering owns the visible fallback. A failed snapshot still releases its flush.
     }
-
-    if (renderGeneration !== this.generation) {
-      this.schedule(true);
-      return;
-    }
-
-    this.renderedVersion = Math.max(this.renderedVersion, version);
-    this.lastRenderCompletedAt = Date.now();
-    this.nextIntervalMs = Math.min(this.maxIntervalMs,
-      Math.max(this.minIntervalMs, (this.lastRenderCompletedAt - startedAt) * 2));
-    if (this.forceThroughVersion <= this.renderedVersion) {
-      this.forceThroughVersion = 0;
-    }
-    this.#resolveCompletedWaiters();
-
-    if (this.requestedVersion > this.renderedVersion) {
-      if (this.forceThroughVersion > this.renderedVersion) {
-        void this.#runRender();
-      } else {
-        this.schedule();
-      }
-    }
+    this.#finishRender(startedAt);
   }
 
-  #waitForVersion(version: number): Promise<void> {
-    if (version <= this.renderedVersion) return Promise.resolve();
-
-    return new Promise(resolve => {
-      this.waiters.push({ version, resolve });
-    });
+  #finishRender(startedAt: number): void {
+    if (this.#job.phase === 'disposed') return;
+    if (this.#job.phase === 'rendering') {
+      const { minIntervalMs, maxIntervalMs = minIntervalMs } = this.options;
+      const now = Date.now();
+      this.#nextRenderAt = now + Math.max(minIntervalMs, Math.min(maxIntervalMs, (now - startedAt) * 2));
+      this.#resolve(this.#job.request);
+    }
+    this.#job = { phase: 'idle' };
+    this.#schedule();
   }
 
-  #resolveCompletedWaiters(): void {
-    const pending: RenderWaiter[] = [];
-    for (const waiter of this.waiters) {
-      if (waiter.version <= this.renderedVersion) {
-        waiter.resolve();
-      } else {
-        pending.push(waiter);
-      }
-    }
-    this.waiters = pending;
-  }
-
-  #resolveAllWaiters(): void {
-    const waiters = this.waiters;
-    this.waiters = [];
-    for (const waiter of waiters) {
-      waiter.resolve();
-    }
+  #resolve(request: RenderRequest<TSnapshot>): void {
+    for (const resolve of request.waiters) resolve();
   }
 
   #cancelScheduledFrame(): void {
-    if (!this.scheduledFrame) return;
-
-    cancelScheduledAnimationFrame(this.scheduledFrame);
-    this.scheduledFrame = null;
+    if (this.#job.phase !== 'scheduled') return;
+    cancelScheduledAnimationFrame(this.#job.frame);
+    this.#job = { phase: 'idle' };
   }
 }

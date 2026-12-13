@@ -62,6 +62,22 @@ it('keeps cached rows when discovery fails and clears the error on an explicit r
   expect(catalog.getSnapshot().status).toBe('ready');
 });
 
+it('admits a forced retry as soon as observers see discovery fail', async () => {
+  const { catalog, discover } = fixture();
+  discover.mockRejectedValueOnce(new Error('Offline'));
+  let retry: Promise<unknown> | undefined;
+  catalog.observe(() => {
+    if (catalog.getSnapshot().status === 'failed') retry = catalog.refresh({ force: true });
+  });
+  try {
+    await catalog.refresh();
+    await retry;
+    expect(catalog.getSnapshot()).toMatchObject({ status: 'ready', error: undefined });
+  } finally {
+    await catalog.dispose();
+  }
+});
+
 it('does not mark superseded discovery fresh', async () => {
   const { catalog, discover } = fixture();
   let finish!: () => void;

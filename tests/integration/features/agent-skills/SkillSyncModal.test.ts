@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { axe } from '@test/helpers/accessibility';
+import { deferred } from '@test/helpers/async';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { clearWriteFaults, failWritesUnder } from '@test/helpers/core/fsWriteFaults';
 import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
@@ -49,6 +50,22 @@ describe('SkillSyncModal', () => {
     await vault.write(`${CLAUDE_SKILLS_ROOT}/review/SKILL.md`, skill('review', 'Claude'));
     await vault.write(`${CLAUDE_COMMANDS_ROOT}/deploy.md`, '---\ndescription: Deploy\n---\nDeploy $ARGUMENTS\n');
   }
+
+  it('leaves a closed dialog empty when the plan finishes loading', async () => {
+    const plan = await sync.plan();
+    const pending = deferred<typeof plan>();
+    vi.spyOn(sync, 'plan').mockReturnValueOnce(pending.promise);
+    const modal = new SkillSyncModal(vault.app, sync, onFinished);
+    modal.open();
+    expect(screen.getByText(t('settings.skills.sync.loading'))).toBeTruthy();
+
+    modal.close();
+    pending.resolve(plan);
+    await pending.promise;
+
+    expect(modal.contentEl.childElementCount).toBe(0);
+    expect(onFinished).not.toHaveBeenCalled();
+  });
 
   it('describes creating a link when .claude/skills does not exist', async () => {
     const dialog = await open();

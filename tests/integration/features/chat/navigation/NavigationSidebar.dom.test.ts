@@ -171,6 +171,29 @@ it.each(['select', 'escape'] as const)('returns focus to the directory toggle af
   expect(await axe(parentEl)).toHaveNoViolations();
 });
 
+it('stops measuring the transcript on destroy, including queued and later visibility updates', () => {
+  vi.useFakeTimers();
+  try {
+    const { messagesEl, sidebar, view } = mount(false);
+    const measure = vi.fn(() => 2_000);
+    Object.defineProperty(messagesEl, 'scrollHeight', { configurable: true, get: measure });
+    sidebar.updateVisibility();
+    vi.advanceTimersToNextFrame();
+    expect(view.getByRole('button', { name: 'Scroll to top' })).toBeInstanceOf(HTMLButtonElement);
+    expect(measure).toHaveBeenCalled();
+    measure.mockClear();
+    sidebar.updateVisibility();
+    sidebar.destroy();
+    vi.advanceTimersToNextFrame();
+    expect(measure).not.toHaveBeenCalled();
+    sidebar.updateVisibility();
+    vi.advanceTimersToNextFrame();
+    expect(measure).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('keeps the navigation out of the accessibility tree and tab order while it is not shown', () => {
   const { view } = mount(false);
 

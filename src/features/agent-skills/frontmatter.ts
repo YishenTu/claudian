@@ -31,48 +31,27 @@ function parseScalarValue(rawValue: string): unknown {
 function parseFrontmatterFallback(yamlContent: string): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   const lines = yamlContent.split(/\r?\n/);
-  let currentListKey: string | null = null;
-  let currentList: unknown[] = [];
-
-  function flushList(): void {
-    if (!currentListKey) return;
-    result[currentListKey] = currentList;
-    currentListKey = null;
-    currentList = [];
-  }
-
-  let pendingBareKey: string | null = null;
+  // A bare key stays empty unless a list follows. Write through so the last key needs no flush.
+  let pending: { key: string; values: unknown[] } | null = null;
 
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
 
-    if (currentListKey) {
-      if (trimmed.startsWith('- ')) {
-        currentList.push(parseScalarValue(trimmed.slice(2)));
-        continue;
-      }
-      flushList();
+    if (pending && trimmed.startsWith('- ')) {
+      pending.values.push(parseScalarValue(trimmed.slice(2)));
+      result[pending.key] = pending.values;
+      continue;
     }
-
-    if (pendingBareKey) {
-      if (trimmed.startsWith('- ')) {
-        currentListKey = pendingBareKey;
-        currentList = [];
-        pendingBareKey = null;
-        currentList.push(parseScalarValue(trimmed.slice(2)));
-        continue;
-      }
-      result[pendingBareKey] = '';
-      pendingBareKey = null;
-    }
+    pending = null;
 
     const colonIndex = trimmed.indexOf(': ');
     if (colonIndex === -1) {
       if (trimmed.endsWith(':')) {
         const key = trimmed.slice(0, -1).trim();
         if (isValidKey(key)) {
-          pendingBareKey = key;
+          result[key] = '';
+          pending = { key, values: [] };
         }
       }
       continue;
@@ -83,11 +62,6 @@ function parseFrontmatterFallback(yamlContent: string): Record<string, unknown> 
     result[key] = parseScalarValue(trimmed.slice(colonIndex + 2));
   }
 
-  if (pendingBareKey) {
-    result[pendingBareKey] = '';
-  }
-
-  flushList();
   return result;
 }
 

@@ -4,12 +4,15 @@ import { t } from '@/i18n/i18n';
 import { AccessibleModal } from '@/shared/modals/AccessibleModal';
 
 import type {
+  PiConfirmationResult,
+  PiDialogResult,
   PiExtensionUIConfirmRequest,
   PiExtensionUIEditorRequest,
   PiExtensionUIInputRequest,
   PiExtensionUINotifyRequest,
   PiExtensionUIRenderer,
   PiExtensionUISelectRequest,
+  PiValueResult,
 } from '../runtime/PiExtensionUIBridge';
 
 export class ObsidianPiExtensionUIRenderer implements PiExtensionUIRenderer {
@@ -18,28 +21,28 @@ export class ObsidianPiExtensionUIRenderer implements PiExtensionUIRenderer {
   async select(
     request: PiExtensionUISelectRequest,
     signal: AbortSignal,
-  ): Promise<{ cancelled?: boolean; value?: string }> {
+  ): Promise<PiValueResult> {
     return new PiSelectModal(this.app, request, signal).openAndWait();
   }
 
   async confirm(
     request: PiExtensionUIConfirmRequest,
     signal: AbortSignal,
-  ): Promise<{ cancelled?: boolean; confirmed?: boolean }> {
+  ): Promise<PiConfirmationResult> {
     return new PiConfirmModal(this.app, request, signal).openAndWait();
   }
 
   async input(
     request: PiExtensionUIInputRequest,
     signal: AbortSignal,
-  ): Promise<{ cancelled?: boolean; value?: string }> {
+  ): Promise<PiValueResult> {
     return new PiTextModal(this.app, request, signal, false).openAndWait();
   }
 
   async editor(
     request: PiExtensionUIEditorRequest,
     signal: AbortSignal,
-  ): Promise<{ cancelled?: boolean; value?: string }> {
+  ): Promise<PiValueResult> {
     return new PiTextModal(this.app, request, signal, true).openAndWait();
   }
 
@@ -88,10 +91,9 @@ function getSelectOptions(request: Record<string, unknown>): PiSelectOption[] {
   });
 }
 
-abstract class PiExtensionModal<TResult extends Record<string, unknown>> extends AccessibleModal {
-  private done = false;
-  private resolve!: (result: TResult) => void;
-  private readonly resultPromise = new Promise<TResult>((resolve) => {
+abstract class PiExtensionModal<TAnswer> extends AccessibleModal {
+  private resolve!: (result: PiDialogResult<TAnswer>) => void;
+  private readonly resultPromise = new Promise<PiDialogResult<TAnswer>>((resolve) => {
     this.resolve = resolve;
   });
 
@@ -103,13 +105,13 @@ abstract class PiExtensionModal<TResult extends Record<string, unknown>> extends
     super(app);
   }
 
-  openAndWait(): Promise<TResult> {
+  openAndWait(): Promise<PiDialogResult<TAnswer>> {
     if (this.signal.aborted) {
-      return Promise.resolve(this.cancelledResult());
+      return Promise.resolve({ cancelled: true });
     }
 
     const abortHandler = (): void => {
-      this.finish(this.cancelledResult());
+      this.finish({ cancelled: true });
       this.close();
     };
     this.signal.addEventListener('abort', abortHandler, { once: true });
@@ -127,18 +129,13 @@ abstract class PiExtensionModal<TResult extends Record<string, unknown>> extends
   }
 
   override onClose(): void {
-    this.finish(this.cancelledResult());
+    this.finish({ cancelled: true });
   }
 
-  protected abstract cancelledResult(): TResult;
   protected abstract render(): void;
 
-  protected finish(result: TResult): void {
-    if (this.done) {
-      return;
-    }
-
-    this.done = true;
+  protected finish(result: PiDialogResult<TAnswer>): void {
+    // Closing also resolves cancellation. The first resolution of the promise wins.
     this.resolve(result);
   }
 
@@ -151,11 +148,7 @@ abstract class PiExtensionModal<TResult extends Record<string, unknown>> extends
   }
 }
 
-class PiSelectModal extends PiExtensionModal<{ cancelled?: boolean; value?: string }> {
-  protected cancelledResult(): { cancelled: true } {
-    return { cancelled: true };
-  }
-
+class PiSelectModal extends PiExtensionModal<{ value: string }> {
   protected render(): void {
     this.renderHeader(t('chat.pi.extension'));
     const options = getSelectOptions(this.request);
@@ -179,11 +172,7 @@ class PiSelectModal extends PiExtensionModal<{ cancelled?: boolean; value?: stri
   }
 }
 
-class PiConfirmModal extends PiExtensionModal<{ cancelled?: boolean; confirmed?: boolean }> {
-  protected cancelledResult(): { cancelled: true } {
-    return { cancelled: true };
-  }
-
+class PiConfirmModal extends PiExtensionModal<{ confirmed: boolean }> {
   protected render(): void {
     this.renderHeader(t('chat.pi.extension'));
     const actionsEl = this.contentEl.createDiv({ cls: 'claudian-pi-extension-actions' });
@@ -200,7 +189,7 @@ class PiConfirmModal extends PiExtensionModal<{ cancelled?: boolean; confirmed?:
   }
 }
 
-class PiTextModal extends PiExtensionModal<{ cancelled?: boolean; value?: string }> {
+class PiTextModal extends PiExtensionModal<{ value: string }> {
   constructor(
     app: App,
     request: Record<string, unknown>,
@@ -208,10 +197,6 @@ class PiTextModal extends PiExtensionModal<{ cancelled?: boolean; value?: string
     private readonly multiline: boolean,
   ) {
     super(app, request, signal);
-  }
-
-  protected cancelledResult(): { cancelled: true } {
-    return { cancelled: true };
   }
 
   protected render(): void {

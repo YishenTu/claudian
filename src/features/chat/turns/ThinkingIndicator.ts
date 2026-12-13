@@ -25,26 +25,20 @@ interface WindowTimer {
 }
 
 export class ThinkingIndicator {
-  /** When the pending indicator is due, so an earlier request can replace a later one. */
-  #dueAt = 0;
+  #indicator:
+    | { phase: 'scheduled'; generation: number; timer: WindowTimer; dueAt: number }
+    | { phase: 'disposed' }
+    | { phase: 'blocked'; generation: number }
+    | { phase: 'shown'; generation: number; el: HTMLElement; elapsed?: WindowTimer }
+    | null = null;
   /** An explicit status (such as compaction) stays with its response across hide and resume. */
   #explicit: { messageId: string | null; text: string; cls?: string } | null = null;
-  /** Stream generation that owns the current indicator; a superseded turn's indicator is discarded. */
-  #generation: number | null = null;
-  /** Generation whose due indicator an open prompt withheld; the prompt's settlement owes it a show. */
-  #blockedGeneration: number | null = null;
-  /** The shown indicator; it may be detached from the DOM while a thinking block replaces it. */
-  #el: HTMLElement | null = null;
-  /** Pending show, debounced after inactivity. */
-  #showTimer: WindowTimer | null = null;
-  /** Ticks the elapsed time in the shown indicator. */
-  #elapsedTimer: WindowTimer | null = null;
 
   constructor(private readonly deps: ThinkingIndicatorDeps) {}
 
   /** Shown, or due to show. */
   get isActive(): boolean {
-    return this.#el !== null || this.#showTimer !== null;
+    return this.#indicator?.phase === 'shown' || this.#indicator?.phase === 'scheduled';
   }
 
   /**
@@ -69,25 +63,30 @@ export class ThinkingIndicator {
   resume(generation: number): void {
     const { state } = this.deps;
     if (!state.isStreaming) return;
-    if (state.streamGeneration === generation || this.#blockedGeneration === state.streamGeneration) this.show();
+    const blocked = this.#indicator?.phase === 'blocked' && this.#indicator.generation === state.streamGeneration;
+    if (state.streamGeneration === generation || blocked) this.show();
   }
 
   /** Hides the indicator and cancels any pending show. */
   hide(): void {
-    this.#cancelShow();
-    // Response start time is preserved for duration capture.
-    this.stopElapsedTimer();
-    this.#el?.remove();
-    this.#el = null;
+    if (this.#indicator?.phase === 'disposed') return;
+    if (this.#indicator?.phase === 'shown') {
+      this.stopElapsedTimer();
+      this.#indicator.el.remove();
+    } else if (this.#indicator?.phase === 'scheduled') {
+      const { timer } = this.#indicator;
+      timer.window.clearTimeout(timer.id);
+    }
+    this.#indicator = null;
     this.deps.state.waitingStatus = null;
-    this.#blockedGeneration = null;
   }
 
   /** Stops the elapsed-time tick, leaving a shown indicator in place. */
   stopElapsedTimer(): void {
-    const timer = this.#elapsedTimer;
-    this.#elapsedTimer = null;
-    timer?.window.clearInterval(timer.id);
+    if (this.#indicator?.phase !== 'shown') return;
+    const { elapsed } = this.#indicator;
+    elapsed?.window.clearInterval(elapsed.id);
+    delete this.#indicator.elapsed;
   }
 
   /** Ends an explicit status; later waiting in the same response shows ordinary flavor text. */
@@ -100,6 +99,7 @@ export class ThinkingIndicator {
 
   dispose(): void {
     this.endExplicit();
+    this.#indicator = { phase: 'disposed' };
   }
 
   /** Each show picks a random flavor text unless the user pinned the plain thinking status. */
@@ -108,19 +108,11 @@ export class ThinkingIndicator {
     return t(FLAVOR_TEXT_KEYS[Math.floor(Math.random() * FLAVOR_TEXT_KEYS.length)]);
   }
 
-  #cancelShow(): void {
-    const timer = this.#showTimer;
-    this.#showTimer = null;
-    timer?.window.clearTimeout(timer.id);
-  }
-
   #schedule(delay: number, overrideText?: string, overrideCls?: string): void {
     const { state } = this.deps;
+    if (this.#indicator?.phase === 'disposed') return;
     const generation = state.streamGeneration;
-    if (this.#generation !== generation) {
-      if (this.#el || this.#showTimer) this.hide();
-      this.#generation = generation;
-    }
+    if (this.#indicator && this.#indicator.generation !== generation) this.hide();
 
     const isExplicitRequest = !!overrideText;
     if (overrideText) {
@@ -134,39 +126,38 @@ export class ThinkingIndicator {
 
     // A pending show keeps its deadline; repeated requests must not postpone it.
     const dueAt = performance.now() + delay;
-    if (this.#showTimer) {
-      if (!isExplicitRequest && this.#dueAt <= dueAt) return;
-      this.#cancelShow();
+    if (this.#indicator?.phase === 'scheduled') {
+      if (!isExplicitRequest && this.#indicator.dueAt <= dueAt) return;
+      this.hide();
     }
 
     if (state.currentThinkingBlock) return;
 
-    if (this.#el) {
-      contentEl.appendChild(this.#el);
+    if (this.#indicator?.phase === 'shown') {
+      contentEl.appendChild(this.#indicator.el);
       this.deps.updateQueueIndicator();
       return;
     }
 
     const timerWindow = contentEl.ownerDocument.defaultView ?? window;
-    this.#dueAt = dueAt;
     const timer: WindowTimer = {
       id: timerWindow.setTimeout(() => {
-        if (this.#showTimer === timer) this.#showTimer = null;
+        if (this.#indicator?.phase !== 'scheduled' || this.#indicator.timer !== timer) return;
+        this.#indicator = null;
         // A pending user interaction takes the place of the indicator until it settles,
         // and a superseded stream (new chat, teardown) no longer owns the indicator.
         if (state.streamGeneration !== generation) return;
         if (state.requiresAction) {
-          this.#blockedGeneration = generation;
+          this.#indicator = { phase: 'blocked', generation };
           return;
         }
         const target = state.currentContentEl;
-        if (!target || this.#el || state.currentThinkingBlock) return;
-        this.#blockedGeneration = null;
+        if (!target || state.currentThinkingBlock) return;
         this.#render(target, timerWindow, overrideText, overrideCls);
       }, delay),
       window: timerWindow,
     };
-    this.#showTimer = timer;
+    this.#indicator = { phase: 'scheduled', generation, dueAt, timer };
   }
 
   #render(target: HTMLElement, timerWindow: Window, overrideText?: string, overrideCls?: string): void {
@@ -175,7 +166,7 @@ export class ThinkingIndicator {
       ? `claudian-thinking ${overrideCls}`
       : 'claudian-thinking';
     const el = target.createDiv({ cls });
-    this.#el = el;
+    this.#indicator = { phase: 'shown', generation: state.streamGeneration, el };
     const text = overrideText || this.#flavorText();
     el.createSpan({ text });
     state.waitingStatus = text;
@@ -191,10 +182,8 @@ export class ThinkingIndicator {
       const elapsedSeconds = Math.floor((performance.now() - state.responseStartTime) / 1000);
       timerSpan.setText(t('chat.busyIndicator.hint', { duration: formatDurationMmSs(elapsedSeconds) }));
     };
-    updateTimer();
-
-    this.stopElapsedTimer();
     const thinkingWindow = target.ownerDocument.defaultView ?? timerWindow;
-    this.#elapsedTimer = { id: thinkingWindow.setInterval(updateTimer, 1000), window: thinkingWindow };
+    this.#indicator.elapsed = { id: thinkingWindow.setInterval(updateTimer, 1000), window: thinkingWindow };
+    updateTimer();
   }
 }

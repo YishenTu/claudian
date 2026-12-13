@@ -15,7 +15,7 @@ export function createSessionRuntimePool(
   options: RuntimePoolFixtureOptions = {},
 ): SessionRuntimePool {
   const pool = new SessionRuntimePool({
-    createRuntime: identity => createChatSessionRuntime(getHost(), identity),
+    createRuntime: (identity, claim) => createChatSessionRuntime(getHost(), identity, claim),
     releaseHistory: options.releaseHistory ?? (async (_id, canRelease) => canRelease()),
     retainedDetachedSessions: options.retainedDetachedSessions,
     onChanged: options.onChanged ?? (() => undefined),

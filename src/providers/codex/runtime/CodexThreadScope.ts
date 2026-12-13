@@ -1,3 +1,5 @@
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
+
 import type { CodexAppServerConnection, CodexAppServerLease } from './CodexAppServerRuntime';
 import type { Thread, ThreadReadResult, Turn } from './codexAppServerTypes';
 import { CodexRPCResponseError } from './CodexRPCTransport';
@@ -20,14 +22,18 @@ export interface CodexThreadObserver {
 interface OwnedThread {
   readonly id: string;
   readonly parentId: string | null;
-  state: 'idle' | 'starting' | 'active' | 'unknown';
-  turnId: string | null;
+  activity:
+    | { phase: 'idle'; turnId: null }
+    | { phase: 'starting' | 'active' | 'unknown'; turnId: string | null };
+  // Native events advance the revision even when the reported phase is unchanged.
   revision: number;
+  // An abandoned open can still subscribe, and an unsubscribed thread can still report status.
   subscribed: boolean;
   abandoned: boolean;
   /** Turns whose request/output lifetime ended; native cleanup may still be pending. */
   readonly completed: Set<string>;
   readonly inputs: Set<() => void>;
+  // A start response may lag turn completion, and interruption can overlap either.
   starting?: Promise<unknown>;
   stopping?: Promise<void>;
 }
@@ -38,25 +44,35 @@ const THREAD_STATE_METHODS = new Set(['turn/started', 'turn/completed', 'thread/
 /** Native ownership outlives the attached chat, within one process generation. */
 export class CodexThreadScope implements CodexThreadClient {
   private readonly threads = new Map<string, OwnedThread>();
-  private observer: CodexThreadObserver | null;
+  #attachment:
+    | { phase: 'attached'; observer: CodexThreadObserver }
+    | { phase: 'detached'; cleanup: AsyncDisposal }
+    | { phase: 'closed' };
+  // A detached scope can retain or reacquire a native lease for late work.
   private lease: CodexAppServerLease | null;
   private openings = 0;
-  private stopped = false;
-  private stopping: Promise<void> | null = null;
-  private closing: Promise<void> | null = null;
+  #stop:
+    | { phase: 'ready' | 'stopped' }
+    | { phase: 'stopping'; pending: Promise<void> } = { phase: 'ready' };
 
   constructor(private readonly connection: CodexAppServerConnection, observer: CodexThreadObserver) {
-    this.observer = observer;
+    this.#attachment = { phase: 'attached', observer };
     this.lease = connection.retain();
     connection.threads.register(this);
   }
 
+  private get observer(): CodexThreadObserver | null {
+    return this.#attachment.phase === 'attached' ? this.#attachment.observer : null;
+  }
+
+  private get stopped(): boolean { return this.#stop.phase !== 'ready'; }
+
   get hasWork(): boolean {
-    return this.openings > 0 || [...this.threads.values()].some(thread => thread.state !== 'idle' || thread.starting !== undefined || thread.stopping !== undefined);
+    return this.openings > 0 || [...this.threads.values()].some(thread => thread.activity.phase !== 'idle' || thread.starting !== undefined || thread.stopping !== undefined);
   }
 
   get hasBackgroundWork(): boolean {
-    return [...this.threads.values()].some(thread => thread.parentId !== null && thread.state !== 'idle');
+    return [...this.threads.values()].some(thread => thread.parentId !== null && thread.activity.phase !== 'idle');
   }
 
   /** Owned threads with their parent and the turn each is running, if any. */
@@ -64,7 +80,7 @@ export class CodexThreadScope implements CodexThreadClient {
     return [...this.threads.values()].map(thread => ({
       id: thread.id,
       parentId: thread.parentId,
-      activeTurnId: thread.state === 'active' || thread.state === 'starting' ? thread.turnId ?? '' : null,
+      activeTurnId: thread.activity.phase === 'active' || thread.activity.phase === 'starting' ? thread.activity.turnId ?? '' : null,
     }));
   }
 
@@ -72,8 +88,8 @@ export class CodexThreadScope implements CodexThreadClient {
   async interruptChild(threadId: string): Promise<void> {
     const thread = this.threads.get(threadId);
     if (!thread || thread.parentId === null) throw new Error('Unknown Codex agent thread.');
-    if (thread.state !== 'active' && thread.state !== 'starting') return;
-    await this.connection.transport.request('turn/interrupt', { threadId, turnId: thread.turnId ?? '' });
+    if (thread.activity.phase !== 'active' && thread.activity.phase !== 'starting') return;
+    await this.connection.transport.request('turn/interrupt', { threadId, turnId: thread.activity.turnId ?? '' });
   }
 
   claim(threadId: string): void { this.#adopt(threadId, null); }
@@ -81,7 +97,7 @@ export class CodexThreadScope implements CodexThreadClient {
   adoptChild(thread: Pick<Thread, 'id' | 'status'>, parentId: string, completedTurnIds?: ReadonlySet<string>): void {
     const child = this.#adopt(thread.id, parentId);
     for (const turnId of completedTurnIds ?? []) child.completed.add(turnId);
-    if (thread.status.type === 'active') child.state = 'active';
+    if (thread.status.type === 'active') child.activity = { phase: 'active', turnId: child.activity.turnId };
     else this.#idle(child);
     if (this.stopped) void this.#stopThread(child);
     this.observer?.workChanged();
@@ -124,20 +140,19 @@ export class CodexThreadScope implements CodexThreadClient {
   }
 
   async waitUntilReady(): Promise<void> {
-    await this.stopping;
+    if (this.#stop.phase === 'stopping') await this.#stop.pending;
     if (!this.observer) throw new Error('Codex thread scope is detached.');
     if (this.stopped && this.hasWork) throw new Error('The previous Codex work is still stopping. Retry when it finishes.');
   }
 
   async beforeTurn(): Promise<void> {
     await this.waitUntilReady();
-    this.stopped = false;
+    this.#stop = { phase: 'ready' };
   }
 
   async startTurn<T>(method: 'turn/start' | 'thread/compact/start', params: { threadId: string } & Record<string, unknown>, releaseInput?: () => void): Promise<T> {
     const thread = this.#adopt(params.threadId, null);
-    thread.state = 'starting';
-    thread.turnId = null;
+    thread.activity = { phase: 'starting', turnId: null };
     thread.revision++;
     if (releaseInput) thread.inputs.add(releaseInput);
     const request = this.connection.transport.request<T>(method, params);
@@ -146,14 +161,13 @@ export class CodexThreadScope implements CodexThreadClient {
       const result = await request;
       const turn = (result as { turn?: Turn }).turn;
       if (thread.starting === request && turn && !thread.completed.has(turn.id)) {
-        thread.turnId = turn.id;
-        thread.state = 'active';
+        thread.activity = { phase: 'active', turnId: turn.id };
         thread.revision++;
       }
       return result;
     } catch (error) {
       if (thread.starting === request) {
-        if (ambiguous(error)) thread.state = 'unknown';
+        if (ambiguous(error)) thread.activity = { phase: 'unknown', turnId: thread.activity.turnId };
         else this.#idle(thread);
       }
       throw error;
@@ -189,26 +203,30 @@ export class CodexThreadScope implements CodexThreadClient {
 
   /** Stop retains the observer; detachment uses the same native cleanup path. */
   stop(): Promise<void> {
-    this.stopped = true;
-    if (this.stopping) return this.stopping;
-    const stopping = (async () => {
-      // Known children can stop while a requested root start is awaiting identity.
-      await Promise.all([...this.threads.values()].map(thread => this.#stopThread(thread)));
-      await Promise.allSettled([...this.threads.values()].flatMap(thread => thread.starting ? [thread.starting] : []));
-      await Promise.all([...this.threads.values()].map(thread => this.#stopThread(thread)));
-    })().finally(() => { this.stopping = null; this.#releaseIdleLease(); });
-    this.stopping = stopping;
-    return stopping;
+    if (this.#stop.phase === 'stopping') return this.#stop.pending;
+    const pending = this.#stopThreads().finally(() => {
+      this.#stop = { phase: 'stopped' };
+      this.#releaseIdleLease();
+    });
+    this.#stop = { phase: 'stopping', pending };
+    return pending;
+  }
+
+  async #stopThreads(): Promise<void> {
+    // Known children can stop while a requested root start is awaiting identity.
+    await Promise.all([...this.threads.values()].map(thread => this.#stopThread(thread)));
+    await Promise.allSettled([...this.threads.values()].flatMap(thread => thread.starting ? [thread.starting] : []));
+    await Promise.all([...this.threads.values()].map(thread => this.#stopThread(thread)));
   }
 
   detach(): Promise<void> {
-    if (this.closing) return this.closing;
-    this.observer = null;
-    this.closing = this.stop().then(async () => {
+    if (this.#attachment.phase === 'closed') return Promise.resolve();
+    if (this.#attachment.phase === 'attached') this.#attachment = { phase: 'detached', cleanup: new AsyncDisposal() };
+    return this.#attachment.cleanup.run(async () => {
+      await this.stop();
       await Promise.all([...this.threads.values()].map(thread => this.#unsubscribeIdle(thread)));
       this.#releaseIdleLease();
     });
-    return this.closing;
   }
 
   /** Explicit reattachment may replace an inactive, detached cleanup observer. */
@@ -222,7 +240,7 @@ export class CodexThreadScope implements CodexThreadClient {
         if (child.parentId === subtree[i].id) subtree.push(child);
       }
     }
-    if (subtree.some(owned => owned.state !== 'idle' || owned.starting !== undefined || owned.stopping !== undefined)) return 'stopping';
+    if (subtree.some(owned => owned.activity.phase !== 'idle' || owned.starting !== undefined || owned.stopping !== undefined)) return 'stopping';
     for (const owned of subtree) this.#forget(owned.id);
     for (const child of subtree.slice(1)) {
       receiver.adoptChild({ id: child.id, status: { type: 'idle' } }, child.parentId!, child.completed);
@@ -237,7 +255,7 @@ export class CodexThreadScope implements CodexThreadClient {
     thread.completed.add(turnId);
     // Server requests can identify a turn before its start acknowledgement.
     // Preserve that native identity until cleanup, even though client authority ended.
-    if (thread.state === 'starting' && !thread.turnId) thread.turnId = turnId;
+    if (thread.activity.phase === 'starting' && !thread.activity.turnId) thread.activity.turnId = turnId;
   }
 
   serverRequest(id: string | number, method: string, params: unknown): Promise<unknown> {
@@ -269,27 +287,26 @@ export class CodexThreadScope implements CodexThreadClient {
     if (turnId && thread.completed.has(turnId) && data.item?.type !== 'subAgentActivity') {
       // An errored run can settle locally before its native turn stops. Keep that
       // cleanup, but never let its late completion idle a newer start or turn.
-      if (method === 'turn/completed' && thread.turnId === turnId) {
+      if (method === 'turn/completed' && thread.activity.turnId === turnId) {
         this.#idle(thread);
         this.observer?.workChanged();
       }
       return;
     }
     if (method === 'turn/started') {
-      thread.turnId = turnId ?? null;
-      thread.state = 'active';
+      thread.activity = { phase: 'active', turnId: turnId ?? null };
       thread.revision++;
     } else if (method === 'turn/completed') {
       if (turnId) thread.completed.add(turnId);
-      if (!thread.turnId || thread.turnId === turnId) this.#idle(thread);
+      if (!thread.activity.turnId || thread.activity.turnId === turnId) this.#idle(thread);
     } else if (method === 'thread/status/changed') {
-      if (data.status?.type === 'active') { thread.state = 'active'; thread.revision++; }
+      if (data.status?.type === 'active') { thread.activity = { phase: 'active', turnId: thread.activity.turnId }; thread.revision++; }
       else if (data.status && (!thread.starting || this.stopped)) this.#idle(thread);
     } else if (method === 'thread/closed') {
       this.#idle(thread);
       this.#forget(thread.id);
     }
-    if ((this.stopped || thread.abandoned) && thread.state === 'active') void this.#stopThread(thread);
+    if ((this.stopped || thread.abandoned) && thread.activity.phase === 'active') void this.#stopThread(thread);
     if (!thread.abandoned && !(this.stopped && thread.parentId === null && turnId)) this.observer?.notification(method, params);
     if (workChanged) this.observer?.workChanged();
   }
@@ -297,7 +314,7 @@ export class CodexThreadScope implements CodexThreadClient {
   closed(): void {
     for (const thread of this.threads.values()) this.#idle(thread);
     this.threads.clear();
-    this.observer = null;
+    if (this.#attachment.phase === 'attached') this.#attachment = { phase: 'closed' };
     void this.lease?.release();
     this.lease = null;
   }
@@ -306,7 +323,7 @@ export class CodexThreadScope implements CodexThreadClient {
     const existing = this.threads.get(threadId);
     if (existing) return existing;
     const completed = this.connection.threads.claim(threadId, this);
-    const thread: OwnedThread = { id: threadId, parentId, state: parentId === null ? 'idle' : 'unknown', turnId: null, revision: 0, subscribed: parentId !== null, abandoned: false, completed: new Set(completed), inputs: new Set() };
+    const thread: OwnedThread = { id: threadId, parentId, activity: { phase: parentId === null ? 'idle' : 'unknown', turnId: null }, revision: 0, subscribed: parentId !== null, abandoned: false, completed: new Set(completed), inputs: new Set() };
     this.threads.set(threadId, thread);
     return thread;
   }
@@ -316,12 +333,12 @@ export class CodexThreadScope implements CodexThreadClient {
     if (!this.connection.isAlive()) return Promise.resolve();
     const observedRevision = thread.revision;
     const stopping = (async () => {
-      if (thread.starting && !thread.turnId) return;
-      if (thread.state === 'unknown' && !await this.#readState(thread)) return;
-      if (thread.state === 'active' || thread.state === 'starting') {
+      if (thread.starting && !thread.activity.turnId) return;
+      if (thread.activity.phase === 'unknown' && !await this.#readState(thread)) return;
+      if (thread.activity.phase === 'active' || thread.activity.phase === 'starting') {
         this.lease ??= this.connection.retain();
         const revision = thread.revision;
-        const turnId = thread.turnId;
+        const turnId = thread.activity.turnId;
         try {
           await this.connection.transport.request('turn/interrupt', { threadId: thread.id, turnId: turnId ?? '' });
           // Empty-ID interrupts acknowledge submission only. Global idle/closed
@@ -334,7 +351,7 @@ export class CodexThreadScope implements CodexThreadClient {
       await this.#unsubscribeIdle(thread);
     })().finally(() => {
       thread.stopping = undefined;
-      if ((this.stopped || thread.abandoned) && thread.state === 'active' && thread.revision !== observedRevision) void this.#stopThread(thread);
+      if ((this.stopped || thread.abandoned) && thread.activity.phase === 'active' && thread.revision !== observedRevision) void this.#stopThread(thread);
       this.#releaseIdleLease();
       this.observer?.workChanged();
     });
@@ -347,7 +364,7 @@ export class CodexThreadScope implements CodexThreadClient {
     try {
       const { thread: native } = await this.connection.transport.request<ThreadReadResult>('thread/read', { threadId: thread.id, includeTurns: false });
       if (revision === thread.revision) {
-        if (native.status.type === 'active') thread.state = 'active';
+        if (native.status.type === 'active') thread.activity = { phase: 'active', turnId: thread.activity.turnId };
         else this.#idle(thread);
       }
       return true;
@@ -363,7 +380,7 @@ export class CodexThreadScope implements CodexThreadClient {
   }
 
   async #unsubscribeIdle(thread: OwnedThread): Promise<void> {
-    if ((this.observer && !thread.abandoned) || thread.state !== 'idle' || !thread.subscribed || !this.connection.isAlive()) return;
+    if ((this.observer && !thread.abandoned) || thread.activity.phase !== 'idle' || !thread.subscribed || !this.connection.isAlive()) return;
     thread.subscribed = false;
     await this.connection.transport.request('thread/unsubscribe', { threadId: thread.id }).catch(() => undefined);
     // Keep only this scope's status ownership until thread/closed or explicit
@@ -371,9 +388,8 @@ export class CodexThreadScope implements CodexThreadClient {
   }
 
   #idle(thread: OwnedThread): void {
-    if (this.stopped && thread.turnId) thread.completed.add(thread.turnId);
-    thread.state = 'idle';
-    thread.turnId = null;
+    if (this.stopped && thread.activity.turnId) thread.completed.add(thread.activity.turnId);
+    thread.activity = { phase: 'idle', turnId: null };
     thread.revision++;
     this.#releaseInputs(thread);
     if (!this.observer) void this.#unsubscribeIdle(thread);
@@ -382,7 +398,7 @@ export class CodexThreadScope implements CodexThreadClient {
 
   #releaseInputs(thread: OwnedThread): void {
     // A status snapshot can precede the pending start's native acceptance.
-    if (this.connection.isAlive() && (thread.state !== 'idle' || thread.starting)) return;
+    if (this.connection.isAlive() && (thread.activity.phase !== 'idle' || thread.starting)) return;
     for (const release of thread.inputs) release();
     thread.inputs.clear();
   }

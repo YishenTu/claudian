@@ -24,15 +24,13 @@ function bunResolutionVersion(resolution) {
 export function parseBunLock(source) {
   const scanner = createScanner(source, true);
   const trailingCommas = [];
-  let previousToken;
-  let commaOffset = 0;
+  let pendingComma;
   for (let token = scanner.scan(); token !== SyntaxKind.EOF; token = scanner.scan()) {
-    if (previousToken === SyntaxKind.CommaToken
+    if (pendingComma !== undefined
       && (token === SyntaxKind.CloseBraceToken || token === SyntaxKind.CloseBracketToken)) {
-      trailingCommas.push(commaOffset);
+      trailingCommas.push(pendingComma);
     }
-    if (token === SyntaxKind.CommaToken) commaOffset = scanner.getTokenOffset();
-    previousToken = token;
+    pendingComma = token === SyntaxKind.CommaToken ? scanner.getTokenOffset() : undefined;
   }
   for (const offset of trailingCommas.reverse()) {
     source = source.slice(0, offset) + source.slice(offset + 1);

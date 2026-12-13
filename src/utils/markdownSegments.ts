@@ -6,12 +6,9 @@
 
 import { parser } from '@lezer/markdown';
 
-interface ProtectedBlock {
-  end: number;
-  infoStart?: number;
-  /** Whether a fenced block has its closing fence; indented code and definitions omit it. */
-  closed?: boolean;
-}
+type ProtectedBlock =
+  | { kind: 'literal'; end: number }
+  | { kind: 'fence'; end: number; infoStart: number; closed: boolean };
 
 /** The block parser owns code and reference-definition boundaries, including container endings. */
 function getProtectedBlocks(markdown: string, literalLinks: Array<{ from: number; to: number }>, preserveLiterals: boolean): Map<number, ProtectedBlock> {
@@ -37,8 +34,8 @@ function getProtectedBlocks(markdown: string, literalLinks: Array<{ from: number
       if (markdown.startsWith('\r\n', end)) end += 2;
       else if (markdown[end] === '\n') end += 1;
       blocks.set(lineStart, marker
-        ? { end, infoStart: marker.to - lineStart, closed: node.node.getChildren('CodeMark').length > 1 }
-        : { end });
+        ? { kind: 'fence', end, infoStart: marker.to - lineStart, closed: node.node.getChildren('CodeMark').length > 1 }
+        : { kind: 'literal', end });
       return false;
     },
   });
@@ -91,14 +88,12 @@ function scannedUnquoted(scan: UnclosedTagScan, offset: number): boolean {
 
 type ActiveListContext = Pick<ParagraphContext, 'blockquoteDepth' | 'listIndents'>;
 
-interface MarkdownSegment {
-  text: string;
-  transformable: boolean;
-  fence?: MarkdownFenceOpening;
-  rawHtml?: boolean;
-  sealed?: boolean;
-  wikilink?: MarkdownWikilink;
-}
+type SegmentKind = 'text' | 'literal' | 'html';
+
+type MarkdownSegment =
+  | { kind: SegmentKind; text: string; sealed?: boolean }
+  | { kind: 'fence'; text: string; fence: MarkdownFenceOpening }
+  | { kind: 'wikilink'; text: string; wikilink: MarkdownWikilink };
 
 export interface MarkdownFenceOpening {
   info: string;
@@ -112,10 +107,13 @@ export interface MarkdownWikilink {
 }
 
 interface InlineContinuation {
-  codeRunLength?: number;
-  htmlEnd?: number;
-  mathRunLength?: number;
+  kind: SegmentKind;
+  /** Inclusive offset of the closer already located by the inline scan. */
+  end: number;
+  context: ParagraphContext;
 }
+
+type Continuation = InlineContinuation | { kind: 'rawHtml'; closer: RegExp };
 
 const RAW_HTML_TAG_PATTERN = /^ {0,3}<(pre|script|style|textarea)(?=[\t >]|$)/i;
 const HTML_BLOCK_TAG_PATTERN = /^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\t />]|$)/i;
@@ -237,22 +235,14 @@ export function isBackslashEscaped(text: string, index: number): boolean {
 function appendSegment(
   segments: MarkdownSegment[],
   text: string,
-  transformable: boolean,
-  rawHtml = false,
+  kind: SegmentKind,
 ): void {
-  if (!text) {
-    return;
-  }
-
-  const previous = segments[segments.length - 1];
-  if (
-    previous?.transformable === transformable
-    && previous.rawHtml === rawHtml
-    && !previous.sealed
-  ) {
+  if (!text) return;
+  const previous = segments.at(-1);
+  if (previous?.kind === kind && !previous.sealed) {
     previous.text += text;
   } else {
-    segments.push({ text, transformable, rawHtml });
+    segments.push({ kind, text });
   }
 }
 
@@ -265,13 +255,12 @@ function appendFenceOpeningSegment(
 ): void {
   segments.push({
     text: line,
-    transformable: false,
+    kind: 'fence',
     fence: {
       info: lineWithoutNewline.slice(infoStart),
       infoStart,
       closed,
     },
-    sealed: true,
   });
 }
 
@@ -282,16 +271,14 @@ function appendWikilinkSegment(
 ): void {
   segments.push({
     text,
-    transformable: false,
+    kind: 'wikilink',
     wikilink: { embedded },
   });
 }
 
 function sealLastSegment(segments: MarkdownSegment[]): void {
-  const previous = segments[segments.length - 1];
-  if (previous) {
-    previous.sealed = true;
-  }
+  const previous = segments.at(-1);
+  if (previous && previous.kind !== 'fence' && previous.kind !== 'wikilink') previous.sealed = true;
 }
 
 function findMatchingBacktickRun(
@@ -306,35 +293,6 @@ function findMatchingBacktickRun(
 
     const candidateLength = readBacktickRun(line, index);
     if (candidateLength === runLength) {
-      return index + runLength - 1;
-    }
-    index += candidateLength - 1;
-  }
-  return null;
-}
-
-function findMatchingDollarRun(
-  text: string,
-  start: number,
-  runLength: number,
-  end = text.length,
-): number | null {
-  if (
-    runLength === 1
-    && start >= 0
-    && !canOpenInlineMath(text, start)
-  ) {
-    return null;
-  }
-
-  for (let index = start + runLength; index < end; index += 1) {
-    if (text[index] !== '$' || isBackslashEscaped(text, index)) {
-      continue;
-    }
-
-    const candidateLength = readDollarRun(text, index);
-    const hasValidInlineBoundary = runLength !== 1 || canCloseInlineMath(text, index);
-    if (candidateLength === runLength && hasValidInlineBoundary) {
       return index + runLength - 1;
     }
     index += candidateLength - 1;
@@ -467,24 +425,19 @@ function findLinkDestinationEnd(line: string, start: number): number | null {
   }
 
   let depth = 0;
-  let quote: '"' | "'" | null = null;
-  let inAngleDestination = false;
+  let terminator: '"' | "'" | '>' | null = null;
   let destinationStart = start + 1;
   while (line[destinationStart] === ' ' || line[destinationStart] === '\t') destinationStart += 1;
   for (let index = start; index < line.length; index += 1) {
     const char = line[index];
     if (char === '\\' && line[index + 1]) {
       index += 1;
-    } else if (inAngleDestination) {
-      if (char === '>') inAngleDestination = false;
+    } else if (terminator) {
+      if (char === terminator) terminator = null;
     } else if (index === destinationStart && char === '<') {
-      inAngleDestination = true;
-    } else if (quote) {
-      if (char === quote) {
-        quote = null;
-      }
+      terminator = '>';
     } else if ((char === '"' || char === "'") && /\s/.test(line[index - 1] ?? '')) {
-      quote = char;
+      terminator = char;
     } else if (char === '(') {
       depth += 1;
     } else if (char === ')') {
@@ -604,7 +557,8 @@ function splitInlineMarkdown(
   segments: MarkdownSegment[],
   scan: InlineScan,
   preserveLiterals: boolean,
-): InlineContinuation {
+): InlineContinuation | null {
+  const mathKind = preserveLiterals ? 'literal' : 'text';
   let segmentStart = 0;
   let bracketDepth = 0;
 
@@ -615,17 +569,17 @@ function splitInlineMarkdown(
       const runLength = readBacktickRun(line, index);
       const end = findMatchingBacktickRun(line, index, runLength);
       if (end !== null) {
-        appendSegment(segments, line.slice(segmentStart, index), true);
-        appendSegment(segments, line.slice(index, end + 1), false);
+        appendSegment(segments, line.slice(segmentStart, index), 'text');
+        appendSegment(segments, line.slice(index, end + 1), 'literal');
         segmentStart = end + 1;
         index = end;
       } else {
         const inlineBlockEnd = findInlineBlockEnd(markdown, lineStart + index, context, scan);
         const sourceEnd = findIndexedBacktickEnd(markdown, lineStart + index, runLength, inlineBlockEnd, scan);
         if (sourceEnd !== null && sourceEnd >= lineStart + line.length) {
-          appendSegment(segments, line.slice(segmentStart, index), true);
-          appendSegment(segments, line.slice(index), false);
-          return { codeRunLength: runLength };
+          appendSegment(segments, line.slice(segmentStart, index), 'text');
+          appendSegment(segments, line.slice(index), 'literal');
+          return { kind: 'literal', end: sourceEnd, context };
         }
         index += runLength - 1;
       }
@@ -638,8 +592,8 @@ function splitInlineMarkdown(
         const sourceEnd = findIndexedDollarEnd(markdown, lineStart + index, runLength, scan);
         if (sourceEnd !== null && sourceEnd < lineStart + line.length) {
           const end = sourceEnd - lineStart;
-          appendSegment(segments, line.slice(segmentStart, index), true);
-          appendSegment(segments, line.slice(index, end + 1), !preserveLiterals);
+          appendSegment(segments, line.slice(segmentStart, index), 'text');
+          appendSegment(segments, line.slice(index, end + 1), mathKind);
           segmentStart = end + 1;
           index = end;
         } else {
@@ -647,9 +601,9 @@ function splitInlineMarkdown(
             ? findInlineBlockEnd(markdown, lineStart + index, context, scan)
             : markdown.length;
           if (sourceEnd !== null && sourceEnd - runLength + 1 < mathEnd) {
-            appendSegment(segments, line.slice(segmentStart, index), true);
-            appendSegment(segments, line.slice(index), !preserveLiterals);
-            return { mathRunLength: runLength };
+            appendSegment(segments, line.slice(segmentStart, index), 'text');
+            appendSegment(segments, line.slice(index), mathKind);
+            return { kind: mathKind, end: sourceEnd, context };
           }
           index += runLength - 1;
         }
@@ -664,7 +618,7 @@ function splitInlineMarkdown(
       const wikilinkStart = embeddedWikilink ? index + 1 : index;
       const wikilinkEnd = findWikilinkEnd(line, wikilinkStart);
       if (wikilinkEnd !== null) {
-        appendSegment(segments, line.slice(segmentStart, index), true);
+        appendSegment(segments, line.slice(segmentStart, index), 'text');
         appendWikilinkSegment(
           segments,
           line.slice(index, wikilinkEnd + 1),
@@ -683,8 +637,8 @@ function splitInlineMarkdown(
       if (line[index + 1] === '(') {
         const destinationEnd = findLinkDestinationEnd(line, index + 1);
         if (destinationEnd !== null) {
-          appendSegment(segments, line.slice(segmentStart, index + 1), true);
-          appendSegment(segments, line.slice(index + 1, destinationEnd + 1), false);
+          appendSegment(segments, line.slice(segmentStart, index + 1), 'text');
+          appendSegment(segments, line.slice(index + 1, destinationEnd + 1), 'literal');
           segmentStart = destinationEnd + 1;
           index = destinationEnd;
         }
@@ -695,8 +649,8 @@ function splitInlineMarkdown(
     if (char === '<' && !isBackslashEscaped(line, index)) {
       const autolinkEnd = findAutolinkEnd(line, index);
       if (autolinkEnd !== null) {
-        appendSegment(segments, line.slice(segmentStart, index), true);
-        appendSegment(segments, line.slice(index, autolinkEnd + 1), false);
+        appendSegment(segments, line.slice(segmentStart, index), 'text');
+        appendSegment(segments, line.slice(index, autolinkEnd + 1), 'literal');
         segmentStart = autolinkEnd + 1;
         index = autolinkEnd;
         continue;
@@ -708,33 +662,30 @@ function splitInlineMarkdown(
         findInlineBlockEnd(markdown, lineStart + index, context, scan),
         scan,
       );
-      const htmlEnd = sourceHtmlEnd === null ? null : sourceHtmlEnd - lineStart;
-      if (htmlEnd !== null) {
-        appendSegment(segments, line.slice(segmentStart, index), true);
+      if (sourceHtmlEnd !== null) {
+        const htmlEnd = sourceHtmlEnd - lineStart;
+        appendSegment(segments, line.slice(segmentStart, index), 'text');
         if (htmlEnd >= line.length) {
-          appendSegment(segments, line.slice(index), false, true);
-          return { htmlEnd: sourceHtmlEnd ?? undefined };
+          appendSegment(segments, line.slice(index), 'html');
+          return { kind: 'html', end: sourceHtmlEnd, context };
         }
-        appendSegment(segments, line.slice(index, htmlEnd + 1), false, true);
+        appendSegment(segments, line.slice(index, htmlEnd + 1), 'html');
         segmentStart = htmlEnd + 1;
         index = htmlEnd;
       }
     }
   }
 
-  appendSegment(segments, line.slice(segmentStart), true);
-  return {};
+  appendSegment(segments, line.slice(segmentStart), 'text');
+  return null;
 }
 
 function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to: number }>, preserveLiterals: boolean): MarkdownSegment[] {
   const segments: MarkdownSegment[] = [];
   const codeBlocks = getProtectedBlocks(markdown, literalLinks, preserveLiterals);
   const scan: InlineScan = { codeBlocks, paragraphEnds: new Map() };
-  let rawHtmlTag: string | null = null;
-  let inlineCodeRunLength: number | null = null;
-  let inlineHtmlEnd: number | null = null;
-  let inlineMathRunLength: number | null = null;
-  let paragraphContext: ParagraphContext | null = null;
+  let continuation: Continuation | null = null;
+  // List indentation survives blank lines and literal spans.
   let activeListContext: ActiveListContext | null = null;
   let lineStart = 0;
 
@@ -745,88 +696,29 @@ function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to:
     const lineWithoutNewline = line.replace(/\r?\n$/, '');
     const codeBlock = codeBlocks.get(lineStart);
     // HTML continuation guesses cannot absorb blocks recognized by the parser.
-    if (codeBlock) {
-      inlineHtmlEnd = null;
-      rawHtmlTag = null;
-    }
+    if (codeBlock && (continuation?.kind === 'html' || continuation?.kind === 'rawHtml')) continuation = null;
 
-    if (inlineCodeRunLength !== null) {
-      const codeEnd = findMatchingBacktickRun(line, -inlineCodeRunLength, inlineCodeRunLength);
-      if (codeEnd === null) {
-        appendSegment(segments, line, false);
+    if (continuation) {
+      if (continuation.kind === 'rawHtml') {
+        appendSegment(segments, line, 'html');
+        if (continuation.closer.test(lineWithoutNewline)) {
+          continuation = null;
+          sealLastSegment(segments);
+        }
+      } else if (continuation.end >= lineEnd) {
+        appendSegment(segments, line, continuation.kind);
       } else {
-        appendSegment(segments, line.slice(0, codeEnd + 1), false);
-        const remainder = line.slice(codeEnd + 1);
-        const continuation = splitInlineMarkdown(
+        const { kind, end, context } = continuation;
+        appendSegment(segments, markdown.slice(lineStart, end + 1), kind);
+        continuation = splitInlineMarkdown(
           markdown,
-          remainder,
-          lineStart + codeEnd + 1,
-          paragraphContext ?? { blockquoteDepth: 0, listIndents: [], containers: [] },
+          markdown.slice(end + 1, lineEnd),
+          end + 1,
+          context,
           segments,
           scan,
           preserveLiterals,
         );
-        inlineCodeRunLength = continuation.codeRunLength ?? null;
-        inlineHtmlEnd = continuation.htmlEnd ?? null;
-        inlineMathRunLength = continuation.mathRunLength ?? null;
-      }
-      lineStart = lineEnd;
-      continue;
-    }
-
-    if (inlineMathRunLength !== null) {
-      const mathEnd = findMatchingDollarRun(line, -inlineMathRunLength, inlineMathRunLength);
-      if (mathEnd === null) {
-        appendSegment(segments, line, !preserveLiterals);
-      } else {
-        appendSegment(segments, line.slice(0, mathEnd + 1), !preserveLiterals);
-        const remainder = line.slice(mathEnd + 1);
-        const continuation = splitInlineMarkdown(
-          markdown,
-          remainder,
-          lineStart + mathEnd + 1,
-          paragraphContext ?? { blockquoteDepth: 0, listIndents: [], containers: [] },
-          segments,
-          scan,
-          preserveLiterals,
-        );
-        inlineCodeRunLength = continuation.codeRunLength ?? null;
-        inlineHtmlEnd = continuation.htmlEnd ?? null;
-        inlineMathRunLength = continuation.mathRunLength ?? null;
-      }
-      lineStart = lineEnd;
-      continue;
-    }
-
-    if (inlineHtmlEnd !== null) {
-      if (inlineHtmlEnd >= lineEnd) {
-        appendSegment(segments, line, false, true);
-      } else {
-        const localEnd = inlineHtmlEnd - lineStart;
-        appendSegment(segments, line.slice(0, localEnd + 1), false, true);
-        const remainder = line.slice(localEnd + 1);
-        const continuation = splitInlineMarkdown(
-          markdown,
-          remainder,
-          lineStart + localEnd + 1,
-          paragraphContext ?? { blockquoteDepth: 0, listIndents: [], containers: [] },
-          segments,
-          scan,
-          preserveLiterals,
-        );
-        inlineCodeRunLength = continuation.codeRunLength ?? null;
-        inlineHtmlEnd = continuation.htmlEnd ?? null;
-        inlineMathRunLength = continuation.mathRunLength ?? null;
-      }
-      lineStart = lineEnd;
-      continue;
-    }
-
-    if (rawHtmlTag) {
-      appendSegment(segments, line, false, true);
-      if (new RegExp(`<\\/${rawHtmlTag}>`, 'i').test(lineWithoutNewline)) {
-        rawHtmlTag = null;
-        sealLastSegment(segments);
       }
       lineStart = lineEnd;
       continue;
@@ -874,21 +766,19 @@ function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to:
     };
 
     if (/^[ \t]*$/.test(blockContent)) {
-      paragraphContext = null;
-      appendSegment(segments, line, true);
+      appendSegment(segments, line, 'text');
       sealLastSegment(segments);
       lineStart = lineEnd;
       continue;
     }
 
     if (codeBlock) {
-      paragraphContext = null;
-      if (codeBlock.infoStart === undefined) {
-        appendSegment(segments, line, false);
+      if (codeBlock.kind === 'literal') {
+        appendSegment(segments, line, 'literal');
       } else {
-        appendFenceOpeningSegment(segments, line, lineWithoutNewline, codeBlock.infoStart, codeBlock.closed === true);
+        appendFenceOpeningSegment(segments, line, lineWithoutNewline, codeBlock.infoStart, codeBlock.closed);
       }
-      appendSegment(segments, markdown.slice(lineEnd, codeBlock.end), false);
+      appendSegment(segments, markdown.slice(lineEnd, codeBlock.end), 'literal');
       sealLastSegment(segments);
       lineStart = Math.max(codeBlock.end, lineEnd);
       continue;
@@ -896,11 +786,10 @@ function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to:
 
     const rawHtmlMatch = lineWithoutNewline.match(RAW_HTML_TAG_PATTERN);
     if (rawHtmlMatch) {
-      paragraphContext = null;
-      appendSegment(segments, line, false, true);
-      const tag = rawHtmlMatch[1].toLowerCase();
-      if (!new RegExp(`<\\/${tag}>`, 'i').test(lineWithoutNewline)) {
-        rawHtmlTag = tag;
+      appendSegment(segments, line, 'html');
+      const closer = new RegExp(`</${rawHtmlMatch[1]}>`, 'i');
+      if (!closer.test(lineWithoutNewline)) {
+        continuation = { kind: 'rawHtml', closer };
       } else {
         sealLastSegment(segments);
       }
@@ -908,7 +797,7 @@ function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to:
       continue;
     }
 
-    const continuation = splitInlineMarkdown(
+    continuation = splitInlineMarkdown(
       markdown,
       line,
       lineStart,
@@ -917,13 +806,9 @@ function splitMarkdown(markdown: string, literalLinks: Array<{ from: number; to:
       scan,
       preserveLiterals,
     );
-    inlineCodeRunLength = continuation.codeRunLength ?? null;
-    inlineHtmlEnd = continuation.htmlEnd ?? null;
-    inlineMathRunLength = continuation.mathRunLength ?? null;
-    paragraphContext = startsNonParagraphBlock(blockContent)
-      || startsInterruptingHTMLBlock(blockContent)
-      ? null
-      : currentContext;
+    if (continuation && (startsNonParagraphBlock(blockContent) || startsInterruptingHTMLBlock(blockContent))) {
+      continuation.context = { blockquoteDepth: 0, listIndents: [], containers: [] };
+    }
     lineStart = lineEnd;
   }
 
@@ -939,6 +824,16 @@ interface MarkdownTransforms {
   wikilink?: (wikilink: string, metadata: MarkdownWikilink) => string;
 }
 
+function segmentTransform(segment: MarkdownSegment, transforms: MarkdownTransforms): ((text: string) => string) | undefined {
+  switch (segment.kind) {
+    case 'text': return transforms.text;
+    case 'literal': return undefined;
+    case 'html': return transforms.rawHtml;
+    case 'fence': return text => transforms.fence?.(text, segment.fence) ?? text;
+    case 'wikilink': return text => transforms.wikilink?.(text, segment.wikilink) ?? text;
+  }
+}
+
 /** Applies targeted transforms while preserving protected Markdown syntax. */
 export function transformMarkdownSegments(
   markdown: string,
@@ -951,12 +846,7 @@ export function transformMarkdownSegments(
     .map(segment => {
       const start = offset;
       offset += segment.text.length;
-      const { fence, wikilink, rawHtml, transformable } = segment;
-      const transform = fence
-        ? (text: string) => transforms.fence?.(text, fence) ?? text
-        : wikilink
-          ? (text: string) => transforms.wikilink?.(text, wikilink) ?? text
-          : rawHtml ? transforms.rawHtml : transformable ? transforms.text : undefined;
+      const transform = segmentTransform(segment, transforms);
       if (transform) {
         if (literalLinks.length === 0) return transform(segment.text);
         while (nextLink < literalLinks.length && literalLinks[nextLink].to <= start) nextLink++;
@@ -1004,25 +894,19 @@ export function blankCode(markdown: string): string {
 const LIST_NODES = new Set(['BulletList', 'OrderedList']);
 const BLANK_LINE_PATTERN = /\n[\t ]*\r?\n/;
 
-interface SpanningDelimiters {
-  math: boolean;
-  /** LaTeX `\[ … \]` display math, which is normalized to `$$` only when rendered. */
-  bracketMath: boolean;
-  comment: boolean;
-}
+type SpanCloser = '$$' | '\\]' | '%%';
 
-/** Tracks open display math and comment spans, which may cross blank lines. */
-function toggleSpanningDelimiters(text: string, open: SpanningDelimiters): void {
-  for (const match of text.matchAll(/\\[[\]]/g)) {
-    if (!isBackslashEscaped(text, match.index)) open.bracketMath = match[0] === '\\[';
+/** Display math and comments can cross blank lines. Delimiters inside one are literal until its closer. */
+function scanSpans(text: string, closer: SpanCloser | null): SpanCloser | null {
+  for (const match of text.matchAll(/\\[[\]]|\$\$+|%%/g)) {
+    if (isBackslashEscaped(text, match.index)) continue;
+    const token = match[0].startsWith('$$') ? '$$' : match[0];
+    if (closer) {
+      if (token === closer) closer = null;
+    } else if (token === '\\[') closer = '\\]';
+    else if (token === '$$' || token === '%%') closer = token;
   }
-  for (let index = text.indexOf('$$'); index !== -1; index = text.indexOf('$$', index)) {
-    if (!isBackslashEscaped(text, index)) open.math = !open.math;
-    index += readDollarRun(text, index);
-  }
-  for (let index = text.indexOf('%%'); index !== -1; index = text.indexOf('%%', index + 2)) {
-    if (!isBackslashEscaped(text, index)) open.comment = !open.comment;
-  }
+  return closer;
 }
 
 /**
@@ -1040,19 +924,15 @@ export function findSettledBlockBoundary(markdown: string, from = 0): number {
   if (!BLANK_LINE_PATTERN.test(tail)) return from;
 
   let boundary = 0;
-  let previousEnd = -1;
-  let previousIsList = false;
-  const open: SpanningDelimiters = { math: false, bracketMath: false, comment: false };
+  let previous: { end: number; isList: boolean } | null = null;
+  let closer: SpanCloser | null = null;
   const tree = parser.parse(tail);
   for (let block = tree.topNode.firstChild; block; block = block.nextSibling) {
     const lineStart = tail.lastIndexOf('\n', block.from - 1) + 1;
     if (
-      previousEnd >= 0
-      && !open.math
-      && !open.bracketMath
-      && !open.comment
-      && BLANK_LINE_PATTERN.test(tail.slice(previousEnd, lineStart + 1))
-      && (!previousIsList || tail.indexOf('\n', block.from) !== -1)
+      previous && !closer
+      && BLANK_LINE_PATTERN.test(tail.slice(previous.end, lineStart + 1))
+      && (!previous.isList || tail.indexOf('\n', block.from) !== -1)
     ) {
       boundary = lineStart;
     }
@@ -1076,10 +956,9 @@ export function findSettledBlockBoundary(markdown: string, from = 0): number {
           text = text.slice(0, range.from) + text.slice(range.from, range.to).replace(/[^\n]/g, ' ') + text.slice(range.to);
         }
       }
-      toggleSpanningDelimiters(text, open);
+      closer = scanSpans(text, closer);
     }
-    previousEnd = block.to;
-    previousIsList = LIST_NODES.has(block.name);
+    previous = { end: block.to, isList: LIST_NODES.has(block.name) };
   }
   return from + boundary;
 }

@@ -27,10 +27,8 @@ interface ClaudeTaskRecord {
   /** Set once task_notification settles the current run; cleared when a newer run starts. */
   settled?: boolean;
   toolCallId?: string;
-  /** Native session that started the task; set with `backgrounded`, which a resumable session id may not be. */
-  sessionId?: string;
-  /** How many main-thread replies this process had reported when the task started, as `checkpoints` counts them. */
-  startedAfter?: number;
+  /** Only a task_started record identifies the session and its position in the transcript. */
+  start?: { sessionId: string; after: number };
   level: TaskLevelState;
 }
 
@@ -63,8 +61,7 @@ export class ClaudeTaskNotificationQueue {
       if (message.is_backgrounded !== undefined) record.backgrounded = message.is_backgrounded;
       if (message.task_type) record.kind = getBackgroundTaskKind(message.task_type);
       if (message.tool_use_id) record.toolCallId = message.tool_use_id;
-      record.sessionId = message.session_id;
-      record.startedAfter = this.checkpoints.size;
+      record.start = { sessionId: message.session_id, after: this.checkpoints.size };
     } else if (message.subtype === 'task_updated' && message.patch.is_backgrounded !== undefined) {
       const record = this.#record(message.task_id);
       if (!advanceRun(record, message.run_id)) return false;
@@ -120,7 +117,7 @@ export class ClaudeTaskNotificationQueue {
     const position = this.checkpoints.get(checkpoint);
     if (position === undefined) return false;
     for (const record of this.tasks.values()) {
-      if (record.level.phase === 'live' && (record.startedAfter === undefined || record.startedAfter <= position + 1)) return true;
+      if (record.level.phase === 'live' && (!record.start || record.start.after <= position + 1)) return true;
     }
     return false;
   }
@@ -168,8 +165,8 @@ export class ClaudeTaskNotificationQueue {
   getRunningBackgroundAgents(): readonly { taskId: string; sessionId: string; toolCallId?: string }[] {
     const agents: { taskId: string; sessionId: string; toolCallId?: string }[] = [];
     for (const [taskId, record] of this.tasks) {
-      if (record.level.phase !== 'live' || record.level.task.kind !== 'agent' || record.backgrounded !== true || !record.sessionId) continue;
-      agents.push({ taskId, sessionId: record.sessionId, ...(record.toolCallId ? { toolCallId: record.toolCallId } : {}) });
+      if (record.level.phase !== 'live' || record.level.task.kind !== 'agent' || record.backgrounded !== true || !record.start?.sessionId) continue;
+      agents.push({ taskId, sessionId: record.start.sessionId, ...(record.toolCallId ? { toolCallId: record.toolCallId } : {}) });
     }
     return agents;
   }

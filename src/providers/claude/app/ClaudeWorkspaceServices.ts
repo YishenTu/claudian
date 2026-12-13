@@ -1,3 +1,5 @@
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
+
 import type { ProviderCommandCatalog } from '../../../core/providers/commands/ProviderCommandCatalog';
 import type { ProviderHost } from '../../../core/providers/ProviderHost';
 import { ProviderWorkspaceRegistry } from '../../../core/providers/ProviderWorkspaceRegistry';
@@ -50,12 +52,10 @@ export async function createClaudeWorkspaceServices(
     runtimeHost,
     signal => discoverClaudeModels(runtimeHost, signal, catalogProbe),
   );
-  let transitioning = false;
-  let disposed = false;
+  const disposal = new AsyncDisposal();
   const unregisterTransitionHook = plugin.executionLifecycleRegistry
     .registerTransitionHook('claude', {
       beforeTransition: async () => {
-        transitioning = true;
         modelCatalog.beginTransition();
         await modelCatalog.quiesce();
         await commandCatalog.beginEnvironmentTransition();
@@ -63,10 +63,8 @@ export async function createClaudeWorkspaceServices(
       afterTransition: () => {
         commandCatalog.endEnvironmentTransition();
         modelCatalog.endTransition();
-        transitioning = false;
       },
     });
-  let disposePromise: Promise<void> | null = null;
 
   return {
     cliResolver,
@@ -75,14 +73,13 @@ export async function createClaudeWorkspaceServices(
     modelCatalog,
     async publishSessionCatalog(catalog) {
       // A session reporting across an environment transition may describe the old runtime.
-      await applySessionClaudeCatalog(runtimeHost, catalog, () => !disposed && !transitioning);
+      await applySessionClaudeCatalog(runtimeHost, catalog, () => modelCatalog.acceptsSessionReports);
     },
     dispose() {
-      if (disposePromise) return disposePromise;
-      disposed = true;
-      unregisterTransitionHook();
-      disposePromise = Promise.all([commandCatalog.dispose(), modelCatalog.dispose()]).then(() => undefined);
-      return disposePromise;
+      return disposal.run(async () => {
+        unregisterTransitionHook();
+        await Promise.all([modelCatalog.dispose(), commandCatalog.dispose()]);
+      });
     },
   };
 }

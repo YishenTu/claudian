@@ -1174,6 +1174,21 @@ describe('SessionManagerSurface wide layout transitions', () => {
       .toBe('Archive');
   });
 
+  it('keeps Load more working when the same sidebar returns after a compact layout', async () => {
+    const conversations = Array.from({ length: 101 }, (_, i) => conversation(String(i)));
+    const h = await createHarness({ conversations });
+    h.surface.renderSidebar();
+    expect(renderedIds(h.sessionSurfaceEl)).toHaveLength(100);
+
+    h.state.wide = false;
+    h.surface.leaveWide();
+    h.state.wide = true;
+    h.surface.enterWide();
+    h.surface.renderSidebar();
+    h.sessionSurfaceEl.querySelector<HTMLButtonElement>('.claudian-history-load-more')!.click();
+    expect(renderedIds(h.sessionSurfaceEl)).toHaveLength(conversations.length);
+  });
+
   it('closes search and abandons the sidebar render when leaving wide', async () => {
     const h = await createHarness({
       conversations: [

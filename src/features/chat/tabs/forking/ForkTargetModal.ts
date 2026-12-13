@@ -13,7 +13,7 @@ export function chooseForkTarget(app: App): Promise<ForkTarget | null> {
 
 class ForkTargetModal extends AccessibleModal {
   private resolve: (target: ForkTarget | null) => void;
-  private resolved = false;
+  private target: ForkTarget | null = null;
 
   constructor(app: App, resolve: (target: ForkTarget | null) => void) {
     super(app);
@@ -37,16 +37,13 @@ class ForkTargetModal extends AccessibleModal {
       attr: { type: 'button' },
     });
     item.addEventListener('click', () => {
-      this.resolved = true;
-      this.resolve(target);
+      this.target = target;
       this.close();
     });
   }
 
   onClose() {
-    if (!this.resolved) {
-      this.resolve(null);
-    }
+    this.resolve(this.target);
     this.contentEl.empty();
   }
 }

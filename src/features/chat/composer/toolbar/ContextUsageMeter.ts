@@ -2,10 +2,10 @@ import type { UsageInfo } from '@/core/types';
 import { t } from '@/i18n/i18n';
 
 export class ContextUsageMeter {
-  private container: HTMLElement;
-  private fillPath: SVGPathElement | null = null;
-  private percentEl: HTMLElement | null = null;
-  private circumference: number = 0;
+  private readonly container: HTMLElement;
+  private readonly fillPath: SVGPathElement;
+  private readonly percentEl: HTMLElement;
+  private readonly circumference: number;
 
   constructor(parentEl: HTMLElement) {
     this.container = parentEl.createDiv({ cls: 'claudian-context-meter' });
@@ -13,12 +13,8 @@ export class ContextUsageMeter {
     this.container.setAttribute('aria-label', t('chat.contextUsage.label'));
     this.container.setAttribute('aria-valuemin', '0');
     this.container.setAttribute('aria-valuemax', '100');
-    this.render();
-    // Initially hidden
     this.container.addClass('claudian-hidden');
-  }
 
-  private render() {
     const size = 16;
     const strokeWidth = 2;
     const radius = (size - strokeWidth) / 2;
@@ -77,13 +73,8 @@ export class ContextUsageMeter {
     }
     this.container.removeClass('claudian-hidden');
     const fillLength = (usage.percentage / 100) * this.circumference;
-    if (this.fillPath) {
-      this.fillPath.setAttribute('stroke-dashoffset', String(this.circumference - fillLength));
-    }
-
-    if (this.percentEl) {
-      this.percentEl.setText(`${usage.percentage}%`);
-    }
+    this.fillPath.setAttribute('stroke-dashoffset', String(this.circumference - fillLength));
+    this.percentEl.setText(`${usage.percentage}%`);
 
     this.container.toggleClass('warning', usage.percentage > 80);
 

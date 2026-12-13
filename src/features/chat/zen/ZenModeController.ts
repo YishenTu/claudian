@@ -49,14 +49,14 @@ export class ZenModeController {
   readonly #historyExpanded = new WeakMap<ZenModeSource, boolean>();
   readonly #loadRequested = new WeakSet<WorkspaceLeaf>();
   #focusOrder: ZenModeSource[] = [];
-  #eventRefs: EventRef[] = [];
+  #state:
+    | { phase: 'new' | 'waiting' | 'disposed' }
+    | { phase: 'listening'; refs: EventRef[] } = { phase: 'new' };
   #attachment: ZenAttachment | null = null;
   /** The collapsed sidebar whose chat the user hid; zen stays hidden until it expands. */
   #hiddenSidebar: CollapsibleSplit | null = null;
-  #listening = false;
-  #reconciling = false;
-  #reconcileAgain = false;
-  #disposed = false;
+  // A pass can be triggered by registration before the workspace is ready.
+  #pass: { repeat: boolean } | null = null;
 
   constructor(private readonly deps: ZenModeControllerDeps) {}
 
@@ -96,18 +96,19 @@ export class ZenModeController {
   }
 
   start(): void {
-    if (this.#listening || this.#disposed) return;
+    if (this.#state.phase !== 'new') return;
+    this.#state = { phase: 'waiting' };
     const { workspace } = this.deps.app;
     workspace.onLayoutReady(() => {
-      if (this.#listening || this.#disposed) return;
-      this.#listening = true;
-      this.#eventRefs.push(
+      if (this.#state.phase !== 'waiting') return;
+      const refs = [
         // Sidebar collapse flips synchronously; resize follows the toggle animation.
         workspace.on('resize', () => this.reconcile()),
         workspace.on('layout-change', () => this.reconcile()),
         workspace.on('css-change', () => this.reconcile()),
         workspace.on('active-leaf-change', (leaf) => this.#handleActiveLeafChange(leaf)),
-      );
+      ];
+      this.#state = { phase: 'listening', refs };
       this.reconcile();
     });
   }
@@ -122,18 +123,19 @@ export class ZenModeController {
   reconcile(): void {
     if (this.#disposed) return;
     // Moving nodes can publish presentation changes; finish one pass before the next.
-    if (this.#reconciling) {
-      this.#reconcileAgain = true;
+    if (this.#pass) {
+      this.#pass.repeat = true;
       return;
     }
-    this.#reconciling = true;
+    const pass = { repeat: false };
+    this.#pass = pass;
     try {
       do {
-        this.#reconcileAgain = false;
+        pass.repeat = false;
         this.#reconcileOnce();
-      } while (this.#reconcileAgain && !this.#disposed);
+      } while (pass.repeat && !this.#disposed);
     } finally {
-      this.#reconciling = false;
+      this.#pass = null;
     }
   }
 
@@ -158,9 +160,11 @@ export class ZenModeController {
   dispose(): void {
     if (this.#disposed) return;
     this.#detach();
-    this.#disposed = true;
-    for (const ref of this.#eventRefs) this.deps.app.workspace.offref(ref);
-    this.#eventRefs = [];
+    const previous = this.#state;
+    this.#state = { phase: 'disposed' };
+    if (previous.phase === 'listening') {
+      for (const ref of previous.refs) this.deps.app.workspace.offref(ref);
+    }
     for (const unsubscribe of this.#sources.values()) unsubscribe();
     this.#sources.clear();
     this.#focusOrder = [];
@@ -184,8 +188,12 @@ export class ZenModeController {
     this.reconcile();
   }
 
+  get #disposed(): boolean {
+    return this.#state.phase === 'disposed';
+  }
+
   #canPresent(): boolean {
-    return this.#listening && !Platform.isMobile && this.deps.isEnabled();
+    return this.#state.phase === 'listening' && !Platform.isMobile && this.deps.isEnabled();
   }
 
   #selectSource(): ZenModeSource | null {

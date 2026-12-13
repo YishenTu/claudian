@@ -1,26 +1,25 @@
 /** Plugin-lifetime admission for the single pending or visible inline edit. */
 export class InlineEditSessionOwner {
-  private active: { close(): void } | null = null;
-  private disposed = false;
+  private state:
+    | { phase: 'idle' | 'disposed' }
+    | { phase: 'claimed'; close(): void } = { phase: 'idle' };
 
   claim(close: () => void): (() => void) | null {
-    if (this.disposed) return null;
-    if (this.active) {
-      this.active.close();
+    if (this.state.phase === 'disposed') return null;
+    if (this.state.phase === 'claimed') {
+      this.state.close();
       return null;
     }
-    const operation = { close };
-    this.active = operation;
+    const operation = { phase: 'claimed' as const, close };
+    this.state = operation;
     return () => {
-      if (this.active === operation) this.active = null;
+      if (this.state === operation) this.state = { phase: 'idle' };
     };
   }
 
   dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-    const active = this.active;
-    this.active = null;
-    active?.close();
+    const previous = this.state;
+    this.state = { phase: 'disposed' };
+    if (previous.phase === 'claimed') previous.close();
   }
 }

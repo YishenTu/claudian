@@ -301,7 +301,14 @@ it('leaves an embedded image inside an authored link to the link', async () => {
   const link = within(host).getByRole('link');
   expect(within(link).getByRole('img', { name: 'photo' })).toBeDefined();
   expect(within(host).queryByRole('button')).toBeNull();
+  // Observe the click before the browser follows the link. jsdom cannot navigate to another page.
+  let followsLink = false;
+  link.addEventListener('click', event => {
+    followsLink = !event.defaultPrevented;
+    event.preventDefault();
+  }, { once: true });
   fireEvent.click(within(link).getByRole('img', { name: 'photo' }));
+  expect(followsLink).toBe(true);
   expect(within(document.body).queryByRole('dialog')).toBeNull();
 });
 

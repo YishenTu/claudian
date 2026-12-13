@@ -50,15 +50,16 @@ export class ZenModePanel {
   readonly #statusEl: HTMLElement;
   // Inherit global commands without inheriting the active note's view hotkeys.
   readonly #keyScope: Scope;
+  // Focus and the remembered disclosure choice survive a change of runtime.
   #scopePushed = false;
-  #runtime: ZenPresentationPort | null = null;
-  #unsubscribeMain: (() => void) | null = null;
-  #pendingFrame: ScheduledAnimationFrame | null = null;
+  #binding:
+    | { phase: 'unbound' | 'destroyed' }
+    | { phase: 'bound'; runtime: ZenPresentationPort; unsubscribe: () => void; frame: ScheduledAnimationFrame | null }
+    = { phase: 'unbound' };
   #historyExpanded: boolean;
   #hasHistory = false;
   readonly #composerLayout: ZenComposerLayout;
   readonly #dock: ZenPanelDock;
-  #destroyed = false;
 
   constructor(
     private readonly hostEl: HTMLElement,
@@ -135,24 +136,27 @@ export class ZenModePanel {
   }
 
   get runtime(): ZenPresentationPort | null {
-    return this.#runtime;
+    return this.#binding.phase === 'bound' ? this.#binding.runtime : null;
   }
 
   bind(runtime: ZenPresentationPort | null, providerId: ProviderId | null): void {
-    if (this.#destroyed) return;
+    if (this.#binding.phase === 'destroyed') return;
     this.#dock.refresh();
     if (providerId) this.#rootEl.dataset.provider = providerId;
     else delete this.#rootEl.dataset.provider;
-    if (runtime === this.#runtime) {
+    if (runtime === this.runtime) {
       this.#scheduleRender();
       return;
     }
-    this.#unsubscribeMain?.();
-    this.#unsubscribeMain = null;
-    this.#runtime = runtime;
+    this.#unbind('unbound');
     if (!runtime) return;
 
-    this.#unsubscribeMain = runtime.subscribeActivity(() => this.#scheduleRender());
+    this.#binding = {
+      phase: 'bound',
+      runtime,
+      unsubscribe: runtime.subscribeActivity(() => this.#scheduleRender()),
+      frame: null,
+    };
     if (this.#historyExpanded) runtime.restoreScroll();
     this.#render();
   }
@@ -162,21 +166,16 @@ export class ZenModePanel {
   }
 
   setHistoryExpanded(expanded: boolean): void {
-    if (this.#destroyed || expanded === this.#historyExpanded) return;
+    if (this.#binding.phase === 'destroyed' || expanded === this.#historyExpanded) return;
     this.#historyExpanded = expanded;
     this.#applyHistoryExpanded();
-    if (expanded && this.#runtime) this.#runtime.restoreScroll();
+    if (expanded) this.runtime?.restoreScroll();
     this.options.onHistoryExpandedChange(expanded);
   }
 
   destroy(): void {
-    if (this.#destroyed) return;
-    this.#destroyed = true;
-    if (this.#pendingFrame) cancelScheduledAnimationFrame(this.#pendingFrame);
-    this.#pendingFrame = null;
-    this.#unsubscribeMain?.();
-    this.#unsubscribeMain = null;
-    this.#runtime = null;
+    if (this.#binding.phase === 'destroyed') return;
+    this.#unbind('destroyed');
     this.#popKeyScope();
     this.#composerLayout.destroy();
     this.#dock.destroy();
@@ -220,19 +219,29 @@ export class ZenModePanel {
     this.setHistoryExpanded(false);
   }
 
+  #unbind(phase: 'unbound' | 'destroyed'): void {
+    const binding = this.#binding;
+    this.#binding = { phase };
+    if (binding.phase !== 'bound') return;
+    if (binding.frame) cancelScheduledAnimationFrame(binding.frame);
+    binding.unsubscribe();
+  }
+
   #scheduleRender(): void {
-    if (this.#destroyed || this.#pendingFrame) return;
-    this.#pendingFrame = scheduleAnimationFrame(
+    const binding = this.#binding;
+    if (binding.phase !== 'bound' || binding.frame) return;
+    binding.frame = scheduleAnimationFrame(
       () => this.#render(),
       this.#rootEl.ownerDocument.defaultView,
     );
   }
 
   #render(): void {
-    if (this.#pendingFrame) cancelScheduledAnimationFrame(this.#pendingFrame);
-    this.#pendingFrame = null;
-    const runtime = this.#runtime;
-    if (this.#destroyed || !runtime) return;
+    const binding = this.#binding;
+    if (binding.phase !== 'bound') return;
+    if (binding.frame) cancelScheduledAnimationFrame(binding.frame);
+    binding.frame = null;
+    const { runtime } = binding;
 
     // The drawer always follows the main chat; a side chat reports in its own panel.
     const preview = formatActivityPreview(runtime.state);
@@ -261,7 +270,7 @@ export class ZenModePanel {
   }
 
   #pushKeyScope(): void {
-    if (this.#scopePushed || this.#destroyed || !this.options.keymap) return;
+    if (this.#scopePushed || this.#binding.phase === 'destroyed' || !this.options.keymap) return;
     this.options.keymap.pushScope(this.#keyScope);
     this.#scopePushed = true;
   }

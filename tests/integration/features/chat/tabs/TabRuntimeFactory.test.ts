@@ -75,8 +75,8 @@ async function emitSessionEvent(event: ProviderSessionEvent, index = 0): Promise
 async function createPlugin(overrides: Omit<NonNullable<Parameters<typeof createChatFeatureHost>[0]>, 'fixture'> = {}) {
   let nextModelSelectionIntent = 0;
   const pool = new SessionRuntimePool({
-    createRuntime: identity => {
-      const runtime = createChatSessionRuntime(plugin, identity);
+    createRuntime: (identity, claim) => {
+      const runtime = createChatSessionRuntime(plugin, identity, claim);
       const coordinator = runtime.executionCoordinator;
       for (const method of ['execute', 'prepare', 'bindConversation', 'dispose', 'cancel', 'resolveForkSource'] as const) vi.spyOn(coordinator, method);
       coordinatorInstances.push(coordinator);
@@ -1701,17 +1701,20 @@ describe('Tab provider execution ownership', () => {
     });
     const selectionController = tab.controllers.composerSelections['editor'];
     assert(selectionController instanceof SelectionController);
+    // Seed the selection so the initial capture cannot claim the preview before removal.
     selectionController['storedSelection'] = {
+      kind: 'preview',
+      domRanges: [],
+      highlightGate: null,
+      handoffUntil: null,
       lineCount: 1,
       notePath: 'note.md',
       selectedText: 'draft context',
     };
     selectionController['updateIndicator']();
 
-    const removeButton = tab.dom.contextRowEl.querySelector<HTMLElement>(
-      '.claudian-context-chip-remove',
-    )!;
-    fireEvent.click(removeButton);
+    expect(tab.session.isUserClaimed).toBe(false);
+    fireEvent.click(within(tab.dom.contextRowEl).getByRole('button', { name: 'Remove 1 line selected' }));
 
     expect(tab.lifecycleState).toBe('provisional');
     expect(tab.session.isUserClaimed).toBe(true);

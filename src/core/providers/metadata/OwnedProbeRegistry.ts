@@ -1,3 +1,5 @@
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
+
 import { throwIfAborted, toAbortError } from '../../../utils/abort';
 
 export interface OwnedProbeRegistryOptions<TResource> {
@@ -19,12 +21,13 @@ export interface OwnedProbeOperation<TResource, TResult> {
 }
 
 interface ActiveProbe<TResource> {
-  cleanupFlight: Promise<void> | null;
+  state:
+    | { phase: 'creating' }
+    | { phase: 'owned'; resource: TResource }
+    | { phase: 'releasing'; promise: Promise<void> };
   readonly completion: Promise<void>;
   readonly controller: AbortController;
-  hasResource: boolean;
   resolveCompletion(): void;
-  resource?: TResource;
 }
 
 const DEFAULT_ABORT_MESSAGE = 'Provider metadata probe aborted';
@@ -32,8 +35,7 @@ const DEFAULT_ABORT_MESSAGE = 'Provider metadata probe aborted';
 export class OwnedProbeRegistry<TResource> {
   private readonly abortMessage: string;
   private readonly activeProbes = new Set<ActiveProbe<TResource>>();
-  private disposed = false;
-  private disposeFlight: Promise<void> | null = null;
+  private readonly disposal = new AsyncDisposal();
 
   constructor(private readonly options: OwnedProbeRegistryOptions<TResource>) {
     this.abortMessage = options.abortMessage ?? DEFAULT_ABORT_MESSAGE;
@@ -43,15 +45,14 @@ export class OwnedProbeRegistry<TResource> {
     operation: OwnedProbeOperation<TResource, TResult>,
     callerSignal?: AbortSignal,
   ): Promise<TResult> {
-    if (this.disposed) throw this.#createUnavailableError();
+    if (this.disposal.started) throw this.#createUnavailableError();
     throwIfAborted(callerSignal, this.abortMessage);
 
     let resolveCompletion!: () => void;
     const entry: ActiveProbe<TResource> = {
-      cleanupFlight: null,
+      state: { phase: 'creating' },
       completion: new Promise(resolve => { resolveCompletion = resolve; }),
       controller: new AbortController(),
-      hasResource: false,
       resolveCompletion: () => resolveCompletion(),
     };
     const onAbort = (): void => {
@@ -65,18 +66,13 @@ export class OwnedProbeRegistry<TResource> {
     try {
       entry.controller.signal.throwIfAborted();
       const created = operation.create(entry.controller.signal);
-      entry.resource = isPromiseLike<TResource>(created)
-        ? await created
-        : created;
-      entry.hasResource = true;
+      const resource = isPromiseLike<TResource>(created) ? await created : created;
+      entry.state = { phase: 'owned', resource };
       entry.controller.signal.throwIfAborted();
-      const initialization = operation.initialize?.(
-        entry.resource,
-        entry.controller.signal,
-      );
+      const initialization = operation.initialize?.(resource, entry.controller.signal);
       if (initialization) await initialization;
       entry.controller.signal.throwIfAborted();
-      const query = operation.query(entry.resource, entry.controller.signal);
+      const query = operation.query(resource, entry.controller.signal);
       const result = await query;
       entry.controller.signal.throwIfAborted();
       return result;
@@ -96,22 +92,18 @@ export class OwnedProbeRegistry<TResource> {
   }
 
   dispose(): Promise<void> {
-    if (this.disposeFlight) return this.disposeFlight;
-    this.disposed = true;
-    this.disposeFlight = this.quiesce();
-    return this.disposeFlight;
+    return this.disposal.run(() => this.quiesce());
   }
 
   #cleanupProbe(entry: ActiveProbe<TResource>): Promise<void> {
-    if (entry.cleanupFlight) return entry.cleanupFlight;
-    if (!entry.hasResource) return Promise.resolve();
-    const resource = entry.resource as TResource;
-    entry.hasResource = false;
-    entry.resource = undefined;
-    entry.cleanupFlight = Promise.resolve()
-      .then(() => this.options.dispose(resource))
+    const state = entry.state;
+    if (state.phase === 'creating') return Promise.resolve();
+    if (state.phase === 'releasing') return state.promise;
+    const promise = Promise.resolve()
+      .then(() => this.options.dispose(state.resource))
       .catch(() => undefined);
-    return entry.cleanupFlight;
+    entry.state = { phase: 'releasing', promise };
+    return promise;
   }
 
   #createUnavailableError(): Error {

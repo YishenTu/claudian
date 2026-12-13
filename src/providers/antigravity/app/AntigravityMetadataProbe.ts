@@ -17,7 +17,6 @@ const COMMANDS_WAIT_MS = 3_000;
  * list such sessions, so discovery leaves no visible conversation behind.
  */
 export class AntigravityMetadataProbe {
-  private disposeFlight: Promise<void> | null = null;
   private inFlight: Promise<SlashCommand[]> | null = null;
   private readonly probes = new OwnedProbeRegistry<AntigravityNativeConnection>({
     abortMessage: ABORT_MESSAGE,
@@ -113,9 +112,7 @@ export class AntigravityMetadataProbe {
   }
 
   dispose(): Promise<void> {
-    if (this.disposeFlight) return this.disposeFlight;
     this.transitionFence.dispose();
-    this.disposeFlight = this.probes.dispose();
-    return this.disposeFlight;
+    return this.probes.dispose();
   }
 }

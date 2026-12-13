@@ -115,8 +115,10 @@ export default class ClaudianPlugin extends Plugin {
   private modelMetadataMigration: Promise<void> | null = null;
   /** Startup's reconciliation waiting for the default WSL distro; the model metadata migration starts after it. */
   private deferredReconciliation: Promise<void> | null = null;
-  private sessionInputCleanup: Promise<void> | null = null;
-  private sessionInputCleanupTimer: number | null = null;
+  private sessionInputCleanup:
+    | { phase: 'scheduled'; timer: number }
+    | { phase: 'started'; promise: Promise<void> }
+    | null = null;
   private appProcessQuitRef: EventRef | null = null;
 
   async onload() {
@@ -192,12 +194,15 @@ export default class ClaudianPlugin extends Plugin {
       this.addSettingTab(this.settingsTab);
       this.sessionMetadata.scheduleRemainingLoad();
       this.app.workspace.onLayoutReady(() => {
-        if (this.isUnloading || this.sessionInputCleanup || this.sessionInputCleanupTimer !== null) return;
-        this.sessionInputCleanupTimer = window.setTimeout(() => {
-          this.sessionInputCleanupTimer = null;
+        if (this.isUnloading || this.sessionInputCleanup) return;
+        const timer = window.setTimeout(() => {
           if (this.isUnloading) return;
-          this.sessionInputCleanup = this.storage.cleanupObsoleteSessionInputs(this.lifetime.signal);
+          this.sessionInputCleanup = {
+            phase: 'started',
+            promise: this.storage.cleanupObsoleteSessionInputs(this.lifetime.signal),
+          };
         }, 0);
+        this.sessionInputCleanup = { phase: 'scheduled', timer };
       });
       this.app.workspace.onLayoutReady(() => {
         if (!this.isUnloading && this.settings.enableWidgets) this.ensureWidgetGuide();
@@ -236,9 +241,9 @@ export default class ClaudianPlugin extends Plugin {
     // Return any zen presentation to its view before asynchronous shutdown.
     this.zenMode.dispose();
     this.fontScale.dispose();
-    if (this.sessionInputCleanupTimer !== null) {
-      window.clearTimeout(this.sessionInputCleanupTimer);
-      this.sessionInputCleanupTimer = null;
+    if (this.sessionInputCleanup?.phase === 'scheduled') {
+      window.clearTimeout(this.sessionInputCleanup.timer);
+      this.sessionInputCleanup = null;
     }
     this.inlineEditSessions.dispose();
     StartupProfiler.freeze();
@@ -327,7 +332,7 @@ export default class ClaudianPlugin extends Plugin {
     };
     this.featureHost = new ClaudianFeatureHost(featureDomains);
     this.sessionRuntimes = new SessionRuntimePool({
-      createRuntime: identity => createChatSessionRuntime(this.chatHost, identity),
+      createRuntime: (identity, claim) => createChatSessionRuntime(this.chatHost, identity, claim),
       releaseHistory: (id, canRelease) => domains.conversationRepository.releaseHistory(id, canRelease),
       readNativeHistoryRevision: id => domains.conversationRepository.readNativeHistoryRevision(id),
       // Returning to a recent session skips reloading and parsing its transcript.
@@ -395,7 +400,7 @@ export default class ClaudianPlugin extends Plugin {
     try {
       await Promise.allSettled([
         this.sessionMetadata?.dispose(),
-        this.sessionInputCleanup,
+        this.sessionInputCleanup?.phase === 'started' ? this.sessionInputCleanup.promise : undefined,
         ...this.views.getAllViews().map(view => view.prepareForPluginUnload()),
       ]);
       // Admitted native archive work needs provider services that are disposed below.

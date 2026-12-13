@@ -21,16 +21,20 @@ export interface PiExtensionUIEditorRequest extends PiRPCRecord {
 
 export type PiExtensionUINotifyRequest = PiRPCRecord;
 
+export type PiDialogResult<Answer> = { cancelled: true } | Answer;
+export type PiConfirmationResult = PiDialogResult<{ confirmed: boolean }>;
+export type PiValueResult = PiDialogResult<{ value: string }>;
+
 export interface PiExtensionUIRenderer {
-  confirm(request: PiExtensionUIConfirmRequest, signal: AbortSignal): Promise<{ cancelled?: boolean; confirmed?: boolean }>;
-  editor(request: PiExtensionUIEditorRequest, signal: AbortSignal): Promise<{ cancelled?: boolean; value?: string }>;
-  input(request: PiExtensionUIInputRequest, signal: AbortSignal): Promise<{ cancelled?: boolean; value?: string }>;
+  confirm(request: PiExtensionUIConfirmRequest, signal: AbortSignal): Promise<PiConfirmationResult>;
+  editor(request: PiExtensionUIEditorRequest, signal: AbortSignal): Promise<PiValueResult>;
+  input(request: PiExtensionUIInputRequest, signal: AbortSignal): Promise<PiValueResult>;
   notify(request: PiExtensionUINotifyRequest): void;
-  select(request: PiExtensionUISelectRequest, signal: AbortSignal): Promise<{ cancelled?: boolean; value?: string }>;
+  select(request: PiExtensionUISelectRequest, signal: AbortSignal): Promise<PiValueResult>;
 }
 
 export class PiExtensionUIBridge {
-  private readonly pending = new Map<string, AbortController>();
+  private readonly pending = new Map<string, () => void>();
 
   constructor(
     private readonly transport: Pick<PiRPCTransport, 'send'>,
@@ -87,11 +91,7 @@ export class PiExtensionUIBridge {
   }
 
   cleanup(): void {
-    for (const [id, controller] of this.pending) {
-      controller.abort();
-      this.#sendResponse(id, { cancelled: true });
-    }
-    this.pending.clear();
+    for (const cancel of this.pending.values()) cancel();
   }
 
   #handleDialog(
@@ -99,7 +99,7 @@ export class PiExtensionUIBridge {
     render: (
       renderer: PiExtensionUIRenderer,
       signal: AbortSignal,
-    ) => Promise<Record<string, unknown>>,
+    ) => Promise<PiConfirmationResult | PiValueResult>,
   ): void {
     const id = trimmedStringOrNull(request.id);
     if (!id || !this.renderer || !this.admitDialog(request)) {
@@ -108,25 +108,27 @@ export class PiExtensionUIBridge {
     }
 
     const controller = new AbortController();
-    this.pending.set(id, controller);
-    // Pi resolves a timed dialog with its default on expiry and drops later responses; close it unanswered.
-    const timeoutMs = typeof request.timeout === 'number' && request.timeout > 0 ? request.timeout : null;
-    const timer = timeoutMs === null ? null : window.setTimeout(() => controller.abort(), timeoutMs);
+    const release = (): boolean => {
+      if (this.pending.get(id) !== cancel) return false;
+      this.pending.delete(id);
+      if (timer !== null) window.clearTimeout(timer);
+      return true;
+    };
+    const cancel = () => {
+      if (!release()) return;
+      controller.abort();
+      this.#sendResponse(id, { cancelled: true });
+    };
+    // Pi chooses its default on timeout and expects no reply from the renderer.
+    const timer = typeof request.timeout === 'number' && request.timeout > 0
+      ? window.setTimeout(() => { if (release()) controller.abort(); }, request.timeout)
+      : null;
+    this.pending.set(id, cancel);
     render(this.renderer, controller.signal)
-      .then((response) => {
-        if (!controller.signal.aborted) {
-          this.#sendResponse(id, response.cancelled ? { cancelled: true } : response);
-        }
+      .then(response => {
+        if (release()) this.#sendResponse(id, response);
       })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          this.#sendResponse(id, { cancelled: true });
-        }
-      })
-      .finally(() => {
-        if (timer !== null) window.clearTimeout(timer);
-        this.pending.delete(id);
-      });
+      .catch(cancel);
   }
 
   #sendCancellation(request: PiRPCRecord): void {

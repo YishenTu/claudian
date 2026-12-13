@@ -29,6 +29,8 @@ interface Offset {
 const DOCKED: Offset = { x: 0, y: 0 };
 
 interface Drag {
+  readonly phase: 'dragging';
+  readonly hintEl: HTMLElement;
   readonly pointerId: number;
   readonly startX: number;
   readonly startY: number;
@@ -58,12 +60,9 @@ export interface ZenPanelDockOptions {
 export class ZenPanelDock {
   #position: ZenModePosition | null;
   #rendered: Offset = DOCKED;
-  #drag: Drag | null = null;
-  // Marks the dock while a drag is in progress.
-  #hintEl: HTMLElement | null = null;
+  #state: { phase: 'idle' | 'destroyed' } | Drag = { phase: 'idle' };
   #resizeObserver: ResizeObserver | null = null;
   #statusBarEl: HTMLElement | null = null;
-  #destroyed = false;
   readonly #hostEl: HTMLElement;
   readonly #rootEl: HTMLElement;
   readonly #gripEl: HTMLElement;
@@ -96,7 +95,7 @@ export class ZenPanelDock {
 
   /** Workspace layout/theme changes can replace the bar or change its positioning without a resize. */
   refresh(): void {
-    if (this.#destroyed) return;
+    if (this.#state.phase === 'destroyed') return;
     const statusBar = this.#hostEl.ownerDocument.querySelector<HTMLElement>('.status-bar');
     if (statusBar !== this.#statusBarEl) {
       if (this.#statusBarEl) this.#resizeObserver?.unobserve(this.#statusBarEl);
@@ -107,9 +106,9 @@ export class ZenPanelDock {
   }
 
   destroy(): void {
-    if (this.#destroyed) return;
-    this.#destroyed = true;
+    if (this.#state.phase === 'destroyed') return;
     this.#endDrag();
+    this.#state = { phase: 'destroyed' };
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
     this.#statusBarEl = null;
@@ -119,9 +118,9 @@ export class ZenPanelDock {
   }
 
   #apply(): void {
-    if (this.#destroyed) return;
+    if (this.#state.phase === 'destroyed') return;
     // Mid-drag, streamed history can grow the panel; keep the dragged spot inside the host.
-    if (this.#drag) {
+    if (this.#state.phase === 'dragging') {
       this.#render(this.#clamp(this.#rendered));
       this.#updateHint(this.#dockOffset());
       return;
@@ -139,11 +138,11 @@ export class ZenPanelDock {
     const hostRect = this.#hostEl.getBoundingClientRect();
     const anchorRect = this.#composerEl.getBoundingClientRect();
     this.#rootEl.toggleClass(OPENS_BELOW_CLASS, hostRect.bottom - anchorRect.bottom > anchorRect.top - hostRect.top);
-    if (this.#drag) {
+    if (this.#state.phase === 'dragging') {
       const dock = this.#dockOffset();
       const snapped = offset.x === dock.x && offset.y === dock.y;
       this.#rootEl.toggleClass(SNAPPED_CLASS, snapped);
-      this.#hintEl?.toggleClass(HINT_ACTIVE_CLASS, snapped);
+      this.#state.hintEl.toggleClass(HINT_ACTIVE_CLASS, snapped);
     }
   }
 
@@ -212,12 +211,18 @@ export class ZenPanelDock {
   };
 
   readonly #handlePointerDown = (event: PointerEvent): void => {
-    if (event.button !== 0 || this.#drag) return;
+    if (event.button !== 0 || this.#state.phase !== 'idle') return;
     // Keeps the drag from selecting note text underneath.
     event.preventDefault();
-    this.#drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, origin: this.#rendered };
     this.#rootEl.addClass(DRAGGING_CLASS);
-    this.#hintEl = this.#createHint();
+    this.#state = {
+      phase: 'dragging',
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      origin: this.#rendered,
+      hintEl: this.#createHint(),
+    };
     this.#updateHint(this.#dockOffset());
     this.#render(this.#rendered);
     const doc = this.#hostEl.ownerDocument;
@@ -227,8 +232,8 @@ export class ZenPanelDock {
   };
 
   readonly #handlePointerMove = (event: PointerEvent): void => {
-    const drag = this.#drag;
-    if (!drag || event.pointerId !== drag.pointerId) return;
+    const drag = this.#state;
+    if (drag.phase !== 'dragging' || event.pointerId !== drag.pointerId) return;
     this.#render(this.#snap(this.#clamp({
       x: drag.origin.x + event.clientX - drag.startX,
       y: drag.origin.y - (event.clientY - drag.startY),
@@ -236,18 +241,17 @@ export class ZenPanelDock {
   };
 
   readonly #handlePointerUp = (event: PointerEvent): void => {
-    if (!this.#drag || event.pointerId !== this.#drag.pointerId) return;
+    if (this.#state.phase !== 'dragging' || event.pointerId !== this.#state.pointerId) return;
     this.#endDrag();
     // Growth since the last move may not have been observed yet.
     this.#commit(this.#clamp(this.#rendered));
   };
 
   #endDrag(): void {
-    if (!this.#drag) return;
-    this.#drag = null;
+    if (this.#state.phase !== 'dragging') return;
+    this.#state.hintEl.remove();
+    this.#state = { phase: 'idle' };
     this.#rootEl.removeClass(DRAGGING_CLASS, SNAPPED_CLASS);
-    this.#hintEl?.remove();
-    this.#hintEl = null;
     const doc = this.#hostEl.ownerDocument;
     doc.removeEventListener('pointermove', this.#handlePointerMove);
     doc.removeEventListener('pointerup', this.#handlePointerUp);
@@ -270,8 +274,8 @@ export class ZenPanelDock {
 
   /** Measure the live surfaces with the height available at the dock, then restore the free layout. */
   #updateHint(dock: Offset): void {
-    const hintEl = this.#hintEl;
-    if (!hintEl) return;
+    if (this.#state.phase !== 'dragging') return;
+    const { hintEl } = this.#state;
     const clearance = this.#rootEl.style.getPropertyValue(BOTTOM_CLEARANCE_PROPERTY);
     this.#rootEl.style.setProperty(BOTTOM_CLEARANCE_PROPERTY, `${dock.y}px`);
     const rootRect = this.#rootEl.getBoundingClientRect();
@@ -310,7 +314,7 @@ export class ZenPanelDock {
 
   /** Keys move in steps without the magnet, which would hold the panel in its dock; Home docks it. */
   readonly #handleKeyDown = (event: KeyboardEvent): void => {
-    if (this.#drag) return;
+    if (this.#state.phase === 'dragging') return;
     if (event.key === 'Home') {
       event.preventDefault();
       this.#dock();

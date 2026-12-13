@@ -5,6 +5,7 @@
  */
 export class ACPNativeOwnerSlot<TOwner> {
   #owner: TOwner | null = null;
+  // Startup can replace an installed owner or install one before initialization finishes.
   #startup: Promise<TOwner> | null = null;
 
   /**

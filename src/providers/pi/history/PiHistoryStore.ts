@@ -641,15 +641,13 @@ function mapPiSessionEntries(
   syntheticIdNamespace?: string,
 ): ChatMessage[] {
   const messages: ChatMessage[] = [];
-  let turnStartedAt: number | undefined;
-  // An extension message outside a prompted turn starts an automatic response.
-  let promptedTurnOpen = false;
-  // Pi records no turn ID: a prompt, or a notice while no turn runs, starts the next turn,
-  // which a tool call keeps running. `turnStart` is its first message.
-  let turnStart = 0;
-  let turnRunning = false;
+  // Pi records no turn ID. Retain the first message index across tool calls and retries.
+  let turn:
+    | { phase: 'idle' | 'automatic'; start: number }
+    | { phase: 'prompted'; start: number; startedAt?: number } = { phase: 'idle', start: 0 };
   const stats = new PiTurnStats();
   const toolCalls = new PiReplayToolCalls();
+  // Errors survive an apparent end until the next trigger rules out a successful retry.
   let pendingError: { message: ChatMessage; text: string } | undefined;
   const flushPendingError = (): void => {
     if (!pendingError) return;
@@ -661,10 +659,9 @@ function mapPiSessionEntries(
 
   for (const entry of entries) {
     // Native triggers start turns even when their notification is hidden.
-    if (entry.type === 'custom_message' && !turnRunning) {
+    if (entry.type === 'custom_message' && turn.phase === 'idle') {
       flushPendingError();
-      turnStart = messages.length;
-      turnRunning = true;
+      turn = { phase: 'automatic', start: messages.length };
     }
     const mapped = mapPiSessionEntry(entry, messages, toolCalls, syntheticIdNamespace);
     const reply = messages.at(-1);
@@ -674,35 +671,37 @@ function mapPiSessionEntries(
     }
     if (mapped) {
       if (mapped.role === 'user') flushPendingError();
-      if (!promptedTurnOpen && (entry.type === 'custom_message'
-        || (isAssistantMessageEntry(entry) && turnRunning && messages.length === turnStart))) {
+      if (turn.phase !== 'prompted' && (entry.type === 'custom_message'
+        || (isAssistantMessageEntry(entry) && turn.phase === 'automatic' && messages.length === turn.start))) {
         mapped.isAutomaticResponse = true;
       }
       const previous = messages[messages.length - 1];
       // Results steered into a prompted turn stay in its response, as live output renders them.
       const continuesResponse = isAssistantMessageEntry(entry)
-        || (entry.type === 'custom_message' && promptedTurnOpen);
-      if (continuesResponse && messages.length > turnStart && canMergeAssistantContinuation(previous, mapped)) {
+        || (entry.type === 'custom_message' && turn.phase === 'prompted');
+      if (continuesResponse && messages.length > turn.start && canMergeAssistantContinuation(previous, mapped)) {
         mergeAssistantContinuation(previous, mapped, toolCalls);
       } else {
-        if (mapped.role === 'user' || (mapped.isAutomaticResponse && !turnRunning)) {
-          turnStart = messages.length + (mapped.role === 'user' ? 1 : 0);
-          turnRunning = true;
+        if (mapped.role === 'user') {
+          const nativeMessage = entry.message ?? entry.raw;
+          turn = {
+            phase: 'prompted', start: messages.length + 1,
+            startedAt: parseTimestamp(nativeMessage.timestamp) ?? parseTimestamp(entry.raw.timestamp),
+          };
+        } else if (mapped.isAutomaticResponse && turn.phase === 'idle') {
+          turn = { phase: 'automatic', start: messages.length };
         }
-        if (mapped.role === 'assistant') mapped.turnId = `pi-turn-${turnStart}`;
+        if (mapped.role === 'assistant') mapped.turnId = `pi-turn-${turn.start}`;
         messages.push(mapped);
         if (mapped.toolCalls) toolCalls.add(mapped, mapped.toolCalls);
       }
 
       const nativeMessage = entry.message ?? entry.raw;
       const turnStats = stats.add(entry);
-      if (mapped.role === 'user') {
-        promptedTurnOpen = true;
-        turnStartedAt = parseTimestamp(nativeMessage.timestamp) ?? parseTimestamp(entry.raw.timestamp);
-      } else if (isBoundaryMessage(mapped)) {
-        promptedTurnOpen = false;
-        turnStartedAt = undefined;
+      if (isBoundaryMessage(mapped)) {
+        if (turn.phase === 'prompted') turn = { phase: 'automatic', start: turn.start };
       } else if (isAssistantMessageEntry(entry)) {
+        const turnStartedAt = turn.phase === 'prompted' ? turn.startedAt : undefined;
         const stopReason = trimmedStringOrNull(nativeMessage.stopReason);
         const error = getPiTerminalErrorMessage({ type: 'message_end', message: nativeMessage });
         if (error) {
@@ -720,11 +719,9 @@ function mapPiSessionEntries(
           messages[messages.length - 1].durationSeconds = Math.floor((completedAt - turnStartedAt) / 1_000);
         }
         // A user Stop ends the turn as `aborted`; its `errorMessage` is not a failure to show.
-        if (stopReason === 'aborted') settleAbortedTurn(messages.slice(turnStart));
+        if (stopReason === 'aborted') settleAbortedTurn(messages.slice(turn.start));
         if (stopReason && stopReason !== 'toolUse') {
-          promptedTurnOpen = false;
-          turnStartedAt = undefined;
-          turnRunning = false;
+          turn = { phase: 'idle', start: turn.start };
         }
       }
     }

@@ -7,9 +7,6 @@ import type { Mock } from 'vitest';
 
 import { DualPaneLayout, type DualPaneLayoutSettings } from '@/features/chat/view/DualPaneLayout';
 import { setLocale, t } from '@/i18n/i18n';
-async function flushPromises(): Promise<void> {
-  for (let attempt = 0; attempt < 5; attempt += 1) await Promise.resolve();
-}
 
 function createLayoutHarness(options: {
   settings?: DualPaneLayoutSettings;
@@ -147,6 +144,9 @@ describe('DualPaneLayout', () => {
     });
     const observer = observeWidths(harness);
     harness.calls.length = 0;
+    document.body.append(harness.containerEl);
+    harness.containerEl.append(harness.resizerEl, harness.sidebarEl);
+    const separator = within(harness.containerEl).getByRole('separator', { name: t('chat.tabNavigation.resize') });
 
     observer.resize(599);
 
@@ -154,20 +154,23 @@ describe('DualPaneLayout', () => {
     expect(harness.containerEl.hasClass('claudian-wide-session-layout')).toBe(true);
     expect(harness.calls).toEqual(['leave-wide', 'discard']);
 
+    // The separator is still visible, but its sidebar no longer owns interactions.
+    fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+    fireEvent(separator, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 500 }));
     cleanup.resolve();
-    await flushPromises();
+    await waitFor(() => expect(harness.layout.isWide).toBe(false));
 
-    expect(harness.layout.isWide).toBe(false);
+    fireEvent(document, new MouseEvent('pointermove', { clientX: 470 }));
+    expect(separator.getAttribute('aria-valuenow')).toBeNull();
     expect(harness.containerEl.hasClass('claudian-wide-session-layout')).toBe(false);
     expect(harness.calls).toEqual(['leave-wide', 'discard', 'wide-changed']);
   });
 
-  it('keeps dual mode and its previews while the view has no width, as in a collapsed sidebar', async () => {
+  it('keeps dual mode and its previews while the view has no width, as in a collapsed sidebar', () => {
     const harness = createLayoutHarness({ width: 900 });
     const observer = observeWidths(harness);
 
     observer.resize(0);
-    await flushPromises();
 
     expect(harness.hooks.releaseViewerSlot).not.toHaveBeenCalled();
     expect(harness.layout.isWide).toBe(true);
@@ -210,7 +213,7 @@ describe('DualPaneLayout', () => {
     observer.resize(599);
     observer.resize(600);
     cleanup.resolve();
-    await flushPromises();
+    await cleanup.promise;
 
     expect(harness.containerEl.hasClass('claudian-wide-session-layout')).toBe(true);
     expect(harness.layout.isWide).toBe(true);
@@ -228,9 +231,23 @@ describe('DualPaneLayout', () => {
     observer.resize(599);
     harness.layout.dispose();
     cleanup.resolve();
-    await flushPromises();
+    await cleanup.promise;
 
     expect(harness.layout.isWide).toBe(true);
+  });
+
+  it('handles a keyboard resize once after the layout is reopened', () => {
+    const harness = createLayoutHarness({ width: 800 });
+    harness.containerEl.append(harness.resizerEl);
+    harness.initialize();
+    const separator = within(harness.containerEl).getByRole('separator', { name: 'Resize conversation sessions' });
+    fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+    expect(separator.getAttribute('aria-valuenow')).toBe('256');
+
+    harness.layout.dispose();
+    harness.initialize();
+    fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+    expect(separator.getAttribute('aria-valuenow')).toBe('272');
   });
 
   it('resizes chat and session columns without changing the total view width', () => {

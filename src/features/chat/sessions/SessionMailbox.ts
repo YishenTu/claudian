@@ -11,6 +11,10 @@ interface MailboxEntry {
   readonly rank: number;
 }
 
+type Dispatch =
+  | { phase: 'idle' | 'selecting' | 'cancelled' | 'reported' }
+  | { phase: 'sending'; entry: MailboxEntry };
+
 export interface SessionMessageDelivery {
   /** Null only for an interrupt that just stops the recipient. */
   readonly message: MailboxMessage | null;
@@ -25,9 +29,8 @@ export interface SessionMessageDelivery {
  */
 export class SessionMailbox {
   private readonly pending: MailboxEntry[] = [];
-  private generation = 0;
   private admissions = 0;
-  private dispatching = false;
+  private dispatch: Dispatch = { phase: 'idle' };
 
   constructor(private readonly deps: {
     runtime: ChatSessionRuntime;
@@ -55,13 +58,16 @@ export class SessionMailbox {
     // model is ready, by which time the entry is already first.
     const interrupted = mode === 'interrupt' && this.stop();
     this.insert(entry);
-    const starts = this.pending[0] === entry && !this.dispatching && this.canDispatch;
+    const starts = this.pending[0] === entry && this.dispatch.phase === 'idle' && this.canDispatch;
     this.notify();
     return interrupted ? 'interrupted' : starts ? 'started' : 'queued';
   }
 
   clear(): void {
-    this.generation++;
+    // A cancelled delivery still owns the dispatch slot until its send unwinds.
+    if (this.dispatch.phase === 'selecting' || this.dispatch.phase === 'sending') {
+      this.dispatch = { phase: 'cancelled' };
+    }
     const discarded = this.pending.splice(0);
     if (discarded.length) {
       this.deps.onDiscard(discarded.map(entry => entry.message));
@@ -75,43 +81,40 @@ export class SessionMailbox {
       this.clear();
       return;
     }
-    if (this.dispatching || !this.canDispatch) return;
-    this.dispatching = true;
-    const generation = this.generation;
-    let entry: MailboxEntry | undefined;
-    let dispositionReported = false;
+    if (this.dispatch.phase !== 'idle' || !this.canDispatch) return;
+    this.dispatch = { phase: 'selecting' };
     void this.deps.runtime.withModel(async model => {
-      if (generation !== this.generation) return;
+      if (this.dispatch.phase !== 'selecting') return;
       if (!this.deps.isTargetAvailable()) { this.clear(); return; }
       // Chosen once the model is ready, so nothing admitted while it hydrated is overtaken.
       const head = this.pending[0];
       if (!head || !this.canDispatch) return;
-      entry = head;
-      this.remove(head);
+      this.dispatch = { phase: 'sending', entry: head };
+      this.pending.shift();
       await model.inputController.sendSessionMessage(head.message, {
         assertBeforeHandoff: () => {
-          if (generation !== this.generation || !this.isAvailable) {
+          if (this.dispatch.phase !== 'sending' || !this.isAvailable) {
             throw new Error('Session message delivery was cancelled');
           }
           if (this.hasCompetingWork(model)) throw new SessionMessageDeferredError('The recipient has competing work');
         },
         onUnsent: reason => {
-          if (dispositionReported) return;
-          dispositionReported = true;
-          if (reason === 'deferred' && generation === this.generation && this.isAvailable) {
+          const { phase } = this.dispatch;
+          if (phase !== 'sending' && phase !== 'cancelled') return;
+          this.dispatch = { phase: 'reported' };
+          if (reason === 'deferred' && phase === 'sending' && this.isAvailable) {
             this.insert(head);
           } else this.deps.onDiscard([head.message]);
         },
       });
     }).catch(() => {
-      if (generation !== this.generation || dispositionReported) return;
+      const current = this.dispatch;
+      if (current.phase !== 'selecting' && current.phase !== 'sending') return;
       // A model that cannot hydrate fails its head entry rather than retrying it forever.
-      const failed = entry ?? this.pending[0];
-      if (!failed) return;
-      this.remove(failed);
-      this.deps.onDiscard([failed.message]);
+      const failed = current.phase === 'sending' ? current.entry : this.pending.shift();
+      if (failed) this.deps.onDiscard([failed.message]);
     }).finally(() => {
-      this.dispatching = false;
+      this.dispatch = { phase: 'idle' };
       this.deps.runtime.publish('work');
       this.wake();
     });
@@ -149,11 +152,6 @@ export class SessionMailbox {
   private insert(entry: MailboxEntry): void {
     const index = this.pending.findIndex(candidate => candidate.rank > entry.rank);
     this.pending.splice(index === -1 ? this.pending.length : index, 0, entry);
-  }
-
-  private remove(entry: MailboxEntry): void {
-    const index = this.pending.indexOf(entry);
-    if (index !== -1) this.pending.splice(index, 1);
   }
 
   private notify(): void {

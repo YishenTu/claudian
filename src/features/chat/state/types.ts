@@ -1,5 +1,3 @@
-import type { EditorView } from '@codemirror/view';
-
 import type { ProviderSelectionSnapshot, ProviderSessionReference } from '@/core/execution/ProviderExecutionRequest';
 import type { BrowserSelectionContext } from '@/core/prompt/browserContext';
 import type { CanvasSelectionContext } from '@/core/prompt/canvasContext';
@@ -63,18 +61,6 @@ export interface StreamingThinkingBlock {
   readonly startTime: number;
 }
 
-/** Stored selection state from editor polling. */
-export interface StoredSelection {
-  notePath: string;
-  selectedText: string;
-  lineCount: number;
-  startLine?: number;
-  from?: number;
-  to?: number;
-  editorView?: EditorView;
-  domRanges?: Range[];
-}
-
 /** Centralized chat state data. */
 export interface ChatStateData {
   // Message state
@@ -91,8 +77,8 @@ export interface ChatStateData {
 
   // Active streaming DOM state
   currentContentEl: HTMLElement | null;
-  currentTextEl: HTMLElement | null;
-  currentThinkingState: ThinkingBlockState | null;
+  /** The visible block can detach while the response keeps receiving content. */
+  presentedBlock: { kind: 'text'; el: HTMLElement } | { kind: 'thinking'; state: ThinkingBlockState } | null;
   queueIndicatorEl: HTMLElement | null;
 
   // Tool tracking maps

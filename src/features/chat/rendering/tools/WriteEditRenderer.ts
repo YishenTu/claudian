@@ -16,8 +16,8 @@ export interface WriteEditState {
   statusEl: HTMLElement;
   toolCall: ToolCallInfo;
   isExpanded: boolean;
-  diffLines?: DiffLine[];
-  diffDirty?: boolean;
+  // Expansion is independent of receiving or refreshing a diff.
+  diff?: { phase: 'pending' | 'rendered'; lines: DiffLine[] };
   refreshHeader: () => void;
 }
 
@@ -114,22 +114,21 @@ export function createWriteEditBlock(
 export function updateWriteEditWithDiff(state: WriteEditState, diffData: ToolDiffData): void {
   state.statsEl.empty();
   const { diffLines, stats } = diffData;
-  state.diffLines = diffLines;
+  state.diff = { phase: 'pending', lines: diffLines };
 
   // Update stats
   renderDiffStats(state.statsEl, stats);
 
-  state.diffDirty = true;
   if (state.isExpanded) renderCurrentDiff(state);
 }
 
 function renderCurrentDiff(state: WriteEditState): void {
-  if (!state.diffDirty || !state.diffLines) return;
+  if (state.diff?.phase !== 'pending') return;
   state.contentEl.empty();
   const row = state.contentEl.createDiv({ cls: 'claudian-write-edit-diff-row' });
   const diffEl = row.createDiv({ cls: 'claudian-write-edit-diff' });
-  renderDiffContent(diffEl, state.diffLines, undefined, undefined, { scope: state.contentEl, key: 'diff' });
-  state.diffDirty = false;
+  renderDiffContent(diffEl, state.diff.lines, undefined, undefined, { scope: state.contentEl, key: 'diff' });
+  state.diff.phase = 'rendered';
 }
 
 export function finalizeWriteEditBlock(state: WriteEditState, isError: boolean): void {
@@ -143,13 +142,13 @@ export function finalizeWriteEditBlock(state: WriteEditState, isError: boolean):
     setIcon(state.statusEl, 'x');
 
     // Show error in content if no diff was shown
-    if (!state.diffLines) {
+    if (!state.diff) {
       state.contentEl.empty();
       const row = state.contentEl.createDiv({ cls: 'claudian-write-edit-diff-row' });
       const errorEl = row.createDiv({ cls: 'claudian-write-edit-error' });
       errorEl.setText(state.toolCall.result || t('common.error'));
     }
-  } else if (!state.diffLines) {
+  } else if (!state.diff) {
     // Success but no diff data - clear the "Writing..." loading text and show DONE
     state.contentEl.empty();
     const row = state.contentEl.createDiv({ cls: 'claudian-write-edit-diff-row' });

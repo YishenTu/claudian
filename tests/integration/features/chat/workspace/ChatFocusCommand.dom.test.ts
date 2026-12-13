@@ -95,10 +95,10 @@ it.each(['display', 'visibility', 'opacity', 'detached'])('skips a composer hidd
   const other = await addView('left');
   noteEditor.focus();
   expect(focusCommand.checkCallback!(true)).toBe(true);
-  if (reason === 'display') view['viewContainerEl']!.style.display = 'none';
-  else if (reason === 'visibility') view['viewContainerEl']!.style.visibility = 'hidden';
-  else if (reason === 'opacity') view['viewContainerEl']!.style.opacity = '0';
-  else view['viewContainerEl']!.remove();
+  if (reason === 'display') view.contentEl.style.display = 'none';
+  else if (reason === 'visibility') view.contentEl.style.visibility = 'hidden';
+  else if (reason === 'opacity') view.contentEl.style.opacity = '0';
+  else view.contentEl.remove();
 
   expect(focusCommand.checkCallback!(false)).toBe(true);
   expect(document.activeElement).toBe(within(other.tab.dom.inputComposerEl).getByRole('textbox', { name: 'Message' }));

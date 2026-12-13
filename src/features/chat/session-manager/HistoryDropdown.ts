@@ -8,6 +8,7 @@ import {
   bindSessionSearchInput,
   createSessionHeaderAction,
   IDLE_SEARCH_COMPOSITION,
+  SessionListRender,
   type SessionSearchComposition,
   type SessionSurfaceNavigation,
   type SessionSurfaceShared,
@@ -55,17 +56,17 @@ function newSearch(): DropdownSearch {
  * states, open-in-new-tab, close-on-select, archive navigation, and the same projects section as the sidebar.
  */
 export class HistoryDropdown {
-  private containerEl: HTMLElement | null = null;
-  private buttonEl: HTMLElement | null = null;
-  private menuEl: HTMLElement | null = null;
-  /** The list renders here, so re-rendering keeps the search field and its focus. */
-  private listHostEl: HTMLElement | null = null;
-  private searchBar: SearchBar | null = null;
+  private view: {
+    containerEl: HTMLElement;
+    buttonEl: HTMLElement;
+    menuEl: HTMLElement;
+    listHostEl: HTMLElement;
+    searchBar: SearchBar;
+  } | null = null;
   private search = newSearch();
   /** Composition belongs to the persistent field, so it outlives the search an opening discards. */
   private readonly input: { composition: SessionSearchComposition } = { composition: IDLE_SEARCH_COMPOSITION };
-  private renderAbortController: AbortController | null = null;
-  private dirty = true;
+  private readonly list = new SessionListRender();
   private readonly collapse: SessionGroupCollapse;
 
   constructor(private readonly deps: HistoryDropdownDeps) {
@@ -82,24 +83,23 @@ export class HistoryDropdown {
     const historyContainer = parentEl.createDiv({
       cls: 'claudian-history-container claudian-nav-dropup-container',
     });
-    this.containerEl = historyContainer;
     const historyBtn = historyContainer.createEl('button', {
       cls: 'claudian-input-nav-btn',
       attr: { type: 'button' },
     });
     setIcon(historyBtn, 'history');
     historyBtn.setAttribute('aria-label', 'Chat history');
-    this.buttonEl = historyBtn;
 
-    this.menuEl = historyContainer.createDiv({
+    const menuEl = historyContainer.createDiv({
       cls: 'claudian-history-menu claudian-nav-dropup-menu',
     });
-    this.searchBar = this.buildSearchBar(this.menuEl);
-    this.listHostEl = this.menuEl.createDiv({
+    const searchBar = this.buildSearchBar(menuEl);
+    const listHostEl = menuEl.createDiv({
       cls: 'claudian-history-menu-list',
       attr: { id: `claudian-history-list-${nextElementId++}` },
     });
-    this.searchBar.input.setAttribute('aria-controls', this.listHostEl.id);
+    searchBar.input.setAttribute('aria-controls', listHostEl.id);
+    this.view = { containerEl: historyContainer, buttonEl: historyBtn, menuEl, listHostEl, searchBar };
 
     historyBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -108,12 +108,12 @@ export class HistoryDropdown {
   }
 
   markDirty(): void {
-    this.dirty = true;
+    this.list.invalidate();
   }
 
   /** Renders a stale list only while the menu is open; a hidden menu renders when opened. */
   renderIfVisible(): void {
-    if (this.menuEl?.hasClass('visible')) this.render();
+    if (this.view?.menuEl.hasClass('visible')) this.render();
   }
 
   /**
@@ -121,13 +121,13 @@ export class HistoryDropdown {
    * are re-presented and group headers patched in place. A hidden menu renders when opened.
    */
   refresh(): void {
-    const listHostEl = this.listHostEl;
-    if (!listHostEl || !this.menuEl?.hasClass('visible')) {
-      this.dirty = true;
+    const listHostEl = this.view?.listHostEl;
+    if (!listHostEl || !this.view?.menuEl.hasClass('visible')) {
+      this.list.invalidate();
       return;
     }
-    if (this.dirty || !this.deps.shared.browser.refreshStatus(listHostEl)) {
-      this.dirty = true;
+    if (this.list.dirty || !this.deps.shared.browser.refreshStatus(listHostEl)) {
+      this.list.invalidate();
       this.render();
       return;
     }
@@ -136,39 +136,39 @@ export class HistoryDropdown {
   }
 
   toggle(): void {
-    if (!this.menuEl) return;
+    if (!this.view) return;
 
-    if (this.menuEl.hasClass('visible')) {
+    if (this.view.menuEl.hasClass('visible')) {
       this.close();
     } else {
       this.discardSearch();
-      this.fitToView(this.menuEl);
-      this.menuEl.addClass('visible');
+      this.fitToView(this.view.menuEl);
+      this.view.menuEl.addClass('visible');
       this.render();
       // A list kept from an outside-click hide skips the render, so clear its keyboard choice here.
       this.presentActiveRow();
-      this.searchBar?.input.focus();
+      this.view?.searchBar.input.focus();
     }
   }
 
   /** Clears a query, else closes the open menu; returns whether Escape was consumed. */
   handleEscape(): boolean {
-    if (!this.menuEl?.hasClass('visible')) return false;
+    if (!this.view?.menuEl.hasClass('visible')) return false;
     if (this.search.query) {
       this.setQuery('');
-      this.searchBar?.input.focus();
+      this.view?.searchBar.input.focus();
       return true;
     }
     this.close();
-    this.buttonEl?.focus();
+    this.view?.buttonEl.focus();
     return true;
   }
 
   /** Ends the search without rendering, for an opening or a switch to another list. */
   discardSearch(): void {
-    if (this.search.query) this.dirty = true;
+    if (this.search.query) this.list.invalidate();
     this.search = newSearch();
-    if (this.searchBar) this.searchBar.input.value = '';
+    if (this.view) this.view.searchBar.input.value = '';
   }
 
   /**
@@ -185,7 +185,7 @@ export class HistoryDropdown {
     }
     let maxHeight = Math.round(height * VIEW_HEIGHT_SHARE);
     // The hidden menu has no offsetParent, so its always-rendered container finds the anchor.
-    const anchorEl = this.containerEl?.offsetParent;
+    const anchorEl = this.view?.containerEl.offsetParent;
     const style = menuEl.ownerDocument.defaultView?.getComputedStyle(menuEl);
     if (anchorEl && style) {
       const chrome = [style.marginBottom, style.borderTopWidth, style.borderBottomWidth]
@@ -200,8 +200,8 @@ export class HistoryDropdown {
 
   /** Hides the menu and abandons its in-flight render. */
   close(): void {
-    this.menuEl?.removeClass('visible');
-    this.cancelRendering();
+    this.view?.menuEl.removeClass('visible');
+    this.list.cancel();
   }
 
   /**
@@ -209,12 +209,13 @@ export class HistoryDropdown {
    * toggle inside the menu may already be detached by the rerender it caused.
    */
   dismissFor(event: Event): void {
-    if (this.containerEl && event.composedPath().includes(this.containerEl)) return;
-    this.menuEl?.removeClass('visible');
+    if (this.view && event.composedPath().includes(this.view.containerEl)) return;
+    this.view?.menuEl.removeClass('visible');
   }
 
   dispose(): void {
-    this.cancelRendering();
+    this.list.cancel();
+    this.view = null;
   }
 
   private buildSearchBar(menuEl: HTMLElement): SearchBar {
@@ -248,7 +249,7 @@ export class HistoryDropdown {
 
   /** Shows the search bar for the current query and archive view. */
   private syncSearchBar(): void {
-    const bar = this.searchBar;
+    const bar = this.view?.searchBar;
     if (!bar) return;
     const isArchiveView = this.deps.shared.isArchiveView();
     const placeholder = t(isArchiveView ? 'chat.sessions.searchArchived' : 'chat.sessions.search');
@@ -261,13 +262,13 @@ export class HistoryDropdown {
   }
 
   private setQuery(query: string): void {
-    if (this.searchBar && this.searchBar.input.value !== query) this.searchBar.input.value = query;
+    if (this.view && this.view.searchBar.input.value !== query) this.view.searchBar.input.value = query;
     if (query === this.search.query) return;
     this.search.query = query;
     this.search.activeConversationId = null;
-    this.dirty = true;
+    this.list.invalidate();
     this.render();
-    const list = this.listHostEl?.querySelector<HTMLElement>('.claudian-history-list');
+    const list = this.view?.listHostEl.querySelector<HTMLElement>('.claudian-history-list');
     if (list) list.scrollTop = 0;
   }
 
@@ -294,7 +295,7 @@ export class HistoryDropdown {
 
   /** Openable rows the reader can see; collapsed sections keep theirs mounted but hidden. */
   private openableRows(): HTMLElement[] {
-    return Array.from(this.listHostEl?.querySelectorAll<HTMLElement>(OPENABLE_ROW_SELECTOR) ?? [])
+    return Array.from(this.view?.listHostEl.querySelectorAll<HTMLElement>(OPENABLE_ROW_SELECTOR) ?? [])
       .filter(row => !row.closest('[hidden]'));
   }
 
@@ -323,9 +324,9 @@ export class HistoryDropdown {
    * the first match. Only a move scrolls, so re-renders keep the reader's scroll position.
    */
   private presentActiveRow(): HTMLElement | null {
-    const input = this.searchBar?.input;
+    const input = this.view?.searchBar.input;
     if (!input) return null;
-    for (const item of Array.from(this.listHostEl?.querySelectorAll<HTMLElement>(`.${ACTIVE_ROW_CLASS}`) ?? [])) {
+    for (const item of Array.from(this.view?.listHostEl.querySelectorAll<HTMLElement>(`.${ACTIVE_ROW_CLASS}`) ?? [])) {
       item.removeClass(ACTIVE_ROW_CLASS);
     }
     let row = this.findActiveRow();
@@ -342,19 +343,14 @@ export class HistoryDropdown {
   }
 
   private render(): void {
-    const listHostEl = this.listHostEl;
-    if (!listHostEl || !this.dirty) return;
+    const listHostEl = this.view?.listHostEl;
+    if (!listHostEl || !this.list.dirty) return;
 
-    this.cancelRendering();
-    const abortController = new AbortController();
-    this.renderAbortController = abortController;
-
-    this.deps.shared.profileListRender(() => {
-      this.renderList(listHostEl, abortController.signal);
+    this.deps.shared.profileListRender(() => this.list.render(signal => {
+      this.renderList(listHostEl, signal);
       this.syncSearchBar();
       this.presentActiveRow();
-      this.dirty = false;
-    });
+    }));
   }
 
   private renderList(container: HTMLElement, signal: AbortSignal): void {
@@ -377,9 +373,9 @@ export class HistoryDropdown {
       preserveListState: true,
       showInlinePinAction: false,
       onRequestInlineRename: (request) => beginInlineRenameNextFrame(container, request, {
-        isCurrent: () => !signal.aborted && this.listHostEl === container,
+        isCurrent: () => !signal.aborted && this.view?.listHostEl === container,
         // Rename can start from a context menu after an outside click hid the menu.
-        reveal: () => this.menuEl?.addClass('visible'),
+        reveal: () => this.view?.menuEl.addClass('visible'),
       }),
       ...archiveScopeOptions(isArchiveView),
       searchQuery: this.search.query,
@@ -403,11 +399,5 @@ export class HistoryDropdown {
   ): Promise<void> {
     await this.deps.navigation.openConversation(conversationId, options);
     this.close();
-  }
-
-  private cancelRendering(): void {
-    this.renderAbortController?.abort();
-    this.renderAbortController = null;
-    this.dirty = true;
   }
 }

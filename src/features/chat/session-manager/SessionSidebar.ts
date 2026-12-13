@@ -13,6 +13,7 @@ import {
   createSessionHeaderAction,
   createSessionHeaderMenuAction,
   IDLE_SEARCH_COMPOSITION,
+  SessionListRender,
   type SessionSearchComposition,
   type SessionSurfaceNavigation,
   type SessionSurfaceShared,
@@ -63,6 +64,7 @@ interface SearchSession {
   readonly fieldEl: HTMLElement;
   readonly inputEl: HTMLInputElement;
   /** Typed text waiting for the typing pause before it filters the list. */
+  removeDismissHandlers?: () => void;
   pendingQuery: ScheduledAnimationFrame | null;
 }
 
@@ -75,22 +77,18 @@ interface SidebarNavigation {
 }
 
 export class SessionSidebar {
-  private sidebarEl: HTMLElement | null = null;
-  private surfaceEl: HTMLElement | null = null;
+  private view: { sidebarEl: HTMLElement; surfaceEl: HTMLElement; themeEvent: EventRef } | null = null;
   /**
    * The navigation and the list host, built by the first wide render, so a column that never shows stays empty.
    * The list renders into its host, so re-rendering keeps the navigation and the search field with its focus.
    */
   private column: { readonly navigation: SidebarNavigation; readonly listEl: HTMLElement } | null = null;
   private groupToggleButtonEl: HTMLElement | null = null;
-  private themeEvent: EventRef | null = null;
 
-  private renderAbortController: AbortController | null = null;
-  private dirty = true;
+  private readonly list = new SessionListRender();
 
   /** The active search; null while the sidebar lists sessions normally. */
   #search: SearchSession | null = null;
-  private searchDismissCleanup: (() => void) | null = null;
   private readonly collapse: SessionGroupCollapse;
   private groupKeys = new Set<string>();
 
@@ -105,29 +103,25 @@ export class SessionSidebar {
 
   /** Builds the sidebar surface inside `sidebarEl`. */
   mount(sidebarEl: HTMLElement): void {
-    this.sidebarEl = sidebarEl;
     const trackEl = sidebarEl.createDiv({ cls: 'claudian-sidebar-surface-track' });
-    this.surfaceEl = trackEl.createDiv({ cls: 'claudian-session-surface' });
+    const surfaceEl = trackEl.createDiv({ cls: 'claudian-session-surface' });
+    const themeEvent = this.deps.plugin.app.workspace.on('css-change', () => this.syncThemeBackground());
+    this.view = { sidebarEl, surfaceEl, themeEvent };
     this.syncThemeBackground();
-    this.themeEvent = this.deps.plugin.app.workspace.on('css-change', () => this.syncThemeBackground());
   }
 
   markDirty(): void {
-    this.dirty = true;
+    this.list.invalidate();
   }
 
   render(): void {
-    const surfaceEl = this.surfaceEl;
-    if (!surfaceEl || !this.dirty || !this.deps.isWide()) return;
+    const surfaceEl = this.view?.surfaceEl;
+    if (!surfaceEl || !this.list.dirty || !this.deps.isWide()) return;
     // The list waits for the query a composition commits.
     if (this.#search?.composition.phase === 'composing') return;
     if (this.deps.shared.browser.deferWhileSortingProjects(() => this.render())) return;
 
-    this.cancelRendering();
-    const abortController = new AbortController();
-    this.renderAbortController = abortController;
-
-    this.deps.shared.profileListRender(() => {
+    this.deps.shared.profileListRender(() => this.list.render(signal => {
       if (!this.column) {
         this.column = {
           navigation: this.buildNavigation(surfaceEl),
@@ -137,9 +131,8 @@ export class SessionSidebar {
       }
       this.groupToggleButtonEl = null;
       this.syncNavigation();
-      this.renderList(this.column.listEl, abortController.signal);
-      this.dirty = false;
-    });
+      this.renderList(this.column.listEl, signal);
+    }));
   }
 
   /**
@@ -149,26 +142,26 @@ export class SessionSidebar {
    */
   refresh(): void {
     const listEl = this.column?.listEl;
-    if (!this.surfaceEl || !this.deps.isWide()) {
+    if (!this.view?.surfaceEl || !this.deps.isWide()) {
       // A hidden column renders when it shows again.
-      this.dirty = true;
+      this.list.invalidate();
       return;
     }
-    if (!listEl || this.dirty || this.#search?.composition.phase === 'composing') {
-      this.dirty = true;
+    if (!listEl || this.list.dirty || this.#search?.composition.phase === 'composing') {
+      this.list.invalidate();
       this.render();
       return;
     }
     if (this.deps.shared.browser.deferWhileSortingProjects(() => this.refresh())) return;
     if (this.deps.shared.browser.refreshStatus(listEl)) return;
-    this.dirty = true;
+    this.list.invalidate();
     this.render();
   }
 
   /** Leaving the wide layout ends search and rendering. */
   leave(): void {
     this.closeSearch();
-    this.cancelRendering();
+    this.list.cancel();
   }
 
   /** Closes an active search for Escape; returns whether there was one. */
@@ -190,12 +183,11 @@ export class SessionSidebar {
   }
 
   dispose(): void {
-    if (this.themeEvent) {
-      this.deps.plugin.app.workspace.offref(this.themeEvent);
-      this.themeEvent = null;
-    }
+    if (this.view) this.deps.plugin.app.workspace.offref(this.view.themeEvent);
     this.endSearch();
-    this.cancelRendering();
+    this.list.cancel();
+    this.column = null;
+    this.view = null;
   }
 
   private syncThemeBackground(): void {
@@ -205,7 +197,7 @@ export class SessionSidebar {
     );
     const background = navigation?.ownerDocument.defaultView?.getComputedStyle(navigation)
       .getPropertyValue('--nav-item-background-active').trim() ?? '';
-    this.sidebarEl?.setCssProps({ '--claudian-session-background-active': background });
+    this.view?.sidebarEl.setCssProps({ '--claudian-session-background-active': background });
   }
 
   private renderList(container: HTMLElement, signal: AbortSignal): void {
@@ -404,7 +396,7 @@ export class SessionSidebar {
     // An empty query lists what the column already shows, so only the control changes.
     searchControl.replaceWith(fieldEl);
     this.focusSearchInput();
-    this.scheduleSearchDismissHandlers();
+    this.scheduleSearchDismissHandlers(search);
   }
 
   /** Filters once typing pauses; a committed composition filters at once. */
@@ -426,7 +418,7 @@ export class SessionSidebar {
     if (!search) return;
     const wasFiltering = this.isSearchFiltering();
     search.query = query;
-    this.dirty = true;
+    this.list.invalidate();
     this.render();
     if (wasFiltering && !this.isSearchFiltering()) {
       this.restoreSearchScrollState();
@@ -440,7 +432,7 @@ export class SessionSidebar {
     const wasFiltering = this.isSearchFiltering();
     this.endSearch();
     if (wasFiltering) {
-      this.dirty = true;
+      this.list.invalidate();
       this.render();
     }
     this.restoreSearchScrollState(search.restoreState);
@@ -448,9 +440,9 @@ export class SessionSidebar {
 
   /** Ends any search and returns the Search control to its place, without rendering the list. */
   private endSearch(): void {
-    this.clearSearchDismissHandlers();
     const search = this.#search;
     if (!search) return;
+    search.removeDismissHandlers?.();
     if (search.pendingQuery) cancelScheduledAnimationFrame(search.pendingQuery);
     search.pendingQuery = null;
     this.#search = null;
@@ -466,12 +458,9 @@ export class SessionSidebar {
     input.setSelectionRange?.(input.value.length, input.value.length);
   }
 
-  private scheduleSearchDismissHandlers(): void {
+  private scheduleSearchDismissHandlers(search: SearchSession): void {
     queueMicrotask(() => {
-      const search = this.#search;
-      if (!search) return;
-
-      this.clearSearchDismissHandlers();
+      if (this.#search !== search) return;
       const ownerDocument = search.inputEl.ownerDocument;
       const ownerWindow = ownerDocument.defaultView;
       let pointerDownOutsideSearch = false;
@@ -509,7 +498,7 @@ export class SessionSidebar {
       ownerDocument.addEventListener('focusin', handleFocusIn, true);
       ownerDocument.addEventListener('click', handleClick, true);
       ownerWindow?.addEventListener?.('blur', handleWindowBlur);
-      this.searchDismissCleanup = () => {
+      search.removeDismissHandlers = () => {
         ownerDocument.removeEventListener('pointerdown', handlePointerDown, true);
         ownerDocument.removeEventListener('pointercancel', handlePointerCancel, true);
         ownerDocument.removeEventListener('keydown', handleKeyDown, true);
@@ -520,13 +509,8 @@ export class SessionSidebar {
     });
   }
 
-  private clearSearchDismissHandlers(): void {
-    this.searchDismissCleanup?.();
-    this.searchDismissCleanup = null;
-  }
-
   private findScrollLists(): { pinnedList: HTMLElement | null; sessionList: HTMLElement | null } {
-    const list = this.sidebarEl?.querySelector<HTMLElement>('.claudian-history-list') ?? null;
+    const list = this.view?.sidebarEl.querySelector<HTMLElement>('.claudian-history-list') ?? null;
     const sessionList = list?.querySelector<HTMLElement>('.claudian-session-list-items') ?? list;
     const pinnedSection = list?.querySelector<HTMLElement>('.claudian-history-section--pinned');
     const pinnedList = pinnedSection?.querySelector<HTMLElement>(
@@ -670,13 +654,8 @@ export class SessionSidebar {
   }
 
   private refreshPresentation(): void {
-    this.dirty = true;
+    this.list.invalidate();
     this.render();
     this.deps.notifyOtherViews();
-  }
-
-  private cancelRendering(): void {
-    this.renderAbortController?.abort();
-    this.renderAbortController = null;
   }
 }

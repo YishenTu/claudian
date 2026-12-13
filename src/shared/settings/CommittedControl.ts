@@ -8,28 +8,28 @@ export function bindCommittedControl<T>(
   save: (value: T) => Promise<void | false>,
   onChanged?: () => void,
 ): void {
-  let synchronizing = false;
-  let generation = 0;
-  let displayed = getValue();
-  control.setValue(displayed);
+  type Display = { phase: 'ready' | 'saving'; value: T } | { phase: 'synchronizing' };
+  let display: Display = { phase: 'ready', value: getValue() };
+  control.setValue(display.value);
   control.onChange(async value => {
-    if (synchronizing) return;
-    const savedGeneration = ++generation;
-    const previous = displayed;
-    let resync = true;
+    if (display.phase === 'synchronizing') return;
+    const edit: Display = { phase: 'saving', value: display.value };
+    display = edit;
     try {
-      if (await save(value) === false) resync = false;
+      if (await save(value) === false && display === edit) {
+        display = { phase: 'ready', value: edit.value };
+      }
     } finally {
-      // A newer edit owns the draft. An older save must not write the committed value over it.
-      if (resync && savedGeneration === generation) {
-        synchronizing = true;
+      // Only the newest edit reconciles the control, including a save that failed after commit.
+      if (display === edit) {
+        const committed = getValue();
+        display = { phase: 'synchronizing' };
         try {
-          displayed = getValue();
-          control.setValue(displayed);
+          control.setValue(committed);
         } finally {
-          synchronizing = false;
+          display = { phase: 'ready', value: committed };
         }
-        if (displayed !== previous) onChanged?.();
+        if (committed !== edit.value) onChanged?.();
       }
     }
   });

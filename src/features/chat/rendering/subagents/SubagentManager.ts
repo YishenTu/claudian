@@ -1,5 +1,5 @@
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
-import type { ProviderSubagentLifecycleAdapter, ProviderTaskResultInterpreter } from '@/core/providers/types';
+import type { ProviderSubagentLifecycleAdapter, ProviderTaskResultInterpreter, ProviderTaskTerminalStatus } from '@/core/providers/types';
 import { TOOL_SUBAGENT } from '@/core/tools/toolNames';
 import type {
   SubagentInfo,
@@ -22,10 +22,13 @@ export interface AsyncSubagentCompletion {
   result?: string;
 }
 
+type CompletionSource = 'local_error' | 'notification' | 'tool_output';
+
 interface AsyncSubagentRecord {
-  info: SubagentInfo;
-  terminalSource?: 'local_error' | 'notification' | 'tool_output';
-  nativeCompletion?: Pick<AsyncSubagentCompletion, 'taskId' | 'status' | 'result'>;
+  /** The stable transcript projection also receives history and label updates. */
+  readonly info: SubagentInfo;
+  /** A notification can correct a local error. Only tool output can supersede a notification. */
+  state: { phase: 'pending' | 'running' } | { phase: 'settled'; source: CompletionSource };
 }
 
 /** A task tool's subagent: buffered until its mode is known, then sync until finalized, or async. */
@@ -132,7 +135,7 @@ export class SubagentManager {
     // Async records also accept label updates with no card.
     const existingAsyncState = this.#async(taskToolId);
     if (existingAsyncState) {
-      const canonical = this.getByTaskId(taskToolId)!;
+      const canonical = existingAsyncState.info;
       this.#updateSubagentLabel(canonical, taskInput);
       this.#render(canonical, currentContentEl);
       return { action: 'label_updated' };
@@ -282,13 +285,7 @@ export class SubagentManager {
     const sync = this.#sync(toolId);
     if (!sync || this.taskResultInterpreter.interpretLaunch(result, isError, providerPayload).mode !== 'async') return undefined;
     // A new record lets the card view see the mode change and swap the sync card for an async one.
-    const info: SubagentInfo = { ...sync, mode: 'async', asyncStatus: 'pending' };
-    const record: AsyncSubagentRecord = { info };
-    this.tasks.set(toolId, { phase: 'async', record });
-    this.#render(info);
-    const deferred = this.#takeDeferredAsyncCompletion(toolId);
-    if (deferred) this.#applyAsyncSubagentCompletion(record, deferred);
-    return info;
+    return this.#registerAsync({ ...sync, mode: 'async', asyncStatus: 'pending' });
   }
 
   public finalizeSyncSubagent(
@@ -335,8 +332,8 @@ export class SubagentManager {
     const resultText = launch.result;
 
     if (isError) {
-      if (!record.terminalSource) {
-        this.#transitionToError(record, resultText || 'Task failed to start');
+      if (record.state.phase !== 'settled') {
+        this.#settleAsync(record, 'local_error', 'error', resultText || 'Task failed to start');
       }
       return;
     }
@@ -344,9 +341,9 @@ export class SubagentManager {
     const agentId = launch.agentId;
 
     if (!agentId) {
-      if (record.terminalSource) return;
+      if (record.state.phase === 'settled') return;
       const truncatedResult = resultText.length > 100 ? resultText.substring(0, 100) + '...' : resultText;
-      this.#transitionToError(record, `Failed to parse agent_id. Result: ${truncatedResult}`);
+      this.#settleAsync(record, 'local_error', 'error', `Failed to parse agent_id. Result: ${truncatedResult}`);
       return;
     }
 
@@ -354,7 +351,8 @@ export class SubagentManager {
     record.info.startedAt ??= Date.now();
     this.#bindProviderIdentifier(agentId, taskToolId);
 
-    if (!record.terminalSource) {
+    if (record.state.phase !== 'settled') {
+      record.state = { phase: 'running' };
       record.info.asyncStatus = 'running';
     }
     this.#publishAsyncState(record.info);
@@ -383,6 +381,7 @@ export class SubagentManager {
     providerPayload?: ToolProviderPayload
   ): SubagentInfo | undefined {
     const taskToolUseId = this.outputToolToTaskToolUseId.get(toolId);
+    this.outputToolToTaskToolUseId.delete(toolId);
     let record = taskToolUseId ? this.#async(taskToolUseId) : undefined;
     let agentId = record?.info.agentId;
 
@@ -402,29 +401,11 @@ export class SubagentManager {
       this.#bindProviderIdentifier(agentId, subagent.id);
     }
 
-    if (
-      subagent.asyncStatus !== 'running'
-      && record.terminalSource !== 'notification'
-      && record.terminalSource !== 'local_error'
-    ) {
-      return undefined;
-    }
+    if (record.state.phase === 'pending'
+      || (record.state.phase === 'settled' && record.state.source === 'tool_output')) return undefined;
 
     const output = this.taskResultInterpreter.interpretResult(result, isError, { mode: 'async', agentId }, providerPayload);
-    if (output.status === 'running') {
-      this.outputToolToTaskToolUseId.delete(toolId);
-      return subagent;
-    }
-
-    subagent.asyncStatus = output.status;
-    subagent.status = output.status;
-    subagent.result = output.result;
-    subagent.completedAt = Date.now();
-    record.terminalSource = 'tool_output';
-
-    this.outputToolToTaskToolUseId.delete(toolId);
-
-    this.#publishAsyncState(subagent);
+    if (output.status !== 'running') this.#settleAsync(record, 'tool_output', output.status, output.result);
     return subagent;
   }
 
@@ -446,27 +427,9 @@ export class SubagentManager {
     const subagent = record.info;
     this.#bindProviderIdentifier(completion.taskId, subagent.id);
 
-    if (record.nativeCompletion) return undefined;
-
-    const result = completion.result?.trim()
-      || t(COMPLETION_FALLBACK_KEYS[completion.status]);
-    record.nativeCompletion = {
-      taskId: completion.taskId,
-      status: completion.status,
-      result,
-    };
-
-    if (record.terminalSource === 'tool_output') {
-      return undefined;
-    }
-
-    subagent.asyncStatus = completion.status;
-    subagent.status = completion.status;
-    subagent.result = result;
-    subagent.completedAt ??= Date.now();
-    record.terminalSource = 'notification';
-
-    this.#publishAsyncState(subagent);
+    if (record.state.phase === 'settled' && record.state.source !== 'local_error') return undefined;
+    const result = completion.result?.trim() || t(COMPLETION_FALLBACK_KEYS[completion.status]);
+    this.#settleAsync(record, 'notification', completion.status, result);
     return subagent;
   }
 
@@ -482,7 +445,7 @@ export class SubagentManager {
   }
 
   public isPendingAsyncTask(taskToolId: string): boolean {
-    return this.#async(taskToolId)?.info.asyncStatus === 'pending';
+    return this.#async(taskToolId)?.state.phase === 'pending';
   }
 
   public isLinkedAgentOutputTool(toolId: string): boolean {
@@ -510,9 +473,7 @@ export class SubagentManager {
   }
 
   public hasActiveAsyncSubagents(): boolean {
-    return [...this.tasks.values()].some(task => task.phase === 'async' && (
-      task.record.info.asyncStatus === 'pending' || task.record.info.asyncStatus === 'running'
-    ));
+    return [...this.tasks.values()].some(task => task.phase === 'async' && task.record.state.phase !== 'settled');
   }
 
   public resetSpawnedCount(): void {
@@ -553,10 +514,8 @@ export class SubagentManager {
 
   /** Whether provider events can still change this task after its response settles. */
   public isTracking(toolId: string): boolean {
-    const phase = this.tasks.get(toolId)?.phase;
-    if (phase === 'sync' || phase === 'pending') return true;
-    const asyncStatus = this.#async(toolId)?.info.asyncStatus;
-    if (asyncStatus === 'pending' || asyncStatus === 'running') return true;
+    const task = this.tasks.get(toolId);
+    if (task && (task.phase !== 'async' || task.record.state.phase !== 'settled')) return true;
     return this.lifecycleSubagents.get(toolId)?.status === 'running';
   }
 
@@ -604,13 +563,18 @@ export class SubagentManager {
     if (this.tasks.get(toolId)?.phase === phase) this.tasks.delete(toolId);
   }
 
-  #transitionToError(record: AsyncSubagentRecord, errorResult: string): void {
-    record.info.asyncStatus = 'error';
-    record.info.status = 'error';
-    record.info.result = errorResult;
-    record.info.completedAt = Date.now();
-    record.terminalSource = 'local_error';
-    this.#publishAsyncState(record.info);
+  #settleAsync(
+    record: AsyncSubagentRecord,
+    source: CompletionSource,
+    status: ProviderTaskTerminalStatus,
+    result: string,
+  ): void {
+    record.state = { phase: 'settled', source };
+    const { info } = record;
+    info.status = info.asyncStatus = status;
+    info.result = result;
+    info.completedAt = source === 'notification' ? info.completedAt ?? Date.now() : Date.now();
+    this.#publishAsyncState(info);
   }
 
   #bindProviderIdentifier(identifier: string, taskToolUseId: string): void {
@@ -716,17 +680,17 @@ export class SubagentManager {
       asyncStatus: 'pending',
     };
 
-    const record: AsyncSubagentRecord = { info };
-    this.tasks.set(taskToolId, { phase: 'async', record });
-
-    this.#render(info, parentEl);
-
-    const deferred = this.#takeDeferredAsyncCompletion(taskToolId);
-    if (deferred) {
-      this.#applyAsyncSubagentCompletion(record, deferred);
-    }
-
+    this.#registerAsync(info, parentEl);
     return { action: 'created_async', info };
+  }
+
+  #registerAsync(info: SubagentInfo, parentEl?: HTMLElement | null): SubagentInfo {
+    const record: AsyncSubagentRecord = { info, state: { phase: 'pending' } };
+    this.tasks.set(info.id, { phase: 'async', record });
+    this.#render(info, parentEl);
+    const deferred = this.#takeDeferredAsyncCompletion(info.id);
+    if (deferred) this.#applyAsyncSubagentCompletion(record, deferred);
+    return info;
   }
 
   // ============================================

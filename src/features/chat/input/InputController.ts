@@ -33,7 +33,7 @@ import type { LinkedContentController } from '@/features/chat/linked-content';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
 import type { ChatState } from '@/features/chat/state/ChatState';
-import { captureSelectionSnapshots, createQueuedMessage } from '@/features/chat/state/chatTurnRequest';
+import { captureSelectionSnapshots, createQueuedMessage, reportDeliveryOnce } from '@/features/chat/state/chatTurnRequest';
 import type { ChatTurnRequest, TabReviewOutcome } from '@/features/chat/state/types';
 import type { StreamController } from '@/features/chat/turns/StreamController';
 import type { TurnCancelOptions, TurnCancelReason, TurnCoordinator } from '@/features/chat/turns/TurnCoordinator';
@@ -95,7 +95,7 @@ export interface SendMessageOptions {
   assertBeforeHandoff?: () => void;
   onDelivery?: (accepted: boolean) => void;
   /** Queue admission releases an async question without waiting for the next turn. */
-  onQueued?: () => void;
+  acceptOnQueue?: boolean;
   /** Retained main input must not follow later composer destination changes. */
   destination?: 'main';
   editorContextOverride?: EditorSelectionContext | null;
@@ -214,6 +214,7 @@ export class InputController {
   // ============================================
 
   async sendMessage(options?: SendMessageOptions): Promise<void> {
+    if (options?.onDelivery) options = { ...options, onDelivery: reportDeliveryOnce(options.onDelivery) };
     let queued = false;
     try {
       if (!this.deps.canStartTurn()) return;
@@ -312,7 +313,7 @@ export class InputController {
           },
           submit: (onDelivery, assertBeforeHandoff) => this.sendMessage({
             destination: 'main', content: reply.displayContent, images: [], turnRequestOverride: turnRequest,
-            onDelivery, assertBeforeHandoff, onQueued: () => onDelivery(true),
+            onDelivery, assertBeforeHandoff, acceptOnQueue: true,
           }),
         };
       },
@@ -464,12 +465,12 @@ export class InputController {
       const ownsMainTurn = destination === 'main' && !this.turns.isActive && !this.queue.message;
       const releaseAdmission = destination === 'main' && !ownsMainTurn && !skipPreparationBarrier
         ? this.preparations.reserveMainAdmission() : onAdmitted;
-      let queued = false;
+      // A prepared draft transfers recovery to execution or to the queue exactly once.
+      const submission: { phase: 'preparing' | 'handled' | 'queued' } = { phase: 'preparing' };
       const prepare = async (signal: AbortSignal): Promise<void> => {
         const cancelSidePreparation = () => { if (destination === 'side') capturedSideRuntime?.cancel(); };
         signal.addEventListener('abort', cancelSidePreparation, { once: true });
         this.deps.getInputEl()?.setAttribute?.('aria-busy', 'true');
-        let handedOff = false;
         try {
           const resolved = destination === 'side' && capturedSideRuntime
             ? await capturedSideRuntime.prepareSubmission(sideSignal => resolveSessionMentions(this.deps.plugin, content, sideSignal))
@@ -485,27 +486,27 @@ export class InputController {
             const accepted = await sideChat?.submitToSide(resolved.text, images,
               { ...sideContext, sessionReferences: resolved.references }, resolved.text);
             if (!accepted) throw new Error('The side chat could not accept this message.');
+            submission.phase = 'handled';
           } else if (ownsMainTurn) {
-            handedOff = true;
+            submission.phase = 'handled';
             releaseAdmission?.();
             await this.execution.run(this.#resolveMainTurn(resolved.text, { ...options, images, turnRequestOverride: turnRequest,
               draftConsumed: shouldUseInput || options?.draftConsumed }), signal);
           } else {
-            handedOff = true;
+            submission.phase = 'handled';
             const result = await this.#dispatchMessage({ ...options, destination: 'main', content: resolved.text, images, turnRequestOverride: turnRequest }, true, releaseAdmission);
             if (result === 'rejected') this.deps.drafts.restore(destination, original, { merge: true });
-            queued = result === 'queued';
+            if (result === 'queued') submission.phase = 'queued';
           }
-          handedOff = true;
         } catch (error) {
-          if (!handedOff) {
+          if (submission.phase === 'preparing') {
             this.deps.drafts.restore(destination, original, { merge: true });
             if (!signal.aborted) new Notice(error instanceof Error ? error.message : String(error));
           } else throw error;
         } finally {
           signal.removeEventListener('abort', cancelSidePreparation);
           this.deps.getInputEl()?.removeAttribute?.('aria-busy');
-          if (ownsMainTurn && !handedOff) this.queue.restoreToComposer();
+          if (ownsMainTurn && submission.phase === 'preparing') this.queue.restoreToComposer();
         }
       };
       const pending = ownsMainTurn ? this.turns.run(prepare) : prepare(preparation.signal);
@@ -514,7 +515,7 @@ export class InputController {
       } finally {
         releaseAdmission?.();
       }
-      return queued ? 'queued' : 'handled';
+      return submission.phase === 'queued' ? 'queued' : 'handled';
     }
 
     if (destination === 'side' && sideChat) {
@@ -544,7 +545,7 @@ export class InputController {
 
       if (shouldUseInput) this.deps.drafts.consume(destination);
       onAdmitted?.();
-      options?.onQueued?.();
+      if (options?.acceptOnQueue) options.onDelivery?.(true);
       if (!this.turns.isActive) this.queue.scheduleContinuation();
       // Steering owns delivery from here: definitely unsent input returns to the queue.
       else if (options?.intent === 'steer') await this.queue.steerNow();

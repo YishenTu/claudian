@@ -44,7 +44,7 @@ const isElement = (node: Node): node is Element => node.nodeType === Node.ELEMEN
  * so streamed text, late Markdown, diagrams and images need no follow requests of their own.
  */
 export class TranscriptFollow {
-  #phase: FollowPhase = 'following';
+  #phase: FollowPhase | 'disposed' = 'following';
   // Counts moves away from the end, so a held arrival knows whether the reader left after it.
   #awayRevision = 0;
   // Independent facts: a held pointer can drag-select past the edge, and the reading position
@@ -52,7 +52,6 @@ export class TranscriptFollow {
   #pointerHeld = false;
   #readingTop = 0;
   #viewportHeight: number;
-  #disposed = false;
   readonly #resizeObserver: ResizeObserver | null;
   readonly #childObserver: MutationObserver | null;
   readonly #unbindPointerRelease: () => void;
@@ -69,7 +68,7 @@ export class TranscriptFollow {
     for (const child of Array.from(messagesEl.children)) this.#resizeObserver?.observe(child);
     const Mutation = view?.MutationObserver;
     this.#childObserver = Mutation && this.#resizeObserver ? new Mutation(records => {
-      if (this.#disposed) return;
+      if (this.#phase === 'disposed') return;
       for (const record of records) {
         for (const node of Array.from(record.removedNodes)) if (isElement(node)) this.#resizeObserver?.unobserve(node);
         for (const node of Array.from(record.addedNodes)) if (isElement(node)) this.#resizeObserver?.observe(node);
@@ -133,6 +132,7 @@ export class TranscriptFollow {
 
   /** Relocation can emit geometry-only scroll events; this reapplies the captured intent. */
   restore(snapshot: TranscriptScrollSnapshot = this.capture()): void {
+    if (this.#phase === 'disposed') return;
     this.#readingTop = snapshot.top;
     if (snapshot.follow) {
       if (!this.#isFollowing()) this.#setPhase('following');
@@ -144,8 +144,8 @@ export class TranscriptFollow {
   }
 
   dispose(): void {
-    if (this.#disposed) return;
-    this.#disposed = true;
+    if (this.#phase === 'disposed') return;
+    this.#phase = 'disposed';
     this.#resizeObserver?.disconnect();
     this.#childObserver?.disconnect();
     for (const name of USER_SCROLL_EVENTS) this.messagesEl.removeEventListener(name, this.#onUserScrollIntent);
@@ -154,6 +154,7 @@ export class TranscriptFollow {
   }
 
   #setPhase(phase: FollowPhase): void {
+    if (this.#phase === 'disposed') return;
     if (phase === 'paused' || phase === 'navigating-away') this.#awayRevision++;
     this.#phase = phase;
   }
@@ -172,7 +173,7 @@ export class TranscriptFollow {
   }
 
   #pin(): void {
-    if (this.#disposed) return;
+    if (this.#phase === 'disposed') return;
     this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
   }
 

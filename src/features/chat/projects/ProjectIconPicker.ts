@@ -18,6 +18,7 @@ interface IconChoice {
 /** The panel's elements and paging; exists only while the panel is open. */
 interface OpenPanel {
   readonly panel: HTMLElement;
+  readonly removeOutsideListener: () => void;
   readonly grid: HTMLElement;
   readonly status: HTMLElement;
   /** Every icon, labelled and sorted once per open. */
@@ -43,7 +44,6 @@ export class ProjectIconPicker {
   readonly #trigger: HTMLButtonElement;
   #open: OpenPanel | null = null;
   readonly #scope = new Scope();
-  #removeOutsideListener: (() => void) | null = null;
 
   constructor(parent: HTMLElement, private readonly options: ProjectIconPickerOptions) {
     this.#value = options.value;
@@ -80,8 +80,7 @@ export class ProjectIconPicker {
   close(restoreFocus: boolean): void {
     if (!this.#open) return;
     this.options.keymap.popScope(this.#scope);
-    this.#removeOutsideListener?.();
-    this.#removeOutsideListener = null;
+    this.#open.removeOutsideListener();
     this.#open.panel.remove();
     this.#open = null;
     this.#trigger.setAttribute('aria-expanded', 'false');
@@ -115,7 +114,13 @@ export class ProjectIconPicker {
         return { id, label, needle: label.toLowerCase() };
       })
       .sort((a, b) => a.label.localeCompare(b.label));
-    this.#open = { panel, grid, status, icons, choices: [], shownCount: 0 };
+    const doc = this.el.ownerDocument;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!this.el.contains(event.target as Node | null)) this.close(false);
+    };
+    doc.addEventListener('pointerdown', onPointerDown, true);
+    const removeOutsideListener = () => doc.removeEventListener('pointerdown', onPointerDown, true);
+    this.#open = { panel, grid, status, icons, choices: [], shownCount: 0, removeOutsideListener };
     // Loads the next page once less than half a viewport of unseen cells remains below.
     grid.addEventListener('scroll', () => {
       if (grid.scrollTop + 1.5 * grid.clientHeight >= grid.scrollHeight) this.#appendPage();
@@ -135,12 +140,6 @@ export class ProjectIconPicker {
     grid.addEventListener('keydown', event => this.#moveFocus(event));
     this.#renderGrid('');
 
-    const doc = this.el.ownerDocument;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!this.el.contains(event.target as Node | null)) this.close(false);
-    };
-    doc.addEventListener('pointerdown', onPointerDown, true);
-    this.#removeOutsideListener = () => doc.removeEventListener('pointerdown', onPointerDown, true);
     this.options.keymap.pushScope(this.#scope);
     this.#trigger.setAttribute('aria-expanded', 'true');
     search.focus();

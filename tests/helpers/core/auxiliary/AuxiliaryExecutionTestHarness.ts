@@ -11,7 +11,6 @@ import type {
   ProviderSessionConfig,
   ProviderSessionEvent,
   ProviderSessionSnapshot,
-  ProviderSessionStatus,
 } from '@/core/execution';
 
 export class FakeAuxiliarySession implements ProviderExecutionSession {
@@ -20,15 +19,19 @@ export class FakeAuxiliarySession implements ProviderExecutionSession {
   readonly requests: ProviderExecutionRequest[] = [];
   cancelCalls = 0;
   disposeCalls = 0;
-  private active: FakeExecutionRun | null = null;
-  private status: ProviderSessionStatus = 'idle';
+  private state:
+    | { status: 'idle' | 'invalidated' | 'disposed' }
+    | { status: 'executing'; run: FakeExecutionRun } = { status: 'idle' };
+
+  private get active(): FakeExecutionRun | null {
+    return this.state.status === 'executing' ? this.state.run : null;
+  }
 
   execute(request: ProviderExecutionRequest): ProviderExecutionRun {
     if (this.active) throw new Error('active');
     this.requests.push(request);
-    this.status = 'executing';
     const run = new FakeExecutionRun(this.sessionInstanceId, () => this.cancel());
-    this.active = run;
+    this.state = { status: 'executing', run };
     return run;
   }
 
@@ -37,31 +40,28 @@ export class FakeAuxiliarySession implements ProviderExecutionSession {
   }
 
   complete(): void {
-    this.status = 'idle';
     this.active?.finish({ reason: 'completed', type: 'turn_completed' });
-    this.active = null;
+    this.state = { status: 'idle' };
   }
 
   fail(message: string, category: ProviderExecutionErrorCategory = 'provider'): void {
-    this.status = 'invalidated';
     this.active?.finish({
       category,
       message,
       recoverable: true,
       type: 'execution_error',
     });
-    this.active = null;
+    this.state = { status: 'invalidated' };
   }
 
   cancel(): void {
     this.cancelCalls += 1;
-    this.status = 'idle';
     this.active?.finish({ reason: 'Cancelled', type: 'cancelled' });
-    this.active = null;
+    this.state = { status: 'idle' };
   }
 
   getSnapshot(): ProviderSessionSnapshot {
-    return this.status === 'invalidated'
+    return this.state.status === 'invalidated'
       ? {
         invalidation: { reason: 'provider-error', recoverable: true },
         providerId: this.providerId,
@@ -71,7 +71,7 @@ export class FakeAuxiliarySession implements ProviderExecutionSession {
       : {
         providerId: this.providerId,
         revision: 1,
-        status: this.status,
+        status: this.state.status,
       };
   }
 
@@ -83,7 +83,7 @@ export class FakeAuxiliarySession implements ProviderExecutionSession {
   async dispose(): Promise<void> {
     this.disposeCalls += 1;
     this.cancel();
-    this.status = 'disposed';
+    this.state = { status: 'disposed' };
   }
 }
 

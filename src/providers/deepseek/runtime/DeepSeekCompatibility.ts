@@ -157,11 +157,10 @@ function callRelay(descriptor, body, signal) {
     const child = spawn(descriptor.command, descriptor.args, {
       env: { ...process.env, ...descriptor.env }, stdio: ['pipe', 'pipe', 'ignore'],
     });
-    let settled = false;
     let output = '';
     const finish = (error, result) => {
-      if (settled) return;
-      settled = true;
+      if (output === null) return;
+      output = null;
       signal.removeEventListener('abort', abort);
       // EOF cancels the relay's pending HTTP call. Keep stdin open until response, abort or exit.
       child.stdin.end();
@@ -173,6 +172,7 @@ function callRelay(descriptor, body, signal) {
     child.on('close', () => finish(new Error('WSL session tool relay exited without a response.')));
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', chunk => {
+      if (output === null) return;
       output += chunk;
       const newline = output.indexOf('\n');
       if (newline < 0) return;

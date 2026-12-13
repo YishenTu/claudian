@@ -516,11 +516,15 @@ describe('ClaudianPlugin', () => {
       mockApp.vault.adapter.list.mockResolvedValue({ files: [inputPath], folders: [] });
       await plugin.onload();
       expect(files.has(inputPath)).toBe(true);
-      if (mode === 'before-layout') plugin.onunload();
-      for (const [ready] of mockApp.workspace.onLayoutReady.mock.calls) { ready(); ready(); }
-      if (mode === 'before-timer') plugin.onunload();
-      await new Promise(resolve => setTimeout(resolve, 5));
-      await plugin['sessionInputCleanup'];
+      vi.useFakeTimers();
+      try {
+        if (mode === 'before-layout') plugin.onunload();
+        for (const [ready] of mockApp.workspace.onLayoutReady.mock.calls) { ready(); ready(); }
+        if (mode === 'before-timer') plugin.onunload();
+        await vi.advanceTimersByTimeAsync(0);
+      } finally {
+        vi.useRealTimers();
+      }
       expect(files.has(inputPath)).toBe(mode !== 'run');
     });
 
@@ -557,15 +561,22 @@ describe('ClaudianPlugin', () => {
     });
 
     it('retries a failed deferred input cleanup on the next launch', async () => {
+      async function deliverLayout(): Promise<void> {
+        vi.useFakeTimers();
+        try {
+          for (const [ready] of mockApp.workspace.onLayoutReady.mock.calls) ready();
+          await vi.advanceTimersByTimeAsync(0);
+        } finally {
+          vi.useRealTimers();
+        }
+      }
       const inputPath = '.claudian/sessions/old.inputs.json';
       const files = installVaultFiles({ [inputPath]: '{}' });
       await mockApp.vault.adapter.mkdir('.claudian/sessions');
       mockApp.vault.adapter.list.mockResolvedValue({ files: [inputPath], folders: [] });
       mockApp.vault.adapter.remove.mockRejectedValueOnce(new Error('Storage unavailable'));
       await plugin.onload();
-      for (const [ready] of mockApp.workspace.onLayoutReady.mock.calls) ready();
-      await new Promise(resolve => setTimeout(resolve, 5));
-      await plugin['sessionInputCleanup'];
+      await deliverLayout();
       expect(files.has(inputPath)).toBe(true);
       expect(Notice).toHaveBeenCalledWith('Failed to clean up obsolete session files; will retry next launch');
       plugin.onunload();
@@ -573,9 +584,7 @@ describe('ClaudianPlugin', () => {
       mockApp.workspace.onLayoutReady.mockClear();
       const nextPlugin = createPlugin();
       await nextPlugin.onload();
-      for (const [ready] of mockApp.workspace.onLayoutReady.mock.calls) ready();
-      await new Promise(resolve => setTimeout(resolve, 5));
-      await nextPlugin['sessionInputCleanup'];
+      await deliverLayout();
       expect(files.has(inputPath)).toBe(false);
     });
 
@@ -779,7 +788,7 @@ describe('ClaudianPlugin', () => {
         notifyConversationListChanged,
       })]);
       const saveSpy = vi.spyOn(getConversationPersistence(plugin), 'saveMetadata');
-      await plugin['sessionMetadata']['loadRemaining']();
+      await plugin['sessionMetadata'].ensureAllLoaded();
       expect(chatHostOf(plugin).getConversationMetadata(deferredMetadata.id)?.selectedModel).toBe('claude-code/retired-model');
       expect(saveSpy).not.toHaveBeenCalled();
       expect(notifyConversationListChanged).toHaveBeenCalledTimes(1);
@@ -800,7 +809,7 @@ describe('ClaudianPlugin', () => {
       const recoverySpy = vi.spyOn(repository, 'recoverMissingSelectedModels')
         .mockResolvedValue([]);
 
-      await plugin['sessionMetadata']['loadRemaining']();
+      await plugin['sessionMetadata'].ensureAllLoaded();
 
       expect(recoverySpy).toHaveBeenCalledTimes(1);
 
@@ -843,7 +852,7 @@ describe('ClaudianPlugin', () => {
           return [];
         });
 
-      await plugin['sessionMetadata']['loadRemaining']();
+      await plugin['sessionMetadata'].ensureAllLoaded();
 
       expect(registeredSources).toContainEqual(expect.objectContaining({
         id: metadata.id,
@@ -920,7 +929,7 @@ describe('ClaudianPlugin', () => {
       );
 
       await plugin.onload();
-      await plugin['sessionMetadata']['loadRemaining']();
+      await plugin['sessionMetadata'].ensureAllLoaded();
 
       const restored = chatHostOf(plugin).getConversationMetadata(restoredMetadata.id);
       const deferred = chatHostOf(plugin).getConversationMetadata(deferredMetadata.id);
@@ -962,7 +971,7 @@ describe('ClaudianPlugin', () => {
       const loadSpy = vi.spyOn(SessionStorage.prototype, 'load')
         .mockResolvedValue(null);
 
-      await plugin['sessionMetadata']['loadRemaining']();
+      await plugin['sessionMetadata'].ensureAllLoaded();
 
       expect(loadSpy).toHaveBeenCalledWith(tombstonedMetadata.id);
       expect(chatHostOf(plugin).getConversationMetadata(tombstonedMetadata.id)).toBeNull();
@@ -997,7 +1006,7 @@ describe('ClaudianPlugin', () => {
       const loadSpy = vi.spyOn(SessionStorage.prototype, 'load')
         .mockResolvedValue(null);
 
-      await plugin['sessionMetadata']['loadRemaining']();
+      await plugin['sessionMetadata'].ensureAllLoaded();
 
       expect(chatHostOf(plugin).getConversationMetadata(tombstonedMetadata.id)).toBeNull();
 
@@ -2235,7 +2244,7 @@ describe('ClaudianPlugin', () => {
       const loadSourceSpy = mockMetadataSources(deferredMetadata);
 
       await restartedPlugin.onload();
-      await restartedPlugin['sessionMetadata']['loadRemaining']();
+      await restartedPlugin['sessionMetadata'].ensureAllLoaded();
 
       const restartedConversation = chatHostOf(restartedPlugin).getConversationMetadata(deferredMetadata.id);
       const restartedSettings = JSON.parse(files.get(settingsPath) ?? '{}');
@@ -3327,7 +3336,7 @@ describe('ClaudianPlugin', () => {
       });
       mockMetadataSources(...seeded);
       await plugin.onload();
-      await plugin['sessionMetadata']['loadRemaining']();
+      await plugin['sessionMetadata'].ensureAllLoaded();
       await new Promise(resolve => setImmediate(resolve));
       return files;
     }

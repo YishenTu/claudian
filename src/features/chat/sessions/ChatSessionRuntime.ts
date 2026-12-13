@@ -7,6 +7,7 @@ import type { SideChatController } from '@/features/chat/side-chat/SideChatContr
 import { SessionAttention } from '@/features/chat/state/SessionAttention';
 import type { ResponseProgress } from '@/features/chat/state/types';
 import { type TurnCancelOptions, type TurnCancelReason, TurnCoordinator } from '@/features/chat/turns/TurnCoordinator';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 
 export interface SessionIdentity {
   conversationId: string | null;
@@ -15,6 +16,11 @@ export interface SessionIdentity {
   /** A held draft session to reattach, while it has no conversation to be found by. */
   draftSessionKey?: string;
 }
+
+type SessionBinding = { providerId: ProviderId | null } & (
+  | { phase: 'draft'; draftModel: string | null; claimConversation?: (id: string) => void }
+  | { phase: 'bound'; conversationId: string }
+);
 
 /** What outside observers hear from the session as it happens; nothing is retained. */
 export type SessionSignal =
@@ -27,18 +33,18 @@ export class ChatSessionRuntime {
   /** Stable for the session's lifetime; how a held draft is reattached before it has a conversation. */
   readonly sessionKey = `session-${++nextSessionKey}`;
   readonly attention = new SessionAttention();
+  private binding: SessionBinding;
   private currentModel: SessionModel | null = null;
   private mailboxOwner: SessionMailbox | null = null;
   private childOwner: SideChatController | null = null;
-  private lifetime: 'open' | 'closing' | 'disposed' = 'open';
   private readonly listeners = new Set<() => void>();
   private readonly hydrationListeners = new Set<() => void>();
   private readonly signalListeners = new Set<(signal: SessionSignal) => void>();
   private pendingBackgroundWork = 0;
   private readonly modelWork = new Set<Promise<unknown>>();
-  private disposal: Promise<void> | null = null;
+  private readonly disposal = new AsyncDisposal();
 
-  get isDisposed(): boolean { return this.lifetime !== 'open'; }
+  get isDisposed(): boolean { return this.disposal.started; }
   get peekModel(): SessionModel | null { return this.currentModel; }
   get model(): SessionModel {
     if (!this.currentModel) {
@@ -154,10 +160,15 @@ export class ChatSessionRuntime {
   private identityRevisionValue = 0;
 
   constructor(
-    private readonly identity: SessionIdentity,
+    identity: SessionIdentity,
     private readonly coordinator: ChatExecutionCoordinator,
     private readonly createModel: (session: ChatSessionRuntime) => SessionModel,
+    claimConversation?: (id: string) => void,
   ) {
+    const { providerId, conversationId, draftModel } = identity;
+    this.binding = conversationId === null
+      ? { phase: 'draft', draftModel, providerId, claimConversation }
+      : { phase: 'bound', conversationId, providerId };
     let wasActive = false;
     this.turns.subscribe(() => {
       // Session work changes at admission and release; phases within a turn are presentation.
@@ -171,11 +182,11 @@ export class ChatSessionRuntime {
     });
   }
 
-  get providerId(): ProviderId | null { return this.identity.providerId; }
-  get conversationId(): string | null { return this.identity.conversationId; }
-  get draftModel(): string | null { return this.identity.draftModel; }
+  get providerId(): ProviderId | null { return this.binding.providerId; }
+  get conversationId(): string | null { return this.binding.phase === 'bound' ? this.binding.conversationId : null; }
+  get draftModel(): string | null { return this.binding.phase === 'draft' ? this.binding.draftModel : null; }
   get executionCoordinator(): ChatExecutionCoordinator { return this.coordinator; }
-  get acceptsIntents(): boolean { return this.lifetime === 'open'; }
+  get acceptsIntents(): boolean { return !this.disposal.started; }
   get identityRevision(): number { return this.identityRevisionValue; }
 
   /** Admission is open, execution is allowed, and no conversation transition is running. */
@@ -263,8 +274,7 @@ export class ChatSessionRuntime {
    * provider work stay untouched until the drain has joined navigation and close.
    */
   beginShutdown(): void {
-    if (this.lifetime !== 'open') return;
-    this.lifetime = 'closing';
+    if (!this.disposal.begin()) return;
     this.mailboxOwner?.clear();
     this.turns.cancel('shutdown');
     this.childOwner?.beginShutdown();
@@ -289,14 +299,24 @@ export class ChatSessionRuntime {
   }
 
   private replaceIdentity(conversationId: string | null, providerId: ProviderId | null, draftModel: string | null): void {
-    if (this.conversationId !== null && (conversationId !== this.conversationId || providerId !== this.providerId)) {
-      throw new Error('Cannot replace the identity of a bound session');
+    const current = this.binding;
+    if (current.phase === 'bound') {
+      if (conversationId !== current.conversationId || providerId !== current.providerId) {
+        throw new Error('Cannot replace the identity of a bound session');
+      }
+      return;
     }
-    if (this.conversationId !== conversationId || this.providerId !== providerId || this.draftModel !== draftModel) {
-      this.identityRevisionValue++;
-      Object.assign(this.identity, { conversationId, providerId, draftModel });
-      this.publish('identity');
+
+    if (conversationId === null) {
+      if (providerId === current.providerId && draftModel === current.draftModel) return;
+      this.binding = { ...current, providerId, draftModel };
+    } else {
+      // The pool must accept the ID before the draft or its revision changes.
+      current.claimConversation?.(conversationId);
+      this.binding = { phase: 'bound', conversationId, providerId };
     }
+    this.identityRevisionValue++;
+    this.publish('identity');
   }
 
   enqueueBackgroundWork(work: () => Promise<void>, independent = false): Promise<void> | null {
@@ -322,7 +342,7 @@ export class ChatSessionRuntime {
 
   dispose(options: { save?: boolean } = {}): Promise<void> {
     this.beginShutdown();
-    return this.disposal ??= this.disposeOnce(options.save !== false);
+    return this.disposal.run(() => this.disposeOnce(options.save !== false));
   }
 
   private async disposeOnce(save: boolean): Promise<void> {
@@ -345,7 +365,6 @@ export class ChatSessionRuntime {
       .then(value => ({ status: 'fulfilled' as const, value }), (reason: unknown) => ({ status: 'rejected' as const, reason })));
     model?.dispose();
     this.currentModel = null;
-    this.lifetime = 'disposed';
     this.listeners.clear();
     this.hydrationListeners.clear();
     this.signalListeners.clear();

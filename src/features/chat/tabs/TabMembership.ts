@@ -14,18 +14,13 @@ export function memberIdentity(member: TabMember): Readonly<TabIdentity> {
   return member.kind === 'restored' ? member.identity : member.runtime;
 }
 
-interface TabRecord {
-  /** Null while the ID is only reserved for an assembly. */
-  member: TabMember | null;
-  /** Admission committed: the tab persists and may own the committed activation. */
-  admitted: boolean;
-  /** A close was admitted and has not finished releasing the tab. */
-  closeClaimed: boolean;
-  /** An assembly holds this ID; it cannot be reused until the assembly settles. */
-  reserved: boolean;
-  /** Order of the latest committed activation since admission; null when none. */
-  activation: number | null;
-}
+// A restored member remains admitted during assembly. A close claim is reversible
+// and can overlap both a reservation and admission until teardown finishes.
+type TabRecord = { closeClaimed: boolean } & (
+  | { phase: 'reserved'; member: null }
+  | { phase: 'uncommitted'; member: TabMember; reserved: boolean }
+  | { phase: 'admitted'; member: TabMember; reserved: boolean; activation: number | null }
+);
 
 /**
  * One record per tab: membership, admission, close claims, assembly reservations, and committed
@@ -115,8 +110,9 @@ export class TabMembership implements TabMembershipView {
 
   hasAdmittedProvider(providerId: ProviderId): boolean {
     return [...this.#records.values()].some(record => {
-      const identity = record.member && memberIdentity(record.member);
-      return record.admitted && identity?.providerId === providerId && identity.lifecycleState !== 'closing';
+      if (record.phase !== 'admitted') return false;
+      const identity = memberIdentity(record.member);
+      return identity.providerId === providerId && identity.lifecycleState !== 'closing';
     });
   }
 
@@ -136,21 +132,20 @@ export class TabMembership implements TabMembershipView {
   /** Holds `tabId` for an assembly: a new ID, or the restored tab being assembled. */
   reserve(tabId: TabId): void {
     const record = this.#records.get(tabId);
-    if (record) record.reserved = true;
-    else this.#records.set(tabId, { member: null, admitted: false, closeClaimed: false, reserved: true, activation: null });
+    if (!record) this.#records.set(tabId, { phase: 'reserved', member: null, closeClaimed: false });
+    else if (record.phase !== 'reserved') record.reserved = true;
   }
 
   endReservation(tabId: TabId): void {
     const record = this.#records.get(tabId);
-    if (!record) return;
-    record.reserved = false;
-    if (!record.member) this.#records.delete(tabId);
+    if (record?.phase === 'reserved') this.#records.delete(tabId);
+    else if (record) record.reserved = false;
   }
 
   /** Adds an admitted restored tab, appended to membership order. */
   addRestored(identity: TabIdentity): void {
     this.#records.set(identity.id, {
-      member: { kind: 'restored', identity }, admitted: true, closeClaimed: false, reserved: false, activation: null,
+      phase: 'admitted', member: { kind: 'restored', identity }, closeClaimed: false, reserved: false, activation: null,
     });
   }
 
@@ -173,16 +168,20 @@ export class TabMembership implements TabMembershipView {
   install(runtime: AssembledTabRuntime): void {
     const record = this.#records.get(runtime.id);
     if (!record) throw new Error(`Tab ID is not reserved: ${runtime.id}`);
-    if (!record.member) {
+    const member: TabMember = { kind: 'assembled', runtime };
+    if (record.phase === 'reserved') {
       this.#records.delete(runtime.id);
-      this.#records.set(runtime.id, record);
+      this.#records.set(runtime.id, { phase: 'uncommitted', member, reserved: true, closeClaimed: record.closeClaimed });
+    } else {
+      record.member = member;
     }
-    record.member = { kind: 'assembled', runtime };
   }
 
   admit(tabId: TabId): void {
     const record = this.#records.get(tabId);
-    if (record) record.admitted = true;
+    if (record?.phase === 'uncommitted') {
+      this.#records.set(tabId, { ...record, phase: 'admitted', activation: null });
+    }
   }
 
   claimClose(tabId: TabId): void {
@@ -201,21 +200,19 @@ export class TabMembership implements TabMembershipView {
     if (!record?.member) return;
     if (record.member.kind === 'assembled') record.member.runtime.session.beginClose();
     else record.member.identity.lifecycleState = 'closing';
-    record.admitted = false;
-    record.activation = null;
+    const { member, reserved, closeClaimed } = record;
+    this.#records.set(tabId, { phase: 'uncommitted', member, reserved, closeClaimed });
   }
 
   /** Drops the tab; a reserved ID stays held until its assembly settles. */
   remove(tabId: TabId): void {
     const record = this.#records.get(tabId);
-    if (!record) return;
-    if (!record.reserved) {
+    if (!record || record.phase === 'reserved') return;
+    if (record.reserved) {
+      this.#records.set(tabId, { phase: 'reserved', member: null, closeClaimed: record.closeClaimed });
+    } else {
       this.#records.delete(tabId);
-      return;
     }
-    record.member = null;
-    record.admitted = false;
-    record.activation = null;
   }
 
   /** Applies a blank-draft reselection; sealed identities no longer change. */
@@ -278,7 +275,7 @@ export class TabMembership implements TabMembershipView {
   /** Records a committed activation of an admitted tab, making it the most recent. */
   recordCommittedActivation(tabId: TabId): void {
     const record = this.#records.get(tabId);
-    if (record?.admitted) record.activation = ++this.#activationClock;
+    if (record?.phase === 'admitted') record.activation = ++this.#activationClock;
   }
 
   /** The most recently activated retained tab, so a shown preview never displaces it. */
@@ -287,9 +284,10 @@ export class TabMembership implements TabMembershipView {
     for (const [tabId, record] of this.#records) {
       if (
         tabId === excludedTabId
+        || record.phase !== 'admitted'
         || record.activation === null
-        || !this.#isRetained(record)
-        || (requireLive && !this.isTabAlive(memberIdentity(record.member!)))
+        || !this.#isRetained(record.member)
+        || (requireLive && !this.isTabAlive(memberIdentity(record.member)))
       ) continue;
       if (!latest || record.activation > latest.activation) latest = { tabId, activation: record.activation };
     }
@@ -305,8 +303,8 @@ export class TabMembership implements TabMembershipView {
     const openTabs: AppTabManagerState['openTabs'] = [];
     for (const [tabId, record] of this.#records) {
       const isActivePreview = tabId === activePreviewId;
-      if (!isActivePreview && !this.#isRetained(record)) continue;
-      const tab = memberIdentity(record.member!);
+      if (record.phase !== 'admitted' || (!isActivePreview && !this.#isRetained(record.member))) continue;
+      const tab = memberIdentity(record.member);
       openTabs.push({
         tabId: tab.id,
         conversationId: tab.conversationId,
@@ -322,18 +320,18 @@ export class TabMembership implements TabMembershipView {
 
   /** The most recently activated admitted tab, when it is a provisional preview. */
   #activePreviewId(): TabId | null {
-    let latest: { tabId: TabId; record: TabRecord } | null = null;
+    let latest: { tabId: TabId; activation: number; member: TabMember } | null = null;
     for (const [tabId, record] of this.#records) {
-      if (!record.admitted || !record.member || record.activation === null) continue;
-      if (!latest || record.activation > latest.record.activation!) latest = { tabId, record };
+      if (record.phase !== 'admitted' || record.activation === null) continue;
+      if (!latest || record.activation > latest.activation) {
+        latest = { tabId, member: record.member, activation: record.activation };
+      }
     }
-    if (!latest) return null;
-    const identity = memberIdentity(latest.record.member!);
-    return identity.lifecycleState === 'provisional' ? latest.tabId : null;
+    return latest && !this.#isRetained(latest.member) ? latest.tabId : null;
   }
 
-  #isRetained(record: TabRecord): boolean {
-    return record.admitted && !!record.member && memberIdentity(record.member).lifecycleState !== 'provisional';
+  #isRetained(member: TabMember): boolean {
+    return memberIdentity(member).lifecycleState !== 'provisional';
   }
 
   #members(): TabMember[] {

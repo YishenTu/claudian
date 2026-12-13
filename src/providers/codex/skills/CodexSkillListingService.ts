@@ -1,3 +1,5 @@
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
+
 import { CodexMetadataTransitionGate } from '../metadata/CodexMetadataTransitionGate';
 import type { CodexAppServerRuntime } from '../runtime/CodexAppServerRuntime';
 import type {
@@ -51,8 +53,7 @@ export class CodexSkillListingService implements CodexSkillListProvider {
   private pending: Promise<SkillMetadata[]> | null = null;
   private readonly activeFetches = new Map<AbortController, Promise<SkillMetadata[]>>();
   private readonly unsubscribe: () => void;
-  private disposed = false;
-  private disposePromise: Promise<void> | null = null;
+  private readonly disposal = new AsyncDisposal();
   private readonly transitionGate = new CodexMetadataTransitionGate();
 
   constructor(private readonly runtime: CodexAppServerRuntime) {
@@ -69,7 +70,7 @@ export class CodexSkillListingService implements CodexSkillListProvider {
     ) {
       return [];
     }
-    if (this.disposed) return [];
+    if (this.disposal.started) return [];
     options?.signal?.throwIfAborted();
     if (options?.forceReload) {
       this.invalidate();
@@ -127,12 +128,11 @@ export class CodexSkillListingService implements CodexSkillListProvider {
   }
 
   dispose(): Promise<void> {
-    if (this.disposePromise) return this.disposePromise;
-    this.disposed = true;
-    this.unsubscribe();
-    this.transitionGate.dispose();
-    this.disposePromise = this.quiesceForEnvironmentChange();
-    return this.disposePromise;
+    return this.disposal.run(() => {
+      this.unsubscribe();
+      this.transitionGate.dispose();
+      return this.quiesceForEnvironmentChange();
+    });
   }
 
   private async fetchSkills(

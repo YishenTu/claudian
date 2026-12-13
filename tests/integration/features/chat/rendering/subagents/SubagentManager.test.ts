@@ -478,27 +478,26 @@ describe('SubagentManager', () => {
       expect(updates[updates.length - 1].asyncStatus).toBe('completed');
     });
 
-    it('returns undefined on invalid AgentOutputTool state transition', () => {
-      const { manager } = createManager();
-      const parentEl = createParent();
-
-      manager.handleTaskToolUse('task-done', { description: 'Background', run_in_background: true }, parentEl);
+    it('consumes each output request but only the first terminal output changes the task', () => {
+      const { manager, updates } = createManager();
+      manager.handleTaskToolUse('task-done', { description: 'Background', run_in_background: true }, createParent());
       manager.handleTaskToolResult('task-done', JSON.stringify({ agent_id: 'agent-done' }));
+      for (const id of ['output-first', 'output-late']) {
+        manager.handleAgentOutputToolUse({
+          id, name: 'AgentOutputTool', input: { agent_id: 'agent-done' }, status: 'running',
+        });
+        expect(manager.isLinkedAgentOutputTool(id)).toBe(true);
+      }
 
-      manager.handleAgentOutputToolUse({
-        id: 'output-any',
-        name: 'AgentOutputTool',
-        input: { agent_id: 'agent-done' },
-        status: 'running',
-        isExpanded: false,
-      });
+      expect(manager.handleAgentOutputToolResult('output-first', 'finished', false))
+        .toMatchObject({ asyncStatus: 'completed', result: 'finished' });
+      expect(manager.isLinkedAgentOutputTool('output-first')).toBe(false);
+      const published = updates.length;
 
-      // Manually mark completed to force invalid transition
-      const sub = manager.getByTaskId('task-done')!;
-      sub.asyncStatus = 'completed';
-
-      const res = manager.handleAgentOutputToolResult('output-any', '{"retrieval_status":"success"}', false);
-      expect(res).toBeUndefined();
+      expect(manager.handleAgentOutputToolResult('output-late', 'late failure', true)).toBeUndefined();
+      expect(manager.isLinkedAgentOutputTool('output-late')).toBe(false);
+      expect(manager.getByTaskId('task-done')).toMatchObject({ status: 'completed', result: 'finished' });
+      expect(updates).toHaveLength(published);
     });
 
     it('treats plain text not_ready as still running', () => {

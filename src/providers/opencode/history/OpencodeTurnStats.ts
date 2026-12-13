@@ -9,32 +9,30 @@ type NativeRecord = Record<string, unknown>;
 
 /** Accumulates native metadata from a user entry through its assistant steps. */
 export class OpencodeTurnStats {
-  private startedAt: number | null = null;
-  private outputTokens: number | undefined = 0;
+  #turn: { startedAt: number; outputTokens: number | undefined } | null = null;
 
-  reset(): void {
-    this.startedAt = null;
-    this.outputTokens = 0;
-  }
+  reset(): void { this.#turn = null; }
 
   add(info: NativeRecord): TurnStats | undefined {
     if (info.role === 'user') {
-      this.reset();
-      this.startedAt = getMessageCreatedAt(info);
+      const startedAt = getMessageCreatedAt(info);
+      this.#turn = startedAt === null ? null : { startedAt, outputTokens: 0 };
       return undefined;
     }
     if (info.role !== 'assistant') {
       this.reset();
       return undefined;
     }
+    const turn = this.#turn;
+    if (!turn) return undefined;
     const tokens = object(info.tokens);
     const output = tokens?.output;
     const reasoning = tokens?.reasoning;
-    if (!isTokenCount(output) || !isTokenCount(reasoning) || info.error) this.outputTokens = undefined;
-    else if (this.outputTokens !== undefined) this.outputTokens += output + reasoning;
+    if (!isTokenCount(output) || !isTokenCount(reasoning) || info.error) turn.outputTokens = undefined;
+    else if (turn.outputTokens !== undefined) turn.outputTokens += output + reasoning;
     const completedAt = getMessageCompletedAt(info);
-    return (info.finish === 'stop' || info.finish === 'length') && this.startedAt !== null && completedAt !== null
-      ? createTurnStats(this.outputTokens, completedAt - this.startedAt) : undefined;
+    return (info.finish === 'stop' || info.finish === 'length') && completedAt !== null
+      ? createTurnStats(turn.outputTokens, completedAt - turn.startedAt) : undefined;
   }
 }
 

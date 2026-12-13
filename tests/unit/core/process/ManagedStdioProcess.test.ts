@@ -314,8 +314,15 @@ describe('ManagedStdioProcess', () => {
     const managed = createManagedProcess();
     managed.start();
 
+    let listenerShutdown: Promise<void> | undefined;
+    managed.onTerminated(() => { listenerShutdown = managed.shutdown(); }, () => new Error('exited'));
+    vi.mocked(proc.kill).mockImplementationOnce(() => {
+      proc.emit('error', new Error('kill EPERM'));
+      return false;
+    });
     const shutdown = managed.shutdown();
-    proc.emit('error', new Error('kill EPERM'));
+    expect(proc.kill).toHaveBeenCalledTimes(1);
+    expect(listenerShutdown).toBe(shutdown);
 
     expect(managed.isAlive()).toBe(true);
     vi.advanceTimersByTime(3_000);

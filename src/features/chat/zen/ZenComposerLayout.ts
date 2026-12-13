@@ -21,10 +21,12 @@ interface MeasuredLine {
  * It only toggles a class on the zen-owned slot; the moved composer is untouched.
  */
 export class ZenComposerLayout {
-  #pendingFrame: ScheduledAnimationFrame | null = null;
+  #state:
+    | { phase: 'idle' | 'destroyed' }
+    | { phase: 'scheduled'; frame: ScheduledAnimationFrame } = { phase: 'idle' };
+  // The two observer APIs are available independently in the host window.
   #resizeObserver: ResizeObserver | null = null;
   #mutationObserver: MutationObserver | null = null;
-  #destroyed = false;
 
   constructor(private readonly slotEl: HTMLElement) {
     const ownerWindow = slotEl.ownerDocument.defaultView;
@@ -51,10 +53,9 @@ export class ZenComposerLayout {
   }
 
   destroy(): void {
-    if (this.#destroyed) return;
-    this.#destroyed = true;
-    if (this.#pendingFrame) cancelScheduledAnimationFrame(this.#pendingFrame);
-    this.#pendingFrame = null;
+    if (this.#state.phase === 'destroyed') return;
+    if (this.#state.phase === 'scheduled') cancelScheduledAnimationFrame(this.#state.frame);
+    this.#state = { phase: 'destroyed' };
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
     this.#mutationObserver?.disconnect();
@@ -63,15 +64,14 @@ export class ZenComposerLayout {
   }
 
   #schedule(): void {
-    if (this.#destroyed || this.#pendingFrame) return;
-    this.#pendingFrame = scheduleAnimationFrame(() => {
-      this.#pendingFrame = null;
-      this.#refresh();
-    }, this.slotEl.ownerDocument.defaultView);
+    if (this.#state.phase !== 'idle') return;
+    const frame = scheduleAnimationFrame(() => this.#refresh(), this.slotEl.ownerDocument.defaultView);
+    this.#state = { phase: 'scheduled', frame };
   }
 
   #refresh(): void {
-    if (this.#destroyed) return;
+    if (this.#state.phase === 'destroyed') return;
+    this.#state = { phase: 'idle' };
     const stacked = this.#shouldStack();
     if (stacked !== null) this.slotEl.toggleClass(STACKED_CLASS, stacked);
   }

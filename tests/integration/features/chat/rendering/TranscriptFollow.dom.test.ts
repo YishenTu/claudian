@@ -117,6 +117,8 @@ it('stops following once its presentation is disposed', async () => {
   geometry.resizeViewport(300);
   messagesEl.dispatchEvent(new Event('scroll'));
 
+  renderer.follow.restore({ follow: false, top: 50 });
+  renderer.follow.reveal();
   expect(geometry.bottom()).toBeGreaterThan(0);
   expect(messagesEl.scrollTop).toBe(0);
 });

@@ -14,10 +14,10 @@ export interface ClaudeResumeStateStore {
  * class writes only the keys that describe resume.
  */
 export class ClaudeResumeState {
-  private readonly initialProviderSessionId: string | null;
-  private liveProviderSessionId: string | null;
-  private resumeAt: string | undefined;
-  private pendingFork: boolean;
+  private target:
+    | { phase: 'empty' }
+    | { phase: 'fork'; sessionId: string; resumeAt: string }
+    | { phase: 'session'; sessionId: string; resumeAt?: string };
 
   constructor(
     seed: ProviderNativeResumeSeed | undefined,
@@ -30,52 +30,49 @@ export class ClaudeResumeState {
       ?? (typeof persistedSessionId === 'string'
         ? persistedSessionId
         : undefined);
-    this.pendingFork = Boolean(forkSource && !establishedSessionId);
-    const seedSessionId = establishedSessionId ?? forkSource?.sessionId;
-    this.initialProviderSessionId = seedSessionId ?? null;
-    this.liveProviderSessionId = this.pendingFork
-      ? null
-      : this.initialProviderSessionId;
-    this.resumeAt = seed?.resumeCheckpoint ?? forkSource?.resumeAt;
+    if (forkSource && !establishedSessionId) {
+      this.target = {
+        phase: 'fork', sessionId: forkSource.sessionId, resumeAt: seed?.resumeCheckpoint ?? forkSource.resumeAt,
+      };
+    } else if (establishedSessionId !== undefined) {
+      this.target = {
+        phase: 'session', sessionId: establishedSessionId, resumeAt: seed?.resumeCheckpoint ?? forkSource?.resumeAt,
+      };
+    } else {
+      this.target = { phase: 'empty' };
+    }
   }
 
   get providerSessionId(): string | null {
-    return this.liveProviderSessionId;
+    return this.target.phase === 'session' ? this.target.sessionId : null;
   }
 
   getNativeResume(): ClaudeNativeResume {
-    if (this.nativePersistenceDisabled && !this.pendingFork) {
-      return {};
-    }
-    const nativeResumeSessionId = this.getNativeResumeSessionId();
-    if (!nativeResumeSessionId) {
-      // A checkpoint without a session (cleared resume state) is invalid native input.
-      return {};
-    }
+    const target = this.target;
+    if (target.phase === 'empty' || !target.sessionId) return {};
+    if (this.nativePersistenceDisabled && target.phase !== 'fork') return {};
     return {
-      sessionId: nativeResumeSessionId,
-      ...(this.resumeAt ? { resumeAt: this.resumeAt } : {}),
-      ...(this.pendingFork ? { fork: true } : {}),
+      sessionId: target.sessionId,
+      ...(target.resumeAt ? { resumeAt: target.resumeAt } : {}),
+      ...(target.phase === 'fork' ? { fork: true } : {}),
     };
   }
 
   getNativeResumeSessionId(): string | null {
-    return this.liveProviderSessionId
-      ?? (this.pendingFork ? this.initialProviderSessionId : null);
+    return this.target.phase === 'empty' ? null : this.target.sessionId;
   }
 
   /** Records the session Claude reported; an unexpected switch keeps the earlier one readable as history. */
   capture(sessionId: string, activeRunNativeFork: boolean | undefined): void {
     if (this.nativePersistenceDisabled) {
-      this.pendingFork = false;
-      this.resumeAt = undefined;
+      this.target = this.target.phase === 'session'
+        ? { phase: 'session', sessionId: this.target.sessionId }
+        : { phase: 'empty' };
       this.store.delete('forkSource');
       return;
     }
-    const liveProviderSessionId = this.liveProviderSessionId;
-    const previousProviderSessionId = liveProviderSessionId
-      ?? this.initialProviderSessionId;
-    const nativeFork = activeRunNativeFork ?? this.pendingFork;
+    const previousProviderSessionId = this.getNativeResumeSessionId();
+    const nativeFork = activeRunNativeFork ?? (this.target.phase === 'fork');
     if (
       previousProviderSessionId
       && previousProviderSessionId !== sessionId
@@ -91,10 +88,8 @@ export class ClaudeResumeState {
         ...new Set([...priorIds, previousProviderSessionId]),
       ]);
     }
-    this.liveProviderSessionId = sessionId;
+    this.target = { phase: 'session', sessionId };
     this.store.set('providerSessionId', sessionId);
-    this.resumeAt = undefined;
-    this.pendingFork = false;
     if (this.store.has('forkSource')) {
       this.store.delete('forkSource');
     }

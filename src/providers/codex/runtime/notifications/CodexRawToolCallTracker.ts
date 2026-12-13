@@ -52,13 +52,11 @@ type RawCallRoute =
  */
 export class CodexRawToolCallTracker {
   #seenCallIds = new Set<string>();
-  #pendingOutputItemsByCallId = new Map<string, Record<string, unknown>>();
+  #outputs = new Map<string, { phase: 'pending'; item: Record<string, unknown> } | { phase: 'handled' }>();
   #toolNamesByCallId = new Map<string, string>();
-  #handledOutputCallIds = new Set<string>();
   readonly #routes = new Map<string, RawCallRoute>();
   #wrappedCommandCallIdsByCellId = new Map<string, string>();
-  #wrappedCommandOutputByCallId = new Map<string, string>();
-  #canonicalPrefilledCommandCallIds = new Set<string>();
+  #wrappedCommandOutputByCallId = new Map<string, { source: 'canonical' | 'raw'; text: string }>();
   /** Yielded cells of scripts whose output is withheld. */
   #withheldExecCellIds = new Set<string>();
   #ignoredLateOutputCallIds = new Set<string>();
@@ -72,13 +70,11 @@ export class CodexRawToolCallTracker {
 
   reset(): void {
     this.#seenCallIds.clear();
-    this.#pendingOutputItemsByCallId.clear();
+    this.#outputs.clear();
     this.#toolNamesByCallId.clear();
-    this.#handledOutputCallIds.clear();
     this.#routes.clear();
     this.#wrappedCommandCallIdsByCellId.clear();
     this.#wrappedCommandOutputByCallId.clear();
-    this.#canonicalPrefilledCommandCallIds.clear();
     this.#withheldExecCellIds.clear();
     this.#ignoredLateOutputCallIds.clear();
   }
@@ -199,8 +195,7 @@ export class CodexRawToolCallTracker {
       if (paired) {
         this.deferred.release(paired.canonicalItemId);
         if (paired.streamedOutput && rawOwnsCompletion) {
-          this.#wrappedCommandOutputByCallId.set(callId, paired.streamedOutput);
-          this.#canonicalPrefilledCommandCallIds.add(callId);
+          this.#wrappedCommandOutputByCallId.set(callId, { source: 'canonical', text: paired.streamedOutput });
         }
         return;
       }
@@ -225,18 +220,18 @@ export class CodexRawToolCallTracker {
       && !this.ledger.rawStartedIds.has(callId)
       && !this.deferred.has(callId)
     ) {
-      this.#pendingOutputItemsByCallId.set(callId, item);
+      this.#outputs.set(callId, { phase: 'pending', item });
       return;
     }
     const route = this.#routes.get(callId);
     if (route?.kind === 'pending-wrapped-wait') {
-      this.#pendingOutputItemsByCallId.set(callId, item);
+      this.#outputs.set(callId, { phase: 'pending', item });
       return;
     }
-    if (this.#handledOutputCallIds.has(callId)) {
+    if (this.#outputs.get(callId)?.phase === 'handled') {
       return;
     }
-    this.#handledOutputCallIds.add(callId);
+    this.#outputs.set(callId, { phase: 'handled' });
     this.ledger.inFlightRawCallIds.delete(callId);
 
     if (route?.kind === 'withheld') {
@@ -298,7 +293,6 @@ export class CodexRawToolCallTracker {
       }
 
       this.#wrappedCommandOutputByCallId.delete(callId);
-      this.#canonicalPrefilledCommandCallIds.delete(callId);
       if (!this.ledger.emittedResultIds.has(callId)) {
         this.ledger.emittedResultIds.add(callId);
         this.sink.emit({
@@ -313,17 +307,23 @@ export class CodexRawToolCallTracker {
     this.ledger.pendingRawResults.set(callId, result);
   }
 
+  #takePendingOutput(callId: string): Record<string, unknown> | undefined {
+    const output = this.#outputs.get(callId);
+    if (output?.phase !== 'pending') return;
+    this.#outputs.delete(callId);
+    return output.item;
+  }
+
   /** Output can arrive before its call; replay it once the call is known. */
   replayPendingOutput(item: Record<string, unknown>): void {
     const callId = readRawCallId(item);
     if (!callId) {
       return;
     }
-    const pendingOutput = this.#pendingOutputItemsByCallId.get(callId);
+    const pendingOutput = this.#takePendingOutput(callId);
     if (!pendingOutput) {
       return;
     }
-    this.#pendingOutputItemsByCallId.delete(callId);
     this.handleOutput(pendingOutput);
   }
 
@@ -335,7 +335,6 @@ export class CodexRawToolCallTracker {
   /** A canonical command settled this raw call. */
   releaseCommandCall(callId: string): void {
     this.#wrappedCommandOutputByCallId.delete(callId);
-    this.#canonicalPrefilledCommandCallIds.delete(callId);
     this.#ignoredLateOutputCallIds.add(callId);
   }
 
@@ -382,10 +381,9 @@ export class CodexRawToolCallTracker {
       return;
     }
 
-    const previousOutput = this.#wrappedCommandOutputByCallId.get(waitCall.commandCallId);
+    const previousOutput = this.#wrappedCommandOutputByCallId.get(waitCall.commandCallId)?.text;
     const completeOutput = appendCodexCommandOutput(previousOutput, content);
     this.#wrappedCommandOutputByCallId.delete(waitCall.commandCallId);
-    this.#canonicalPrefilledCommandCallIds.delete(waitCall.commandCallId);
     this.#wrappedCommandCallIdsByCellId.delete(waitCall.cellId);
     this.ledger.emittedResultIds.add(waitCall.commandCallId);
     this.sink.emit({
@@ -402,9 +400,8 @@ export class CodexRawToolCallTracker {
         continue;
       }
       this.#routes.set(waitCallId, { kind: 'wrapped-wait', wait: { cellId, commandCallId } });
-      const pendingOutput = this.#pendingOutputItemsByCallId.get(waitCallId);
+      const pendingOutput = this.#takePendingOutput(waitCallId);
       if (pendingOutput) {
-        this.#pendingOutputItemsByCallId.delete(waitCallId);
         this.handleOutput(pendingOutput);
       }
     }
@@ -413,12 +410,13 @@ export class CodexRawToolCallTracker {
   #appendWrappedCommandOutput(callId: string, content: string): void {
     if (!content) return;
 
-    const previousOutput = this.#wrappedCommandOutputByCallId.get(callId);
-    const completeOutput = this.#canonicalPrefilledCommandCallIds.delete(callId)
+    const previous = this.#wrappedCommandOutputByCallId.get(callId);
+    const previousOutput = previous?.text;
+    const completeOutput = previous?.source === 'canonical'
       ? mergeOverlappingCommandOutput(previousOutput, content)
       : appendCodexCommandOutput(previousOutput, content);
     const delta = completeOutput.slice(previousOutput?.length ?? 0);
-    this.#wrappedCommandOutputByCallId.set(callId, completeOutput);
+    this.#wrappedCommandOutputByCallId.set(callId, { source: 'raw', text: completeOutput });
     if (delta) {
       this.sink.emit({ type: 'tool_output', id: this.commands.visibleId(callId), content: delta });
     }
@@ -429,9 +427,8 @@ export class CodexRawToolCallTracker {
       if (this.#routes.get(callId) !== route || route.kind !== 'pending-wrapped-wait') continue;
       this.#routes.delete(callId);
       this.startCall(callId, 'wait', route.wait.rawArguments);
-      const pendingOutput = this.#pendingOutputItemsByCallId.get(callId);
+      const pendingOutput = this.#takePendingOutput(callId);
       if (pendingOutput) {
-        this.#pendingOutputItemsByCallId.delete(callId);
         this.handleOutput(pendingOutput);
       } else {
         this.ledger.emittedResultIds.add(callId);
@@ -457,7 +454,7 @@ export class CodexRawToolCallTracker {
       this.sink.emit({ type: 'tool_result', id: this.commands.visibleId(callId), content, isError });
     };
     for (const callId of yieldedCommandCallIds) {
-      closeCall(callId, this.#wrappedCommandOutputByCallId.get(callId) ?? '');
+      closeCall(callId, this.#wrappedCommandOutputByCallId.get(callId)?.text ?? '');
     }
     for (const [callId, route] of this.#routes) {
       if (route.kind === 'immediate') closeCall(callId, '');

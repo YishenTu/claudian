@@ -50,6 +50,7 @@ import {
 import { SessionEventStream } from '@/features/chat/execution/SessionEventStream';
 import { t } from '@/i18n/i18n';
 import { throwIfAborted } from '@/utils/abort';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { toError } from '@/utils/error';
 
 
@@ -152,18 +153,15 @@ export interface ChatExecutionCoordinatorDeps {
   readonly onIdleRelease?: () => void;
 }
 
-export interface ChatExecutionResult {
-  readonly status:
-    | 'completed'
-    | 'cancelled'
-    | 'error'
-    | 'invalidated';
+export type ChatExecutionResult = {
   readonly accepted: boolean;
   readonly nativeUserMessageId?: string;
   readonly nativeAssistantMessageId?: string;
-  readonly nativeCheckpointId?: string;
-  readonly error?: Extract<ProviderExecutionEvent, { type: 'execution_error' }>;
-}
+} & (
+  | { readonly status: 'completed'; readonly nativeCheckpointId?: string }
+  | { readonly status: 'cancelled' | 'invalidated' }
+  | { readonly status: 'error'; readonly error: Extract<ProviderExecutionEvent, { type: 'execution_error' }> }
+);
 
 /**
  * Whether a steer reached the provider. Only 'not-sent' may return the input for resend;
@@ -192,23 +190,20 @@ interface ActiveExecution {
   readonly binding: SessionBinding;
   readonly run: ProviderExecutionRun;
   readonly submission: ChatTurnSubmission;
-  readonly requestController: AbortController;
+  readonly kind: 'active';
+  readonly controller: AbortController;
   terminationOverride: 'cancelled' | 'invalidated' | null;
 }
 
-/** The one foreground operation: a turn, holding its execution once handed off, or a branch change. */
-interface ForegroundTurn {
-  readonly kind: 'turn';
-  readonly controller: AbortController;
-  execution: ActiveExecution | null;
-}
-
-type ForegroundOperation = ForegroundTurn | { readonly kind: 'branch'; readonly controller: AbortController };
+type ForegroundOperation =
+  | { readonly kind: 'preparing' | 'settling' | 'branch'; readonly controller: AbortController }
+  | ActiveExecution;
 
 interface PendingSteerAttempt {
   readonly conversationId: string;
-  acceptedByProviderEvent: boolean;
-  acceptancePromise: Promise<void> | null;
+  acceptance:
+    | { phase: 'pending' }
+    | { phase: 'acknowledged' | 'echoed'; recording: Promise<void> };
   readonly submission: ChatTurnSubmission;
 }
 
@@ -234,21 +229,21 @@ export class ChatExecutionCoordinator {
   readonly #supervisor: ExecutionSessionSupervisor;
   readonly #interactions: ExecutionInteractions;
   #conversation: ChatExecutionConversationBinding | null = null;
-  #sessionBinding: SessionBinding | null = null;
+  #binding:
+    | { phase: 'absent' | 'stale' }
+    | { phase: 'bound'; value: SessionBinding } = { phase: 'absent' };
+  // Foreground work can outlive the binding during invalidation, or precede it during preparation.
   #foreground: ForegroundOperation | null = null;
   #branchRecoveryRequired = false;
   readonly #pendingSteerAttempts = new Map<string, PendingSteerAttempt>();
-  #disposed = false;
-  #disposePromise: Promise<void> | null = null;
+  readonly #disposal = new AsyncDisposal();
   /** Settles once every released binding has given up its claim; replacements register only after it. */
   #bindingReleases: Promise<void> = Promise.resolve();
-  #stale = false;
   #publishedBackgroundWork = false;
   #protectedOperationCount = 0;
   #nativeHistoryWrites = 0;
   #preparationTail: Promise<void> = Promise.resolve();
-  #idleTimer: number | null = null;
-  #idleTimerGeneration = 0;
+  #idleRelease: { phase: 'scheduled'; timer: number } | { phase: 'checking' } | null = null;
 
   /** The directory this coordinator's sessions run in, captured when the session runtime was assembled. */
   get workingDirectory(): string {
@@ -265,11 +260,14 @@ export class ChatExecutionCoordinator {
     });
   }
 
+  get #sessionBinding(): SessionBinding | null {
+    return this.#binding.phase === 'bound' ? this.#binding.value : null;
+  }
+
   get state(): ChatExecutionCoordinatorState {
-    if (this.#disposed) return 'disposed';
+    if (this.#disposal.started) return 'disposed';
     if (this.#activeExecution) return 'active';
-    if (this.#stale) return 'stale';
-    return this.#sessionBinding ? 'idle' : 'absent';
+    return this.#binding.phase === 'bound' ? 'idle' : this.#binding.phase;
   }
 
   /** Steering joins the active request's already-resolved instructions. */
@@ -284,7 +282,7 @@ export class ChatExecutionCoordinator {
   getCommandSnapshot(conversationId: string | null, providerId: ProviderId) {
     const binding = this.#sessionBinding;
     if (
-      !binding || this.#stale || !this.#isBindingCurrent(binding)
+      !binding || !this.#isBindingCurrent(binding)
       || binding.conversation.conversationId !== conversationId
       || binding.session.providerId !== providerId
     ) return undefined;
@@ -359,7 +357,6 @@ export class ChatExecutionCoordinator {
     this.#pendingSteerAttempts.clear();
     this.#conversation = conversation;
     this.#branchRecoveryRequired = false;
-    this.#stale = false;
     await this.#releaseSessionBinding();
   }
 
@@ -428,8 +425,7 @@ export class ChatExecutionCoordinator {
       events: new SessionEventStream(supervised.session.sessionInstanceId),
       sessionTools,
     };
-    this.#sessionBinding = binding;
-    this.#stale = false;
+    this.#binding = { phase: 'bound', value: binding };
     this.#publishBackgroundTasks(binding);
     try {
       this.deps.persistence.registerExecutionBinding(
@@ -448,38 +444,36 @@ export class ChatExecutionCoordinator {
     this.#assertAvailable();
     if (this.#branchRecoveryRequired) throw new ChatExecutionPreHandoffError('Conversation branch recovery must finish before sending.');
     if (this.#foreground) throw new Error('A chat execution is already active');
-    const turn: ForegroundTurn = { controller: new AbortController(), execution: null, kind: 'turn' };
-    this.#foreground = turn;
+    const controller = new AbortController();
+    this.#foreground = { kind: 'preparing', controller };
     const cancel = () => this.cancel();
     signal?.addEventListener('abort', cancel, { once: true });
-    if (signal?.aborted) turn.controller.abort();
+    if (signal?.aborted) controller.abort();
     try {
-      return await this.#runProtectedOperation(() => this.#executeProtected(submission, turn));
+      return await this.#runProtectedOperation(() => this.#executeProtected(submission, controller));
     } finally {
       signal?.removeEventListener('abort', cancel);
-      if (this.#foreground === turn) this.#foreground = null;
+      this.#foreground = null;
     }
   }
 
   get #activeExecution(): ActiveExecution | null {
-    const foreground = this.#foreground;
-    return foreground?.kind === 'turn' ? foreground.execution : null;
+    return this.#foreground?.kind === 'active' ? this.#foreground : null;
   }
 
   async #executeProtected(
     submission: ChatTurnSubmission,
-    turn: ForegroundTurn,
+    controller: AbortController,
   ): Promise<ChatExecutionResult> {
-    const requestController = turn.controller;
     let conversation: ChatExecutionConversationBinding;
     let binding: SessionBinding;
     let run: ProviderExecutionRun;
     try {
       await this.#replaceChangedHistorySession();
       conversation = this.#requireConversation();
-      throwIfAborted(requestController.signal, 'Turn cancelled before provider handoff');
+      throwIfAborted(controller.signal, 'Turn cancelled before provider handoff');
       await this.prepare();
-      throwIfAborted(requestController.signal, 'Turn cancelled before provider handoff');
+      throwIfAborted(controller.signal, 'Turn cancelled before provider handoff');
       if (!sameConversationBinding(conversation, this.#conversation)) {
         throw new Error('Chat execution binding changed before provider handoff');
       }
@@ -492,12 +486,12 @@ export class ChatExecutionCoordinator {
       if (!sameConversationBinding(conversation, this.#conversation)) {
         throw new Error('Chat execution binding changed before provider handoff');
       }
-      throwIfAborted(requestController.signal, 'Turn cancelled before provider handoff');
+      throwIfAborted(controller.signal, 'Turn cancelled before provider handoff');
       binding = this.#requireCurrentSessionBinding();
       submission.assertBeforeHandoff?.();
       binding.model = submission.configuration.model;
       run = binding.session.execute(
-        createExecutionRequest(submission, requestController.signal),
+        createExecutionRequest(submission, controller.signal),
       );
     } catch (error) {
       throw error instanceof ChatExecutionPreHandoffError ? error : new ChatExecutionPreHandoffError(error);
@@ -506,17 +500,18 @@ export class ChatExecutionCoordinator {
     const active: ActiveExecution = {
       binding,
       run,
-      requestController,
+      kind: 'active',
+      controller,
       submission,
       terminationOverride: null,
     };
-    turn.execution = active;
+    this.#foreground = active;
 
     try {
       return await this.#consumeRequestedEvents(active);
     } finally {
       this.#interactions.dismissTurn(active.run.turnId, 'native-rejected');
-      if (turn.execution === active) turn.execution = null;
+      this.#foreground = { kind: 'settling', controller };
     }
   }
 
@@ -524,7 +519,7 @@ export class ChatExecutionCoordinator {
     const foreground = this.#foreground;
     if (!foreground || foreground.controller.signal.aborted) return;
     foreground.controller.abort();
-    const active = foreground.kind === 'turn' ? foreground.execution : null;
+    const active = this.#activeExecution;
     if (!active) return;
     active.terminationOverride = 'cancelled';
     this.#interactions.dismissTurn(active.run.turnId, 'cancelled');
@@ -613,44 +608,31 @@ export class ChatExecutionCoordinator {
       throw new ChatExecutionPreHandoffError(error);
     }
     const attempt: PendingSteerAttempt = {
-      acceptedByProviderEvent: false,
-      acceptancePromise: null,
+      acceptance: { phase: 'pending' },
       conversationId: binding.conversation.conversationId,
       submission,
     };
     this.#pendingSteerAttempts.set(submission.submissionId, attempt);
-    let retainForReconciliation = false;
+    let accepted = false;
     try {
-      let accepted: boolean;
-      try {
-        accepted = await binding.session.steer(
-          createExecutionRequest(submission, signal),
-        );
-      } catch (error) {
-        if (!attempt.acceptedByProviderEvent) {
-          retainForReconciliation = true;
-          throw error;
-        }
-        await this.#acceptPendingSteerAttempt(attempt);
-        return true;
-      }
+      accepted = await binding.session.steer(createExecutionRequest(submission, signal));
+    } catch (error) {
+      // A missing acknowledgement leaves the attempt available for a later echo.
+      if (attempt.acceptance.phase !== 'echoed') throw error;
+    }
 
-      if (attempt.acceptedByProviderEvent) {
-        await this.#acceptPendingSteerAttempt(attempt);
-        return true;
-      }
-      if (!accepted) return false;
-      retainForReconciliation = true;
-      await this.#acceptPendingSteerAttempt(attempt);
+    if (attempt.acceptance.phase === 'echoed') {
+      await attempt.acceptance.recording;
       return true;
-    } finally {
-      if (
-        !retainForReconciliation
-        && this.#pendingSteerAttempts.get(submission.submissionId) === attempt
-      ) {
+    }
+    if (!accepted) {
+      if (this.#pendingSteerAttempts.get(submission.submissionId) === attempt) {
         this.#pendingSteerAttempts.delete(submission.submissionId);
       }
+      return false;
     }
+    await this.#acceptPendingSteerAttempt(attempt, 'acknowledged');
+    return true;
   }
 
   /** Submitted input retained until its echo or binding disposal, independently of the active queue entry. */
@@ -665,9 +647,8 @@ export class ChatExecutionCoordinator {
     const attempt = this.#pendingSteerAttempts.get(submissionId);
     if (!attempt) return false;
 
-    attempt.acceptedByProviderEvent = true;
     try {
-      await this.#acceptPendingSteerAttempt(attempt, nativeUserMessageId);
+      await this.#acceptPendingSteerAttempt(attempt, 'echoed', nativeUserMessageId);
       return true;
     } finally {
       if (this.#pendingSteerAttempts.get(submissionId) === attempt) {
@@ -826,22 +807,21 @@ export class ChatExecutionCoordinator {
   }
 
   dispose(): Promise<void> {
-    if (this.#disposePromise) return this.#disposePromise;
-    this.#disposed = true;
-    this.#invalidateActiveExecution('invalidated', 'session-disposed');
-    this.#pendingSteerAttempts.clear();
-    this.#disposePromise = this.#preparationTail
-      .catch(() => undefined)
-      .then(() => this.#releaseSessionBinding())
-      .then(() => this.#bindingReleases);
-    return this.#disposePromise;
+    return this.#disposal.run(() => {
+      this.#invalidateActiveExecution('invalidated', 'session-disposed');
+      this.#pendingSteerAttempts.clear();
+      return this.#preparationTail
+        .catch(() => undefined)
+        .then(() => this.#releaseSessionBinding())
+        .then(() => this.#bindingReleases);
+    });
   }
 
   #isIdle(): boolean {
     const binding = this.#sessionBinding;
     return Boolean(
       binding
-      && !this.#disposed
+      && !this.#disposal.started
       && !this.#branchRecoveryRequired
       && this.#protectedOperationCount === 0
       && this.#activeExecution === null
@@ -857,19 +837,18 @@ export class ChatExecutionCoordinator {
   #restartIdleTimer(): void {
     this.#clearIdleTimer();
     const idleReleaseMs = this.deps.idleReleaseMs;
-    if (idleReleaseMs === undefined || this.#disposed || !this.#sessionBinding) return;
-    const generation = this.#idleTimerGeneration;
-    this.#idleTimer = window.setTimeout(() => {
-      this.#idleTimer = null;
-      this.#fireAndReport(this.#enqueuePreparation(() => this.#releaseIdleSession(generation)));
+    if (idleReleaseMs === undefined || this.#disposal.started || !this.#sessionBinding) return;
+    const timer = window.setTimeout(() => {
+      const check = { phase: 'checking' } as const;
+      this.#idleRelease = check;
+      this.#fireAndReport(this.#enqueuePreparation(() => this.#releaseIdleSession(check)));
     }, idleReleaseMs);
+    this.#idleRelease = { phase: 'scheduled', timer };
   }
 
   #clearIdleTimer(): void {
-    this.#idleTimerGeneration += 1;
-    if (this.#idleTimer === null) return;
-    window.clearTimeout(this.#idleTimer);
-    this.#idleTimer = null;
+    if (this.#idleRelease?.phase === 'scheduled') window.clearTimeout(this.#idleRelease.timer);
+    this.#idleRelease = null;
   }
 
   /**
@@ -919,14 +898,14 @@ export class ChatExecutionCoordinator {
     this.deps.onIdleRelease?.();
   }
 
-  async #releaseIdleSession(generation: number): Promise<void> {
+  async #releaseIdleSession(check: { phase: 'checking' }): Promise<void> {
     const binding = this.#sessionBinding;
-    if (!binding || generation !== this.#idleTimerGeneration) return;
+    if (!binding || check !== this.#idleRelease) return;
     try {
-      await this.#releaseIdleBinding(() => generation === this.#idleTimerGeneration);
+      await this.#releaseIdleBinding(() => check === this.#idleRelease);
     } finally {
       // Retry busy or failed releases without replacing a newer activity timer.
-      if (this.#sessionBinding === binding && generation === this.#idleTimerGeneration) {
+      if (this.#sessionBinding === binding && check === this.#idleRelease) {
         this.#restartIdleTimer();
       }
     }
@@ -970,7 +949,8 @@ export class ChatExecutionCoordinator {
       },
     );
 
-    const { accepted, nativeUserMessageId, nativeAssistantMessageId, nativeCheckpointId } = identity;
+    const { nativeUserMessageId, nativeAssistantMessageId, nativeCheckpointId } = identity;
+    const accepted = identity.phase !== 'pending';
     const rejection = definitePreHandoffRejection(terminal, accepted);
     if (rejection) {
       throw sinkFailure.value
@@ -1104,12 +1084,11 @@ export class ChatExecutionCoordinator {
   ): void {
     const binding = this.#sessionBinding;
     if (!binding) return;
-    this.#sessionBinding = null;
+    this.#binding = { phase: 'stale' };
     binding.sessionTools?.dispose();
     this.#publishBackgroundWork();
     this.#reportBindingReleased(binding);
     this.#publishBackgroundTasks(binding);
-    this.#stale = true;
     this.#pendingSteerAttempts.clear();
     this.#invalidateActiveExecution('invalidated', 'provider-transition');
     const settle = this.#holdReleasedBinding(binding);
@@ -1127,7 +1106,7 @@ export class ChatExecutionCoordinator {
 
   async #releaseSessionBinding(): Promise<void> {
     const binding = this.#sessionBinding;
-    this.#sessionBinding = null;
+    this.#binding = { phase: 'absent' };
     binding?.sessionTools?.dispose();
     this.#pendingSteerAttempts.clear();
     this.#clearIdleTimer();
@@ -1191,7 +1170,7 @@ export class ChatExecutionCoordinator {
     const active = this.#activeExecution;
     if (active) {
       active.terminationOverride = status;
-      active.requestController.abort();
+      active.controller.abort();
       active.run.cancel();
     }
     this.#interactions.dismissAll(dismissReason);
@@ -1206,7 +1185,7 @@ export class ChatExecutionCoordinator {
 
   #isBindingCurrent(binding: SessionBinding): boolean {
     return (
-      !this.#disposed
+      !this.#disposal.started
       && this.#sessionBinding === binding
       && sameConversationBinding(binding.conversation, this.#conversation)
       && this.#supervisor.isCurrent(binding.session, binding.generation)
@@ -1215,13 +1194,15 @@ export class ChatExecutionCoordinator {
 
   #acceptPendingSteerAttempt(
     attempt: PendingSteerAttempt,
+    phase: 'acknowledged' | 'echoed',
     nativeUserMessageId?: string,
   ): Promise<void> {
     attachAcceptedSubmission(attempt.submission, nativeUserMessageId);
-    attempt.acceptancePromise ??= this.deps.persistence.recordConversationActivity(
-      attempt.conversationId, attempt.submission.timestamp,
-    );
-    return attempt.acceptancePromise;
+    const recording = attempt.acceptance.phase === 'pending'
+      ? this.deps.persistence.recordConversationActivity(attempt.conversationId, attempt.submission.timestamp)
+      : attempt.acceptance.recording;
+    attempt.acceptance = { phase, recording };
+    return recording;
   }
 
   #requireCurrentSessionBinding(): SessionBinding {
@@ -1240,7 +1221,7 @@ export class ChatExecutionCoordinator {
   }
 
   #assertAvailable(): void {
-    if (this.#disposed) {
+    if (this.#disposal.started) {
       throw new Error('Chat execution coordinator is disposed');
     }
   }

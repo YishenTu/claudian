@@ -134,9 +134,8 @@ export class ConversationRepository {
   }>();
   private conversationGenerations = new Map<string, number>();
   private readonly deletedConversations = new Map<string, ConversationDeletion>();
-  /** A repeated delete joins the one in flight instead of retrying cleanup before durable removal. */
+  /** Joins the whole operation, including rollback or cleanup. Removed records outlive this promise. */
   private readonly deletions = new Map<string, Promise<void>>();
-  private readonly deletionCleanups = new Map<string, Promise<void>>();
   private readonly persistenceQueues = new Map<string, Promise<void>>();
   private readonly linkedContentPathRenames: LinkedContentPathRename[] = [];
   private readonly pendingLinkedContentPathCorrectionIds = new Set<string>();
@@ -439,8 +438,8 @@ export class ConversationRepository {
       (conversation) => conversation.id === id,
     );
     if (index === -1) {
-      if (this.deletedConversations.has(id)) {
-        await this.#retryDeletedConversationCleanup(id);
+      if (this.deletedConversations.get(id)?.phase === 'removed') {
+        await this.#finalizeDeletedConversation(id);
       }
       return;
     }
@@ -464,20 +463,18 @@ export class ConversationRepository {
 
     if (pendingHydration.length > 0) await Promise.allSettled(pendingHydration);
 
-    let metadataRemoved = false;
     try {
       await this.#enqueuePersistence(id, async () => {
         const target = this.#requireMetadataTarget(id);
         await (target === 'device'
           ? this.persistence.deleteCurrentMetadata(id)
           : this.persistence.deleteCurrentMetadata(id, target));
-        metadataRemoved = true;
         this.deletedConversations.set(id, { phase: 'removed' });
         this.historySeeds.delete(id);
         this.executionBindings.delete(id);
       });
     } catch (error) {
-      if (!metadataRemoved) {
+      if (this.deletedConversations.get(id)?.phase === 'removing') {
         this.deletedConversations.delete(id);
         this.conversations.splice(
           Math.min(index, this.conversations.length),
@@ -495,14 +492,6 @@ export class ConversationRepository {
       }
       throw error;
     }
-    await this.#finalizeDeletedConversation(id);
-  }
-
-  async #retryDeletedConversationCleanup(id: string): Promise<void> {
-    if (!this.deletedConversations.has(id)) {
-      return;
-    }
-    this.deletedConversations.set(id, { phase: 'removed' });
     await this.#finalizeDeletedConversation(id);
   }
 
@@ -1321,19 +1310,10 @@ export class ConversationRepository {
 
   /**
    * Runs after the durable removal leaves the persistence queue: feature cleanup can await
-   * session work that writes or releases this record through the same queue. Concurrent
-   * retries join the cleanup already in flight.
+   * session work that writes or releases this record through the same queue. `delete()`
+   * joins concurrent callers, so one cleanup runs at a time.
    */
-  #finalizeDeletedConversation(id: string): Promise<void> {
-    const pending = this.deletionCleanups.get(id);
-    if (pending) return pending;
-    const cleanup = this.#runDeletedConversationCleanup(id)
-      .finally(() => this.deletionCleanups.delete(id));
-    this.deletionCleanups.set(id, cleanup);
-    return cleanup;
-  }
-
-  async #runDeletedConversationCleanup(id: string): Promise<void> {
+  async #finalizeDeletedConversation(id: string): Promise<void> {
     let callbackError: unknown;
     try {
       await this.deps.onConversationDeleted(id);

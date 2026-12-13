@@ -133,8 +133,7 @@ export class TabActivation {
     const member = membership.getMember(tabId);
     if (!member) return;
     const previousTabId = membership.getActiveTabId();
-    let activeTabChangePublicationStarted = false;
-    let switchRolledBack = false;
+    let publication: 'pending' | 'publishing' | 'rolled-back' = 'pending';
     onActivationStarted?.(previousTabId);
 
     let tab = member.kind === 'assembled' ? member.runtime : null;
@@ -150,7 +149,7 @@ export class TabActivation {
 
       this.#activate(tab);
       if (callbacks.onActiveTabChanged) {
-        activeTabChangePublicationStarted = true;
+        publication = 'publishing';
         callbacks.onActiveTabChanged(previousTabId, tabId);
       }
 
@@ -161,9 +160,10 @@ export class TabActivation {
         // Selection is committed; a completion observer cannot roll it back.
       }
     } catch (error) {
-      switchRolledBack = true;
+      const republish = publication === 'publishing';
+      publication = 'rolled-back';
       const rollbackErrors = tab
-        ? this.#restorePreviousTab(tab, previousTabId, activeTabChangePublicationStarted)
+        ? this.#restorePreviousTab(tab, previousTabId, republish)
         : [];
       if (rollbackErrors.length > 0) {
         throw new AggregateError(
@@ -175,7 +175,7 @@ export class TabActivation {
       throw error;
     } finally {
       if (
-        !switchRolledBack
+        publication !== 'rolled-back'
         && membership.getActiveTabId() === tabId
         && tab
         && membership.isTabAlive(tab)

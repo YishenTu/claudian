@@ -558,7 +558,7 @@ describe('Codex shared runtime', () => {
     complete(process, 'thread-1');
     await firstOutput;
     await first.dispose();
-    expect(process.unsubscribed.has('thread-1')).toBe(true);
+    expect(process.subscriptions.get('thread-1')).toBe('unsubscribed');
     let wokeAgain = false;
     mockNative.requestOverride = (native, rpc) => {
       if (rpc.method !== 'turn/interrupt' || rpc.params.threadId !== 'thread-1' || wokeAgain) return false;

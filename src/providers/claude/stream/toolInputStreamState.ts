@@ -20,8 +20,7 @@ export type ToolUseFields = {
 type ToolUseSnapshot = ToolUseFields & {
   partialJson: string;
   /** Lexical position at the end of partialJson, carried across deltas. */
-  inString: boolean;
-  escaped: boolean;
+  cursor: 'value' | 'string' | 'escape';
   /** Buffer length the next reparse waits for; see `nextReparseLength`. */
   reparseAt: number;
 };
@@ -292,17 +291,17 @@ function parsePartialToolInput(input: string): Record<string, unknown> | null {
 function consumeDelta(snapshot: ToolUseSnapshot, delta: string): boolean {
   let changesParse = false;
   for (const char of delta) {
-    if (snapshot.inString) {
-      if (snapshot.escaped) {
-        snapshot.escaped = false;
+    if (snapshot.cursor !== 'value') {
+      if (snapshot.cursor === 'escape') {
+        snapshot.cursor = 'string';
       } else if (char === '\\') {
-        snapshot.escaped = true;
+        snapshot.cursor = 'escape';
       } else if (char === '"') {
-        snapshot.inString = false;
+        snapshot.cursor = 'value';
         changesParse = true;
       }
     } else if (char === '"') {
-      snapshot.inString = true;
+      snapshot.cursor = 'string';
     } else if (!/\s/.test(char)) {
       changesParse = true;
     }
@@ -318,8 +317,7 @@ export function createTransformStreamState(): TransformStreamState {
       activeToolUses.set(getContentBlockKey(parentToolUseId, index), {
         ...toolUse,
         partialJson: '',
-        inString: false,
-        escaped: false,
+        cursor: 'value',
         reparseAt: 0,
       });
     },

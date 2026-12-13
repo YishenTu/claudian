@@ -12,7 +12,11 @@ import { createSessionMessageId, createSessionSideChat, SessionModel } from '@/f
 import { t } from '@/i18n/i18n';
 
 /** Assembles a session without any tab, component, document, or window. */
-export function createChatSessionRuntime(plugin: ChatFeatureHost, identity: SessionIdentity): ChatSessionRuntime {
+export function createChatSessionRuntime(
+  plugin: ChatFeatureHost,
+  identity: SessionIdentity,
+  claimConversation: (id: string) => void,
+): ChatSessionRuntime {
   const coordinator = new ChatExecutionCoordinator({
     lifecycleRegistry: plugin.providerHost.executionLifecycleRegistry,
     resolveBackend: providerId => ProviderRegistry.createExecutionBackend(plugin.providerHost, providerId),
@@ -59,7 +63,7 @@ export function createChatSessionRuntime(plugin: ChatFeatureHost, identity: Sess
     onIdleRelease: () => runtime.publish('commands'),
   });
   const runtime: ChatSessionRuntime = new ChatSessionRuntime(
-    { ...identity }, coordinator, session => new SessionModel(session, plugin),
+    identity, coordinator, session => new SessionModel(session, plugin), claimConversation,
   );
   runtime.installMailbox(new SessionMailbox({
     runtime,

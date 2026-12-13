@@ -128,14 +128,11 @@ export async function locateSDKSessions(
     [...unresolvedIds].map(sessionId => [`${sessionId}.jsonl`, sessionId]),
   );
   const projectsPath = getSDKProjectsPath(context);
-  let rootExists = true;
   let scanComplete = true;
 
   const applyListing = (directory: string, listing: DirectoryListing, nextLevel: string[]): void => {
     if ('error' in listing) {
-      if (directory === projectsPath && hasFileSystemErrorCode(listing.error, 'ENOENT')) {
-        rootExists = false;
-      } else if (!hasFileSystemErrorCode(listing.error, 'ENOENT')) {
+      if (directory === projectsPath || !hasFileSystemErrorCode(listing.error, 'ENOENT')) {
         scanComplete = false;
       }
       return;
@@ -203,7 +200,7 @@ export async function locateSDKSessions(
 
   for (const sessionId of unresolvedIds) {
     locations.set(sessionId, {
-      availability: rootExists && scanComplete ? 'missing' : 'unknown',
+      availability: scanComplete ? 'missing' : 'unknown',
     });
   }
 

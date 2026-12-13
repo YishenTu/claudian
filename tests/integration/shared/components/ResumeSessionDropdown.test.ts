@@ -188,9 +188,8 @@ describe('ResumeSessionDropdown', () => {
         containerEl, inputEl, conversations, null, callbacks
       );
 
-      // Hide it first
-      const dropdownEl = containerEl.querySelector<HTMLElement>('.claudian-resume-dropdown')!;
-      dropdownEl.removeClass('visible');
+      dropdown.handleKeydown(key('Escape'));
+      expect(callbacks.onDismiss).toHaveBeenCalledOnce();
 
       const event = key('ArrowDown');
       expect(dropdown.handleKeydown(event)).toBe(false);
@@ -335,14 +334,22 @@ describe('ResumeSessionDropdown', () => {
 
       expect(inputEl.getAttribute('role')).toBe('textbox');
       expect(inputEl.getAttribute('aria-expanded')).toBeNull();
+      expect(dropdown.isVisible()).toBe(true);
 
       dropdown.destroy();
 
+      expect(dropdown.isVisible()).toBe(false);
+      expect(dropdown.handleKeydown(key('Enter'))).toBe(false);
+      expect(callbacks.onSelect).not.toHaveBeenCalled();
       expect(inputEl.getAttribute('role')).toBe('textbox');
       expect(inputEl.getAttribute('aria-controls')).toBe('existing-popup');
       expect(inputEl.getAttribute('aria-haspopup')).toBeNull();
       expect(inputEl.getAttribute('aria-expanded')).toBe('false');
       expect(inputEl.getAttribute('aria-activedescendant')).toBeNull();
+
+      inputEl.setAttribute('aria-controls', 'new-popup');
+      dropdown.destroy();
+      expect(inputEl.getAttribute('aria-controls')).toBe('new-popup');
     });
   });
 

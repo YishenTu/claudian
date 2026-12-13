@@ -2,16 +2,20 @@ import type { AppTabManagerState } from '@/core/bootstrap/tabManagerState';
 
 type TimerHost = Pick<Window, 'clearTimeout' | 'setTimeout'>;
 
+type SaveState =
+  | { phase: 'idle' }
+  | { phase: 'pending'; latest: string; timer: number | null }
+  | { phase: 'writing'; latest: string; promise: Promise<void> };
+
 /**
  * Detects tab-state changes and serializes the writes that persist them. It keeps no snapshot:
  * `write` persists whatever the host currently reports (Obsidian pulls the view's `getState()`),
- * and an update is acknowledged once a write that started after it settles.
+ * and an update is acknowledged once a write that started after it succeeds.
  */
 export class TabStatePersistenceCoordinator {
-  private timer: number | null = null;
-  private latestSerialized: string | null = null;
-  private acknowledgedSerialized: string | null = null;
-  private writePromise: Promise<void> | null = null;
+  private state: SaveState = { phase: 'idle' };
+  private acknowledged: string | null = null;
+  // Disposal stops updates. A final flush can still join or write the last admitted change.
   private disposed = false;
 
   constructor(
@@ -20,29 +24,30 @@ export class TabStatePersistenceCoordinator {
     private readonly debounceMs = 300,
   ) {}
 
-  /** Records the current state; schedules a debounced write when it differs from the last written one. */
   update(state: AppTabManagerState): void {
     if (this.disposed) return;
-
-    const serialized = JSON.stringify(state);
-    this.latestSerialized = serialized;
+    const latest = JSON.stringify(state);
+    if (this.state.phase === 'writing') {
+      // Even a return to the previously saved tab must follow the write in progress.
+      this.state.latest = latest;
+      return;
+    }
     this.#cancelTimer();
-
-    if (serialized === this.acknowledgedSerialized) return;
-    this.timer = this.timerHost.setTimeout(() => {
-      this.timer = null;
-      void this.flush().catch(() => {
-        // The change stays unacknowledged for a later update or close flush.
-      });
-    }, this.debounceMs);
+    if (latest === this.acknowledged) {
+      this.state = { phase: 'idle' };
+      return;
+    }
+    this.state = { phase: 'pending', latest, timer: this.#scheduleFlush() };
   }
 
   /** Writes until the latest recorded change is acknowledged. */
-  async flush(): Promise<void> {
+  flush(): Promise<void> {
+    if (this.state.phase === 'idle') return Promise.resolve();
+    if (this.state.phase === 'writing') return this.state.promise;
     this.#cancelTimer();
-    while (this.#hasUnwrittenChange()) {
-      await (this.writePromise ?? this.#startWriteLoop());
-    }
+    const promise = Promise.resolve().then(() => this.#writeUntilCurrent());
+    this.state = { phase: 'writing', latest: this.state.latest, promise };
+    return promise;
   }
 
   dispose(): void {
@@ -50,31 +55,32 @@ export class TabStatePersistenceCoordinator {
     this.#cancelTimer();
   }
 
-  #hasUnwrittenChange(): boolean {
-    return this.latestSerialized !== null && this.latestSerialized !== this.acknowledgedSerialized;
-  }
-
-  #startWriteLoop(): Promise<void> {
-    const run = this.#writeUntilCurrent();
-    this.writePromise = run;
-    const settle = (): void => {
-      if (this.writePromise === run) this.writePromise = null;
-    };
-    void run.then(settle, settle);
-    return run;
-  }
-
   async #writeUntilCurrent(): Promise<void> {
-    while (this.#hasUnwrittenChange()) {
-      const serialized = this.latestSerialized;
-      await this.write();
-      this.acknowledgedSerialized = serialized;
+    while (this.state.phase === 'writing') {
+      const serialized = this.state.latest;
+      try {
+        await this.write();
+      } catch (error) {
+        // A newer change still needs its own save. Don't retry the failed snapshot on a timer.
+        const { latest } = this.state;
+        const timer = !this.disposed && latest !== serialized ? this.#scheduleFlush() : null;
+        this.state = { phase: 'pending', latest, timer };
+        throw error;
+      }
+      this.acknowledged = serialized;
+      if (this.state.latest === serialized) this.state = { phase: 'idle' };
     }
   }
 
+  #scheduleFlush(): number {
+    return this.timerHost.setTimeout(() => {
+      void this.flush().catch(() => undefined);
+    }, this.debounceMs);
+  }
+
   #cancelTimer(): void {
-    if (this.timer === null) return;
-    this.timerHost.clearTimeout(this.timer);
-    this.timer = null;
+    if (this.state.phase !== 'pending' || this.state.timer === null) return;
+    this.timerHost.clearTimeout(this.state.timer);
+    this.state.timer = null;
   }
 }

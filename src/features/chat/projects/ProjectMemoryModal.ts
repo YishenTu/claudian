@@ -38,22 +38,32 @@ export class ProjectMemoryModal extends AccessibleModal {
   private updatedEl!: HTMLElement;
   private cancelButton!: HTMLButtonElement;
   private saveButton!: HTMLButtonElement;
-  private previewComponent: MarkdownRenderScope | null = null;
+  private view:
+    | { mode: 'empty' | 'editor' }
+    | { mode: 'preview'; component: MarkdownRenderScope } = { mode: 'empty' };
   private refreshTimer: number | null = null;
 
-  private editing = false;
-  private busy = false;
-  private missing = false;
-  /** The text the file held when the user last accepted it; unsaved edits are measured against it. */
-  private baseline: string | null = null;
-  private revision: string | null = null;
-  private modifiedAt: number | null = null;
-  /** A disk revision the user chose to keep their edits over; the refresh no longer offers it. */
-  private dismissedRevision: string | null = null;
-  private readGeneration = 0;
-  private reading = false;
-  private discardConfirmed = false;
+  // The accepted file survives a reload or a failed save. Preview and discard confirmation
+  // can both be active during a background read without changing the file or the draft.
+  private file: ProjectMemoryReadResult | null = null;
   private confirmingDiscard = false;
+  private operation: { phase: 'idle' | 'loading' | 'refreshing' | 'writing' | 'closed' } = { phase: 'idle' };
+
+  private get editing(): boolean {
+    return this.view.mode === 'editor';
+  }
+
+  private get baseline(): ProjectMemoryContent | null {
+    return this.file && !('missing' in this.file) ? this.file : null;
+  }
+
+  private get missing(): boolean {
+    return this.file !== null && 'missing' in this.file;
+  }
+
+  private get locked(): boolean {
+    return this.operation.phase === 'loading' || this.operation.phase === 'writing';
+  }
 
   constructor(app: App, private readonly options: ProjectMemoryModalOptions) {
     super(app);
@@ -101,22 +111,20 @@ export class ProjectMemoryModal extends AccessibleModal {
 
   /** Esc, the close button and an outside click all land here; unsaved edits are discarded only when confirmed. */
   close(): void {
-    if (this.discardConfirmed || !this.isDirty()) {
+    if (!this.isDirty()) {
       super.close();
       return;
     }
     void this.confirmDiscard().then((discard) => {
-      if (!discard) return;
-      this.discardConfirmed = true;
-      this.close();
+      if (discard) super.close();
     });
   }
 
   onClose(): void {
     if (this.refreshTimer !== null) window.clearInterval(this.refreshTimer);
     this.refreshTimer = null;
-    this.readGeneration += 1;
-    this.unloadPreview();
+    this.operation = { phase: 'closed' };
+    this.clearView();
     this.contentEl.empty();
   }
 
@@ -164,11 +172,11 @@ export class ProjectMemoryModal extends AccessibleModal {
   }
 
   private isDirty(): boolean {
-    return this.baseline !== null && this.contentArea.value !== this.baseline;
+    return this.baseline !== null && this.contentArea.value !== this.baseline.content;
   }
 
   private canToggle(): boolean {
-    return this.baseline !== null && !this.missing && !this.busy;
+    return this.baseline !== null && this.operation.phase !== 'writing';
   }
 
   /** Projects the state onto the title mark, the toggle, the footer actions, and the updated time. */
@@ -185,22 +193,24 @@ export class ProjectMemoryModal extends AccessibleModal {
     const changing = dirty || this.editing;
     this.cancelButton.hidden = !changing;
     this.saveButton.hidden = !changing;
-    this.saveButton.disabled = this.busy || this.reading || !dirty;
-    this.noticeEl.querySelectorAll('button').forEach((button) => { button.disabled = this.busy || this.reading; });
-    this.contentArea.disabled = this.busy || this.reading || this.baseline === null;
-    this.updatedEl.setText(this.modifiedAt === null
+    this.saveButton.disabled = this.locked || !dirty;
+    this.noticeEl.querySelectorAll('button').forEach((button) => { button.disabled = this.locked; });
+    this.missingEl.querySelectorAll('button').forEach((button) => { button.disabled = this.locked; });
+    this.contentArea.disabled = this.locked || this.baseline === null;
+    const modifiedAt = this.baseline?.modifiedAt ?? null;
+    this.updatedEl.setText(modifiedAt === null
       ? ''
-      : t('chat.projects.memory.updated', { time: formatRelativeTime(this.modifiedAt, Date.now()) }));
+      : t('chat.projects.memory.updated', { time: formatRelativeTime(modifiedAt, Date.now()) }));
   }
 
   /** The rendered view is re-rendered from the editor text whenever it is shown. */
   private setEditing(editing: boolean): void {
-    this.editing = editing;
+    this.clearView();
     this.contentArea.hidden = !editing || this.missing;
     this.previewEl.hidden = editing || this.missing;
     this.missingEl.hidden = !this.missing;
     if (editing) {
-      this.unloadPreview();
+      this.view = { mode: 'editor' };
       this.contentArea.focus();
     } else {
       this.renderPreview();
@@ -209,11 +219,10 @@ export class ProjectMemoryModal extends AccessibleModal {
   }
 
   private renderPreview(): void {
-    this.unloadPreview();
-    if (this.baseline === null || this.missing) return;
+    if (!this.baseline) return;
     const component = new MarkdownRenderScope();
     component.load();
-    this.previewComponent = component;
+    this.view = { mode: 'preview', component };
     // Each render owns a fresh target, so a superseded render cannot write into the current view.
     const target = this.previewEl.createDiv();
     const markdown = this.contentArea.value;
@@ -225,9 +234,9 @@ export class ProjectMemoryModal extends AccessibleModal {
     }
   }
 
-  private unloadPreview(): void {
-    this.previewComponent?.unload();
-    this.previewComponent = null;
+  private clearView(): void {
+    if (this.view.mode === 'preview') this.view.component.unload();
+    this.view = { mode: 'empty' };
     this.previewEl.empty();
   }
 
@@ -251,23 +260,23 @@ export class ProjectMemoryModal extends AccessibleModal {
   }
 
   private async load(): Promise<void> {
-    const generation = ++this.readGeneration;
     // The read replaces the editor text when it lands, so nothing may be typed meanwhile.
-    this.reading = true;
+    const load = { phase: 'loading' } as const;
+    this.operation = load;
     this.sync();
-    if (this.baseline === null && !this.missing) this.showNotice(t('chat.projects.memory.loading'));
+    if (!this.file) this.showNotice(t('chat.projects.memory.loading'));
     try {
       const result = await this.options.memory.readMemory(this.options.project.id);
-      if (generation !== this.readGeneration) return;
+      if (this.operation !== load) return;
       this.accept(result);
     } catch {
-      if (generation !== this.readGeneration) return;
+      if (this.operation !== load) return;
       const actions = this.showNotice(t('chat.projects.memory.loadFailed'), 'alert');
       const retryButton = actions.createEl('button', { text: t('common.retry'), attr: { type: 'button' } });
       retryButton.addEventListener('click', () => { void this.load(); });
     } finally {
-      if (generation === this.readGeneration) {
-        this.reading = false;
+      if (this.operation === load) {
+        this.operation = { phase: 'idle' };
         this.sync();
       }
     }
@@ -275,22 +284,25 @@ export class ProjectMemoryModal extends AccessibleModal {
 
   /** Follows the file on disk: unchanged text takes the new content; unsaved edits get a choice instead. */
   private async refresh(): Promise<void> {
-    if (this.busy || this.reading || this.confirmingDiscard) return;
-    const generation = ++this.readGeneration;
+    if (this.locked || this.confirmingDiscard) return;
+    const refresh = { phase: 'refreshing' } as const;
+    this.operation = refresh;
     let result: ProjectMemoryReadResult;
     try {
       result = await this.options.memory.readMemory(this.options.project.id);
     } catch {
+      if (this.operation === refresh) this.operation = { phase: 'idle' };
       // The next tick retries; a passing read error is no reason to interrupt the user.
       return;
     }
-    if (generation !== this.readGeneration || this.busy) return;
+    if (this.operation !== refresh) return;
+    this.operation = { phase: 'idle' };
     if (!this.isDirty()) {
-      if ('missing' in result ? !this.missing : result.revision !== this.revision) this.accept(result);
+      if ('missing' in result ? !this.missing : result.revision !== this.baseline?.revision) this.accept(result);
       else this.sync();
       return;
     }
-    if ('missing' in result || result.revision === this.revision || result.revision === this.dismissedRevision) {
+    if ('missing' in result || result.revision === this.baseline?.revision) {
       this.sync();
       return;
     }
@@ -299,15 +311,10 @@ export class ProjectMemoryModal extends AccessibleModal {
 
   /** Makes a read the accepted state, replacing the editor text. */
   private accept(result: ProjectMemoryReadResult): void {
-    this.readGeneration += 1;
-    this.reading = false;
-    this.dismissedRevision = null;
+    this.operation = { phase: 'idle' };
     if ('missing' in result) {
-      this.baseline = null;
-      this.revision = null;
-      this.modifiedAt = null;
+      this.file = result;
       this.contentArea.value = '';
-      this.missing = true;
       this.showMissing();
     } else {
       this.apply(result);
@@ -317,11 +324,8 @@ export class ProjectMemoryModal extends AccessibleModal {
   }
 
   private apply(memory: ProjectMemoryContent): void {
-    this.missing = false;
+    this.file = memory;
     this.missingEl.empty();
-    this.baseline = memory.content;
-    this.revision = memory.revision;
-    this.modifiedAt = memory.modifiedAt;
     if (this.contentArea.value !== memory.content) {
       const caret = this.contentArea.selectionStart;
       this.contentArea.value = memory.content;
@@ -331,22 +335,25 @@ export class ProjectMemoryModal extends AccessibleModal {
 
   private async save(overwrite: boolean): Promise<void> {
     // A pending read is about to replace the editor text; writing now would race the text the user chose.
-    if (this.busy || this.reading || this.baseline === null) return;
+    if (this.locked || this.baseline === null) return;
     // The written text is captured now, so the editor stays locked until the write settles.
-    this.setBusy(true);
+    const write = this.beginWrite();
     const content = this.contentArea.value;
     try {
       const saved = await this.options.memory.saveMemory(
         this.options.project.id,
         content,
-        this.revision ?? '',
+        this.baseline.revision,
         overwrite ? { overwrite: true } : undefined,
       );
+      if (this.operation !== write) return;
       this.apply(saved);
       new Notice(t('chat.projects.memory.saved'));
       this.close();
     } catch (error) {
-      this.setBusy(false);
+      if (this.operation !== write) return;
+      this.operation = { phase: 'idle' };
+      this.sync();
       if (error instanceof ProjectMemoryConflictError) {
         this.showConflict();
       } else {
@@ -357,7 +364,7 @@ export class ProjectMemoryModal extends AccessibleModal {
 
   private async cancelEdits(): Promise<void> {
     if (this.isDirty() && !await this.confirmDiscard()) return;
-    if (this.baseline !== null) this.contentArea.value = this.baseline;
+    if (this.baseline !== null) this.contentArea.value = this.baseline.content;
     this.clearNotice();
     this.setEditing(false);
   }
@@ -373,23 +380,25 @@ export class ProjectMemoryModal extends AccessibleModal {
   }
 
   private async recreate(): Promise<void> {
-    if (this.busy) return;
-    this.setBusy(true);
+    if (this.locked) return;
+    const write = this.beginWrite();
     try {
       const memory = await this.options.memory.recreateMemory(this.options.project.id);
-      this.setBusy(false);
-      this.accept(memory);
+      if (this.operation === write) this.accept(memory);
     } catch {
-      this.setBusy(false);
+      if (this.operation !== write) return;
+      this.operation = { phase: 'idle' };
+      this.sync();
       new Notice(t('chat.projects.memory.saveFailed'));
     }
   }
 
   /** While a write is in flight, nothing else may reload or write the memory file. */
-  private setBusy(busy: boolean): void {
-    this.busy = busy;
-    this.missingEl.querySelectorAll('button').forEach((button) => { button.disabled = busy; });
+  private beginWrite(): { phase: 'writing' } {
+    const write = { phase: 'writing' } as const;
+    this.operation = write;
     this.sync();
+    return write;
   }
 
   private clearNotice(): void {
@@ -427,10 +436,7 @@ export class ProjectMemoryModal extends AccessibleModal {
     const keepButton = actions.createEl('button', { text: t('chat.projects.memory.keepMine'), attr: { type: 'button' } });
     keepButton.addEventListener('click', () => {
       // Saving now replaces the version the user has seen and declined, and unsaved changes count against it.
-      this.baseline = result.content;
-      this.revision = result.revision;
-      this.modifiedAt = result.modifiedAt;
-      this.dismissedRevision = result.revision;
+      this.file = result;
       this.clearNotice();
       this.sync();
     });

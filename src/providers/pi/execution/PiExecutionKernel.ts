@@ -46,13 +46,12 @@ export type PiExecutionKernelFactory = (
 
 export class PiRPCSessionKernel implements PiExecutionKernel {
   private readonly subprocess: PiSubprocess;
-  private transport: PiRPCTransport | null = null;
-  private extensionBridge: PiExtensionUIBridge | null = null;
-  private removeCloseListener: (() => void) | null = null;
-  private removeEventListener: (() => void) | null = null;
-  private started = false;
-  private shutdownPromise: Promise<void> | null = null;
-  private extensionDirectory: string | null = null;
+  #state:
+    | { phase: 'idle' }
+    | { phase: 'running'; transport: PiRPCTransport; extensionBridge: PiExtensionUIBridge; detach(): void }
+    | { phase: 'closed'; shutdown: Promise<void> } = { phase: 'idle' };
+  // The extension directory exists before process startup and is removed after shutdown.
+  private readonly extensionDirectory: string | null = null;
   private readonly sessionToolCalls = new Map<string, {
     name: string;
     invocation: SessionToolInvocation;
@@ -99,8 +98,7 @@ export class PiRPCSessionKernel implements PiExecutionKernel {
   private readonly extensionUiRenderer: PiExtensionUIRenderer | null;
 
   start(): void {
-    if (this.started) return;
-    this.started = true;
+    if (this.#state.phase !== 'idle') return;
     this.subprocess.start();
     const transport = new PiRPCTransport({
       input: this.subprocess.stdout,
@@ -113,10 +111,7 @@ export class PiRPCSessionKernel implements PiExecutionKernel {
       chunk => this.callbacks.onExtensionChunk(chunk),
       request => this.callbacks.onExtensionRequest(request),
     );
-    this.transport = transport;
-    this.extensionBridge = extensionBridge;
-    transport.start();
-    this.removeEventListener = transport.onEvent((event) => {
+    const removeEventListener = transport.onEvent((event) => {
       if (isPiTreeResponse(event)) return;
       if (event.type === 'extension_ui_request' && event.method === 'input' && event.title === PI_SESSION_TOOLS_TITLE) {
         this.#handleSessionToolRequest(event);
@@ -132,10 +127,15 @@ export class PiRPCSessionKernel implements PiExecutionKernel {
       }
       this.callbacks.onEvent(event);
     });
-    this.removeCloseListener = transport.onClose(error => {
+    const removeCloseListener = transport.onClose(error => {
       this.#clearSessionTools();
       this.callbacks.onClose(error);
     });
+    this.#state = {
+      phase: 'running', transport, extensionBridge,
+      detach: () => { removeEventListener(); removeCloseListener(); },
+    };
+    transport.start();
   }
 
   getStderrSnapshot(): string {
@@ -163,30 +163,29 @@ export class PiRPCSessionKernel implements PiExecutionKernel {
   /** An abort keeps the process, and Pi reports no dialog aborts: close what the stopped work asked. */
   #abandonInteractions(): void {
     this.#clearSessionTools();
-    this.extensionBridge?.cleanup();
+    if (this.#state.phase === 'running') this.#state.extensionBridge.cleanup();
   }
 
   shutdown(): Promise<void> {
-    if (this.shutdownPromise) return this.shutdownPromise;
-    this.shutdownPromise = this.#shutdownInternal();
-    return this.shutdownPromise;
+    const state = this.#state;
+    if (state.phase === 'closed') return state.shutdown;
+    this.#abandonInteractions();
+    if (state.phase === 'running') {
+      state.detach();
+      state.transport.dispose();
+    }
+    const shutdown = this.#shutdownProcess();
+    this.#state = { phase: 'closed', shutdown };
+    return shutdown;
   }
 
-  async #shutdownInternal(): Promise<void> {
-    this.#clearSessionTools();
-    this.extensionBridge?.cleanup();
-    this.removeEventListener?.();
-    this.removeEventListener = null;
-    this.removeCloseListener?.();
-    this.removeCloseListener = null;
-    this.transport?.dispose();
-    this.transport = null;
-    this.extensionBridge = null;
+  async #shutdownProcess(): Promise<void> {
     await this.subprocess.shutdown();
-    if (this.extensionDirectory) {
-      await fsp.rm(this.extensionDirectory, { recursive: true, force: true });
-      this.extensionDirectory = null;
-    }
+    if (this.extensionDirectory) await fsp.rm(this.extensionDirectory, { recursive: true, force: true });
+  }
+
+  private get transport(): PiRPCTransport | null {
+    return this.#state.phase === 'running' ? this.#state.transport : null;
   }
 
   #captureSessionTool(event: PiRPCRecord): void {

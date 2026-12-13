@@ -27,33 +27,33 @@ interface CleanupEntry {
 }
 
 class RuntimeResourceOwner implements TabRuntimeResourceOwner {
-  private readonly entries: CleanupEntry[] = [];
-  private disposal: Promise<readonly TabRuntimeCleanupFailure[]> | null = null;
-  private sealed = false;
+  private state:
+    | { phase: 'assembling' | 'sealed'; entries: CleanupEntry[] }
+    | { phase: 'disposing'; promise: Promise<readonly TabRuntimeCleanupFailure[]> }
+    = { phase: 'assembling', entries: [] };
 
   register(resource: string, cleanup: TabRuntimeCleanup): void {
-    if (this.sealed || this.disposal) {
+    if (this.state.phase !== 'assembling') {
       throw new Error(`Cannot acquire ${resource} after tab runtime assembly`);
     }
-    this.entries.push({ cleanup, resource });
+    this.state.entries.push({ cleanup, resource });
   }
 
   seal(): void {
-    this.sealed = true;
+    if (this.state.phase === 'assembling') this.state.phase = 'sealed';
   }
 
   dispose(): Promise<readonly TabRuntimeCleanupFailure[]> {
-    if (!this.disposal) {
-      this.sealed = true;
-      this.disposal = this.#disposeEntries();
-    }
-    return this.disposal;
+    if (this.state.phase === 'disposing') return this.state.promise;
+    this.seal();
+    const promise = this.#disposeEntries(this.state.entries.splice(0));
+    this.state = { phase: 'disposing', promise };
+    return promise;
   }
 
-  async #disposeEntries(): Promise<readonly TabRuntimeCleanupFailure[]> {
+  async #disposeEntries(entries: CleanupEntry[]): Promise<readonly TabRuntimeCleanupFailure[]> {
     const failures: TabRuntimeCleanupFailure[] = [];
-    const entries = this.entries.splice(0).reverse();
-    for (const entry of entries) {
+    for (const entry of entries.reverse()) {
       try {
         await entry.cleanup();
       } catch (error) {

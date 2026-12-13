@@ -28,16 +28,19 @@ export interface StartupReport {
 
 interface StartupProfilerState {
   moduleEvalTime: number;
-  onloadStartTime: number;
-  onloadEndTime?: number;
+  onload:
+    | { phase: 'idle' }
+    | { phase: 'loading'; start: number }
+    | { phase: 'finished'; start: number; end: number };
   spans: StartupSpan[];
   counts: Record<string, number>;
+  // Unload can freeze all measurements before or after onload finishes.
   frozen: boolean;
 }
 
 const state: StartupProfilerState = {
   moduleEvalTime: 0,
-  onloadStartTime: 0,
+  onload: { phase: 'idle' },
   spans: [],
   counts: {},
   frozen: false,
@@ -67,12 +70,12 @@ export class StartupProfiler {
 
   static startOnload(): void {
     if (state.frozen) return;
-    state.onloadStartTime = now();
+    state.onload = { phase: 'loading', start: now() };
   }
 
   static finishOnload(): void {
-    if (state.frozen) return;
-    state.onloadEndTime = now();
+    if (state.frozen || state.onload.phase !== 'loading') return;
+    state.onload = { phase: 'finished', start: state.onload.start, end: now() };
   }
 
   static start(name: string): StartupSpan {
@@ -114,8 +117,7 @@ export class StartupProfiler {
 
   static reset(): void {
     state.moduleEvalTime = 0;
-    state.onloadStartTime = 0;
-    state.onloadEndTime = undefined;
+    state.onload = { phase: 'idle' };
     state.spans = [];
     state.counts = {};
     state.frozen = false;
@@ -128,17 +130,16 @@ export class StartupProfiler {
       durationMs: (span.end ?? now()) - span.start,
     }));
 
+    const { onload } = state;
     const report: StartupReport = {
       moduleEvalTime: state.moduleEvalTime,
-      onloadStartTime: state.onloadStartTime,
-      onloadEndTime: state.onloadEndTime,
+      onloadStartTime: onload.phase === 'idle' ? 0 : onload.start,
+      onloadEndTime: onload.phase === 'finished' ? onload.end : undefined,
       spans,
       counts: { ...state.counts },
     };
 
-    if (state.onloadEndTime !== undefined && state.onloadStartTime > 0) {
-      report.totalDurationMs = state.onloadEndTime - state.onloadStartTime;
-    }
+    if (onload.phase === 'finished') report.totalDurationMs = onload.end - onload.start;
 
     return report;
   }

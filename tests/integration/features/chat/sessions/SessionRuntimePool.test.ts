@@ -18,7 +18,7 @@ describe('session ownership across presentations', () => {
   } = {}) {
     const harness = createHarness();
     const pool = new SessionRuntimePool({
-      createRuntime: identity => new ChatSessionRuntime(identity, harness.coordinator, session => createSessionModelStub(session)),
+      createRuntime: (identity, claim) => new ChatSessionRuntime(identity, harness.coordinator, session => createSessionModelStub(session), claim),
       releaseHistory: options.releaseHistory ?? (async () => true),
       retainedDetachedSessions: options.retainedDetachedSessions,
       onChanged: options.onChanged ?? (() => undefined),
@@ -86,8 +86,16 @@ describe('session ownership across presentations', () => {
     expect(store.archiveConversationsIf).toHaveBeenCalledWith(['created'], expect.any(Function));
     expect(store.deleteConversation).toHaveBeenCalledWith('created');
     const competing = pool.acquire({ conversationId: null, providerId: 'claude', draftModel: 'model' }, owner);
-    expect(() => competing.attachment.runtime.setConversationId('created')).toThrow();
-    expect(pool.get('created') === runtime).toBe(true);
+    const draft = competing.attachment.runtime;
+    const revision = draft.identityRevision;
+    expect(() => draft.setConversationId('created')).toThrow('Conversation already owns a session runtime');
+    expect(draft.conversationId).toBeNull();
+    expect(draft.draftModel).toBe('model');
+    expect(draft.identityRevision).toBe(revision);
+    draft.setConversationId('different');
+    expect(pool.get('different')).toBe(draft);
+    expect(draft.draftModel).toBeNull();
+    expect(pool.get('created')).toBe(runtime);
     const stillOwned = pool.acquire({ conversationId: 'created', providerId: 'claude', draftModel: null }, { reveal: vi.fn() });
     expect(stillOwned.acquired).toBe(false);
     expect(stillOwned.attachment === second.attachment).toBe(true);

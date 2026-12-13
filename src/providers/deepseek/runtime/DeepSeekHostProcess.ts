@@ -154,24 +154,24 @@ export class DeepSeekHostProcess {
 function readLaunchURL(child: ManagedStdioProcess, signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     // Each stream buffers separately: a stderr line between two stdout chunks must not join the token.
-    const output = { stdout: '', stderr: '' };
-    let settled = false;
+    type Stream = 'stdout' | 'stderr';
+    let output: Record<Stream, string> | null = { stdout: '', stderr: '' };
     let offError = (): void => {};
     let offExit = (): void => {};
-    const finish = (error?: Error, url?: string): void => {
-      if (settled) return;
-      settled = true;
+    const finish = (result: string | Error): void => {
+      if (!output) return;
+      output = null;
       signal.removeEventListener('abort', abort); offError(); offExit();
       if (child.isStarted()) { child.stdout.off('data', stdoutData); child.stderr.off('data', stderrData); }
-      output.stdout = ''; output.stderr = '';
-      if (error) reject(error); else resolve(url!);
+      if (typeof result === 'string') resolve(result); else reject(result);
     };
     const abort = (): void => finish(new Error('DeepSeek startup cancelled or timed out.'));
-    const data = (stream: keyof typeof output, chunk: Buffer | string): void => {
+    const data = (stream: Stream, chunk: Buffer | string): void => {
+      if (!output) return;
       output[stream] = (output[stream] + chunk.toString()).slice(-16_384);
       // The token may arrive across chunks; accept it only once a delimiter ends it.
       const url = output[stream].match(/(https?:\/\/[^\s"'<>]+\?token=[A-Za-z0-9_%.-]+)[\s"'<>]/)?.[1];
-      if (url) finish(undefined, url);
+      if (url) finish(url);
     };
     const stdoutData = (chunk: Buffer | string): void => data('stdout', chunk);
     const stderrData = (chunk: Buffer | string): void => data('stderr', chunk);

@@ -37,6 +37,7 @@ export function renderCLIInstallationSetting(
   options: CLIInstallationSettingOptions,
 ): CLIInstallationSettingControl {
   let draft = options.getValue();
+  // A provider can be disabled during a save, and installation probes can refresh independently.
   let disabled = options.disabled ?? false;
   let saving = false;
   let generation = 0;

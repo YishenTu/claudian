@@ -22,8 +22,7 @@ let leafId = readRecords(sessionFile).filter(record => record.id && record.type 
 let cancelTree = false;
 // Tree faults strike after native navigation, when the extension reports where it moved.
 let treeFault = null;
-let holdNext = false;
-let userOnlyNext = false;
+let nextReply = null;
 let queueNextSteer = false;
 const commands = new Map();
 const tools = new Map();
@@ -133,7 +132,10 @@ for await (const line of lines) {
     case 'fixture_tree_cancel': cancelTree = request.cancel; respond(request, {}); break;
     case 'fixture_tree_fault': treeFault = { kind: request.kind, leafId: request.leafId }; respond(request, {}); break;
     case 'fixture_queue_steer': queueNextSteer = true; respond(request, {}); break;
-    case 'fixture_hold_next': holdNext = true; userOnlyNext = request.userOnly === true; respond(request, {}); break;
+    case 'fixture_hold_next':
+      nextReply = request.userOnly === true ? 'user-only' : 'held';
+      respond(request, {});
+      break;
     case 'set_model':
     case 'set_thinking_level':
       respond(request, {}); break;
@@ -173,7 +175,8 @@ for await (const line of lines) {
         respond(request, { disposition: 'handled' });
         break;
       }
-      if (request.message === 'fixture:hold') holdNext = true;
+      const reply = nextReply ?? (request.message === 'fixture:hold' ? 'held' : 'complete');
+      nextReply = null;
       const records = readRecords(sessionFile);
       const byId = new Map(records.map(record => [record.id, record]));
       const activeIds = [];
@@ -188,19 +191,17 @@ for await (const line of lines) {
         { type: 'message', id: `pi-assistant-${ordinal}`, parentId: `pi-user-${ordinal}`,
           message: { role: 'assistant', usage: { input: ordinal * 1000, output: 10 }, content: [{ type: 'text', text: `Reply ${ordinal}` }] } },
       ];
-      if (userOnlyNext) entries.pop();
-      userOnlyNext = false;
+      if (reply === 'user-only') entries.pop();
       leafId = entries.at(-1).id;
       if (noSession) memoryRecords.push(...entries);
       else fs.appendFileSync(sessionFile, entries.map(entry => JSON.stringify(entry)).join('\n') + '\n');
       respond(request, { disposition: request.type === 'steer' ? 'queued' : 'started' });
       write({ type: 'agent_start' });
       write({ type: 'message_update', assistantMessageEvent: { text_delta: `Reply ${ordinal}` } });
-      if (!holdNext) {
+      if (reply === 'complete') {
         write({ type: 'agent_end' });
         write({ type: 'agent_settled' });
       }
-      holdNext = false;
       break;
     }
     case 'fixture_tools': respond(request, { tools: [...tools.values()].map(({ name, parameters }) => ({ name, parameters })) }); break;

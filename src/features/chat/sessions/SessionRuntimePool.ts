@@ -1,3 +1,5 @@
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
+
 import type { ChatSessionRuntime, SessionIdentity, SessionSignal } from './ChatSessionRuntime';
 
 export interface SessionRevealOptions {
@@ -47,8 +49,9 @@ type NativeHistoryFreshness =
 
 interface SessionRecord {
   readonly runtime: ChatSessionRuntime;
-  /** Last published projection; its conversation id is also this record's index key. */
+  /** Last published projection. A promotion claims its index key before notifying observers. */
   status: SessionStatus;
+  // Reattachment and deletion can both happen during an earlier eviction.
   attachment: SessionAttachment | null;
   eviction: Promise<void> | null;
   /** Its conversation was deleted; the session is disposed as soon as it is detached and idle. */
@@ -84,12 +87,11 @@ export class SessionRuntimePool {
   private readonly keys = new Map<string, SessionRecord>();
   /** Removed sessions remain owned until their asynchronous cleanup finishes. */
   private readonly draining = new Set<Promise<void>>();
-  private closing = false;
-  private disposal: Promise<void> | null = null;
+  private readonly disposal = new AsyncDisposal();
   private viewSequence = 0;
 
   constructor(private readonly deps: {
-    createRuntime(identity: SessionIdentity): ChatSessionRuntime;
+    createRuntime(identity: SessionIdentity, claimConversation: (id: string) => void): ChatSessionRuntime;
     releaseHistory(id: string, canRelease: () => boolean): Promise<boolean>;
     /** The provider's opaque revision of a conversation's native history; null when unknown. */
     readNativeHistoryRevision?(id: string): Promise<string | null>;
@@ -130,7 +132,7 @@ export class SessionRuntimePool {
 
   /** Reserves synchronously, before model hydration or any view construction can yield. */
   acquire(identity: SessionIdentity, owner: SessionAttachmentOwner): { acquired: boolean; attachment: SessionAttachment } {
-    if (this.closing) throw new Error('Session runtime pool is shutting down');
+    if (this.disposal.started) throw new Error('Session runtime pool is shutting down');
     let record = (identity.conversationId ? this.conversations.get(identity.conversationId) : undefined)
       ?? (identity.draftSessionKey ? this.keys.get(identity.draftSessionKey) : undefined);
     if (record?.attachment) return { acquired: false, attachment: record.attachment };
@@ -298,12 +300,16 @@ export class SessionRuntimePool {
    * loads neither history nor provider resources; the session stays reachable by its conversation.
    */
   ensure(identity: SessionIdentity & { conversationId: string }): ChatSessionRuntime {
-    if (this.closing) throw new Error('Session runtime pool is shutting down');
+    if (this.disposal.started) throw new Error('Session runtime pool is shutting down');
     return (this.conversations.get(identity.conversationId) ?? this.create(identity)).runtime;
   }
 
   private create(identity: SessionIdentity): SessionRecord {
-    const runtime = this.deps.createRuntime(identity);
+    const runtime = this.deps.createRuntime(identity, id => {
+      if (!this.#isCurrent(record)) return;
+      if (this.conversations.has(id)) throw new Error('Conversation already owns a session runtime');
+      this.conversations.set(id, record);
+    });
     const record: SessionRecord = {
       runtime, status: readStatus(runtime),
       attachment: null, eviction: null, retired: false, holds: 0, settledWaiters: [], viewedAt: 0,
@@ -360,12 +366,6 @@ export class SessionRuntimePool {
     const previous = record.status;
     const status = readStatus(record.runtime);
     const promoted = status.conversationId !== previous.conversationId;
-    if (promoted) {
-      const existing = status.conversationId ? this.conversations.get(status.conversationId) : undefined;
-      if (existing && existing !== record) throw new Error('Conversation already owns a session runtime');
-      if (previous.conversationId) this.conversations.delete(previous.conversationId);
-      if (status.conversationId) this.conversations.set(status.conversationId, record);
-    }
     record.status = status;
     // Streaming, usage and presentation changes leave session lists untouched.
     if (promoted) this.deps.onChanged();
@@ -412,7 +412,7 @@ export class SessionRuntimePool {
 
   private canEvict(record: SessionRecord): boolean {
     const { runtime } = record;
-    return this.#isCurrent(record) && !this.closing && !record.attachment
+    return this.#isCurrent(record) && !this.disposal.started && !record.attachment
       && runtime.isIdle && (!runtime.peekModel || runtime.peekModel.canEvict);
   }
 
@@ -465,7 +465,7 @@ export class SessionRuntimePool {
     record.unsubscribe();
     this.records.delete(record.runtime);
     this.keys.delete(record.runtime.sessionKey);
-    if (record.status.conversationId) this.conversations.delete(record.status.conversationId);
+    if (record.runtime.conversationId) this.conversations.delete(record.runtime.conversationId);
   }
 
   /**
@@ -474,7 +474,7 @@ export class SessionRuntimePool {
    */
   whenSettled(id: string): Promise<boolean> {
     const record = this.conversations.get(id);
-    if (this.closing) return Promise.resolve(false);
+    if (this.disposal.started) return Promise.resolve(false);
     if (!record?.runtime.isWorking) return Promise.resolve(true);
     return new Promise(resolve => record.settledWaiters.push(resolve));
   }
@@ -507,8 +507,7 @@ export class SessionRuntimePool {
   }
 
   beginShutdown(): void {
-    if (this.closing) return;
-    this.closing = true;
+    if (!this.disposal.begin()) return;
     for (const record of this.records.values()) {
       this.settleWaiters(record, false);
       record.runtime.beginShutdown();
@@ -517,14 +516,14 @@ export class SessionRuntimePool {
 
   dispose(): Promise<void> {
     this.beginShutdown();
-    return this.disposal ??= (async () => {
+    return this.disposal.run(async () => {
       const records = [...this.records.values()];
       const draining = [...this.draining];
       await Promise.allSettled(records.flatMap(record => record.eviction ? [record.eviction] : []));
       const results = await Promise.allSettled([...draining, ...records.map(record => this.disposeRecord(record))]);
       const failures = results.filter(result => result.status === 'rejected');
       if (failures.length) throw new AggregateError(failures.map(result => result.reason as unknown), 'Failed to drain session runtimes');
-    })();
+    });
   }
 
   /** The pool still owns this record; disposal or replacement ends it. */
@@ -534,6 +533,6 @@ export class SessionRuntimePool {
 
   /** Current and not fenced by plugin shutdown. */
   #isLive(record: SessionRecord): boolean {
-    return this.#isCurrent(record) && !this.closing;
+    return this.#isCurrent(record) && !this.disposal.started;
   }
 }

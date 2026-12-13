@@ -57,8 +57,7 @@ async function resolveWSLSessionFile(
     };
     const sessionDir = context.environment.PI_CODING_AGENT_SESSION_DIR?.trim();
     const agentDir = context.environment.PI_CODING_AGENT_DIR?.trim();
-    let configDir = '.pi';
-    let configDirKnown = true;
+    let configDir: string | null = '.pi';
     const packageDir = context.environment.PI_PACKAGE_DIR?.trim();
     if (!sessionDir && packageDir) {
       try {
@@ -66,14 +65,14 @@ async function resolveWSLSessionFile(
       } catch (error) {
         // Unreadable package metadata hides only the project settings of an explicit agent store.
         if (!agentDir) throw error;
-        configDirKnown = false;
+        configDir = null;
       }
     }
-    const agentRoot = agentDir ? directory(agentDir) : linuxHome ? path.posix.join(linuxHome, configDir, 'agent') : null;
+    const agentRoot = agentDir ? directory(agentDir) : linuxHome && configDir !== null ? path.posix.join(linuxHome, configDir, 'agent') : null;
     const cwd = vaultPath ?? context.vaultPath;
     // Like Pi: the session-directory variable, then project over user settings, then the agent store.
     const settingsSessionDir = sessionDir ? undefined
-      : (cwd && configDirKnown ? await readSettingsSessionDir(piHostPath(path.posix.join(map(cwd), configDir, 'settings.json'), target)) : undefined)
+      : (cwd && configDir !== null ? await readSettingsSessionDir(piHostPath(path.posix.join(map(cwd), configDir, 'settings.json'), target)) : undefined)
         ?? (agentRoot ? await readSettingsSessionDir(piHostPath(path.posix.join(agentRoot, 'settings.json'), target)) : undefined);
     if (sessionDir) {
       roots.push(directory(sessionDir));
@@ -81,7 +80,7 @@ async function resolveWSLSessionFile(
       roots.push(directory(settingsSessionDir));
     } else if (agentDir && agentRoot) {
       roots.push(path.posix.join(agentRoot, 'sessions'));
-    } else {
+    } else if (configDir !== null) {
       if (linuxHome) roots.push(path.posix.join(linuxHome, configDir, 'agent', 'sessions'));
       // Native state supplies the distro user's absolute locator. Never use Windows HOME.
       const hintedHome = candidate?.match(/^\/(home\/[^/]+|root)(?:\/|$)/u)?.[0];

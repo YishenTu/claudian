@@ -110,13 +110,14 @@ describe('LinkedContentController', () => {
   it('normalizes every explicit selection through the core Linked content codec', () => {
     const harness = createHarness();
 
+    expect(() => harness.controller.selectExplicit('../outside')).toThrow('Invalid Linked content path');
+    expect(harness.controller.getSnapshot()).toEqual({ mode: 'auto-draft', path: null });
+
     harness.controller.selectExplicit('Projects\\Research//./Plan.md');
     expect(harness.controller.getSnapshot().path).toBe('Projects/Research/Plan.md');
-    expect(() => harness.controller.selectExplicit('../outside')).toThrow(
-      'Invalid Linked content path',
-    );
-    expect(() => harness.controller.selectExplicit('.'))
-      .toThrow('Invalid Linked content path');
+    expect(() => harness.controller.selectExplicit('.')).toThrow('Invalid Linked content path');
+    expect(() => harness.controller.lock('../outside')).toThrow('Invalid Linked content path');
+    expect(harness.controller.getSnapshot()).toEqual({ mode: 'explicit-draft', path: 'Projects/Research/Plan.md' });
   });
 
   it('defaults only eligible Markdown Notes and respects excluded tags', () => {

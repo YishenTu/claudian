@@ -8,7 +8,7 @@ export class FakeExecutionRun implements ProviderExecutionRun {
   readonly executionId = randomUUID();
   readonly turnId = randomUUID();
   readonly events: AsyncIterable<ProviderExecutionEvent>;
-  private readonly queue = new EventQueue<ProviderExecutionEvent>();
+  private readonly queue = new FakeEventQueue<ProviderExecutionEvent>();
   private sequence = 0;
 
   constructor(
@@ -24,7 +24,7 @@ export class FakeExecutionRun implements ProviderExecutionRun {
 
   finish(event: WithoutScope<ProviderExecutionEvent>): void {
     this.emit(event);
-    this.queue.close();
+    this.queue.end();
   }
 
   cancel(): void {
@@ -47,32 +47,52 @@ export class FakeExecutionRun implements ProviderExecutionRun {
   }
 }
 
-class EventQueue<T> implements AsyncIterable<T>, AsyncIterator<T> {
-  private closed = false;
+interface WaitingReader<T> {
+  resolve(result: IteratorResult<T>): void;
+  reject(error: unknown): void;
+}
+
+/**
+ * Values queued before termination still drain, as in production. A push after `end()` is also
+ * delivered, only so a test can drive a peer that keeps emitting; production drops those.
+ */
+export class FakeEventQueue<T> implements AsyncIterable<T>, AsyncIterator<T> {
   private readonly values: T[] = [];
-  private readonly waiters: Array<(result: IteratorResult<T>) => void> = [];
+  private state:
+    | { phase: 'open'; readers: WaitingReader<T>[] }
+    | { phase: 'ended' }
+    | { phase: 'failed'; error: unknown } = { phase: 'open', readers: [] };
 
   [Symbol.asyncIterator](): AsyncIterator<T> {
     return this;
   }
 
-  next(): Promise<IteratorResult<T>> {
-    const value = this.values.shift();
-    if (value !== undefined) return Promise.resolve({ done: false, value });
-    if (this.closed) return Promise.resolve({ done: true, value: undefined });
-    return new Promise(resolve => this.waiters.push(resolve));
+  async next(): Promise<IteratorResult<T>> {
+    if (this.values.length) return { done: false, value: this.values.shift()! };
+    const state = this.state;
+    if (state.phase === 'failed') throw state.error;
+    if (state.phase === 'ended') return { done: true, value: undefined };
+    return new Promise((resolve, reject) => state.readers.push({ resolve, reject }));
   }
 
   push(value: T): void {
-    const waiter = this.waiters.shift();
-    if (waiter) waiter({ done: false, value });
+    const reader = this.state.phase === 'open' && this.state.readers.shift();
+    if (reader) reader.resolve({ done: false, value });
     else this.values.push(value);
   }
 
-  close(): void {
-    this.closed = true;
-    for (const waiter of this.waiters.splice(0)) {
-      waiter({ done: true, value: undefined });
+  end(): void {
+    if (this.state.phase !== 'open') return;
+    const { readers } = this.state;
+    this.state = { phase: 'ended' };
+    for (const reader of readers) reader.resolve({ done: true, value: undefined });
+  }
+
+  fail(error: unknown): void {
+    const state = this.state;
+    this.state = { phase: 'failed', error };
+    if (state.phase === 'open') {
+      for (const reader of state.readers) reader.reject(error);
     }
   }
 }

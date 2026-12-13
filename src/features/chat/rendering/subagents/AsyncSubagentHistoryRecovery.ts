@@ -23,12 +23,6 @@ export interface AsyncSubagentHistoryRecoveryDeps {
   onWorkChanged?: () => void;
 }
 
-interface HydrationResult {
-  finalResultHydrated: boolean;
-  hasHydrated: boolean;
-  isCurrent: boolean;
-}
-
 const ASYNC_SUBAGENT_RESULT_RETRY_DELAYS_MS = [
   200,
   600,
@@ -41,105 +35,64 @@ const ASYNC_SUBAGENT_RESULT_RETRY_DELAYS_MS = [
  * same provider session still owns the subagent.
  */
 export class AsyncSubagentHistoryRecovery {
-  private readonly timers = new Set<number>();
-  get hasPendingWork(): boolean { return this.timers.size > 0; }
-  dispose(): void {
-    for (const timer of this.timers) window.clearTimeout(timer);
-    this.timers.clear();
-  }
+  // A retired owner can no longer accept history reads or retries.
+  private timers: Set<number> | null = new Set();
+
   constructor(private readonly deps: AsyncSubagentHistoryRecoveryDeps) {}
 
-  async recover(
-    subagent: SubagentInfo | undefined,
-    providerSessionId?: string,
-  ): Promise<void> {
-    if (!this.#canRecover(subagent)) return;
+  get hasPendingWork(): boolean { return !!this.timers?.size; }
 
-    const providerId = this.deps.getProviderId();
-    const ownerSessionId = providerSessionId
-      ?? this.deps.getProviderSessionId()
-      ?? null;
-    if (
-      !ownerSessionId
-      || !this.#owns(
-        subagent,
-        providerId,
-        ownerSessionId,
-      )
-    ) return;
-
-    const result = await this.#tryHydrate(
-      subagent,
-      providerId,
-      ownerSessionId,
-      true,
-    );
-    if (!result.isCurrent) return;
-    if (result.hasHydrated) {
-      this.deps.subagentManager.refreshAsyncSubagent(subagent);
-    }
-    if (!result.finalResultHydrated) {
-      this.#scheduleResultRetry(
-        subagent,
-        providerId,
-        ownerSessionId,
-        0,
-      );
-    }
+  dispose(): void {
+    if (!this.timers) return;
+    for (const timer of this.timers) window.clearTimeout(timer);
+    this.timers = null;
   }
 
-  async #tryHydrate(
-    subagent: SubagentInfo,
-    providerId: ProviderId,
-    providerSessionId: string,
-    hydrateToolCalls: boolean,
-  ): Promise<HydrationResult> {
-    const request: SubagentHistoryRecoveryRequest = {
-      providerId,
-      providerSessionId,
-      subagentId: subagent.agentId ?? '',
-    };
-    let hasHydrated = false;
+  async recover(subagent: SubagentInfo | undefined, providerSessionId?: string): Promise<void> {
+    if (!this.timers || !this.#canRecover(subagent)) return;
+    const ownerSessionId = providerSessionId ?? this.deps.getProviderSessionId();
+    if (!ownerSessionId) return;
+    await this.#hydrate(subagent, {
+      providerId: this.deps.getProviderId(),
+      providerSessionId: ownerSessionId,
+      subagentId: subagent.agentId,
+    }, 0);
+  }
 
-    if (hydrateToolCalls && !subagent.toolCalls?.length) {
-      const recoveredToolCalls = await this.deps.loadSubagentToolCalls(request);
-      if (!this.#owns(subagent, providerId, providerSessionId)) {
-        return {
-          finalResultHydrated: false,
-          hasHydrated: false,
-          isCurrent: false,
-        };
-      }
-      if (recoveredToolCalls === undefined) {
-        return {
-          finalResultHydrated: true,
-          hasHydrated: false,
-          isCurrent: true,
-        };
-      }
-      if (recoveredToolCalls.length > 0) {
-        this.deps.subagentManager.applyRecoveredData(subagent, { toolCalls: recoveredToolCalls });
-        hasHydrated = true;
+  async #hydrate(subagent: SubagentInfo, request: SubagentHistoryRecoveryRequest, attempt: number): Promise<void> {
+    if (!this.#canRecover(subagent) || !this.#owns(subagent, request)) return;
+    let changed = false;
+    if (attempt === 0 && !subagent.toolCalls?.length) {
+      const tools = await this.deps.loadSubagentToolCalls(request);
+      if (tools === undefined || !this.#owns(subagent, request)) return;
+      if (tools.length > 0) {
+        this.deps.subagentManager.applyRecoveredData(subagent, { toolCalls: tools });
+        changed = true;
       }
     }
 
-    const recoveredFinalResult = await this.deps.loadSubagentFinalResult(request);
-    if (!this.#owns(subagent, providerId, providerSessionId)) {
-      return {
-        finalResultHydrated: false,
-        hasHydrated: false,
-        isCurrent: false,
-      };
+    const result = await this.deps.loadSubagentFinalResult(request);
+    if (!this.#owns(subagent, request)) return;
+    if (result?.trim() && result !== subagent.result) {
+      this.deps.subagentManager.applyRecoveredData(subagent, { result });
+      changed = true;
     }
-    if (recoveredFinalResult === undefined) {
-      return { finalResultHydrated: true, hasHydrated, isCurrent: true };
+    if (changed) {
+      this.deps.subagentManager.refreshAsyncSubagent(subagent);
+      // The stream persists the initial attempt. A later history read owns its own write.
+      if (attempt > 0) await this.deps.persistConversation();
     }
-    const finalResultHydrated = Boolean(recoveredFinalResult?.trim());
-    if (finalResultHydrated && recoveredFinalResult !== subagent.result) {
-      this.deps.subagentManager.applyRecoveredData(subagent, { result: recoveredFinalResult ?? undefined });
-      hasHydrated = true;
-    }
-    return { finalResultHydrated, hasHydrated, isCurrent: true };
+    // Undefined means this provider has no recovery service. An empty result may still arrive.
+    if (result === undefined || result?.trim()) return;
+    const delay = ASYNC_SUBAGENT_RESULT_RETRY_DELAYS_MS[attempt];
+    if (delay === undefined || !this.timers) return;
+    const timer = window.setTimeout(() => {
+      this.timers?.delete(timer);
+      const work = () => this.#hydrate(subagent, request, attempt + 1);
+      void this.deps.enqueueBackgroundWork(work)?.catch(() => undefined);
+      this.deps.onWorkChanged?.();
+    }, delay);
+    this.timers.add(timer);
   }
 
   #canRecover(
@@ -150,71 +103,10 @@ export class AsyncSubagentHistoryRecovery {
     return status === 'completed' || status === 'error' || status === 'cancelled';
   }
 
-  #owns(
-    subagent: SubagentInfo,
-    providerId: ProviderId,
-    providerSessionId: string,
-  ): boolean {
-    return this.deps.getProviderId() === providerId
-      && this.deps.getProviderSessionId() === providerSessionId
+  #owns(subagent: SubagentInfo, request: SubagentHistoryRecoveryRequest): boolean {
+    return this.timers !== null
+      && this.deps.getProviderId() === request.providerId
+      && this.deps.getProviderSessionId() === request.providerSessionId
       && this.deps.subagentManager.getByTaskId(subagent.id) === subagent;
-  }
-
-  #scheduleResultRetry(
-    subagent: SubagentInfo,
-    providerId: ProviderId,
-    providerSessionId: string,
-    attempt: number,
-  ): void {
-    if (
-      !subagent.agentId
-      || attempt >= ASYNC_SUBAGENT_RESULT_RETRY_DELAYS_MS.length
-    ) return;
-
-    const delay = ASYNC_SUBAGENT_RESULT_RETRY_DELAYS_MS[attempt];
-    const timer = window.setTimeout(() => {
-      this.timers.delete(timer);
-      const work = () => this.#retryResult(
-        subagent,
-        providerId,
-        providerSessionId,
-        attempt,
-      );
-      void this.deps.enqueueBackgroundWork(work)?.catch(() => undefined);
-      this.deps.onWorkChanged?.();
-    }, delay);
-    this.timers.add(timer);
-  }
-
-  async #retryResult(
-    subagent: SubagentInfo,
-    providerId: ProviderId,
-    providerSessionId: string,
-    attempt: number,
-  ): Promise<void> {
-    if (
-      !this.#canRecover(subagent)
-      || !this.#owns(subagent, providerId, providerSessionId)
-    ) return;
-
-    const result = await this.#tryHydrate(
-      subagent,
-      providerId,
-      providerSessionId,
-      false,
-    );
-    if (!result.isCurrent) return;
-    if (result.hasHydrated) {
-      this.deps.subagentManager.refreshAsyncSubagent(subagent);
-      await this.deps.persistConversation();
-    }
-    if (!result.finalResultHydrated) {
-      this.#scheduleResultRetry(
-        subagent,
-        providerId,
-        providerSessionId,
-        attempt + 1,
-      );
-    }
   }
 }

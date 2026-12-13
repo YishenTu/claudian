@@ -136,11 +136,8 @@ describe('TurnQueue', () => {
     expect(fixture.input.value).toBe('');
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({
-        correlationState: 'pending',
         expectedProviderMessage: expect.objectContaining({ displayContent: 'possibly delivered' }),
-        providerDisposition: 'ambiguous-awaiting-reconciliation',
-        retryState: 'blocked',
-        uiState: 'cleared',
+        state: { phase: 'uncertain' },
       });
     expect(Notice).toHaveBeenCalledWith(
       'Steer delivery could not be confirmed. The message was not requeued to avoid sending it twice.',
@@ -160,11 +157,10 @@ describe('TurnQueue', () => {
     expect(fixture.input.value).toBe('');
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({
-        correlationState: 'pending',
         expectedProviderMessage: expect.objectContaining({
           displayContent: 'accepted before binding changed',
         }),
-        providerDisposition: 'accepted-awaiting-correlation',
+        state: { phase: 'accepted' },
       });
   });
 
@@ -190,10 +186,7 @@ describe('TurnQueue', () => {
     expect(fixture.state.queuedMessage).toBeNull();
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({
-        correlationState: 'pending',
-        providerDisposition: 'accepted-awaiting-correlation',
-        retryState: 'blocked',
-        uiState: 'cleared',
+        state: { phase: 'accepted' },
       });
   });
 
@@ -236,10 +229,7 @@ describe('TurnQueue', () => {
     expect(fixture.state.queuedMessage).toBeNull();
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({
-        correlationState: 'pending',
-        providerDisposition: 'ambiguous-awaiting-reconciliation',
-        retryState: 'blocked',
-        uiState: 'cleared',
+        state: { phase: 'uncertain' },
       });
   });
 
@@ -262,9 +252,7 @@ describe('TurnQueue', () => {
     expect(fixture.state.queuedMessage).toBeNull();
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({
-        providerDisposition: 'accepted-awaiting-correlation',
-        retryState: 'blocked',
-        uiState: 'cleared',
+        state: { phase: 'accepted' },
       });
     expect(fixture.controller['steering']['pendingSteersByConversation'].has('conversation-2'))
       .toBe(false);
@@ -290,8 +278,7 @@ describe('TurnQueue', () => {
     expect(fixture.state.queuedMessage).toBeNull();
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({
-        providerDisposition: 'definitely-unsent',
-        retryState: 'parked',
+        state: { phase: 'parked' },
       });
 
     fixture.state.currentConversationId = 'conversation-1';
@@ -322,12 +309,12 @@ describe('TurnQueue', () => {
     expect(fixture.state.queuedMessage).toMatchObject({ content: 'conversation B queued' });
     expect(fixture.input.value).toBe('');
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
-      .toMatchObject({ retryState: 'parked' });
+      .toMatchObject({ state: { phase: 'parked' } });
 
     fixture.controller.cancelStreaming();
     expect(fixture.input.value).toBe('conversation B queued');
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
-      .toMatchObject({ retryState: 'parked' });
+      .toMatchObject({ state: { phase: 'parked' } });
 
     fixture.state.currentConversationId = 'conversation-1';
     await releaseTurn();
@@ -415,7 +402,7 @@ describe('TurnQueue', () => {
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({
         expectedProviderMessage: expect.objectContaining({ displayContent: 'ambiguous A' }),
-        providerDisposition: 'ambiguous-awaiting-reconciliation',
+        state: { phase: 'uncertain' },
       });
   });
 

@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { axe } from '@test/helpers/accessibility';
+import { deferred } from '@test/helpers/async';
 import type { ModalScope } from '@test/helpers/ObsidianHost';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
@@ -442,6 +443,22 @@ it('shows Recreate in place of a missing memory file', async () => {
   // The fresh template has only headings.
   expect(controls.getByText(t('chat.projects.memory.emptyHint'))).toBeTruthy();
   expect(Notice).not.toHaveBeenCalled();
+});
+
+it('does not start a Markdown preview when recreation finishes after close', async () => {
+  const memory = new InMemoryProjectMemory(null);
+  const write = deferred<ProjectMemoryContent>();
+  memory.recreateMemory.mockReturnValueOnce(write.promise);
+  const { modal, controls } = await open(memory);
+
+  fireEvent.click(await controls.findByRole('button', { name: t('chat.projects.memory.recreate') }));
+  expect(memory.recreateMemory).toHaveBeenCalledWith(project.id);
+  modal.close();
+  expect(screen.queryByRole('dialog', { name: title })).toBeNull();
+  write.resolve({ content: TEMPLATE, revision: 'r1', modifiedAt: memory.modifiedAt });
+  await write.promise;
+
+  expect(render).not.toHaveBeenCalled();
 });
 
 it('opens the editor at a heading clicked in the rendered memory, skipping headings in code', async () => {

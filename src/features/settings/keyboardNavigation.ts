@@ -13,7 +13,7 @@ export const buildNavMappingText = (settings: KeyboardNavigationSettings): strin
 
 export const parseNavMappings = (
   value: string
-): { settings?: Record<NavAction, string>; error?: string } => {
+): { settings: Record<NavAction, string>; error?: never } | { error: string; settings?: never } => {
   const parsed: Partial<Record<NavAction, string>> = {};
   const usedKeys = new Map<string, string>();
   const lines = value.split('\n');

@@ -496,7 +496,7 @@ it('records requested and background segments around notifications with no prese
     await response.handleEvent({ type: 'text_delta', text: 'After.', scope: { ...requestedScope, sequence: 2 } });
     await background.handle('binding', { type: 'text_delta', text: 'Background after.', scope: { ...backgroundScope, sequence: 2 } }, () => true);
     await background.handle('binding', { type: 'background_turn_completed', reason: 'completed', scope: { ...backgroundScope, sequence: 3 } }, () => true);
-    await response.finish(response.active!, { interrupted: false, failed: false });
+    await response.finish(response.active!, 'completed');
     expect(state.messages.map(message => message.contentBlocks)).toEqual([
       [{ type: 'text', content: 'Before.' }],
       [{ type: 'text', content: 'Background before.' }],
@@ -828,7 +828,7 @@ it('keeps the indicator of an automatic turn stopped before output after an inte
     requested.start();
     await requested.handleEvent({ type: 'text_delta', text: 'Requested partial.',
       scope: { kind: 'requested', sessionInstanceId: 'native', executionId: 'execution', turnId: 'requested', sequence: 1 } });
-    await requested.finish(requested.active!, { interrupted: true, failed: false });
+    await requested.finish(requested.active!, 'interrupted');
     background.reserve('binding', 'automatic');
     await session.stop();
     await Promise.resolve();

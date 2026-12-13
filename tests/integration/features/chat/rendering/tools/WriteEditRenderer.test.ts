@@ -138,8 +138,8 @@ describe('WriteEditRenderer', () => {
 
       expect(state.statsEl.querySelector('.added')?.textContent).toBe('+3');
       expect(state.statsEl.querySelector('.removed')?.textContent).toBe('-2');
-      expect(state.diffLines).toBeDefined();
-      expect(state.diffLines!.length).toBeGreaterThan(0);
+      expect(state.diff?.lines).toBeDefined();
+      expect(state.diff!.lines.length).toBeGreaterThan(0);
     });
 
     it('should handle empty diffLines with zero stats', () => {
@@ -360,8 +360,8 @@ describe('WriteEditRenderer', () => {
         .toEqual(['new content', 'line 2']);
 
       // Should show +2 for two new lines
-      expect(state.diffLines).toBeDefined();
-      expect(state.diffLines!.filter(l => l.type === 'insert').length).toBe(2);
+      expect(state.diff?.lines).toBeDefined();
+      expect(state.diff!.lines.filter(l => l.type === 'insert').length).toBe(2);
     });
 
     it('should handle file deletion (all deletes)', () => {
@@ -382,8 +382,8 @@ describe('WriteEditRenderer', () => {
       expect(Array.from(state.contentEl.querySelectorAll('.claudian-diff-text'), el => el.textContent))
         .toEqual(['content']);
 
-      expect(state.diffLines).toBeDefined();
-      expect(state.diffLines!.filter(l => l.type === 'delete').length).toBe(1);
+      expect(state.diff?.lines).toBeDefined();
+      expect(state.diff!.lines.filter(l => l.type === 'delete').length).toBe(1);
     });
 
     it('should handle mixed changes', () => {
@@ -408,8 +408,8 @@ describe('WriteEditRenderer', () => {
       expect(Array.from(state.contentEl.querySelectorAll('.claudian-diff-text'), el => el.textContent))
         .toEqual(['line1', 'old', 'new1', 'new2', 'line3']);
 
-      expect(state.diffLines).toBeDefined();
-      const types = state.diffLines!.reduce(
+      expect(state.diff?.lines).toBeDefined();
+      const types = state.diff!.lines.reduce(
         (acc, l) => {
           acc[l.type] = (acc[l.type] || 0) + 1;
           return acc;

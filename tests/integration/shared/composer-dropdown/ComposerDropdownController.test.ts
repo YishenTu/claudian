@@ -204,6 +204,7 @@ describe('ComposerDropdownController', () => {
     let resolve!: (items: readonly ComposerDropdownItem[]) => void;
     const pending = new Promise<readonly ComposerDropdownItem[]>(done => { resolve = done; });
     const delayed = source('/', []);
+    delayed.onClose = vi.fn();
     (delayed.load as Mock).mockReturnValue(pending);
     const controller = createController(document.body.createDiv(), input, [delayed]);
 
@@ -212,6 +213,8 @@ describe('ComposerDropdownController', () => {
     controller.handleInputChange();
     controller.destroy();
     controller.destroy();
+    controller.hide();
+    expect(delayed.onClose).toHaveBeenCalledTimes(1);
     resolve([{ id: 'late', kind: 'value', label: '/late', replacement: '/late ' }]);
     await pending;
 

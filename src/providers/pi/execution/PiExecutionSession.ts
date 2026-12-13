@@ -6,6 +6,7 @@ import { resolveExecutionTargetAsync } from '@/core/process/execution-target/Exe
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import { appendExecutionContext } from '@/core/prompt/promptContext';
 import { t } from '@/i18n/i18n';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { asError } from '@/utils/error';
 import { isRecord, recordOrEmpty, trimmedStringOrNull } from '@/utils/plainData';
 
@@ -139,7 +140,16 @@ function isUnsettledDispatch(active: ActiveRun): boolean {
   return active.phase === 'dispatched' || active.phase === 'ended';
 }
 
-interface ActiveRun {
+interface TurnOutput {
+  readonly normalization: PiEventNormalizationState;
+  // The stream can start before an assistant ID exists. History can supply an ID without a live start.
+  assistantStarted: boolean;
+  nativeAssistantId?: string;
+  /** A final answer can end the displayed reply before Pi finishes its native run. */
+  answer: { phase: 'answered' | 'continued'; timestamp: unknown } | null;
+}
+
+interface ActiveRun extends TurnOutput {
   readonly toolPolicy: ProviderToolPolicy;
   readonly sessionToolController: AbortController;
   readonly abortController: AbortController;
@@ -150,20 +160,12 @@ interface ActiveRun {
    * Independent of `phase`: a dispatched or ended run can still await Pi's admission.
    */
   admission: { kind: 'pending'; held: StreamChunk[] } | { kind: 'accepted' };
-  assistantStarted: boolean;
   phase: ActiveRunPhase;
-  nativeAssistantId?: string;
   turnStats?: TurnStats;
   nativeUserMessageId?: string;
   pendingTerminalError: Error | null;
   /** A native run began for this request; a handled command may never start one. */
   runStarted: boolean;
-  /** The latest assistant message ended without calling tools. */
-  answered: boolean;
-  /** Native timestamp of that message, which identifies its persisted entry. */
-  answerTimestamp?: unknown;
-  /** The turn ended at its answer while the native run continued in the background. */
-  endedAtAnswer: boolean;
   /** This run launched the current process, which therefore holds no earlier work. */
   launchedKernel: boolean;
   /**
@@ -176,25 +178,30 @@ interface ActiveRun {
 }
 
 /** A native Pi run nobody requested, such as an extension's `sendMessage({ triggerTurn })`. */
-interface BackgroundTurn {
+interface BackgroundTurn extends TurnOutput {
   readonly turnId: string;
-  readonly normalization: PiEventNormalizationState;
   /** Resolves once completion is published. */
   readonly completed: Deferred<void>;
   sequence: number;
-  assistantStarted: boolean;
-  /** The latest assistant message ended without calling tools. */
-  answered: boolean;
-  nativeAssistantId?: string;
   pendingTerminalError: string | null;
-  cancelTimer: number | null;
-  cancelling: boolean;
+  /** A pending abort owns the timer until the turn ends or the process is fenced. */
+  abortTimer: number | null;
 }
 
 type TurnTarget = ActiveRun | BackgroundTurn;
 
 /** How the current Pi process ends a native run; null until the process reveals it. */
 type PiSettlementSignal = 'agent_settled' | 'agent_end';
+
+interface RunningKernel {
+  phase: 'running';
+  kernel: PiExecutionKernel;
+  targets: Set<string>;
+  resume: { phase: 'validating'; target: string } | { phase: 'aligning' | 'ready' };
+  // Model and protocol capabilities are reported independently during the process lifetime.
+  settlement: PiSettlementSignal | null;
+  model: string | null;
+}
 
 const BACKGROUND_ABORT_GRACE_MS = 10_000;
 const BACKGROUND_TASK_STOP_TIMEOUT_MS = 10_000;
@@ -231,33 +238,34 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   readonly #peeps = new PiPeepsSubagents();
   /** The Peeps background-task list as last published. */
   #tasks: { readonly list: readonly ProviderBackgroundTask[]; readonly key: string } = { list: [], key: '[]' };
-  /** Pi before 1.0 answers prompts without a disposition and never sends agent_settled. */
-  #kernelSettlement: PiSettlementSignal | null = null;
-  #kernelModel: string | null = null;
+  #kernelState:
+    | { phase: 'idle' }
+    | RunningKernel
+    | { phase: 'stopping'; shutdown: Promise<void> } = { phase: 'idle' };
   // A recreated session can recover its cursor, but cannot attest a prior caller's move.
   private branchMutationConfirmed = false;
-  private disposalPromise: Promise<void> | null = null;
-  private disposed = false;
+  private readonly disposal = new AsyncDisposal();
   private forkMaterializationFlight: Promise<void> | null = null;
-  private kernel: PiExecutionKernel | null = null;
-  private kernelGeneration = 0;
-  private readonly kernelSessionTargets = new Set<string>();
-  private kernelResumeValidationTarget: string | null = null;
-  /** A kernel resumed by session target has not yet been aligned with the shown turn leaf. */
-  #alignResumedLeaf = false;
   private lifecycleError: Error | null = null;
-  private normalizationState: PiEventNormalizationState =
-    createPiEventNormalizationState();
   /** A no-session process holds the only copy of an ephemeral session's context once Pi accepts a prompt. */
   #inMemoryContextEstablished = false;
   private providerSessionId: string | null;
   private readonly state: SessionSnapshotState;
   private resumeSeedNeedsValidation: boolean;
   private readonly runFlights = new Set<Promise<void>>();
-  private shutdownPromise: Promise<void> | null = null;
   /** A stopped run's native abort, until Pi settles it or the process is fenced. Separate from
    * `shutdownPromise`: an abort in place keeps the process. */
   private stopPromise: Promise<void> | null = null;
+
+  get #running(): RunningKernel | null {
+    return this.#kernelState.phase === 'running' ? this.#kernelState : null;
+  }
+
+  private get kernel(): PiExecutionKernel | null { return this.#running?.kernel ?? null; }
+
+  private get shutdownPromise(): Promise<void> | null {
+    return this.#kernelState.phase === 'stopping' ? this.#kernelState.shutdown : null;
+  }
 
   constructor(
     private readonly host: ProviderRuntimeHost,
@@ -296,7 +304,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   }
 
   execute(request: ProviderExecutionRequest): ProviderExecutionRun {
-    if (this.disposed) {
+    if (this.disposal.started) {
       throw new Error('Pi execution session is disposed');
     }
     if (this.lifecycleError) {
@@ -308,7 +316,6 @@ implements ProviderExecutionSession, SteerableExecutionSession {
 
     const active = this.#createActiveRun(request);
     this.activeRun = active;
-    this.normalizationState = createPiEventNormalizationState();
     this.state.setStatus('executing');
     this.#emitRequestedState(active);
     active.run.attachAbortSignal(request.signal);
@@ -350,7 +357,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   }
 
   async #runBranchOperation(request: ConversationBranchRequest | ConversationBranchRecoveryRequest): Promise<ConversationBranchResult> {
-    if (this.disposed || this.activeRun || this.#hasBackgroundWork() || this.lifecycleError || request.signal?.aborted || this.#shouldDisableNativePersistence()) {
+    if (this.disposal.started || this.activeRun || this.#hasBackgroundWork() || this.lifecycleError || request.signal?.aborted || this.#shouldDisableNativePersistence()) {
       throw new Error('Pi conversation is unavailable for branching.');
     }
     if ('userMessageId' in request) this.branchMutationConfirmed = false;
@@ -375,7 +382,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       void tracked.catch(() => undefined);
       active.run.close();
       if (this.activeRun === active) this.activeRun = null;
-      if (!this.disposed) this.state.settleActivity(this.#hasBackgroundWork());
+      if (!this.disposal.started) this.state.settleActivity(this.#hasBackgroundWork());
     }
   }
 
@@ -480,10 +487,12 @@ implements ProviderExecutionSession, SteerableExecutionSession {
 
   async #restoreTreeCursor(signal: AbortSignal): Promise<void> {
     const state = getPiState(this.state.providerState);
+    const running = this.#running;
+    if (!running) return;
     // Alignment stays pending until a restoration succeeds, so a cancelled or failed one is retried.
-    let cursor = state.treeCursor ?? (this.#alignResumedLeaf ? await this.#resumedLeafCursor(state) : undefined);
+    let cursor = state.treeCursor ?? (running.resume.phase === 'aligning' ? await this.#resumedLeafCursor(state) : undefined);
     if (!cursor) {
-      this.#alignResumedLeaf = false;
+      running.resume = { phase: 'ready' };
       return;
     }
     if (state.sessionFile) {
@@ -493,7 +502,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     const result = await this.#treeRequest({ operation: 'restore', ...cursor }, signal);
     if (result.cancelled) throw new Error('Pi branch restoration was cancelled.');
     if (result.leafId !== cursor.leafId) cursor = { targetId: result.leafId!, leafId: result.leafId, appendId: result.leafId! };
-    this.#alignResumedLeaf = false;
+    running.resume = { phase: 'ready' };
     this.#setProviderStateValue('treeCursor', cursor);
     this.#setOptionalProviderStateValue('leafEntryId', cursor.leafId ?? undefined);
     this.state.bumpRevision();
@@ -516,7 +525,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   cancel(): void {
     const active = this.activeRun;
     // A turn that ended at its answer is complete; Stop targets the native run continuing it.
-    if (!active || active.run.isTerminal || (active.endedAtAnswer && this.#backgroundTurn)) {
+    if (!active || active.run.isTerminal || (active.answer?.phase === 'continued' && this.#backgroundTurn)) {
       this.#cancelBackgroundTurn();
       return;
     }
@@ -548,11 +557,10 @@ implements ProviderExecutionSession, SteerableExecutionSession {
    * appends on reload.
    */
   #stopNativeRun(canStayInPlace: boolean): void {
-    const kernel = this.kernel;
-    if (!kernel) return;
-    const generation = this.kernelGeneration;
-    const inPlace = canStayInPlace && this.#kernelSettlement === 'agent_settled';
-    const stopped: Promise<void> = (inPlace ? this.#abortNative(kernel, generation) : this.#fenceAfterAbort(kernel))
+    const running = this.#running;
+    if (!running) return;
+    const inPlace = canStayInPlace && running.settlement === 'agent_settled';
+    const stopped = (inPlace ? this.#abortNative(running) : this.#fenceAfterAbort(running.kernel))
       .then(() => getPiState(this.state.providerState).treeCursor ? undefined : this.#followStoppedTurn())
       .finally(() => {
         if (this.stopPromise === stopped) this.stopPromise = null;
@@ -561,11 +569,11 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   }
 
   /** Aborts Pi's current work in place; a Pi that does not settle it in time is shut down. */
-  async #abortNative(kernel: PiExecutionKernel, generation: number): Promise<void> {
+  async #abortNative(running: RunningKernel): Promise<void> {
     try {
-      await kernel.request('abort', {}, BACKGROUND_ABORT_GRACE_MS);
+      await running.kernel.request('abort', {}, BACKGROUND_ABORT_GRACE_MS);
     } catch {
-      if (this.#isCurrentKernel(kernel, generation)) await this.#shutdownKernel().catch(() => undefined);
+      if (this.#isCurrentKernel(running)) await this.#shutdownKernel().catch(() => undefined);
     }
   }
 
@@ -593,10 +601,10 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     const active = this.activeRun;
     const kernel = this.kernel;
     if (
-      this.disposed
+      this.disposal.started
       || !active
       || !kernel
-      || this.kernelResumeValidationTarget !== null
+      || this.#running?.resume.phase === 'validating'
       || request.signal.aborted
     ) {
       return false;
@@ -608,7 +616,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     }, undefined, request.signal);
     // An input handler that consumes the steer delivers nothing to the model.
     if (response?.disposition === 'handled') return true;
-    if (this.activeRun === active && !this.disposed && this.kernel === kernel) {
+    if (this.activeRun === active && !this.disposal.started && this.kernel === kernel) {
       this.#emitRequested(active, {
         content: getInputText(request),
         type: 'user_message_started',
@@ -633,7 +641,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   /** Peeps's own command; it interrupts the child's current work and leaves the child open. */
   async stopBackgroundTask(taskId: string): Promise<void> {
     const kernel = this.kernel;
-    if (this.disposed || !kernel || !this.#tasks.list.some(task => task.id === taskId)) return;
+    if (this.disposal.started || !kernel || !this.#tasks.list.some(task => task.id === taskId)) return;
     if (!this.#peeps.canInterrupt(taskId)) throw new Error('Peeps run is still starting');
     const response = await kernel.request<{ disposition?: string } | undefined>('prompt', {
       message: `/peeps interrupt ${taskId}`,
@@ -643,15 +651,13 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   }
 
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void {
-    if (this.disposed) return () => undefined;
+    if (this.disposal.started) return () => undefined;
     return this.state.onEvent(listener);
   }
 
   dispose(): Promise<void> {
-    if (this.disposalPromise) return this.disposalPromise;
-    this.disposed = true;
-    if (this.activeRun) this.cancel();
-    this.disposalPromise = (async () => {
+    return this.disposal.run(async () => {
+      if (this.activeRun) this.cancel();
       let lifecycleError = this.lifecycleError;
       const runResults = await Promise.allSettled([...this.runFlights]);
       lifecycleError ??= getFirstRejectedError(runResults);
@@ -670,8 +676,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       });
       this.state.clearListeners();
       if (lifecycleError) throw lifecycleError;
-    })();
-    return this.disposalPromise;
+    });
   }
 
   #createActiveRun(request: ProviderExecutionRequest): ActiveRun {
@@ -691,8 +696,8 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       phase: 'preflight',
       pendingTerminalError: null,
       runStarted: false,
-      answered: false,
-      endedAtAnswer: false,
+      normalization: createPiEventNormalizationState(),
+      answer: null,
       launchedKernel: false,
       promptQueued: false,
       terminalSignal: createDeferred<void>(),
@@ -721,6 +726,8 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       await this.#applyModelConfiguration(encoded, active.abortController.signal);
       if (!this.isActive(active)) return;
       assertPiModelAvailable(this.host, request.configuration.model);
+      const running = this.#running;
+      if (!running) return;
       const previousLeafId = getPiState(this.state.providerState).leafEntryId ?? null;
       const input = encoded.input;
       let promptHandled = false;
@@ -758,10 +765,11 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         promptHandled = response?.disposition === 'handled';
         active.promptQueued = response?.disposition === 'queued';
         if (typeof response?.disposition !== 'string') {
-          this.#kernelSettlement = 'agent_end';
+          // Pi before 1.0 never sends agent_settled.
+          running.settlement = 'agent_end';
           if (hasRunEnded(active)) this.#settleRun(active);
         } else {
-          this.#kernelSettlement = 'agent_settled';
+          running.settlement = 'agent_settled';
         }
         if (!promptHandled) await active.terminalSignal.promise;
       }
@@ -947,13 +955,12 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     if (!this.isActive(active) || active.abortController.signal.aborted) {
       return;
     }
-    const generation = ++this.kernelGeneration;
     const kernel = this.options.createKernel(
       launchSpec,
       {
         getSessionToolInvocation: () => {
           const owner = this.#requestedOutputTarget();
-          if (!this.#isCurrentKernel(kernel, generation) || this.kernelResumeValidationTarget !== null
+          if (!this.#isCurrentKernel(running) || running.resume.phase === 'validating'
             || !owner) return undefined;
           return {
             port: this.config.sessionTools,
@@ -961,16 +968,16 @@ implements ProviderExecutionSession, SteerableExecutionSession {
             signal: AbortSignal.any([owner.abortController.signal, owner.sessionToolController.signal]),
           };
         },
-        onClose: error => this.#handleKernelClose(kernel, generation, error),
-        onEvent: event => this.#handleRpcEvent(kernel, generation, event),
+        onClose: error => this.#handleKernelClose(running, error),
+        onEvent: event => this.#handleRpcEvent(running, event),
         onExtensionChunk: chunk =>
-          this.handleStreamChunk(kernel, generation, chunk),
+          this.handleStreamChunk(running, chunk),
         onExtensionRequest: () => {
           const currentActive = this.activeRun;
           if (
-            !this.#isCurrentKernel(kernel, generation)
+            !this.#isCurrentKernel(running)
             || !currentActive
-            || this.kernelResumeValidationTarget !== null
+            || running.resume.phase === 'validating'
           ) return false;
           // A dialog opens on its own; a preflight one must not acknowledge a prompt Pi can still reject.
           return true;
@@ -980,12 +987,14 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         ? this.options.extensionUiRenderer
         : null,
     );
-    this.kernel = kernel;
+    const running: RunningKernel = {
+      phase: 'running', kernel, targets: new Set(), model: null, settlement: null,
+      resume: launchSpec.sessionTarget
+        ? { phase: 'validating', target: launchSpec.sessionTarget }
+        : { phase: 'ready' },
+    };
+    this.#kernelState = running;
     active.launchedKernel = true;
-    this.#kernelSettlement = null;
-    this.#kernelModel = null;
-    this.kernelResumeValidationTarget = launchSpec.sessionTarget;
-    this.#alignResumedLeaf = !!launchSpec.sessionTarget;
     this.#replaceKernelSessionTargets(launchSpec.sessionTarget);
     try {
       kernel.start();
@@ -996,17 +1005,15 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   }
 
   async #validateKernelResume(signal: AbortSignal): Promise<void> {
-    const expectedTarget = this.kernelResumeValidationTarget;
-    const kernel = this.kernel;
-    if (!expectedTarget || !kernel) return;
+    const running = this.#running;
+    if (running?.resume.phase !== 'validating') return;
+    const { kernel, resume } = running;
+    const expectedTarget = resume.target;
 
     // The first request a new process answers, so its deadline covers startup (a cold WSL launch can take
     // over 10s), as the first request of a fresh session does.
     const response = await kernel.request<unknown>('get_state', {}, undefined, signal);
-    if (
-      this.kernel !== kernel
-      || this.kernelResumeValidationTarget !== expectedTarget
-    ) return;
+    if (this.#running !== running || running.resume !== resume) return;
     const reportedIdentity = extractReportedPiSessionIdentity(response, kernel.launchSpec);
     if (matchesExpectedPiSession(
       expectedTarget,
@@ -1014,7 +1021,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       reportedIdentity,
       kernel.launchSpec.executionTarget,
     )) {
-      this.kernelResumeValidationTarget = null;
+      running.resume = { phase: 'aligning' };
       if (reportedIdentity.sessionFile) this.#setProviderStateValue('sessionFile', piHostPath(reportedIdentity.sessionFile, kernel.launchSpec.executionTarget));
       if (reportedIdentity.sessionId) {
         this.providerSessionId = reportedIdentity.sessionId;
@@ -1038,12 +1045,13 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   ): Promise<void> {
     const settings = decodePiConfig(this.host.config, this.host.selection);
     const modelPayload = buildPiSetModelPayload(encoded.model, findPiModel(settings, encoded.model));
-    if (!modelPayload || !this.kernel) {
+    const running = this.#running;
+    if (!modelPayload || !running) {
       throw new PiConfigurationError('The selected Pi model is invalid.');
     }
     let nativeModel: unknown;
     try {
-      nativeModel = await this.kernel.request('set_model', modelPayload, undefined, signal);
+      nativeModel = await running.kernel.request('set_model', modelPayload, undefined, signal);
     } catch (error) {
       // Pi only offers models whose provider is authenticated in its current environment.
       if (!(error instanceof PiRPCResponseError)) throw error;
@@ -1052,7 +1060,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         + 'Open Claudian settings → Pi, click Discover, and choose an available model.',
       );
     }
-    this.#kernelModel = encoded.model;
+    running.model = encoded.model;
     // Pi 1.x answers with the model it selected; set_thinking_level would clamp an unsupported level silently.
     if (encoded.explicitThinkingLevel && isRecord(nativeModel) && typeof nativeModel.reasoning === 'boolean') {
       // Each send repeats a level the cached catalog still offers, so name the recovery.
@@ -1062,7 +1070,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       );
     }
     if (encoded.thinkingLevel) {
-      await this.kernel.request(
+      await running.kernel.request(
         'set_thinking_level',
         { level: encoded.thinkingLevel },
         undefined,
@@ -1072,15 +1080,14 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   }
 
   #handleRpcEvent(
-    kernel: PiExecutionKernel,
-    generation: number,
+    running: RunningKernel,
     event: PiRPCRecord,
   ): void {
-    if (!this.#isCurrentKernel(kernel, generation)) return;
-    if (event.type === 'agent_settled') this.#kernelSettlement = 'agent_settled';
+    if (!this.#isCurrentKernel(running)) return;
+    if (event.type === 'agent_settled') running.settlement = 'agent_settled';
     const target = this.#requestedOutputTarget() ?? this.#backgroundTurn;
     if (target) this.#trackAnswer(target, event);
-    if (target?.answered && isPiDisplayedCustomMessageStart(event)) {
+    if (target?.answer && isPiDisplayedCustomMessageStart(event)) {
       // Pi drains steered messages after a final answer within the same native run. Session
       // history ends the response at that answer, so the message starts an automatic response.
       this.#continueAfterAnswer(target);
@@ -1109,16 +1116,17 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     if (event.type !== 'message_start' && event.type !== 'message_end') return;
     const message = recordOrEmpty(event.message);
     if (message.role === 'user' || (message.role === 'assistant' && event.type === 'message_start')) {
-      target.answered = false;
+      target.answer = null;
     } else if (message.role === 'assistant') {
-      target.answered = typeof message.stopReason === 'string' && message.stopReason !== 'toolUse';
-      if ('run' in target) target.answerTimestamp = message.timestamp;
+      target.answer = typeof message.stopReason === 'string' && message.stopReason !== 'toolUse'
+        ? { phase: 'answered', timestamp: message.timestamp }
+        : null;
     }
   }
 
   #continueAfterAnswer(target: TurnTarget): void {
     if ('run' in target) {
-      target.endedAtAnswer = true;
+      if (target.answer) target.answer.phase = 'continued';
       this.#settleRun(target);
     } else {
       this.#settleBackgroundTurn(target);
@@ -1141,7 +1149,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         return;
       }
       active.phase = 'ended';
-      if (this.#kernelSettlement === 'agent_end') this.#settleRun(active);
+      if (this.#running?.settlement === 'agent_end') this.#settleRun(active);
       return;
     }
     if (event.type === 'agent_settled') {
@@ -1159,7 +1167,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       active.promptQueued = false;
     }
 
-    for (const chunk of settlePiUnrunStreamedTools(event, this.normalizationState)) {
+    for (const chunk of settlePiUnrunStreamedTools(event, active.normalization)) {
       this.#handleRequestedChunk(active, chunk);
     }
     const terminalError = getPiTerminalErrorMessage(event);
@@ -1169,7 +1177,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       return;
     }
 
-    const chunks = normalizePiRPCEvent(event, this.normalizationState);
+    const chunks = normalizePiRPCEvent(event, active.normalization);
     for (const chunk of chunks) {
       this.#handleRequestedChunk(active, chunk);
     }
@@ -1180,7 +1188,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     if (event.type === 'agent_start') {
       if (background) {
         background.pendingTerminalError = null;
-      } else if (this.kernelResumeValidationTarget === null) {
+      } else if (this.#running?.resume.phase !== 'validating') {
         // Output of an unproven native session cannot be attributed to this conversation.
         this.#openBackgroundTurn();
       }
@@ -1190,7 +1198,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     if (event.type === 'agent_end') {
       if (event.willRetry === true) {
         background.pendingTerminalError = null;
-      } else if (this.#kernelSettlement !== 'agent_settled') {
+      } else if (this.#running?.settlement !== 'agent_settled') {
         // Without proof that agent_settled follows, the final agent_end is the only end signal.
         this.#settleBackgroundTurn(background);
       }
@@ -1235,11 +1243,10 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   }
 
   private handleStreamChunk(
-    kernel: PiExecutionKernel,
-    generation: number,
+    running: RunningKernel,
     chunk: StreamChunk,
   ): void {
-    if (!this.#isCurrentKernel(kernel, generation)) return;
+    if (!this.#isCurrentKernel(running)) return;
     const active = this.#requestedOutputTarget();
     if (active) {
       this.#handleRequestedChunk(active, chunk);
@@ -1388,10 +1395,9 @@ implements ProviderExecutionSession, SteerableExecutionSession {
 
   #openBackgroundTurn(): void {
     const background: BackgroundTurn = {
-      answered: false,
+      answer: null,
       assistantStarted: false,
-      cancelTimer: null,
-      cancelling: false,
+      abortTimer: null,
       completed: createDeferred<void>(),
       normalization: createPiEventNormalizationState(),
       pendingTerminalError: null,
@@ -1413,18 +1419,17 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     if (this.#backgroundTurn !== background) return;
     this.#backgroundTurn = null;
     this.#settlingBackgroundTurns.add(background);
-    const kernel = this.kernel;
-    const generation = this.kernelGeneration;
-    void this.#syncSettledBackgroundTurn(background, kernel, generation, aborted);
+    const interrupted = background.abortTimer !== null || aborted;
+    this.#clearBackgroundAbort(background);
+    void this.#syncSettledBackgroundTurn(background, this.#running, interrupted);
   }
 
   async #syncSettledBackgroundTurn(
     background: BackgroundTurn,
-    kernel: PiExecutionKernel | null,
-    generation: number,
+    running: RunningKernel | null,
     aborted: boolean,
   ): Promise<void> {
-    const isCurrent = () => kernel !== null && this.#isCurrentKernel(kernel, generation);
+    const isCurrent = () => running !== null && this.#isCurrentKernel(running);
     try {
       if (isCurrent() && !this.#shouldDisableNativePersistence()) {
         const path = await this.#syncNativeLeaf(undefined, isCurrent);
@@ -1433,7 +1438,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     } catch {
       // History reload still reads the native file; completion must not wait on a failed sync.
     }
-    const model = this.#kernelModel;
+    const model = running?.model;
     const usage = isCurrent() && model
       ? await this.#fetchUsage(model).catch(() => null)
       : null;
@@ -1441,7 +1446,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       this.#emitBackground(background, { type: 'usage_updated', usage });
     }
     // Pi settles a Stop as an `aborted` reply, which history replays as interrupted.
-    this.#completeBackgroundTurn(background, background.cancelling || aborted ? 'interrupted' : 'completed');
+    this.#completeBackgroundTurn(background, aborted ? 'interrupted' : 'completed');
   }
 
   #completeBackgroundTurn(
@@ -1453,8 +1458,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     } else if (!this.#settlingBackgroundTurns.delete(background)) {
       return;
     }
-    if (background.cancelTimer) window.clearTimeout(background.cancelTimer);
-    background.cancelTimer = null;
+    this.#clearBackgroundAbort(background);
     if (background.pendingTerminalError) {
       this.#emitBackground(background, {
         level: 'warning',
@@ -1462,7 +1466,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         type: 'notice',
       });
     }
-    if (!this.disposed && this.state.status !== 'invalidated') {
+    if (!this.disposal.started && this.state.status !== 'invalidated') {
       const requested = this.activeRun !== null && !this.activeRun.run.isTerminal;
       this.state.settleActivity(requested || this.#hasBackgroundWork());
     }
@@ -1483,31 +1487,34 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     if (background) this.#completeBackgroundTurn(background, 'provider-ended');
   }
 
+  #clearBackgroundAbort(background: BackgroundTurn): void {
+    if (background.abortTimer === null) return;
+    window.clearTimeout(background.abortTimer);
+    background.abortTimer = null;
+  }
+
   #cancelBackgroundTurn(): void {
     const background = this.#backgroundTurn;
-    const kernel = this.kernel;
-    if (!background || background.cancelling) return;
-    if (!kernel) {
+    const running = this.#running;
+    if (!background || background.abortTimer !== null) return;
+    if (!running) {
       this.#abandonBackgroundTurn();
       return;
     }
-    background.cancelling = true;
-    this.state.setStatus('cancelling');
-    this.#emitBackgroundState(background);
-    // Pi keeps the process (and extension state such as running subagents) across an abort.
-    kernel.send({ type: 'abort' });
-    const generation = this.kernelGeneration;
-    background.cancelTimer = window.setTimeout(() => {
-      background.cancelTimer = null;
-      if (this.#backgroundTurn === background && this.#isCurrentKernel(kernel, generation)) {
+    background.abortTimer = window.setTimeout(() => {
+      if (this.#backgroundTurn === background && this.#isCurrentKernel(running)) {
         void this.#shutdownKernel().catch(() => undefined);
       }
     }, BACKGROUND_ABORT_GRACE_MS);
+    this.state.setStatus('cancelling');
+    this.#emitBackgroundState(background);
+    // Pi keeps the process and its extension work across an abort.
+    running.kernel.send({ type: 'abort' });
   }
 
   async #awaitBackgroundCancellation(active: ActiveRun): Promise<void> {
     const background = this.#backgroundTurn;
-    if (!background?.cancelling) return;
+    if (!background || background.abortTimer === null) return;
     const signal = active.abortController.signal;
     await new Promise<void>((resolve) => {
       if (signal.aborted) return resolve();
@@ -1529,20 +1536,18 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   }
 
   #handleKernelClose(
-    kernel: PiExecutionKernel,
-    generation: number,
+    running: RunningKernel,
     error?: Error,
   ): void {
-    if (!this.#isCurrentKernel(kernel, generation) || this.disposed) return;
+    if (!this.#isCurrentKernel(running)) return;
     this.#abandonBackgroundTurn();
     this.#abandonPeeps();
+    const { kernel } = running;
     const nativeSessionMissing = getPiMissingSessionTarget(
       kernel.launchSpec,
       kernel.getStderrSnapshot(),
     ) !== null;
-    this.kernel = null;
-    this.kernelResumeValidationTarget = null;
-    this.kernelSessionTargets.clear();
+    void this.#stopKernel(running, true);
     const active = this.activeRun;
     if (active && !active.run.isTerminal) {
       const runError = active.pendingTerminalError
@@ -1572,14 +1577,6 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         type: 'session_error',
       });
     }
-    const shutdown = kernel.shutdown()
-      .catch(() => undefined)
-      .finally(() => {
-        if (this.shutdownPromise === shutdown) {
-          this.shutdownPromise = null;
-        }
-      });
-    this.shutdownPromise = shutdown;
   }
 
   #ensureAccepted(active: ActiveRun): void {
@@ -1612,7 +1609,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     if (this.#shouldDisableNativePersistence()) {
       this.providerSessionId = null;
       this.#removeNativeProviderState();
-      this.kernelSessionTargets.clear();
+      this.#running?.targets.clear();
       this.state.bumpRevision();
       return;
     }
@@ -1649,10 +1646,11 @@ implements ProviderExecutionSession, SteerableExecutionSession {
         ? path.findIndex(entry => entry.id === previousLeafId)
         : -1;
       let entries = previousIndex >= 0 ? path.slice(previousIndex + 1) : path;
-      if (active.endedAtAnswer) {
+      const answer = active.answer;
+      if (answer?.phase === 'continued') {
         // Entries after the answer belong to the background turn that continued the native run.
         const answerIndex = entries.findIndex(entry => entry.message?.role === 'assistant'
-          && entry.message.timestamp === active.answerTimestamp);
+          && entry.message.timestamp === answer.timestamp);
         if (answerIndex >= 0) {
           entries = entries.slice(0, answerIndex + 1);
           active.nativeCheckpointId = entries[answerIndex].id;
@@ -1827,7 +1825,6 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     if (this.activeRun === active) {
       this.activeRun = null;
       // No further events reach normalization; release run-scoped tool state such as nested call arguments.
-      this.normalizationState = createPiEventNormalizationState();
     }
   }
 
@@ -1870,18 +1867,13 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   }
 
   private isActive(active: ActiveRun): boolean {
-    return !this.disposed
+    return !this.disposal.started
       && this.activeRun === active
       && !active.run.isTerminal;
   }
 
-  #isCurrentKernel(
-    kernel: PiExecutionKernel,
-    generation: number,
-  ): boolean {
-    return this.kernel === kernel
-      && this.kernelGeneration === generation
-      && !this.disposed;
+  #isCurrentKernel(running: RunningKernel): boolean {
+    return this.#kernelState === running && !this.disposal.started;
   }
 
   #settleRun(active: ActiveRun): void {
@@ -1898,37 +1890,40 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   }
 
   #canReuseKernel(launchSpec: PiLaunchSpec): boolean {
-    if (!this.kernel || this.kernel.launchSpec.processKey !== launchSpec.processKey) return false;
+    const running = this.#running;
+    if (!running || running.kernel.launchSpec.processKey !== launchSpec.processKey) return false;
     return launchSpec.sessionTarget
-      ? this.kernelSessionTargets.has(launchSpec.sessionTarget)
-      : this.kernelSessionTargets.size === 0;
+      ? running.targets.has(launchSpec.sessionTarget)
+      : running.targets.size === 0;
   }
 
-  #replaceKernelSessionTargets(
-    ...targets: Array<string | null | undefined>
-  ): void {
-    this.kernelSessionTargets.clear();
+  #replaceKernelSessionTargets(...targets: Array<string | null | undefined>): void {
+    const running = this.#running;
+    if (!running) return;
+    running.targets.clear();
     for (const target of targets) {
-      if (target) this.kernelSessionTargets.add(isPiSessionPathReference(target) ? piTargetPath(target, this.kernel?.launchSpec.executionTarget) : target);
+      if (target) running.targets.add(isPiSessionPathReference(target) ? piTargetPath(target, running.kernel.launchSpec.executionTarget) : target);
     }
   }
 
   #shutdownKernel(): Promise<void> {
     this.#abandonBackgroundTurn();
     this.#abandonPeeps();
-    if (this.shutdownPromise) return this.shutdownPromise;
-    const kernel = this.kernel;
-    this.kernel = null;
-    this.kernelResumeValidationTarget = null;
-    this.kernelSessionTargets.clear();
-    this.kernelGeneration += 1;
-    if (!kernel) return Promise.resolve();
-    const shutdown = kernel.shutdown().finally(() => {
-      if (this.shutdownPromise === shutdown) {
-        this.shutdownPromise = null;
+    if (this.#kernelState.phase === 'stopping') return this.#kernelState.shutdown;
+    return this.#kernelState.phase === 'running' ? this.#stopKernel(this.#kernelState, false) : Promise.resolve();
+  }
+
+  #stopKernel(running: RunningKernel, exited: boolean): Promise<void> {
+    const shutdown = Promise.resolve().then(async () => {
+      try {
+        await running.kernel.shutdown();
+      } catch (error) {
+        if (!exited) throw error;
+      } finally {
+        this.#kernelState = { phase: 'idle' };
       }
     });
-    this.shutdownPromise = shutdown;
+    this.#kernelState = { phase: 'stopping', shutdown };
     return shutdown;
   }
 

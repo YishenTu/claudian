@@ -100,9 +100,7 @@ export class ToolbarMenu {
   readonly #chevronEl?: HTMLElement;
   readonly #options: ToolbarMenuOptions;
   readonly #popupRole: 'menu' | 'dialog';
-  #lastFocusedKey: string | null = null;
-  #keyTarget: Window | null = null;
-  #floatingWindow: Window | null = null;
+  #open: { doc: Document; view: Window | null; lastFocusedKey: string | null } | null = null;
 
   constructor(parentEl: HTMLElement, options: ToolbarMenuOptions) {
     this.#options = options;
@@ -138,7 +136,7 @@ export class ToolbarMenu {
   }
 
   get isOpen(): boolean {
-    return !this.menuEl.hidden;
+    return this.#open !== null;
   }
 
   /** Adds button content ahead of the chevron. */
@@ -191,13 +189,15 @@ export class ToolbarMenu {
         this.#options.group?.release(this);
         return;
       }
+      const doc = this.anchorEl.ownerDocument;
+      const view = doc.defaultView;
+      this.#open = { doc, view, lastFocusedKey: null };
       this.menuEl.hidden = false;
-      this.#float();
+      this.#float(view);
       this.buttonEl.setAttribute('aria-expanded', 'true');
-      this.anchorEl.ownerDocument.addEventListener('pointerdown', this.#onDocumentPointerDown, true);
+      doc.addEventListener('pointerdown', this.#onDocumentPointerDown, true);
       // Window capture runs ahead of Obsidian's keymap, whose view scope cancels a running turn on Escape.
-      this.#keyTarget = this.anchorEl.ownerDocument.defaultView;
-      this.#keyTarget?.addEventListener('keydown', this.#onWindowKeydown, true);
+      view?.addEventListener('keydown', this.#onWindowKeydown, true);
     }
     this.#focusItem(focus);
   }
@@ -207,25 +207,25 @@ export class ToolbarMenu {
   }
 
   close(restoreFocus: boolean): void {
-    if (!this.isOpen) return;
+    if (!this.#open) return;
+    const { doc, view } = this.#open;
+    this.#open = null;
     this.menuEl.hidden = true;
     this.buttonEl.setAttribute('aria-expanded', 'false');
-    this.#land();
-    this.anchorEl.ownerDocument.removeEventListener('pointerdown', this.#onDocumentPointerDown, true);
-    this.#keyTarget?.removeEventListener('keydown', this.#onWindowKeydown, true);
-    this.#keyTarget = null;
+    this.#land(view);
+    doc.removeEventListener('pointerdown', this.#onDocumentPointerDown, true);
+    view?.removeEventListener('keydown', this.#onWindowKeydown, true);
     this.#options.group?.release(this);
-    this.#lastFocusedKey = null;
     if (restoreFocus) this.buttonEl.focus();
   }
 
   /** Returns keyboard focus to the same choice after the open menu's items are rebuilt. */
   restoreFocus(): void {
-    if (!this.isOpen) return;
-    const ownerDocument = this.anchorEl.ownerDocument;
+    if (!this.#open) return;
+    const { doc: ownerDocument, lastFocusedKey } = this.#open;
     const activeEl = ownerDocument.activeElement;
     if (activeEl && activeEl !== ownerDocument.body && activeEl.isConnected) return;
-    const sameItem = this.#items().find(item => item.dataset.menuKey === this.#lastFocusedKey);
+    const sameItem = this.#items().find(item => item.dataset.menuKey === lastFocusedKey);
     if (sameItem) {
       sameItem.focus();
       return;
@@ -234,22 +234,20 @@ export class ToolbarMenu {
   }
 
   /** Moves a floating menu into its layer and keeps it over the button while the page scrolls. */
-  #float(): void {
+  #float(view: Window | null): void {
     const layer = this.#options.floatingLayer;
     if (!layer) return;
     layer.appendChild(this.menuEl);
     this.menuEl.addClass('claudian-toolbar-popover--floating');
-    this.#floatingWindow = this.anchorEl.ownerDocument.defaultView;
-    this.#floatingWindow?.addEventListener('scroll', this.#placeFloating, true);
-    this.#floatingWindow?.addEventListener('resize', this.#placeFloating);
+    view?.addEventListener('scroll', this.#placeFloating, true);
+    view?.addEventListener('resize', this.#placeFloating);
     this.#placeFloating();
   }
 
-  #land(): void {
+  #land(view: Window | null): void {
     if (!this.#options.floatingLayer) return;
-    this.#floatingWindow?.removeEventListener('scroll', this.#placeFloating, true);
-    this.#floatingWindow?.removeEventListener('resize', this.#placeFloating);
-    this.#floatingWindow = null;
+    view?.removeEventListener('scroll', this.#placeFloating, true);
+    view?.removeEventListener('resize', this.#placeFloating);
     this.menuEl.removeClass('claudian-toolbar-popover--floating');
     this.buttonEl.removeAttribute('data-menu-placement');
     this.anchorEl.appendChild(this.menuEl);
@@ -259,7 +257,7 @@ export class ToolbarMenu {
     // Scrolling a menu column does not move its anchor or change available space.
     if (event?.type === 'scroll' && event.target && 'nodeType' in event.target
       && this.menuEl.contains(event.target as Node)) return;
-    const view = this.#floatingWindow;
+    const view = this.#open?.view;
     if (!view) return;
     const button = this.buttonEl.getBoundingClientRect();
     // Measure its preferred CSS height again after a previously constrained placement.
@@ -358,7 +356,7 @@ export class ToolbarMenu {
 
   readonly #onMenuFocusIn = (event: FocusEvent): void => {
     const key = (event.target as HTMLElement | null)?.dataset?.menuKey;
-    if (key) this.#lastFocusedKey = key;
+    if (key && this.#open) this.#open.lastFocusedKey = key;
   };
 
   readonly #onWindowKeydown = (event: KeyboardEvent): void => {

@@ -31,14 +31,16 @@ export class DeepSeekOutput {
   private readonly attempts = new Map<string, Attempt>();
   /** Attempts by the seq of their durable settlement, so late records reach a superseded attempt. */
   private readonly committed = new Map<number, Attempt>();
-  private readonly calls = new Map<string, DeepSeekToolCall>();
-  private readonly completedTools = new Set<string>();
+  // A replay can include a result before the corresponding tool details arrive.
+  private readonly calls = new Map<string,
+    | { phase: 'running'; call: DeepSeekToolCall }
+    | { phase: 'completed'; call?: DeepSeekToolCall }
+  >();
   private readonly scriptCalls = new Map<string, Map<string, ScriptToolCallItem>>();
   private current?: Attempt;
   private started = false;
   outputTokens = 0;
-  private contextWindow = 0;
-  private model?: string;
+  private context: { window: number; model?: string } = { window: 0 };
 
   constructor(private readonly emit: (event: DeepSeekOutputEvent) => void, private readonly hostPath: (path: string) => string = path => path) {}
 
@@ -86,8 +88,10 @@ export class DeepSeekOutput {
     if (value.surfaceOp !== undefined && value.surfaceOp !== 'append') return;
     const data = value.data;
     if (value.type === 'request/context') {
-      this.contextWindow = typeof data.contextWindow === 'number' && Number.isFinite(data.contextWindow) ? Math.max(0, data.contextWindow) : 0;
-      this.model = typeof data.provider === 'string' && typeof data.model === 'string' ? encodeDeepSeekModelId(data.provider, data.model) : undefined;
+      this.context = {
+        window: typeof data.contextWindow === 'number' && Number.isFinite(data.contextWindow) ? Math.max(0, data.contextWindow) : 0,
+        model: typeof data.provider === 'string' && typeof data.model === 'string' ? encodeDeepSeekModelId(data.provider, data.model) : undefined,
+      };
     } else if (value.type === 'assistant/message' || value.type === 'assistant/attempt') {
       const key = attemptKey(data);
       const active = this.attempts.get(key);
@@ -111,7 +115,7 @@ export class DeepSeekOutput {
 
   /** Details of a tool call observed in this turn, including code-mode dispatches. */
   call(id: string): DeepSeekToolCall | undefined {
-    const call = this.calls.get(id);
+    const call = this.calls.get(id)?.call;
     if (call) return call;
     for (const calls of this.scriptCalls.values()) {
       const nested = calls.get(id);
@@ -175,9 +179,11 @@ export class DeepSeekOutput {
 
   private toolStart(id: unknown, name: unknown, args: unknown, parent?: unknown): void {
     if (typeof id !== 'string' || typeof name !== 'string') throw new Error('Malformed DeepSeek tool call.');
-    if (this.calls.has(id)) return;
+    const previous = this.calls.get(id);
+    if (previous?.call) return;
     const call = { name: deepseekToolName(name), input: toolInput(name, args, this.hostPath) };
-    this.calls.set(id, call); this.begin();
+    this.calls.set(id, { phase: previous?.phase ?? 'running', call });
+    this.begin();
     const input = { ...call.input };
     this.emit({ type: 'tool_started', toolCallId: id, name: call.name, input,
       toolScope: { kind: 'main' }, ...(typeof parent === 'string' ? { parentToolCallId: parent } : {}),
@@ -187,14 +193,15 @@ export class DeepSeekOutput {
 
   private toolEnd(id: unknown, content: unknown, isError: unknown, meta?: unknown, parent?: unknown): void {
     if (typeof id !== 'string') throw new Error('Malformed DeepSeek tool result.');
-    if (this.completedTools.has(id)) return;
-    this.completedTools.add(id);
+    const previous = this.calls.get(id);
+    if (previous?.phase === 'completed') return;
+    this.calls.set(id, { phase: 'completed', call: previous?.call });
     const calls = this.scriptCalls.get(id);
     const resultImages: ToolResultImage[] = Array.isArray(content) ? content.filter(isRecord)
       .filter(block => block.type === 'image' && typeof block.data === 'string' && typeof block.mediaType === 'string')
       .map(block => ({ kind: 'data', mediaType: block.mediaType as string, data: block.data as string, alt: typeof block.name === 'string' ? block.name : undefined })) : [];
     // Native result metadata carries the read window and applied hunks behind the model-facing text.
-    const name = isError === true ? undefined : this.calls.get(id)?.name;
+    const name = isError === true ? undefined : previous?.call.name;
     const text = deepseekText(content);
     const presented = name === ToolNames.TOOL_READ ? readWindow(meta) : name === ToolNames.TOOL_SKILL ? skillInstructions(text) : undefined;
     const diff = name === ToolNames.TOOL_EDIT || name === ToolNames.TOOL_WRITE ? appliedDiff(meta, this.hostPath) : undefined;
@@ -232,8 +239,8 @@ export class DeepSeekOutput {
     const cacheCreationInputTokens = number('cacheWriteTokens');
     this.outputTokens += number('outputTokens');
     const contextTokens = inputTokens + cacheReadInputTokens + cacheCreationInputTokens;
-    this.emit({ type: 'usage_updated', usage: { model: this.model, inputTokens, cacheReadInputTokens, cacheCreationInputTokens,
-      contextTokens, contextWindow: this.contextWindow, percentage: this.contextWindow > 0 ? contextTokens / this.contextWindow * 100 : 0,
+    this.emit({ type: 'usage_updated', usage: { model: this.context.model, inputTokens, cacheReadInputTokens, cacheCreationInputTokens,
+      contextTokens, contextWindow: this.context.window, percentage: this.context.window > 0 ? contextTokens / this.context.window * 100 : 0,
     } });
   }
 }

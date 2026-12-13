@@ -18,9 +18,11 @@ export interface DeepSeekActiveAgent { readonly id: string; readonly parent?: st
 
 interface Followed {
   mode?: 'one-shot' | 'continuable';
+  /** The follow snapshot and job list arrive independently. Only jobs re-anchor at turn end. */
   ready: boolean;
   /** Latest of native status and follow turn boundaries; either stream may arrive first. */
   running: boolean;
+  /** Last roster value, so a repeated row cannot overwrite a newer turn boundary. */
   statusRunning: boolean;
   jobs?: DeepSeekJob[];
   readonly tools: Set<string>;

@@ -52,15 +52,14 @@ export class MessageQuoteController {
   readonly #label: string;
   readonly #onQuote: (text: string) => void;
   readonly #unbindDocument: () => void;
-  #buttonEl: HTMLButtonElement | null = null;
-  #disposed = false;
+  #presentation: { button?: HTMLButtonElement } | null = {};
 
   readonly #onMouseUp = (): void => {
     this.#showForCurrentSelection();
   };
 
   readonly #onSelectionChange = (): void => {
-    if (this.#buttonEl && !this.#buttonEl.hidden) this.#showForCurrentSelection();
+    if (this.#presentation?.button && !this.#presentation.button.hidden) this.#showForCurrentSelection();
   };
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
@@ -91,13 +90,13 @@ export class MessageQuoteController {
   }
 
   dispose(): void {
-    if (this.#disposed) return;
-    this.#disposed = true;
+    if (!this.#presentation) return;
+    const { button } = this.#presentation;
+    this.#presentation = null;
     this.#messagesEl.removeEventListener('mouseup', this.#onMouseUp);
     this.#messagesEl.removeEventListener('scroll', this.#onScroll);
     this.#unbindDocument();
-    this.#buttonEl?.remove();
-    this.#buttonEl = null;
+    button?.remove();
   }
 
   #showForCurrentSelection(): void {
@@ -107,9 +106,9 @@ export class MessageQuoteController {
       return;
     }
     const hostEl = this.#messagesEl.parentElement;
-    if (!hostEl) return;
+    if (!hostEl || !this.#presentation) return;
 
-    const button = this.#ensureButton(hostEl);
+    const button = this.#ensureButton(hostEl, this.#presentation);
     button.hidden = false;
     this.#position(button, hostEl, range);
   }
@@ -131,9 +130,9 @@ export class MessageQuoteController {
     return !!messageEl && this.#messagesEl.contains(messageEl);
   }
 
-  #ensureButton(hostEl: HTMLElement): HTMLButtonElement {
-    if (this.#buttonEl?.parentElement === hostEl) return this.#buttonEl;
-    this.#buttonEl?.remove();
+  #ensureButton(hostEl: HTMLElement, presentation: { button?: HTMLButtonElement }): HTMLButtonElement {
+    if (presentation.button?.parentElement === hostEl) return presentation.button;
+    presentation.button?.remove();
     const button = hostEl.createEl('button', {
       cls: 'claudian-message-quote-btn',
       attr: { type: 'button' },
@@ -155,7 +154,7 @@ export class MessageQuoteController {
       event.stopPropagation();
       this.#quote();
     });
-    this.#buttonEl = button;
+    presentation.button = button;
     return button;
   }
 
@@ -191,6 +190,6 @@ export class MessageQuoteController {
   }
 
   #hide(): void {
-    if (this.#buttonEl) this.#buttonEl.hidden = true;
+    if (this.#presentation?.button) this.#presentation.button.hidden = true;
   }
 }

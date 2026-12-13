@@ -336,6 +336,24 @@ it.each(['tool-jobs', 'subagent-settled'])('hydrates native %s completion notice
 });
 
 
+it('leaves a notice beyond a completed request outside the previous turn', async () => {
+  records = [
+    wire(1, 'turn/start', { turn: 1 }),
+    wire(2, 'user/message', { id: 'u1', source: { kind: 'user' }, content: [{ type: 'text', text: 'start work' }] }),
+    wire(3, 'assistant/message', { turn: 1, step: 0, message: { content: [{ type: 'text', text: 'started' }] } }),
+    wire(4, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+    wire(5, 'user/message', { source: { kind: 'tool-jobs' }, content: [{ type: 'text', text: 'finished' }] }),
+  ];
+
+  const { messages } = await history.hydrateConversationHistory(input, '/vault');
+  expect(messages).toHaveLength(3);
+  expect(messages![1]).toMatchObject({ content: 'started', turnId: 'deepseek:root:turn:1' });
+  expect(messages![2]).toMatchObject({
+    isAutomaticResponse: true, contentBlocks: [{ type: 'task_notification', content: 'finished' }],
+  });
+  expect(messages![2].turnId).toBeUndefined();
+});
+
 it.each([false, true])('splits steered history at its user boundary with automatic=%s and one final checkpoint', async automatic => {
   records = [
     wire(1, 'turn/start', { turn: 1 }),

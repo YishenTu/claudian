@@ -18,10 +18,7 @@ export type TurnPhase = 'preparing' | 'responding' | 'settling';
 interface AdmittedTurn {
   readonly settled: Promise<void>;
   readonly controller: AbortController;
-  /** A navigation has no response phases. */
-  readonly kind: 'response' | 'navigation';
-  phase: TurnPhase | null;
-  cancelRequested: boolean;
+  phase: TurnPhase | 'navigation';
 }
 
 /** Owns one admitted response or navigation through final rendering and persistence. */
@@ -39,7 +36,7 @@ export class TurnCoordinator implements TurnActivity {
 
   /** An admitted response, from admission through settlement. */
   get isResponseActive(): boolean {
-    return this.#turn?.kind === 'response';
+    return this.#turn !== null && this.#turn.phase !== 'navigation';
   }
 
   get isPreparing(): boolean {
@@ -57,7 +54,7 @@ export class TurnCoordinator implements TurnActivity {
   }
 
   get cancelRequested(): boolean {
-    return this.#turn?.cancelRequested ?? false;
+    return this.#turn?.controller.signal.aborted ?? false;
   }
 
   get streamGeneration(): number {
@@ -79,7 +76,6 @@ export class TurnCoordinator implements TurnActivity {
   cancel(reason: TurnCancelReason = 'user'): boolean {
     const turn = this.#turn;
     if (!turn) return false;
-    turn.cancelRequested = true;
     // Replacement and teardown discard the turn's remaining presentation work.
     if (reason !== 'user') this.#streamGeneration += 1;
     turn.controller.abort(reason);
@@ -88,7 +84,7 @@ export class TurnCoordinator implements TurnActivity {
 
   /** Starts the provider-facing response and returns the generation that owns its presentation. */
   beginResponse(): number {
-    if (this.#turn?.kind !== 'response') throw new Error('No admitted response can begin');
+    if (!this.isResponseActive) throw new Error('No admitted response can begin');
     this.#streamGeneration += 1;
     this.#setPhase('responding');
     return this.#streamGeneration;
@@ -96,7 +92,7 @@ export class TurnCoordinator implements TurnActivity {
 
   /** Ends streaming presentation; the turn stays admitted until rendering and persistence finish. */
   settle(): void {
-    if (this.#turn?.kind === 'response') this.#setPhase('settling');
+    if (this.isResponseActive) this.#setPhase('settling');
   }
 
   async run(execute: (signal: AbortSignal) => Promise<void>, kind: 'response' | 'navigation' = 'response'): Promise<void> {
@@ -104,10 +100,8 @@ export class TurnCoordinator implements TurnActivity {
     if (!this.canAdmit()) throw new Error('Conversation operation admission is closed.');
     let settle!: () => void;
     const turn: AdmittedTurn = {
-      cancelRequested: false,
       controller: new AbortController(),
-      kind,
-      phase: kind === 'response' ? 'preparing' : null,
+      phase: kind === 'response' ? 'preparing' : 'navigation',
       settled: new Promise<void>(resolve => { settle = resolve; }),
     };
     this.#turn = turn;

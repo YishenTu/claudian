@@ -8,6 +8,7 @@ export type TabPresentationIdentity = Pick<TabIdentity, 'id' | 'lifecycleState' 
 
 /** A tab's presentation identity and projections of its independently owned session. */
 export class TabSession {
+  // Retention is a user choice. Sealing only freezes the identity reported at shutdown.
   private userClaimed = false;
   private sealedIdentity: SessionIdentity | null = null;
 

@@ -24,17 +24,21 @@ interface ExpectedCall {
   name: string;
   input: Record<string, unknown>;
   comparisonInput?: Record<string, unknown>;
-  claimed: boolean;
-  canonicalItemId?: string;
-  canonicalCompleted?: boolean;
-  fallbackId?: string;
+  state:
+    | { phase: 'pending' }
+    | { phase: 'fallback'; id: string }
+    | { phase: 'claimed' | 'completed'; itemId: string };
 }
+
+type Projection =
+  | { phase: 'available'; projection: CanonicalToolProjection }
+  | { phase: 'claimed' | 'released' };
 
 interface DeferredRawExecCall {
   callId: string;
   expectedCalls: ExpectedCall[];
-  hasRawOutput?: boolean;
-  rawOutput?: unknown;
+  // Output can arrive before or after individual calls are claimed, including undefined output.
+  output?: { value: unknown };
   /** The unsplit script output also contains hidden internal calls' values. */
   withholdsRawOutput?: boolean;
 }
@@ -57,9 +61,7 @@ export interface CodexDeferredExecOptions {
  */
 export class CodexDeferredExecCorrelator {
   #deferredCalls = new Map<string, DeferredRawExecCall>();
-  #projectedItemIds = new Set<string>();
-  #activeProjections = new Map<string, CanonicalToolProjection>();
-  #ownedItemIds = new Set<string>();
+  #projections = new Map<string, Projection>();
   /** Canonical IDs published under a streamed fallback ID. */
   #aliases = new Map<string, string>();
 
@@ -71,9 +73,7 @@ export class CodexDeferredExecCorrelator {
 
   reset(): void {
     this.#deferredCalls.clear();
-    this.#projectedItemIds.clear();
-    this.#activeProjections.clear();
-    this.#ownedItemIds.clear();
+    this.#projections.clear();
     this.#aliases.clear();
   }
 
@@ -88,7 +88,7 @@ export class CodexDeferredExecCorrelator {
   deferPatch(callId: string, input: Record<string, unknown>): void {
     this.#deferredCalls.set(callId, {
       callId,
-      expectedCalls: [{ name: 'apply_patch', input, claimed: false }],
+      expectedCalls: [{ name: 'apply_patch', input, state: { phase: 'pending' } }],
     });
     this.#claimActiveProjections();
   }
@@ -99,7 +99,7 @@ export class CodexDeferredExecCorrelator {
       withholdsRawOutput,
       expectedCalls: calls.map(call => ({
         ...projectRawSemanticToolCall(call, this.options.workingDirectory),
-        claimed: false,
+        state: { phase: 'pending' },
       })),
     };
     this.#deferredCalls.set(callId, deferredExec);
@@ -115,25 +115,24 @@ export class CodexDeferredExecCorrelator {
     if (!deferredExec) {
       return null;
     }
-    deferredExec.hasRawOutput = true;
-    deferredExec.rawOutput = rawOutput;
-    if (this.options.streamRawExecCalls) this.#emitFallback(deferredExec, rawOutput, true);
+    deferredExec.output = { value: rawOutput };
+    if (this.options.streamRawExecCalls) this.#emitFallback(deferredExec, true);
     this.#deleteIfSettled(deferredExec);
     return { withholdsRawOutput: Boolean(deferredExec.withholdsRawOutput) };
   }
 
   /** Returns whether a deferred script call owns this canonical item. */
   claimItem(projection: CanonicalToolProjection, completed: boolean): boolean {
-    const claimed = this.#registerProjection(projection, completed);
-    if (claimed) {
-      this.#ownedItemIds.add(projection.itemId);
-    }
-    return claimed || this.#ownedItemIds.has(projection.itemId);
+    const previous = this.#projections.get(projection.itemId);
+    if (previous && previous.phase !== 'available') return previous.phase === 'claimed';
+    const claimed = this.#claim(projection.name, projection.input, projection.comparisonInput, projection.itemId, completed);
+    this.#projections.set(projection.itemId, claimed ? { phase: 'claimed' } : { phase: 'available', projection });
+    return claimed;
   }
 
   /** A raw command paired directly with this canonical item. */
   release(itemId: string): void {
-    this.#activeProjections.delete(itemId);
+    if (this.#projections.get(itemId)?.phase === 'available') this.#projections.set(itemId, { phase: 'released' });
   }
 
   claimPlanUpdate(itemId: string, requestInput: Record<string, unknown>): void {
@@ -143,10 +142,10 @@ export class CodexDeferredExecCorrelator {
   markCanonicalCompleted(itemId: string): void {
     for (const deferredExec of this.#deferredCalls.values()) {
       const claimedCall = deferredExec.expectedCalls.find(call => (
-        call.canonicalItemId === itemId
+        'itemId' in call.state && call.state.itemId === itemId
       ));
       if (claimedCall) {
-        claimedCall.canonicalCompleted = true;
+        claimedCall.state = { phase: 'completed', itemId };
         this.#deleteIfSettled(deferredExec);
         return;
       }
@@ -156,23 +155,23 @@ export class CodexDeferredExecCorrelator {
   /** Publish unresolved calls before later assistant content can overtake them. */
   publishPending(completedOnly = false): void {
     for (const deferredExec of this.#deferredCalls.values()) {
-      if (completedOnly && !deferredExec.hasRawOutput) continue;
-      this.#emitFallback(deferredExec, deferredExec.rawOutput, Boolean(deferredExec.hasRawOutput));
+      if (completedOnly && !deferredExec.output) continue;
+      this.#emitFallback(deferredExec, Boolean(deferredExec.output));
     }
   }
 
   /** Closes every deferred call at turn end, falling back to raw cards for unclaimed calls. */
   flush(terminalError: boolean): void {
     for (const deferredExec of this.#deferredCalls.values()) {
-      this.#emitFallback(deferredExec, deferredExec.rawOutput, true, terminalError, true);
+      this.#emitFallback(deferredExec, true, terminalError, true);
     }
     this.#deferredCalls.clear();
   }
 
   #deleteIfSettled(deferredExec: DeferredRawExecCall): void {
     if (
-      deferredExec.hasRawOutput
-      && deferredExec.expectedCalls.every(call => call.claimed && call.canonicalCompleted)
+      deferredExec.output
+      && deferredExec.expectedCalls.every(call => call.state.phase === 'completed')
     ) {
       this.#deferredCalls.delete(deferredExec.callId);
     }
@@ -180,39 +179,39 @@ export class CodexDeferredExecCorrelator {
 
   #emitFallback(
     deferredExec: DeferredRawExecCall,
-    rawOutput?: unknown,
     emitResult = false,
     terminalError = false,
     turnEnded = false,
   ): void {
+    const rawOutput = deferredExec.output?.value;
     const rawOutputText = stringifyCodexToolOutput(rawOutput);
     const resultFor = (call: ExpectedCall) => ({
       content: deferredExec.withholdsRawOutput ? '' : normalizeRawToolOutput(call.name, rawOutput, call.input),
       isError: isCodexToolOutputError(rawOutputText)
-        || (terminalError && !deferredExec.hasRawOutput),
+        || (terminalError && !deferredExec.output),
     });
     deferredExec.expectedCalls.forEach((call, index) => {
-      if (call.claimed) {
+      if ('itemId' in call.state) {
         // Native completion carries search sources, MCP results and withheld command
         // output; script output, which may only report a yield, closes those at turn end.
-        if (emitResult && !call.canonicalCompleted && call.canonicalItemId
+        if (emitResult && call.state.phase === 'claimed'
           && (turnEnded || (this.options.streamRawExecCalls && call.name !== 'WebSearch' && !call.name.startsWith('mcp__')
             && !deferredExec.withholdsRawOutput))) {
-          this.ledger.canonicalCompletedIds.add(call.canonicalItemId);
-          this.sink.emit({ type: 'tool_result', id: call.canonicalItemId, ...resultFor(call) });
-          call.canonicalCompleted = true;
+          this.ledger.canonicalCompletedIds.add(call.state.itemId);
+          this.sink.emit({ type: 'tool_result', id: call.state.itemId, ...resultFor(call) });
+          call.state.phase = 'completed';
         }
         return;
       }
       const fallbackId = deferredExec.expectedCalls.length === 1
         ? deferredExec.callId
         : `${deferredExec.callId}:${index + 1}`;
-      if (!call.fallbackId) {
+      if (call.state.phase === 'pending') {
         this.sink.emitToolUse({
           type: 'tool_use', id: fallbackId, name: call.name, input: call.input,
           ...(call.providerPayload ? { providerPayload: call.providerPayload } : {}),
         });
-        call.fallbackId = fallbackId;
+        call.state = { phase: 'fallback', id: fallbackId };
       }
       if (emitResult && !this.ledger.emittedResultIds.has(fallbackId)) {
         this.ledger.emittedResultIds.add(fallbackId);
@@ -221,41 +220,11 @@ export class CodexDeferredExecCorrelator {
     });
   }
 
-  #registerProjection(projection: CanonicalToolProjection, completed: boolean): boolean {
-    if (this.#projectedItemIds.has(projection.itemId)) {
-      if (!this.#activeProjections.has(projection.itemId)) {
-        return false;
-      }
-      if (this.#claim(
-        projection.name,
-        projection.input,
-        projection.comparisonInput,
-        projection.itemId,
-        completed,
-      )) {
-        this.#activeProjections.delete(projection.itemId);
-        return true;
-      }
-      this.#activeProjections.set(projection.itemId, projection);
-      return false;
-    }
-    this.#projectedItemIds.add(projection.itemId);
-    const claimed = this.#claim(
-      projection.name,
-      projection.input,
-      projection.comparisonInput,
-      projection.itemId,
-      completed,
-    );
-    if (!claimed) {
-      this.#activeProjections.set(projection.itemId, projection);
-    }
-    return claimed;
-  }
-
   /** A new script call can perform canonical items that started before it. */
   #claimActiveProjections(): void {
-    for (const [itemId, projection] of this.#activeProjections) {
+    for (const [itemId, state] of this.#projections) {
+      if (state.phase !== 'available') continue;
+      const { projection } = state;
       const completed = this.ledger.canonicalCompletedIds.has(itemId);
       if (this.#claim(
         projection.name,
@@ -265,8 +234,7 @@ export class CodexDeferredExecCorrelator {
         completed,
         completed,
       )) {
-        this.#activeProjections.delete(itemId);
-        this.#ownedItemIds.add(itemId);
+        this.#projections.set(itemId, { phase: 'claimed' });
         this.options.onCanonicalClaimed(itemId);
       }
     }
@@ -276,14 +244,14 @@ export class CodexDeferredExecCorrelator {
     name: string,
     input: Record<string, unknown>,
     comparisonInput = input,
-    canonicalItemId?: string,
-    canonicalCompleted = false,
+    canonicalItemId: string,
+    canonicalCompleted: boolean,
     requireSameId = false,
   ): boolean {
     const projectedName = semanticToolName(name);
     const availableCalls = [...this.#deferredCalls.values()].flatMap(deferredExec => (
       deferredExec.expectedCalls
-        .filter(call => !call.claimed && codexScriptToolNamesMatch(call.name, projectedName))
+        .filter(call => !('itemId' in call.state) && codexScriptToolNamesMatch(call.name, projectedName))
         .map(expectedCall => ({ deferredExec, expectedCall }))
     ));
     const sameIdCalls = canonicalItemId
@@ -316,10 +284,8 @@ export class CodexDeferredExecCorrelator {
     if (projectedName === 'WebSearch' && canonicalItemId) {
       this.options.onWebSearchClaimed(canonicalItemId, expectedCall.input);
     }
-    if (expectedCall.fallbackId && canonicalItemId) this.#aliases.set(canonicalItemId, expectedCall.fallbackId);
-    expectedCall.claimed = true;
-    expectedCall.canonicalItemId = canonicalItemId;
-    expectedCall.canonicalCompleted = canonicalCompleted;
+    if (expectedCall.state.phase === 'fallback') this.#aliases.set(canonicalItemId, expectedCall.state.id);
+    expectedCall.state = { phase: canonicalCompleted ? 'completed' : 'claimed', itemId: canonicalItemId };
     this.#deleteIfSettled(deferredExec);
     return true;
   }

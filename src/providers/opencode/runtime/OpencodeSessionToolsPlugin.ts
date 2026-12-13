@@ -12,10 +12,9 @@ function callRelay(descriptor, payload, signal) {
     signal?.throwIfAborted();
     const child = spawn(descriptor.command, descriptor.args, { env: { ...process.env, ...descriptor.env }, stdio: ['pipe', 'pipe', 'pipe'] });
     let output = '';
-    let settled = false;
     const finish = (error, result) => {
-      if (settled) return;
-      settled = true;
+      if (output === null) return;
+      output = null;
       signal?.removeEventListener('abort', abort);
       child.stdin.end();
       if (error) reject(error); else resolve(result);
@@ -27,6 +26,7 @@ function callRelay(descriptor, payload, signal) {
     child.stderr.resume();
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', chunk => {
+      if (output === null) return;
       output += chunk;
       const end = output.indexOf('\n');
       if (end < 0) return;

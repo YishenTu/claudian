@@ -1,16 +1,26 @@
+import { deferred } from '@test/helpers/async';
+
 import { PiExtensionUIBridge, type PiExtensionUIRenderer } from '@/providers/pi/runtime/PiExtensionUIBridge';
-import type { PiRPCTransport } from '@/providers/pi/runtime/PiRPCTransport';
+
+function unexpectedDialog(): never {
+  throw new Error('Unexpected dialog');
+}
 
 function createBridge(
   renderer: Partial<PiExtensionUIRenderer>,
   admitDialog: () => boolean = () => true,
 ) {
-  const transport = {
-    send: vi.fn(),
-  } as unknown as PiRPCTransport;
+  const transport = { send: vi.fn() };
   const bridge = new PiExtensionUIBridge(
     transport,
-    renderer as PiExtensionUIRenderer,
+    {
+      confirm: unexpectedDialog,
+      select: unexpectedDialog,
+      input: unexpectedDialog,
+      editor: unexpectedDialog,
+      notify: unexpectedDialog,
+      ...renderer,
+    },
     undefined,
     admitDialog,
   );
@@ -18,16 +28,20 @@ function createBridge(
 }
 
 describe('PiExtensionUIBridge', () => {
-  it('sends dialog responses through the transport', async () => {
+  it('sends one response when the session closes as soon as the dialog answers', async () => {
     const renderer = {
       select: vi.fn().mockResolvedValue({ value: 'choice-a' }),
     };
     const { bridge, transport } = createBridge(renderer);
 
+    const answered = deferred();
+    transport.send.mockImplementationOnce(() => answered.resolve());
     expect(bridge.handleRequest({ id: 'ui-1', method: 'select', type: 'extension_ui_request' })).toBe(true);
-    await Promise.resolve();
+    await answered.promise;
+    bridge.cleanup();
 
     expect(renderer.select).toHaveBeenCalled();
+    expect(transport.send).toHaveBeenCalledTimes(1);
     expect(transport.send).toHaveBeenCalledWith({
       id: 'ui-1',
       type: 'extension_ui_response',
@@ -36,9 +50,7 @@ describe('PiExtensionUIBridge', () => {
   });
 
   it('cancels dialog requests when no renderer is available', () => {
-    const transport = {
-      send: vi.fn(),
-    } as unknown as PiRPCTransport;
+    const transport = { send: vi.fn() };
     const bridge = new PiExtensionUIBridge(transport, null);
 
     bridge.handleRequest({ id: 'ui-1', method: 'confirm', type: 'extension_ui_request' });
@@ -84,7 +96,7 @@ describe('PiExtensionUIBridge', () => {
 
   it('cancels pending dialogs on cleanup', () => {
     const renderer = {
-      input: vi.fn((_request: unknown, signal: AbortSignal) => new Promise<{ cancelled?: boolean }>((resolve) => {
+      input: vi.fn((_request: unknown, signal: AbortSignal) => new Promise<{ cancelled: true }>((resolve) => {
         signal.addEventListener('abort', () => resolve({ cancelled: true }));
       })),
     };

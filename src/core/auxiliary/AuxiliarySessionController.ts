@@ -15,13 +15,19 @@ export interface AuxiliaryRequest {
   readonly systemPrompt: string;
 }
 
+type AuxiliarySession =
+  | { phase: 'idle' | 'starting' | 'cancelled' | 'invalidated' }
+  | {
+      phase: 'bound';
+      lease: ProviderExecutionSessionLease;
+      unsubscribe: () => void;
+      active?: { run: ProviderExecutionRun; abortController: AbortController };
+    };
+
 export class AuxiliarySessionController {
-  private activeRun: { readonly run: ProviderExecutionRun; readonly abortController: AbortController } | null = null;
-  private cancelled = false;
-  private generation = 0;
-  private binding: { readonly lease: ProviderExecutionSessionLease; readonly unsubscribe: () => void } | null = null;
+  private session: AuxiliarySession = { phase: 'idle' };
+  // A restart or cancellation may supersede a previous startup while both still owe the same release.
   private releasePromise: Promise<void> | null = null;
-  private resetRequired = false;
 
   constructor(
     private readonly context: AuxiliaryExecutionContext,
@@ -31,21 +37,25 @@ export class AuxiliarySessionController {
   ) {}
 
   get hasSession(): boolean {
-    return this.binding !== null;
+    return this.session.phase === 'bound';
   }
 
   get requiresReset(): boolean {
-    return this.resetRequired;
+    return this.session.phase === 'invalidated';
   }
 
   async startRoot(): Promise<void> {
-    const generation = ++this.generation;
-    this.cancelled = false;
-    await this.#releaseCurrent();
-    if (generation !== this.generation) {
-      throw new Error('Cancelled');
+    const starting: AuxiliarySession = { phase: 'starting' };
+    const previous = this.session;
+    this.session = starting;
+    try {
+      await this.#release(previous);
+    } catch (error) {
+      if (this.session === starting) this.session = { phase: 'idle' };
+      throw error;
     }
-    this.resetRequired = false;
+    if (this.session !== starting) throw new Error('Cancelled');
+    this.session = { phase: 'idle' };
     const lease = this.context.lifecycleRegistry.acquire(
       this.context.backend,
       {
@@ -57,19 +67,19 @@ export class AuxiliarySessionController {
       this.owner,
     );
     const unsubscribe = lease.onInvalidated(() => {
-      if (this.binding?.lease !== lease) return;
-      this.binding = null;
-      this.resetRequired = true;
-      this.#stopRun();
+      const current = this.session;
+      if (current.phase !== 'bound' || current.lease !== lease) return;
+      this.session = { phase: 'invalidated' };
+      this.#stopRun(current);
     });
-    this.binding = { lease, unsubscribe };
+    this.session = { phase: 'bound', lease, unsubscribe };
   }
 
   async execute(request: AuxiliaryRequest): Promise<string> {
-    const lease = this.binding?.lease;
-    if (!lease) {
+    const current = this.session;
+    if (current.phase !== 'bound') {
       throw new Error(
-        this.cancelled
+        current.phase === 'cancelled' || current.phase === 'invalidated'
           ? 'Cancelled'
           : 'Auxiliary execution session is unavailable.',
       );
@@ -89,51 +99,46 @@ export class AuxiliarySessionController {
       signal: abortController.signal,
       toolPolicy: this.toolPolicy,
     };
-    const run = lease.session.execute(executionRequest);
+    const run = current.lease.session.execute(executionRequest);
     const active = { abortController, run };
-    this.activeRun = active;
+    current.active = active;
     try {
       return await this.collector.collect(run);
     } finally {
-      if (this.activeRun === active) this.activeRun = null;
+      if (current.active === active) current.active = undefined;
     }
   }
 
   cancel(): void {
-    this.#stopRun();
-    const release = this.#releaseCurrent();
+    const release = this.dispose();
     // Observe fire-and-forget cleanup without replacing the promise awaited by
     // startRoot() or dispose(), which must still surface lifecycle failures.
     void release.catch(() => undefined);
   }
 
   reset(): void {
-    this.resetRequired = false;
+    if (this.session.phase === 'invalidated') this.session = { phase: 'idle' };
     this.cancel();
   }
 
-  async dispose(): Promise<void> {
-    this.#stopRun();
-    await this.#releaseCurrent();
+  dispose(): Promise<void> {
+    const previous = this.session;
+    if (previous.phase !== 'invalidated') this.session = { phase: 'cancelled' };
+    this.#stopRun(previous);
+    return this.#release(previous);
   }
 
-  /** Supersedes pending startup and stops the active run. */
-  #stopRun(): void {
-    this.generation += 1;
-    this.cancelled = true;
-    const active = this.activeRun;
-    this.activeRun = null;
-    active?.abortController.abort();
-    active?.run.cancel();
+  #stopRun(session: AuxiliarySession): void {
+    if (session.phase !== 'bound') return;
+    session.active?.abortController.abort();
+    session.active?.run.cancel();
   }
 
-  #releaseCurrent(): Promise<void> {
+  #release(session: AuxiliarySession): Promise<void> {
     if (this.releasePromise) return this.releasePromise;
-    const binding = this.binding;
-    this.binding = null;
-    if (!binding) return Promise.resolve();
-    binding.unsubscribe();
-    const { lease } = binding;
+    if (session.phase !== 'bound') return Promise.resolve();
+    session.unsubscribe();
+    const { lease } = session;
     const release = lease.release().finally(() => {
       if (this.releasePromise === release) {
         this.releasePromise = null;

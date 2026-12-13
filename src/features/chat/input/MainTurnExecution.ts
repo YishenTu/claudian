@@ -85,26 +85,24 @@ export interface MainTurnExecutionDeps {
 }
 
 /**
- * Owns one main turn from admission through settlement: the transcript projection and its
- * rollback, the response stream with its provider message boundaries, delivery, and the
- * review a continuation defers until it settles.
- */
-/**
  * How a handed-off turn ended, decided from its result or error. `unsent` was rolled back and its input
  * returned; `invalidated` no longer owns its stream; only `response` finalizes its reply.
  */
 type MainTurnEnd =
   | { readonly kind: 'unsent'; readonly invalidated: boolean }
   | { readonly kind: 'invalidated' }
-  | { readonly kind: 'response'; readonly outcome: 'completed' | 'cancelled' | 'failed' | 'ended' };
+  | { readonly kind: 'response'; readonly outcome: 'completed' | 'cancelled' | 'failed' | 'ended'; readonly accepted: boolean };
 
+/**
+ * Owns one main turn from admission through settlement: the transcript projection and its
+ * rollback, the response stream with its provider message boundaries, delivery, and the
+ * review a continuation defers until it settles.
+ */
 export class MainTurnExecution {
   private readonly responseStream: ResponseStream;
-  private sawInitialProviderUserMessage = false;
-  private awaitingProviderAssistantStart = false;
-  private activeDelivery: MainTurn['onDelivery'];
-  #running = false;
-  #activeTurnStart: ChatMessage | null = null;
+  #submission:
+    | { phase: 'idle' | 'preparing' }
+    | { phase: 'projected'; message: ChatMessage } = { phase: 'idle' };
   private deferredReviewableSettlement: {
     conversationId: string | null;
     report: () => void;
@@ -118,16 +116,16 @@ export class MainTurnExecution {
   }
 
   async handleEvent(event: ProviderExecutionEvent): Promise<void> {
-    if (event.type === 'turn_started' && event.accepted) this.activeDelivery?.(true);
-    const assistant = this.responseStream.active;
-    if (!assistant) return;
-    if (event.type === 'user_message_started' || event.type === 'assistant_message_started') this.responseStream.observe(event);
+    if (!this.responseStream.active) return;
     if (event.type === 'user_message_started') {
+      if (this.responseStream.acceptUserStart(event) === 'prompt') return;
       await this.#handleProviderUserMessageStart(event.content ?? '', event.nativeUserMessageId, event.inputId, event.scope);
       return;
     }
     if (event.type === 'assistant_message_started') {
-      await this.#handleProviderAssistantMessageStart(event.scope);
+      if (await this.responseStream.acceptAssistantStart(event)) {
+        this.deps.streamController.thinkingIndicator.show();
+      }
       return;
     }
     await this.responseStream.handleEvent(event);
@@ -138,18 +136,18 @@ export class MainTurnExecution {
    * runs here yet. Null while a running turn may still rewrite the transcript before placing its submission.
    */
   settledTranscriptEnd(messages: readonly ChatMessage[]): number | null {
-    if (!this.#running) return messages.length;
-    const start = this.#activeTurnStart ? messages.indexOf(this.#activeTurnStart) : -1;
+    if (this.#submission.phase === 'idle') return messages.length;
+    if (this.#submission.phase !== 'projected') return null;
+    const start = messages.indexOf(this.#submission.message);
     return start < 0 ? null : start;
   }
 
   async run(turn: MainTurn, signal: AbortSignal): Promise<void> {
-    this.#running = true;
+    this.#submission = { phase: 'preparing' };
     try {
       await this.#run(turn, signal);
     } finally {
-      this.#running = false;
-      this.#activeTurnStart = null;
+      this.#submission = { phase: 'idle' };
     }
   }
 
@@ -211,7 +209,7 @@ export class MainTurnExecution {
       images: imagesForMessage,
     };
     state.addMessage(userMsg);
-    this.#activeTurnStart = userMsg;
+    this.#submission = { phase: 'projected', message: userMsg };
     state.markConversationDirty();
     this.deps.renderer?.addMessage(userMsg);
     // The user's own turn lands at the bottom and re-arms following; another session's keeps the reader's place.
@@ -238,7 +236,6 @@ export class MainTurnExecution {
       restoreUnsentInput(turnRequest);
       rollbackFailedTurn(assistantMsg);
       this.responseStream.clear();
-      this.#resetProviderMessageBoundaryState();
       this.reportDeferredReview();
       return true;
     };
@@ -260,9 +257,7 @@ export class MainTurnExecution {
     turnConversationId = state.currentConversationId;
     const admittedTurnRequest = admission.bind(turnRequest);
 
-    const assistantMsg = this.responseStream.start();
-    this.sawInitialProviderUserMessage = false;
-    this.awaitingProviderAssistantStart = true;
+    const assistantMsg = this.responseStream.start(turn.onDelivery);
 
     streamController.thinkingIndicator.show(
       isCompact ? 'Compacting...' : undefined,
@@ -270,9 +265,8 @@ export class MainTurnExecution {
     );
     state.responseStartTime = performance.now();
 
-    let end: MainTurnEnd = { kind: 'response', outcome: 'ended' };
-    let accepted = false;
-    /** Reports this turn's reviewable settlement; null when it has none. */
+    let end: MainTurnEnd = { kind: 'response', outcome: 'ended', accepted: false };
+    // Review can be deferred by a continuation even when this submission was rolled back.
     let reviewReporter: (() => void) | null = null;
     let scheduledContinuation = false;
 
@@ -280,7 +274,6 @@ export class MainTurnExecution {
       restoreUnsentInput(admittedTurnRequest);
       rollbackFailedTurn(assistantMsg);
       this.responseStream.clear();
-      this.#resetProviderMessageBoundaryState();
       this.reportDeferredReview();
     };
 
@@ -304,7 +297,6 @@ export class MainTurnExecution {
     try {
       userMsg.content = admittedTurnRequest.text;
       userMsg.linkedContentPath = admittedTurnRequest.linkedContentPath;
-      this.activeDelivery = turn.onDelivery;
       const submission = await this.createSubmission(
         displayContent,
         admittedTurnRequest,
@@ -313,8 +305,10 @@ export class MainTurnExecution {
       );
       if (turn.assertBeforeHandoff) submission.assertBeforeHandoff = turn.assertBeforeHandoff;
       const result = await coordinator.execute(submission, signal);
+      end = result.status === 'invalidated'
+        ? { kind: 'invalidated' }
+        : { kind: 'response', outcome: result.status === 'error' ? 'failed' : result.status, accepted: result.accepted };
       if (result.status === 'completed') {
-        end = { kind: 'response', outcome: 'completed' };
         const checkpoint = result.nativeAssistantMessageId ?? result.nativeCheckpointId;
         const finalAssistant = this.responseStream.active ?? assistantMsg;
         finalAssistant.completedAt = Date.now();
@@ -326,12 +320,11 @@ export class MainTurnExecution {
           finalAssistant.assistantMessageId = checkpoint;
         }
       }
-      const rolledBack = !result.accepted && turn.origin === 'session-message';
-      if (rolledBack) {
+      if (!result.accepted && turn.origin === 'session-message') {
         restoreUnsentInput(admittedTurnRequest);
         rollbackFailedTurn(assistantMsg);
+        end = { kind: 'unsent', invalidated: result.status === 'invalidated' };
       }
-      accepted = result.accepted;
       if (result.accepted) turn.onDelivery?.(true);
       if (result.status === 'completed' || (result.status === 'error' && result.accepted)) {
         reviewReporter = this.deps.captureReviewableSettlement?.(
@@ -339,16 +332,9 @@ export class MainTurnExecution {
         ) ?? null;
       }
       if (result.status === 'invalidated') this.deps.onInvalidated();
-      if (rolledBack) {
-        end = { kind: 'unsent', invalidated: result.status === 'invalidated' };
-      } else if (result.status === 'cancelled') {
-        end = { kind: 'response', outcome: 'cancelled' };
-      } else if (result.status === 'invalidated') {
-        end = { kind: 'invalidated' };
-      } else if (result.status === 'error' && result.error) {
-        // A rolled-back unsent turn has no reply left to carry the error; its input returns for retry.
-        end = { kind: 'response', outcome: 'failed' };
-        await streamController.appendError(result.error.message, undefined, this.responseStream.active ?? assistantMsg);
+      if (end.kind === 'response' && result.status === 'error') {
+        // A rolled-back unsent turn has no reply left to carry the error.
+        await streamController.appendError(result.error.message, this.responseStream.active ?? assistantMsg);
       }
     } catch (error) {
       if (error instanceof ChatExecutionPreHandoffError) {
@@ -361,13 +347,12 @@ export class MainTurnExecution {
         if (!signal.aborted && !deferred) new Notice(error.userMessage ?? t('chat.executionNotices.unsentFallback'));
         this.reportDeferredReview();
       } else {
-        if (end.kind === 'response') end = { kind: 'response', outcome: 'failed' };
+        if (end.kind === 'response') end = { ...end, outcome: 'failed' };
         const errorMsg = error instanceof Error ? error.message : 'Unknown error';
-        await streamController.appendError(errorMsg, undefined, this.responseStream.active ?? assistantMsg);
+        await streamController.appendError(errorMsg, this.responseStream.active ?? assistantMsg);
         reviewReporter = this.deps.captureReviewableSettlement?.('error') ?? null;
       }
     } finally {
-      this.activeDelivery = undefined;
       const finalAssistantMsg = this.responseStream.active ?? assistantMsg;
 
       // ALWAYS clear the timer interval, even on stream invalidation (prevents memory leaks).
@@ -381,9 +366,10 @@ export class MainTurnExecution {
         if (end.kind === 'response' && state.streamGeneration === streamGeneration) {
           // Native completion wins over a cancel that reached the provider too late.
           interrupted = end.outcome === 'cancelled' || (state.cancelRequested && end.outcome !== 'completed');
-          await this.responseStream.finish(finalAssistantMsg, { interrupted, failed: end.outcome === 'failed' });
+          await this.responseStream.finish(finalAssistantMsg,
+            interrupted ? 'interrupted' : end.outcome === 'failed' ? 'failed' : 'completed');
 
-          const saveExtras = accepted ? { resumeAtMessageId: undefined } : undefined;
+          const saveExtras = end.accepted ? { resumeAtMessageId: undefined } : undefined;
           await conversationController.save(true, saveExtras).catch(error => {
             // No continuation was admitted: leave its unsent input available for an explicit retry.
             this.deps.queue.restoreToComposer();
@@ -416,7 +402,6 @@ export class MainTurnExecution {
 
         this.deps.steering.finishTurn(turnConversationId);
         this.responseStream.clear();
-        this.#resetProviderMessageBoundaryState();
       }
     }
   }
@@ -541,23 +526,12 @@ export class MainTurnExecution {
   // Provider message boundaries
   // ============================================
 
-  #resetProviderMessageBoundaryState(): void {
-    this.sawInitialProviderUserMessage = false;
-    this.awaitingProviderAssistantStart = false;
-  }
-
   async #handleProviderUserMessageStart(
     content: string,
     nativeUserMessageId: string | undefined,
     inputId: string | undefined,
     scope: ProviderTurnEventScope,
   ): Promise<void> {
-    // The turn's own input echo is already projected.
-    if (!this.sawInitialProviderUserMessage) {
-      this.sawInitialProviderUserMessage = true;
-      return;
-    }
-
     const echo = this.deps.steering.claimProviderEcho(nativeUserMessageId, inputId);
     const acceptanceError = await echo.acceptance;
     const expected = echo.expected;
@@ -595,30 +569,14 @@ export class MainTurnExecution {
     }
     echo.settle();
 
-    this.responseStream.start(scope);
+    this.responseStream.startAfterSteer(scope);
     this.deps.streamController.thinkingIndicator.show();
     this.deps.state.responseStartTime = performance.now();
-    this.awaitingProviderAssistantStart = true;
     if (acceptanceError) throw toError(acceptanceError, 'Provider user message failed');
   }
 
-  async #handleProviderAssistantMessageStart(scope: ProviderTurnEventScope): Promise<void> {
-    if (this.awaitingProviderAssistantStart) {
-      this.awaitingProviderAssistantStart = false;
-      return;
-    }
-
-    const previousAssistant = this.responseStream.active;
-    if (previousAssistant) {
-      await this.responseStream.flush(previousAssistant);
-    }
-
-    this.responseStream.start(scope);
-    this.deps.streamController.thinkingIndicator.show();
-  }
-
   #shouldDiscardPendingAssistantPlaceholder(message: ChatMessage | null): boolean {
-    return this.awaitingProviderAssistantStart
+    return this.responseStream.awaitingAssistant
       && !!message
       && !message.content.trim()
       && (message.toolCalls?.length ?? 0) === 0
@@ -641,8 +599,7 @@ export class MainTurnExecution {
     if (turn.origin !== 'user' || turn.assertBeforeHandoff || isCompact || signal.reason !== 'user') return false;
     if (this.deps.isClosing() || state.currentConversationId !== conversationId) return false;
     // A steer the provider may have taken lands after the prompt, so a withdraw would drop it unseen.
-    const steer = this.deps.steering.current;
-    if (steer && steer.providerDisposition !== 'definitely-unsent') return false;
+    if (this.deps.steering.mayHaveReachedProvider) return false;
     if (!ProviderRegistry.getCapabilities(this.deps.getProviderId()).rewindModes?.includes('conversation')) return false;
     const replies = state.messages.slice(state.messages.indexOf(userMsg) + 1);
     return state.messages.includes(userMsg) && replies.length > 0
@@ -659,7 +616,6 @@ export class MainTurnExecution {
     // The closing composer cannot receive a retry; native history remains provider-owned.
     if (assistantMessageId) this.#discardStreamingAssistantMessage(assistantMessageId);
     this.responseStream.clear();
-    this.#resetProviderMessageBoundaryState();
     this.#resetTurnStreamingState();
     return true;
   }

@@ -31,6 +31,10 @@ export interface RequestedRunChannelOptions {
   readonly onCancel: (source: RequestedRunCancelSource) => void;
 }
 
+type ChannelState =
+  | { phase: 'open' | 'cancelling'; detachSignal?: () => void }
+  | { phase: 'terminal'; cancellationRequested: boolean };
+
 /**
  * Provider-neutral stream for one requested execution: a single-consumer
  * queue, immutable sequence-numbered scopes, exactly one terminal event, and
@@ -47,9 +51,7 @@ export class RequestedRunChannel implements ProviderExecutionRun {
   readonly #queue: ExecutionEventQueue<ProviderExecutionEvent>;
   readonly #options: RequestedRunChannelOptions;
   #sequence = 0;
-  #terminal = false;
-  #cancellationRequested = false;
-  #detachAbortSignal: (() => void) | null = null;
+  #state: ChannelState = { phase: 'open' };
   #resolveTerminated!: () => void;
 
   constructor(options: RequestedRunChannelOptions) {
@@ -61,16 +63,16 @@ export class RequestedRunChannel implements ProviderExecutionRun {
   }
 
   get isTerminal(): boolean {
-    return this.#terminal;
+    return this.#state.phase === 'terminal';
   }
 
   get isCancellationRequested(): boolean {
-    return this.#cancellationRequested;
+    return this.#state.phase === 'terminal' ? this.#state.cancellationRequested : this.#state.phase === 'cancelling';
   }
 
   /** Scopes and enqueues a non-terminal event; returns null once terminal. */
   emit(event: RequestedRunEvent): ProviderRequestedEventScope | null {
-    if (this.#terminal) return null;
+    if (this.isTerminal) return null;
     const scope: ProviderRequestedEventScope = Object.freeze({
       kind: 'requested',
       sessionInstanceId: this.sessionInstanceId,
@@ -94,7 +96,7 @@ export class RequestedRunChannel implements ProviderExecutionRun {
    * operations whose stream is never handed to a consumer.
    */
   close(): void {
-    if (!this.#terminal) this.#terminate();
+    this.#terminate();
   }
 
   cancel(): void {
@@ -103,24 +105,25 @@ export class RequestedRunChannel implements ProviderExecutionRun {
 
   /** Cancels when the signal aborts, including an already-aborted signal. */
   attachAbortSignal(signal: AbortSignal): void {
-    if (this.#terminal) return;
-    this.#detachAbortSignal?.();
+    if (this.#state.phase === 'terminal') return;
+    this.#state.detachSignal?.();
     const onAbort = (): void => this.#requestCancellation('abort-signal');
     signal.addEventListener('abort', onAbort, { once: true });
-    this.#detachAbortSignal = () => signal.removeEventListener('abort', onAbort);
+    this.#state.detachSignal = () => signal.removeEventListener('abort', onAbort);
     if (signal.aborted) onAbort();
   }
 
   #requestCancellation(source: RequestedRunCancelSource): void {
-    if (this.#terminal || this.#cancellationRequested) return;
-    this.#cancellationRequested = true;
+    if (this.#state.phase !== 'open') return;
+    this.#state.phase = 'cancelling';
     this.#options.onCancel(source);
   }
 
   #terminate(): void {
-    this.#terminal = true;
-    this.#detachAbortSignal?.();
-    this.#detachAbortSignal = null;
+    const previous = this.#state;
+    if (previous.phase === 'terminal') return;
+    this.#state = { phase: 'terminal', cancellationRequested: previous.phase === 'cancelling' };
+    previous.detachSignal?.();
     this.#queue.close();
     this.#resolveTerminated();
   }

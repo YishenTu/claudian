@@ -160,6 +160,15 @@ it('starts the text after a notice as a new paragraph', async () => {
   ]);
 });
 
+it('drops a pending notice separator when a response resets before its next text', async () => {
+  await stream.handleStreamChunk({ type: 'notice', content: 'Try again.' }, message);
+  stream.resetStreamingState();
+  const next: ChatMessage = { id: 'retry', role: 'assistant', content: '', timestamp: testDate().getTime() };
+  await stream.handleStreamChunk({ type: 'text', content: 'New reply' }, next);
+  await stream.finalizeCurrentTextBlock(next);
+  expect(next.contentBlocks).toEqual([{ type: 'text', content: 'New reply' }]);
+});
+
 it('finalizes alternating text, thinking and tool blocks into copyable transcript order', async () => {
   await stream.handleStreamChunk({ type: 'text', content: 'First text' }, message);
   await stream.handleStreamChunk({ type: 'thinking', content: 'First reasoning' }, message);

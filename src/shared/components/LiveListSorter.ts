@@ -77,10 +77,14 @@ interface SortGesture {
   readonly startPos: number;
   /** The latest pointer position, which a scroll re-applies with the pointer held still. */
   lastPos: number;
-  /** Set once the press travels past the threshold and the row lifts. */
-  lift: SortLift | null;
   readonly cleanup: () => void;
 }
+
+type SortState =
+  | { phase: 'idle' }
+  | { phase: 'pressed'; gesture: SortGesture }
+  | { phase: 'dragging'; gesture: SortGesture; lift: SortLift; render?: () => void }
+  | { phase: 'settling'; render?: () => void };
 
 /**
  * The single owner of live sorting in one rendered list. Pressing a row and moving lifts it to follow the pointer,
@@ -92,9 +96,7 @@ export class LiveListSorter {
   #entries: SortEntry[] = [];
   /** Rows already listening for presses; a row attached again only replaces its entry. */
   readonly #listening = new WeakSet<HTMLElement>();
-  #gesture: SortGesture | null = null;
-  #settling = false;
-  #deferredRender: (() => void) | null = null;
+  #state: SortState = { phase: 'idle' };
   readonly #axis: AxisGeometry;
 
   constructor(private readonly deps: LiveListSorterDeps) {
@@ -103,13 +105,13 @@ export class LiveListSorter {
 
   /** An item is lifted, or its drop is still saving. */
   get isDragging(): boolean {
-    return this.#gesture?.lift != null || this.#settling;
+    return this.#state.phase === 'dragging' || this.#state.phase === 'settling';
   }
 
   /** Holds a list render while an item is dragged, running the latest one when the drag ends. */
   deferRender(render: () => void): boolean {
-    if (!this.isDragging) return false;
-    this.#deferredRender = render;
+    if (this.#state.phase !== 'dragging' && this.#state.phase !== 'settling') return false;
+    this.#state.render = render;
     return true;
   }
 
@@ -134,7 +136,7 @@ export class LiveListSorter {
     // Popout windows have their own Element constructor.
     const ElementConstructor = rowEl.ownerDocument.defaultView?.Element ?? Element;
     rowEl.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || this.#gesture || this.#settling) return;
+      if (event.button !== 0 || this.#state.phase !== 'idle') return;
       if (this.deps.canStart && !this.deps.canStart()) return;
       if (ignoreSelector && event.target instanceof ElementConstructor && event.target.closest(ignoreSelector)) return;
       const entry = this.#entries.find(candidate => candidate.block[0] === rowEl);
@@ -145,13 +147,16 @@ export class LiveListSorter {
   /** Stops sorting a row that left the list; a press on it ends. */
   detach(rowEl: HTMLElement): void {
     this.#entries = this.#entries.filter(entry => entry.block[0] !== rowEl);
-    if (this.#gesture?.entry.block[0] === rowEl) this.#cancel();
+    const state = this.#state;
+    if ((state.phase === 'pressed' || state.phase === 'dragging') && state.gesture.entry.block[0] === rowEl) {
+      this.#cancel();
+    }
   }
 
   /** Cancels a lifted drag, as Escape does; returns whether one was lifted. */
   cancelDrag(): boolean {
-    const gesture = this.#gesture;
-    if (!gesture?.lift) return false;
+    if (this.#state.phase !== 'dragging') return false;
+    const { gesture } = this.#state;
     this.#cancel();
     // The button is still held; its release ends the cancelled drag, not a click on the row.
     swallowClickAfterRelease(gesture.doc);
@@ -160,15 +165,16 @@ export class LiveListSorter {
 
   /** Ends any drag for teardown; a held render is discarded rather than run. */
   dispose(): void {
-    this.#deferredRender = null;
+    if (this.#state.phase === 'settling') this.#state.render = undefined;
     this.#endGesture();
+    this.#entries = [];
   }
 
   /** Cancels any drag, restoring the list as rendered. */
   #cancel(): void {
-    const lifted = this.#gesture?.lift != null;
+    const state = this.#state;
     this.#endGesture();
-    if (lifted) this.#runDeferredRender();
+    if (state.phase === 'dragging') state.render?.();
   }
 
   #press(entry: SortEntry, event: PointerEvent): void {
@@ -178,16 +184,12 @@ export class LiveListSorter {
     const onUp = (): void => this.#drop();
     const onCancel = (): void => this.#cancel();
     const onScroll = (): void => {
-      const gesture = this.#gesture;
-      if (gesture?.lift) this.#follow(gesture, gesture.lift);
+      if (this.#state.phase === 'dragging') this.#follow(this.#state.gesture, this.#state.lift);
     };
     const onKey = (keyEvent: KeyboardEvent): void => {
-      if (keyEvent.key !== 'Escape' || !this.#gesture?.lift) return;
+      if (keyEvent.key !== 'Escape' || !this.cancelDrag()) return;
       keyEvent.preventDefault();
       keyEvent.stopPropagation();
-      this.#cancel();
-      // The button is still held; its release ends the cancelled drag, not a click on the row.
-      swallowClickAfterRelease(doc);
     };
     doc.addEventListener('pointermove', onMove, true);
     doc.addEventListener('pointerup', onUp, true);
@@ -195,12 +197,11 @@ export class LiveListSorter {
     doc.addEventListener('keydown', onKey, true);
     doc.addEventListener('scroll', onScroll, true);
     win?.addEventListener('blur', onCancel);
-    this.#gesture = {
+    const gesture: SortGesture = {
       entry,
       doc,
       startPos: this.#axis.pointer(event),
       lastPos: this.#axis.pointer(event),
-      lift: null,
       cleanup: () => {
         doc.removeEventListener('pointermove', onMove, true);
         doc.removeEventListener('pointerup', onUp, true);
@@ -210,23 +211,26 @@ export class LiveListSorter {
         win?.removeEventListener('blur', onCancel);
       },
     };
+    this.#state = { phase: 'pressed', gesture };
   }
 
   #move(event: PointerEvent): void {
-    const gesture = this.#gesture;
-    if (!gesture) return;
+    const state = this.#state;
+    if (state.phase !== 'pressed' && state.phase !== 'dragging') return;
+    const { gesture } = state;
     gesture.lastPos = this.#axis.pointer(event);
-    let lift = gesture.lift;
-    if (!lift) {
+    if (state.phase === 'pressed') {
       if (Math.abs(gesture.lastPos - gesture.startPos) < DRAG_THRESHOLD_PX) return;
-      lift = this.#lift(gesture);
+      const lift = this.#lift(gesture);
       if (!lift) {
         this.#endGesture();
         return;
       }
+      this.#state = { phase: 'dragging', gesture, lift };
+      this.deps.onDragStart?.();
     }
     event.preventDefault();
-    this.#follow(gesture, lift);
+    if (this.#state.phase === 'dragging') this.#follow(gesture, this.#state.lift);
   }
 
   /** Moves the lifted row under the pointer and slides the others to open the slot it would take. */
@@ -286,7 +290,7 @@ export class LiveListSorter {
     const last = items[items.length - 1];
     // A press on row text may have started a selection before the row lifted.
     rowEl.ownerDocument.getSelection()?.removeAllRanges();
-    gesture.lift = {
+    return {
       list,
       listStart: axis.start(list.getBoundingClientRect()),
       startScroll: axis.scroll(list),
@@ -299,17 +303,14 @@ export class LiveListSorter {
       maxOffset: (last.start + last.size) - (dragged.start + dragged.size),
       targetIndex: draggedIndex,
     };
-    this.deps.onDragStart?.();
-    return gesture.lift;
   }
 
   #drop(): void {
-    const gesture = this.#gesture;
-    const lift = gesture?.lift;
-    if (!gesture || !lift) {
+    if (this.#state.phase !== 'dragging') {
       this.#endGesture();
       return;
     }
+    const { gesture, lift, render } = this.#state;
     // The release ends a drag, not a click on the row.
     swallowNextClick(gesture.doc);
 
@@ -326,25 +327,25 @@ export class LiveListSorter {
     this.#setOffset(gesture.entry.block, targetIndex > draggedIndex ? distance : -distance);
     gesture.entry.block[0].classList.remove(LIFTED_CLASS);
     gesture.cleanup();
-    this.#gesture = null;
-    this.#settling = true;
+    const settling: SortState = { phase: 'settling', render };
+    this.#state = settling;
     const target = others[Math.min(targetIndex, others.length - 1)];
     const placement: SortPlacement = targetIndex < others.length ? 'before' : 'after';
     void this.deps.onDrop(gesture.entry.row.id, target.entry.row.id, placement)
       .finally(() => {
-        this.#settling = false;
+        this.#state = { phase: 'idle' };
         // A failed save may publish no render, so the rows are put back before any held render replaces them.
         this.#resetLayout(gesture.entry, lift);
-        this.#runDeferredRender();
+        settling.render?.();
       });
   }
 
   #endGesture(): void {
-    const gesture = this.#gesture;
-    if (!gesture) return;
-    gesture.cleanup();
-    this.#gesture = null;
-    if (gesture.lift) this.#resetLayout(gesture.entry, gesture.lift);
+    const state = this.#state;
+    if (state.phase !== 'pressed' && state.phase !== 'dragging') return;
+    this.#state = { phase: 'idle' };
+    state.gesture.cleanup();
+    if (state.phase === 'dragging') this.#resetLayout(state.gesture.entry, state.lift);
   }
 
   #resetLayout(entry: SortEntry, lift: SortLift): void {
@@ -357,12 +358,6 @@ export class LiveListSorter {
 
   #setOffset(block: readonly HTMLElement[], offset: number): void {
     for (const el of block) el.style.transform = offset === 0 ? '' : `${this.#axis.translate}(${offset}px)`;
-  }
-
-  #runDeferredRender(): void {
-    const render = this.#deferredRender;
-    this.#deferredRender = null;
-    render?.();
   }
 }
 

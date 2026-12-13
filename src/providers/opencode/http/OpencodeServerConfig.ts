@@ -14,8 +14,7 @@ import { OPENCODE_SESSION_TOOLS_PLUGIN_SOURCE } from '../runtime/OpencodeSession
 export class OpencodeServerConfig {
   private readonly agents = new Map<string, Record<string, unknown>>();
   private writes: Promise<void> = Promise.resolve();
-  private disposed = false;
-  private watcher?: () => void;
+  #state: { phase: 'open' | 'disposed' } | { phase: 'watching'; unwatch(): void } = { phase: 'open' };
   private readonly source: string | undefined;
 
   constructor(readonly file: string, cwd: string, private readonly environment: NodeJS.ProcessEnv, readonly sessionToolsPluginPath?: string, private readonly target?: ExecutionTarget) {
@@ -26,9 +25,11 @@ export class OpencodeServerConfig {
 
   async initialize(onError: (error: Error) => void): Promise<void> {
     await this.write();
-    if (this.source) {
-      this.watcher = () => { void this.write().catch(error => onError(error instanceof Error ? error : new Error(String(error)))); };
-      watchFile(this.source, { persistent: false, interval: 250 }, this.watcher);
+    const source = this.source;
+    if (source && this.#state.phase === 'open') {
+      const watcher = () => { void this.write().catch(error => onError(error instanceof Error ? error : new Error(String(error)))); };
+      watchFile(source, { persistent: false, interval: 250 }, watcher);
+      this.#state = { phase: 'watching', unwatch: () => unwatchFile(source, watcher) };
     }
   }
 
@@ -44,15 +45,15 @@ export class OpencodeServerConfig {
   }
 
   async dispose(): Promise<void> {
-    this.disposed = true;
-    if (this.source && this.watcher) unwatchFile(this.source, this.watcher);
+    if (this.#state.phase === 'watching') this.#state.unwatch();
+    this.#state = { phase: 'disposed' };
     await this.writes.catch(() => undefined);
     await fs.rm(path.dirname(this.file), { recursive: true, force: true });
   }
 
   private write(): Promise<void> {
     const write = this.writes.catch(() => undefined).then(async () => {
-      if (this.disposed) return;
+      if (this.#state.phase === 'disposed') return;
       const directory = this.source ? (this.target?.method === 'wsl' ? path.win32 : path).dirname(this.source) : '';
       const base = this.source
         ? await parseOpencodeConfig(await readExplicitConfig(this.source), this.source, this.environment, directory, this.target)

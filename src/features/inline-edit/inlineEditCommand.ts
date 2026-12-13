@@ -58,7 +58,7 @@ export function createInlineEditCommand(deps: InlineEditCommandDeps): Command {
       );
       const result = await modal.openAndWait();
 
-      if (result.decision === 'accept' && result.editedText !== undefined) {
+      if (result.decision === 'accept') {
         new Notice(editContext.mode === 'cursor' ? t('inlineEdit.inserted') : t('inlineEdit.applied'));
       }
     },

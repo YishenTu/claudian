@@ -108,7 +108,7 @@ it('clears widget feedback when stopped during a script-only preview', async () 
   const view = within(messagesEl);
   await view.findByText('Generating visual…');
   expect(view.getByTitle('Growth')).toBeDefined();
-  await response.finish(live, { interrupted: true, failed: false });
+  await response.finish(live, 'interrupted');
   fireEvent.click(view.getByRole('button', { name: INTERRUPTED }));
   expect(view.getByText('<script>widget.slider(')).toBeDefined();
   expect(view.queryByText('Generating visual…')).toBeNull();
@@ -122,7 +122,7 @@ it('collapses a stopped turn under Interrupted and renders it identically on rer
   await stream.handleStreamChunk({ type: 'tool_use', id: 'read', name: 'Read', input: { file_path: 'note.md' } }, live);
   await stream.handleStreamChunk({ type: 'tool_result', id: 'read', content: 'The note.' }, live);
   await stream.handleStreamChunk({ type: 'text', content: 'Partial answer' }, live);
-  await response.finish(live, { interrupted: true, failed: false });
+  await response.finish(live, 'interrupted');
   await Promise.resolve();
 
   const folded = [/^Partial answer$/];
@@ -197,7 +197,7 @@ it.each([true, false])('folds a turn stopped across compaction live and on Claud
   await stream.handleStreamChunk({ type: 'tool_result', id: 'read', content: 'The note.' }, live);
   await stream.handleStreamChunk({ type: 'context_compacted' }, live);
   if (after) await stream.handleStreamChunk({ type: 'text', content: 'After compaction.' }, live);
-  await response.finish(live, { interrupted: true, failed: false });
+  await response.finish(live, 'interrupted');
   await Promise.resolve();
   const folded = [/^Before compaction\.$/, /^Conversation compacted$/, ...(after ? [/^After compaction\.$/] : [])];
   const liveResult = inspectInterruptedTurn(messagesEl, folded);
@@ -245,7 +245,7 @@ it('folds every segment of a stopped turn continued after a notification, live a
   const continuation = await continueResponseAfterNotification(host, first, chunk);
   expect(continuation).not.toBe(first);
   await stream.handleStreamChunk(chunk, continuation);
-  await response.finish(continuation, { interrupted: true, failed: false });
+  await response.finish(continuation, 'interrupted');
   await Promise.resolve();
 
   const folded = [/^Task notification$/, /^Partial answer$/];
@@ -269,7 +269,7 @@ it('keeps a notification that followed the stopped run\'s terminal event out of 
   renderSessionTaskNotification(host, 'During the run.', scope(1));
   // The run's terminal event (sequence 2) never reaches the response; this notification followed it.
   renderSessionTaskNotification(host, 'After the run.', scope(2));
-  await response.finish(response.active!, { interrupted: true, failed: false });
+  await response.finish(response.active!, 'interrupted');
   await Promise.resolve();
   const after = state.messages.find(message => message.contentBlocks?.some(block => block.type === 'task_notification' && block.content === 'After the run.'))!;
   expect(after.isInterrupt).toBeUndefined();
@@ -284,7 +284,7 @@ it('keeps a failed turn expanded', async () => {
   const live = response.start();
   await stream.handleStreamChunk({ type: 'tool_use', id: 'read', name: 'Read', input: { file_path: 'note.md' } }, live);
   await stream.handleStreamChunk({ type: 'text', content: 'Partial answer' }, live);
-  await response.finish(live, { interrupted: false, failed: true });
+  await response.finish(live, 'failed');
   expect(within(messagesEl).getByRole('button', { name: /Read.*note\.md/ })).toBeDefined();
   expect(within(messagesEl).getByText('Partial answer').closest('[hidden]')).toBeNull();
   expect(within(messagesEl).queryByRole('button', { name: /^(Interrupted|Worked)/ })).toBeNull();
@@ -299,7 +299,7 @@ it.each([
   const { response, stream, renderer, state, messagesEl } = (await createSession('codex', `Explain ${directive}`));
   const live = response.start();
   await stream.handleStreamChunk({ type: 'text', content: `The answer.${directive}` }, live);
-  await response.finish(live, { interrupted: false, failed: false });
+  await response.finish(live, 'completed');
   await waitFor(() => expect(within(messagesEl).queryByText('The answer.')).not.toBeNull());
   expect(within(messagesEl).queryByText(`Explain ${directive}`)).not.toBeNull();
   const assistant = state.messages.find(message => message.role === 'assistant')!;
@@ -324,7 +324,7 @@ it('leaves file-annotation-like assistant text from other providers unchanged', 
   const { response, stream, renderer, state, messagesEl } = (await createSession('claude'));
   const live = response.start();
   await stream.handleStreamChunk({ type: 'text', content: literal }, live);
-  await response.finish(live, { interrupted: false, failed: false });
+  await response.finish(live, 'completed');
   await waitFor(() => expect(within(messagesEl).queryByText(literal)).not.toBeNull());
   renderer.renderMessages(state.messages, () => 'Welcome');
   await waitFor(() => expect(within(messagesEl).queryByText(literal)).not.toBeNull());
@@ -381,6 +381,6 @@ it.each([true, false].flatMap(defer => [
   vi.mocked(MarkdownRenderer.render).mockClear();
   await stream.handleStreamChunk({ type: 'text', content: markdown }, message);
   await waitFor(() => expect(vi.mocked(MarkdownRenderer.render).mock.calls.at(-1)?.[1]).toBe(defer ? streaming : final));
-  await response.finish(message, { interrupted: false, failed: false });
+  await response.finish(message, 'completed');
   expect(vi.mocked(MarkdownRenderer.render).mock.calls.at(-1)?.[1]).toBe(final);
 });

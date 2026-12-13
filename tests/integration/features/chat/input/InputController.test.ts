@@ -154,11 +154,27 @@ describe('InputController admission', () => {
     expect(Notice).toHaveBeenCalledWith(t('chat.approval.review.noDenials'));
   });
 
+  it('reports delivery once at handoff, including when the run also reports acceptance on completion', async () => {
+    const fixture = await createFixture();
+    const onDelivery = vi.fn();
+    fixture.native.respond.mockImplementationOnce(() => undefined);
+    fixture.input.value = 'Please check';
+    const sent = fixture.controller.sendMessage({ onDelivery });
+    const run = await fixture.native.waitForRun();
+    await fixture.emit(run, { type: 'turn_started', accepted: true });
+    expect(onDelivery.mock.calls).toEqual([[true]]);
+    run.complete();
+    await sent;
+    expect(onDelivery.mock.calls).toEqual([[true]]);
+  });
+
   it('preserves input and blocks execution for an unresolved tab provider', async () => {
     const fixture = (await createFixture({ getTabProviderId: () => null }));
     fixture.state.currentConversationId = null;
     fixture.input.value = 'keep this draft';
-    await fixture.controller.sendMessage();
+    const onDelivery = vi.fn();
+    await fixture.controller.sendMessage({ onDelivery });
+    expect(onDelivery.mock.calls).toEqual([[false]]);
     expect(fixture.input.value).toBe('keep this draft');
     expect(fixture.native.requests).toHaveLength(0);
     expect(fixture.deps.ensureExecutionInitialized).not.toHaveBeenCalled();

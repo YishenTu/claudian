@@ -119,6 +119,23 @@ async function takePendingModelRead(sessionPath: string | null): Promise<SDKSess
   return await getSessionFingerprint(sessionPath) === entry.fingerprint ? entry.read : null;
 }
 
+interface ReplayTurn {
+  phase: 'native' | 'legacy-open' | 'legacy-ended';
+  id: string;
+  automatic: boolean;
+}
+
+// Notifications and compaction can split one native turn into multiple displayed responses.
+type ReplayResponse =
+  | { phase: 'waiting'; startedAt?: number; message?: never }
+  | {
+    phase: 'reply' | 'continuing';
+    message: ChatMessage;
+    startedAt?: number;
+    lastAssistantAt?: number;
+    stats: ClaudeTurnStats;
+  };
+
 export async function loadSDKSessionMessages(
   vaultPath: string,
   sessionId: string,
@@ -142,10 +159,7 @@ export async function loadSDKSessionMessages(
   const nativeTurnDurations = collectNativeTurnDurations(result.messages);
 
   const chatMessages: ChatMessage[] = [];
-  let pendingAssistant: ChatMessage | null = null;
-  let turnStartedAt: number | undefined;
-  let lastAssistantAt: number | undefined;
-  let requestedResponsePending = false;
+  let response: ReplayResponse = { phase: 'waiting' };
   /**
    * The native turn being read. Claude Code (2.1.274+) stamps every user-type record of a
    * turn with its `promptId`: the prompt or the notification that starts it, tool results,
@@ -155,36 +169,26 @@ export async function loadSDKSessionMessages(
    * one after the running turn ended: a reply stopping for anything but tool use tentatively
    * ends it, further output or a blocking Stop hook's feedback continues it.
    */
-  let turnId = 'transcript-start';
-  let turnAutomatic = true;
-  let nativeTurn = false;
-  let legacyTurnEnded = true;
-  let turnStats = new ClaudeTurnStats();
+  let turn: ReplayTurn = { phase: 'legacy-ended', id: 'transcript-start', automatic: true };
   const taskToolNormalizer = new ClaudeTaskToolNormalizer();
 
   const flushPendingAssistant = (includeDuration: boolean): void => {
-    if (pendingAssistant) {
-      const nativeDuration = pendingAssistant.assistantMessageId
-        ? nativeTurnDurations.get(pendingAssistant.assistantMessageId)
-        : undefined;
-      const inferredDuration = turnStartedAt !== undefined && lastAssistantAt !== undefined
-        && lastAssistantAt >= turnStartedAt
-        ? Math.floor((lastAssistantAt - turnStartedAt) / 1_000)
-        : undefined;
+    if (response.phase !== 'waiting') {
+      const { message, startedAt, lastAssistantAt, stats } = response;
       if (includeDuration) {
-        if (!pendingAssistant.isAutomaticResponse) {
-          pendingAssistant.durationSeconds = nativeDuration !== undefined ? Math.floor(nativeDuration / 1000) : inferredDuration;
+        if (!message.isAutomaticResponse) {
+          const duration = message.assistantMessageId ? nativeTurnDurations.get(message.assistantMessageId) : undefined;
+          const inferred = startedAt !== undefined && lastAssistantAt !== undefined && lastAssistantAt >= startedAt
+            ? lastAssistantAt - startedAt : undefined;
+          const elapsed = duration ?? inferred;
+          message.durationSeconds = elapsed !== undefined ? Math.floor(elapsed / 1_000) : undefined;
         }
-        pendingAssistant.completedAt = lastAssistantAt;
-        pendingAssistant.turnStats = turnStats.finish(turnStartedAt, lastAssistantAt);
+        message.completedAt = lastAssistantAt;
+        message.turnStats = stats.finish(startedAt, lastAssistantAt);
       }
-      chatMessages.push(pendingAssistant);
+      chatMessages.push(message);
     }
-    pendingAssistant = null;
-    lastAssistantAt = undefined;
-    turnStartedAt = undefined;
-    requestedResponsePending = false;
-    turnStats = new ClaudeTurnStats();
+    response = { phase: 'waiting' };
   };
 
   // Resolve over every record, as live turn stats do: the active branch drops the progress
@@ -202,40 +206,40 @@ export async function loadSDKSessionMessages(
       ? effectiveTimestamps.get(entry.uuid) : entry.timestamp;
     const sdkMsg = timestamp === entry.timestamp ? entry : { ...entry, timestamp };
     const notification = parseTaskNotification(sdkMsg);
-    if (entry.promptId !== undefined && entry.promptId !== turnId) {
-      turnId = entry.promptId;
-      turnAutomatic = notification !== null;
-      nativeTurn = true;
-    } else if (notification !== null && !nativeTurn && legacyTurnEnded) {
-      turnId = `notification:${sdkMsg.uuid ?? chatMessages.length}`;
-      turnAutomatic = true;
-      legacyTurnEnded = false;
+    if (entry.promptId !== undefined && entry.promptId !== turn.id) {
+      turn = { phase: 'native', id: entry.promptId, automatic: notification !== null };
+    } else if (notification !== null && turn.phase === 'legacy-ended') {
+      turn = { phase: 'legacy-open', id: `notification:${sdkMsg.uuid ?? chatMessages.length}`, automatic: true };
     }
     if (notification !== null) {
-      if (pendingAssistant && requestedResponsePending) {
-        pendingAssistant.contentBlocks?.push({ type: 'task_notification', content: notification });
+      if (response.phase === 'continuing') {
+        response.message.contentBlocks?.push({ type: 'task_notification', content: notification });
         continue;
       }
-      const requestedStartedAt: number | undefined = pendingAssistant ? undefined : turnStartedAt;
+      const startedAt: number | undefined = response.phase === 'waiting' ? response.startedAt : undefined;
       flushPendingAssistant(true);
-      turnStartedAt = requestedStartedAt;
-      requestedResponsePending = requestedStartedAt !== undefined;
-      pendingAssistant = {
-        id: sdkMsg.uuid ?? `task-notification-${chatMessages.length}`,
-        role: 'assistant',
-        isAutomaticResponse: requestedStartedAt === undefined,
-        turnId,
-        content: '',
-        timestamp: parseNativeTimestamp(sdkMsg.timestamp) ?? 0,
-        contentBlocks: [{ type: 'task_notification', content: notification }],
+      response = {
+        phase: startedAt === undefined ? 'reply' : 'continuing',
+        startedAt,
+        stats: new ClaudeTurnStats(),
+        message: {
+          id: sdkMsg.uuid ?? `task-notification-${chatMessages.length}`,
+          role: 'assistant',
+          isAutomaticResponse: startedAt === undefined,
+          turnId: turn.id,
+          content: '',
+          timestamp: parseNativeTimestamp(sdkMsg.timestamp) ?? 0,
+          contentBlocks: [{ type: 'task_notification', content: notification }],
+        },
       };
       continue;
     }
     const stopHookFeedback = getStopHookFeedback(sdkMsg);
     if (stopHookFeedback !== null) {
-      legacyTurnEnded = false;
+      if (turn.phase !== 'native') turn.phase = 'legacy-open';
+      const turnStartedAt = response.startedAt;
       const hookAt = parseNativeTimestamp(sdkMsg.timestamp);
-      pendingAssistant?.contentBlocks?.push({ type: 'stop_hook', content: stopHookFeedback,
+      response.message?.contentBlocks?.push({ type: 'stop_hook', content: stopHookFeedback,
         ...(turnStartedAt !== undefined && hookAt !== undefined && hookAt >= turnStartedAt
           ? { elapsedSeconds: Math.floor((hookAt - turnStartedAt) / 1_000) } : {}) });
       continue;
@@ -248,7 +252,7 @@ export async function loadSDKSessionMessages(
     const chatMsg = parseSDKMessageToChat(sdkMsg, toolResults);
     if (!chatMsg) continue;
     normalizeTaskToolCalls(chatMsg, taskToolNormalizer, toolUseResults);
-    if (chatMsg.role === 'assistant' || chatMsg.isInterrupt) chatMsg.turnId = turnId;
+    if (chatMsg.role === 'assistant' || chatMsg.isInterrupt) chatMsg.turnId = turn.id;
 
     if (chatMsg.role === 'assistant') {
       // context_compacted must not merge with previous assistant (it's a standalone separator)
@@ -257,33 +261,34 @@ export async function loadSDKSessionMessages(
         flushPendingAssistant(true);
         chatMessages.push(chatMsg);
       } else {
-        if (pendingAssistant) {
-          mergeAssistantMessage(pendingAssistant, chatMsg);
-        } else {
-          pendingAssistant = chatMsg;
-        }
-        turnStats.add(sdkMsg);
+        const startedAt: number | undefined = response.startedAt;
+        const message: ChatMessage = response.message ?? chatMsg;
+        if (response.message) mergeAssistantMessage(response.message, chatMsg);
+        const stats: ClaudeTurnStats = response.phase === 'waiting' ? new ClaudeTurnStats() : response.stats;
+        stats.add(sdkMsg);
         const stopReason = sdkMsg.message?.stop_reason;
-        legacyTurnEnded = Boolean(stopReason) && stopReason !== 'tool_use';
-        lastAssistantAt = parseNativeTimestamp(sdkMsg.timestamp);
-        requestedResponsePending = turnStartedAt !== undefined
-          && sdkMsg.message?.stop_reason === 'tool_use';
+        if (turn.phase !== 'native') {
+          turn.phase = stopReason && stopReason !== 'tool_use' ? 'legacy-ended' : 'legacy-open';
+        }
+        response = {
+          phase: startedAt !== undefined && stopReason === 'tool_use' ? 'continuing' : 'reply',
+          message, stats, startedAt,
+          lastAssistantAt: parseNativeTimestamp(sdkMsg.timestamp),
+        };
       }
     } else {
       // An interrupted turn displays as one response, whichever splits showed it in parts.
       if (chatMsg.isInterrupt) {
-        settleInterruptedTurn([...chatMessages, ...(pendingAssistant ? [pendingAssistant] : [])]
-          .filter(message => message.turnId === turnId), turnAutomatic);
+        settleInterruptedTurn([...chatMessages, ...(response.message ? [response.message] : [])]
+          .filter(message => message.turnId === turn.id), turn.automatic);
       }
       flushPendingAssistant(!chatMsg.isInterrupt);
       const prompt = isCanonicalSDKUserMessage(sdkMsg);
-      legacyTurnEnded = !prompt;
+      if (turn.phase !== 'native') turn.phase = prompt ? 'legacy-open' : 'legacy-ended';
       if (prompt) {
-        turnStartedAt = parseNativeTimestamp(sdkMsg.timestamp);
+        response = { phase: 'waiting', startedAt: parseNativeTimestamp(sdkMsg.timestamp) };
         if (sdkMsg.type === 'user' && sdkMsg.promptId === undefined) {
-          turnId = `prompt:${sdkMsg.uuid ?? chatMessages.length}`;
-          turnAutomatic = false;
-          nativeTurn = false;
+          turn = { phase: 'legacy-open', id: `prompt:${sdkMsg.uuid ?? chatMessages.length}`, automatic: false };
         }
       }
       chatMessages.push(chatMsg);

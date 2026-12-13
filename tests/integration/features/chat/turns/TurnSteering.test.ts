@@ -50,7 +50,7 @@ async function createHarness() {
     content: 'follow up', onDelivery: vi.fn(), turnRequest: { text: 'follow up' },
   };
   expect(steering.canSteer).toBe(true);
-  return { coordinator, execution, native, message, reportFailure, returnUnsent, steering };
+  return { coordinator, execution, native, message, reportFailure, returnUnsent, state, steering };
 }
 
 describe('TurnSteering.steer', () => {
@@ -69,6 +69,7 @@ describe('TurnSteering.steer', () => {
     acknowledgement.resolve(true);
     const pending = await steeringResult;
     await claim.acceptance;
+    expect(message.onDelivery).toHaveBeenCalledTimes(1);
     claim.settle();
     steering.restoreIfDefinitelyUnsent(pending);
     expect(steering.current).toBeNull();
@@ -83,14 +84,17 @@ describe('TurnSteering.steer', () => {
 
     const pending = await steering.steer(message, reportFailure);
 
-    expect(pending).toMatchObject({
-      providerDisposition: 'accepted-awaiting-correlation',
-      correlationState: 'pending',
-      uiState: 'cleared',
-    });
+    expect(pending.state.phase).toBe('accepted');
+    expect(steering.visibleMessage).toBeNull();
     expect(message.onDelivery).toHaveBeenCalledWith(true);
     expect(steering.current).toBe(pending);
     expect(reportFailure).not.toHaveBeenCalled();
+
+    const claim = steering.claimProviderEcho('native-user');
+    await claim.acceptance;
+    claim.settle();
+    expect(message.onDelivery).toHaveBeenCalledExactlyOnceWith(true);
+    expect(steering.current).toBeNull();
   });
 
   it('treats a declined steer as definitely unsent without a failure notice', async () => {
@@ -99,8 +103,8 @@ describe('TurnSteering.steer', () => {
 
     const pending = await steering.steer(message, reportFailure);
 
-    expect(pending.providerDisposition).toBe('definitely-unsent');
-    expect(pending.uiState).toBe('visible');
+    expect(pending.state.phase).toBe('declined');
+    expect(steering.visibleMessage).toBe(message);
     expect(message.onDelivery).not.toHaveBeenCalled();
     expect(reportFailure).not.toHaveBeenCalled();
   });
@@ -111,24 +115,43 @@ describe('TurnSteering.steer', () => {
 
     const pending = await steering.steer(message, reportFailure);
 
-    expect(pending.providerDisposition).toBe('definitely-unsent');
+    expect(pending.state.phase).toBe('declined');
     expect(reportFailure).toHaveBeenCalledWith(FAILED_TO_STEER);
   });
 
+  it('keeps declined input for its inactive conversation after the original turn finishes', async () => {
+    const { native, message, returnUnsent, state, steering } = await createHarness();
+    const response = deferred<boolean>();
+    native.steerResponse.mockReturnValueOnce(response.promise);
+    const sending = steering.steerMessage(message, 'restore');
+    await native.waitForSteer();
+    state.currentConversationId = 'conversation-2';
+    response.resolve(false);
+    await expect(sending).resolves.toBe('not-sent');
+    steering.finishTurn('conversation-1');
+    expect(returnUnsent).not.toHaveBeenCalled();
+
+    state.currentConversationId = 'conversation-1';
+    expect(steering.resumeParked()).toBe(true);
+    expect(steering.resumeParked()).toBe(false);
+    expect(returnUnsent).toHaveBeenCalledExactlyOnceWith(message);
+  });
+
   it('keeps an uncertain steer registered for provider reconciliation', async () => {
-    const { coordinator, native, message, reportFailure, steering } = await createHarness();
+    const { coordinator, native, message, reportFailure, returnUnsent, steering } = await createHarness();
     native.steerResponse.mockRejectedValueOnce(new Error('transport closed'));
 
     const pending = await steering.steer(message, reportFailure);
 
-    expect(pending).toMatchObject({
-      providerDisposition: 'ambiguous-awaiting-reconciliation',
-      uiState: 'cleared',
-    });
+    expect(pending.state.phase).toBe('uncertain');
+    expect(steering.visibleMessage).toBeNull();
     expect(steering.current).toBe(pending);
     expect(coordinator.getSteerSubmission('submission-follow up')).toMatchObject({ canonicalText: 'follow up' });
     expect(reportFailure).toHaveBeenCalledWith(UNCONFIRMED);
     expect(reportFailure).not.toHaveBeenCalledWith(FAILED_TO_STEER);
+    steering.restoreIfDefinitelyUnsent(pending);
+    expect(returnUnsent).not.toHaveBeenCalled();
+    expect(steering.current).toBe(pending);
   });
 
   it.each([
@@ -149,7 +172,7 @@ describe('TurnSteering.steer', () => {
     steering.restoreIfDefinitelyUnsent(pending);
 
     expect(claim.expected).toMatchObject({ displayContent: 'follow up' });
-    expect(pending.providerDisposition).toBe('accepted-awaiting-correlation');
+    expect(pending.state.phase).toBe('echoed');
     expect(returnUnsent).not.toHaveBeenCalled();
     expect(reportFailure).not.toHaveBeenCalled();
   });

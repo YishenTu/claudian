@@ -31,9 +31,7 @@ export interface CachedProviderCLIResolverOptions {
 }
 
 export class CachedProviderCLIResolver {
-  private cacheKey = '';
-  private cacheValid = false;
-  private cachedResolution: string | null = null;
+  private cache: { key: string; resolution: string | null } | null = null;
   private readonly hostnameKey: string;
 
   constructor(private readonly options: CachedProviderCLIResolverOptions) {
@@ -54,8 +52,8 @@ export class CachedProviderCLIResolver {
   resolve(projection: ProviderCLISettingsProjection): string | null {
     const context = this.#createResolutionContext(projection);
     const cacheKey = this.#createCacheKey(context);
-    if (this.cacheValid && cacheKey === this.cacheKey) {
-      return this.cachedResolution;
+    if (this.cache?.key === cacheKey) {
+      return this.cache.resolution;
     }
 
     const resolveDefault = (): string | null => (
@@ -65,18 +63,17 @@ export class CachedProviderCLIResolver {
         : findCLIBinaryPath(this.options.binaryName, context.environmentVariables.PATH))
     );
 
-    this.cachedResolution = this.options.resolve
+    const resolution = this.options.resolve
       ? this.options.resolve(context, resolveDefault)
       : resolveDefault();
-    this.cacheKey = cacheKey;
-    this.cacheValid = this.options.shouldCache?.(this.cachedResolution, context) ?? true;
-    return this.cachedResolution;
+    this.cache = this.options.shouldCache?.(resolution, context) === false
+      ? null
+      : { key: cacheKey, resolution };
+    return resolution;
   }
 
   reset(): void {
-    this.cacheKey = '';
-    this.cacheValid = false;
-    this.cachedResolution = null;
+    this.cache = null;
   }
 
   #createResolutionContext(

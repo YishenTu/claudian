@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { deferred } from '@test/helpers/async';
 import { createClaudianView } from '@test/helpers/features/chat/ClaudianViewHarness';
 
 import type { AppTabManagerState } from '@/core/bootstrap/tabManagerState';
@@ -103,6 +104,80 @@ test('serializes a change received during an in-flight workspace save and flushe
     expect(save).toHaveBeenCalledTimes(2);
   } finally {
     finishFirst();
+    await persistence.flush();
+    persistence.dispose();
+  }
+});
+
+test.each([
+  { scenario: 'newer selection', activeTabId: 'second', dispose: false, autosave: true },
+  { scenario: 'unchanged selection', activeTabId: 'first', dispose: false, autosave: false },
+  { scenario: 'disposed view', activeTabId: 'second', dispose: true, autosave: false },
+])('after a failed workspace save only a newer live selection is saved automatically ($scenario)', async ({
+  activeTabId, dispose, autosave,
+}) => {
+  const state = {
+    activeTabId: 'first',
+    openTabs: [{ tabId: 'first', conversationId: null }, { tabId: 'second', conversationId: null }],
+  };
+  const view = await createClaudianView({ tabManager: { getPersistedState: () => state } });
+  const { lifecycle, persistence, saved, save } = await installPersistence(view);
+  const writing = deferred();
+  save.mockReturnValueOnce(writing.promise);
+  try {
+    lifecycle.persist();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(save).toHaveBeenCalledTimes(1);
+
+    state.activeTabId = activeTabId;
+    lifecycle.persist();
+    if (dispose) persistence.dispose();
+    writing.reject(new Error('Layout save failed'));
+    await vi.advanceTimersByTimeAsync(299);
+    expect(save).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    const snapshot = { tabWorkspace: { version: 1, ...state } };
+    expect(saved).toEqual(autosave ? [snapshot] : []);
+
+    await persistence.flush();
+    expect(saved).toEqual([snapshot]);
+  } finally {
+    writing.resolve();
+    persistence.dispose();
+  }
+});
+
+test('flush waits for a save in progress even after switching back to the last saved tab', async () => {
+  const original = { openTabs: [{ tabId: 'first', conversationId: null }], activeTabId: 'first' };
+  let state = original;
+  const view = await createClaudianView({ tabManager: { getPersistedState: () => state } });
+  const { lifecycle, persistence, saved, save } = await installPersistence(view);
+  const writing = deferred();
+  try {
+    lifecycle.persist();
+    await persistence.flush();
+    const next = { openTabs: [{ tabId: 'second', conversationId: null }], activeTabId: 'second' };
+    state = next;
+    save.mockImplementationOnce(async () => {
+      saved.push(structuredClone(view.getState()));
+      await writing.promise;
+    });
+    lifecycle.persist();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(saved.at(-1)).toEqual({ tabWorkspace: { version: 1, ...next } });
+
+    state = original;
+    lifecycle.persist();
+    const flushed = vi.fn();
+    const closing = persistence.flush().then(flushed);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(flushed).not.toHaveBeenCalled();
+    writing.resolve();
+    await closing;
+    expect(saved).toHaveLength(3);
+    expect(saved.at(-1)).toEqual({ tabWorkspace: { version: 1, ...original } });
+  } finally {
+    writing.resolve();
     await persistence.flush();
     persistence.dispose();
   }

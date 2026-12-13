@@ -411,8 +411,8 @@ describe('StreamController - Text Content', () => {
   describe('Text block finalization', () => {
     it('should not add copy button when no text element exists', async () => {
       const msg = createTestMessage();
-      deps.state.currentTextEl = null;
-      deps.state.currentTextContent = 'Hello World';
+      controller.detachPresentation();
+      await controller.appendText('Hello World');
 
       await controller.finalizeCurrentTextBlock(msg);
 
@@ -427,7 +427,6 @@ describe('StreamController - Text Content', () => {
     it('should not add copy button when no text content exists', async () => {
       const msg = createTestMessage();
       deps.state.currentTextEl = document.body.createDiv();
-      deps.state.currentTextContent = '';
 
       await controller.finalizeCurrentTextBlock(msg);
 

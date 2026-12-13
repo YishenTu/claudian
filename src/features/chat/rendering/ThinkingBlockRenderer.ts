@@ -7,10 +7,12 @@ export interface ThinkingBlockState {
   wrapperEl: HTMLElement;
   contentEl: HTMLElement;
   labelEl: HTMLElement;
-  timerInterval: number | null;
+  // Expansion is independent of streaming. Final Markdown is rendered on the next expansion.
   isExpanded: boolean;
-  /** Final Markdown deferred until this view is expanded. Consumed once. */
-  renderFinalContent?: () => void;
+  content:
+    | { phase: 'streaming'; timer: number }
+    | { phase: 'deferred'; render: () => void }
+    | { phase: 'final' | 'released' };
 }
 
 export interface ThinkingBlockOptions {
@@ -51,15 +53,15 @@ export function createThinkingBlock(
     wrapperEl,
     contentEl,
     labelEl,
-    timerInterval,
+    content: { phase: 'streaming', timer: timerInterval },
     isExpanded: false,
   };
 
   setupCollapsible(wrapperEl, headerEl, contentEl, state, {
     onToggle: isExpanded => {
-      if (isExpanded && state.renderFinalContent) {
-        const render = state.renderFinalContent;
-        state.renderFinalContent = undefined;
+      if (isExpanded && state.content.phase === 'deferred') {
+        const { render } = state.content;
+        state.content = { phase: 'final' };
         render();
       }
       options.onToggle?.(isExpanded);
@@ -74,12 +76,9 @@ export function finalizeThinkingBlock(
   durationSeconds: number,
   renderFinalContent?: () => void,
 ): void {
-  state.renderFinalContent = renderFinalContent;
-  // Stop the timer
-  if (state.timerInterval) {
-    window.clearInterval(state.timerInterval);
-    state.timerInterval = null;
-  }
+  if (state.content.phase !== 'streaming') return;
+  window.clearInterval(state.content.timer);
+  state.content = renderFinalContent ? { phase: 'deferred', render: renderFinalContent } : { phase: 'final' };
 
   // Update label to show final duration (without "...")
   state.labelEl.setText(t('chat.thinking.completed', { seconds: durationSeconds }));
@@ -92,9 +91,9 @@ export function finalizeThinkingBlock(
 }
 
 export function cleanupThinkingBlock(state: ThinkingBlockState | null) {
-  if (state?.timerInterval) {
-    window.clearInterval(state.timerInterval);
-  }
+  if (!state) return;
+  if (state.content.phase === 'streaming') window.clearInterval(state.content.timer);
+  state.content = { phase: 'released' };
 }
 
 export function renderStoredThinkingBlock(

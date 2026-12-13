@@ -163,7 +163,7 @@ async function renderLive(turn: Turn): Promise<HTMLElement> {
       }
     }
     if (turn.output) await emit({ type: 'text_delta', text: 'After.' });
-    await response.finish(response.active!, { interrupted: true, failed: false });
+    await response.finish(response.active!, 'interrupted');
   }
   await Promise.resolve();
   return messagesEl;
@@ -374,7 +374,7 @@ it.each([false, true])('keeps the reply a Stop hook sent back visible and folds 
   }
   // Main turn execution stamps the reply complete before the stream finishes it.
   response.active!.completedAt = testDate().getTime() + 10_000;
-  await response.finish(response.active!, { interrupted: false, failed: false });
+  await response.finish(response.active!, 'completed');
   await Promise.resolve();
   const live = inspectFolds(messagesEl);
   expect(live).toEqual(expectedView);

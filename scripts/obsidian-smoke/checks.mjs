@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -95,15 +96,13 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
           Object.defineProperty(state.ownerWindow, key, { value: ${JSON.stringify(marker.token)}, configurable: true });
           return state.snapshot();
         })()`);
-        let menuId;
-        let menuPage;
+        let launchMenu;
         if (menu) {
           const action = await cdp.waitFor('button', 'Actions for Smoke project');
           await assertOwner(action, baseline.window, marker);
           await cdp.click('button', 'Actions for Smoke project');
           const caption = await cdp.waitFor('menuitem', menu);
-          menuPage = caption.page;
-          assert.equal(menuPage, action.page, 'Launch menu stays on the source button page');
+          assert.equal(caption.page, action.page, 'Launch menu stays on the source button page');
           await assertOwner(caption, baseline.window, marker);
           const acquired = await until(async () => {
             const snapshot = await scopeSnapshot();
@@ -113,15 +112,16 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
           const event = acquired.events[0];
           assert.equal(event.method, 'pushScope');
           assert.equal(event.window, baseline.window);
-          menuId = event.id;
-          assert.notEqual(menuId, baseline.current);
-          assert.ok(!baseline.previous.includes(menuId));
-          assertStack(acquired, { ...baseline, current: menuId, previous: [...baseline.previous, baseline.current] }, 'Launch menu preserves the underlying stack');
+          launchMenu = { id: event.id, page: caption.page };
+          assert.notEqual(event.id, baseline.current);
+          assert.ok(!baseline.previous.includes(event.id));
+          assertStack(acquired, { ...baseline, current: event.id, previous: [...baseline.previous, baseline.current] }, 'Launch menu preserves the underlying stack');
         }
         await open();
         const dialog = await cdp.waitFor('dialog', name);
         await assertOwner(dialog, baseline.window, marker);
-        if (menu) assert.equal(dialog.page, menuPage, 'Project modal stays on the launch menu page');
+        const menuId = launchMenu?.id;
+        if (launchMenu) assert.equal(dialog.page, launchMenu.page, 'Project modal stays on the launch menu page');
         assert.equal(await cdp.onNode(dialog, 'function(){return this.getAttribute("aria-modal");}'), 'true');
         writeFileSync(path.join(artifactDir, `${label}.ax.json`), JSON.stringify(await cdp.tree(dialog.page), null, 2));
         if (field) {
@@ -132,7 +132,7 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
           }`);
         }
         if (ready) await ready();
-        if (menu) await until(async () => {
+        if (launchMenu) await until(async () => {
           const snapshot = await scopeSnapshot();
           return snapshot.events.some(event => event.method === 'popScope' && event.id === menuId)
             && !await cdp.locate('menuitem', menu, false);
@@ -145,13 +145,13 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
         const modalId = modalEvent.id;
         assert.notEqual(modalId, baseline.current);
         assert.ok(!baseline.previous.includes(modalId));
-        const expectedEvents = menu
+        const expectedEvents = launchMenu
           ? [{ method: 'pushScope', id: menuId, window: baseline.window }, { method: 'popScope', id: menuId, window: baseline.window }]
           : [];
         const menuEvents = beforeEscape.events.filter(event => event.id === menuId);
         assert.deepEqual(menuEvents, expectedEvents, 'The same owned launch menu Scope is acquired and released once');
         assert.equal(beforeEscape.events[0].method, 'pushScope');
-        if (menu) assert.equal(beforeEscape.events[0].id, menuId, 'Menu acquisition precedes modal acquisition');
+        if (launchMenu) assert.equal(beforeEscape.events[0].id, menuId, 'Menu acquisition precedes modal acquisition');
         assert.equal(modalEvent.window, baseline.window, 'Modal Scope belongs to the captured window');
         assertStack(beforeEscape, { ...baseline, current: modalId, previous: [...baseline.previous, baseline.current] }, 'Only the modal remains above the exact baseline');
         await assertOwner(dialog, baseline.window, marker);

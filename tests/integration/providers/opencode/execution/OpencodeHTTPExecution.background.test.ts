@@ -241,8 +241,8 @@ it.each(['background-approval', 'background-nested', 'mcp-form-late'])('keeps %s
       rawDisplayText: text, canonicalText: text, images: [],
       configuration: request().configuration, toolPolicy: { kind: 'provider-default' },
     });
-    expect(result.error).toBeUndefined();
     expect(result.status).toBe('completed');
+    expect(result).not.toHaveProperty('error');
     if (text === 'mcp-form-late') await asked;
     expect(coordinator.hasBackgroundWork).toBe(true);
     await asked;

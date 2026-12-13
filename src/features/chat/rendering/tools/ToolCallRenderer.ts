@@ -69,13 +69,12 @@ function createToolCard(parentEl: HTMLElement, tool: ToolCallInfo, options: Tool
 
   const state = { isExpanded: initiallyExpanded };
   let currentTool = tool;
-  let pendingText = options.initialText;
-  let dirty = true;
+  let body: { phase: 'pending'; text?: string } | { phase: 'rendered' } = { phase: 'pending', text: options.initialText };
   const renderContent = () => {
-    if (!dirty) return;
+    if (body.phase === 'rendered') return;
     content.empty();
-    renderToolCardContent(content, currentTool, pendingText);
-    dirty = false;
+    renderToolCardContent(content, currentTool, body.text);
+    body = { phase: 'rendered' };
   };
   if (eager || initiallyExpanded || options.eagerWhen) renderContent();
 
@@ -89,8 +88,7 @@ function createToolCard(parentEl: HTMLElement, tool: ToolCallInfo, options: Tool
     refreshHeader,
     updateResult: next => {
       currentTool = next;
-      pendingText = undefined;
-      dirty = true;
+      body = { phase: 'pending' };
       if (live) next.isExpanded = state.isExpanded;
       refreshHeader();
       setCardStatus(statusEl, next, false);

@@ -47,26 +47,32 @@ interface ContextTrayRow {
   lastIndex: number;
 }
 
+interface TrayMount {
+  readonly items: Map<ComposerContextSlot, ComposerContextItem[]>;
+  // Both collapsed and expanded trays need measurements, even on hosts without ResizeObserver.
+  expanded: boolean;
+  observer?: ResizeObserver;
+  frame?: ScheduledAnimationFrame;
+}
+
 /**
  * Owns composer context layout while context managers retain their data and behavior.
  */
 export class ComposerContextTray {
   private readonly containerEl: HTMLElement;
   private readonly options: ComposerContextTrayOptions;
-  private readonly itemsBySlot = new Map<ComposerContextSlot, ComposerContextItem[]>();
-  private resizeObserver: ResizeObserver | null = null;
-  private pendingLayout: ScheduledAnimationFrame | null = null;
-  private expanded = false;
+  private mount: TrayMount | null;
 
-  get hasContent(): boolean { return this.itemsBySlot.size > 0; }
+  get hasContent(): boolean { return Boolean(this.mount?.items.size); }
 
   constructor(containerEl: HTMLElement, options: ComposerContextTrayOptions = {}) {
     this.containerEl = containerEl;
     this.options = options;
+    this.mount = { items: new Map(), expanded: false };
     this.containerEl.addClass('claudian-context-row');
     try {
-      this.#observeSize();
-      this.render();
+      this.#observeSize(this.mount);
+      this.render(this.mount);
     } catch (error) {
       this.destroy();
       throw error;
@@ -74,22 +80,21 @@ export class ComposerContextTray {
   }
 
   setItems(slot: ComposerContextSlot, items: readonly ComposerContextItem[]): void {
-    if (items.length === 0) {
-      this.itemsBySlot.delete(slot);
-    } else {
-      this.itemsBySlot.set(slot, [...items]);
-    }
-    this.expanded = false;
-    this.render();
+    const { mount } = this;
+    if (!mount) return;
+    if (items.length === 0) mount.items.delete(slot);
+    else mount.items.set(slot, [...items]);
+    this.render(mount);
   }
 
   clearItems(slot: ComposerContextSlot): void {
-    if (!this.itemsBySlot.delete(slot)) return;
-    this.expanded = false;
-    this.render();
+    const { mount } = this;
+    if (mount?.items.delete(slot)) this.render(mount);
   }
 
   refreshLayout(): void {
+    const { mount } = this;
+    if (!mount) return;
     const allChips = Array.from(
       this.containerEl.querySelectorAll<HTMLElement>('.claudian-context-chip')
     );
@@ -111,14 +116,14 @@ export class ComposerContextTray {
         this.containerEl.querySelector<HTMLElement>('.claudian-context-chip button')?.focus();
       }
       moreButton.addClass('claudian-hidden');
-      this.expanded = false;
+      mount.expanded = false;
       this.containerEl.removeClass('claudian-context-row--expanded');
       moreButton.setAttribute('aria-expanded', 'false');
       return;
     }
 
     moreButton.removeClass('claudian-hidden');
-    if (this.expanded) {
+    if (mount.expanded) {
       this.containerEl.addClass('claudian-context-row--expanded');
       const label = t('chat.composer.showLess');
       moreButton.textContent = label;
@@ -149,13 +154,11 @@ export class ComposerContextTray {
   }
 
   destroy(): void {
-    if (this.pendingLayout) {
-      cancelScheduledAnimationFrame(this.pendingLayout);
-      this.pendingLayout = null;
-    }
-    this.resizeObserver?.disconnect();
-    this.resizeObserver = null;
-    this.itemsBySlot.clear();
+    const { mount } = this;
+    if (!mount) return;
+    this.mount = null;
+    if (mount.frame) cancelScheduledAnimationFrame(mount.frame);
+    mount.observer?.disconnect();
     this.containerEl.empty();
     this.containerEl.removeClass('has-content');
     delete this.containerEl.dataset.contextSlots;
@@ -163,7 +166,8 @@ export class ComposerContextTray {
     this.containerEl.removeClass('claudian-context-row--expanded');
   }
 
-  private render(): void {
+  private render(mount: TrayMount): void {
+    mount.expanded = false;
     const active = this.containerEl.ownerDocument.activeElement as HTMLElement | null;
     const oldButtons = Array.from(this.containerEl.querySelectorAll<HTMLElement>('button'));
     const oldIndex = active ? oldButtons.indexOf(active) : -1;
@@ -174,10 +178,10 @@ export class ComposerContextTray {
     this.containerEl.removeClass('claudian-context-row--expanded');
 
     const entries = SLOT_ORDER.flatMap(slot =>
-      (this.itemsBySlot.get(slot) ?? []).map(item => ({ item, slot }))
+      (mount.items.get(slot) ?? []).map(item => ({ item, slot }))
     );
     this.containerEl.toggleClass('has-content', entries.length > 0);
-    const filledSlots = SLOT_ORDER.filter(slot => this.itemsBySlot.has(slot));
+    const filledSlots = SLOT_ORDER.filter(slot => mount.items.has(slot));
     if (filledSlots.length > 0) this.containerEl.dataset.contextSlots = filledSlots.join(' ');
     else delete this.containerEl.dataset.contextSlots;
 
@@ -194,7 +198,7 @@ export class ComposerContextTray {
         },
       });
       moreButton.addEventListener('click', () => {
-        this.expanded = !this.expanded;
+        mount.expanded = !mount.expanded;
         this.refreshLayout();
         this.options.onDidChange?.();
       });
@@ -213,7 +217,7 @@ export class ComposerContextTray {
       const target = same ?? buttons[Math.min(oldIndex, buttons.length - 1)];
       this.refreshLayout();
       if (target?.closest('.claudian-context-chip--overflow-hidden')) {
-        this.expanded = true;
+        mount.expanded = true;
         this.refreshLayout();
       }
       const visibleTarget = target?.classList.contains('claudian-hidden') ? buttons.find(button => button !== more) : target;
@@ -283,20 +287,20 @@ export class ComposerContextTray {
   }
 
   #scheduleLayout(): void {
-    if (this.pendingLayout) {
-      cancelScheduledAnimationFrame(this.pendingLayout);
-    }
-    this.pendingLayout = scheduleAnimationFrame(() => {
-      this.pendingLayout = null;
+    const { mount } = this;
+    if (!mount) return;
+    if (mount.frame) cancelScheduledAnimationFrame(mount.frame);
+    mount.frame = scheduleAnimationFrame(() => {
+      mount.frame = undefined;
       this.refreshLayout();
     }, this.containerEl.ownerDocument.defaultView);
   }
 
-  #observeSize(): void {
+  #observeSize(mount: TrayMount): void {
     const ResizeObserverConstructor = this.containerEl.ownerDocument.defaultView?.ResizeObserver;
     if (typeof ResizeObserverConstructor !== 'function') return;
 
-    this.resizeObserver = new ResizeObserverConstructor(() => this.#scheduleLayout());
-    this.resizeObserver.observe(this.containerEl);
+    mount.observer = new ResizeObserverConstructor(() => this.#scheduleLayout());
+    mount.observer.observe(this.containerEl);
   }
 }

@@ -1,4 +1,6 @@
 import { isSkill } from '@/core/commands/slashCommand';
+import { ProviderTransitionFence } from '@/core/providers/metadata/ProviderTransitionFence';
+import { AsyncDisposal } from '@/utils/AsyncDisposal';
 
 import type {
   ProviderCommandCatalog,
@@ -57,13 +59,10 @@ export type SharedCommandProbeResult = (commands: readonly SlashCommand[]) => vo
  */
 export class ClaudeCommandCatalog implements ProviderCommandCatalog {
   private readonly activeProbes = new Set<ActiveCommandProbe>();
-  /** Advances whenever the cache is invalidated, so results of earlier probes cannot fill it. */
-  private cacheGeneration = 0;
-  private disposed = false;
-  private disposePromise: Promise<void> | null = null;
-  private quiescenceDepth = 0;
-  private probedCommands: SlashCommand[] | null = null;
-  private transitionActive = false;
+  private readonly disposal = new AsyncDisposal();
+  private readonly transitions = new ProviderTransitionFence();
+  // A shared probe can fill only the cache that was active when it began.
+  private cache: { commands?: SlashCommand[] } = {};
 
   constructor(private probe?: CommandProbe) {}
 
@@ -89,7 +88,7 @@ export class ClaudeCommandCatalog implements ProviderCommandCatalog {
   async #ensureProbed(signal?: AbortSignal): Promise<SlashCommand[]> {
     signal?.throwIfAborted();
     if (this.probesBlocked) return [];
-    if (this.probedCommands) return this.probedCommands;
+    if (this.cache.commands) return this.cache.commands;
     if (!this.probe) return [];
     return await this.#runProbe(signal);
   }
@@ -109,8 +108,8 @@ export class ClaudeCommandCatalog implements ProviderCommandCatalog {
       entry.controller.signal.throwIfAborted();
       const commands = await this.probe?.(entry.controller.signal) ?? [];
       entry.controller.signal.throwIfAborted();
-      this.probedCommands = commands.map(command => ({ ...command }));
-      return this.probedCommands;
+      this.cache.commands = commands.map(command => ({ ...command }));
+      return this.cache.commands;
     } catch (error) {
       signal?.throwIfAborted();
       if (entry.controller.signal.aborted) return [];
@@ -128,10 +127,10 @@ export class ClaudeCommandCatalog implements ProviderCommandCatalog {
    * empty cache only if no refresh, transition or disposal invalidated the cache meanwhile.
    */
   acceptSharedProbe(): SharedCommandProbeResult {
-    const generation = this.cacheGeneration;
+    const cache = this.cache;
     return commands => {
-      if (this.probesBlocked || generation !== this.cacheGeneration || this.probedCommands) return;
-      this.probedCommands = commands.map(command => ({ ...command }));
+      if (this.probesBlocked || cache !== this.cache || this.cache.commands) return;
+      this.cache.commands = commands.map(command => ({ ...command }));
     };
   }
 
@@ -144,21 +143,21 @@ export class ClaudeCommandCatalog implements ProviderCommandCatalog {
   }
 
   async quiesceForEnvironmentChange(): Promise<void> {
-    this.quiescenceDepth += 1;
+    this.transitions.beginTransition();
     try {
       await this.#drainProbes();
     } finally {
-      this.quiescenceDepth -= 1;
+      this.transitions.endTransition();
     }
   }
 
   async beginEnvironmentTransition(): Promise<void> {
-    this.transitionActive = true;
+    this.transitions.beginTransition();
     await this.#drainProbes();
   }
 
   endEnvironmentTransition(): void {
-    this.transitionActive = false;
+    this.transitions.endTransition();
   }
 
   async #drainProbes(): Promise<void> {
@@ -167,21 +166,20 @@ export class ClaudeCommandCatalog implements ProviderCommandCatalog {
   }
 
   dispose(): Promise<void> {
-    if (this.disposePromise) return this.disposePromise;
-    this.disposed = true;
-    this.disposePromise = this.quiesceForEnvironmentChange();
-    return this.disposePromise;
+    return this.disposal.run(() => {
+      this.transitions.dispose();
+      return this.#drainProbes();
+    });
   }
 
   #invalidateProbeCache(): void {
-    this.cacheGeneration += 1;
-    this.probedCommands = null;
+    this.cache = {};
     for (const entry of this.activeProbes) {
       entry.controller.abort();
     }
   }
 
   private get probesBlocked(): boolean {
-    return this.disposed || this.transitionActive || this.quiescenceDepth > 0;
+    return this.transitions.isUnavailable();
   }
 }

@@ -6,7 +6,7 @@ vi.mock('cross-spawn', () => ({ default: vi.fn() }));
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import spawn from 'cross-spawn';
 
-import { GrokModelDiscoveryService } from '@/providers/grok/runtime/GrokModelDiscoveryService';
+import { GrokModelDiscoveryService, SpawnGrokCatalogCommandRunner } from '@/providers/grok/runtime/GrokModelDiscoveryService';
 
 const fixture = path.resolve('tests/fixtures/providers/grok/runtime/GrokModelCatalogProcess.mjs');
 let children: ChildProcess[];
@@ -90,6 +90,21 @@ it.each(['unsupported', 'malformed', 'extension-error'])(
     expectProcessesClosed();
   },
 );
+
+it('terminates an oversized catalog once even when more output arrives before close', async () => {
+  const result = new SpawnGrokCatalogCommandRunner().run({
+    command: 'fixture-grok', args: ['models'], cwd: process.cwd(),
+    env: { GROK_CATALOG_SCENARIO: 'oversized-catalog' }, timeoutMs: 2_000,
+  });
+  const child = children[0]!;
+  const kill = vi.spyOn(child, 'kill');
+  const closed = new Promise(resolve => child.once('close', resolve));
+
+  await expect(result).resolves.toEqual({ exitCode: null, stdout: '', termination: 'output-limit' });
+  // Close follows the last stdout chunk, so every read after the limit has been handled.
+  await closed;
+  expect(kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
+});
 
 it('preserves an authoritative empty catalog', async () => {
   expect(await (await makeService('empty')).discoverCatalog()).toMatchObject({

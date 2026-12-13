@@ -72,7 +72,7 @@ async function createSession(providerId?: ProviderCapabilities['providerId']) {
     transcript.attach(renderer, root, () => 'Welcome');
     return root;
   };
-  const finish = () => response.finish(response.active!, { interrupted: false, failed: false });
+  const finish = () => response.finish(response.active!, 'completed');
   cleanups.push(() => { transcript.detach(); stream.dispose(); subagents.clear(); });
   return { state, stream, transcript, response, background, host, emit, attach, finish, createRenderer };
 }

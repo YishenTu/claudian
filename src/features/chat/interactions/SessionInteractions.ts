@@ -326,7 +326,11 @@ export class SessionInteractions {
     this.#publish();
     this.deps.onPendingChanged?.(id, false);
     this.#syncSuppression();
-    if (this.pending.size === 0) this.#restorePresentation?.();
+    if (this.pending.size === 0) {
+      const restore = this.#restorePresentation;
+      this.#restorePresentation = undefined;
+      restore?.();
+    }
     entry.resolve(result);
   }
 
