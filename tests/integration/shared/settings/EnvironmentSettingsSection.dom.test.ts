@@ -307,6 +307,44 @@ it('starts a new snippet with the draft being saved and keeps newer edits across
   }
 });
 
+it('keeps an inserted snippet when the previous blur fails during insertion', async () => {
+  const saving = deferred();
+  const release = deferred();
+  const persist = vi.fn().mockImplementationOnce(async () => {
+    saving.resolve();
+    await release.promise;
+    throw new Error('Write failed');
+  });
+  const { host, settingsStorage } = await createProviderHostFixture({
+    settings: {
+      sharedEnvironmentVariables: 'PATH=/first',
+      envSnippets: [{ id: 'saved', name: 'Saved', description: '', scope: 'shared', envVars: 'PATH=/inserted' }],
+    },
+    beforePersist: persist,
+  });
+  const container = document.body.createEl('main');
+  renderEnvironmentSettingsSection({ textEdits: createSettingsTextEdits(), container, plugin: host, scope: 'shared', name: 'Environment', desc: '', placeholder: '' });
+  const field = within(container).getByRole<HTMLTextAreaElement>('textbox', { name: 'Environment' });
+  try {
+    fireEvent.input(field, { target: { value: 'PATH=/typed' } });
+    fireEvent.blur(field);
+    await saving.promise;
+    fireEvent.click(within(container).getByRole('button', { name: 'Insert' }));
+    release.resolve();
+    await waitFor(() => expect(Notice).toHaveBeenCalledWith(t('settings.environmentApplied')));
+    expect(Notice).toHaveBeenCalledWith(t('settings.environmentSaveFailed'));
+    expect((await settingsStorage.load()).sharedEnvironmentVariables).toBe('PATH=/inserted');
+    const displayed = field.value;
+    field.focus();
+    field.blur();
+    await host.applyEnvironmentVariablesBatch([]);
+    expect({ displayed, saved: (await settingsStorage.load()).sharedEnvironmentVariables })
+      .toEqual({ displayed: 'PATH=/inserted', saved: 'PATH=/inserted' });
+  } finally {
+    release.resolve();
+  }
+});
+
 it('keeps the prior field on failed snippet insertion and a later draft during a successful insert', async () => {
   const gate = deferred();
   const started = deferred();

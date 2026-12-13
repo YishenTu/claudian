@@ -2,6 +2,8 @@ import type { SettingsTextEdits } from '@/core/providers/types';
 import { SettingsPostCommitError } from '@/core/types/settings';
 import { tryPublish } from '@/utils/error';
 
+type TextDraft = { value: string };
+
 type Mutations<T> = Map<string, (settings: T) => void>;
 
 type Draft<T> = { mutations: Mutations<T> } & (
@@ -14,7 +16,7 @@ type Draft<T> = { mutations: Mutations<T> } & (
 export class DebouncedSettingsWriter<T> implements SettingsTextEdits {
   // Catalog and runtime edits commit through their own owners, independently of the debounced settings batch.
   // The displayed draft can be edited or discarded while an earlier submission is pending.
-  private readonly text = new Map<string, { draft: { value: string }; submitted?: { value: string } }>();
+  private readonly text = new Map<string, { draft: TextDraft; submitted?: { draft: TextDraft } }>();
   private readonly textListeners = new Set<(keys: readonly string[]) => void>();
 
   // A newer draft may be edited and queued while the previous save is still publishing.
@@ -33,7 +35,7 @@ export class DebouncedSettingsWriter<T> implements SettingsTextEdits {
     const entry = this.text.get(key);
     if (!entry) return undefined;
     const { draft, submitted } = entry;
-    return { value: draft.value, phase: !submitted ? 'editing' : submitted === draft ? 'saving' : 'revised' };
+    return { value: draft.value, phase: !submitted ? 'editing' : submitted.draft === draft ? 'saving' : 'revised' };
   }
 
   editText(key: string, value: string): void {
@@ -55,8 +57,9 @@ export class DebouncedSettingsWriter<T> implements SettingsTextEdits {
   async saveText(keys: readonly string[], write: () => Promise<void>): Promise<void> {
     const edits = keys.map(key => {
       const entry = this.text.get(key);
-      if (entry) entry.submitted = entry.draft;
-      return [key, entry?.draft] as const;
+      // A blur and a snippet insertion can submit different values against the same visible draft.
+      if (entry) entry.submitted = { draft: entry.draft };
+      return [key, entry?.submitted] as const;
     });
     const errors: unknown[] = [];
     let committed = false;
@@ -67,11 +70,11 @@ export class DebouncedSettingsWriter<T> implements SettingsTextEdits {
       committed = error instanceof SettingsPostCommitError;
       throw error;
     } finally {
-      for (const [key, edit] of edits) {
+      for (const [key, submission] of edits) {
         const entry = this.text.get(key);
-        if (!entry || entry.submitted !== edit) continue;
+        if (!submission || entry?.submitted !== submission) continue;
         delete entry.submitted;
-        if (committed && entry.draft === edit) this.text.delete(key);
+        if (committed && entry.draft === submission.draft) this.text.delete(key);
       }
       for (const listener of this.textListeners) tryPublish(errors, () => listener(keys));
     }
