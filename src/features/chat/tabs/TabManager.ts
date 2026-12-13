@@ -42,6 +42,7 @@ import type {
   TabManagerCallbacks,
 } from '@/features/chat/tabs/types';
 import { linkedContentExists, ViewerSlot } from '@/features/chat/tabs/ViewerSlot';
+import { t } from '@/i18n/i18n';
 import type { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
 
 type CreateTabOptions = {
@@ -297,7 +298,12 @@ export class TabManager implements TabManagerInterface {
     const conversation = conversationId
       ? this.plugin.getConversationMetadata(conversationId)
       : undefined;
-    if (conversationId && !conversation) return null;
+    if (conversationId && !conversation) {
+      // The startup scan can retire a session after its tab was restored.
+      if (!restoredIdentity || !membership.isTabAlive(restoredIdentity)) return null;
+      restoredIdentity = this.#resetRestoredTab(restoredIdentity);
+      new Notice(t('chat.sessionTools.sessionMissing'));
+    }
 
     let tab: AssembledTabRuntime | null = null;
     try {
@@ -642,18 +648,24 @@ export class TabManager implements TabManagerInterface {
         if (runtime) {
           await this.rebindTab(runtime, null, () => membership.isTabStateMutable(runtime));
         } else {
-          const blank = createTabIdentity(this.plugin.settings, null, {
-            tabId: identity.id,
-            ...(identity.label ? { label: identity.label } : {}),
-          });
-          membership.replaceRestored(blank);
-          this.providerPresence.startForTab(blank);
-          this.callbacks.onTabConversationChanged?.(blank.id, null);
-          this.callbacks.onTabDraftChanged?.(blank.id, blank.draftModel);
+          this.#resetRestoredTab(identity);
         }
       } catch (error) { errors.push(error); }
     }
     if (errors.length > 0) throw errors[0];
+  }
+
+  #resetRestoredTab(identity: TabIdentity): TabIdentity {
+    const blank = createTabIdentity(this.plugin.settings, null, {
+      tabId: identity.id,
+      lifecycleState: identity.lifecycleState,
+      ...(identity.label ? { label: identity.label } : {}),
+    });
+    this.membership.replaceRestored(blank);
+    this.providerPresence.startForTab(blank);
+    this.callbacks.onTabConversationChanged?.(blank.id, null);
+    this.callbacks.onTabDraftChanged?.(blank.id, blank.draftModel);
+    return blank;
   }
 
   /** Gets the number of tabs. */
