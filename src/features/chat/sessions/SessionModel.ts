@@ -31,6 +31,7 @@ import { ChatState } from '@/features/chat/state/ChatState';
 import type { TabReviewOutcome } from '@/features/chat/state/types';
 import { SessionTranscript } from '@/features/chat/turns/SessionTranscript';
 import { StreamController } from '@/features/chat/turns/StreamController';
+import { scheduleAnimationFrame, type ScheduledAnimationFrame } from '@/features/chat/utils/animationFrame';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 import { getVaultPath } from '@/utils/path';
 
@@ -386,13 +387,44 @@ export class SessionModel {
     const attention = this.session.attention;
     const epoch = attention.reviewEpoch;
     return () => {
-      if (epoch !== attention.reviewEpoch || this.presentation?.isVisible()) return;
+      if (epoch !== attention.reviewEpoch) return;
+      if (this.presentation?.isVisible()) {
+        if (outcome === 'completed') this.scheduleReplyRead();
+        return;
+      }
       attention.markReviewRequired(outcome);
     };
   }
 
   acknowledgeReviewIfVisible(): void {
     if (this.presentation?.isVisible()) this.session.attention.acknowledgeReview();
+  }
+
+  #readFrame?: ScheduledAnimationFrame;
+
+  /** A queued tab switch can hide a newly loaded reply before the browser draws it. */
+  scheduleReplyRead(): void {
+    const { conversationId, providerId } = this.session;
+    if (!conversationId || !providerId || !this.presentation) return;
+    const services = ProviderWorkspaceRegistry.getServices(providerId);
+    if (!services?.markReplyRead) return;
+
+    // Never fall back to an earlier checkpoint when the displayed tail has no confirmed completion.
+    const reply = this.state.lastMessage;
+    if (reply?.role !== 'assistant' || reply.completedAt === undefined || !reply.assistantMessageId) return;
+    const checkpoint = reply.assistantMessageId;
+    this.#readFrame?.cancel();
+    this.#readFrame = scheduleAnimationFrame(() => {
+      this.#readFrame = undefined;
+      if (!this.presentation?.isVisible() || this.#hydration.phase !== 'ready' || this.historyRefresh
+        || this.state.isRewinding || this.conversationController.hasBranchDraft
+        || this.state.lastMessage?.assistantMessageId !== checkpoint) return;
+
+      const binding = this.plugin.getConversationMetadata(conversationId);
+      if (binding?.providerId !== providerId) return;
+      const { sessionId, providerState, resumeAtMessageId } = binding;
+      void services.markReplyRead?.({ sessionId, providerState, resumeAtMessageId }, checkpoint).catch(() => undefined);
+    }, this.presentation.messagesEl.ownerDocument.defaultView);
   }
 
   attach(presentation: SessionPresentation): void {
@@ -415,6 +447,8 @@ export class SessionModel {
 
   detach(expected?: SessionPresentation): void {
     if (expected && this.presentation !== expected) return;
+    this.#readFrame?.cancel();
+    this.#readFrame = undefined;
     // A branch preview exists only in the presentation showing it; reattachment renders the full transcript.
     if (this.presentation) this.conversationController.cancelBranchDraft({ render: false });
     this.session.sideChat.detachPresentation();

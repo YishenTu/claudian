@@ -154,6 +154,7 @@ export class TabActivation {
       }
 
       if (await this.#hydration.hydrateActivatedTab(tab) !== 'ready') return;
+      tab.session.runtime.peekModel?.scheduleReplyRead();
       try {
         callbacks.onTabSwitched?.(previousTabId, tabId);
       } catch {

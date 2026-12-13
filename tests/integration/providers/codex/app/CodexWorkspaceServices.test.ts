@@ -163,3 +163,66 @@ it('joins metadata disposal once and unregisters its transition hook without res
   expect(mockNative.processes).toHaveLength(1);
   await h.outcome;
 });
+
+describe('Codex read state', () => {
+  it('does not launch without both a live thread and a known turn', async () => {
+    const h = await create();
+    await h.services.markReplyRead!({ sessionId: 'thread' }, '');
+    await h.services.markReplyRead!({ sessionId: null, providerState: { forkSource: { sessionId: 'source', resumeAt: 'turn' } } }, 'turn');
+    expect(mockNative.processes).toEqual([]);
+  });
+
+  const receipt = { firstUnread: { type: 'turn', turnId: 'earlier' }, revision: 'opaque' };
+  const latest = { id: 'seen', status: 'completed' };
+
+  it('rejects a receipt for another thread and releases the old server on an environment change', async () => {
+    const h = await create();
+    mockNative.requestOverride = (process, rpc) => {
+      if (rpc.method === 'thread/read') process.respond(rpc.id, { thread: { id: 'other' }, readState: receipt });
+      else if (rpc.method === 'thread/turns/list') process.respond(rpc.id, { data: [latest] });
+      else if (rpc.method === 'thread/readState/update') process.respond(rpc.id, {});
+      else return false;
+      return true;
+    };
+    await h.services.markReplyRead!({ sessionId: null, providerState: { threadId: 'bound' } }, 'seen');
+    const server = mockNative.processes[0];
+    expect(server.requests.filter(rpc => rpc.method.startsWith('thread/'))).toMatchObject([
+      { method: 'thread/read', params: { threadId: 'bound' } },
+    ]);
+    await h.registry.runTransition(['codex'], async () => { h.settings.providerConfigs.codex!.environmentVariables = 'KEY=new'; });
+    expect(server.isAlive()).toBe(false);
+  });
+
+  it.each([
+    ['latest completed reply', receipt, latest, 'read'],
+    ['conflicting update', receipt, latest, 'conflict'],
+    ['newer result', receipt, { ...latest, id: 'newer' }, 'skip'],
+    ['unfinished reply', receipt, { ...latest, status: 'inProgress' }, 'skip'],
+    ['unsupported server', undefined, latest, 'stop'],
+    ['missing revision', { firstUnread: receipt.firstUnread }, latest, 'stop'],
+    ['already read', { ...receipt, firstUnread: null }, latest, 'stop'],
+    ['manual unread mark', { ...receipt, firstUnread: { type: 'threadStart' } }, latest, 'stop'],
+  ] as const)('checks the latest turn against the receipt and never retries a conflict (%s)', async (_, readState, turn, outcome) => {
+    const h = await create();
+    mockNative.requestOverride = (process, rpc) => {
+      if (rpc.method === 'thread/read') process.respond(rpc.id, { thread: { id: 'thread' }, readState });
+      else if (rpc.method === 'thread/turns/list') process.respond(rpc.id, { data: [turn] });
+      else if (rpc.method === 'thread/readState/update' && outcome === 'conflict') {
+        const error = { code: -32600, message: 'read state changed', data: { reason: 'readStateConflict' } };
+        process.stdout.write(`${JSON.stringify({ id: rpc.id, error })}\n`);
+      } else if (rpc.method === 'thread/readState/update') {
+        process.respond(rpc.id, { readState: { firstUnread: null, revision: 'next' } });
+      } else return false;
+      return true;
+    };
+    const update = h.services.markReplyRead!({ sessionId: 'thread' }, 'seen');
+    const failure = await update.catch((error: Error) => error.message);
+    expect(failure).toBe(outcome === 'conflict' ? 'read state changed' : undefined);
+    const requests = mockNative.processes.flatMap(process => process.requests).filter(rpc => rpc.method.startsWith('thread/'));
+    expect(requests.map(({ method, params }) => [method, params])).toEqual([
+      ['thread/read', { threadId: 'thread', includeTurns: false }],
+      ...(outcome !== 'stop' ? [['thread/turns/list', { threadId: 'thread', sortDirection: 'desc', limit: 1, itemsView: 'notLoaded' }]] : []),
+      ...(outcome === 'read' || outcome === 'conflict' ? [['thread/readState/update', { threadId: 'thread', expectedRevision: 'opaque', operation: { type: 'read' } }]] : []),
+    ]);
+  });
+});

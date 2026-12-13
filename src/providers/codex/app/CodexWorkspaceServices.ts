@@ -15,6 +15,7 @@ import type {
 import { CodexCommandCatalog } from '../commands/CodexCommandCatalog';
 import { decodeCodexConfig } from '../config';
 import { CodexThreadArchiveService } from '../history/CodexThreadArchiveService';
+import { markCodexReplyRead } from '../history/markCodexReplyRead';
 import { CodexAppServerRuntime } from '../runtime/CodexAppServerRuntime';
 import { CodexCLIResolver } from '../runtime/CodexCLIResolver';
 import {
@@ -112,6 +113,7 @@ export async function createCodexWorkspaceServices(
     settingsTabRenderer: createCodexSettingsTabRenderer({ cliResolver, modelCatalog }),
     modelCatalog,
     sessionArchive,
+    markReplyRead: (binding, assistantMessageId) => markCodexReplyRead(runtime, binding, assistantMessageId),
     dispose() {
       return disposal.run(async () => {
         unregisterTransitionHook();

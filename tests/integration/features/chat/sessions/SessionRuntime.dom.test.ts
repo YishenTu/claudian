@@ -5,6 +5,10 @@ import { axe } from '@test/helpers/accessibility';
 import { deferred } from '@test/helpers/async';
 import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
+import { holdAnimationFrames, nextAnimationFrame } from '@test/helpers/dom/animationFrames';
+import { ControlledIntersectionObserver, resetIntersectionObservers, triggerIntersection } from '@test/helpers/dom/IntersectionObserver';
+import { startNodeInsertAnimations } from '@test/helpers/dom/nodeInsertion';
+import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { triggerResize } from '@test/helpers/dom/ResizeObserver';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
@@ -1359,6 +1363,78 @@ it('keeps a detached queued continuation running between provider requests', asy
   await first.session.runtime.turns.drain();
   await waitFor(() => expect(first.session.runtime.peekModel).toBeNull());
   expect(h.pool.isRunning('conversation')).toBe(false);
+});
+
+it('follows native read visibility into a pop-out and skips a branch preview', async () => {
+  vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver);
+  onTestFinished(() => { resetIntersectionObservers(); vi.unstubAllGlobals(); });
+  const h = await setup();
+  const markReplyRead = vi.fn(async () => undefined);
+  ProviderWorkspaceRegistry.setServices('claude', { markReplyRead });
+  const messages = branchHistory();
+  messages.at(-1)!.completedAt = messages.at(-1)!.timestamp;
+  h.setNativeHistory(messages);
+  const tab = await h.attach();
+  const { messagesEl } = tab.dom;
+  vi.spyOn(messagesEl, 'getClientRects').mockReturnValue(Object.assign([new DOMRect(0, 0, 100, 100)], { item: () => null }));
+  const popout = createPopoutDocument();
+  const win = popout.defaultView!;
+  Object.assign(win, { IntersectionObserver: ControlledIntersectionObserver });
+  const frames = holdAnimationFrames(win);
+  popout.body.append(messagesEl);
+  startNodeInsertAnimations(messagesEl);
+  document.dispatchEvent(new Event('visibilitychange'));
+  triggerIntersection(messagesEl, false);
+  frames.release();
+  expect(markReplyRead).not.toHaveBeenCalled();
+
+  triggerIntersection(messagesEl, true);
+  frames.release();
+  expect(markReplyRead).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'native-a2');
+  markReplyRead.mockClear();
+  await tab.controllers.conversationController.navigateBranch('u2');
+  expect(messagesEl.textContent).not.toContain('Second answer');
+  popout.dispatchEvent(new win.Event('visibilitychange'));
+  frames.release();
+  expect(markReplyRead).not.toHaveBeenCalled();
+
+  tab.controllers.conversationController.cancelBranchDraft();
+  popout.dispatchEvent(new win.Event('visibilitychange'));
+  triggerIntersection(messagesEl, true);
+  frames.release();
+  expect(markReplyRead).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'native-a2');
+  await destroyTab(tab);
+});
+
+it('reports a live completion only when visible and leaves local attention independent of native failures', async () => {
+  const h = await setup();
+  const markReplyRead = vi.fn(async () => { throw new Error('Unavailable'); });
+  ProviderWorkspaceRegistry.setServices('claude', { markReplyRead });
+  const tab = await h.attach();
+  const send = async (id: string, count: number) => {
+    tab.controllers.drafts.restore('main', { content: id });
+    const sending = tab.controllers.inputController.sendMessage();
+    await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(count));
+    h.backend.latest.emitText('Done');
+    h.backend.latest.complete(id);
+    await sending;
+  };
+  vi.spyOn(tab.dom.messagesEl, 'getClientRects').mockReturnValue(Object.assign([new DOMRect(0, 0, 100, 100)], { item: () => null }));
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  await send('first', 1);
+  await nextAnimationFrame();
+  expect(markReplyRead).not.toHaveBeenCalled();
+  expect(tab.state.attention?.kind).toBe('review');
+  visibility.mockReturnValue('visible');
+  document.dispatchEvent(new Event('visibilitychange'));
+  await nextAnimationFrame();
+  expect(markReplyRead).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: 'native' }), 'first');
+  expect(tab.state.attention).toBeNull();
+  await send('second', 2);
+  await nextAnimationFrame();
+  expect(markReplyRead).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: 'native' }), 'second');
+  expect(tab.state.attention).toBeNull();
+  await destroyTab(tab);
 });
 
 it.each([false, true])('keeps completed detached work unread until its transcript is visibly attached (reference: %s)', async hasReference => {

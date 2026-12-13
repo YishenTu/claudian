@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { deferred } from '@test/helpers/async';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
-import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
+import { nextAnimationFrame, useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
 import { conversationRecord, createManager, createPlugin, forkRequestFrom, holdHistory, navigationOwner } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
@@ -570,6 +570,60 @@ it('projects provider background work only after the coordinator publishes its t
   expect(isWorking()).toBe(true);
   tab.controllers.inputController.queue.clear();
   expect(isWorking()).toBe(false);
+});
+
+it.each([false, true])('reports only the completed reply in a visible, loaded transcript (queued switch: %s)', async leave => {
+  const markReplyRead = vi.fn(async () => undefined);
+  provider.workspace.markReplyRead = markReplyRead;
+  const timestamp = testDate().getTime();
+  const conversation = conversationRecord('conversation', {
+    sessionId: 'native',
+    messages: [
+      { role: 'user', id: 'first', content: 'First question', timestamp },
+      { role: 'assistant', id: 'previous', content: 'Previous answer', timestamp, completedAt: timestamp, assistantMessageId: 'previous' },
+      { role: 'user', id: 'prompt', content: 'Question', timestamp },
+      { role: 'assistant', id: 'reply', content: 'Answer', timestamp, completedAt: timestamp, assistantMessageId: 'checkpoint' },
+    ],
+  });
+  const history = deferred<Conversation>();
+  const started = deferred<void>();
+  const plugin = await createPlugin({
+    getConversationMetadata: () => conversation,
+    getConversationById: async () => { started.resolve(); return history.promise; },
+  });
+  const { manager } = await createManager(plugin);
+  const other = (await manager.createTab())!;
+  const tab = (await manager.createTab(conversation.id, undefined, { activate: false }))!;
+  vi.spyOn(tab.dom.messagesEl, 'getClientRects').mockImplementation(() => Object.assign(
+    tab.dom.contentEl.classList.contains('claudian-hidden') ? [] : [new DOMRect(0, 0, 100, 100)], { item: () => null },
+  ));
+  const switching = manager.switchToTab(tab.id);
+  await started.promise;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await nextAnimationFrame();
+  expect(markReplyRead).not.toHaveBeenCalled();
+  const leaving = leave ? manager.switchToTab(other.id) : null;
+  history.resolve(conversation);
+  await Promise.all([switching, leaving]);
+  await nextAnimationFrame();
+  expect(manager.getActiveTab()).toBe(leave ? other : tab);
+  expect(markReplyRead).toHaveBeenCalledTimes(leave ? 0 : 1);
+  if (leave) return;
+  expect(markReplyRead).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: 'native' }), 'checkpoint');
+
+  markReplyRead.mockClear();
+  const reply = tab.state.lastMessage!;
+  document.dispatchEvent(new Event('visibilitychange'));
+  reply.assistantMessageId = 'replacement';
+  await nextAnimationFrame();
+  reply.completedAt = undefined;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await nextAnimationFrame();
+  reply.completedAt = timestamp;
+  reply.assistantMessageId = undefined;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await nextAnimationFrame();
+  expect(markReplyRead).not.toHaveBeenCalled();
 });
 
 it('marks only inactive tabs when a reviewable turn settles', async () => {
@@ -1235,6 +1289,31 @@ describe('returning to a tab whose native history changed', () => {
       arm: () => { const release = deferred<void>(); hold = release; return release; },
     };
   }
+
+  it('preserves a manual unread mark and waits for revalidation before native acknowledgement', async () => {
+    const markReplyRead = vi.fn(async () => undefined);
+    provider.workspace.markReplyRead = markReplyRead;
+    const hold = holdNext();
+    const t = await setupChangedTab({}, { beforeRevisionRead: hold.gate });
+    await t.manager.switchToTab('two');
+    vi.spyOn(t.one.dom.messagesEl, 'getClientRects').mockReturnValue(Object.assign([new DOMRect(0, 0, 100, 100)], { item: () => null }));
+    const reply = t.one.state.lastMessage!;
+    reply.completedAt = reply.timestamp;
+    reply.assistantMessageId = 'cached-turn';
+    const finish = hold.arm();
+    const returning = t.manager.switchToTab('one');
+    await hold.held;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await nextAnimationFrame();
+    const duringCheck = markReplyRead.mock.calls.length;
+    t.one.state.markReviewRequired();
+    finish.resolve();
+    await returning;
+    await nextAnimationFrame();
+    expect(t.one.state.attention).toMatchObject({ kind: 'review', outcome: 'completed' });
+    expect(duringCheck).toBe(0);
+    expect(markReplyRead).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'cached-turn');
+  });
 
   it.each([
     { phase: 'revision check', gate: 'beforeRevisionRead' },
