@@ -365,6 +365,8 @@ export interface ProviderWorkspaceServices {
   settingsTabRenderer?: ProviderSettingsTabRenderer | null;
   modelCatalog?: ProviderModelCatalog;
   sessionArchive?: ProviderSessionArchive | null;
+  /** Best effort. Only acknowledge the viewed checkpoint if it still ends this native conversation. */
+  markReplyRead?(binding: ProviderSessionBinding, assistantMessageId: string): Promise<void>;
   dispose?(): Promise<void> | void;
 }
 

@@ -437,6 +437,10 @@ export interface ThreadStartResult {
 
 export interface ThreadReadResult {
   thread: Thread;
+  readState?: {
+    firstUnread: { type: 'threadStart' } | { type: 'turn'; turnId: string } | null;
+    revision: string;
+  } | null;
 }
 
 export type SandboxPolicy =

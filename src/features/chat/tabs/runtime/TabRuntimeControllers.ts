@@ -21,6 +21,7 @@ import type { PublishedTabRuntimeRef, TabRuntimeConstructionContext, TabRuntimeC
 import { hasCancellableSelectedWork } from '@/features/chat/tabs/TabInputEvents';
 import { applyProviderUIGating, invalidateTabProviderCommands, refreshTabContextUsage, refreshTabProviderUI, syncComposerDropdownForProvider, toggleTabServiceTier } from '@/features/chat/tabs/tabProviderUI';
 import type { TabUIComponents } from '@/features/chat/tabs/types';
+import { bindToOwnerDocument } from '@/features/chat/utils/ownerDocument';
 import { t } from '@/i18n/i18n';
 
 function getSharedSelectionFocusScopeEls(component: Component): HTMLElement[] {
@@ -218,15 +219,26 @@ export function buildTabRuntimeControllers(
         break;
     }
   };
-  const view = dom.messagesEl.ownerDocument.defaultView;
-  if (view?.IntersectionObserver) {
-    const observer = new view.IntersectionObserver(entries => {
-      streamController.setViewportVisible(entries[0]?.isIntersecting ?? true);
+  const unbindVisibility = bindToOwnerDocument(dom.messagesEl, doc => {
+    const onVisible = () => {
+      if (doc.visibilityState === 'hidden') return;
       model.acknowledgeReviewIfVisible();
+      model.scheduleReplyRead();
+    };
+    const view = doc.defaultView;
+    const observer = view?.IntersectionObserver && new view.IntersectionObserver(entries => {
+      const visible = entries[0]?.isIntersecting ?? true;
+      streamController.setViewportVisible(visible);
+      if (visible) onVisible();
     });
-    observer.observe(dom.messagesEl);
-    options.registerCleanup('tab render visibility observer', () => observer.disconnect());
-  }
+    observer?.observe(dom.messagesEl);
+    doc.addEventListener('visibilitychange', onVisible);
+    return () => {
+      doc.removeEventListener('visibilitychange', onVisible);
+      observer?.disconnect();
+    };
+  });
+  options.registerCleanup('tab render visibility observer', unbindVisibility);
   return {
     renderer,
     controllers: { drafts, composerSelections, inlinePrompts, conversationController, streamController,
