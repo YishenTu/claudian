@@ -155,7 +155,6 @@ export function renderProviderModelPicker(
 
     selectedEl.toggleClass('claudian-hidden', false);
     const modelsById = new Map(state.models.map(model => [model.id, model] as const));
-    const defaultModelId = state.defaultModelId;
     const headerEl = selectedEl.createDiv({ cls: 'claudian-provider-model-picker-selected-header' });
     headerEl.createSpan({
       cls: 'claudian-provider-model-picker-selected-label',
@@ -222,12 +221,6 @@ export function renderProviderModelPicker(
         cls: 'claudian-provider-model-picker-selected-name',
         text: model.name,
       });
-      if (modelId === defaultModelId) {
-        titleEl.createSpan({
-          cls: 'claudian-provider-model-picker-selected-default',
-          text: t('settings.modelPicker.default'),
-        });
-      }
       if (model.isAvailable === false && model.unavailableMessage) {
         infoEl.createDiv({
           cls: 'claudian-provider-model-picker-selected-unavailable',

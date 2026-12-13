@@ -178,7 +178,8 @@ describe('Antigravity workspace metadata discovery', () => {
     release();
     await refresh;
 
-    expect(services.modelCatalog!.getSnapshot()).toMatchObject({ defaultModelId: 'gemini-3.8-flash', status: 'ready' });
+    expect(services.modelCatalog!.getSnapshot().status).toBe('ready');
+    expect(antigravityModelPolicy.getDefaultModel?.(host.settings)).toBe('antigravity/gemini-3.8-flash');
     // This live report omitted Sonnet's efforts, while the pending standalone list supplies three.
     expect(levels('claude-sonnet-5-5')).toEqual([]);
   });

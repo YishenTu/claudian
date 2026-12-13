@@ -46,7 +46,7 @@ it('retains stale rows without automatic discovery and preserves missing selecti
   catalog.markStale();
   await catalog.refresh();
   expect(discover).toHaveBeenCalledTimes(1);
-  expect(catalog.getSnapshot()).toMatchObject({ stale: true, selectedIds: ['selected', 'missing'], defaultModelId: 'selected' });
+  expect(catalog.getSnapshot()).toMatchObject({ stale: true, selectedIds: ['selected', 'missing'] });
   expect(catalog.getSnapshot().models).toContainEqual(expect.objectContaining({ id: 'missing', isAvailable: false }));
   await catalog.refresh({ force: true });
   expect(catalog.getSnapshot().stale).toBe(false);

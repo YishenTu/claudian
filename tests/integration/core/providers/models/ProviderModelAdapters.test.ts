@@ -58,7 +58,6 @@ it.each(modelCatalogCases)('$id keeps native selection, aliases and metadata beh
   expect(catalog.getSnapshot().models.map(model => model.id)).toEqual(browseOrders[id]);
   expect(read(settings)).toEqual(discoveredModels);
   const selectedId = catalog.getSnapshot().selectedIds[0];
-  expect(catalog.getSnapshot().defaultModelId).toBe(selectedId);
   expect(() => assertCatalogModelAvailable(id, host, selected)).not.toThrow();
   await catalog.refresh();
   const discoveryCount = () => id === 'pi' ? peers.length : discovery.mock.calls.length;

@@ -1067,7 +1067,7 @@
     },
     "modelPicker": {
       "name": "Modelos visibles",
-      "desc": "Elige qué modelos están disponibles en el selector del chat. Arrástralos para reordenarlos; el proveedor usa como predeterminado el primer modelo utilizable en ese momento. Selecciona al menos un modelo para usar este proveedor.",
+      "desc": "Selecciona al menos un modelo para usar este proveedor. Arrastra los modelos para cambiar su orden en el selector del chat. Los chats nuevos usan el último modelo que elegiste si está disponible. De lo contrario, este proveedor usa el primer modelo disponible.",
       "browse": "Explorar modelos",
       "filterLabel": "Filtrar modelos de {provider}",
       "searchPlaceholder": "Filtrar por modelo, proveedor o ID...",
@@ -1085,7 +1085,6 @@
       "selected": "Seleccionados ({count})",
       "clearAllLabel": "Quitar todos los modelos de {provider} seleccionados",
       "reorderLabel": "Reordenar {model}; arrastra o usa las teclas de flecha arriba y abajo",
-      "default": "Predeterminado",
       "unavailable": "No disponible",
       "aliasLabel": "Alias (opcional)",
       "removeLabel": "Quitar {model}",

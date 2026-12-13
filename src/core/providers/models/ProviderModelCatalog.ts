@@ -21,7 +21,6 @@ export interface ProviderModelSelection {
 }
 
 export type ProviderModelCatalogSnapshot = ProviderModelSelection & {
-  defaultModelId: string | null;
   discoveredCount: number;
   stale: boolean;
 } & (
@@ -125,7 +124,7 @@ export class ProviderModelCatalogController implements ProviderModelCatalog {
     const state = this.options.store.read();
     const selectedIds = normalizeSelectedModelIds(state.selectedIds);
     const models = [...state.models];
-    const known = new Map(models.map(model => [model.id, model]));
+    const known = new Set(models.map(model => model.id));
     for (const id of selectedIds) {
       if (!known.has(id)) {
         models.push({
@@ -143,7 +142,6 @@ export class ProviderModelCatalogController implements ProviderModelCatalog {
       stale: this.stale,
       ...(this.discovery.status === 'failed' ? this.discovery : { status: this.discovery.status, error: undefined }),
       discoveredCount: state.models.length,
-      defaultModelId: selectedIds.find(id => known.has(id) && known.get(id)?.isAvailable !== false) ?? null,
     };
   }
 
