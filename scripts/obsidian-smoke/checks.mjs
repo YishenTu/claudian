@@ -301,7 +301,17 @@ export async function checkHost(cdp, { vault, artifactDir, signal, check }) {
       for (const { actual, expected } of [initial, resized]) {
         assert.ok(Math.abs(actual - expected) <= 1, `10em in the widget and reply agree (${actual} vs ${expected})`);
       }
-      return { initial, resized, start, scrolled, grown };
+      const prompt = await evaluate('__claudianWidgetTranscript.nextPrompt()');
+      const { short, long, inset, expected, returned, later } = prompt;
+      assert.ok(short.top > grown.top && Math.abs(short.top - short.bottom) <= 1, 'Sending again follows a short reply');
+      assert.ok(long.bottom > long.top && Math.abs(inset - expected) <= 1, 'A long reply stops at the first prompt inset');
+      assert.ok(Math.abs(returned.top - returned.bottom) <= 1, 'Bottom navigation reaches the end');
+      assert.ok(later.bottom > returned.bottom && later.top === returned.top, 'Bottom navigation does not resume following');
+      assert.ok(prompt.highlighted > prompt.dimmed, 'New output below the reader brightens the bottom button until caught up');
+      assert.ok(Math.abs(prompt.tailInset - expected) <= 1, 'The last three lines of a tall prompt stay visible');
+      assert.ok(prompt.replyInset > expected && prompt.replyInset < 210, 'The answer begins in the upper half of the pane');
+      assert.ok(Math.abs(prompt.afterExpansion - prompt.replyInset) <= 1, 'Expansion above the reader keeps their place');
+      return { initial, resized, start, scrolled, grown, prompt };
     } finally { await evaluate('window.__claudianWidgetTranscript?.cleanup()'); }
   });
   await check('widget-sandbox', async () => {

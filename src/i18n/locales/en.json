@@ -1000,7 +1000,7 @@
     },
     "enableAutoScroll": {
       "name": "Auto-scroll during streaming",
-      "desc": "Automatically scroll to the bottom as Claude streams responses. Disable to stay at the top and read from the beginning."
+      "desc": "Follow the reply until your message reaches the top. Scroll up to pause. Sending another message restarts auto-scroll."
     },
     "enableFlavorTexts": {
       "name": "Playful waiting messages",

@@ -272,3 +272,45 @@ it.each([true, false])('keeps a scrolled-up reader in place for a session messag
   // The send lands at the bottom; the reply streamed after it is followed only with auto-scroll on.
   expect(messagesEl.scrollTop === geometry.bottom()).toBe(autoScroll);
 });
+
+it('stops each streamed reply with its prompt at the first prompt inset, even across a large chunk', async () => {
+  vi.useFakeTimers();
+  cleanups.push(() => vi.useRealTimers());
+  const fixture = await createFixture();
+  fixture.plugin.settings.enableAutoScroll = true;
+  const messagesEl = fixture.deps.getMessagesEl()!;
+  messagesEl.style.paddingTop = '14px';
+  messagesEl.getBoundingClientRect = () => new DOMRect(0, 90, 800, 400);
+  const geometry = useTranscriptGeometry(messagesEl, {
+    rowHeight: row => row.dataset.role === 'user' ? 60 : 100 + (row.textContent?.length ?? 0),
+  });
+
+  for (const content of ['First prompt', 'Next prompt']) {
+    const response = fixture.holdNextResponse();
+    const sending = fixture.controller.sendMessage({ content });
+    const run = await response.started;
+    const prompt = within(messagesEl).getByText(content).closest<HTMLElement>('[data-role="user"]')!;
+    const stream = async (length: number) => {
+      await fixture.emit(run, text('x'.repeat(length)));
+      await vi.advanceTimersByTimeAsync(200);
+      geometry.layout();
+    };
+    await stream(60);
+    expect(messagesEl.scrollTop).toBe(geometry.bottom());
+    expect(messagesEl.scrollTop > 0).toBe(content === 'Next prompt');
+
+    await stream(500);
+    expect(geometry.bottom()).toBeGreaterThan(0);
+    expect(prompt.getBoundingClientRect().top).toBe(104);
+    const stopped = messagesEl.scrollTop;
+    messagesEl.scrollTop = geometry.bottom();
+    fireEvent.scroll(messagesEl);
+    const reading = messagesEl.scrollTop;
+    expect(reading).toBeGreaterThan(stopped);
+    await stream(200);
+    expect(geometry.bottom()).toBeGreaterThan(reading);
+    expect(messagesEl.scrollTop).toBe(reading);
+    run.complete();
+    await sending;
+  }
+});

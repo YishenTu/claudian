@@ -57,7 +57,7 @@ it('defers hidden side-chat Markdown, catches up when visible, and releases view
   }
 });
 
-it('follows a streaming side-chat reply at the bottom and stops following once the reader scrolls up', async () => {
+it('stops at the first side-chat prompt and lets the reader pause the next reply early', async () => {
   const harness = await createHarness({ settings: { enableAutoScroll: true } });
   const { started } = await startSideChat(harness);
   harness.backend.latest.establishChild('side-session');
@@ -73,8 +73,17 @@ it('follows a streaming side-chat reply at the bottom and stops following once t
   };
 
   await streamed('First part of a reply long enough to overflow the side chat.');
-  await waitFor(() => expect(messagesEl.scrollTop).toBe(geometry.bottom()));
   expect(geometry.bottom()).toBeGreaterThan(0);
+  expect(messagesEl.scrollTop).toBe(0);
+
+  harness.backend.latest.complete();
+  await started;
+  const second = runtime.submit({ content: 'Explore C' });
+  await waitFor(() => expect(harness.backend.latest.requests).toHaveLength(2));
+  const revealed = messagesEl.scrollTop;
+  await streamed('Short');
+  expect(messagesEl.scrollTop).toBeGreaterThan(revealed);
+  expect(messagesEl.scrollTop).toBe(geometry.bottom());
 
   fireEvent.wheel(messagesEl, { deltaY: -100 });
   messagesEl.scrollTop = 0;
@@ -86,5 +95,15 @@ it('follows a streaming side-chat reply at the bottom and stops following once t
   expect(messagesEl.scrollTop).toBe(0);
 
   harness.backend.latest.complete();
-  await started;
+  await second;
+
+  const answered = runtime.submit({ content: 'Inline answer', displayContent: '' });
+  await waitFor(() => expect(harness.backend.latest.requests).toHaveLength(3));
+  expect(messagesEl.scrollTop).toBe(geometry.bottom());
+  await streamed('The answer to the inline question fills more than the visible area.');
+  const reply = within(messagesEl).getByText(runtime.state.lastMessage!.content).closest('[data-role="assistant"]')!;
+  expect(reply.getBoundingClientRect().top).toBe(0);
+  expect(messagesEl.scrollTop).toBeLessThan(geometry.bottom());
+  harness.backend.latest.complete();
+  await answered;
 });

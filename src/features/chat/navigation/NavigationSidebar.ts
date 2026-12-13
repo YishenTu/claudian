@@ -1,6 +1,5 @@
 import { setIcon } from 'obsidian';
 
-import type { NavigationScrollIntent } from '@/features/chat/rendering/TranscriptFollow';
 import {
   cancelScheduledAnimationFrame,
   scheduleAnimationFrame,
@@ -13,7 +12,7 @@ import { t } from '@/i18n/i18n';
 interface SidebarMount {
   readonly cleanups: Array<() => void>;
   frame?: ScheduledAnimationFrame;
-  onScrollIntent?: (intent: NavigationScrollIntent) => void;
+  onNavigateAway?: () => void;
 }
 
 /**
@@ -29,6 +28,7 @@ export class NavigationSidebar {
   private bottomBtn!: HTMLButtonElement;
   private tocPopover: HTMLElement | null = null;
   private mount: SidebarMount | null;
+  private lastView?: { height: number; below: number; unread: boolean };
 
   constructor(
     private parentEl: HTMLElement,
@@ -72,12 +72,11 @@ export class NavigationSidebar {
 
     // Button clicks
     this.topBtn.addEventListener('click', () => {
-      this.mount?.onScrollIntent?.('away');
+      this.mount?.onNavigateAway?.();
       this.messagesEl.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
     this.bottomBtn.addEventListener('click', () => {
-      this.mount?.onScrollIntent?.('bottom');
       this.messagesEl.scrollTo({ top: this.messagesEl.scrollHeight, behavior: 'smooth' });
     });
 
@@ -110,6 +109,7 @@ export class NavigationSidebar {
     const resize = ResizeObserverConstructor ? new ResizeObserverConstructor(() => this.updateVisibility()) : null;
     if (resize) {
       cleanups.push(() => resize.disconnect());
+      resize.observe(this.messagesEl);
       for (const child of Array.from(this.messagesEl.children)) resize.observe(child);
     }
 
@@ -159,8 +159,16 @@ export class NavigationSidebar {
   }
 
   #applyVisibility(): void {
-    const { scrollHeight, clientHeight } = this.messagesEl;
-    const isScrollable = scrollHeight > clientHeight + 50; // Small buffer
+    const { scrollTop, scrollHeight, clientHeight } = this.messagesEl;
+    // Scrolling up changes only the distance to the end. Expansion above a
+    // stationary reader changes only the height. New output below changes both.
+    const below = scrollHeight - clientHeight - scrollTop;
+    const previous = this.lastView;
+    const unread = below > 1 && !!previous && (previous.unread
+      || (scrollHeight > previous.height && below > previous.below + 1));
+    if (clientHeight > 0) this.lastView = { height: scrollHeight, below, unread };
+    this.bottomBtn.classList.toggle('claudian-nav-new-content', unread);
+    const isScrollable = unread || scrollHeight > clientHeight + 50;
     this.tocBtn.classList.remove('claudian-hidden');
     this.container.classList.toggle('visible', isScrollable);
   }
@@ -242,7 +250,7 @@ export class NavigationSidebar {
         attr: { type: 'button', title: entry.title },
       });
       itemEl.addEventListener('click', () => {
-        this.mount?.onScrollIntent?.('away');
+        this.mount?.onNavigateAway?.();
         const element = entry.reveal();
         if (element) this.#scrollToElement(element);
         this.#closeDirectory(true);
@@ -286,19 +294,18 @@ export class NavigationSidebar {
       // The first message strictly below the current scroll position
       : messages.find(message => message.offsetTop > scrollTop + threshold);
     if (target) {
-      this.mount?.onScrollIntent?.('away');
+      this.mount?.onNavigateAway?.();
       this.#scrollToElement(target);
       return;
     }
-    // Already past the last prompt in that direction: go to the transcript's edge, which for
-    // the bottom resumes following.
+    // Past the last prompt in that direction, jump to the transcript's edge.
     const toBottom = direction === 'next';
-    this.mount?.onScrollIntent?.(toBottom ? 'bottom' : 'away');
+    if (!toBottom) this.mount?.onNavigateAway?.();
     this.messagesEl.scrollTo({ top: toBottom ? this.messagesEl.scrollHeight : 0, behavior: 'smooth' });
   }
 
-  setOnScrollIntent(callback: ((intent: NavigationScrollIntent) => void) | null): void {
-    if (this.mount) this.mount.onScrollIntent = callback ?? undefined;
+  setOnNavigateAway(callback: (() => void) | null): void {
+    if (this.mount) this.mount.onNavigateAway = callback ?? undefined;
   }
 
   destroy(): void {

@@ -406,8 +406,7 @@ export class SideChatRuntime {
       timestamp: Date.now(),
     };
     this.state.addMessage(userMessage);
-    this.renderer?.addMessage(userMessage);
-    this.renderer?.follow.reveal();
+    this.renderer?.addPrompt(userMessage);
     if (this.state.messages.length === 1 && this.deps.plugin.settings.enableAutoTitleGeneration) {
       void this.#generateTitle(userMessage);
     }

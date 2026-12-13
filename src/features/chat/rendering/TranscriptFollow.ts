@@ -1,64 +1,61 @@
-import type { KeyboardNavigationSettings } from '@/core/types/settings';
-import { bindToOwnerDocument } from '@/features/chat/utils/ownerDocument';
-
-/** The distance from the bottom that still counts as reading the latest message. */
+/** Tolerance for arrivals and layout shifts near the end of the transcript. */
 const AT_BOTTOM_THRESHOLD = 20;
+const PAUSE_DISTANCE = 8;
+const GESTURE_GAP_MS = 250;
+const PROMPT_TAIL_LINES = 3;
 
-/**
- * Where the reader wants the transcript, as their actions last expressed it.
- * - `landing`: a transcript just opened; it lands at its end once laid out (a hidden one when
- *   shown), then follows as `following`.
- * - `following`: at the bottom; content growth is followed when "Auto-scroll during streaming" allows.
- * - `paused`: the reader moved away.
- * - `navigating-away`: keep the reader paused while navigation starts at the bottom.
- */
-type FollowPhase = 'landing' | 'following' | 'paused' | 'navigating-away';
+type FollowTarget =
+  | { phase: 'landing' | 'following' | 'awaiting-reply' }
+  | { phase: 'prompt'; start: Element; end: Element }
+  | { phase: 'reply'; start: Element };
 
-export type NavigationScrollIntent = 'away' | 'bottom';
+type WheelGesture =
+  | { phase: 'idle' }
+  | { phase: 'tracking'; distance: number; expiresAt: number };
 
-/** Reading intent captured before a transcript is relocated. */
-export interface TranscriptScrollSnapshot {
-  readonly top: number;
-  readonly follow: boolean;
+interface ReadingAnchor {
+  element: Element;
+  offset: number;
 }
 
-export interface TranscriptFollowSettings {
-  readonly enableAutoScroll?: boolean;
-  readonly keyboardNavigation: Pick<KeyboardNavigationSettings, 'scrollUpKey' | 'scrollDownKey'>;
+type FollowState = FollowTarget | { phase: 'paused'; anchor?: ReadingAnchor } | { phase: 'disposed' };
+
+/** A relocation can temporarily change both the scroll position and the prompt limit. */
+export type TranscriptScrollSnapshot = { readonly revision: number; readonly top: number } & (
+  | { readonly follow: true; readonly target: FollowTarget }
+  | { readonly follow: false; readonly anchor?: ReadingAnchor }
+);
+
+const isElement = (node: EventTarget): node is Element => 'nodeType' in node && node.nodeType === Node.ELEMENT_NODE;
+
+/** A nested scroller consumes upward input until it reaches its own top. */
+function scrollsWithin(event: WheelEvent, transcript: HTMLElement): boolean {
+  for (const node of event.composedPath()) {
+    if (node === transcript) break;
+    if (isElement(node) && node.scrollTop > 0) return true;
+  }
+  return false;
 }
 
-const USER_SCROLL_EVENTS = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
-const POINTER_RELEASE_EVENTS = ['pointerup', 'pointercancel'] as const;
-const NATIVE_BOUNDARY_SCROLL_KEYS = new Set(['end', 'home']);
-const NATIVE_PAGE_SCROLL_KEYS = new Set(['pagedown', 'pageup']);
-const NATIVE_ARROW_SCROLL_KEYS = new Set(['arrowdown', 'arrowup']);
-
-const isElement = (node: Node): node is Element => node.nodeType === Node.ELEMENT_NODE;
-
 /**
- * The sole owner of whether a transcript presentation follows its latest content: the
- * reader's scroll intent, the auto-scroll setting gate, and every write that moves the
- * reader to the bottom. Main and side chat each own one through their `MessageRenderer`.
- *
- * While following, any resize of the transcript's messages keeps the reader at the bottom,
- * so streamed text, late Markdown, diagrams and images need no follow requests of their own.
+ * Each main or side transcript owns its follow intent. Opening history lands at the end.
+ * A send follows growth only up to the start of that prompt. Once paused, a trip to
+ * the bottom is a one-time scroll and only the next send starts following again.
  */
 export class TranscriptFollow {
-  #phase: FollowPhase | 'disposed' = 'following';
-  // Counts moves away from the end, so a held arrival knows whether the reader left after it.
-  #awayRevision = 0;
-  // Independent facts: a held pointer can drag-select past the edge, and the reading position
-  // survives relocation; neither is a follow stage.
-  #pointerHeld = false;
+  #state: FollowState = { phase: 'following' };
+  // Delayed work belongs to the same intent across first layout and temporary Zen bounds.
+  #revision = 0;
+  // The visible position survives relocation. A gesture spans multiple layout passes.
   #readingTop = 0;
+  #wheelGesture: WheelGesture = { phase: 'idle' };
   #viewportHeight: number;
   readonly #resizeObserver: ResizeObserver | null;
   readonly #childObserver: MutationObserver | null;
-  readonly #unbindPointerRelease: () => void;
 
   constructor(
     private readonly messagesEl: HTMLElement,
-    private readonly getSettings: () => TranscriptFollowSettings,
+    private readonly autoScrollEnabled: () => boolean,
   ) {
     this.#viewportHeight = messagesEl.clientHeight;
     const view = messagesEl.ownerDocument.defaultView;
@@ -68,192 +65,230 @@ export class TranscriptFollow {
     for (const child of Array.from(messagesEl.children)) this.#resizeObserver?.observe(child);
     const Mutation = view?.MutationObserver;
     this.#childObserver = Mutation && this.#resizeObserver ? new Mutation(records => {
-      if (this.#phase === 'disposed') return;
+      if (this.#state.phase === 'disposed') return;
       for (const record of records) {
         for (const node of Array.from(record.removedNodes)) if (isElement(node)) this.#resizeObserver?.unobserve(node);
         for (const node of Array.from(record.addedNodes)) if (isElement(node)) this.#resizeObserver?.observe(node);
       }
     }) : null;
     this.#childObserver?.observe(messagesEl, { childList: true });
-    for (const name of USER_SCROLL_EVENTS) messagesEl.addEventListener(name, this.#onUserScrollIntent, { passive: true });
-    // A press can end anywhere in the window holding the transcript, which zen can change.
-    this.#unbindPointerRelease = bindToOwnerDocument(messagesEl, (doc) => {
-      for (const name of POINTER_RELEASE_EVENTS) {
-        doc.addEventListener(name, this.#onPointerRelease, { capture: true, passive: true });
-      }
-      return () => {
-        this.#pointerHeld = false;
-        for (const name of POINTER_RELEASE_EVENTS) doc.removeEventListener(name, this.#onPointerRelease, { capture: true });
-      };
-    });
     messagesEl.addEventListener('scroll', this.#onScroll, { passive: true });
+    messagesEl.addEventListener('wheel', this.#onWheel, { passive: true });
   }
 
-  /** A transcript was rendered for opening: show its end once it is laid out. */
+  /** Opening a hidden transcript lands once it has layout, even with auto-scroll off. */
   land(): void {
-    this.#setPhase('landing');
+    this.#begin({ phase: 'landing' });
+  }
+
+  reveal(prompt?: { start: Element; end: Element }): void {
+    this.#begin(prompt ? { phase: 'prompt', ...prompt } : { phase: 'awaiting-reply' });
+  }
+
+  /** Only the requested reply can anchor a turn whose answer had no visible bubble. */
+  bindReply(start: Element): void {
+    if (this.#state.phase === 'awaiting-reply') this.#begin({ phase: 'reply', start });
+  }
+
+  #begin(target: FollowTarget): void {
+    if (this.#state.phase === 'disposed') return;
+    this.#revision++;
+    this.#state = target;
+    this.#wheelGesture = { phase: 'idle' };
+    this.#readingTop = 0;
     this.#pin();
   }
 
-  /** The reader's own send: show it, and follow its reply as the setting allows. */
-  reveal(): void {
-    this.#setPhase('following');
-    this.#pin();
-  }
-
-  /** A restored reading position: keep it, unless it is the end. */
   keepReadingPosition(): void {
-    this.#setPhase(this.#isAtBottom() ? 'following' : 'paused');
+    this.#readingTop = this.messagesEl.scrollTop;
+    if (!this.#isAtBottom()) this.pause();
   }
 
-  /**
-   * Call before rendering an arrival, since content added below moves the reader off the bottom.
-   * The returned call brings the arrival into view only for a reader who was at the bottom and
-   * has not scrolled up since; following only moves down, while content that shrinks clamps
-   * the reader to the bottom.
-   */
+  /** A delayed arrival cannot take back the viewport after a pause or a new send. */
   holdArrival(): () => void {
-    if (!this.#isAtBottom()) return () => undefined;
-    const revision = this.#awayRevision;
+    if (this.#state.phase === 'paused' || !this.#isAtBottom()) return () => undefined;
+    const revision = this.#revision;
     return () => {
-      // Content that shrinks can still clamp a reader who left back to the end.
-      if (revision === this.#awayRevision || this.#isAtBottom()) this.#pin();
+      if (revision === this.#revision) this.#pin();
     };
   }
 
-  setNavigationIntent(intent: NavigationScrollIntent): void {
-    // A smooth scroll down is already following. At the bottom it produces no scroll event.
-    this.#setPhase(intent === 'bottom' ? 'following' : 'navigating-away');
-  }
-
   capture(): TranscriptScrollSnapshot {
-    return { top: this.#readingTop, follow: this.#isFollowing() };
+    const position = { revision: this.#revision, top: this.#readingTop };
+    if (this.#state.phase === 'paused') return { ...position, follow: false, anchor: this.#state.anchor };
+    if (this.#state.phase === 'disposed' || !this.#isFollowing()) return { ...position, follow: false };
+    return { ...position, follow: true, target: this.#state };
   }
 
-  /** Relocation can emit geometry-only scroll events; this reapplies the captured intent. */
   restore(snapshot: TranscriptScrollSnapshot = this.capture()): void {
-    if (this.#phase === 'disposed') return;
-    this.#readingTop = snapshot.top;
+    if (this.#state.phase === 'disposed' || snapshot.revision !== this.#revision) return;
     if (snapshot.follow) {
-      if (!this.#isFollowing()) this.#setPhase('following');
+      this.#state = snapshot.target;
       this.#pin();
       return;
     }
-    if (this.#isFollowing()) this.#setPhase('paused');
-    this.messagesEl.scrollTop = snapshot.top;
+    this.#readingTop = snapshot.top;
+    if (this.#state.phase === 'paused') this.#state.anchor = snapshot.anchor;
+    this.#restoreAnchor(snapshot.anchor);
   }
 
   dispose(): void {
-    if (this.#phase === 'disposed') return;
-    this.#phase = 'disposed';
+    this.#state = { phase: 'disposed' };
     this.#resizeObserver?.disconnect();
     this.#childObserver?.disconnect();
-    for (const name of USER_SCROLL_EVENTS) this.messagesEl.removeEventListener(name, this.#onUserScrollIntent);
-    this.#unbindPointerRelease();
     this.messagesEl.removeEventListener('scroll', this.#onScroll);
+    this.messagesEl.removeEventListener('wheel', this.#onWheel);
   }
 
-  #setPhase(phase: FollowPhase): void {
-    if (this.#phase === 'disposed') return;
-    if (phase === 'paused' || phase === 'navigating-away') this.#awayRevision++;
-    this.#phase = phase;
+  pause(): void {
+    if (this.#state.phase === 'disposed') return;
+    this.#revision++;
+    this.#stop();
+  }
+
+  /** A temporary layout change during relocation can be undone by the final restore. */
+  #stop(): void {
+    this.#state = { phase: 'paused' };
+    this.#rememberPosition();
+  }
+
+  #rememberPosition(): void {
+    const el = this.messagesEl;
+    if (!el.clientHeight) return;
+    this.#readingTop = el.scrollTop;
+    if (this.#state.phase !== 'paused') return;
+    const bounds = el.getBoundingClientRect();
+    const hit = el.ownerDocument.elementFromPoint?.(bounds.left + bounds.width / 2, bounds.top + el.clientTop + 1);
+    // Prefer a block inside a long reply. In a gap use the next visible row.
+    const element = hit && hit !== el && el.contains(hit)
+      ? hit : Array.from(el.children).find(child => child.getBoundingClientRect().bottom > bounds.top);
+    this.#state.anchor = element ? { element, offset: element.getBoundingClientRect().top - bounds.top } : undefined;
+  }
+
+  #restoreAnchor(anchor?: ReadingAnchor): void {
+    const el = this.messagesEl;
+    if (!el.clientHeight) return;
+    let top = this.#readingTop;
+    if (anchor && el.contains(anchor.element)) {
+      const offset = anchor.element.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      top = el.scrollTop + offset - anchor.offset;
+    }
+    if (Math.abs(el.scrollTop - top) > 1) el.scrollTop = top;
+    this.#readingTop = el.scrollTop;
   }
 
   #isFollowing(): boolean {
-    switch (this.#phase) {
-      case 'landing': return true;
-      case 'following': return this.getSettings().enableAutoScroll ?? true;
-      default: return false;
-    }
+    if (this.#state.phase === 'landing') return true;
+    return this.#state.phase !== 'paused' && this.#state.phase !== 'disposed' && this.autoScrollEnabled();
   }
 
-  #isAtBottom(scrollTop = this.messagesEl.scrollTop): boolean {
-    const { scrollHeight, clientHeight } = this.messagesEl;
+  #isAtBottom(): boolean {
+    const { scrollTop, scrollHeight, clientHeight } = this.messagesEl;
     return scrollHeight - scrollTop - clientHeight <= AT_BOTTOM_THRESHOLD;
   }
 
+  #limit(state: Extract<FollowTarget, { phase: 'prompt' | 'reply' }>): number {
+    const el = this.messagesEl;
+    const view = el.ownerDocument.defaultView;
+    const style = view?.getComputedStyle(el);
+    const padding = parseFloat(style?.paddingTop || '0');
+    const origin = el.scrollTop - el.getBoundingClientRect().top - el.clientTop - padding;
+    const top = state.start.getBoundingClientRect().top;
+    if (state.phase === 'prompt') {
+      const bottom = state.end.getBoundingClientRect().bottom;
+      const available = el.clientHeight - padding - parseFloat(style?.paddingBottom || '0');
+      if (bottom - top >= available) {
+        // Leave room for the reply even when the prompt and its attachments fill the pane.
+        const text = state.end.querySelector('.claudian-message-content');
+        const textBox = text?.getBoundingClientRect();
+        const textStyle = text && view?.getComputedStyle(text);
+        const line = parseFloat(textStyle?.lineHeight || '') || parseFloat(style?.lineHeight || '') || 20;
+        const textEnd = textBox?.height ? textBox.bottom - parseFloat(textStyle?.paddingBottom || '0') : bottom;
+        return origin + Math.max(bottom - available / 2, textEnd - PROMPT_TAIL_LINES * line);
+      }
+    }
+    return Math.max(0, origin + top);
+  }
+
   #pin(): void {
-    if (this.#phase === 'disposed') return;
-    this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
-  }
+    const state = this.#state;
+    if (state.phase === 'paused' || state.phase === 'disposed') return;
+    const el = this.messagesEl;
+    if (!el.clientHeight) return;
+    const bottom = Math.max(0, el.scrollHeight - el.clientHeight);
 
-  #onResize(): void {
-    const height = this.messagesEl.clientHeight;
-    const previous = this.#viewportHeight;
-    this.#viewportHeight = height;
-    // A hidden presentation ignores scroll writes; its first layout resizes it again.
-    if (height === 0) return;
-    const { scrollTop, scrollHeight } = this.messagesEl;
-    // A shrinking viewport (a growing composer) keeps a reader who was at the bottom there.
-    const keepsBottom = height < previous && scrollHeight - scrollTop - previous <= AT_BOTTOM_THRESHOLD;
-    if (keepsBottom || this.#isFollowing()) this.#pin();
-    if (this.#phase === 'landing') this.#setPhase('following');
-  }
-
-  #onScroll = (): void => {
-    const previousTop = this.#readingTop;
-    if (this.messagesEl.clientHeight > 0) this.#readingTop = this.messagesEl.scrollTop;
-    if (!this.#isAtBottom()) {
-      // Scrolling chains out of an iframe without its wheel event bubbling to the transcript.
-      // Count upward movement if the previous position would still be at the bottom.
-      // This excludes a growing reply and keeps the decision independent of widget messages.
-      const scrolledFromFrame = this.#phase === 'following' && this.#readingTop < previousTop
-        && this.#isAtBottom(previousTop) && this.messagesEl.querySelector('.claudian-widget-frame') !== null;
-      if (this.#phase === 'navigating-away' || this.#pointerHeld || scrolledFromFrame) this.#setPhase('paused');
-      return;
-    }
-    if (this.#phase === 'paused') this.#setPhase('following');
-  };
-
-  #onPointerRelease = (): void => {
-    this.#pointerHeld = false;
-  };
-
-  #onUserScrollIntent = (event: Event): void => {
-    if (event.type === 'wheel' && (event as WheelEvent).deltaY > 0 && this.#isAtBottom()) {
-      // Downward momentum at the bottom keeps following, unless navigation just moved away.
-      if (this.#phase !== 'navigating-away') this.#setPhase('following');
-      return;
-    }
-    if (event.type === 'keydown' && !this.#isScrollKey(event as KeyboardEvent)) return;
-    if (event.type === 'pointerdown') {
-      const pointer = event as PointerEvent;
-      // Scrollbar presses and middle-button autoscroll scroll without further input events.
-      if (pointer.button !== 1 && !this.#isScrollbarPress(pointer)) {
-        this.#pointerHeld = true;
+    if ((state.phase === 'prompt' || state.phase === 'reply') && this.autoScrollEnabled()) {
+      if (!el.contains(state.start)) {
+        this.pause();
+        return;
+      }
+      const limit = this.#limit(state);
+      if (bottom > limit) {
+        // A reader may have moved past the bound while auto-scroll was disabled.
+        el.scrollTop = Math.max(el.scrollTop, limit);
+        this.#stop();
         return;
       }
     }
-    this.#setPhase('paused');
+    el.scrollTop = bottom;
+    this.#readingTop = el.scrollTop;
+  }
+
+  #onResize(): void {
+    const el = this.messagesEl;
+    const height = el.clientHeight;
+    const previous = this.#viewportHeight;
+    this.#viewportHeight = height;
+    if (height === 0) return;
+    if (this.#state.phase === 'paused') {
+      if (el.scrollTop === this.#readingTop) this.#restoreAnchor(this.#state.anchor);
+      return;
+    }
+    // Resize can precede the queued scroll event for movement in the same frame.
+    if (el.scrollTop < this.#readingTop) this.#onScroll();
+    const keepsBottom = height < previous && el.scrollHeight - el.scrollTop - previous <= AT_BOTTOM_THRESHOLD;
+    if (keepsBottom || this.#isFollowing()) this.#pin();
+    if (this.#state.phase === 'landing') this.#state = { phase: 'following' };
+  }
+
+  #activeGesture(now: number): WheelGesture {
+    if (this.#wheelGesture.phase === 'tracking' && now >= this.#wheelGesture.expiresAt) {
+      this.#wheelGesture = { phase: 'idle' };
+    }
+    return this.#wheelGesture;
+  }
+
+  #onWheel = (event: WheelEvent): void => {
+    if (event.deltaY === 0 || this.#state.phase === 'paused') return;
+    if (event.deltaY > 0 || scrollsWithin(event, this.messagesEl)) {
+      this.#wheelGesture = { phase: 'idle' };
+      return;
+    }
+    const now = Date.now();
+    const gesture = this.#activeGesture(now);
+    this.#wheelGesture = {
+      phase: 'tracking', expiresAt: now + GESTURE_GAP_MS,
+      distance: gesture.phase === 'tracking' ? gesture.distance : 0,
+    };
   };
 
-  #isScrollKey(event: KeyboardEvent): boolean {
-    const { scrollUpKey, scrollDownKey } = this.getSettings().keyboardNavigation;
-    const key = event.key.toLowerCase();
-    const hasControlModifier = event.ctrlKey || event.metaKey;
-    const plain = !event.altKey && !event.shiftKey;
-    if (plain && !hasControlModifier && (key === scrollUpKey.toLowerCase() || key === scrollDownKey.toLowerCase())) return true;
-    const target = event.target as HTMLElement | null;
-    const targetTag = target?.tagName;
-    const isTextEntry = targetTag === 'INPUT' || targetTag === 'SELECT' || targetTag === 'TEXTAREA'
-      || target?.isContentEditable === true;
-    if (isTextEntry) return false;
-    const isActivatable = targetTag === 'A' || targetTag === 'BUTTON' || targetTag === 'SUMMARY'
-      || target?.getAttribute?.('role') === 'button';
-    if (plain && NATIVE_BOUNDARY_SCROLL_KEYS.has(key)) return true;
-    if (plain && !hasControlModifier && NATIVE_PAGE_SCROLL_KEYS.has(key)) return true;
-    if (plain && !isActivatable && NATIVE_ARROW_SCROLL_KEYS.has(key)) return true;
-    return key === ' ' && !hasControlModifier && !event.altKey && !isActivatable;
-  }
-
-  #isScrollbarPress(event: PointerEvent): boolean {
-    const el = this.messagesEl;
-    if (event.target !== el) return false;
-    const scrollbarWidth = el.offsetWidth - el.clientWidth;
-    if (scrollbarWidth <= 0 || el.scrollHeight <= el.clientHeight) return false;
-    const bounds = el.getBoundingClientRect();
-    const pointerX = event.clientX - bounds.left;
-    const direction = el.ownerDocument.defaultView?.getComputedStyle?.(el).direction;
-    return direction === 'rtl' ? pointerX <= scrollbarWidth : pointerX >= bounds.width - scrollbarWidth;
-  }
+  #onScroll = (): void => {
+    const { clientHeight, scrollHeight, scrollTop } = this.messagesEl;
+    if (!clientHeight) return;
+    if (this.#state.phase !== 'paused' && scrollTop < this.#readingTop) {
+      const bottom = scrollHeight - clientHeight;
+      const travel = Math.min(this.#readingTop, bottom) - scrollTop;
+      // Count only actual transcript movement. Wheel events inside a nested scroller
+      // contribute nothing. Streaming can pin between steps of the same gesture.
+      const gesture = this.#activeGesture(Date.now());
+      if (gesture.phase === 'tracking') {
+        gesture.distance += Math.max(0, travel);
+        if (gesture.distance >= PAUSE_DISTANCE) return this.pause();
+      } else {
+        const threshold = bottom > this.#readingTop + 1 ? AT_BOTTOM_THRESHOLD : PAUSE_DISTANCE;
+        if (travel >= threshold) return this.pause();
+      }
+    }
+    this.#rememberPosition();
+  };
 }

@@ -1,4 +1,5 @@
 import { triggerResize } from '@test/helpers/dom/ResizeObserver';
+import { onTestFinished } from 'vitest';
 
 /**
  * Browser scroll geometry for a transcript in jsdom, which has no layout: each shown message
@@ -14,9 +15,18 @@ export function useTranscriptGeometry(messagesEl: HTMLElement, {
   let viewport = viewportHeight;
   const isShownRow = (el: Element): el is HTMLElement => el instanceof HTMLElement
     && el.matches('.claudian-message') && !el.closest('[hidden]');
-  const contentHeight = () => Array.from(messagesEl.querySelectorAll('.claudian-message'))
-    .filter(isShownRow)
-    .reduce((height, row) => height + rowHeight(row), 0);
+  const rows = () => Array.from(messagesEl.querySelectorAll('.claudian-message')).filter(isShownRow);
+  const padding = () => parseFloat(messagesEl.style.paddingTop || '0');
+  const heightOf = (items: HTMLElement[]) => items.reduce((height, row) => height + rowHeight(row), padding());
+  const contentHeight = () => heightOf(rows());
+  const originalRect = HTMLElement.prototype.getBoundingClientRect;
+  const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (!messagesEl.contains(this) || !isShownRow(this)) return originalRect.call(this);
+    const items = rows();
+    const y = messagesEl.getBoundingClientRect().top + heightOf(items.slice(0, items.indexOf(this))) - messagesEl.scrollTop;
+    return new DOMRect(0, y, 800, rowHeight(this));
+  });
+  onTestFinished(() => rect.mockRestore());
   const scrollHeight = () => Math.max(viewport, contentHeight());
   const maxTop = () => scrollHeight() - viewport;
   Object.defineProperties(messagesEl, {
@@ -72,5 +82,6 @@ export function followsGrowth(messagesEl: HTMLElement): boolean {
     if (own) Object.defineProperty(messagesEl, 'scrollHeight', own);
     else Reflect.deleteProperty(messagesEl, 'scrollHeight');
     messagesEl.scrollTop = top;
+    messagesEl.dispatchEvent(new Event('scroll'));
   }
 }

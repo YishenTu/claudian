@@ -15,6 +15,7 @@ export interface NavigationControllerDeps {
   getInputEl: () => ComposerInputElement;
   getSettings: () => KeyboardNavigationSettings;
   isStreaming: () => boolean;
+  onScrollUp?: () => void;
   /** Returns true if a UI component (dropdown, modal, mode) should handle Escape instead. */
   shouldSkipEscapeHandling?: () => boolean;
 }
@@ -105,6 +106,7 @@ export class NavigationController {
     // Scroll up
     if (key === settings.scrollUpKey.toLowerCase()) {
       e.preventDefault();
+      this.deps.onScrollUp?.();
       this.startScrolling('up');
       return;
     }
@@ -113,6 +115,13 @@ export class NavigationController {
     if (key === settings.scrollDownKey.toLowerCase()) {
       e.preventDefault();
       this.startScrolling('down');
+      return;
+    }
+
+    // Native smooth scrolling may start with a sub-pixel step. Leave it to the browser.
+    if (eventTarget === this.deps.getMessagesEl() && !e.defaultPrevented
+      && (key === 'arrowup' || key === 'pageup' || key === 'home')) {
+      this.deps.onScrollUp?.();
       return;
     }
 

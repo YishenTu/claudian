@@ -68,6 +68,7 @@ beforeEach(async () => {
     scrollHeight: { configurable: true, writable: true, value: 1000 },
   });
   tab.dom.messagesEl.scrollTop = 500;
+  fireEvent.scroll(tab.dom.messagesEl);
 });
 
 afterEach(async () => {
@@ -193,10 +194,20 @@ it.each([
   { name: 'tool block', growth: 36, movement: 1 },
   { name: 'large code block', growth: 1529, movement: 8 },
   { name: 'shrink and grow', growth: 23, movement: -18 },
+  { name: 'shrink and grow while scrolling code', growth: 23, movement: -18, nested: true },
   { name: '20px boundary', growth: 21, movement: 1 },
-])('keeps following through a layout scroll: $name', async ({ growth, movement }) => {
+  { name: 'small adjustment while a line wraps', growth: 16, movement: -2 },
+])('keeps following through a layout scroll: $name', async ({ growth, movement, nested = false }) => {
   expect(tab.state.isStreaming).toBe(true);
   expect(followsGrowth(tab.dom.messagesEl)).toBe(true);
+  if (nested) {
+    const code = tab.dom.messagesEl.createEl('pre');
+    code.style.overflowY = 'auto';
+    code.scrollTop = 80;
+    fireEvent.wheel(code, { deltaY: -30 });
+    code.scrollTop -= 30;
+    fireEvent.scroll(code);
+  }
   // jsdom has no layout engine; supply the geometry observed when the browser delivers scroll.
   setScrollHeight(1000 + growth);
   tab.dom.messagesEl.scrollTop += movement;
@@ -206,62 +217,74 @@ it.each([
   await vi.advanceTimersByTimeAsync(200);
 
   expect(followsGrowth(tab.dom.messagesEl)).toBe(true);
-  expect(tab.dom.messagesEl.scrollTop).toBe(1000 + growth);
+  expect(tab.dom.messagesEl.scrollTop).toBe(500 + growth);
 
   // Later frames must continue following, not only the frame already queued before scroll.
   setScrollHeight(1200 + growth);
   await streamText();
   layout();
   await vi.advanceTimersByTimeAsync(200);
-  expect(tab.dom.messagesEl.scrollTop).toBe(1200 + growth);
+  expect(tab.dom.messagesEl.scrollTop).toBe(700 + growth);
 });
 
-function pressContent(button: number): void {
-  // jsdom does not implement PointerEvent; the handler reads target, button, and clientX.
-  fireEvent(tab.dom.messagesEl.createDiv(), new MouseEvent('pointerdown', { button, bubbles: true }));
-}
+it('honors a deliberate upward scroll even when a new chunk grows in the same frame', async () => {
+  const { messagesEl } = tab.dom;
+  fireEvent.wheel(messagesEl, { deltaY: -100 });
+  messagesEl.scrollTop -= 100;
+  setScrollHeight(1250);
+  await streamText();
+  fireEvent.scroll(messagesEl);
+  layout();
+  expect(messagesEl.scrollTop).toBe(400);
+});
 
-it.each([
-  ['wheel', () => fireEvent.wheel(tab.dom.messagesEl, { deltaY: -100 })],
-  ['keydown', () => fireEvent.keyDown(tab.dom.messagesEl, { key: 'PageUp' })],
-  ['touchmove', () => fireEvent.touchMove(tab.dom.messagesEl)],
-  ['scrollbar pointerdown', () => {
-    const messagesEl = tab.dom.messagesEl;
-    Object.defineProperties(messagesEl, {
-      offsetWidth: { configurable: true, value: 510 },
-      clientWidth: { configurable: true, value: 500 },
-    });
-    vi.spyOn(messagesEl, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 510, 500));
-    fireEvent(messagesEl, new MouseEvent('pointerdown', { clientX: 505, bubbles: true }));
-  }],
-  ['middle-button autoscroll', () => pressContent(1)],
-  ['held drag selection', () => pressContent(0)],
-] as const)(
-  'pauses following for %s and resumes when the reader returns to the bottom',
-  async (_name, startScroll) => {
-    const messagesEl = tab.dom.messagesEl;
-    startScroll();
-    messagesEl.scrollTop = 250;
-    fireEvent.scroll(messagesEl);
-    setScrollHeight(1200);
-    await streamText();
-    layout();
-    await vi.advanceTimersByTimeAsync(200);
-    expect(followsGrowth(tab.dom.messagesEl)).toBe(false);
-    expect(messagesEl.scrollTop).toBe(250);
+it('honors one keyboard step even if the reply grows before the browser sends scroll', async () => {
+  const { messagesEl } = tab.dom;
+  fireEvent.keyDown(messagesEl, { key: 'w' });
+  fireEvent.keyUp(messagesEl, { key: 'w' });
+  const reading = messagesEl.scrollTop;
+  expect(reading).toBeLessThan(500);
+  setScrollHeight(1018);
+  await streamText();
+  layout();
+  fireEvent.scroll(messagesEl);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(messagesEl.scrollTop).toBe(reading);
+});
 
-    messagesEl.scrollTop = 700;
-    fireEvent.scroll(messagesEl);
-    setScrollHeight(1400);
-    await streamText();
-    layout();
-    await vi.advanceTimersByTimeAsync(200);
-    expect(followsGrowth(tab.dom.messagesEl)).toBe(true);
-    expect(messagesEl.scrollTop).toBe(1400);
-  },
-);
+it.each(['ArrowUp', 'PageUp', 'Home'])('pauses for native %s before its smooth scroll finishes', async key => {
+  const { messagesEl } = tab.dom;
+  const event = createEvent.keyDown(messagesEl, { key });
+  fireEvent(messagesEl, event);
+  expect(event.defaultPrevented).toBe(false);
+  messagesEl.scrollTop -= 2;
+  fireEvent.scroll(messagesEl);
+  setScrollHeight(1100);
+  await streamText();
+  layout();
+  expect(messagesEl.scrollTop).toBe(498);
+});
 
-it('follows again after Next at the last prompt scrolls to the bottom', async () => {
+it('keeps following paused after a manual scroll back to the bottom', async () => {
+  const { messagesEl } = tab.dom;
+  messagesEl.scrollTop = 250;
+  fireEvent.scroll(messagesEl);
+  setScrollHeight(1200);
+  await streamText();
+  layout();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(messagesEl.scrollTop).toBe(250);
+
+  messagesEl.scrollTop = 700;
+  fireEvent.scroll(messagesEl);
+  setScrollHeight(1400);
+  await streamText();
+  layout();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(messagesEl.scrollTop).toBe(700);
+});
+
+it('jumps to the bottom once after Next at the last prompt without resuming', async () => {
   const messagesEl = tab.dom.messagesEl;
   messagesEl.createDiv({ cls: 'claudian-message claudian-message-user', attr: { 'data-toc-title': 'Prompt' } });
   messagesEl.scrollTo = vi.fn();
@@ -279,23 +302,8 @@ it('follows again after Next at the last prompt scrolls to the bottom', async ()
   layout();
   await vi.advanceTimersByTimeAsync(200);
 
-  expect(messagesEl.scrollTop).toBe(1200);
+  expect(messagesEl.scrollTop).toBe(500);
 });
-
-it.each(['pointerup', 'pointercancel'])('keeps following through layout scrolls after %s', async (release) => {
-  pressContent(0);
-  fireEvent(document, new MouseEvent(release, { bubbles: true }));
-  setScrollHeight(1036);
-  tab.dom.messagesEl.scrollTop += 1;
-  fireEvent.scroll(tab.dom.messagesEl);
-  await streamText();
-  layout();
-  await vi.advanceTimersByTimeAsync(200);
-
-  expect(followsGrowth(tab.dom.messagesEl)).toBe(true);
-  expect(tab.dom.messagesEl.scrollTop).toBe(1036);
-});
-
 
 it.each([
   ['owns a new turn', false],
