@@ -4,7 +4,6 @@ import { tryPublish } from '@/utils/error';
 
 import { ProviderTransitionFence } from '../metadata/ProviderTransitionFence';
 import type { ProviderRuntimeHost, ProviderSelectionInputs } from '../ProviderRuntimeHost';
-import type { ProviderModelCatalogRefreshResult } from '../types';
 
 export interface ProviderCatalogModel {
   id: string;
@@ -35,6 +34,12 @@ export type ProviderModelSelectionChange =
   | { type: 'move'; modelId: string; target: string; placement: 'before' | 'after' }
   | { type: 'move'; modelId: string; target: -1 | 1 }
   | { type: 'clear' };
+
+export interface ProviderModelCatalogRefreshResult {
+  /** Whether runtime catalog or persisted selection state changed. */
+  changed: boolean;
+  diagnostics?: string;
+}
 
 export interface ProviderModelCatalog {
   getSnapshot(): ProviderModelCatalogSnapshot;

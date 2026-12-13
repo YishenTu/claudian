@@ -6,11 +6,9 @@ import type {
   ProviderExecutionTransitionScope,
 } from '../execution';
 import type { SessionToolEndpoint } from '../session-tools/SessionToolEndpoint';
-import type { ClaudianSettings } from '../types';
-import type { EnvironmentScope } from '../types/settings';
-import type { EnvironmentScopeUpdate } from './providerEnvironment';
-import type { ProviderRuntimeHost } from './ProviderRuntimeHost';
-import type { ProviderCLIResolutionContext, ProviderId } from './types';
+import type { ClaudianSettings, ProviderId } from '../types';
+import type { EnvironmentScope, EnvironmentScopeUpdate } from '../types/settings';
+import type { ProviderCLIResolutionContext, ProviderRuntimeHost } from './ProviderRuntimeHost';
 
 /**
  * Application capabilities available to provider adapters.

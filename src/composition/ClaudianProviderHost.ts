@@ -15,7 +15,7 @@ import {
   getProviderSelectionInputs,
   setProviderConfig,
 } from '@/core/providers/providerConfig';
-import { type EnvironmentScopeUpdate, getRuntimeEnvironmentText } from '@/core/providers/providerEnvironment';
+import { getRuntimeEnvironmentText } from '@/core/providers/providerEnvironment';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
@@ -27,7 +27,7 @@ import type {
 } from '@/core/providers/types';
 import type { SessionToolEndpoint } from '@/core/session-tools/SessionToolEndpoint';
 import type { ClaudianSettings } from '@/core/types';
-import type { EnvironmentScope } from '@/core/types/settings';
+import type { EnvironmentScope, EnvironmentScopeUpdate } from '@/core/types/settings';
 import { getVaultPath } from '@/utils/path';
 
 export interface ClaudianProviderHostDeps {

@@ -85,6 +85,11 @@ export type SessionAutoArchiveAfter = 'off' | '7d' | '14d' | '30d';
 /** Scope for environment variable storage and snippets. */
 export type EnvironmentScope = 'shared' | `provider:${string}`;
 
+export interface EnvironmentScopeUpdate {
+  scope: EnvironmentScope;
+  envText: string;
+}
+
 /** Opaque device-keyed CLI paths for per-device configuration. */
 export type HostnameCLIPaths = Record<string, string>;
 

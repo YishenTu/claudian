@@ -1,14 +1,9 @@
 import { parseEnvironmentVariables, stripEnvironmentExportPrefix } from '@/core/process/env';
+import type { EnvironmentScope, EnvironmentScopeUpdate } from '@/core/types/settings';
 
 import { getProviderConfig, setProviderConfig } from './providerConfig';
 import { ProviderRegistry } from './ProviderRegistry';
 import type { ProviderId } from './types';
-
-export type EnvironmentScope = 'shared' | `provider:${string}`;
-export interface EnvironmentScopeUpdate {
-  scope: EnvironmentScope;
-  envText: string;
-}
 
 type EnvironmentKeyOwnership =
   | { type: 'shared-known' }

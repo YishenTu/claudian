@@ -1,9 +1,8 @@
 import { Notice } from 'obsidian';
 
-import type { EnvironmentScopeUpdate } from '@/core/providers/providerEnvironment';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { SettingsTextEdits } from '@/core/providers/types';
-import { type EnvironmentScope, SettingsPostCommitError } from '@/core/types/settings';
+import { type EnvironmentScope, type EnvironmentScopeUpdate, SettingsPostCommitError } from '@/core/types/settings';
 import { t } from '@/i18n/i18n';
 
 export function environmentText(plugin: ProviderHost, edits: SettingsTextEdits, scope: EnvironmentScope): string {

@@ -1,6 +1,5 @@
 import type { ProviderExecutionLifecycleRegistry } from '@/core/execution';
 import {
-  type EnvironmentScopeUpdate,
   getEnvironmentVariablesForScope,
   getRuntimeEnvironmentText,
   setEnvironmentVariablesForScope,
@@ -9,7 +8,7 @@ import type { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import type { ProviderId } from '@/core/providers/types';
 import type { ClaudianSettings } from '@/core/types';
-import { type EnvironmentScope, SettingsPostCommitError } from '@/core/types/settings';
+import { type EnvironmentScope, type EnvironmentScopeUpdate, SettingsPostCommitError } from '@/core/types/settings';
 import { SerialQueue } from '@/utils/SerialQueue';
 
 import type { RuntimeSettingsCoordinator } from './RuntimeSettingsCoordinator';

@@ -1,5 +1,3 @@
-import type { ExecutionTarget } from '@/core/process/execution-target/types';
-
 import type {
   ChatRewindMode,
   ProviderExecutionBackend,
@@ -21,8 +19,11 @@ import type { ProviderCommandCatalog } from './commands/ProviderCommandCatalog';
 import type { ProviderCommandDiscoveryResult } from './commands/ProviderCommandDiscoveryResult';
 import type { ProviderModelCatalog } from './models/ProviderModelCatalog';
 import type { ProviderHost } from './ProviderHost';
+import type { ProviderCLIResolutionContext } from './ProviderRuntimeHost';
 
 export type { ProviderId } from '../types/provider';
+export type { ProviderModelCatalogRefreshResult } from './models/ProviderModelCatalog';
+export type { ProviderCLIResolutionContext, ProviderTransitionOwnerContext } from './ProviderRuntimeHost';
 
 export interface ProviderCapabilities {
   providerId: ProviderId;
@@ -317,14 +318,6 @@ export interface ProviderChatUIConfig extends Omit<ProviderModelPolicy, 'permiss
 // Provider-owned boundary services
 // ---------------------------------------------------------------------------
 
-export interface ProviderTransitionOwnerContext {
-  providerTransitionOwner?: boolean;
-}
-
-export interface ProviderCLIResolutionContext extends ProviderTransitionOwnerContext {
-  executionTarget?: ExecutionTarget;
-}
-
 export interface ProviderCLIResolver {
   resolveFromSettings(
     settings: Record<string, unknown>,
@@ -382,12 +375,6 @@ export interface ProviderSessionArchive {
    * state are unchanged; other failures reject after the remaining changes were attempted.
    */
   setSessionsArchived(changes: readonly ProviderSessionArchiveChange[]): Promise<void>;
-}
-
-export interface ProviderModelCatalogRefreshResult {
-  /** Whether runtime catalog or persisted selection state changed. */
-  changed: boolean;
-  diagnostics?: string;
 }
 
 /** The settings tab retains these edits when the host rebuilds a provider panel. */
