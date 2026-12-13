@@ -634,49 +634,55 @@ test.each(['device', 'unscoped'] as const)('preserves a corrected %s binding and
   });
 });
 
-test.each(['removed', 'corrected', 'promoted', 'session joins'] as const)(
-  'revalidates a provisional record during a history read (%s)', async change => {
-    const repository = createRepository();
-    const history = ProviderRegistry.getConversationHistoryService('claude');
-    const reading = deferred();
-    const recovery = deferred<string | null>();
-    vi.spyOn(history, 'recoverConversationModelSelection').mockImplementationOnce(() => {
-      reading.resolve();
-      return recovery.promise;
-    });
-    vi.spyOn(history, 'hydrateConversationHistory').mockResolvedValue({ messages: [] });
-    await store.saveMetadata({ ...metadata, sessionId: 'old' }, 'unscoped');
-    const scan = repository.beginMetadataScan();
-    const { records } = await store.metadataReader.scan({ onBatch: scan.publishBatch });
-    const read = repository.loadHistory(metadata.id);
-    await reading.promise;
-    const session = change === 'session joins' ? repository.loadHistory(metadata.id, { forSession: true }) : null;
-    if (change === 'removed') {
-      await vault.remove(`${SESSIONS_PATH}/${metadata.id}.meta.json`);
-    } else {
-      await store.saveMetadata({ ...metadata, sessionId: 'new-session', isPinned: true },
-        change === 'promoted' ? 'device' : 'unscoped');
-    }
+async function readDuringSync(change: 'removed' | 'corrected' | 'promoted' | 'session joins') {
+  const repository = createRepository();
+  const history = ProviderRegistry.getConversationHistoryService('claude');
+  const reading = deferred();
+  const recovery = deferred<string | null>();
+  vi.spyOn(history, 'recoverConversationModelSelection').mockImplementationOnce(() => {
+    reading.resolve();
+    return recovery.promise;
+  });
+  vi.spyOn(history, 'hydrateConversationHistory').mockResolvedValue({ messages: [] });
+  await store.saveMetadata({ ...metadata, sessionId: 'old' }, 'unscoped');
+  const scan = repository.beginMetadataScan();
+  const { records } = await store.metadataReader.scan({ onBatch: scan.publishBatch });
+  const read = repository.loadHistory(metadata.id);
+  await reading.promise;
+  const session = change === 'session joins' ? repository.loadHistory(metadata.id, { forSession: true }) : null;
+  if (change === 'removed') {
+    await vault.remove(`${SESSIONS_PATH}/${metadata.id}.meta.json`);
+  } else {
+    await store.saveMetadata({ ...metadata, sessionId: 'new-session', isPinned: true },
+      change === 'promoted' ? 'device' : 'unscoped');
+  }
 
-    await scan.finalize(await store.metadataReader.revalidate(records));
-    recovery.resolve(change === 'removed' ? 'sonnet' : null);
-    const result = await read;
-    if (session) {
-      expect(await session).toMatchObject({ sessionId: 'old' });
-      expect(repository.getMetadataSync(metadata.id)?.sessionId).toBe('old');
-    } else if (change === 'removed') {
-      expect(await store.metadataReader.load(metadata.id)).toBeNull();
-      expect(result).toBeNull();
-    } else {
-      await repository.rename(metadata.id, 'Renamed after sync');
-      expect(await store.metadataReader.load(metadata.id)).toMatchObject({
-        source: change === 'promoted' ? 'device' : 'unscoped',
-        metadata: { sessionId: 'new-session', isPinned: true, title: 'Renamed after sync' },
-      });
-      expect(result).toBeNull();
-    }
-  },
-);
+  await scan.finalize(await store.metadataReader.revalidate(records));
+  recovery.resolve(change === 'removed' ? 'sonnet' : null);
+  return { repository, result: await read, session: await session };
+}
+
+test('a delayed history read cannot recreate a removed file when model recovery succeeds', async () => {
+  const { result } = await readDuringSync('removed');
+  expect(await store.metadataReader.load(metadata.id)).toBeNull();
+  expect(result).toBeNull();
+});
+
+test.each(['corrected', 'promoted'] as const)('preserves a %s binding during a transient read', async change => {
+  const { repository, result } = await readDuringSync(change);
+  await repository.rename(metadata.id, 'Renamed after sync');
+  expect(await store.metadataReader.load(metadata.id)).toMatchObject({
+    source: change === 'promoted' ? 'device' : 'unscoped',
+    metadata: { sessionId: 'new-session', isPinned: true, title: 'Renamed after sync' },
+  });
+  expect(result).toBeNull();
+});
+
+test('a session joining an in-flight history read owns the binding during sync', async () => {
+  const { repository, session } = await readDuringSync('session joins');
+  expect(session).toMatchObject({ sessionId: 'old' });
+  expect(repository.getMetadataSync(metadata.id)?.sessionId).toBe('old');
+});
 
 test('device metadata that arrives before revalidation replaces only an untouched published unscoped shell', async () => {
   const synced = { ...metadata, id: 'synced' };
