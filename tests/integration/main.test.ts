@@ -873,6 +873,41 @@ describe('ClaudianPlugin', () => {
       }
     });
 
+    it('releases client lists once membership is complete while shutdown still joins compaction', async () => {
+      const now = testClock()().getTime();
+      const row = { id: 'known', providerId: 'claude' as const, title: 'Known', createdAt: now, lastActivityAt: now, sessionId: null };
+      mockMetadataSources(row);
+      vi.spyOn(SessionStorage.prototype, 'scan').mockResolvedValue({
+        records: deviceMetadataRecords(row), complete: true, invalidMetadataCount: 0,
+      });
+      await plugin.onload();
+      const compacting = deferred<void>();
+      const release = deferred<void>();
+      vi.spyOn(repositoryOf(plugin), 'compactPersistedProviderState').mockImplementation(async () => {
+        compacting.resolve();
+        await release.promise;
+        return 0;
+      });
+      const ids = async () => (await plugin.api!.listSessions()).sessions.map(session => session.sessionId);
+      const listed = vi.fn();
+      const early = ids().then(listed);
+      try {
+        await compacting.promise;
+        expect(await ids()).toEqual(['known']);
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(listed).toHaveBeenCalledWith(['known']);
+        const disposed = vi.fn();
+        const shutdown = plugin['sessionMetadata'].dispose().then(disposed);
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(disposed).not.toHaveBeenCalled();
+        release.resolve();
+        await shutdown;
+      } finally {
+        release.resolve();
+        await early;
+      }
+    });
+
     it('returns known sessions on a read failure and retries the next one-shot list', async () => {
       const now = testClock()().getTime();
       const rows = ['known', 'later'].map((id, index) => ({

@@ -101,15 +101,20 @@ export class SessionMetadataLoader {
       this.options.onConversationListChanged();
     }
     if (scan.complete && !checked.some(result => result.status === 'unreadable') && this.scan.phase === 'loading') {
-      // Membership is available immediately. Shutdown still joins compaction.
-      this.scan = { phase: 'compacting', promise: this.scan.promise };
-      if (!this.isStopped()) this.options.onAllMetadataLoaded?.();
-      if (!this.isStopped()) {
+      // Release callers waiting for membership. Only shutdown joins the background writes.
+      const compaction = this.scan.promise.then(async () => {
+        if (this.isStopped()) return;
         StartupProfiler.recordCount(
           'compacted-session-metadata-count',
           await conversations.compactPersistedProviderState(() => this.isStopped()),
         );
-      }
+      }).catch(() => {
+        StartupProfiler.increment('session-metadata-background-failures');
+      }).finally(() => {
+        this.scan = { phase: 'complete' };
+      });
+      this.scan = { phase: 'compacting', promise: compaction };
+      if (!this.isStopped()) this.options.onAllMetadataLoaded?.();
     }
   }
 
@@ -160,7 +165,7 @@ export class SessionMetadataLoader {
       StartupProfiler.increment('session-metadata-background-failures');
       throw error;
     }).finally(() => {
-      this.scan = { phase: this.hasLoadedAll ? 'complete' : 'incomplete' };
+      if (this.scan.phase === 'loading') this.scan = { phase: 'incomplete' };
     });
     this.scan = { phase: 'loading', promise: load };
     return load;
