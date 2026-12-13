@@ -48,15 +48,15 @@ export function renderExecutionTargetSettings(options: ExecutionTargetSettingsOp
       }
     }
     if (!installationMethod && updates.wslDistroOverride === undefined) return;
-    await textEdits.saveText([key], () => options.onChange(updates));
-  };
-  const saveDistro = () => {
-    void commit().catch(error => {
+    try {
+      await textEdits.saveText([key], () => options.onChange(updates));
+    } catch (error) {
       new Notice(t(error instanceof SettingsPostCommitError
         ? 'settings.executionTarget.refreshFailed'
-        : 'settings.executionTarget.distroSaveFailed'));
-    });
+        : 'settings.executionTarget.saveFailed'));
+    }
   };
+  const saveDistro = () => { void commit(); };
   new Setting(container)
     .setName(t('settings.executionTarget.installationMethod.name'))
     .setDesc(t('settings.executionTarget.installationMethod.desc', { provider: options.providerName }))

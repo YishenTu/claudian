@@ -383,16 +383,23 @@ it.each([
   ['success', 'Variables de entorno aplicadas.'],
   ['before', 'No se pudieron actualizar las variables de entorno.'],
   ['after', 'Se guardaron las variables de entorno, pero algunos controles no se actualizaron.'],
+  ['cleanup', 'Se guardaron las variables de entorno, pero algunos controles no se actualizaron.'],
 ])('reports one localized environment result after a %s save', async (outcome, message) => {
   expect(setLocale('es')).toBe(true);
   onTestFinished(() => { setLocale('en'); });
   const persist = vi.fn(() => { if (outcome === 'before') throw new Error('API_KEY=private'); });
-  const { host } = await createProviderHostFixture({
+  const { host, lifecycle, settingsStorage } = await createProviderHostFixture({
     beforePersist: persist,
     afterPublish() { if (outcome === 'after') throw new Error('API_KEY=private'); },
   });
+  if (outcome === 'cleanup') {
+    onTestFinished(lifecycle.registerTransitionHook('codex', {
+      afterTransition() { throw new Error('API_KEY=private'); },
+    }));
+  }
+  const textEdits = createSettingsTextEdits();
   const container = document.body.createEl('main');
-  renderEnvironmentSettingsSection({ textEdits: createSettingsTextEdits(), container, plugin: host, scope: 'shared', name: 'Entorno', desc: '', placeholder: '' });
+  renderEnvironmentSettingsSection({ textEdits, container, plugin: host, scope: 'shared', name: 'Entorno', desc: '', placeholder: '' });
   expect(t('common.edit')).not.toBe('Edit');
   const field = within(container).getByRole('textbox', { name: 'Entorno' });
   fireEvent.input(field, { target: { value: 'MY_TOOL_SETTING=custom' } });
@@ -401,7 +408,10 @@ it.each([
   expect(vi.mocked(Notice).mock.calls.map(([notice]) => notice)).toEqual([message]);
   expect(within(container).getByText('Revisa a qué entorno pertenece cada variable: MY_TOOL_SETTING')).toBeTruthy();
   expect(host.getEnvironmentVariablesForScope('shared')).toBe(outcome === 'before' ? '' : 'MY_TOOL_SETTING=custom');
+  expect(textEdits.getText('shared')?.value).toBe(outcome === 'before' ? 'MY_TOOL_SETTING=custom' : undefined);
   if (outcome !== 'before') fireEvent.blur(field);
+  await host.applyEnvironmentVariablesBatch([]);
+  expect((await settingsStorage.load()).sharedEnvironmentVariables).toBe(outcome === 'before' ? '' : 'MY_TOOL_SETTING=custom');
   await host.mutateSettingsConditionally(() => false);
   expect(persist).toHaveBeenCalledTimes(1);
 });

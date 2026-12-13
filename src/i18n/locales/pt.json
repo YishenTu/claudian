@@ -1386,8 +1386,8 @@
         "name": "Substituição de distro WSL",
         "desc": "Substituição avançada opcional. Deixe vazio para inferir a distro a partir de um caminho de workspace WSL quando possível; caso contrário, usa a distro WSL padrão."
       },
-      "distroSaveFailed": "Não foi possível salvar a distribuição do WSL. Tente novamente.",
-      "refreshFailed": "A distribuição do WSL foi salva, mas não foi possível atualizar as informações de instalação.",
+      "saveFailed": "Não foi possível salvar as configurações de inicialização. Tente novamente.",
+      "refreshFailed": "As configurações de inicialização foram salvas, mas não foi possível atualizar a instalação.",
       "wslWindowsPath": "O modo WSL espera um comando Linux ou caminho absoluto Linux, não um caminho de executável do Windows."
     }
   }

@@ -1386,8 +1386,8 @@
         "name": "WSL-Distribution überschreiben",
         "desc": "Optionale erweiterte Überschreibung. Leer lassen, um die Distribution möglichst aus einem WSL-Workspace-Pfad abzuleiten, sonst wird die Standard-WSL-Distribution verwendet."
       },
-      "distroSaveFailed": "Die WSL-Distribution konnte nicht gespeichert werden. Bitte erneut versuchen.",
-      "refreshFailed": "Die WSL-Distribution wurde gespeichert, aber die Installation konnte nicht aktualisiert werden.",
+      "saveFailed": "Die Starteinstellungen konnten nicht gespeichert werden. Versuche es erneut.",
+      "refreshFailed": "Die Starteinstellungen wurden gespeichert, aber die Installation konnte nicht aktualisiert werden.",
       "wslWindowsPath": "Der WSL-Modus erwartet einen Linux-Befehl oder absoluten Linux-Pfad, keinen Windows-Programmpfad."
     }
   }

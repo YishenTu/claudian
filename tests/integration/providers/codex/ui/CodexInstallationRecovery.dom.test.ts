@@ -7,6 +7,7 @@ import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createCodexWorkspaceHarness } from '@test/helpers/providers/codex/CodexWorkspaceHarness';
 import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
+import { Notice } from 'obsidian';
 
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
@@ -42,11 +43,9 @@ it.each([
   const { settings, host } = fixture;
   await fixture.settingsStorage.save(settings);
   if (outcome === 'committed-error') {
-    const apply = host.applyProviderRuntimeSettings.bind(host);
-    vi.spyOn(host, 'applyProviderRuntimeSettings').mockImplementation(async (...args) => {
-      await apply(...args);
-      throw new Error('Runtime reset failed');
-    });
+    onTestFinished(fixture.lifecycle.registerTransitionHook('codex', {
+      afterTransition() { throw new Error('Runtime reset failed'); },
+    }));
   }
   const container = document.body.createDiv();
   const control = fixture.services.settingsTabRenderer!.render(container, {
@@ -59,8 +58,14 @@ it.each([
   fireEvent.click(within(cliCard).getByRole('button', { name: 'Codex CLI installation' }));
   const cli = within(cliCard).getByRole('textbox', { name: 'Codex CLI path' }) as HTMLInputElement;
   expect(select.value).toBe(initial);
+  vi.mocked(Notice).mockClear();
   fireEvent.change(select, { target: { value: requested } });
-  const error = await controlChangeSettled(select).then(() => undefined, (failure: unknown) => failure);
+  await controlChangeSettled(select);
+  expect(vi.mocked(Notice).mock.calls.map(([message]) => message)).toEqual({
+    accepted: [],
+    rejected: ['Could not save the launch settings. Try again.'],
+    'committed-error': ['Launch settings were saved, but the installation could not refresh.'],
+  }[outcome]);
   const expected = outcome === 'rejected' ? initial : requested;
   expect(getCodexProviderSettings(settings).installationMethod).toBe(expected);
   expect(select.value).toBe(expected);
@@ -71,5 +76,4 @@ it.each([
   expect((await axe(cliCard)).violations).toEqual([]);
   expect(persist).toHaveBeenCalled();
   expect(getCodexProviderSettings(await fixture.settingsStorage.load()).installationMethod).toBe(expected);
-  expect(error instanceof Error).toBe(outcome !== 'accepted');
 });

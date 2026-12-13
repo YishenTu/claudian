@@ -1386,8 +1386,8 @@
         "name": "Sobrescritura de distribución WSL",
         "desc": "Sobrescritura avanzada opcional. Déjala vacía para inferir la distribución desde una ruta de espacio de trabajo WSL cuando sea posible; si no, se usa la distribución WSL predeterminada."
       },
-      "distroSaveFailed": "No se pudo guardar la distribución de WSL. Inténtalo de nuevo.",
-      "refreshFailed": "Se guardó la distribución de WSL, pero no se pudo actualizar la información de instalación.",
+      "saveFailed": "No se pudo guardar la configuración de inicio. Inténtalo de nuevo.",
+      "refreshFailed": "Se guardó la configuración de inicio, pero no se pudo actualizar la instalación.",
       "wslWindowsPath": "El modo WSL espera un comando Linux o una ruta absoluta de Linux, no una ruta de ejecutable de Windows."
     }
   }

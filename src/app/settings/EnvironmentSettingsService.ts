@@ -9,7 +9,7 @@ import type { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import type { ProviderId } from '@/core/providers/types';
 import type { ClaudianSettings } from '@/core/types';
-import type { EnvironmentScope } from '@/core/types/settings';
+import { type EnvironmentScope, SettingsPostCommitError } from '@/core/types/settings';
 import { SerialQueue } from '@/utils/SerialQueue';
 
 import type { RuntimeSettingsCoordinator } from './RuntimeSettingsCoordinator';
@@ -67,17 +67,9 @@ export class EnvironmentSettingsService {
     mutation: SettingsMutation<ClaudianSettings>,
     onApplied?: () => void | Promise<void>,
   ): Promise<void> {
-    const uniqueProviderIds = Array.from(new Set(providerIds));
-    await this.deps.executionLifecycle.runTransition(uniqueProviderIds, async () => {
-      await this.deps.runtimeSettings.commit(
-        uniqueProviderIds,
-        mutation,
-        {
-          failureMessage: 'Provider runtime settings change recovery failed.',
-          onSettingsCommitted: onApplied,
-        },
-      );
-    });
+    await this.#commitInTransition(
+      [...new Set(providerIds)], mutation, 'Provider runtime settings change recovery failed.', onApplied,
+    );
   }
 
   async #applyEnvironmentVariablesBatchNow(updates: readonly EnvironmentScopeUpdate[]): Promise<EnvironmentScope[]> {
@@ -89,30 +81,47 @@ export class EnvironmentSettingsService {
     let changedScopes = this.#getChangedScopes(this.deps.getSettings(), nextEnvironmentByScope);
     if (!changedScopes.length) return [];
     const providersToQuiesce = this.#getAffectedProviders(changedScopes);
-    await this.deps.executionLifecycle.runTransition(providersToQuiesce, async () => {
-      let affectedProviderIds: ProviderId[] = [];
-      await this.deps.runtimeSettings.commit(
-        providersToQuiesce,
-        (settings) => {
-          changedScopes = this.#getChangedScopes(settings, nextEnvironmentByScope);
-          for (const [scope, envText] of nextEnvironmentByScope) {
-            setEnvironmentVariablesForScope(settings, scope, envText);
-          }
-          affectedProviderIds = this.#getAffectedProviders(changedScopes);
-          this.deps.providerSettings.handleEnvironmentChange(settings, affectedProviderIds);
-        },
-        {
-          failureMessage: 'Environment change recovery failed.',
-          onSettingsCommitted: async () => {
-            if (affectedProviderIds.length === 0) {
-              return;
-            }
-            await this.deps.onEnvironmentApplied(affectedProviderIds);
+    let affectedProviderIds: ProviderId[] = [];
+    await this.#commitInTransition(
+      providersToQuiesce,
+      (settings) => {
+        changedScopes = this.#getChangedScopes(settings, nextEnvironmentByScope);
+        for (const [scope, envText] of nextEnvironmentByScope) {
+          setEnvironmentVariablesForScope(settings, scope, envText);
+        }
+        affectedProviderIds = this.#getAffectedProviders(changedScopes);
+        this.deps.providerSettings.handleEnvironmentChange(settings, affectedProviderIds);
+      },
+      'Environment change recovery failed.',
+      () => {
+        if (affectedProviderIds.length) return this.deps.onEnvironmentApplied(affectedProviderIds);
+      },
+    );
+    return changedScopes;
+  }
+
+  /** Transition cleanup can fail after the settings owner has already published the new value. */
+  async #commitInTransition(
+    providerIds: ProviderId[],
+    mutation: SettingsMutation<ClaudianSettings>,
+    failureMessage: string,
+    onApplied?: () => void | Promise<void>,
+  ): Promise<void> {
+    let committed = false;
+    try {
+      await this.deps.executionLifecycle.runTransition(providerIds, () => this.deps.runtimeSettings.commit(
+        providerIds, mutation, {
+          failureMessage,
+          onSettingsCommitted: () => {
+            committed = true;
+            return onApplied?.();
           },
         },
-      );
-    });
-    return changedScopes;
+      ));
+    } catch (error) {
+      if (!committed || error instanceof SettingsPostCommitError) throw error;
+      throw new SettingsPostCommitError(error);
+    }
   }
 
   #getChangedScopes(

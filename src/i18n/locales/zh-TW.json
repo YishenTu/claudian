@@ -1386,8 +1386,8 @@
         "name": "WSL 發行版覆寫",
         "desc": "選填進階覆寫。留空時會盡可能從 WSL 工作區路徑推斷發行版，否則使用預設的 WSL 發行版。"
       },
-      "distroSaveFailed": "無法儲存 WSL 發行版，請再試一次。",
-      "refreshFailed": "已儲存 WSL 發行版，但無法重新整理安裝資訊。",
+      "saveFailed": "無法儲存啟動設定，請再試一次。",
+      "refreshFailed": "已儲存啟動設定，但無法重新整理安裝資訊。",
       "wslWindowsPath": "WSL 模式需要 Linux 指令或 Linux 絕對路徑，而非 Windows 可執行檔路徑。"
     }
   }

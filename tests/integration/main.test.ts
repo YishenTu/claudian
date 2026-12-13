@@ -2388,9 +2388,13 @@ describe('ClaudianPlugin', () => {
       expect(ProviderSettingsCoordinator.reconcileProviders(plugin.settings, ['grok']).changed).toBe(false);
     });
 
-    it('commits runtime settings before surfacing a failed post-commit apply hook', async () => {
+    it.each(['apply', 'cleanup'])('commits runtime settings before surfacing a failed %s hook', async phase => {
       await plugin.onload();
       const hostnameKey = getHostnameKey();
+      const fail = () => { throw new Error('resolver reset failed'); };
+      if (phase === 'cleanup') {
+        onTestFinished(plugin.executionLifecycleRegistry.registerTransitionHook('codex', { afterTransition: fail }));
+      }
 
       await expect(plugin.providerHost.applyProviderRuntimeSettings(
         ['codex'],
@@ -2400,9 +2404,7 @@ describe('ClaudianPlugin', () => {
             environmentVariables: 'OPENAI_BASE_URL=https://post-commit.example.test',
           });
         },
-        () => {
-          throw new Error('resolver reset failed');
-        },
+        phase === 'apply' ? fail : undefined,
       )).rejects.toMatchObject({ committed: true, cause: new Error('resolver reset failed') });
 
       const codexSettings = getCodexProviderSettings(plugin.settings);

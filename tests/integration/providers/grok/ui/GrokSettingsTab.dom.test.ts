@@ -336,8 +336,11 @@ describe('Windows installation method', () => {
     const cli = cliInput();
     const card = cli.closest<HTMLElement>('.claudian-cli-installation')!;
     expect(method.value).toBe(initial);
+    const apply = vi.spyOn(fixture.host, 'applyProviderRuntimeSettings');
     fireEvent.change(method, { target: { value: requested } });
-    const failure = await controlChangeSettled(method).then(() => null, (error: unknown) => error);
+    await controlChangeSettled(method);
+    // The control handles the failure for the user. The settings owner still reports the durable outcome.
+    const failure = await apply.mock.results[0].value.then(() => null, (error: unknown) => error);
     expect(failure).toEqual({
       accepted: null,
       rejected: new Error('Disk full'),

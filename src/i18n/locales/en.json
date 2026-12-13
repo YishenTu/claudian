@@ -1386,8 +1386,8 @@
         "name": "WSL distro override",
         "desc": "Optional advanced override. Leave empty to infer the distro from a WSL workspace path when possible, otherwise use the default WSL distro."
       },
-      "distroSaveFailed": "Could not save the WSL distro. Try again.",
-      "refreshFailed": "The WSL distro was saved, but the installation could not refresh.",
+      "saveFailed": "Could not save the launch settings. Try again.",
+      "refreshFailed": "Launch settings were saved, but the installation could not refresh.",
       "wslWindowsPath": "WSL mode expects a Linux command or Linux absolute path, not a Windows executable path."
     }
   }

@@ -1386,8 +1386,8 @@
         "name": "Distribution WSL personnalisée",
         "desc": "Option avancée facultative. Laissez vide pour déduire la distribution depuis un chemin d’espace de travail WSL si possible, sinon la distribution WSL par défaut est utilisée."
       },
-      "distroSaveFailed": "Impossible d’enregistrer la distribution WSL. Réessayez.",
-      "refreshFailed": "Distribution WSL enregistrée, mais les informations d’installation n’ont pas pu être actualisées.",
+      "saveFailed": "Impossible d’enregistrer les paramètres de lancement. Réessayez.",
+      "refreshFailed": "Les paramètres de lancement ont été enregistrés, mais l’installation n’a pas pu être actualisée.",
       "wslWindowsPath": "Le mode WSL attend une commande Linux ou un chemin absolu Linux, pas un chemin d’exécutable Windows."
     }
   }

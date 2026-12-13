@@ -1386,8 +1386,8 @@
         "name": "WSL 发行版覆盖",
         "desc": "可选的高级覆盖项。留空时会优先从 WSL 工作区路径推断发行版，否则使用默认 WSL 发行版。"
       },
-      "distroSaveFailed": "无法保存 WSL 发行版，请重试。",
-      "refreshFailed": "WSL 发行版已保存，但无法刷新安装信息。",
+      "saveFailed": "无法保存启动设置，请重试。",
+      "refreshFailed": "启动设置已保存，但无法刷新安装信息。",
       "wslWindowsPath": "WSL 模式需要 Linux 命令或 Linux 绝对路径，而不是 Windows 可执行文件路径。"
     }
   }
