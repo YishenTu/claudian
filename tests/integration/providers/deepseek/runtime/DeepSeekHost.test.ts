@@ -233,10 +233,10 @@ it('shares one startup between attachments and reads, then stops only after the 
   const { deepseek, lifecycle } = peer.host({ idleMs: 30, beforeStart: () => startup });
   try {
     const attaching = deepseek.attach();
-    const reading = deepseek.read(reader => reader.call('session/modelCatalog'));
+    const reading = deepseek.read(reader => reader.call('models/catalog'));
     release();
     const lease = await attaching;
-    expect(await reading).toBe('session/modelCatalog answered');
+    expect(await reading).toBe('models/catalog answered');
     expect(lifecycle.starts).toBe(1);
     // The read has left; only the held lease keeps the process past many idle periods.
     vi.advanceTimersByTime(300);
@@ -259,19 +259,19 @@ it('keeps a shared startup for remaining users when one waiter cancels, and fenc
   const { deepseek, lifecycle } = peer.host({ beforeStart: () => new Promise(resolve => setTimeout(resolve, 20)) });
   try {
     const aborted = new AbortController();
-    const cancelled = deepseek.read(reader => reader.call('session/modelCatalog'), aborted.signal);
-    const kept = deepseek.read(reader => reader.call('session/modelCatalog'));
+    const cancelled = deepseek.read(reader => reader.call('models/catalog'), aborted.signal);
+    const kept = deepseek.read(reader => reader.call('models/catalog'));
     aborted.abort();
     await expect(cancelled).rejects.toThrow(/abort|cancel/);
-    expect(await kept).toBe('session/modelCatalog answered');
+    expect(await kept).toBe('models/catalog answered');
     await deepseek.beginTransition();
     expect(lifecycle.disposed).toBe(1);
-    const waiting = deepseek.read(reader => reader.call('session/modelCatalog'));
+    const waiting = deepseek.read(reader => reader.call('models/catalog'));
     // Launch resolution and spawn are microtask continuations; an unfenced read would have started by now.
     await flush();
     expect(lifecycle.starts).toBe(1);
     deepseek.endTransition();
-    expect(await waiting).toBe('session/modelCatalog answered');
+    expect(await waiting).toBe('models/catalog answered');
     expect(lifecycle.starts).toBe(2);
   } finally { await deepseek.dispose(); }
 });
@@ -304,7 +304,7 @@ it('never hands out a lease on a process that exited while startup was finishing
     await expect(deepseek.attach()).rejects.toThrow(/exited/);
     peer.onCall = method => method === 'session/list' ? { items: [] } : `${method} answered`;
     const lease = await deepseek.attach();
-    expect(await lease.client.call('session/modelCatalog')).toBe('session/modelCatalog answered');
+    expect(await lease.client.call('models/catalog')).toBe('models/catalog answered');
     expect(lifecycle.starts).toBe(2);
     lease.release();
   } finally { await deepseek.dispose(); }
@@ -407,7 +407,7 @@ it('retries a failed reconnection of the live process, failing attached sessions
     lease.release();
     peer.onCall = method => method === 'session/list' ? { items: [] } : `${method} answered`;
     const replacement = await deepseek.attach();
-    expect(await replacement.client.call('session/modelCatalog')).toBe('session/modelCatalog answered');
+    expect(await replacement.client.call('models/catalog')).toBe('models/catalog answered');
     expect(lifecycle.starts).toBe(2);
     replacement.release();
   } finally { await deepseek.dispose(); }

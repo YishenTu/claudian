@@ -61,22 +61,34 @@ async function mountListAgents(ctx) {
   if (listAgents) ctx.plugin(listAgents);
 }
 
-// Each agent reaches tools directly ('native') or only through run_code programs ('both'). dsh 0.2.1 declares that with
-// tools.presentAs(); 0.2.2 mounts a scoped executor plugin, and 0.2.3-alpha.3 uses a registry plugin. Auxiliary agents stay direct with
-// their fixed allow list; chat agents follow Claudian's live code-mode preference, read only between turns.
+// The first step captures tools immediately after running status, before a new registry plugin can
+// activate. Mount roots synchronously. Older releases use scoped executors or presentAs().
+async function loadToolPresenter(ctx) {
+  if (typeof ctx.tools.presentAs === 'function') return scope => mode => scope.tools.presentAs(mode);
+  const registry = typeof ctx.tools.setRoot === 'function';
+  const prefix = registry ? '@deepseek-ai/dsh-tool-registry-' : '@deepseek-ai/dsh-tool-executor-';
+  const [native, ptc] = await Promise.all(['native', 'ptc'].map(name => ctx.loader.import(prefix + name)));
+  if (!registry) return scope => mode => scope.plugin(mode === 'native' ? native : ptc).dispose;
+  return scope => {
+    // PTC listeners live on the agent scope, so remount the same registry on each return to code mode.
+    let code;
+    return mode => {
+      if (mode === 'native') return scope.tools.setRoot(new native.NativeToolRegistry());
+      code ??= new ptc.PtcToolRegistry(scope, { name: 'run_code', host: 'bound' });
+      return code.mountRoot();
+    };
+  };
+}
+
 async function presentTools(ctx, config) {
-  let executors;
-  if (typeof ctx.tools.presentAs !== 'function') {
-    const pluginKind = typeof ctx.tools.setRoot === 'function' ? 'registry' : 'executor';
-    const [native, ptc] = await Promise.all(['native', 'ptc'].map(name => ctx.loader.import('@deepseek-ai/dsh-tool-' + pluginKind + '-' + name)));
-    executors = { native, both: ptc };
-  }
+  const createPresenter = await loadToolPresenter(ctx);
   const declared = new WeakMap();
   const present = (agent, mode) => {
     const current = declared.get(agent);
     if (current?.mode === mode) return;
+    const mount = current?.mount ?? createPresenter(agent.ctx);
     current?.dispose();
-    declared.set(agent, { mode, dispose: executors ? agent.ctx.plugin(executors[mode]).dispose : agent.ctx.tools.presentAs(mode) });
+    declared.set(agent, { mode, mount, dispose: mount(mode) });
   };
   if (config.allow !== undefined) {
     ctx.on('agent/created', ({ agent }) => {
@@ -312,6 +324,8 @@ export function apply(ctx, config) {
       options?.signal?.throwIfAborted();
       if (memory.has(header.id)) throw new Error('Ephemeral session "' + header.id + '" already exists.');
       const entry = new MemoryEntry(structuredClone(header), options?.inheritedEventCount ?? 0);
+      // With parentSource, dsh treats the complete seed (including the end marker) as stored at creation.
+      if (options?.parentSource) entry.add(options.parentSource.events);
       memory.set(header.id, entry);
       return entry.writer = new MemoryHandle(entry, 'write');
     },
