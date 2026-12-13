@@ -107,19 +107,6 @@ describe('ChatState', () => {
     });
   });
 
-  describe('queued message', () => {
-    it('stores the queued message written by its single claimed owner', () => {
-      const chatState = new ChatState();
-      const queued = { content: 'queued', turnRequest: { text: 'queued' } };
-
-      const write = chatState.claimQueuedMessageWriter();
-      write(queued);
-
-      expect(chatState.queuedMessage).toBe(queued);
-      expect(() => chatState.claimQueuedMessageWriter()).toThrow('The queued message already has an owner.');
-    });
-  });
-
   describe('streaming DOM state', () => {
     it('stores currentContentEl', () => {
       const chatState = new ChatState();

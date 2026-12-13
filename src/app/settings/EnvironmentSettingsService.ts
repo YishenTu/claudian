@@ -1,7 +1,6 @@
-import { Notice } from 'obsidian';
-
 import type { ProviderExecutionLifecycleRegistry } from '@/core/execution';
 import {
+  type EnvironmentScopeUpdate,
   getEnvironmentVariablesForScope,
   getRuntimeEnvironmentText,
   setEnvironmentVariablesForScope,
@@ -15,11 +14,6 @@ import { SerialQueue } from '@/utils/SerialQueue';
 
 import type { RuntimeSettingsCoordinator } from './RuntimeSettingsCoordinator';
 import type { SettingsMutation } from './SettingsCoordinator';
-
-export interface EnvironmentUpdate {
-  scope: EnvironmentScope;
-  envText: string;
-}
 
 export interface EnvironmentSettingsServiceDeps {
   getSettings(): Readonly<ClaudianSettings>;
@@ -59,13 +53,13 @@ export class EnvironmentSettingsService {
    * Applies and persists scoped environment changes through the serialized
    * provider transition.
    */
-  applyEnvironmentVariables(scope: EnvironmentScope, envText: string): Promise<void> {
+  applyEnvironmentVariables(scope: EnvironmentScope, envText: string): Promise<EnvironmentScope[]> {
     return this.applyEnvironmentVariablesBatch([{ scope, envText }]);
   }
 
-  async applyEnvironmentVariablesBatch(updates: readonly EnvironmentUpdate[]): Promise<void> {
+  applyEnvironmentVariablesBatch(updates: readonly EnvironmentScopeUpdate[]): Promise<EnvironmentScope[]> {
     const queuedUpdates = updates.map(update => ({ ...update }));
-    await this.updates.run(() => this.#applyEnvironmentVariablesBatchNow(queuedUpdates));
+    return this.updates.run(() => this.#applyEnvironmentVariablesBatchNow(queuedUpdates));
   }
 
   async applyProviderRuntimeSettings(
@@ -86,21 +80,21 @@ export class EnvironmentSettingsService {
     });
   }
 
-  async #applyEnvironmentVariablesBatchNow(updates: readonly EnvironmentUpdate[]): Promise<void> {
+  async #applyEnvironmentVariablesBatchNow(updates: readonly EnvironmentScopeUpdate[]): Promise<EnvironmentScope[]> {
     const nextEnvironmentByScope = new Map<EnvironmentScope, string>();
     for (const update of updates) {
       nextEnvironmentByScope.set(update.scope, update.envText);
     }
 
-    const providersToQuiesce = this.#getAffectedProviders(
-      this.#getChangedScopes(this.deps.getSettings(), nextEnvironmentByScope),
-    );
+    let changedScopes = this.#getChangedScopes(this.deps.getSettings(), nextEnvironmentByScope);
+    if (!changedScopes.length) return [];
+    const providersToQuiesce = this.#getAffectedProviders(changedScopes);
     await this.deps.executionLifecycle.runTransition(providersToQuiesce, async () => {
       let affectedProviderIds: ProviderId[] = [];
       await this.deps.runtimeSettings.commit(
         providersToQuiesce,
         (settings) => {
-          const changedScopes = this.#getChangedScopes(settings, nextEnvironmentByScope);
+          changedScopes = this.#getChangedScopes(settings, nextEnvironmentByScope);
           for (const [scope, envText] of nextEnvironmentByScope) {
             setEnvironmentVariablesForScope(settings, scope, envText);
           }
@@ -114,11 +108,11 @@ export class EnvironmentSettingsService {
               return;
             }
             await this.deps.onEnvironmentApplied(affectedProviderIds);
-            new Notice('Environment variables applied.');
           },
         },
       );
     });
+    return changedScopes;
   }
 
   #getChangedScopes(

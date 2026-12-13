@@ -1,6 +1,6 @@
 import type { App } from 'obsidian';
 
-import type { EnvironmentSettingsService, EnvironmentUpdate } from '@/app/settings/EnvironmentSettingsService';
+import type { EnvironmentSettingsService } from '@/app/settings/EnvironmentSettingsService';
 import type { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
 import type { ProviderHostStorage } from '@/core/bootstrap/storage';
 import type {
@@ -15,7 +15,7 @@ import {
   getProviderSelectionInputs,
   setProviderConfig,
 } from '@/core/providers/providerConfig';
-import { getRuntimeEnvironmentText } from '@/core/providers/providerEnvironment';
+import { type EnvironmentScopeUpdate, getRuntimeEnvironmentText } from '@/core/providers/providerEnvironment';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
@@ -94,11 +94,11 @@ export class ClaudianProviderHost implements ProviderHost {
     return this.deps.environment.getEnvironmentVariablesForScope(scope);
   }
 
-  applyEnvironmentVariables(scope: EnvironmentScope, envText: string): Promise<void> {
+  applyEnvironmentVariables(scope: EnvironmentScope, envText: string): Promise<EnvironmentScope[]> {
     return this.deps.environment.applyEnvironmentVariables(scope, envText);
   }
 
-  applyEnvironmentVariablesBatch(updates: EnvironmentUpdate[]): Promise<void> {
+  applyEnvironmentVariablesBatch(updates: readonly EnvironmentScopeUpdate[]): Promise<EnvironmentScope[]> {
     return this.deps.environment.applyEnvironmentVariablesBatch(updates);
   }
 
@@ -182,7 +182,7 @@ export function createProviderRuntimeHost(
 ): ProviderRuntimeHost {
   const committed = (): Readonly<Record<string, unknown>> => settings.getCommittedSettings();
   return {
-    get config() { return getProviderConfig(committed(), providerId); },
+    get config() { return structuredClone(getProviderConfig(committed(), providerId)); },
     get selection() { return getProviderSelectionInputs(committed(), providerId); },
     get providerSelection() {
       return getProviderSelectionDefaults(ProviderSettingsCoordinator.getProviderSettingsSnapshot(committed(), providerId));

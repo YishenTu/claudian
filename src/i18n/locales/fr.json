@@ -27,6 +27,41 @@
     "selectAvailableModel": "Sélectionnez un modèle disponible avant d’envoyer.",
     "reloadingHistory": "Cette conversation a été modifiée en dehors de Claudian et est en cours de rechargement. Renvoyez votre message une fois le rechargement terminé.",
     "changedOutsideWithBackgroundTask": "Cette conversation s’est poursuivie en dehors de Claudian alors qu’une tâche en arrière-plan de sa session précédente est toujours en cours. Arrêtez la tâche ou attendez qu’elle se termine, puis renvoyez votre message.",
+    "lineage": {
+      "created": "Créée le",
+      "lastActive": "Dernière activité",
+      "startedBy": "Démarrée par",
+      "forkedFrom": "Issue de",
+      "started": "Démarrées",
+      "forked": "Dérivées",
+      "openParent": "Ouvrir la session parente",
+      "agentSessions": {
+        "one": "{count} session d’agent",
+        "few": "{count} sessions d’agent",
+        "other": "{count} sessions d’agent"
+      },
+      "sessions": {
+        "one": "{count} session",
+        "few": "{count} sessions",
+        "other": "{count} sessions"
+      },
+      "agents": {
+        "one": "{count} session d’agent",
+        "few": "{count} sessions d’agent",
+        "other": "{count} sessions d’agent"
+      },
+      "forks": {
+        "one": "{count} branche",
+        "few": "{count} branches",
+        "other": "{count} branches"
+      }
+    },
+    "titleGeneration": {
+      "generate": "Générer un titre",
+      "regenerate": "Régénérer le titre",
+      "pending": "Génération du titre…",
+      "failed": "Impossible de générer le titre."
+    },
     "selectAvailableTitleModel": "Sélectionnez un modèle disponible pour les titres dans les paramètres de Claudian.",
     "rewind": {
       "confirmMessage": "Rembobiner jusqu’à ce point ? Les modifications de fichiers postérieures à ce message peuvent être écrasées ou supprimées. Cette action est irréversible.",
@@ -858,7 +893,10 @@
       "providers": "Fournisseurs",
       "skills": "Skills"
     },
+    "saveFailed": "Impossible d’enregistrer les paramètres.",
+    "refreshFailed": "Les paramètres ont été enregistrés, mais la vue n’a pas pu être actualisée.",
     "providerSettings": {
+      "loading": "Chargement des paramètres de {provider}…",
       "unavailable": "Les paramètres du fournisseur ne sont pas disponibles.",
       "loadFailed": "Impossible de charger les paramètres du fournisseur : {message}"
     },
@@ -928,6 +966,10 @@
       "desc": "Accès aux fichiers dans les modes Approve for me et Ask for approval. Lecture seule demande une confirmation avant chaque modification ; Full access ignore ce paramètre."
     },
     "environment": "Environnement",
+    "environmentReview": "Vérifiez l’environnement auquel appartiennent ces variables : {names}",
+    "environmentApplied": "Variables d’environnement appliquées.",
+    "environmentSaveFailed": "Impossible de modifier les variables d’environnement.",
+    "environmentRefreshFailed": "Variables d’environnement enregistrées, mais certains contrôles n’ont pas pu être actualisés.",
     "sharedEnvironment": {
       "name": "Environnement partagé",
       "desc": "Variables d’exécution indépendantes du fournisseur, partagées entre tous les fournisseurs. Utilisez ce champ pour les variables PATH, de proxy, de certificats et de fichiers temporaires."
@@ -955,6 +997,12 @@
         "update": "Mettre à jour",
         "cancel": "Annuler"
       },
+      "saved": "Extrait d’environnement « {name} » enregistré",
+      "updated": "Extrait d’environnement « {name} » mis à jour",
+      "deleted": "Extrait d’environnement « {name} » supprimé",
+      "saveFailed": "Impossible d’enregistrer l’extrait d’environnement.",
+      "updateFailed": "Impossible de mettre à jour l’extrait d’environnement.",
+      "refreshFailed": "Extrait d’environnement enregistré, mais les paramètres n’ont pas pu être actualisés.",
       "insertFailed": "Impossible d’insérer l’extrait",
       "deleteConfirm": "Supprimer l’extrait d’environnement « {name} » ?",
       "deleteFailed": "Impossible de supprimer l’extrait"
@@ -1083,6 +1131,10 @@
       "available": "{count} disponible(s)",
       "noneDiscovered": "Aucun modèle découvert pour l’instant",
       "selected": "Sélectionnés ({count})",
+      "aliasSaveFailed": "Impossible d’enregistrer l’alias du modèle. Réessayez.",
+      "selectionSaveFailed": "Impossible d’enregistrer la sélection des modèles. Réessayez.",
+      "refreshFailed": "Modifications enregistrées, mais certains contrôles des modèles n’ont pas pu être actualisés.",
+      "reconcileFailed": "Impossible de mettre à jour les modèles de {provider}.",
       "clearAllLabel": "Effacer tous les modèles {provider} sélectionnés",
       "reorderLabel": "Réordonner {model} ; faites glisser ou utilisez les flèches Haut et Bas",
       "unavailable": "Indisponible",
@@ -1308,6 +1360,8 @@
         "continue": "Continuer",
         "confirmTitle": "Remplacer .claude/skills par un lien ?",
         "confirmBody": ".claude/skills sera remplacé par un lien vers .agents/skills. Cette action est irréversible.",
+        "changed": "Le coffre a changé depuis l’aperçu. Relancez la synchronisation.",
+        "restoreFailed": "Impossible de restaurer {backup} vers {original}. {error}",
         "repairBody": ".claude/skills sera remplacé par un lien vers .agents/skills. Le dossier vers lequel il pointe actuellement n’est pas modifié.",
         "linkBody": "Crée .claude/skills comme lien vers .agents/skills pour que Claude Code utilise les skills partagés. Aucun fichier n’est déplacé.",
         "linkWithItemsBody": "Les commandes deviennent des skills, puis .claude/skills est créé comme lien vers .agents/skills. Cette action est irréversible.",
@@ -1329,6 +1383,8 @@
         "name": "Distribution WSL personnalisée",
         "desc": "Option avancée facultative. Laissez vide pour déduire la distribution depuis un chemin d’espace de travail WSL si possible, sinon la distribution WSL par défaut est utilisée."
       },
+      "distroSaveFailed": "Impossible d’enregistrer la distribution WSL. Réessayez.",
+      "refreshFailed": "Distribution WSL enregistrée, mais les informations d’installation n’ont pas pu être actualisées.",
       "wslWindowsPath": "Le mode WSL attend une commande Linux ou un chemin absolu Linux, pas un chemin d’exécutable Windows."
     }
   }

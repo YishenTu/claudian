@@ -43,9 +43,17 @@ function createRepository(settings: Record<string, unknown> = {}): ConversationR
 async function adoptStored(target = repository): Promise<void> {
   const { records, complete } = await store.metadataReader.scan();
   expect(complete).toBe(true);
-  await target.adoptMetadataConversations(records.map(({ metadata, ...record }) => ({
-    ...record, conversation: { ...metadata, providerId: metadata.providerId!, sessionId: null, messages: [] },
-  })));
+  await target.adoptStoredMetadata(records);
+}
+
+async function loadClaudeSession(sessionId: string): Promise<string> {
+  const id = `local-${sessionId}`;
+  await store.saveMetadata({
+    id, sessionId, providerId: 'claude', selectedModel: 'sonnet', title: 'Session',
+    createdAt: testDate().getTime(), lastActivityAt: testDate().getTime(),
+  });
+  await adoptStored();
+  return id;
 }
 
 function readMetadata(id: string, folder = devicePath): Promise<SessionMetadata> {
@@ -65,9 +73,22 @@ afterEach(async () => {
   await vault.dispose();
 });
 
+test('allocates distinct local identities even if creation receives the same native session id', async () => {
+  // An extra native field from an untyped caller cannot choose the local key.
+  const input = { sessionId: 'shared-native-id', linkedContentPath: 'First.md' };
+  const first = await repository.create({ ...input, providerId: 'claude' });
+  const second = await repository.create({ ...input, providerId: 'codex', linkedContentPath: 'Second.md' });
+
+  expect(first.id).not.toBe(second.id);
+  expect(first.sessionId).toBeNull();
+  expect(second.sessionId).toBeNull();
+  expect(await readMetadata(first.id)).toMatchObject({ providerId: 'claude', linkedContentPath: 'First.md' });
+  expect(await readMetadata(second.id)).toMatchObject({ providerId: 'codex', linkedContentPath: 'Second.md' });
+});
+
 test('creates normalized Linked content that survives storage and repository reload', async () => {
   const conversation = await repository.create({
-    sessionId: 'linked-content-session', selectedModel: 'sonnet',
+    selectedModel: 'sonnet',
     linkedContentPath: 'Projects\\Research//Plan.md',
   });
   expect(await readMetadata(conversation.id)).toMatchObject({ id: conversation.id, linkedContentPath: 'Projects/Research/Plan.md' });
@@ -84,14 +105,15 @@ test('rejects invalid creation before writing and removes a failed creation befo
   expect(await vault.snapshot()).toEqual(new Map());
 
   failWritesUnder(vault.resolve(devicePath));
-  const input = { sessionId: 'retry', linkedContentPath: 'Projects/Plan.md' };
+  const input = { linkedContentPath: 'Projects/Plan.md' };
   await expect(repository.create(input)).rejects.toThrow('ENOSPC');
   expect(repository.list()).toEqual([]);
-  expect(await vault.exists(`${devicePath}/retry.meta.json`)).toBe(false);
+  expect([...await vault.snapshot()].filter(([, content]) => content !== null)).toEqual([]);
   clearWriteFaults();
-  await expect(repository.create(input)).resolves.toMatchObject({ id: 'retry', linkedContentPath: 'Projects/Plan.md' });
-  expect(repository.list().filter(({ id }) => id === 'retry')).toHaveLength(1);
-  expect(await readMetadata('retry')).toMatchObject({ linkedContentPath: 'Projects/Plan.md' });
+  const created = await repository.create(input);
+  expect(created.linkedContentPath).toBe('Projects/Plan.md');
+  expect(repository.list().map(({ id }) => id)).toEqual([created.id]);
+  expect(await readMetadata(created.id)).toMatchObject({ linkedContentPath: 'Projects/Plan.md' });
 });
 
 test('persists pin and archive changes without treating metadata or snapshots as activity', async () => {
@@ -121,13 +143,14 @@ test('persists pin and archive changes without treating metadata or snapshots as
   expect(reloaded.getMetadataSync(id)).toMatchObject({ isArchived: false, isPinned: false, lastActivityAt });
 });
 
-test('keeps Linked content immutable through patches and detached snapshots', async () => {
+test('protects identity and placement from generic patches and detached snapshots', async () => {
   const { id, lastActivityAt } = await repository.create({ linkedContentPath: 'Projects/Authoritative' });
   const write = vi.spyOn(vault.files, 'write');
   const update = repository.update.bind(repository) as (id: string, patch: Record<string, unknown>) => Promise<unknown>;
   for (const patch of [
     { linkedContentPath: 'Other' }, { linkedContentPath: undefined }, { projectId: 'project-a' }, { projectId: undefined },
     { origin: { kind: 'fork', conversationId: 'other' } }, { origin: undefined },
+    { isPinned: true }, { isArchived: true },
   ]) {
     await expect(update(id, patch)).rejects.toThrow('immutable');
   }
@@ -284,7 +307,7 @@ test('commits placement atomically, preserves omitted fields and rejects invalid
 });
 
 test('a session save keeps neither a copy nor a reference of its transcript', async () => {
-  const { id } = await repository.create({ sessionId: 'open-session', selectedModel: 'sonnet' });
+  const id = await loadClaudeSession('open-session');
   // The session owns its messages; a deep copy of this transcript would throw.
   const messages = [{
     id: 'live-assistant', role: 'assistant', content: 'Live answer', timestamp: testDate().getTime(),
@@ -314,7 +337,7 @@ test('a complete history read keeps stored subagent results the replayed branch 
       message: { model: 'claude-sonnet-4-6', content: [{ type: 'text', text: 'Branch answer' }] } },
   ].map(entry => JSON.stringify(entry)).join('\n'));
   repository = createRepository({ providerConfigs: { claude: { environmentVariables: `CLAUDE_CONFIG_DIR=${configDir}` } } });
-  const { id } = await repository.create({ sessionId: 'branch-session', selectedModel: 'sonnet' });
+  const id = await loadClaudeSession('branch-session');
   // A failed background task recorded on another branch: only stored state remembers its outcome.
   const failed = { id: 'task-other-branch', mode: 'async', agentId: 'agent-other', status: 'error', asyncStatus: 'error', result: 'Agent failed: quota' };
   await repository.update(id, { providerState: { subagentData: { [failed.id]: failed } } });
@@ -338,7 +361,7 @@ test('preserves subagent history through pending-write release veto, eviction, r
       ] } },
   ].map(entry => JSON.stringify(entry)).join('\n'));
   repository = createRepository({ providerConfigs: { claude: { environmentVariables: `CLAUDE_CONFIG_DIR=${configDir}` } } });
-  const { id } = await repository.create({ sessionId: 'eviction-session', selectedModel: 'sonnet' });
+  const id = await loadClaudeSession('eviction-session');
   await repository.update(id, { messages: [{
     id: 'live-assistant', role: 'assistant', content: 'Live parent answer', timestamp: testDate().getTime(),
     toolCalls: [{

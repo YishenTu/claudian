@@ -9,6 +9,7 @@ import type { ConversationMeta } from '@/core/types';
 import { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
 import { SessionGroupCollapse } from '@/features/chat/session-manager/SessionGroupCollapse';
 import type { HistoryConversationStatus } from '@/features/chat/session-manager/SessionStatusPresentation';
+import { setLocale } from '@/i18n/i18n';
 
 type MockMenuItem = { title: string; icon: string; clickHandler: ((event?: unknown) => void) | null };
 type MockMenu = { items: MockMenuItem[] };
@@ -151,6 +152,28 @@ it('describes lineage in the row popover', async () => {
   const orphan = popoverText('orphan session');
   expect(orphan).not.toContain('Forked from');
   expect(orphan).not.toContain('Started');
+});
+
+it('uses the active locale and its plural forms for session lineage', async () => {
+  expect(setLocale('ru')).toBe(true);
+  onTestFinished(() => { setLocale('en'); });
+  const { view } = await setup([
+    ...lineage(),
+    session('sibling', 1, { origin: { kind: 'session-tool', conversationId: 'parent' } }),
+    ...Array.from({ length: 4 }, (_, index) => session(`other-${index}`, 2, { origin: { kind: 'fork', conversationId: 'parent' } })),
+  ]);
+  fireEvent.click(view.getByRole('button', { name: /^2 сеанса агента · 5 ответвлений/ }));
+  const metadata = (title: string) => {
+    const item = row(view, title);
+    fireEvent.focusIn(item);
+    return within(document.getElementById(item.getAttribute('aria-describedby')!)!);
+  };
+  const parent = metadata('parent session');
+  expect(parent.getByText('2 сеанса агента')).toBeTruthy();
+  expect(parent.getByText('5 сеансов')).toBeTruthy();
+  expect(parent.getByText('Создан')).toBeTruthy();
+  expect(metadata('agent session').getByText('Запущен из')).toBeTruthy();
+  expect(metadata('fork session').getByText('Ответвление от')).toBeTruthy();
 });
 
 it('opens the parent session from a child row menu, and offers it only while the parent exists', async () => {

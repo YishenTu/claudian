@@ -222,15 +222,21 @@ export class ChatSessionRuntime {
 
   /** Provider background turns, async subagents, or side chat work that outlives the foreground turn. */
   get hasBackgroundWork(): boolean {
-    return this.coordinator.hasBackgroundWork || !!this.currentModel?.hasPendingWork || !!this.childOwner?.isWorking;
+    return this.coordinator.hasBackgroundWork || !!this.currentModel?.hasPendingWork
+      || !!this.currentModel?.hasQueuedInput || !!this.childOwner?.isWorking;
   }
 
   /** Main-destination work already published to the user, excluding detached side work. */
   get hasMainBackgroundWork(): boolean { return this.coordinator.publishedBackgroundWork; }
 
+  /** Work that can delay a main turn's completion. A queued prompt belongs to the next turn. */
+  get hasPendingTurnWork(): boolean {
+    return this.coordinator.isWritingNativeHistory || this.hasMainBackgroundWork || !!this.currentModel?.hasPendingWork;
+  }
+
   /** Main transcript work, excluding the independently owned side chat. */
   get isMainWorking(): boolean {
-    return this.coordinator.isWritingNativeHistory || this.hasActiveTurn || this.hasMainBackgroundWork || !!this.currentModel?.hasPendingWork;
+    return this.hasActiveTurn || this.hasPendingTurnWork || !!this.currentModel?.hasQueuedInput;
   }
 
   /** Any foreground or background work a user can see. */

@@ -264,7 +264,7 @@ it('preserves a queued main message while the side chat runs', async () => {
   harness.backend.latest.complete();
   await sideSend;
 
-  expect(routing.state.queuedMessage).toEqual(createQueuedMessage('queued main text', { text: 'queued main text' }));
+  expect(routing.controller.queue.message).toEqual(createQueuedMessage('queued main text', { text: 'queued main text' }));
   expect(routing.mainExecutions).toEqual([]);
 });
 
@@ -460,7 +460,7 @@ it.each([false, true])('queues collapsed side commands in order with captured in
   await started;
   expect(harness.backend.sessions).toHaveLength(1);
   expect(routing.mainExecutions).toEqual([]);
-  expect(routing.state.queuedMessage).toBeNull();
+  expect(routing.controller.queue.message).toBeNull();
   harness.controller.expand();
   expect(harness.inputEl.value).toBe('Unsent side draft');
 });

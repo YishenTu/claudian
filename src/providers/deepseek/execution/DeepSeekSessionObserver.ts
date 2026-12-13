@@ -76,7 +76,7 @@ export class DeepSeekSessionObserver {
 
   hasWork(): boolean {
     return !this.isReady() || this.ownedIds().some(id => this.running(id) || (this.followed.get(id)?.tools.size ?? 0) > 0
-      || this.queuedItems(id).length > 0 || this.followed.get(id)?.jobs?.some(job => isLiveJob(job.status)))
+      || this.queuedItems(id).length > 0 || this.followed.get(id)?.jobs?.some(job => this.isLiveJob(job)))
       || [...this.interactions.values()].some(id => this.owns(id));
   }
 
@@ -87,7 +87,13 @@ export class DeepSeekSessionObserver {
 
   owns(id: string): boolean { return this.roster.owner(id) === this.rootId; }
 
-  ownedJobs(): DeepSeekJob[] { return this.ownedIds().flatMap(id => this.followed.get(id)?.jobs ?? []).filter(job => isLiveJob(job.status)); }
+  private isLiveJob(job: DeepSeekJob): boolean {
+    return (job.status === 'running' || job.status === 'stopping') && this.jobCalls.get(job.id)?.phase !== 'settled';
+  }
+
+  ownedJobs(): DeepSeekJob[] {
+    return this.ownedIds().flatMap(id => this.followed.get(id)?.jobs ?? []).filter(job => this.isLiveJob(job));
+  }
 
   activeAgents(): DeepSeekActiveAgent[] {
     return this.ownedIds().filter(id => id === this.rootId || this.roster.row(id)?.available).map(id => ({
@@ -122,20 +128,17 @@ export class DeepSeekSessionObserver {
         ...(typeof active === 'number' ? { since: active } : {}),
       });
     }
-    for (const id of this.ownedIds()) {
-      const state = this.followed.get(id);
-      for (const job of state?.jobs ?? []) {
-        const known = this.jobCalls.get(job.id);
-        // A job its launching call still waits on is that turn's work.
-        if (!isLiveJob(job.status) || known?.phase === 'settled' || (known && state?.tools.has(known.call))) continue;
-        tasks.push({
-          id: job.id, kind: jobKind(job.kind),
-          description: job.label || job.id,
-          // A child's job stays its own work, hidden under that child even once it stops running.
-          ...(id !== this.rootId ? { parentId: id } : {}),
-          ...(job.startedAt !== undefined ? { since: job.startedAt } : {}),
-        });
-      }
+    for (const job of this.ownedJobs()) {
+      const known = this.jobCalls.get(job.id);
+      // A job its launching call still waits on is that turn's work.
+      if (known?.phase === 'live' && this.followed.get(job.owner)?.tools.has(known.call)) continue;
+      tasks.push({
+        id: job.id, kind: jobKind(job.kind),
+        description: job.label || job.id,
+        // A child's job stays its own work, hidden under that child even once it stops running.
+        ...(job.owner !== this.rootId ? { parentId: job.owner } : {}),
+        ...(job.startedAt !== undefined ? { since: job.startedAt } : {}),
+      });
     }
     return tasks;
   }
@@ -327,7 +330,6 @@ export class DeepSeekSessionObserver {
   private changed(): void { for (const listener of [...this.listeners]) listener(); }
 }
 
-function isLiveJob(status: string): boolean { return status === 'running' || status === 'stopping'; }
 
 function jobKind(kind: string | undefined): ProviderBackgroundTaskKind {
   if (kind === 'bash' || kind === 'pwsh') return 'shell';

@@ -3,6 +3,7 @@ import { setIcon } from 'obsidian';
 import type { AskUserAnswers, AskUserQuestionItem, AskUserQuestionOption } from '@/core/types/tools';
 import { askOptionValue, parseAskUserQuestions } from '@/features/chat/interactions/askUserQuestions';
 import { QuestionInteractionState } from '@/features/chat/interactions/QuestionInteractionState';
+import { scheduleAnimationFrame, type ScheduledAnimationFrame } from '@/features/chat/utils/animationFrame';
 import { t } from '@/i18n/i18n';
 
 const CHECK_GLYPH = '\u2713';
@@ -41,6 +42,7 @@ type QuestionPresentation =
   | {
     phase: 'mounted';
     rootEl: HTMLElement;
+    focusFrame: ScheduledAnimationFrame;
     tabBar: HTMLElement | null;
     contentArea: HTMLElement;
     tabElements: HTMLElement[];
@@ -126,6 +128,11 @@ export class InlineAskUserQuestion {
     this.presentation = {
       phase: 'mounted',
       rootEl,
+      focusFrame: scheduleAnimationFrame(() => {
+        if (this.state.resolved || this.rootEl !== rootEl || rootEl.hidden) return;
+        rootEl.focus();
+        rootEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }, rootEl.ownerDocument.defaultView),
       tabBar: this.config.immediateSelect ? null : rootEl.createDiv({ cls: 'claudian-ask-tab-bar' }),
       contentArea: rootEl.createDiv({ cls: 'claudian-ask-content' }),
       tabElements: [],
@@ -138,14 +145,6 @@ export class InlineAskUserQuestion {
     rootEl.setAttribute('tabindex', '0');
     rootEl.addEventListener('keydown', this.boundKeyDown);
     this.signal?.addEventListener('abort', this.onAbort, { once: true });
-
-    // Defer focus to after the element is in the DOM and laid out
-    window.requestAnimationFrame(() => {
-      if (this.state.resolved || !this.rootEl || this.rootEl.hidden) return;
-      this.rootEl?.focus();
-      this.rootEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    });
-
   }
 
   setVisible(visible: boolean): void {
@@ -157,6 +156,7 @@ export class InlineAskUserQuestion {
     const previous = this.presentation;
     this.presentation = { phase: 'detached' };
     if (previous.phase !== 'mounted') return;
+    previous.focusFrame.cancel();
     previous.rootEl.removeEventListener('keydown', this.boundKeyDown);
     this.signal?.removeEventListener('abort', this.onAbort);
     previous.rootEl.remove();

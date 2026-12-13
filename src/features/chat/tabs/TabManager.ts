@@ -297,6 +297,7 @@ export class TabManager implements TabManagerInterface {
     const conversation = conversationId
       ? this.plugin.getConversationMetadata(conversationId)
       : undefined;
+    if (conversationId && !conversation) return null;
 
     let tab: AssembledTabRuntime | null = null;
     try {

@@ -5,6 +5,7 @@ import { deserialize, serialize } from 'node:v8';
 
 import { axe } from '@test/helpers/accessibility';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Notice } from 'obsidian';
 
@@ -33,7 +34,7 @@ afterEach(async () => {
 
 function renderModels(container: HTMLElement, plugin: ProviderHost, native: { refresh: ClaudeModelDiscovery }) {
   const catalog = createClaudeModels(plugin.getRuntimeHost('claude'), signal => native.refresh(signal));
-  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', catalog);
+  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', catalog, createSettingsTextEdits());
   cleanups.push(async () => { picker.dispose(); await catalog.dispose(); });
   return picker;
 }
@@ -71,7 +72,7 @@ describe('Claude model picker', () => {
       { value: 'sonnet', label: 'Sonnet', description: 'From SDK' },
     ], outputStyles: [] }));
     const workspace = await createClaudeWorkspaceServices(host, { catalogProbe: probe });
-    const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', workspace.modelCatalog!);
+    const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', workspace.modelCatalog!, createSettingsTextEdits());
     cleanups.push(async () => { picker.dispose(); await workspace.dispose(); });
     await waitFor(() => expect((within(container).getByRole('button', { name: 'Refresh' }) as HTMLButtonElement).disabled).toBe(false));
     expect(probe).toHaveBeenCalledTimes(1);
@@ -97,7 +98,7 @@ describe('Claude model picker', () => {
     });
     await h.catalog.refresh();
     const container = document.body.createDiv();
-    const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog);
+    const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog, createSettingsTextEdits());
     const toolbar = document.body.createDiv();
     const group = new ToolbarMenuGroup();
     cleanups.push(() => group.destroy());
@@ -221,7 +222,7 @@ it('allows Discover after abort and detaches the closed settings observer', asyn
     },
   });
   const container = document.body.createDiv();
-  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', catalog);
+  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', catalog, createSettingsTextEdits());
   catalog.markStale();
   container.querySelector('details')!.open = true;
   const button = within(container).getByRole('button', { name: 'Refresh' }) as HTMLButtonElement;
@@ -260,13 +261,13 @@ it.each(['selections', 'aliases'] as const)(
     const catalog = createClaudeModels(fixture.host.getRuntimeHost('claude'), async () => ({ changed: false }));
     await catalog.refresh();
     const container = document.body.createDiv();
-    const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', catalog);
+    const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', catalog, createSettingsTextEdits());
     expect((await axe(container)).violations).toEqual([]);
     const edit = (name: string, value: string) => {
       if (kind === 'selections') fireEvent.click(within(container).getByRole('checkbox', { name: new RegExp(name) }));
       else {
         const field = within(container).getByRole('textbox', { name: `Alias for ${name}` }) as HTMLInputElement;
-        field.value = value;
+        fireEvent.input(field, { target: { value } });
         fireEvent.blur(field);
       }
     };
@@ -293,7 +294,7 @@ it('restores committed model checkboxes after a failed selection save and allows
   });
   await h.catalog.refresh();
   const container = document.body.createDiv();
-  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog);
+  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog, createSettingsTextEdits());
   container.querySelector('details')!.open = true;
   const checkbox = () => within(container).getByRole('checkbox', { name: /Gateway model/ }) as HTMLInputElement;
   vi.mocked(Notice).mockClear();
@@ -342,7 +343,7 @@ it.each([false, true])('preserves an uncommitted focused alias across another sa
   const h = await continuityHarness(async () => { if (++writes === 1) { started(); await gate; } });
   await h.catalog.refresh();
   const container = document.body.createDiv();
-  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog);
+  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog, createSettingsTextEdits());
   const originalEmpty = HTMLElement.prototype.empty;
   // jsdom omits the native dirty-input blur measured during Obsidian DOM removal.
   if (nativeRemovalBlur) HTMLElement.prototype.empty = function () {
@@ -391,7 +392,7 @@ it.each(['outside focus', 'disposed'] as const)('does not restore an older alias
   await h.catalog.refresh();
   const container = document.body.createDiv();
   const outside = document.body.createEl('button', { text: 'Outside settings' });
-  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog);
+  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog, createSettingsTextEdits());
   const field = within(container).getByRole('textbox', { name: 'Alias for Sonnet' }) as HTMLInputElement;
   field.focus();
   fireEvent.input(field, { target: { value: 'First' } });
@@ -425,7 +426,7 @@ it.each(['remove', 'clear'] as const)('discards a focused draft when its selecti
   const h = await continuityHarness(async () => { if (++writes === 1) { started(); await gate; } });
   await h.catalog.refresh();
   const container = document.body.createDiv();
-  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog);
+  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog, createSettingsTextEdits());
   try {
     const sonnet = within(container).getByRole('textbox', { name: 'Alias for Sonnet' }) as HTMLInputElement;
     const opus = within(container).getByRole('textbox', { name: 'Alias for Opus' }) as HTMLInputElement;
@@ -454,7 +455,7 @@ it('refreshes clean authoritative fields and uses the latest committed alias on 
   const h = await continuityHarness(async () => {});
   await h.catalog.refresh();
   const container = document.body.createDiv();
-  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog);
+  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog, createSettingsTextEdits());
   const opusField = () => container.querySelector('[data-model-id="opus"] input') as HTMLInputElement;
   try {
     opusField().focus();
@@ -478,13 +479,13 @@ it('refreshes clean authoritative fields and uses the latest committed alias on 
     // Escape reads the current authority even before another panel refresh.
     await h.coordinator.mutate(draft => { updateClaudeProviderSettings(draft, { modelAliases: { opus: 'Latest' } }); });
     fireEvent.keyDown(opusField(), { key: 'Escape' });
-    await waitFor(() => expect(h.notify).toHaveBeenCalledTimes(1));
-    await settleCallbacks();
+    await h.coordinator.mutateConditionally(() => false);
+    expect(h.notify).not.toHaveBeenCalled();
     expect(opusField().value).toBe('Latest');
     expect(getClaudeProviderSettings(h.settings).modelAliases).toEqual({ opus: 'Latest' });
     opusField().focus(); fireEvent.input(opusField(), { target: { value: 'Entered' } });
     fireEvent.keyDown(opusField(), { key: 'Enter' });
-    await waitFor(() => expect(h.notify).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(h.notify).toHaveBeenCalledTimes(1));
     await settleCallbacks();
     expect(getClaudeProviderSettings(h.settings).modelAliases).toEqual({ opus: 'Entered' });
     expect(opusField().value).toBe('Entered');
@@ -510,7 +511,7 @@ it('keeps the catalog checkbox focused after selecting and deselecting a model',
   const h = await continuityHarness(async () => {});
   await h.catalog.refresh();
   const container = document.body.createDiv();
-  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog);
+  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog, createSettingsTextEdits());
   container.querySelector('details')!.open = true;
   const checkbox = () => within(container).getByRole('checkbox', { name: /Gateway model/ }) as HTMLInputElement;
   try {
@@ -537,7 +538,7 @@ it('does not take focus back to a catalog checkbox when its pending selection fi
   await h.catalog.refresh();
   const container = document.body.createDiv();
   const outside = document.body.createEl('button', { text: 'Outside catalog' });
-  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog);
+  const picker = renderProviderModelsSection(container, 'claude', 'Claude Code', h.catalog, createSettingsTextEdits());
   container.querySelector('details')!.open = true;
   try {
     const checkbox = within(container).getByRole('checkbox', { name: /Gateway model/ });

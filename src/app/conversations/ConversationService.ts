@@ -1,10 +1,9 @@
-import type { ProviderId } from '@/core/providers/types';
 import type {
   Conversation,
+  ConversationCreateInput,
   ConversationMeta,
   ConversationMetadataSnapshot,
   ConversationMutablePatch,
-  ConversationOrigin,
   ConversationPlacement,
   ConversationSummary,
   ProjectMutations,
@@ -44,15 +43,7 @@ export class ConversationService {
     this.deps.onConversationListChanged();
   }
 
-  async createConversation(options?: {
-    providerId?: ProviderId;
-    sessionId?: string;
-    selectedModel?: string;
-    linkedContentPath?: string;
-    /** Kept only when it names a live project at creation. */
-    projectId?: string;
-    origin?: ConversationOrigin;
-  }): Promise<Conversation> {
+  async createConversation(options?: ConversationCreateInput): Promise<Conversation> {
     const conversation = await this.#orderMutation(() => this.deps.repository.create(options));
     this.notifyConversationListChanged();
     return conversation;
@@ -169,9 +160,12 @@ export class ConversationService {
     newPath: string,
     includeDescendants: boolean,
   ): Promise<void> {
-    await this.#orderMutation(() =>
-      this.deps.repository.rewriteLinkedContentPaths(oldPath, newPath, { includeDescendants }));
-    await this.deps.pinnedLinkedContentPaths.rewritePaths(oldPath, newPath, includeDescendants);
+    // Admit both writes in event order. A delete can arrive while the conversation writes are pending.
+    const results = await Promise.allSettled([
+      this.#orderMutation(() => this.deps.repository.rewriteLinkedContentPaths(oldPath, newPath, { includeDescendants })),
+      this.deps.pinnedLinkedContentPaths.rewritePaths(oldPath, newPath, includeDescendants),
+    ]);
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
   }
 
   /** Unpins deleted Vault content; conversations keep their identity for Missing content. */
@@ -201,6 +195,12 @@ export class ConversationService {
 
   getConversationList(): ConversationMeta[] {
     return this.deps.repository.list();
+  }
+
+  /** One-shot reads join the scan. Known rows remain available if storage is incomplete. */
+  async loadConversationList(): Promise<ConversationMeta[]> {
+    await this.ensureAllConversationMetadataLoaded().catch(() => undefined);
+    return this.getConversationList();
   }
 
   ensureAllConversationMetadataLoaded(): Promise<void> {

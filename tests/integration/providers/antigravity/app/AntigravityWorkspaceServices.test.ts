@@ -59,6 +59,52 @@ function loaderContext(): ProviderCommandLoaderContext {
 }
 
 describe('Antigravity workspace metadata discovery', () => {
+  it('releases a silent command probe for a transition before the notification deadline', async () => {
+    native.availableCommands = [];
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const timers = vi.spyOn(window, 'setTimeout');
+    try {
+      const commands = services.commandLoader!.loadCommands(loaderContext());
+      // The notification deadline starts only after the client applied the session/new reply.
+      await vi.waitFor(() => expect(timers).toHaveBeenCalledWith(expect.any(Function), 3_000));
+      const apply = vi.fn(async () => undefined);
+      const transition = host.executionLifecycleRegistry.runTransition(['antigravity'], apply);
+      await vi.advanceTimersByTimeAsync(1_000);
+      const appliedBeforeDeadline = apply.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(3_000);
+      await transition;
+      expect(await commands).toMatchObject({ status: 'error', retryable: true });
+      expect(native.child.killed || native.child.exitCode !== null || native.child.signalCode !== null).toBe(true);
+      expect(appliedBeforeDeadline).toBe(1);
+    } finally {
+      timers.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the live notification deadline when only one discovery caller cancels', async () => {
+    native.availableCommands = [];
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const timers = vi.spyOn(window, 'setTimeout');
+    try {
+      const caller = new AbortController();
+      const cancelled = services.commandLoader!.loadCommands({ ...loaderContext(), signal: caller.signal });
+      const remaining = services.commandLoader!.loadCommands(loaderContext());
+      await vi.waitFor(() => expect(timers).toHaveBeenCalledWith(expect.any(Function), 3_000));
+      caller.abort();
+      await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(native.closeRequests).toEqual([]);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await remaining).toEqual({ status: 'empty' });
+      expect(native.newRequests).toHaveLength(1);
+      expect(native.closeRequests).toEqual(['session-probe']);
+    } finally {
+      timers.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('lists agy commands except the built-ins that cannot work over ACP', async () => {
     const result = await services.commandLoader!.loadCommands(loaderContext());
 

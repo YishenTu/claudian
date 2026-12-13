@@ -5,6 +5,7 @@
 import { axe } from '@test/helpers/accessibility';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createCodexWorkspaceHarness } from '@test/helpers/providers/codex/CodexWorkspaceHarness';
+import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 
 import { getInstallationKey } from '@/core/device/InstallationKey';
@@ -49,7 +50,7 @@ it.each([
   }
   const container = document.body.createDiv();
   const control = fixture.services.settingsTabRenderer!.render(container, {
-    plugin: host, notifyProviderModelOptionsChanged() {},
+    plugin: host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged() {},
   });
   if (control) controls.push(control);
   const select = within(container).getByRole<HTMLSelectElement>('combobox', { name: 'Installation method' });

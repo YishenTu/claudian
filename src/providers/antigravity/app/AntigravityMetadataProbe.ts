@@ -82,13 +82,17 @@ export class AntigravityMetadataProbe {
         });
         try {
           const response = await native.newSession({ cwd: native.launch.targetCwd, mcpServers: [] });
+          ownedSignal.throwIfAborted();
           sessionId = response.sessionId;
           pending.splice(0).forEach(accept);
-          let timer: number | undefined;
-          const commands = await Promise.race([
-            commandsReceived,
-            new Promise<SlashCommand[]>(resolve => { timer = window.setTimeout(() => resolve([]), COMMANDS_WAIT_MS); }),
-          ]).finally(() => window.clearTimeout(timer));
+          // A retired transport cannot send a notification. Only the shared probe can end this wait early.
+          const stopWaiting = () => resolveCommands([]);
+          const timer = window.setTimeout(stopWaiting, COMMANDS_WAIT_MS);
+          ownedSignal.addEventListener('abort', stopWaiting, { once: true });
+          const commands = await commandsReceived.finally(() => {
+            ownedSignal.removeEventListener('abort', stopWaiting);
+            window.clearTimeout(timer);
+          });
           ownedSignal.throwIfAborted();
           await native.closeSession(response.sessionId).catch(() => undefined);
           return commands;

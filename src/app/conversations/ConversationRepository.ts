@@ -20,10 +20,10 @@ import {
 import {
   type ChatMessage,
   type Conversation,
+  type ConversationCreateInput,
   type ConversationMeta,
   type ConversationMetadataSnapshot,
   type ConversationMutablePatch,
-  type ConversationOrigin,
   type ConversationPlacement,
   type ConversationSummary,
   type ProjectReader,
@@ -34,6 +34,7 @@ import type { ConversationPersistence } from '../storage/ConversationPersistence
 import type {
   SessionMetadataAuthority,
   SessionMetadataReadResult,
+  SessionMetadataRevalidation,
 } from '../storage/SessionStorage';
 import {
   ConversationExecutionBindings,
@@ -88,10 +89,16 @@ const IMMUTABLE_CONVERSATION_PATCH_FIELDS = [
   'linkedContentPath',
   'projectId',
   'origin',
+  'isPinned',
+  'isArchived',
 ] as const;
 
-/** Mutable fields plus repository-owned membership, which only dedicated methods write. */
-type ConversationMetadataPatch = ConversationMutablePatch & { projectId?: string };
+/** Only the repository's placement and archive operations may change these fields. */
+type ConversationMetadataPatch = ConversationMutablePatch & {
+  projectId?: string;
+  isPinned?: boolean;
+  isArchived?: boolean;
+};
 
 type MutableLinkedContentConversation = Omit<
   Conversation,
@@ -208,29 +215,107 @@ export class ConversationRepository {
     }
   }
 
+  #createShell(meta: SessionMetadata): Conversation {
+    return {
+      id: meta.id,
+      providerId: meta.providerId ?? DEFAULT_CHAT_PROVIDER_ID,
+      title: meta.title,
+      createdAt: meta.createdAt,
+      lastActivityAt: meta.lastActivityAt,
+      sessionId: meta.sessionId !== undefined ? meta.sessionId : meta.id,
+      selectedModel: meta.selectedModel,
+      providerState: meta.providerState,
+      modelRecoverySource: meta.modelRecoverySource,
+      messages: [],
+      linkedContentPath: meta.linkedContentPath,
+      projectId: meta.projectId,
+      ...(meta.origin ? { origin: meta.origin } : {}),
+      isPinned: meta.isPinned,
+      isArchived: meta.isArchived,
+      usage: meta.usage,
+      // No title task survives a plugin reload; expose retry for interrupted work.
+      titleGenerationStatus: meta.titleGenerationStatus === 'pending' ? 'failed' : meta.titleGenerationStatus,
+      resumeAtMessageId: meta.resumeAtMessageId,
+    };
+  }
+
+  /** A scan owns only the unmodified records it published. Cached shells still honor confirmed removal. */
+  beginMetadataScan() {
+    const scanned = new Map<string, {
+      snapshot: ConversationMetadataSnapshot;
+      source: SessionMetadataAuthority;
+      provisional: boolean;
+    }>();
+    return {
+      publishBatch: (records: readonly SessionMetadataReadResult[]): void => {
+        const shells = records.map(({ metadata }) => this.#createShell(metadata))
+          .filter(shell => this.isSelectedModelPublicationSafe(shell));
+        const targets = new Map(records.map(({ metadata, source }) => [metadata.id, source]));
+        const added = this.mergeMetadataConversations(shells, targets);
+        this.registerHistoricalModelRecoverySources(shells);
+        const provisional = new Set(added.map(({ id }) => id));
+        for (const [id, source] of targets) {
+          // Registration can attach a recovery source. Compare against the complete published metadata.
+          const snapshot = this.getMetadataSync(id);
+          if (snapshot) scanned.set(id, { snapshot, source, provisional: provisional.has(id) });
+        }
+      },
+      finalize: async (checked: readonly SessionMetadataRevalidation[]) => {
+        const records: SessionMetadataReadResult[] = [];
+        let changed = false;
+        for (const result of checked) {
+          if ('record' in result) records.push(result.record);
+          if (result.status === 'unchanged') continue;
+          const id = 'record' in result ? result.record.metadata.id : result.id;
+          const shell = scanned.get(id);
+          if (!shell || (!shell.provisional && result.status !== 'absent')) continue;
+          const record = this.#resolveSnapshot(shell.snapshot);
+          // A pending write, explicit assignment or live session has taken ownership. This check and
+          // removal are synchronous, before any later mutation can enter the persistence queue.
+          if (!record || this.persistenceQueues.has(id) || this.metadataTargets.get(id) !== shell.source
+            || this.executionBindings.get(id) || this.historySeeds.has(id) || this.bindingChecks.has(id)) continue;
+          const { messages: _messages, ...metadata } = record;
+          if (!equalPlainData(metadata, shell.snapshot)) continue;
+          this.discardUnresolvedMetadataShells([shell.snapshot]);
+          changed = true;
+        }
+        const added = await this.adoptStoredMetadata(records);
+        let count = added;
+        for (const { snapshot, provisional } of scanned.values()) {
+          if (provisional && this.isCurrentSnapshot(snapshot)) count++;
+        }
+        return { added: count, changed: changed || count > 0 };
+      },
+    };
+  }
+
+  async adoptStoredMetadata(records: readonly SessionMetadataReadResult[]): Promise<number> {
+    const entries = records.map(({ metadata, needsMigration, source }) => ({
+      conversation: this.#createShell(metadata), needsMigration, source,
+    }));
+    const added = await this.adoptMetadataConversations(entries);
+    this.registerHistoricalModelRecoverySources(entries.map(({ conversation }) => conversation));
+    return added;
+  }
+
   async adoptMetadataConversations(
     entries: ReadonlyArray<{
       conversation: Conversation;
       needsMigration: SessionMetadataReadResult['needsMigration'];
       source: SessionMetadataReadResult['source'];
     }>,
-  ): Promise<void> {
+  ): Promise<number> {
     entries = structuredClone(entries);
     for (const { conversation, source } of entries) {
       if (!this.metadataTargets.has(conversation.id)) {
         this.metadataTargets.set(conversation.id, source);
       }
     }
-    const linkedContentPathCorrectedIds = new Set<string>();
+    // Reconciliation can persist a model before publication, so it needs the corrected path too.
+    const appliedRenames = this.linkedContentPathRenames.length;
     for (const { conversation } of entries) {
-      const current = this.#getRecord(conversation.id);
-      if (this.pendingLinkedContentPathCorrectionIds.has(conversation.id)) {
-        linkedContentPathCorrectedIds.add(conversation.id);
-      } else if (
-        !current
-        && this.#applyLinkedContentPathRenamesToHydratedConversation(conversation)
-      ) {
-        linkedContentPathCorrectedIds.add(conversation.id);
+      if (!this.#getRecord(conversation.id) && this.#applyLinkedContentPathRenamesToHydratedConversation(conversation)) {
+        this.pendingLinkedContentPathCorrectionIds.add(conversation.id);
       }
     }
     const registeredProviderIds = new Set(this.deps.providers.getRegisteredProviderIds());
@@ -242,11 +327,7 @@ export class ConversationRepository {
         await this.modelRecovery.reconcileIncoming(conversation);
       }
     }
-    const added = this.mergeMetadataConversations(
-      entries.map(({ conversation }) => conversation),
-      null,
-    );
-    const addedIds = new Set(added.map(({ id }) => id));
+    const added = this.#publishMetadata(entries.map(({ conversation }) => conversation), null, appliedRenames);
     const providerIds = new Set(entries
       .map(({ conversation }) => conversation.providerId)
       .filter(providerId => registeredProviderIds.has(providerId)));
@@ -254,14 +335,8 @@ export class ConversationRepository {
       await this.reconcileSelectedModels(providerId);
     }
     const migrations = entries
-      .filter(
-        ({ conversation, needsMigration }) =>
-          (
-            needsMigration
-            && (addedIds.has(conversation.id) || !!this.#getRecord(conversation.id))
-          )
-          || linkedContentPathCorrectedIds.has(conversation.id),
-      )
+      .filter(({ conversation, needsMigration }) =>
+        needsMigration || this.pendingLinkedContentPathCorrectionIds.has(conversation.id))
       .map(({ conversation }) => this.#enqueuePersistence(
         conversation.id,
         async () => {
@@ -272,6 +347,7 @@ export class ConversationRepository {
         },
       ));
     await Promise.all(migrations);
+    return added.filter(record => this.#getRecord(record.id) === record).length;
   }
 
   mergeMetadataConversations(
@@ -282,22 +358,26 @@ export class ConversationRepository {
     const incoming = conversations
       .filter(({ id }) => !this.recordsById.has(id))
       .map(conversation => structuredClone(conversation));
-    for (const conversation of incoming) {
-      if (this.#applyLinkedContentPathRenamesToHydratedConversation(conversation)) {
-        this.pendingLinkedContentPathCorrectionIds.add(conversation.id);
-      }
-    }
+    return this.#publishMetadata(incoming, metadataTarget, 0).map(record => this.#snapshot(record));
+  }
+
+  #publishMetadata(
+    incoming: Conversation[],
+    metadataTarget: SessionMetadataAuthority | ReadonlyMap<string, SessionMetadataAuthority> | null,
+    appliedRenames: number,
+  ): Conversation[] {
     const addedIds = new Set<string>();
     const added = incoming.filter(({ id }) => {
-      if (addedIds.has(id) || this.deletedConversations.has(id)) {
-        return false;
-      }
+      if (this.recordsById.has(id) || addedIds.has(id) || this.deletedConversations.has(id)) return false;
       addedIds.add(id);
       return true;
     });
     if (added.length === 0) return [];
 
     for (const conversation of added) {
+      if (this.#applyLinkedContentPathRenamesToHydratedConversation(conversation, appliedRenames)) {
+        this.pendingLinkedContentPathCorrectionIds.add(conversation.id);
+      }
       const target = typeof metadataTarget === 'string'
         ? metadataTarget
         : metadataTarget?.get(conversation.id);
@@ -314,19 +394,7 @@ export class ConversationRepository {
       this.#normalizeLinkedContentPath(conversation);
       this.#adoptSeed(conversation);
     }
-    return added.map(record => this.#snapshot(record));
-  }
-
-  /**
-   * Drops untouched shells still read from unscoped metadata so adoption can publish the device record found for them;
-   * a record the repository already targets at its device keeps its content.
-   */
-  discardSupersededUnscopedShells(
-    shells: readonly ConversationMetadataSnapshot[],
-  ): void {
-    this.discardUnresolvedMetadataShells(
-      shells.filter(({ id }) => this.#isLegacyMetadataTarget(id)),
-    );
+    return added;
   }
 
   discardUnresolvedMetadataShells(
@@ -346,22 +414,15 @@ export class ConversationRepository {
       this.historyLoads.delete(shell.id);
       this.executionBindings.delete(shell.id);
       this.metadataTargets.delete(shell.id);
+      this.pendingLinkedContentPathCorrectionIds.delete(shell.id);
       this.#invalidateConversation(shell.id);
     }
   }
 
-  async create(options?: {
-    providerId?: ProviderId;
-    sessionId?: string;
-    selectedModel?: string;
-    linkedContentPath?: string;
-    projectId?: string;
-    origin?: ConversationOrigin;
-  }): Promise<Conversation> {
+  async create(options?: ConversationCreateInput): Promise<Conversation> {
     const settings = this.deps.getSettings();
     const providerId = options?.providerId ?? DEFAULT_CHAT_PROVIDER_ID;
-    const sessionId = options?.sessionId;
-    const id = sessionId ?? this.generateId();
+    const id = this.generateId();
     if (this.deletedConversations.has(id)) {
       throw new Error(`Conversation was deleted in this session: ${id}`);
     }
@@ -381,7 +442,7 @@ export class ConversationRepository {
       title: this.#generateDefaultTitle(),
       createdAt: Date.now(),
       lastActivityAt: Date.now(),
-      sessionId: sessionId ?? null,
+      sessionId: null,
       selectedModel,
       messages: [],
       linkedContentPath: options?.linkedContentPath === undefined
@@ -397,9 +458,7 @@ export class ConversationRepository {
     this.conversations.unshift(conversation);
     this.recordsById.set(conversation.id, conversation);
     this.#normalizeLinkedContentPath(conversation);
-    if (!sessionId) {
-      this.#keepReconciled(conversation.id);
-    }
+    this.#keepReconciled(conversation.id);
     try {
       await this.save(conversation);
     } catch (error) {
@@ -1061,12 +1120,12 @@ export class ConversationRepository {
 
   #applyLinkedContentPathRenamesToHydratedConversation(
     conversation: Conversation,
+    appliedRenames = 0,
   ): boolean {
     const originalPath = conversation.linkedContentPath;
     let currentPath = normalizeLinkedContentPath(originalPath) ?? undefined;
-    for (const rename of this.linkedContentPathRenames) {
-      if (!currentPath) break;
-      currentPath = this.#rewriteLinkedContentPath(currentPath, rename) ?? currentPath;
+    for (let index = appliedRenames; currentPath && index < this.linkedContentPathRenames.length; index++) {
+      currentPath = this.#rewriteLinkedContentPath(currentPath, this.linkedContentPathRenames[index]) ?? currentPath;
     }
     if (currentPath === originalPath) return false;
 

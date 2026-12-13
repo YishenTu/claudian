@@ -9,6 +9,7 @@ import {
   promises as fsPromises,
   readFileSync,
 } from 'fs';
+import { obsidianPluginPath } from './scripts/obsidianPluginPath.mjs';
 import { assertRuntimeDependencyParity } from './scripts/runtimeDependencyParity.mjs';
 import rendererSafeUnrefHelpers from './scripts/rendererSafeUnref.js';
 import desktopRuntimeAliasHelpers from './scripts/desktopRuntimeAliases.js';
@@ -158,28 +159,20 @@ function createPatchRendererUnsafeUnref(outputPaths) {
   };
 }
 
-// Obsidian plugin folder path (set via OBSIDIAN_VAULT env var or .env.local)
-const OBSIDIAN_VAULT = process.env.OBSIDIAN_VAULT;
-const OBSIDIAN_PLUGIN_PATH = OBSIDIAN_VAULT && existsSync(OBSIDIAN_VAULT)
-  ? path.join(OBSIDIAN_VAULT, '.obsidian', 'plugins', 'claudian')
-  : null;
-
 // Plugin to copy built files to Obsidian plugin folder
 const copyToObsidian = {
   name: 'copy-to-obsidian',
   setup(build) {
     build.onEnd((result) => {
       if (result.errors.length > 0) return;
-      if (!OBSIDIAN_PLUGIN_PATH) return;
-
-      if (!existsSync(OBSIDIAN_PLUGIN_PATH)) {
-        mkdirSync(OBSIDIAN_PLUGIN_PATH, { recursive: true });
-      }
+      const destination = obsidianPluginPath(process.env.OBSIDIAN_VAULT, process.cwd());
+      if (!destination) return;
+      mkdirSync(destination, { recursive: true });
 
       const files = ['main.js', 'manifest.json', 'styles.css'];
       for (const file of files) {
         if (existsSync(file)) {
-          copyFileSync(file, path.join(OBSIDIAN_PLUGIN_PATH, file));
+          copyFileSync(file, path.join(destination, file));
           console.log(`Copied ${file} to Obsidian plugin folder`);
         }
       }

@@ -30,8 +30,16 @@ export class TitleGenerationService implements TitleGenerationServiceContract {
     userMessage: string,
     callback: TitleGenerationCallback,
   ): Promise<void> {
-    const { controller } = this;
+    try {
+      const result = await this.#requestTitle(userMessage);
+      await callback(conversationId, result);
+    } finally {
+      await this.controller.dispose();
+    }
+  }
 
+  async #requestTitle(userMessage: string): Promise<TitleGenerationResult> {
+    const { controller } = this;
     try {
       await controller.startRoot();
       const text = await controller.execute({
@@ -43,36 +51,18 @@ export class TitleGenerationService implements TitleGenerationServiceContract {
         ),
       });
       const title = parseTitleGenerationResponse(text);
-      await this.#safeCallback(
-        callback,
-        conversationId,
-        title
-          ? { success: true, title }
-          : { success: false, error: 'Failed to parse title from response' },
-      );
+      return title
+        ? { success: true, title }
+        : { success: false, error: 'Failed to parse title from response' };
     } catch (error) {
-      await this.#safeCallback(callback, conversationId, {
+      return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
-      });
-    } finally {
-      await controller.dispose();
+      };
     }
   }
 
   cancel(): void {
     this.controller.cancel();
-  }
-
-  async #safeCallback(
-    callback: TitleGenerationCallback,
-    conversationId: string,
-    result: TitleGenerationResult,
-  ): Promise<void> {
-    try {
-      await callback(conversationId, result);
-    } catch {
-      // Callback failures cannot leak the one-shot execution lease.
-    }
   }
 }

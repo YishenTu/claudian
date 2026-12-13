@@ -1184,7 +1184,7 @@ export class SessionBrowser {
         cls: 'claudian-action-btn claudian-action-loading',
       });
       setIcon(loadingEl, 'loader-2');
-      loadingEl.setAttribute('aria-label', 'Generating title...');
+      loadingEl.setAttribute('aria-label', t('chat.titleGeneration.pending'));
       return;
     }
     if (
@@ -1199,12 +1199,12 @@ export class SessionBrowser {
     });
     setIcon(regenerateBtn, 'refresh-cw');
     regenerateBtn.setAttribute('aria-label', conversation.titleGenerationStatus === 'failed'
-      ? 'Regenerate title' : 'Generate title');
+      ? t('chat.titleGeneration.regenerate') : t('chat.titleGeneration.generate'));
     regenerateBtn.addEventListener('click', (event) => {
       event.stopPropagation();
       runSessionAction(
         () => this.titles.regenerate(conversation.id),
-        'Failed to generate title',
+        t('chat.titleGeneration.failed'),
       );
     });
   }

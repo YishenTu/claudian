@@ -42,7 +42,7 @@ describe('RoutedTitleGenerationService failures', () => {
   it('does not publish a second result when the callback rejects', async () => {
     const { service } = setup();
     const callback = vi.fn().mockRejectedValue(new Error('Failed to save title'));
-    await service.generateTitle('conversation', 'Request', callback).catch(() => {});
+    await expect(service.generateTitle('conversation', 'Request', callback)).rejects.toThrow('Failed to save title');
     expect(callback).toHaveBeenCalledTimes(1);
   });
 });

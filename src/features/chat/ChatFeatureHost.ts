@@ -1,10 +1,10 @@
 import type { ProviderId } from '@/core/providers/types';
 import type {
   Conversation,
+  ConversationCreateInput,
   ConversationMeta,
   ConversationMetadataSnapshot,
   ConversationMutablePatch,
-  ConversationOrigin,
   ConversationSummary,
   ProjectMemoryOperations,
   ProjectMutations,
@@ -98,15 +98,7 @@ export interface ChatFeatureHost extends FeatureHost {
   readonly sessionRuntimes: ChatSessionRuntimes;
   bindSessionTools(conversationId: string): SessionToolBinding;
   readonly chatModelSelection: ChatModelSelectionPort;
-  createConversation(options?: {
-    providerId?: ProviderId;
-    sessionId?: string;
-    selectedModel?: string;
-    linkedContentPath?: string;
-    /** Kept only when it names a live project at creation. */
-    projectId?: string;
-    origin?: ConversationOrigin;
-  }): Promise<Conversation>;
+  createConversation(options?: ConversationCreateInput): Promise<Conversation>;
   assignConversationToCurrentDevice(id: string): Promise<boolean>;
   /** Removes a record without tab policy; only for rolling back a conversation the caller created. */
   deleteConversation(id: string): Promise<void>;
@@ -133,6 +125,8 @@ export interface ChatFeatureHost extends FeatureHost {
   /** A detached copy without message history or any check of the native binding. */
   getConversationMetadata(id: string): ConversationMetadataSnapshot | null;
   getConversationList(): ConversationMeta[];
+  /** Joins the startup scan for a one-shot list, returning known rows on a read failure. */
+  loadConversationList(): Promise<ConversationMeta[]>;
   ensureConversationMetadataLoaded(conversationIds: readonly string[]): Promise<void>;
 
   readonly executionPersistence: ChatExecutionPersistence;

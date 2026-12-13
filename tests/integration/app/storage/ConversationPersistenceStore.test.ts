@@ -524,6 +524,42 @@ test.each([
   expect(saved).toMatchObject({ sessionId: null, providerState: state, modelRecoverySource: recoverySource });
 });
 
+function createMetadataLoader(repository: ConversationRepository) {
+  return new SessionMetadataLoader({
+    sessions: store.metadataReader, conversations: repository,
+    isUnloading: () => false, whenLayoutReady: callback => callback(), onConversationListChanged: () => undefined,
+  });
+}
+
+test.each(['by ID', 'scan'] as const)('applies ordered renames only once during a late load via %s', async mode => {
+  const repository = createRepository();
+  await store.saveMetadata({ ...metadata, sessionId: null, linkedContentPath: 'C/Note.md' });
+  await repository.rewriteLinkedContentPaths('A', 'B', { includeDescendants: true });
+  await repository.rewriteLinkedContentPaths('C', 'A', { includeDescendants: true });
+  const loader = createMetadataLoader(repository);
+  try {
+    if (mode === 'scan') await loader.ensureAllLoaded();
+    else await loader.ensureLoaded([metadata.id]);
+    expect(repository.getMetadataSync(metadata.id)?.linkedContentPath).toBe('A/Note.md');
+  } finally {
+    await loader.dispose();
+  }
+  expect((await store.metadataReader.loadMetadata(metadata.id))?.linkedContentPath).toBe('A/Note.md');
+});
+
+test('persists a rename received while metadata is being adopted', async () => {
+  const repository = createRepository();
+  const stored = { ...metadata, sessionId: null, linkedContentPath: 'Before.md' };
+  await store.saveMetadata(stored);
+  const adoption = repository.adoptMetadataConversations([{
+    conversation: { ...stored, providerId: 'claude', messages: [] }, source: 'device', needsMigration: false,
+  }]);
+  await repository.rewriteLinkedContentPaths('Before.md', 'After.md');
+  await adoption;
+  expect(repository.getMetadataSync(metadata.id)?.linkedContentPath).toBe('After.md');
+  expect((await store.metadataReader.loadMetadata(metadata.id))?.linkedContentPath).toBe('After.md');
+});
+
 test('metadata scan and revalidation read unchanged payloads once and recheck each device file with one stat', async () => {
   for (let index = 0; index < 25; index++) {
     await store.saveMetadata({ ...metadata, id: `saved-${index}` });
@@ -535,7 +571,7 @@ test('metadata scan and revalidation read unchanged payloads once and recheck ea
   const records = await store.metadataReader.revalidate(scan.records);
   expect(records).toHaveLength(25);
   expect(scan.complete).toBe(true);
-  expect(records.every(record => record.source === 'device')).toBe(true);
+  expect(records.every(result => result.status === 'unchanged' && result.record.source === 'device')).toBe(true);
   expect(read).toHaveBeenCalledTimes(25);
   expect(exists).not.toHaveBeenCalled();
   expect(stat).toHaveBeenCalledTimes(25);
@@ -575,14 +611,35 @@ test('preserves higher-priority metadata authority when its stat is unavailable'
     return stat(file);
   });
   const resolved = await store.metadataReader.revalidate(scanned.records);
-  expect(resolved).toEqual([expect.objectContaining({ source: 'device', metadata: expect.objectContaining({ title: 'Device owner' }) })]);
+  expect(resolved).toMatchObject([{ status: 'changed', record: { source: 'device', metadata: { title: 'Device owner' } } }]);
+});
+
+test.each(['device', 'unscoped'] as const)('preserves a corrected %s binding and pin across the first local write', async source => {
+  const repository = createRepository();
+  await store.saveMetadata({ ...metadata, sessionId: 'original', isPinned: false }, source);
+  const scan = store.metadataReader.scan.bind(store.metadataReader);
+  vi.spyOn(store.metadataReader, 'scan').mockImplementationOnce(async options => {
+    const result = await scan(options);
+    expect(repository.getMetadataSync(metadata.id)?.sessionId).toBe('original');
+    await store.saveMetadata({ ...metadata, sessionId: 'corrected-session', isPinned: true }, source);
+    return result;
+  });
+  const loader = createMetadataLoader(repository);
+  await loader.ensureAllLoaded();
+  await loader.dispose();
+  await repository.rename(metadata.id, 'Local title');
+  expect(await store.metadataReader.load(metadata.id)).toMatchObject({
+    source, metadata: { title: 'Local title', isPinned: true, sessionId: 'corrected-session' },
+  });
 });
 
 test('device metadata that arrives before revalidation replaces only an untouched published unscoped shell', async () => {
   const synced = { ...metadata, id: 'synced' };
   const local = { ...metadata, id: 'local' };
   const bound = { ...metadata, id: 'bound' };
-  for (const record of [synced, local, bound]) await store.saveMetadata(record, 'unscoped');
+  const edited = { ...metadata, id: 'edited' };
+  const assigned = { ...metadata, id: 'assigned' };
+  for (const record of [synced, local, bound, edited, assigned]) await store.saveMetadata(record, 'unscoped');
   const repository = createRepository();
   // A restored record owns the device target even though only its unscoped file exists yet.
   repository.replaceAll([{ ...local, providerId: 'claude', sessionId: null, messages: [] }]);
@@ -591,6 +648,8 @@ test('device metadata that arrives before revalidation replaces only an untouche
     const result = await scan(options);
     // A session rebinds a published shell while the scan is still finishing.
     await repository.update(bound.id, { sessionId: 'live-session' });
+    await repository.rename(edited.id, 'Edited locally');
+    await repository.assignToCurrentDevice(assigned.id);
     return result;
   });
   const revalidate = store.metadataReader.revalidate.bind(store.metadataReader);
@@ -599,6 +658,8 @@ test('device metadata that arrives before revalidation replaces only an untouche
     // Sync delivers device records after the scan published the unscoped ones.
     await store.saveMetadata({ ...synced, title: 'Synced device owner', isPinned: true });
     await store.saveMetadata({ ...bound, sessionId: 'synced-session' });
+    await store.saveMetadata({ ...edited, title: 'Stale synced title' });
+    await store.saveMetadata({ ...assigned, title: 'Stale assigned title' });
     // The repository's own write creates the local device file in the same window.
     await repository.rename(local.id, 'Local title');
     localSnapshot = repository.getMetadataSync(local.id);
@@ -623,6 +684,9 @@ test('device metadata that arrives before revalidation replaces only an untouche
   expect(repository.isCurrentSnapshot(localSnapshot!)).toBe(true);
   expect(repository.getMetadataSync(local.id)).toMatchObject({ title: 'Local title' });
   expect(repository.getMetadataSync(bound.id)).toMatchObject({ sessionId: 'live-session' });
+  expect(repository.getMetadataSync(edited.id)?.title).toBe('Edited locally');
+  expect(repository.getMetadataSync(assigned.id)?.title).toBe(metadata.title);
+  expect(repository.list().find(row => row.id === assigned.id)?.isLegacySession).toBe(false);
 });
 
 test('assignment moves the metadata to its device and the shared folder contains only the device directory', async () => {

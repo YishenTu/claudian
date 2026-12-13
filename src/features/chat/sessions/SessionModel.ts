@@ -302,9 +302,12 @@ export class SessionModel {
     return this.#agents.agents;
   }
 
-  /** Admitted input and async subagents keep the session working without a foreground turn. */
   get hasPendingWork(): boolean {
-    return this.subagentManager.hasActiveAsyncSubagents() || this.inputController.hasUnsettledMainWork || !!this.state.queuedMessage;
+    return this.subagentManager.hasActiveAsyncSubagents() || this.inputController.hasUnsettledMainWork;
+  }
+
+  get hasQueuedInput(): boolean {
+    return !!this.inputController.queue.message;
   }
 
   get hasPendingInteraction(): boolean {

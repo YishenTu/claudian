@@ -83,6 +83,7 @@ it('switches to Linux WSL discovery in the vault distro, reserving Linux preset 
   const distro = ui.getByRole('textbox', { name: 'WSL distro override' });
   expect(distro).toHaveProperty('disabled', false);
   fireEvent.input(distro, { target: { value: 'Debian' } });
+  fireEvent.blur(distro);
   await waitFor(async () => expect((await durable()).wslDistroOverride).toBe('Debian'));
 
   // The same visible details paragraph now explains that Desktop cannot supply a Linux installation.
@@ -121,6 +122,7 @@ it('retires the running Host when the installation method or WSL distro changes,
   fireEvent.click(ui.getByRole('button', { name: 'DeepSeek Harness installation' }));
   const distro = ui.getByRole('textbox', { name: 'WSL distro override' });
   fireEvent.input(distro, { target: { value: 'Debian' } });
+  fireEvent.blur(distro);
   await waitFor(() => expect(lifecycle.disposed).toBe(2));
   await workspace.deepseek.read(async () => undefined);
   expect(targets()).toEqual(['native-windows', 'wsl Ubuntu', 'wsl Debian']);

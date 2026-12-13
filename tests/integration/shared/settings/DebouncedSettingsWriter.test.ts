@@ -1,4 +1,5 @@
-import { SettingsCoordinator, SettingsPostCommitError } from '@/app/settings/SettingsCoordinator';
+import { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
+import { SettingsPostCommitError } from '@/core/types/settings';
 import { DebouncedSettingsWriter } from '@/shared/settings/DebouncedSettingsWriter';
 
 beforeEach(() => vi.useFakeTimers());

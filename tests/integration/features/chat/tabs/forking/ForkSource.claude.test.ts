@@ -1,11 +1,13 @@
-import '@/providers';
-
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import { createForkTestEnvironment, type ForkTestEnvironment } from '@test/helpers/features/chat/ProviderForkTestHarness';
 
 import type { ProviderExecutionBackend } from '@/core/execution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import { ClaudeExecutionBackend } from '@/providers/claude/execution/ClaudeExecutionBackend';
+import { claudeProviderRegistration } from '@/providers/claude/registration';
+
+registerProviderModules([claudeProviderRegistration]);
 
 function createNativeClaude() {
   const sessions = new Map<string, string[]>([['claude-source', []]]);

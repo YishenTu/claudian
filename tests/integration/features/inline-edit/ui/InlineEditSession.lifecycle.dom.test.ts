@@ -688,6 +688,14 @@ it('revises a pending proposal through follow-ups in the same conversation', asy
   h.editorView.contentDOM.addEventListener('keydown', reachedEditor);
   // A stray Enter while the follow-up runs neither accepts the proposal it may replace nor edits the note.
   fireEvent.keyDown(document.body, { key: 'Enter' });
+  const accept = screen.getByRole<HTMLButtonElement>('button', { name: 'Accept inline edit' });
+  accept.focus();
+  if (fireEvent.keyDown(accept, { key: 'Enter' })) accept.click();
+  // A click already dispatched to the session must also recheck the decision.
+  fireEvent.click(accept);
+  expect(h.editorView.state.doc.toString()).toBe('hello world');
+  expect(accept.disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Reject inline edit' }).disabled).toBe(false);
   expect(reachedEditor).not.toHaveBeenCalled();
   expect(h.settled).not.toHaveBeenCalled();
   h.backend.sessions[0].emitText('It is shorter.');
@@ -695,6 +703,7 @@ it('revises a pending proposal through follow-ups in the same conversation', asy
   // The answer shows under the question it answers, and the proposal stays pending.
   const composer = input().closest<HTMLElement>('.claudian-inline-input-container')!;
   await within(composer).findByText('It is shorter.');
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Accept inline edit' }).disabled).toBe(false);
   expect(within(composer).getByText('Why Hi?')).toBeDefined();
   expect(preview().textContent).toContain('Hi');
   expect(await axe(composer)).toHaveNoViolations();
@@ -770,6 +779,6 @@ it('keeps the proposal pending when a follow-up fails', async () => {
   await waitFor(() => expect(input().disabled).toBe(false));
   // A selection change does not swap the pending proposal's preview back to a new edit's composer.
   h.changeSelection();
-  fireEvent.click(screen.getByRole('button', { name: 'Accept inline edit' }));
+  screen.getByRole<HTMLButtonElement>('button', { name: 'Accept inline edit' }).click();
   expect(h.settled.mock.calls).toEqual([[{ decision: 'accept', editedText: 'Hi' }]]);
 });

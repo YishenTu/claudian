@@ -725,8 +725,8 @@ it('replaces the provider session on reopen when a busy session skipped its rele
 });
 
 
-it('does not absorb external main history changes when only a side chat settles', async () => {
-  const s = await setupRevisionedSession();
+async function startSideReply(ended: (id: string) => void) {
+  const s = await setupRevisionedSession({ onTurnEnded: ended });
   s.first.state.messages = [
     { id: 'user', role: 'user', content: 'Parent task', timestamp: testDate().getTime() },
     { id: 'answer', role: 'assistant', content: 'Parent answer', assistantMessageId: 'checkpoint', timestamp: testDate().getTime() },
@@ -736,9 +736,32 @@ it('does not absorb external main history changes when only a side chat settles'
   const sending = s.first.controllers.sideChatController.handleCommandSubmission('Explore the answer', []);
   await requested;
   expect(s.runtime.isWorking).toBe(true);
+  return { s, sending };
+}
+
+it('ends a main turn while a side reply is still running', async () => {
+  const ended = vi.fn();
+  const { s, sending } = await startSideReply(ended);
+  const mainRequest = s.h.backend.nextRequest(() => true);
+  const main = s.first.controllers.inputController.sendMessage({ destination: 'main', content: 'Continue' });
+  await mainRequest;
+  s.provider.complete();
+  await main;
+  const whileSideActive = ended.mock.calls.slice();
+  s.h.backend.latest.complete();
+  await sending;
+  await destroyTab(s.first);
+  expect(whileSideActive).toEqual([['conversation']]);
+  expect(ended.mock.calls).toEqual(whileSideActive);
+});
+
+it('does not absorb external main history changes when only a side chat settles', async () => {
+  const ended = vi.fn();
+  const { s, sending } = await startSideReply(ended);
   s.continueElsewhere();
   s.h.backend.latest.complete();
   await sending;
+  expect(ended).not.toHaveBeenCalled();
   await s.detach();
 
   const second = await s.h.attach();
@@ -2002,7 +2025,7 @@ it('returns unsent queued input when a completed response cannot be saved', asyn
   await expect(sending).rejects.toBe(saveError);
 
   expect(tab.controllers.drafts.capture('main').content).toBe(`Queued follow-up\n\n${newerDraft}`);
-  expect(tab.state.queuedMessage).toBeNull();
+  expect(tab.controllers.inputController.queue.message).toBeNull();
   expect(h.backend.latest.requests).toHaveLength(1);
   expect(tab.state.hasPendingConversationSave).toBe(true);
   expect(h.pool.isRunning('conversation')).toBe(false);

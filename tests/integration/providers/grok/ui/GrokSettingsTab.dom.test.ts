@@ -9,6 +9,7 @@ import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { createGrokVersionRunner,GROK_LEGACY_VERSION, GROK_UNIFIED_VERSION } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
+import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
@@ -79,7 +80,7 @@ afterEach(async () => {
 
 async function render(): Promise<void> {
   const rendered = grokSettingsTabRenderer.render(container, {
-    plugin: fixture.host, notifyProviderModelOptionsChanged: notify,
+    plugin: fixture.host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: notify,
   });
   if (!rendered) throw new Error('Grok settings must expose cleanup');
   renderer = rendered;
@@ -343,8 +344,11 @@ describe('Windows installation method', () => {
     expect(method.value).toBe(initial);
     fireEvent.change(method, { target: { value: requested } });
     const failure = await controlChangeSettled(method).then(() => null, (error: unknown) => error);
-    expect(failure instanceof Error ? failure.message : failure)
-      .toBe({ accepted: null, rejected: 'Disk full', 'committed-error': 'Runtime reset failed' }[outcome]);
+    expect(failure).toEqual({
+      accepted: null,
+      rejected: new Error('Disk full'),
+      'committed-error': expect.objectContaining({ committed: true, cause: new Error('Runtime reset failed') }),
+    }[outcome]);
     // The method change is written once and records no conversation-session invalidation.
     expect(persist.mock.calls.map(([settings]) => [
       getGrokProviderSettings(settings).installationMethod, Object.hasOwn(settings, 'pendingProviderSessionInvalidations'),

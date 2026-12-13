@@ -109,7 +109,7 @@ it.each(['authority', 'cancel-and-replace'] as const)('fences an expired answer 
   authority.resolve();
   await answered;
   expect(native.steerRequests).toHaveLength(0);
-  expect(fixture.state.queuedMessage).toBeNull();
+  expect(fixture.controller.queue.message).toBeNull();
   expect(within(host).queryByRole('region', { name: 'Question' })).toBeNull();
   const lastRun = native.runs.at(-1)!;
   lastRun.events.push({ type: 'turn_completed', reason: 'completed', scope: requestedScope(native, lastRun, 2) });
@@ -171,7 +171,7 @@ it.each(['initialization', 'authority', 'cancelled-initialization', 'failed-init
   await send.mock.results[0].value;
   expect(native.requests).toHaveLength(1);
   expect(fixture.input.value).toBe('Keep this draft');
-  expect(fixture.state.queuedMessage).toBeNull();
+  expect(fixture.controller.queue.message).toBeNull();
   expect(Boolean(within(host).queryByRole('region', { name: 'Question' }))).toBe(phase === 'failed-initialization');
   expect(tool.resolvedAnswers).toBeUndefined();
   fixture.controller.dismissPendingApproval();
@@ -203,7 +203,7 @@ it('does not restart main chat when an answer outlives cancellation during hando
   await waitFor(() => expect(within(host).queryByRole('region', { name: 'Question' })).toBeNull());
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(fixture.native.requests).toHaveLength(1);
-  expect(fixture.state.queuedMessage).toBeNull();
+  expect(fixture.controller.queue.message).toBeNull();
   expect(tool.questionStatus).toBe('expired');
   cleanups.push(() => fixture.controller.dismissPendingApproval());
 });
@@ -217,7 +217,7 @@ it.each([true, false])('settles an active-turn answer without consuming the draf
   fixture.nativeSteer.mockResolvedValueOnce(accepted);
   fixture.input.value = 'Keep this draft';
   await fixture.controller.sendMessage({ content: 'Unrelated follow-up' });
-  const queued = fixture.state.queuedMessage;
+  const queued = fixture.controller.queue.message;
   const tool: ToolCallInfo = { id: 'ask', name: 'AskUserQuestion', status: 'completed', input: {
     replyMode: 'user-message', questions: [{ id: '0', question: 'Which check?', options: [{ label: 'History' }] }],
   } };
@@ -236,12 +236,12 @@ it.each([true, false])('settles an active-turn answer without consuming the draf
     questionItemId: '["request_user_input_async","ask",0]', question: 'Which check?', answer: 'History',
   }]);
   const replyState = accepted ? fixture.coordinator.getSteerSubmission(request.inputId!)?.rawDisplayText
-    : fixture.state.queuedMessage?.content.slice('Unrelated follow-up'.length);
+    : fixture.controller.queue.message?.content.slice('Unrelated follow-up'.length);
   expect(replyState).toBe('');
   expect(tool.resolvedAnswers).toEqual({ '0': 'History' });
-  expect(fixture.state.queuedMessage?.content).toBe('Unrelated follow-up');
-  expect(fixture.state.queuedMessage === queued).toBe(accepted);
-  expect(fixture.state.queuedMessage?.turnRequest?.text).toBe(accepted
+  expect(fixture.controller.queue.message?.content).toBe('Unrelated follow-up');
+  expect(fixture.controller.queue.message === queued).toBe(accepted);
+  expect(fixture.controller.queue.message?.turnRequest?.text).toBe(accepted
     ? 'Unrelated follow-up' : `Unrelated follow-up\n\n${canonicalText}`);
   expect(within(composer).getByText('Queued')).toBeDefined();
   expect(fixture.state.isStreaming).toBe(true);

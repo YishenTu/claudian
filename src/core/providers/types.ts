@@ -390,8 +390,18 @@ export interface ProviderModelCatalogRefreshResult {
   diagnostics?: string;
 }
 
+/** The settings tab retains these edits when the host rebuilds a provider panel. */
+export interface SettingsTextEdits {
+  getText(key: string): Readonly<{ value: string; phase: 'editing' | 'saving' | 'revised' }> | undefined;
+  editText(key: string, value: string): void;
+  discardText(key: string): void;
+  saveText(keys: readonly string[], write: () => Promise<void>): Promise<void>;
+  onTextSettled(listener: (keys: readonly string[]) => void): () => void;
+}
+
 export interface ProviderSettingsTabRendererContext {
   plugin: ProviderHost;
+  textEdits: SettingsTextEdits;
   /** Publish provider model-option changes to every settings and chat consumer. */
   notifyProviderModelOptionsChanged(providerId: ProviderId): void;
 }

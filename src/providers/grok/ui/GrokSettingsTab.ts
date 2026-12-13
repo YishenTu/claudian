@@ -9,8 +9,8 @@ import {
   validateExecutableCLIPath,
   validateExecutionTargetCLIPath,
 } from '@/shared/settings/ExecutionTargetSettings';
+import { createProviderEnablement } from '@/shared/settings/ProviderEnablementSetting';
 
-import { ProviderSettingsCoordinator } from '../../../core/providers/ProviderSettingsCoordinator';
 import { ProviderWorkspaceRegistry } from '../../../core/providers/ProviderWorkspaceRegistry';
 import type {
   ProviderSettingsTabRenderer
@@ -18,11 +18,6 @@ import type {
 import type { ClaudianSettings } from '../../../core/types';
 import { t } from '../../../i18n/i18n';
 import { renderEnvironmentSettingsSection } from '../../../shared/settings/EnvironmentSettingsSection';
-import type { ProviderEnablementSettingOptions } from '../../../shared/settings/ProviderEnablementSetting';
-import {
-  renderLastEnabledProviderWarning,
-  renderProviderModelEnablementWarning,
-} from '../../../shared/settings/ProviderModelEnablementWarning';
 import { renderProviderModelsSection } from '../../../shared/settings/ProviderModelsSection';
 import type { GrokWorkspaceServices } from '../app/GrokWorkspaceServices';
 import { resolveGrokWSLCLIPath } from '../runtime/grokCLIReference';
@@ -50,43 +45,8 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
     const hostnameKey = context.plugin.storage.installationKey;
     const workspace = getGrokWorkspaceServices();
 
-    const enablement: Omit<ProviderEnablementSettingOptions, 'container' | 'description'> = {
-      getValue: () => getGrokProviderSettings(settingsBag).enabled,
-      name: t('settings.providerEnablement.name', { provider: 'Grok Build' }),
-      onChange: async (enabled) => {
-        if (!ProviderSettingsCoordinator.canApplyProviderEnablement(
-          settingsBag,
-          GROK_PROVIDER_ID,
-          enabled,
-        )) {
-          lastProviderWarning.showFor();
-          return;
-        }
-
-        let accepted = true;
-        await context.plugin.runProviderExecutionTransition(
-          [GROK_PROVIDER_ID],
-          async () => context.plugin.mutateSettings((settings) => {
-            accepted = ProviderSettingsCoordinator.applyProviderEnablement(
-              settings,
-              GROK_PROVIDER_ID,
-              enabled,
-            );
-          }),
-        );
-        if (accepted) {
-          lastProviderWarning.hide();
-        } else {
-          lastProviderWarning.showFor();
-        }
-        modelWarning.context.notifyProviderModelOptionsChanged(GROK_PROVIDER_ID);
-      },
-    };
-
     const installationContainer = container.createDiv();
-    const lastProviderWarning = renderLastEnabledProviderWarning(container);
-
-    const modelWarning = renderProviderModelEnablementWarning(container, context, {
+    const enablement = createProviderEnablement(container, context, {
       getHasEnabledModels: () => {
         const current = getGrokProviderSettings(settingsBag);
         return (current.visibleModels ?? current.currentCatalog?.models ?? []).length > 0;
@@ -131,7 +91,7 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
         return installation;
       },
       container: installationContainer,
-      enablement,
+      enablement: enablement.toggle,
       // Grok 1.x support ends once its overlap with the unified build does.
       renderDetails: container => {
         details = container;
@@ -159,14 +119,15 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
           mutation,
           () => workspace.cliResolver.reset(),
         );
-        modelWarning.context.notifyProviderModelOptionsChanged(GROK_PROVIDER_ID);
+        enablement.context.notifyProviderModelOptionsChanged(GROK_PROVIDER_ID);
       },
       placeholder: getGrokCLIPathPlaceholder(getGrokProviderSettings(settingsBag).installationMethod),
       validate: value => process.platform === 'win32' && getGrokProviderSettings(settingsBag).installationMethod === 'wsl'
         ? validateExecutionTargetCLIPath(value, getGrokProviderSettings(settingsBag)) : validateExecutableCLIPath(value),
     });
 
-    renderExecutionTargetSettings({
+    const stopTarget = renderExecutionTargetSettings({
+    providerId: 'grok', textEdits: context.textEdits,
       container, providerName: 'Grok Build',
       getValue: () => getGrokProviderSettings(settingsBag),
       onChange: async updates => {
@@ -183,10 +144,11 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
       },
     });
 
-    new AccessibleSetting(container).setName('Models').setHeading();
-    const modelPicker = renderProviderModelsSection(container, 'grok', 'Grok Build', workspace.modelCatalog!, () => modelWarning.refresh());
+    new AccessibleSetting(container).setName(t('settings.models')).setHeading();
+    const modelPicker = renderProviderModelsSection(container, 'grok', 'Grok Build', workspace.modelCatalog!, context.textEdits, () => enablement.refresh());
 
-    renderEnvironmentSettingsSection({
+    const stopEnvironment = renderEnvironmentSettingsSection({
+      textEdits: context.textEdits,
       container,
       desc: t('settings.grok.environment.desc'),
       heading: t('settings.environment'),
@@ -195,7 +157,10 @@ export const grokSettingsTabRenderer: ProviderSettingsTabRenderer = {
       plugin: context.plugin,
       scope: 'provider:grok',
     });
-    return modelPicker;
+    return {
+    refresh: () => modelPicker.refresh(),
+    dispose() { stopTarget(); stopEnvironment(); modelPicker.dispose(); },
+  };
   },
 };
 

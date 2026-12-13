@@ -5,6 +5,7 @@ import { deserialize, serialize } from 'node:v8';
 import { axe } from '@test/helpers/accessibility';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
@@ -60,7 +61,7 @@ afterEach(async () => {
 
 function render(): void {
   const rendered = antigravitySettingsTabRenderer.render(container, {
-    notifyProviderModelOptionsChanged: () => undefined, plugin: fixture.host,
+    notifyProviderModelOptionsChanged: () => undefined, plugin: fixture.host, textEdits: createSettingsTextEdits(),
   });
   if (!rendered) throw new Error('Antigravity settings must expose cleanup');
   renderer = rendered;

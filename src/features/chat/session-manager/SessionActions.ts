@@ -91,7 +91,6 @@ export interface SessionRow extends SessionRowActionInput {
   folded?: readonly { readonly id: string; readonly isRunning: boolean }[];
 }
 
-/** Project texts are localized when shown; session texts are not localized yet. */
 type ActionText = string | { key: TranslationKey };
 
 function actionText(text: ActionText): string {
@@ -102,7 +101,7 @@ const ROW_ACTION_TITLES: Readonly<Record<SessionRowActionKind, ActionText>> = {
   'open-in-new-tab': 'Open in new tab',
   'open-in-background-tab': 'Open in background tab',
   'switch-to-open': 'Switch to open session',
-  'open-parent': 'Open parent session',
+  'open-parent': { key: 'chat.lineage.openParent' },
   'assign-device': 'Assign to this device',
   pin: 'Pin',
   unpin: 'Unpin',

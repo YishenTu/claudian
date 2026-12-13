@@ -1,5 +1,6 @@
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { ProviderId } from '@/core/providers/types';
+import { settleFailures, tryPublish } from '@/utils/error';
 
 interface AgentSkillResourceConsumer {
   invalidateProviderResources(providerIds: ProviderId[], generation: number): void;
@@ -23,12 +24,14 @@ export class AgentSkillResources {
     const providerIds = ProviderWorkspaceRegistry.getAgentSkillProviderIds();
     const generation = ++this.generation;
 
+    const errors: unknown[] = [];
     for (const consumer of this.getConsumers()) {
-      consumer.invalidateProviderResources(providerIds, generation);
+      tryPublish(errors, () => consumer.invalidateProviderResources(providerIds, generation));
     }
 
-    await Promise.all(providerIds.map(async providerId => {
+    errors.push(...await settleFailures(providerIds.map(async providerId => {
       await ProviderWorkspaceRegistry.getIfInitialized(providerId)?.onAgentSkillsChanged?.();
-    }));
+    })));
+    if (errors.length) throw new AggregateError(errors, 'Skill refresh failed.');
   }
 }

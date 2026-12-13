@@ -33,19 +33,13 @@ interface TabDiscoveryRecord {
 }
 
 type ProviderCommandLookup = {
-  commandContextRevision: number;
+  contextKey: string;
   conversation: ConversationMetadataSnapshot | null;
-  tab: {
-    conversationId: string | null;
-    providerId: ProviderId;
-  };
 };
 
 type ProviderCommandContext = ProviderCommandLookup & {
   allowIsolatedMetadataCreation: boolean;
   cacheKey: string;
-  providerGeneration: number;
-  resourceGeneration: number;
 };
 
 type SDKCommandDiscovery = ProviderCommandLoaderDiscovery;
@@ -263,19 +257,20 @@ export class TabCommandDiscovery {
     tab: AssembledTabRuntime,
     providerId: ProviderId,
   ): Promise<ProviderCommandLookup> {
-    const commandContextRevision = this.tabs.get(tab.id)?.commandContextRevision ?? 0;
-    const conversationId = tab.conversationId;
-    const conversation = conversationId
-      ? await this.plugin.getReconciledConversation(conversationId)
+    const contextKey = this.#contextKey(tab, providerId);
+    const conversation = tab.conversationId
+      ? await this.plugin.getReconciledConversation(tab.conversationId)
       : null;
-    return {
-      commandContextRevision,
-      conversation,
-      tab: {
-        conversationId,
-        providerId,
-      },
-    };
+    return { contextKey, conversation };
+  }
+
+  /** Live snapshots, loader answers and catalog projections share this validity boundary. */
+  #contextKey(tab: AssembledTabRuntime, providerId: ProviderId): string {
+    return JSON.stringify([
+      providerId, tab.conversationId, this.tabs.get(tab.id)?.commandContextRevision ?? 0,
+      this.plugin.providerHost.executionLifecycleRegistry.getProviderGeneration(providerId),
+      this.#getProviderResourceGeneration(providerId),
+    ]);
   }
 
   #getProviderResourceGeneration(providerId: ProviderId): number {
@@ -299,12 +294,7 @@ export class TabCommandDiscovery {
     providerId: ProviderId,
     context: ProviderCommandContext,
   ): boolean {
-    return this.#isTabProviderCurrent(tab, providerId)
-      && tab.conversationId === context.tab.conversationId
-      && (this.tabs.get(tab.id)?.commandContextRevision ?? 0) === context.commandContextRevision
-      && this.plugin.providerHost.executionLifecycleRegistry.getProviderGeneration(providerId)
-        === context.providerGeneration
-      && this.#getProviderResourceGeneration(providerId) === context.resourceGeneration;
+    return this.#isTabProviderCurrent(tab, providerId) && context.contextKey === this.#contextKey(tab, providerId);
   }
 
   #buildContext(
@@ -314,27 +304,13 @@ export class TabCommandDiscovery {
   ): ProviderCommandContext {
     const loader = ProviderWorkspaceRegistry.getCommandLoader(providerId);
     const fingerprint = loader?.getCacheFingerprint(this.plugin.settings) ?? 'catalog';
-    const commandContextRevision = lookup.commandContextRevision;
-    const providerGeneration = this.plugin.providerHost.executionLifecycleRegistry
-      .getProviderGeneration(providerId);
-    const resourceGeneration = this.#getProviderResourceGeneration(providerId);
     // Isolated metadata processes start only for the tab whose picker asked.
     const allowIsolatedMetadataCreation = tab.id === this.membership.getActiveTabId();
 
     return {
       ...lookup,
       allowIsolatedMetadataCreation,
-      cacheKey: [
-        providerId,
-        commandContextRevision,
-        providerGeneration,
-        resourceGeneration,
-        fingerprint,
-        allowIsolatedMetadataCreation ? 1 : 0,
-      ].join('|'),
-      commandContextRevision,
-      providerGeneration,
-      resourceGeneration,
+      cacheKey: [lookup.contextKey, fingerprint, allowIsolatedMetadataCreation ? 1 : 0].join('|'),
     };
   }
 
@@ -364,6 +340,12 @@ export class TabCommandDiscovery {
     const discovery = new ProviderCommandDiscoveryStore(
       signal => this.#getProviderCommandDiscovery(tabId, signal),
       {
+        getContextKey: () => {
+          const tab = this.membership.getTab(tabId);
+          if (!tab || !this.membership.isTabAlive(tab)) return '';
+          const providerId = getSessionProviderId(tab, this.plugin);
+          return providerId ? this.#contextKey(tab, providerId) : '';
+        },
         watchChanges: (signal, onChange) => this.#watchCommands(tabId, signal, onChange),
         onBeforeRetry: () => {
           this.#advanceCommandContextRevision(tabId);

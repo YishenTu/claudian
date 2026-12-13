@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import { axe } from '@test/helpers/accessibility';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
-import { mountProviderSettings } from '@test/helpers/ProviderSettingsHarness';
+import { createSettingsTextEdits, mountProviderSettings } from '@test/helpers/ProviderSettingsHarness';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
@@ -53,7 +53,7 @@ async function setup(config: Record<string, unknown> = {}) {
     afterTransition: async () => { transitioning = false; },
   });
   const cliResolver = { reset: () => { resets.push({ paths: { ...getOpencodeProviderSettings(host.settings).cliPathsByHost }, transitioning }); } };
-  const context = { plugin: host, notifyProviderModelOptionsChanged: vi.fn() };
+  const context = { plugin: host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: vi.fn() };
   const container = document.body.createDiv();
   const view = createOpencodeSettingsTabRenderer({ cliResolver, metadataService: service, modelCatalog: catalog }).render(container, context);
   await catalog.refresh();
@@ -205,8 +205,11 @@ describe('Windows installation method', () => {
     expect(method.value).toBe(initial);
     fireEvent.change(method, { target: { value: requested } });
     const failure = await controlChangeSettled(method).then(() => null, (error: unknown) => error);
-    expect(failure instanceof Error ? failure.message : failure)
-      .toBe({ accepted: null, rejected: 'Disk full', 'committed-error': 'Runtime reset failed' }[outcome]);
+    expect(failure).toEqual({
+      accepted: null,
+      rejected: new Error('Disk full'),
+      'committed-error': expect.objectContaining({ committed: true, cause: new Error('Runtime reset failed') }),
+    }[outcome]);
     // The method change is written once and records no conversation-session invalidation.
     expect(persist.mock.calls.map(([settings]) => [
       getOpencodeProviderSettings(settings).installationMethod, Object.hasOwn(settings, 'pendingProviderSessionInvalidations'),

@@ -39,14 +39,14 @@ describe('TurnQueue', () => {
 
     expect(fixture.controller.queue.scheduleContinuation()).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
-    expect(fixture.state.queuedMessage).toMatchObject({ content: 'queued during close' });
+    expect(fixture.controller.queue.message).toMatchObject({ content: 'queued during close' });
 
     canStart = true;
     fixture.controller.queue.scheduleContinuation();
-    expect(fixture.state.queuedMessage).toMatchObject({ content: 'queued during close' });
+    expect(fixture.controller.queue.message).toMatchObject({ content: 'queued during close' });
     await vi.advanceTimersByTimeAsync(0);
     await fixture.native.waitForRun();
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
 
     expect(fixture.native.requests).toHaveLength(1);
   });
@@ -85,7 +85,7 @@ describe('TurnQueue', () => {
 
     expect(fixture.native.steerRequests[0].input).toEqual([{ type: 'text', text: 'follow up' }]);
     expect(fixture.coordinator.getSteerSubmission(fixture.native.steerRequests[0].inputId!)?.rawDisplayText).toBe('follow up');
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
   });
 
   it('restores a queued message only after definite steer rejection', async () => {
@@ -97,7 +97,7 @@ describe('TurnQueue', () => {
     await fixture.controller.sendMessage();
     await fixture.controller.queue.steerNow();
 
-    expect(fixture.state.queuedMessage).toMatchObject({
+    expect(fixture.controller.queue.message).toMatchObject({
       content: 'definitely unsent',
     });
     expect(fixture.controller['steering']['pendingSteersByConversation'].has('conversation-1'))
@@ -113,7 +113,7 @@ describe('TurnQueue', () => {
     await fixture.controller.sendMessage();
     await fixture.controller.queue.steerNow();
 
-    expect(fixture.state.queuedMessage).toMatchObject({ content: 'staging failed' });
+    expect(fixture.controller.queue.message).toMatchObject({ content: 'staging failed' });
     expect(fixture.controller['steering']['pendingSteersByConversation'].has('conversation-1'))
       .toBe(false);
     expect(Notice).toHaveBeenCalledWith(
@@ -132,7 +132,7 @@ describe('TurnQueue', () => {
     await fixture.controller.queue.steerNow();
 
     expect(fixture.native.steerRequests).toHaveLength(1);
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     expect(fixture.input.value).toBe('');
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({
@@ -153,7 +153,7 @@ describe('TurnQueue', () => {
     await fixture.controller.sendMessage();
     await fixture.controller.queue.steerNow();
 
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     expect(fixture.input.value).toBe('');
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({
@@ -177,13 +177,13 @@ describe('TurnQueue', () => {
     fixture.controller.cancelStreaming();
 
     expect(fixture.input.value).toBe('');
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
 
     nativeResult.resolve(true);
     await steer;
 
     expect(fixture.input.value).toBe('');
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({
         state: { phase: 'accepted' },
@@ -206,7 +206,7 @@ describe('TurnQueue', () => {
     fixture.controller.cancelStreaming();
 
     expect(fixture.input.value).toBe('rejected while cancelling');
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     expect(fixture.controller['steering']['pendingSteersByConversation'].has('conversation-1'))
       .toBe(false);
   });
@@ -226,7 +226,7 @@ describe('TurnQueue', () => {
     await steer;
 
     expect(fixture.input.value).toBe('');
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({
         state: { phase: 'uncertain' },
@@ -249,7 +249,7 @@ describe('TurnQueue', () => {
 
     expect(fixture.linkedContentController.getSnapshot()).toEqual({ mode: 'auto-draft', path: null });
     expect(fixture.input.value).toBe('');
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({
         state: { phase: 'accepted' },
@@ -275,7 +275,7 @@ describe('TurnQueue', () => {
     await steer;
 
     expect(fixture.input.value).toBe('conversation B draft');
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({
         state: { phase: 'parked' },
@@ -306,7 +306,7 @@ describe('TurnQueue', () => {
     authority.reject(new Error('A cleanup failed'));
     await steer;
 
-    expect(fixture.state.queuedMessage).toMatchObject({ content: 'conversation B queued' });
+    expect(fixture.controller.queue.message).toMatchObject({ content: 'conversation B queued' });
     expect(fixture.input.value).toBe('');
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({ state: { phase: 'parked' } });
@@ -351,7 +351,7 @@ describe('TurnQueue', () => {
     await steer;
 
     expect(fixture.input.value).toBe('');
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     await vi.runOnlyPendingTimersAsync();
     expect(fixture.native.requests).toHaveLength(1);
     expect(fixture.controller['steering']['pendingSteersByConversation'].has('conversation-1'))
@@ -378,7 +378,7 @@ describe('TurnQueue', () => {
     await steer;
 
     expect(fixture.input.value).toBe('definitely rejected steer');
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     await vi.runOnlyPendingTimersAsync();
     expect(fixture.native.requests).toHaveLength(1);
     expect(fixture.controller['steering']['pendingSteersByConversation'].has('conversation-1'))
@@ -398,7 +398,7 @@ describe('TurnQueue', () => {
     await fixture.controller.queue.steerNow();
 
     expect(fixture.native.steerRequests).toHaveLength(1);
-    expect(fixture.state.queuedMessage).toMatchObject({ content: 'queued B' });
+    expect(fixture.controller.queue.message).toMatchObject({ content: 'queued B' });
     expect(fixture.controller['steering']['pendingSteersByConversation'].get('conversation-1'))
       .toMatchObject({
         expectedProviderMessage: expect.objectContaining({ displayContent: 'ambiguous A' }),
@@ -470,7 +470,7 @@ describe('TurnQueue', () => {
         message.role === 'user' && message.displayContent === 'early accepted steer'
       ))).toMatchObject({ userMessageId: 'native-steer-user' });
       expect(fixture.input.value).toBe('');
-      expect(fixture.state.queuedMessage).toBeNull();
+      expect(fixture.controller.queue.message).toBeNull();
       expect(fixture.controller['steering']['pendingSteersByConversation'].has('conversation-1'))
         .toBe(false);
       expect(fixture.coordinator.getSteerSubmission(inputId)).toBeUndefined();
@@ -576,7 +576,7 @@ describe('TurnQueue', () => {
     await mainTurn;
 
     expect(fixture.input.value).toBe('conversation B draft');
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     expect(fixture.controller['steering']['pendingSteersByConversation'].has('conversation-1'))
       .toBe(false);
     expect(Notice).not.toHaveBeenCalledWith(
@@ -646,7 +646,7 @@ describe('TurnQueue', () => {
       message.role === 'user' && message.displayContent === 'accepted despite save failure'
     ))).toHaveLength(1);
     expect(fixture.input.value).toBe('');
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     expect(fixture.controller['steering']['pendingSteersByConversation'].has('conversation-1'))
       .toBe(false);
   });
@@ -810,7 +810,7 @@ it('does not lose a cancel to native completion when a rejected steer settles af
   await vi.runOnlyPendingTimersAsync();
 
   expect(fixture.native.requests).toHaveLength(1);
-  expect(fixture.state.queuedMessage).toBeNull();
+  expect(fixture.controller.queue.message).toBeNull();
   expect(fixture.input.value).toBe('steer me');
 });
 
@@ -822,7 +822,7 @@ it('queuing another input must retain the running turn drain handle', async () =
   run.holdCancellation = true;
   try {
     await fixture.controller.sendMessage({ content: 'queued follow-up' });
-    expect(fixture.state.queuedMessage?.content).toBe('queued follow-up');
+    expect(fixture.controller.queue.message?.content).toBe('queued follow-up');
     expect(fixture.state.isStreaming).toBe(true);
     let cancellationDrainFinished = false;
     const drain = fixture.session.turns.drain().then(() => { cancellationDrainFinished = true; });

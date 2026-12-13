@@ -27,6 +27,41 @@
     "selectAvailableModel": "Selecione um modelo disponível antes de enviar.",
     "reloadingHistory": "Este chat foi alterado fora do Claudian e está sendo recarregado. Envie novamente quando terminar.",
     "changedOutsideWithBackgroundTask": "Este chat continuou fora do Claudian enquanto uma tarefa em segundo plano da sessão anterior ainda está em execução. Pare a tarefa ou aguarde até que termine e envie novamente.",
+    "lineage": {
+      "created": "Criada em",
+      "lastActive": "Última atividade",
+      "startedBy": "Iniciada por",
+      "forkedFrom": "Derivada de",
+      "started": "Iniciadas",
+      "forked": "Derivadas",
+      "openParent": "Abrir sessão de origem",
+      "agentSessions": {
+        "one": "{count} sessão de agente",
+        "few": "{count} sessões de agente",
+        "other": "{count} sessões de agente"
+      },
+      "sessions": {
+        "one": "{count} sessão",
+        "few": "{count} sessões",
+        "other": "{count} sessões"
+      },
+      "agents": {
+        "one": "{count} sessão de agente",
+        "few": "{count} sessões de agente",
+        "other": "{count} sessões de agente"
+      },
+      "forks": {
+        "one": "{count} ramificação",
+        "few": "{count} ramificações",
+        "other": "{count} ramificações"
+      }
+    },
+    "titleGeneration": {
+      "generate": "Gerar título",
+      "regenerate": "Gerar título novamente",
+      "pending": "Gerando título…",
+      "failed": "Não foi possível gerar o título."
+    },
     "selectAvailableTitleModel": "Selecione um modelo de título disponível nas configurações do Claudian.",
     "rewind": {
       "confirmMessage": "Retroceder até este ponto? As alterações de arquivos após esta mensagem podem ser sobrescritas ou removidas. Esta ação não pode ser desfeita.",
@@ -858,7 +893,10 @@
       "providers": "Provedores",
       "skills": "Skills"
     },
+    "saveFailed": "Não foi possível salvar as configurações.",
+    "refreshFailed": "As configurações foram salvas, mas não foi possível atualizar a visualização.",
     "providerSettings": {
+      "loading": "Carregando as configurações de {provider}…",
       "unavailable": "As configurações do provedor não estão disponíveis.",
       "loadFailed": "Não foi possível carregar as configurações do provedor: {message}"
     },
@@ -928,6 +966,10 @@
       "desc": "Acesso a arquivos nos modos Approve for me e Ask for approval. Somente leitura pede aprovação antes de cada edição; Full access ignora esta opção."
     },
     "environment": "Ambiente",
+    "environmentReview": "Verifique a qual ambiente pertencem estas variáveis: {names}",
+    "environmentApplied": "Variáveis de ambiente aplicadas.",
+    "environmentSaveFailed": "Não foi possível atualizar as variáveis de ambiente.",
+    "environmentRefreshFailed": "Variáveis de ambiente salvas, mas alguns controles não foram atualizados.",
     "sharedEnvironment": {
       "name": "Ambiente compartilhado",
       "desc": "Variáveis de runtime neutras, compartilhadas por todos os provedores. Use para variáveis de PATH, proxy, certificados e arquivos temporários."
@@ -955,6 +997,12 @@
         "update": "Atualizar",
         "cancel": "Cancelar"
       },
+      "saved": "Trecho de ambiente “{name}” salvo",
+      "updated": "Trecho de ambiente “{name}” atualizado",
+      "deleted": "Trecho de ambiente “{name}” excluído",
+      "saveFailed": "Não foi possível salvar o trecho de ambiente.",
+      "updateFailed": "Não foi possível atualizar o trecho de ambiente.",
+      "refreshFailed": "Trecho de ambiente salvo, mas não foi possível atualizar a exibição das configurações.",
       "insertFailed": "Falha ao inserir o snippet",
       "deleteConfirm": "Excluir o snippet de ambiente \"{name}\"?",
       "deleteFailed": "Falha ao excluir o snippet"
@@ -1083,6 +1131,10 @@
       "available": "{count} disponíveis",
       "noneDiscovered": "Nenhum modelo descoberto ainda",
       "selected": "Selecionados ({count})",
+      "aliasSaveFailed": "Não foi possível salvar o apelido do modelo. Tente novamente.",
+      "selectionSaveFailed": "Não foi possível salvar a seleção de modelos. Tente novamente.",
+      "refreshFailed": "Alterações salvas, mas alguns controles de modelos não foram atualizados.",
+      "reconcileFailed": "Não foi possível atualizar os modelos de {provider}.",
       "clearAllLabel": "Limpar todos os modelos {provider} selecionados",
       "reorderLabel": "Reordenar {model}; arraste ou use as teclas de seta para cima e para baixo",
       "unavailable": "Indisponível",
@@ -1308,6 +1360,8 @@
         "continue": "Continuar",
         "confirmTitle": "Substituir .claude/skills por um link?",
         "confirmBody": ".claude/skills será substituído por um link para .agents/skills. Isso não pode ser desfeito.",
+        "changed": "O cofre mudou desde a prévia. Sincronize novamente.",
+        "restoreFailed": "Não foi possível restaurar {backup} em {original}. {error}",
         "repairBody": ".claude/skills será substituído por um link para .agents/skills. A pasta para a qual ele aponta agora não é alterada.",
         "linkBody": "Cria .claude/skills como um link para .agents/skills para que o Claude Code use os skills compartilhados. Nenhum arquivo é movido.",
         "linkWithItemsBody": "Os comandos viram skills e depois .claude/skills é criado como um link para .agents/skills. Isso não pode ser desfeito.",
@@ -1329,6 +1383,8 @@
         "name": "Substituição de distro WSL",
         "desc": "Substituição avançada opcional. Deixe vazio para inferir a distro a partir de um caminho de workspace WSL quando possível; caso contrário, usa a distro WSL padrão."
       },
+      "distroSaveFailed": "Não foi possível salvar a distribuição do WSL. Tente novamente.",
+      "refreshFailed": "A distribuição do WSL foi salva, mas não foi possível atualizar as informações de instalação.",
       "wslWindowsPath": "O modo WSL espera um comando Linux ou caminho absoluto Linux, não um caminho de executável do Windows."
     }
   }

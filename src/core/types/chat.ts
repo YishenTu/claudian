@@ -167,6 +167,16 @@ export function settleInterruptedTurn(
   });
 }
 
+/** Local ids are always allocated by the repository. Native ids arrive through the execution binding. */
+export interface ConversationCreateInput {
+  readonly providerId?: ProviderId;
+  readonly selectedModel?: string;
+  readonly linkedContentPath?: string;
+  /** Kept only when it names a live project at creation. */
+  readonly projectId?: string;
+  readonly origin?: ConversationOrigin;
+}
+
 /** Persisted conversation with messages and session state. */
 export interface Conversation {
   id: string;
@@ -210,7 +220,7 @@ export type ConversationSummary = Readonly<Pick<Conversation, 'id' | 'providerId
 
 export type ConversationMutablePatch = Partial<Omit<
   Conversation,
-  'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'projectId' | 'origin'
+  'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'projectId' | 'origin' | 'isPinned' | 'isArchived'
 >>;
 
 /**

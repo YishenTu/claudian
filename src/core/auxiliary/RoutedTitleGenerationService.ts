@@ -61,6 +61,8 @@ export class RoutedTitleGenerationService implements TitleGenerationService {
       generation.service = service;
       await service.generateTitle(conversationId, userMessage, deliver);
     } catch (error) {
+      // A rejected publication already consumed this request's one callback.
+      if (resultDelivered) throw error;
       await deliver(conversationId, {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',

@@ -45,6 +45,7 @@ it('preserves spaces typed into the real Codex WSL CLI path until the final comm
     fireEvent.change(method, { target: { value: 'wsl' } });
     await waitFor(() => expect(distro.disabled).toBe(false));
     fireEvent.input(distro, { target: { value: 'Debian' } });
+    fireEvent.blur(distro);
     await waitFor(() => expect(getCodexProviderSettings(settings).wslDistroOverride).toBe('Debian'));
     expect((await axe(method.parentElement!)).violations).toEqual([]);
     expect((await axe(distro.parentElement!)).violations).toEqual([]);

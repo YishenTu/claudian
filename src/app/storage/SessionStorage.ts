@@ -16,6 +16,7 @@ import type {
   SessionMetadata,
 } from '@/core/types';
 import { mapWithConcurrency } from '@/utils/concurrency';
+import { equalPlainData } from '@/utils/plainData';
 
 const SESSION_METADATA_READ_CONCURRENCY = 8;
 const SESSION_METADATA_PUBLISH_BATCH_SIZE = 16;
@@ -30,6 +31,10 @@ export interface SessionMetadataReadResult {
   source: SessionMetadataSource;
 }
 
+export type SessionMetadataRevalidation =
+  | { status: 'unchanged' | 'changed'; record: SessionMetadataReadResult }
+  | { status: 'absent' | 'unreadable'; id: string };
+
 export interface SessionMetadataReadScanResult {
   records: SessionMetadataReadResult[];
   complete: boolean;
@@ -42,8 +47,9 @@ export interface SessionMetadataReadOptions {
 }
 
 export interface SessionMetadataReader {
+  /** Missing and invalid records return null. Repeated I/O failure rejects. */
   load(id: string): Promise<SessionMetadataReadResult | null>;
-  revalidate(records: readonly SessionMetadataReadResult[]): Promise<SessionMetadataReadResult[]>;
+  revalidate(records: readonly SessionMetadataReadResult[]): Promise<SessionMetadataRevalidation[]>;
   scan(options?: SessionMetadataReadOptions): Promise<SessionMetadataReadScanResult>;
   loadMetadata(id: string): Promise<SessionMetadata | null>;
   scanMetadata(options?: SessionMetadataListOptions): Promise<SessionMetadataScanResult>;
@@ -76,19 +82,9 @@ export class SessionStorage implements SessionMetadataReader {
       return null;
     }
 
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        const result = await this.loadOnce(id);
-        if (result || attempt === 1) {
-          return result;
-        }
-      } catch {
-        if (attempt === 1) {
-          return null;
-        }
-      }
-    }
-    return null;
+    // A synced file can be between versions or authorities. Retry once before deciding.
+    const first = await this.loadOnce(id).catch(() => null);
+    return first ?? this.loadOnce(id);
   }
 
   private async loadOnce(id: string): Promise<SessionMetadataReadResult | null> {
@@ -103,12 +99,12 @@ export class SessionStorage implements SessionMetadataReader {
   }
 
   /** Recheck authority and file versions without parsing unchanged scan records twice. */
-  async revalidate(records: readonly SessionMetadataReadResult[]): Promise<SessionMetadataReadResult[]> {
-    const checked = await mapWithConcurrency([...records], async record => {
+  async revalidate(records: readonly SessionMetadataReadResult[]): Promise<SessionMetadataRevalidation[]> {
+    return mapWithConcurrency([...records], async (record): Promise<SessionMetadataRevalidation> => {
+      const id = record.metadata.id;
       const version = this.readVersions.get(record);
       if (version) {
         try {
-          const id = record.metadata.id;
           const unchanged = (current: { mtime: number; size: number } | null): boolean => (
             current !== null && current.mtime === version.mtime && current.size === version.size
           );
@@ -116,21 +112,28 @@ export class SessionStorage implements SessionMetadataReader {
           // the stat failed, so only an unscoped record goes on to rule out a device file by existence.
           const device = await this.adapter.stat(this.getMetadataPath(id));
           if (record.source === 'device') {
-            if (unchanged(device)) return record;
+            if (unchanged(device)) return { status: 'unchanged', record };
           } else if (device === null && !await this.adapter.exists(this.getMetadataPath(id))) {
-            if (unchanged(await this.adapter.stat(this.getUnscopedMetadataPath(id)))) return record;
+            if (unchanged(await this.adapter.stat(this.getUnscopedMetadataPath(id)))) return { status: 'unchanged', record };
           }
         } catch {
           // Fall back to the normal read/retry path if version checks are unavailable.
         }
       }
-      return this.load(record.metadata.id);
+      try {
+        const current = await this.load(id);
+        if (!current) return { status: 'absent', id };
+        return equalPlainData(record, current)
+          ? { status: 'unchanged', record }
+          : { status: 'changed', record: current };
+      } catch {
+        return { status: 'unreadable', id };
+      }
     }, SESSION_METADATA_READ_CONCURRENCY);
-    return checked.filter((record): record is SessionMetadataReadResult => record !== null);
   }
 
   async loadMetadata(id: string): Promise<SessionMetadata | null> {
-    return (await this.load(id))?.metadata ?? null;
+    return (await this.load(id).catch(() => null))?.metadata ?? null;
   }
 
   async scan(
@@ -284,6 +287,7 @@ export class SessionStorage implements SessionMetadataReader {
     const linkedContent = decodeLinkedContentPathFields(rawMetadata);
     const metadata = {
       ...metadataFields,
+      ...(metadataFields.isArchived === true && metadataFields.isPinned === true ? { isPinned: false } : {}),
       ...(selectedModel !== undefined ? { selectedModel } : {}),
       ...(modelRecoverySource ? { modelRecoverySource } : {}),
       ...(linkedContent.path ? { linkedContentPath: linkedContent.path } : {}),

@@ -45,8 +45,11 @@ describe('SessionStorage', () => {
 
     const records = await storage.revalidate(scan.records);
 
-    expect(records.map(({ metadata, source }) => [metadata.id, metadata.title, source])).toEqual([
-      ['same', 'Original', 'unscoped'], ['edited', 'Changed', 'unscoped'], ['moved', 'Device', 'device'],
+    expect(records).toMatchObject([
+      { status: 'unchanged', record: { metadata: { id: 'same', title: 'Original' }, source: 'unscoped' } },
+      { status: 'changed', record: { metadata: { id: 'edited', title: 'Changed' }, source: 'unscoped' } },
+      { status: 'changed', record: { metadata: { id: 'moved', title: 'Device' }, source: 'device' } },
+      { status: 'absent', id: 'gone' },
     ]);
     expect(mockAdapter.read).toHaveBeenCalledTimes(6);
   });
@@ -147,24 +150,20 @@ describe('SessionStorage', () => {
     });
 
     it.each([
-      ['project-a', 'project-a', false],
-      [42, undefined, true],
-      ['../outside', undefined, true],
-    ])('keeps only a safe project id %o and migrates malformed ones', async (stored, expected, needsMigration) => {
+      { stored: { projectId: 'project-a' }, expected: { projectId: 'project-a' }, needsMigration: false },
+      { stored: { projectId: 42 }, expected: {}, needsMigration: true },
+      { stored: { projectId: '../outside' }, expected: {}, needsMigration: true },
+      { stored: { isPinned: true, isArchived: true }, expected: { isPinned: false, isArchived: true }, needsMigration: false },
+    ])('decodes session placement $stored', async ({ stored, expected, needsMigration }) => {
       mockAdapter.exists.mockImplementation(async (path: string) => (
         path === `${SESSIONS_PATH}/session-project.meta.json`
       ));
-      mockAdapter.read.mockResolvedValue(JSON.stringify({
-        id: 'session-project',
-        title: 'Project member',
-        createdAt: 100,
-        lastActivityAt: 200,
-        projectId: stored,
-      }));
+      const base = { id: 'session-project', title: 'Project member', createdAt: 100, lastActivityAt: 200 };
+      mockAdapter.read.mockResolvedValue(JSON.stringify({ ...base, ...stored }));
 
       const result = await storage.load('session-project');
 
-      expect('projectId' in result!.metadata ? result!.metadata.projectId : 'absent').toBe(expected ?? 'absent');
+      expect(result?.metadata).toStrictEqual({ ...base, ...expected });
       expect(result?.needsMigration).toBe(needsMigration);
     });
 

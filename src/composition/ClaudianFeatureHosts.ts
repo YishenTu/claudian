@@ -13,10 +13,10 @@ import type { ProviderId } from '@/core/providers/types';
 import type {
   ClaudianSettings,
   Conversation,
+  ConversationCreateInput,
   ConversationMeta,
   ConversationMetadataSnapshot,
   ConversationMutablePatch,
-  ConversationOrigin,
   ConversationSummary,
   StoredChatModelSelection,
 } from '@/core/types';
@@ -72,10 +72,6 @@ export class ClaudianFeatureHost implements FeatureHost {
     return this.domains.settings.getCommittedSettings();
   }
 
-  getCommittedSettings(): Readonly<ClaudianSettings> {
-    return this.domains.settings.getCommittedSettings();
-  }
-
   mutateSettings(mutation: (settings: ClaudianSettings) => void | Promise<void>): Promise<void> {
     return this.domains.settings.mutate(mutation);
   }
@@ -101,7 +97,7 @@ export class ClaudianFeatureHost implements FeatureHost {
     const providerId = conversation?.providerId ?? tab.providerId;
     if (!providerId) return null;
     const model = conversation
-      ? resolveConversationModel(this.getCommittedSettings(), providerId, conversation).model
+      ? resolveConversationModel(this.settings, providerId, conversation).model
       : tab.draftModel;
     return model ? { providerId, model } : null;
   }
@@ -132,14 +128,7 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     return this.domains.sessionMessaging.bindSessionTools(conversationId);
   }
 
-  createConversation(options?: {
-    providerId?: ProviderId;
-    sessionId?: string;
-    selectedModel?: string;
-    linkedContentPath?: string;
-    projectId?: string;
-    origin?: ConversationOrigin;
-  }): Promise<Conversation> {
+  createConversation(options?: ConversationCreateInput): Promise<Conversation> {
     return this.domains.conversations.createConversation(options);
   }
 
@@ -200,6 +189,10 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
 
   getConversationList(): ConversationMeta[] {
     return this.domains.conversations.getConversationList();
+  }
+
+  loadConversationList(): Promise<ConversationMeta[]> {
+    return this.domains.conversations.loadConversationList();
   }
 
   ensureConversationMetadataLoaded(conversationIds: readonly string[]): Promise<void> {

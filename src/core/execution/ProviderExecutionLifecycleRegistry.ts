@@ -1,6 +1,6 @@
 import { AsyncDisposal } from '@/utils/AsyncDisposal';
+import { settleFailures, toError } from '@/utils/error';
 
-import { toError } from '../../utils/error';
 import type { ProviderId } from '../types/provider';
 import type {
   ProviderExecutionBackend,
@@ -465,18 +465,6 @@ export class ProviderExecutionLifecycleRegistry {
     }
     return state;
   }
-}
-
-async function settleFailures(promises: Promise<void>[]): Promise<unknown[]> {
-  const results = await Promise.allSettled(promises);
-  const failures: unknown[] = [];
-  for (const result of results) {
-    if (result.status === 'rejected') {
-      const reason: unknown = result.reason;
-      failures.push(reason);
-    }
-  }
-  return failures;
 }
 
 function combineErrors(errors: unknown[], prefix: string): unknown {

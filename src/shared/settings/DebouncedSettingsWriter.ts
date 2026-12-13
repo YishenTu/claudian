@@ -1,3 +1,7 @@
+import type { SettingsTextEdits } from '@/core/providers/types';
+import { SettingsPostCommitError } from '@/core/types/settings';
+import { tryPublish } from '@/utils/error';
+
 type Mutations<T> = Map<string, (settings: T) => void>;
 
 type Draft<T> = { mutations: Mutations<T> } & (
@@ -7,7 +11,12 @@ type Draft<T> = { mutations: Mutations<T> } & (
 );
 
 /** Coalesces text drafts before they enter the host's transactional settings queue. */
-export class DebouncedSettingsWriter<T> {
+export class DebouncedSettingsWriter<T> implements SettingsTextEdits {
+  // Catalog and runtime edits commit through their own owners, independently of the debounced settings batch.
+  // The displayed draft can be edited or discarded while an earlier submission is pending.
+  private readonly text = new Map<string, { draft: { value: string }; submitted?: { value: string } }>();
+  private readonly textListeners = new Set<(keys: readonly string[]) => void>();
+
   // A newer draft may be edited and queued while the previous save is still publishing.
   private draft: Draft<T> | null = null;
   private latest:
@@ -19,6 +28,55 @@ export class DebouncedSettingsWriter<T> {
     private readonly save: (mutation: (settings: T) => void) => Promise<void>,
     private readonly onError: (error: unknown) => void,
   ) {}
+
+  getText(key: string): ReturnType<SettingsTextEdits['getText']> {
+    const entry = this.text.get(key);
+    if (!entry) return undefined;
+    const { draft, submitted } = entry;
+    return { value: draft.value, phase: !submitted ? 'editing' : submitted === draft ? 'saving' : 'revised' };
+  }
+
+  editText(key: string, value: string): void {
+    const entry = this.text.get(key);
+    if (entry) entry.draft = { value };
+    else this.text.set(key, { draft: { value } });
+  }
+
+  discardText(key: string): void {
+    this.text.delete(key);
+  }
+
+  onTextSettled(listener: (keys: readonly string[]) => void): () => void {
+    this.textListeners.add(listener);
+    return () => { this.textListeners.delete(listener); };
+  }
+
+  /** Only retire the submitted edits, even if a newer draft happens to contain the same text. */
+  async saveText(keys: readonly string[], write: () => Promise<void>): Promise<void> {
+    const edits = keys.map(key => {
+      const entry = this.text.get(key);
+      if (entry) entry.submitted = entry.draft;
+      return [key, entry?.draft] as const;
+    });
+    const errors: unknown[] = [];
+    let committed = false;
+    try {
+      await write();
+      committed = true;
+    } catch (error) {
+      committed = error instanceof SettingsPostCommitError;
+      throw error;
+    } finally {
+      for (const [key, edit] of edits) {
+        const entry = this.text.get(key);
+        if (!entry || entry.submitted !== edit) continue;
+        delete entry.submitted;
+        if (committed && entry.draft === edit) this.text.delete(key);
+      }
+      for (const listener of this.textListeners) tryPublish(errors, () => listener(keys));
+    }
+    if (errors.length) throw new SettingsPostCommitError(new AggregateError(errors));
+  }
 
   schedule(key: string, mutation: (settings: T) => void): void {
     const mutations = this.draft?.mutations ?? new Map<string, (settings: T) => void>();
@@ -66,9 +124,7 @@ export class DebouncedSettingsWriter<T> {
       return true;
     } catch (error) {
       // A committed save only failed to publish. Retrying it would repeat a durable mutation.
-      const committed = error !== null && typeof error === 'object'
-        && 'committed' in error && error.committed === true;
-      if (!committed) this.retain(mutations);
+      if (!(error instanceof SettingsPostCommitError)) this.retain(mutations);
       this.onError(error);
       return false;
     } finally {

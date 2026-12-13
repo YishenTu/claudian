@@ -5,6 +5,7 @@ import { deserialize, serialize } from 'node:v8';
 
 import { firePointer } from '@test/helpers/dom/pointer';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 
 import { createCodexModels } from '@/providers/codex/runtime/CodexModels';
@@ -56,7 +57,7 @@ async function setup() {
   );
   await catalog.refresh();
   const container = document.body.createDiv();
-  const picker = renderProviderModelsSection(container, 'codex', 'Codex', catalog);
+  const picker = renderProviderModelsSection(container, 'codex', 'Codex', catalog, createSettingsTextEdits());
   const row = (id: string) => container.querySelector<HTMLElement>(`[data-model-id="${id}"]`)!;
   const rowOrder = () => [...container.querySelectorAll('[data-model-id]')].map(el => el.getAttribute('data-model-id'));
   const press = (id: string, el: Element = row(id).querySelector('.claudian-provider-model-picker-selected-name')!) => {

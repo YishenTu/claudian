@@ -153,16 +153,16 @@ it('preserves both original reference drafts when their queued messages are edit
   try {
     fixture.input.value = first;
     await fixture.controller.sendMessage();
-    expect(fixture.state.queuedMessage?.turnRequest.draftContent).toBe(first);
+    expect(fixture.controller.queue.message?.turnRequest.draftContent).toBe(first);
     fixture.input.value = second;
     await fixture.controller.sendMessage();
     expect(fixture.plugin.ensureConversationMetadataLoaded).toHaveBeenCalledTimes(2);
-    expect(fixture.state.queuedMessage?.turnRequest.text).toBe(
+    expect(fixture.controller.queue.message?.turnRequest.text).toBe(
       'firstIndented()\n\nUse @"Current title"\n\nsecondIndented()\n\nUse @"Current title"',
     );
     fixture.controller.queue.withdrawToComposer();
     expect(fixture.input.value).toBe(`${first}\n${second}`);
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     expect(fixture.native.backends.get('claude')!.sessions).toHaveLength(0);
   } finally {
     await release();
@@ -210,10 +210,10 @@ it('restores a plain follow-up queued during failed snapshot preparation', async
     await waitForCall(fixture.plugin.ensureConversationMetadataLoaded);
     fixture.input.value = 'plain follow-up';
     await fixture.controller.sendMessage();
-    expect(fixture.state.queuedMessage?.content).toBe('plain follow-up');
+    expect(fixture.controller.queue.message?.content).toBe('plain follow-up');
     gate.reject(new Error('history missing'));
     await sending;
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     expect(fixture.input.value).toContain(token);
     expect(fixture.input.value).toContain('plain follow-up');
   } finally { await fixture.native.coordinator.dispose(); await fixture.native.registry.dispose(); }
@@ -236,8 +236,8 @@ it('preserves submission order when a busy-main mention resolves more slowly tha
     fixture.selectionSources.editor.getContext.mockReturnValue({ mode: 'selection', notePath: 'later.md', selectedText: 'later text' });
     gate.resolve();
     await Promise.all([first, second]);
-    expect(fixture.state.queuedMessage?.turnRequest?.selections).toEqual([{ kind: 'editor', selection: { mode: 'selection', notePath: 'captured.md', selectedText: 'captured text' } }]);
-    expect(fixture.state.queuedMessage?.content).toBe('@"Current title"\n\nlater plain follow-up');
+    expect(fixture.controller.queue.message?.turnRequest?.selections).toEqual([{ kind: 'editor', selection: { mode: 'selection', notePath: 'captured.md', selectedText: 'captured text' } }]);
+    expect(fixture.controller.queue.message?.content).toBe('@"Current title"\n\nlater plain follow-up');
   } finally { await fixture.native.coordinator.dispose(); await fixture.native.registry.dispose(); }
 });
 
@@ -272,7 +272,7 @@ it('withdraws an expired async answer waiting behind busy-main reference prepara
   try {
     await mention;
     const outcome = await answer;
-    expect(fixture.state.queuedMessage?.turnRequest?.text).toBe('@"Current title"');
+    expect(fixture.controller.queue.message?.turnRequest?.text).toBe('@"Current title"');
     expect(fixture.input.value).toBe('Keep this draft');
     expect(outcome).toBe('not sent');
     finishNativeTurn(native, 0);
@@ -306,7 +306,7 @@ it('cancels and drains queued snapshot preparation before plugin shutdown finish
   expect(stopped).toBe(false);
   gate.resolve();
   await Promise.all([sending, draining]);
-  expect(fixture.state.queuedMessage).toBeNull();
+  expect(fixture.controller.queue.message).toBeNull();
   expect(fixture.input.value).toBe(token);
   await fixture.native.coordinator.dispose(); await fixture.native.registry.dispose();
 });
@@ -366,7 +366,7 @@ it.each([false, true])('restores prepared drafts when rewind begins during refer
     resolution.resolve();
     await Promise.all([sending, following]);
     expect(fixture.native.backends.get('claude')!.sessions).toHaveLength(0);
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     expect(fixture.input.value.split('\n\n').sort()).toEqual(
       (followUp ? [token, 'later plain follow-up'] : [token]).sort(),
     );
@@ -424,7 +424,7 @@ it('dispatches an older queued message before a newer mention still resolving', 
     expect(session.requests[1].input).toEqual([{ type: 'text', text: 'older plain follow-up' }]);
     resolution.resolve();
     await mention;
-    expect(fixture.state.queuedMessage?.content).toBe('@"Current title"');
+    expect(fixture.controller.queue.message?.content).toBe('@"Current title"');
     finishNativeTurn(session, 1);
     await until(() => session.requests.length === 3);
     expect(session.requests[2].context?.sessionReferences?.[0].id).toBe(id);
@@ -464,7 +464,7 @@ it.each([false, true])('releases preparation ordering at admission while the nex
     await until(() => session.requests.length === 2);
     expect(session.requests[1].input).toEqual([{ type: 'text', text: fails ? 'later plain follow-up' : '@"Current title"' }]);
     const queued = fails ? 'last follow-up' : 'later plain follow-up\n\nlast follow-up';
-    await until(() => fixture.state.queuedMessage?.content === queued);
+    await until(() => fixture.controller.queue.message?.content === queued);
     fixture.controller.queue.withdrawToComposer();
     expect(fixture.input.value).toContain(queued);
     expect(fixture.input.value.includes(token)).toBe(fails);
@@ -554,7 +554,7 @@ it.each([false, true])('retains queued priority and captured selections through 
     // Drain promise continuations while deliberately withholding the queued timer.
     for (let tick = 0; tick < 100; tick++) await Promise.resolve();
     expect(session.requests).toHaveLength(1);
-    expect(fixture.state.queuedMessage?.content).toBe('older plain follow-up\n\n@"Current title"');
+    expect(fixture.controller.queue.message?.content).toBe('older plain follow-up\n\n@"Current title"');
     await mention;
     await vi.advanceTimersByTimeAsync(0);
     expect(session.requests[1].input).toEqual([{ type: 'text', text: 'older plain follow-up\n\n@"Current title"' }]);

@@ -31,16 +31,18 @@ export interface TurnQueueDeps {
  * scheduled continuation that dispatches it, and its return to the composer or a steer.
  */
 export class TurnQueue {
-  readonly #write: (value: QueuedMessage | null) => void;
+  #message: QueuedMessage | null = null;
   #scheduled: { conversationId: string | null; timer: number } | null = null;
 
-  constructor(private readonly deps: TurnQueueDeps) {
-    const write = deps.state.claimQueuedMessageWriter();
-    this.#write = value => { write(value); deps.onWorkChanged?.(); };
-  }
+  constructor(private readonly deps: TurnQueueDeps) {}
 
   get message(): QueuedMessage | null {
-    return this.deps.state.queuedMessage;
+    return this.#message;
+  }
+
+  #write(message: QueuedMessage | null): void {
+    this.#message = message;
+    this.deps.onWorkChanged?.();
   }
 
   enqueue(message: QueuedMessage): void {

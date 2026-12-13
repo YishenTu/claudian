@@ -14,6 +14,26 @@ class Deferred<T> {
 }
 
 describe('PiCommandMetadataProbe', () => {
+  it('rechecks availability when another transition starts as a waiter resumes', async () => {
+    const { host } = await createProviderHostFixture({
+      overrides: { workingDirectory: '/vault', getResolvedProviderCliPath: async () => '/configured/pi' },
+    });
+    const launched = new Error('Reached the native factory');
+    const create = vi.fn(() => { throw launched; });
+    const probe = new PiCommandMetadataProbe(host.getRuntimeHost('pi'), create);
+    onTestFinished(() => probe.dispose());
+    probe.beginEnvironmentTransition();
+    const load = probe.load('/vault').catch(error => error);
+    probe.endEnvironmentTransition();
+    // The fence wakes its waiter first. Close it again before the probe can register.
+    await new Promise<void>(resolve => queueMicrotask(() => { probe.beginEnvironmentTransition(); resolve(); }));
+    await probe.quiesceForEnvironmentChange();
+    expect(create).not.toHaveBeenCalled();
+    probe.endEnvironmentTransition();
+    expect(await load).toBe(launched);
+    expect(create).toHaveBeenCalledOnce();
+  });
+
   it('registers a load before a synchronously started transition quiesces', async () => {
     const cliResolution = new Deferred<string | null>();
     const createKernel = vi.fn(() => { throw new Error('Unexpected kernel creation'); });

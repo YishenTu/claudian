@@ -3,6 +3,7 @@
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
 
 import { axe } from '@test/helpers/accessibility';
+import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 
 import { t } from '@/i18n/i18n';
@@ -23,7 +24,7 @@ async function setup() {
   const container = document.body.createDiv();
   const render = () => createOpencodeSettingsTabRenderer({
     cliResolver: new OpencodeCLIResolver(), metadataService: service, modelCatalog: catalog,
-  }).render(container, { plugin: host, notifyProviderModelOptionsChanged: () => undefined });
+  }).render(container, { plugin: host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: () => undefined });
   return { fixture, catalog, container, render, async dispose() {
     await catalog.dispose();
     await service.dispose();

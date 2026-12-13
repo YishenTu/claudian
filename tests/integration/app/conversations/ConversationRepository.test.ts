@@ -120,7 +120,7 @@ test('a metadata scan paused during source resolution cannot publish writes afte
   repository.replaceAll([]);
   const metadata: SessionMetadata = { ...conversation, providerState: undefined };
   const record = { metadata, source: 'unscoped' as const, needsMigration: true };
-  let resolveSource!: (value: (typeof record)[]) => void;
+  let resolveSource!: (value: { status: 'unchanged'; record: typeof record }[]) => void;
   let sourceStarted!: () => void;
   const readingSource = new Promise<void>(resolve => { sourceStarted = resolve; });
   persistence.metadataReader.revalidate.mockImplementation(() => new Promise(resolve => {
@@ -138,7 +138,7 @@ test('a metadata scan paused during source resolution cannot publish writes afte
   await readingSource;
   unloading = true;
   const disposal = loader.dispose();
-  resolveSource([record]);
+  resolveSource([{ status: 'unchanged', record }]);
   await disposal;
   expect(persistence.saveMetadata).not.toHaveBeenCalled();
 });

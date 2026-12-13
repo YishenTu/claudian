@@ -77,7 +77,7 @@ async function setup(options: { projects?: ChatFeatureHost['projects']; members?
     signalWaiters.add({ matches, resolve });
   });
   const pool = createSessionRuntimePool(() => host, {
-    onSessionSettled: id => settled.push(id),
+    onTurnEnded: id => settled.push(id),
     onSessionSignal: (sessionId, signal) => {
       const entry = { sessionId, signal: structuredClone(signal) };
       signals.push(entry);
@@ -687,6 +687,78 @@ describe('outside-client API', () => {
     expect(prompt.sessionMessage).toBeUndefined();
   });
 
+  it('ends a started turn even if it rolls back before provider handoff', async () => {
+    const h = await setup();
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    vi.spyOn(h.host.executionPersistence, 'assertConversationExecutionAuthority').mockRejectedValueOnce(new Error('Stale binding'));
+    expect(await api.send('recipient', { text: 'Unsent' })).toBe('started');
+    await waitFor(() => expect(h.settled).toEqual(['recipient']));
+    expect(h.backend.sessions.flatMap(session => session.requests)).toEqual([]);
+    expect(await api.read('recipient')).toBe('');
+  });
+
+  it('ends a compaction turn once', async () => {
+    const h = await setup();
+    const runtime = h.pool.ensure({ conversationId: 'recipient', providerId: 'claude', draftModel: null });
+    await runtime.withModel(async model => {
+      const request = h.backend.nextRequest(() => true);
+      const sending = model.inputController.sendMessage({ content: '/compact' });
+      await request;
+      expect(h.settled).toEqual([]);
+      h.backend.latest.complete();
+      await sending;
+      expect(h.settled).toEqual(['recipient']);
+    });
+  });
+
+  it.each([false, true])('waits for a main subagent and ends every completed turn (queued follow-up %s)', async queued => {
+    const h = await setup();
+    const runtime = h.pool.ensure({ conversationId: 'recipient', providerId: 'claude', draftModel: null });
+    await runtime.withModel(async model => {
+      const request = h.backend.nextRequest(() => true);
+      const sending = model.inputController.sendMessage({ content: 'Research' });
+      await request;
+      const native = h.backend.latest;
+      native.establishChild('native-session');
+      native.emitOutput({
+        type: 'tool_started', toolCallId: 'task', toolScope: { kind: 'main' }, name: 'Agent',
+        input: { description: 'Research', prompt: 'Find details', run_in_background: true },
+      });
+      native.emitOutput({
+        type: 'tool_completed', toolCallId: 'task', toolScope: { kind: 'main' }, content: 'Launched',
+        providerPayload: { rawOutput: { isAsync: true, status: 'async_launched', agentId: 'agent' } },
+      });
+      const next = queued ? h.backend.nextRequest(() => true) : null;
+      if (queued) await model.inputController.sendMessage({ content: 'Follow up' });
+      native.complete();
+      await sending;
+      if (next) {
+        await next;
+        h.backend.latest.complete();
+        await runtime.turns.drain();
+      }
+      expect(runtime.isMainWorking).toBe(true);
+      expect(h.settled).toEqual([]);
+      native.emitSessionEvent({
+        type: 'async_subagent_completed', originatingTurnId: 'task', subagentId: 'agent',
+        providerSessionId: 'native-session', status: 'completed', result: 'Found it.',
+      });
+      await runtime.awaitBackgroundWork();
+      expect(runtime.isMainWorking).toBe(false);
+      expect(h.settled).toEqual(queued ? ['recipient', 'recipient'] : ['recipient']);
+    });
+  });
+
+  it('ignores a declined side submission', async () => {
+    const h = await setup();
+    const runtime = h.pool.ensure({ conversationId: 'recipient', providerId: 'claude', draftModel: null });
+    await runtime.withModel(async () => {
+      expect(await runtime.sideChat.handleCommandSubmission('Discuss', [])).toBe(false);
+      expect(h.backend.sessions).toHaveLength(0);
+      expect(h.settled).toEqual([]);
+    });
+  });
+
   it('keeps a streaming automatic reply out of completed-history reads until its turn completes', async () => {
     const h = (await setup());
     const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
@@ -703,6 +775,7 @@ describe('outside-client API', () => {
     native.emitBackgroundEvent({ type: 'background_turn_started' });
     native.emitBackgroundEvent({ type: 'text_delta', text: 'Checking the result.' });
     await streamed;
+    expect(h.settled).toEqual(['recipient']);
     expect(await api.read('recipient')).toBe('Waiting for the job.');
     const partial = await h.binding.port.read({ sessionId: 'recipient' }, signal());
     expect(partial.content).toContain('## T1 assistant\nWaiting for the job.');
@@ -710,6 +783,7 @@ describe('outside-client API', () => {
 
     native.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'completed', nativeAssistantId: 'automatic' });
     await h.pool.get('recipient')!.awaitBackgroundWork();
+    expect(h.settled).toEqual(['recipient', 'recipient']);
     expect(await api.read('recipient')).toBe('Checking the result.');
     expect((await h.binding.port.read({ sessionId: 'recipient' }, signal())).content).toContain('Checking the result.');
   });

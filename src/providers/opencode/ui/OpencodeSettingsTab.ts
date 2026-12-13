@@ -9,19 +9,14 @@ import { OPENCODE_PROVIDER_ICON } from '@/shared/icons';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
 import { renderExecutionTargetSettings, validateExecutionTargetCLIPath } from '@/shared/settings/ExecutionTargetSettings';
+import { createProviderEnablement } from '@/shared/settings/ProviderEnablementSetting';
 
 import type { ProviderModelCatalog } from '../../../core/providers/models/ProviderModelCatalog';
-import { ProviderSettingsCoordinator } from '../../../core/providers/ProviderSettingsCoordinator';
 import type {
   ProviderSettingsTabRenderer
 } from '../../../core/providers/types';
 import { t } from '../../../i18n/i18n';
 import { renderEnvironmentSettingsSection } from '../../../shared/settings/EnvironmentSettingsSection';
-import type { ProviderEnablementSettingOptions } from '../../../shared/settings/ProviderEnablementSetting';
-import {
-  renderLastEnabledProviderWarning,
-  renderProviderModelEnablementWarning,
-} from '../../../shared/settings/ProviderModelEnablementWarning';
 import { renderProviderModelsSection } from '../../../shared/settings/ProviderModelsSection';
 import type { OpencodeMetadataService } from '../metadata/OpencodeMetadataService';
 import { resolveOpencodeWSLCLIPath } from '../runtime/opencodeCLIReference';
@@ -41,43 +36,9 @@ export function createOpencodeSettingsTabRenderer(
       const settingsBag = context.plugin.settings as unknown as Record<string, unknown>;
       const hostnameKey = context.plugin.storage.installationKey;
 
-      const enablement: Omit<ProviderEnablementSettingOptions, 'container' | 'description'> = {
-        getValue: () => getOpencodeProviderSettings(settingsBag).enabled,
-        name: t('settings.providerEnablement.name', { provider: 'OpenCode' }),
-        onChange: async (value) => {
-          if (!ProviderSettingsCoordinator.canApplyProviderEnablement(
-            settingsBag,
-            'opencode',
-            value,
-          )) {
-            lastProviderWarning.showFor();
-            return;
-          }
-
-          let accepted = true;
-          await context.plugin.runProviderExecutionTransition(['opencode'], async () => {
-            await context.plugin.mutateSettings((settings) => {
-              accepted = ProviderSettingsCoordinator.applyProviderEnablement(
-                settings,
-                'opencode',
-                value,
-              );
-            });
-          });
-          if (accepted) {
-            lastProviderWarning.hide();
-          } else {
-            lastProviderWarning.showFor();
-          }
-          modelWarning.context.notifyProviderModelOptionsChanged('opencode');
-        },
-      };
-
       const installationContainer = container.createDiv();
       const updateMigrationNotice = renderOpencodeMigrationNotice(container);
-      const lastProviderWarning = renderLastEnabledProviderWarning(container);
-
-      const modelWarning = renderProviderModelEnablementWarning(container, context, {
+      const enablement = createProviderEnablement(container, context, {
         getHasEnabledModels: () => getOpencodeProviderSettings(settingsBag).visibleModels.length > 0,
         getIsEnabled: () => getOpencodeProviderSettings(settingsBag).enabled,
         providerId: 'opencode',
@@ -106,7 +67,7 @@ export function createOpencodeSettingsTabRenderer(
           return installation;
         },
         container: installationContainer,
-        enablement,
+        enablement: enablement.toggle,
         getValue: () => {
           const config = getOpencodeProviderSettings(settingsBag);
           return config.cliPathsByHost[hostnameKey] ?? '';
@@ -137,7 +98,8 @@ export function createOpencodeSettingsTabRenderer(
           ? validateExecutionTargetCLIPath(value, getOpencodeProviderSettings(settingsBag)) : validateCLIPath(value),
       });
 
-      renderExecutionTargetSettings({
+      const stopTarget = renderExecutionTargetSettings({
+        providerId: 'opencode', textEdits: context.textEdits,
         container, providerName: 'OpenCode',
         getValue: () => getOpencodeProviderSettings(settingsBag),
         onChange: async updates => {
@@ -152,13 +114,14 @@ export function createOpencodeSettingsTabRenderer(
         },
       });
 
-      new AccessibleSetting(container).setName('Models').setHeading();
+      new AccessibleSetting(container).setName(t('settings.models')).setHeading();
       const modelPicker = renderProviderModelsSection(
-        container, 'opencode', 'OpenCode', opencodeWorkspace.modelCatalog, () => modelWarning.refresh(),
+        container, 'opencode', 'OpenCode', opencodeWorkspace.modelCatalog, context.textEdits, () => enablement.refresh(),
         t('settings.opencode.emptyModels'),
       );
 
-      renderEnvironmentSettingsSection({
+      const stopEnvironment = renderEnvironmentSettingsSection({
+        textEdits: context.textEdits,
         container,
         plugin: context.plugin,
         scope: 'provider:opencode',
@@ -167,7 +130,10 @@ export function createOpencodeSettingsTabRenderer(
         desc: t('settings.opencode.environment.desc'),
         placeholder: 'OPENCODE_DB=/path/to/opencode.db',
       });
-      return modelPicker;
+      return {
+        refresh: () => modelPicker.refresh(),
+        dispose() { stopTarget(); stopEnvironment(); modelPicker.dispose(); },
+      };
     },
   };
 }

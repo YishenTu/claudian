@@ -1,3 +1,13 @@
+/** The settings write is durable. Only a subsequent publication or refresh failed. */
+export class SettingsPostCommitError extends Error {
+  readonly committed = true;
+  readonly phase = 'post-commit';
+
+  constructor(readonly cause: unknown) {
+    super('Settings were persisted, but post-commit publication failed.');
+    this.name = 'SettingsPostCommitError';
+  }
+}
 
 /** What an approval option decides, as documented scripting metadata; answers name the option's value. */
 export type ApprovalDecision =

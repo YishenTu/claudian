@@ -41,7 +41,7 @@ export class GrokCommandMetadataProbe {
   }
 
   async load(signal?: AbortSignal): Promise<SlashCommand[]> {
-    if (this.transitionFence.isUnavailable()) {
+    while (this.transitionFence.isUnavailable()) {
       const available = await this.transitionFence.waitUntilAvailable(signal);
       if (!available) throw new Error(DISPOSED_MESSAGE);
     }

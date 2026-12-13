@@ -13,6 +13,23 @@ beforeEach(() => {
   registerChatTestProvider('claude', { models: [{ value: 'claude-default', label: 'Claude' }] });
 });
 
+it.each(['current', 'new', 'preview'])('keeps the layout if a requested %s tab destination has disappeared', async target => {
+  const lookup = (id: string) => id === 'deleted' ? null : conversationRecord(id);
+  const plugin = await createPlugin({ getConversationMetadata: lookup, getConversationById: async id => lookup(id) });
+  const { manager } = await createManager(plugin);
+  const original = await manager.createTab('open', 'open-tab');
+  const before = manager.getPersistedState();
+  expect(original?.conversationId).toBe('open');
+
+  if (target === 'preview') await manager.viewerSlot.show('deleted');
+  else await manager.openConversation('deleted', { preferNewTab: target === 'new' });
+
+  expect(manager.getPersistedState()).toEqual(before);
+  expect(manager.getActiveTab()).toBe(original);
+  expect(manager.getAllTabs()).toEqual([original]);
+  expect((await manager.createTab())?.conversationId).toBeNull();
+});
+
 it('lets the layout open a session picked through the real tab command before rebinding the source', async () => {
   const picked = deferred<void>();
   const openPicked = vi.fn(async () => { picked.resolve(); return true; });

@@ -4,17 +4,12 @@ import { OPENAI_PROVIDER_ICON } from '@/shared/icons';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
 import { renderExecutionTargetSettings, validateExecutionTargetCLIPath } from '@/shared/settings/ExecutionTargetSettings';
+import { createProviderEnablement } from '@/shared/settings/ProviderEnablementSetting';
 
 import type { ProviderModelCatalog } from '../../../core/providers/models/ProviderModelCatalog';
-import { ProviderSettingsCoordinator } from '../../../core/providers/ProviderSettingsCoordinator';
 import type { ProviderSettingsTabRenderer } from '../../../core/providers/types';
 import { t } from '../../../i18n/i18n';
 import { renderEnvironmentSettingsSection } from '../../../shared/settings/EnvironmentSettingsSection';
-import type { ProviderEnablementSettingOptions } from '../../../shared/settings/ProviderEnablementSetting';
-import {
-  renderLastEnabledProviderWarning,
-  renderProviderModelEnablementWarning,
-} from '../../../shared/settings/ProviderModelEnablementWarning';
 import { renderProviderModelsSection } from '../../../shared/settings/ProviderModelsSection';
 import { getCodexModelOptions } from '../modelOptions';
 import { inspectCodexInstallation } from '../runtime/CodexCLIInstallation';
@@ -32,42 +27,8 @@ export function createCodexSettingsTabRenderer(
 
       // --- Setup ---
 
-      const enablement: Omit<ProviderEnablementSettingOptions, 'container' | 'description'> = {
-        getValue: () => getCodexProviderSettings(settingsBag).enabled,
-        name: t('settings.providerEnablement.name', { provider: 'Codex' }),
-        onChange: async (value) => {
-          if (!ProviderSettingsCoordinator.canApplyProviderEnablement(
-            settingsBag,
-            'codex',
-            value,
-          )) {
-            lastProviderWarning.showFor();
-            return;
-          }
-
-          let accepted = true;
-          await context.plugin.runProviderExecutionTransition(['codex'], async () => {
-            await context.plugin.mutateSettings((settings) => {
-              accepted = ProviderSettingsCoordinator.applyProviderEnablement(
-                settings,
-                'codex',
-                value,
-              );
-            });
-          });
-          if (accepted) {
-            lastProviderWarning.hide();
-          } else {
-            lastProviderWarning.showFor();
-          }
-          modelWarning.context.notifyProviderModelOptionsChanged('codex');
-        },
-      };
-
       const installationContainer = container.createDiv();
-      const lastProviderWarning = renderLastEnabledProviderWarning(container);
-
-      const modelWarning = renderProviderModelEnablementWarning(container, context, {
+      const enablement = createProviderEnablement(container, context, {
         getHasEnabledModels: () => getCodexModelOptions(getCodexProviderSettings(settingsBag)).length > 0,
         getIsEnabled: () => getCodexProviderSettings(settingsBag).enabled,
         providerId: 'codex',
@@ -97,7 +58,7 @@ export function createCodexSettingsTabRenderer(
         icon: OPENAI_PROVIDER_ICON,
         inspect: () => inspectCodexInstallation(context.plugin.getRuntimeHost('codex')),
         container: installationContainer,
-        enablement,
+        enablement: enablement.toggle,
         getValue: () => {
           const config = getCodexProviderSettings(settingsBag);
           return config.cliPathsByHost[hostnameKey] ?? '';
@@ -125,7 +86,8 @@ export function createCodexSettingsTabRenderer(
         validate: value => validateExecutionTargetCLIPath(value, getCodexProviderSettings(settingsBag)),
       });
 
-      renderExecutionTargetSettings({
+      const stopTarget = renderExecutionTargetSettings({
+        providerId: 'codex', textEdits: context.textEdits,
         container, providerName: 'Codex',
         getValue: () => getCodexProviderSettings(settingsBag),
         onChange: async updates => {
@@ -146,7 +108,7 @@ export function createCodexSettingsTabRenderer(
 
       new AccessibleSetting(container).setName(t('settings.models')).setHeading();
 
-      const modelPicker = renderProviderModelsSection(container, 'codex', 'Codex', codexWorkspace.modelCatalog, () => modelWarning.refresh());
+      const modelPicker = renderProviderModelsSection(container, 'codex', 'Codex', codexWorkspace.modelCatalog, context.textEdits, () => enablement.refresh());
 
       // --- Responses ---
 
@@ -237,7 +199,8 @@ export function createCodexSettingsTabRenderer(
 
       // --- Environment ---
 
-      renderEnvironmentSettingsSection({
+      const stopEnvironment = renderEnvironmentSettingsSection({
+        textEdits: context.textEdits,
         container,
         plugin: context.plugin,
         scope: 'provider:codex',
@@ -246,7 +209,10 @@ export function createCodexSettingsTabRenderer(
         desc: t('settings.codex.environment.desc'),
         placeholder: `OPENAI_API_KEY=your-key\nOPENAI_BASE_URL=https://api.openai.com/v1\nCODEX_SANDBOX=workspace-write`,
       });
-      return modelPicker;
+      return {
+        refresh: () => modelPicker.refresh(),
+        dispose() { stopTarget(); stopEnvironment(); modelPicker.dispose(); },
+      };
     },
   };
 }

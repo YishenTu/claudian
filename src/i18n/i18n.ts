@@ -65,6 +65,13 @@ function loadTranslation(locale: Locale): TranslationDictionary | undefined {
 
 const DEFAULT_LOCALE: Locale = 'en';
 let currentLocale: Locale = DEFAULT_LOCALE;
+let pluralRules: Intl.PluralRules | undefined;
+
+/** Forms needed for positive integer counts in the supported locales. */
+export function countForm(count: number): 'one' | 'few' | 'other' {
+  const form = (pluralRules ??= new Intl.PluralRules(currentLocale)).select(count);
+  return form === 'one' || form === 'few' ? form : 'other';
+}
 
 /**
  * Get a translation by key with optional parameters
@@ -105,6 +112,7 @@ export function setLocale(locale: Locale): boolean {
   if (!getTranslation(locale)) {
     return false;
   }
+  if (currentLocale !== locale) pluralRules = undefined;
   currentLocale = locale;
   return true;
 }

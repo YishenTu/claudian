@@ -104,7 +104,7 @@ function decodeProjectRecord(value: unknown, expectedId: string): ProjectRecord 
     memoryPath,
     ...(typeof raw.icon === 'string' && raw.icon ? { icon: raw.icon } : {}),
     ...(isProjectColor(raw.color) ? { color: raw.color } : {}),
-    isPinned: raw.isPinned === true,
+    isPinned: raw.isPinned === true && raw.isArchived !== true,
     isArchived: raw.isArchived === true,
     createdAt: raw.createdAt,
   };

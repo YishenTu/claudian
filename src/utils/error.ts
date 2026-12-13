@@ -14,3 +14,20 @@ export function asError(value: unknown): Error {
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** Run a synchronous update without preventing the next recipient from receiving it. */
+export function tryPublish(errors: unknown[], refresh: () => void): void {
+  try { refresh(); } catch (error) { errors.push(error); }
+}
+
+export async function settleFailures(promises: Promise<void>[]): Promise<unknown[]> {
+  const results = await Promise.allSettled(promises);
+  const failures: unknown[] = [];
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      const reason: unknown = result.reason;
+      failures.push(reason);
+    }
+  }
+  return failures;
+}

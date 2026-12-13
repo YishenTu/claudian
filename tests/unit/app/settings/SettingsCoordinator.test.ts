@@ -1,7 +1,5 @@
-import {
-  SettingsCoordinator,
-  SettingsPostCommitError,
-} from '@/app/settings/SettingsCoordinator';
+import { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
+import { SettingsPostCommitError } from '@/core/types/settings';
 
 describe('SettingsCoordinator', () => {
   it('serializes mutation closures over the latest in-memory settings', async () => {

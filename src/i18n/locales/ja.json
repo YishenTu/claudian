@@ -27,6 +27,41 @@
     "selectAvailableModel": "送信する前に利用可能なモデルを選択してください。",
     "reloadingHistory": "このチャットは Claudian の外で変更されたため再読み込み中です。完了したら再送信してください。",
     "changedOutsideWithBackgroundTask": "このチャットは、以前のセッションのバックグラウンドタスクが実行中のまま Claudian の外で続行されました。タスクを停止するか完了を待ってから、再送信してください。",
+    "lineage": {
+      "created": "作成日時",
+      "lastActive": "最終アクティビティ",
+      "startedBy": "開始元",
+      "forkedFrom": "分岐元",
+      "started": "開始したセッション",
+      "forked": "分岐したセッション",
+      "openParent": "親セッションを開く",
+      "agentSessions": {
+        "one": "エージェントセッション {count} 件",
+        "few": "エージェントセッション {count} 件",
+        "other": "エージェントセッション {count} 件"
+      },
+      "sessions": {
+        "one": "{count} 件",
+        "few": "{count} 件",
+        "other": "{count} 件"
+      },
+      "agents": {
+        "one": "エージェントセッション {count} 件",
+        "few": "エージェントセッション {count} 件",
+        "other": "エージェントセッション {count} 件"
+      },
+      "forks": {
+        "one": "分岐 {count} 件",
+        "few": "分岐 {count} 件",
+        "other": "分岐 {count} 件"
+      }
+    },
+    "titleGeneration": {
+      "generate": "タイトルを生成",
+      "regenerate": "タイトルを再生成",
+      "pending": "タイトルを生成中…",
+      "failed": "タイトルを生成できませんでした。"
+    },
     "selectAvailableTitleModel": "Claudian の設定で利用可能なタイトル生成モデルを選択してください。",
     "rewind": {
       "confirmMessage": "この時点に巻き戻しますか？このメッセージ以降のファイル変更は上書きまたは削除される可能性があります。この操作は元に戻せません。",
@@ -858,7 +893,10 @@
       "providers": "プロバイダー",
       "skills": "スキル"
     },
+    "saveFailed": "設定を保存できませんでした。",
+    "refreshFailed": "設定は保存されましたが、表示を更新できませんでした。",
     "providerSettings": {
+      "loading": "{provider} の設定を読み込み中…",
       "unavailable": "プロバイダー設定を利用できません。",
       "loadFailed": "プロバイダー設定を読み込めませんでした：{message}"
     },
@@ -928,6 +966,10 @@
       "desc": "「Approve for me」および「Ask for approval」モードでのファイルアクセス設定です。「読み取り専用」では編集のたびに確認します。「Full access」ではこの設定は無視されます。"
     },
     "environment": "環境",
+    "environmentReview": "次の変数が属する環境を確認してください：{names}",
+    "environmentApplied": "環境変数を適用しました。",
+    "environmentSaveFailed": "環境変数を更新できませんでした。",
+    "environmentRefreshFailed": "環境変数を保存しましたが、一部の設定を画面に反映できませんでした。",
     "sharedEnvironment": {
       "name": "共有環境",
       "desc": "すべてのプロバイダーで共有される、プロバイダー非依存のランタイム変数です。PATH、プロキシ、証明書、一時ディレクトリなどの変数に使用します。"
@@ -955,6 +997,12 @@
         "update": "更新",
         "cancel": "キャンセル"
       },
+      "saved": "環境スニペット「{name}」を保存しました",
+      "updated": "環境スニペット「{name}」を更新しました",
+      "deleted": "環境スニペット「{name}」を削除しました",
+      "saveFailed": "環境スニペットを保存できませんでした。",
+      "updateFailed": "環境スニペットを更新できませんでした。",
+      "refreshFailed": "環境スニペットを保存しましたが、設定画面を更新できませんでした。",
       "insertFailed": "スニペットの挿入に失敗しました",
       "deleteConfirm": "環境変数スニペット「{name}」を削除しますか？",
       "deleteFailed": "スニペットの削除に失敗しました"
@@ -1083,6 +1131,10 @@
       "available": "{count} 件利用可能",
       "noneDiscovered": "まだモデルが検出されていません",
       "selected": "選択済み（{count}）",
+      "aliasSaveFailed": "モデルの別名を保存できませんでした。もう一度お試しください。",
+      "selectionSaveFailed": "モデルの選択を保存できませんでした。もう一度お試しください。",
+      "refreshFailed": "保存しましたが、一部のモデル設定を画面に反映できませんでした。",
+      "reconcileFailed": "{provider} のモデルを更新できませんでした。",
       "clearAllLabel": "選択したすべての {provider} モデルをクリア",
       "reorderLabel": "{model} を並べ替え。ドラッグするか上下の矢印キーを使用します",
       "unavailable": "利用不可",
@@ -1308,6 +1360,8 @@
         "continue": "続行",
         "confirmTitle": ".claude/skills をリンクに置き換えますか？",
         "confirmBody": ".claude/skills は .agents/skills へのリンクに置き換えられます。この操作は元に戻せません。",
+        "changed": "プレビュー後に保管庫が変更されました。もう一度同期してください。",
+        "restoreFailed": "{backup} を {original} に復元できませんでした。{error}",
         "repairBody": ".claude/skills は .agents/skills へのリンクに置き換えられます。現在のリンク先のフォルダーは変更されません。",
         "linkBody": ".claude/skills を .agents/skills へのリンクとして作成し、Claude Code が共有スキルを使えるようにします。ファイルは移動しません。",
         "linkWithItemsBody": "コマンドがスキルになり、その後 .claude/skills が .agents/skills へのリンクとして作成されます。この操作は元に戻せません。",
@@ -1329,6 +1383,8 @@
         "name": "WSL ディストリビューション上書き",
         "desc": "任意の詳細設定です。空欄の場合は、可能であれば WSL ワークスペースパスからディストリビューションを推測し、それ以外はデフォルトの WSL ディストリビューションを使用します。"
       },
+      "distroSaveFailed": "WSL ディストリビューションを保存できませんでした。もう一度お試しください。",
+      "refreshFailed": "WSL ディストリビューションを保存しましたが、インストール情報を更新できませんでした。",
       "wslWindowsPath": "WSL モードでは Windows 実行ファイルパスではなく、Linux コマンドまたは Linux 絶対パスが必要です。"
     }
   }

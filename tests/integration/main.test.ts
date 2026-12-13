@@ -5,8 +5,10 @@ import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 
 import { deferred } from '@test/helpers/async';
+import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { DEFAULT_CLAUDIAN_SETTINGS as DEFAULT_SETTINGS } from '@test/helpers/defaultSettings';
 import { ControlledIntersectionObserver, resetIntersectionObservers, triggerIntersection } from '@test/helpers/dom/IntersectionObserver';
+import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { renderFencesAsHost } from '@test/helpers/obsidianFenceRendering';
 import { grokEnvironmentHash, writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFingerprint';
@@ -182,6 +184,21 @@ describe('ClaudianPlugin', () => {
 
   function repositoryOf(target: ClaudianPlugin = plugin): ConversationRepository {
     return chatHostOf(target).executionPersistence;
+  }
+
+  async function createBoundConversation(providerId: string, providerSessionId: string) {
+    const { id } = await chatHostOf().createConversation({ providerId });
+    const repository = repositoryOf();
+    const generation = plugin.executionLifecycleRegistry.getProviderGeneration(providerId);
+    repository.registerExecutionBinding(id, 'test-binding', generation);
+    try {
+      await expect(repository.persistExecutionSnapshot(id, 'test-binding', generation, {
+        providerId, providerSessionId, status: 'idle', revision: 1,
+      })).resolves.toBe(true);
+    } finally {
+      repository.releaseExecutionBinding(id, 'test-binding');
+    }
+    return { id };
   }
 
   function getConversationPersistence(
@@ -361,7 +378,7 @@ describe('ClaudianPlugin', () => {
       await expect(chatHostOf(plugin).mutateSettings(settings => { settings.hiddenCommands = ['other-command']; }))
         .rejects.toThrow('post-commit');
       expect(views[1].updateHiddenCommands).toHaveBeenCalledTimes(2);
-      expect(chatHostOf(plugin).getCommittedSettings().hiddenCommands).toEqual(['other-command']);
+      expect(chatHostOf(plugin).settings.hiddenCommands).toEqual(['other-command']);
     } finally {
       viewsSpy.mockRestore();
       zenReconcile.mockRestore();
@@ -797,6 +814,65 @@ describe('ClaudianPlugin', () => {
       saveSpy.mockRestore();
     });
 
+    it('joins one startup scan for the first client list and a project list requested between batches', async () => {
+      const now = testClock()().getTime();
+      const rows = ['caller', 'member', 'outside'].map((id, index) => ({
+        id, title: id, providerId: 'claude' as const, createdAt: now, lastActivityAt: now + index,
+        sessionId: null, projectId: id === 'outside' ? undefined : 'ongoing',
+      }));
+      vi.spyOn(ProjectStore.prototype, 'load').mockResolvedValue({
+        records: [{
+          id: 'ongoing', name: 'Ongoing', instructions: '', memoryPath: 'Ongoing.md',
+          isPinned: false, isArchived: false, createdAt: now,
+        }], invalidCount: 0,
+      });
+      const entered = deferred<void>();
+      const release = deferred<void>();
+      const scan = vi.spyOn(SessionStorage.prototype, 'scan').mockImplementation(async options => {
+        const records = deviceMetadataRecords(...rows);
+        options?.onBatch?.(records.slice(0, 1));
+        entered.resolve();
+        await release.promise;
+        options?.onBatch?.(records.slice(1));
+        return { records, complete: true, invalidMetadataCount: 0 };
+      });
+      mockMetadataSources(...rows);
+      await plugin.onload();
+      expect(scan).not.toHaveBeenCalled();
+      const client = plugin.api!.listSessions({ limit: 1 });
+      const binding = chatHostOf().bindSessionTools('caller');
+      try {
+        await Promise.race([entered.promise, client]);
+        expect(chatHostOf().getConversationList().map(row => row.id)).toEqual(['caller']);
+        const scoped = binding.port.list({ project: true, limit: 1, includeProviders: false }, new AbortController().signal);
+        // The live view can still read the first batch, while lists wait for membership.
+        await new Promise<void>(resolve => setImmediate(resolve));
+        release.resolve();
+        await expect(client).resolves.toMatchObject({ sessions: [{ sessionId: 'outside' }], truncated: true });
+        await expect(scoped).resolves.toMatchObject({ sessions: [{ sessionId: 'member' }], truncated: true });
+        expect(scan).toHaveBeenCalledTimes(1);
+      } finally {
+        release.resolve();
+        binding.dispose();
+      }
+    });
+
+    it('returns known sessions on a read failure and retries the next one-shot list', async () => {
+      const now = testClock()().getTime();
+      const rows = ['known', 'later'].map((id, index) => ({
+        id, title: id, providerId: 'claude' as const, createdAt: now, lastActivityAt: now + index, sessionId: null,
+      }));
+      mockMetadataSources(...rows);
+      vi.spyOn(SessionStorage.prototype, 'scan')
+        .mockRejectedValueOnce(new Error('Listing failed'))
+        .mockResolvedValueOnce({ records: deviceMetadataRecords(...rows), complete: true, invalidMetadataCount: 0 });
+      await plugin.onload();
+      await chatHostOf().ensureConversationMetadataLoaded(['known']);
+      const ids = async () => (await plugin.api!.listSessions()).sessions.map(row => row.sessionId);
+      expect(await ids()).toEqual(['known']);
+      expect(await ids()).toEqual(['later', 'known']);
+    });
+
     it('recovers missing model metadata after the background session scan', async () => {
       await plugin.onload();
       const scanSpy = vi.spyOn(SessionStorage.prototype, 'scan')
@@ -990,10 +1066,8 @@ describe('ClaudianPlugin', () => {
       };
 
       await plugin.onload();
-      const shell = plugin['sessionMetadata'].createShell(
-        tombstonedMetadata,
-      );
-      repositoryOf(plugin).mergeMetadataConversations([shell]);
+      await repositoryOf(plugin).adoptStoredMetadata(deviceMetadataRecords(tombstonedMetadata));
+      expect(chatHostOf(plugin).getConversationMetadata(tombstonedMetadata.id)).toBeTruthy();
       const scanSpy = vi.spyOn(SessionStorage.prototype, 'scan')
         .mockImplementation(async (options) => {
           options?.onBatch?.(deviceMetadataRecords(tombstonedMetadata));
@@ -1666,6 +1740,25 @@ describe('ClaudianPlugin', () => {
   });
 
   describe('applyEnvironmentVariables', () => {
+    it('refreshes other command and model controls after a view fails during an environment change', async () => {
+      await plugin.onload();
+      const events: string[] = [];
+      vi.spyOn(viewsOf(plugin), 'getAllViews').mockReturnValue([
+        createUnopenedView({
+          invalidateProviderCommandCaches: () => { throw new Error('Command view closed'); },
+          refreshModelSelector: () => { throw new Error('Selector closed'); },
+        }),
+        createUnopenedView({
+          invalidateProviderCommandCaches: () => { events.push('invalidate'); },
+          refreshModelSelector: () => { events.push('refresh'); },
+        }),
+      ]);
+      await expect(plugin.providerHost.applyEnvironmentVariables('provider:claude', 'MODEL=changed'))
+        .rejects.toMatchObject({ committed: true });
+      expect(events).toEqual(['invalidate', 'refresh']);
+      expect(plugin.providerHost.getEnvironmentVariablesForScope('provider:claude')).toBe('MODEL=changed');
+    });
+
     it('holds the execution lifecycle transition across the environment settings commit', async () => {
       await plugin.onload();
       const events: string[] = [];
@@ -1941,7 +2034,7 @@ describe('ClaudianPlugin', () => {
         expect(refreshModelSelector).toHaveBeenCalledTimes(1);
         expect(plugin.executionLifecycleRegistry.getProviderGeneration('grok'))
           .toBe(initialGeneration + 1);
-        expect(firstError).toBe(publicationError);
+        expect(firstError).toMatchObject({ committed: true, cause: publicationError });
 
         await plugin.providerHost.applyEnvironmentVariables('provider:grok', 'GROK_PROFILE=next');
 
@@ -2013,7 +2106,7 @@ describe('ClaudianPlugin', () => {
     it('updates runtime env vars when changed', async () => {
       await plugin.onload();
 
-      await plugin.providerHost.applyEnvironmentVariables('shared', 'A=2');
+      await expect(plugin.providerHost.applyEnvironmentVariables('shared', 'A=2')).resolves.toEqual(['shared']);
       expect(plugin.providerHost.getEnvironmentVariablesForScope('shared')).toBe('A=2');
 
       await plugin.providerHost.applyEnvironmentVariables('shared', 'A=3');
@@ -2021,14 +2114,14 @@ describe('ClaudianPlugin', () => {
 
       // No change - should not update
       const currentEnv = plugin.providerHost.getEnvironmentVariablesForScope('shared');
-      await plugin.providerHost.applyEnvironmentVariables('shared', 'A=3');
+      await expect(plugin.providerHost.applyEnvironmentVariables('shared', 'A=3')).resolves.toEqual([]);
       expect(plugin.providerHost.getEnvironmentVariablesForScope('shared')).toBe(currentEnv);
     });
 
     it('keeps session bindings when an environment change moves the native store', async () => {
       await plugin.onload();
 
-      const conv = await chatHostOf(plugin).createConversation({ sessionId: 'session-123' });
+      const conv = await createBoundConversation('claude', 'session-123');
       await chatHostOf(plugin).updateConversation(conv.id, { providerState: { providerSessionId: 'session-123' } });
 
       await plugin.providerHost.applyEnvironmentVariables('provider:claude', 'CLAUDE_CONFIG_DIR=/moved/claude-home');
@@ -2265,10 +2358,7 @@ describe('ClaudianPlugin', () => {
 
     it('advances the Grok fingerprint while keeping session bindings', async () => {
       await plugin.onload();
-      const conversation = await chatHostOf(plugin).createConversation({
-        providerId: 'grok',
-        sessionId: 'grok-session-id',
-      });
+      const conversation = await createBoundConversation('grok', 'grok-session-id');
       await chatHostOf(plugin).updateConversation(conversation.id, {
         providerState: { sessionDirectory: '/tmp/grok/session-id' },
       });
@@ -2305,7 +2395,7 @@ describe('ClaudianPlugin', () => {
         () => {
           throw new Error('resolver reset failed');
         },
-      )).rejects.toThrow('resolver reset failed');
+      )).rejects.toMatchObject({ committed: true, cause: new Error('resolver reset failed') });
 
       const codexSettings = getCodexProviderSettings(plugin.settings);
       expect(codexSettings.cliPathsByHost).toEqual({
@@ -2691,9 +2781,7 @@ describe('ClaudianPlugin', () => {
 
     it('should preserve a conversation when local Claude history is missing', async () => {
       await plugin.onload();
-      const conversation = await chatHostOf(plugin).createConversation({
-        sessionId: 'session-removed-after-startup',
-      });
+      const conversation = await createBoundConversation('claude', 'session-removed-after-startup');
       const availabilitySpy = vi.mocked(sdkSession.locateSDKSessions)
         .mockImplementation(async (_vaultPath, sessionIds) => new Map(
           sessionIds.map(sessionId => [sessionId, { availability: 'missing' as const }]),
@@ -2701,19 +2789,18 @@ describe('ClaudianPlugin', () => {
 
       const result = await chatHostOf(plugin).getConversationById(conversation.id);
 
+      expect(availabilitySpy.mock.calls.some(([, ids]) => ids.includes('session-removed-after-startup'))).toBe(true);
       expect(result?.id).toBe(conversation.id);
       expect(chatHostOf(plugin).getConversationList()).toHaveLength(1);
       expect(mockApp.vault.adapter.remove).not.toHaveBeenCalledWith(
-        '.claudian/sessions/session-removed-after-startup.meta.json',
+        `${getDeviceSessionsPath(getHostnameKey())}/${conversation.id}.meta.json`,
       );
       availabilitySpy.mockRestore();
     });
 
     it('keeps the binding of a Claude session found under a previous vault path', async () => {
       await plugin.onload();
-      const conversation = await chatHostOf(plugin).createConversation({
-        sessionId: 'session-from-previous-vault-path',
-      });
+      const conversation = await createBoundConversation('claude', 'session-from-previous-vault-path');
       const availabilitySpy = vi.mocked(sdkSession.locateSDKSessions)
         .mockImplementation(async (_vaultPath, sessionIds) => new Map(sessionIds.map(sessionId => [sessionId, {
           availability: 'relocated' as const,
@@ -2724,13 +2811,14 @@ describe('ClaudianPlugin', () => {
 
       const result = await chatHostOf(plugin).getConversationById(conversation.id);
 
+      expect(availabilitySpy.mock.calls.some(([, ids]) => ids.includes('session-from-previous-vault-path'))).toBe(true);
       expect(result?.id).toBe(conversation.id);
       expect(chatHostOf(plugin).getConversationList()).toHaveLength(1);
       // A vault move keeps the binding: Claude Code resumes a session saved under another project directory.
       expect(result?.sessionId).toBe('session-from-previous-vault-path');
       expect(result?.providerState?.previousProviderSessionIds).toBeUndefined();
       expect(mockApp.vault.adapter.remove).not.toHaveBeenCalledWith(
-        '.claudian/sessions/session-from-previous-vault-path.meta.json',
+        `${getDeviceSessionsPath(getHostnameKey())}/${conversation.id}.meta.json`,
       );
       availabilitySpy.mockRestore();
       loadSpy.mockRestore();
@@ -2766,7 +2854,7 @@ describe('ClaudianPlugin', () => {
 
     it('does not expose or invoke provider-native session deletion', async () => {
       await plugin.onload();
-      const conv = await chatHostOf(plugin).createConversation({ sessionId: 'provider-session-1' });
+      const conv = await createBoundConversation('claude', 'provider-session-1');
 
       await chatHostOf(plugin).deleteConversation(conv.id);
 
@@ -2921,7 +3009,7 @@ describe('ClaudianPlugin', () => {
       await plugin.onload();
       const setSessionsArchived = vi.fn().mockResolvedValue(undefined);
       ProviderWorkspaceRegistry.setServices('codex', { sessionArchive: { setSessionsArchived } });
-      const conversation = await chatHostOf(plugin).createConversation({ providerId: 'codex', sessionId: 'thread-1' });
+      const conversation = await createBoundConversation('codex', 'thread-1');
 
       await chatHostOf(plugin).conversationLifecycle.setArchived(conversation.id, true);
       await chatHostOf(plugin).conversationLifecycle.setArchived(conversation.id, true);
@@ -2937,8 +3025,8 @@ describe('ClaudianPlugin', () => {
       await plugin.onload();
       const setSessionsArchived = vi.fn().mockResolvedValue(undefined);
       ProviderWorkspaceRegistry.setServices('codex', { sessionArchive: { setSessionsArchived } });
-      const first = await chatHostOf(plugin).createConversation({ providerId: 'codex', sessionId: 'thread-1' });
-      const second = await chatHostOf(plugin).createConversation({ providerId: 'codex', sessionId: 'thread-2' });
+      const first = await createBoundConversation('codex', 'thread-1');
+      const second = await createBoundConversation('codex', 'thread-2');
 
       await expect(chatHostOf(plugin).conversationLifecycle.archiveIf([first.id, second.id], () => true)).resolves.toBe(2);
       await chatHostOf(plugin).conversationLifecycle.restore([first.id, second.id]);
@@ -2953,7 +3041,7 @@ describe('ClaudianPlugin', () => {
         .mockImplementationOnce(() => new Promise<void>((resolve) => { releaseArchive = resolve; }))
         .mockResolvedValue(undefined);
       ProviderWorkspaceRegistry.setServices('codex', { sessionArchive: { setSessionsArchived } });
-      const conversation = await chatHostOf(plugin).createConversation({ providerId: 'codex', sessionId: 'thread-1' });
+      const conversation = await createBoundConversation('codex', 'thread-1');
 
       const archive = chatHostOf(plugin).conversationLifecycle.setArchived(conversation.id, true);
       await waitForCondition(() => setSessionsArchived.mock.calls.length === 1);
@@ -2973,7 +3061,7 @@ describe('ClaudianPlugin', () => {
       const setSessionsArchived = vi.fn(() => new Promise<void>((resolve) => { releaseArchive = resolve; }));
       ProviderWorkspaceRegistry.setServices('codex', { sessionArchive: { setSessionsArchived } });
       const disposeWorkspaces = vi.spyOn(ProviderWorkspaceRegistry, 'disposeInitialized');
-      const conversation = await chatHostOf(plugin).createConversation({ providerId: 'codex', sessionId: 'thread-1' });
+      const conversation = await createBoundConversation('codex', 'thread-1');
       const archive = chatHostOf(plugin).conversationLifecycle.setArchived(conversation.id, true);
       await waitForCondition(() => setSessionsArchived.mock.calls.length === 1);
 
@@ -2992,7 +3080,7 @@ describe('ClaudianPlugin', () => {
       ProviderWorkspaceRegistry.setServices('codex', {
         sessionArchive: { setSessionsArchived: vi.fn().mockRejectedValue(new Error('codex unavailable')) },
       });
-      const conversation = await chatHostOf(plugin).createConversation({ providerId: 'codex', sessionId: 'thread-1' });
+      const conversation = await createBoundConversation('codex', 'thread-1');
 
       await chatHostOf(plugin).conversationLifecycle.setArchived(conversation.id, true);
 
@@ -3003,7 +3091,7 @@ describe('ClaudianPlugin', () => {
     it('does not initialize providers without native session archive', async () => {
       await plugin.onload();
       const ensureInitialized = vi.spyOn(ProviderWorkspaceRegistry, 'ensureInitialized');
-      const conversation = await chatHostOf(plugin).createConversation({ providerId: 'claude', sessionId: 'session-1' });
+      const conversation = await createBoundConversation('claude', 'session-1');
       ensureInitialized.mockClear();
 
       await chatHostOf(plugin).conversationLifecycle.setArchived(conversation.id, true);
@@ -4273,6 +4361,49 @@ describe('ClaudianPlugin', () => {
       await turn;
       expect(mockApp.workspace.trigger).toHaveBeenCalledTimes(1);
       expect(mockApp.workspace.trigger).toHaveBeenCalledWith('claudian:turn-ended', { sessionId: conversation.id });
+    });
+
+    it.each(['composer', 'mailbox'])('lets a turn-ended listener read each reply once across the %s queue', async route => {
+      const backend = new FakeSideBackend();
+      vi.spyOn(ProviderRegistry, 'createExecutionBackend').mockReturnValue(backend);
+      await plugin.onload();
+      const host = chatHostOf();
+      await host.mutateSettings(settings => {
+        settings.providerConfigs.claude = claudeCatalogFixture(['claude-sonnet-4-5'], ['low', 'high']);
+        settings.model = 'claude-sonnet-4-5';
+        settings.lastSelectedChatModel = { providerId: 'claude', model: settings.model };
+        settings.allowPluginAPIActions = true;
+        settings.enableAutoTitleGeneration = false;
+      });
+      ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({}) });
+      const { id } = await host.createConversation({ providerId: 'claude', selectedModel: host.settings.model });
+      const runtime = host.sessionRuntimes.ensure({ conversationId: id, providerId: 'claude', draftModel: null });
+      const reads: Promise<string>[] = [];
+      mockApp.workspace.trigger.mockImplementation((name: string, payload: { sessionId: string }) => {
+        if (name === 'claudian:turn-ended' && payload.sessionId === id) reads.push(plugin.api.read(id));
+      });
+      await runtime.withModel(async model => {
+        const submit = (content: string) => route === 'mailbox'
+          ? plugin.api.send(id, { text: content, mode: 'queue' })
+          : model.inputController.sendMessage({ content });
+        const firstRequest = backend.nextRequest(() => true);
+        const first = submit('First');
+        await firstRequest;
+        await submit('Second');
+        // Another queued composer submission merges into the same follow-up.
+        if (route === 'composer') await submit('More detail');
+        const next = backend.nextRequest(() => true);
+        backend.latest.emitText('First reply');
+        backend.latest.complete();
+        await first;
+        await next;
+        const beforeSecondReply = reads.slice();
+        backend.latest.emitText('Second reply');
+        backend.latest.complete();
+        await runtime.turns.drain();
+        expect(await Promise.all(beforeSecondReply)).toEqual(['First reply']);
+        expect(await Promise.all(reads)).toEqual(['First reply', 'Second reply']);
+      });
     });
 
     it('publishes session progress and interaction changes as workspace events', async () => {

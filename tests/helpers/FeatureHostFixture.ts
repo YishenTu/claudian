@@ -17,7 +17,6 @@ export async function createFeatureHostFixture({ providerOverrides, overrides, .
   const agentSkills = new AgentSkillResources(() => []);
   const host: SettingsFeatureHost = {
     app: providerHost.app, providerHost, settings: fixture.settings, storage: fixture.storage,
-    getCommittedSettings: fixture.coordinator.getCommittedSettings.bind(fixture.coordinator),
     mutateSettings: fixture.coordinator.mutate.bind(fixture.coordinator),
     getActiveEnvironmentVariables: id => fixture.getActiveEnvironmentVariables(id ?? ProviderRegistry.resolveSettingsProviderId(fixture.settings)),
     notifyAgentSkillsChanged: () => agentSkills.notifyChanged(),

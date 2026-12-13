@@ -27,6 +27,41 @@
     "selectAvailableModel": "Wähle vor dem Senden ein verfügbares Modell aus.",
     "reloadingHistory": "Dieser Chat wurde außerhalb von Claudian geändert und wird neu geladen. Sende erneut, sobald das Laden abgeschlossen ist.",
     "changedOutsideWithBackgroundTask": "Dieser Chat wurde außerhalb von Claudian fortgesetzt, während eine Hintergrundaufgabe aus der früheren Sitzung noch läuft. Stoppe die Aufgabe oder warte, bis sie abgeschlossen ist, und sende dann erneut.",
+    "lineage": {
+      "created": "Erstellt",
+      "lastActive": "Zuletzt aktiv",
+      "startedBy": "Gestartet von",
+      "forkedFrom": "Abgezweigt von",
+      "started": "Gestartet",
+      "forked": "Abgezweigt",
+      "openParent": "Übergeordnete Sitzung öffnen",
+      "agentSessions": {
+        "one": "{count} Agentensitzung",
+        "few": "{count} Agentensitzungen",
+        "other": "{count} Agentensitzungen"
+      },
+      "sessions": {
+        "one": "{count} Sitzung",
+        "few": "{count} Sitzungen",
+        "other": "{count} Sitzungen"
+      },
+      "agents": {
+        "one": "{count} Agentensitzung",
+        "few": "{count} Agentensitzungen",
+        "other": "{count} Agentensitzungen"
+      },
+      "forks": {
+        "one": "{count} Abzweigung",
+        "few": "{count} Abzweigungen",
+        "other": "{count} Abzweigungen"
+      }
+    },
+    "titleGeneration": {
+      "generate": "Titel generieren",
+      "regenerate": "Titel erneut generieren",
+      "pending": "Titel wird generiert…",
+      "failed": "Titel konnte nicht generiert werden."
+    },
     "selectAvailableTitleModel": "Wähle in den Claudian-Einstellungen ein verfügbares Titelmodell aus.",
     "rewind": {
       "confirmMessage": "Zu diesem Punkt zurückspulen? Dateiänderungen nach dieser Nachricht können überschrieben oder entfernt werden. Dies kann nicht rückgängig gemacht werden.",
@@ -858,7 +893,10 @@
       "providers": "Anbieter",
       "skills": "Skills"
     },
+    "saveFailed": "Die Einstellungen konnten nicht gespeichert werden.",
+    "refreshFailed": "Die Einstellungen wurden gespeichert, aber die Ansicht konnte nicht aktualisiert werden.",
     "providerSettings": {
+      "loading": "Einstellungen für {provider} werden geladen…",
       "unavailable": "Anbietereinstellungen sind nicht verfügbar.",
       "loadFailed": "Anbietereinstellungen konnten nicht geladen werden: {message}"
     },
@@ -928,6 +966,10 @@
       "desc": "Dateizugriff in den Modi „Approve for me“ und „Ask for approval“. „Nur lesen“ fragt vor jeder Änderung; „Full access“ ignoriert diese Einstellung."
     },
     "environment": "Umgebung",
+    "environmentReview": "Zuordnung der Umgebungsvariablen prüfen: {names}",
+    "environmentApplied": "Umgebungsvariablen angewendet.",
+    "environmentSaveFailed": "Umgebungsvariablen konnten nicht aktualisiert werden.",
+    "environmentRefreshFailed": "Umgebungsvariablen gespeichert, aber einige Bedienelemente konnten nicht aktualisiert werden.",
     "sharedEnvironment": {
       "name": "Gemeinsame Umgebung",
       "desc": "Anbieterunabhängige Laufzeitvariablen, die mit allen Anbietern geteilt werden. Verwende dies für PATH-, Proxy-, Zertifikats- und Temp-Variablen."
@@ -955,6 +997,12 @@
         "update": "Aktualisieren",
         "cancel": "Abbrechen"
       },
+      "saved": "Umgebungsvorlage „{name}“ gespeichert",
+      "updated": "Umgebungsvorlage „{name}“ aktualisiert",
+      "deleted": "Umgebungsvorlage „{name}“ gelöscht",
+      "saveFailed": "Umgebungsvorlage konnte nicht gespeichert werden.",
+      "updateFailed": "Umgebungsvorlage konnte nicht aktualisiert werden.",
+      "refreshFailed": "Umgebungsvorlage gespeichert, aber die Einstellungen konnten nicht aktualisiert werden.",
       "insertFailed": "Snippet konnte nicht eingefügt werden",
       "deleteConfirm": "Umgebungs-Snippet „{name}“ löschen?",
       "deleteFailed": "Snippet konnte nicht gelöscht werden"
@@ -1083,6 +1131,10 @@
       "available": "{count} verfügbar",
       "noneDiscovered": "Noch keine Modelle erkannt",
       "selected": "Ausgewählt ({count})",
+      "aliasSaveFailed": "Modellalias konnte nicht gespeichert werden. Bitte erneut versuchen.",
+      "selectionSaveFailed": "Modellauswahl konnte nicht gespeichert werden. Bitte erneut versuchen.",
+      "refreshFailed": "Gespeichert, aber einige Modelloptionen konnten nicht aktualisiert werden.",
+      "reconcileFailed": "Modelle für {provider} konnten nicht aktualisiert werden.",
       "clearAllLabel": "Alle ausgewählten {provider}-Modelle entfernen",
       "reorderLabel": "{model} neu anordnen; ziehen oder die Pfeiltasten nach oben und unten verwenden",
       "unavailable": "Nicht verfügbar",
@@ -1308,6 +1360,8 @@
         "continue": "Weiter",
         "confirmTitle": ".claude/skills durch einen Link ersetzen?",
         "confirmBody": ".claude/skills wird durch einen Link auf .agents/skills ersetzt. Dies kann nicht rückgängig gemacht werden.",
+        "changed": "Der Vault hat sich seit der Vorschau geändert. Starte die Synchronisierung erneut.",
+        "restoreFailed": "{backup} konnte nicht nach {original} zurückverschoben werden. {error}",
         "repairBody": ".claude/skills wird durch einen Link auf .agents/skills ersetzt. Der Ordner, auf den er jetzt verweist, bleibt unverändert.",
         "linkBody": "Erstellt .claude/skills als Link auf .agents/skills, damit Claude Code die gemeinsamen Skills nutzt. Es werden keine Dateien verschoben.",
         "linkWithItemsBody": "Befehle werden zu Skills, dann wird .claude/skills als Link auf .agents/skills erstellt. Dies kann nicht rückgängig gemacht werden.",
@@ -1329,6 +1383,8 @@
         "name": "WSL-Distribution überschreiben",
         "desc": "Optionale erweiterte Überschreibung. Leer lassen, um die Distribution möglichst aus einem WSL-Workspace-Pfad abzuleiten, sonst wird die Standard-WSL-Distribution verwendet."
       },
+      "distroSaveFailed": "Die WSL-Distribution konnte nicht gespeichert werden. Bitte erneut versuchen.",
+      "refreshFailed": "Die WSL-Distribution wurde gespeichert, aber die Installation konnte nicht aktualisiert werden.",
       "wslWindowsPath": "Der WSL-Modus erwartet einen Linux-Befehl oder absoluten Linux-Pfad, keinen Windows-Programmpfad."
     }
   }

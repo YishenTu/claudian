@@ -50,7 +50,9 @@ export class ConversationTitleGeneration {
 
     await this.#markPending(conversationId);
     // The turn does not wait for its title; a failed generation keeps the fallback.
-    void this.#generate(service, conversationId, userContent, fallbackTitle).catch(() => undefined);
+    void this.#generate(service, conversationId, userContent, fallbackTitle).catch(() => {
+      new Notice(t('chat.titleGeneration.failed'));
+    });
   }
 
   /** Regenerates a stored Conversation's title from its first user message. */
@@ -86,7 +88,12 @@ export class ConversationTitleGeneration {
   ): Promise<void> {
     const { host } = this.deps;
     return service.generateTitle(conversationId, userContent, async (id, result) => {
-      await host.completeConversationTitleGeneration(id, expectedTitle, result.success ? result.title : null);
+      try {
+        await host.completeConversationTitleGeneration(id, expectedTitle, result.success ? result.title : null);
+      } catch {
+        // Clear the pending marker through the same conditional write. A manual rename still wins.
+        await host.completeConversationTitleGeneration(id, expectedTitle, null);
+      }
       this.deps.onChanged?.();
     });
   }

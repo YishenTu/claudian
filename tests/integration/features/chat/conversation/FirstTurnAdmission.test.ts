@@ -153,9 +153,9 @@ describe('FirstTurnAdmission', () => {
 
     await fixture.controller.sendMessage({ content: 'Promoted queued turn' });
 
-    expect(fixture.state.queuedMessage?.turnRequest?.linkedContentPath).toBeUndefined();
+    expect(fixture.controller.queue.message?.turnRequest?.linkedContentPath).toBeUndefined();
 
-    const queuedMessage = fixture.state.queuedMessage!;
+    const queuedMessage = fixture.controller.queue.message!;
     fixture.controller.queue.clear();
     fixture.state.messages = [];
     await releaseTurn();

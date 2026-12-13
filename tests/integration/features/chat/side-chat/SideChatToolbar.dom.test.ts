@@ -34,7 +34,6 @@ it('refreshes destination settings when the side panel collapses, expands, and i
     },
     providerHost: harness.plugin.providerHost, bindSessionTools: harness.plugin.bindSessionTools, projects: harness.plugin.projects, sessionRuntimes: pool,
     app,
-    getCommittedSettings: () => plugin.settings,
     settings: {
       model: 'claude-opus-4-6', effortLevel: 'medium', permissionMode: 'manual',
       savedProviderModel: { claude: 'claude-opus-4-6' }, savedProviderEffort: { claude: 'medium' },

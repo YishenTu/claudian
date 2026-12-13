@@ -217,6 +217,18 @@ describe('a submit waiting for a picked provider to start', () => {
     expect(screen.getByRole('button', { name: 'Change model (GPT)' })).toBeDefined();
   });
 
+  it('rejects a changed document before sending the captured selection to the newly started provider', async () => {
+    const { h, codex, result, start } = await openWithHeldCodexStart();
+    submitInstruction('Make it formal');
+    expect(input().disabled).toBe(true);
+    h.editorView.dispatch({ changes: { from: 0, insert: 'Edited ' } });
+    start.finish();
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit instructions' })).toBeNull());
+    await expect(result).resolves.toEqual({ decision: 'reject' });
+    expect(h.editorView.state.doc.toString()).toBe('Edited hello world');
+    expect([h.backend.sessions, codex.sessions]).toEqual([[], []]);
+  });
+
   it('sends nothing when the picked provider fails to start, and retries it on the next submit', async () => {
     const { h, codex, result, start } = await openWithHeldCodexStart();
     submitInstruction('Make it formal');

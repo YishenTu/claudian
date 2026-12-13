@@ -103,8 +103,10 @@ export class SessionMessagingService {
     if (!Number.isInteger(limit) || limit < 1 || limit > CLIENT_LIST_LIMIT_MAX) {
       return Promise.reject(new Error(`"limit" must be an integer from 1 to ${CLIENT_LIST_LIMIT_MAX}.`));
     }
-    return this.track(this.shutdown.signal, async () => {
-      const { records, truncated } = this.recentSessions(this.deps.getHost().getConversationList(), limit);
+    return this.track(this.shutdown.signal, async signal => {
+      const candidates = await this.deps.getHost().loadConversationList();
+      throwIfAborted(signal, 'Session tool call was cancelled');
+      const { records, truncated } = this.recentSessions(candidates, limit);
       return { sessions: records.map(record => this.summarize(record)), ...(truncated ? { truncated } : {}) };
     });
   }
@@ -160,7 +162,11 @@ export class SessionMessagingService {
     const host = this.deps.getHost();
     await host.ensureConversationMetadataLoaded([id]);
     throwIfAborted(signal, 'Session tool call was cancelled');
-    const record = host.getConversationList().find(candidate => candidate.id === id && !candidate.isArchived);
+    return this.requireActiveSession(host.getConversationList(), id);
+  }
+
+  private requireActiveSession(records: readonly ConversationMeta[], id: string): ConversationMeta {
+    const record = records.find(candidate => candidate.id === id && !candidate.isArchived);
     if (!record) throw new Error('The session does not exist or is archived');
     return record;
   }
@@ -170,9 +176,12 @@ export class SessionMessagingService {
     args: SessionToolListDestinationsArgs,
     signal: AbortSignal,
   ): Promise<SessionToolDestinations> {
-    const caller = await this.resolve(callerId, signal);
     const host = this.deps.getHost();
-    let candidates = host.getConversationList();
+    await host.ensureConversationMetadataLoaded([callerId]);
+    throwIfAborted(signal, 'Session tool call was cancelled');
+    let candidates = await host.loadConversationList();
+    throwIfAborted(signal, 'Session tool call was cancelled');
+    const caller = this.requireActiveSession(candidates, callerId);
     if (args.project) {
       const project = host.projects.get(caller.projectId);
       if (!project) throw new Error('This session is not in a project.');
@@ -186,7 +195,7 @@ export class SessionMessagingService {
     return {
       sessions,
       ...(truncated ? { truncated } : {}),
-      ...(args.includeProviders ? { providers: listProviderDestinations(host.getCommittedSettings()) } : {}),
+      ...(args.includeProviders ? { providers: listProviderDestinations(host.settings) } : {}),
       ...(args.includeProjects ? { projects: liveProjects(host).map(project => ({
         projectId: project.id, name: project.name, ...(project.id === caller.projectId ? { current: true as const } : {}),
       })) } : {}),
@@ -270,7 +279,7 @@ export class SessionMessagingService {
     if (args.sessionId) {
       target = await this.resolve(args.sessionId, signal);
     } else {
-      const choice = resolveNewSessionChoice(args, host.getCommittedSettings());
+      const choice = resolveNewSessionChoice(args, host.settings);
       reasoning = choice.reasoning;
       // An explicit project must be live; creation would silently drop it otherwise.
       if (args.projectId !== undefined && host.projects.get(args.projectId)?.isArchived !== false) {
@@ -309,7 +318,7 @@ export class SessionMessagingService {
       throwIfAborted(signal, 'Session tool call was cancelled');
     }
     if (reasoning !== undefined) {
-      const resultingModel = model ?? resolveConversationModel(host.getCommittedSettings(), target.providerId, target).model;
+      const resultingModel = model ?? resolveConversationModel(host.settings, target.providerId, target).model;
       setSessionReasoningSelection(runtime, target.providerId, resultingModel, reasoning);
     }
     if (args.sessionId && (model !== undefined || reasoning !== undefined)) {
@@ -392,7 +401,7 @@ function resolveSessionSwitch(
   host: ChatFeatureHost,
 ): { model?: string; reasoning?: string } {
   if (args.model === undefined && args.reasoning === undefined) return {};
-  const settings = host.getCommittedSettings();
+  const settings = host.settings;
   const providerId = target.providerId;
   const current = resolveConversationModel(settings, providerId, host.getConversationSummary(target.id) ?? target).model;
   let model = current;

@@ -9,18 +9,13 @@ import {
   validateExecutableCLIPath,
   validateExecutionTargetCLIPath,
 } from '@/shared/settings/ExecutionTargetSettings';
+import { createProviderEnablement } from '@/shared/settings/ProviderEnablementSetting';
 
-import { ProviderSettingsCoordinator } from '../../../core/providers/ProviderSettingsCoordinator';
 import { ProviderWorkspaceRegistry } from '../../../core/providers/ProviderWorkspaceRegistry';
 import type { ProviderSettingsTabRenderer } from '../../../core/providers/types';
 import type { ClaudianSettings } from '../../../core/types';
 import { t } from '../../../i18n/i18n';
 import { renderEnvironmentSettingsSection } from '../../../shared/settings/EnvironmentSettingsSection';
-import type { ProviderEnablementSettingOptions } from '../../../shared/settings/ProviderEnablementSetting';
-import {
-  renderLastEnabledProviderWarning,
-  renderProviderModelEnablementWarning,
-} from '../../../shared/settings/ProviderModelEnablementWarning';
 import { renderProviderModelsSection } from '../../../shared/settings/ProviderModelsSection';
 import type { AntigravityWorkspaceServices } from '../app/AntigravityWorkspaceServices';
 import { resolveAntigravityWSLCLIPath } from '../runtime/antigravityCLIReference';
@@ -47,30 +42,8 @@ export const antigravitySettingsTabRenderer: ProviderSettingsTabRenderer = {
     const hostnameKey = context.plugin.storage.installationKey;
     const workspace = getAntigravityWorkspaceServices();
 
-    const enablement: Omit<ProviderEnablementSettingOptions, 'container' | 'description'> = {
-      getValue: () => getAntigravityProviderSettings(settingsBag).enabled,
-      name: t('settings.providerEnablement.name', { provider: DISPLAY_NAME }),
-      onChange: async (enabled) => {
-        if (!ProviderSettingsCoordinator.canApplyProviderEnablement(settingsBag, ANTIGRAVITY_PROVIDER_ID, enabled)) {
-          lastProviderWarning.showFor();
-          return;
-        }
-        let accepted = true;
-        await context.plugin.runProviderExecutionTransition(
-          [ANTIGRAVITY_PROVIDER_ID],
-          async () => context.plugin.mutateSettings((settings) => {
-            accepted = ProviderSettingsCoordinator.applyProviderEnablement(settings, ANTIGRAVITY_PROVIDER_ID, enabled);
-          }),
-        );
-        if (accepted) lastProviderWarning.hide();
-        else lastProviderWarning.showFor();
-        modelWarning.context.notifyProviderModelOptionsChanged(ANTIGRAVITY_PROVIDER_ID);
-      },
-    };
-
     const installationContainer = container.createDiv();
-    const lastProviderWarning = renderLastEnabledProviderWarning(container);
-    const modelWarning = renderProviderModelEnablementWarning(container, context, {
+    const enablement = createProviderEnablement(container, context, {
       getHasEnabledModels: () => {
         const current = getAntigravityProviderSettings(settingsBag);
         return (current.visibleModels ?? current.currentCatalog?.models ?? []).length > 0;
@@ -84,7 +57,7 @@ export const antigravitySettingsTabRenderer: ProviderSettingsTabRenderer = {
     const cliPathControl = renderCLIInstallationSetting({
       cliName: DISPLAY_NAME,
       container: installationContainer,
-      enablement,
+      enablement: enablement.toggle,
       getValue: () => {
         const current = getAntigravityProviderSettings(settingsBag);
         return current.cliPathsByHost[hostnameKey] ?? '';
@@ -120,7 +93,7 @@ export const antigravitySettingsTabRenderer: ProviderSettingsTabRenderer = {
           (settings: ClaudianSettings) => { updateAntigravityProviderSettings(settings, { cliPathsByHost }); },
           () => workspace.cliResolver.reset(),
         );
-        modelWarning.context.notifyProviderModelOptionsChanged(ANTIGRAVITY_PROVIDER_ID);
+        enablement.context.notifyProviderModelOptionsChanged(ANTIGRAVITY_PROVIDER_ID);
       },
       placeholder: usesWSL() ? 'agy' : nativeCLIPlaceholder(),
       // agy changes quickly and Claudian drops workarounds once agy fixes what they covered.
@@ -133,7 +106,8 @@ export const antigravitySettingsTabRenderer: ProviderSettingsTabRenderer = {
         : validateExecutableCLIPath(value),
     });
 
-    renderExecutionTargetSettings({
+    const stopTarget = renderExecutionTargetSettings({
+    providerId: 'antigravity', textEdits: context.textEdits,
       container,
       getValue: () => getAntigravityProviderSettings(settingsBag),
       onChange: async updates => {
@@ -151,12 +125,13 @@ export const antigravitySettingsTabRenderer: ProviderSettingsTabRenderer = {
       providerName: DISPLAY_NAME,
     });
 
-    new AccessibleSetting(container).setName('Models').setHeading();
+    new AccessibleSetting(container).setName(t('settings.models')).setHeading();
     const modelPicker = renderProviderModelsSection(
-      container, ANTIGRAVITY_PROVIDER_ID, DISPLAY_NAME, workspace.modelCatalog!, () => modelWarning.refresh(),
+      container, ANTIGRAVITY_PROVIDER_ID, DISPLAY_NAME, workspace.modelCatalog!, context.textEdits, () => enablement.refresh(),
     );
 
-    renderEnvironmentSettingsSection({
+    const stopEnvironment = renderEnvironmentSettingsSection({
+      textEdits: context.textEdits,
       container,
       desc: t('settings.antigravity.environment.desc'),
       heading: t('settings.environment'),
@@ -165,7 +140,10 @@ export const antigravitySettingsTabRenderer: ProviderSettingsTabRenderer = {
       plugin: context.plugin,
       scope: `provider:${ANTIGRAVITY_PROVIDER_ID}`,
     });
-    return modelPicker;
+    return {
+    refresh: () => modelPicker.refresh(),
+    dispose() { stopTarget(); stopEnvironment(); modelPicker.dispose(); },
+  };
   },
 };
 

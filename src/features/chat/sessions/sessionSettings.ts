@@ -80,7 +80,7 @@ export function getSessionSettingsSnapshot(
   plugin: ChatFeatureHost,
 ): SessionSettingsSnapshot & ChatSettings {
   const conversation = tab.conversationId ? plugin.getConversationSummary(tab.conversationId) : null;
-  const settings = plugin.getCommittedSettings();
+  const settings = plugin.settings;
   const providerId = conversation?.providerId ?? tab.providerId;
   if (!providerId) return { ...settings, model: tab.draftModel ?? '', reasoning: null };
   const snapshot = {

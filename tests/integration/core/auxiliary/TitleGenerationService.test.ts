@@ -56,6 +56,18 @@ describe('TitleGenerationService', () => {
     expect(backend.sessions[0].disposeCalls).toBe(1);
   });
 
+  it('releases the session and propagates a result publication failure exactly once', async () => {
+    const { backend, service } = createService();
+    const callback = vi.fn().mockRejectedValue(new Error('Cannot write title'));
+    const generation = service.generateTitle('conversation-1', 'First request', callback);
+    await waitFor(() => backend.sessions[0]?.requests.length === 1);
+    backend.sessions[0].emitText('First title');
+    backend.sessions[0].complete();
+    await expect(generation).rejects.toThrow('Cannot write title');
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(backend.sessions[0].disposeCalls).toBe(1);
+  });
+
   it('cancels only the matching active generation and releases its lease', async () => {
     const { backend, service } = createService();
     const callback = vi.fn();

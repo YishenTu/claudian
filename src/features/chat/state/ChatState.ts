@@ -8,7 +8,6 @@ import type {
   ChatStateCallbacks,
   ChatStateData,
   PendingToolCall,
-  QueuedMessage,
   StreamingThinkingBlock,
   TabAttention,
   TabReviewOutcome,
@@ -31,7 +30,6 @@ function createInitialState(): ChatStateData {
     messages: [],
     isRewinding: false,
     currentConversationId: null,
-    queuedMessage: null,
     currentContentEl: null,
     presentedBlock: null,
     queueIndicatorEl: null,
@@ -65,9 +63,8 @@ export class ChatState {
 
   #conversationRevision = 0;
   #savedConversationRevision = 0;
-  // The last published edge and the two independent, one-time writer claims outlive individual turns.
+  // The last published edge and the one-time transition writer claim outlive individual turns.
   #wasStreaming = false;
-  #queuedMessageClaimed = false;
   #transitionWriterClaimed = false;
 
   constructor(
@@ -251,21 +248,6 @@ export class ChatState {
     if (this.conversationIdentity) this.conversationIdentity.set(value);
     else this.state.currentConversationId = value;
     this._callbacks.onConversationChanged?.(value);
-  }
-
-  // ============================================
-  // Queued Message
-  // ============================================
-
-  get queuedMessage(): QueuedMessage | null {
-    return this.state.queuedMessage;
-  }
-
-  /** The tab's turn queue is the single writer; a second claim is a wiring error. */
-  claimQueuedMessageWriter(): (value: QueuedMessage | null) => void {
-    if (this.#queuedMessageClaimed) throw new Error('The queued message already has an owner.');
-    this.#queuedMessageClaimed = true;
-    return value => { this.state.queuedMessage = value; };
   }
 
   // ============================================

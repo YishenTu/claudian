@@ -1,4 +1,4 @@
-import { type App } from 'obsidian';
+import { type App, Notice } from 'obsidian';
 
 import { normalizeHiddenCommandList } from '@/core/providers/commands/hiddenCommands';
 import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
@@ -176,7 +176,9 @@ export class SkillsSettingsTab {
           }
           await this.render();
         })();
-        void Promise.resolve(this.host.notifyAgentSkillsChanged()).catch(() => undefined);
+        void this.host.notifyAgentSkillsChanged().catch(() => {
+          new Notice(t('settings.agentSkills.savedRefreshFailed'));
+        });
       }).open();
     });
   }
