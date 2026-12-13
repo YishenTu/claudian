@@ -44,7 +44,7 @@ it('runs the side child on an ephemeral native fork of the checkpoint that ends 
       cursors.set('side', atSeq); contexts.set('side', [...contexts.get(sessionId)!]); announce('side');
       return { sessionId: 'side' };
     }
-    if (method === 'session/modelCatalog') return { groups: [{ id: 'native', models: [{ id: 'model' }] }] };
+    if (method === 'models/catalog') return { groups: [{ id: 'native', models: [{ id: 'model' }] }] };
     if (method === 'session/selectModel') return { selected: { provider: 'native', model: 'model' } };
     if (method === 'session/projections') {
       const sessionId = nativeSessionId(args);

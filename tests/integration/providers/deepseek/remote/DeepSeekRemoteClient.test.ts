@@ -9,11 +9,12 @@ let server: Server;
 let sockets: WebSocketServer;
 let client: DeepSeekRemoteClient | undefined;
 let url: string;
+let catalogStatus: number | undefined;
 const requests: Array<{ method: string; payload: unknown }> = [];
 const held: Array<() => void> = [];
 
 beforeEach(async () => {
-  requests.length = 0; held.length = 0;
+  requests.length = 0; held.length = 0; catalogStatus = undefined;
   server = createServer((req, res) => {
     if (req.url === '/?token=private-token') {
       res.writeHead(302, { 'Set-Cookie': 'dsh-session=private-cookie; HttpOnly', Location: '/' });
@@ -25,6 +26,8 @@ beforeEach(async () => {
     req.on('end', () => {
       const frame = JSON.parse(body);
       requests.push(frame);
+      if (frame.method === 'models/catalog' && catalogStatus) { res.writeHead(catalogStatus).end(); return; }
+      if (frame.method === 'session/modelCatalog') { res.end(JSON.stringify({ rpcId: frame.rpcId, result: { ok: true, value: { groups: [] } } })); return; }
       if (frame.method === 'fixture/stall') return;
       if (frame.method === 'fixture/held') {
         held.push(() => res.end(JSON.stringify({ type: 'server-response', rpcId: frame.rpcId, result: { ok: true, value: 'released' } })));
@@ -84,6 +87,15 @@ it('authenticates unary calls and mux streams without exposing launch credential
   await expect(client.call('fixture/malformed')).rejects.toThrow(/malformed/i);
   await expect(client.call('fixture/foreign-rpc')).rejects.toThrow(/malformed.*result/i);
   await expect(client.call('fixture/stall', {}, { timeoutMs: 30 })).rejects.toThrow(/timed out/i);
+});
+
+it('falls back to the legacy catalog only for a missing route', async () => {
+  client = await DeepSeekRemoteClient.open(url);
+  catalogStatus = 503;
+  await expect(client.call('models/catalog')).rejects.toThrow(/HTTP 503/);
+  catalogStatus = 404;
+  expect(await client.call('models/catalog')).toEqual({ groups: [] });
+  expect(requests.map(request => request.method)).toEqual(['models/catalog', 'models/catalog', 'session/modelCatalog']);
 });
 
 it('rejects untrusted launch origins before authenticating and fences disposed calls', async () => {

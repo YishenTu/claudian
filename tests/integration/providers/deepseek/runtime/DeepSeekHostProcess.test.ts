@@ -121,7 +121,7 @@ describe('native Host process', () => {
     const hostProcess = await launch();
     const invocation = await launched();
     try {
-      expect(await hostProcess.client.call('session/modelCatalog')).toBe('session/modelCatalog answered');
+      expect(await hostProcess.client.call('models/catalog')).toBe('models/catalog answered');
       const boot = JSON.parse(await readFile(join(root, 'desktop.json'), 'utf8'));
       expect(boot).toMatchObject({
         profile: 'desktop', electronMode: '1', environment: { home },
@@ -163,7 +163,7 @@ describe('native Host process', () => {
       // Windows may report either the 8.3 or the long temp path; the native resolver canonicalizes both sides.
       expect(realpathSync.native(invocation.cwd)).toBe(realpathSync.native(root));
       expect(invocation.args).toEqual(['--profile', 'web', '--patch', expect.any(String), '--no-open', '--port', '0']);
-      expect(await hostProcess.client.call('session/modelCatalog')).toBe('session/modelCatalog answered');
+      expect(await hostProcess.client.call('models/catalog')).toBe('models/catalog answered');
       await hostProcess.writePrompt('native-session', 'Live prompt');
       const prompts = join(artifactRoot(invocation), 'prompts');
       const [promptFile] = await readdir(prompts);
@@ -240,7 +240,7 @@ describe('native Host process', () => {
     try {
       expect(await invocations()).toEqual([invocation]);
       expect(invocation.args).toEqual(['--profile', 'web', '--patch', expect.any(String), '--no-open', '--port', '0']);
-      expect(await hostProcess.client.call('session/modelCatalog')).toBe('session/modelCatalog answered');
+      expect(await hostProcess.client.call('models/catalog')).toBe('models/catalog answered');
     } finally { await hostProcess.dispose(); }
     await expectGone(invocation);
   }));
@@ -275,7 +275,7 @@ describe('native Host process', () => {
     it('ends a disposed Host through native\'s own interrupt before any kill, after reading a CRLF-terminated launch URL', async () => {
       const hostProcess = await start('serve', { FAKE_DSH_INTERRUPTS: join(root, 'interrupts.log'), FAKE_DSH_EOL: '\r\n' });
       const invocation = await launched();
-      expect(await hostProcess.client.call('session/modelCatalog')).toBe('session/modelCatalog answered');
+      expect(await hostProcess.client.call('models/catalog')).toBe('models/catalog answered');
       await hostProcess.dispose();
       expect(await readFile(join(root, 'interrupts.log'), 'utf8')).toBe(`${JSON.stringify({ pid: invocation.pid, by: 'owner' })}\n`);
       await expectGone(invocation);

@@ -539,7 +539,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     let effort = input.configuration.reasoning ?? undefined;
     if (input.configuration.reasoning === undefined) {
       // Omitted reasoning permits a default: a saved preference the native model still offers, else High, else native's own.
-      const catalog = await this.lease!.client.call('session/modelCatalog');
+      const catalog = await this.lease!.client.call('models/catalog');
       const groups = isRecord(catalog) && Array.isArray(catalog.groups) ? catalog.groups.filter(isRecord) : [];
       const group = groups.find(group => group.id === selection.provider);
       const native = Array.isArray(group?.models) ? group.models.filter(isRecord).find(item => item.id === selection.model) : undefined;

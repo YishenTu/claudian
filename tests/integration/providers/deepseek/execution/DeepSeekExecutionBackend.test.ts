@@ -1242,7 +1242,7 @@ it.each([
   setProviderConfig(host.settings, 'deepseek', config);
   const ordinary = peer.onCall;
   peer.onCall = (method, args) => {
-    if (method === 'session/modelCatalog') return { groups: [{ id: 'native', models: [{ id: 'model', reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } }] }] };
+    if (method === 'models/catalog') return { groups: [{ id: 'native', models: [{ id: 'model', reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } }] }] };
     if (method === 'session/selectModel') return { selected: { provider: 'native', model: 'model', ...(nativeRequest(args).reasoningEffort ? { reasoningEffort: nativeRequest(args).reasoningEffort } : {}) } };
     return ordinary(method, args);
   };
@@ -1848,7 +1848,7 @@ it.each([
   const ordinary = peer.onCall;
   peer.onCall = (method, args) => {
     if (method === 'session/fork') return { sessionId: 'fork' };
-    if (method === 'session/modelCatalog') return { groups: [{ id: 'native', models: [{ id: 'model' }] }] };
+    if (method === 'models/catalog') return { groups: [{ id: 'native', models: [{ id: 'model' }] }] };
     if (method === 'session/selectModel') return { selected: { provider: 'native', model: 'model' } };
     if (method === 'session/projections') return resumedProjection({ agentPreset: 'claudian-code' })(args, () => ordinary(method, args));
     if (method === 'session/list') return { items: [{ sessionId: 'root', agentAvailable: true, running: false }, { sessionId: 'fork', agentAvailable: true, running: false }] };

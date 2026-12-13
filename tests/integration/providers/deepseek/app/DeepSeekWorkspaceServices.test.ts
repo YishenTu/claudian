@@ -31,7 +31,7 @@ it('discovers native models lazily and preserves explicit selection order and un
     expect(start).toHaveBeenCalledTimes(1);
     peer.onCall = method => {
       if (method === 'session/list') return { items: [] };
-      if (method !== 'session/modelCatalog') throw new Error('Metadata discovery activated native work.');
+      if (method !== 'models/catalog') throw new Error('Metadata discovery activated native work.');
       return { default: { provider: 'native/a', model: 'model/a' }, groups: [
         { id: 'native/a', models: [{ id: 'model/a', name: 'A' }] },
         { id: 'native/b', name: 'Native B', models: [{ id: 'model/b', name: 'B', reasoning: { efforts: [{ id: 'high', name: 'High' }, { id: 'max', name: 'Max', description: 'Deepest' }] } }] },
@@ -39,7 +39,7 @@ it('discovers native models lazily and preserves explicit selection order and un
     };
     await workspace.modelCatalog.refresh();
     expect(start).toHaveBeenCalledTimes(1);
-    expect(peer.calls.map(call => call.method)).toEqual(['session/list', 'session/modelCatalog']);
+    expect(peer.calls.map(call => call.method)).toEqual(['session/list', 'models/catalog']);
     expect(workspace.modelCatalog.getSnapshot().selectedIds).toEqual([second, first]);
     expect(deepseekModelPolicy.getModelOptions(settings).map(option => option.value)).toEqual([second, first]);
     // A group's native display name heads its models; a group without one keeps its id.
@@ -52,7 +52,7 @@ it('discovers native models lazily and preserves explicit selection order and un
     expect(workspace.modelCatalog.getSnapshot().models.find(model => model.id === second)?.isAvailable).toBe(false);
     expect(workspace.modelCatalog.getSnapshot().selectedIds).toEqual([second, first]);
     expect(projectDeepSeekModelSettings(settings)).toMatchObject({ visibleModels: [second, first], selectedModels: expect.arrayContaining([expect.objectContaining({ encodedId: second, available: false })]) });
-    expect(peer.calls.every(call => call.method === 'session/modelCatalog' || call.method === 'session/list')).toBe(true);
+    expect(peer.calls.every(call => call.method === 'models/catalog' || call.method === 'session/list')).toBe(true);
     // A malformed native catalog is reported and never replaces the discovered models.
     const discovered = structuredClone(settings.providerConfigs.deepseek!.discoveredModels);
     for (const [catalog, diagnostics] of [
@@ -144,8 +144,8 @@ it('stops the shared Host before a provider transition and restarts it lazily wi
     // The old process must release its native writers before settings change.
     expect(disposedBeforeMutation).toBe(1);
     expect(start).toHaveBeenCalledTimes(1);
-    expect(await workspace.deepseek.read(async (reader, home) => ({ home, value: await reader.call('session/modelCatalog') })))
-      .toEqual({ home: afterHome, value: 'session/modelCatalog answered' });
+    expect(await workspace.deepseek.read(async (reader, home) => ({ home, value: await reader.call('models/catalog') })))
+      .toEqual({ home: afterHome, value: 'models/catalog answered' });
     expect(launches).toEqual([
       { cliPath: '/bin/dsh-before', home: beforeHome, presetPlugins: [{ id: 'tool-todo', name: '@deepseek-ai/dsh-tool-todo' }] },
       { cliPath: '/bin/dsh-after', home: afterHome, presetPlugins: [] },
