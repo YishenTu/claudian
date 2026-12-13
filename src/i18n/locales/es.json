@@ -1000,7 +1000,7 @@
     },
     "enableAutoScroll": {
       "name": "Desplazamiento automático durante la transmisión",
-      "desc": "Desplazarse automáticamente hacia abajo mientras Claude transmite respuestas. Desactívalo para quedarte arriba y leer desde el principio."
+      "desc": "La vista sigue la respuesta hasta que tu mensaje llega a la parte superior. Desplázate hacia arriba para pausar. El desplazamiento automático se reanuda al enviar otro mensaje."
     },
     "enableFlavorTexts": {
       "name": "Mensajes de espera divertidos",

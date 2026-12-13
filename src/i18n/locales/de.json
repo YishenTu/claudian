@@ -1000,7 +1000,7 @@
     },
     "enableAutoScroll": {
       "name": "Automatisches Scrollen beim Streaming",
-      "desc": "Automatisch nach unten scrollen, während Claude Antworten streamt. Deaktivieren, um oben zu bleiben und von Anfang an zu lesen."
+      "desc": "Die Ansicht scrollt mit der Antwort, bis deine Nachricht den oberen Rand erreicht. Scrolle nach oben, um das automatische Scrollen anzuhalten. Es beginnt wieder, wenn du eine weitere Nachricht sendest."
     },
     "enableFlavorTexts": {
       "name": "Verspielte Wartemeldungen",

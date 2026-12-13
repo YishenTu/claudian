@@ -1271,6 +1271,8 @@ it('keeps the last visible reading position when collapsing the sidebar hides th
   let laidOut = true;
   Object.defineProperty(messagesEl, 'clientHeight', { configurable: true, get: () => (laidOut ? 200 : 0) });
   Object.defineProperty(messagesEl, 'scrollHeight', { configurable: true, get: () => (laidOut ? 1000 : 0) });
+  messagesEl.scrollTop = 800;
+  fireEvent.scroll(messagesEl);
   // Collapsing hides the sidebar before zen reads it, and a hidden scroller reports no offset.
   const collapse = () => {
     laidOut = false;
@@ -1369,7 +1371,7 @@ it('announces the current error when the same zen panel binds another failed ses
     state.addMessage({ id: 'reply', role: 'assistant', content: message, timestamp: testDate().getTime() });
     state.recordActivity({ kind: 'error', message });
     return { state, window, subscribeActivity: listener => state.subscribeActivity(listener),
-      captureScroll: () => ({ top: 0, follow: false }), restoreScroll() {} };
+      captureScroll: () => ({ revision: 0, top: 0, follow: false }), restoreScroll() {} };
   };
   const first = source('Provider overloaded');
   const second = source('Authentication expired');

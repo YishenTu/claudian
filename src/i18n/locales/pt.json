@@ -1000,7 +1000,7 @@
     },
     "enableAutoScroll": {
       "name": "Rolagem automática durante o streaming",
-      "desc": "Rolar automaticamente para baixo enquanto o Claude transmite respostas. Desativar para ficar no topo e ler desde o início."
+      "desc": "Acompanhe a resposta até sua mensagem chegar ao topo. Role para cima para pausar. A rolagem automática recomeça quando você envia outra mensagem."
     },
     "enableFlavorTexts": {
       "name": "Mensagens de espera divertidas",

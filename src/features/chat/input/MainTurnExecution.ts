@@ -211,9 +211,8 @@ export class MainTurnExecution {
     state.addMessage(userMsg);
     this.#submission = { phase: 'projected', message: userMsg };
     state.markConversationDirty();
-    this.deps.renderer?.addMessage(userMsg);
-    // The user's own turn lands at the bottom and re-arms following; another session's keeps the reader's place.
-    if (turn.origin === 'user') this.deps.renderer?.follow.reveal();
+    if (turn.origin === 'user') this.deps.renderer?.addPrompt(userMsg);
+    else this.deps.renderer?.addMessage(userMsg);
 
     const rollbackFailedTurn = (assistantMsg?: ChatMessage): void => {
       // Admission can overlap independent background output. Only this unaccepted submission is rolled back.
@@ -565,7 +564,8 @@ export class MainTurnExecution {
         ...(nativeUserMessageId ? { userMessageId: nativeUserMessageId } : {}),
       };
       this.deps.state.addMessage(userMessage);
-      this.deps.renderer?.addMessage(userMessage);
+      if (expected && !sender) this.deps.renderer?.addPrompt(userMessage, 'steer');
+      else this.deps.renderer?.addMessage(userMessage);
     }
     echo.settle();
 

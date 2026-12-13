@@ -150,6 +150,7 @@ export function buildTabRuntimeControllers(
     getMessagesEl: () => dom.messagesEl,
     getInputEl: () => dom.inputEl,
     getSettings: () => plugin.settings.keyboardNavigation,
+    onScrollUp: () => renderer.follow.pause(),
     isStreaming: () => state.isStreaming || inputController.isPreparingMainTurn,
     shouldSkipEscapeHandling: () => {
       if (builtInCommandController.isResumeDropdownVisible()) return true;

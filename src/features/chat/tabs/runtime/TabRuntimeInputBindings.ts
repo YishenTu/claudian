@@ -82,9 +82,9 @@ export function buildTabRuntimeInputBindings(
   });
   options.registerCleanup('tab composer outside click binding', unbindOutsideClick);
 
-  // The transcript's follow owner interprets navigation; geometry-only scroll events cannot override it.
-  ui.navigationSidebar.setOnScrollIntent(intent => runtimeRef.current()?.renderer.follow.setNavigationIntent(intent));
+  // Pause before a smooth navigation starts moving the viewport.
+  ui.navigationSidebar.setOnNavigateAway(() => runtimeRef.current()?.renderer.follow.pause());
   options.registerCleanup('tab scroll navigation binding', () => {
-    ui.navigationSidebar.setOnScrollIntent(null);
+    ui.navigationSidebar.setOnNavigateAway(null);
   });
 }

@@ -93,7 +93,7 @@ export class ResponseStream {
     };
     state.addMessage(message);
     state.response.messageId = message.id;
-    const element = renderer?.addMessage(message);
+    const element = renderer?.addReply(message);
     const contentEl = element?.querySelector<HTMLElement>('.claudian-message-content') ?? null;
     state.currentContentEl = contentEl;
     state.currentTextEl = null;

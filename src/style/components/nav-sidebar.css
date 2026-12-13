@@ -49,6 +49,7 @@
     transform: scale(1.05);
 }
 
+.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-new-content,
 .claudian-nav-sidebar:hover button.claudian-nav-btn {
     opacity: 1;
 }

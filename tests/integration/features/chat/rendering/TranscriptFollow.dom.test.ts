@@ -64,16 +64,9 @@ it.each([true, false])('follows late content growth after opening only as the se
   expect(messagesEl.scrollTop).toBe(autoScroll ? geometry.bottom() : before);
 });
 
-it.each([true, false])('respects upward widget scrolling after bottom navigation (already there: %s)', async atEnd => {
-  const { messagesEl, renderer, geometry, growLastReply } = await openTranscript(true);
+it('pauses for upward scrolls chained from a widget with no wheel event on the transcript', async () => {
+  const { messagesEl, growLastReply } = await openTranscript(true);
   messagesEl.createEl('iframe', { cls: 'claudian-widget-frame' });
-  if (!atEnd) messagesEl.scrollTop = 0;
-  fireEvent.scroll(messagesEl);
-  renderer.follow.setNavigationIntent('bottom');
-  if (!atEnd) {
-    messagesEl.scrollTop = geometry.bottom();
-    fireEvent.scroll(messagesEl);
-  }
   const reading = messagesEl.scrollTop - 100;
   messagesEl.scrollTop = reading;
   fireEvent.scroll(messagesEl);
@@ -90,6 +83,40 @@ it('leaves a reader who scrolled up in place when late content grows', async () 
   growLastReply();
 
   expect(messagesEl.scrollTop).toBe(200);
+});
+
+it('ignores wheel input without transcript movement and small upward jitter', async () => {
+  const { messagesEl, geometry, growLastReply } = await openTranscript(true);
+  fireEvent.wheel(messagesEl, { deltaX: 60 });
+  fireEvent.wheel(messagesEl.lastElementChild!, { deltaY: -100 });
+  fireEvent.wheel(messagesEl, { deltaY: -2 });
+  messagesEl.scrollTop -= 2;
+  fireEvent.scroll(messagesEl);
+
+  growLastReply();
+
+  expect(messagesEl.scrollTop).toBe(geometry.bottom());
+});
+
+it('pauses on several small steps upward within the old bottom buffer, until a new send', async () => {
+  const { messagesEl, renderer, geometry, growLastReply } = await openTranscript(true);
+  for (let index = 0; index < 3; index++) {
+    fireEvent.wheel(messagesEl, { deltaY: -3 });
+    messagesEl.scrollTop -= 3;
+    fireEvent.scroll(messagesEl);
+  }
+  const reading = messagesEl.scrollTop;
+  const arrival = renderer.follow.holdArrival();
+  growLastReply();
+  arrival();
+  expect(messagesEl.scrollTop).toBe(reading);
+  messagesEl.scrollTop = geometry.bottom();
+  fireEvent.scroll(messagesEl);
+  const bottom = messagesEl.scrollTop;
+  renderer.addMessage({ id: 'late', role: 'assistant', content: '', timestamp: testDate().getTime() });
+  geometry.resizeViewport(300);
+  expect(geometry.bottom()).toBeGreaterThan(bottom);
+  expect(messagesEl.scrollTop).toBe(bottom);
 });
 
 it.each([
@@ -109,6 +136,7 @@ it.each([
 
 it('stops following once its presentation is disposed', async () => {
   const { messagesEl, renderer, geometry } = await openTranscript(true);
+  const saved = renderer.follow.capture();
   renderer.dispose();
   messagesEl.scrollTop = 0;
   // Content a later owner puts in the released element must not be scrolled by the old one.
@@ -117,10 +145,25 @@ it('stops following once its presentation is disposed', async () => {
   geometry.resizeViewport(300);
   messagesEl.dispatchEvent(new Event('scroll'));
 
-  renderer.follow.restore({ follow: false, top: 50 });
-  renderer.follow.reveal();
+  renderer.follow.restore(saved);
+  renderer.addPrompt({ id: 'sent', role: 'user', content: 'Sent', timestamp: testDate().getTime() });
   expect(geometry.bottom()).toBeGreaterThan(0);
   expect(messagesEl.scrollTop).toBe(0);
+});
+
+it('keeps a held arrival through first layout without enabling streaming follow', async () => {
+  const { renderer, messagesEl, geometry, grow } = await createTranscript(false);
+  renderer.renderMessages(transcript(), () => 'Welcome');
+  const finishArrival = renderer.follow.holdArrival();
+  await Promise.resolve();
+  geometry.layout();
+  grow('a5');
+  expect(messagesEl.scrollTop).toBeLessThan(geometry.bottom());
+  finishArrival();
+  expect(messagesEl.scrollTop).toBe(geometry.bottom());
+  const landed = messagesEl.scrollTop;
+  grow('a4');
+  expect(messagesEl.scrollTop).toBe(landed);
 });
 
 it('does not let a delayed arrival take back a reader who scrolled up after following it', async () => {
@@ -162,4 +205,115 @@ it.each([
 
   expect(geometry.bottom()).toBe(landed + 300);
   expect(messagesEl.scrollTop).toBe(landed);
+});
+
+function send(renderer: MessageRenderer) {
+  renderer.addPrompt({ id: 'prompt', role: 'user', content: 'Current prompt', timestamp: testDate().getTime() });
+  return renderer.addReply({ id: 'reply', role: 'assistant', content: '', timestamp: testDate().getTime() });
+}
+
+it('retains the last three lines of a viewport-filling prompt above the new reply', async () => {
+  const { renderer, messagesEl, geometry, grow } = await openTranscript(true);
+  messagesEl.style.paddingTop = '12px';
+  messagesEl.style.lineHeight = '20px';
+  geometry.resizeViewport(300);
+  grow('prompt');
+  const reply = send(renderer);
+  await Promise.resolve();
+  grow('reply');
+  expect(reply.getBoundingClientRect().top).toBe(72);
+  expect(messagesEl.scrollTop).toBeLessThan(geometry.bottom());
+});
+
+it('reveals a new turn with an invisible question answer and stops at the reply', async () => {
+  const { renderer, messagesEl, geometry, grow } = await openTranscript(true);
+  messagesEl.scrollTop = 200;
+  fireEvent.scroll(messagesEl);
+  const timestamp = testDate().getTime();
+  renderer.addPrompt({ id: 'answer', role: 'user', content: 'Answer', displayContent: '', timestamp });
+  renderer.addMessage({ id: 'notification', role: 'assistant', content: '', isAutomaticResponse: true,
+    contentBlocks: [{ type: 'task_notification', content: 'Job finished' }], timestamp });
+  const reply = renderer.addReply({ id: 'reply', role: 'assistant', content: '', timestamp });
+  expect(messagesEl.scrollTop).toBe(geometry.bottom());
+  await Promise.resolve();
+  geometry.resizeViewport(250);
+  grow('reply');
+  expect(reply.getBoundingClientRect().top).toBe(0);
+  expect(messagesEl.scrollTop).toBeLessThan(geometry.bottom());
+});
+
+it.each(['arrival', 'composer'])('never pulls a reader back to a prompt on %s with auto-scroll off', async action => {
+  const { renderer, messagesEl, geometry, grow } = await openTranscript(false);
+  send(renderer);
+  await Promise.resolve();
+  grow('reply');
+  messagesEl.scrollTop = geometry.bottom();
+  fireEvent.scroll(messagesEl);
+  const end = messagesEl.scrollTop;
+  if (action === 'composer') geometry.resizeViewport(250);
+  else renderer.addMessage({ id: 'late', role: 'assistant', content: 'More', timestamp: testDate().getTime() });
+  expect(messagesEl.scrollTop).toBeGreaterThanOrEqual(end);
+});
+
+it('keeps the same text in view when a diagram above the reader grows, including across relocation', async () => {
+  const { renderer, messagesEl, geometry, grow } = await openTranscript(true);
+  messagesEl.scrollTop = 450;
+  fireEvent.scroll(messagesEl);
+  const reading = messagesEl.querySelector('[data-message-id="u2"]')!;
+  expect(reading.getBoundingClientRect().top).toBe(-50);
+  grow('a0');
+  expect(reading.getBoundingClientRect().top).toBe(-50);
+  const saved = renderer.follow.capture();
+  messagesEl.scrollTop = 0;
+  grow('a1');
+  renderer.follow.restore(saved);
+  expect(reading.getBoundingClientRect().top).toBe(-50);
+  geometry.resizeViewport(280);
+  expect(reading.getBoundingClientRect().top).toBe(-50);
+});
+
+it('keeps a new prompt bound when Zen finishes restoring the previous history', async () => {
+  const { renderer, messagesEl, geometry, grow } = await openTranscript(true);
+  const saved = renderer.follow.capture();
+  renderer.follow.restore(saved);
+  send(renderer);
+  await Promise.resolve();
+  renderer.follow.restore(saved);
+  grow('reply');
+  expect(messagesEl.querySelector('[data-message-id="prompt"]')!.getBoundingClientRect().top).toBe(0);
+  expect(messagesEl.scrollTop).toBeLessThan(geometry.bottom());
+});
+
+it('reapplies the prompt limit after a temporary small Zen viewport', async () => {
+  const { renderer, messagesEl, geometry, grow } = await openTranscript(true);
+  send(renderer);
+  await Promise.resolve();
+  const saved = renderer.follow.capture();
+  geometry.resizeViewport(150);
+  renderer.follow.restore(saved);
+  geometry.resizeViewport(400);
+  renderer.follow.restore(saved);
+  grow('reply');
+  expect(messagesEl.querySelector('[data-message-id="prompt"]')!.getBoundingClientRect().top).toBe(0);
+  expect(messagesEl.scrollTop).toBeLessThan(geometry.bottom());
+});
+
+it('counts actual small trackpad steps across renders and ignores wheel events inside a code block', async () => {
+  const { renderer, messagesEl, geometry } = await openTranscript(true);
+  const code = messagesEl.lastElementChild!.createEl('pre');
+  for (let i = 0; i < 3; i++) {
+    fireEvent.wheel(code, { deltaY: -40 });
+    fireEvent.scroll(code);
+    geometry.layout();
+  }
+  renderer.addMessage({ id: 'before', role: 'assistant', content: '', timestamp: testDate().getTime() });
+  expect(messagesEl.scrollTop).toBe(geometry.bottom());
+  for (let i = 0; i < 3; i++) {
+    fireEvent.wheel(messagesEl, { deltaY: -3 });
+    messagesEl.scrollTop -= 3;
+    fireEvent.scroll(messagesEl);
+    renderer.addMessage({ id: 'chunk-' + i, role: 'assistant', content: '', timestamp: testDate().getTime() });
+    geometry.layout();
+  }
+  expect(messagesEl.scrollTop).toBeLessThan(geometry.bottom() - 90);
 });

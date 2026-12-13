@@ -37,6 +37,10 @@ import { imageAttachmentPreview, ImagePreviewModal, type ImagePreviewSource } fr
 import { registerFileLinkHandler } from '@/utils/fileLink';
 
 
+function isHiddenPrompt(msg: ChatMessage): boolean {
+  return msg.role === 'user' && msg.displayContent === '' && !msg.images?.length;
+}
+
 /** Rendering hooks reconnect live tool cards to their session owners. */
 export interface LiveTranscriptOptions {
   isResponseOpen(messageId: string): boolean;
@@ -156,7 +160,7 @@ export class MessageRenderer {
     this.#openConversation = openConversation;
     this.plugin = plugin;
     this.messagesEl = messagesEl;
-    this.follow = new TranscriptFollow(messagesEl, () => plugin.settings);
+    this.follow = new TranscriptFollow(messagesEl, () => plugin.settings.enableAutoScroll ?? true);
     this.getCapabilities = getCapabilities ?? (() => ({
       providerId: DEFAULT_CHAT_PROVIDER_ID,
       supportsNativeHistory: false,
@@ -265,21 +269,36 @@ export class MessageRenderer {
   // Message Rendering
   // ============================================
 
+  /** A sent prompt begins with its attachments, if any, above the text bubble. */
+  addPrompt(msg: ChatMessage, kind: 'send' | 'steer' = 'send'): void {
+    if (isHiddenPrompt(msg)) {
+      // Hidden answers start at the reply only when they open a new turn.
+      if (kind === 'send') this.follow.reveal();
+      return;
+    }
+    const prompt = this.#renderUserMessage(msg, { live: true });
+    if (prompt) this.follow.reveal(prompt);
+  }
+
+  /** Background messages can arrive between a send and its requested response. */
+  addReply(msg: ChatMessage): HTMLElement {
+    const element = this.addMessage(msg);
+    this.follow.bindReply(element);
+    return element;
+  }
+
   /**
    * Adds a new message to the chat during streaming, following it only for a reader at the bottom.
    * Returns the message element for content updates.
    */
   addMessage(msg: ChatMessage, afterMessageId?: string): HTMLElement {
-    if (msg.role === 'user' && msg.displayContent === '' && !msg.images?.length) {
-      return this.messagesEl;
-    }
+    if (isHiddenPrompt(msg)) return this.messagesEl;
     const followArrival = this.follow.holdArrival();
     if (afterMessageId !== undefined) this.#revealThrough(afterMessageId);
     const previous = this.messagesEl.lastChild;
     let element: HTMLElement;
     if (msg.role === 'user') {
-      const msgEl = this.#renderUserMessage(msg, { live: true });
-      element = msgEl ?? (this.messagesEl.lastElementChild as HTMLElement | null) ?? this.messagesEl;
+      element = this.#renderUserMessage(msg, { live: true })?.end ?? this.messagesEl;
     } else {
       const { msgEl } = this.#createMessageEl(msg);
       this.#actions.appendTimestamp(msgEl, msg.completedAt);
@@ -521,13 +540,8 @@ export class MessageRenderer {
       return;
     }
 
-    // A user message with no visible text or images has nothing to show.
-    if (msg.role === 'user' && msg.displayContent === '' && !msg.images?.length) {
-      return;
-    }
-
     if (msg.role === 'user') {
-      this.#renderUserMessage(msg, { live: false, allMessages, index });
+      if (!isHiddenPrompt(msg)) this.#renderUserMessage(msg, { live: false, allMessages, index });
       return;
     }
     const interrupted = isInterruptedResponse(msg, allMessages ?? [msg], index);
@@ -564,14 +578,16 @@ export class MessageRenderer {
   #renderUserMessage(
     msg: ChatMessage,
     context: { live: true } | { live: false; allMessages?: ChatMessage[]; index?: number },
-  ): HTMLElement | null {
+  ): { start: HTMLElement; end: HTMLElement } | null {
     const text = getUserDisplayText(msg);
-    if (msg.images && msg.images.length > 0) {
-      const imagesEl = this.#renderMessageImages(msg.images);
+    const imagesEl = msg.images?.length ? this.#renderMessageImages(msg.images) : null;
+    if (imagesEl) {
       imagesEl.dataset.userMessageId = msg.id;
       if (!text) this.#actions.appendTimestamp(imagesEl, msg.timestamp);
     }
-    if (!text && !this.#actions.branchesEnabled) return null;
+    if (!text && !this.#actions.branchesEnabled) {
+      return imagesEl ? { start: imagesEl, end: imagesEl } : null;
+    }
 
     const { msgEl, contentEl } = this.#createMessageEl(msg);
     if (msg.sessionMessage) {
@@ -583,7 +599,7 @@ export class MessageRenderer {
     }
     if (text) void this.renderContent(createResponseTextBlock(contentEl), text);
     this.#actions.decorateUserMessage(msgEl, msg, text, context.live ? undefined : context);
-    return msgEl;
+    return { start: imagesEl ?? msgEl, end: msgEl };
   }
 
   #createMessageEl(msg: ChatMessage): { msgEl: HTMLElement; contentEl: HTMLElement } {

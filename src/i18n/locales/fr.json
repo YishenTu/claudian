@@ -1000,7 +1000,7 @@
     },
     "enableAutoScroll": {
       "name": "Défilement automatique pendant le streaming",
-      "desc": "Défile automatiquement vers le bas pendant que Claude diffuse les réponses. Désactivez cette option pour rester en haut et lire depuis le début."
+      "desc": "La réponse défile jusqu’à ce que votre message atteigne le haut de la fenêtre. Faites défiler vers le haut pour suspendre le défilement automatique. Il reprend à l’envoi du message suivant."
     },
     "enableFlavorTexts": {
       "name": "Messages d’attente ludiques",

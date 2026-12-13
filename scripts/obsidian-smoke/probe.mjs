@@ -56,11 +56,9 @@ export default class SmokeProbe extends Plugin {
         const messages = root.createDiv({ cls: 'claudian-messages' });
         const component = new Component(); component.load();
         const markdown = new MarkdownContentRenderer(this.app, component, messages, renderSettings);
-        const follow = new TranscriptFollow(messages, () => ({
-          enableAutoScroll: true, keyboardNavigation: { scrollUpKey: 'k', scrollDownKey: 'j' },
-        }));
+        const follow = new TranscriptFollow(messages, () => true);
         const sidebar = new NavigationSidebar(root, messages);
-        sidebar.setOnScrollIntent(intent => follow.setNavigationIntent(intent));
+        sidebar.setOnNavigateAway(() => follow.pause());
         const original = body.style.getPropertyValue('--claudian-font-scale');
         let percent = 120;
         const scale = new ChatFontScale({ workspace: this.app.workspace, getPercent: () => percent });
@@ -71,16 +69,52 @@ export default class SmokeProbe extends Plugin {
         const target = content.createDiv({ cls: 'claudian-text-block' });
         const tail = content.createDiv({ attr: { style: 'height: 60px' } });
         const position = () => ({ top: messages.scrollTop, bottom: messages.scrollHeight - messages.clientHeight });
+        const grow = (row, height) => new Promise(resolve => {
+          const observer = new window.ResizeObserver(() => {
+            observer.disconnect();
+            window.requestAnimationFrame(() => resolve(position()));
+          });
+          observer.observe(row);
+          row.style.height = height;
+        });
         window.__claudianWidgetTranscript = {
           position,
-          grow: () => new Promise(resolve => {
-            const observer = new window.ResizeObserver(() => {
-              observer.disconnect();
-              window.requestAnimationFrame(() => resolve(position()));
-            });
-            observer.observe(reply);
-            tail.style.height = '100px';
-          }),
+          grow: () => grow(tail, '100px'),
+          nextPrompt: async () => {
+            const prompt = messages.createDiv({ cls: 'claudian-message claudian-message-user', text: 'Next question' });
+            follow.reveal({ start: prompt, end: prompt });
+            const answer = messages.createDiv({ cls: 'claudian-message claudian-message-assistant' });
+            const short = await grow(answer, '80px');
+            const long = await grow(answer, '900px');
+            const inset = prompt.getBoundingClientRect().top - messages.getBoundingClientRect().top;
+            const expected = parseFloat(window.getComputedStyle(messages).paddingTop);
+            const button = root.querySelector('.claudian-nav-btn-bottom');
+            const opacity = async () => {
+              await new Promise(resolve => window.requestAnimationFrame(resolve));
+              await Promise.allSettled(button.getAnimations().map(animation => animation.finished));
+              return Number(window.getComputedStyle(button).opacity);
+            };
+            const highlighted = await opacity();
+            const settled = new Promise(resolve => messages.addEventListener('scrollend', resolve, { once: true }));
+            button.click();
+            await settled;
+            const returned = position();
+            const dimmed = await opacity();
+            const later = await grow(answer, '1100px');
+
+            const tall = messages.createDiv({ cls: 'claudian-message claudian-message-user' });
+            const bubble = tall.createDiv({ cls: 'claudian-message-content' });
+            const lines = Array.from({ length: 30 }, (_, i) => bubble.createDiv({ text: 'Line ' + i }));
+            follow.reveal({ start: tall, end: tall });
+            const response = messages.createDiv({ cls: 'claudian-message claudian-message-assistant' });
+            await grow(response, '850px');
+            const offset = node => node.getBoundingClientRect().top - messages.getBoundingClientRect().top;
+            const tailInset = offset(lines.at(-3));
+            const replyInset = offset(response);
+            await grow(answer, '1300px');
+            const afterExpansion = offset(response);
+            return { short, long, inset, expected, returned, later, highlighted, dimmed, tailInset, replyInset, afterExpansion };
+          },
           cleanup: () => {
             sidebar.destroy(); follow.dispose(); markdown.dispose(); component.unload(); root.remove();
             scale.dispose();
@@ -100,13 +134,6 @@ export default class SmokeProbe extends Plugin {
         percent = 110;
         scale.reconcile();
         const resized = await measure();
-        const settled = () => new Promise(resolve => messages.addEventListener('scrollend', resolve, { once: true }));
-        const atTop = settled();
-        messages.scrollTop = 0;
-        await atTop;
-        const atBottom = settled();
-        root.querySelector('.claudian-nav-btn-bottom').click();
-        await atBottom;
         const frame = target.querySelector('iframe');
         const rect = frame.getBoundingClientRect();
         const x = rect.x + rect.width / 2;
