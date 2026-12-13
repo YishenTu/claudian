@@ -1,5 +1,6 @@
 // @test-ci {"native":true}
 import { readdir } from 'node:fs/promises';
+import * as path from 'node:path';
 
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { clearWriteFaults, failWritesUnder } from '@test/helpers/core/fsWriteFaults';
@@ -207,7 +208,7 @@ describe('ClaudeSkillSync', () => {
       const shared = `${AGENT_SKILLS_ROOT}/demo`;
       await vault.write('.claude/templates/notes.txt', 'Claude instructions');
       await vault.write('.agents/templates/notes.txt', 'Different instructions');
-      const target = '../../templates';
+      const target = path.join('..', '..', 'templates');
       for (const folder of duplicate ? [source, shared] : [source]) {
         await vault.write(`${folder}/SKILL.md`, skill('demo'));
         await vault.symlink(`${folder}/reference`, target);
@@ -216,10 +217,12 @@ describe('ClaudeSkillSync', () => {
       const decisions = resolutions([[source, { action: 'apply', replaceExisting: duplicate }]]);
       await expect(sync.execute(plan, decisions)).rejects.toBeInstanceOf(SkillSyncBlockedError);
       expect(await vault.readlink(`${source}/reference`)).toBe(target);
+      expect(await vault.read(`${source}/reference/notes.txt`)).toBe('Claude instructions');
       expect(vault.trashed).toEqual([]);
       const confirmed = resolutions([[source, { action: 'apply', replaceExisting: duplicate, allowLinkChange: true }]]);
       const result = await sync.execute(plan, confirmed);
       expect(result).toMatchObject({ linked: true, moved: [source], trashed: duplicate ? [shared] : [] });
+      expect(await vault.read(`${shared}/reference/notes.txt`)).toBe('Different instructions');
     });
 
     it('recognizes matching links inside both packages and matching absolute links', async () => {
