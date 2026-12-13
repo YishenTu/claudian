@@ -171,15 +171,6 @@
   letter-spacing: 0.04em;
 }
 
-.claudian-provider-model-picker-selected-default {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
-  font-size: var(--font-ui-smaller);
-  font-weight: var(--font-medium);
-}
-
 .claudian-provider-model-picker-selected-name {
   color: var(--text-normal);
   font-weight: var(--font-medium);

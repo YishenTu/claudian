@@ -113,7 +113,7 @@ it('lifts a selected model and slides the others aside, saving its slot on relea
   }
 });
 
-it('moves a selected model to either end of the list', async () => {
+it('moves a selected model to either end without labeling the first model as the default', async () => {
   const h = await setup();
   try {
     h.press('gamma');
@@ -122,6 +122,10 @@ it('moves a selected model to either end of the list', async () => {
     await waitFor(() => expect(h.visibleModels()).toEqual(['gamma', 'alpha', 'beta']));
 
     await waitFor(() => expect(h.rowOrder()).toEqual(['gamma', 'alpha', 'beta']));
+    const firstRow = within(h.row('gamma'));
+    expect(firstRow.getByRole('button', { name: /Reorder Gamma/ })).toBeDefined();
+    expect(firstRow.queryByText('Default')).toBeNull();
+
     h.press('gamma');
     h.moveTo(1000);
     h.release(1000);

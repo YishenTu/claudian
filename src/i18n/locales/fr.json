@@ -1067,7 +1067,7 @@
     },
     "modelPicker": {
       "name": "Modèles visibles",
-      "desc": "Choisissez les modèles disponibles dans le sélecteur du chat. Faites-les glisser pour les réordonner ; le fournisseur utilise le premier modèle actuellement utilisable comme modèle par défaut. Sélectionnez au moins un modèle pour utiliser ce fournisseur.",
+      "desc": "Sélectionnez au moins un modèle pour utiliser ce fournisseur. Faites glisser les modèles pour modifier leur ordre dans le sélecteur du chat. Les nouveaux chats utilisent le dernier modèle choisi s’il est disponible. Sinon, ce fournisseur utilise le premier modèle disponible.",
       "browse": "Parcourir les modèles",
       "filterLabel": "Filtrer les modèles {provider}",
       "searchPlaceholder": "Filtrer par modèle, fournisseur ou ID…",
@@ -1085,7 +1085,6 @@
       "selected": "Sélectionnés ({count})",
       "clearAllLabel": "Effacer tous les modèles {provider} sélectionnés",
       "reorderLabel": "Réordonner {model} ; faites glisser ou utilisez les flèches Haut et Bas",
-      "default": "Par défaut",
       "unavailable": "Indisponible",
       "aliasLabel": "Alias (facultatif)",
       "removeLabel": "Retirer {model}",

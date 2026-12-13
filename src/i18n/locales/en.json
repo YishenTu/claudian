@@ -1067,7 +1067,7 @@
     },
     "modelPicker": {
       "name": "Visible models",
-      "desc": "Choose which models are available in the chat selector. Drag to reorder them; the provider uses the first currently usable model as its default. Select at least one model to use this provider.",
+      "desc": "Select at least one model to use this provider. Drag to reorder models in the chat selector. New chats use the last model you selected when available. Otherwise, this provider uses the first available model.",
       "browse": "Browse models",
       "filterLabel": "Filter {provider} models",
       "searchPlaceholder": "Filter by model, provider, or ID...",
@@ -1085,7 +1085,6 @@
       "selected": "Selected ({count})",
       "clearAllLabel": "Clear all selected {provider} models",
       "reorderLabel": "Reorder {model}; drag or use the Up and Down Arrow keys",
-      "default": "Default",
       "unavailable": "Unavailable",
       "aliasLabel": "Alias (optional)",
       "removeLabel": "Remove {model}",
