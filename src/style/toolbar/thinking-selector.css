@@ -24,13 +24,8 @@
   color: var(--text-muted);
 }
 
-.claudian-thinking-current:is([data-effort='sparkles'], [data-effort='infinity']),
-.claudian-model-config[data-effort='sparkles'] .claudian-config-effort {
+.claudian-thinking-current:is([data-effort='sparkles'], [data-effort='infinity']) {
   color: var(--claudian-effort-violet);
-}
-
-.claudian-model-config[data-effort='infinity'] .claudian-config-effort {
-  color: var(--text-normal);
 }
 
 .claudian-thinking-current[data-effort='infinity'] {
@@ -74,6 +69,10 @@
   letter-spacing: -0.35px;
   line-height: calc(22 * var(--claudian-font-px));
   overflow-wrap: anywhere;
+}
+
+.claudian-model-config:is([data-effort='sparkles'], [data-effort='infinity']) .claudian-config-effort {
+  color: var(--claudian-effort-violet);
 }
 
 .claudian-model-config button.claudian-config-button,

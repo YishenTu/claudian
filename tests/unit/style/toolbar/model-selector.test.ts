@@ -259,13 +259,16 @@ describe('Toolbar popover styles', () => {
     expect(style(toolbar.querySelector('.claudian-config-tier')!).color).toBe('var(--claudian-fast-mode)');
   });
 
-  it('shows Persistent in the Ultra violet and the fast-mode zap filled on the model button', () => {
+  it('shows Persistent in the Ultra violet on the button and in the panel, with the fast-mode zap filled on the button', () => {
     const toolbar = renderToolbar();
     const effort = toolbar.querySelector<HTMLElement>('.claudian-thinking-current')!;
-    effort.dataset.effort = 'sparkles';
-    expect(style(effort).color).toBe('var(--claudian-effort-violet)');
-    effort.dataset.effort = 'infinity';
-    expect(style(effort).color).toBe('var(--claudian-effort-violet)');
+    const panel = toolbar.querySelector<HTMLElement>('.claudian-model-config')!;
+    const readout = panel.querySelector('.claudian-config-effort')!;
+    for (const level of ['sparkles', 'infinity']) {
+      effort.dataset.effort = panel.dataset.effort = level;
+      expect({ button: style(effort).color, panel: style(readout).color })
+        .toEqual({ button: 'var(--claudian-effort-violet)', panel: 'var(--claudian-effort-violet)' });
+    }
     expect(style(toolbar.querySelector('.claudian-service-tier-indicator svg')!).fill).toBe('currentColor');
   });
 
