@@ -620,17 +620,25 @@ it('cancels a still-resolving queued mention after the active turn completes', a
   fixture.input.value = token;
   const mention = fixture.controller.sendMessage();
   await waitForCall(fixture.plugin.ensureConversationMetadataLoaded);
-  finishNativeTurn(session, 0);
-  await active;
-  const cancelled = cancelSelectedDestinationTurn({
-    state: fixture.state,
-    controllers: { inputController: fixture.controller, sideChatController: { destination: 'main' } },
-  } as never);
-  resolution.resolve();
-  await mention;
-  await fixture.controller.drainSessionMentionPreparations();
-  session.runs.forEach(run => run.cancel());
-  await fixture.native.coordinator.dispose(); await fixture.native.registry.dispose();
-  expect({ cancelled, submittedTurns: session.requests.length, draft: fixture.input.value })
-    .toEqual({ cancelled: true, submittedTurns: 1, draft: token });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    finishNativeTurn(session, 0);
+    await active;
+    const cancelled = cancelSelectedDestinationTurn({
+      state: fixture.state,
+      controllers: { inputController: fixture.controller, sideChatController: { destination: 'main' } },
+    } as never);
+    resolution.resolve();
+    await mention;
+    // Let a stray continuation dispatch before teardown can cancel its timer.
+    await vi.advanceTimersByTimeAsync(0);
+    expect({ cancelled, submittedTurns: session.requests.length, draft: fixture.input.value })
+      .toEqual({ cancelled: true, submittedTurns: 1, draft: token });
+  } finally {
+    vi.useRealTimers();
+    resolution.resolve();
+    session.runs.forEach(run => run.cancel());
+    await fixture.native.coordinator.dispose();
+    await fixture.native.registry.dispose();
+  }
 });
