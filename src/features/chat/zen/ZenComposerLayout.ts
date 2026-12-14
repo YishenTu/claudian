@@ -5,6 +5,9 @@ import {
 } from '@/features/chat/utils/animationFrame';
 
 const STACKED_CLASS = 'claudian-zen-composer--stacked';
+const NO_INPUT_ROW_CLASS = 'claudian-zen-composer-frame--no-input-row';
+// Room the stylesheet keeps at the input row's leading edge for the session history control.
+const LEAD_PROPERTY = '--claudian-zen-composer-lead';
 // Room kept between the typed text and the controls before they move to their own row.
 const CONTROL_CLEARANCE = 16;
 
@@ -18,7 +21,9 @@ interface MeasuredLine {
 /**
  * Keeps the zen composer's controls on the input row until the typed text would
  * reach them, then gives the text the whole row and the controls a row below.
- * It only toggles a class on the zen-owned slot; the moved composer is untouched.
+ * It also marks the frame while a prompt replaces the input row, so controls laid
+ * over that row step aside. It only toggles classes on zen-owned elements; the
+ * moved composer is untouched.
  */
 export class ZenComposerLayout {
   #state:
@@ -28,7 +33,7 @@ export class ZenComposerLayout {
   #resizeObserver: ResizeObserver | null = null;
   #mutationObserver: MutationObserver | null = null;
 
-  constructor(private readonly slotEl: HTMLElement) {
+  constructor(private readonly slotEl: HTMLElement, private readonly frameEl: HTMLElement) {
     const ownerWindow = slotEl.ownerDocument.defaultView;
     const ResizeObserverConstructor = ownerWindow?.ResizeObserver;
     if (typeof ResizeObserverConstructor === 'function') {
@@ -61,6 +66,7 @@ export class ZenComposerLayout {
     this.#mutationObserver?.disconnect();
     this.#mutationObserver = null;
     this.slotEl.removeClass(STACKED_CLASS);
+    this.frameEl.removeClass(NO_INPUT_ROW_CLASS);
   }
 
   #schedule(): void {
@@ -72,6 +78,11 @@ export class ZenComposerLayout {
   #refresh(): void {
     if (this.#state.phase === 'destroyed') return;
     this.#state = { phase: 'idle' };
+    // Main prompts hide the composer's input container; an expanded side chat's prompts mark the composer.
+    const composerEl = this.slotEl.querySelector<HTMLElement>('.claudian-input-composer');
+    const inputContainerEl = composerEl?.querySelector<HTMLElement>(':scope > .claudian-input-container');
+    this.frameEl.toggleClass(NO_INPUT_ROW_CLASS, !composerEl || !inputContainerEl
+      || inputContainerEl.hasClass('claudian-hidden') || composerEl.hasClass('claudian-side-chat-prompt'));
     const stacked = this.#shouldStack();
     if (stacked !== null) this.slotEl.toggleClass(STACKED_CLASS, stacked);
   }
@@ -85,8 +96,11 @@ export class ZenComposerLayout {
     // Attachments share the controls' row, which then sits below the input.
     if (wrapperEl.querySelector(':scope > .claudian-context-row.has-content')) return true;
 
-    const style = this.slotEl.ownerDocument.defaultView?.getComputedStyle(wrapperEl);
-    const innerWidth = wrapperEl.clientWidth - pixels(style?.paddingLeft) - pixels(style?.paddingRight);
+    const view = this.slotEl.ownerDocument.defaultView;
+    const style = view?.getComputedStyle(wrapperEl);
+    // The leading room applies only beside the controls, so both layouts measure against it alike.
+    const lead = pixels(view?.getComputedStyle(this.slotEl).getPropertyValue(LEAD_PROPERTY));
+    const innerWidth = wrapperEl.clientWidth - pixels(style?.paddingLeft) - pixels(style?.paddingRight) - lead;
     if (innerWidth <= 0) return null;
 
     const line = this.#measureLine(editorEl);

@@ -362,6 +362,19 @@ describe('ClaudianView provider and presentation wiring', () => {
     await enter.mock.results[1].value;
   });
 
+  it('opens a session picked from the history menu in the viewer while wide, as zen offers it there', async () => {
+    const { manager, contentEl } = await openView({ width: 640 });
+    const tabs = manager.getTabCount();
+    const show = vi.spyOn(manager.viewerSlot, 'show');
+    fireEvent.click(within(contentEl).getByRole('button', { name: 'Chat history' }));
+    fireEvent.click(contentEl.querySelector<HTMLElement>('.claudian-history-menu [data-conversation-id="two"] [role="button"]')!);
+
+    await waitFor(() => expect(manager.getActiveTab()?.conversationId).toBe('two'));
+    expect(show).toHaveBeenCalledWith('two');
+    // Wide navigation never assembles a narrow tab.
+    expect(manager.getTabCount()).toBe(tabs);
+  });
+
   it('notifies other open views when the real session publishes work or attention changes', async () => {
     const { view, manager, plugin } = await openView();
     const other = await createClaudianView({ host: plugin });

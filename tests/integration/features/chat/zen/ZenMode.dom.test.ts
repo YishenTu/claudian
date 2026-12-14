@@ -157,6 +157,171 @@ it('dismisses composer suggestions on an outside click in whichever window hosts
   expect(dropdown.isVisible()).toBe(false);
 });
 
+it('lends the view history control to the zen composer and returns it closed', async () => {
+  const fixture = await createChatWorkspaceFixture();
+  const { app, view, tab, conversations } = fixture;
+  view['wireEventHandlers']();
+  // The focused note keeps the window's base scope; only zen's own scope can route Escape to the menu.
+  const appEscape = vi.fn(() => false);
+  app.keymap.getRootScope().register([], 'Escape', appEscape);
+  conversations.push({ ...conversations[0], id: 'conversation-earlier', title: 'Earlier conversation', sessionId: 'session-earlier' });
+  const navActions = view.containerEl.querySelector<HTMLElement>('.claudian-input-nav-actions')!;
+  const historyButton = within(navActions).getByRole('button', { name: 'Chat history' });
+  const isOpen = () => historyButton.getAttribute('aria-expanded') === 'true';
+  fireEvent.click(historyButton);
+  expect(isOpen()).toBe(true);
+
+  fixture.setCollapsed(fixture.rightSplit, true);
+
+  const panel = zenPanel()!;
+  expect(within(panel).getByRole('button', { name: 'Chat history' })).toBe(historyButton);
+  // Moving closes the menu it had open in the sidebar.
+  expect(isOpen()).toBe(false);
+  // Keyboard order follows its place at the composer's leading edge.
+  expect(historyButton.compareDocumentPosition(tab.dom.inputEl as unknown as Node) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+
+  // The short floating panel is not the view the menu sizes itself against; zen's stylesheet caps it.
+  Object.defineProperty(panel, 'clientHeight', { configurable: true, value: 100 });
+  fireEvent.click(historyButton);
+  expect(isOpen()).toBe(true);
+  expect(panel.querySelector<HTMLElement>('.claudian-history-menu')!.style.getPropertyValue('--claudian-history-menu-max-height'))
+    .toBe('');
+  const search = within(panel).getByRole('combobox', { name: t('chat.sessions.search') });
+  expect(document.activeElement).toBe(search);
+  expect((await axe(panel)).violations).toEqual([]);
+  // Escape reaches the menu through the zen scope, which inherits the view's.
+  expect(fireEvent.keyDown(search, { key: 'Escape' })).toBe(false);
+  expect(isOpen()).toBe(false);
+  expect(document.activeElement).toBe(historyButton);
+  expect(appEscape).not.toHaveBeenCalled();
+
+  const openConversation = vi.spyOn(view['tabManager']!, 'openConversation').mockResolvedValue();
+  fireEvent.click(historyButton);
+  fireEvent.click(within(panel).getByText('Earlier conversation'));
+  await waitFor(() => expect(openConversation).toHaveBeenCalledWith('conversation-earlier', undefined));
+  await waitFor(() => expect(isOpen()).toBe(false));
+
+  fireEvent.click(historyButton);
+  fixture.setCollapsed(fixture.rightSplit, false);
+
+  expect(zenPanel()).toBeNull();
+  expect(navActions.contains(historyButton)).toBe(true);
+  expect(isOpen()).toBe(false);
+});
+
+it('keeps zen when navigation shows the view zen already presents', async () => {
+  const fixture = await createChatWorkspaceFixture();
+  fixture.setCollapsed(fixture.rightSplit, true);
+  const panel = zenPanel();
+
+  // Switching to a session open in another tab of this view shows the view first.
+  await fixture.view.reveal();
+
+  expect(fixture.rightSplit.collapsed).toBe(true);
+  expect(zenPanel()).toBe(panel);
+
+  // Once hidden, zen no longer shows the view, so showing it opens the sidebar.
+  await fixture.toggleChat();
+  expect(zenPanel()).toBeNull();
+  await fixture.view.reveal();
+  expect(fixture.rightSplit.collapsed).toBe(false);
+});
+
+it('dismisses the lent history menu on an outside click in whichever window hosts the panel', async () => {
+  const fixture = await createChatWorkspaceFixture();
+  fixture.view['wireEventHandlers']();
+  fixture.setCollapsed(fixture.rightSplit, true);
+  const popout = fixture.openPopout();
+  const panel = popout.doc.querySelector<HTMLElement>('.claudian-zen')!;
+  const historyButton = within(panel).getByRole('button', { name: 'Chat history' });
+  const isOpen = () => historyButton.getAttribute('aria-expanded') === 'true';
+
+  fireEvent.click(historyButton);
+  expect(isOpen()).toBe(true);
+  fireEvent.click(within(panel).getByRole('combobox', { name: t('chat.sessions.search') }));
+  expect(isOpen()).toBe(true);
+  fireEvent.click(popout.noteEditor);
+  expect(isOpen()).toBe(false);
+
+  // Opening it dismisses the composer's suggestions, which would otherwise cover it.
+  const dropdown = fixture.tab.ui.composerDropdown;
+  fixture.tab.dom.inputEl.value = '/';
+  fixture.tab.dom.inputEl.selectionStart = 1;
+  dropdown.handleInputChange();
+  await waitFor(() => expect(dropdown.isVisible()).toBe(true));
+  fireEvent.click(historyButton);
+  expect(isOpen()).toBe(true);
+  expect(dropdown.isVisible()).toBe(false);
+});
+
+it('hides the history control while a prompt replaces the zen input row, closing its open menu', async () => {
+  const { tab, sessions, rightSplit, setCollapsed } = await createChatWorkspaceFixture();
+  setCollapsed(rightSplit, true);
+  const frame = zenPanel()!.querySelector<HTMLElement>('.claudian-zen-composer-frame')!;
+  const suppressed = () => frame.classList.contains('claudian-zen-composer-frame--no-input-row');
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  expect(suppressed()).toBe(false);
+  const session = await sendFromZen(tab, sessions, 'Write a note');
+  const historyButton = within(frame).getByRole('button', { name: 'Chat history' });
+  fireEvent.click(historyButton);
+  expect(historyButton.getAttribute('aria-expanded')).toBe('true');
+
+  const approval = session.config.interactionPort.requestApproval({
+    decisionOptions: approvalDecisionOptions(),
+    description: 'Write a note', input: {}, interactionId: 'approval-1',
+    kind: 'approval', sessionInstanceId: session.sessionInstanceId,
+    toolName: 'Write', turnId: session.activeTurnId,
+  }, new AbortController().signal);
+  await waitFor(() => expect(suppressed()).toBe(true));
+  // jsdom has no layout: report the hidden button's empty box, as the browser does once the stylesheet hides it.
+  const empty = { inlineSize: 0, blockSize: 0 };
+  triggerResize(historyButton, {
+    contentRect: new DOMRectReadOnly(0, 0, 0, 0),
+    contentBoxSize: [empty], borderBoxSize: [empty], devicePixelContentBoxSize: [empty],
+  });
+  expect(historyButton.getAttribute('aria-expanded')).toBe('false');
+
+  fireEvent.click(await within(zenPanel()!).findByText('Allow once'));
+  await approval;
+  await waitFor(() => expect(suppressed()).toBe(false));
+  expect(historyButton.getAttribute('aria-expanded')).toBe('false');
+  session.complete();
+});
+
+it('hides the history control while an expanded side chat prompt replaces the zen input row', async () => {
+  const { tab, sessions, rightSplit, setCollapsed } = await createChatWorkspaceFixture();
+  // A settled reply gives the side chat its fork point.
+  tab.state.messages = [
+    { id: 'u1', role: 'user', content: 'Remember A', timestamp: 1 },
+    { id: 'a1', role: 'assistant', content: 'Noted A', assistantMessageId: 'checkpoint-1', timestamp: 2 },
+  ];
+  setCollapsed(rightSplit, true);
+  const frame = zenPanel()!.querySelector<HTMLElement>('.claudian-zen-composer-frame')!;
+  const suppressed = () => frame.classList.contains('claudian-zen-composer-frame--no-input-row');
+  const sideChat = tab.controllers.sideChatController;
+  const started = sideChat.handleCommandSubmission('Explore B', []);
+  await waitFor(() => expect(sessions.some(session => session.requests.length > 0)).toBe(true));
+  const sideSession = sessions.find(session => session.requests.length > 0)!;
+  expect(sideChat.isExpanded).toBe(true);
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  expect(suppressed()).toBe(false);
+
+  const approval = sideSession.config.interactionPort.requestApproval({
+    decisionOptions: approvalDecisionOptions(),
+    description: 'Edit a note', input: {}, interactionId: 'side-approval',
+    kind: 'approval', sessionInstanceId: sideSession.sessionInstanceId,
+    toolName: 'Edit', turnId: sideSession.activeTurnId,
+  }, new AbortController().signal);
+  await waitFor(() => expect(suppressed()).toBe(true));
+
+  fireEvent.click(await within(zenPanel()!).findByText('Allow once'));
+  await approval;
+  await waitFor(() => expect(suppressed()).toBe(false));
+  sideSession.complete();
+  await started;
+});
+
 it('closes an open composer menu before the panel moves to another window', async () => {
   const fixture = await createChatWorkspaceFixture();
   const { tab } = fixture;
@@ -696,6 +861,15 @@ it('moves the composer controls to their own row only once the typed text would 
   const modelLabel = within(toolbar).getByRole('button', { name: /^Model:/ }).querySelector<HTMLElement>('.claudian-model-label')!;
   modelLabel.setText(`${modelLabel.textContent} (long alias)`);
   await waitFor(() => expect(stacked()).toBe(true));
+
+  // The history control's room at the leading edge counts as well (the stylesheet sets it).
+  toolbarWidth = 180;
+  slot.style.setProperty('--claudian-zen-composer-lead', '30px');
+  // 400 - 180 - 16px clearance - 30px leaves 174px: 22 characters reach the controls.
+  tab.dom.inputEl.value = 'x'.repeat(21);
+  await waitFor(() => expect(stacked()).toBe(false));
+  tab.dom.inputEl.value = 'x'.repeat(22);
+  await waitFor(() => expect(stacked()).toBe(true));
 });
 
 it('follows chat state while transcript rendering is suspended', async () => {
@@ -1020,11 +1194,15 @@ it('moves the panel by its grip, docks it magnetically, and remembers where it w
   expect(offset(panel)).toEqual(['-200px', '300px']);
   expect(await committedPosition()).toEqual({ x: -0.2, y: 0.375 });
   expect(panel.classList.contains('claudian-zen--opens-below')).toBe(false);
+  // Menus get the room between the composer and the edge they open toward: its top at 440px.
+  const popupRoom = () => panel.style.getPropertyValue('--claudian-zen-popup-room');
+  expect(popupRoom()).toBe('440px');
 
   // Near the top, composer menus open downward instead of past the workspace edge.
   drag(grip, [0, 0], [0, -500]);
   expect(offset(panel)).toEqual(['-200px', '700px']);
   expect(panel.classList.contains('claudian-zen--opens-below')).toBe(true);
+  expect(popupRoom()).toBe('700px');
   expect(await committedPosition()).toEqual({ x: -0.2, y: 0.875 });
 
   // A taller panel slides down to stay inside the workspace, then returns to the remembered spot.
@@ -1181,6 +1359,17 @@ it('moves the panel by its grip, docks it magnetically, and remembers where it w
   expect(offset(panel)).toEqual(['-200px', '0px']);
   expect(savedPosition()).toEqual({ x: -0.2, y: 0 });
   expect(unobserve).toHaveBeenCalledWith(statusBar);
+
+  // Menus opening downward stop above the bar where it lies under the panel.
+  statusHeight = 45;
+  document.body.appendChild(statusBar);
+  workspace.trigger('layout-change');
+  expect(offset(panel)).toEqual(['-200px', '45px']);
+  drag(reopenedGrip, [0, 0], [0, -600]);
+  expect(offset(panel)).toEqual(['-200px', '645px']);
+  expect(panel.classList.contains('claudian-zen--opens-below')).toBe(true);
+  // The composer's bottom sits at 155px: 645px to the workspace bottom, 45px of it under the bar.
+  expect(panel.style.getPropertyValue('--claudian-zen-popup-room')).toBe('600px');
   // Every drop round-trips a real settings write, so a loaded runner can outlast the 5s default.
 }, 20_000);
 
@@ -1229,7 +1418,7 @@ it('keeps the preview line on the main chat while a side chat is selected', asyn
   sideChat.collapse();
   const chip = panel.querySelector('.claudian-side-chat')!;
   expect(chip.parentElement!.classList.contains('claudian-zen-side-chat-chip-slot')).toBe(true);
-  expect(panel.querySelector('.claudian-zen-composer')!.nextElementSibling).toBe(chip.parentElement);
+  expect(panel.querySelector('.claudian-zen-composer-frame')!.nextElementSibling).toBe(chip.parentElement);
 
   setCollapsed(rightSplit, false);
   expect(chip.parentElement).toBe(sideChatChipHostEl);

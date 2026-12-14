@@ -14,6 +14,7 @@ import { inheritedDraftSeed } from '@/features/chat/tabs/draftSeed';
 import { TabWorkspaceLifecycle } from '@/features/chat/tabs/persistence/TabWorkspaceLifecycle';
 import { TabBar } from '@/features/chat/tabs/TabBar';
 import { TabCloseUndo } from '@/features/chat/tabs/TabCloseUndo';
+import type { OpenConversationOptions } from '@/features/chat/tabs/TabConversationNavigation';
 import {
   cancelSelectedDestinationTurn,
   handleComposerMenuKeydown,
@@ -81,9 +82,8 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       plugin,
       navigation: {
         getConversationStatus: id => this.sessionNavigation.getConversationStatus(id),
-        openConversation: async (id, options) => {
-          await this.tabManager?.openConversation(id, options);
-        },
+        // Zen offers the history menu in either layout.
+        openConversation: (id, options) => this.openSession(id, options),
         openSessionConversation: async (id) => {
           await this.tabManager?.viewerSlot.show(id);
         },
@@ -522,12 +522,15 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     };
   }
 
-  /** Shows a session the way the session list does: the wide viewer slot, else a compact tab. */
-  async openSession(conversationId: string): Promise<void> {
+  /**
+   * Shows a session the way the session list does: the wide viewer slot, else a compact tab. Wide navigation
+   * never assembles a narrow tab, so tab options apply only to the compact layout.
+   */
+  async openSession(conversationId: string, options?: OpenConversationOptions): Promise<void> {
     const tabManager = this.tabManager;
     if (!tabManager) throw new Error('Chat tabs are unavailable');
     if (this.layout.isWide) await tabManager.viewerSlot.show(conversationId);
-    else await tabManager.openConversation(conversationId);
+    else await tabManager.openConversation(conversationId, options);
   }
 
   /** New from the view (sidebar New, compact New tab) stays in the shown session's project. */
@@ -660,13 +663,6 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   // ============================================
 
   private wireEventHandlers(): void {
-    const activeDocument = this.containerEl.ownerDocument;
-
-    // Document-level click to close dropdowns
-    this.registerDomEvent(activeDocument, 'click', (event) => {
-      this.sessions.dismissDropdownFor(event);
-    });
-
     // View scopes are the Obsidian-owned boundary for main-area tab hotkeys.
     // Returning false consumes Escape before Obsidian uses it for pane navigation.
     this.scope = new Scope(this.app.scope);
@@ -797,8 +793,19 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     };
   }
 
+  /** A view zen presents is already shown; revealing its leaf would expand the sidebar and end zen. */
+  async reveal(): Promise<void> {
+    if (this.presentation.isZenAttached) return;
+    await this.app.workspace.revealLeaf(this.leaf);
+  }
+
   attachZenPresentation(slots: ZenModeSlots): () => void {
-    return this.presentation.attachZen(slots);
+    const releasePresentation = this.presentation.attachZen(slots);
+    const releaseHistoryControl = this.sessions.lendHistoryControl(slots.sessionsEl);
+    return () => {
+      releaseHistoryControl();
+      releasePresentation();
+    };
   }
 
   private notifyZenPresentationChanged(): void {

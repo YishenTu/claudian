@@ -35,7 +35,8 @@ let panelSequence = 0;
  * Compact presentation for one attached runtime: a state-driven activity line,
  * the moved transcript behind a disclosure, and the moved composer, which keeps
  * its own send and cancel keys, shows its model, effort and fast mode controls inline,
- * and keeps the context gauge in its info row below.
+ * and keeps the context gauge in its info row below. The view's session history
+ * control sits at the composer's leading corner.
  * It holds presentation state only; chat owners keep drafts, queues and turns.
  */
 export class ZenModePanel {
@@ -102,7 +103,11 @@ export class ZenModePanel {
     });
     this.#previewEl = this.#disclosureEl.createSpan({ cls: 'claudian-zen-preview', attr: { id: previewId } });
 
-    const composerEl = this.#rootEl.createDiv({ cls: 'claudian-zen-composer' });
+    // The frame positions the session history control over the composer's leading corner. It comes
+    // first so keyboard order matches its place; the placement owner empties the composer slot itself.
+    const composerFrameEl = this.#rootEl.createDiv({ cls: 'claudian-zen-composer-frame' });
+    const sessionsEl = composerFrameEl.createDiv({ cls: 'claudian-zen-sessions-slot' });
+    const composerEl = composerFrameEl.createDiv({ cls: 'claudian-zen-composer' });
     // Shares the sidebar slot class so it collapses while empty.
     const sideChatChipEl = this.#rootEl.createDiv({
       cls: 'claudian-zen-side-chat-chip-slot claudian-side-chat-chip-slot',
@@ -126,8 +131,8 @@ export class ZenModePanel {
     hostEl.ownerDocument.addEventListener('pointerdown', this.#handleOutsidePointerDown, true);
     hostEl.ownerDocument.defaultView?.addEventListener('blur', this.#handleWindowBlur);
 
-    this.slots = { historyEl: this.#historyEl, composerEl, sideChatChipEl };
-    this.#composerLayout = new ZenComposerLayout(composerEl);
+    this.slots = { historyEl: this.#historyEl, composerEl, sideChatChipEl, sessionsEl };
+    this.#composerLayout = new ZenComposerLayout(composerEl, composerFrameEl);
     this.#applyHistoryExpanded();
     this.#dock = new ZenPanelDock({ hostEl, rootEl: this.#rootEl, gripEl, drawerEl, composerEl }, {
       position: options.position,

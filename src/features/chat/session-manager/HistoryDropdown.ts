@@ -13,6 +13,7 @@ import {
   type SessionSurfaceNavigation,
   type SessionSurfaceShared,
 } from '@/features/chat/session-manager/SessionSurfaceShared';
+import { bindToOwnerDocument } from '@/features/chat/utils/ownerDocument';
 import { t } from '@/i18n/i18n';
 
 const VIEW_HEIGHT_SHARE = 0.6;
@@ -26,6 +27,8 @@ export interface HistoryDropdownDeps {
   plugin: ChatFeatureHost;
   navigation: Pick<SessionSurfaceNavigation, 'getConversationStatus' | 'openConversation' | 'startProjectConversation'>;
   shared: SessionSurfaceShared;
+  /** Zen can lend the menu while a collapsed sidebar keeps the wide layout, which has no narrow tabs. */
+  isWide(): boolean;
 }
 
 /** The drop-up's search; each opening of the menu starts a fresh one. */
@@ -54,6 +57,7 @@ function newSearch(): DropdownSearch {
 /**
  * The compact layout's history button and drop-up session menu: a search field over the list, tab-aware open
  * states, open-in-new-tab, close-on-select, archive navigation, and the same projects section as the sidebar.
+ * Zen mode can borrow the whole control; it keeps dismissing on outside clicks in whichever window holds it.
  */
 export class HistoryDropdown {
   private view: {
@@ -62,7 +66,15 @@ export class HistoryDropdown {
     menuEl: HTMLElement;
     listHostEl: HTMLElement;
     searchBar: SearchBar;
+    unbindOutsideClick: () => void;
   } | null = null;
+  /** While the menu is open, watches its button: a host can hide the control, such as zen during a prompt. */
+  private buttonWatch: ResizeObserver | null = null;
+  /** Where the control sits: where it was mounted, or with a host that borrowed it until that host returns it. */
+  private placement:
+    | { readonly phase: 'home' }
+    | { readonly phase: 'lent'; readonly home: { parentEl: HTMLElement | null; nextSibling: Node | null } }
+    = { phase: 'home' };
   private search = newSearch();
   /** Composition belongs to the persistent field, so it outlives the search an opening discards. */
   private readonly input: { composition: SessionSearchComposition } = { composition: IDLE_SEARCH_COMPOSITION };
@@ -84,36 +96,77 @@ export class HistoryDropdown {
       cls: 'claudian-history-container claudian-nav-dropup-container',
     });
     const historyBtn = historyContainer.createEl('button', {
-      cls: 'claudian-input-nav-btn',
-      attr: { type: 'button' },
+      cls: 'claudian-input-nav-btn claudian-history-btn',
+      attr: { type: 'button', 'aria-expanded': 'false' },
     });
     setIcon(historyBtn, 'history');
     historyBtn.setAttribute('aria-label', 'Chat history');
 
     const menuEl = historyContainer.createDiv({
       cls: 'claudian-history-menu claudian-nav-dropup-menu',
+      attr: { id: `claudian-history-menu-${nextElementId++}` },
     });
+    historyBtn.setAttribute('aria-controls', menuEl.id);
     const searchBar = this.buildSearchBar(menuEl);
     const listHostEl = menuEl.createDiv({
       cls: 'claudian-history-menu-list',
       attr: { id: `claudian-history-list-${nextElementId++}` },
     });
     searchBar.input.setAttribute('aria-controls', listHostEl.id);
-    this.view = { containerEl: historyContainer, buttonEl: historyBtn, menuEl, listHostEl, searchBar };
-
-    historyBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.toggle();
+    const dismissOnOutsideClick = (event: MouseEvent) => this.dismissFor(event);
+    const unbindOutsideClick = bindToOwnerDocument(historyContainer, (doc) => {
+      doc.addEventListener('click', dismissOnOutsideClick);
+      return () => doc.removeEventListener('click', dismissOnOutsideClick);
     });
+    this.view = {
+      containerEl: historyContainer, buttonEl: historyBtn, menuEl, listHostEl, searchBar, unbindOutsideClick,
+    };
+
+    // The click still reaches the document, so other popups close; this menu's own dismissal skips it.
+    historyBtn.addEventListener('click', () => this.toggle());
   }
 
   markDirty(): void {
     this.list.invalidate();
   }
 
+  get isLent(): boolean {
+    return this.placement.phase === 'lent';
+  }
+
+  /** The window holding the control, which moves with it when lent. */
+  get ownerWindow(): Window | null {
+    return this.view?.containerEl.ownerDocument.defaultView ?? null;
+  }
+
   /** Renders a stale list only while the menu is open; a hidden menu renders when opened. */
   renderIfVisible(): void {
-    if (this.view?.menuEl.hasClass('visible')) this.render();
+    if (this.isVisible()) this.render();
+  }
+
+  /**
+   * Moves the control into `hostEl` until the returned release puts it back where it was mounted. Either move
+   * closes the menu, whose list and listeners stay with the control. The release returns the control only while
+   * this lend is current, and reports whether it did.
+   */
+  lend(hostEl: HTMLElement): () => boolean {
+    const containerEl = this.view?.containerEl;
+    if (!containerEl) return () => false;
+    const home = this.placement.phase === 'lent'
+      ? this.placement.home
+      : { parentEl: containerEl.parentElement, nextSibling: containerEl.nextSibling };
+    const lent = { phase: 'lent', home } as const;
+    this.close();
+    hostEl.appendChild(containerEl);
+    this.placement = lent;
+    return () => {
+      if (this.placement !== lent) return false;
+      this.placement = { phase: 'home' };
+      this.close();
+      const nextSibling = home.nextSibling?.parentNode === home.parentEl ? home.nextSibling : null;
+      home.parentEl?.insertBefore(containerEl, nextSibling);
+      return true;
+    };
   }
 
   /**
@@ -122,7 +175,7 @@ export class HistoryDropdown {
    */
   refresh(): void {
     const listHostEl = this.view?.listHostEl;
-    if (!listHostEl || !this.view?.menuEl.hasClass('visible')) {
+    if (!listHostEl || !this.isVisible()) {
       this.list.invalidate();
       return;
     }
@@ -138,12 +191,12 @@ export class HistoryDropdown {
   toggle(): void {
     if (!this.view) return;
 
-    if (this.view.menuEl.hasClass('visible')) {
+    if (this.isVisible()) {
       this.close();
     } else {
       this.discardSearch();
       this.fitToView(this.view.menuEl);
-      this.view.menuEl.addClass('visible');
+      this.setVisible(true);
       this.render();
       // A list kept from an outside-click hide skips the render, so clear its keyboard choice here.
       this.presentActiveRow();
@@ -153,7 +206,7 @@ export class HistoryDropdown {
 
   /** Clears a query, else closes the open menu; returns whether Escape was consumed. */
   handleEscape(): boolean {
-    if (!this.view?.menuEl.hasClass('visible')) return false;
+    if (!this.isVisible()) return false;
     if (this.search.query) {
       this.setQuery('');
       this.view?.searchBar.input.focus();
@@ -173,13 +226,14 @@ export class HistoryDropdown {
 
   /**
    * Caps the drop-up at 60% of the chat view's height and at the room above its anchor, measured as it
-   * opens, so a tall composer cannot push its top out of the view.
+   * opens, so a tall composer cannot push its top out of the view. Lent, the menu takes its cap from the
+   * borrowing host's stylesheet.
    */
   private fitToView(menuEl: HTMLElement): void {
     const viewEl = menuEl.closest<HTMLElement>('.claudian-container');
     const height = viewEl?.clientHeight ?? 0;
     // An unmeasured view keeps the stylesheet's fallback cap.
-    if (!viewEl || height <= 0) {
+    if (this.isLent || !viewEl || height <= 0) {
       menuEl.setCssProps({ '--claudian-history-menu-max-height': '' });
       return;
     }
@@ -200,7 +254,7 @@ export class HistoryDropdown {
 
   /** Hides the menu and abandons its in-flight render. */
   close(): void {
-    this.view?.menuEl.removeClass('visible');
+    this.setVisible(false);
     this.list.cancel();
   }
 
@@ -208,14 +262,44 @@ export class HistoryDropdown {
    * Hides the menu for a click outside it, keeping its rendered list. The click's dispatch path decides, since a
    * toggle inside the menu may already be detached by the rerender it caused.
    */
-  dismissFor(event: Event): void {
+  private dismissFor(event: Event): void {
     if (this.view && event.composedPath().includes(this.view.containerEl)) return;
-    this.view?.menuEl.removeClass('visible');
+    this.setVisible(false);
   }
 
   dispose(): void {
     this.list.cancel();
+    this.unwatchButton();
+    this.view?.unbindOutsideClick();
     this.view = null;
+  }
+
+  private isVisible(): boolean {
+    return this.view?.menuEl.hasClass('visible') ?? false;
+  }
+
+  private setVisible(visible: boolean): void {
+    if (!this.view) return;
+    this.view.menuEl.toggleClass('visible', visible);
+    this.view.buttonEl.setAttribute('aria-expanded', visible ? 'true' : 'false');
+    if (visible) this.watchButton();
+    else this.unwatchButton();
+  }
+
+  /** An open menu whose button stops rendering closes, rather than reappearing when the button returns. */
+  private watchButton(): void {
+    const buttonEl = this.view?.buttonEl;
+    const ResizeObserverConstructor = buttonEl?.ownerDocument.defaultView?.ResizeObserver;
+    if (!buttonEl || this.buttonWatch || typeof ResizeObserverConstructor !== 'function') return;
+    this.buttonWatch = new ResizeObserverConstructor((entries) => {
+      if (entries.some(({ contentRect }) => contentRect.width === 0 && contentRect.height === 0)) this.close();
+    });
+    this.buttonWatch.observe(buttonEl);
+  }
+
+  private unwatchButton(): void {
+    this.buttonWatch?.disconnect();
+    this.buttonWatch = null;
   }
 
   private buildSearchBar(menuEl: HTMLElement): SearchBar {
@@ -356,11 +440,13 @@ export class HistoryDropdown {
   private renderList(container: HTMLElement, signal: AbortSignal): void {
     const { navigation, plugin, shared } = this.deps;
     const isArchiveView = shared.isArchiveView();
+    // The wide layout keeps no narrow tabs, so its rows offer no tab actions or tab states, as in its sidebar.
+    const isWide = this.deps.isWide();
     const collapse = this.isFiltering() ? this.search.collapse : this.collapse;
     shared.browser.renderHistoryDropdown(container, {
       onSelectConversation: (id) => this.openConversation(id),
       // Archived sessions cannot be opened, so only active rows offer a new tab.
-      ...(isArchiveView
+      ...(isArchiveView || isWide
         ? {}
         : {
             onOpenConversationInNewTab: (id: string, activate = true) =>
@@ -368,14 +454,14 @@ export class HistoryDropdown {
           }),
       getConversationStatus: (id) => navigation.getConversationStatus(id),
       onRerender: () => shared.rerender(),
-      showOpenStateLabels: true,
-      showOpenStateActions: !isArchiveView,
+      showOpenStateLabels: !isWide,
+      showOpenStateActions: !isArchiveView && !isWide,
       preserveListState: true,
       showInlinePinAction: false,
       onRequestInlineRename: (request) => beginInlineRenameNextFrame(container, request, {
         isCurrent: () => !signal.aborted && this.view?.listHostEl === container,
         // Rename can start from a context menu after an outside click hid the menu.
-        reveal: () => this.view?.menuEl.addClass('visible'),
+        reveal: () => this.setVisible(true),
       }),
       ...archiveScopeOptions(isArchiveView),
       searchQuery: this.search.query,

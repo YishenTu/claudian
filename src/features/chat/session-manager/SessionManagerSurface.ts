@@ -45,8 +45,8 @@ export class SessionManagerSurface {
   private isArchiveView = false;
   private hasRenderedList = false;
   /**
-   * The element whose window paces refreshes, so a popped-out view refreshes on its own frames; null before
-   * mounting and after disposal, when there is nothing to refresh.
+   * The element whose window paces refreshes, so a popped-out view refreshes on its own frames (a menu lent to
+   * zen uses the window holding it); null before mounting and after disposal, when there is nothing to refresh.
    */
   private mounted: { el: HTMLElement; refreshFrame?: ScheduledAnimationFrame } | null = null;
 
@@ -68,12 +68,15 @@ export class SessionManagerSurface {
       plugin: deps.plugin,
       navigation: deps.navigation,
       shared,
+      isWide: () => deps.isWide(),
     });
     this.sidebar = new SessionSidebar({
       plugin: deps.plugin,
       navigation: deps.navigation,
       shared,
-      isWide: () => deps.isWide(),
+      // While zen borrows the menu, the wide sidebar sits collapsed behind it. It stays unrendered, so the menu
+      // keeps the shared list state, such as multi-selection, and catches up on return.
+      isShown: () => deps.isWide() && !this.dropdown.isLent,
       canCreateTab: () => deps.canCreateTab(),
       requestNew: () => deps.requestNew(),
       notifyOtherViews: () => deps.notifyOtherViews(),
@@ -112,9 +115,22 @@ export class SessionManagerSurface {
     this.scheduleRefresh();
   }
 
-  /** Hides the dropdown when a document click lands outside it, keeping its rendered list. */
-  dismissDropdownFor(event: Event): void {
-    this.dropdown.dismissFor(event);
+  /**
+   * Lends the history button and its menu to `hostEl` until the returned release returns them. A rename
+   * in progress ends first, since its field moves away with the list.
+   */
+  lendHistoryControl(hostEl: HTMLElement): () => void {
+    this.browser.cancelInlineRename();
+    const release = this.dropdown.lend(hostEl);
+    // The menu takes over the shared list state, so the sidebar renders afresh on return.
+    this.sidebar.markDirty();
+    this.rescheduleRefresh();
+    return () => {
+      if (!release()) return;
+      this.browser.cancelInlineRename();
+      this.rescheduleRefresh();
+      this.sidebar.render();
+    };
   }
 
   /** The wide layout replaces the dropdown with the sidebar. */
@@ -158,23 +174,33 @@ export class SessionManagerSurface {
     this.isArchiveView = isArchiveView;
     this.dropdown.markDirty();
     this.sidebar.markDirty();
-    if (this.deps.isWide()) {
-      this.sidebar.render();
-    } else {
-      this.dropdown.renderIfVisible();
-    }
+    if (this.deps.isWide()) this.sidebar.render();
+    // Zen can show the menu in either layout.
+    this.dropdown.renderIfVisible();
+  }
+
+  /** A refresh pending in the window the control left may never run there; it moves with the control. */
+  private rescheduleRefresh(): void {
+    const mounted = this.mounted;
+    if (!mounted?.refreshFrame) return;
+    cancelScheduledAnimationFrame(mounted.refreshFrame);
+    delete mounted.refreshFrame;
+    this.scheduleRefresh();
   }
 
   private scheduleRefresh(): void {
     const mounted = this.mounted;
     if (!mounted || mounted.refreshFrame) return;
     let refreshed = false;
+    // While lent, only the menu shows, in whichever window holds it.
+    const ownerWindow = (this.dropdown.isLent ? this.dropdown.ownerWindow : null)
+      ?? mounted.el.ownerDocument.defaultView;
     const frame = scheduleAnimationFrame(() => {
       refreshed = true;
       delete mounted.refreshFrame;
       this.dropdown.refresh();
       this.sidebar.refresh();
-    }, mounted.el.ownerDocument.defaultView);
+    }, ownerWindow);
     // Without a window the refresh has already run.
     if (!refreshed) mounted.refreshFrame = frame;
   }

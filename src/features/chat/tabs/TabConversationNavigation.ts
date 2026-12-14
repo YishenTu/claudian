@@ -150,7 +150,7 @@ export class TabConversationNavigation {
     const crossViewResult = host.plugin.findConversationAcrossViews(conversationId);
     if (!crossViewResult || crossViewResult.view === host.view) return false;
 
-    await host.plugin.app.workspace.revealLeaf(crossViewResult.view.leaf);
+    await crossViewResult.view.reveal();
     if (!isCurrent()) return true;
     const refreshedTarget = host.plugin.findConversationAcrossViews(conversationId);
     const targetManager = refreshedTarget?.view.getTabManager() ?? null;

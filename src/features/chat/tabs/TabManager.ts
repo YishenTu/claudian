@@ -458,7 +458,7 @@ export class TabManager implements TabManagerInterface {
 
   private async revealTab(tabId: TabId, isCurrent: () => boolean = () => true, options: SessionRevealOptions = {}): Promise<void> {
     const identity = this.membership.getIdentity(tabId);
-    await this.plugin.app.workspace.revealLeaf(this.view.leaf);
+    await this.view.reveal();
     if (!isCurrent()) return;
     // Navigation joins teardown so it can choose another owner after attachment release.
     // Duplicate-owner lookup during assembly must not join: it may itself be the close's successor.

@@ -38,7 +38,8 @@ export interface SessionSidebarDeps {
   plugin: ChatFeatureHost;
   navigation: Omit<SessionSurfaceNavigation, 'openConversation'>;
   shared: SessionSurfaceShared;
-  isWide(): boolean;
+  /** Whether the wide column shows; a hidden column renders when it shows again. */
+  isShown(): boolean;
   /** Whether another tab fits; null while the view has no tabs. */
   canCreateTab(): boolean | null;
   requestNew(): void;
@@ -116,7 +117,7 @@ export class SessionSidebar {
 
   render(): void {
     const surfaceEl = this.view?.surfaceEl;
-    if (!surfaceEl || !this.list.dirty || !this.deps.isWide()) return;
+    if (!surfaceEl || !this.list.dirty || !this.deps.isShown()) return;
     // The list waits for the query a composition commits.
     if (this.#search?.composition.phase === 'composing') return;
     if (this.deps.shared.browser.deferWhileSortingProjects(() => this.render())) return;
@@ -142,7 +143,7 @@ export class SessionSidebar {
    */
   refresh(): void {
     const listEl = this.column?.listEl;
-    if (!this.view?.surfaceEl || !this.deps.isWide()) {
+    if (!this.view?.surfaceEl || !this.deps.isShown()) {
       // A hidden column renders when it shows again.
       this.list.invalidate();
       return;

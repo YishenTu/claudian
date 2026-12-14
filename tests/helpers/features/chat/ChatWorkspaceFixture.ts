@@ -20,6 +20,7 @@ import { ClaudianViews } from '@/composition/ClaudianViews';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { ClaudianSettings, Conversation } from '@/core/types';
+import { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { destroyTab } from '@/features/chat/tabs/TabLifecycle';
 import { TabManager } from '@/features/chat/tabs/TabManager';
@@ -221,10 +222,31 @@ export async function createChatWorkspaceFixture(options: { enabled?: boolean; r
   const pool = createSessionRuntimePool(() => plugin);
   const messaging = new SessionMessagingService({ getHost: () => plugin, getActiveConversationId: () => conversations[0]?.id ?? null, refreshModelControls: () => undefined });
   cleanups.push(() => messaging.dispose());
+  const projects = createProjectsFake();
+  const unsupportedStoreOperation = (): never => {
+    throw new Error('Supply the conversation store operation exercised by this test.');
+  };
+  // Session lists read running state through the lifecycle; this fixture stores no lifecycle changes.
+  const conversationLifecycle = new ConversationLifecycle({
+    sessions: pool,
+    conversations: {
+      ensureAllConversationMetadataLoaded: unsupportedStoreOperation,
+      getConversationList: () => conversations,
+      deleteConversation: unsupportedStoreOperation,
+      restoreConversation: unsupportedStoreOperation,
+      setConversationsPlacement: unsupportedStoreOperation,
+      restoreConversations: unsupportedStoreOperation,
+      archiveProjectIfEmpty: unsupportedStoreOperation,
+      archiveConversationsIf: unsupportedStoreOperation,
+    },
+    projects,
+    views: { getAllViews: () => plugin.getAllViews() },
+  });
   const plugin = await createChatFeatureHost({
     fixture: featureFixture, sessionRuntimes: pool,
     bindSessionTools: id => messaging.bindSessionTools(id),
-    projects: createProjectsFake(),
+    projects,
+    conversationLifecycle,
     chatModelSelection: new ChatModelSelectionCoordinator(settingsCoordinator),
     executionPersistence: {
       registerExecutionBinding: () => undefined,
@@ -291,8 +313,9 @@ export async function createChatWorkspaceFixture(options: { enabled?: boolean; r
       contentEl: viewContainerEl,
     });
     Object.assign(app, { scope: app.keymap.getRootScope() });
-    // The view-owned footer and tab container that onOpen builds.
+    // The view-owned footer, navigation row and tab container that onOpen builds.
     const { tabContentEl } = view['buildViewLayout'](viewContainerEl);
+    view['attachNavRowContentToInputFooter'](view['buildNavRowContent']());
     const activeInputSlotEl = viewContainerEl.querySelector<HTMLElement>('.claudian-active-input-slot')!;
     const sideChatChipHostEl = viewContainerEl.querySelector<HTMLElement>('.claudian-side-chat-chip-slot')!;
     const tab: AssembledTabRuntime = await createTabRuntime({
@@ -348,7 +371,7 @@ export async function createChatWorkspaceFixture(options: { enabled?: boolean; r
     revealChat: (leaf, focus) => views.activateView(leaf, focus),
   });
   return {
-    ...layout, ...primary, app, scopes, zen, views, focusCommand, sessions, settingsCoordinator, addView, addSiblingLeaf,
+    ...layout, ...primary, app, scopes, zen, views, focusCommand, sessions, conversations, settingsCoordinator, addView, addSiblingLeaf,
     toggleChat: () => views.toggleView(zen),
   };
 }

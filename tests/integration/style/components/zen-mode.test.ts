@@ -47,6 +47,7 @@ describe('Zen mode styles', () => {
   // jsdom applies rules in sheet order regardless of specificity; the utilities load last, as in index.css.
   const css = [
     'src/style/base/container.css',
+    'src/style/components/history.css',
     'src/style/components/input.css',
     'src/style/components/toolcalls.css',
     'src/style/components/composer-editor.css',
@@ -93,6 +94,13 @@ describe('Zen mode styles', () => {
               </button>
             </div>
           </div>
+          <div class="claudian-zen-composer-frame">
+          <div class="claudian-zen-sessions-slot">
+            <div class="claudian-history-container claudian-nav-dropup-container">
+              <button type="button" class="claudian-input-nav-btn claudian-history-btn" aria-label="Chat history"></button>
+              <div class="claudian-history-menu claudian-nav-dropup-menu"></div>
+            </div>
+          </div>
           <div class="claudian-zen-composer">
             <div class="claudian-input-composer">
               <div class="claudian-input-container">
@@ -111,6 +119,7 @@ describe('Zen mode styles', () => {
               </div>
             </div>
           </div>
+          </div>
           <div class="claudian-zen-side-chat-chip-slot claudian-side-chat-chip-slot">
             <div class="claudian-side-chat"><div class="claudian-side-chat-status">
               <button type="button" class="claudian-side-chat-status-toggle">Side chat</button>
@@ -123,6 +132,27 @@ describe('Zen mode styles', () => {
     mountToolbar(document.querySelector<HTMLElement>('.claudian-input-toolbar')!);
     return document.querySelector('.claudian-zen') as HTMLElement;
   }
+
+  it('hides the lent history control while a prompt replaces the input row', () => {
+    const panel = renderPanel();
+    // jsdom does not carry an ancestor's display into its descendants; the slot holds the whole control.
+    const slot = panel.querySelector<HTMLElement>('.claudian-zen-sessions-slot')!;
+    expect(slot.contains(panel.querySelector('.claudian-history-btn'))).toBe(true);
+    expect(window.getComputedStyle(slot).display).toBe('block');
+
+    panel.querySelector('.claudian-zen-composer-frame')!.classList.add('claudian-zen-composer-frame--no-input-row');
+    expect(window.getComputedStyle(slot).display).toBe('none');
+  });
+
+  it('opens the lent history menu toward the side with room, as the composer menus do', () => {
+    const panel = renderPanel();
+    const menu = panel.querySelector<HTMLElement>('.claudian-history-menu')!;
+    menu.classList.add('visible');
+    expect(window.getComputedStyle(menu)).toMatchObject({ position: 'absolute', bottom: '100%' });
+
+    panel.classList.add('claudian-zen--opens-below');
+    expect(window.getComputedStyle(menu)).toMatchObject({ top: '100%', bottom: 'auto' });
+  });
 
   it('hides the whole drawer, open action included, while it is hidden', () => {
     const drawer = renderPanel().querySelector<HTMLElement>('.claudian-zen-drawer')!;

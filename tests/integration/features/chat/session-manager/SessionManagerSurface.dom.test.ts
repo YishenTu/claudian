@@ -404,10 +404,6 @@ describe('projects section', () => {
   it('lists projects in the compact history menu as the sidebar does, with membership moves and New in a project', async () => {
     const { host, navigation, plugin, surface } = await createProjectSurface({ wide: false });
     surface.mountHistoryControl(host);
-    // The view dismisses the drop-up on any click that reaches the document.
-    const dismissOnDocumentClick = (event: Event) => surface.dismissDropdownFor(event);
-    document.addEventListener('click', dismissOnDocumentClick);
-    onTestFinished(() => document.removeEventListener('click', dismissOnDocumentClick));
     fireEvent.click(within(host).getByRole('button', { name: 'Chat history' }));
     const menuEl = host.querySelector<HTMLElement>('.claudian-history-menu')!;
     const history = () => within(menuEl);
@@ -453,7 +449,77 @@ describe('projects section', () => {
     expect(menuEl.hasClass('visible')).toBe(true);
     fireEvent.click(document.body);
     expect(menuEl.hasClass('visible')).toBe(false);
-    document.removeEventListener('click', dismissOnDocumentClick);
+  });
+
+  it('offers no tab actions in the history menu while zen shows the wide layout', async () => {
+    // Zen lends the history control even when its collapsed sidebar was left in the wide layout.
+    const { host, navigation, surface } = await createProjectSurface({ wide: true });
+    surface.mountHistoryControl(host);
+    fireEvent.click(within(host).getByRole('button', { name: 'Chat history' }));
+    const menuEl = host.querySelector<HTMLElement>('.claudian-history-menu')!;
+    const history = within(menuEl);
+    const row = history.getByText('Loose session');
+
+    fireEvent.contextMenu(row);
+    const titles = menus().at(-1)!.items.map(entry => entry.title);
+    expect(titles).toContain('Rename');
+    // Wide navigation never assembles a narrow tab.
+    expect(titles).not.toContain('Open in new tab');
+    expect(titles).not.toContain('Open in background tab');
+
+    // The view's navigation routes a picked session to the wide viewer.
+    fireEvent.click(row);
+    await waitFor(() => expect(navigation.openConversation).toHaveBeenCalledWith('loose', undefined));
+
+    // The archive switch re-renders the open menu in the wide layout too.
+    fireEvent.click(within(host).getByRole('button', { name: 'Chat history' }));
+    fireEvent.click(history.getByRole('button', { name: t('chat.sessions.showArchive') }));
+    expect(history.getByRole('combobox').getAttribute('placeholder')).toBe(t('chat.sessions.searchArchived'));
+  });
+
+  it('keeps multi-selection with whichever list shows while zen borrows the menu from the wide layout', async () => {
+    const { host, surface } = await createProjectSurface({ wide: true });
+    surface.mountHistoryControl(host);
+    const zenHost = document.body.createDiv();
+    const sidebar = within(host.querySelector<HTMLElement>('.claudian-session-surface')!);
+    const history = within(zenHost);
+    // A real click presses first; the selection dismisses on presses outside its list.
+    const selectsTwo = (list: typeof history) => {
+      const row = (title: string) => list.getByText(title).closest<HTMLElement>('.claudian-history-item-content')!;
+      for (const title of ['Loose session', 'Pinned session']) {
+        fireEvent.pointerDown(row(title), { altKey: true });
+        fireEvent.click(row(title), { altKey: true });
+      }
+      fireEvent.contextMenu(row('Pinned session'));
+      return menus().at(-1)!.items.map(entry => entry.title).some(title => title.includes('2 sessions'));
+    };
+
+    // Returned unchanged, the sidebar takes the list back before the user selects in it.
+    let release = surface.lendHistoryControl(zenHost);
+    fireEvent.click(history.getByRole('button', { name: 'Chat history' }));
+    fireEvent.click(document.body);
+    release();
+    expect(selectsTwo(sidebar)).toBe(true);
+    fireEvent.click(document.body);
+
+    // A list change while lent renders the open menu, not the collapsed sidebar behind zen.
+    release = surface.lendHistoryControl(zenHost);
+    fireEvent.click(history.getByRole('button', { name: 'Chat history' }));
+    surface.invalidate();
+    await nextAnimationFrame();
+    expect(selectsTwo(history)).toBe(true);
+    release();
+
+    // A stale release leaves a later lend, and a rename begun in it, alone.
+    const nextHost = document.body.createDiv();
+    onTestFinished(surface.lendHistoryControl(nextHost));
+    fireEvent.click(within(nextHost).getByRole('button', { name: 'Chat history' }));
+    fireEvent.contextMenu(within(nextHost).getByText('Loose session'));
+    menus().at(-1)!.items.find(entry => entry.title === 'Rename')!.clickHandler!();
+    const title = await within(nextHost).findByRole('textbox', { name: 'Conversation title' });
+    release();
+    expect(nextHost.contains(title)).toBe(true);
+    expect(title.isConnected).toBe(true);
   });
 
   it('keeps an expanded project header in place in the compact menu, which scrolls as one list', async () => {
@@ -767,11 +833,11 @@ describe('projects section', () => {
     });
 
     it('drops the keyboard choice when an outside click hides the menu and it reopens', async () => {
-      const { activeTitle, historyButton, menuEl, searchBox, surface } = await openCompactHistory();
+      const { activeTitle, historyButton, menuEl, searchBox } = await openCompactHistory();
       fireEvent.keyDown(searchBox(), { key: 'ArrowDown' });
       expect(activeTitle()).not.toBeNull();
 
-      surface.dismissDropdownFor({ composedPath: () => [] } as unknown as Event);
+      fireEvent.click(document.body);
       fireEvent.click(historyButton);
       expect(menuEl.hasClass('visible')).toBe(true);
       expect(activeTitle()).toBeNull();
