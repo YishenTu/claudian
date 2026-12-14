@@ -115,12 +115,18 @@ export class SessionManagerSurface {
     this.scheduleRefresh();
   }
 
+  /** The history button and its menu, wherever they are shown. */
+  get historyControlEl(): HTMLElement | null {
+    return this.dropdown.controlEl;
+  }
+
   /**
-   * Lends the history button and its menu to `hostEl` until the returned release returns them. A rename
-   * in progress ends first, since its field moves away with the list.
+   * Lends the history button and its menu to `hostEl` until the returned release returns them. A rename or
+   * multi-selection in progress ends first, since the list may move to another window.
    */
   lendHistoryControl(hostEl: HTMLElement): () => void {
     this.browser.cancelInlineRename();
+    this.browser.clearSelection();
     const release = this.dropdown.lend(hostEl);
     // The menu takes over the shared list state, so the sidebar renders afresh on return.
     this.sidebar.markDirty();
@@ -128,6 +134,7 @@ export class SessionManagerSurface {
     return () => {
       if (!release()) return;
       this.browser.cancelInlineRename();
+      this.browser.clearSelection();
       this.rescheduleRefresh();
       this.sidebar.render();
     };

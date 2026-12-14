@@ -181,6 +181,9 @@ it('lends the view history control to the zen composer and returns it closed', a
   expect(historyButton.compareDocumentPosition(tab.dom.inputEl as unknown as Node) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
 
+  // A note selection survives focus moving into the lent control, as it does at home.
+  expect(view.getSharedSelectionFocusScopeEls().some(scopeEl => scopeEl.contains(historyButton))).toBe(true);
+
   // The short floating panel is not the view the menu sizes itself against; zen's stylesheet caps it.
   Object.defineProperty(panel, 'clientHeight', { configurable: true, value: 100 });
   fireEvent.click(historyButton);
@@ -241,8 +244,17 @@ it('dismisses the lent history menu on an outside press in whichever window host
   expect(isOpen()).toBe(true);
   fireEvent.pointerDown(within(panel).getByRole('combobox', { name: t('chat.sessions.search') }));
   expect(isOpen()).toBe(true);
-  // A press is enough, as for zen's transcript: some host surfaces never let the click reach the document.
+  // A press is enough, as for zen's transcript: some host surfaces keep even the press from bubbling.
+  const swallow = (event: Event) => event.stopPropagation();
+  popout.noteEditor.addEventListener('pointerdown', swallow);
   fireEvent.pointerDown(popout.noteEditor);
+  popout.noteEditor.removeEventListener('pointerdown', swallow);
+  expect(isOpen()).toBe(false);
+
+  // Focus moving to the pop-out's note closes it too.
+  fireEvent.click(historyButton);
+  expect(isOpen()).toBe(true);
+  popout.noteEditor.focus();
   expect(isOpen()).toBe(false);
 
   // Opening it dismisses the composer's suggestions, which would otherwise cover it.

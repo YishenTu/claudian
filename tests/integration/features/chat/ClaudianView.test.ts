@@ -461,7 +461,7 @@ describe('ClaudianView tab controls and layout', () => {
     expect(contentEl.querySelector('.claudian-history-menu')?.classList.contains('visible')).toBe(true);
     const navRow = contentEl.querySelector('.claudian-view-input-nav-row');
     expect(navRow?.contains(newTab)).toBe(true);
-    expect(view.getSharedSelectionFocusScopeEls!()).toEqual([navRow]);
+    expect(view.getSharedSelectionFocusScopeEls!()).toEqual([navRow, history.closest('.claudian-history-container')]);
   });
 
   it.each(['en', 'zh-CN'] as const)('runs the %s palette commands through the real compact navigation and persists a rename', async locale => {

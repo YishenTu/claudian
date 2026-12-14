@@ -135,6 +135,11 @@ export class HistoryDropdown {
     this.list.invalidate();
   }
 
+  /** The button and its menu, which move together when lent. */
+  get controlEl(): HTMLElement | null {
+    return this.view?.containerEl ?? null;
+  }
+
   get isLent(): boolean {
     return this.placement.phase === 'lent';
   }
@@ -274,8 +279,9 @@ export class HistoryDropdown {
    * rerender detached the focused row; overlays its rows opened keep it too.
    */
   private dismissForFocusMove(event: FocusEvent): void {
-    const next = event.relatedTarget;
-    if (!(next instanceof Node) || this.view?.containerEl.contains(next)) return;
+    // Pop-out nodes come from another realm, so no `instanceof` check.
+    const next = event.relatedTarget as Node | null;
+    if (!next || this.view?.containerEl.contains(next)) return;
     const element = next.nodeType === Node.ELEMENT_NODE ? next as Element : next.parentElement;
     if (element?.closest(OWNED_OVERLAY_SELECTOR)) return;
     this.setVisible(false);
@@ -498,6 +504,10 @@ export class HistoryDropdown {
     options?: { preferNewTab: true; activate: boolean },
   ): Promise<void> {
     await this.deps.navigation.openConversation(conversationId, options);
+    const menuEl = this.view?.menuEl;
+    const focusWasInMenu = menuEl?.contains(menuEl.ownerDocument.activeElement) ?? false;
     this.close();
+    // Hiding the focused search would otherwise drop focus to the document.
+    if (focusWasInMenu) this.view?.buttonEl.focus();
   }
 }

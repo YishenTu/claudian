@@ -828,8 +828,12 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     return this.tabManager;
   }
 
-  /** Gets shared view controls that should preserve active tab selection context. */
+  /**
+   * Gets shared view controls that should preserve active tab selection context. The history control
+   * counts on its own, since zen lends it away from the navigation row.
+   */
   getSharedSelectionFocusScopeEls(): HTMLElement[] {
-    return this.presentation.getSharedFocusScopeEls();
+    const historyControlEl = this.sessions.historyControlEl;
+    return [...this.presentation.getSharedFocusScopeEls(), ...(historyControlEl ? [historyControlEl] : [])];
   }
 }

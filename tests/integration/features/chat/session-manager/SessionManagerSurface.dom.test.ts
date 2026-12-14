@@ -525,6 +525,31 @@ describe('projects section', () => {
     expect(title.isConnected).toBe(true);
   });
 
+  it('drops a multi-selection when the compact history control moves to or from zen', async () => {
+    const { host, surface } = await createProjectSurface({ wide: false });
+    surface.mountHistoryControl(host);
+    const zenHost = document.body.createDiv();
+    const selected = () => document.querySelectorAll('.claudian-history-item--selected').length;
+    // A real click presses first; the selection dismisses on presses outside its list.
+    const selectTwo = (root: HTMLElement) => {
+      fireEvent.click(within(root).getByRole('button', { name: 'Chat history' }));
+      for (const title of ['Loose session', 'Pinned session']) {
+        const row = within(root).getByText(title).closest<HTMLElement>('.claudian-history-item-content')!;
+        fireEvent.pointerDown(row, { altKey: true });
+        fireEvent.click(row, { altKey: true });
+      }
+      expect(selected()).toBe(2);
+    };
+
+    // The selection's dismissal listeners belong to the window the list leaves.
+    selectTwo(host);
+    const release = surface.lendHistoryControl(zenHost);
+    expect(selected()).toBe(0);
+    selectTwo(zenHost);
+    release();
+    expect(selected()).toBe(0);
+  });
+
   it('keeps an expanded project header in place in the compact menu, which scrolls as one list', async () => {
     const { host, plugin, surface } = await createProjectSurface({ wide: false });
     surface.mountHistoryControl(host);
@@ -758,7 +783,7 @@ describe('projects section', () => {
     });
 
     it('moves the active match with the arrow keys and opens it with Enter', async () => {
-      const { activeTitle, menuEl, navigation, searchBox, surface, type } = await openCompactHistory();
+      const { activeTitle, historyButton, menuEl, navigation, searchBox, surface, type } = await openCompactHistory();
       type('session');
       // Only a keyboard move scrolls; re-renders keep the reader's position.
       const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
@@ -787,6 +812,8 @@ describe('projects section', () => {
       await waitFor(() => expect(menuEl.hasClass('visible')).toBe(false));
       const expectedId = { 'Loose session': 'loose', 'Member session': 'member', 'Pinned session': 'pinned' }[order[1]!];
       expect(navigation.openConversation).toHaveBeenCalledWith(expectedId, undefined);
+      // The hidden search gives focus back to the button rather than dropping it.
+      expect(menuEl.ownerDocument.activeElement).toBe(historyButton);
     });
 
     it('clears the query on the first Escape and closes on the second, starting fresh when reopened', async () => {
