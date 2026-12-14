@@ -982,8 +982,8 @@ describe('SessionManagerSurface history dropdown', () => {
     expect(item.querySelector<HTMLElement>('.claudian-open-new-tab-btn')!).not.toBeNull();
     expect(item.querySelector<HTMLElement>('.claudian-pin-btn')!).toBeNull();
 
-    // An outside click hides the menu without abandoning the rendered list.
-    h.historyMenu.ownerDocument.body.click();
+    // An outside press hides the menu without abandoning the rendered list.
+    fireEvent.pointerDown(h.historyMenu.ownerDocument.body);
     expect(h.historyMenu.hasClass('visible')).toBe(false);
     const beginRename = vi.fn();
     globalRequestAnimationFrame.mockClear();
@@ -1135,7 +1135,7 @@ describe('SessionManagerSurface history dropdown', () => {
     expect(signalOf(2).aborted).toBe(false);
 
     // Dismissing keeps the current render, so reopening does not rebuild the list.
-    h.historyMenu.ownerDocument.body.click();
+    fireEvent.pointerDown(h.historyMenu.ownerDocument.body);
     h.historyButton.click();
     expect(h.historyMenu.hasClass('visible')).toBe(true);
     expect(render).toHaveBeenCalledTimes(3);

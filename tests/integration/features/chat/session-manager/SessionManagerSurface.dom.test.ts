@@ -416,7 +416,10 @@ describe('projects section', () => {
     fireEvent.click(projects().getByRole('button', { name: t('chat.projects.newProjectAction') }));
     const dialog = within(document.body).getByRole('dialog', { name: t('chat.projects.editor.titleNew') });
     expect(within(dialog).getByRole('textbox', { name: t('chat.projects.editor.name') })).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    // A real click presses first, and the dialog sits outside the menu.
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    fireEvent.pointerDown(cancel);
+    fireEvent.click(cancel);
     expect(menuEl.hasClass('visible')).toBe(false);
     fireEvent.click(within(host).getByRole('button', { name: 'Chat history' }));
     // Members leave the session list; without a Pinned section, pinned sessions stay in it.
@@ -429,7 +432,7 @@ describe('projects section', () => {
     await vi.mocked(plugin.mutateSettings).mock.results.at(-1)!.value;
     await nextAnimationFrame();
     expect(projects().getByRole('button', { name: sectionName('Launch', 1) }).getAttribute('aria-expanded')).toBe('true');
-    // Toggles inside the drop-up keep it open; only a click outside dismisses it.
+    // Toggles inside the drop-up keep it open; only a press outside dismisses it.
     expect(menuEl.hasClass('visible')).toBe(true);
     fireEvent.click(history().getByRole('button', { name: 'Sessions' }));
     fireEvent.click(history().getByRole('button', { name: 'Sessions' }));
@@ -447,7 +450,7 @@ describe('projects section', () => {
 
     fireEvent.click(within(host).getByRole('button', { name: 'Chat history' }));
     expect(menuEl.hasClass('visible')).toBe(true);
-    fireEvent.click(document.body);
+    fireEvent.pointerDown(document.body);
     expect(menuEl.hasClass('visible')).toBe(false);
   });
 
@@ -497,7 +500,7 @@ describe('projects section', () => {
     // Returned unchanged, the sidebar takes the list back before the user selects in it.
     let release = surface.lendHistoryControl(zenHost);
     fireEvent.click(history.getByRole('button', { name: 'Chat history' }));
-    fireEvent.click(document.body);
+    fireEvent.pointerDown(document.body);
     release();
     expect(selectsTwo(sidebar)).toBe(true);
     fireEvent.click(document.body);
@@ -832,12 +835,12 @@ describe('projects section', () => {
       expect(opened[0]).not.toBe('member');
     });
 
-    it('drops the keyboard choice when an outside click hides the menu and it reopens', async () => {
+    it('drops the keyboard choice when an outside press hides the menu and it reopens', async () => {
       const { activeTitle, historyButton, menuEl, searchBox } = await openCompactHistory();
       fireEvent.keyDown(searchBox(), { key: 'ArrowDown' });
       expect(activeTitle()).not.toBeNull();
 
-      fireEvent.click(document.body);
+      fireEvent.pointerDown(document.body);
       fireEvent.click(historyButton);
       expect(menuEl.hasClass('visible')).toBe(true);
       expect(activeTitle()).toBeNull();

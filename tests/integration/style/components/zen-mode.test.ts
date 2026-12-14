@@ -133,6 +133,19 @@ describe('Zen mode styles', () => {
     return document.querySelector('.claudian-zen') as HTMLElement;
   }
 
+  it('shows only the lent history glyph, muted until the menu opens', () => {
+    const panel = renderPanel();
+    const button = panel.querySelector<HTMLElement>('.claudian-history-btn')!;
+    const look = () => {
+      const style = window.getComputedStyle(button);
+      return { color: style.color, background: style.backgroundColor };
+    };
+    expect(look()).toEqual({ color: 'var(--text-muted)', background: 'rgba(0, 0, 0, 0)' });
+
+    button.setAttribute('aria-expanded', 'true');
+    expect(look()).toEqual({ color: 'var(--text-normal)', background: 'rgba(0, 0, 0, 0)' });
+  });
+
   it('hides the lent history control while a prompt replaces the input row', () => {
     const panel = renderPanel();
     // jsdom does not carry an ancestor's display into its descendants; the slot holds the whole control.

@@ -19,6 +19,8 @@ import { t } from '@/i18n/i18n';
 const VIEW_HEIGHT_SHARE = 0.6;
 const OPENABLE_ROW_SELECTOR = '.claudian-history-item-content[role="button"]';
 const ACTIVE_ROW_CLASS = 'claudian-history-item--keyboard-active';
+/** Menus and dialogs the rows open; focus moving into them keeps the menu. */
+const OWNED_OVERLAY_SELECTOR = '.menu, .modal-container, .suggestion-container';
 
 /** Unique ids for `aria-controls` and `aria-activedescendant`, across every view's dropdown. */
 let nextElementId = 0;
@@ -57,7 +59,8 @@ function newSearch(): DropdownSearch {
 /**
  * The compact layout's history button and drop-up session menu: a search field over the list, tab-aware open
  * states, open-in-new-tab, close-on-select, archive navigation, and the same projects section as the sidebar.
- * Zen mode can borrow the whole control; it keeps dismissing on outside clicks in whichever window holds it.
+ * Zen mode can borrow the whole control; it keeps dismissing on outside presses and focus moves in whichever
+ * window holds it.
  */
 export class HistoryDropdown {
   private view: {
@@ -66,7 +69,7 @@ export class HistoryDropdown {
     menuEl: HTMLElement;
     listHostEl: HTMLElement;
     searchBar: SearchBar;
-    unbindOutsideClick: () => void;
+    unbindOutsidePress: () => void;
   } | null = null;
   /** While the menu is open, watches its button: a host can hide the control, such as zen during a prompt. */
   private buttonWatch: ResizeObserver | null = null;
@@ -113,16 +116,18 @@ export class HistoryDropdown {
       attr: { id: `claudian-history-list-${nextElementId++}` },
     });
     searchBar.input.setAttribute('aria-controls', listHostEl.id);
-    const dismissOnOutsideClick = (event: MouseEvent) => this.dismissFor(event);
-    const unbindOutsideClick = bindToOwnerDocument(historyContainer, (doc) => {
-      doc.addEventListener('click', dismissOnOutsideClick);
-      return () => doc.removeEventListener('click', dismissOnOutsideClick);
+    // Presses dismiss before their click, which some host surfaces never let reach the document.
+    const dismissOnOutsidePress = (event: PointerEvent) => this.dismissFor(event);
+    const unbindOutsidePress = bindToOwnerDocument(historyContainer, (doc) => {
+      doc.addEventListener('pointerdown', dismissOnOutsidePress, true);
+      return () => doc.removeEventListener('pointerdown', dismissOnOutsidePress, true);
     });
+    historyContainer.addEventListener('focusout', event => this.dismissForFocusMove(event));
     this.view = {
-      containerEl: historyContainer, buttonEl: historyBtn, menuEl, listHostEl, searchBar, unbindOutsideClick,
+      containerEl: historyContainer, buttonEl: historyBtn, menuEl, listHostEl, searchBar, unbindOutsidePress,
     };
 
-    // The click still reaches the document, so other popups close; this menu's own dismissal skips it.
+    // The click still reaches the document, so other popups close.
     historyBtn.addEventListener('click', () => this.toggle());
   }
 
@@ -198,7 +203,7 @@ export class HistoryDropdown {
       this.fitToView(this.view.menuEl);
       this.setVisible(true);
       this.render();
-      // A list kept from an outside-click hide skips the render, so clear its keyboard choice here.
+      // A list kept from an outside dismissal skips the render, so clear its keyboard choice here.
       this.presentActiveRow();
       this.view?.searchBar.input.focus();
     }
@@ -258,19 +263,28 @@ export class HistoryDropdown {
     this.list.cancel();
   }
 
-  /**
-   * Hides the menu for a click outside it, keeping its rendered list. The click's dispatch path decides, since a
-   * toggle inside the menu may already be detached by the rerender it caused.
-   */
+  /** Hides the menu for a press outside it, keeping its rendered list. */
   private dismissFor(event: Event): void {
     if (this.view && event.composedPath().includes(this.view.containerEl)) return;
+    this.setVisible(false);
+  }
+
+  /**
+   * Hides the menu once focus moves elsewhere in its window. No target means another window took focus or a
+   * rerender detached the focused row; overlays its rows opened keep it too.
+   */
+  private dismissForFocusMove(event: FocusEvent): void {
+    const next = event.relatedTarget;
+    if (!(next instanceof Node) || this.view?.containerEl.contains(next)) return;
+    const element = next.nodeType === Node.ELEMENT_NODE ? next as Element : next.parentElement;
+    if (element?.closest(OWNED_OVERLAY_SELECTOR)) return;
     this.setVisible(false);
   }
 
   dispose(): void {
     this.list.cancel();
     this.unwatchButton();
-    this.view?.unbindOutsideClick();
+    this.view?.unbindOutsidePress();
     this.view = null;
   }
 
@@ -460,7 +474,7 @@ export class HistoryDropdown {
       showInlinePinAction: false,
       onRequestInlineRename: (request) => beginInlineRenameNextFrame(container, request, {
         isCurrent: () => !signal.aborted && this.view?.listHostEl === container,
-        // Rename can start from a context menu after an outside click hid the menu.
+        // Rename can start from a context menu after an outside press hid the menu.
         reveal: () => this.setVisible(true),
       }),
       ...archiveScopeOptions(isArchiveView),

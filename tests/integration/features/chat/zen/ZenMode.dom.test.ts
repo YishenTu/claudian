@@ -228,7 +228,7 @@ it('keeps zen when navigation shows the view zen already presents', async () => 
   expect(fixture.rightSplit.collapsed).toBe(false);
 });
 
-it('dismisses the lent history menu on an outside click in whichever window hosts the panel', async () => {
+it('dismisses the lent history menu on an outside press in whichever window hosts the panel', async () => {
   const fixture = await createChatWorkspaceFixture();
   fixture.view['wireEventHandlers']();
   fixture.setCollapsed(fixture.rightSplit, true);
@@ -239,9 +239,10 @@ it('dismisses the lent history menu on an outside click in whichever window host
 
   fireEvent.click(historyButton);
   expect(isOpen()).toBe(true);
-  fireEvent.click(within(panel).getByRole('combobox', { name: t('chat.sessions.search') }));
+  fireEvent.pointerDown(within(panel).getByRole('combobox', { name: t('chat.sessions.search') }));
   expect(isOpen()).toBe(true);
-  fireEvent.click(popout.noteEditor);
+  // A press is enough, as for zen's transcript: some host surfaces never let the click reach the document.
+  fireEvent.pointerDown(popout.noteEditor);
   expect(isOpen()).toBe(false);
 
   // Opening it dismisses the composer's suggestions, which would otherwise cover it.
@@ -253,6 +254,48 @@ it('dismisses the lent history menu on an outside click in whichever window host
   fireEvent.click(historyButton);
   expect(isOpen()).toBe(true);
   expect(dropdown.isVisible()).toBe(false);
+});
+
+it('closes the lent history menu when focus leaves it, except for its overlays and other windows', async () => {
+  const fixture = await createChatWorkspaceFixture();
+  const { tab, noteEditor } = fixture;
+  fixture.setCollapsed(fixture.rightSplit, true);
+  const panel = zenPanel()!;
+  const historyButton = within(panel).getByRole('button', { name: 'Chat history' });
+  const isOpen = () => historyButton.getAttribute('aria-expanded') === 'true';
+  const search = () => within(panel).getByRole('combobox', { name: t('chat.sessions.search') });
+  const open = () => {
+    fireEvent.click(historyButton);
+    expect(document.activeElement).toBe(search());
+  };
+
+  // A real press on the open button moves focus to it before its click, which closes the menu.
+  open();
+  fireEvent.pointerDown(historyButton);
+  fireEvent.mouseDown(historyButton);
+  historyButton.focus();
+  expect(isOpen()).toBe(true);
+  fireEvent.mouseUp(historyButton);
+  fireEvent.click(historyButton);
+  expect(isOpen()).toBe(false);
+
+  open();
+  (tab.dom.inputEl as unknown as HTMLElement).focus();
+  expect(isOpen()).toBe(false);
+
+  open();
+  noteEditor.focus();
+  expect(isOpen()).toBe(false);
+
+  // Menus and dialogs its rows open keep it, as does switching to another window.
+  open();
+  const overlay = document.body.createDiv({ cls: 'menu' }).createEl('button', { attr: { type: 'button' } });
+  overlay.focus();
+  expect(isOpen()).toBe(true);
+  overlay.closest('.menu')!.remove();
+  search().focus();
+  search().blur();
+  expect(isOpen()).toBe(true);
 });
 
 it('hides the history control while a prompt replaces the zen input row, closing its open menu', async () => {

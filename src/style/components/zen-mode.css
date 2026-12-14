@@ -323,34 +323,15 @@
 .claudian-zen-sessions-slot button.claudian-history-btn,
 .claudian-zen-sessions-slot button.claudian-history-btn:is(:hover, :focus, :focus-visible, :active) {
   position: absolute;
-  inset-inline-start: 7px;
-  bottom: 4px;
+  inset-inline-start: 9px;
+  bottom: 6px;
   z-index: 1;
-  flex: none;
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-faint);
-  cursor: pointer;
   pointer-events: auto;
-  transition: color 120ms ease, background-color 120ms ease;
 }
 
-.claudian-zen-sessions-slot button.claudian-history-btn:hover,
+/* Only the glyph shows: muted at rest, normal while hovered or open. */
 .claudian-zen-sessions-slot button.claudian-history-btn[aria-expanded="true"] {
-  background: var(--background-modifier-hover);
   color: var(--text-normal);
-}
-
-.claudian-zen-sessions-slot button.claudian-history-btn:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 1px;
 }
 
 .claudian-zen-composer-frame--no-input-row > .claudian-zen-sessions-slot {
