@@ -250,7 +250,10 @@ const handle = async (req, res, url, body, route) => {
   if (route === '/fixture/release-prompt-events') {
     const release = promptEventReleases.get(body.id);
     if (!release) { res.writeHead(409).end(); return; }
-    promptEventReleases.delete(body.id); release(); res.writeHead(204).end(); return;
+    promptEventReleases.delete(body.id);
+    // The release acknowledges dispatch. Child work can itself wait for an approval.
+    release();
+    res.writeHead(204).end(); return;
   }
   // OpenCode's experimental job list. Rows outlive the server that ran them, still marked running.
   if (route === '/api/experimental/job') {
@@ -319,7 +322,11 @@ const handle = async (req, res, url, body, route) => {
   }
   if (route.endsWith('/model') || route.endsWith('/agent')) { if (body.model) selectedModels.push(body.model); if (body.agent) selectedAgents.push(body.agent); if (env.LATE_CHILD_STAGE === 'configuration') lateChild?.(); res.writeHead(204).end(); return; }
   if (route === '/api/session/ses_grand/permission/per_grand/reply') { grandApproval = body.decision; interactions.emit('changed'); res.writeHead(204).end(); return; }
-  if (route.endsWith('/permission/per_test/reply')) { permission = body.decision; interactions.emit('changed'); res.writeHead(204).end(); return; }
+  if (route.endsWith('/permission/per_test/reply')
+    || route === '/api/session/ses_test/permission/per_auto/reply'
+    || route === '/api/session/ses_auto_child/permission/per_auto_child/reply') {
+    permission = body.decision; interactions.emit('changed'); res.writeHead(204).end(); return;
+  }
   if (route.endsWith('/form/frm_test/reply')) { form = body.answer; interactions.emit('changed'); res.writeHead(204).end(); return; }
   // Paging as observed on v2.0.32: newest first by default, limit 1..200, order-bound cursors
   // that cannot be combined with order, and a next cursor on every non-empty page.
@@ -434,7 +441,7 @@ const handle = async (req, res, url, body, route) => {
         emit('session.tool.success', { assistantMessageID, id: 'tool_shell', content: [{ type: 'text', text: 'Command moved to the background (shell ID: sh_1).' }], metadata: { status: 'running', shellID: 'sh_1' } });
         emit('session.text.ended', { assistantMessageID, ordinal: 0, text: 'Launched' });
         emit('session.execution.succeeded', {});
-        setTimeout(() => {
+        promptEventReleases.set(body.id, () => {
           // The exited shell's report enters the inbox and wakes the session for an automatic reply.
           context.emit('shell.exited', { id: 'sh_1', exit: 4, status: 'exited' });
           emit('session.inbox.enqueued', { inboxID: 'msg_shell_report', item: { type: 'synthetic', delivery: 'steer', payload: { text: reportText('shell', `id="sh_1" state="completed" command="${command}"`, 'ok 3 tests\n\n\nExit code: 4'), description: command, metadata: { source: 'shell', shellID: 'sh_1', state: 'completed', exit: 4 } } } });
@@ -443,7 +450,7 @@ const handle = async (req, res, url, body, route) => {
           emit('session.step.started', { assistantMessageID: 'msg_background' });
           emit('session.text.ended', { assistantMessageID: 'msg_background', ordinal: 0, text: 'Automatic reply' });
           emit('session.execution.succeeded', {}); becomeIdle();
-        }, 50);
+        });
         return;
       }
       if (body.text.startsWith('steer')) {
@@ -561,7 +568,7 @@ const handle = async (req, res, url, body, route) => {
             emit('session.tool.success', { sessionID: 'ses_child', assistantMessageID: 'msg_child', id: 'late_read', content: [{ type: 'text', text: 'Late child result' }] });
             childIdle('ses_test', 'ses_child', 'completed', '');
           };
-        } else setTimeout(async () => {
+        } else promptEventReleases.set(body.id, async () => {
           if (body.text === 'background-approval' || body.text === 'background-nested') {
             const interactionSession = body.text === 'background-nested' ? 'ses_grand' : 'ses_child';
             if (body.text === 'background-nested') {
@@ -712,7 +719,7 @@ const handle = async (req, res, url, body, route) => {
           emit('session.text.ended', { assistantMessageID: 'msg_background', ordinal: 0, text: 'Automatic reply' });
           // A stopped automatic reply stays open until the client interrupts it.
           if (body.text !== 'background-stop') emit('session.execution.succeeded', {});
-        }, 50);
+        });
       }
       emit('session.tool.input.started', { assistantMessageID, id: 'reused_tool', name: 'read' });
       emit('session.tool.called', { assistantMessageID, id: 'reused_tool', input: { path: '/workspace/notes.md' } });

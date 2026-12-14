@@ -1,12 +1,18 @@
 // @test-ci {"native":true,"inputs":["tests/helpers/providers/opencode/OpencodeNativePeer.cjs"]}
 import * as path from 'node:path';
 
-import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
+import { collect, deferred } from '@test/helpers/async';
 import { createForkTestEnvironment } from '@test/helpers/features/chat/ProviderForkTestHarness';
-import { createFixture, request } from '@test/helpers/providers/opencode/OpencodeHTTPExecutionFixture';
+import { createFixture, holdBackgroundEvents, request } from '@test/helpers/providers/opencode/OpencodeHTTPExecutionFixture';
 import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/OpencodeNativePeer';
 
-import { type ProviderExecutionEvent, ProviderExecutionLifecycleRegistry, type ProviderSessionEvent } from '@/core/execution';
+import {
+  type ProviderExecutionEvent,
+  ProviderExecutionLifecycleRegistry,
+  type ProviderExecutionRequest,
+  type ProviderExecutionSession,
+  type ProviderSessionEvent,
+} from '@/core/execution';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import { providerOutputEventToStreamChunk } from '@/features/chat/rendering/providerOutputChunks';
@@ -17,23 +23,52 @@ import { opencodeProviderRegistration } from '@/providers/opencode/registration'
 
 registerProviderModules([claudeProviderRegistration, opencodeProviderRegistration]);
 
+// The requested stream can still accept child output while the client loads turn
+// statistics. Release the peer only after the caller observes the parent's completion.
+async function runParent(session: ProviderExecutionSession, turn: ProviderExecutionRequest) {
+  const releaseBackground = holdBackgroundEvents();
+  const requested = await collect(session.execute(turn).events);
+  const failure = requested.find(event => event.type === 'execution_error');
+  if (failure) throw new Error(failure.message);
+  expect(requested.at(-1)?.type).toBe('turn_completed');
+  await releaseBackground();
+  return requested;
+}
+
+/** The child's own background turn can end before the automatic reply begins. */
+function watchAutomaticReply(session: ProviderExecutionSession) {
+  const events: ProviderSessionEvent[] = [];
+  const started = deferred<void>();
+  const completed = deferred<string>();
+  let replyId: string | undefined;
+  session.onEvent(event => {
+    events.push(event);
+    if (event.type === 'text_delta' && event.text === 'Automatic reply') {
+      replyId = event.scope.turnId;
+      started.resolve();
+    }
+    if (event.type === 'background_turn_completed' && event.scope.turnId === replyId) completed.resolve(event.reason);
+  });
+  return { events, started: started.promise, completed: completed.promise };
+}
+
+async function runToAutomaticReply(session: ProviderExecutionSession, turn: ProviderExecutionRequest) {
+  const reply = watchAutomaticReply(session);
+  const requested = await runParent(session, turn);
+  expect(await reply.completed).toBe('completed');
+  return { requested, events: reply.events };
+}
+
 it('delivers child completion and automatic parent replies after the requested turn', async () => {
   const f = await createFixture();
-  const events: ProviderSessionEvent[] = [];
-  let completed!: () => void;
-  const background = new Promise<void>(resolve => { completed = resolve; });
-  f.session.onEvent(event => { events.push(event); if (event.type === 'background_turn_completed') completed(); });
   try {
-    const requested = [];
-    for await (const event of f.session.execute(request('background')).events) requested.push(event);
-    expect(requested.at(-1)?.type).toBe('turn_completed');
+    const { requested, events } = await runToAutomaticReply(f.session, request('background'));
     expect(requested).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'tool_completed', content: 'Child read result', toolScope: { kind: 'subagent', subagentId: 'tool_child' } })]));
     const childCompletion = requested.find(event => event.type === 'tool_completed' && event.content === 'Child read result')!;
     expect(providerOutputEventToStreamChunk(childCompletion)).toMatchObject({
       type: 'subagent_tool_result', subagentId: 'tool_child',
       providerPayload: { rawOutput: { content: [{ type: 'text', text: 'Child read result' }] } },
     });
-    await background;
     // Child activity reaches the parent card as display-only session progress.
     expect(events.flatMap(event => event.type === 'subagent_progress' ? [event.progress] : [])).toEqual([
       expect.objectContaining({ toolCallId: 'tool_child', toolUses: 1, lastToolName: 'Read' }),
@@ -53,15 +88,9 @@ it.each([
   { text: 'background-shell-2.4', version: '2.4' },
 ])('reports a finished background shell in the automatic reply it wakes on OpenCode $version', async ({ text }) => {
   const f = await createFixture();
-  const events: ProviderSessionEvent[] = [];
-  let completed!: () => void;
-  const background = new Promise<void>(resolve => { completed = resolve; });
-  f.session.onEvent(event => { events.push(event); if (event.type === 'background_turn_completed') completed(); });
   try {
-    const requested: ProviderExecutionEvent[] = [];
-    for await (const event of f.session.execute(request(text)).events) requested.push(event);
+    const { requested, events } = await runToAutomaticReply(f.session, request(text));
     expect(requested.filter(event => event.type === 'task_notification')).toEqual([]);
-    await background;
     const notification = events.findIndex(event => event.type === 'task_notification');
     expect(events[notification]).toMatchObject({
       content: '```sh\nnpm test\n```\n\n```text\nok 3 tests\n\n\nExit code: 4\n```',
@@ -76,15 +105,8 @@ it.each([
   { text: 'background-rerun-legacy', version: '2.2', result: 'Child waiting' },
 ])('completes a child that idles with a background shell when OpenCode $version reports it done', async ({ text, result }) => {
   const f = await createFixture();
-  const events: ProviderSessionEvent[] = [];
-  let completed!: () => void;
-  const background = new Promise<void>(resolve => { completed = resolve; });
-  f.session.onEvent(event => { events.push(event); if (event.type === 'text_delta' && event.text === 'Automatic reply') completed(); });
   try {
-    for await (const event of f.session.execute(request(text)).events) {
-      if (event.type === 'execution_error') throw new Error(event.message);
-    }
-    await background;
+    const { events } = await runToAutomaticReply(f.session, request(text));
     expect(events.filter(event => event.type === 'async_subagent_completed')).toEqual([
       expect.objectContaining({ subagentId: 'ses_child', toolCallId: 'tool_child', result, status: 'completed' }),
     ]);
@@ -117,15 +139,8 @@ it.each([
   },
 ])('settles $name', async ({ text, completions }) => {
   const f = await createFixture();
-  const events: ProviderSessionEvent[] = [];
-  let completed!: () => void;
-  const background = new Promise<void>(resolve => { completed = resolve; });
-  f.session.onEvent(event => { events.push(event); if (event.type === 'text_delta' && event.text === 'Automatic reply') completed(); });
   try {
-    for await (const event of f.session.execute(request(text)).events) {
-      if (event.type === 'execution_error') throw new Error(event.message);
-    }
-    await background;
+    const { events } = await runToAutomaticReply(f.session, request(text));
     expect(events.filter(event => event.type === 'async_subagent_completed')).toEqual(completions.map(completion => expect.objectContaining(completion)));
   } finally { await f.dispose(); }
 });
@@ -153,18 +168,8 @@ it.each([
   },
 ])('completes each spawn that joined a running child $name', async ({ text, completions }) => {
   const f = await createFixture();
-  const events: ProviderSessionEvent[] = [];
-  let completed!: () => void;
-  const background = new Promise<void>(resolve => { completed = resolve; });
-  f.session.onEvent(event => {
-    events.push(event);
-    if (event.type === 'async_subagent_completed' && event.toolCallId === completions.at(-1)![0]) completed();
-  });
   try {
-    for await (const event of f.session.execute(request(text)).events) {
-      if (event.type === 'execution_error') throw new Error(event.message);
-    }
-    await background;
+    const { events } = await runToAutomaticReply(f.session, request(text));
     expect(events.filter(event => event.type === 'async_subagent_completed')).toEqual(completions.map(([toolCallId, result]) => (
       expect.objectContaining({ subagentId: 'ses_child', toolCallId, result, status: 'completed' })
     )));
@@ -173,15 +178,8 @@ it.each([
 
 it('keeps a child working on a queued follow-up after a cancelled run settles the first spawn', async () => {
   const f = await createFixture();
-  const events: ProviderSessionEvent[] = [];
-  let completed!: () => void;
-  const background = new Promise<void>(resolve => { completed = resolve; });
-  f.session.onEvent(event => { events.push(event); if (event.type === 'text_delta' && event.text === 'Automatic reply') completed(); });
   try {
-    for await (const event of f.session.execute(request('background-followup-cancelled')).events) {
-      if (event.type === 'execution_error') throw new Error(event.message);
-    }
-    await background;
+    const { events } = await runToAutomaticReply(f.session, request('background-followup-cancelled'));
     expect(events.filter(event => event.type === 'async_subagent_completed')).toEqual([
       expect.objectContaining({ subagentId: 'ses_child', toolCallId: 'tool_child', result: 'Subagent cancelled', status: 'cancelled' }),
       expect.objectContaining({ subagentId: 'ses_child', toolCallId: 'tool_followup', result: 'Follow-up result', status: 'completed' }),
@@ -237,6 +235,7 @@ it.each(['background-approval', 'background-nested', 'mcp-form-late'])('keeps %s
   });
   try {
     await coordinator.bindConversation({ conversationId: conversation.id, providerId: 'opencode' });
+    const releaseBackground = text === 'mcp-form-late' ? undefined : holdBackgroundEvents();
     const result = await coordinator.execute({
       submissionId: 'user-child', timestamp: 1,
       rawDisplayText: text, canonicalText: text, images: [],
@@ -244,8 +243,9 @@ it.each(['background-approval', 'background-nested', 'mcp-form-late'])('keeps %s
     });
     expect(result.status).toBe('completed');
     expect(result).not.toHaveProperty('error');
-    if (text === 'mcp-form-late') await asked;
+    if (!releaseBackground) await asked;
     expect(coordinator.hasBackgroundWork).toBe(true);
+    await releaseBackground?.();
     await asked;
     expect(interactions).toEqual(text === 'mcp-form-late' ? ['question'] : ['approval', 'question']);
     release();
@@ -263,22 +263,12 @@ it.each(['background-approval', 'background-nested', 'mcp-form-late'])('keeps %s
 
 it('ends a stopped automatic reply as interrupted, as its native idle outcome replays it', async () => {
   const f = await createFixture();
-  const events: ProviderSessionEvent[] = [];
-  f.session.onEvent(event => events.push(event));
-  const waitForCondition = async (condition: () => boolean) => {
-    for (const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS; !condition(); await new Promise(resolve => setTimeout(resolve, 10))) {
-      if (Date.now() > deadline) throw new Error('Timed out waiting for the automatic reply');
-    }
-  };
+  const reply = watchAutomaticReply(f.session);
   try {
-    for await (const event of f.session.execute(request('background-stop')).events) void event;
-    await waitForCondition(() => events.some(event => event.type === 'text_delta' && event.text === 'Automatic reply'));
+    await runParent(f.session, request('background-stop'));
+    await reply.started;
     f.session.cancel();
-    const turnOf = (event: ProviderSessionEvent | undefined) => event?.scope.kind === 'background' ? event.scope.turnId : undefined;
-    const reply = turnOf(events.find(event => event.type === 'text_delta' && event.text === 'Automatic reply'));
-    const completion = () => events.find(event => event.type === 'background_turn_completed' && turnOf(event) === reply);
-    await waitForCondition(() => completion() !== undefined);
-    expect(completion()).toMatchObject({ reason: 'interrupted' });
+    expect(await reply.completed).toBe('interrupted');
   } finally { await f.dispose(); }
 });
 
@@ -296,9 +286,7 @@ it('cancels a background child waiting for approval and can continue the native 
   const events: ProviderSessionEvent[] = [];
   f.session.onEvent(event => events.push(event));
   try {
-    const parent: ProviderExecutionEvent[] = [];
-    for await (const event of f.session.execute(request('background-approval')).events) parent.push(event);
-    expect(parent.at(-1)?.type).toBe('turn_completed');
+    await runParent(f.session, request('background-approval'));
     await asked;
     f.session.cancel();
     expect(f.session.getSnapshot().status).toBe('invalidated');
@@ -373,15 +361,9 @@ it.each([
   { text: 'background-auto-child-approval', description: 'shell: echo auto child', mode: 'normal', prompts: 1 },
 ])('answers $text by the latest $mode run', async ({ text, description, mode, prompts }) => {
   const f = await createFixture();
-  let completed!: () => void;
-  const background = new Promise<void>(resolve => { completed = resolve; });
-  f.session.onEvent(event => { if (event.type === 'background_turn_completed') completed(); });
   try {
     const turn = request(text);
-    for await (const event of f.session.execute({ ...turn, configuration: { ...turn.configuration, permissionMode: mode } }).events) {
-      if (event.type === 'execution_error') throw new Error(event.message);
-    }
-    await background;
+    await runToAutomaticReply(f.session, { ...turn, configuration: { ...turn.configuration, permissionMode: mode } });
     expect(f.approvals.filter(approval => (approval as { description?: string }).description === description)).toHaveLength(prompts);
   } finally { await f.dispose(); }
 });
