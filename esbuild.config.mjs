@@ -41,6 +41,11 @@ const styles = 'src/style/index.css';
 const checkStyleModules = {
   name: 'check-style-modules',
   setup(build) {
+    // esbuild otherwise leaves remote @imports in the installed stylesheet.
+    build.onResolve({ filter: /^(?:https?:)?\/\//i }, ({ kind, path }) => {
+      if (kind === 'import-rule') return { errors: [{ text: `Expected a local CSS module: ${path}` }] };
+    });
+
     build.onLoad({ filter: /[\\/]src[\\/]style[\\/]index\.css$/ }, ({ path: index }) => {
       const dir = path.dirname(index);
       const contents = readFileSync(index, 'utf8');

@@ -1,12 +1,12 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFile, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-async function writeStyles(root: string) {
+async function writeStyles(root: string, index = '@import url("./base/reset.css");\n@import "./overrides.css";') {
   const dir = path.join(root, 'src/style');
   await mkdir(path.join(dir, 'base'), { recursive: true });
-  await writeFile(path.join(dir, 'index.css'), '@import url("./base/reset.css");\n@import "./overrides.css";');
+  await writeFile(path.join(dir, 'index.css'), index);
   await writeFile(path.join(dir, 'base/reset.css'), '.plugin { display: block; }');
   await writeFile(path.join(dir, 'overrides.css'), '.plugin { display: flex; }');
 }
@@ -53,21 +53,17 @@ describe('build script', () => {
 
   async function buildInVault(
     layout: 'empty' | 'current' | 'legacy' | 'both',
-    commentedOutModule?: string,
+    styleIndex?: string,
   ) {
     const root = await mkdtemp(path.join(tmpdir(), 'claudian-install-'));
     onTestFinished(() => rm(root, { force: true, recursive: true }));
     const vault = path.join(root, 'vault');
     const plugins = path.join(vault, '.obsidian', 'plugins');
     await mkdir(plugins, { recursive: true });
-    await writeStyles(root);
+    await writeStyles(root, styleIndex);
     await Promise.all(['package.json', 'package-lock.json', 'bun.lock', 'manifest.json'].map(name =>
       copyFile(path.resolve(name), path.join(root, name))));
     await writeFile(path.join(root, 'src/main.ts'), 'export const version = 2;');
-    if (commentedOutModule) {
-      await writeFile(path.join(root, 'src/style', commentedOutModule), '.extra { display: flex; }');
-      await appendFile(path.join(root, 'src/style/index.css'), `\n/*\n@import "./${commentedOutModule}";\n*/`);
-    }
     const { id }: { id: string } = JSON.parse(await readFile(path.join(root, 'manifest.json'), 'utf8'));
     const existing = { empty: [], current: [id], legacy: ['claudian'], both: [id, 'claudian'] }[layout];
     for (const dir of existing) {
@@ -104,10 +100,13 @@ describe('build script', () => {
     }
   });
 
-  it('blocks installation when a nested CSS module is only imported inside a comment', async () => {
-    const { plugins, build, id } = await buildInVault('current', 'base/forgotten.css');
+  it.each([
+    ['a commented-out module', '/*\n@import "./base/reset.css";\n*/', 'base/reset.css'],
+    ['a remote stylesheet', '@import "./base/reset.css";\n@import url("https://example.com/theme.css");', 'https://example.com/theme.css'],
+  ])('blocks installation for %s', async (_, imports, rejected) => {
+    const { plugins, build, id } = await buildInVault('current', imports + '\n@import "./overrides.css";');
     expect(build.status).not.toBe(0);
-    expect(build.stderr).toContain('base/forgotten.css');
+    expect(build.stderr).toContain(rejected);
     expect(await readFile(path.join(plugins, id, 'main.js'), 'utf8')).toBe('previous build');
     expect(await readdir(path.join(plugins, id))).not.toContain('styles.css');
   });
