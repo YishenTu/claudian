@@ -211,13 +211,11 @@ const copyToObsidian = {
       if (!destination) return;
       mkdirSync(destination, { recursive: true });
 
-      const files = ['main.js', 'manifest.json', 'styles.css'];
+      const files = ['main.js', 'manifest.json', 'styles.css'].filter(existsSync);
       for (const file of files) {
-        if (existsSync(file)) {
-          copyFileSync(file, path.join(destination, file));
-          console.log(`Copied ${file} to Obsidian plugin folder`);
-        }
+        copyFileSync(file, path.join(destination, file));
       }
+      if (files.length) console.log(`Copied ${files.join(', ')} to Obsidian plugin folder`);
     });
   }
 };
@@ -261,7 +259,7 @@ const options = {
   loader: { '.wasm': 'binary' },
   target: 'es2022',
   charset: 'utf8',
-  logLevel: 'info',
+  logLevel: prod ? 'warning' : 'info',
   minify: prod,
   sourcemap: prod ? false : 'inline',
   treeShaking: true,
