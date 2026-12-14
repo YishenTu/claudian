@@ -2,6 +2,7 @@ import { TextDecoder, TextEncoder } from 'node:util';
 import { deserialize, serialize } from 'node:v8';
 
 import type * as AxeAdapter from '@test/helpers/accessibility';
+import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
 import { installNodeInsertionEvents } from '@test/helpers/dom/nodeInsertion';
 import { ControlledResizeObserver, resetResizeObservers } from '@test/helpers/dom/ResizeObserver';
 import { resetObsidianKeymaps } from '@test/helpers/ObsidianKeymap';
@@ -51,6 +52,9 @@ aroundEach(async (runTest) => {
 
 // Node-only suites do not need to load the accessibility engine.
 if (typeof document !== 'undefined') {
+  // DOM updates can follow a settings write and a native installation probe.
+  const { configure } = await vi.importActual<typeof import('@testing-library/dom')>('@testing-library/dom');
+  configure({ asyncUtilTimeout: ASYNC_WAIT_TIMEOUT_MS });
   const { toHaveNoViolations } = await vi.importActual<typeof AxeAdapter>('@test/helpers/accessibility');
   expect.extend(toHaveNoViolations);
   if (typeof globalThis.ResizeObserver === 'undefined') {

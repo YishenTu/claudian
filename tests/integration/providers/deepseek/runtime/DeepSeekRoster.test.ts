@@ -1,3 +1,4 @@
+import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
 import { NativePeer } from '@test/helpers/deepseek/NativePeer';
 
 import { DeepSeekRoster } from '@/providers/deepseek/runtime/DeepSeekRoster';
@@ -58,7 +59,7 @@ it('applies both batched (0.2.2+) and per-key (≤0.2.1) projection frames', asy
 });
 
 async function until(predicate: () => boolean): Promise<void> {
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
   while (!predicate()) {
     if (Date.now() > deadline) throw new Error('Native fixture condition timed out.');
     await new Promise(resolve => setTimeout(resolve, 5));

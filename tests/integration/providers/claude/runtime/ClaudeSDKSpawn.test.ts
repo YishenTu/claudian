@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 
 import type { SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
 import { WSL_CLAUDE_FIXTURE } from '@test/helpers/WSLClaudeFixture';
-import { WSLProcessFixture,type WSLProcessRequest } from '@test/helpers/WSLProcessFixture';
+import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 
 import { buildClaudeLaunchOptions } from '@/providers/claude/runtime/probeClaudeRuntime';
 
@@ -28,13 +28,13 @@ const sdk = await import(/* @vite-ignore */ pathToFileURL(sdkPath).href) as type
 interface ControlMessage { type: string; request_id?: string; request?: { subtype: string; systemPrompt?: unknown } }
 interface FixtureReport { prompt?: unknown; mcp?: { response: { mcp_response: { result: { content: unknown } } } } }
 
-it('passes nonexistent Linux paths to the hook and sends a large system prompt over stdin', async () => {
+const executionTarget = { method: 'wsl', platformOs: 'linux', platformFamily: 'unix', distroName: 'Ubuntu' } as const;
+
+function simulateClaudeCLI() {
   const previousEnv = { ...process.env };
   const native = new WSLProcessFixture();
   const messages: ControlMessage[] = [];
-  let cli: WSLProcessRequest | undefined;
   native.reply = request => {
-    cli = request;
     // A line-delimited peer: acknowledge each control request, as the CLI does.
     let pending = '';
     request.onStdin(chunk => {
@@ -53,7 +53,24 @@ it('passes nonexistent Linux paths to the hook and sends a large system prompt o
     return { hold: true };
   };
   vi.mocked(spawn).mockImplementation(native.spawn);
-  const executionTarget = { method: 'wsl', platformOs: 'linux', platformFamily: 'unix', distroName: 'Ubuntu' } as const;
+  onTestFinished(() => {
+    restoreEnvironment(previousEnv);
+    vi.mocked(spawn).mockReset();
+  });
+  return {
+    native,
+    messages,
+    async close(query: ReturnType<typeof sdk.query>) {
+      query.close();
+      // The simulated CLI exits on shutdown so the SDK can finish its cleanup.
+      native.requests[0]?.complete({});
+      await query.return(undefined);
+    },
+  };
+}
+
+it('passes nonexistent Linux paths to the hook and sends a large system prompt over stdin', async () => {
+  const { native, messages, close } = simulateClaudeCLI();
   const prompt = 'Large system instruction\n'.repeat(5_000);
   const launch = buildClaudeLaunchOptions({ config: {}, environmentText: '' }, 'C:\\does-not-exist', '/home/no-such-user/claude', { executionTarget });
   let received: SpawnOptions | undefined;
@@ -66,37 +83,19 @@ it('passes nonexistent Linux paths to the hook and sends a large system prompt o
     expect(received?.args.join(' ')).not.toContain(prompt);
     expect(messages.find(message => message.request?.subtype === 'initialize')?.request?.systemPrompt).toEqual([prompt]);
     expect(native.requests).toHaveLength(1);
+    const [cli] = native.requests;
     expect(cli?.args.join(' ').length).toBeLessThan(32_767);
     expect(cli?.executable).toBe('/home/no-such-user/claude');
     expect(cli?.argv.join(' ')).not.toContain(prompt);
     expect(cli?.options).toMatchObject({ cwd: 'C:\\does-not-exist', windowsVerbatimArguments: true });
   } finally {
-    query.close();
-    // close() starts the SDK's memoized cleanup, whose exit wait arms a 2s timer; settle it before the test ends.
-    await query.return(undefined);
-    restoreEnvironment(previousEnv);
-    vi.mocked(spawn).mockReset();
+    await close(query);
   }
 });
 
 it('runs a Node-backed Linux CLI with the distro node and forwards Claude environment', async () => {
-  const previousEnv = { ...process.env };
-  const native = new WSLProcessFixture();
-  native.reply = request => {
-    request.onStdin(chunk => {
-      for (const line of chunk.split('\n').filter(Boolean)) {
-        const message = JSON.parse(line) as ControlMessage;
-        if (message.type === 'control_request') request.write(JSON.stringify({
-          type: 'control_response', response: { subtype: 'success', request_id: message.request_id,
-            response: { commands: [], models: [], agents: [], available_output_styles: [] } },
-        }) + '\n');
-      }
-    });
-    return { hold: true };
-  };
-  vi.mocked(spawn).mockImplementation(native.spawn);
+  const { native, close } = simulateClaudeCLI();
   process.env.ANTHROPIC_API_KEY = 'secret';
-  const executionTarget = { method: 'wsl', platformOs: 'linux', platformFamily: 'unix', distroName: 'Ubuntu' } as const;
   const launch = buildClaudeLaunchOptions({ config: {}, environmentText: 'CUSTOM=hello' }, 'C:\\Vault', '/home/me/cli.js', { executionTarget });
   const query = sdk.query({ prompt: '', options: launch });
   try {
@@ -108,10 +107,7 @@ it('runs a Node-backed Linux CLI with the distro node and forwards Claude enviro
     // Obsidian's cross-realm AbortSignal cannot reach Node's spawn; abort is handled manually.
     expect(request.options).not.toHaveProperty('signal');
   } finally {
-    query.close();
-    await query.return(undefined);
-    restoreEnvironment(previousEnv);
-    vi.mocked(spawn).mockReset();
+    await close(query);
   }
 });
 
@@ -157,4 +153,4 @@ it.skipIf(process.platform === 'win32')('exercises the native WSL fixture protoc
     await query.return(undefined);
     await fs.rm(directory, { recursive: true, force: true });
   }
-}, 30_000);
+});

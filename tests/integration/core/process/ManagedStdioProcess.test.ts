@@ -11,8 +11,6 @@ import {
   type ManagedStdioProcessOptions,
 } from '@/core/process/ManagedStdioProcess';
 
-vi.setConfig({ testTimeout: 45_000 });
-
 let directory: string;
 const processes: ManagedStdioProcess[] = [];
 const readers: Interface[] = [];

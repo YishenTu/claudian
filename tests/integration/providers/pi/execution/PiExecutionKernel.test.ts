@@ -12,8 +12,6 @@ import { PiExecutionBackend } from '@/providers/pi/execution/PiExecutionBackend'
 import { PiRPCSessionKernel } from '@/providers/pi/execution/PiExecutionKernel';
 import type { PiRPCRecord } from '@/providers/pi/runtime/PiRPCTransport';
 
-vi.setConfig({ testTimeout: 10_000 });
-
 describe('Pi execution kernel with an external protocol process', () => {
   let root: string;
   let kernel: PiRPCSessionKernel;

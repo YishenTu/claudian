@@ -1,3 +1,4 @@
+import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
 import { Readable, Writable } from 'stream';
 import type { Mock } from 'vitest';
 
@@ -148,8 +149,7 @@ describe('CodexRPCTransport', () => {
         params: { delta: 'Hello' },
       });
 
-      await new Promise(r => setTimeout(r, 10));
-      expect(handler).toHaveBeenCalledWith({ delta: 'Hello' });
+      await vi.waitFor(() => expect(handler).toHaveBeenCalledWith({ delta: 'Hello' }), { timeout: ASYNC_WAIT_TIMEOUT_MS });
     });
   });
 
@@ -165,19 +165,12 @@ describe('CodexRPCTransport', () => {
         params: { command: 'echo test' },
       });
 
-      // Allow microtasks to settle
-      await new Promise(r => setTimeout(r, 10));
-
+      await vi.waitFor(() => {
+        expect(proc._written.map(line => JSON.parse(line))).toContainEqual(
+          expect.objectContaining({ id: 100, result: { decision: 'accept' } }),
+        );
+      }, { timeout: ASYNC_WAIT_TIMEOUT_MS });
       expect(handler).toHaveBeenCalledWith(100, { command: 'echo test' });
-
-      // Check that a response was sent back
-      const responseLine = proc._written.find(line => {
-        const parsed = JSON.parse(line);
-        return parsed.id === 100;
-      });
-      expect(responseLine).toBeDefined();
-      const response = JSON.parse(responseLine!);
-      expect(response.result).toEqual({ decision: 'accept' });
     });
   });
 

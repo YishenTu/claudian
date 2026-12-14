@@ -35,8 +35,8 @@ it('defers hidden side-chat Markdown, catches up when visible, and releases view
     visible(false);
     harness.backend.latest.emitText('Hidden output');
     await waitFor(() => expect(runtime.state.lastMessage?.content).toBe('Hidden output'));
-    // Longer than the initial render frame: a hidden snapshot must not reach MarkdownRenderer.
-    await new Promise(resolve => setTimeout(resolve, 200));
+    // Let the initial render frame run while the viewport is hidden.
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
     expect(renderedMarkdown()).toEqual([]);
     expect(harness.controller.destination).toBe('main');
 
@@ -68,7 +68,7 @@ it('stops at the first side-chat prompt and lets the reader pause the next reply
   const streamed = async (text: string) => {
     harness.backend.latest.emitText(text);
     await waitFor(() => expect(vi.mocked(MarkdownRenderer.render).mock.calls.some(([, markdown]) => markdown.includes(text.trim()))).toBe(true));
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
     geometry.layout();
   };
 
@@ -89,8 +89,8 @@ it('stops at the first side-chat prompt and lets the reader pause the next reply
   messagesEl.scrollTop = 0;
   fireEvent.scroll(messagesEl);
   await streamed(' A second part the reader has not reached yet.');
-  // Longer than a follow frame: a paused reader must not be moved by it.
-  await new Promise(resolve => setTimeout(resolve, 50));
+  // A follow frame must not move a paused reader.
+  await new Promise(resolve => window.requestAnimationFrame(resolve));
   expect(within(messagesEl).getByText(runtime.state.lastMessage!.content)).toBeTruthy();
   expect(messagesEl.scrollTop).toBe(0);
 

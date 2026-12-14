@@ -4,8 +4,10 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { setImmediate } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
+import { ASYNC_WAIT_TIMEOUT_MS, deferred } from '@test/helpers/async';
 import type { LaunchPatchEntry } from '@test/helpers/deepseek/LaunchPatch';
 import { nativeDefaults } from '@test/helpers/deepseek/NativeDefaults';
 import { childFollow, jobsOf, NativePeer, type NativePeerLifecycle, rootFollow } from '@test/helpers/deepseek/NativePeer';
@@ -355,14 +357,24 @@ it('stops a closed conversation\'s native work while other conversations keep th
   await run(beta, request('Prompt'), 'beta ready');
   jobs.alpha = [{ id: 'job-1', owner: 'alpha', status: 'running' }];
   jobs.beta = [{ id: 'job-2', owner: 'beta', status: 'running' }];
-  // Native refreshes job rows asynchronously after each turn; closing may land inside that window.
-  const ordinaryOpen = peer.onOpen;
-  peer.onOpen = (endpoint, args, send) => endpoint === 'job/list'
-    ? void setTimeout(() => send({ type: 'rows', jobs: jobs[nativeSessionId(args)] ?? [] }), 30)
-    : ordinaryOpen(endpoint, args, send);
-  await run(alpha, request('Prompt'), 'job started');
   await run(beta, request('Prompt'), 'job started');
-  await alpha.dispose();
+  // Hold only the post-turn refresh. A previous turn's rows can still be needed to admit this prompt.
+  const ordinaryOpen = peer.onOpen;
+  const refresh = deferred();
+  const requested = deferred();
+  peer.onOpen = (endpoint, args, send) => {
+    if (endpoint !== 'job/list' || nativeSessionId(args) !== 'alpha'
+      || peer.calls.filter(c => c.method === 'session/prompt' && nativeSessionId(c.args) === 'alpha').length < 2) {
+      return ordinaryOpen(endpoint, args, send);
+    }
+    requested.resolve();
+    void refresh.promise.then(() => send({ type: 'rows', jobs: jobs.alpha }));
+  };
+  await run(alpha, request('Prompt'), 'job started');
+  await requested.promise;
+  const closing = alpha.dispose();
+  refresh.resolve();
+  await closing;
   expect(peer.calls.filter(c => c.method === 'job/kill')).toEqual([{ method: 'job/kill', args: { request: { sessionId: 'alpha', jobId: 'job-1' } } }]);
   expect(lifecycle.disposed).toBe(0);
   await until(() => !!beta.hasBackgroundWork?.());
@@ -419,7 +431,7 @@ it('stops the idle process after its last attachment and history read', async ()
 });
 
 async function until(predicate: () => boolean): Promise<void> {
-  const deadline = realNow() + 2500;
+  const deadline = realNow() + ASYNC_WAIT_TIMEOUT_MS;
   while (!predicate()) { if (realNow() > deadline) throw new Error('Shared Host fixture timed out.'); await new Promise(resolve => realTimeout(resolve, 5)); }
 }
 
@@ -635,7 +647,7 @@ it.each(['native', 'request', 'session'] as const)('cancels a pending session-to
   const pending = endpoint.call('alpha', 'claudian_list_destinations', {}, native.signal);
   let settled = false;
   void pending.then(() => { settled = true; });
-  await new Promise(resolve => realTimeout(resolve, 10));
+  await setImmediate();
   const settledBeforeCancellation = settled;
   if (ending === 'native') native.abort();
   if (ending === 'request') execution.cancel();
@@ -695,12 +707,13 @@ it.each(['native', 'request', 'timeout'] as const)('denies a pre-announcement ch
   const pending = endpoint.call('child', 'claudian_list_destinations', {}, native.signal);
   let settled = false;
   void pending.then(() => { settled = true; });
-  await new Promise(resolve => realTimeout(resolve, 10));
+  await setImmediate();
   const settledBeforeEnding = settled;
   if (ending === 'native') native.abort();
   if (ending === 'timeout') vi.advanceTimersByTime(10_000);
   if (ending === 'request') first.execution.cancel();
-  await new Promise(resolve => realTimeout(resolve, 10));
+  if (ending === 'request') await setImmediate();
+  else await pending;
   const settledAfterEnding = settled;
   vi.useRealTimers();
   emit('alpha', 'turn/end', { turn: seq, reason: { kind: 'completed' } });

@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
+import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/OpencodeNativePeer';
 
@@ -18,9 +19,6 @@ import { getOpencodeWorkspaceServices } from '@/providers/opencode/app/OpencodeW
 import { OpencodeExecutionBackend } from '@/providers/opencode/execution/OpencodeExecutionBackend';
 import { opencodeProviderRegistration } from '@/providers/opencode/registration';
 import { buildOpencodeRuntimeEnv } from '@/providers/opencode/runtime/OpencodeRuntimeEnvironment';
-
-// Spawning the fake server is slow on Windows CI runners.
-vi.setConfig({ testTimeout: 45_000 });
 
 // A cold Windows runner can exceed the product's 5-second version probe deadline even after the
 // warmup below. This suite is not about that deadline, so give probes a budget under the test timeout.
@@ -111,7 +109,7 @@ async function createSideFixture() {
   };
 }
 
-async function waitFor(predicate: () => boolean, timeout = 3000): Promise<void> {
+async function waitFor(predicate: () => boolean, timeout = ASYNC_WAIT_TIMEOUT_MS): Promise<void> {
   const deadline = Date.now() + timeout;
   while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
 }

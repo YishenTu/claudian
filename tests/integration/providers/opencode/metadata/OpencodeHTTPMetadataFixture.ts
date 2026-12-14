@@ -8,8 +8,6 @@ import type { MockInstance } from 'vitest';
 
 import * as ProcessProbe from '@/core/process/ProcessProbe';
 
-// These suites test native metadata and lifecycle behavior, not cold-launch speed.
-vi.setConfig({ testTimeout: 45_000 });
 // Keep probing real, with the same default allowance as the other native OpenCode suites.
 const runProcessProbe = ProcessProbe.runProcessProbe;
 let probe: MockInstance;
@@ -83,6 +81,19 @@ export function createOpencodeHTTPMetadataFixture(): OpencodeHTTPMetadataFixture
     createHostFixture,
     dispose: () => rmSync(root, { recursive: true, force: true }),
   };
+}
+
+export function useMetadataFixture(): OpencodeHTTPMetadataFixture {
+  const fixture = createOpencodeHTTPMetadataFixture();
+  onTestFinished(fixture.dispose);
+  return fixture;
+}
+
+// Leave the peer's HTTP I/O real. A snapshot must resolve without advancing a discovery retry timer.
+export async function withoutDiscoveryTimers<T>(read: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try { return await read(); }
+  finally { vi.useRealTimers(); }
 }
 
 export async function waitUntil(predicate: () => boolean | Promise<boolean>): Promise<void> {

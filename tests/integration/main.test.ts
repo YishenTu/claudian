@@ -59,20 +59,6 @@ describe('ClaudianPlugin', () => {
     return fixture.dispose;
   });
 
-  // The awaited work stays pending, so any completion proves onload does not await it.
-  // The bound only limits how long a regression takes to report, not how fast onload runs.
-  async function completesWhilePending(promise: Promise<unknown>): Promise<boolean> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        promise.then(() => true),
-        new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), 2_000); }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
   function getRegisteredCommand(commandId: string) {
     const call = (fixture.plugin.addCommand as Mock).mock.calls.find(
       ([config]) => config.id === commandId,
@@ -494,10 +480,9 @@ describe('ClaudianPlugin', () => {
           source: 'device',
         });
 
-      const onloadPromise = fixture.plugin.onload();
-      const completedBeforeHistoryScan = await completesWhilePending(onloadPromise);
-      finishHistoryScan({ records: [], complete: true, invalidMetadataCount: 0 });
-      await onloadPromise;
+      // Keep the scan blocked until onload resolves. Awaiting it during startup would deadlock.
+      try { await fixture.plugin.onload(); }
+      finally { finishHistoryScan({ records: [], complete: true, invalidMetadataCount: 0 }); }
       const cachedConversation = fixture.host.getConversationMetadata(restoredMetadata.id);
       const didLoadRestoredMetadata = loadSourceSpy.mock.calls.some(
         ([id]) => id === restoredMetadata.id,
@@ -505,7 +490,6 @@ describe('ClaudianPlugin', () => {
       listSpy.mockRestore();
       loadSourceSpy.mockRestore();
 
-      expect(completedBeforeHistoryScan).toBe(true);
       expect(didLoadRestoredMetadata).toBe(false);
       expect(cachedConversation).toBeNull();
     });
@@ -554,10 +538,7 @@ describe('ClaudianPlugin', () => {
       await fixture.plugin.onload();
       const beforeLayoutReady = fixture.host.getConversationMetadata(backgroundMetadata.id);
       for (const ready of layoutCallbacks) ready();
-      for (let attempt = 0; attempt < 10; attempt += 1) {
-        if (fixture.host.getConversationMetadata(backgroundMetadata.id)) break;
-        await new Promise(resolve => setTimeout(resolve, 1));
-      }
+      await waitForCondition(() => Boolean(fixture.host.getConversationMetadata(backgroundMetadata.id)));
       const afterBackgroundLoad = fixture.host.getConversationMetadata(backgroundMetadata.id);
       const listCallCount = listSpy.mock.calls.length;
       listSpy.mockRestore();
@@ -577,9 +558,12 @@ describe('ClaudianPlugin', () => {
         .mockResolvedValue({ records: [], complete: true, invalidMetadataCount: 0 });
 
       await fixture.plugin.onload();
-      for (const ready of layoutCallbacks) ready();
-      fixture.plugin.onunload();
-      await new Promise(resolve => setTimeout(resolve, 5));
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        for (const ready of layoutCallbacks) ready();
+        fixture.plugin.onunload();
+        await vi.runOnlyPendingTimersAsync();
+      } finally { vi.useRealTimers(); }
       const scanCallCount = scanSpy.mock.calls.length;
       scanSpy.mockRestore();
 

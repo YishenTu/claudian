@@ -62,4 +62,4 @@ it.skipIf(process.platform === 'win32')('bounds synchronous distro discovery bef
   expect(resolveExecutionTarget({
     hostPlatform: 'win32', settings: { installationMethod: 'wsl', wslDistroOverride: '' },
   }).distroName).toBeUndefined();
-}, 10_000);
+});

@@ -28,7 +28,7 @@ test('disposing one lease ends only its native process across historical databas
     await servers.dispose();
     rmSync(root, { recursive: true, force: true });
   }
-}, 15000);
+});
 
 test('a repaired launch configuration can retry after creation fails', async () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'claudian-audit-retry-')));

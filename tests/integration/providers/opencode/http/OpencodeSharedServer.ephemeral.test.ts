@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 
+import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
 import { createFixture, createSideFixture, isAlive, turn } from '@test/helpers/providers/opencode/OpencodeSharedServerFixture';
 
 import { type ProviderExecutionEvent, type ProviderSessionConfig } from '@/core/execution';
@@ -23,7 +24,7 @@ it('runs auxiliary sessions with saved credentials without persisting them or re
     await expect(lease.request('/api/session/ses_1')).rejects.toThrow('404');
     await lease.dispose();
   } finally { await session.dispose(); await f.dispose(); }
-}, 15000);
+});
 
 it('deletes an auxiliary session whose creation was still pending during disposal', async () => {
   const f = await createFixture();
@@ -36,17 +37,17 @@ it('deletes an auxiliary session whose creation was still pending during disposa
     const request = turn('title');
     const run = session.execute({ ...request, toolPolicy: { kind: 'passive' } });
     const consume = (async () => { const events: ProviderExecutionEvent[] = []; for await (const event of run.events) events.push(event); })();
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     while ((await sessions()).held === 0 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     expect((await sessions()).held).toBe(1);
     const disposal = session.dispose();
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await consume;
+    expect(session.getSnapshot().status).toBe('disposed');
     await control.request('/fixture/release-sessions', { method: 'POST' });
     await disposal;
-    await consume;
     expect((await sessions()).ids).toEqual([]);
   } finally { await control.dispose(); await session.dispose(); await f.dispose(); }
-}, 15000);
+});
 
 it('retains a v2 side fork across turns and connection replacement, then deletes only the child on discard', async () => {
   const f = await createSideFixture();
@@ -85,7 +86,7 @@ it('discards a v2 side fork whose native creation finishes after disposal starts
   try {
     await f.control.request('/fixture/hold-sessions', { method: 'POST' });
     const run = f.send('discard during fork');
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     while ((await f.control.request<{ data: { held: number } }>('/fixture/sessions')).data.held === 0 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     expect(await f.control.request('/fixture/sessions')).toMatchObject({ data: { held: 1 } });
     const disposal = f.side.dispose();
@@ -127,7 +128,7 @@ it.each([
     await f.workspace.metadataService.loadCatalog();
     await control.request('/fixture/hold-sessions', { method: 'POST' });
     consume = (async () => { for await (const event of session.execute(turn('late metadata')).events) { void event; } })();
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     const held = async () => (await control.request<{ data: { held: number } }>('/fixture/sessions')).data.held;
     while (!await held() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     expect(await held()).toBe(1);
@@ -157,7 +158,7 @@ it('owns a late ephemeral creation response on its original generation across a 
     await f.workspace.metadataService.loadCatalog();
     await control.request('/fixture/hold-sessions', { method: 'POST' });
     consume = (async () => { for await (const event of session.execute(turn('late')).events) { void event; } })();
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     while (!(await inventory()).held && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     expect((await inventory()).held).toBe(1);
     await f.plugin.executionLifecycleRegistry.runTransition(['opencode'], async () => { updateOpencodeProviderSettings(f.plugin.settings, { environmentVariables: getOpencodeProviderSettings(f.plugin.settings).environmentVariables + '\nGENERATION=late' }); });
@@ -171,7 +172,7 @@ it('owns a late ephemeral creation response on its original generation across a 
     await control.dispose();
     expect(isAlive(pid)).toBe(false);
   } finally { await control.dispose(); await session.dispose(); await consume; await f.dispose(); }
-}, 10000);
+});
 
 it('disables without deadlocking cleanup for an ephemeral session whose original generation already drained', async () => {
   const f = await createFixture();
@@ -185,12 +186,12 @@ it('disables without deadlocking cleanup for an ephemeral session whose original
     for await (const event of owned.session.execute(turn('auxiliary')).events) expect(event.type).not.toBe('execution_error');
     await f.plugin.executionLifecycleRegistry.runTransition(['opencode'], async () => { updateOpencodeProviderSettings(f.plugin.settings, { environmentVariables: getOpencodeProviderSettings(f.plugin.settings).environmentVariables + '\nGENERATION=cleanup' }); });
     const pid = f.processes()[0].pid;
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     while (isAlive(pid) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     expect(isAlive(pid)).toBe(false);
     let disabled = false;
     disabling = f.plugin.executionLifecycleRegistry.runTransition(['opencode'], async () => { updateOpencodeProviderSettings(f.plugin.settings, { enabled: false }); }).then(() => { disabled = true; });
-    const disableDeadline = Date.now() + 3000;
+    const disableDeadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     while (!disabled && Date.now() < disableDeadline) await new Promise(resolve => setTimeout(resolve, 10));
     expect(disabled).toBe(true);
     expect(JSON.parse(readFileSync(f.environment.OPENCODE_DB! + '.sessions.json', 'utf8')).deleted).toEqual(['ses_1']);
@@ -202,4 +203,4 @@ it('disables without deadlocking cleanup for an ephemeral session whose original
     await owned.release();
     await f.dispose();
   }
-}, 10000);
+});

@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
 import { createFixture, turn, waitFor } from '@test/helpers/providers/opencode/OpencodeSharedServerFixture';
 
 import { type ProviderExecutionEvent, type ProviderExecutionRequest } from '@/core/execution';
@@ -87,7 +88,7 @@ it('shares discovery and independent chat sessions, retaining the server after o
     expect((await collect('beta revised')).at(-1)?.type).toBe('turn_completed');
     expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(1);
   } finally { await a.dispose(); await b.dispose(); await f.dispose(); }
-}, 20000);
+});
 
 it('gives each conversation its own resolved system prompt and applies a change at its next turn', async () => {
   const f = await createFixture();
@@ -141,7 +142,7 @@ it('gives each conversation its own resolved system prompt and applies a change 
     expect(readonly.agents.filter(id => id.startsWith('claudian-inline-edit-'))).toHaveLength(2);
     expect(f.processes()).toHaveLength(1);
   } finally { await control.dispose(); await explicit.dispose(); await defaults.dispose(); await f.dispose(); }
-}, 20000);
+});
 
 it('isolates different databases and gives each in-memory execution its own process', async () => {
   const f = await createFixture();
@@ -257,7 +258,7 @@ it('preserves explicit user config references and watches edits without overwrit
     expect(readFileSync(source, 'utf8')).toBe(content);
     const updated = JSON.stringify({ agent: { user: { prompt: 'Updated user instructions' } } });
     writeFileSync(source, updated);
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     let observed = '';
     do {
       const current = await lease.request<{ data: { config: NativeConfig } }>('/fixture/config');
@@ -325,7 +326,7 @@ it('cancelling one coalesced command query leaves its peer and the retained serv
   const abandoned = f.workspace.metadataService.discoverCommands(cancel.signal);
   const peer = f.workspace.metadataService.discoverCommands(new AbortController().signal);
   try {
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     while ((await control.request<{ data: number }>('/fixture/command-reads')).data === 0 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 1));
     expect(await control.request('/fixture/command-reads')).toEqual({ data: 1 });
     cancel.abort(new Error('Picker closed'));

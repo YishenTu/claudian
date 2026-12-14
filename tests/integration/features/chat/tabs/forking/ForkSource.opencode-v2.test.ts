@@ -95,7 +95,7 @@ describe('OpenCode v2 checkpoint forks', () => {
     // Its first send forks the fork through its own copy of that reply.
     await sendFirst(nested!.providerState?.forkSource);
     expect(state().requests.at(-1)).toEqual(turn === 0 ? {} : { before: `${childId}-2` });
-  }, 15000);
+  });
 
   it('refuses at the first send a reply the fork did not inherit, creating no native child', async () => {
     const childId = await sendFirst({ sessionId: 'source', resumeAt: 'y-assistant' });

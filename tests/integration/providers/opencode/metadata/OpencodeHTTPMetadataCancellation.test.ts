@@ -6,16 +6,12 @@ import { OpencodeHTTPMetadataProbe } from '@/providers/opencode/metadata/Opencod
 import { OpencodeMetadataService } from '@/providers/opencode/metadata/OpencodeMetadataService';
 import { getOpencodeProviderSettings } from '@/providers/opencode/settings';
 
-import { createOpencodeHTTPMetadataFixture, type OpencodeHTTPMetadataFixture, waitUntil } from './OpencodeHTTPMetadataFixture';
+import { useMetadataFixture, waitUntil } from './OpencodeHTTPMetadataFixture';
+
+const it = test.extend('fixture', useMetadataFixture);
 
 // OpenCode v2 metadata reader cancellation, invalidation, and disposal during startup and polling.
-let fixture: OpencodeHTTPMetadataFixture;
-
-beforeEach(() => { fixture = createOpencodeHTTPMetadataFixture(); });
-
-afterEach(() => fixture.dispose());
-
-it('cancels one activation wait without publishing or stopping another reader', async () => {
+it('cancels one activation wait without publishing or stopping another reader', async ({ fixture }) => {
   const hold = fixture.environment.CATALOG_FILE! + '.activation-hold';
   writeFileSync(hold, '');
   const { host: plugin } = await fixture.createHostFixture();
@@ -38,7 +34,7 @@ it('cancels one activation wait without publishing or stopping another reader', 
   } finally { await service.dispose(); }
 });
 
-it('cancels an in-flight catalog read and closes its server', async () => {
+it('cancels an in-flight catalog read and closes its server', async ({ fixture }) => {
   writeFileSync(fixture.environment.CATALOG_FILE! + '.hang', '');
   const servers = new OpencodeServerService();
   const probe = new OpencodeHTTPMetadataProbe(await servers.acquire(fixture.cliPath, fixture.root, fixture.environment));
@@ -53,7 +49,7 @@ it('cancels an in-flight catalog read and closes its server', async () => {
   }
 });
 
-it('cancels one reader during shared startup without stopping another reader', async () => {
+it('cancels one reader during shared startup without stopping another reader', async ({ fixture }) => {
   const hold = fixture.environment.CATALOG_FILE! + '.ready-hold';
   writeFileSync(hold, '');
   const { host: plugin } = await fixture.createHostFixture();
@@ -77,7 +73,7 @@ it('cancels one reader during shared startup without stopping another reader', a
   } finally { await service.dispose(); }
 });
 
-it('invalidates a retained server during startup and permits a fresh discovery', async () => {
+it('invalidates a retained server during startup and permits a fresh discovery', async ({ fixture }) => {
   const hold = fixture.environment.CATALOG_FILE! + '.ready-hold';
   writeFileSync(hold, '');
   const { host: plugin } = await fixture.createHostFixture();
@@ -95,7 +91,7 @@ it('invalidates a retained server during startup and permits a fresh discovery',
   } finally { await service.dispose(); }
 });
 
-it('cancels one in-flight reader without stopping another or publishing its stale result', async () => {
+it('cancels one in-flight reader without stopping another or publishing its stale result', async ({ fixture }) => {
   const { host: plugin } = await fixture.createHostFixture();
   const service = new OpencodeMetadataService(plugin.getRuntimeHost('opencode'), plugin.executionLifecycleRegistry);
   const controller = new AbortController();
@@ -120,7 +116,7 @@ it('cancels one in-flight reader without stopping another or publishing its stal
   } finally { await service.dispose(); }
 });
 
-it('does not start a server when disposed while resolving the CLI', async () => {
+it('does not start a server when disposed while resolving the CLI', async ({ fixture }) => {
   const { host: plugin } = await fixture.createHostFixture();
   let resolveCli!: (value: string) => void;
   plugin.getResolvedProviderCliPath = () => new Promise<string>(resolve => { resolveCli = resolve; });
@@ -133,7 +129,7 @@ it('does not start a server when disposed while resolving the CLI', async () => 
   expect(existsSync(fixture.environment.ENDPOINT_FILE!)).toBe(false);
 });
 
-it('aborts background catalog discovery on dispose without late settings writes or stopping a shared server', async () => {
+it('aborts background catalog discovery on dispose without late settings writes or stopping a shared server', async ({ fixture }) => {
   writeFileSync(fixture.environment.CATALOG_FILE!, '[]');
   writeFileSync(fixture.environment.CATALOG_FILE! + '.hang-after-first', '');
   const { host: plugin } = await fixture.createHostFixture();
@@ -155,7 +151,7 @@ it('aborts background catalog discovery on dispose without late settings writes 
   } finally { await service.dispose(); await servers.dispose(); }
 });
 
-it('cancels metadata subscription admission without cancelling a peer sharing the pending event stream', async () => {
+it('cancels metadata subscription admission without cancelling a peer sharing the pending event stream', async ({ fixture }) => {
   const hold = fixture.environment.CATALOG_FILE! + '.event-hold';
   writeFileSync(hold, '');
   const { host: plugin } = await fixture.createHostFixture();

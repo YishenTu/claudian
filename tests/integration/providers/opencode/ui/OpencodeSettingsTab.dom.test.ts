@@ -95,17 +95,17 @@ it('commits enablement through the real lifecycle and refreshes model options wi
   f.registry.acquire({ providerId: 'opencode', createSession: () => session }, {} as never, 'chat');
   vi.mocked(spawn).mockClear();
   try {
-    fireEvent.click(f.ui.getByRole('switch', { name: 'Enable OpenCode' }));
-    await waitFor(() => expect(f.context.notifyProviderModelOptionsChanged).toHaveBeenCalledWith('opencode'));
-    // Bounds a missing signal: discovery would launch the native CLI (version probe, then server) within this window.
-    await new Promise(resolve => setTimeout(resolve, 250));
+    const toggle = f.ui.getByRole('switch', { name: 'Enable OpenCode' });
+    fireEvent.click(toggle);
+    await controlChangeSettled(toggle);
+    expect(f.context.notifyProviderModelOptionsChanged).toHaveBeenCalledWith('opencode');
+    expect((await axe(f.container)).violations).toEqual([]);
     expect(spawn).not.toHaveBeenCalled();
     expect(getOpencodeProviderSettings(f.host.settings).enabled).toBe(true);
     // The enablement transition ends the session it supersedes.
     expect(session.getSnapshot().status).toBe('disposed');
     expect(f.registry.getProviderGeneration('opencode')).toBe(1);
     expect(existsSync(f.fixture.environment.ENDPOINT_FILE!)).toBe(false);
-    expect((await axe(f.container)).violations).toEqual([]);
   } finally { await f.dispose(); }
 });
 

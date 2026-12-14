@@ -6,6 +6,7 @@ import { createHarness, FakeSession, requestedScope } from '@test/helpers/ChatEx
 import { createFixture, waitForCall } from '@test/helpers/ChatInputHarness';
 import { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
 import { testDate } from '@test/helpers/testClock';
+import { waitFor } from '@testing-library/dom';
 import { Notice } from 'obsidian';
 
 import type { ConversationMetadataSnapshot, ToolCallInfo } from '@/core/types';
@@ -127,12 +128,13 @@ it.each([false, true])('resolves current titles once and carries snapshots throu
     const releaseTurn = queued ? await fixture.holdResponse() : async () => undefined;
     fixture.input.value = `Use ${token} and ${token}`;
     await fixture.controller.sendMessage();
+    const requests = () => fixture.native.backends.get('claude')!.sessions.flatMap(session => session.requests);
     if (queued) {
       await releaseTurn();
       fixture.controller.queue.scheduleContinuation();
-      await new Promise(resolve => setTimeout(resolve, 20));
     }
-    const request = fixture.native.backends.get('claude')!.sessions.flatMap(session => session.requests)[0];
+    await waitFor(() => expect(requests()).toHaveLength(1));
+    const request = requests()[0];
     expect(request.input).toEqual([{ type: 'text', text: 'Use @"Current title" and @"Current title"' }]);
     expect(request.context?.sessionReferences).toEqual([{
       id, title: 'Current title', providerId: 'codex', updatedAt: new Date(time).toISOString(),
@@ -396,10 +398,7 @@ function finishNativeTurn(session: FakeSession, index: number) {
 }
 
 async function until(check: () => boolean) {
-  for (let attempt = 0; attempt < 100 && !check(); attempt++) {
-    await new Promise(resolve => setTimeout(resolve, 1));
-  }
-  expect(check()).toBe(true);
+  await waitFor(() => expect(check()).toBe(true));
 }
 
 it('dispatches an older queued message before a newer mention still resolving', async () => {
@@ -628,9 +627,9 @@ it('cancels a still-resolving queued mention after the active turn completes', a
     controllers: { inputController: fixture.controller, sideChatController: { destination: 'main' } },
   } as never);
   resolution.resolve();
-  for (let tick = 0; tick < 100; tick++) await new Promise(resolve => setTimeout(resolve, 1));
-  session.runs.forEach(run => run.cancel());
   await mention;
+  await fixture.controller.drainSessionMentionPreparations();
+  session.runs.forEach(run => run.cancel());
   await fixture.native.coordinator.dispose(); await fixture.native.registry.dispose();
   expect({ cancelled, submittedTurns: session.requests.length, draft: fixture.input.value })
     .toEqual({ cancelled: true, submittedTurns: 1, draft: token });

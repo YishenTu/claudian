@@ -93,4 +93,4 @@ it.each(['standalone', 'registered before workspace initialization'])('loads V2 
     const pending = await history.hydrateConversationHistory({ ...conversation, sessionId: null, messages: [], providerState: fork }, root, historyContext);
     expect(pending.messages).toEqual(conversation.messages);
   } finally { await ProviderWorkspaceRegistry.disposeInitialized(); ProviderWorkspaceRegistry.clear(); rmSync(root, { recursive: true, force: true }); }
-}, 15000);
+});

@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
+import { deferred } from '@test/helpers/async';
 import { hasNativeWSL } from '@test/helpers/WSLNativeTarget';
 
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
@@ -84,27 +85,26 @@ describe.skipIf(!hasNativeWSL())('Windows session tool relay through WSL interop
   });
 
   it('cancels immediately after a large call without waiting for endpoint admission', async () => {
+    const release = deferred();
     const route = await server.registerMCPRoute(async () => {
-      // Give the following stdin notification time to reach the relay even if
-      // this HTTP body happens to win admission on a fast Windows host.
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await release.promise;
       return { isError: false, text: 'must not be delivered' };
     });
     const client = await connect(route);
-    client.send({ jsonrpc: '2.0', id: 1, method: 'initialize' });
-    await client.response(1);
-    client.send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'claudian_list_destinations', arguments: { text: 'x'.repeat(800_000) } } });
-    client.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 2 } });
-    client.send({ jsonrpc: '2.0', id: 3, method: 'ping' });
-    await client.response(3);
-    // Observe beyond the handler's completion deadline, then prove the relay
-    // remains usable rather than interpreting per-request cancellation as fatal.
-    await new Promise(resolve => setTimeout(resolve, 500));
+    try {
+      client.send({ jsonrpc: '2.0', id: 1, method: 'initialize' });
+      await client.response(1);
+      client.send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'claudian_list_destinations', arguments: { text: 'x'.repeat(800_000) } } });
+      client.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 2 } });
+      client.send({ jsonrpc: '2.0', id: 3, method: 'ping' });
+      await client.response(3);
+      // The relay has read the cancellation line by the time it answers the first ping.
+    } finally { release.resolve(); }
     client.send({ jsonrpc: '2.0', id: 4, method: 'ping' });
     await client.response(4);
-    expect(client.lines.map(value => (value as { id: number }).id)).toEqual([1, 3, 4]);
     client.end();
     expect(await client.closed).toBe(0);
+    expect(client.lines.map(value => (value as { id: number }).id)).toEqual([1, 3, 4]);
   });
 
   it('supports a one-shot call with unchanged caller identity and exits after the response', async () => {

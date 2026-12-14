@@ -1,6 +1,8 @@
 import { ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { PassThrough, Writable } from 'node:stream';
 
+import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
+
 import type { TargetLaunchSpec } from '@/core/process/execution-target/types';
 import type { JSONRPCError, LegacyDynamicToolSpec, UserInput } from '@/providers/codex/runtime/codexAppServerTypes';
 
@@ -58,7 +60,7 @@ export class CodexRuntimeHarness {
 
   waitForRequest(method: string, processIndex = 0, count = 1, matches: (request: CodexNativeRequest) => boolean = () => true): Promise<CodexNativeTestProcess> {
     return new Promise((resolve, reject) => {
-      const deadline = AbortSignal.timeout(1_000);
+      const deadline = AbortSignal.timeout(ASYNC_WAIT_TIMEOUT_MS);
       const missing = () => {
         this.requestObservers.delete(observe);
         reject(new Error(`Missing Codex request ${method} (count ${count}, process ${processIndex}); received ${JSON.stringify(this.processes[processIndex]?.requests)}`));

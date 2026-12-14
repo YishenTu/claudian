@@ -248,24 +248,21 @@ describe('LoopbackSessionToolServer request timeouts', () => {
     await server.close();
   });
 
-  it('lets a call outlive the request timeout once its body has arrived', async () => {
-    const route = await server.registerCallRoute(async () => {
-      await new Promise(resolve => setTimeout(resolve, 600));
+  it('times out a stalled body without interrupting a call already in its handler', async () => {
+    const started = deferred();
+    const release = deferred();
+    const active = await server.registerCallRoute(async () => {
+      started.resolve();
+      await release.promise;
       return { isError: false, text: '{"sessionId":"conv-2","status":"queued"}' };
     });
 
-    const response = await routeRequest(route, { body: listCall });
-
-    expect(response.status).toBe(200);
-    expect(JSON.parse(response.body)).toEqual({ isError: false, text: '{"sessionId":"conv-2","status":"queued"}' });
-  });
-
-  it('drops a request whose body stalls past the request timeout without calling the handler', async () => {
     const handler = vi.fn(async () => ({ isError: false, text: '[]' }));
     const route = await server.registerCallRoute(handler);
     const url = new URL(route.url);
 
-    const status = await new Promise<number | string>(resolve => {
+    // Start the stalled request after the complete one entered its handler.
+    const stalled = started.promise.then(() => new Promise<number | string>(resolve => {
       const req = http.request({
         host: url.hostname, port: url.port, method: 'POST', path: url.pathname, agent: false,
         headers: { 'content-type': 'application/json', 'content-length': String(listCall.length), ...route.headers },
@@ -275,8 +272,11 @@ describe('LoopbackSessionToolServer request timeouts', () => {
       });
       req.on('error', error => resolve(error.message));
       req.write(listCall.slice(0, 5));
-    });
+    })).finally(release.resolve);
 
+    const [response, status] = await Promise.all([routeRequest(active, { body: listCall }), stalled]);
+    expect(response.status).toBe(200);
+    expect(JSON.parse(response.body)).toEqual({ isError: false, text: '{"sessionId":"conv-2","status":"queued"}' });
     expect(status).toBe(408);
     expect(handler).not.toHaveBeenCalled();
   });

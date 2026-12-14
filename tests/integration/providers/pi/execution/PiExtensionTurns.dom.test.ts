@@ -1,5 +1,7 @@
 /** @vitest-environment jsdom */
 
+import { setImmediate as nextTurn } from 'node:timers/promises';
+
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createProjectsFake } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
@@ -44,7 +46,7 @@ class ScriptedPiKernel implements PiExecutionKernel {
     if (type === 'get_state') return { sessionId: 'pi-session' } as T;
     if (type === 'get_session_stats') {
       // Native round trips finish while later events stream.
-      await new Promise(resolve => setTimeout(resolve, 30));
+      await nextTurn();
       return { contextWindow: 200_000, inputTokens: 10, outputTokens: 5 } as T;
     }
     if (type === 'get_commands') return { commands: [] } as T;
@@ -220,11 +222,6 @@ async function sendPrompt(view: PiView, text: string, script: (kernel: ScriptedP
   await pending;
 }
 
-/** Native events arrive over time while the chat view processes earlier ones. */
-function later(): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, 20));
-}
-
 it.each([
   ['warning', 'Warning'], ['error', 'Warning'], ['info', 'Notice'], [undefined, 'Notice'],
 ])('renders extension notification severity %s as %s without terminating the turn', async (notifyType, label) => {
@@ -255,21 +252,21 @@ describe('Pi extension-initiated turns in the chat view', () => {
         kernel.emit({ message: { role: 'assistant' }, type: 'message_start' });
         kernel.emit({ assistantMessageEvent: { delta: 'Spawning probes.', type: 'text_delta' }, type: 'message_update' });
         kernel.emit({ message: { role: 'assistant', stopReason: 'toolUse', timestamp: Date.now() }, type: 'message_end' });
-        await later();
+        await nextTurn();
         // Mid-work: steered after a tool call, so it belongs to the prompted response.
         kernel.result('run-0', 'Result 0.');
-        await later();
+        await nextTurn();
         kernel.answer('Prompt answer.');
-        await later();
+        await nextTurn();
         // Pi drains results steered after the final answer within the same native run.
         kernel.result('run-a', 'Result A.');
-        await later();
+        await nextTurn();
         kernel.answer('Reply A.');
-        await later();
+        await nextTurn();
         kernel.result('run-b', 'Result B.');
-        await later();
+        await nextTurn();
         kernel.answer('Reply B.');
-        await later();
+        await nextTurn();
         kernel.emit({ messages: [], type: 'agent_end' });
         kernel.emit({ type: 'agent_settled' });
       });
@@ -321,7 +318,7 @@ describe('Pi extension-initiated turns in the chat view', () => {
           id: 'run-1', label: 'vault probe', status: 'starting',
         });
         kernel.tool('inspect-1', 'peeps_inspect', { id: 'run-1' }, { id: 'run-1', status: 'working' });
-        await later();
+        await nextTurn();
         kernel.answer('Spawned.');
         kernel.emit({ messages: [], type: 'agent_end' });
         kernel.emit({ type: 'agent_settled' });
@@ -333,9 +330,9 @@ describe('Pi extension-initiated turns in the chat view', () => {
 
       const kernel = view.kernels[0];
       kernel.emit({ type: 'agent_start' });
-      await later();
+      await nextTurn();
       kernel.result('run-1', 'Inbox, Work, Template.');
-      await later();
+      await nextTurn();
       kernel.answer('The probe finished.');
       kernel.emit({ messages: [], type: 'agent_end' });
       kernel.emit({ type: 'agent_settled' });
@@ -453,11 +450,11 @@ describe('Pi extension-initiated turns in the chat view', () => {
       const kernel = view.kernels[0];
       kernel.emit({ type: 'entry_appended' });
       kernel.emit({ type: 'agent_start' });
-      await later();
+      await nextTurn();
       kernel.result('run-c', 'Result C.');
-      await later();
+      await nextTurn();
       kernel.answer('Reply C.');
-      await later();
+      await nextTurn();
       kernel.emit({ messages: [], type: 'agent_end' });
       kernel.emit({ type: 'agent_settled' });
       await waitFor(() => expect(within(view.tab.dom.messagesEl)

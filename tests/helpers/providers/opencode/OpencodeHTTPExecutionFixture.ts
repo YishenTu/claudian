@@ -14,9 +14,6 @@ import { OpencodeHTTPClient } from '@/providers/opencode/http/OpencodeHTTPClient
 import { OpencodeServerService } from '@/providers/opencode/http/OpencodeServerService';
 import { isRecord } from '@/utils/plainData';
 
-// Real CLI probing, server startup and cleanup can exceed the default test timeout on Windows runners.
-vi.setConfig({ testTimeout: 45_000 });
-
 // A cold first turn includes the version probe and the HTTP server's 10-second readiness budget.
 const NATIVE_STARTUP_TIMEOUT_MS = 40_000;
 
@@ -56,8 +53,8 @@ function releaseSteeringEventsOnAdmission(): void {
   });
 }
 
-/** Resolves with the id of the next prompt OpenCode admits, once its admission response arrives. */
-function nextPromptAdmission(): Promise<unknown> {
+/** Resolves with the id of the next input OpenCode admits, once its admission response arrives. */
+function nextAdmission(kind: 'prompt' | 'compact'): Promise<unknown> {
   const nativeRequest = OpencodeHTTPClient.prototype.request;
   let admitted!: (id: unknown) => void;
   const admission = new Promise<unknown>(resolve => { admitted = resolve; });
@@ -66,7 +63,7 @@ function nextPromptAdmission(): Promise<unknown> {
   ): Promise<T> {
     const response = nativeRequest.bind(this)<T>(route, options);
     const body = options?.body;
-    if (route.endsWith('/prompt') && isRecord(body)) {
+    if (route.endsWith(`/${kind}`) && isRecord(body)) {
       observer.mockRestore();
       void response.then(() => admitted(body.id), () => undefined);
     }
@@ -109,4 +106,4 @@ function request(text = '/review changes'): ProviderExecutionRequest {
 
 const writingSkill = { skills: [{ id: 'writing', mention: { start: 0, end: 8, text: '/writing' } }] };
 
-export { createFixture, NATIVE_STARTUP_TIMEOUT_MS, nextPromptAdmission, releaseSteeringEventsOnAdmission, request, writingSkill };
+export { createFixture, NATIVE_STARTUP_TIMEOUT_MS, nextAdmission, releaseSteeringEventsOnAdmission, request, writingSkill };

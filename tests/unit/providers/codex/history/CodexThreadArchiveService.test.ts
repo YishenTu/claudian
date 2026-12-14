@@ -1,9 +1,14 @@
+import { setImmediate as nextTask } from 'node:timers/promises';
+
+import { deferred } from '@test/helpers/async';
+
 import { CodexThreadArchiveService } from '@/providers/codex/history/CodexThreadArchiveService';
 import type { CodexAppServerRuntime } from '@/providers/codex/runtime/CodexAppServerRuntime';
 import { CodexRPCResponseError } from '@/providers/codex/runtime/CodexRPCTransport';
 const mockTransportRequest = vi.fn();
 const mockRelease = vi.fn().mockResolvedValue(undefined);
-const mockAcquire = vi.fn(async () => ({ connection: { transport: { request: mockTransportRequest } }, release: mockRelease }));
+const lease = { connection: { transport: { request: mockTransportRequest } }, release: mockRelease };
+const mockAcquire = vi.fn(async () => lease);
 const runtime = { acquire: mockAcquire } as unknown as CodexAppServerRuntime;
 
 const conversation = (sessionId: string | null, providerState?: Record<string, unknown>) => ({
@@ -20,7 +25,7 @@ describe('CodexThreadArchiveService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockTransportRequest.mockResolvedValue({});
-    mockAcquire.mockResolvedValue({ connection: { transport: { request: mockTransportRequest } }, release: mockRelease });
+    mockAcquire.mockResolvedValue(lease);
   });
 
   it('applies a batch in order through one app-server process', async () => {
@@ -107,12 +112,19 @@ describe('CodexThreadArchiveService', () => {
     }],
   ])('finishes admitted work before %s drains', async (_label, drain) => {
     const service = new CodexThreadArchiveService(runtime);
-    mockAcquire.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve({ connection: { transport: { request: mockTransportRequest } }, release: mockRelease }), 0)));
+    const acquisition = deferred<typeof lease>();
+    mockAcquire.mockReturnValueOnce(acquisition.promise);
 
     const operation = service.setSessionsArchived(change(conversation('thread-1'), true));
-    await drain(service);
+    const drained = vi.fn();
+    const draining = drain(service).then(drained);
+    await nextTask();
+    expect(mockAcquire).toHaveBeenCalledOnce();
+    expect(drained).not.toHaveBeenCalled();
 
-    expect(mockRelease).toHaveBeenCalledTimes(mockAcquire.mock.calls.length);
+    acquisition.resolve(lease);
+    await draining;
+    expect(mockRelease).toHaveBeenCalledOnce();
     await operation;
   });
 
@@ -121,7 +133,7 @@ describe('CodexThreadArchiveService', () => {
     service.beginEnvironmentTransition();
 
     const operation = service.setSessionsArchived(change(conversation('thread-1'), true));
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await nextTask();
     expect(mockAcquire).not.toHaveBeenCalled();
 
     service.endEnvironmentTransition();

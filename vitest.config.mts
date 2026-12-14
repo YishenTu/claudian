@@ -27,6 +27,9 @@ const widgetLibrariesPlugin: Plugin = {
 
 const parallelism = availableParallelism?.() ?? cpus().length;
 const maxWorkers = Math.max(1, Math.floor(parallelism / 2));
+// A native test can probe, launch and dispose more than one process. Bound hangs
+// outside those operations so the runner doesn't race their own deadlines.
+const hangTimeout = 45_000;
 const testFiles = ['tests/unit/**/*.test.ts', 'tests/integration/**/*.test.ts'];
 const processFiles = [
   // Worker threads cannot change process.umask.
@@ -66,6 +69,8 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     maxWorkers,
+    testTimeout: hangTimeout,
+    hookTimeout: hangTimeout,
     execArgv: [`--localstorage-file=${join(tmpdir(), 'claudian-localstorage')}`],
     // Preserve mock history and hook registration order.
     clearMocks: false,

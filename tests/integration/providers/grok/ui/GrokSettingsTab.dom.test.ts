@@ -361,7 +361,7 @@ describe('Windows installation method', () => {
     fireEvent.keyDown(cli, { key: 'Enter' });
     expect(cli.disabled).toBe(expected === 'wsl');
     // A valid path stays disabled through both persistence and the WSL installation probe.
-    await waitFor(() => expect(cli.disabled).toBe(false), { timeout: 4_000 });
+    await waitFor(() => expect(cli.disabled).toBe(false));
     // WSL accepts a Linux path that does not exist on the Windows host; native Windows rejects it before saving.
     const savedPath = expected === 'wsl' ? '/missing/linux/grok' : undefined;
     expect(getGrokProviderSettings(fixture.settings).cliPathsByHost[fixture.storage.installationKey]).toBe(savedPath);

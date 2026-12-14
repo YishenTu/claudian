@@ -1424,7 +1424,7 @@ it('moves the panel by its grip, docks it magnetically, and remembers where it w
   // The composer's bottom sits at 155px: 645px to the workspace bottom, 45px of it under the bar.
   expect(panel.style.getPropertyValue('--claudian-zen-popup-room')).toBe('600px');
   // Every drop round-trips a real settings write, so a loaded runner can outlast the 5s default.
-}, 20_000);
+});
 
 it('keeps the preview line on the main chat while a side chat is selected', async () => {
   const { tab, sessions, rightSplit, setCollapsed, sideChatChipHostEl } = await createChatWorkspaceFixture();
@@ -1476,7 +1476,7 @@ it('keeps the preview line on the main chat while a side chat is selected', asyn
   setCollapsed(rightSplit, false);
   expect(chip.parentElement).toBe(sideChatChipHostEl);
   // Three rendered-state waits plus a frame wait add up under a starved runner; bound them.
-}, 15_000);
+});
 
 it('keeps the reader scroll intent through geometry-only scrolls after relocation', async () => {
   const { tab, rightSplit, setCollapsed } = await createChatWorkspaceFixture();

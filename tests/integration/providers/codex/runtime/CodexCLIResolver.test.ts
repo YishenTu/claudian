@@ -214,7 +214,7 @@ describe('CodexCLIResolver', () => {
     return spawnProcess(process.execPath, ['-e', 'process.stdout.write("codex-cli 0.174.0-alpha.17")']);
   }
 
-  it('selects the newest usable registered desktop package ahead of an extracted copy', { timeout: 30_000 }, async () => {
+  it('selects the newest usable registered desktop package ahead of an extracted copy', async () => {
     const { resolve, resolver, extracted } = windowsDesktop();
     const older = desktopRegistration('26.9.100.0');
     const current = desktopRegistration('26.1201.5006.0');

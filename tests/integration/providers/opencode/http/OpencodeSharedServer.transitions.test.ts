@@ -1,7 +1,9 @@
 // @test-ci {"native":true,"inputs":["tests/helpers/providers/opencode/OpencodeNativePeer.cjs"]}
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 
+import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
 import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/OpencodeNativePeer';
 import { createFixture, isAlive, turn, waitFor } from '@test/helpers/providers/opencode/OpencodeSharedServerFixture';
 
@@ -54,7 +56,7 @@ it('keeps old native work through a launch transition, drains it, and resumes on
     await consume;
     expect(events.at(-1)?.type).toBe('turn_completed');
     await control.dispose();
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     while (isAlive(pid) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     expect(isAlive(pid)).toBe(false);
     const resumed: ProviderExecutionEvent[] = [];
@@ -65,7 +67,7 @@ it('keeps old native work through a launch transition, drains it, and resumes on
     expect(owned.isCurrent()).toBe(false);
     expect(f.processes().some(native => isAlive(native.pid))).toBe(false);
   } finally { await control?.dispose(); await owned.release(); await consume; await f.dispose(); }
-}, 15000);
+});
 
 it('fences a new turn on a retained idle session until the settings transition commits', async () => {
   const f = await createFixture();
@@ -89,8 +91,12 @@ it('fences a new turn on a retained idle session until the settings transition c
     });
     await mutation;
     const events: ProviderExecutionEvent[] = [];
+    const admission = vi.spyOn(f.workspace.serverService, 'waitUntilAvailable');
+    onTestFinished(() => admission.mockRestore());
     second = (async () => { for await (const event of owned.session.execute(request).events) events.push(event); })();
-    await Promise.race([second, new Promise(resolve => setTimeout(resolve, 200))]);
+    // An unfenced admission would resolve before the next event-loop turn.
+    const available = admission.mock.results[0].value;
+    expect(await Promise.race([available.then(() => true), setImmediate(false)])).toBe(false);
     expect(events.filter(event => event.type === 'text_delta' || event.type === 'turn_completed')).toEqual([]);
     release();
     await transition;
@@ -190,7 +196,7 @@ it.each(['same instructions', 'changed instructions'])('keeps retired background
     expect((await continued).at(-1)?.type).toBe('turn_completed');
     expect(f.processes()).toHaveLength(2);
     await control.dispose();
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     while (isAlive(pid) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     expect(background).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: 'background_turn_completed', reason: 'completed' }),
@@ -198,7 +204,7 @@ it.each(['same instructions', 'changed instructions'])('keeps retired background
     ]));
     expect(isAlive(pid)).toBe(false);
   } finally { await control.dispose(); await session.dispose(); await parent; await f.dispose(); }
-}, 10000);
+});
 
 it('cancelling a turn waiting on retired background work leaves that work draining', async () => {
   const f = await createFixture();
@@ -224,10 +230,13 @@ it('cancelling a turn waiting on retired background work leaves that work draini
     await f.plugin.executionLifecycleRegistry.runTransition(['opencode'], async () => {
       updateOpencodeProviderSettings(f.plugin.settings, { environmentVariables: getOpencodeProviderSettings(f.plugin.settings).environmentVariables + '\nGENERATION=background' });
     });
+    const admission = vi.spyOn(f.workspace.serverService, 'waitUntilAvailable');
+    onTestFinished(() => admission.mockRestore());
     const waiting = session.execute(turn('next'));
     const events: ProviderExecutionEvent[] = [];
     const consumed = (async () => { for await (const event of waiting.events) events.push(event); })();
-    await new Promise(resolve => setTimeout(resolve, 50));
+    // The new turn passed admission and now has to wait for the previous kernel's child.
+    await admission.mock.results[0].value;
     waiting.cancel();
     await consumed;
     expect(events.at(-1)).toMatchObject({ type: 'cancelled', reason: 'cancelled' });
@@ -236,7 +245,7 @@ it('cancelling a turn waiting on retired background work leaves that work draini
     await emit('session.execution.succeeded', { sessionID: 'child' });
     await emit('session.inbox.enqueued', { sessionID: 'ses_1', inboxID: 'report', item: { type: 'synthetic', delivery: 'steer', payload: { text: '<subagent sessionID="child" state="completed" description="worker">\nStill working\n</subagent>', description: 'worker', metadata: { source: 'subagent', childID: 'child', state: 'completed' } } } });
     await control.dispose();
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     while (isAlive(pid) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     expect(background).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: 'async_subagent_completed', subagentId: 'child', result: 'Still working' }),
@@ -246,7 +255,7 @@ it('cancelling a turn waiting on retired background work leaves that work draini
     expect(isAlive(pid)).toBe(false);
     expect(f.processes()).toHaveLength(1);
   } finally { await control.dispose(); await session.dispose(); await parent; await f.dispose(); }
-}, 10000);
+});
 
 it('drains a server launched for execution before a transition even when version detection finishes afterward', async () => {
   const f = await createFixture();
@@ -260,18 +269,18 @@ it('drains a server launched for execution before a transition even when version
     updateOpencodeProviderSettings(f.plugin.settings, { discoveredModels: [{ rawId: 'local/chat', label: 'Chat' }] });
     writeFileSync(f.log + '.version-hold', '');
     run = (async () => { const events: ProviderExecutionEvent[] = []; for await (const event of session.execute(turn('late launch')).events) events.push(event); return events; })();
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     while (!existsSync(f.log + '.version-started') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     expect(existsSync(f.log + '.version-started')).toBe(true);
     await f.plugin.executionLifecycleRegistry.runTransition(['opencode'], async () => { updateOpencodeProviderSettings(f.plugin.settings, { cliPathsByHost: { [getInstallationKey()]: replacementCLI } }); });
     rmSync(f.log + '.version-hold');
     expect((await run).at(-1)?.type).toBe('turn_completed');
     const pid = f.processes().at(-1)!.pid;
-    const drained = Date.now() + 3000;
+    const drained = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     while (isAlive(pid) && Date.now() < drained) await new Promise(resolve => setTimeout(resolve, 10));
     expect(isAlive(pid)).toBe(false);
   } finally { rmSync(f.log + '.version-hold', { force: true }); await session.dispose(); await run; await f.dispose(); }
-}, 10000);
+});
 
 it.each(['replace', 'disable'])('starts tab presence requested during a %s transition from the committed settings', async mode => {
   const f = await createFixture();
@@ -294,7 +303,7 @@ it.each(['replace', 'disable'])('starts tab presence requested during a %s trans
     await waitFor(() => JSON.stringify(live()) === JSON.stringify(expected));
     expect(live()).toEqual(expected);
   } finally { rmSync(hold, { force: true }); await startup?.catch(() => undefined); await f.dispose(); }
-}, 10000);
+});
 
 it('keeps a bound database server and the new default prewarm when only the default database changes', async () => {
   const f = await createFixture();

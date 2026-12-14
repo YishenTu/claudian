@@ -53,7 +53,7 @@ describeOnWindows('PiSubprocess Windows argv integration', () => {
       await subprocess?.shutdown();
       await fs.rm(root, { force: true, recursive: true });
     }
-  }, 45_000);
+  });
 });
 
 async function writeNpmShimFixture(npmPrefix: string): Promise<PiLaunchFixture> {

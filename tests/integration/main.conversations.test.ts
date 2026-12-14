@@ -456,6 +456,11 @@ describe('ClaudianPlugin', () => {
     });
   });
 
+  function holdRefreshTimers(): void {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => { vi.useRealTimers(); });
+  }
+
   describe('Linked content path events', () => {
     async function detachedLinkedContentSession() {
       fixture.app.vault.getAbstractFileByPath = vi.fn().mockReturnValue(null);
@@ -475,6 +480,7 @@ describe('ClaudianPlugin', () => {
 
     it('coalesces vault refreshes while delivering every path event immediately', async () => {
       await fixture.plugin.onload();
+      holdRefreshTimers();
       const linked = await detachedLinkedContentSession();
       const second = await detachedLinkedContentSession();
       const view = { notifyConversationListChanged: vi.fn() };
@@ -484,7 +490,7 @@ describe('ClaudianPlugin', () => {
       expect(linked.handleCreated).toHaveBeenCalledTimes(20);
       expect(second.handleCreated).toHaveBeenCalledTimes(20);
       expect(view.notifyConversationListChanged).not.toHaveBeenCalled();
-      await new Promise(resolve => window.setTimeout(resolve, 75));
+      await vi.runOnlyPendingTimersAsync();
       expect(view.notifyConversationListChanged).toHaveBeenCalledTimes(1);
     });
 
@@ -595,6 +601,7 @@ describe('ClaudianPlugin', () => {
 
     it('invalidates open history projections when unpinned targets disappear or reappear', async () => {
       await fixture.plugin.onload();
+      holdRefreshTimers();
       const linked = await detachedLinkedContentSession();
       const view = {
         notifyConversationListChanged: vi.fn(),
@@ -609,7 +616,7 @@ describe('ClaudianPlugin', () => {
         'Notes/Unpinned.md',
         false,
       );
-      await new Promise(resolve => window.setTimeout(resolve, 75));
+      await vi.runOnlyPendingTimersAsync();
       expect(view.notifyConversationListChanged).toHaveBeenCalledTimes(1);
 
       const createListener = fixture.app.vault.on.mock.calls.find(
@@ -619,12 +626,13 @@ describe('ClaudianPlugin', () => {
       createListener(Object.assign(new TFile(), { path: 'Notes/Unpinned.md' }));
 
       expect(linked.handleCreated).toHaveBeenCalledWith('Notes/Unpinned.md');
-      await new Promise(resolve => window.setTimeout(resolve, 75));
+      await vi.runOnlyPendingTimersAsync();
       expect(view.notifyConversationListChanged).toHaveBeenCalledTimes(2);
     });
 
     it('refreshes a committed rename even when pinned-settings cleanup fails', async () => {
       await fixture.plugin.onload();
+      holdRefreshTimers();
       const conversation = await fixture.host.createConversation({ linkedContentPath: 'Notes/Old.md' });
       const view = { handleLinkedContentRenamed: vi.fn(), notifyConversationListChanged: vi.fn() };
       vi.spyOn(fixture.views, 'getAllViews').mockReturnValue([fixture.createUnopenedView(view)]);
@@ -633,12 +641,13 @@ describe('ClaudianPlugin', () => {
       await expect(fixture.plugin['vaultContentEvents'].handleRename(Object.assign(new TFile(), { path: 'Notes/New.md' }), 'Notes/Old.md'))
         .rejects.toThrow('settings unavailable');
       expect(fixture.host.getConversationMetadata(conversation.id)?.linkedContentPath).toBe('Notes/New.md');
-      await new Promise(resolve => window.setTimeout(resolve, 75));
+      await vi.runOnlyPendingTimersAsync();
       expect(view.notifyConversationListChanged).toHaveBeenCalledTimes(1);
     });
 
     it('invalidates deleted targets even when pinned-settings cleanup fails', async () => {
       await fixture.plugin.onload();
+      holdRefreshTimers();
       const linked = await detachedLinkedContentSession();
       const view = {
         notifyConversationListChanged: vi.fn(),
@@ -655,7 +664,7 @@ describe('ClaudianPlugin', () => {
         'Notes/Unpinned.md',
         false,
       );
-      await new Promise(resolve => window.setTimeout(resolve, 75));
+      await vi.runOnlyPendingTimersAsync();
       expect(view.notifyConversationListChanged).toHaveBeenCalledTimes(1);
     });
   });
@@ -663,6 +672,7 @@ describe('ClaudianPlugin', () => {
   describe('updateConversation', () => {
     it('keeps Linked content creation-only and routes Vault renames explicitly', async () => {
       await fixture.plugin.onload();
+      holdRefreshTimers();
       const notifyConversationListChanged = vi.fn();
       vi.spyOn(fixture.views, 'getAllViews').mockReturnValue([fixture.createUnopenedView({
         notifyConversationListChanged,
@@ -683,7 +693,7 @@ describe('ClaudianPlugin', () => {
       await fixture.plugin['vaultContentEvents'].handleRename(
         Object.assign(new TFile(), { path: 'Projects/Updated.md' }), 'Projects/Initial.md',
       );
-      await new Promise(resolve => window.setTimeout(resolve, 75));
+      await vi.runOnlyPendingTimersAsync();
 
       expect(fixture.host.getConversationList().find(({ id }) => id === conv.id)?.linkedContentPath)
         .toBe('Projects/Updated.md');

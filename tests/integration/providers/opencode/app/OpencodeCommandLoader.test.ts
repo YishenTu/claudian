@@ -3,13 +3,11 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 import { OpencodeCommandLoader } from '@/providers/opencode/app/OpencodeCommandLoader';
 
-import { createOpencodeHTTPMetadataFixture, type OpencodeHTTPMetadataFixture, waitUntil } from '../metadata/OpencodeHTTPMetadataFixture';
+import { useMetadataFixture, waitUntil } from '../metadata/OpencodeHTTPMetadataFixture';
 
-let fixture: OpencodeHTTPMetadataFixture;
-beforeEach(() => { fixture = createOpencodeHTTPMetadataFixture(); });
-afterEach(() => fixture.dispose());
+const it = test.extend('fixture', useMetadataFixture);
 
-it('uses a ready command snapshot without starting native discovery', async () => {
+it('uses a ready command snapshot without starting native discovery', async ({ fixture }) => {
   const { host } = await fixture.createHostFixture();
   await expect(new OpencodeCommandLoader().loadCommands({
     plugin: host, conversation: null, allowIsolatedMetadataCreation: false,
@@ -18,7 +16,7 @@ it('uses a ready command snapshot without starting native discovery', async () =
   expect(existsSync(fixture.environment.ENDPOINT_FILE!)).toBe(false);
 });
 
-it('requires authorization before starting isolated metadata discovery', async () => {
+it('requires authorization before starting isolated metadata discovery', async ({ fixture }) => {
   const { host } = await fixture.createHostFixture();
   await expect(new OpencodeCommandLoader().loadCommands({
     plugin: host, conversation: null, allowIsolatedMetadataCreation: false,
@@ -26,7 +24,7 @@ it('requires authorization before starting isolated metadata discovery', async (
   expect(existsSync(fixture.environment.ENDPOINT_FILE!)).toBe(false);
 });
 
-it('treats an observed empty catalog as valid and closes its owned native server', async () => {
+it('treats an observed empty catalog as valid and closes its owned native server', async ({ fixture }) => {
   writeFileSync(fixture.environment.CATALOG_FILE + '.commands', '[]');
   writeFileSync(fixture.environment.CATALOG_FILE + '.skills', '[]');
   const { host } = await fixture.createHostFixture();
@@ -36,7 +34,7 @@ it('treats an observed empty catalog as valid and closes its owned native server
   await expect(fetch(readFileSync(fixture.environment.ENDPOINT_FILE!, 'utf8'))).rejects.toThrow();
 });
 
-it('reports retryable discovery failure when the native catalog cannot be read', async () => {
+it('reports retryable discovery failure when the native catalog cannot be read', async ({ fixture }) => {
   writeFileSync(fixture.environment.CATALOG_FILE + '.command-error', '');
   const { host } = await fixture.createHostFixture();
   await expect(new OpencodeCommandLoader().loadCommands({
@@ -45,7 +43,7 @@ it('reports retryable discovery failure when the native catalog cannot be read',
   await expect(fetch(readFileSync(fixture.environment.ENDPOINT_FILE!, 'utf8'))).rejects.toThrow();
 });
 
-it('preserves caller cancellation and closes the owned server during native activation', async () => {
+it('preserves caller cancellation and closes the owned server during native activation', async ({ fixture }) => {
   writeFileSync(fixture.environment.CATALOG_FILE + '.activation-hold', '');
   const { host } = await fixture.createHostFixture();
   const controller = new AbortController();

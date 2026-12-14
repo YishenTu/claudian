@@ -1,9 +1,9 @@
 // @test-ci {"native":true,"inputs":["tests/helpers/providers/opencode/OpencodeNativePeer.cjs"]}
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
-import { createFixture, NATIVE_STARTUP_TIMEOUT_MS, request } from '@test/helpers/providers/opencode/OpencodeHTTPExecutionFixture';
+import { createFixture, NATIVE_STARTUP_TIMEOUT_MS, nextAdmission, request } from '@test/helpers/providers/opencode/OpencodeHTTPExecutionFixture';
 
 import { isSteerableExecutionSession, type ProviderExecutionEvent } from '@/core/execution';
 
@@ -83,24 +83,31 @@ it.each(['/compact', ' \t/CoMpAcT  '])('compacts %j with captured editor context
   } finally { await f.dispose(); }
 });
 
-it.each([0, 150])('recalls a queued compact before continuing after cancellation (admission delay: %s)', async delay => {
+it.each(['before', 'after'])('recalls a queued compact cancelled %s admission before continuing', async when => {
   const queued = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), 'claudian-queued-compact-'))), 'queued');
-  const f = await createFixture(true, undefined, `COMPACT_QUEUED_FILE=${queued}\nCOMPACT_ADMISSION_DELAY=${delay}`);
+  const f = await createFixture(true, undefined, `COMPACT_QUEUED_FILE=${queued}`);
+  const hold = queued + '.hold';
   try {
+    if (when === 'before') writeFileSync(hold, '');
+    const admission = nextAdmission('compact');
     const run = f.session.execute(request('/compact'));
     const events: ProviderExecutionEvent[] = [];
     const consumed = (async () => { for await (const event of run.events) events.push(event); })();
     const deadline = Date.now() + NATIVE_STARTUP_TIMEOUT_MS;
     while (!existsSync(queued) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     expect(existsSync(queued)).toBe(true);
-    // For the zero-delay case let the HTTP admission response arrive before cancelling.
-    if (!delay) await new Promise(resolve => setTimeout(resolve, 30));
+    if (when === 'after') await admission;
     run.cancel();
+    rmSync(hold, { force: true });
     await consumed;
     expect(events.at(-1)?.type).toBe('cancelled');
     const continued: ProviderExecutionEvent[] = [];
     for await (const event of f.session.execute(request('continue')).events) continued.push(event);
     expect(continued.at(-1)?.type).toBe('turn_completed');
     expect(continued.some(event => event.type === 'context_compacted')).toBe(false);
-  } finally { await f.dispose(); rmSync(path.dirname(queued), { recursive: true, force: true }); }
+  } finally {
+    rmSync(hold, { force: true });
+    await f.dispose();
+    rmSync(path.dirname(queued), { recursive: true, force: true });
+  }
 });

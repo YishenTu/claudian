@@ -57,4 +57,4 @@ it('previews and applies a one-line change to a 10,000-line selected note', asyn
   expect(h.editorView.viewport.to).toBeLessThan(h.editorView.state.doc.length);
   expect(h.editorView.state.doc.toString()).toBe(after);
   expect(h.settled).toHaveBeenCalledWith({ decision: 'accept', editedText: after });
-}, 20_000);
+});
