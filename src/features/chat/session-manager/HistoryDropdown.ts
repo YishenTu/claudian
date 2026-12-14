@@ -71,8 +71,6 @@ export class HistoryDropdown {
     searchBar: SearchBar;
     unbindOutsidePress: () => void;
   } | null = null;
-  /** While the menu is open, watches its button: a host can hide the control, such as zen during a prompt. */
-  private buttonWatch: ResizeObserver | null = null;
   /** Where the control sits: where it was mounted, or with a host that borrowed it until that host returns it. */
   private placement:
     | { readonly phase: 'home' }
@@ -289,7 +287,6 @@ export class HistoryDropdown {
 
   dispose(): void {
     this.list.cancel();
-    this.unwatchButton();
     this.view?.unbindOutsidePress();
     this.view = null;
   }
@@ -302,24 +299,6 @@ export class HistoryDropdown {
     if (!this.view) return;
     this.view.menuEl.toggleClass('visible', visible);
     this.view.buttonEl.setAttribute('aria-expanded', visible ? 'true' : 'false');
-    if (visible) this.watchButton();
-    else this.unwatchButton();
-  }
-
-  /** An open menu whose button stops rendering closes, rather than reappearing when the button returns. */
-  private watchButton(): void {
-    const buttonEl = this.view?.buttonEl;
-    const ResizeObserverConstructor = buttonEl?.ownerDocument.defaultView?.ResizeObserver;
-    if (!buttonEl || this.buttonWatch || typeof ResizeObserverConstructor !== 'function') return;
-    this.buttonWatch = new ResizeObserverConstructor((entries) => {
-      if (entries.some(({ contentRect }) => contentRect.width === 0 && contentRect.height === 0)) this.close();
-    });
-    this.buttonWatch.observe(buttonEl);
-  }
-
-  private unwatchButton(): void {
-    this.buttonWatch?.disconnect();
-    this.buttonWatch = null;
   }
 
   private buildSearchBar(menuEl: HTMLElement): SearchBar {

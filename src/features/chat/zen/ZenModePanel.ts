@@ -10,7 +10,6 @@ import {
 } from '@/features/chat/utils/animationFrame';
 import { formatActivityPreview } from '@/features/chat/zen/activityPreview';
 import type { ZenModeSlots, ZenPresentationPort } from '@/features/chat/zen/types';
-import { ZenComposerLayout } from '@/features/chat/zen/ZenComposerLayout';
 import { ZenPanelDock } from '@/features/chat/zen/ZenPanelDock';
 import { t } from '@/i18n/i18n';
 
@@ -59,7 +58,6 @@ export class ZenModePanel {
     = { phase: 'unbound' };
   #historyExpanded: boolean;
   #hasHistory = false;
-  readonly #composerLayout: ZenComposerLayout;
   readonly #dock: ZenPanelDock;
 
   constructor(
@@ -103,8 +101,8 @@ export class ZenModePanel {
     });
     this.#previewEl = this.#disclosureEl.createSpan({ cls: 'claudian-zen-preview', attr: { id: previewId } });
 
-    // The frame positions the session history control over the composer's leading corner. It comes
-    // first so keyboard order matches its place; the placement owner empties the composer slot itself.
+    // The frame anchors history at the leading corner. Its slot comes first for keyboard navigation
+    // and stays outside the composer slot, which is emptied on tab switches.
     const composerFrameEl = this.#rootEl.createDiv({ cls: 'claudian-zen-composer-frame' });
     const sessionsEl = composerFrameEl.createDiv({ cls: 'claudian-zen-sessions-slot' });
     const composerEl = composerFrameEl.createDiv({ cls: 'claudian-zen-composer' });
@@ -132,7 +130,6 @@ export class ZenModePanel {
     hostEl.ownerDocument.defaultView?.addEventListener('blur', this.#handleWindowBlur);
 
     this.slots = { historyEl: this.#historyEl, composerEl, sideChatChipEl, sessionsEl };
-    this.#composerLayout = new ZenComposerLayout(composerEl, composerFrameEl);
     this.#applyHistoryExpanded();
     this.#dock = new ZenPanelDock({ hostEl, rootEl: this.#rootEl, gripEl, drawerEl, composerEl }, {
       position: options.position,
@@ -182,7 +179,6 @@ export class ZenModePanel {
     if (this.#binding.phase === 'destroyed') return;
     this.#unbind('destroyed');
     this.#popKeyScope();
-    this.#composerLayout.destroy();
     this.#dock.destroy();
     this.hostEl.ownerDocument.removeEventListener('pointerdown', this.#handleOutsidePointerDown, true);
     this.hostEl.ownerDocument.defaultView?.removeEventListener('blur', this.#handleWindowBlur);

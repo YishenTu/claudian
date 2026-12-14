@@ -140,8 +140,8 @@ export class SessionManagerSurface {
     };
   }
 
-  /** The wide layout replaces the dropdown with the sidebar. */
-  enterWide(): void {
+  /** Close the menu when a layout change or prompt hides its button. */
+  closeHistoryMenu(): void {
     this.dropdown.close();
   }
 

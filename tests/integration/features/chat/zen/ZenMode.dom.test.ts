@@ -314,12 +314,12 @@ it('hides the history control while a prompt replaces the zen input row, closing
   const { tab, sessions, rightSplit, setCollapsed } = await createChatWorkspaceFixture();
   setCollapsed(rightSplit, true);
   const frame = zenPanel()!.querySelector<HTMLElement>('.claudian-zen-composer-frame')!;
-  const suppressed = () => frame.classList.contains('claudian-zen-composer-frame--no-input-row');
-  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-  expect(suppressed()).toBe(false);
-  const session = await sendFromZen(tab, sessions, 'Write a note');
+  const historyControl = () => within(frame).queryByRole('button', { name: 'Chat history' });
   const historyButton = within(frame).getByRole('button', { name: 'Chat history' });
+  const session = await sendFromZen(tab, sessions, 'Write a note');
   fireEvent.click(historyButton);
+  // A window switch leaves the menu open without focus, so the prompt cannot dismiss it by taking focus.
+  within(frame).getByRole('combobox', { name: t('chat.sessions.search') }).blur();
   expect(historyButton.getAttribute('aria-expanded')).toBe('true');
 
   const approval = session.config.interactionPort.requestApproval({
@@ -328,18 +328,12 @@ it('hides the history control while a prompt replaces the zen input row, closing
     kind: 'approval', sessionInstanceId: session.sessionInstanceId,
     toolName: 'Write', turnId: session.activeTurnId,
   }, new AbortController().signal);
-  await waitFor(() => expect(suppressed()).toBe(true));
-  // jsdom has no layout: report the hidden button's empty box, as the browser does once the stylesheet hides it.
-  const empty = { inlineSize: 0, blockSize: 0 };
-  triggerResize(historyButton, {
-    contentRect: new DOMRectReadOnly(0, 0, 0, 0),
-    contentBoxSize: [empty], borderBoxSize: [empty], devicePixelContentBoxSize: [empty],
-  });
+  await waitFor(() => expect(historyControl()).toBeNull());
   expect(historyButton.getAttribute('aria-expanded')).toBe('false');
 
   fireEvent.click(await within(zenPanel()!).findByText('Allow once'));
   await approval;
-  await waitFor(() => expect(suppressed()).toBe(false));
+  await waitFor(() => expect(historyControl()).toBe(historyButton));
   expect(historyButton.getAttribute('aria-expanded')).toBe('false');
   session.complete();
 });
@@ -353,26 +347,30 @@ it('hides the history control while an expanded side chat prompt replaces the ze
   ];
   setCollapsed(rightSplit, true);
   const frame = zenPanel()!.querySelector<HTMLElement>('.claudian-zen-composer-frame')!;
-  const suppressed = () => frame.classList.contains('claudian-zen-composer-frame--no-input-row');
+  const historyControl = () => within(frame).queryByRole('button', { name: 'Chat history' });
   const sideChat = tab.controllers.sideChatController;
   const started = sideChat.handleCommandSubmission('Explore B', []);
   await waitFor(() => expect(sessions.some(session => session.requests.length > 0)).toBe(true));
   const sideSession = sessions.find(session => session.requests.length > 0)!;
   expect(sideChat.isExpanded).toBe(true);
-  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-  expect(suppressed()).toBe(false);
+  const historyButton = within(frame).getByRole('button', { name: 'Chat history' });
 
+  fireEvent.click(historyButton);
+  // A window switch leaves the menu open without focus, so the prompt cannot dismiss it by taking focus.
+  within(frame).getByRole('combobox', { name: t('chat.sessions.search') }).blur();
+  expect(historyButton.getAttribute('aria-expanded')).toBe('true');
   const approval = sideSession.config.interactionPort.requestApproval({
     decisionOptions: approvalDecisionOptions(),
     description: 'Edit a note', input: {}, interactionId: 'side-approval',
     kind: 'approval', sessionInstanceId: sideSession.sessionInstanceId,
     toolName: 'Edit', turnId: sideSession.activeTurnId,
   }, new AbortController().signal);
-  await waitFor(() => expect(suppressed()).toBe(true));
+  await waitFor(() => expect(historyControl()).toBeNull());
+  expect(historyButton.getAttribute('aria-expanded')).toBe('false');
 
   fireEvent.click(await within(zenPanel()!).findByText('Allow once'));
   await approval;
-  await waitFor(() => expect(suppressed()).toBe(false));
+  await waitFor(() => expect(historyControl()).toBe(historyButton));
   sideSession.complete();
   await started;
 });
@@ -1614,7 +1612,7 @@ it('announces the current error when the same zen panel binds another failed ses
     state.addMessage({ id: 'prompt', role: 'user', content: 'Please help', timestamp: testDate().getTime() });
     state.addMessage({ id: 'reply', role: 'assistant', content: message, timestamp: testDate().getTime() });
     state.recordActivity({ kind: 'error', message });
-    return { state, window, subscribeActivity: listener => state.subscribeActivity(listener),
+    return { state, window, hasInputRow: true, subscribeActivity: listener => state.subscribeActivity(listener),
       captureScroll: () => ({ revision: 0, top: 0, follow: false }), restoreScroll() {} };
   };
   const first = source('Provider overloaded');

@@ -146,17 +146,6 @@ describe('Zen mode styles', () => {
     expect(look()).toEqual({ color: 'var(--text-normal)', background: 'rgba(0, 0, 0, 0)' });
   });
 
-  it('hides the lent history control while a prompt replaces the input row', () => {
-    const panel = renderPanel();
-    // jsdom does not carry an ancestor's display into its descendants; the slot holds the whole control.
-    const slot = panel.querySelector<HTMLElement>('.claudian-zen-sessions-slot')!;
-    expect(slot.contains(panel.querySelector('.claudian-history-btn'))).toBe(true);
-    expect(window.getComputedStyle(slot).display).toBe('block');
-
-    panel.querySelector('.claudian-zen-composer-frame')!.classList.add('claudian-zen-composer-frame--no-input-row');
-    expect(window.getComputedStyle(slot).display).toBe('none');
-  });
-
   it('opens the lent history menu toward the side with room, as the composer menus do', () => {
     const panel = renderPanel();
     const menu = panel.querySelector<HTMLElement>('.claudian-history-menu')!;

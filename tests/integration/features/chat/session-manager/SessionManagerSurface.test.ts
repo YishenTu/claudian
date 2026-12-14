@@ -1157,7 +1157,7 @@ describe('SessionManagerSurface wide layout transitions', () => {
     expect(signalOf(render, 0).aborted).toBe(false);
 
     h.state.wide = true;
-    h.surface.enterWide();
+    h.surface.closeHistoryMenu();
 
     expect(h.historyMenu.hasClass('visible')).toBe(false);
     expect(signalOf(render, 0).aborted).toBe(true);
@@ -1186,7 +1186,7 @@ describe('SessionManagerSurface wide layout transitions', () => {
     expect(renderedIds(h.historyMenu)).toEqual(['active']);
 
     h.state.wide = true;
-    h.surface.enterWide();
+    h.surface.closeHistoryMenu();
     h.surface.renderSidebar();
 
     expect(renderedIds(h.sessionSurfaceEl)).toEqual(['active']);
@@ -1203,7 +1203,7 @@ describe('SessionManagerSurface wide layout transitions', () => {
     h.state.wide = false;
     h.surface.leaveWide();
     h.state.wide = true;
-    h.surface.enterWide();
+    h.surface.closeHistoryMenu();
     h.surface.renderSidebar();
     h.sessionSurfaceEl.querySelector<HTMLButtonElement>('.claudian-history-load-more')!.click();
     expect(renderedIds(h.sessionSurfaceEl)).toHaveLength(conversations.length);

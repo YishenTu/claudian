@@ -362,17 +362,35 @@ describe('ClaudianView provider and presentation wiring', () => {
     await enter.mock.results[1].value;
   });
 
-  it('opens a session picked from the history menu in the viewer while wide, as zen offers it there', async () => {
-    const { manager, contentEl } = await openView({ width: 640 });
+  it.each([400, 640])('keeps the session picked in zen active when the sidebar reopens at width %i', async width => {
+    const { manager, contentEl, view } = await openView({ width });
     const tabs = manager.getTabCount();
-    const show = vi.spyOn(manager.viewerSlot, 'show');
-    fireEvent.click(within(contentEl).getByRole('button', { name: 'Chat history' }));
-    fireEvent.click(contentEl.querySelector<HTMLElement>('.claudian-history-menu [data-conversation-id="two"] [role="button"]')!);
+    const slots = {
+      historyEl: document.body.createDiv(), composerEl: document.body.createDiv(),
+      sideChatChipEl: document.body.createDiv(), sessionsEl: document.body.createDiv(),
+    };
+    const release = view.attachZenPresentation(slots);
+    try {
+      const picker = within(slots.sessionsEl);
+      const button = picker.getByRole('button', { name: 'Chat history' });
+      fireEvent.click(button);
+      fireEvent.click(picker.getByText('two'));
+      await waitFor(() => expect(button.getAttribute('aria-expanded')).toBe('false'));
 
-    await waitFor(() => expect(manager.getActiveTab()?.conversationId).toBe('two'));
-    expect(show).toHaveBeenCalledWith('two');
-    // Wide navigation never assembles a narrow tab.
-    expect(manager.getTabCount()).toBe(tabs);
+      const active = manager.getActiveTab()!;
+      expect(active.conversationId).toBe('two');
+      expect(slots.composerEl.contains(active.dom.inputComposerEl)).toBe(true);
+      expect(slots.historyEl.contains(active.dom.messagesWrapperEl)).toBe(true);
+      // The current compact tab or wide preview takes the selection in place.
+      expect(active.lifecycleState).toBe(width === 640 ? 'provisional' : 'open');
+      expect(manager.getTabCount()).toBe(tabs);
+    } finally {
+      release();
+    }
+    const shown = manager.getActiveTab()!;
+    expect(shown.conversationId).toBe('two');
+    expect(contentEl.querySelector('.claudian-active-input-slot')?.contains(shown.dom.inputComposerEl)).toBe(true);
+    expect(shown.dom.contentEl.contains(shown.dom.messagesWrapperEl)).toBe(true);
   });
 
   it('notifies other open views when the real session publishes work or attention changes', async () => {

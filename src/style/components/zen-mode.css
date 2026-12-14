@@ -334,10 +334,6 @@
   color: var(--text-normal);
 }
 
-.claudian-zen-composer-frame--no-input-row > .claudian-zen-sessions-slot {
-  display: none;
-}
-
 .claudian-zen-composer:not(.claudian-zen-composer--stacked) .claudian-input-wrapper > .claudian-composer-editor,
 .claudian-zen-composer.claudian-zen-composer--stacked .claudian-input-wrapper > .claudian-context-row {
   margin-inline-start: var(--claudian-zen-composer-lead);

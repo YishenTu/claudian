@@ -49,6 +49,8 @@ export interface ZenPresentationPort {
     readonly waitingStatus: string | null;
     readonly messages: readonly ChatMessage[];
   };
+  /** False while a prompt replaces the composer's input row. */
+  readonly hasInputRow: boolean;
   readonly window: Window | null;
   subscribeActivity(listener: () => void): () => void;
   captureScroll(): ZenScrollSnapshot;

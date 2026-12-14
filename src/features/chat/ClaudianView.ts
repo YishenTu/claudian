@@ -30,6 +30,7 @@ import {
 import { ChatPresentationPlacement } from '@/features/chat/view/ChatPresentationPlacement';
 import { DualPaneLayout } from '@/features/chat/view/DualPaneLayout';
 import type { ZenModeSlots, ZenModeSource, ZenPresentationPort } from '@/features/chat/zen/types';
+import { ZenComposerLayout } from '@/features/chat/zen/ZenComposerLayout';
 import { t } from '@/i18n/i18n';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
 
@@ -117,7 +118,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         this.updateTabBarVisibility();
       },
       onEnterWide: () => {
-        this.sessions.enterWide();
+        this.sessions.closeHistoryMenu();
         // Restore enters wide itself; afterwards entering wide unloads the narrow tabs.
         if (!this.tabWorkspace.isReady) return;
         void this.tabManager?.viewerSlot.enter()
@@ -802,7 +803,12 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   attachZenPresentation(slots: ZenModeSlots): () => void {
     const releasePresentation = this.presentation.attachZen(slots);
     const releaseHistoryControl = this.sessions.lendHistoryControl(slots.sessionsEl);
+    const layout = new ZenComposerLayout(slots, {
+      hasInputRow: () => this.getZenPresentation()?.hasInputRow ?? false,
+      closeHistoryMenu: () => this.sessions.closeHistoryMenu(),
+    });
     return () => {
+      layout.destroy();
       releaseHistoryControl();
       releasePresentation();
     };
