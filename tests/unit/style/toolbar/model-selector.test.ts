@@ -46,8 +46,14 @@ describe('Toolbar popover styles', () => {
               <div class="claudian-model-config">
                 <button type="button" class="claudian-config-button claudian-config-tier is-active" role="switch" aria-checked="true"></button>
                 <div class="claudian-config-effort">High</div>
-                <div class="claudian-effort-fill"></div>
-                <div class="claudian-effort-thumb"></div>
+                <div class="claudian-config-controls">
+                  <div class="claudian-effort-range">
+                    <input type="range" class="claudian-effort-slider">
+                    <div class="claudian-effort-track"><div class="claudian-effort-fill"></div></div>
+                    <div class="claudian-effort-thumb"></div>
+                  </div>
+                  <button type="button" class="claudian-config-button claudian-config-infinity" aria-pressed="true"></button>
+                </div>
               </div>
             </div>
           </div>
@@ -272,15 +278,27 @@ describe('Toolbar popover styles', () => {
     expect(style(toolbar.querySelector('.claudian-service-tier-indicator svg')!).fill).toBe('currentColor');
   });
 
-  it('fills the entire bar for persistent effort and returns to the slider position on exit', () => {
+  it('merges the bar and the persistent toggle into one pill and returns to the slider position on exit', () => {
     const panel = renderToolbar().querySelector<HTMLElement>('.claudian-model-config')!;
+    const track = panel.querySelector('.claudian-effort-track')!;
     const fill = panel.querySelector('.claudian-effort-fill')!;
     const thumb = panel.querySelector('.claudian-effort-thumb')!;
+    const slider = panel.querySelector('.claudian-effort-slider')!;
+    const toggle = panel.querySelector('.claudian-config-infinity')!;
+    // The toggle stays clickable above the slider and the track that runs under it.
+    expect(style(toggle).position).toBe('relative');
+    expect(Number(style(toggle).zIndex)).toBeGreaterThan(Number(style(slider).zIndex));
+
     panel.dataset.effort = 'infinity';
     expect(style(fill).width).toBe('100%');
-    expect(style(thumb).left).toBe('calc(100% - 15px)');
+    const extended = style(track).right;
+    expect(extended).toMatch(/^calc\(-/);
+    // The toggle takes the thumb's place at the end of the pill.
+    expect(style(thumb).opacity).toBe('0');
     delete panel.dataset.effort;
     expect(style(fill).width).toBe('var(--effort-position)');
+    expect(style(track).right).not.toBe(extended);
+    expect(style(thumb).opacity).not.toBe('0');
     expect(style(thumb).left).toBe('var(--effort-position)');
   });
 });

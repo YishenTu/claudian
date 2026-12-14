@@ -128,10 +128,13 @@
 }
 
 .claudian-config-controls {
+  --claudian-config-gap: 10px;
+  --claudian-infinity-size: 34px;
+
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--claudian-config-gap);
   margin: 11px 10px 10px;
 }
 
@@ -142,8 +145,10 @@
 }
 
 .claudian-model-config button.claudian-config-button.claudian-config-infinity {
-  flex: 0 0 34px;
-  height: 34px;
+  position: relative;
+  z-index: 2;
+  flex: 0 0 var(--claudian-infinity-size);
+  height: var(--claudian-infinity-size);
   border: 1px solid var(--background-modifier-border-hover);
   border-radius: 50%;
   corner-shape: round;
@@ -156,15 +161,12 @@
   height: 20px;
 }
 
+/* Persistent sits inside the end of the pill in the thumb's place, so it matches the thumb in both themes. */
 .claudian-model-config button.claudian-config-button.claudian-config-infinity[aria-pressed='true'] {
+  border-color: transparent;
   background: #fff;
-  color: #222;
-  box-shadow: 0 0 0 4px var(--background-modifier-hover);
-}
-
-.theme-light .claudian-model-config button.claudian-config-infinity[aria-pressed='true'] {
-  background: #222;
-  color: #fff;
+  color: #7643ea;
+  transform: scale(0.8);
 }
 
 .claudian-model-config [hidden],
@@ -295,8 +297,14 @@
   width: 100%;
 }
 
+/* Persistent merges the bar and its toggle into one pill: the track runs on under the toggle. */
+.claudian-model-config[data-effort='infinity'] .claudian-effort-track {
+  right: calc(-1 * (var(--claudian-config-gap) + var(--claudian-infinity-size)));
+}
+
 .claudian-model-config[data-effort='infinity'] .claudian-effort-thumb {
   left: calc(100% - 15px);
+  opacity: 0;
 }
 
 .claudian-model-config[data-effort='infinity'] .claudian-effort-dots {
@@ -330,8 +338,16 @@
     transition: width 220ms cubic-bezier(0.24, 1.22, 0.48, 1);
   }
 
+  .claudian-effort-track {
+    transition: right 220ms cubic-bezier(0.24, 1.22, 0.48, 1);
+  }
+
   .claudian-effort-thumb {
-    transition: left 220ms cubic-bezier(0.24, 1.22, 0.48, 1), box-shadow 180ms ease;
+    transition: left 220ms cubic-bezier(0.24, 1.22, 0.48, 1), box-shadow 180ms ease, opacity 180ms ease;
+  }
+
+  .claudian-model-config button.claudian-config-infinity {
+    transition: transform 220ms cubic-bezier(0.24, 1.22, 0.48, 1), background-color 180ms ease;
   }
 
   .claudian-model-config:not([inert])[data-effort='sparkles'] .claudian-effort-stars > span {
