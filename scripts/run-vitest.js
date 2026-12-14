@@ -21,4 +21,5 @@ if (result.error) {
   console.error(result.error);
   process.exit(1);
 }
+if (result.signal) console.error(`Vitest terminated by ${result.signal}`);
 process.exit(result.status ?? 1);

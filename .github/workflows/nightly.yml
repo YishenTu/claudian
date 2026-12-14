@@ -56,15 +56,25 @@ jobs:
           SCRIPT_SELECTION: ${{ startsWith(matrix.shard, '1/') && 'null' || '[]' }}
         run: |
           worker_args=()
-          if [[ "$RUNNER_OS" == "Windows" ]]; then worker_args=(--maxWorkers=4); fi
+          case "$RUNNER_OS" in
+            Windows) worker_args=(--maxWorkers=4) ;;
+            # With one worker, Vitest defaults to all host memory as the recycling threshold.
+            macOS) worker_args=(--vmMemoryLimit=1GiB) ;;
+          esac
           npm run test -- --script-selection "$SCRIPT_SELECTION" "${worker_args[@]}" --shard="$TEST_SHARD" --reporter=default --reporter=json --outputFile=test-results/vitest.json
 
+      - name: Show interrupted test progress
+        if: failure() && hashFiles('test-results/vitest.json.progress.json') != ''
+        shell: bash
+        run: cat test-results/vitest.json.progress.json
+
       - name: Summarize test timings
-        if: always() && steps.tests.outcome != 'skipped'
+        id: timings
+        if: always() && (steps.tests.outcome == 'success' || hashFiles('test-results/vitest.json') != '')
         run: node scripts/summarize-vitest-results.mjs test-results/vitest.json test-results/timings
 
       - name: Upload test timings
-        if: always() && steps.tests.outcome != 'skipped'
+        if: always() && steps.timings.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: vitest-full-timings-${{ runner.os }}-${{ strategy.job-index }}
