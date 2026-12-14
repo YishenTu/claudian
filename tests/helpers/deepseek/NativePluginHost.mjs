@@ -7,13 +7,18 @@
  *   projections and ships `list_agents` as the `/list-agents` subpath entry.
  * - 0.2.2 selects presentation by mounting an executor plugin in the agent's scope, reads turn boundaries through the
  *   Agent service and registers `list_agents` with the subagent control plugin.
- * - 0.2.3-alpha.3 and 0.3.0-rc.1 expose native and PTC root registries. The first step captures its tools
+ * - 0.2.3-alpha.3 and both 0.3.0 release candidates expose native and PTC root registries. The first step captures its tools
  *   synchronously after running status, before a newly scheduled registry plugin activates.
  */
 const registryModules = {
   '@deepseek-ai/dsh-tool-registry-native': {
     name: 'native-tool-registry',
-    NativeToolRegistry: class { name = 'native-tool-registry'; },
+    NativeToolRegistry: class {
+      name = 'native-tool-registry';
+      include(source) { this.source = source; return () => { this.source = undefined; }; }
+      get(name, scope) { return this.source.get(name, scope); }
+      getAll(scope) { return this.source.getAll(scope); }
+    },
   },
   '@deepseek-ai/dsh-tool-registry-ptc': {
     name: 'ptc-tool-registry',
@@ -36,16 +41,19 @@ const MODULES = {
   },
   '0.2.3-alpha.3': registryModules,
   '0.3.0-rc.1': registryModules,
+  '0.3.0-rc.2': registryModules,
 };
 const PRESENTATIONS = {
   '0.2.1': { direct: 'native', code: 'both' },
   '0.2.2': { direct: 'native-tool-executor', code: 'ptc-tool-executor' },
   '0.2.3-alpha.3': { direct: 'native-tool-registry', code: 'run_code' },
   '0.3.0-rc.1': { direct: 'native-tool-registry', code: 'run_code' },
+  '0.3.0-rc.2': { direct: 'native-tool-registry', code: 'run_code' },
 };
 
 const unmodeled = name => () => { throw new Error(`Native fixture does not model ${name}.`); };
 
+/** One preset scope. Each agent assembles prompts through that preset's listeners only. */
 export function createNativePluginHost(version) {
   if (!Object.hasOwn(MODULES, version)) throw new Error(`Unsupported native fixture version ${version}.`);
   const scoped = version === '0.2.1';
@@ -76,8 +84,28 @@ export function createNativePluginHost(version) {
     },
     plugin: module => { mounted.push(module.name); return { dispose: unmodeled('disposing a preset plugin') }; },
   };
-  const agent = (id, { parent } = {}) => {
-    const tools = { restrict: ({ allow }) => { log.push(`${id} allow ${allow.join(',')}`); } };
+  // All four presets mount the filesystem and search plugins.
+  const inherited = ['read', 'read_image', 'glob', 'grep', 'write'].map(name => ({ name }));
+  const agent = (id, { parent, local = [] } = {}) => {
+    let root, allowed;
+    // Restrictions mask inherited registrations. A later inclusion on the agent itself stays visible.
+    const registrations = {
+      get: (name, scope) => registrations.getAll(scope).find(tool => tool.name === name),
+      getAll: scope => {
+        if (scope !== owner) throw new Error('Expected the owning agent scope.');
+        return [...inherited.filter(tool => !allowed || allowed.includes(tool.name)), ...local];
+      },
+    };
+    const tools = {
+      restrict: ({ allow }) => {
+        const unknown = allow.filter(name => !inherited.some(tool => tool.name === name));
+        if (unknown.length) throw new Error('Unknown inherited tools: ' + unknown.join(', '));
+        allowed = allow;
+        log.push(`${id} allow ${allow.join(',')}`);
+      },
+      get: (name, scope) => root.get(name, scope),
+      getAll: scope => root.getAll(scope),
+    };
     let current;
     const present = name => {
       current = name;
@@ -85,7 +113,12 @@ export function createNativePluginHost(version) {
       return () => { current = undefined; log.push(`${id} dispose ${name}`); };
     };
     if (scoped) tools.presentAs = present;
-    if (registries) tools.setRoot = registry => present(registry.name);
+    if (registries) tools.setRoot = registry => {
+      registry.include?.(registrations);
+      root = registry;
+      const dispose = present(registry.name);
+      return () => { root = undefined; dispose(); };
+    };
     const plugin = module => {
       const activate = () => present(module.name === 'ptc-tool-registry' ? 'run_code' : module.name);
       if (!registries) return { dispose: activate() };
@@ -93,8 +126,19 @@ export function createNativePluginHost(version) {
       pendingPlugins.push(() => { dispose = activate(); });
       return { dispose: () => pendingPlugins.push(dispose) };
     };
-    return {
+    const owner = {
       id,
+      assemble(sections) {
+        // Native renders tool guidance from registrations before the root filters model declarations.
+        const guidance = ['read', 'write'].filter(name => registrations.get(name, owner)).map(name => ({ name: 'tool:' + name }));
+        const assembly = { sections: [...sections, ...guidance] };
+        const context = { agent: owner, scope: owner, session: owner.session };
+        const run = index => {
+          const listener = listeners['system-prompt/assemble']?.[index];
+          return listener ? listener(assembly, context, () => run(index + 1)) : Promise.resolve(assembly);
+        };
+        return run(0);
+      },
       captureTools: () => current,
       session: { id, header: { id, ...(parent ? { parentSession: parent } : {}) } },
       ctx: scoped ? { tools } : {
@@ -102,6 +146,7 @@ export function createNativePluginHost(version) {
         on(name, listener) { log.push(`${id} observe ${name}`); return ctx.on(name, listener); },
       },
     };
+    return owner;
   };
   return {
     ctx, sections, mounted, log, agent,
