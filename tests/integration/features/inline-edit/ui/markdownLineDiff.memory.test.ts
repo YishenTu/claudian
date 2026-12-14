@@ -25,7 +25,7 @@ it('builds exact preview documents for a rewritten 5,000-line selection within a
     '--max-old-space-size=128', '--experimental-strip-types', '--input-type=module', '--eval', program, source,
   ], { timeout: 30_000, maxBuffer: 128 * 1024 });
   expect(stdout).toBe('Exact preview documents and line counts preserved');
-}, 35_000);
+});
 
 it('aligns distant edits in a 100,000-line selection by the edits, not the selection size', async () => {
   const source = pathToFileURL(resolve('src/features/inline-edit/ui/markdownLineDiff.ts')).href;
@@ -49,4 +49,4 @@ it('aligns distant edits in a 100,000-line selection by the edits, not the selec
     '--max-old-space-size=128', '--experimental-strip-types', '--input-type=module', '--eval', program, source,
   ], { timeout: 10_000, maxBuffer: 128 * 1024 });
   expect(stdout).toBe('Aligned by the edits');
-}, 15_000);
+});

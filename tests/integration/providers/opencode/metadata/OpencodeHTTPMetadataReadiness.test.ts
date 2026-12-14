@@ -11,16 +11,12 @@ import { OpencodeMetadataService } from '@/providers/opencode/metadata/OpencodeM
 import { assertOpencodeModelAvailable } from '@/providers/opencode/runtime/OpencodeModelAvailability';
 import { getOpencodeProviderSettings, updateOpencodeProviderSettings } from '@/providers/opencode/settings';
 
-import { createOpencodeHTTPMetadataFixture, type OpencodeHTTPMetadataFixture, waitUntil } from './OpencodeHTTPMetadataFixture';
+import { useMetadataFixture, waitUntil, withoutDiscoveryTimers } from './OpencodeHTTPMetadataFixture';
+
+const it = test.extend('fixture', useMetadataFixture);
 
 // OpenCode v2 metadata readiness: loopback validation, the optional integration endpoint, and account activation.
-let fixture: OpencodeHTTPMetadataFixture;
-
-beforeEach(() => { fixture = createOpencodeHTTPMetadataFixture(); });
-
-afterEach(() => fixture.dispose());
-
-it('rejects a non-loopback readiness endpoint before sending authorization', async () => {
+it('rejects a non-loopback readiness endpoint before sending authorization', async ({ fixture }) => {
   const servers = new OpencodeServerService();
   const probe = new OpencodeHTTPMetadataProbe(await servers.acquire(fixture.cliPath, fixture.root, { ...fixture.environment, INVALID_READY: '1' }));
   try {
@@ -28,7 +24,7 @@ it('rejects a non-loopback readiness endpoint before sending authorization', asy
   } finally { await probe.dispose(); await servers.dispose(); }
 });
 
-it('includes account-backed models in the first discovery and keeps the saved selection available', async () => {
+it('includes account-backed models in the first discovery and keeps the saved selection available', async ({ fixture }) => {
   fixture.environment.ACTIVATION_DELAY_MS = '250';
   const catalog = JSON.parse(readFileSync(fixture.environment.CATALOG_FILE!, 'utf8'));
   catalog.push({ providerID: 'opencode-go', id: 'deepseek-v4.1-flash', name: 'DeepSeek Flash', enabled: true });
@@ -45,7 +41,7 @@ it('includes account-backed models in the first discovery and keeps the saved se
   } finally { await service.dispose(); }
 });
 
-it('discovers native commands after catalog loading and lists skills', async () => {
+it('discovers native commands after catalog loading and lists skills', async ({ fixture }) => {
   const { host: plugin } = await fixture.createHostFixture();
   updateOpencodeProviderSettings(plugin.settings, { discoveredModels: [{ rawId: 'old/model', label: 'Old model' }] });
   const host = plugin.getRuntimeHost('opencode');
@@ -69,7 +65,7 @@ it('discovers native commands after catalog loading and lists skills', async () 
   } finally { await service.dispose(); }
 });
 
-it.each(['404', '500'])('loads models when the optional readiness endpoint returns %s', async status => {
+it.for(['404', '500'])('loads models when the optional readiness endpoint returns %s', async (status, { fixture }) => {
   fixture.environment.INTEGRATION_STATUS = status;
   const { host: plugin } = await fixture.createHostFixture();
   const service = new OpencodeMetadataService(plugin.getRuntimeHost('opencode'), plugin.executionLifecycleRegistry);
@@ -79,7 +75,7 @@ it.each(['404', '500'])('loads models when the optional readiness endpoint retur
   } finally { await service.dispose(); }
 });
 
-it('bounds the readiness wait and aborts its request without stopping the retained server', async () => {
+it('bounds the readiness wait and aborts its request without stopping the retained server', async ({ fixture }) => {
   fixture.environment.INTEGRATION_STATUS = 'hang';
   const { host: plugin } = await fixture.createHostFixture();
   const service = new OpencodeMetadataService(plugin.getRuntimeHost('opencode'), plugin.executionLifecycleRegistry);
@@ -107,15 +103,13 @@ it('bounds the readiness wait and aborts its request without stopping the retain
   } finally { vi.useRealTimers(); await service.dispose(); }
 });
 
-it('returns a successful empty command and skill snapshot without waiting for discovery', async () => {
+it('returns a successful empty command and skill snapshot without waiting for discovery', async ({ fixture }) => {
   writeFileSync(fixture.environment.CATALOG_FILE! + '.commands', '[]');
   writeFileSync(fixture.environment.CATALOG_FILE! + '.skills', '[]');
   const { host: plugin } = await fixture.createHostFixture();
   const service = new OpencodeMetadataService(plugin.getRuntimeHost('opencode'), plugin.executionLifecycleRegistry);
   try {
     await service.loadCatalog();
-    const started = performance.now();
-    await expect(service.discoverCommands()).resolves.toEqual({ loaded: true, commands: [] });
-    expect(performance.now() - started).toBeLessThan(1_000);
+    await expect(withoutDiscoveryTimers(() => service.discoverCommands())).resolves.toEqual({ loaded: true, commands: [] });
   } finally { await service.dispose(); }
 });

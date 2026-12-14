@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import { collect } from '@test/helpers/async';
+import { ASYNC_WAIT_TIMEOUT_MS, collect } from '@test/helpers/async';
 import { capturedSelections } from '@test/helpers/capturedSelections';
 import { createProviderRecoveryTestHarness } from '@test/helpers/features/chat/ProviderRecoveryTestHarness';
 import { createConfig, createHost, createRequest } from '@test/helpers/providers/pi/PiExecutionFixture';
@@ -149,7 +149,7 @@ function createRejectableDeferred<T>(): {
   return { promise, reject, resolve };
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
+async function waitFor(predicate: () => boolean, timeoutMs = ASYNC_WAIT_TIMEOUT_MS): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) return;

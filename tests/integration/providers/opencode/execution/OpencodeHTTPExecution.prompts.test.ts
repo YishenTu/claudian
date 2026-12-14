@@ -1,9 +1,11 @@
 // @test-ci {"native":true,"inputs":["tests/helpers/providers/opencode/OpencodeNativePeer.cjs"]}
 
+import { collect } from '@test/helpers/async';
 import { capturedSelectionPrompt, capturedSelections } from '@test/helpers/capturedSelections';
 import { createFixture, request, writingSkill } from '@test/helpers/providers/opencode/OpencodeHTTPExecutionFixture';
+import { testDate } from '@test/helpers/testClock';
 
-import { type ProviderExecutionEvent } from '@/core/execution';
+import type { ProviderExecutionEvent, ProviderExecutionSession } from '@/core/execution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
@@ -80,34 +82,57 @@ it.each([
     expect(getOpencodeProviderSettings(f.plugin.settings).thinkingOptionsByModel['deepseek/chat']).toEqual(thinking);
     expect((await run('max')).at(-1)).toMatchObject({ message: expect.stringContaining('does not support thinking level "max"') });
   } finally { await f.dispose(); }
-}, 15000);
+});
 
-it('waits for the native catalog to list the selected model before applying a thinking level', async () => {
-  // Empty past the 5 s listing grace (22 reads at least 250 ms apart), then one read lists only another model.
-  const f = await createFixture(false, undefined, 'ECHO_MODELS=1\nMODEL_VARIANTS=high\nEMPTY_CATALOG_READS=22\nPARTIAL_CATALOG_READS=23');
+// Advance the clock only when findModel schedules its next poll. Advancing it
+// during real I/O could expire the server startup or HTTP request timeout.
+async function runWithCatalogClock(session: ProviderExecutionSession) {
+  const start = testDate();
+  vi.useFakeTimers({ now: start, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const schedule = globalThis.setTimeout;
+  const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation((...args) => {
+    const timer = schedule(...args);
+    const delay = args[1];
+    if (delay === 250) queueMicrotask(() => vi.advanceTimersByTime(delay));
+    return timer;
+  });
   try {
     const turn = request('models');
-    const events: ProviderExecutionEvent[] = [];
-    for await (const event of f.session.execute({ ...turn, configuration: { ...turn.configuration, reasoning: 'high' } }).events) events.push(event);
+    const events = await collect(session.execute({ ...turn, configuration: { ...turn.configuration, reasoning: 'high' } }).events);
+    return { events, virtualMs: Date.now() - start.getTime() };
+  } finally {
+    timers.mockRestore();
+    vi.useRealTimers();
+  }
+}
+
+it('waits for the native catalog to list the selected model before applying a thinking level', async () => {
+  // Stay empty past the listing grace, then list only another model before the selected one.
+  const f = await createFixture(false, undefined, 'ECHO_MODELS=1\nMODEL_VARIANTS=high\nEMPTY_CATALOG_READS=22\nPARTIAL_CATALOG_READS=23');
+  try {
+    const { events, virtualMs } = await runWithCatalogClock(f.session);
+    expect(virtualMs).toBeGreaterThan(5_000);
     expect(events.at(-1)?.type).toBe('turn_completed');
     expect(JSON.parse(events.flatMap(event => event.type === 'text_delta' ? [event.text] : []).join(''))).toEqual({ providerID: 'deepseek', id: 'chat', variant: 'high' });
     const settings = getOpencodeProviderSettings(f.plugin.settings);
     expect(settings.discoveredModels).toEqual([{ rawId: 'deepseek/chat', label: 'deepseek/Chat' }]);
     expect(settings.thinkingOptionsByModel['deepseek/chat']).toEqual([{ value: 'high', label: 'High' }, { value: 'default', label: 'Default' }]);
   } finally { await f.dispose(); }
-}, 15000);
+});
 
-it('reports a saved model the native catalog stops listing as unavailable', async () => {
-  const f = await createFixture(false, undefined, 'ECHO_MODELS=1\nMODEL_VARIANTS=high\nPARTIAL_CATALOG_READS=1000');
+it.each([
+  { catalog: 'partial', reads: 'PARTIAL_CATALOG_READS', deadline: 5_000, models: ['opencode/builtin'] },
+  { catalog: 'empty', reads: 'EMPTY_CATALOG_READS', deadline: 60_000, models: [] },
+])('reports a saved model as unavailable when the catalog stays $catalog', async ({ reads, deadline, models }) => {
+  const f = await createFixture(false, undefined, `ECHO_MODELS=1\nMODEL_VARIANTS=high\n${reads}=1000`);
   try {
-    const turn = request('models');
-    const events: ProviderExecutionEvent[] = [];
-    for await (const event of f.session.execute({ ...turn, configuration: { ...turn.configuration, reasoning: 'high' } }).events) events.push(event);
+    const { events, virtualMs } = await runWithCatalogClock(f.session);
+    expect(virtualMs).toBe(deadline);
     expect(events.at(-1)).toMatchObject({ type: 'execution_error', message: expect.stringContaining('selected OpenCode model is unavailable') });
     expect(events.some(event => event.type === 'text_delta')).toBe(false);
-    expect(getOpencodeProviderSettings(f.plugin.settings).discoveredModels.map(model => model.rawId)).toEqual(['opencode/builtin']);
+    expect(getOpencodeProviderSettings(f.plugin.settings).discoveredModels.map(model => model.rawId)).toEqual(models);
   } finally { await f.dispose(); }
-}, 15000);
+});
 
 it('waits for account activation before replacing the catalog on a resumed first turn', async () => {
   const f = await createFixture(true, undefined, 'ACTIVATION_DELAY_MS=250\nEMPTY_CATALOG_READS=1');

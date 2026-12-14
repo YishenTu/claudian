@@ -1,3 +1,6 @@
+// Real I/O can be delayed on shared runners. Only use this to bound a missing event.
+export const ASYNC_WAIT_TIMEOUT_MS = 10_000;
+
 export function deferred<T = void>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;

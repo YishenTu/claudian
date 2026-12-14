@@ -1461,6 +1461,7 @@ describe('AntigravityExecutionSession', () => {
     peer.finishPrompt();
     await collect(first.events);
 
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const background = backgroundTurn(session);
     const write = { kind: 'edit', name: 'write_file', rawInput: {}, title: 'write_file', toolCallId: 'tool-1' };
     peer.emit({ ...write, sessionUpdate: 'tool_call', status: 'pending' }, 'session-new');
@@ -1471,6 +1472,8 @@ describe('AntigravityExecutionSession', () => {
     expect(peer.prompts).toHaveLength(1);
     expect(port.requestApproval).toHaveBeenCalledTimes(1);
     peer.emit({ ...write, sessionUpdate: 'tool_call_update', status: 'failed' }, 'session-new');
+    await background.reached('tool_completed');
+    await vi.advanceTimersByTimeAsync(1_000);
     await background.completed;
 
     await peer.waitForPrompts(2);

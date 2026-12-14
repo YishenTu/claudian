@@ -1,5 +1,6 @@
 import { globalAgent } from 'node:http';
 
+import { ASYNC_WAIT_TIMEOUT_MS, deferred } from '@test/helpers/async';
 import { NativePeer } from '@test/helpers/deepseek/NativePeer';
 import { nativeRequest } from '@test/helpers/deepseek/NativeRequest';
 
@@ -256,13 +257,15 @@ it('shares one startup between attachments and reads, then stops only after the 
 });
 
 it('keeps a shared startup for remaining users when one waiter cancels, and fences transitions', async () => {
-  const { deepseek, lifecycle } = peer.host({ beforeStart: () => new Promise(resolve => setTimeout(resolve, 20)) });
+  const startup = deferred();
+  const { deepseek, lifecycle } = peer.host({ beforeStart: () => startup.promise });
   try {
     const aborted = new AbortController();
     const cancelled = deepseek.read(reader => reader.call('models/catalog'), aborted.signal);
     const kept = deepseek.read(reader => reader.call('models/catalog'));
     aborted.abort();
     await expect(cancelled).rejects.toThrow(/abort|cancel/);
+    startup.resolve();
     expect(await kept).toBe('models/catalog answered');
     await deepseek.beginTransition();
     expect(lifecycle.disposed).toBe(1);
@@ -273,7 +276,7 @@ it('keeps a shared startup for remaining users when one waiter cancels, and fenc
     deepseek.endTransition();
     expect(await waiting).toBe('models/catalog answered');
     expect(lifecycle.starts).toBe(2);
-  } finally { await deepseek.dispose(); }
+  } finally { startup.resolve(); await deepseek.dispose(); }
 });
 
 it('notifies attachments when the process exits and starts a replacement only after the old one released its writers', async () => {
@@ -327,12 +330,19 @@ it('keeps one live mux while reconnecting the live process through a roster fail
       if (lists() === before + 2) {
         // Native's heartbeat terminates a stalled client again after the reconnected socket subscribed to its streams.
         dropHost();
-        await until(() => drops === 2);
+        await settle(() => drops === 2);
       }
       return { items: [] };
     };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     dropHost();
-    await until(() => lists() === before + 3);
+    // Let the client consume each failed roster exchange before advancing its retry delay.
+    for (const attempt of [1, 2]) {
+      await settle(() => lists() === before + attempt && !httpInFlight());
+      vi.advanceTimersToNextTimer();
+    }
+    await settle(() => lists() === before + 3);
+    vi.useRealTimers();
     await until(() => [...peer.streams.values()].some(stream => stream.endpoint === 'session/control' && stream.socket.readyState === stream.socket.OPEN));
     await until(() => openSockets() === sockets);
     expect(losses).toEqual([]);
@@ -363,7 +373,7 @@ it('retries a failed reconnection of the live process, failing attached sessions
     lease.roster.onReset(() => { attempts++; });
     const listed = lists();
     dropHost();
-    for (const deadline = realNow() + 2_000; !observed && realNow() < deadline;) await flush();
+    for (const deadline = realNow() + ASYNC_WAIT_TIMEOUT_MS; !observed && realNow() < deadline;) await flush();
     expect(observed).toBe(true);
     // The budget timer was armed at this virtual instant.
     const budgetEnds = Date.now() + 60_000;
@@ -395,7 +405,7 @@ it('retries a failed reconnection of the live process, failing attached sessions
     expect(lifecycle.disposed).toBe(0);
     vi.advanceTimersByTime(1);
     // Socket teardown is real I/O: bound the wait by real time, not by a count of flushes a loaded runner can exhaust.
-    for (const deadline = realNow() + 2_000; !losses.length && realNow() < deadline;) await flush();
+    for (const deadline = realNow() + ASYNC_WAIT_TIMEOUT_MS; !losses.length && realNow() < deadline;) await flush();
     vi.useRealTimers();
     expect(losses).toHaveLength(1);
     const [[loss, error]] = losses;
@@ -428,7 +438,7 @@ const realNow = performance.now.bind(performance);
 
 /** Waits on real I/O for a lifecycle point; the real-time bound only reports a missing signal. */
 async function settle(predicate: () => boolean): Promise<void> {
-  for (const deadline = realNow() + 2_000; !predicate() && realNow() < deadline;) await flush();
+  for (const deadline = realNow() + ASYNC_WAIT_TIMEOUT_MS; !predicate() && realNow() < deadline;) await flush();
   expect(predicate()).toBe(true);
 }
 
@@ -443,6 +453,6 @@ function flush(): Promise<void> {
 }
 
 async function until(predicate: () => boolean): Promise<void> {
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
   while (!predicate()) { if (Date.now() > deadline) throw new Error('Host fixture timed out.'); await new Promise(resolve => setTimeout(resolve, 5)); }
 }

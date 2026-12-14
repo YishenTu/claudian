@@ -7,16 +7,12 @@ import { OpencodeMetadataService } from '@/providers/opencode/metadata/OpencodeM
 import { resolveOpencodeTarget } from '@/providers/opencode/runtime/OpencodeExecutionTarget';
 import { getOpencodeProviderSettings, updateOpencodeProviderSettings } from '@/providers/opencode/settings';
 
-import { createOpencodeHTTPMetadataFixture, type OpencodeHTTPMetadataFixture, waitUntil } from './OpencodeHTTPMetadataFixture';
+import { useMetadataFixture, waitUntil, withoutDiscoveryTimers } from './OpencodeHTTPMetadataFixture';
+
+const it = test.extend('fixture', useMetadataFixture);
 
 // OpenCode v2 retained metadata server recovery across transitions, crashes, invalid catalogs, and timeouts.
-let fixture: OpencodeHTTPMetadataFixture;
-
-beforeEach(() => { fixture = createOpencodeHTTPMetadataFixture(); });
-
-afterEach(() => fixture.dispose());
-
-it('closes the retained server across environment transitions and reads the new environment', async () => {
+it('closes the retained server across environment transitions and reads the new environment', async ({ fixture }) => {
   const { host: plugin } = await fixture.createHostFixture();
   const service = new OpencodeMetadataService(plugin.getRuntimeHost('opencode'), plugin.executionLifecycleRegistry);
   try {
@@ -39,7 +35,7 @@ it('closes the retained server across environment transitions and reads the new 
   } finally { await service.dispose(); }
 });
 
-it('replaces a crashed idle server on the next discovery', async () => {
+it('replaces a crashed idle server on the next discovery', async ({ fixture }) => {
   const { host: plugin } = await fixture.createHostFixture();
   const runtimeHost = plugin.getRuntimeHost('opencode');
   const serverService = new OpencodeServerService();
@@ -69,7 +65,7 @@ it('replaces a crashed idle server on the next discovery', async () => {
   } finally { await service.dispose(); await serverService.dispose(); }
 });
 
-it('keeps the shared server alive after an invalid catalog and permits retry after repair', async () => {
+it('keeps the shared server alive after an invalid catalog and permits retry after repair', async ({ fixture }) => {
   const { host: plugin } = await fixture.createHostFixture();
   const service = new OpencodeMetadataService(plugin.getRuntimeHost('opencode'), plugin.executionLifecycleRegistry);
   try {
@@ -85,15 +81,12 @@ it('keeps the shared server alive after an invalid catalog and permits retry aft
   } finally { await service.dispose(); }
 });
 
-it('retains initialization after a missing-model response so warmup can be retried', async () => {
+it('retains initialization after a missing-model response so warmup can be retried', async ({ fixture }) => {
   const { host: plugin } = await fixture.createHostFixture();
   const service = new OpencodeMetadataService(plugin.getRuntimeHost('opencode'), plugin.executionLifecycleRegistry);
   try {
-    // Warm native startup first so this measures only the missing-model catalog read.
     await expect(service.loadCatalog()).resolves.toBe(true);
-    const started = performance.now();
-    await expect(service.warmModelMetadata('opencode:acme/slow-model')).resolves.toBe(false);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    await expect(withoutDiscoveryTimers(() => service.warmModelMetadata('opencode:acme/slow-model'))).resolves.toBe(false);
     const endpoint = readFileSync(fixture.environment.ENDPOINT_FILE!, 'utf8');
     writeFileSync(fixture.environment.CATALOG_FILE!, JSON.stringify([
       { providerID: 'acme', id: 'slow-model', name: 'Slow Model', enabled: true, variants: [{ id: 'high' }] },
@@ -103,15 +96,13 @@ it('retains initialization after a missing-model response so warmup can be retri
   } finally { await service.dispose(); }
 });
 
-it('clears removed models when the retained server reports an empty catalog', async () => {
+it('clears removed models when the retained server reports an empty catalog', async ({ fixture }) => {
   const { host: plugin } = await fixture.createHostFixture();
   const service = new OpencodeMetadataService(plugin.getRuntimeHost('opencode'), plugin.executionLifecycleRegistry);
   try {
     await expect(service.loadCatalog()).resolves.toBe(true);
     writeFileSync(fixture.environment.CATALOG_FILE!, '[]');
-    const started = performance.now();
-    await expect(service.loadCatalog()).resolves.toBe(true);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    await expect(withoutDiscoveryTimers(() => service.loadCatalog())).resolves.toBe(true);
     expect(getOpencodeProviderSettings(plugin.settings).discoveredModels).toEqual([]);
   } finally { await service.dispose(); }
 });

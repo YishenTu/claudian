@@ -1,6 +1,6 @@
 import { EventEmitter, once } from 'node:events';
 
-import { collect, deferred as createDeferred } from '@test/helpers/async';
+import { ASYNC_WAIT_TIMEOUT_MS, collect, deferred as createDeferred } from '@test/helpers/async';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 
 import {
@@ -175,7 +175,7 @@ async function kernelAt(kernels: FakeKernel[], index = 0): Promise<FakeKernel> {
 }
 
 async function waitForCondition(condition: () => boolean): Promise<void> {
-  const signal = AbortSignal.timeout(1_000);
+  const signal = AbortSignal.timeout(ASYNC_WAIT_TIMEOUT_MS);
   while (!condition()) await once(lifecycleEvents, 'changed', { signal });
 }
 

@@ -338,8 +338,10 @@ const handle = async (req, res, url, body, route) => {
     if (env.COMPACT_OUTCOME === 'http-error') { res.writeHead(400).end(JSON.stringify({ message: 'Cannot compact this session' })); return; }
     const compactId = body.id ?? 'msg_compact';
     if (env.COMPACT_QUEUED_FILE) {
-      fs.writeFileSync(env.COMPACT_QUEUED_FILE, compactId);
-      await new Promise(resolve => setTimeout(resolve, Number(env.COMPACT_ADMISSION_DELAY || 0)));
+      const queued = env.COMPACT_QUEUED_FILE;
+      fs.writeFileSync(queued + '.pending', compactId);
+      fs.renameSync(queued + '.pending', queued);
+      while (fs.existsSync(queued + '.hold')) await new Promise(resolve => setTimeout(resolve, 10));
       res.end(JSON.stringify({ data: { id: compactId, type: 'compaction' } })); return;
     }
     idle = false;

@@ -24,6 +24,7 @@ import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceReg
 import { InlineEditModal } from '@/features/inline-edit/ui/InlineEditModal';
 
 afterEach(async () => {
+  vi.useRealTimers();
   await disposeInlineEditHarnesses();
   vi.clearAllMocks();
 });
@@ -263,6 +264,7 @@ it.each([
 it('opens the model menu outside the clipped editor widget, above its chip, and removes it with the edit', async () => {
   const h = await createHarness();
   const session = h.createSession();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   session.show();
   const chip = screen.getByRole('button', { name: 'Model: Sonnet, effort High' });
   chip.getBoundingClientRect = () => DOMRect.fromRect({ x: 300, y: 200, width: 120, height: 24 });
@@ -272,10 +274,12 @@ it('opens the model menu outside the clipped editor widget, above its chip, and 
   expect(input().closest('.claudian-inline-input-container')!.contains(menu)).toBe(false);
   // Fixed above the chip: the menu's bottom edge sits 8px over the chip's top.
   expect(menu.style.getPropertyValue('--claudian-toolbar-popover-bottom')).toBe(`${window.innerHeight - 200 + 8}px`);
-  expect(await axe(menu)).toHaveNoViolations();
-  // The composer focuses its input shortly after mounting; that must not pull focus out of an open menu.
-  await new Promise(resolve => window.setTimeout(resolve, 80));
+  // Run the delayed composer focus while the menu is open.
+  await vi.runOnlyPendingTimersAsync();
+  vi.useRealTimers();
   expect(screen.getByRole('dialog', { name: 'Model options' })).toBe(menu);
+  expect(menu.contains(document.activeElement)).toBe(true);
+  expect(await axe(menu)).toHaveNoViolations();
 
   // Escape closes the menu first and leaves the edit open.
   fireEvent.keyDown(screen.getByRole('slider'), { key: 'Escape' });

@@ -1,3 +1,4 @@
+import { waitFor } from '@testing-library/dom';
 import { App, type PluginManifest, WorkspaceLeaf } from 'obsidian';
 import type { Mock } from 'vitest';
 
@@ -50,10 +51,7 @@ function createApp() {
 }
 
 export async function waitForCondition(condition: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 50 && !condition(); attempt += 1) {
-    await new Promise(resolve => setTimeout(resolve, 0));
-  }
-  expect(condition()).toBe(true);
+  await waitFor(() => expect(condition()).toBe(true));
 }
 
 export function mockMetadataSources(...metadata: SessionMetadata[]) {

@@ -2,6 +2,7 @@ import { EventEmitter, once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
 import { WebSocket, WebSocketServer } from 'ws';
 
 import { DeepSeekRemoteClient } from '@/providers/deepseek/remote/DeepSeekRemoteClient';
@@ -113,7 +114,7 @@ export class NativePeer {
 
   /** Observes a wire request without polling or supplying the client's behavior. */
   async waitForCall(method: string, count = 1): Promise<(typeof this.calls)[number]> {
-    const signal = AbortSignal.timeout(1_000);
+    const signal = AbortSignal.timeout(ASYNC_WAIT_TIMEOUT_MS);
     for (;;) {
       const call = this.calls.filter(call => call.method === method)[count - 1];
       if (call) return call;

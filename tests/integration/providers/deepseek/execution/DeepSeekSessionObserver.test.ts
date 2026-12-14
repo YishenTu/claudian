@@ -1,3 +1,4 @@
+import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
 import { jobsOf, NativePeer, rootFollow } from '@test/helpers/deepseek/NativePeer';
 import { nativeRequest } from '@test/helpers/deepseek/NativeRequest';
 import { testDate } from '@test/helpers/testClock';
@@ -196,7 +197,7 @@ async function streamBarrier(): Promise<void> {
 }
 
 async function until(predicate: () => boolean): Promise<void> {
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
   while (!predicate()) {
     if (Date.now() > deadline) throw new Error('Native fixture condition timed out.');
     await new Promise(resolve => setTimeout(resolve, 5));

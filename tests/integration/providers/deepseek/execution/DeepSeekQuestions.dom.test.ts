@@ -5,6 +5,7 @@
 import { EventEmitter, once } from 'node:events';
 
 import { axe } from '@test/helpers/accessibility';
+import { ASYNC_WAIT_TIMEOUT_MS, deferred } from '@test/helpers/async';
 import { nativeDefaults } from '@test/helpers/deepseek/NativeDefaults';
 import { NativePeer, rootFollow } from '@test/helpers/deepseek/NativePeer';
 import { nativeRequest } from '@test/helpers/deepseek/NativeRequest';
@@ -76,7 +77,7 @@ function create(): void {
 /** Resolves once the session published an event, which it does only after applying the native frame behind it. */
 async function published(events: ProviderExecutionEvent[], expected: Record<string, unknown>): Promise<void> {
   const matcher = expect.objectContaining(expected);
-  const signal = AbortSignal.timeout(1_000);
+  const signal = AbortSignal.timeout(ASYNC_WAIT_TIMEOUT_MS);
   while (!events.some(event => matcher.asymmetricMatch(event))) await once(publications, 'event', { signal });
   expect(events).toContainEqual(matcher);
 }
@@ -340,6 +341,13 @@ it('declines a subagent approval natively without presenting it', async () => {
   }
 });
 
+// The mux delivers interactions before subsequent follow frames. Wait for the client
+// to publish an unrelated tool call before advancing an approval's deadline.
+async function afterApproval(events: ProviderExecutionEvent[], id: string): Promise<void> {
+  event('tool/call', { callId: id, name: 'bash', arguments: JSON.stringify({ command: 'pwd' }) });
+  await published(events, { type: 'tool_started', toolCallId: id });
+}
+
 it('renders the native reason immediately for an approval without a call ID', async () => {
   renderApprovals(); create();
   const run = session.execute(request());
@@ -347,9 +355,12 @@ it('renders the native reason immediately for an approval without a call ID', as
   try {
     await peer.waitForCall('session/prompt');
     begin(run.executionId);
-    approve('root');
-    const details = await waitFor(() => within(document.body).getByRole('region', { name: 'Bash approval details' }), { timeout: 500 });
-    expect(details.textContent).toBe(nativeReason.displayReason.en);
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      approve('root');
+      const details = await within(document.body).findByRole('region', { name: 'Bash approval details' });
+      expect(details.textContent).toBe(nativeReason.displayReason.en);
+    } finally { vi.useRealTimers(); }
     expect((await axe(document.body)).violations).toEqual([]);
   } finally {
     answer('Done');
@@ -366,12 +377,11 @@ it('falls back to the native reason at the deadline when owned call details neve
     await peer.waitForCall('session/prompt');
     begin(run.executionId);
     await claimed(events);
-    const realTimeout = setTimeout;
     // Only the interaction deadline, armed after this point, runs on the fake clock.
     vi.useFakeTimers({ toNotFake: ['nextTick', 'queueMicrotask'] });
     try {
       approve('root', 'missing-call');
-      await new Promise(resolve => realTimeout(resolve, 50));
+      await afterApproval(events, 'unrelated');
       expect(within(document.body).queryByRole('region', { name: /approval details/ })).toBeNull();
       vi.advanceTimersByTime(10_000);
     } finally { vi.useRealTimers(); }
@@ -386,31 +396,34 @@ it('falls back to the native reason at the deadline when owned call details neve
 
 it('gives each approval its own wait for call details', async () => {
   const requests: Array<{ interactionId: string; description: string }> = [];
+  const first = deferred();
+  const second = deferred();
   port.requestApproval = vi.fn<typeof port.requestApproval>((input, signal) => {
     requests.push(input);
+    if (input.interactionId === 'first') first.resolve();
+    if (input.interactionId === 'second') second.resolve();
     return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('Approval dismissed.')), { once: true }));
   });
   create();
   const run = session.execute(request());
-  const done = collect(run.events, []);
+  const events: ProviderExecutionEvent[] = [];
+  const done = collect(run.events, events);
   await peer.waitForCall('session/prompt');
   begin(run.executionId);
-  const realTimeout = setTimeout;
-  const settle = () => new Promise(resolve => realTimeout(resolve, 50));
-  await settle();
+  await claimed(events);
   // Each deadline is armed on the fake clock, which also drives Date.
   vi.useFakeTimers({ toNotFake: ['nextTick', 'queueMicrotask'] });
   try {
     peer.send('$events', { type: 'waterfall', eventId: 'first', event: 'approval/request', agentId: 'root', request: { toolName: 'bash', callId: 'missing-first', ...nativeReason } });
-    await settle();
+    await afterApproval(events, 'after-first');
     vi.advanceTimersByTime(9_000);
     peer.send('$events', { type: 'waterfall', eventId: 'second', event: 'approval/request', agentId: 'root', request: { toolName: 'bash', callId: 'bash-2', ...nativeReason } });
-    await settle();
+    await afterApproval(events, 'after-second');
     vi.advanceTimersByTime(1_000);
-    await settle();
+    await first.promise;
     expect(requests.map(r => [r.interactionId, r.description])).toEqual([['first', nativeReason.displayReason.en]]);
     event('tool/call', { callId: 'bash-2', name: 'bash', arguments: JSON.stringify({ command: 'ls' }) });
-    await settle();
+    await second.promise;
   } finally { vi.useRealTimers(); }
   expect(requests.map(r => [r.interactionId, r.description])).toEqual([['first', nativeReason.displayReason.en], ['second', 'Run command: ls']]);
   expect(session.getSnapshot().status).not.toBe('invalidated');

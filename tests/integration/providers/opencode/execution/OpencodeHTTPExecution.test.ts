@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
-import { createFixture, nextPromptAdmission, request } from '@test/helpers/providers/opencode/OpencodeHTTPExecutionFixture';
+import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
+import { createFixture, nextAdmission, request } from '@test/helpers/providers/opencode/OpencodeHTTPExecutionFixture';
 
 import { type ProviderExecutionEvent } from '@/core/execution';
 
@@ -38,7 +39,7 @@ it.each([0, -60_000])('reads turn statistics from the newest native page without
     expect(reads).toHaveLength(1);
     expect(reads[0]).not.toContain('cursor=');
   } finally { await f.dispose(); rmSync(root, { recursive: true, force: true }); }
-}, 15000);
+});
 
 it.each([
   // Native completion stands; cancellation cannot rewrite it while statistics load.
@@ -54,7 +55,7 @@ it.each([
     const events: ProviderExecutionEvent[] = [];
     const consumed = (async () => { for await (const event of run.events) events.push(event); })();
     // The history read starts only after native success.
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     while (!existsSync(hold) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     expect(existsSync(hold)).toBe(true);
     interrupt(run);
@@ -66,7 +67,7 @@ it.each([
     expect(readFileSync(log, 'utf8')).not.toContain('/interrupt');
     expect(f.session.getSnapshot().status).toBe(status);
   } finally { await f.dispose(); rmSync(root, { recursive: true, force: true }); }
-}, 15000);
+});
 
 it('interrupts HTTP execution and continues the same native session on the next turn', async () => {
   const f = await createFixture();
@@ -90,7 +91,7 @@ it('interrupts HTTP execution and continues the same native session on the next 
 it('gives a prompt stopped after admission, before its native turn starts, the id OpenCode admitted it under', async () => {
   const f = await createFixture();
   try {
-    const admission = nextPromptAdmission();
+    const admission = nextAdmission('prompt');
     // A `steer` prompt's native events wait for a release this case never sends: its turn never starts.
     const run = f.session.execute(request('steer before start'));
     const events: ProviderExecutionEvent[] = [];
@@ -118,7 +119,7 @@ it('keeps a turn cancelled during configuration from changing the next turn appr
     const cancelled = f.session.execute({ ...yolo, configuration: { ...yolo.configuration, permissionMode: 'yolo' } });
     const cancelledEvents: ProviderExecutionEvent[] = [];
     const consumed = (async () => { for await (const event of cancelled.events) cancelledEvents.push(event); })();
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
     while (!existsSync(hold) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     expect(existsSync(hold)).toBe(true);
     cancelled.cancel();

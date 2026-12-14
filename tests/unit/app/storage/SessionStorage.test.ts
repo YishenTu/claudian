@@ -1,3 +1,5 @@
+import { setImmediate } from 'node:timers/promises';
+
 import { deferred } from '@test/helpers/async';
 import { testDate } from '@test/helpers/testClock';
 import type { Mocked } from 'vitest';
@@ -459,7 +461,7 @@ describe('SessionStorage', () => {
       mockAdapter.read.mockImplementation(async (path: string) => {
         activeReads += 1;
         maxActiveReads = Math.max(maxActiveReads, activeReads);
-        await new Promise(resolve => setTimeout(resolve, 1));
+        await setImmediate();
         activeReads -= 1;
         const id = path.split('/').pop()!.replace('.meta.json', '');
         return JSON.stringify({ id, title: id, createdAt: 1, lastActivityAt: 1 });

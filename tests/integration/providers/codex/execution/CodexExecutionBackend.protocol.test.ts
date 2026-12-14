@@ -835,7 +835,6 @@ describe('CodexExecutionBackend', () => {
     const session = createBackend(await createPlugin()).createSession(createSessionConfig());
     const updates: ProviderSessionEvent[] = [];
     session.onEvent(event => updates.push(event));
-    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const run = session.execute(createRequest());
       const output = collectEvents(run.events);
@@ -849,16 +848,11 @@ describe('CodexExecutionBackend', () => {
       emitNotification('item/completed', { threadId: 'parent', turnId: 'parent-turn',
         item: { type: 'agentMessage', id: 'final', phase: 'final_answer', text: 'Parent done.', memoryCitation: null } });
       completeTurn('parent', 'parent-turn');
-      const settled = await Promise.race([
-        output.then(events => JSON.stringify(events)),
-        new Promise<null>(resolve => { timeout = setTimeout(() => resolve(null), 1_000); }),
-      ]);
-      expect(settled).toContain('Parent done.');
+      expect(await output).toContainEqual(expect.objectContaining({ type: 'text_delta', text: 'Parent done.' }));
       expect(updates).not.toContainEqual(expect.objectContaining({
         subagent: expect.objectContaining({ agentId: 'parent' }),
       }));
     } finally {
-      if (timeout !== undefined) clearTimeout(timeout);
       await session.dispose();
     }
   });

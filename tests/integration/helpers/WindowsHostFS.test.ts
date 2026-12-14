@@ -144,10 +144,15 @@ describe.skipIf(path.sep === '\\')('WindowsHostFS on a POSIX host', () => {
     await host.write(file, 'second!');
     await seen;
     expect(changes).toEqual(['second!']);
+    // Keep a second listener so we know the watcher observed the final write.
+    const observed = new Promise<void>(resolve => {
+      const witness = () => resolve();
+      fs.watchFile(file, { persistent: false, interval: 10 }, witness);
+      onTestFinished(() => fs.unwatchFile(file, witness));
+    });
     fs.unwatchFile(file, listener);
     await host.write(file, 'third, after unwatching');
-    // Bounds a missing signal: a watcher still attached polls every 10 ms.
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await observed;
     expect(changes).toEqual(['second!']);
   });
 

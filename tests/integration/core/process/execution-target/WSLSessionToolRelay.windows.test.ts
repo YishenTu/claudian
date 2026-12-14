@@ -1,13 +1,16 @@
 // @test-ci {"inputs":["src/{core/session-tools,providers/grok}/**","tests/{unit,integration}/{core/session-tools,providers/grok}/**"]}
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer, type ServerResponse } from 'node:http';
 import { createInterface } from 'node:readline';
 
+import { ASYNC_WAIT_TIMEOUT_MS, deferred } from '@test/helpers/async';
 import { hasNativeWSL } from '@test/helpers/WSLNativeTarget';
 
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { buildTargetLaunchSpec } from '@/core/process/execution-target/TargetLaunchSpec';
 import { LoopbackSessionToolServer } from '@/core/session-tools/LoopbackSessionToolServer';
-import type { SessionToolRoute } from '@/core/session-tools/SessionToolEndpoint';
+import { SESSION_TOOL_ROUTE_HEADER, type SessionToolRoute } from '@/core/session-tools/SessionToolEndpoint';
 import { createWSLSessionToolRelay } from '@/core/session-tools/WSLSessionToolRelay';
 
 // Windows CI uses WSL1. Transport is stdio -> Windows HTTP, with no Linux socket;
@@ -83,28 +86,62 @@ describe.skipIf(!hasNativeWSL())('Windows session tool relay through WSL interop
     await vi.waitFor(() => expect([...cancelled].sort()).toEqual([1, 2, 3]), { timeout: 15_000 });
   });
 
-  it('cancels immediately after a large call without waiting for endpoint admission', async () => {
+  const largeCall = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'claudian_list_destinations', arguments: { text: 'x'.repeat(800_000) } } };
+  const cancelCall = { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 2 } };
+
+  it('disconnects a large call before endpoint admission with stdin still open', async () => {
+    // Hold HTTP requests outside the MCP dispatcher. Only the relay can abort the call.
+    const upload = deferred<ServerResponse>();
+    const stalled = createServer((req, res) => {
+      req.once('data', () => upload.resolve(res));
+      req.resume();
+    });
+    const dispose = () => {
+      stalled.close();
+      stalled.closeAllConnections();
+    };
+    onTestFinished(dispose);
+    stalled.listen(0, '127.0.0.1');
+    await once(stalled, 'listening');
+    const address = stalled.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a loopback port');
+    const routeId = 'stalled-call';
+    const client = await connect({
+      url: `http://127.0.0.1:${address.port}/mcp`, routeId,
+      headers: { [SESSION_TOOL_ROUTE_HEADER]: routeId },
+      dispose,
+    });
+    client.send(largeCall);
+    const response = await upload.promise;
+    const disconnected = once(response, 'close', { signal: AbortSignal.timeout(ASYNC_WAIT_TIMEOUT_MS) });
+    client.send(cancelCall);
+    await disconnected;
+    client.end();
+    expect(await client.closed).toBe(0);
+    expect(client.lines).toEqual([]);
+  });
+
+  it('stays responsive after back-to-back large call and cancellation lines', async () => {
+    const release = deferred();
     const route = await server.registerMCPRoute(async () => {
-      // Give the following stdin notification time to reach the relay even if
-      // this HTTP body happens to win admission on a fast Windows host.
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await release.promise;
       return { isError: false, text: 'must not be delivered' };
     });
     const client = await connect(route);
-    client.send({ jsonrpc: '2.0', id: 1, method: 'initialize' });
-    await client.response(1);
-    client.send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'claudian_list_destinations', arguments: { text: 'x'.repeat(800_000) } } });
-    client.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 2 } });
-    client.send({ jsonrpc: '2.0', id: 3, method: 'ping' });
-    await client.response(3);
-    // Observe beyond the handler's completion deadline, then prove the relay
-    // remains usable rather than interpreting per-request cancellation as fatal.
-    await new Promise(resolve => setTimeout(resolve, 500));
+    try {
+      client.send({ jsonrpc: '2.0', id: 1, method: 'initialize' });
+      await client.response(1);
+      client.send(largeCall);
+      client.send(cancelCall);
+      client.send({ jsonrpc: '2.0', id: 3, method: 'ping' });
+      await client.response(3);
+      // The relay has read the cancellation line by the time it answers the first ping.
+    } finally { release.resolve(); }
     client.send({ jsonrpc: '2.0', id: 4, method: 'ping' });
     await client.response(4);
-    expect(client.lines.map(value => (value as { id: number }).id)).toEqual([1, 3, 4]);
     client.end();
     expect(await client.closed).toBe(0);
+    expect(client.lines.map(value => (value as { id: number }).id)).toEqual([1, 3, 4]);
   });
 
   it('supports a one-shot call with unchanged caller identity and exits after the response', async () => {

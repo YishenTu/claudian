@@ -65,19 +65,18 @@ describe('forEachJSONLLine', () => {
   });
 
   it('rejects compressed files cleanly when the host lacks Zstandard support', async () => {
-    const uncaught = vi.fn();
-    process.on('uncaughtException', uncaught);
+    const createReadStream = vi.fn(fs.createReadStream);
     try {
       vi.resetModules();
+      vi.doMock('node:fs', () => ({ ...fs, createReadStream }));
       vi.doMock('node:zlib', async () => ({ ...await vi.importActual<typeof import('node:zlib')>('node:zlib'), createZstdDecompress: undefined }));
       const { forEachJSONLLine: readWithoutZstd } = await import('@/utils/jsonlFile');
       await expect(readWithoutZstd(path.join(dir, 'missing.jsonl.zst'), () => {}))
         .rejects.toThrow('Reading compressed history requires a newer Obsidian installer.');
       // A file opened before the capability check would report ENOENT after the rejection.
-      await new Promise(resolve => setTimeout(resolve, 50));
-      expect(uncaught).not.toHaveBeenCalled();
+      expect(createReadStream).not.toHaveBeenCalled();
     } finally {
-      process.off('uncaughtException', uncaught);
+      vi.doUnmock('node:fs');
       vi.doUnmock('node:zlib');
       vi.resetModules();
     }

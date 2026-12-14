@@ -8,12 +8,13 @@ vi.mock('cross-spawn', () => ({ default: vi.fn() }));
 
 import fixture from '@test/fixtures/providers/grok/extensions/plan-mode-hook.json';
 import commandsList from '@test/fixtures/providers/grok/runtime/commands-list.json';
+import { collect, deferred } from '@test/helpers/async';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { legacyGrokCLIBuild } from '@test/helpers/providers/grok/GrokVersionRunner';
 import spawn from 'cross-spawn';
 
-import { isSteerableExecutionSession, type ProviderExecutionEvent, type ProviderExecutionRequest } from '@/core/execution';
-import { ACPJSONRPCTransport } from '@/providers/acp';
+import { isSteerableExecutionSession, type ProviderExecutionRequest } from '@/core/execution';
+import { ACPClientConnection, ACPJSONRPCTransport } from '@/providers/acp';
 import { GrokExecutionBackend } from '@/providers/grok/execution/GrokExecutionBackend';
 import { GrokExecutionNativeConnectionImpl } from '@/providers/grok/execution/GrokExecutionNativeConnection';
 
@@ -184,14 +185,14 @@ describe('GrokExecutionNativeConnection', () => {
 it.each([false, true])('terminates on native exit after prompt settled: %s', async settled => {
   const proc = createNativeProcess();
   const native = new ACPJSONRPCTransport({ input: proc.stdin, output: proc.stdout });
-  let resolvePrompt!: (value: { stopReason: string }) => void;
-  const prompt = new Promise<{ stopReason: string }>(resolve => { resolvePrompt = resolve; });
-  let markStarted!: () => void;
-  const started = new Promise<void>(resolve => { markStarted = resolve; });
+  const prompt = deferred<{ stopReason: string }>();
+  const started = deferred();
+  const clientPrompt = vi.spyOn(ACPClientConnection.prototype, 'prompt');
+  onTestFinished(() => clientPrompt.mockRestore());
   native.onRequest('initialize', () => fixture.initializeResult);
   native.onRequest('session/new', () => ({ sessionId: 'session' }));
   native.onRequest('session/set_mode', () => ({}));
-  native.onRequest('session/prompt', () => { markStarted(); return prompt; });
+  native.onRequest('session/prompt', () => { started.resolve(); return prompt.promise; });
   native.onRequest('_x.ai/interject', () => ({ result: { status: 'queued' } }));
   native.start();
   const session = new GrokExecutionBackend((await createProviderHostFixture({ settings: { model: 'grok/grok-4', providerConfigs: { grok: { enabled: true, visibleModels: ['grok-4'], selectedModelsByHost: { [getHostnameKey()]: { fingerprint: 'test', refreshedAt: 1, defaultModelId: 'grok-4', models: [{ rawId: 'grok-4', displayName: 'Grok 4', supportsReasoning: false, reasoningEfforts: [] }] } } } } }, overrides: { getResolvedProviderCliPath: async () => 'grok' } })).host.getRuntimeHost('grok'), {
@@ -206,21 +207,20 @@ it.each([false, true])('terminates on native exit after prompt settled: %s', asy
     input: [{ type: 'text', text: 'hello' }], signal: new AbortController().signal,
     toolPolicy: { kind: 'provider-default' },
   };
-  const events: ProviderExecutionEvent[] = [];
-  const collection = (async () => { for await (const event of session.execute(request).events) events.push(event); })();
+  const collection = collect(session.execute(request).events);
   try {
     // Session start searches the Grok history store on disk first; wait for the prompt itself.
-    await started;
+    await started.promise;
     if (!isSteerableExecutionSession(session)) throw new Error('No steering');
     await session.steer(request);
     if (settled) {
-      resolvePrompt({ stopReason: 'end_turn' });
-      for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+      prompt.resolve({ stopReason: 'end_turn' });
+      // Wait for the client to consume the response while the interjection still holds the turn open.
+      await clientPrompt.mock.results[0].value;
+      await new Promise(resolve => setImmediate(resolve));
     }
     proc.kill();
-    for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
-    expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'transport', recoverable: true });
-    await collection;
+    expect((await collection).at(-1)).toMatchObject({ type: 'execution_error', category: 'transport', recoverable: true });
   } finally {
     await session.dispose();
     await collection;

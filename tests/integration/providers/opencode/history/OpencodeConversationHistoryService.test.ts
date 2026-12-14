@@ -64,7 +64,7 @@ describe('OpencodeConversationHistoryService', () => {
         userMessageId: `message-${sessionId}`,
       },
     ]);
-  }, 15_000);
+  });
 
   it('recovers an unstamped binding model from its native session', async () => {
     const dbPath = path.join(tmpRoot, 'model-history.db');

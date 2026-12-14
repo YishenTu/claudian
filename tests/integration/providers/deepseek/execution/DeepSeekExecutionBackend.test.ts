@@ -3,7 +3,7 @@
  * @vitest-environment-options {"customExportConditions":["node","node-addons"]}
  */
 
-import { deferred } from '@test/helpers/async';
+import { ASYNC_WAIT_TIMEOUT_MS, deferred } from '@test/helpers/async';
 import { createHarness as createCoordinator } from '@test/helpers/ChatExecutionHarness';
 import { createFixture } from '@test/helpers/ChatInputHarness';
 import { nativeDefaults } from '@test/helpers/deepseek/NativeDefaults';
@@ -89,7 +89,7 @@ beforeEach(async () => {
   await peer.open();
   ({ deepseek, lifecycle } = peer.host());
 });
-afterEach(async () => { await session?.dispose(); await deepseek.dispose(); await peer.close(); });
+afterEach(async () => { vi.useRealTimers(); await session?.dispose(); await deepseek.dispose(); await peer.close(); });
 
 function savedState(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return { schemaVersion: 1, home: getDeepSeekHome(process.env, process.cwd()), profile: 'web', preset: 'claudian', ...overrides };
@@ -181,15 +181,15 @@ function pendingSteers(items: Array<{ id: string; rpcId: string; text: string }>
 }
 
 it('joins steered input to the running requested turn once native claims it at a step boundary', async () => {
+  const client = await clientSteps();
   const { events, done } = await runningTurn();
   let settled: boolean | undefined;
   const steering = steer('also cover tests').then(value => { settled = value; return value; });
-  await until(() => steerCalls().length === 1);
+  await client.answered('session/prompt', 2);
   const sent = nativeRequest(steerCalls()[0].args);
   expect(sent).toMatchObject({ sessionId: 'root', mode: 'steer', content: [{ type: 'text', text: 'also cover tests' }] });
   expect(sent.requestId).toEqual(expect.any(String));
   // Native acknowledged the inbox entry, but only the step boundary that claims it makes it part of the turn.
-  await new Promise(resolve => setTimeout(resolve, 20));
   expect(settled).toBeUndefined();
   event('step/start', { turn: nativeTurn, step: 1 });
   event('user/message', { id: 'user-steer', content: [{ type: 'text', text: 'also cover tests' }], source: { kind: 'user', rpcId: sent.requestId } });
@@ -362,6 +362,7 @@ it('never lets a Stop delayed by its steer withdrawal cancel a newer turn', asyn
     return ordinary(method, args);
   };
   try {
+  const client = await clientSteps();
   const steering = steer('wait');
   await until(() => steerCalls().length === 1);
   pendingSteers([{ id: 'steer-item', rpcId: nativeRequest(steerCalls()[0].args).requestId!, text: 'wait' }]);
@@ -378,10 +379,10 @@ it('never lets a Stop delayed by its steer withdrawal cancel a newer turn', asyn
   await until(() => nextEvents.some(e => e.type === 'turn_started'));
   acknowledge();
   expect(await steering).toBe(false);
-  await new Promise(resolve => setTimeout(resolve, 30));
-  expect(peer.calls.some(c => c.method === 'session/cancel')).toBe(false);
+  await client.answered('session/updateQueue');
   answer('next answer'); await nextDone;
   expect(nextEvents.at(-1)?.type).toBe('turn_completed');
+  expect(peer.calls.some(c => c.method === 'session/cancel')).toBe(false);
   } finally { acknowledge(); }
 });
 
@@ -699,23 +700,26 @@ it.each([
   expect(peer.calls.filter(c => c.method === 'session/create')).toHaveLength(1);
 });
 
-/** Native claimed the item before removal; the claim frame is the last frame and arrives after the rejection. */
-function claimBeforeRemoval(itemId: string): never {
-  setTimeout(() => {
-    const rpcId = itemId.slice('item-'.length);
-    inbox = inbox.filter((item) => item.id !== itemId);
-    peer.send('session/control', { type: 'projection', sessionId: 'root', seq: ++seq, changes: [{ key: 'inbox', val: { 'next-turn': inbox } }] });
-    nativeTurn++; event('turn/start', { turn: nativeTurn });
-    event('user/message', { id: `user-${nativeTurn}`, content: [{ type: 'text', text: 'requested' }], source: { kind: 'user', rpcId } });
-  }, 20);
-  throw Object.assign(new Error('Queue item not found.'), { code: 'session/queue-item-not-found' });
+// Native claimed the item before removal, but delivers the claim frame after rejecting the removal.
+async function claimDuringRecovery() {
+  const ordinary = peer.onCall;
+  peer.onCall = (method, args) => {
+    if (method !== 'session/updateQueue') return ordinary(method, args);
+    throw Object.assign(new Error('Queue item not found.'), { code: 'session/queue-item-not-found' });
+  };
+  const queued = await queueBehindFailedAutomaticTurn();
+  const client = await clientSteps();
+  failAutomatic();
+  await expect(client.answered('session/updateQueue')).rejects.toMatchObject({ code: 'session/queue-item-not-found' });
+  const itemId = nativeRequest(peer.calls.find(call => call.method === 'session/updateQueue')!.args).itemId!;
+  inbox = inbox.filter(item => item.id !== itemId);
+  peer.send('session/control', { type: 'projection', sessionId: 'root', seq: ++seq, changes: [{ key: 'inbox', val: { 'next-turn': inbox } }] });
+  begin(itemId.slice('item-'.length));
+  return queued;
 }
 
 it('lets a request claimed during recovery run, then stops it on a later Stop', async () => {
-  const ordinary = peer.onCall;
-  peer.onCall = (method, args) => method === 'session/updateQueue' ? claimBeforeRemoval(nativeRequest(args).itemId!) : ordinary(method, args);
-  const { run, events, done } = await queueBehindFailedAutomaticTurn();
-  failAutomatic();
+  const { run, events, done } = await claimDuringRecovery();
   await until(() => events.some(e => e.type === 'turn_started'));
   // Recovery resumes on the applied claim frame; output from a later frame proves it yielded without ending the run.
   event('assistant/message', { turn: nativeTurn, step: 0, message: { content: [{ type: 'text', text: 'claimed output' }] } });
@@ -731,10 +735,7 @@ it('lets a request claimed during recovery run, then stops it on a later Stop', 
 });
 
 it('completes a request claimed during recovery when Stop was not requested', async () => {
-  const ordinary = peer.onCall;
-  peer.onCall = (method, args) => method === 'session/updateQueue' ? claimBeforeRemoval(nativeRequest(args).itemId!) : ordinary(method, args);
-  const { events, done } = await queueBehindFailedAutomaticTurn();
-  failAutomatic();
+  const { events, done } = await claimDuringRecovery();
   await until(() => events.some(e => e.type === 'turn_started'));
   answer('claimed answer'); await done;
   expect(events.at(-1)?.type).toBe('turn_completed');
@@ -857,7 +858,7 @@ function serveJobs(rows: () => readonly unknown[]): void {
 /** Waits on an actual client state change; real time only bounds a missing event. */
 function observed(subscribe: (listener: () => void) => () => void, predicate: () => boolean): Promise<void> {
   return new Promise((resolve, reject) => {
-    const deadline = AbortSignal.timeout(2_000);
+    const deadline = AbortSignal.timeout(ASYNC_WAIT_TIMEOUT_MS);
     const missing = () => { off(); reject(new Error('Client state change was not observed.')); };
     const check = () => {
       if (!predicate()) return;
@@ -1304,7 +1305,7 @@ it('rejects an explicit model removed from the enabled selection', async () => {
 });
 
 async function until(predicate: () => boolean): Promise<void> {
-  const deadline = Date.now() + 2500;
+  const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS;
   while (!predicate()) { if (Date.now() > deadline) throw new Error('Native execution fixture timed out.'); await new Promise(resolve => setTimeout(resolve, 5)); }
 }
 
@@ -1593,6 +1594,27 @@ async function holdChildSnapshot(): Promise<{ childSnapshot: () => void; rootJob
   return { childSnapshot: () => childFollow!({ type: 'snapshot', cursor: 0, records: [] }), rootJobs };
 }
 
+// These peers end the child without publishing its settlement notice to the parent.
+async function stopWithoutChildNotice(action: 'cancel' | 'close', releaseSnapshot?: () => void) {
+  const client = await clientSteps();
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    const mark = client.mark();
+    const stopped = action === 'close' ? session.dispose() : session.cancel();
+    releaseSnapshot?.();
+    await client.answered('subagents/interruptByUser');
+    await client.reanchored('child', mark);
+    // Closing also kills the root job. Neither action should need the readiness timeout.
+    if (action === 'close') await client.answered('job/kill');
+    await vi.advanceTimersByTimeAsync(999);
+    if (action === 'cancel') expect(session.getSnapshot().status).toBe('cancelling');
+    await vi.advanceTimersByTimeAsync(1);
+    await stopped;
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 it('fails promptly without stopping owned work when a follow failure races a pending child snapshot', async () => {
   const { childSnapshot, rootJobs } = await holdChildSnapshot();
   // Root frame processing fails (overlapping turns) while the child's snapshot is still in flight.
@@ -1603,15 +1625,12 @@ it('fails promptly without stopping owned work when a follow failure races a pen
   await until(() => session.getSnapshot().status === 'invalidated' && !!session.hasBackgroundWork?.());
   expect(peer.calls.some(c => c.method === 'job/kill' || c.method === 'subagents/interruptByUser' || c.method === 'session/cancel')).toBe(false);
   expect(rootJobs).toHaveLength(1);
+  await stopWithoutChildNotice('close');
 });
 
 it('stops owned work promptly when closing races a pending child snapshot', async () => {
   const { childSnapshot } = await holdChildSnapshot();
-  const closed = session.dispose();
-  childSnapshot();
-  // Readiness waiters must wake on applied frames while closing detaches, well before the cleanup deadline.
-  await until(() => peer.calls.some(c => c.method === 'job/kill'));
-  await closed;
+  await stopWithoutChildNotice('close', childSnapshot);
   expect(peer.calls.filter(c => c.method === 'job/kill')).toMatchObject([{ args: { request: { sessionId: 'root', jobId: 'job' } } }]);
   expect(peer.calls.filter(c => c.method === 'subagents/interruptByUser')).toMatchObject([{ args: { childSessionId: 'child' } }]);
 });
@@ -1902,7 +1921,8 @@ it.each(['continuable', 'one-shot'] as const)('stops a running %s child through 
   announceChild(mode, true);
   await until(() => !!childFollow);
   childFollow!({ type: 'snapshot', cursor: 0, records: [{ type: 'event', event: { type: 'turn/start', seq: 0, time, data: { turn: 0 } } }] });
-  session.cancel();
+  if (mode === 'continuable') await stopWithoutChildNotice('cancel');
+  else session.cancel();
   await until(() => !session.hasBackgroundWork?.());
   expect(peer.calls.filter(c => c.method === 'subagents/interruptByUser')).toEqual(mode === 'continuable'
     ? [{ method: 'subagents/interruptByUser', args: { childSessionId: 'child' } }] : []);
@@ -1970,6 +1990,8 @@ it.each([false, true])('stops the turn an interrupted child\'s notice starts in 
   const client = await clientSteps();
   const mark = client.mark();
 
+  // Hold the notice deadline while the real client processes the parent's wake.
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   session.cancel();
   await client.answered('subagents/interruptByUser');
   await client.reanchored('child', mark);
@@ -1988,7 +2010,7 @@ it.each([false, true])('stops the turn an interrupted child\'s notice starts in 
   inbox = [];
   begin(undefined, 'subagent-settled');
   peer.send('session/control', { type: 'projection', sessionId: 'root', seq: ++seq, changes: [{ key: 'inbox', val: { 'next-turn': inbox } }] });
-  await until(() => session.getSnapshot().status === 'idle' && !session.hasBackgroundWork?.());
+  await observed(listener => session.onEvent(listener), () => session.getSnapshot().status === 'idle' && !session.hasBackgroundWork?.());
 
   // The parent's turn started after Stop interrupted the child; Stop cancels it rather than letting it run tools.
   expect(peer.calls.filter(c => c.method === 'session/cancel')).toHaveLength(1);
@@ -2020,6 +2042,8 @@ it('waits for the interrupted child\'s own notice when another wake starts its p
   const client = await clientSteps();
   const mark = client.mark();
 
+  // Hold the notice deadline while the real client processes the parent's wake.
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   session.cancel();
   await client.answered('session/cancel');
   await client.reanchored('root', mark);
@@ -2030,7 +2054,7 @@ it('waits for the interrupted child\'s own notice when another wake starts its p
     source: { kind: 'subagent-settled', senderSessionId: 'child' } }] });
   begin(undefined, 'subagent-settled');
   await client.answered('session/cancel', 2);
-  await until(() => session.getSnapshot().status === 'idle' && !session.hasBackgroundWork?.());
+  await observed(listener => session.onEvent(listener), () => session.getSnapshot().status === 'idle' && !session.hasBackgroundWork?.());
 
   // Stop cancels both the independent wake and the turn the child's notice starts.
   expect(cancels).toBe(2);

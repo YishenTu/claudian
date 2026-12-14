@@ -13,6 +13,7 @@ import { testDate } from '@test/helpers/testClock';
 
 import type {
   ProviderExecutionRequest,
+  ProviderExecutionRun,
   ProviderInteractionPort,
   ProviderSessionConfig,
 } from '@/core/execution';
@@ -174,6 +175,21 @@ async function nextTask(): Promise<void> {
   await new Promise<void>(resolve => setImmediate(resolve));
 }
 
+async function cancelUnansweredPrompt(run: ProviderExecutionRun, native: FakeNativeConnection) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    native.cancelHeld = true;
+    run.cancel();
+    await native.waitForCall('cancel');
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(native.shutdownCalls).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    return await collect(run.events);
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 /** The id Claudian sent with its first prompt; Grok tags that prompt's turn with it. */
 function sentPromptId(native: FakeNativeConnection): string {
   return (native.promptRequests[0]?._meta as { promptId: string }).promptId;
@@ -183,8 +199,15 @@ type NotificationListener = (value: ACPSessionNotification, source: 'extension' 
 
 class FakeNativeConnection implements GrokExecutionNativeConnection {
   private readonly calls = new EventEmitter();
-  async waitForCall(kind: 'prompt' | 'fork' | 'initialize' | 'shutdown' | 'interject', count = 1): Promise<void> {
-    const received = () => kind === 'prompt' ? this.promptRequests.length : kind === 'fork' ? this.forkCalls.length : kind === 'shutdown' ? this.shutdownCalls : kind === 'interject' ? this.interjectCalls.length : this.initializeCalls;
+  async waitForCall(kind: 'cancel' | 'prompt' | 'fork' | 'initialize' | 'shutdown' | 'interject', count = 1): Promise<void> {
+    const received = () => ({
+      cancel: this.cancelCalls,
+      fork: this.forkCalls.length,
+      initialize: this.initializeCalls,
+      interject: this.interjectCalls.length,
+      prompt: this.promptRequests.length,
+      shutdown: this.shutdownCalls,
+    })[kind];
     while (received() < count) await once(this.calls, kind);
   }
 
@@ -249,6 +272,7 @@ class FakeNativeConnection implements GrokExecutionNativeConnection {
 
   cancel(): void {
     this.cancelCalls += 1;
+    this.calls.emit('cancel');
     if (!this.cancelHeld) this.answerCancelled?.();
   }
 
@@ -762,7 +786,6 @@ describe('GrokExecutionBackend', () => {
 
   it('persists live model updates and fences notifications from a quarantined native', async () => {
     const native = new FakeNativeConnection();
-    native.cancelHeld = true;
     native.promptImplementation = () => new Promise(() => {});
     const host = await createGrok45Host();
     const runtime = host.getRuntimeHost('grok');
@@ -812,8 +835,7 @@ describe('GrokExecutionBackend', () => {
       }),
     ], 'grok-4.5', expect.any(String));
 
-    run.cancel();
-    await collect(run.events);
+    await cancelUnansweredPrompt(run, native);
     native.emitRetainedModelsChanged(models);
     await nextTask();
     expect(mergeLiveModels).toHaveBeenCalledTimes(1);
@@ -1117,7 +1139,6 @@ describe('GrokExecutionBackend', () => {
 
   it('quarantines a cancellation Grok does not answer and replaces the native process before the next turn', async () => {
     const first = new FakeNativeConnection();
-    first.cancelHeld = true;
     const second = new FakeNativeConnection();
     first.promptImplementation = () => new Promise(() => {});
     const nativeFactory: GrokExecutionNativeFactory = {
@@ -1132,8 +1153,7 @@ describe('GrokExecutionBackend', () => {
 
     const firstRun = session.execute(executionRequest('first'));
     await first.waitForCall('prompt');
-    firstRun.cancel();
-    const firstEvents = await collect(firstRun.events);
+    const firstEvents = await cancelUnansweredPrompt(firstRun, first);
     const secondEvents = await collect(session.execute(executionRequest('second')).events);
 
     expect(first.cancelCalls).toBe(1);
@@ -1156,30 +1176,32 @@ describe('GrokExecutionBackend', () => {
 
   it('stays stopped when Stop lands while a loaded session\'s history directory is looked up', async () => {
     const actualStat = (await vi.importActual<typeof fs>('node:fs/promises')).stat;
-    let release!: () => void;
-    const held = new Promise<void>(resolve => { release = resolve; });
+    const started = deferred();
+    const held = deferred();
     let lookup: Promise<unknown> | undefined;
     vi.mocked(fs.stat).mockImplementation((file, ...rest) => {
       if (!String(file).endsWith('session-existing')) return actualStat(file, ...rest);
-      lookup ??= held.then(() => actualStat(file, ...rest));
+      started.resolve();
+      lookup ??= held.promise.then(() => actualStat(file, ...rest));
       return lookup as ReturnType<typeof actualStat>;
     });
     try {
       const native = new FakeNativeConnection();
       const session = createBackend((await createGrokHost()), { nativeFactory: { create: () => native } }).createSession(sessionConfig);
       const run = session.execute(executionRequest());
-      await vi.waitFor(() => expect(lookup).toBeDefined());
+      await started.promise;
       run.cancel();
       expect((await collect(run.events)).at(-1)?.type).toBe('cancelled');
       expect(session.getSnapshot()).toMatchObject({ status: 'invalidated', providerSessionId: 'session-existing' });
 
-      release();
+      held.resolve();
       await lookup!.catch(() => undefined);
       // Bounds the continuation that resumes after the lookup.
-      await new Promise(resolve => setTimeout(resolve, 0));
+      await nextTask();
 
       expect(session.getSnapshot()).toMatchObject({ status: 'invalidated', providerSessionId: 'session-existing' });
     } finally {
+      held.resolve();
       vi.mocked(fs.stat).mockReset();
     }
   });
@@ -1195,9 +1217,7 @@ describe('GrokExecutionBackend', () => {
     await native.waitForCall('prompt');
 
     await run.events[Symbol.asyncIterator]().return?.();
-    for (let attempt = 0; attempt < 20 && native.cancelCalls === 0; attempt += 1) {
-      await Promise.resolve();
-    }
+    await native.waitForCall('cancel');
 
     expect(native.cancelCalls).toBe(1);
   });
@@ -1228,7 +1248,6 @@ describe('GrokExecutionBackend', () => {
 
   it('emits only cancelled when quarantine shutdown rejects the pending native prompt', async () => {
     const native = new FakeNativeConnection();
-    native.cancelHeld = true;
     let rejectPrompt: ((reason: Error) => void) | undefined;
     native.promptImplementation = () => new Promise((_resolve, reject) => {
       rejectPrompt = reject;
@@ -1247,8 +1266,7 @@ describe('GrokExecutionBackend', () => {
     const run = session.execute(executionRequest());
     await native.waitForCall('prompt');
 
-    run.cancel();
-    const events = await collect(run.events);
+    const events = await cancelUnansweredPrompt(run, native);
 
     expect(events.filter(event => (
       event.type === 'cancelled'
@@ -1476,7 +1494,7 @@ describe('GrokExecutionBackend', () => {
         }
         native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) }, 'extension');
         prompt.resolve({ stopReason: 'end_turn' });
-        await new Promise(resolve => setImmediate(resolve));
+        await nextTask();
         expect(finished).toBe(false);
         if (order === 'after') native.emitInterjection();
         interjection.resolve();
@@ -1644,7 +1662,7 @@ describe('GrokExecutionBackend', () => {
       await session.steer(executionRequest('second redirect'));
       native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) });
       prompt.resolve({ stopReason: 'end_turn' });
-      await new Promise(resolve => setImmediate(resolve));
+      await nextTask();
       for (const [index, text] of ['First redirect reply', 'Second redirect reply'].entries()) {
         expect(finished).toBe(false);
         native.emitInterjection(index);
@@ -1653,7 +1671,7 @@ describe('GrokExecutionBackend', () => {
           content: { type: 'text', text },
         });
         native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) });
-        await new Promise(resolve => setImmediate(resolve));
+        await nextTask();
       }
       const events = await eventsPromise;
       expect(events.filter(event => event.type === 'text_delta')).toEqual([
@@ -1682,7 +1700,7 @@ describe('GrokExecutionBackend', () => {
       const steering = session.steer(executionRequest('redirect'));
       const outcome = steering.catch((error: unknown) => error);
       prompt.resolve({ stopReason: 'end_turn' });
-      await new Promise(resolve => setImmediate(resolve));
+      await nextTask();
       interjection.reject(new Error('interjection rejected'));
       expect(await outcome).toEqual(new Error('interjection rejected'));
       expect((await eventsPromise).at(-1)).toMatchObject({ type: 'turn_completed' });
@@ -1706,7 +1724,7 @@ describe('GrokExecutionBackend', () => {
       await session.steer(executionRequest('redirect'));
       native.emit({ sessionUpdate: 'turn_completed', prompt_id: sentPromptId(native) });
       prompt.resolve({ stopReason: 'end_turn' });
-      await new Promise(resolve => setImmediate(resolve));
+      await nextTask();
       controller.abort();
       expect((await eventsPromise).at(-1)).toMatchObject({ type: 'cancelled' });
     } finally {

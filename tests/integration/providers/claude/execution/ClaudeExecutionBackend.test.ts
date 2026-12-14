@@ -3228,7 +3228,7 @@ describe('ClaudeExecutionSession steering', () => {
       const next = nextInput();
       // Native reports the interrupt asynchronously; input sent before it would be tagged as the interrupted turn.
       // The bound only limits waiting for input that a correct session holds back.
-      await Promise.race([next, interruptRequested.promise.then(() => new Promise(resolve => setTimeout(resolve, 50)))]);
+      await Promise.race([next, interruptRequested.promise.then(() => new Promise(resolve => setImmediate(resolve)))]);
       yield { type: 'result', subtype: 'success', queued_turn_count: 0 };
       const second = await next;
       yield replayOf(second);

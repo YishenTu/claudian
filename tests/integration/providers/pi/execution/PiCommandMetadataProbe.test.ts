@@ -1,5 +1,7 @@
 import { once } from 'node:events';
+import { setImmediate as nextTask } from 'node:timers/promises';
 
+import { deferred } from '@test/helpers/async';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { PiNativeProcess } from '@test/helpers/providers/pi/PiNativeProcess';
 import spawn from 'cross-spawn';
@@ -72,4 +74,71 @@ it('loads pushed commands through the loader after the provider-owned RPC deadli
     vi.mocked(spawn).mockReset();
     vi.useRealTimers();
   }
+});
+
+describe('PiCommandMetadataProbe', () => {
+  it('rechecks availability when another transition starts as a waiter resumes', async () => {
+    const { host } = await createProviderHostFixture({
+      overrides: { workingDirectory: '/vault', getResolvedProviderCliPath: async () => '/configured/pi' },
+    });
+    const launched = new Error('Reached the native factory');
+    const create = vi.fn(() => { throw launched; });
+    const probe = new PiCommandMetadataProbe(host.getRuntimeHost('pi'), create);
+    onTestFinished(() => probe.dispose());
+    probe.beginEnvironmentTransition();
+    const load = probe.load('/vault').catch(error => error);
+    probe.endEnvironmentTransition();
+    // The fence wakes its waiter first. Close it again before the probe can register.
+    await new Promise<void>(resolve => queueMicrotask(() => { probe.beginEnvironmentTransition(); resolve(); }));
+    await probe.quiesceForEnvironmentChange();
+    expect(create).not.toHaveBeenCalled();
+    probe.endEnvironmentTransition();
+    expect(await load).toBe(launched);
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it('registers a load before a synchronously started transition quiesces', async () => {
+    const cliResolution = deferred<string | null>();
+    const createKernel = vi.fn(() => { throw new Error('Unexpected kernel creation'); });
+    const { host } = await createProviderHostFixture({ overrides: { getResolvedProviderCliPath: () => cliResolution.promise } });
+    const probe = new PiCommandMetadataProbe(host.getRuntimeHost('pi'), createKernel);
+
+    const load = probe.load('/vault');
+    probe.beginEnvironmentTransition();
+    let quiesced = false;
+    const quiescence = probe.quiesceForEnvironmentChange().then(() => {
+      quiesced = true;
+    });
+    // Keep CLI resolution pending across the task boundary so an early drain is observable.
+    await nextTask();
+
+    expect(quiesced).toBe(false);
+    cliResolution.resolve('/configured/pi');
+    await expect(load).rejects.toThrow();
+    await quiescence;
+    expect(createKernel).not.toHaveBeenCalled();
+
+    probe.endEnvironmentTransition();
+    await probe.dispose();
+  });
+
+  it('normalizes a non-Error abort reason while waiting behind a transition fence', async () => {
+    const createKernel = vi.fn();
+    const probe = new PiCommandMetadataProbe(
+      (await createProviderHostFixture()).host.getRuntimeHost('pi'),
+      createKernel,
+    );
+    const controller = new AbortController();
+    probe.beginEnvironmentTransition();
+
+    const load = probe.load('/vault', controller.signal);
+    controller.abort('caller cancelled');
+
+    await expect(load).rejects.toMatchObject({
+      cause: 'caller cancelled',
+      message: 'Pi command metadata probe aborted',
+    });
+    expect(createKernel).not.toHaveBeenCalled();
+    await probe.dispose();
+  });
 });

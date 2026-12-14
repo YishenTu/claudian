@@ -9,16 +9,12 @@ import { assertOpencodeModelAvailable } from '@/providers/opencode/runtime/Openc
 import { createOpencodeModels } from '@/providers/opencode/runtime/OpencodeModels';
 import { getOpencodeProviderSettings, projectOpencodeModelSettings, updateOpencodeProviderSettings } from '@/providers/opencode/settings';
 
-import { createOpencodeHTTPMetadataFixture, type OpencodeHTTPMetadataFixture, waitUntil } from './OpencodeHTTPMetadataFixture';
+import { type OpencodeHTTPMetadataFixture, useMetadataFixture, waitUntil } from './OpencodeHTTPMetadataFixture';
+
+const it = test.extend('fixture', useMetadataFixture);
 
 // OpenCode v2 metadata catalog discovery, refresh, and models that appear after startup.
-let fixture: OpencodeHTTPMetadataFixture;
-
-beforeEach(() => { fixture = createOpencodeHTTPMetadataFixture(); });
-
-afterEach(() => fixture.dispose());
-
-function addModel(): void {
+function addModel(fixture: OpencodeHTTPMetadataFixture): void {
   const file = fixture.environment.CATALOG_FILE!;
   const catalog = JSON.parse(readFileSync(file, 'utf8'));
   catalog.push({ providerID: 'acme', id: 'slow-model', name: 'Slow Model', enabled: true, variants: [{ id: 'high' }] });
@@ -26,7 +22,7 @@ function addModel(): void {
   renameSync(file + '.pending', file);
 }
 
-it('keeps native model IDs and reasoning independent through discovery, selection and persistence', async () => {
+it('keeps native model IDs and reasoning independent through discovery, selection and persistence', async ({ fixture }) => {
   fixture.environment.ACTIVATION_DELAY_MS = '1';
   writeFileSync(fixture.environment.CATALOG_FILE!, JSON.stringify([
     { providerID: 'test', id: 'one', name: 'One', enabled: true, variants: [{ id: 'high' }] },
@@ -79,13 +75,13 @@ it('keeps native model IDs and reasoning independent through discovery, selectio
   }
 });
 
-it('names each model\'s upstream provider by its native display name when the server lists one', async () => {
+it('names each model\'s upstream provider by its native display name when the server lists one', async ({ fixture }) => {
   writeFileSync(fixture.environment.CATALOG_FILE + '.providers', JSON.stringify([
     { id: 'deepseek', name: 'DeepSeek Official' },
     // A name that would split the "Upstream/Model" label keeps the provider id.
     { id: 'acme', name: 'Acme / Labs' },
   ]));
-  addModel();
+  addModel(fixture);
   const { host: plugin } = await fixture.createHostFixture();
   const service = new OpencodeMetadataService(plugin.getRuntimeHost('opencode'), plugin.executionLifecycleRegistry);
   try {
@@ -97,7 +93,7 @@ it('names each model\'s upstream provider by its native display name when the se
   } finally { await service.dispose(); }
 });
 
-it('refreshes the native catalog and commands without persisting the catalog or enabling models', async () => {
+it('refreshes the native catalog and commands without persisting the catalog or enabling models', async ({ fixture }) => {
   const catalog = JSON.parse(readFileSync(fixture.environment.CATALOG_FILE!, 'utf8'));
   catalog[0].variants = [{ id: 'low' }, { id: 'high' }];
   writeFileSync(fixture.environment.CATALOG_FILE!, JSON.stringify(catalog));
@@ -127,13 +123,13 @@ it('refreshes the native catalog and commands without persisting the catalog or 
   await expect(fetch(readFileSync(fixture.environment.ENDPOINT_FILE!, 'utf8'))).rejects.toThrow();
 });
 
-it('discovers models added after the initial discovery on the same metadata server', async () => {
+it('discovers models added after the initial discovery on the same metadata server', async ({ fixture }) => {
   const { host: plugin } = await fixture.createHostFixture();
   const service = new OpencodeMetadataService(plugin.getRuntimeHost('opencode'), plugin.executionLifecycleRegistry);
   try {
     await expect(service.loadCatalog()).resolves.toBe(true);
     const endpoint = readFileSync(fixture.environment.ENDPOINT_FILE!, 'utf8');
-    addModel();
+    addModel(fixture);
     await expect(service.loadCatalog()).resolves.toBe(true);
     expect(getOpencodeProviderSettings(plugin.settings).discoveredModels).toEqual([
       { rawId: 'deepseek/chat', label: 'deepseek/DeepSeek Chat' },
@@ -147,14 +143,14 @@ it('discovers models added after the initial discovery on the same metadata serv
   } finally { await service.dispose(); }
 });
 
-it('returns a missing requested model immediately and discovers it later while other models remain available', async () => {
+it('returns a missing requested model immediately and discovers it later while other models remain available', async ({ fixture }) => {
   const { host: plugin } = await fixture.createHostFixture();
   updateOpencodeProviderSettings(plugin.settings, { visibleModels: ['acme/slow-model'] });
   const service = new OpencodeMetadataService(plugin.getRuntimeHost('opencode'), plugin.executionLifecycleRegistry);
   try {
     await expect(service.loadCatalog()).resolves.toBe(true);
     await expect(service.warmModelMetadata('opencode:acme/slow-model')).resolves.toBe(false);
-    addModel();
+    addModel(fixture);
     await waitUntil(() => getOpencodeProviderSettings(plugin.settings).discoveredModels.some(model => model.rawId === 'acme/slow-model'));
     await waitUntil(() => Object.hasOwn(getOpencodeProviderSettings(plugin.settings).thinkingOptionsByModel, 'acme/slow-model'));
     expect(getOpencodeProviderSettings(plugin.settings).thinkingOptionsByModel['acme/slow-model'])
@@ -163,7 +159,7 @@ it('returns a missing requested model immediately and discovers it later while o
   } finally { await service.dispose(); }
 });
 
-it('keeps observing catalog events after a transient background model read failure', async () => {
+it('keeps observing catalog events after a transient background model read failure', async ({ fixture }) => {
   const { host: plugin } = await fixture.createHostFixture();
   const service = new OpencodeMetadataService(plugin.getRuntimeHost('opencode'), plugin.executionLifecycleRegistry);
   let successfulReads = 0;
@@ -196,7 +192,7 @@ it('keeps observing catalog events after a transient background model read failu
   } finally { await service.dispose(); spy.mockRestore(); }
 });
 
-it('discovers models after two empty startup reads when native catalog events are absent', async () => {
+it('discovers models after two empty startup reads when native catalog events are absent', async ({ fixture }) => {
   fixture.environment.NO_CATALOG_EVENTS = '1';
   fixture.environment.EMPTY_INITIAL_READS = '2';
   const { host: plugin } = await fixture.createHostFixture();
@@ -241,7 +237,7 @@ it('discovers models after two empty startup reads when native catalog events ar
   } finally { releaseRead(); vi.useRealTimers(); await service.dispose(); spy.mockRestore(); unobserve(); }
 });
 
-it('publishes enabled native models without depending on the command catalog', async () => {
+it('publishes enabled native models without depending on the command catalog', async ({ fixture }) => {
   writeFileSync(fixture.environment.CATALOG_FILE!, JSON.stringify([
     { id: 'chat', providerID: 'local', name: 'Chat', enabled: true },
     { id: 'bare', providerID: 'local', enabled: true },

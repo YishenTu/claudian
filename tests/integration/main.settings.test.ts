@@ -1,4 +1,6 @@
 /** @vitest-environment jsdom */
+import { setImmediate } from 'node:timers/promises';
+
 import {
   type ClaudianPluginFixture,
   createPluginFixture,
@@ -468,7 +470,7 @@ describe('ClaudianPlugin', () => {
       ).finally(() => {
         secondUpdateSettled = true;
       });
-      await new Promise(resolve => setTimeout(resolve, 1));
+      await setImmediate();
       const writesWhileFirstWritePending = [...settingsWrites];
       const secondSettledWhileFirstWritePending = secondUpdateSettled;
 

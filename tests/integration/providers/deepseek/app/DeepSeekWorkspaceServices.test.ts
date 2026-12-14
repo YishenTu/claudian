@@ -1,5 +1,6 @@
 // @test-ci {"native":true}
 import { resolve } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 
 import { NativePeer } from '@test/helpers/deepseek/NativePeer';
 import { nativeRequest, nativeSessionId } from '@test/helpers/deepseek/NativeRequest';
@@ -226,7 +227,9 @@ it('lets an admitted archive finish before a provider transition stops the Host'
     const operation = workspace.sessionArchive!.setSessionsArchived([{ conversation: { sessionId: 'chat', providerState: { schemaVersion: 1, home, profile: 'web', preset: 'claudian' } }, isArchived: true }]);
     await inFlight;
     const transition = registry.runTransition(['deepseek'], async () => {});
-    await new Promise(resolve => setTimeout(resolve, 20));
+    // Let transition hooks run while the archive response is still blocked.
+    await setImmediate();
+    expect(registry.getProviderGeneration('deepseek')).toBe(1);
     const disposedAtArchive = disposed;
     answer();
     await expect(operation).resolves.toBeUndefined();

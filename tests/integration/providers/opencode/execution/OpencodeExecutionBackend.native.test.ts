@@ -2,9 +2,10 @@
 import { EventEmitter, once } from 'node:events';
 import { readFileSync } from 'node:fs';
 
+import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
 import { createFixture, turn } from '@test/helpers/providers/opencode/OpencodeSharedServerFixture';
 
-import type { ProviderExecutionEvent, ProviderExecutionRun, ProviderExecutionSession, ProviderSessionEvent } from '@/core/execution';
+import type { ProviderExecutionEvent, ProviderExecutionRun, ProviderExecutionSession, ProviderSessionEvent, ProviderToolPolicy } from '@/core/execution';
 import { isRewindableExecutionSession } from '@/core/execution';
 import { t } from '@/i18n/i18n';
 import type { OpencodeServerLease } from '@/providers/opencode/http/OpencodeServerService';
@@ -19,7 +20,7 @@ function watch(run: ProviderExecutionRun) {
     return events;
   })();
   return { events, done, async until(predicate: (events: ProviderExecutionEvent[]) => boolean) {
-    const signal = AbortSignal.timeout(5_000);
+    const signal = AbortSignal.timeout(ASYNC_WAIT_TIMEOUT_MS);
     while (!predicate(events)) await once(published, 'event', { signal });
   } };
 }
@@ -29,7 +30,7 @@ function watchSession(session: ProviderExecutionSession) {
   const published = new EventEmitter();
   session.onEvent(event => { events.push(event); published.emit('event'); });
   return { events, async until(predicate: (events: ProviderSessionEvent[]) => boolean) {
-    const signal = AbortSignal.timeout(5_000);
+    const signal = AbortSignal.timeout(ASYNC_WAIT_TIMEOUT_MS);
     while (!predicate(events)) await once(published, 'event', { signal });
   } };
 }
@@ -63,6 +64,30 @@ it.each(['unavailable model', 'already aborted signal'] as const)('starts no nat
     expect(events.some(event => event.type === 'turn_started')).toBe(false);
     expect(f.processes()).toEqual([]);
   } finally { await session.dispose(); await f.dispose(); }
+});
+
+it.each<{ policy: ProviderToolPolicy; agent: string }>([
+  { policy: { kind: 'passive' }, agent: 'claudian-title' },
+  { policy: { kind: 'read-only' }, agent: 'claudian-inline-edit' },
+  { policy: { kind: 'provider-default' }, agent: 'build' },
+])('executes $policy.kind with the native $agent policy', async ({ policy, agent }) => {
+  const f = await setup();
+  const managed = policy.kind === 'provider-default';
+  const session = f.createSession({ lifecycle: managed ? 'persistent' : 'ephemeral', nativePersistence: managed ? 'enabled' : 'disabled-if-supported' });
+  try {
+    const events = await watch(session.execute({ ...turn('policy'), toolPolicy: policy })).done;
+    expect(events.at(-1)).toMatchObject({ type: 'turn_completed' });
+    const { data } = await f.control.request<{ data: { agents: string[] } }>('/fixture/system');
+    const selected = data.agents.filter(id => id.startsWith(`${agent}-`));
+    expect(selected).toHaveLength(1);
+    expect(data.agents.some(id => id.startsWith('claudian-inline-edit-'))).toBe(agent === 'claudian-inline-edit');
+    const config = await f.control.request<{ data: { config: { agent: Record<string, { permission?: Record<string, unknown> }> } } }>('/fixture/config');
+    const permissions = config.data.config.agent[agent]?.permission;
+    expect(permissions?.['*']).toBe(agent === 'build' ? undefined : 'deny');
+    const allowedReads = expect.objectContaining({ '*': 'allow', '*.env': 'deny' });
+    expect(permissions?.read).toEqual(agent === 'claudian-inline-edit' ? allowedReads : undefined);
+    expect(permissions?.external_directory).toBe(agent === 'build' ? undefined : 'deny');
+  } finally { await session.dispose(); }
 });
 
 it('reports native interruption as provider cancellation without a caller Stop', async () => {

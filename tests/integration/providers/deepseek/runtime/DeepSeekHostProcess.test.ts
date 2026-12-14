@@ -22,9 +22,6 @@ interface Invocation { pid: number; cwd: string; args: string[] }
 
 const WINDOWS = process.platform === 'win32';
 
-// Launch, transport setup and process cleanup are real; their speed is not the assertion.
-vi.setConfig({ testTimeout: 45_000 });
-
 describe('native Host process', () => {
   let root: string;
   let home: string;
@@ -302,7 +299,7 @@ describe('native Host process', () => {
         try { process.kill(invocation.pid, 'SIGKILL'); } catch { /* Already exited. */ }
         await hostProcess.dispose();
       }
-    }, 20_000);
+    });
   });
 });
 

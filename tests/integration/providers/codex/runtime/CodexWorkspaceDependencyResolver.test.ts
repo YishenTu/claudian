@@ -174,8 +174,7 @@ describe('CodexWorkspaceDependencyResolver', () => {
     expect(result?.pythonExecutable).toBe(`${targetRoot}\\dependencies\\python\\bin\\python.exe`);
   });
 
-  // Windows PowerShell cold start can exceed Vitest's five-second default on CI.
-  it('selects the newest valid OpenAI runtime from registered Windows packages', { timeout: 30_000 }, async () => {
+  it('selects the newest valid OpenAI runtime from registered Windows packages', async () => {
     const windowsApps = String.raw`D:\Program Files\WindowsApps`;
     const context = createWindowsRuntimeContext(windowsApps, tempDir);
     function registration(version: string, publisherId = '3k8sg7r9htsxt') {

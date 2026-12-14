@@ -1,6 +1,7 @@
 // @test-ci {"native":true,"inputs":["tests/helpers/providers/opencode/OpencodeNativePeer.cjs"]}
 import * as path from 'node:path';
 
+import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
 import { createForkTestEnvironment } from '@test/helpers/features/chat/ProviderForkTestHarness';
 import { createFixture, request } from '@test/helpers/providers/opencode/OpencodeHTTPExecutionFixture';
 import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/OpencodeNativePeer';
@@ -265,7 +266,7 @@ it('ends a stopped automatic reply as interrupted, as its native idle outcome re
   const events: ProviderSessionEvent[] = [];
   f.session.onEvent(event => events.push(event));
   const waitForCondition = async (condition: () => boolean) => {
-    for (const deadline = Date.now() + 3000; !condition(); await new Promise(resolve => setTimeout(resolve, 10))) {
+    for (const deadline = Date.now() + ASYNC_WAIT_TIMEOUT_MS; !condition(); await new Promise(resolve => setTimeout(resolve, 10))) {
       if (Date.now() > deadline) throw new Error('Timed out waiting for the automatic reply');
     }
   };
