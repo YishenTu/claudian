@@ -15,6 +15,7 @@ import {
 import { ProviderRegistry } from '../../core/providers/ProviderRegistry';
 import type { VaultFileAdapter } from '../../core/storage/VaultFileAdapter';
 import {
+  type AutoScrollMode,
   CHAT_VIEW_PLACEMENTS,
   type ChatViewPlacement,
   type ClaudianSettings,
@@ -39,6 +40,7 @@ export type StoredClaudianSettings = ClaudianSettings;
 const RETIRED_SHARED_SETTING_FIELDS = [
   'pinnedLinkedNotePaths',
   'enableFilePane',
+  'enableAutoScroll',
   'persistentExternalContextPaths',
   'hiddenProviderCommands',
   'maxWarmAgentProcesses',
@@ -66,6 +68,12 @@ function stripRetiredSharedFields(settings: Record<string, unknown>): Record<str
 function isChatViewPlacement(value: unknown): value is ChatViewPlacement {
   return typeof value === 'string'
     && (CHAT_VIEW_PLACEMENTS as readonly string[]).includes(value);
+}
+
+function normalizeAutoScrollMode(stored: Record<string, unknown>): AutoScrollMode {
+  const mode = stored.autoScrollMode;
+  if (mode === 'off' || mode === 'prompt' || mode === 'always') return mode;
+  return stored.enableAutoScroll === false ? 'off' : DEFAULT_CLAUDIAN_SETTINGS.autoScrollMode;
 }
 
 function normalizeEnableDualPane(value: unknown): boolean {
@@ -350,6 +358,7 @@ export class ClaudianSettingsStorage {
     const chatViewPlacement = isChatViewPlacement(stored.chatViewPlacement)
       ? stored.chatViewPlacement
       : DEFAULT_CLAUDIAN_SETTINGS.chatViewPlacement;
+    const autoScrollMode = normalizeAutoScrollMode(stored);
     const enableFlavorTexts = normalizeEnableFlavorTexts(stored.enableFlavorTexts);
     const enableZenMode = normalizeEnableZenMode(stored.enableZenMode);
     const zenModePosition = normalizeZenModePosition(stored.zenModePosition);
@@ -381,6 +390,7 @@ export class ClaudianSettingsStorage {
       hiddenCommands,
       providerConfigs,
       chatViewPlacement,
+      autoScrollMode,
       enableFlavorTexts,
       enableZenMode,
       zenModePosition,
@@ -416,6 +426,8 @@ export class ClaudianSettingsStorage {
 
     if (
       'persistentExternalContextPaths' in stored
+      || 'enableAutoScroll' in stored
+      || ('autoScrollMode' in stored && stored.autoScrollMode !== autoScrollMode)
       || ('chatViewPlacement' in stored && stored.chatViewPlacement !== chatViewPlacement)
       || shouldPersistChatViewNormalization(
         stored,

@@ -718,7 +718,7 @@ it('renders expanded live thinking of an automatic turn begun in a hidden tab on
 it('leaves a reader at the end in place while live automatic output grows with auto-scroll off', async () => {
   const session = (await createBackgroundSession());
   const { messagesEl, plugin, renderer, state, background } = session;
-  plugin.settings.enableAutoScroll = false;
+  plugin.settings.autoScrollMode = 'off';
   const geometry = useTranscriptGeometry(messagesEl, { rowHeight: row => 100 + (row.textContent?.length ?? 0) });
   try {
     for (let index = 0; index < 6; index++) {
@@ -1128,14 +1128,14 @@ it.each([true, false])('folds a stopped automatic turn across compaction once, l
 
 // Issue #2189: an arrival keeps a scrolled-up reader's place, and still comes into view at the bottom.
 it.each([
-  { reader: 'far up', autoScroll: true },
-  { reader: 'far up', autoScroll: false },
-  { reader: 'at the bottom', autoScroll: true },
-  { reader: 'at the bottom', autoScroll: false },
-])('follows a notification and background turn only for a reader $reader (auto-scroll $autoScroll)', async ({ reader, autoScroll }) => {
+  { reader: 'far up', autoScroll: 'prompt' },
+  { reader: 'far up', autoScroll: 'off' },
+  { reader: 'at the bottom', autoScroll: 'prompt' },
+  { reader: 'at the bottom', autoScroll: 'off' },
+] as const)('follows a notification and background turn only for a reader $reader (auto-scroll $autoScroll)', async ({ reader, autoScroll }) => {
   const session = (await createBackgroundSession());
   const { messagesEl, plugin, renderer, state, background } = session;
-  plugin.settings.enableAutoScroll = autoScroll;
+  plugin.settings.autoScrollMode = autoScroll;
   const geometry = useTranscriptGeometry(messagesEl);
   try {
     for (let index = 0; index < 6; index++) {
@@ -1165,10 +1165,10 @@ it.each([
 });
 
 // A reader who scrolls up while a settled turn is still rendering keeps that place when it finishes.
-it.each([true, false])('keeps the place of a reader who scrolls up during background rendering (auto-scroll %s)', async autoScroll => {
+it.each(['prompt', 'off', 'always'] as const)('keeps the place of a reader who scrolls up during background rendering (auto-scroll %s)', async autoScroll => {
   const session = (await createBackgroundSession());
   const { messagesEl, plugin, renderer, state, background } = session;
-  plugin.settings.enableAutoScroll = autoScroll;
+  plugin.settings.autoScrollMode = autoScroll;
   const geometry = useTranscriptGeometry(messagesEl);
   const rendering = deferred<void>();
   const renderStarted = deferred<void>();

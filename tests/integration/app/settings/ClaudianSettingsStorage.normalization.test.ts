@@ -181,6 +181,23 @@ describe('ClaudianSettingsStorage', () => {
       expect(result.hiddenCommands).toEqual([]);
     });
 
+    it.each([
+      [{ enableAutoScroll: false }, 'off'],
+      [{ enableAutoScroll: true }, 'prompt'],
+      [{ autoScrollMode: 'invalid' }, 'prompt'],
+      [{ autoScrollMode: 'always', enableAutoScroll: false }, 'always'],
+    ] as const)('normalizes auto-scroll preferences from %j to %s', async (stored, mode) => {
+      mockAdapter.exists.mockResolvedValue(true);
+      mockAdapter.read.mockResolvedValue(JSON.stringify({ ...DEFAULT_SETTINGS, autoScrollMode: undefined, ...stored }));
+
+      const settings = await storage.load();
+      expect(settings.autoScrollMode).toBe(mode);
+      expect(settings).not.toHaveProperty('enableAutoScroll');
+      const written = JSON.parse(mockAdapter.write.mock.calls[0][1]);
+      expect(written.autoScrollMode).toBe(mode);
+      expect(written).not.toHaveProperty('enableAutoScroll');
+    });
+
     it('normalizes invalid chatViewPlacement values', async () => {
       mockAdapter.exists.mockResolvedValue(true);
       mockAdapter.read.mockResolvedValue(JSON.stringify({

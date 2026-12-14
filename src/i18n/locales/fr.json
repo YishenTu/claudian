@@ -1046,9 +1046,12 @@
       "left": "Gauche",
       "right": "Droite"
     },
-    "enableAutoScroll": {
+    "autoScrollMode": {
       "name": "Défilement automatique pendant le streaming",
-      "desc": "La réponse défile jusqu’à ce que votre message atteigne le haut de la fenêtre. Faites défiler vers le haut pour suspendre le défilement automatique. Il reprend à l’envoi du message suivant."
+      "desc": "Faites défiler vers le haut pour suspendre le défilement. Avec « Toujours suivre », revenez en bas pour le reprendre.",
+      "off": "Désactivé",
+      "prompt": "Garder votre dernier message visible",
+      "always": "Toujours suivre"
     },
     "enableFlavorTexts": {
       "name": "Messages d’attente ludiques",

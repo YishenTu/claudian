@@ -6,6 +6,7 @@ import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCo
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { ProviderId, ProviderSettingsTabRenderHandle } from '@/core/providers/types';
 import type {
+  AutoScrollMode,
   ChatViewPlacement,
   ClaudianSettings,
   DualPaneSide,
@@ -368,11 +369,15 @@ export class ClaudianSettingTab extends PluginSettingTab {
       });
 
     new AccessibleSetting(container)
-      .setName(t('settings.enableAutoScroll.name'))
-      .setDesc(t('settings.enableAutoScroll.desc'))
-      .addToggle((toggle) => {
-        bindCommittedControl(toggle, () => this.host.settings.enableAutoScroll ?? true, async value => {
-          await this.host.mutateSettings(settings => { settings.enableAutoScroll = value; });
+      .setName(t('settings.autoScrollMode.name'))
+      .setDesc(t('settings.autoScrollMode.desc'))
+      .addDropdown((dropdown) => {
+        dropdown
+          .addOption('off', t('settings.autoScrollMode.off'))
+          .addOption('prompt', t('settings.autoScrollMode.prompt'))
+          .addOption('always', t('settings.autoScrollMode.always'));
+        bindCommittedControl(dropdown, () => this.host.settings.autoScrollMode, async value => {
+          await this.host.mutateSettings(settings => { settings.autoScrollMode = value as AutoScrollMode; });
         });
       });
 

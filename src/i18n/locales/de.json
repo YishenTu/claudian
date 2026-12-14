@@ -1046,9 +1046,12 @@
       "left": "Links",
       "right": "Rechts"
     },
-    "enableAutoScroll": {
+    "autoScrollMode": {
       "name": "Automatisches Scrollen beim Streaming",
-      "desc": "Die Ansicht scrollt mit der Antwort, bis deine Nachricht den oberen Rand erreicht. Scrolle nach oben, um das automatische Scrollen anzuhalten. Es beginnt wieder, wenn du eine weitere Nachricht sendest."
+      "desc": "Scrolle nach oben, um zu pausieren. Bei „Immer folgen“ wird das Scrollen fortgesetzt, sobald du wieder unten bist.",
+      "off": "Aus",
+      "prompt": "Letzte Eingabe sichtbar halten",
+      "always": "Immer folgen"
     },
     "enableFlavorTexts": {
       "name": "Verspielte Wartemeldungen",

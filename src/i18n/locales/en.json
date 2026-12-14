@@ -1046,9 +1046,12 @@
       "left": "Left",
       "right": "Right"
     },
-    "enableAutoScroll": {
+    "autoScrollMode": {
       "name": "Auto-scroll during streaming",
-      "desc": "Follow the reply until your message reaches the top. Scroll up to pause. Sending another message restarts auto-scroll."
+      "desc": "Scroll up to pause. With “Always follow” selected, return to the bottom to resume.",
+      "off": "Off",
+      "prompt": "Keep latest prompt visible",
+      "always": "Always follow"
     },
     "enableFlavorTexts": {
       "name": "Playful waiting messages",
