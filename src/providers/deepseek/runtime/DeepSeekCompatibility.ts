@@ -63,17 +63,23 @@ async function mountListAgents(ctx) {
 
 // The first step captures tools immediately after running status, before a new registry plugin can
 // activate. Mount roots synchronously. Older releases use scoped executors or presentAs().
-async function loadToolPresenter(ctx) {
+async function loadToolPresenter(ctx, allow) {
   if (typeof ctx.tools.presentAs === 'function') return scope => mode => scope.tools.presentAs(mode);
   const registry = typeof ctx.tools.setRoot === 'function';
   const prefix = registry ? '@deepseek-ai/dsh-tool-registry-' : '@deepseek-ai/dsh-tool-executor-';
   const [native, ptc] = await Promise.all(['native', 'ptc'].map(name => ctx.loader.import(prefix + name)));
   if (!registry) return scope => mode => scope.plugin(mode === 'native' ? native : ptc).dispose;
+  // restrict() masks inherited tools only. On registry-based releases, Computer Use registers directly on each agent.
+  // Apply the same auxiliary policy to the root used for both model declarations and dispatch.
+  const DirectTools = allow === undefined ? native.NativeToolRegistry : class extends native.NativeToolRegistry {
+    get(name, scope) { return allow.includes(name) ? super.get(name, scope) : undefined; }
+    getAll(scope) { return super.getAll(scope).filter(tool => allow.includes(tool.name)); }
+  };
   return scope => {
     // PTC listeners live on the agent scope, so remount the same registry on each return to code mode.
     let code;
     return mode => {
-      if (mode === 'native') return scope.tools.setRoot(new native.NativeToolRegistry());
+      if (mode === 'native') return scope.tools.setRoot(new DirectTools());
       code ??= new ptc.PtcToolRegistry(scope, { name: 'run_code', host: 'bound' });
       return code.mountRoot();
     };
@@ -81,7 +87,7 @@ async function loadToolPresenter(ctx) {
 }
 
 async function presentTools(ctx, config) {
-  const createPresenter = await loadToolPresenter(ctx);
+  const createPresenter = await loadToolPresenter(ctx, config.allow);
   const declared = new WeakMap();
   const present = (agent, mode) => {
     const current = declared.get(agent);
@@ -91,6 +97,12 @@ async function presentTools(ctx, config) {
     declared.set(agent, { mode, mount, dispose: mount(mode) });
   };
   if (config.allow !== undefined) {
+    // Native registers Computer Use instructions separately from the tool, in the agent's own scope.
+    ctx.on('system-prompt/assemble', async (assembly, context, next) => {
+      const prompt = await next();
+      prompt.sections = prompt.sections.filter(section => section.name !== 'computer-use:dsh-cua');
+      return prompt;
+    });
     ctx.on('agent/created', ({ agent }) => {
       present(agent, 'native');
       agent.ctx.tools.restrict({ allow: config.allow });
