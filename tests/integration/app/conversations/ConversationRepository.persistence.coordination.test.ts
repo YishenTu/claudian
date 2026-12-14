@@ -34,9 +34,6 @@ function createPersistence(): MockPersistence {
     revalidate: vi.fn().mockResolvedValue([]),
     load: vi.fn(),
     scan: vi.fn(),
-    loadMetadata: vi.fn(),
-    scanMetadata: vi.fn(),
-    listMetadata: vi.fn(),
   };
   return {
     metadataReader,

@@ -9,7 +9,7 @@ import type { ConversationMeta } from '@/core/types';
 import {
   ResumeSessionDropdown,
   type ResumeSessionDropdownCallbacks,
-} from '@/shared/components/ResumeSessionDropdown';
+} from '@/features/chat/input/ResumeSessionDropdown';
 
 function createInput(): HTMLTextAreaElement {
   const input = document.createElement('textarea');

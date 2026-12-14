@@ -22,6 +22,7 @@ import { FileContextManager } from '@/features/chat/composer/FileContextManager'
 import { ImageContextManager } from '@/features/chat/composer/ImageContextManager';
 import { MainChatComposerDropdown } from '@/features/chat/composer/MainChatComposerDropdown';
 import { CanvasSelectionController } from '@/features/chat/input/CanvasSelectionController';
+import { ResumeSessionDropdown } from '@/features/chat/input/ResumeSessionDropdown';
 import { LinkedContentChip } from '@/features/chat/linked-content/LinkedContentChip';
 import { sendTabInputMessageFromExplicitEnterShortcut } from '@/features/chat/tabs/TabInputEvents';
 import { setLocale, t } from '@/i18n/i18n';
@@ -29,7 +30,6 @@ import type { Locale } from '@/i18n/types';
 import { CodexCommandCatalog } from '@/providers/codex/commands/CodexCommandCatalog';
 import type { CodexAppServerRuntime } from '@/providers/codex/runtime/CodexAppServerRuntime';
 import { CodexSkillListingService } from '@/providers/codex/skills/CodexSkillListingService';
-import { ResumeSessionDropdown } from '@/shared/components/ResumeSessionDropdown';
 import { ComposerDropdownController } from '@/shared/composer-dropdown/ComposerDropdownController';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
 

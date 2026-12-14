@@ -9,7 +9,8 @@ const MISSING_VALUE = Object.freeze({ missing: true });
 
 export interface RuntimeInputFingerprintOptions {
   additionalInputs?: Readonly<Record<string, string | undefined>>;
-  environmentKeys: readonly string[];
+  /** Omit to hash the whole configured environment. An empty list selects no keys. */
+  environmentKeys?: readonly string[];
   environmentText: string;
 }
 
@@ -18,7 +19,7 @@ export function createRuntimeInputFingerprint(
 ): string {
   const environment = parseEnvironmentVariables(options.environmentText || '');
   const environmentEntries = Array.from(new Set(
-    options.environmentKeys.map(key => key.trim()).filter(Boolean),
+    (options.environmentKeys ?? Object.keys(environment)).map(key => key.trim()).filter(Boolean),
   ))
     .sort((left, right) => left.localeCompare(right))
     .map(key => [
@@ -46,7 +47,6 @@ export function createEnvironmentRuntimeInputFingerprint(
 ): string {
   return createRuntimeInputFingerprint({
     additionalInputs,
-    environmentKeys: Object.keys(parseEnvironmentVariables(environmentText || '')),
     environmentText,
   });
 }

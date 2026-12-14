@@ -1,23 +1,24 @@
-import '@/providers';
-
+/** @vitest-environment jsdom */
 import { deferred } from '@test/helpers/async';
-// @vitest-environment jsdom
 import type { FakeRun } from '@test/helpers/ChatExecutionHarness';
 import { createFixture } from '@test/helpers/ChatInputHarness';
 import { Notice } from 'obsidian';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { ToolCallInfo } from '@/core/types';
 import { t } from '@/i18n/i18n';
+import { claudeProviderRegistration } from '@/providers/claude/registration';
+import { codexProviderRegistration } from '@/providers/codex/registration';
 
-const nativeCapabilities = ProviderRegistry.getCapabilities('claude');
+registerProviderModules([claudeProviderRegistration, codexProviderRegistration]);
+
 beforeEach(() => {
-  vi.spyOn(ProviderRegistry, 'getCapabilities').mockReturnValue({ ...nativeCapabilities, supportsTurnSteer: true });
+  vi.clearAllMocks();
   vi.spyOn(ProviderRegistry, 'formatQuestionReply');
 });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
-
 
 describe('mailbox input', () => {
   const message = { from: 'Sender', sessionId: 'sender', text: 'Please inspect this' };
@@ -130,22 +131,7 @@ describe('composer wikilinks', () => {
 });
 
 describe('InputController admission', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(ProviderRegistry.getCapabilities).mockReturnValue({
-      ...nativeCapabilities,
-      providerId: 'claude',
-      supportsFork: true,
-      supportsNativeHistory: true,
-      supportsTurnSteer: true,
-    });
-
-  });
-
   it('handles /approve before admission without writing a chat exchange', async () => {
-    vi.mocked(ProviderRegistry.getCapabilities).mockReturnValue({
-      ...nativeCapabilities, providerId: 'codex', supportsAutoReviewOverride: true,
-    });
     const fixture = await createFixture({ getTabProviderId: () => 'codex' });
     fixture.input.value = '/approve';
     await fixture.controller.sendMessage();
@@ -613,7 +599,10 @@ describe('steer intent', () => {
     ['plain send', { content: 'follow-up' }, true],
     ['provider without steering', { content: 'follow-up', intent: 'steer' as const }, false],
   ])('queues instead of steering on %s', async (_label, options, supportsTurnSteer) => {
-    vi.mocked(ProviderRegistry.getCapabilities).mockReturnValue({ ...nativeCapabilities, supportsTurnSteer });
+    if (!supportsTurnSteer) {
+      const capabilities = ProviderRegistry.getCapabilities('claude');
+      vi.spyOn(ProviderRegistry, 'getCapabilities').mockReturnValue({ ...capabilities, supportsTurnSteer: false });
+    }
     const fixture = await createFixture();
     await fixture.holdResponse();
 

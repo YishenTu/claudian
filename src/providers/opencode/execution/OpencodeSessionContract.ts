@@ -5,11 +5,10 @@ import type { ForkSource, SubagentProgress, TurnStats } from '@/core/types';
 import type { OpencodeTurnSelector } from '../history/OpencodeTurnStats';
 import type { OpencodeNativeModel } from '../http/OpencodeNativeModelCatalog';
 import type { OpencodePrompt } from '../runtime/buildOpencodePrompt';
+import type { OpencodeExecutionProfile } from '../runtime/OpencodeExecutionAgents';
 
 type WithoutScope<T> = T extends unknown ? Omit<T, 'scope'> : never;
 export type OpencodeNativeOutput = WithoutScope<ProviderBackgroundOutputEvent>;
-
-export type OpencodeExecutionProfile = 'managed' | 'passive' | 'readonly';
 
 export interface OpencodeKernelConnectOptions {
   readonly profile: OpencodeExecutionProfile;

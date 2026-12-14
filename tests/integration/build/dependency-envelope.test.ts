@@ -1,4 +1,4 @@
-// @test-ci {"inputs":["src/i18n/locales/**/*.json","src/i18n/i18n.ts","src/features/chat/rendering/widgets/widgetChart.ts","src/features/chat/rendering/widgets/widgetComponents.ts"]}
+// @test-ci {"inputs":["src/i18n/locales/**/*.json","src/i18n/i18n.ts","src/i18n/constants.ts","src/features/chat/rendering/widgets/widgetChart.ts","src/features/chat/rendering/widgets/widgetComponents.ts"]}
 const actualModule0 = await import('node:zlib');
 import { builtinModules, createRequire } from 'node:module';
 const require = createRequire(import.meta.url);

@@ -64,13 +64,13 @@ it('keeps committed conversation metadata available after a torn save', async ()
   await store.saveMetadata(metadata);
   const file = `${getDeviceSessionsPath(DEVICE_KEY)}/${metadata.id}.meta.json`;
   const committed = await vault.read(file);
-  expect(await store.metadataReader.loadMetadata(metadata.id)).toEqual(metadata);
+  expect((await store.metadataReader.load(metadata.id))?.metadata).toEqual(metadata);
 
   failPartialWrite();
   await expect(store.saveMetadata({ ...metadata, title: 'Uncommitted' })).rejects.toThrow('disk full');
 
   const reopened = new ConversationPersistenceStore(vault.files, DEVICE_KEY);
-  expect(await reopened.metadataReader.loadMetadata(metadata.id)).toEqual(metadata);
+  expect((await reopened.metadataReader.load(metadata.id))?.metadata).toEqual(metadata);
   expect(await vault.read(file)).toBe(committed);
   expect(await fs.readdir(path.dirname(vault.resolve(file))))
     .not.toEqual(expect.arrayContaining([expect.stringMatching(/\.tmp$/)]));

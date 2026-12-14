@@ -5,10 +5,6 @@ import {
   SESSIONS_PATH,
 } from '@/core/bootstrap/storagePaths';
 import { decodeLinkedContentPathFields } from '@/core/path/LinkedContentPath';
-import {
-  type SessionMetadataListOptions,
-  type SessionMetadataScanResult,
-} from '@/core/providers/types';
 import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import type {
   ConversationModelRecoverySource,
@@ -37,11 +33,14 @@ export type SessionMetadataRevalidation =
 
 export interface SessionMetadataReadScanResult {
   records: SessionMetadataReadResult[];
+  /** False if a directory or a listed file could not be read. */
   complete: boolean;
+  /** Files read successfully that did not contain valid session metadata. */
   invalidMetadataCount: number;
 }
 
 export interface SessionMetadataReadOptions {
+  /** Successful reads arrive in completion order. The final scan preserves listing order. */
   onBatch?: (records: SessionMetadataReadResult[]) => void;
   batchSize?: number;
 }
@@ -51,9 +50,6 @@ export interface SessionMetadataReader {
   load(id: string): Promise<SessionMetadataReadResult | null>;
   revalidate(records: readonly SessionMetadataReadResult[]): Promise<SessionMetadataRevalidation[]>;
   scan(options?: SessionMetadataReadOptions): Promise<SessionMetadataReadScanResult>;
-  loadMetadata(id: string): Promise<SessionMetadata | null>;
-  scanMetadata(options?: SessionMetadataListOptions): Promise<SessionMetadataScanResult>;
-  listMetadata(options?: SessionMetadataListOptions): Promise<SessionMetadata[]>;
 }
 
 export class SessionStorage implements SessionMetadataReader {
@@ -132,10 +128,6 @@ export class SessionStorage implements SessionMetadataReader {
     }, SESSION_METADATA_READ_CONCURRENCY);
   }
 
-  async loadMetadata(id: string): Promise<SessionMetadata | null> {
-    return (await this.load(id).catch(() => null))?.metadata ?? null;
-  }
-
   async scan(
     options: SessionMetadataReadOptions = {},
   ): Promise<SessionMetadataReadScanResult> {
@@ -212,28 +204,6 @@ export class SessionStorage implements SessionMetadataReader {
       complete,
       invalidMetadataCount,
     };
-  }
-
-  async scanMetadata(
-    options: SessionMetadataListOptions = {},
-  ): Promise<SessionMetadataScanResult> {
-    const result = await this.scan({
-      batchSize: options.batchSize,
-      onBatch: options.onBatch
-        ? (records) => options.onBatch?.(records.map(({ metadata }) => metadata))
-        : undefined,
-    });
-    return {
-      metadata: result.records.map(({ metadata }) => metadata),
-      complete: result.complete,
-      invalidMetadataCount: result.invalidMetadataCount,
-    };
-  }
-
-  async listMetadata(
-    options: SessionMetadataListOptions = {},
-  ): Promise<SessionMetadata[]> {
-    return (await this.scanMetadata(options)).metadata;
   }
 
   private async readMetadata(

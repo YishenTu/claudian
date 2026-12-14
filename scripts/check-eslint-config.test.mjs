@@ -301,7 +301,7 @@ test('chat layers reject imports of a later module by alias, relative path, re-e
       ['src/features/chat/utils/animationFrame.ts', "void import('@/features/chat/rendering/MessageRenderer');"],
       // Later modules of the same layer are rejected too, so folders cannot import each other.
       ['src/features/chat/conversation/ConversationController.ts', "import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';"],
-      ['src/features/chat/projects/projectActions.ts', "import { showMenuAt } from '../session-manager/SessionSurfaceShared';"],
+      ['src/features/chat/projects/projectActions.ts', "import { showMenuAt } from '../session-manager/sessionControls';"],
       // An alias path is resolved before its folder is read.
       ['src/features/chat/state/ChatState.ts', "export type { ChatSessionRuntime } from '@/features/chat/state/../sessions/ChatSessionRuntime';"],
     ]) {

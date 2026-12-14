@@ -4,14 +4,13 @@ import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import { JSONRPCErrorResponse } from '@/core/rpc/JSONRPCTransport';
 import type { ACPLoadSessionResponse, ACPSessionNotification } from '@/providers/acp';
 
-import type { GrokExecutionNativeConnection, GrokExecutionNativeFactory } from '../execution/GrokExecutionBackend';
-import { GrokExecutionNativeConnectionImpl } from '../execution/GrokExecutionNativeConnection';
+import {
+  defaultGrokNativeFactory,
+  type GrokExecutionNativeConnection,
+  type GrokExecutionNativeFactory,
+} from '../execution/GrokExecutionNativeConnection';
 import type { GrokSessionLeases } from '../execution/GrokSessionLeases';
 import { resolveGrokExecutionContext } from '../runtime/GrokExecutionContext';
-
-const DEFAULT_NATIVE_FACTORY: GrokExecutionNativeFactory = {
-  create: options => new GrokExecutionNativeConnectionImpl(options),
-};
 
 /** A warm process loads a session in tens of milliseconds; starting one takes seconds. */
 const DEFAULT_IDLE_MS = 120_000;
@@ -155,7 +154,7 @@ export class GrokReplayReader {
       return current;
     }
     if (this.#transitionFence.isUnavailable()) throw new Error(DISPOSED_REASON);
-    const native = (this.options.nativeFactory ?? DEFAULT_NATIVE_FACTORY).create({
+    const native = (this.options.nativeFactory ?? defaultGrokNativeFactory).create({
       ...launch,
       cwd: launch.spawnCwd,
       // A replay asks nothing; the reader starts no turn that could.

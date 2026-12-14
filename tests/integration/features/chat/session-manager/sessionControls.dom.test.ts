@@ -5,7 +5,7 @@ import { fireEvent, screen } from '@testing-library/dom';
 import { Menu } from 'obsidian';
 import type { Mock } from 'vitest';
 
-import { createSessionHeaderMenuAction } from '@/features/chat/session-manager/SessionSurfaceShared';
+import { createSessionHeaderMenuAction } from '@/features/chat/session-manager/sessionControls';
 
 
 

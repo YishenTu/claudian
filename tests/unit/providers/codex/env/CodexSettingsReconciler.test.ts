@@ -3,7 +3,6 @@ import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFin
 
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { codexSettingsReconciler } from '@/providers/codex/env/CodexSettingsReconciler';
-import { computeCodexEnvHash } from '@/providers/codex/runtime/codexEnvironmentHash';
 
 type CodexSettingsDocument = Record<string, unknown> & { providerConfigs: { codex: Record<string, unknown> } };
 
@@ -129,12 +128,17 @@ describe('codexSettingsReconciler', () => {
 
   it('persists an opaque API-key-sensitive fingerprint without exposing the key', () => {
     const secret = 'codex-test-secret-value';
-    const fingerprint = computeCodexEnvHash(`OPENAI_API_KEY=${secret}`);
+    const settings = codexSettings({ environmentVariables: `OPENAI_API_KEY=${secret}` });
+    codexSettingsReconciler.reconcileModelWithEnvironment(settings);
+    const fingerprint = settings.providerConfigs.codex.environmentHash;
 
     expect(fingerprint).toMatch(RUNTIME_INPUT_FINGERPRINT_PATTERN);
     expect(fingerprint).not.toContain(secret);
     expect(fingerprint).not.toContain(Buffer.from(secret, 'utf8').toString('base64'));
     expect(fingerprint).not.toContain(Buffer.from(secret, 'utf8').toString('hex'));
-    expect(computeCodexEnvHash('OPENAI_API_KEY=other-test-secret')).not.toBe(fingerprint);
+
+    settings.providerConfigs.codex.environmentVariables = 'OPENAI_API_KEY=other-test-secret';
+    codexSettingsReconciler.reconcileModelWithEnvironment(settings);
+    expect(settings.providerConfigs.codex.environmentHash).not.toBe(fingerprint);
   });
 });

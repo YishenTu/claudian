@@ -66,7 +66,7 @@ async function setup(options: {
     providers: ProviderRegistry, providerSettings: ProviderSettingsCoordinator,
     getSettings: () => settings, getVaultPath: () => '/vault', onConversationDeleted: async () => undefined,
     persistence: {
-      metadataReader: { revalidate: vi.fn(), load: vi.fn(), scan: vi.fn(), loadMetadata: vi.fn(), scanMetadata: vi.fn(), listMetadata: vi.fn() },
+      metadataReader: { revalidate: vi.fn(), load: vi.fn(), scan: vi.fn() },
       saveMetadata: async () => undefined, deleteCurrentMetadata: async () => undefined, assignMetadataToDevice: async () => undefined,
     } as ConversationPersistence,
   });

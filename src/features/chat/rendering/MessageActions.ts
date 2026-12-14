@@ -3,11 +3,11 @@ import { Menu, Notice, setIcon } from 'obsidian';
 import type { ChatRewindMode } from '@/core/execution';
 import type { ProviderCapabilities } from '@/core/providers/types';
 import type { ChatMessage } from '@/core/types';
+import { bindCopyFeedback } from '@/features/chat/rendering/markdown/CopyableCodeFence';
 import { getResponseElementKind } from '@/features/chat/rendering/ResponseLayout';
 import { formatConversationDirectoryTitle } from '@/features/chat/utils/conversationDirectoryTitle';
 import { findRewindContext } from '@/features/chat/utils/rewind';
 import { t } from '@/i18n/i18n';
-import { bindCopyFeedback } from '@/shared/components/CopyableCodeFence';
 
 export interface MessageActionCallbacks {
   rewind?: (messageId: string, mode?: ChatRewindMode) => Promise<void>;

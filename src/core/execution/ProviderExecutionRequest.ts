@@ -2,7 +2,7 @@ import type { BrowserSelectionContext } from '@/core/prompt/browserContext';
 import type { CanvasSelectionContext } from '@/core/prompt/canvasContext';
 import type { EditorSelectionContext } from '@/core/prompt/editorContext';
 
-import type { ImageAttachment } from '../types';
+import type { ImageAttachment } from '../types/ImageAttachment';
 
 export type ProviderExecutionInputBlock =
   | {

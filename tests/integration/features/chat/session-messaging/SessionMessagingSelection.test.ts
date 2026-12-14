@@ -43,7 +43,7 @@ async function setup() {
   const stored = new Map<string, SessionMetadata>();
   const saveMetadata = vi.fn<(...args: [SessionMetadata]) => Promise<void>>(async metadata => { stored.set(metadata.id, structuredClone(metadata)); });
   const persistence = {
-    metadataReader: { revalidate: vi.fn(), load: vi.fn(), scan: vi.fn(), loadMetadata: vi.fn(), scanMetadata: vi.fn(), listMetadata: vi.fn() },
+    metadataReader: { revalidate: vi.fn(), load: vi.fn(), scan: vi.fn() },
     saveMetadata, deleteCurrentMetadata: vi.fn(), assignMetadataToDevice: vi.fn(),
   } as ConversationPersistence;
   const repository = new ConversationRepository({

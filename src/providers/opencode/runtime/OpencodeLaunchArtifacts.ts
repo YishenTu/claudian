@@ -12,20 +12,13 @@ import { isRecord } from '@/utils/plainData';
 
 import { CLAUDIAN_STORAGE_PATH } from '../../../core/bootstrap/storagePaths';
 import { expandHomePath } from '../../../utils/path';
-import { buildAgentConfig, OPENCODE_BUILD_AGENT_ID } from './OpencodeExecutionAgents';
+import { buildAgentConfig, OPENCODE_BUILD_AGENT_ID, type OpencodeManagedAgentConfig } from './OpencodeExecutionAgents';
 import { opencodeEnvironment, opencodeFileURL, opencodeHostPath, opencodeTargetPath } from './OpencodeExecutionTarget';
 import { resolveOpencodeDatabasePath } from './OpencodePaths';
 
 export interface OpencodeLaunchArtifacts {
   configContent: string;
   databasePath: string | null;
-}
-
-export interface OpencodeManagedAgentConfig {
-  definition?: Record<string, unknown>;
-  id: string;
-  /** Literal caller-resolved instructions; agents without them keep OpenCode's native prompt selection. */
-  prompt?: string;
 }
 
 const DEFAULT_OPENCODE_MANAGED_AGENT_CONFIGS: readonly OpencodeManagedAgentConfig[] = [

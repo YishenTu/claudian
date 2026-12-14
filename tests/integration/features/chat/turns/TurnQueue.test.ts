@@ -1,36 +1,22 @@
-import '@/providers';
-
+/** @vitest-environment jsdom */
 import { deferred } from '@test/helpers/async';
-// @vitest-environment jsdom
 import { createHarness as createExecutionHarness } from '@test/helpers/ChatExecutionHarness';
 import { createFixture, requestedUserMessageStarted } from '@test/helpers/ChatInputHarness';
 import { Notice } from 'obsidian';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import { type ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import { createQueuedMessage } from '@/features/chat/state/chatTurnRequest';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 
-const nativeCapabilities = ProviderRegistry.getCapabilities('claude');
-beforeEach(() => {
-  vi.spyOn(ProviderRegistry, 'getCapabilities').mockReturnValue({ ...nativeCapabilities, supportsTurnSteer: true });
-});
-// Restore timers for top-level tests too: leaked fake timers stall Vitest's async-leak teardown.
+registerProviderModules([claudeProviderRegistration]);
+
+beforeEach(() => vi.clearAllMocks());
+// Leaked fake timers stall Vitest's async-leak teardown, including for top-level tests.
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('TurnQueue', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(ProviderRegistry.getCapabilities).mockReturnValue({
-      ...nativeCapabilities,
-      providerId: 'claude',
-      supportsFork: true,
-      supportsNativeHistory: true,
-      supportsTurnSteer: true,
-    });
-
-  });
-
   it('retains queued input when admission closes and allows its continuation to be rescheduled', async () => {
     let canStart = false;
     const fixture = (await createFixture({ canStartTurn: () => canStart }));

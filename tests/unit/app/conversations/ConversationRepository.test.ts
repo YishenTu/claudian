@@ -38,13 +38,6 @@ function createRepository(
         complete: true,
         invalidMetadataCount: 0,
       }),
-      loadMetadata: vi.fn().mockResolvedValue(null),
-      scanMetadata: vi.fn().mockResolvedValue({
-        metadata: [],
-        complete: true,
-        invalidMetadataCount: 0,
-      }),
-      listMetadata: vi.fn().mockResolvedValue([]),
     },
     saveMetadata: vi.fn().mockResolvedValue(undefined),
     deleteCurrentMetadata: vi.fn().mockResolvedValue(undefined),

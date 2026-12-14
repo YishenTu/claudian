@@ -9,10 +9,10 @@
 import { createHash } from 'node:crypto';
 
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
+import { createEnvironmentRuntimeInputFingerprint } from '@/core/providers/settings/RuntimeInputFingerprint';
 
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
 import { decodeCodexConfig } from '../config';
-import { computeCodexEnvHash } from './codexEnvironmentHash';
 
 const CATALOG_FINGERPRINT_VERSION = '2';
 
@@ -51,7 +51,7 @@ export async function computeCodexCatalogFingerprint(host: ProviderRuntimeHost):
     executionTarget.platformOs,
     executionTarget.distroName ?? '',
   ].join(':');
-  const envHash = computeCodexEnvHash(envText);
+  const envHash = createEnvironmentRuntimeInputFingerprint(envText);
 
   return buildCodexCatalogFingerprint({
     resolvedCliCommand,

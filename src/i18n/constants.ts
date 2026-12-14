@@ -1,43 +1,22 @@
-/**
- * i18n Constants and Utilities
- *
- * Centralized constants for language management and UI display
- */
+/** In picker order. Prompts use English names while settings show each language's own name. */
+export const SUPPORTED_LOCALES = [
+  { code: 'en', englishName: 'English', displayName: 'English' },
+  { code: 'zh-CN', englishName: 'Simplified Chinese', displayName: '简体中文' },
+  { code: 'zh-TW', englishName: 'Traditional Chinese', displayName: '繁體中文' },
+  { code: 'ja', englishName: 'Japanese', displayName: '日本語' },
+  { code: 'ko', englishName: 'Korean', displayName: '한국어' },
+  { code: 'de', englishName: 'German', displayName: 'Deutsch' },
+  { code: 'fr', englishName: 'French', displayName: 'Français' },
+  { code: 'es', englishName: 'Spanish', displayName: 'Español' },
+  { code: 'ru', englishName: 'Russian', displayName: 'Русский' },
+  { code: 'pt', englishName: 'Portuguese', displayName: 'Português' },
+] as const;
 
-import type { Locale } from './types';
+export type LocaleInfo = (typeof SUPPORTED_LOCALES)[number];
+export type Locale = LocaleInfo['code'];
 
-/**
- * Supported locales with metadata
- */
-export interface LocaleInfo {
-  code: Locale;
-  englishName: string;    // English name
-}
-
-/**
- * All supported locales with display information
- */
-export const SUPPORTED_LOCALES: LocaleInfo[] = [
-  { code: 'en', englishName: 'English' },
-  { code: 'zh-CN', englishName: 'Simplified Chinese' },
-  { code: 'zh-TW', englishName: 'Traditional Chinese' },
-  { code: 'ja', englishName: 'Japanese' },
-  { code: 'ko', englishName: 'Korean' },
-  { code: 'de', englishName: 'German' },
-  { code: 'fr', englishName: 'French' },
-  { code: 'es', englishName: 'Spanish' },
-  { code: 'ru', englishName: 'Russian' },
-  { code: 'pt', englishName: 'Portuguese' },
-];
-
-/**
- * Default locale
- */
 export const DEFAULT_LOCALE: Locale = 'en';
 
-/**
- * Get locale info by code
- */
 export function getLocaleInfo(code: string): LocaleInfo | undefined {
   return SUPPORTED_LOCALES.find(locale => locale.code === code);
 }

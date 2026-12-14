@@ -1,7 +1,5 @@
-import '@/providers';
-
+/** @vitest-environment jsdom */
 import { deferred } from '@test/helpers/async';
-// @vitest-environment jsdom
 import { FakeBranchSession } from '@test/helpers/ChatExecutionHarness';
 import { createFixture, waitForCall } from '@test/helpers/ChatInputHarness';
 import { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
@@ -12,31 +10,27 @@ import { Notice } from 'obsidian';
 import type { ConversationBranchResult, ProviderExecutionErrorEvent, ProviderExecutionEvent } from '@/core/execution';
 import { buildSystemPrompt } from '@/core/prompt/mainAgent';
 import { renderProjectMemberInstructions } from '@/core/prompt/projectPrompt';
-import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
-import type { ChatMessage, Conversation } from '@/core/types';
-import type { ImageAttachment } from '@/core/types';
+import { registerProviderModules } from '@/core/providers/registerProviderModules';
+import type { ChatMessage, Conversation, ImageAttachment } from '@/core/types';
 import { t } from '@/i18n/i18n';
+import { claudeProviderRegistration } from '@/providers/claude/registration';
+import { codexProviderRegistration } from '@/providers/codex/registration';
+import { grokProviderRegistration } from '@/providers/grok/registration';
+import { opencodeProviderRegistration } from '@/providers/opencode/registration';
+import { piProviderRegistration } from '@/providers/pi/registration';
 
-const nativeCapabilities = ProviderRegistry.getCapabilities('claude');
-beforeEach(() => {
-  vi.spyOn(ProviderRegistry, 'getCapabilities').mockReturnValue({ ...nativeCapabilities, supportsTurnSteer: true });
-});
+registerProviderModules([
+  claudeProviderRegistration,
+  codexProviderRegistration,
+  grokProviderRegistration,
+  opencodeProviderRegistration,
+  piProviderRegistration,
+]);
+
+beforeEach(() => vi.clearAllMocks());
 afterEach(() => vi.restoreAllMocks());
 
-
 describe('MainTurnExecution', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(ProviderRegistry.getCapabilities).mockReturnValue({
-      ...nativeCapabilities,
-      providerId: 'claude',
-      supportsFork: true,
-      supportsNativeHistory: true,
-      supportsTurnSteer: true,
-    });
-
-  });
-
   it.each(['claude', 'codex', 'grok', 'opencode', 'pi'])('uses the toolbar model and reasoning snapshot as the only submission input for %s', async providerId => {
     const toolbar = { model: 'toolbar-model', reasoning: 'low', permissionMode: 'normal', serviceTier: 'default' };
     const fixture = (await createFixture({
