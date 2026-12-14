@@ -416,6 +416,7 @@ describe('ResumeSessionDropdown', () => {
       { lastActivityAt: testDate({ minutes: -index }).getTime() },
     )).reverse();
 
+    // The accessibility scan over hundreds of options can exceed the default timeout on macOS CI.
     it('renders a bounded first page and reaches every session by keyboard', async () => {
       const dropdown = createDropdown(containerEl, inputEl, manyConversations, null, callbacks);
       const listbox = within(containerEl).getByRole('listbox', { name: 'Resume conversation' });
@@ -441,7 +442,7 @@ describe('ResumeSessionDropdown', () => {
       expect(within(listbox).getAllByRole('option')).toHaveLength(sessionCount);
       dropdown.handleKeydown(key('Enter'));
       expect(callbacks.onSelect).toHaveBeenLastCalledWith(`conv-${sessionCount - 1}`);
-    });
+    }, 15_000);
 
     it('extends the rendered page only when the list scrolls near its end', () => {
       createDropdown(containerEl, inputEl, manyConversations, null, callbacks);

@@ -539,7 +539,7 @@ it('normalizes an acknowledged persistent turn and refreshes native state', asyn
     providerState: {
       leafEntryId: 'assistant-1',
       parentSession: 'parent-session',
-      sessionFile: '/tmp/pi-session.jsonl',
+      sessionFile: path.resolve('/tmp/pi-session.jsonl'),
       sessionId: 'pi-session-1',
     },
     status: 'idle',
