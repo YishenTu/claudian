@@ -291,10 +291,6 @@
   transform: scale(0.5);
 }
 
-.claudian-model-config[data-effort='sparkles'] .claudian-effort-thumb {
-  box-shadow: 0 0 0 6px #8b5cf63d, 0 2px 8px #0004;
-}
-
 .claudian-model-config[data-effort='infinity'] .claudian-effort-fill {
   width: 100%;
 }
@@ -345,7 +341,7 @@
   }
 
   .claudian-effort-thumb {
-    transition: left 220ms cubic-bezier(0.24, 1.22, 0.48, 1), box-shadow 180ms ease, opacity 180ms ease;
+    transition: left 220ms cubic-bezier(0.24, 1.22, 0.48, 1), opacity 180ms ease;
   }
 
   .claudian-model-config button.claudian-config-infinity {

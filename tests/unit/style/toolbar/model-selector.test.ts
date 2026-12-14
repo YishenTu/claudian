@@ -278,6 +278,14 @@ describe('Toolbar popover styles', () => {
     expect(style(toolbar.querySelector('.claudian-service-tier-indicator svg')!).fill).toBe('currentColor');
   });
 
+  it('keeps the thumb without a glow at Ultra', () => {
+    const panel = renderToolbar().querySelector<HTMLElement>('.claudian-model-config')!;
+    const thumb = panel.querySelector('.claudian-effort-thumb')!;
+    const plain = style(thumb).boxShadow;
+    panel.dataset.effort = 'sparkles';
+    expect(style(thumb).boxShadow).toBe(plain);
+  });
+
   it('merges the bar and the persistent toggle into one pill and returns to the slider position on exit', () => {
     const panel = renderToolbar().querySelector<HTMLElement>('.claudian-model-config')!;
     const track = panel.querySelector('.claudian-effort-track')!;
