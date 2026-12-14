@@ -8,7 +8,7 @@
 - Combine `native` and `inputs` when applicable in one leading `// @test-ci` JSON object before the first code line. Declarations belong only in `tests/unit/**/*.test.ts` or `tests/integration/**/*.test.ts`. Keep them with the coverage when moving or splitting a suite.
 - Register Node script checks in `scriptTests` in `scripts/testSuites.cjs`. A new `*.test.mjs` file alone will be skipped by `npm run test`.
 - Register only the providers a suite exercises with `registerProviderModules` (Claude, the default provider, plus its own); `import '@/providers'` registers every provider and makes CI select the suite for any provider's change. Keep the barrel for suites whose contract spans all providers, and leave helpers free of registration side effects.
-- Two local tools stay outside CI and `npm run test`. `npm run mutation -- <history|sessions|settings|src/file.ts>` (optionally `--incremental`) audits whether tests detect seeded faults; reports go to `.mutation/reports/`. `npm run smoke:obsidian` drives the installed macOS Obsidian with a temporary profile and vault; run it after changing modal, keymap, host accessibility or view-lifecycle behavior, since the shared fake cannot prove host fidelity.
+- `npm run mutation -- <history|sessions|settings|src/file.ts>` (optionally `--incremental`) checks whether tests detect seeded faults. It runs locally outside CI and `npm run test` and writes reports to `.mutation/reports/`.
 
 ## Test boundaries and fakes
 

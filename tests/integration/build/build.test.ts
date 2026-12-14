@@ -3,11 +3,19 @@ import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+async function writeStyles(root: string, index = '@import url("./base/reset.css");\n@import "./overrides.css";') {
+  const dir = path.join(root, 'src/style');
+  await mkdir(path.join(dir, 'base'), { recursive: true });
+  await writeFile(path.join(dir, 'index.css'), index);
+  await writeFile(path.join(dir, 'base/reset.css'), '.plugin { display: block; }');
+  await writeFile(path.join(dir, 'overrides.css'), '.plugin { display: flex; }');
+}
+
 describe('build script', () => {
   it('leaves prefix-only Node modules to the runtime when the build host omits them from builtinModules', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'claudian-node-builtins-'));
     try {
-      await mkdir(path.join(root, 'src'));
+      await writeStyles(root);
       await Promise.all(['package.json', 'package-lock.json', 'bun.lock'].map(file => (
         copyFile(path.resolve(file), path.join(root, file))
       )));
@@ -43,17 +51,19 @@ describe('build script', () => {
     }
   });
 
-  async function buildInVault(layout: 'empty' | 'current' | 'legacy' | 'both') {
+  async function buildInVault(
+    layout: 'empty' | 'current' | 'legacy' | 'both',
+    styleIndex?: string,
+  ) {
     const root = await mkdtemp(path.join(tmpdir(), 'claudian-install-'));
     onTestFinished(() => rm(root, { force: true, recursive: true }));
     const vault = path.join(root, 'vault');
     const plugins = path.join(vault, '.obsidian', 'plugins');
     await mkdir(plugins, { recursive: true });
-    await mkdir(path.join(root, 'src'));
+    await writeStyles(root, styleIndex);
     await Promise.all(['package.json', 'package-lock.json', 'bun.lock', 'manifest.json'].map(name =>
       copyFile(path.resolve(name), path.join(root, name))));
     await writeFile(path.join(root, 'src/main.ts'), 'export const version = 2;');
-    await writeFile(path.join(root, 'styles.css'), '.plugin { display: block; }');
     const { id }: { id: string } = JSON.parse(await readFile(path.join(root, 'manifest.json'), 'utf8'));
     const existing = { empty: [], current: [id], legacy: ['claudian'], both: [id, 'claudian'] }[layout];
     for (const dir of existing) {
@@ -70,6 +80,8 @@ describe('build script', () => {
   it.each(['empty', 'current', 'legacy'] as const)('installs into exactly one plugin directory (%s vault)', async layout => {
     const { root, plugins, build, id } = await buildInVault(layout);
     expect(build.status).toBe(0);
+    const css = await readFile(path.join(root, 'styles.css'), 'utf8');
+    expect(css).toMatch(/display:block.*display:flex/);
     const destination = layout === 'legacy' ? 'claudian' : id;
     expect(await readdir(plugins)).toEqual([destination]);
     for (const name of ['manifest.json', 'main.js', 'styles.css']) {
@@ -88,43 +100,14 @@ describe('build script', () => {
     }
   });
 
-  it('forwards arguments without evaluating them as shell commands', async () => {
-    if (process.platform === 'win32') return;
-
-    const root = await mkdtemp(path.join(tmpdir(), 'claudian-build-script-'));
-    try {
-      const scriptsDirectory = path.join(root, 'scripts');
-      const binaryDirectory = path.join(root, 'bin');
-      await mkdir(scriptsDirectory, { recursive: true });
-      await mkdir(binaryDirectory, { recursive: true });
-      await copyFile(
-        path.resolve('scripts/build.mjs'),
-        path.join(scriptsDirectory, 'build.mjs'),
-      );
-      await writeFile(path.join(scriptsDirectory, 'build-css.mjs'), '');
-      await writeFile(path.join(root, 'esbuild.config.mjs'), '');
-      await writeFile(path.join(binaryDirectory, 'node'), '#!/bin/sh\nexit 0\n', {
-        mode: 0o755,
-      });
-
-      execFileSync(
-        process.execPath,
-        [path.join(scriptsDirectory, 'build.mjs'), '; touch injected-by-shell; #'],
-        {
-          cwd: root,
-          env: {
-            ...process.env,
-            PATH: `${binaryDirectory}:${process.env.PATH ?? ''}`,
-          },
-          stdio: 'pipe',
-        },
-      );
-
-      await expect(
-        import('node:fs/promises').then(fs => fs.stat(path.join(root, 'injected-by-shell'))),
-      ).rejects.toMatchObject({ code: 'ENOENT' });
-    } finally {
-      await rm(root, { force: true, recursive: true });
-    }
+  it.each([
+    ['a commented-out module', '/*\n@import "./base/reset.css";\n*/', 'base/reset.css'],
+    ['a remote stylesheet', '@import "./base/reset.css";\n@import url("https://example.com/theme.css");', 'https://example.com/theme.css'],
+  ])('blocks installation for %s', async (_, imports, rejected) => {
+    const { plugins, build, id } = await buildInVault('current', imports + '\n@import "./overrides.css";');
+    expect(build.status).not.toBe(0);
+    expect(build.stderr).toContain(rejected);
+    expect(await readFile(path.join(plugins, id, 'main.js'), 'utf8')).toBe('previous build');
+    expect(await readdir(path.join(plugins, id))).not.toContain('styles.css');
   });
 });

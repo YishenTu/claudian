@@ -53,19 +53,21 @@ const isWSLInput = file => file.startsWith('src/') ? isWSLSource(file)
   : wslTests.includes(file) || /^tests\/(?:helpers|fixtures)\//.test(file) || file.startsWith('.github/wsl/');
 
 // Runtime imports drive related selection; declarations supply non-import edges.
-const { fileConsumers } = suites;
 const matchesInput = (file, pattern) => path.posix.matchesGlob(file, pattern);
 const scriptConsumers = new Map(suites.scriptTests.flatMap(file => [
   [file, file], [file.replace('.test.mjs', '.mjs'), file],
 ]));
 const globalInputs = new Set([
   'src/main.ts', 'tests/setupWindow.ts', 'scripts/ciTestSelection.mjs', '.github/workflows/ci.yml',
-  'scripts/run-tests.js', 'scripts/run-vitest.js', 'scripts/run-cross-platform-tests.js',
+  // Build and dependency checks affect the whole plugin even when they have a matching script test.
+  'scripts/check-startup-performance.mjs', 'scripts/runtimeDependencyParity.mjs',
+  'scripts/run-tests.js', 'scripts/run-vitest.js',
   'scripts/testSuites.cjs', 'scripts/testDeclarations.cjs', 'scripts/list-related-tests.mjs', 'scripts/vitestMetadataReporter.mjs',
 ]);
 
 export function selectCiTests({ changes, relatedTests, eventName }) {
   if (!['pull_request', 'push'].includes(eventName)) return { ...fullSelection };
+  const { fileConsumers, crossPlatformTests: nativeTests } = suites.getTestDeclarations();
   const files = new Set(relatedTests);
   const scripts = new Set();
   let wslProvisioning = false;
@@ -110,7 +112,7 @@ export function selectCiTests({ changes, relatedTests, eventName }) {
     if (status === 'D') files.delete(file);
   }
   const testFiles = [...files];
-  const crossPlatformTests = suites.crossPlatformTests.filter(file => files.has(file));
+  const crossPlatformTests = nativeTests.filter(file => files.has(file));
   const piWindows = files.has(piTest);
   const wslSuites = wslProvisioning ? wslTests
     : changes.some(change => isWSLInput(change.path)) ? wslTests.filter(file => files.has(file)) : [];

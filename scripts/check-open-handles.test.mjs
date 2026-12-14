@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -27,24 +27,38 @@ test('real Vitest detects native leaks after owned DOM timers and transient work
   // Vite resolves files canonically; Windows TEMP may contain an 8.3 alias.
   const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'claudian-vitest-leaks-')));
   try {
-    const config = path.join(root, 'vitest.config.mjs');
-    const runner = path.join(root, 'openHandleTestRunner.mjs');
-    copyFileSync(path.resolve('scripts/openHandleTestRunner.mjs'), runner);
+    mkdirSync(path.join(root, 'scripts'));
+    for (const file of ['check-open-handles.mjs', 'vitest-open-handles.config.mts', 'openHandleTestRunner.mjs']) {
+      copyFileSync(path.resolve('scripts', file), path.join(root, 'scripts', file));
+    }
     symlinkSync(path.resolve('node_modules'), path.join(root, 'node_modules'), 'junction');
-    writeFileSync(config, `export default ${JSON.stringify({ root, test: { globals: true, include: ['*.test.js'], runner: './openHandleTestRunner.mjs', pool: 'vmThreads', fsModuleCache: false } })};`);
+    // Only replace the base suite. The CLI must load its own config and runner.
+    writeFileSync(path.join(root, 'vitest.config.mts'), `export default {
+      test: {
+        globals: true, include: ['timer.test.js'], pool: 'vmThreads', fsModuleCache: false,
+        execArgv: ['--localstorage-file=fixture-storage']
+      }
+    };`);
     const env = { ...process.env, NO_COLOR: '1' };
     delete env.NODE_TEST_CONTEXT;
     for (const [source, expected] of [
       ["import { setTimeout } from 'node:timers'; test('native leak', () => { setTimeout(() => {}, 60000); });", ['open-handles-detected']],
-      ["test('cleaned timer', () => { const timer = setTimeout(() => {}, 60000); clearTimeout(timer); });", []],
+      [`test('cleaned timer', () => {
+        expect(process.execArgv.some(arg => arg.startsWith('--localstorage-file='))).toBe(false);
+        const timer = setTimeout(() => {}, 60000);
+        clearTimeout(timer);
+      });`, []],
       ["test('transient timer', () => { setTimeout(() => {}, 10); });", []],
       ["// @vitest-environment jsdom\ntest('environment-owned interval', () => { window.setInterval(() => {}, 1000); });", []],
       ["// @vitest-environment jsdom\nimport { setInterval } from 'node:timers'; test('native DOM leak', () => { setInterval(() => {}, 60000); });", ['open-handles-detected']],
     ]) {
       writeFileSync(path.join(root, 'timer.test.js'), source);
-      const result = spawnSync(process.execPath, [vitestPath, 'run', '--config', config, '--maxWorkers=1', '--detectAsyncLeaks', '--no-color'], { cwd: root, encoding: 'utf8', env });
-      assert.equal(result.status, 0, result.stderr);
-      assert.deepEqual(findOpenHandleLeakMarkers(`${result.stdout}\n${result.stderr}`), expected, `${source}\n${result.stdout}\n${result.stderr}`);
+      const result = spawnSync(process.execPath, ['scripts/check-open-handles.mjs'], { cwd: root, encoding: 'utf8', env });
+      const output = `${result.stdout}\n${result.stderr}`;
+      assert.equal(result.status, expected.length ? 1 : 0, `${source}\n${output}`);
+      assert.deepEqual(findOpenHandleLeakMarkers(output), expected, output);
+      if (expected.length) assert.match(result.stderr, /Vitest lifecycle leak detected: open-handles-detected/);
+      else assert.match(result.stdout, /Vitest open-handle check: PASS/);
     }
   } finally {
     rmSync(root, { recursive: true, force: true });

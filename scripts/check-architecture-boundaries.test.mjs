@@ -1,26 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
-
-import {
-  evaluationIndicatorMs,
-  evaluationReviewThresholdMs,
-  inspectArtifactSize,
-  inspectEvaluationDuration,
-  inspectPluginArtifactReferences,
-  mainBudgetBytes,
-  referenceMainBytes,
-  preStep11BundleHealthBaselineBytes,
-} from './check-startup-performance.mjs';
-import {
-  bundleCriticalRuntimeDependencies,
-  inspectRuntimeDependencyParity,
-  parseBunLock,
-} from './runtimeDependencyParity.mjs';
 
 function listTypeScriptFiles(root) {
   const files = [];
@@ -134,21 +116,17 @@ function resolveTypeScriptImport(importer, specifier) {
     ?? null;
 }
 
+function forbiddenImports(file, isForbidden, sourceText) {
+  return listSourceImports(file, sourceText).flatMap(entry => {
+    const target = resolveSourceImport(file, entry.specifier);
+    return target && isForbidden(target) ? [{ ...entry, target }] : [];
+  });
+}
+
 function findResolvedImportViolations(roots, isForbidden) {
-  const violations = [];
-  for (const root of roots) {
-    for (const file of listTypeScriptFiles(root)) {
-      for (const sourceImport of listSourceImports(file)) {
-        const target = resolveSourceImport(file, sourceImport.specifier);
-        if (!target || !isForbidden(target)) continue;
-        violations.push(
-          `${path.relative(process.cwd(), file)}:${sourceImport.line}`
-          + ` imports ${sourceImport.specifier} -> ${path.relative(process.cwd(), target)}`,
-        );
-      }
-    }
-  }
-  return violations;
+  return roots.flatMap(listTypeScriptFiles).flatMap(file =>
+    forbiddenImports(file, isForbidden).map(({ line, specifier, target }) =>
+      `${path.relative(process.cwd(), file)}:${line} imports ${specifier} -> ${path.relative(process.cwd(), target)}`));
 }
 
 const sourceRoot = path.join(process.cwd(), 'src');
@@ -156,6 +134,7 @@ const appRoot = path.join(sourceRoot, 'app');
 const compositionRoot = path.join(sourceRoot, 'composition');
 const featuresRoot = path.join(sourceRoot, 'features');
 const providersRoot = path.join(sourceRoot, 'providers');
+const isProviderImplementation = target => isPathWithin(target, providersRoot);
 
 function listConcreteProviderNames() {
   return fs.readdirSync(providersRoot, { withFileTypes: true })
@@ -167,25 +146,25 @@ function listConcreteProviderNames() {
     .sort();
 }
 
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 const concreteProviderNames = listConcreteProviderNames();
-const concreteProviderPathPattern = new RegExp(
-  `providers/(?:${concreteProviderNames.map(escapeRegExp).join('|')})(?:/|['"])`,
-);
 
 test('repository paths use POSIX separators for stable cross-platform comparison', () => {
   assert.equal(normalizeRepositoryPath('src\\main.ts'), 'src/main.ts');
   assert.equal(normalizeRepositoryPath('src/main.ts'), 'src/main.ts');
 });
 
-test('concrete provider pattern covers every registered provider directory', () => {
+test('provider boundaries cover side effects, dynamic imports and barrel re-exports', () => {
   assert.notEqual(concreteProviderNames.length, 0);
-  for (const providerName of concreteProviderNames) {
-    assert.match(`providers/${providerName}/registration`, concreteProviderPathPattern);
-  }
+  const file = path.join(featuresRoot, 'Example.ts');
+  const violations = forbiddenImports(file, isProviderImplementation, `
+    import '@/providers';
+    void import('../providers/claude/registration');
+    export { BUILT_IN_PROVIDER_MODULES } from '@/providers/index';
+    import type { ProviderId } from '@/core/providers/types';
+  `);
+  assert.deepEqual(violations.map(entry => entry.specifier), [
+    '@/providers', '../providers/claude/registration', '@/providers/index',
+  ]);
 });
 
 test('source import resolution distinguishes provider-local app from root app', () => {
@@ -200,29 +179,17 @@ test('source import resolution distinguishes provider-local app from root app', 
   assert.equal(resolveSourceImport(importer, '@/app/settings/defaultSettings'), rootApp);
 });
 
-test('core is independent from main, features, and concrete providers', () => {
-  const pattern = new RegExp(
-    `from\\s+['"][^'"]*(?:main['"]|features/|${concreteProviderPathPattern.source})`,
-  );
-  assert.deepEqual(findMatches([path.join(sourceRoot, 'core')], pattern), []);
-});
-
-test('core is independent from root application adapters', () => {
+test('core is independent from application adapters, features and provider implementations', () => {
   assert.deepEqual(findResolvedImportViolations(
     [path.join(sourceRoot, 'core')],
-    target => isPathWithin(target, appRoot),
+    target => [appRoot, featuresRoot, providersRoot].some(root => isPathWithin(target, root)),
   ), []);
 });
 
-test('providers are independent from main and features', () => {
-  const pattern = /from\s+['"][^'"]*(?:main['"]|features\/)/;
-  assert.deepEqual(findMatches([path.join(sourceRoot, 'providers')], pattern), []);
-});
-
-test('providers avoid root app imports', () => {
+test('providers are independent from root application adapters and features', () => {
   assert.deepEqual(findResolvedImportViolations(
     [providersRoot],
-    target => isPathWithin(target, appRoot),
+    target => isPathWithin(target, appRoot) || isPathWithin(target, featuresRoot),
   ), []);
 });
 
@@ -571,9 +538,11 @@ test('app avoids features and provider implementations', () => {
   ), []);
 });
 
-test('features are independent from the composition root and app adapters', () => {
-  const pattern = /from\s+['"][^'"]*(?:main['"]|app\/)/;
-  assert.deepEqual(findMatches([path.join(sourceRoot, 'features')], pattern), []);
+test('features are independent from app adapters', () => {
+  assert.deepEqual(findResolvedImportViolations(
+    [featuresRoot],
+    target => isPathWithin(target, appRoot),
+  ), []);
 });
 
 test('only main and composition modules import composition wiring', () => {
@@ -606,15 +575,11 @@ test('composition modules do not import main or concrete providers', () => {
   ), []);
 });
 
-
-test('features and shared UI are independent from concrete providers', () => {
-  const pattern = new RegExp(
-    `from\\s+['"][^'"]*${concreteProviderPathPattern.source}`,
-  );
-  assert.deepEqual(findMatches([
-    path.join(sourceRoot, 'features'),
-    path.join(sourceRoot, 'shared'),
-  ], pattern), []);
+test('features and shared UI are independent from provider implementations', () => {
+  assert.deepEqual(findResolvedImportViolations(
+    [featuresRoot, path.join(sourceRoot, 'shared')],
+    isProviderImplementation,
+  ), []);
 });
 
 test('the shared FeatureHost contract does not depend on chat', () => {
@@ -756,188 +721,6 @@ test('only TabRuntimeFactory can register runtime resource ownership', () => {
     normalizeRepositoryPath(path.relative(process.cwd(), factorySource)),
     normalizeRepositoryPath(path.relative(process.cwd(), lifecycleSource)),
   ].sort());
-});
-
-
-
-
-
-
-
-
-
-test('performance policy enforces the main bundle budget and reports health deltas', () => {
-  assert.equal(preStep11BundleHealthBaselineBytes, 4_896_000);
-  assert.equal(mainBudgetBytes, 5_000_000);
-  assert.deepEqual(inspectArtifactSize(mainBudgetBytes), {
-    budgetExceeded: false,
-    healthBaselineDeltaBytes: mainBudgetBytes - preStep11BundleHealthBaselineBytes,
-    referenceDeltaBytes: mainBudgetBytes - referenceMainBytes,
-  });
-  assert.equal(inspectArtifactSize(5_000_001).budgetExceeded, true);
-  assert.equal(inspectEvaluationDuration(evaluationIndicatorMs), 'within-indicator');
-  assert.equal(inspectEvaluationDuration(evaluationIndicatorMs + 1), 'warning');
-  assert.equal(
-    inspectEvaluationDuration(evaluationReviewThresholdMs + 1),
-    'review-required',
-  );
-});
-
-test('bundle-critical runtime dependencies require exact manifest and lock agreement', () => {
-  assert.deepEqual(bundleCriticalRuntimeDependencies, [
-    '@anthropic-ai/claude-agent-sdk',
-    'chart.js',
-  ]);
-  const packageJson = {
-    dependencies: {
-      '@anthropic-ai/claude-agent-sdk': '0.3.226',
-      'chart.js': '4.6.3',
-    },
-  };
-  const packageLock = {
-    packages: {
-      '': { dependencies: { ...packageJson.dependencies } },
-      'node_modules/@anthropic-ai/claude-agent-sdk': { version: '0.3.226' },
-      'node_modules/chart.js': { version: '4.6.3' },
-    },
-  };
-  const bunLock = {
-    workspaces: {
-      '': { dependencies: { ...packageJson.dependencies } },
-    },
-    packages: {
-      '@anthropic-ai/claude-agent-sdk': ['@anthropic-ai/claude-agent-sdk@0.3.226'],
-      'chart.js': ['chart.js@4.6.3'],
-    },
-  };
-
-  assert.deepEqual(inspectRuntimeDependencyParity({ bunLock, packageJson, packageLock }), []);
-
-  const rangedManifest = structuredClone(packageJson);
-  rangedManifest.dependencies['@anthropic-ai/claude-agent-sdk'] = '^0.3.220';
-  assert.deepEqual(
-    inspectRuntimeDependencyParity({ bunLock, packageJson: rangedManifest, packageLock }),
-    [{
-      actual: '^0.3.220',
-      dependency: '@anthropic-ai/claude-agent-sdk',
-      expected: 'an exact version',
-      source: 'package.json',
-    }],
-  );
-
-  // An embedded widget library is copied into main.js as installed, so its pin must be exact too.
-  const rangedLibrary = structuredClone(packageJson);
-  rangedLibrary.dependencies['chart.js'] = '^4.6.3';
-  assert.deepEqual(
-    inspectRuntimeDependencyParity({ bunLock, packageJson: rangedLibrary, packageLock }),
-    [{ actual: '^4.6.3', dependency: 'chart.js', expected: 'an exact version', source: 'package.json' }],
-  );
-
-  const staleNpmLock = structuredClone(packageLock);
-  staleNpmLock.packages['node_modules/@anthropic-ai/claude-agent-sdk'].version = '0.3.220';
-  assert.deepEqual(
-    inspectRuntimeDependencyParity({ bunLock, packageJson, packageLock: staleNpmLock }),
-    [{
-      actual: '0.3.220',
-      dependency: '@anthropic-ai/claude-agent-sdk',
-      expected: '0.3.226',
-      source: 'package-lock.json resolution',
-    }],
-  );
-
-  const staleBunLock = structuredClone(bunLock);
-  staleBunLock.packages['@anthropic-ai/claude-agent-sdk'][0] = '@anthropic-ai/claude-agent-sdk@0.3.220';
-  assert.deepEqual(
-    inspectRuntimeDependencyParity({ bunLock: staleBunLock, packageJson, packageLock }),
-    [{
-      actual: '0.3.220',
-      dependency: '@anthropic-ai/claude-agent-sdk',
-      expected: '0.3.226',
-      source: 'bun.lock resolution',
-    }],
-  );
-});
-
-test('Bun lock parsing accepts the repository JSONC shape without weakening JSON validation', () => {
-  assert.deepEqual(parseBunLock(`{
-    "literal": "preserve ,} and escaped \\\"text\\\"",
-    "workspaces": { "": { "dependencies": { "smol-toml": "1.7.1", }, }, },
-    "packages": { "smol-toml": ["smol-toml@1.7.1",], },
-  }`), {
-    literal: 'preserve ,} and escaped "text"',
-    workspaces: { '': { dependencies: { 'smol-toml': '1.7.1' } } },
-    packages: { 'smol-toml': ['smol-toml@1.7.1'] },
-  });
-  const prototypeKey = '{"__proto__": {"packages": {}}, "constructor": "literal"}';
-  assert.deepEqual(parseBunLock(prototypeKey), JSON.parse(prototypeKey));
-  for (const invalid of [
-    '{ "packages": /* unsupported */ {} }',
-    '{ "packages": {} // unsupported\n}',
-    '', '{', '{"packages":}', '{"packages":{} "other":1}', '{} trailing',
-  ]) {
-    assert.throws(() => parseBunLock(invalid), /bun\.lock is not valid JSONC/);
-  }
-});
-
-test('production artifact entry rejects dependency drift before emitting main.js', () => {
-  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'claudian-build-parity-'));
-  try {
-    fs.writeFileSync(path.join(fixtureRoot, 'package.json'), JSON.stringify({
-      dependencies: {
-        '@anthropic-ai/claude-agent-sdk': '0.3.226',
-      },
-    }));
-    fs.writeFileSync(path.join(fixtureRoot, 'package-lock.json'), JSON.stringify({
-      packages: {
-        '': {
-          dependencies: {
-            '@anthropic-ai/claude-agent-sdk': '0.3.226',
-          },
-        },
-        'node_modules/@anthropic-ai/claude-agent-sdk': { version: '0.3.220' },
-      },
-    }));
-    fs.writeFileSync(path.join(fixtureRoot, 'bun.lock'), `{
-      "workspaces": { "": { "dependencies": {
-        "@anthropic-ai/claude-agent-sdk": "0.3.226",
-      }, }, },
-      "packages": {
-        "@anthropic-ai/claude-agent-sdk": ["@anthropic-ai/claude-agent-sdk@0.3.226"],
-      },
-    }`);
-
-    const result = spawnSync(
-      process.execPath,
-      [path.join(process.cwd(), 'esbuild.config.mjs'), 'production'],
-      {
-        cwd: fixtureRoot,
-        encoding: 'utf8',
-        env: { ...process.env, OBSIDIAN_VAULT: '' },
-      },
-    );
-
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /Bundle-critical runtime dependency parity failed/);
-    assert.match(result.stderr, /package-lock\.json resolution: @anthropic-ai\/claude-agent-sdk/);
-    assert.equal(fs.existsSync(path.join(fixtureRoot, 'main.js')), false);
-  } finally {
-    fs.rmSync(fixtureRoot, { force: true, recursive: true });
-  }
-});
-
-test('production bundle policy rejects plugin artifact filename references', () => {
-  assert.deepEqual(
-    inspectPluginArtifactReferences('writeFile("manifest.json")'),
-    ['manifest.json'],
-  );
-  assert.deepEqual(
-    inspectPluginArtifactReferences('copyFile("main.js")'),
-    ['main.js'],
-  );
-  assert.deepEqual(
-    inspectPluginArtifactReferences('writeFile("host-transfer-metadata.json")'),
-    [],
-  );
 });
 
 test('shared modules do not depend on application or feature orchestration', () => {

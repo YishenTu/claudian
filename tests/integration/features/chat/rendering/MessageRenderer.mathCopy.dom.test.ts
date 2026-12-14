@@ -44,7 +44,7 @@ describe('copying and quoting rendered math', () => {
   let onQuote: Mock<(text: string) => void>;
 
   beforeAll(() => {
-    // jsdom has no layout, so `innerText` is absent; the host's line breaks are covered by the Obsidian smoke.
+    // jsdom has no layout, so this innerText fallback cannot reproduce visual line breaks.
     Object.defineProperty(HTMLElement.prototype, 'innerText', {
       configurable: true,
       get(this: HTMLElement) { return this.textContent; },
