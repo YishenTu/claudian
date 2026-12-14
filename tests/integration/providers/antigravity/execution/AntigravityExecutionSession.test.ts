@@ -385,7 +385,7 @@ describe('AntigravityExecutionSession', () => {
     peer.finishPrompt();
     await collect(run.events);
     const file = path.join(cwd, '.agents/agents/claudian-title/agent.md');
-    const initial = await stat(file);
+    const initial = await stat(file, { bigint: true });
     const stats = [];
     for (const [index, instructions] of ['Be exact.', 'New instructions.'].entries()) {
       const session = await createSession({ workingDirectory: cwd }, peer => { peer.newSessionId = `session-${index}`; });
@@ -393,12 +393,13 @@ describe('AntigravityExecutionSession', () => {
       const next = await spawnedProcess(index + 2);
       await next.waitForPrompts(1);
       expect(next.agents.get(`session-${index}`)).toMatchObject({ kind: 'custom', body: expect.stringMatching(new RegExp(`^${instructions}\n`)) });
-      stats.push(await stat(file));
+      stats.push(await stat(file, { bigint: true }));
       expect(await readdir(path.dirname(file))).toEqual(['agent.md']);
       next.finishPrompt();
       await collect(nextRun.events);
     }
-    expect(stats[0]).toMatchObject({ mtimeMs: initial.mtimeMs, ino: initial.ino });
+    expect(stats[0]).toMatchObject({ mtimeNs: initial.mtimeNs, ino: initial.ino });
+    expect(stats[1].ino).not.toBe(initial.ino);
     expect(agents.get('session-new')).toMatchObject({ kind: 'custom', body: expect.stringMatching(/^Be exact\.\n/) });
   });
 

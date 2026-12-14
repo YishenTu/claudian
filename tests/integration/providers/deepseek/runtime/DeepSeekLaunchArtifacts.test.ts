@@ -109,12 +109,12 @@ it('applies concurrent prompt edits and removals in call order and leaves an unc
     await Promise.all(edits.map(text => artifacts.writePrompt('alpha', text)));
     const promptFile = await sessionPromptFile(artifacts);
     expect(await readFile(promptFile, 'utf8')).toBe(edits.at(-1));
-    const written = await stat(promptFile);
+    const written = await stat(promptFile, { bigint: true });
     // An identical edit must not replace the file native reads.
     await artifacts.writePrompt('alpha', edits.at(-1)!);
-    expect((await stat(promptFile)).ino).toBe(written.ino);
+    expect((await stat(promptFile, { bigint: true })).ino).toBe(written.ino);
     await artifacts.writePrompt('alpha', 'changed');
-    expect((await stat(promptFile)).ino).not.toBe(written.ino);
+    expect((await stat(promptFile, { bigint: true })).ino).not.toBe(written.ino);
     expect(await readFile(promptFile, 'utf8')).toBe('changed');
     // A released session's prompt goes; claiming it again writes the same text anew.
     await Promise.all([artifacts.removePrompt('alpha'), artifacts.writePrompt('alpha', 'changed'), artifacts.removePrompt('alpha')]);

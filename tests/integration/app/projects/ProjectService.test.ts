@@ -293,8 +293,8 @@ describe('ProjectService', () => {
       await vault.write('Work/Notes.md', '# Someone else\n');
     }
     expect(await fs.realpath(vault.resolve('Work/Notes.md'))).not.toBe(await fs.realpath(vault.resolve(record.memoryPath)));
-    const sourceStat = await fs.stat(vault.resolve(record.memoryPath));
-    const targetStat = await fs.stat(vault.resolve('Work/Notes.md'));
+    const sourceStat = await fs.stat(vault.resolve(record.memoryPath), { bigint: true });
+    const targetStat = await fs.stat(vault.resolve('Work/Notes.md'), { bigint: true });
     expect(targetStat.dev === sourceStat.dev && targetStat.ino === sourceStat.ino).toBe(kind === 'hard link');
     const before = await vault.snapshot();
     const changed = vi.fn();
