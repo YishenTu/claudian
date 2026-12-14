@@ -40,9 +40,9 @@ export class ModelConfigPanel {
   private readonly tierChip: HTMLElement;
   private readonly root: HTMLElement;
   private readonly readout: HTMLElement;
-  private readonly caption: HTMLButtonElement;
+  private readonly back: HTMLButtonElement;
+  private readonly caption: HTMLElement;
   private readonly tier: HTMLButtonElement;
-  private readonly reset: HTMLButtonElement;
   private readonly controls: HTMLElement;
   private readonly range: HTMLElement;
   private readonly dots: HTMLElement;
@@ -62,16 +62,14 @@ export class ModelConfigPanel {
     this.root = parent.createDiv({ cls: 'claudian-model-config' });
     const fold = this.root.createDiv({ cls: 'claudian-config-fold' });
     const header = fold.createDiv({ cls: 'claudian-config-header' });
-    this.tier = control(header, 'tier');
+    this.back = control(header, 'back');
+    this.back.setAttribute('data-menu-default', '');
+    this.back.addEventListener('click', showModels);
+    setIcon(this.back, 'chevron-left');
     const labels = header.createDiv({ cls: 'claudian-config-labels' });
     this.readout = labels.createDiv({ cls: 'claudian-config-effort' });
-    this.caption = control(labels, 'caption');
-    this.caption.setAttribute('data-menu-default', '');
-    this.caption.addEventListener('click', showModels);
-    this.reset = control(header, 'reset');
-    this.reset.title = t('chat.modelPicker.resetModelSettings');
-    this.reset.setAttribute('aria-label', this.reset.title);
-    setIcon(this.reset, 'rotate-ccw');
+    this.caption = labels.createDiv({ cls: 'claudian-config-caption' });
+    this.tier = control(header, 'tier');
 
     this.controls = fold.createDiv({ cls: 'claudian-config-controls' });
     this.range = this.controls.createDiv({ cls: 'claudian-effort-range' });
@@ -92,19 +90,19 @@ export class ModelConfigPanel {
     if (this.root.hasAttribute('inert') === !value) return;
     this.root.toggleAttribute('inert', !value);
     this.root.setAttribute('aria-hidden', String(!value));
-    if (value) this.caption.focus({ preventScroll: true });
+    if (value) this.back.focus({ preventScroll: true });
   }
 
   /** Return the descriptions for the chip, even when the panel is folded away. */
   update(settings: ModelPickerSettings, modelLabel: string): { details: string[]; available: boolean } {
     this.caption.setText(modelLabel);
-    this.caption.title = t('chat.modelPicker.changeModel', { label: modelLabel });
-    this.caption.setAttribute('aria-label', this.caption.title);
+    this.back.title = t('chat.modelPicker.changeModel', { label: modelLabel });
+    this.back.setAttribute('aria-label', this.back.title);
     const ui = this.callbacks.getUIConfig();
     const details: string[] = [];
     const options = this.callbacks.getCapabilities().reasoningControl === 'none'
       ? [] : ui.getReasoningOptions(settings.model, settings);
-    // Some providers include the saved preference in their default. Reset to High when offered.
+    // Some providers include the saved preference in their default. Prefer High when offered.
     const defaultValue = options.find(option => option.value === DEFAULT_REASONING_VALUE)?.value
       ?? (options.length ? ui.getDefaultReasoningValue(settings.model, settings) : null);
     const hidden = !options.length || (options.length === 1 && options[0].value === defaultValue);
@@ -129,12 +127,6 @@ export class ModelConfigPanel {
         details.push(option.isFast ? t('chat.modelPicker.fastActive') : t('chat.modelPicker.speedActive', { label: option.label }));
       }
     }
-
-    const effort = !hidden && settings.reasoning !== defaultValue
-      ? options.find(option => option.value === defaultValue)?.value : undefined;
-    const tier = policy?.selection.kind === 'accelerated' ? policy.standard.value : undefined;
-    this.reset.disabled = effort === undefined && tier === undefined;
-    this.reset.onclick = () => this.#save(effort, tier);
     return { details, available: !hidden || !!policy };
   }
 
@@ -245,12 +237,8 @@ export class ModelConfigPanel {
   #save(effort?: string, tier?: string): void {
     runToolbarAction(async () => {
       try {
-        if (effort !== undefined) {
-          if (tier === undefined) await this.callbacks.onEffortLevelChange(effort);
-          else await this.callbacks.onEffortLevelChange(effort, tier);
-        } else if (tier !== undefined) {
-          await this.callbacks.onServiceTierChange?.(tier);
-        }
+        if (effort !== undefined) await this.callbacks.onEffortLevelChange(effort);
+        else if (tier !== undefined) await this.callbacks.onServiceTierChange?.(tier);
       } finally {
         this.refresh();
       }

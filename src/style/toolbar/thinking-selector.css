@@ -111,21 +111,13 @@
   outline-offset: 1px;
 }
 
-.claudian-model-config .claudian-config-labels button.claudian-config-caption {
-  display: block;
-  width: 100%;
-  height: auto;
+.claudian-config-caption {
   overflow: hidden;
+  color: var(--text-muted);
   font-size: calc(12 * var(--claudian-font-px));
   line-height: calc(16 * var(--claudian-font-px));
-  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.claudian-model-config .claudian-config-labels button.claudian-config-caption:hover {
-  background: transparent;
-  color: var(--text-normal);
 }
 
 .claudian-config-button svg {
@@ -133,8 +125,8 @@
   height: 17px;
 }
 
-.claudian-config-reset {
-  grid-column: 3;
+.claudian-model-config button.claudian-config-back {
+  grid-column: 1;
 }
 
 .claudian-config-controls {

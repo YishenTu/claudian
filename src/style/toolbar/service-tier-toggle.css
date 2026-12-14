@@ -23,7 +23,7 @@
 }
 
 .claudian-model-config button.claudian-config-tier {
-  grid-column: 1;
+  grid-column: 3;
 }
 
 .claudian-config-tier > span {

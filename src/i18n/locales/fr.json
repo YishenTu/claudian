@@ -719,7 +719,6 @@
       "speed": "Vitesse",
       "speedActive": "vitesse {label}",
       "standard": "Standard",
-      "resetModelSettings": "Réinitialiser les paramètres du modèle",
       "extraHigh": "Très élevé",
       "changeTierFailed": "Impossible de modifier le niveau de service"
     },

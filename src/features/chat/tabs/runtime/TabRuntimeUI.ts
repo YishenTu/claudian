@@ -309,10 +309,10 @@ function buildInputToolbar(
       if (!isSelectionTargetCurrent()) return;
       tab.ui.modelSelector.updateDisplay();
     },
-    onEffortLevelChange: async (effort: string, serviceTier?: string) => {
-      if (applySideSetting({ reasoning: effort, ...(serviceTier !== undefined && { serviceTier }) })) return;
+    onEffortLevelChange: async (effort: string) => {
+      if (applySideSetting({ reasoning: effort })) return;
       const tab = runtimeRef.requirePublished();
-      await updateSessionReasoning(tab.session.runtime, plugin, effort, serviceTier);
+      await updateSessionReasoning(tab.session.runtime, plugin, effort);
       onUserModified();
     },
     onServiceTierChange: async (serviceTier: string) => {

@@ -719,7 +719,6 @@
       "speed": "Скорость",
       "speedActive": "скорость {label}",
       "standard": "Стандартная",
-      "resetModelSettings": "Сбросить настройки модели",
       "extraHigh": "Очень высокий",
       "changeTierFailed": "Не удалось изменить уровень обслуживания"
     },
