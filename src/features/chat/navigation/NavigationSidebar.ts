@@ -12,7 +12,7 @@ import { t } from '@/i18n/i18n';
 interface SidebarMount {
   readonly cleanups: Array<() => void>;
   frame?: ScheduledAnimationFrame;
-  onNavigateAway?: () => void;
+  onNavigate?: (destination: 'away' | 'bottom') => void;
 }
 
 /**
@@ -72,11 +72,12 @@ export class NavigationSidebar {
 
     // Button clicks
     this.topBtn.addEventListener('click', () => {
-      this.mount?.onNavigateAway?.();
+      this.mount?.onNavigate?.('away');
       this.messagesEl.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
     this.bottomBtn.addEventListener('click', () => {
+      this.mount?.onNavigate?.('bottom');
       this.messagesEl.scrollTo({ top: this.messagesEl.scrollHeight, behavior: 'smooth' });
     });
 
@@ -250,7 +251,7 @@ export class NavigationSidebar {
         attr: { type: 'button', title: entry.title },
       });
       itemEl.addEventListener('click', () => {
-        this.mount?.onNavigateAway?.();
+        this.mount?.onNavigate?.('away');
         const element = entry.reveal();
         if (element) this.#scrollToElement(element);
         this.#closeDirectory(true);
@@ -294,18 +295,18 @@ export class NavigationSidebar {
       // The first message strictly below the current scroll position
       : messages.find(message => message.offsetTop > scrollTop + threshold);
     if (target) {
-      this.mount?.onNavigateAway?.();
+      this.mount?.onNavigate?.('away');
       this.#scrollToElement(target);
       return;
     }
     // Past the last prompt in that direction, jump to the transcript's edge.
     const toBottom = direction === 'next';
-    if (!toBottom) this.mount?.onNavigateAway?.();
+    this.mount?.onNavigate?.(toBottom ? 'bottom' : 'away');
     this.messagesEl.scrollTo({ top: toBottom ? this.messagesEl.scrollHeight : 0, behavior: 'smooth' });
   }
 
-  setOnNavigateAway(callback: (() => void) | null): void {
-    if (this.mount) this.mount.onNavigateAway = callback ?? undefined;
+  setOnNavigate(callback: SidebarMount['onNavigate'] | null): void {
+    if (this.mount) this.mount.onNavigate = callback ?? undefined;
   }
 
   destroy(): void {

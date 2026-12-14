@@ -57,8 +57,8 @@ it('defers hidden side-chat Markdown, catches up when visible, and releases view
   }
 });
 
-it('stops at the first side-chat prompt and lets the reader pause the next reply early', async () => {
-  const harness = await createHarness({ settings: { enableAutoScroll: true } });
+it.each(['prompt', 'always'] as const)('follows side-chat replies and respects manual pauses in %s mode', async mode => {
+  const harness = await createHarness({ settings: { autoScrollMode: mode } });
   const { started } = await startSideChat(harness);
   harness.backend.latest.establishChild('side-session');
   const runtime = harness.controller.runtime!;
@@ -74,7 +74,7 @@ it('stops at the first side-chat prompt and lets the reader pause the next reply
 
   await streamed('First part of a reply long enough to overflow the side chat.');
   expect(geometry.bottom()).toBeGreaterThan(0);
-  expect(messagesEl.scrollTop).toBe(0);
+  expect(messagesEl.scrollTop).toBe(mode === 'always' ? geometry.bottom() : 0);
 
   harness.backend.latest.complete();
   await started;
@@ -102,8 +102,9 @@ it('stops at the first side-chat prompt and lets the reader pause the next reply
   expect(messagesEl.scrollTop).toBe(geometry.bottom());
   await streamed('The answer to the inline question fills more than the visible area.');
   const reply = within(messagesEl).getByText(runtime.state.lastMessage!.content).closest('[data-role="assistant"]')!;
-  expect(reply.getBoundingClientRect().top).toBe(0);
-  expect(messagesEl.scrollTop).toBeLessThan(geometry.bottom());
+  const replyStart = messagesEl.scrollTop + reply.getBoundingClientRect().top;
+  expect(geometry.bottom()).toBeGreaterThan(replyStart);
+  expect(messagesEl.scrollTop).toBe(mode === 'always' ? geometry.bottom() : replyStart);
   harness.backend.latest.complete();
   await answered;
 });

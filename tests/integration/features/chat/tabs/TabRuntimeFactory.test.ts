@@ -635,19 +635,25 @@ describe('Tab provider execution ownership', () => {
     });
   });
 
-  it('keeps auto-scroll disabled when bottom navigation is used with the setting off', async () => {
+  it.each(['off', 'always'] as const)('handles the bottom arrow during streaming in %s mode', async mode => {
     const plugin = await createPlugin();
-    plugin.settings.enableAutoScroll = false;
-    const tab = await createTestTab({
-      plugin,
-      containerEl: document.createElement('div'),
-    });
-    fireEvent.wheel(tab.dom.messagesEl, { deltaY: -100 });
-    tab.dom.messagesEl.scrollTo = vi.fn();
+    plugin.settings.autoScrollMode = mode;
+    const tab = await createTestTab({ plugin, containerEl: document.createElement('div') });
+    const { messagesEl, messagesWrapperEl } = tab.dom;
+    Object.defineProperty(messagesEl, 'scrollHeight', { configurable: true, value: 1_000 });
+    Object.defineProperty(messagesEl, 'clientHeight', { configurable: true, value: 500 });
+    messagesEl.scrollTo = vi.fn();
+    messagesEl.scrollTop = 500;
+    fireEvent.scroll(messagesEl);
+    fireEvent.wheel(messagesEl, { deltaY: -100 });
+    messagesEl.scrollTop = 400;
+    fireEvent.scroll(messagesEl);
+    expect(followsGrowth(messagesEl)).toBe(false);
 
-    tab.dom.messagesWrapperEl.querySelector<HTMLElement>('.claudian-nav-btn-bottom')?.click();
+    fireEvent.click(within(messagesWrapperEl).getByRole('button', { name: t('chat.navigation.scrollToBottom') }));
 
-    expect(followsGrowth(tab.dom.messagesEl)).toBe(false);
+    // New output can arrive before the smooth scroll reaches its original target.
+    expect(followsGrowth(messagesEl)).toBe(mode === 'always');
   });
 
   it('releases the renderer file-link, session-link, embedded-image and agent-card listeners during tab teardown', async () => {

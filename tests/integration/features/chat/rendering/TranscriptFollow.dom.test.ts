@@ -6,6 +6,7 @@ import { fireEvent } from '@testing-library/dom';
 import { Component } from 'obsidian';
 
 import type { ChatMessage } from '@/core/types';
+import type { AutoScrollMode } from '@/core/types/settings';
 import { type LiveTranscriptOptions, MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 
 const cleanups: Array<() => void> = [];
@@ -23,9 +24,9 @@ function transcript(): ChatMessage[] {
 }
 
 /** A transcript whose messages grow by 300px when their late content (an image, a diagram, streamed text) lays out. */
-async function createTranscript(autoScroll: boolean, { viewportHeight = 400 } = {}) {
+async function createTranscript(autoScrollMode: AutoScrollMode, { viewportHeight = 400 } = {}) {
   const messagesEl = document.body.createDiv();
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '', enableAutoScroll: autoScroll } });
+  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '', autoScrollMode } });
   const renderer = new MessageRenderer(plugin, new Component(), messagesEl);
   cleanups.push(() => renderer.dispose());
   const grown = new Set<string>();
@@ -37,8 +38,8 @@ async function createTranscript(autoScroll: boolean, { viewportHeight = 400 } = 
 }
 
 /** An opened transcript after the browser's first layout of it. */
-async function openTranscript(autoScroll: boolean) {
-  const opened = await createTranscript(autoScroll);
+async function openTranscript(autoScrollMode: AutoScrollMode) {
+  const opened = await createTranscript(autoScrollMode);
   opened.renderer.renderMessages(transcript(), () => 'Welcome');
   await Promise.resolve();
   opened.geometry.layout();
@@ -54,18 +55,18 @@ const liveResponse = (id: string): LiveTranscriptOptions => ({
   reservePendingSubagent: () => false,
 });
 
-it.each([true, false])('follows late content growth after opening only as the setting allows (auto-scroll %s)', async autoScroll => {
+it.each(['prompt', 'off', 'always'] as const)('follows late content growth after opening only as the setting allows (auto-scroll %s)', async autoScroll => {
   const { messagesEl, geometry, growLastReply } = await openTranscript(autoScroll);
   const before = messagesEl.scrollTop;
 
   growLastReply();
 
   expect(geometry.bottom()).toBe(before + 300);
-  expect(messagesEl.scrollTop).toBe(autoScroll ? geometry.bottom() : before);
+  expect(messagesEl.scrollTop).toBe(autoScroll === 'off' ? before : geometry.bottom());
 });
 
 it('pauses for upward scrolls chained from a widget with no wheel event on the transcript', async () => {
-  const { messagesEl, growLastReply } = await openTranscript(true);
+  const { messagesEl, growLastReply } = await openTranscript('prompt');
   messagesEl.createEl('iframe', { cls: 'claudian-widget-frame' });
   const reading = messagesEl.scrollTop - 100;
   messagesEl.scrollTop = reading;
@@ -75,7 +76,7 @@ it('pauses for upward scrolls chained from a widget with no wheel event on the t
 });
 
 it('leaves a reader who scrolled up in place when late content grows', async () => {
-  const { messagesEl, growLastReply } = await openTranscript(true);
+  const { messagesEl, growLastReply } = await openTranscript('prompt');
   fireEvent.wheel(messagesEl, { deltaY: -100 });
   messagesEl.scrollTop = 200;
   fireEvent.scroll(messagesEl);
@@ -86,7 +87,7 @@ it('leaves a reader who scrolled up in place when late content grows', async () 
 });
 
 it('ignores wheel input without transcript movement and small upward jitter', async () => {
-  const { messagesEl, geometry, growLastReply } = await openTranscript(true);
+  const { messagesEl, geometry, growLastReply } = await openTranscript('prompt');
   fireEvent.wheel(messagesEl, { deltaX: 60 });
   fireEvent.wheel(messagesEl.lastElementChild!, { deltaY: -100 });
   fireEvent.wheel(messagesEl, { deltaY: -2 });
@@ -99,7 +100,7 @@ it('ignores wheel input without transcript movement and small upward jitter', as
 });
 
 it('pauses on several small steps upward within the old bottom buffer, until a new send', async () => {
-  const { messagesEl, renderer, geometry, growLastReply } = await openTranscript(true);
+  const { messagesEl, renderer, geometry, growLastReply } = await openTranscript('prompt');
   for (let index = 0; index < 3; index++) {
     fireEvent.wheel(messagesEl, { deltaY: -3 });
     messagesEl.scrollTop -= 3;
@@ -123,7 +124,7 @@ it.each([
   { reader: 'at the bottom', top: (bottom: number) => bottom, expected: (bottom: number) => bottom },
   { reader: 'reading further up', top: () => 200, expected: () => 200 },
 ])('keeps a reader $reader in place when the viewport shrinks', async ({ top, expected }) => {
-  const { messagesEl, geometry } = await openTranscript(false);
+  const { messagesEl, geometry } = await openTranscript('off');
   fireEvent.wheel(messagesEl, { deltaY: -100 });
   messagesEl.scrollTop = top(geometry.bottom());
   fireEvent.scroll(messagesEl);
@@ -135,7 +136,7 @@ it.each([
 });
 
 it('stops following once its presentation is disposed', async () => {
-  const { messagesEl, renderer, geometry } = await openTranscript(true);
+  const { messagesEl, renderer, geometry } = await openTranscript('prompt');
   const saved = renderer.follow.capture();
   renderer.dispose();
   messagesEl.scrollTop = 0;
@@ -152,7 +153,7 @@ it('stops following once its presentation is disposed', async () => {
 });
 
 it('keeps a held arrival through first layout without enabling streaming follow', async () => {
-  const { renderer, messagesEl, geometry, grow } = await createTranscript(false);
+  const { renderer, messagesEl, geometry, grow } = await createTranscript('off');
   renderer.renderMessages(transcript(), () => 'Welcome');
   const finishArrival = renderer.follow.holdArrival();
   await Promise.resolve();
@@ -167,7 +168,7 @@ it('keeps a held arrival through first layout without enabling streaming follow'
 });
 
 it('does not let a delayed arrival take back a reader who scrolled up after following it', async () => {
-  const { messagesEl, renderer, geometry, growLastReply } = await openTranscript(true);
+  const { messagesEl, renderer, geometry, growLastReply } = await openTranscript('prompt');
   const captured = messagesEl.scrollTop;
   const followArrival = renderer.follow.holdArrival();
   // Earlier parts of the arrival render and are followed before it finishes.
@@ -186,7 +187,7 @@ it.each([
   { opening: 'a visible transcript with a reply still streaming', hiddenArrival: false },
   { opening: 'a hidden transcript that receives an arrival before it is shown', hiddenArrival: true },
 ])('lands at the end of $opening, then follows growth only as the setting allows', async ({ hiddenArrival }) => {
-  const { messagesEl, renderer, geometry, grow } = await createTranscript(false, { viewportHeight: hiddenArrival ? 0 : 400 });
+  const { messagesEl, renderer, geometry, grow } = await createTranscript('off', { viewportHeight: hiddenArrival ? 0 : 400 });
   const messages = transcript();
   renderer.renderMessages(messages, () => 'Welcome', hiddenArrival ? undefined : liveResponse('a5'));
   if (hiddenArrival) {
@@ -213,7 +214,7 @@ function send(renderer: MessageRenderer) {
 }
 
 it('retains the last three lines of a viewport-filling prompt above the new reply', async () => {
-  const { renderer, messagesEl, geometry, grow } = await openTranscript(true);
+  const { renderer, messagesEl, geometry, grow } = await openTranscript('prompt');
   messagesEl.style.paddingTop = '12px';
   messagesEl.style.lineHeight = '20px';
   geometry.resizeViewport(300);
@@ -226,7 +227,7 @@ it('retains the last three lines of a viewport-filling prompt above the new repl
 });
 
 it('reveals a new turn with an invisible question answer and stops at the reply', async () => {
-  const { renderer, messagesEl, geometry, grow } = await openTranscript(true);
+  const { renderer, messagesEl, geometry, grow } = await openTranscript('prompt');
   messagesEl.scrollTop = 200;
   fireEvent.scroll(messagesEl);
   const timestamp = testDate().getTime();
@@ -243,7 +244,7 @@ it('reveals a new turn with an invisible question answer and stops at the reply'
 });
 
 it.each(['arrival', 'composer'])('never pulls a reader back to a prompt on %s with auto-scroll off', async action => {
-  const { renderer, messagesEl, geometry, grow } = await openTranscript(false);
+  const { renderer, messagesEl, geometry, grow } = await openTranscript('off');
   send(renderer);
   await Promise.resolve();
   grow('reply');
@@ -256,7 +257,7 @@ it.each(['arrival', 'composer'])('never pulls a reader back to a prompt on %s wi
 });
 
 it('keeps the same text in view when a diagram above the reader grows, including across relocation', async () => {
-  const { renderer, messagesEl, geometry, grow } = await openTranscript(true);
+  const { renderer, messagesEl, geometry, grow } = await openTranscript('prompt');
   messagesEl.scrollTop = 450;
   fireEvent.scroll(messagesEl);
   const reading = messagesEl.querySelector('[data-message-id="u2"]')!;
@@ -273,7 +274,7 @@ it('keeps the same text in view when a diagram above the reader grows, including
 });
 
 it('keeps a new prompt bound when Zen finishes restoring the previous history', async () => {
-  const { renderer, messagesEl, geometry, grow } = await openTranscript(true);
+  const { renderer, messagesEl, geometry, grow } = await openTranscript('prompt');
   const saved = renderer.follow.capture();
   renderer.follow.restore(saved);
   send(renderer);
@@ -285,7 +286,7 @@ it('keeps a new prompt bound when Zen finishes restoring the previous history', 
 });
 
 it('reapplies the prompt limit after a temporary small Zen viewport', async () => {
-  const { renderer, messagesEl, geometry, grow } = await openTranscript(true);
+  const { renderer, messagesEl, geometry, grow } = await openTranscript('prompt');
   send(renderer);
   await Promise.resolve();
   const saved = renderer.follow.capture();
@@ -299,7 +300,7 @@ it('reapplies the prompt limit after a temporary small Zen viewport', async () =
 });
 
 it('counts actual small trackpad steps across renders and ignores wheel events inside a code block', async () => {
-  const { renderer, messagesEl, geometry } = await openTranscript(true);
+  const { renderer, messagesEl, geometry } = await openTranscript('prompt');
   const code = messagesEl.lastElementChild!.createEl('pre');
   for (let i = 0; i < 3; i++) {
     fireEvent.wheel(code, { deltaY: -40 });

@@ -82,9 +82,13 @@ export function buildTabRuntimeInputBindings(
   });
   options.registerCleanup('tab composer outside click binding', unbindOutsideClick);
 
-  // Pause before a smooth navigation starts moving the viewport.
-  ui.navigationSidebar.setOnNavigateAway(() => runtimeRef.current()?.renderer.follow.pause());
+  // Apply the reader's intent before smooth navigation starts moving the viewport.
+  ui.navigationSidebar.setOnNavigate(destination => {
+    const follow = runtimeRef.current()?.renderer.follow;
+    if (destination === 'bottom') follow?.resumeAtBottom();
+    else follow?.pause();
+  });
   options.registerCleanup('tab scroll navigation binding', () => {
-    ui.navigationSidebar.setOnNavigateAway(null);
+    ui.navigationSidebar.setOnNavigate(null);
   });
 }

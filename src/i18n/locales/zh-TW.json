@@ -1046,9 +1046,12 @@
       "left": "左側",
       "right": "右側"
     },
-    "enableAutoScroll": {
+    "autoScrollMode": {
       "name": "串流回應時自動捲動",
-      "desc": "自動跟隨回覆捲動，直到你的訊息到達頂端。向上捲動可暫停，傳送下一則訊息後恢復。"
+      "desc": "向上捲動可暫停。選擇「一律跟隨」時，回到底部即可恢復。",
+      "off": "關閉",
+      "prompt": "保持最新提問可見",
+      "always": "一律跟隨"
     },
     "enableFlavorTexts": {
       "name": "趣味等待文案",

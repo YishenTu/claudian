@@ -81,7 +81,7 @@ it('keeps finalized collapsed thinking lazy and renders its final math on expans
   state.currentContentEl = host;
   const subagents = new SubagentManager(() => undefined);
   const stream = new StreamController({
-    plugin: await createChatFeatureHost({ app, settings: { ...settings, deferMathRenderingDuringStreaming: true, enableAutoScroll: true } }),
+    plugin: await createChatFeatureHost({ app, settings: { ...settings, deferMathRenderingDuringStreaming: true } }),
     state, renderer, subagentManager: subagents, getMessagesEl: () => host, updateQueueIndicator: () => undefined,
   });
   const readHeight = vi.fn(() => 1000);

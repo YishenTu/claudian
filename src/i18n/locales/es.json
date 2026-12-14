@@ -1046,9 +1046,12 @@
       "left": "Izquierda",
       "right": "Derecha"
     },
-    "enableAutoScroll": {
+    "autoScrollMode": {
       "name": "Desplazamiento automático durante la transmisión",
-      "desc": "La vista sigue la respuesta hasta que tu mensaje llega a la parte superior. Desplázate hacia arriba para pausar. El desplazamiento automático se reanuda al enviar otro mensaje."
+      "desc": "Desplázate hacia arriba para pausar. Con «Seguir siempre», vuelve al final para reanudar el desplazamiento.",
+      "off": "Desactivado",
+      "prompt": "Mantener visible tu último mensaje",
+      "always": "Seguir siempre"
     },
     "enableFlavorTexts": {
       "name": "Mensajes de espera divertidos",

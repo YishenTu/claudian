@@ -1046,9 +1046,12 @@
       "left": "左侧",
       "right": "右侧"
     },
-    "enableAutoScroll": {
+    "autoScrollMode": {
       "name": "流式传输时自动滚动",
-      "desc": "自动跟随回复滚动，直到你的消息到达顶部。向上滚动可暂停，发送下一条消息后恢复。"
+      "desc": "向上滚动可暂停。选择“始终跟随”时，回到底部即可恢复。",
+      "off": "关闭",
+      "prompt": "保持最新提问可见",
+      "always": "始终跟随"
     },
     "enableFlavorTexts": {
       "name": "趣味等待文案",

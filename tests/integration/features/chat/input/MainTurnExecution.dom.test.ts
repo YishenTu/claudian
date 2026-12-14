@@ -228,13 +228,13 @@ it('shows only the indicator for a turn stopped after blank thinking alone, live
 
 // Issue #2189: another session's message arrives without moving a reader scrolled up, while the
 // user's own send still lands at the bottom. Streamed text grows its row, so following is visible.
-it.each([true, false])('keeps a scrolled-up reader in place for a session message but not for their own send (auto-scroll %s)', async autoScroll => {
+it.each(['prompt', 'off', 'always'] as const)('keeps a scrolled-up reader in place for a session message but not for their own send (auto-scroll %s)', async autoScroll => {
   vi.useFakeTimers();
   cleanups.push(() => vi.useRealTimers());
   const fixture = await createFixture();
   const { state, renderer } = fixture.deps;
   const messagesEl = fixture.deps.getMessagesEl()!;
-  fixture.plugin.settings.enableAutoScroll = autoScroll;
+  fixture.plugin.settings.autoScrollMode = autoScroll;
   const geometry = useTranscriptGeometry(messagesEl, { rowHeight: row => 100 + (row.textContent?.length ?? 0) });
   for (let index = 0; index < 6; index++) {
     state.addMessage({ id: `u${index}`, role: 'user', content: `Prompt ${index}`, timestamp: testDate().getTime() });
@@ -270,14 +270,14 @@ it.each([true, false])('keeps a scrolled-up reader in place for a session messag
   const userHandoff = await reply(() => fixture.controller.sendMessage({ content: 'Read the note' }));
   expect(userHandoff).toBeGreaterThan(200);
   // The send lands at the bottom; the reply streamed after it is followed only with auto-scroll on.
-  expect(messagesEl.scrollTop === geometry.bottom()).toBe(autoScroll);
+  expect(messagesEl.scrollTop === geometry.bottom()).toBe(autoScroll !== 'off');
 });
 
-it('stops each streamed reply with its prompt at the first prompt inset, even across a large chunk', async () => {
+it.each(['prompt', 'always'] as const)('follows large streamed chunks across turns in %s mode', async mode => {
   vi.useFakeTimers();
   cleanups.push(() => vi.useRealTimers());
   const fixture = await createFixture();
-  fixture.plugin.settings.enableAutoScroll = true;
+  fixture.plugin.settings.autoScrollMode = mode;
   const messagesEl = fixture.deps.getMessagesEl()!;
   messagesEl.style.paddingTop = '14px';
   messagesEl.getBoundingClientRect = () => new DOMRect(0, 90, 800, 400);
@@ -299,17 +299,28 @@ it('stops each streamed reply with its prompt at the first prompt inset, even ac
     expect(messagesEl.scrollTop).toBe(geometry.bottom());
     expect(messagesEl.scrollTop > 0).toBe(content === 'Next prompt');
 
-    await stream(500);
-    expect(geometry.bottom()).toBeGreaterThan(0);
-    expect(prompt.getBoundingClientRect().top).toBe(104);
-    const stopped = messagesEl.scrollTop;
+    // The transcript starts at 90px and has a 14px inset above the first prompt.
+    const promptLimit = messagesEl.scrollTop + prompt.getBoundingClientRect().top - 104;
+    for (const length of [500, 200]) {
+      await stream(length);
+      expect(geometry.bottom()).toBeGreaterThan(promptLimit);
+      expect(messagesEl.scrollTop).toBe(mode === 'prompt' ? promptLimit : geometry.bottom());
+    }
+
+    fireEvent.wheel(messagesEl, { deltaY: -100 });
+    messagesEl.scrollTop -= 100;
+    fireEvent.scroll(messagesEl);
+    const paused = messagesEl.scrollTop;
+    await stream(200);
+    expect(geometry.bottom()).toBeGreaterThan(paused + 100);
+    expect(messagesEl.scrollTop).toBe(paused);
+
     messagesEl.scrollTop = geometry.bottom();
     fireEvent.scroll(messagesEl);
     const reading = messagesEl.scrollTop;
-    expect(reading).toBeGreaterThan(stopped);
     await stream(200);
     expect(geometry.bottom()).toBeGreaterThan(reading);
-    expect(messagesEl.scrollTop).toBe(reading);
+    expect(messagesEl.scrollTop).toBe(mode === 'always' ? geometry.bottom() : reading);
     run.complete();
     await sending;
   }

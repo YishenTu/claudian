@@ -67,23 +67,23 @@ it('localizes the named navigation controls and the directory in the selected lo
   Object.defineProperty(secondMessage, 'offsetTop', { configurable: true, value: 1_200 });
   Object.defineProperty(messagesEl, 'scrollTop', { configurable: true, value: 1_000 });
 
-  const pause = vi.fn();
-  sidebar.setOnNavigateAway(pause);
+  const navigate = vi.fn();
+  sidebar.setOnNavigate(navigate);
 
   fireEvent.click(view.getByRole('button', { name: names.top }));
-  expect(pause).toHaveBeenCalledTimes(1);
+  expect(navigate).toHaveBeenNthCalledWith(1, 'away');
   expect(messagesEl.scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: 'smooth' });
 
   fireEvent.click(view.getByRole('button', { name: names.bottom }));
-  expect(pause).toHaveBeenCalledTimes(1);
+  expect(navigate).toHaveBeenNthCalledWith(2, 'bottom');
   expect(messagesEl.scrollTo).toHaveBeenLastCalledWith({ top: 2_000, behavior: 'smooth' });
 
   fireEvent.click(view.getByRole('button', { name: names.previous }));
-  expect(pause).toHaveBeenCalledTimes(2);
+  expect(navigate).toHaveBeenNthCalledWith(3, 'away');
   expect(messagesEl.scrollTo).toHaveBeenLastCalledWith({ top: 590, behavior: 'smooth' });
 
   fireEvent.click(view.getByRole('button', { name: names.next }));
-  expect(pause).toHaveBeenCalledTimes(3);
+  expect(navigate).toHaveBeenNthCalledWith(4, 'away');
   expect(messagesEl.scrollTo).toHaveBeenLastCalledWith({ top: 1_190, behavior: 'smooth' });
 
   const directory = view.getByRole('button', { name: names.directory });
@@ -101,7 +101,7 @@ it('localizes the named navigation controls and the directory in the selected lo
   entry.focus();
   expect(document.activeElement).toBe(entry);
   fireEvent.click(entry);
-  expect(pause).toHaveBeenCalledTimes(4);
+  expect(navigate).toHaveBeenNthCalledWith(5, 'away');
   expect(messagesEl.scrollTo).toHaveBeenLastCalledWith({ top: 1_190, behavior: 'smooth' });
   expect(view.queryByRole('button', { name: '2. Second question' })).toBeNull();
   expect(directory.getAttribute('aria-expanded')).toBe('false');

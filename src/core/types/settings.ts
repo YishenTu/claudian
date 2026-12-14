@@ -78,6 +78,7 @@ export interface ZenModePosition {
   readonly y: number;
 }
 
+export type AutoScrollMode = 'off' | 'prompt' | 'always';
 export type SessionManagerOrganization = 'list' | 'linked-content';
 export type SessionManagerSort = 'last-updated' | 'created';
 export type SessionAutoArchiveAfter = 'off' | '7d' | '14d' | '30d';
@@ -163,7 +164,7 @@ export interface ClaudianSettings {
   savedProviderPermissionMode: Partial<Record<string, string>>;
 
   // UI preferences
-  enableAutoScroll: boolean;
+  autoScrollMode: AutoScrollMode;
   /** False shows a plain thinking status instead of rotating flavor texts while waiting. */
   enableFlavorTexts: boolean;
   deferMathRenderingDuringStreaming: boolean;

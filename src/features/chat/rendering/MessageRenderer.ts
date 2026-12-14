@@ -160,7 +160,7 @@ export class MessageRenderer {
     this.#openConversation = openConversation;
     this.plugin = plugin;
     this.messagesEl = messagesEl;
-    this.follow = new TranscriptFollow(messagesEl, () => plugin.settings.enableAutoScroll ?? true);
+    this.follow = new TranscriptFollow(messagesEl, () => plugin.settings.autoScrollMode);
     this.getCapabilities = getCapabilities ?? (() => ({
       providerId: DEFAULT_CHAT_PROVIDER_ID,
       supportsNativeHistory: false,

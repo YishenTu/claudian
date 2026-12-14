@@ -1,3 +1,5 @@
+import type { AutoScrollMode } from '@/core/types/settings';
+
 /** Tolerance for arrivals and layout shifts near the end of the transcript. */
 const AT_BOTTOM_THRESHOLD = 20;
 const PAUSE_DISTANCE = 8;
@@ -39,8 +41,8 @@ function scrollsWithin(event: WheelEvent, transcript: HTMLElement): boolean {
 
 /**
  * Each main or side transcript owns its follow intent. Opening history lands at the end.
- * A send follows growth only up to the start of that prompt. Once paused, a trip to
- * the bottom is a one-time scroll and only the next send starts following again.
+ * A send reveals the prompt in every mode. Only continuous follow resumes when
+ * the reader returns to the bottom before the next send.
  */
 export class TranscriptFollow {
   #state: FollowState = { phase: 'following' };
@@ -55,7 +57,7 @@ export class TranscriptFollow {
 
   constructor(
     private readonly messagesEl: HTMLElement,
-    private readonly autoScrollEnabled: () => boolean,
+    private readonly autoScrollMode: () => AutoScrollMode,
   ) {
     this.#viewportHeight = messagesEl.clientHeight;
     const view = messagesEl.ownerDocument.defaultView;
@@ -146,6 +148,14 @@ export class TranscriptFollow {
     this.#stop();
   }
 
+  /** The bottom arrow may start a smooth scroll while new output is still arriving. */
+  resumeAtBottom(): void {
+    if (this.#state.phase !== 'paused' || this.autoScrollMode() !== 'always') return;
+    this.#revision++;
+    this.#state = { phase: 'following' };
+    this.#wheelGesture = { phase: 'idle' };
+  }
+
   /** A temporary layout change during relocation can be undone by the final restore. */
   #stop(): void {
     this.#state = { phase: 'paused' };
@@ -179,7 +189,7 @@ export class TranscriptFollow {
 
   #isFollowing(): boolean {
     if (this.#state.phase === 'landing') return true;
-    return this.#state.phase !== 'paused' && this.#state.phase !== 'disposed' && this.autoScrollEnabled();
+    return this.#state.phase !== 'paused' && this.#state.phase !== 'disposed' && this.autoScrollMode() !== 'off';
   }
 
   #isAtBottom(): boolean {
@@ -217,7 +227,7 @@ export class TranscriptFollow {
     if (!el.clientHeight) return;
     const bottom = Math.max(0, el.scrollHeight - el.clientHeight);
 
-    if ((state.phase === 'prompt' || state.phase === 'reply') && this.autoScrollEnabled()) {
+    if ((state.phase === 'prompt' || state.phase === 'reply') && this.autoScrollMode() === 'prompt') {
       if (!el.contains(state.start)) {
         this.pause();
         return;
@@ -275,8 +285,10 @@ export class TranscriptFollow {
   #onScroll = (): void => {
     const { clientHeight, scrollHeight, scrollTop } = this.messagesEl;
     if (!clientHeight) return;
+    const bottom = scrollHeight - clientHeight;
+    // Resume only on a downward return to the end, even if the pause was within the arrival buffer.
+    if (scrollTop > this.#readingTop && bottom - scrollTop <= 1) this.resumeAtBottom();
     if (this.#state.phase !== 'paused' && scrollTop < this.#readingTop) {
-      const bottom = scrollHeight - clientHeight;
       const travel = Math.min(this.#readingTop, bottom) - scrollTop;
       // Count only actual transcript movement. Wheel events inside a nested scroller
       // contribute nothing. Streaming can pin between steps of the same gesture.

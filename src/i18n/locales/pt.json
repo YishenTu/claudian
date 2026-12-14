@@ -1046,9 +1046,12 @@
       "left": "Esquerda",
       "right": "Direita"
     },
-    "enableAutoScroll": {
+    "autoScrollMode": {
       "name": "Rolagem automática durante o streaming",
-      "desc": "Acompanhe a resposta até sua mensagem chegar ao topo. Role para cima para pausar. A rolagem automática recomeça quando você envia outra mensagem."
+      "desc": "Role para cima para pausar. Com “Sempre acompanhar”, volte ao fim para retomar a rolagem.",
+      "off": "Desativada",
+      "prompt": "Manter sua última mensagem visível",
+      "always": "Sempre acompanhar"
     },
     "enableFlavorTexts": {
       "name": "Mensagens de espera divertidas",
