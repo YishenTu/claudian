@@ -102,14 +102,18 @@ test('real Vitest execution records resolved workers and environment alongside s
     await writeFile(config, `export default ${JSON.stringify({ root: directory, test: { globals: true, include: ['*.test.js'] } })};`);
     const env = { ...process.env, GITHUB_STEP_SUMMARY: '' };
     delete env.NODE_TEST_CONTEXT;
-    const run = spawnSync(process.execPath, [
+    const runVitest = () => spawnSync(process.execPath, [
       path.join(root, 'scripts/run-vitest.js'), '--config', config,
       '--maxWorkers=1', '--outputFile', input,
     ], { cwd: root, encoding: 'utf8', env });
+    async function summarize() {
+      const summary = spawnSync(process.execPath, [script, input, output], { cwd: root, encoding: 'utf8', env });
+      assert.equal(summary.status, 0, summary.stderr);
+      return JSON.parse(await readFile(path.join(output, 'timings.json'), 'utf8'));
+    }
+    const run = runVitest();
     assert.equal(run.status, 0, run.stderr);
-    const summary = spawnSync(process.execPath, [script, input, output], { cwd: root, encoding: 'utf8', env });
-    assert.equal(summary.status, 0, summary.stderr);
-    const report = JSON.parse(await readFile(path.join(output, 'timings.json'), 'utf8'));
+    const report = await summarize();
     assert.equal(report.execution.maxWorkers, 1);
     assert.equal(report.runtimeErrors, 0);
     assert.equal(report.execution.nodeVersion, process.version);
@@ -120,15 +124,18 @@ test('real Vitest execution records resolved workers and environment alongside s
     assert.equal(report.tests[0].name, 'example');
     assert.deepEqual(JSON.parse(await readFile(`${input}.progress.json`, 'utf8')).activeModules, []);
     // JSON alone can claim success despite an unhandled runtime error.
-    await writeFile(path.join(directory, 'example.test.js'), "test('runtime error', async () => { setTimeout(() => { Promise.reject(new Error('fixture rejection')); }, 0); await new Promise(resolve => setTimeout(resolve, 20)); });");
-    const rejected = spawnSync(process.execPath, [
-      path.join(root, 'scripts/run-vitest.js'), '--config', config,
-      '--maxWorkers=1', '--outputFile', input,
-    ], { cwd: root, encoding: 'utf8', env });
+    await writeFile(path.join(directory, 'example.test.js'), `
+      test('runtime error', async () => {
+        Promise.reject(new Error('fixture rejection'));
+        await new Promise(resolve => setImmediate(resolve));
+      });
+    `);
+    const rejected = runVitest();
     assert.equal(rejected.status, 1, rejected.stderr);
-    const rejectedMetadata = JSON.parse(await readFile(`${input}.metadata.json`, 'utf8'));
-    assert.equal(rejectedMetadata.unhandledErrors, 1);
-
+    const failedReport = await summarize();
+    assert.equal(failedReport.execution.unhandledErrors, 1);
+    assert.equal(failedReport.runtimeErrors, 1);
+    assert.match(await readFile(path.join(output, 'slowest-tests.md'), 'utf8'), /Unhandled runtime errors: 1\./);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

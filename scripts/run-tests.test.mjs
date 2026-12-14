@@ -10,33 +10,60 @@ test('the runner executes only selected Vitest and script suites, and handles em
   const root = mkdtempSync(path.join(os.tmpdir(), 'claudian-test-runner-'));
   try {
     mkdirSync(path.join(root, 'scripts'));
-    for (const file of ['run-tests.js', 'run-cross-platform-tests.js', 'testSuites.cjs', 'testDeclarations.cjs']) copyFileSync(`scripts/${file}`, path.join(root, 'scripts', file));
+    for (const file of ['run-tests.js', 'testSuites.cjs', 'testDeclarations.cjs']) copyFileSync(`scripts/${file}`, path.join(root, 'scripts', file));
     writeFileSync(path.join(root, 'scripts/run-vitest.js'), `require('node:fs').writeFileSync('vitest-args.json', JSON.stringify(process.argv.slice(2)));`);
-    writeFileSync(path.join(root, 'scripts/summarize-vitest-results.test.mjs'), `import { writeFileSync } from 'node:fs'; writeFileSync('script-ran', 'yes');`);
+    const script = 'scripts/summarize-vitest-results.test.mjs';
+    const scriptSelection = JSON.stringify([script]);
+    writeFileSync(path.join(root, script), `import { writeFileSync } from 'node:fs'; writeFileSync('script-ran', 'yes');`);
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
-    const run = (...args) => execFileSync(process.execPath, ['scripts/run-tests.js', ...args], { cwd: root, encoding: 'utf8', env });
-    run('--selection', '[]', '--script-selection', '[]');
+    const run = (...args) => execFileSync(process.execPath, ['scripts/run-tests.js', ...args], { cwd: root, stdio: 'pipe', env });
+    // Explicit selections don't need the CI declarations in unrelated suites.
+    mkdirSync(path.join(root, 'tests/unit'), { recursive: true });
+    const unrelated = path.join(root, 'tests/unit/unrelated.test.ts');
+    writeFileSync(unrelated, '// @test-ci invalid\n');
     const selected = ['tests/unit/example.test.ts'];
-    run('--selection', JSON.stringify(selected), '--script-selection', '["scripts/summarize-vitest-results.test.mjs"]');
+    run('--selection', JSON.stringify(selected), '--script-selection', scriptSelection);
     assert.deepEqual(JSON.parse(readFileSync(path.join(root, 'vitest-args.json'))), [...selected]);
     assert.equal(readFileSync(path.join(root, 'script-ran'), 'utf8'), 'yes');
+    writeFileSync(unrelated, '');
     rmSync(path.join(root, 'vitest-args.json'));
     rmSync(path.join(root, 'script-ran'));
     run('--selection', '[]', '--script-selection', '[]');
     assert.throws(() => readFileSync(path.join(root, 'vitest-args.json')), { code: 'ENOENT' });
     assert.throws(() => readFileSync(path.join(root, 'script-ran')), { code: 'ENOENT' });
     const nativeTest = 'tests/integration/core/process/ManagedStdioProcess.test.ts';
+    const otherNative = 'tests/unit/other.test.ts';
     mkdirSync(path.dirname(path.join(root, nativeTest)), { recursive: true });
-    writeFileSync(path.join(root, nativeTest), '// @test-ci {"native":true}\n');
-    execFileSync(process.execPath, ['scripts/run-cross-platform-tests.js', '--selection', JSON.stringify([nativeTest])], { cwd: root, env });
-    assert.deepEqual(JSON.parse(readFileSync(path.join(root, 'vitest-args.json'))), ['--maxWorkers=1', nativeTest]);
-    execFileSync(process.execPath, ['scripts/run-cross-platform-tests.js', '--selection', JSON.stringify([nativeTest]), '--maxWorkers=2'], { cwd: root, env });
-    assert.deepEqual(JSON.parse(readFileSync(path.join(root, 'vitest-args.json'))), ['--maxWorkers=2', nativeTest]);
-    execFileSync(process.execPath, ['scripts/run-cross-platform-tests.js', '--selection', JSON.stringify([nativeTest]), '--maxWorkers', '4'], { cwd: root, env });
-    assert.deepEqual(JSON.parse(readFileSync(path.join(root, 'vitest-args.json'))), ['--maxWorkers', '4', nativeTest]);
-    const invalid = spawnSync(process.execPath, ['scripts/run-tests.js', '--selection', '[]', '--script-selection', '["scripts/unknown.mjs"]'], { cwd: root });
-    assert.notEqual(invalid.status, 0);
+    for (const file of [nativeTest, otherNative]) writeFileSync(path.join(root, file), '// @test-ci {"native":true}\n');
+    const native = (...args) => run('--cross-platform', ...args);
+    native('--selection', '[]');
+    assert.throws(() => readFileSync(path.join(root, 'vitest-args.json')), { code: 'ENOENT' });
+    assert.throws(() => native('--selection', '["tests/unit/unrelated.test.ts"]'), /Invalid test selection/);
+    for (const [args, expected] of [
+      [[], ['--maxWorkers=1', nativeTest, otherNative]],
+      [['--selection', 'null'], ['--maxWorkers=1', nativeTest, otherNative]],
+      [['--selection', JSON.stringify([nativeTest]), '--maxWorkers=2'], ['--maxWorkers=2', nativeTest]],
+      [['--selection', JSON.stringify([nativeTest]), '--maxWorkers', '4'], ['--maxWorkers', '4', nativeTest]],
+    ]) {
+      native(...args);
+      assert.deepEqual(JSON.parse(readFileSync(path.join(root, 'vitest-args.json'))), expected);
+      rmSync(path.join(root, 'vitest-args.json'));
+    }
+    assert.throws(() => readFileSync(path.join(root, 'script-ran')), { code: 'ENOENT' });
+    assert.throws(() => run('--selection', '[]', '--script-selection', '["scripts/unknown.mjs"]'), /Invalid test selection/);
+
+    // CI runs script checks alone, while local runs normally execute Vitest first.
+    writeFileSync(path.join(root, script), "throw new Error('fixture script failure');");
+    for (const files of [[], selected]) {
+      assert.throws(() => run('--selection', JSON.stringify(files), '--script-selection', scriptSelection), error => {
+        assert.equal(error.status, 1);
+        assert.match(`${error.stdout}\n${error.stderr}`, /fixture script failure/);
+        return true;
+      });
+      if (files.length) assert.deepEqual(JSON.parse(readFileSync(path.join(root, 'vitest-args.json'))), files);
+      else assert.throws(() => readFileSync(path.join(root, 'vitest-args.json')), { code: 'ENOENT' });
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

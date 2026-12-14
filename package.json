@@ -8,9 +8,8 @@
   },
   "scripts": {
     "postinstall": "node scripts/postinstall.mjs",
-    "build:css": "node scripts/build-css.mjs",
-    "dev": "npm run build:css && node esbuild.config.mjs",
-    "build": "node scripts/build.mjs production",
+    "dev": "node esbuild.config.mjs",
+    "build": "node esbuild.config.mjs production",
     "check:lockfile": "bun install --frozen-lockfile --ignore-scripts && node scripts/check-lockfile-parity.mjs",
     "check:open-handles": "node scripts/check-open-handles.mjs",
     "check:performance": "node scripts/check-startup-performance.mjs",
@@ -25,9 +24,8 @@
     "test:coverage": "node scripts/run-vitest.js --coverage",
     "preversion": "bun install --frozen-lockfile",
     "version": "node scripts/sync-version.js && git add manifest.json",
-    "test:cross-platform": "node scripts/run-cross-platform-tests.js",
-    "mutation": "node scripts/run-mutation.mjs",
-    "smoke:obsidian": "node scripts/run-obsidian-smoke.mjs"
+    "test:cross-platform": "node scripts/run-tests.js --cross-platform",
+    "mutation": "node scripts/run-mutation.mjs"
   },
   "keywords": [
     "claude-code",

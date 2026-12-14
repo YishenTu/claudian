@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -330,6 +330,7 @@ test('unsafe deletions and global or unknown changes retain full verification', 
     { status: 'D', path: 'src/core/prompt/mainAgent.ts' },
     { status: 'D', path: 'tests/helpers/testClock.ts' },
     ...['package-lock.json', 'vitest.config.mts', 'scripts/vitest-open-handles.config.mts', 'tests/setupWindow.ts',
+      'scripts/check-startup-performance.mjs', 'scripts/runtimeDependencyParity.mjs',
       'scripts/ciTestSelection.mjs', '.github/workflows/ci.yml', 'unknown-config'].map(path => ({ status: 'M', path })),
   ]) {
     const result = select([change]);
@@ -362,11 +363,14 @@ test('real dependency graph preserves prompt and provider coverage without Colla
 test('a provider-internal change selects no other provider suites through the real dependency graph', () => {
   const tracker = 'src/providers/codex/execution/CodexSubagentTracker.ts';
   const selection = selectRelatedCiTests({ changes: [{ status: 'M', path: tracker }] });
-  const others = /^tests\/(?:unit|integration)\/providers\/(?:claude|deepseek|grok|opencode|pi)\//;
   assert.ok(selection.testFiles.includes('tests/integration/providers/codex/execution/CodexSubagentTracker.test.ts'));
   // Another provider's suite is selected only when it registers Codex itself.
-  const registersCodex = file => readFileSync(file, 'utf8').includes('codexProviderRegistration');
-  assert.deepEqual(selection.testFiles.filter(file => others.test(file) && !registersCodex(file)), []);
+  const unrelated = selection.testFiles.filter(file => {
+    const provider = /^tests\/(?:unit|integration)\/providers\/([^/]+)\//.exec(file)?.[1];
+    if (!provider || provider === 'codex' || !existsSync(`src/providers/${provider}/registration.ts`)) return false;
+    return !readFileSync(file, 'utf8').includes('codexProviderRegistration');
+  });
+  assert.deepEqual(unrelated, []);
   assert.ok(selection.testFiles.includes('tests/integration/providers/claude/execution/ClaudeExecutionBackend.test.ts'));
   const claudeFeatures = [
     'tests/integration/features/chat/tabs/forking/ForkSource.claude.test.ts',
@@ -394,7 +398,6 @@ test('Vitest shards scale with the selection and script checks run in their own 
 function setupSelectionFixture(root, extraScripts = []) {
   for (const directory of ['scripts', 'src', 'tests/unit']) mkdirSync(path.join(root, directory), { recursive: true });
   for (const file of ['ciTestSelection.mjs', 'testSuites.cjs', 'testDeclarations.cjs', ...extraScripts]) copyFileSync(`scripts/${file}`, path.join(root, 'scripts', file));
-  writeFileSync(path.join(root, 'scripts/run-vitest.js'), `require(${JSON.stringify(path.resolve('scripts/run-vitest.js'))});`);
   writeFileSync(path.join(root, 'scripts/list-related-tests.mjs'), `import ${JSON.stringify(pathToFileURL(path.resolve('scripts/list-related-tests.mjs')).href)};`);
   writeFileSync(path.join(root, 'vitest.config.mjs'), `export default { test: { globals: true, maxWorkers: 1, include: ['tests/unit/**/*.test.ts'] } };`);
   writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n');
@@ -460,7 +463,7 @@ test('the CI entry point handles real Git ranges, renames, missing bases and rel
       assert.deepEqual([full.build, full.dependencies, full.workflows, full['wsl-suites']], [true, true, true, wslTests]);
     }
     // Release scope must work before dependency installation, without invoking Vitest.
-    writeFileSync(path.join(root, 'scripts/run-vitest.js'), "throw new Error('Vitest is unavailable');");
+    writeFileSync(path.join(root, 'scripts/list-related-tests.mjs'), "throw new Error('Vitest is unavailable');");
     const tag = scope(deleted, { GITHUB_REF: 'refs/tags/2.3.0' });
     assert.equal(tag['test-files'], null);
     assert.equal(tag['script-tests'], null);

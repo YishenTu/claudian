@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   promises as fsPromises,
+  readdirSync,
   readFileSync,
 } from 'fs';
 import { obsidianPluginPath } from './scripts/obsidianPluginPath.mjs';
@@ -35,6 +36,42 @@ if (existsSync('.env.local')) {
 
 const prod = process.argv[2] === 'production';
 if (prod) assertRuntimeDependencyParity(process.cwd());
+
+const styles = 'src/style/index.css';
+const checkStyleModules = {
+  name: 'check-style-modules',
+  setup(build) {
+    build.onLoad({ filter: /[\\/]src[\\/]style[\\/]index\.css$/ }, ({ path: index }) => {
+      const dir = path.dirname(index);
+      const contents = readFileSync(index, 'utf8');
+      const imports = new Set();
+      const errors = [];
+      const pattern = /^\s*@import\s+(?:url\()?['"]([^'"]+)['"]\)?\s*;/gm;
+      const uncommented = contents.replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const [, specifier] of uncommented.matchAll(pattern)) {
+        const file = path.resolve(dir, specifier);
+        if (!file.startsWith(dir + path.sep) || !file.endsWith('.css')) {
+          errors.push({ text: `Invalid @import in ${styles}: ${specifier}` });
+        } else {
+          imports.add(file);
+        }
+      }
+      if (!imports.size) errors.push({ text: `No @import entries found in ${styles}` });
+
+      // esbuild watches imports itself. Also watch directories for new, unregistered files.
+      const watchDirs = [dir];
+      for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+        const file = path.join(entry.parentPath, entry.name);
+        if (entry.isDirectory()) watchDirs.push(file);
+        if (entry.isFile() && file !== index && file.endsWith('.css') && !imports.has(file)) {
+          const name = path.relative(dir, file).split(path.sep).join('/');
+          errors.push({ text: `CSS file not imported in ${styles}: ${name}` });
+        }
+      }
+      return { contents, loader: 'css', resolveDir: dir, watchDirs, errors };
+    });
+  },
+};
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -199,14 +236,15 @@ const external = [
   'node:*',
 ];
 
-const mainContext = await esbuild.context({
-  entryPoints: ['src/main.ts'],
+const options = {
+  entryPoints: { main: 'src/main.ts', styles },
   alias: {
     ...createDesktopRuntimeAliases(),
   },
   bundle: true,
   define: createDesktopRuntimeDefines(),
   plugins: [
+    checkStyleModules,
     patchSdkImportMeta,
     omitUnusedClaudeSdkPeers,
     createCompressedStaticAssetsPlugin(),
@@ -222,12 +260,12 @@ const mainContext = await esbuild.context({
   minify: prod,
   sourcemap: prod ? false : 'inline',
   treeShaking: true,
-  outfile: 'main.js',
-});
+  outdir: '.',
+};
 
 if (prod) {
-  await mainContext.rebuild();
-  process.exit(0);
+  await esbuild.build(options);
 } else {
-  await mainContext.watch();
+  const context = await esbuild.context(options);
+  await context.watch();
 }

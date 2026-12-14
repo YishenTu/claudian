@@ -9,7 +9,9 @@ import { PiExtensionUIBridge } from '@/providers/pi/runtime/PiExtensionUIBridge'
 import type { PiRPCTransport } from '@/providers/pi/runtime/PiRPCTransport';
 import { ObsidianPiExtensionUIRenderer } from '@/providers/pi/ui/ObsidianPiExtensionUIRenderer';
 
-it.each(['select', 'confirm', 'input', 'editor'] as const)('names the native %s modal for assistive technology', async method => {
+const dialogMethods = ['select', 'confirm', 'input', 'editor'] as const;
+
+it.each(dialogMethods)('names the native %s modal for assistive technology', async method => {
   const controller = new AbortController();
   const renderer = new ObsidianPiExtensionUIRenderer(new App());
   const result = renderer[method]({ id: 'named', title: ' Review deployment ', options: ['Proceed'] }, controller.signal);
@@ -18,6 +20,25 @@ it.each(['select', 'confirm', 'input', 'editor'] as const)('names the native %s 
     expect(await axe(dialog)).toHaveNoViolations();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await expect(result).resolves.toEqual(method === 'confirm' ? { confirmed: false } : { cancelled: true });
+  } finally {
+    controller.abort();
+    await result;
+    document.body.replaceChildren();
+  }
+});
+
+it.each(dialogMethods)('cancels the %s request when Escape closes the dialog', async method => {
+  const controller = new AbortController();
+  const renderer = new ObsidianPiExtensionUIRenderer(new App());
+  const result = renderer[method]({ id: 'escape', title: 'Review deployment', options: ['Proceed'] }, controller.signal);
+  try {
+    const dialog = within(document.body).getByRole('dialog', { name: 'Review deployment' });
+    const controls = within(dialog);
+    const target = controls.queryByRole('textbox') ?? controls.getByRole('button', { name: 'Cancel' });
+    target.focus();
+    fireEvent.keyDown(target, { key: 'Escape' });
+    expect(within(document.body).queryByRole('dialog')).toBeNull();
+    await expect(result).resolves.toEqual({ cancelled: true });
   } finally {
     controller.abort();
     await result;
