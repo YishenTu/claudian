@@ -719,7 +719,6 @@
       "speed": "速度",
       "speedActive": "速度 {label}",
       "standard": "標準",
-      "resetModelSettings": "モデル設定をリセット",
       "extraHigh": "非常に高い",
       "changeTierFailed": "サービスティアを変更できませんでした"
     },

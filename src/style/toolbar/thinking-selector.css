@@ -24,14 +24,8 @@
   color: var(--text-muted);
 }
 
-.claudian-thinking-current[data-effort='sparkles'],
-.claudian-model-config[data-effort='sparkles'] .claudian-config-effort {
+.claudian-thinking-current:is([data-effort='sparkles'], [data-effort='infinity']) {
   color: var(--claudian-effort-violet);
-}
-
-.claudian-thinking-current[data-effort='infinity'],
-.claudian-model-config[data-effort='infinity'] .claudian-config-effort {
-  color: var(--text-normal);
 }
 
 .claudian-thinking-current[data-effort='infinity'] {
@@ -77,6 +71,10 @@
   overflow-wrap: anywhere;
 }
 
+.claudian-model-config:is([data-effort='sparkles'], [data-effort='infinity']) .claudian-config-effort {
+  color: var(--claudian-effort-violet);
+}
+
 .claudian-model-config button.claudian-config-button,
 .claudian-model-config button.claudian-config-button:is(:hover, :focus, :focus-visible, :active, :disabled) {
   appearance: none;
@@ -111,21 +109,13 @@
   outline-offset: 1px;
 }
 
-.claudian-model-config .claudian-config-labels button.claudian-config-caption {
-  display: block;
-  width: 100%;
-  height: auto;
+.claudian-config-caption {
   overflow: hidden;
+  color: var(--text-muted);
   font-size: calc(12 * var(--claudian-font-px));
   line-height: calc(16 * var(--claudian-font-px));
-  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.claudian-model-config .claudian-config-labels button.claudian-config-caption:hover {
-  background: transparent;
-  color: var(--text-normal);
 }
 
 .claudian-config-button svg {
@@ -133,15 +123,18 @@
   height: 17px;
 }
 
-.claudian-config-reset {
-  grid-column: 3;
+.claudian-model-config button.claudian-config-back {
+  grid-column: 1;
 }
 
 .claudian-config-controls {
+  --claudian-config-gap: 10px;
+  --claudian-infinity-size: 34px;
+
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--claudian-config-gap);
   margin: 11px 10px 10px;
 }
 
@@ -152,8 +145,10 @@
 }
 
 .claudian-model-config button.claudian-config-button.claudian-config-infinity {
-  flex: 0 0 34px;
-  height: 34px;
+  position: relative;
+  z-index: 2;
+  flex: 0 0 var(--claudian-infinity-size);
+  height: var(--claudian-infinity-size);
   border: 1px solid var(--background-modifier-border-hover);
   border-radius: 50%;
   corner-shape: round;
@@ -166,15 +161,14 @@
   height: 20px;
 }
 
+/* Persistent sits inside the end of the pill in the thumb's place, so it matches the thumb in both themes. */
 .claudian-model-config button.claudian-config-button.claudian-config-infinity[aria-pressed='true'] {
+  border-color: transparent;
   background: #fff;
-  color: #222;
-  box-shadow: 0 0 0 4px var(--background-modifier-hover);
-}
-
-.theme-light .claudian-model-config button.claudian-config-infinity[aria-pressed='true'] {
-  background: #222;
-  color: #fff;
+  color: #7643ea;
+  /* Fill the 30px track's height and end flush with its edge. */
+  transform: scale(calc(30 / 34));
+  transform-origin: right center;
 }
 
 .claudian-model-config [hidden],
@@ -297,16 +291,18 @@
   transform: scale(0.5);
 }
 
-.claudian-model-config[data-effort='sparkles'] .claudian-effort-thumb {
-  box-shadow: 0 0 0 6px #8b5cf63d, 0 2px 8px #0004;
-}
-
 .claudian-model-config[data-effort='infinity'] .claudian-effort-fill {
   width: 100%;
 }
 
+/* Persistent merges the bar and its toggle into one pill: the track runs on under the toggle. */
+.claudian-model-config[data-effort='infinity'] .claudian-effort-track {
+  right: calc(-1 * (var(--claudian-config-gap) + var(--claudian-infinity-size)));
+}
+
 .claudian-model-config[data-effort='infinity'] .claudian-effort-thumb {
   left: calc(100% - 15px);
+  opacity: 0;
 }
 
 .claudian-model-config[data-effort='infinity'] .claudian-effort-dots {
@@ -340,8 +336,16 @@
     transition: width 220ms cubic-bezier(0.24, 1.22, 0.48, 1);
   }
 
+  .claudian-effort-track {
+    transition: right 220ms cubic-bezier(0.24, 1.22, 0.48, 1);
+  }
+
   .claudian-effort-thumb {
-    transition: left 220ms cubic-bezier(0.24, 1.22, 0.48, 1), box-shadow 180ms ease;
+    transition: left 220ms cubic-bezier(0.24, 1.22, 0.48, 1), opacity 180ms ease;
+  }
+
+  .claudian-model-config button.claudian-config-infinity {
+    transition: transform 220ms cubic-bezier(0.24, 1.22, 0.48, 1), background-color 180ms ease;
   }
 
   .claudian-model-config:not([inert])[data-effort='sparkles'] .claudian-effort-stars > span {

@@ -719,7 +719,6 @@
       "speed": "速度",
       "speedActive": "速度 {label}",
       "standard": "標準",
-      "resetModelSettings": "重設模型設定",
       "extraHigh": "超高",
       "changeTierFailed": "無法變更服務層級"
     },

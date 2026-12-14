@@ -719,7 +719,6 @@
       "speed": "Speed",
       "speedActive": "speed {label}",
       "standard": "Standard",
-      "resetModelSettings": "Reset model settings",
       "extraHigh": "Extra High",
       "changeTierFailed": "Failed to change service tier"
     },

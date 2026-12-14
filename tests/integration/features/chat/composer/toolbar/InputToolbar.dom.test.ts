@@ -80,10 +80,7 @@ function renderToolbar(fixture: FixtureOptions = {}) {
   const callbacks = {
     getEffortReturnPoints: () => effortReturnPoints,
     onModelChange: vi.fn(async (model: string) => { settings.model = model; }),
-    onEffortLevelChange: vi.fn(async (effort: string, serviceTier?: string) => {
-      settings.reasoning = effort;
-      if (serviceTier) settings.serviceTier = serviceTier;
-    }),
+    onEffortLevelChange: vi.fn(async (effort: string) => { settings.reasoning = effort; }),
     onServiceTierChange: vi.fn(async (tier: string) => { settings.serviceTier = tier; }),
     onPermissionModeChange: vi.fn(async (mode: string) => { settings.permissionMode = mode; }),
     getSettings: () => settings,
@@ -121,7 +118,7 @@ afterEach(() => {
 });
 
 describe('model button', () => {
-  it('opens on configuration, shows the list via the model name and reopens on configuration', async () => {
+  it('opens on configuration, shows the list via the back button and reopens on configuration', async () => {
     const { host, ui } = renderToolbar();
     const button = ui.getByRole('button', { name: 'Model: Sonnet, effort High' });
     expect(button.getAttribute('type')).toBe('button');
@@ -138,9 +135,16 @@ describe('model button', () => {
     expect(button.getAttribute('aria-controls')).toBe(dialog.id);
     expect(ui.queryByRole('listbox')).toBeNull();
     expect(ui.getByRole('slider').getAttribute('aria-valuetext')).toBe('High');
-    const caption = ui.getByRole('button', { name: 'Change model (Sonnet)' });
-    expect(document.activeElement).toBe(caption);
-    fireEvent.click(caption);
+    // A back button leads to the list; the model name is only a label, and there is no reset.
+    const toList = ui.getByRole('button', { name: 'Change model (Sonnet)' });
+    expect(document.activeElement).toBe(toList);
+    expect(within(dialog).getAllByRole('button').map(control => control.getAttribute('aria-label') ?? control.textContent))
+      .toEqual(['Change model (Sonnet)']);
+    expect(renderedIcons(toList)).toEqual(['chevron-left']);
+    fireEvent.click(within(dialog).getByText('Sonnet', { selector: '.claudian-config-caption' }));
+    expect(ui.queryByRole('listbox')).toBeNull();
+    expect(ui.getByRole('slider')).toBeDefined();
+    fireEvent.click(toList);
     const models = within(dialog).getByRole('listbox', { name: 'Model' });
     const selected = within(models).getByRole('option', { name: 'Sonnet', selected: true });
     expect(document.activeElement).toBe(selected);
@@ -175,7 +179,7 @@ describe('model button', () => {
     expect(button.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(button);
     expect(ui.getByRole('slider')).toBe(slider);
-    expect(document.activeElement).toBe(caption);
+    expect(document.activeElement).toBe(toList);
   });
 
   it('moves through every control with Up and Down, keeping Home and End inside each list', () => {
@@ -349,10 +353,14 @@ describe('model button', () => {
     expect(document.activeElement).toBe(chosen);
   });
 
-  it('resets to advertised High even when the provider returns a saved preference', async () => {
-    const { ui, callbacks } = renderToolbar({ settings: { reasoning: 'low' }, defaultEffort: 'low' });
+  it('leaves Persistent for advertised High even when the provider returns a saved preference', async () => {
+    const { ui, callbacks } = renderToolbar({
+      settings: { reasoning: 'persistent' },
+      defaultEffort: 'low',
+      reasoningOptions: [...EFFORT_OPTIONS, { value: 'persistent', label: '∞', ariaLabel: 'Persistent', effortStyle: 'infinity' }],
+    });
     fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
-    fireEvent.click(ui.getByRole('button', { name: 'Reset model settings' }));
+    fireEvent.click(ui.getByRole('button', { name: 'Persistent', pressed: true }));
     await waitFor(() => expect(callbacks.onEffortLevelChange).toHaveBeenCalledWith('high'));
   });
 
@@ -413,8 +421,10 @@ describe('model button', () => {
     expect(renderedIcons(indicator)).toEqual([]);
     fireEvent.click(button);
     const caption = ui.getByText('Sonnet', { selector: '.claudian-config-caption' });
-    expect(caption).toBe(ui.getByRole('button', { name: 'Change model (Sonnet)' }));
     const fastMode = ui.getByRole('switch', { name: 'Fast' });
+    // The back button leads the header and the tier switch ends it.
+    const back = ui.getByRole('button', { name: 'Change model (Sonnet)' });
+    expect(back.compareDocumentPosition(fastMode) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(fastMode.getAttribute('aria-checked')).toBe('false');
     expect(fastMode.getAttribute('title')).toBe('Fast mode: Standard\n1.5x speed, 2x credits');
     fireEvent.click(fastMode);

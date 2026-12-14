@@ -574,8 +574,8 @@ it('retains the Persistent return level when the conversation gets a new toolbar
   }
 });
 
-it('restores the previous slider level after Persistent and resets effort and speed together', async () => {
-  const { createTab, sessions, tabs, persist } = await createPersistentHarness();
+it('restores the previous slider level after Persistent and submits it with the Fast switch', async () => {
+  const { createTab, sessions, tabs } = await createPersistentHarness();
   try {
     const tab = await createTab();
     await selectReasoning(tab, 'medium');
@@ -586,12 +586,8 @@ it('restores the previous slider level after Persistent and resets effort and sp
     await waitFor(() => expect(ui.getByRole('button', { name: /Model: .*effort Medium/ })).toBeDefined());
     fireEvent.click(ui.getByRole('switch', { name: 'Fast' }));
     await waitFor(() => expect(ui.getByRole('switch', { checked: true })).toBeDefined());
-    persist.mockClear();
-    fireEvent.click(ui.getByRole('button', { name: 'Reset model settings' }));
-    await waitFor(() => expect(ui.getByRole('button', { name: 'Model: GPT-5.5, effort High' })).toBeDefined());
-    expect(persist).toHaveBeenCalledTimes(1);
-    await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'high');
-    expect(sessions.at(-1)?.requests.at(-1)?.configuration.serviceTier).toBe('default');
+    await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'medium');
+    expect(sessions.at(-1)?.requests.at(-1)?.configuration.serviceTier).toBe('priority');
   } finally {
     for (const tab of tabs) await destroyTab(tab);
   }
