@@ -166,7 +166,9 @@
   border-color: transparent;
   background: #fff;
   color: #7643ea;
-  transform: scale(0.8);
+  /* Fill the 30px track's height and end flush with its edge. */
+  transform: scale(calc(30 / 34));
+  transform-origin: right center;
 }
 
 .claudian-model-config [hidden],
