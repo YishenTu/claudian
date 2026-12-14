@@ -1,6 +1,15 @@
+import type { ExecutionTarget } from '@/core/process/execution-target/types';
+
 import type { ProviderHostStorage } from '../bootstrap/storage';
 import type { SessionToolEndpoint } from '../session-tools/SessionToolEndpoint';
-import type { ProviderCLIResolutionContext } from './types';
+
+export interface ProviderTransitionOwnerContext {
+  providerTransitionOwner?: boolean;
+}
+
+export interface ProviderCLIResolutionContext extends ProviderTransitionOwnerContext {
+  executionTarget?: ExecutionTarget;
+}
 
 /** Execution preferences a runtime falls back to when a request leaves them unset. */
 export interface ProviderSelectionDefaults {

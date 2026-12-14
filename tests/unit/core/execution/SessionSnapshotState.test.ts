@@ -48,6 +48,28 @@ describe('SessionSnapshotState', () => {
     expect(state.getSnapshot().invalidation).toBeUndefined();
   });
 
+  it('owns nested seed and update values without adding revisions for each edit', () => {
+    const seed = { cursor: { leafId: 'original' } };
+    const state = new SessionSnapshotState({
+      providerId: 'pi',
+      providerState: seed,
+      readProviderSessionId: () => null,
+      sessionInstanceId: 'session-1',
+    });
+    const fork = { checkpoint: { sessionId: 'parent' } };
+    state.setProviderStateValue('forkSource', fork);
+    expect(state.revision).toBe(0);
+    state.bumpRevision();
+    const before = state.getSnapshot();
+    seed.cursor.leafId = 'mutated';
+    fork.checkpoint.sessionId = 'other';
+    expect(state.getSnapshot()).toEqual(before);
+    expect(before).toMatchObject({
+      revision: 1,
+      providerState: { cursor: { leafId: 'original' }, forkSource: { checkpoint: { sessionId: 'parent' } } },
+    });
+  });
+
   it('publishes immutable provider-state copies with recorded deletions', () => {
     const state = new SessionSnapshotState({
       providerId: 'pi',

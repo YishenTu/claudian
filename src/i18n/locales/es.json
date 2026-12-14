@@ -27,6 +27,41 @@
     "selectAvailableModel": "Selecciona un modelo disponible antes de enviar.",
     "reloadingHistory": "Este chat cambió fuera de Claudian y se está recargando. Vuelve a enviar cuando termine.",
     "changedOutsideWithBackgroundTask": "Este chat continuó fuera de Claudian mientras una tarea en segundo plano de su sesión anterior sigue en ejecución. Detén la tarea o espera a que termine y vuelve a enviar.",
+    "lineage": {
+      "created": "Creada",
+      "lastActive": "Última actividad",
+      "startedBy": "Iniciada por",
+      "forkedFrom": "Derivada de",
+      "started": "Iniciadas",
+      "forked": "Derivadas",
+      "openParent": "Abrir sesión principal",
+      "agentSessions": {
+        "one": "{count} sesión de agente",
+        "few": "{count} sesiones de agente",
+        "other": "{count} sesiones de agente"
+      },
+      "sessions": {
+        "one": "{count} sesión",
+        "few": "{count} sesiones",
+        "other": "{count} sesiones"
+      },
+      "agents": {
+        "one": "{count} sesión de agente",
+        "few": "{count} sesiones de agente",
+        "other": "{count} sesiones de agente"
+      },
+      "forks": {
+        "one": "{count} bifurcación",
+        "few": "{count} bifurcaciones",
+        "other": "{count} bifurcaciones"
+      }
+    },
+    "titleGeneration": {
+      "generate": "Generar título",
+      "regenerate": "Volver a generar el título",
+      "pending": "Generando título…",
+      "failed": "No se pudo generar el título."
+    },
     "selectAvailableTitleModel": "Selecciona un modelo de títulos disponible en los ajustes de Claudian.",
     "rewind": {
       "confirmMessage": "¿Rebobinar hasta este punto? Los cambios de archivos posteriores a este mensaje podrían sobrescribirse o eliminarse. Esta acción no se puede deshacer.",
@@ -858,7 +893,10 @@
       "providers": "Proveedores",
       "skills": "Skills"
     },
+    "saveFailed": "No se pudieron guardar los ajustes.",
+    "refreshFailed": "Se guardaron los ajustes, pero no se pudo actualizar la vista.",
     "providerSettings": {
+      "loading": "Cargando los ajustes de {provider}…",
       "unavailable": "Los ajustes del proveedor no están disponibles.",
       "loadFailed": "No se pudieron cargar los ajustes del proveedor: {message}"
     },
@@ -928,6 +966,10 @@
       "desc": "Acceso a archivos en los modos Approve for me y Ask for approval. Solo lectura pide aprobación antes de cada edición; Full access lo ignora."
     },
     "environment": "Entorno",
+    "environmentReview": "Revisa a qué entorno pertenece cada variable: {names}",
+    "environmentApplied": "Variables de entorno aplicadas.",
+    "environmentSaveFailed": "No se pudieron actualizar las variables de entorno.",
+    "environmentRefreshFailed": "Se guardaron las variables de entorno, pero algunos controles no se actualizaron.",
     "sharedEnvironment": {
       "name": "Entorno compartido",
       "desc": "Variables de ejecución independientes del proveedor, compartidas entre todos los proveedores. Úsalo para variables de PATH, proxy, certificados y archivos temporales."
@@ -955,6 +997,12 @@
         "update": "Actualizar",
         "cancel": "Cancelar"
       },
+      "saved": "Se guardó el fragmento de entorno «{name}»",
+      "updated": "Se actualizó el fragmento de entorno «{name}»",
+      "deleted": "Se eliminó el fragmento de entorno «{name}»",
+      "saveFailed": "No se pudo guardar el fragmento de entorno.",
+      "updateFailed": "No se pudo actualizar el fragmento de entorno.",
+      "refreshFailed": "Se guardó el fragmento de entorno, pero no se pudo actualizar la vista de ajustes.",
       "insertFailed": "No se pudo insertar el fragmento",
       "deleteConfirm": "¿Eliminar el fragmento de entorno \"{name}\"?",
       "deleteFailed": "No se pudo eliminar el fragmento"
@@ -1083,6 +1131,10 @@
       "available": "{count} disponibles",
       "noneDiscovered": "Aún no se han descubierto modelos",
       "selected": "Seleccionados ({count})",
+      "aliasSaveFailed": "No se pudo guardar el alias del modelo. Inténtalo de nuevo.",
+      "selectionSaveFailed": "No se pudo guardar la selección de modelos. Inténtalo de nuevo.",
+      "refreshFailed": "Se guardaron los cambios, pero algunos controles de modelos no se actualizaron.",
+      "reconcileFailed": "No se pudieron actualizar los modelos de {provider}.",
       "clearAllLabel": "Quitar todos los modelos de {provider} seleccionados",
       "reorderLabel": "Reordenar {model}; arrastra o usa las teclas de flecha arriba y abajo",
       "unavailable": "No disponible",
@@ -1297,17 +1349,22 @@
           "instructions": "Sin instrucciones. Añádelas al archivo y vuelve a sincronizar.",
           "unreadable": "No se puede leer su frontmatter. Corrige el archivo y vuelve a sincronizar.",
           "sharedConflict": "Ya existe un skill compartido llamado \"{name}\".",
-          "itemConflict": "Otro elemento también se llama \"{name}\"."
+          "itemConflict": "Otro elemento también se llama \"{name}\".",
+          "linkChange": "Mover esta habilidad puede cambiar el destino de estos enlaces ({paths}).",
+          "sharedUnavailable": "No se pudo leer la habilidad compartida «{name}». Elige otro nombre o comprueba los permisos de acceso."
         },
         "options": {
           "fix": "Corregir",
           "replace": "Reemplazar el skill compartido",
           "discard": "Descartar (mover a la papelera)",
-          "keep": "Mantener como comando"
+          "keep": "Mantener como comando",
+          "allowLinkChange": "Mover con estos enlaces"
         },
         "continue": "Continuar",
         "confirmTitle": "¿Reemplazar .claude/skills por un enlace?",
         "confirmBody": ".claude/skills se reemplazará por un enlace a .agents/skills. Esta acción no se puede deshacer.",
+        "changed": "La bóveda cambió desde la vista previa. Vuelve a sincronizar.",
+        "restoreFailed": "No se pudo restaurar {backup} en {original}. {error}",
         "repairBody": ".claude/skills se reemplazará por un enlace a .agents/skills. La carpeta a la que apunta ahora no se modifica.",
         "linkBody": "Crea .claude/skills como enlace a .agents/skills para que Claude Code use los skills compartidos. No se mueve ningún archivo.",
         "linkWithItemsBody": "Los comandos se convierten en skills y luego .claude/skills se crea como enlace a .agents/skills. Esta acción no se puede deshacer.",
@@ -1329,6 +1386,8 @@
         "name": "Sobrescritura de distribución WSL",
         "desc": "Sobrescritura avanzada opcional. Déjala vacía para inferir la distribución desde una ruta de espacio de trabajo WSL cuando sea posible; si no, se usa la distribución WSL predeterminada."
       },
+      "saveFailed": "No se pudo guardar la configuración de inicio. Inténtalo de nuevo.",
+      "refreshFailed": "Se guardó la configuración de inicio, pero no se pudo actualizar la instalación.",
       "wslWindowsPath": "El modo WSL espera un comando Linux o una ruta absoluta de Linux, no una ruta de ejecutable de Windows."
     }
   }

@@ -27,6 +27,41 @@
     "selectAvailableModel": "请先选择可用的模型再发送。",
     "reloadingHistory": "此对话在 Claudian 外部发生了变更，正在重新加载。请等待加载完成后再发送。",
     "changedOutsideWithBackgroundTask": "此对话已在 Claudian 外部继续进行，但此前会话的后台任务仍在运行。请停止该任务或等待其完成后再发送。",
+    "lineage": {
+      "created": "创建时间",
+      "lastActive": "上次活跃",
+      "startedBy": "启动来源",
+      "forkedFrom": "分支来源",
+      "started": "已启动",
+      "forked": "已分支",
+      "openParent": "打开父会话",
+      "agentSessions": {
+        "one": "{count} 个智能体会话",
+        "few": "{count} 个智能体会话",
+        "other": "{count} 个智能体会话"
+      },
+      "sessions": {
+        "one": "{count} 个会话",
+        "few": "{count} 个会话",
+        "other": "{count} 个会话"
+      },
+      "agents": {
+        "one": "{count} 个智能体会话",
+        "few": "{count} 个智能体会话",
+        "other": "{count} 个智能体会话"
+      },
+      "forks": {
+        "one": "{count} 个分支",
+        "few": "{count} 个分支",
+        "other": "{count} 个分支"
+      }
+    },
+    "titleGeneration": {
+      "generate": "生成标题",
+      "regenerate": "重新生成标题",
+      "pending": "正在生成标题…",
+      "failed": "无法生成标题。"
+    },
     "selectAvailableTitleModel": "请在 Claudian 设置中选择可用的标题生成模型。",
     "rewind": {
       "confirmMessage": "确定回退到此处？此消息之后的文件更改可能会被覆盖或删除，且此操作无法撤销。",
@@ -858,7 +893,10 @@
       "providers": "提供商",
       "skills": "技能"
     },
+    "saveFailed": "无法保存设置。",
+    "refreshFailed": "设置已保存，但无法刷新界面。",
     "providerSettings": {
+      "loading": "正在加载 {provider} 设置…",
       "unavailable": "提供商设置不可用。",
       "loadFailed": "无法加载提供商设置：{message}"
     },
@@ -928,6 +966,10 @@
       "desc": "“Approve for me”和“Ask for approval”模式下的文件访问权限。“只读”模式会在每次编辑前请求确认；“Full access”模式会忽略此设置。"
     },
     "environment": "环境",
+    "environmentReview": "请检查以下环境变量的归属：{names}",
+    "environmentApplied": "已应用环境变量。",
+    "environmentSaveFailed": "无法更新环境变量。",
+    "environmentRefreshFailed": "环境变量已保存，但部分控件未能刷新。",
     "sharedEnvironment": {
       "name": "共享环境",
       "desc": "跨提供商共享的运行时环境变量，适用于 PATH、网络代理、证书和临时目录等配置。"
@@ -955,6 +997,12 @@
         "update": "更新",
         "cancel": "取消"
       },
+      "saved": "已保存环境变量片段“{name}”",
+      "updated": "已更新环境变量片段“{name}”",
+      "deleted": "已删除环境变量片段“{name}”",
+      "saveFailed": "无法保存环境变量片段。",
+      "updateFailed": "无法更新环境变量片段。",
+      "refreshFailed": "环境变量片段已保存，但无法刷新设置。",
       "insertFailed": "插入片段失败",
       "deleteConfirm": "删除环境变量片段“{name}”？",
       "deleteFailed": "删除片段失败"
@@ -1083,6 +1131,10 @@
       "available": "{count} 个可用",
       "noneDiscovered": "尚未发现模型",
       "selected": "已选择（{count}）",
+      "aliasSaveFailed": "无法保存模型别名，请重试。",
+      "selectionSaveFailed": "无法保存所选模型，请重试。",
+      "refreshFailed": "已保存，但部分模型控件未能刷新。",
+      "reconcileFailed": "无法更新 {provider} 的模型。",
       "clearAllLabel": "清除所有已选择的 {provider} 模型",
       "reorderLabel": "调整 {model} 的顺序；拖动或使用上下方向键",
       "unavailable": "不可用",
@@ -1297,17 +1349,22 @@
           "instructions": "没有指令。请在文件中补充后重新同步。",
           "unreadable": "无法读取其 frontmatter。请修正文件后重新同步。",
           "sharedConflict": "名为“{name}”的共享技能已存在。",
-          "itemConflict": "另一个条目也名为“{name}”。"
+          "itemConflict": "另一个条目也名为“{name}”。",
+          "linkChange": "移动此技能可能会改变以下链接的指向 ({paths})。",
+          "sharedUnavailable": "无法读取共享技能“{name}”。请选择其他名称或检查文件访问权限。"
         },
         "options": {
           "fix": "修复",
           "replace": "替换共享技能",
           "discard": "放弃（移至回收站）",
-          "keep": "保留为命令"
+          "keep": "保留为命令",
+          "allowLinkChange": "保留这些链接并移动"
         },
         "continue": "继续",
         "confirmTitle": "是否用链接替换 .claude/skills？",
         "confirmBody": ".claude/skills 将被替换为指向 .agents/skills 的链接。此操作无法撤销。",
+        "changed": "预览后仓库已发生变化，请重新同步。",
+        "restoreFailed": "无法将 {backup} 恢复到 {original}。{error}",
         "repairBody": ".claude/skills 将被替换为指向 .agents/skills 的链接。它当前指向的文件夹不会被修改。",
         "linkBody": "将 .claude/skills 创建为指向 .agents/skills 的链接，使 Claude Code 使用共享技能。不会移动任何文件。",
         "linkWithItemsBody": "命令将转换为技能，随后 .claude/skills 会被创建为指向 .agents/skills 的链接。此操作无法撤销。",
@@ -1329,6 +1386,8 @@
         "name": "WSL 发行版覆盖",
         "desc": "可选的高级覆盖项。留空时会优先从 WSL 工作区路径推断发行版，否则使用默认 WSL 发行版。"
       },
+      "saveFailed": "无法保存启动设置，请重试。",
+      "refreshFailed": "启动设置已保存，但无法刷新安装信息。",
       "wslWindowsPath": "WSL 模式需要 Linux 命令或 Linux 绝对路径，而不是 Windows 可执行文件路径。"
     }
   }

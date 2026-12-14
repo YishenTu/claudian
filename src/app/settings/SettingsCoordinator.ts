@@ -1,3 +1,4 @@
+import { SettingsPostCommitError } from '@/core/types/settings';
 import { SerialQueue } from '@/utils/SerialQueue';
 
 export type SettingsMutation<T extends object> = (
@@ -11,16 +12,6 @@ export type SettingsCommit<T extends object> = (
 export type ConditionalSettingsMutation<T extends object> = (
   settings: T,
 ) => boolean | Promise<boolean>;
-
-export class SettingsPostCommitError extends Error {
-  readonly committed = true;
-  readonly phase = 'post-commit';
-
-  constructor(readonly cause: unknown) {
-    super('Settings were persisted, but post-commit publication failed.');
-    this.name = 'SettingsPostCommitError';
-  }
-}
 
 function publishSettings<T extends object>(settings: T, snapshot: T): void {
   const target = settings as Record<string, unknown>;

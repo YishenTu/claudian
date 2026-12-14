@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 
-import type { FolderLinkState, VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
+import type { FolderLinkState, ManagedFolderEntry, VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import type { AgentSkillInput } from '@/features/agent-skills/AgentSkill';
 import {
   AgentSkillCodecError,
@@ -16,6 +16,7 @@ import {
 } from '@/features/agent-skills/AgentSkillRepository';
 import { ClaudeCommandRepository, commandNameFromPath, commandSkillName } from '@/features/agent-skills/ClaudeCommandRepository';
 import { collectAgentSkillInputErrors } from '@/features/agent-skills/validateAgentSkill';
+import { t } from '@/i18n/i18n';
 import { contentDigest } from '@/utils/contentDigest';
 import { errorMessage } from '@/utils/error';
 
@@ -33,7 +34,10 @@ const FRONTMATTER_START = /^\uFEFF?---\r?\n/;
  */
 export type SkillSyncItemKind = 'package' | 'command' | 'unreadable' | 'link' | 'leftover';
 
+type RelativeLinkWarning = { code: 'link-change'; paths: string[] };
+
 export type SkillSyncIssue =
+  | RelativeLinkWarning
   | { code: 'already-shared' }
   | { code: 'unreadable'; message: string }
   | { code: 'dropped-frontmatter'; keys: string[] }
@@ -51,22 +55,38 @@ export interface SkillSyncItem {
   issues: SkillSyncIssue[];
 }
 
-export interface SkillSyncPlan {
-  state: FolderLinkState;
-  items: SkillSyncItem[];
-  /** Lowercase names of packages already in `.agents/skills`. */
-  sharedNames: string[];
+interface SharedPackage {
+  path: string;
+  type: 'folder' | 'link';
+  review: { phase: 'listed' | 'checking' | 'unavailable' } | { phase: 'reviewed'; fingerprint: string };
 }
 
+interface InspectedEntry {
+  fingerprint: string;
+  markdown: string | undefined;
+  extraFiles: number;
+  outsideLinks: string[];
+}
+
+export type SkillSyncPlan = {
+  items: SkillSyncItem[];
+  /** All occupied names, with content revisions only for targets encountered in the preview. */
+  shared: SharedPackage[];
+} & (
+  | { state: 'foreign-link' | 'broken-link'; linkTarget: string }
+  | { state: 'linked' | 'missing' | 'folder' }
+);
+
 export type SkillSyncResolution =
-  | { action: 'apply'; name?: string; description?: string; replaceExisting?: boolean }
+  | { action: 'apply'; name?: string; description?: string; replaceExisting?: boolean; allowLinkChange?: boolean }
   | { action: 'skip' };
 
 export type SkillSyncResolutions = ReadonlyMap<string, SkillSyncResolution>;
 
 export type SkillSyncBlockingReason =
+  | RelativeLinkWarning
   | { code: 'invalid'; field: 'name' | 'description' | 'instructions'; message: string }
-  | { code: 'name-conflict'; with: 'shared' | 'item'; name: string }
+  | { code: 'name-conflict'; with: 'shared' | 'item' | 'unavailable'; name: string }
   | { code: 'unreadable'; message: string };
 
 export interface SkillSyncResult {
@@ -80,7 +100,7 @@ export interface SkillSyncResult {
 
 export class SkillSyncStaleError extends Error {
   constructor() {
-    super('The vault changed since the preview; run Sync again');
+    super(t('settings.skills.sync.changed'));
     this.name = 'SkillSyncStaleError';
   }
 }
@@ -107,8 +127,8 @@ function findClaudeSyntax(body: string): string[] {
   return [...matches];
 }
 
-function fileChanged(): Error {
-  return new Error('Changed since the preview');
+function packageKey(entry: SharedPackage): string {
+  return path.posix.basename(entry.path).toLowerCase();
 }
 
 function isMovable(item: SkillSyncItem): boolean {
@@ -137,15 +157,51 @@ export class ClaudeSkillSync {
   async plan(): Promise<SkillSyncPlan> {
     const state = await this.readState();
     if (state === 'other') throw new Error(`${CLAUDE_SKILLS_ROOT} is a file; move it away before syncing`);
-    const sharedNames = await this.#listSharedNames();
-    // Commands convert whenever Claude's folder is about to become the link, even if it does not exist yet.
-    if (state !== 'folder' && state !== 'missing') return { state, items: [], sharedNames };
-
+    if (state === 'linked') return { state, items: [], shared: [] };
+    if (state === 'foreign-link' || state === 'broken-link') {
+      return { state, items: [], shared: [], linkTarget: await this.files.readManagedLink(CLAUDE_SKILLS_ROOT) };
+    }
     const items = [
       ...state === 'folder' ? await this.#planClaudeSkills() : [],
       ...await this.#planCommands(),
     ];
-    return { state, items, sharedNames };
+    const targets = new Set<string>();
+    for (const item of items.filter(isMovable)) {
+      targets.add(item.proposedName.toLowerCase());
+      if (item.kind === 'package') targets.add(path.posix.basename(item.id).toLowerCase());
+    }
+    const shared = targets.size ? await this.#sharedPackages() : [];
+    for (const entry of shared) {
+      if (targets.has(packageKey(entry))) await this.#review(entry);
+    }
+    for (const item of items) {
+      // Equal link text can point to different resources under the two skill roots.
+      if (item.kind !== 'package' || item.issues.some(issue => issue.code === 'link-change')) continue;
+      const target = `${AGENT_SKILLS_ROOT}/${path.posix.basename(item.id)}`;
+      if (shared.some(entry => entry.path === target && entry.review.phase === 'reviewed'
+        && entry.review.fingerprint === item.fingerprint)) {
+        item.issues.push({ code: 'already-shared' });
+      }
+    }
+    return { state, items, shared };
+  }
+
+  /** Edited names can introduce a conflict. Capture the target once, before allowing replacement. */
+  reviewTarget(plan: SkillSyncPlan, name: string): Promise<void> | undefined {
+    const key = name.toLowerCase();
+    const pending = plan.shared.filter(entry => packageKey(entry) === key && entry.review.phase === 'listed');
+    if (pending.length) return Promise.all(pending.map(entry => this.#review(entry))).then(() => undefined);
+  }
+
+  async #review(entry: SharedPackage): Promise<void> {
+    entry.review = { phase: 'checking' };
+    try {
+      const { fingerprint } = await this.#inspect(entry);
+      entry.review = { phase: 'reviewed', fingerprint };
+    } catch {
+      // Keep the name occupied. A failed read never authorizes replacement or duplicate disposal.
+      entry.review = { phase: 'unavailable' };
+    }
   }
 
   /** Items that still need a user decision before `execute` may run. */
@@ -157,7 +213,11 @@ export class ClaudeSkillSync {
     const add = (id: string, reason: SkillSyncBlockingReason): void => {
       blocking.set(id, [...blocking.get(id) ?? [], reason]);
     };
-    const shared = new Set(plan.sharedNames);
+    const shared = new Map<string, SharedPackage[]>();
+    for (const entry of plan.shared) {
+      const key = packageKey(entry);
+      shared.set(key, [...shared.get(key) ?? [], entry]);
+    }
     const claimed = new Map<string, string[]>();
 
     for (const item of plan.items) {
@@ -169,12 +229,17 @@ export class ClaudeSkillSync {
         continue;
       }
       if (!isMovable(item)) continue;
+      const links = item.issues.find(issue => issue.code === 'link-change');
+      if (links && !resolution?.allowLinkChange) add(item.id, links);
       const input = this.#resolveInput(item, resolution);
       for (const error of collectAgentSkillInputErrors(input)) {
         add(item.id, { code: 'invalid', field: error.field, message: error.message });
       }
       const key = input.name.toLowerCase();
-      if (shared.has(key) && !(resolution?.action === 'apply' && resolution.replaceExisting)) {
+      const matches = shared.get(key);
+      if (matches?.some(entry => entry.review.phase === 'unavailable')) {
+        add(item.id, { code: 'name-conflict', with: 'unavailable', name: input.name });
+      } else if (matches && (!resolution?.replaceExisting || matches.some(entry => entry.review.phase !== 'reviewed'))) {
         add(item.id, { code: 'name-conflict', with: 'shared', name: input.name });
       }
       claimed.set(key, [...claimed.get(key) ?? [], item.id]);
@@ -194,10 +259,8 @@ export class ClaudeSkillSync {
     if (state !== plan.state) throw new SkillSyncStaleError();
 
     if (state === 'linked') return { ...result, linked: true };
-    if (state === 'other') {
-      throw new Error(`${CLAUDE_SKILLS_ROOT} is a file; move it away before syncing`);
-    }
-    if (state === 'foreign-link' || state === 'broken-link') {
+    if (plan.state === 'foreign-link' || plan.state === 'broken-link') {
+      if (await this.files.readManagedLink(CLAUDE_SKILLS_ROOT) !== plan.linkTarget) throw new SkillSyncStaleError();
       await this.files.removeFolderLink(CLAUDE_SKILLS_ROOT);
       await this.#link();
       return { ...result, linked: true };
@@ -207,7 +270,7 @@ export class ClaudeSkillSync {
 
     for (const item of plan.items) {
       try {
-        await this.#executeItem(item, resolutions.get(item.id), result);
+        await this.#executeItem(item, resolutions.get(item.id), plan.shared, result);
       } catch (error) {
         result.failed.push({ id: item.id, message: errorMessage(error) });
       }
@@ -233,24 +296,20 @@ export class ClaudeSkillSync {
   async #executeItem(
     item: SkillSyncItem,
     resolution: SkillSyncResolution | undefined,
+    shared: SharedPackage[],
     result: SkillSyncResult,
   ): Promise<void> {
-    if (item.kind === 'link') {
-      await this.files.removeFolderLink(item.id);
-      result.unlinked.push(item.id);
-      return;
-    }
-    if (item.kind === 'leftover') {
-      await this.files.trash(item.id);
-      result.trashed.push(item.id);
-      return;
-    }
-    const alreadyShared = item.issues.some(issue => issue.code === 'already-shared');
-    if (resolution?.action === 'skip' || alreadyShared) {
-      // A copy discarded without asking must still match its shared skill.
-      if (resolution?.action !== 'skip' && !await this.#isIdenticalToShared(item.id)) throw fileChanged();
-      // A skipped command stays where it is.
-      if (item.kind !== 'command') {
+    if (item.kind === 'command' && resolution?.action === 'skip') return;
+    if (!isMovable(item) || resolution?.action === 'skip') {
+      // A copy discarded without asking must still match the shared package.
+      if (item.issues.some(issue => issue.code === 'already-shared')) {
+        await this.#checkedMatches(path.posix.basename(item.id), shared);
+      }
+      await this.#checkSource(item);
+      if (item.kind === 'link') {
+        await this.files.removeFolderLink(item.id);
+        result.unlinked.push(item.id);
+      } else {
         await this.files.trash(item.id);
         result.trashed.push(item.id);
       }
@@ -258,13 +317,27 @@ export class ClaudeSkillSync {
     }
 
     const input = this.#resolveInput(item, resolution);
+    const matches = await this.#checkedMatches(input.name, shared);
+    // getBlockingReasons has already required replacement approval for every reviewed match.
+    await this.files.ensureManagedFolder(AGENT_SKILLS_ROOT);
+    await this.#replace(input.name, matches, result, async () => {
+      await this.#checkSource(item);
+      await this.#install(item, input, result);
+    });
+  }
+
+  async #checkSource(item: SkillSyncItem): Promise<void> {
+    if (item.kind === 'command') {
+      await this.commands.assertRevision(commandNameFromPath(item.id), item.fingerprint);
+      return;
+    }
+    const entries = await this.files.listManagedFolderEntries(CLAUDE_SKILLS_ROOT);
+    const source = entries.find(entry => entry.path === item.id);
+    if (!source || (await this.#inspect(source)).fingerprint !== item.fingerprint) throw new SkillSyncStaleError();
+  }
+
+  async #install(item: SkillSyncItem, input: AgentSkillInput, result: SkillSyncResult): Promise<void> {
     if (item.kind === 'package') {
-      const skillFile = `${item.id}/${SKILL_FILENAME}`;
-      if (contentDigest(await this.files.readManagedFile(skillFile)) !== item.fingerprint) {
-        throw fileChanged();
-      }
-      await this.files.ensureManagedFolder(AGENT_SKILLS_ROOT);
-      if (resolution?.action === 'apply' && resolution.replaceExisting) await this.#trashShared(input.name);
       const target = `${AGENT_SKILLS_ROOT}/${input.name}`;
       const targetFile = `${target}/${SKILL_FILENAME}`;
       await this.files.relocateManagedPackage(item.id, target);
@@ -289,8 +362,6 @@ export class ClaudeSkillSync {
 
     // Trashing the command re-checks its revision and removes emptied subfolders.
     const commandName = commandNameFromPath(item.id);
-    await this.commands.assertRevision(commandName, item.fingerprint);
-    if (resolution?.action === 'apply' && resolution.replaceExisting) await this.#trashShared(input.name);
     const created = await this.sharedSkills.create(input);
     try {
       await this.commands.trash(commandName, item.fingerprint);
@@ -317,15 +388,58 @@ export class ClaudeSkillSync {
     };
   }
 
-  /** Trashes every shared package matching `name` case-insensitively, as conflicts are detected. */
-  async #trashShared(name: string): Promise<void> {
-    const key = name.toLowerCase();
-    const entries = await this.files.listManagedFolderEntries(AGENT_SKILLS_ROOT);
-    for (const entry of entries) {
-      if (path.posix.basename(entry.path).toLowerCase() === key && await this.#isSharedPackage(entry)) {
-        await this.files.trash(entry.path);
+  /** Keep the old entries on the same vault volume, outside both discovery roots, until installation commits. */
+  async #replace(name: string, matches: SharedPackage[], result: SkillSyncResult, install: () => Promise<void>): Promise<void> {
+    if (!matches.length) return install();
+    const staging = `.agents/.skill-sync-${name}`;
+    await this.files.createManagedFolderExclusive(staging);
+    const staged: Array<SharedPackage & { backup: string }> = [];
+    try {
+      for (const entry of matches) {
+        const backup = `${staging}/${path.posix.basename(entry.path)}`;
+        await this.files.relocateManagedPackage(entry.path, backup, entry.type);
+        staged.push({ ...entry, backup });
+      }
+      await install();
+    } catch (error) {
+      const failures: string[] = [];
+      for (const { backup, path: original, type } of staged) {
+        try {
+          await this.files.relocateManagedPackage(backup, original, type);
+        } catch (restoreError) {
+          failures.push(t('settings.skills.sync.restoreFailed', { backup, original, error: errorMessage(restoreError) }));
+        }
+      }
+      if (failures.length) throw new Error([errorMessage(error), ...failures].join(' '), { cause: error });
+      await this.files.removeManagedFolderIfEmpty(staging);
+      throw error;
+    }
+
+    // The incoming package is now installed. A cleanup failure leaves its backup for manual recovery.
+    for (const { backup, path: original, type } of staged) {
+      if (type === 'link') {
+        await this.files.removeFolderLink(backup);
+        result.unlinked.push(original);
+      } else {
+        await this.files.trash(backup);
+        result.trashed.push(original);
       }
     }
+    await this.files.removeManagedFolderIfEmpty(staging);
+  }
+
+  /** Match the exact set of case-insensitive conflicts, including names changed only by case. */
+  async #checkedMatches(name: string, shared: SharedPackage[]): Promise<SharedPackage[]> {
+    const key = name.toLowerCase();
+    const reviewed = shared.filter(entry => packageKey(entry) === key);
+    const matches = await this.#sharedPackages(key);
+    if (matches.length !== reviewed.length) throw new SkillSyncStaleError();
+    for (const [index, entry] of matches.entries()) {
+      const { path, review } = reviewed[index];
+      if (entry.path !== path || review.phase !== 'reviewed'
+        || (await this.#inspect(entry)).fingerprint !== review.fingerprint) throw new SkillSyncStaleError();
+    }
+    return matches;
   }
 
   async #link(): Promise<void> {
@@ -333,25 +447,63 @@ export class ClaudeSkillSync {
     await this.files.createFolderLink(CLAUDE_SKILLS_ROOT, AGENT_SKILLS_ROOT);
   }
 
-  async #listSharedNames(): Promise<string[]> {
+  async #sharedPackages(key?: string): Promise<SharedPackage[]> {
     const exists = await this.files.verifyManagedPath(AGENT_SKILLS_ROOT, {
       expectedType: 'folder',
       allowMissing: true,
     });
     if (!exists) return [];
     const entries = await this.files.listManagedFolderEntries(AGENT_SKILLS_ROOT);
-    const names: string[] = [];
+    const packages: SharedPackage[] = [];
     for (const entry of entries) {
-      if (await this.#isSharedPackage(entry)) names.push(path.posix.basename(entry.path).toLowerCase());
+      if (key !== undefined && path.posix.basename(entry.path).toLowerCase() !== key) continue;
+      const { type } = entry;
+      // Directory links claim a name. Read only the link for the revision, never the linked files.
+      if (type !== 'folder' && !(type === 'link' && await this.files.isManagedDirectory(entry.path))) continue;
+      packages.push({ path: entry.path, type, review: { phase: 'listed' } });
     }
-    return names;
+    return packages.sort((a, b) => a.path.localeCompare(b.path));
   }
 
-  /** A real package folder, or a link whose target is a folder. Dangling and file links are not packages. */
-  async #isSharedPackage(entry: { path: string; type: string }): Promise<boolean> {
-    if (path.posix.dirname(entry.path) !== AGENT_SKILLS_ROOT) return false;
-    if (entry.type === 'folder') return true;
-    return entry.type === 'link' && await this.files.isManagedDirectory(entry.path);
+  /** Hash relative paths, entry kinds and original bytes. Parse the same bytes the preview approves. */
+  async #inspect(root: ManagedFolderEntry): Promise<InspectedEntry> {
+    const parts: string[][] = [];
+    let skillPath = `${root.path}/${SKILL_FILENAME}`;
+    let markdown: string | undefined;
+    let extraFiles = 0;
+    const outsideLinks: string[] = [];
+    const visit = async (entry: ManagedFolderEntry): Promise<void> => {
+      const relative = entry.path.slice(root.path.length + 1);
+      const part = [relative, entry.type];
+      parts.push(part);
+      if (entry.type === 'folder') {
+        const children = await this.files.listManagedFolderEntries(entry.path);
+        if (entry === root && !children.some(child => child.path === skillPath)) {
+          const variant = children.find(child => child.type === 'file' && child.path.toLowerCase() === skillPath.toLowerCase());
+          if (variant && await this.files.verifyManagedPath(skillPath, { expectedType: 'file', allowMissing: true })) {
+            skillPath = variant.path;
+          }
+        }
+        for (const child of children) await visit(child);
+      } else if (entry.type === 'link') {
+        const target = await this.files.readManagedLink(entry.path);
+        part.push(target);
+        // Resolve only the path components. Never follow a link while reviewing a package.
+        if (relative && !path.isAbsolute(target)) {
+          const destination = path.join(path.dirname(relative), target);
+          if (destination === '..' || destination.startsWith(`..${path.sep}`)) outsideLinks.push(relative);
+        }
+        extraFiles++;
+      } else if (entry.type === 'file') {
+        const bytes = Buffer.from(await this.files.readManagedBinary(entry.path));
+        part.push(contentDigest(bytes));
+        if (entry.path === skillPath) markdown = bytes.toString('utf8');
+        else extraFiles++;
+      }
+    };
+    await visit(root);
+    parts.sort(([a], [b]) => a.localeCompare(b));
+    return { fingerprint: contentDigest(JSON.stringify(parts)), markdown, extraFiles, outsideLinks };
   }
 
   async #planClaudeSkills(): Promise<SkillSyncItem[]> {
@@ -359,26 +511,24 @@ export class ClaudeSkillSync {
     const entries = (await this.files.listManagedFolderEntries(CLAUDE_SKILLS_ROOT))
       .sort((left, right) => left.path.localeCompare(right.path));
     const items: SkillSyncItem[] = [];
-    for (const { path: entry, type } of entries) {
-      const name = path.posix.basename(entry);
-      if (type === 'link') {
-        const state = await this.files.inspectFolderLink(entry, `${AGENT_SKILLS_ROOT}/${name}`);
-        items.push(this.#simpleItem(entry, 'link', state === 'linked' ? name : ''));
+    for (const entry of entries) {
+      const name = path.posix.basename(entry.path);
+      const inspected = await this.#inspect(entry);
+      if (entry.type === 'link') {
+        const state = await this.files.inspectFolderLink(entry.path, `${AGENT_SKILLS_ROOT}/${name}`);
+        items.push(this.#simpleItem(entry.path, 'link', state === 'linked' ? name : '', inspected.fingerprint));
         continue;
       }
-      const hasSkillFile = type === 'folder' && await this.files.verifyManagedPath(
-        `${entry}/${SKILL_FILENAME}`,
-        { expectedType: 'file', allowMissing: true },
-      ).catch(() => false);
-      const skill = hasSkillFile ? await this.#planPackage(entry, name) : null;
-      items.push(skill ?? this.#simpleItem(entry, 'leftover', ''));
+      const skill = this.#planPackage(entry.path, name, inspected);
+      items.push(skill ?? this.#simpleItem(entry.path, 'leftover', '', inspected.fingerprint));
     }
     return items;
   }
 
   /** Returns null when SKILL.md has no frontmatter, so the folder is not a skill. */
-  async #planPackage(directory: string, directoryName: string): Promise<SkillSyncItem | null> {
-    const raw = await this.files.readManagedFile(`${directory}/${SKILL_FILENAME}`);
+  #planPackage(directory: string, directoryName: string, inspected: InspectedEntry): SkillSyncItem | null {
+    const { markdown: raw, fingerprint, extraFiles } = inspected;
+    if (raw === undefined) return null;
     let parsed;
     try {
       parsed = parseLenientAgentSkillMarkdown(raw, directoryName);
@@ -387,8 +537,7 @@ export class ClaudeSkillSync {
       if (!FRONTMATTER_START.test(raw)) return null;
       // Frontmatter the user meant to write but YAML rejects: never trash it without asking.
       return {
-        ...this.#simpleItem(directory, 'unreadable', directoryName),
-        fingerprint: contentDigest(raw),
+        ...this.#simpleItem(directory, 'unreadable', directoryName, fingerprint),
         issues: [{ code: 'unreadable', message: error.message }],
       };
     }
@@ -399,17 +548,13 @@ export class ClaudeSkillSync {
       proposedName: frontmatterName || directoryName,
       description: parsed.description,
       instructions: parsed.instructions,
-      fingerprint: contentDigest(raw),
+      fingerprint,
       issues: [],
     };
     this.#addContentIssues(item, parsed.frontmatter);
 
-    const packageFiles = await this.#listPackageFiles(directory);
-    const extraFiles = packageFiles.filter(file => file !== SKILL_FILENAME);
-    if (extraFiles.length > 0) item.issues.push({ code: 'extra-files', count: extraFiles.length });
-    if (await this.#isIdenticalToShared(directory, packageFiles)) {
-      item.issues.push({ code: 'already-shared' });
-    }
+    if (inspected.outsideLinks.length) item.issues.push({ code: 'link-change', paths: inspected.outsideLinks });
+    if (extraFiles > 0) item.issues.push({ code: 'extra-files', count: extraFiles });
     return item;
   }
 
@@ -437,51 +582,8 @@ export class ClaudeSkillSync {
     if (syntax.length > 0) item.issues.push({ code: 'claude-syntax', matches: syntax });
   }
 
-  #simpleItem(id: string, kind: 'unreadable' | 'link' | 'leftover', proposedName: string): SkillSyncItem {
-    return { id, kind, proposedName, description: '', instructions: '', fingerprint: '', issues: [] };
-  }
-
-  async #isIdenticalToShared(
-    directory: string,
-    packageFiles?: string[],
-  ): Promise<boolean> {
-    const sharedDirectory = `${AGENT_SKILLS_ROOT}/${path.posix.basename(directory)}`;
-    const sharedExists = await this.files.verifyManagedPath(sharedDirectory, {
-      expectedType: 'folder',
-      allowMissing: true,
-    }).catch(() => false);
-    if (!sharedExists) return false;
-    const files = packageFiles ?? await this.#listPackageFiles(directory);
-    const sharedFiles = await this.#listPackageFiles(sharedDirectory);
-    if (sharedFiles.join('\n') !== files.join('\n')) return false;
-    for (const file of files) {
-      const [left, right] = await Promise.all([
-        this.files.readManagedBinary(`${directory}/${file}`),
-        this.files.readManagedBinary(`${sharedDirectory}/${file}`),
-      ]);
-      if (!Buffer.from(left).equals(Buffer.from(right))) return false;
-    }
-    return true;
-  }
-
-  /** Package-relative file paths, sorted. */
-  async #listPackageFiles(directory: string): Promise<string[]> {
-    return (await this.#listFilesRecursive(directory))
-      .map(file => file.slice(directory.length + 1))
-      .sort((left, right) => left.localeCompare(right));
-  }
-
-  async #listFilesRecursive(folder: string): Promise<string[]> {
-    const listing = await this.files.listManagedFolder(folder);
-    const nested = await Promise.all(
-      listing.folders
-        .filter(child => path.posix.dirname(child) === folder)
-        .map(child => this.#listFilesRecursive(child)),
-    );
-    return [
-      ...listing.files.filter(file => path.posix.dirname(file) === folder),
-      ...nested.flat(),
-    ];
+  #simpleItem(id: string, kind: 'unreadable' | 'link' | 'leftover', proposedName: string, fingerprint: string): SkillSyncItem {
+    return { id, kind, proposedName, description: '', instructions: '', fingerprint, issues: [] };
   }
 
   async #removeEmptyCommandsRoot(): Promise<void> {

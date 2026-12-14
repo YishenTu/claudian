@@ -83,6 +83,8 @@ export function selectCiTests({ changes, relatedTests, eventName }) {
     } else if (isWorkflow(file)) {
       // The architecture check validates npm commands invoked by every workflow.
       scripts.add(architectureTest);
+      // The selection suite verifies that the scheduled workflow still runs full CI.
+      if (file === '.github/workflows/nightly.yml') scripts.add('scripts/ciTestSelection.test.mjs');
     } else if (file.startsWith('.github/wsl/')) {
       wslProvisioning = true;
     } else if (file.startsWith('.github/codeql/')) {

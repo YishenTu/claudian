@@ -21,15 +21,14 @@ export async function migrateSelectedModelMetadata(
       && ProviderRegistry.getSettingsStorageAdapter(providerId).needsReasoningMetadata?.(host.settings);
     if (!needsMetadata()) return;
     try {
-      await ProviderWorkspaceRegistry.ensureInitialized(host, providerId, 'model-metadata-migration');
+      const { modelCatalog } = await ProviderWorkspaceRegistry.ensureInitialized(host, providerId);
       // Selection or provider enablement may change while initialization is pending.
       if (!needsMetadata()) return;
-      const catalog = ProviderWorkspaceRegistry.getServices(providerId)?.modelCatalog;
-      if (!catalog) return;
-      const cancel = () => catalog.markStale();
+      if (!modelCatalog) return;
+      const cancel = () => modelCatalog.markStale();
       signal.addEventListener('abort', cancel, { once: true });
       try {
-        await catalog.refresh({ force: true });
+        await modelCatalog.refresh({ force: true });
       } finally {
         signal.removeEventListener('abort', cancel);
       }

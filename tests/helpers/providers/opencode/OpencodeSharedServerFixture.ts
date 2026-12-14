@@ -14,7 +14,7 @@ import type * as ProcessProbe from '@/core/process/ProcessProbe';
 import { createProviderHistoryPathContext } from '@/core/providers/historyPathContext';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import { SideChatSession } from '@/features/chat/side-chat/SideChatSession';
-import { createOpencodeWorkspaceServices } from '@/providers/opencode/app/OpencodeWorkspaceServices';
+import { getOpencodeWorkspaceServices } from '@/providers/opencode/app/OpencodeWorkspaceServices';
 import { OpencodeExecutionBackend } from '@/providers/opencode/execution/OpencodeExecutionBackend';
 import { opencodeProviderRegistration } from '@/providers/opencode/registration';
 import { buildOpencodeRuntimeEnv } from '@/providers/opencode/runtime/OpencodeRuntimeEnvironment';
@@ -48,7 +48,7 @@ const turn = (text: string): ProviderExecutionRequest => ({
   toolPolicy: { kind: 'provider-default' }, signal: new AbortController().signal,
 });
 
-async function createFixture(version = '2.0.14') {
+async function createColdFixture(version = '2.0.14') {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'claudian-shared-v2-')));
   const cli = path.join(root, 'opencode.cjs'), log = path.join(root, 'processes');
   writeOpencodeNativePeer(cli, { scenario: 'workspace', version });
@@ -60,17 +60,29 @@ async function createFixture(version = '2.0.14') {
   const plugin = hostFixture.host;
   const register = vi.spyOn(plugin.sessionToolEndpoint, 'registerCallRoute');
   const runtimeHost = plugin.getRuntimeHost('opencode');
-  const workspace = await createOpencodeWorkspaceServices(plugin);
-  const backend = new OpencodeExecutionBackend(runtimeHost, workspace);
-  const createSession = (config: Partial<ProviderSessionConfig> = {}) => backend.createSession({
-    workingDirectory: root, lifecycle: 'persistent', nativePersistence: 'provider-default', ...config,
-    interactionPort: { requestApproval: async r => ({ interactionId: r.interactionId, value: 'Deny' }), askUserQuestion: async r => ({ interactionId: r.interactionId, answers: null }), dismissInteraction() {} },
-  });
-  return { root, cli, log, plugin, workspace, backend, createSession, register,
+  ProviderWorkspaceRegistry.register('opencode', opencodeProviderRegistration.workspace);
+  return { root, cli, log, plugin, register,
     environment: buildOpencodeRuntimeEnv(runtimeHost.environmentText, cli),
     processes: () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { pid: number; db: string; generation?: string }) : [],
-    async dispose() { await workspace.dispose?.(); await hostFixture.dispose(); rmSync(root, { recursive: true, force: true }); },
+    async dispose() {
+      await ProviderWorkspaceRegistry.disposeInitialized();
+      await hostFixture.dispose();
+      rmSync(root, { recursive: true, force: true });
+    },
   };
+}
+
+async function createFixture(version?: string) {
+  const fixture = await createColdFixture(version);
+  await ProviderWorkspaceRegistry.ensureInitialized(fixture.plugin, 'opencode');
+  const workspace = getOpencodeWorkspaceServices();
+  const runtimeHost = fixture.plugin.getRuntimeHost('opencode');
+  const backend = new OpencodeExecutionBackend(runtimeHost, workspace);
+  const createSession = (config: Partial<ProviderSessionConfig> = {}) => backend.createSession({
+    workingDirectory: fixture.root, lifecycle: 'persistent', nativePersistence: 'provider-default', ...config,
+    interactionPort: { requestApproval: async r => ({ interactionId: r.interactionId, value: 'Deny' }), askUserQuestion: async r => ({ interactionId: r.interactionId, answers: null }), dismissInteraction() {} },
+  });
+  return { ...fixture, workspace, backend, createSession };
 }
 
 function isAlive(pid: number): boolean {
@@ -85,7 +97,6 @@ async function createSideFixture() {
   const sourceState = { sessionId: source.data.id, databasePath: f.environment.OPENCODE_DB };
   const capabilities = opencodeProviderRegistration.capabilities;
   const history = opencodeProviderRegistration.historyService;
-  ProviderWorkspaceRegistry.setServices('opencode', f.workspace);
   const side = new SideChatSession({
     providerId: 'opencode', ephemeral: capabilities.supportsEphemeralFork ?? capabilities.supportsEphemeralSessions,
     lifecycleRegistry: f.plugin.executionLifecycleRegistry, resolveBackend: () => f.backend,
@@ -96,7 +107,7 @@ async function createSideFixture() {
   });
   return { ...f, control, side, sourceId: source.data.id,
     send: (text: string) => side.execute({ text, images: [], configuration: turn(text).configuration }),
-    async dispose() { await side.dispose(); await control.dispose(); ProviderWorkspaceRegistry.setServices('opencode', undefined); await f.dispose(); },
+    async dispose() { await side.dispose(); await control.dispose(); await f.dispose(); },
   };
 }
 
@@ -105,4 +116,4 @@ async function waitFor(predicate: () => boolean, timeout = 3000): Promise<void> 
   while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
 }
 
-export { createFixture, createSideFixture, isAlive, turn, waitFor };
+export { createColdFixture, createFixture, createSideFixture, isAlive, turn, waitFor };

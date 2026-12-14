@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import { axe } from '@test/helpers/accessibility';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
-import { mountProviderSettings } from '@test/helpers/ProviderSettingsHarness';
+import { createSettingsTextEdits, mountProviderSettings } from '@test/helpers/ProviderSettingsHarness';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
@@ -53,7 +53,7 @@ async function setup(config: Record<string, unknown> = {}) {
     afterTransition: async () => { transitioning = false; },
   });
   const cliResolver = { reset: () => { resets.push({ paths: { ...getOpencodeProviderSettings(host.settings).cliPathsByHost }, transitioning }); } };
-  const context = { plugin: host, notifyProviderModelOptionsChanged: vi.fn() };
+  const context = { plugin: host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: vi.fn() };
   const container = document.body.createDiv();
   const view = createOpencodeSettingsTabRenderer({ cliResolver, metadataService: service, modelCatalog: catalog }).render(container, context);
   await catalog.refresh();
@@ -203,10 +203,16 @@ describe('Windows installation method', () => {
     const distro = ui.getByRole('textbox', { name: 'WSL distro override' }) as HTMLInputElement;
     const card = cli.closest<HTMLElement>('.claudian-cli-installation')!;
     expect(method.value).toBe(initial);
+    const apply = vi.spyOn(app.host, 'applyProviderRuntimeSettings');
     fireEvent.change(method, { target: { value: requested } });
-    const failure = await controlChangeSettled(method).then(() => null, (error: unknown) => error);
-    expect(failure instanceof Error ? failure.message : failure)
-      .toBe({ accepted: null, rejected: 'Disk full', 'committed-error': 'Runtime reset failed' }[outcome]);
+    await controlChangeSettled(method);
+    // The control handles the failure for the user. The settings owner still reports the durable outcome.
+    const failure = await apply.mock.results[0].value.then(() => null, (error: unknown) => error);
+    expect(failure).toEqual({
+      accepted: null,
+      rejected: new Error('Disk full'),
+      'committed-error': expect.objectContaining({ committed: true, cause: new Error('Runtime reset failed') }),
+    }[outcome]);
     // The method change is written once and records no conversation-session invalidation.
     expect(persist.mock.calls.map(([settings]) => [
       getOpencodeProviderSettings(settings).installationMethod, Object.hasOwn(settings, 'pendingProviderSessionInvalidations'),

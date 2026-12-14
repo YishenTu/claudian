@@ -4,7 +4,7 @@ import { getUserDisplayText } from '@/core/prompt/promptContext';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { DEFAULT_CHAT_PROVIDER_ID, type ProviderCapabilities, type ProviderSubagentLifecycleAdapter } from '@/core/providers/types';
 import type { ChatMessage, ImageAttachment, SubagentInfo, ToolCallInfo } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { renderCitationGroup } from '@/features/chat/rendering/CitationRenderer';
 import { MarkdownContentRenderer, type RenderContentOptions } from '@/features/chat/rendering/markdown/MarkdownContentRenderer';
 import { getImagePreview } from '@/features/chat/rendering/markdown/previewableImages';
@@ -115,8 +115,8 @@ export interface ContentSurface {
 }
 
 export class MessageRenderer {
-  private readonly app: ChatFeatureHost['app'];
-  private readonly plugin: ChatFeatureHost;
+  private readonly app: ChatSessionHost['app'];
+  private readonly plugin: ChatSessionHost;
   private readonly messagesEl: HTMLElement;
   private readonly getCapabilities: () => ProviderCapabilities;
   private readonly messageEls = new Map<string, HTMLElement>();
@@ -145,7 +145,7 @@ export class MessageRenderer {
   }
 
   constructor(
-    plugin: ChatFeatureHost,
+    plugin: ChatSessionHost,
     component: Component,
     messagesEl: HTMLElement,
     rewindCallback?: MessageActionCallbacks['rewind'],

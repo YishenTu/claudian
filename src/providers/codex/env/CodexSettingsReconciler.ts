@@ -2,6 +2,7 @@ import { getInstallationKey } from '@/core/device/InstallationKey';
 import { parseEnvironmentVariables } from '@/core/process/env';
 import { resolveExecutionTarget } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { InstallationSettings } from '@/core/providers/settings/InstallationSettings';
+import { createEnvironmentRuntimeInputFingerprint } from '@/core/providers/settings/RuntimeInputFingerprint';
 
 import { getRuntimeEnvironmentText } from '../../../core/providers/providerEnvironment';
 import type {
@@ -11,7 +12,6 @@ import type {
 } from '../../../core/providers/types';
 import { codexModelPolicy } from '../CodexModelPolicy';
 import { resolveCodexModelSelection } from '../modelOptions';
-import { computeCodexEnvHash } from '../runtime/codexEnvironmentHash';
 import {
   getCodexProviderSettings,
   updateCodexProviderSettings,
@@ -32,14 +32,14 @@ export const codexSettingsReconciler = {
       });
       installation.wslDistroOverride = target.distroName ?? installation.wslDistroOverride;
     }
-    const hasFingerprintInputs = Boolean(hostnameCliPath)
-      || codexSettings.installationMethod === 'wsl'
-      || Boolean(codexSettings.wslDistroOverride)
-      || Object.keys(parseEnvironmentVariables(environmentText)).length > 0;
-    if (!codexSettings.environmentHash && !hasFingerprintInputs) {
+    if (!codexSettings.environmentHash
+      && !hostnameCliPath
+      && codexSettings.installationMethod !== 'wsl'
+      && !codexSettings.wslDistroOverride
+      && Object.keys(parseEnvironmentVariables(environmentText)).length === 0) {
       return { changed: false };
     }
-    const environmentHash = computeCodexEnvHash(environmentText, { hostnameCliPath, ...installation });
+    const environmentHash = createEnvironmentRuntimeInputFingerprint(environmentText, { hostnameCliPath, ...installation });
     if (environmentHash === codexSettings.environmentHash) {
       return { changed: false };
     }

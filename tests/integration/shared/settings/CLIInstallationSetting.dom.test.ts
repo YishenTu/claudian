@@ -4,6 +4,7 @@ import '@/providers';
 import { axe } from '@test/helpers/accessibility';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
 import { fireEvent, isInaccessible, waitFor, within } from '@testing-library/dom';
 
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
@@ -176,7 +177,7 @@ describe('CLI installation environment updates', () => {
       inspect: async () => ({ path: plugin.getEnvironmentVariablesForScope('shared') ? '/new/bin/test' : '/old/bin/test', version: '1.0.0', source: 'auto' }),
     });
     fireEvent.click(within(providers).getByRole('button', { name: 'Test CLI installation' }));
-    renderEnvironmentSettingsSection({ container: general, plugin, scope: 'shared', name: 'Environment', desc: '', placeholder: 'PATH=...' });
+    renderEnvironmentSettingsSection({ textEdits: createSettingsTextEdits(), container: general, plugin, scope: 'shared', name: 'Environment', desc: '', placeholder: 'PATH=...' });
     await waitFor(() => expect(within(providers).getByText('/old/bin/test')).toBeTruthy());
     if (method === 'typing') {
       const textarea = within(general).getByRole('textbox', { name: 'Environment' });

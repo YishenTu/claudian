@@ -1,3 +1,5 @@
+import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+
 import { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
 import { ClaudianProviderHost, type ClaudianProviderHostDeps } from '@/composition/ClaudianProviderHost';
 import {
@@ -96,6 +98,20 @@ describe('ClaudianProviderHost', () => {
     // Reads are live: a later application change is visible without a new view.
     await coordinator.mutate(draft => { (draft as unknown as Record<string, unknown>).model = 'pi/next'; });
     expect(runtime.selection.model).toBe('pi/next');
+  });
+
+  it('does not persist a nested runtime read through an unrelated settings write', async () => {
+    const { host, settingsStorage } = await createProviderHostFixture({
+      settings: { providerConfigs: { claude: { enabled: true, modelAliases: { sonnet: 'Original' } } } },
+    });
+    const runtime = host.getRuntimeHost('claude');
+    const aliases = runtime.config.modelAliases;
+    if (!aliases || typeof aliases !== 'object' || !('sonnet' in aliases)) throw new Error('Missing model alias');
+    aliases.sonnet = 'Changed through a read';
+
+    expect(host.settings.providerConfigs.claude?.modelAliases).toEqual({ sonnet: 'Original' });
+    await host.mutateSettings(settings => { settings.userName = 'Changed'; });
+    expect((await settingsStorage.load()).providerConfigs.claude?.modelAliases).toEqual({ sonnet: 'Original' });
   });
 
   it('runs provider transitions through the application lifecycle registry', async () => {

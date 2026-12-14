@@ -74,7 +74,7 @@ function createSettings({ id, populate }: typeof modelCatalogCases[number], adve
 
 async function createChatHarness(settings: ClaudianSettings, id: ProviderId, selected: string) {
   const harness = await createHarness({ settings });
-  ProviderWorkspaceRegistry.setServices(id, {});
+  ProviderWorkspaceRegistry.register(id, { initialize: async () => ({}) });
   const app = new App();
   Object.assign(app.vault.adapter, { basePath: '/vault' });
   Object.assign(app.vault, { on: () => ({}), offref: () => undefined });
@@ -113,7 +113,6 @@ async function createChatHarness(settings: ClaudianSettings, id: ProviderId, sel
     updateConversation: async (conversationId: string, patch: Partial<Conversation>) =>
       Object.assign(conversations.find(entry => entry.id === conversationId)!, patch),
     mutateSettings: settingsCoordinator.mutate.bind(settingsCoordinator),
-    getCommittedSettings: settingsCoordinator.getCommittedSettings.bind(settingsCoordinator),
   })) as ChatFeatureHost;
   const createTab = async (blank = false, existingId?: string) => {
     const conversation = conversations.find(entry => entry.id === existingId) ?? {

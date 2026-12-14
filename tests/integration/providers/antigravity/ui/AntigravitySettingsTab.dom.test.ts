@@ -5,11 +5,11 @@ import { deserialize, serialize } from 'node:v8';
 import { axe } from '@test/helpers/accessibility';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
 
-import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import {
   type AntigravityWorkspaceServices,
@@ -17,7 +17,6 @@ import {
 } from '@/providers/antigravity/app/AntigravityWorkspaceServices';
 import { antigravityProviderRegistration } from '@/providers/antigravity/registration';
 import { getAntigravityProviderSettings, updateAntigravityProviderSettings } from '@/providers/antigravity/settings';
-import { antigravitySettingsTabRenderer } from '@/providers/antigravity/ui/AntigravitySettingsTab';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 
 registerProviderModules([claudeProviderRegistration, antigravityProviderRegistration]);
@@ -37,7 +36,6 @@ beforeEach(async () => {
   fixture = await createProviderHostFixture();
   updateAntigravityProviderSettings(fixture.settings, { enabled: true, visibleModels: ['gemini-4-argon'] });
   workspace = await createAntigravityWorkspaceServices(fixture.host);
-  ProviderWorkspaceRegistry.setServices('antigravity', workspace);
   container = document.body.createDiv();
   wsl = new WSLProcessFixture();
   wsl.binaries.set('agy', { path: '/home/me/.local/bin/agy', version: '1.5.12' });
@@ -52,15 +50,14 @@ afterEach(async () => {
   renderer?.dispose();
   renderer = undefined;
   await workspace.dispose();
-  ProviderWorkspaceRegistry.setServices('antigravity', undefined);
   await fixture.dispose();
   container.remove();
   vi.mocked(spawn).mockReset();
 });
 
 function render(): void {
-  const rendered = antigravitySettingsTabRenderer.render(container, {
-    notifyProviderModelOptionsChanged: () => undefined, plugin: fixture.host,
+  const rendered = workspace.settingsTabRenderer?.render(container, {
+    notifyProviderModelOptionsChanged: () => undefined, plugin: fixture.host, textEdits: createSettingsTextEdits(),
   });
   if (!rendered) throw new Error('Antigravity settings must expose cleanup');
   renderer = rendered;

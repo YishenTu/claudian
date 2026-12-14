@@ -591,13 +591,21 @@ describe('ProjectService', () => {
       id: 'valid', name: 'Valid', instructions: 'Do', memoryPath: 'Docs/valid.md', isPinned: true, createdAt: 1,
     }));
 
+    const archived = JSON.stringify({
+      id: 'archived', name: 'Archived', instructions: '', memoryPath: 'Past.md',
+      isArchived: true, isPinned: true, createdAt: testDate().getTime(),
+    });
+    await vault.write(`${PROJECTS_PATH}/archived.json`, archived);
+
     const { loaded, projects } = await fixture({ vault });
+    expect(projects.get('archived')).toMatchObject({ isArchived: true, isPinned: false });
+    expect(await readFile(vault, `${PROJECTS_PATH}/archived.json`)).toBe(archived);
     const created = await projects.create({ name: 'New', instructions: '', memoryPath: 'New.md' });
     await projects.setPinned('valid', false);
     await projects.delete(created.id);
 
     expect(loaded.invalidCount).toBe(2);
-    expect(projects.list().map(({ id }) => id)).toEqual(['valid']);
+    expect(projects.list().map(({ id }) => id).sort()).toEqual(['archived', 'valid']);
     expect(await readFile(vault, `${PROJECTS_PATH}/broken.json`)).toBe('{"id": "broken", "name": ');
     expect(JSON.parse((await readFile(vault, `${PROJECTS_PATH}/mismatch.json`))!).id).toBe('other');
   });
@@ -784,12 +792,26 @@ describe('ProjectService', () => {
     }));
   });
 
-  it.each(['incomplete', 'failed'] as const)('keeps project state intact after an %s metadata scan and allows retry', async failure => {
-    const { projects, conversations, sessions } = await fixture();
+  it.each(['incomplete', 'failed', 'unreadable member'] as const)('keeps project state intact after an %s metadata scan and allows retry', async failure => {
+    const { vault, projects, conversations, repository, sessions } = await fixture();
     const project = await projects.create({ name: 'Retry scan', instructions: '', memoryPath: 'Retry scan.md' });
+    const member = conversation('retry-member', project.id);
+    const file = sessions.getMetadataPath(member.id);
+    await vault.write(file, JSON.stringify(member));
+    let publishedTitle: string | undefined;
+    const scanFiles = sessions.scan.bind(sessions);
     const scan = vi.spyOn(sessions, 'scan');
     if (failure === 'incomplete') scan.mockResolvedValueOnce({ records: [], complete: false, invalidMetadataCount: 0 });
-    else scan.mockRejectedValueOnce(new Error('scan unavailable'));
+    else if (failure === 'failed') scan.mockRejectedValueOnce(new Error('scan unavailable'));
+    else scan.mockImplementationOnce(async options => {
+      const result = await scanFiles(options);
+      publishedTitle = repository.getMetadataSync(member.id)?.title;
+      await vault.write(file, JSON.stringify({ ...member, title: 'Corrected title' }));
+      vi.spyOn(vault.files, 'read')
+        .mockRejectedValueOnce(new Error('Read error'))
+        .mockRejectedValueOnce(new Error('Read error'));
+      return result;
+    });
     const lifecycle = new ConversationLifecycle({
       conversations, projects,
       sessions: { get: () => null, isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
@@ -797,11 +819,16 @@ describe('ProjectService', () => {
     });
 
     await expect(lifecycle.archiveProject(project.id)).rejects.toThrow(
-      failure === 'incomplete' ? 'Session metadata could not be fully loaded' : 'scan unavailable',
+      failure === 'failed' ? 'scan unavailable' : 'Session metadata could not be fully loaded',
     );
     expect(projects.get(project.id)?.isArchived).toBe(false);
+    expect(publishedTitle).toBe(failure === 'unreadable member' ? member.title : undefined);
+    expect(repository.getMetadataSync(member.id)).toBeNull();
     await lifecycle.archiveProject(project.id);
     expect(projects.get(project.id)?.isArchived).toBe(true);
+    expect(repository.getMetadataSync(member.id)).toMatchObject({
+      title: failure === 'unreadable member' ? 'Corrected title' : member.title, isArchived: true,
+    });
   });
 
   it('drops a retained draft seed when its project is archived before first submission', async () => {

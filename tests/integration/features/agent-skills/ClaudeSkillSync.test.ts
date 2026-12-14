@@ -1,5 +1,6 @@
 // @test-ci {"native":true}
 import { readdir } from 'node:fs/promises';
+import * as path from 'node:path';
 
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { clearWriteFaults, failWritesUnder } from '@test/helpers/core/fsWriteFaults';
@@ -53,7 +54,7 @@ describe('ClaudeSkillSync', () => {
   describe('link states', () => {
     it('links a missing folder without planning items', async () => {
       const plan = await sync.plan();
-      expect(plan).toEqual({ state: 'missing', items: [], sharedNames: [] });
+      expect(plan).toEqual({ state: 'missing', items: [], shared: [] });
 
       const result = await sync.execute(plan, resolutions());
 
@@ -112,9 +113,27 @@ describe('ClaudeSkillSync', () => {
 
       await expect(sync.execute(plan, resolutions())).rejects.toBeInstanceOf(SkillSyncStaleError);
     });
+
+    it('preserves a different broken link installed after review', async () => {
+      await vault.symlink(CLAUDE_SKILLS_ROOT, vault.resolve('first'));
+      const plan = await sync.plan();
+      await vault.remove(CLAUDE_SKILLS_ROOT);
+      await vault.symlink(CLAUDE_SKILLS_ROOT, vault.resolve('second'));
+
+      await expect(sync.execute(plan, resolutions())).rejects.toBeInstanceOf(SkillSyncStaleError);
+      expect(await vault.readlink(CLAUDE_SKILLS_ROOT)).toBe(vault.resolve('second'));
+    });
   });
 
   describe('planning a Claude skills folder', () => {
+    it('recognizes SKILL.md using the vault filesystem’s case rules', async () => {
+      const source = `${CLAUDE_SKILLS_ROOT}/demo`;
+      await vault.write(`${source}/skill.md`, skill('demo'));
+      const recognized = await vault.exists(`${source}/SKILL.md`);
+      const plan = await sync.plan();
+      expect(item(plan.items, source).kind).toBe(recognized ? 'package' : 'leftover');
+    });
+
     it('plans packages, commands, links and leftovers with their issues', async () => {
       await vault.write(
         `${CLAUDE_SKILLS_ROOT}/review/SKILL.md`,
@@ -184,6 +203,39 @@ describe('ClaudeSkillSync', () => {
       ]);
     });
 
+    it.each([false, true])('requires a decision for a link that leaves the package (matching shared copy %s)', async duplicate => {
+      const source = `${CLAUDE_SKILLS_ROOT}/demo`;
+      const shared = `${AGENT_SKILLS_ROOT}/demo`;
+      await vault.write('.claude/templates/notes.txt', 'Claude instructions');
+      await vault.write('.agents/templates/notes.txt', 'Different instructions');
+      const target = path.join('..', '..', 'templates');
+      for (const folder of duplicate ? [source, shared] : [source]) {
+        await vault.write(`${folder}/SKILL.md`, skill('demo'));
+        await vault.symlink(`${folder}/reference`, target);
+      }
+      const plan = await sync.plan();
+      const decisions = resolutions([[source, { action: 'apply', replaceExisting: duplicate }]]);
+      await expect(sync.execute(plan, decisions)).rejects.toBeInstanceOf(SkillSyncBlockedError);
+      expect(await vault.readlink(`${source}/reference`)).toBe(target);
+      expect(await vault.read(`${source}/reference/notes.txt`)).toBe('Claude instructions');
+      expect(vault.trashed).toEqual([]);
+      const confirmed = resolutions([[source, { action: 'apply', replaceExisting: duplicate, allowLinkChange: true }]]);
+      const result = await sync.execute(plan, confirmed);
+      expect(result).toMatchObject({ linked: true, moved: [source], trashed: duplicate ? [shared] : [] });
+      expect(await vault.read(`${shared}/reference/notes.txt`)).toBe('Different instructions');
+    });
+
+    it('recognizes matching links inside both packages and matching absolute links', async () => {
+      for (const root of [CLAUDE_SKILLS_ROOT, AGENT_SKILLS_ROOT]) {
+        await vault.write(`${root}/demo/SKILL.md`, skill('demo'));
+        await vault.write(`${root}/demo/templates/notes.txt`, 'Shared instructions');
+        await vault.symlink(`${root}/demo/nested/ref`, '../templates');
+        await vault.symlink(`${root}/demo/absolute`, vault.resolve('elsewhere'));
+      }
+      const result = await sync.execute(await sync.plan(), resolutions());
+      expect(result).toMatchObject({ linked: true, moved: [], trashed: [`${CLAUDE_SKILLS_ROOT}/demo`] });
+    });
+
     it('unlinks a dangling per-skill link that listing cannot follow', async () => {
       await vault.write(`${CLAUDE_SKILLS_ROOT}/real/SKILL.md`, skill('real'));
       await vault.symlink(`${CLAUDE_SKILLS_ROOT}/dangling`, vault.resolve('gone'));
@@ -206,7 +258,6 @@ describe('ClaudeSkillSync', () => {
 
       const plan = await sync.plan();
 
-      expect(plan.sharedNames).toContain('shared');
       expect(sync.getBlockingReasons(plan, resolutions()).get(`${CLAUDE_SKILLS_ROOT}/shared`)).toEqual([
         { code: 'name-conflict', with: 'shared', name: 'shared' },
       ]);
@@ -221,7 +272,6 @@ describe('ClaudeSkillSync', () => {
       await vault.symlink(dangling, destination);
 
       const plan = await sync.plan();
-      expect(plan.sharedNames).toContain('shared');
       expect(sync.getBlockingReasons(plan, resolutions()).get(`${CLAUDE_SKILLS_ROOT}/shared`)).toEqual([
         { code: 'name-conflict', with: 'shared', name: 'shared' },
       ]);
@@ -232,7 +282,8 @@ describe('ClaudeSkillSync', () => {
       expect(result).toMatchObject({ linked: true, moved: [`${CLAUDE_SKILLS_ROOT}/shared`], failed: [] });
       expect(await vault.read(`${AGENT_SKILLS_ROOT}/shared/SKILL.md`)).toContain('New instructions');
       expect(await vault.readlink(dangling)).toBe(destination);
-      expect(vault.trashed).toEqual([`${AGENT_SKILLS_ROOT}/shared`]);
+      expect(result.trashed).toEqual([`${AGENT_SKILLS_ROOT}/shared`]);
+      expect(vault.trashed).toEqual(['.agents/.skill-sync-shared/shared']);
       await expect(sync.readState()).resolves.toBe('linked');
     });
 
@@ -285,6 +336,36 @@ describe('ClaudeSkillSync', () => {
       ]);
     });
 
+    async function sharedSkillWithUnreadableAttachment(command: string) {
+      const source = `${CLAUDE_COMMANDS_ROOT}/${command}.md`;
+      const asset = `${AGENT_SKILLS_ROOT}/other/private.txt`;
+      await vault.write(source, '---\ndescription: Incoming\n---\nInstructions\n');
+      await vault.write(`${AGENT_SKILLS_ROOT}/other/SKILL.md`, skill('other'));
+      await vault.write(asset, 'Private');
+      const adapter = vault.app.vault.adapter;
+      const read = adapter.readBinary.bind(adapter);
+      const reads = vi.spyOn(adapter, 'readBinary').mockImplementation(async path => {
+        if (path === asset) throw new Error('Access denied');
+        return read(path);
+      });
+      return { source, asset, reads, plan: await sync.plan() };
+    }
+
+    it('syncs a command without reading an unrelated shared attachment', async () => {
+      const { source, asset, reads, plan } = await sharedSkillWithUnreadableAttachment('fresh');
+      expect(await sync.execute(plan, resolutions())).toMatchObject({ linked: true, converted: [source], failed: [] });
+      expect(reads).not.toHaveBeenCalledWith(asset);
+      expect(await vault.read(asset)).toBe('Private');
+    });
+
+    it('reserves a shared name and blocks replacement when its contents are unreadable', async () => {
+      const { source, asset, plan } = await sharedSkillWithUnreadableAttachment('other');
+      await expect(sync.execute(plan, resolutions([[source, { action: 'apply', replaceExisting: true }]])))
+        .rejects.toBeInstanceOf(SkillSyncBlockedError);
+      expect(await vault.exists(source)).toBe(true);
+      expect(await vault.read(asset)).toBe('Private');
+    });
+
     it('blocks invalid names, missing descriptions and case-insensitive conflicts until resolved', async () => {
       await vault.write(`${CLAUDE_SKILLS_ROOT}/Bad_Name/SKILL.md`, '---\ndescription: Bad\n---\nBody\n');
       await vault.write(`${CLAUDE_SKILLS_ROOT}/no-desc/SKILL.md`, '---\nname: no-desc\n---\nBody only\n');
@@ -323,6 +404,123 @@ describe('ClaudeSkillSync', () => {
   });
 
   describe('executing a folder sync', () => {
+    const source = `${CLAUDE_SKILLS_ROOT}/demo`;
+    const shared = `${AGENT_SKILLS_ROOT}/demo`;
+    const replaceDemo = resolutions([[source, { action: 'apply', replaceExisting: true }]]);
+
+    it.each([
+      ['leftover', 'In progress', 'SKILL.md'],
+      ['discarded package', skill('demo'), 'SKILL.md'],
+      ['discarded support file', skill('demo'), 'scripts/example'],
+    ])('keeps an edited %s and applies unrelated items', async (_kind, initial, edited) => {
+      await vault.write(`${source}/SKILL.md`, initial);
+      await vault.write(`${source}/scripts/example`, 'initial');
+      await vault.write(`${CLAUDE_SKILLS_ROOT}/neighbor/SKILL.md`, skill('neighbor'));
+      const plan = await sync.plan();
+      const changed = skill('demo', 'Edited');
+      await vault.write(`${source}/${edited}`, changed);
+
+      const choices = initial === 'In progress' ? resolutions() : resolutions([[source, { action: 'skip' }]]);
+      const result = await sync.execute(plan, choices);
+      expect(result).toMatchObject({ linked: false, trashed: [], failed: [{ id: source }] });
+      expect(await vault.read(`${source}/${edited}`)).toBe(changed);
+      expect(await vault.read(`${AGENT_SKILLS_ROOT}/neighbor/SKILL.md`)).toContain('Instructions');
+    });
+
+    it.each(['edited', 'added', 'missing', 'binary edit'] as const)('requires a fresh preview of a shared replacement target (%s)', async change => {
+      await vault.write(`${source}/SKILL.md`, skill('demo', 'Incoming'));
+      if (change !== 'added') await vault.write(`${shared}/SKILL.md`, skill('demo', 'Shared'));
+      if (change === 'binary edit') await vault.writeBytes(`${shared}/assets/logo`, Uint8Array.of(0xff));
+      const plan = await sync.plan();
+      if (change === 'missing') await vault.remove(shared);
+      else if (change === 'binary edit') await vault.writeBytes(`${shared}/assets/logo`, Uint8Array.of(0xfe));
+      else await vault.write(`${shared}/SKILL.md`, skill('demo', 'Edited'));
+      const before = await vault.snapshot();
+
+      const result = await sync.execute(plan, replaceDemo);
+      expect(result).toMatchObject({ linked: false, failed: [{ id: source }] });
+      expect(vault.trashed).toEqual([]);
+      expect(await vault.snapshot()).toEqual(before);
+    });
+
+    it('leaves a redirected per-skill link in place', async () => {
+      await vault.symlink(source, vault.resolve('first'));
+      const plan = await sync.plan();
+      await vault.remove(source);
+      await vault.symlink(source, vault.resolve('second'));
+      const result = await sync.execute(plan, resolutions());
+      expect(result).toMatchObject({ linked: false, unlinked: [], failed: [{ id: source }] });
+      expect(await vault.readlink(source)).toBe(vault.resolve('second'));
+    });
+
+    it('checks nested links by their destination without reading through them', async () => {
+      await vault.write(`${source}/SKILL.md`, skill('demo'));
+      await vault.symlink(`${source}/reference`, vault.resolve('missing'));
+      const plan = await sync.plan();
+      await vault.remove(`${source}/reference`);
+      await vault.symlink(`${source}/reference`, vault.resolve('elsewhere'));
+      const result = await sync.execute(plan, resolutions([[source, { action: 'skip' }]]));
+      expect(result).toMatchObject({ linked: false, failed: [{ id: source }] });
+      expect(await vault.readlink(`${source}/reference`)).toBe(vault.resolve('elsewhere'));
+    });
+
+    it('replaces only the reviewed shared link and keeps its target intact', async () => {
+      await vault.write('outside/SKILL.md', skill('demo', 'Linked'));
+      await vault.symlink(shared, vault.resolve('outside'));
+      await vault.write(`${source}/SKILL.md`, skill('demo', 'Incoming'));
+      const result = await sync.execute(await sync.plan(), replaceDemo);
+      expect(result).toMatchObject({ linked: true, unlinked: [shared], trashed: [] });
+      expect(vault.trashed).toEqual([]);
+      expect(await vault.read('outside/SKILL.md')).toBe(skill('demo', 'Linked'));
+      expect(await vault.read(`${shared}/SKILL.md`)).toContain('Incoming');
+    });
+
+    it('restores a reviewed replacement after a failed write and retries it', async () => {
+      await vault.write(`${source}/SKILL.md`, skill('demo', 'Incoming'));
+      await vault.write(`${shared}/SKILL.md`, skill('demo', 'Shared'));
+      await vault.write(`${shared}/scripts/old`, 'previous');
+      const before = await vault.snapshot();
+      failWritesUnder(vault.resolve(shared), 'partial');
+      const result = await sync.execute(await sync.plan(), replaceDemo);
+      expect(result).toMatchObject({ linked: false, failed: [{ id: source }], trashed: [] });
+      expect(await vault.snapshot()).toEqual(before);
+      expect(vault.trashed).toEqual([]);
+      clearWriteFaults();
+      const retry = await sync.execute(await sync.plan(), replaceDemo);
+      expect(retry).toMatchObject({ linked: true, moved: [source], trashed: [shared] });
+      expect(await vault.read(`${shared}/SKILL.md`)).toContain('Incoming');
+    });
+
+    it('puts back the old shared package when a converted command cannot go to trash', async () => {
+      const command = `${CLAUDE_COMMANDS_ROOT}/demo.md`;
+      await vault.write(command, '---\ndescription: Command\n---\nIncoming\n');
+      await vault.write(`${shared}/SKILL.md`, skill('demo', 'Shared'));
+      const before = await vault.snapshot();
+      const trash = vault.app.vault.adapter.trashSystem.bind(vault.app.vault.adapter);
+      vi.spyOn(vault.app.vault.adapter, 'trashSystem').mockImplementation(async path => {
+        if (path === command) throw new Error('Command trash failed');
+        return trash(path);
+      });
+      const result = await sync.execute(await sync.plan(), resolutions([[command, { action: 'apply', replaceExisting: true }]]));
+      expect(result).toMatchObject({ linked: false, failed: [{ id: command }], converted: [], trashed: [] });
+      expect(await vault.snapshot()).toEqual(before);
+    });
+
+    it('reports both original and backup paths when the new package prevents restoration', async () => {
+      const command = `${CLAUDE_COMMANDS_ROOT}/demo.md`;
+      await vault.write(command, '---\ndescription: Command\n---\nIncoming\n');
+      await vault.write(`${shared}/SKILL.md`, skill('demo', 'Shared'));
+      vi.spyOn(vault.app.vault.adapter, 'trashSystem').mockRejectedValue(new Error('Trash unavailable'));
+      const result = await sync.execute(await sync.plan(), resolutions([[command, { action: 'apply', replaceExisting: true }]]));
+      expect(result.linked).toBe(false);
+      const backup = '.agents/.skill-sync-demo/demo';
+      expect(result.failed[0].message).toContain(backup);
+      expect(result.failed[0].message).toContain(shared);
+      expect(await vault.read(`${backup}/SKILL.md`)).toBe(skill('demo', 'Shared'));
+      expect(await vault.read(`${shared}/SKILL.md`)).toContain('Incoming');
+      expect(await vault.read(command)).toContain('Incoming');
+    });
+
     it('moves packages intact, converts commands, strips frontmatter and links the folder', async () => {
       await vault.write(
         `${CLAUDE_SKILLS_ROOT}/review/SKILL.md`,
@@ -444,7 +642,8 @@ describe('ClaudeSkillSync', () => {
       ]));
 
       expect(result.failed).toEqual([]);
-      expect(vault.trashed).toEqual(expect.arrayContaining([`${AGENT_SKILLS_ROOT}/Demo`, `${AGENT_SKILLS_ROOT}/OTHER`]));
+      expect(result.trashed).toEqual(expect.arrayContaining([`${AGENT_SKILLS_ROOT}/Demo`, `${AGENT_SKILLS_ROOT}/OTHER`]));
+      expect(vault.trashed).toEqual(expect.arrayContaining(['.agents/.skill-sync-demo/Demo', '.agents/.skill-sync-other/OTHER']));
       expect(await vault.read(`${AGENT_SKILLS_ROOT}/demo/SKILL.md`)).toContain('New');
     });
 
@@ -468,7 +667,7 @@ describe('ClaudeSkillSync', () => {
       expect(await vault.read(`${AGENT_SKILLS_ROOT}/shared/SKILL.md`)).toContain('New');
       expect(await vault.read(`${AGENT_SKILLS_ROOT}/legacy/SKILL.md`)).toContain('Legacy skill');
       expect(await vault.exists(`${AGENT_SKILLS_ROOT}/unwanted`)).toBe(false);
-      expect(vault.trashed).toEqual(expect.arrayContaining([
+      expect(result.trashed).toEqual(expect.arrayContaining([
         `${AGENT_SKILLS_ROOT}/shared`,
         `${CLAUDE_SKILLS_ROOT}/unwanted`,
       ]));

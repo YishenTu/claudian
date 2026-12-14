@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { axe } from '@test/helpers/accessibility';
+import { deferred } from '@test/helpers/async';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { createSettingsTextEdits, mountProviderSettings } from '@test/helpers/ProviderSettingsHarness';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 
 import { getInstallationKey } from '@/core/device/InstallationKey';
@@ -17,6 +19,8 @@ import * as CLIProbe from '@/core/providers/cli/CLIInstallationProbe';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { ProviderId } from '@/core/providers/types';
 import type { ClaudianSettings } from '@/core/types';
+import { t } from '@/i18n/i18n';
+import { createClaudeWorkspaceServices } from '@/providers/claude/app/ClaudeWorkspaceServices';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { deepseekProviderRegistration } from '@/providers/deepseek/registration';
 import { DeepSeekCLIResolver } from '@/providers/deepseek/runtime/DeepSeekCLIResolver';
@@ -74,7 +78,7 @@ async function render(deepseekEnabled = true, resolvedPath: string | null = null
   vi.spyOn(cliResolver, 'reset');
   const modelCatalog = createDeepSeekModels(fixture.host.getRuntimeHost('deepseek'), async () => []);
   const container = document.body.createDiv();
-  const context = { plugin: fixture.host, notifyProviderModelOptionsChanged: vi.fn() };
+  const context = { plugin: fixture.host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: vi.fn() };
   const view = createDeepSeekSettingsTabRenderer({ cliResolver, modelCatalog }).render(container, context);
   await modelCatalog.refresh();
   fixture.persist.mockClear(); fixture.mutationsInsideTransition.length = 0;
@@ -363,6 +367,42 @@ describe('DeepSeekSettingsTab', () => {
 
     await waitFor(() => expect(cliResolver.reset).toHaveBeenCalledTimes(1));
     expect(getDeepSeekProviderSettings(host.settings).cliPathsByHost).toEqual({ 'other-host': '/keep' });
+  });
+
+  it('warns when a concurrent disable makes DeepSeek the last provider during the save', async () => {
+    const started = deferred<void>();
+    const written = deferred<void>();
+    const { host } = await createProviderHostFixture({
+      beforePersist: async settings => {
+        if (settings.providerConfigs.claude?.enabled === false) {
+          started.resolve();
+          await written.promise;
+        }
+      },
+      settings: { providerConfigs: { claude: { enabled: true }, deepseek: { enabled: true } } },
+    });
+    const services = await createClaudeWorkspaceServices(host, {
+      catalogProbe: async () => ({ models: [], outputStyles: [] }),
+    });
+    const modelCatalog = createDeepSeekModels(host.getRuntimeHost('deepseek'), async () => []);
+    onTestFinished(async () => { await services.dispose(); await modelCatalog.dispose(); });
+    const notify = vi.fn();
+    const claude = mountProviderSettings(services.settingsTabRenderer!, host);
+    const deep = mountProviderSettings(
+      createDeepSeekSettingsTabRenderer({ cliResolver: new DeepSeekCLIResolver(), modelCatalog }),
+      host, { notifyProviderModelOptionsChanged: notify },
+    );
+    const first = claude.ui.getByRole<HTMLInputElement>('switch', { name: 'Enable Claude Code' });
+    const second = deep.ui.getByRole<HTMLInputElement>('switch', { name: 'Enable DeepSeek Harness' });
+    fireEvent.click(first);
+    await started.promise;
+    fireEvent.click(second);
+    written.resolve();
+    await Promise.all([controlChangeSettled(first), controlChangeSettled(second)]);
+    expect([first.checked, second.checked]).toEqual([false, true]);
+    const warning = deep.ui.getByText(t('settings.providerEnablement.lastProviderWarning'));
+    expect(warning.classList.contains('claudian-hidden')).toBe(false);
+    expect(notify).toHaveBeenCalledWith('deepseek');
   });
 
   it('commits enablement inside the DeepSeek execution transition', async () => {

@@ -2,7 +2,7 @@ import type { SlashCommand } from '../../types';
 import type { ProviderHost } from '../ProviderHost';
 import { ProviderRegistry } from '../ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '../ProviderWorkspaceRegistry';
-import type { ProviderCommandLoaderContext, ProviderId } from '../types';
+import type { ProviderCommandLoader, ProviderCommandLoaderContext, ProviderId } from '../types';
 import type {
   ProviderCommandCatalog,
   ProviderCommandDropdownConfig,
@@ -27,10 +27,11 @@ export function resolveCommandDiscoveryTimeoutMs(
 export function createCatalogCommandDiscoveryStore(
   catalog: ProviderCommandCatalog,
   discover: (signal: AbortSignal) => Promise<ProviderCommandLoaderDiscovery>,
+  getContextKey?: () => string,
 ): ProviderCommandDiscoveryStore<ProviderCommandEntry> {
   return new ProviderCommandDiscoveryStore(
     async signal => listDiscoveredCommandEntries(catalog, await discover(signal), signal),
-    { resolveTimeoutMs: () => resolveCommandDiscoveryTimeoutMs(catalog.getDropdownConfig()) },
+    { getContextKey, resolveTimeoutMs: () => resolveCommandDiscoveryTimeoutMs(catalog.getDropdownConfig()) },
   );
 }
 
@@ -62,17 +63,13 @@ export function toLoaderDiscovery(result: ProviderCommandDiscoveryResult<SlashCo
     : { result };
 }
 
-export function isProviderCommandLoaderAvailable(providerId: ProviderId, settings: Record<string, unknown>): boolean {
-  return ProviderWorkspaceRegistry.getCommandLoader(providerId)?.isAvailable(settings) ?? false;
-}
-
 /** Runs the provider's command loader when it is available; an unavailable loader reports no commands. */
 export async function loadProviderCommands(
-  providerId: ProviderId,
+  loader: ProviderCommandLoader,
   context: ProviderCommandLoaderContext,
 ): Promise<ProviderCommandDiscoveryResult<SlashCommand>> {
-  if (!isProviderCommandLoaderAvailable(providerId, context.plugin.settings)) return { status: 'empty' };
-  return ProviderWorkspaceRegistry.getCommandLoader(providerId)!.loadCommands(context);
+  if (!loader.isAvailable(context.plugin.settings)) return { status: 'empty' };
+  return loader.loadCommands(context);
 }
 
 /** Inline Edit's picker discovery: what the active blank chat tab would discover, isolated probes included. */
@@ -82,8 +79,9 @@ export function discoverSessionlessCommands(
 ): (signal: AbortSignal) => Promise<ProviderCommandLoaderDiscovery> {
   return async signal => {
     if (!ProviderRegistry.getCapabilities(providerId).supportsProviderCommands) return { result: { status: 'empty' } };
-    if (!ProviderWorkspaceRegistry.getCommandLoader(providerId)) return { result: { status: 'empty' } };
-    return toLoaderDiscovery(await loadProviderCommands(providerId, {
+    const loader = ProviderWorkspaceRegistry.getIfInitialized(providerId)?.commandLoader;
+    if (!loader) return { result: { status: 'empty' } };
+    return toLoaderDiscovery(await loadProviderCommands(loader, {
       allowIsolatedMetadataCreation: true, conversation: null, plugin: host, signal,
     }));
   };

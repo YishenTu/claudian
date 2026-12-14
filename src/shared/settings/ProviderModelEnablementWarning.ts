@@ -18,7 +18,7 @@ interface StyledProviderWarning {
   setVisible(visible: boolean): void;
 }
 
-interface ProviderModelEnablementWarningOptions {
+export interface ProviderModelEnablementWarningOptions {
   getHasEnabledModels(): boolean;
   getIsEnabled(): boolean;
   providerId: ProviderId;

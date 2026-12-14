@@ -59,7 +59,7 @@ export function registerFakeInlineEditProvider(
   const fakeModelPolicy = createFakeModelPolicy(models);
   const generation = harnessGeneration;
   const unsupported = (): never => { throw new Error('Inline edit provider fixture does not model history or task interpretation'); };
-  ProviderWorkspaceRegistry.setServices(providerId, {});
+  ProviderWorkspaceRegistry.register(providerId, { initialize: async () => ({}) });
   const registration = {
     blankTabOrder: 0,
     displayName: providerId,

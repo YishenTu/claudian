@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { axe } from '@test/helpers/accessibility';
+import { holdAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 
@@ -10,6 +11,59 @@ import { NavigationController } from '@/features/chat/navigation/NavigationContr
 import { setLocale, t } from '@/i18n/i18n';
 
 beforeEach(() => document.body.replaceChildren());
+
+function mountPopoutApproval() {
+  const frame = document.body.appendChild(document.createElement('iframe'));
+  const popout = frame.contentWindow!;
+  const mainFrames = holdAnimationFrames();
+  const popoutFrames = holdAnimationFrames(popout);
+  const parent = popout.document.body.appendChild(document.createElement('div'));
+  const resolve = vi.fn();
+  const panel = new InlineAskUserQuestion(parent, {
+    questions: [{ question: 'Allow this command?', options: [{ label: 'Allow once' }, { label: 'Deny' }] }],
+  }, resolve, undefined, { immediateSelect: true, showCustomInput: false });
+  onTestFinished(() => { panel.disposePresentation(); parent.remove(); frame.remove(); });
+  panel.render();
+  const region = within(parent).getByRole('region', { name: 'Question' });
+  const scroll = vi.fn();
+  region.scrollIntoView = scroll;
+  return { popout, popoutFrames, mainFrames, panel, region, parent, resolve, scroll };
+}
+
+it('focuses a pop-out approval on its own frame without selecting the first option', () => {
+  const h = mountPopoutApproval();
+  h.mainFrames.release();
+  expect(h.popout.document.activeElement).not.toBe(h.region);
+  h.popoutFrames.release();
+  expect(h.popout.document.activeElement).toBe(h.region);
+  expect(h.scroll).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(h.region, { key: 'Enter' });
+  expect(h.resolve).not.toHaveBeenCalled();
+});
+
+it('moves pending focus with a prompt returning from a closing pop-out', () => {
+  const h = mountPopoutApproval();
+  document.body.appendChild(h.parent);
+  h.popout.dispatchEvent(new Event('pagehide'));
+  h.popoutFrames.release();
+  expect(h.scroll).not.toHaveBeenCalled();
+  h.mainFrames.release();
+  expect(document.activeElement).toBe(h.region);
+  expect(h.scroll).toHaveBeenCalledTimes(1);
+});
+
+it('cancels pending pop-out focus when the presentation detaches', () => {
+  const h = mountPopoutApproval();
+  const cancel = vi.spyOn(h.popout, 'cancelAnimationFrame');
+  try {
+    h.panel.disposePresentation();
+    h.popout.dispatchEvent(new Event('pagehide'));
+    h.mainFrames.release();
+    h.popoutFrames.release();
+    expect(h.scroll).not.toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalledOnce();
+  } finally { cancel.mockRestore(); }
+});
 
 it.each([
   ['ArrowDown', 'Always allow'],

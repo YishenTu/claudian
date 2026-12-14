@@ -20,6 +20,8 @@ export interface ProviderCommandDiscoveryController<T>
 }
 
 export interface ProviderCommandDiscoveryStoreOptions {
+  /** Synchronous identity of the context whose commands the consumer can display. */
+  getContextKey?: () => string;
   watchChanges?(signal: AbortSignal, onChange: () => void): Promise<void>;
   /** Evicts upstream discovery state before retry observers can start a new load. */
   onBeforeRetry?: () => void;
@@ -45,9 +47,10 @@ function cloneResult<T>(
 
 type Discovery<T> =
   | { phase: 'idle' }
-  | { phase: 'settled'; result: ProviderCommandDiscoveryResult<T> }
+  | { phase: 'settled'; key: string | undefined; result: ProviderCommandDiscoveryResult<T> }
   | {
       phase: 'loading';
+      key: string | undefined;
       controller: AbortController;
       promise: Promise<ProviderCommandDiscoveryResult<T>>;
       // A watch refresh keeps the current menu available.
@@ -76,7 +79,7 @@ implements ProviderCommandDiscoveryController<T> {
 
   getSnapshot(): ProviderCommandDiscoverySnapshot<T> {
     const state = this.discovery;
-    if (state.phase === 'idle') return { status: 'idle' };
+    if (state.phase === 'idle' || state.key !== this.options.getContextKey?.()) return { status: 'idle' };
     const snapshot = state.phase === 'settled' ? state.result : state.snapshot;
     return snapshot.status === 'ready' ? cloneResult(snapshot) : snapshot;
   }
@@ -85,11 +88,14 @@ implements ProviderCommandDiscoveryController<T> {
     return this.#load();
   }
 
-  #load(preserveSnapshot = false): Promise<ProviderCommandDiscoveryResult<T>> {
-    if (this.discovery.phase === 'loading') return this.discovery.promise;
-    if (!preserveSnapshot && this.discovery.phase === 'settled') {
-      return Promise.resolve(cloneResult(this.discovery.result));
+  #load(retained?: ProviderCommandDiscoverySnapshot<T>): Promise<ProviderCommandDiscoveryResult<T>> {
+    const key = this.options.getContextKey?.();
+    const previous = this.discovery;
+    if (previous.phase !== 'idle' && previous.key === key) {
+      if (previous.phase === 'loading') return previous.promise;
+      if (!retained) return Promise.resolve(cloneResult(previous.result));
     }
+    if (previous.phase === 'loading') previous.controller.abort();
 
     const controller = new AbortController();
     const promise = this.#loadWithTimeout(controller)
@@ -98,19 +104,20 @@ implements ProviderCommandDiscoveryController<T> {
         message: 'Could not load provider commands',
         retryable: true,
       }))
-      .then(result => {
+      .then((result): ProviderCommandDiscoveryResult<T> => {
+        const current = this.options.getContextKey?.() === key;
         if (this.discovery.phase === 'loading' && this.discovery.controller === controller) {
-          this.discovery = { phase: 'settled', result: cloneResult(result) };
+          this.discovery = current ? { phase: 'settled', key, result: cloneResult(result) } : { phase: 'idle' };
           this.notify();
         }
-        return cloneResult(result);
+        return current || result.status === 'error' ? cloneResult(result) : { status: 'empty' };
       });
 
     this.discovery = {
-      phase: 'loading', controller, promise,
-      snapshot: preserveSnapshot ? this.getSnapshot() : { status: 'loading' },
+      phase: 'loading', key, controller, promise,
+      snapshot: retained ?? { status: 'loading' },
     };
-    if (!preserveSnapshot) this.notify();
+    if (!retained) this.notify();
     return promise;
   }
 
@@ -139,8 +146,9 @@ implements ProviderCommandDiscoveryController<T> {
       if (ownedSignal.aborted) return;
       const refresh = (): void => {
         if (ownedSignal.aborted) return;
+        const snapshot = this.getSnapshot();
         this.onBeforeRetry?.();
-        void this.#load(true);
+        void this.#load(snapshot.status === 'idle' ? undefined : snapshot);
       };
       // A coalescing provider must finish its current read before an invalidation starts a fresh one.
       if (this.discovery.phase === 'loading') {

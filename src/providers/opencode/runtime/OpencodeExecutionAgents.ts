@@ -1,5 +1,11 @@
-import type { OpencodeExecutionProfile } from '../execution/OpencodeSessionContract';
-import type { OpencodeManagedAgentConfig } from './OpencodeLaunchArtifacts';
+export type OpencodeExecutionProfile = 'managed' | 'passive' | 'readonly';
+
+export interface OpencodeManagedAgentConfig {
+  definition?: Record<string, unknown>;
+  id: string;
+  /** Literal caller-resolved instructions; agents without them keep OpenCode's native prompt selection. */
+  prompt?: string;
+}
 
 /** OpenCode's native default agent; the main chat runs on it in every permission mode. */
 export const OPENCODE_BUILD_AGENT_ID = 'build';

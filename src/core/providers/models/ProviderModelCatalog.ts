@@ -1,8 +1,9 @@
+import { SettingsPostCommitError } from '@/core/types/settings';
 import { AsyncDisposal } from '@/utils/AsyncDisposal';
+import { tryPublish } from '@/utils/error';
 
 import { ProviderTransitionFence } from '../metadata/ProviderTransitionFence';
 import type { ProviderRuntimeHost, ProviderSelectionInputs } from '../ProviderRuntimeHost';
-import type { ProviderModelCatalogRefreshResult } from '../types';
 
 export interface ProviderCatalogModel {
   id: string;
@@ -33,6 +34,12 @@ export type ProviderModelSelectionChange =
   | { type: 'move'; modelId: string; target: string; placement: 'before' | 'after' }
   | { type: 'move'; modelId: string; target: -1 | 1 }
   | { type: 'clear' };
+
+export interface ProviderModelCatalogRefreshResult {
+  /** Whether runtime catalog or persisted selection state changed. */
+  changed: boolean;
+  diagnostics?: string;
+}
 
 export interface ProviderModelCatalog {
   getSnapshot(): ProviderModelCatalogSnapshot;
@@ -204,9 +211,9 @@ export class ProviderModelCatalogController implements ProviderModelCatalog {
     this.publish();
   }
 
-  async changeSelection(change: ProviderModelSelectionChange): Promise<void> {
+  changeSelection(change: ProviderModelSelectionChange): Promise<void> {
     let addedIds: string[] = [];
-    await this.options.store.write(current => {
+    return this.#commit(current => {
       const previousIds = normalizeSelectedModelIds(current.selectedIds);
       let selectedIds = [...previousIds];
       switch (change.type) {
@@ -240,14 +247,11 @@ export class ProviderModelCatalogController implements ProviderModelCatalog {
       }
       addedIds = selectedIds.filter(id => !previousIds.includes(id));
       return { visibleModels: selectedIds };
-    });
-    await this.options.afterSelect?.(addedIds);
-    this.options.store.notifyChatOptionsChanged();
-    this.publish();
+    }, () => this.options.afterSelect?.(addedIds));
   }
 
-  async setAlias(modelId: string, alias: string): Promise<void> {
-    await this.options.store.write(current => {
+  setAlias(modelId: string, alias: string): Promise<void> {
+    return this.#commit(current => {
       const aliases = { ...current.aliases };
       if (alias.trim()) {
         Object.defineProperty(aliases, modelId, { value: alias.trim(), enumerable: true, configurable: true, writable: true });
@@ -255,8 +259,25 @@ export class ProviderModelCatalogController implements ProviderModelCatalog {
       else delete aliases[modelId];
       return { modelAliases: aliases };
     });
-    this.options.store.notifyChatOptionsChanged();
-    this.publish();
+  }
+
+  async #commit(
+    change: (current: ProviderModelCatalogState) => ProviderModelCatalogPatch,
+    afterWrite?: () => Promise<void> | undefined,
+  ): Promise<void> {
+    const errors: unknown[] = [];
+    try {
+      await this.options.store.write(change);
+    } catch (error) {
+      if (!(error instanceof SettingsPostCommitError)) throw error;
+      errors.push(error.cause);
+    }
+    if (afterWrite) {
+      try { await afterWrite(); } catch (error) { errors.push(error); }
+    }
+    tryPublish(errors, () => this.options.store.notifyChatOptionsChanged());
+    this.publish(errors);
+    if (errors.length) throw new SettingsPostCommitError(errors.length === 1 ? errors[0] : new AggregateError(errors));
   }
 
   observe(observer: () => void): () => void {
@@ -271,9 +292,10 @@ export class ProviderModelCatalogController implements ProviderModelCatalog {
     this.publish();
   }
 
-  private publish(): void {
+  // Discovery updates are best-effort. A user-initiated edit also reports refresh failures to the caller.
+  private publish(errors: unknown[] = []): void {
     if (this.disposal.started) return;
-    for (const observer of this.observers) observer();
+    for (const observer of this.observers) tryPublish(errors, observer);
   }
 
   dispose(): Promise<void> {

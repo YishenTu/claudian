@@ -1,6 +1,8 @@
 import type { App } from 'obsidian';
 import { Notice, setIcon } from 'obsidian';
 
+import type { SettingsTextEdits } from '@/core/providers/types';
+import { SettingsPostCommitError } from '@/core/types/settings';
 import { AccessibleModal } from '@/shared/modals/AccessibleModal';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 
@@ -12,22 +14,21 @@ import type { ProviderHost } from '../../core/providers/ProviderHost';
 import type { EnvironmentScope, EnvSnippet } from '../../core/types';
 import { t } from '../../i18n/i18n';
 import { confirmDelete } from '../modals/ConfirmModal';
+import { applyEnvironmentEdits, environmentText } from './environmentEdits';
 
 export class EnvSnippetModal extends AccessibleModal {
-  plugin: ProviderHost;
   snippet: EnvSnippet | null;
   snippetScope: EnvironmentScope;
   onSave: (snippet: EnvSnippet) => void | Promise<void>;
 
   constructor(
     app: App,
-    plugin: ProviderHost,
+    private readonly initialText: string,
     snippet: EnvSnippet | null,
     scope: EnvironmentScope,
     onSave: (snippet: EnvSnippet) => void | Promise<void>,
   ) {
     super(app);
-    this.plugin = plugin;
     this.snippet = snippet;
     this.snippetScope = scope;
     this.onSave = onSave;
@@ -82,10 +83,9 @@ export class EnvSnippetModal extends AccessibleModal {
         await this.onSave(snippet);
         this.close();
       } catch (error) {
-        const committed = error !== null && typeof error === 'object'
-          && 'committed' in error && error.committed === true;
-        new Notice(committed ? 'Environment snippet was saved, but settings refresh failed.'
-          : this.snippet ? 'Could not complete environment snippet update' : 'Could not complete environment snippet save');
+        const committed = error instanceof SettingsPostCommitError;
+        new Notice(t(committed ? 'settings.envSnippets.refreshFailed'
+          : this.snippet ? 'settings.envSnippets.updateFailed' : 'settings.envSnippets.saveFailed'));
         if (committed) this.close();
       } finally {
         saving = false;
@@ -119,8 +119,7 @@ export class EnvSnippetModal extends AccessibleModal {
       .addTextArea((text) => {
         envVarsEl = text.inputEl;
         envVarsEl.setAttribute('aria-label', t('settings.envSnippets.modal.envVars'));
-        const envVarsToShow = this.snippet?.envVars ?? this.plugin.getEnvironmentVariablesForScope(this.snippetScope);
-        text.setValue(envVarsToShow);
+        text.setValue(this.initialText);
         text.inputEl.rows = 8;
       });
     envVarsSetting.settingEl.addClass('claudian-env-snippet-setting');
@@ -143,7 +142,7 @@ export class EnvSnippetModal extends AccessibleModal {
     saveBtn.addEventListener('click', () => { void saveSnippet(); });
 
     // Focus name input after modal is rendered (timeout for Windows compatibility)
-    window.setTimeout(() => nameEl?.focus(), 50);
+    contentEl.ownerDocument.defaultView?.setTimeout(() => { if (nameEl.isConnected) nameEl.focus(); }, 50);
   }
 
   onClose() {
@@ -153,21 +152,13 @@ export class EnvSnippetModal extends AccessibleModal {
 }
 
 export class EnvSnippetManager {
-  private containerEl: HTMLElement;
-  private plugin: ProviderHost;
-  private scope: EnvironmentScope;
-  private onEnvironmentApplied?: () => void;
-
   constructor(
-    containerEl: HTMLElement,
-    plugin: ProviderHost,
-    scope: EnvironmentScope,
-    onEnvironmentApplied?: () => void,
+    private readonly containerEl: HTMLElement,
+    private readonly plugin: ProviderHost,
+    private readonly scope: EnvironmentScope,
+    private readonly textEdits: SettingsTextEdits,
+    private readonly onEnvironmentApplied?: () => void,
   ) {
-    this.containerEl = containerEl;
-    this.plugin = plugin;
-    this.scope = scope;
-    this.onEnvironmentApplied = onEnvironmentApplied;
     this.render();
   }
 
@@ -225,13 +216,7 @@ export class EnvSnippetManager {
       });
       setIcon(restoreBtn, 'clipboard-paste');
       restoreBtn.addEventListener('click', () => {
-        void (async (): Promise<void> => {
-        try {
-          await this.#insertSnippet(snippet);
-        } catch {
-          new Notice(t('settings.envSnippets.insertFailed'));
-        }
-        })();
+        void this.#insertSnippet(snippet);
       });
 
       const editBtn = actionsEl.createEl('button', {
@@ -265,7 +250,7 @@ export class EnvSnippetManager {
   async #saveCurrentEnv() {
     const modal = new EnvSnippetModal(
       this.plugin.app,
-      this.plugin,
+      environmentText(this.plugin, this.textEdits, this.scope),
       null,
       this.scope,
       async (snippet) => {
@@ -277,7 +262,7 @@ export class EnvSnippetManager {
           // The committed snapshot may have advanced even when publication failed.
           this.render();
         }
-        new Notice(`Environment snippet "${snippet.name}" saved`);
+        new Notice(t('settings.envSnippets.saved', { name: snippet.name }));
       }
     );
     modal.open();
@@ -290,24 +275,15 @@ export class EnvSnippetManager {
       snippet.scope ?? this.scope,
     );
 
-    if (updates.length === 1) {
-      const [update] = updates;
-      this.#syncTextareaValue(update.scope, update.envText);
-      await this.plugin.applyEnvironmentVariables(update.scope, update.envText);
-    } else if (updates.length > 1) {
-      for (const update of updates) {
-        this.#syncTextareaValue(update.scope, update.envText);
-      }
-      await this.plugin.applyEnvironmentVariablesBatch(updates);
+    if (await applyEnvironmentEdits(this.plugin, this.textEdits, updates, 'settings.envSnippets.insertFailed')) {
+      this.onEnvironmentApplied?.();
     }
-
-    this.onEnvironmentApplied?.();
   }
 
   #editSnippet(snippet: EnvSnippet) {
     const modal = new EnvSnippetModal(
       this.plugin.app,
-      this.plugin,
+      snippet.envVars,
       snippet,
       this.scope,
       async (updatedSnippet) => {
@@ -323,7 +299,7 @@ export class EnvSnippetManager {
           } finally {
             this.render();
           }
-          new Notice(`Environment snippet "${updatedSnippet.name}" updated`);
+          new Notice(t('settings.envSnippets.updated', { name: updatedSnippet.name }));
         }
       }
     );
@@ -335,7 +311,7 @@ export class EnvSnippetManager {
       settings.envSnippets = settings.envSnippets.filter(s => s.id !== snippet.id);
     });
     this.render();
-    new Notice(`Environment snippet "${snippet.name}" deleted`);
+    new Notice(t('settings.envSnippets.deleted', { name: snippet.name }));
   }
 
   #shouldDisplaySnippet(snippet: EnvSnippet): boolean {
@@ -344,15 +320,5 @@ export class EnvSnippetManager {
     }
 
     return snippet.scope === this.scope;
-  }
-
-  #syncTextareaValue(scope: EnvironmentScope, value: string): void {
-    const selector = `.claudian-settings-env-textarea[data-env-scope="${scope}"]`;
-    const envTextarea = (this.containerEl.ownerDocument ?? window.document).querySelector<HTMLTextAreaElement>(selector);
-    if (envTextarea) {
-      envTextarea.value = value;
-      const EventConstructor = envTextarea.ownerDocument.defaultView?.Event ?? Event;
-      envTextarea.dispatchEvent(new EventConstructor('input', { bubbles: true }));
-    }
   }
 }

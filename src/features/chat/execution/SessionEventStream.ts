@@ -3,7 +3,7 @@ import { withExecutionUsageModel } from '@/features/chat/execution/usageModel';
 
 type BackgroundTurn =
   | { phase: 'running'; sequence: number; model: string | undefined }
-  | { phase: 'completed' };
+  | { phase: 'settling' | 'completed' };
 
 /** One native session's ordered event and background-turn identity, reset with that session. */
 export class SessionEventStream {
@@ -14,7 +14,7 @@ export class SessionEventStream {
 
   get hasBackgroundWork(): boolean {
     for (const turn of this.#background.values()) {
-      if (turn.phase === 'running') return true;
+      if (turn.phase !== 'completed') return true;
     }
     return false;
   }
@@ -23,9 +23,14 @@ export class SessionEventStream {
     return this.#background.get(turnId)?.phase === 'running';
   }
 
+  /** Reject further output at the native terminal event, but stay busy until its consumer is done. */
+  settleBackgroundTurn(turnId: string): void {
+    this.#background.set(turnId, { phase: 'completed' });
+  }
+
   endBackgroundTurns(): void {
     for (const [id, turn] of this.#background) {
-      if (turn.phase === 'running') this.#background.set(id, { phase: 'completed' });
+      if (turn.phase !== 'completed') this.settleBackgroundTurn(id);
     }
   }
 
@@ -44,7 +49,7 @@ export class SessionEventStream {
         previous.sequence = sequence;
         originModel = previous.model;
         if (event.type === 'background_turn_completed') {
-          this.#background.set(turnId, { phase: 'completed' });
+          this.#background.set(turnId, { phase: 'settling' });
         }
       }
     } else {

@@ -7,8 +7,9 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator, type SettingsReconciliationResult } from '@/core/providers/ProviderSettingsCoordinator';
 import type { ProviderId } from '@/core/providers/types';
 import type { ClaudianSettings } from '@/core/types';
+import { SettingsPostCommitError } from '@/core/types/settings';
 
-import { type SettingsCoordinator, type SettingsMutation, SettingsPostCommitError } from './SettingsCoordinator';
+import type { SettingsCoordinator, SettingsMutation } from './SettingsCoordinator';
 
 interface RuntimeSettingsCoordinatorOptions {
   readonly settings: SettingsCoordinator<ClaudianSettings>;
@@ -75,7 +76,6 @@ export class RuntimeSettingsCoordinator {
       environmentChangedProviderIds: [],
       deferredProviderIds: [],
     };
-    let settingsCommitted = false;
     const errors: unknown[] = [];
 
     try {
@@ -85,29 +85,18 @@ export class RuntimeSettingsCoordinator {
         invalidateWSLMachineFacts();
         reconciliation = await this.#reconcileSettled(providerIds, settings);
       });
-      settingsCommitted = true;
     } catch (error) {
-      if (error instanceof SettingsPostCommitError) {
-        settingsCommitted = true;
-        errors.push(error.cause);
-      } else {
-        errors.push(error);
-      }
+      if (!(error instanceof SettingsPostCommitError)) throw error;
+      errors.push(error.cause);
     }
 
-    if (settingsCommitted) {
-      try {
-        await options.onSettingsCommitted?.(reconciliation);
-      } catch (error) {
-        errors.push(error);
-      }
+    try {
+      await options.onSettingsCommitted?.(reconciliation);
+    } catch (error) {
+      errors.push(error);
     }
-
-    if (errors.length === 1) {
-      throw errors[0];
-    }
-    if (errors.length > 1) {
-      throw new AggregateError(errors, options.failureMessage);
+    if (errors.length > 0) {
+      throw new SettingsPostCommitError(errors.length === 1 ? errors[0] : new AggregateError(errors, options.failureMessage));
     }
     return reconciliation;
   }

@@ -6,10 +6,9 @@
  */
 import { setIcon } from 'obsidian';
 
+import type { ConversationMeta } from '@/core/types';
 import { t } from '@/i18n/i18n';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
-
-import type { ConversationMeta } from '../../core/types';
 
 export interface ResumeSessionDropdownCallbacks {
   onSelect: (conversationId: string) => void;

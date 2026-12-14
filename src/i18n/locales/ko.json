@@ -27,6 +27,41 @@
     "selectAvailableModel": "전송하기 전에 사용 가능한 모델을 선택하세요.",
     "reloadingHistory": "이 채팅이 Claudian 외부에서 변경되어 다시 불러오고 있습니다. 완료되면 다시 보내 주세요.",
     "changedOutsideWithBackgroundTask": "이전 세션의 백그라운드 작업이 아직 실행 중인 상태에서 이 채팅이 Claudian 외부에서 이어졌습니다. 작업을 중지하거나 완료될 때까지 기다린 후 다시 보내 주세요.",
+    "lineage": {
+      "created": "생성일",
+      "lastActive": "마지막 활동",
+      "startedBy": "시작한 세션",
+      "forkedFrom": "분기 원본",
+      "started": "시작한 세션 수",
+      "forked": "분기한 세션 수",
+      "openParent": "상위 세션 열기",
+      "agentSessions": {
+        "one": "에이전트 세션 {count}개",
+        "few": "에이전트 세션 {count}개",
+        "other": "에이전트 세션 {count}개"
+      },
+      "sessions": {
+        "one": "세션 {count}개",
+        "few": "세션 {count}개",
+        "other": "세션 {count}개"
+      },
+      "agents": {
+        "one": "에이전트 세션 {count}개",
+        "few": "에이전트 세션 {count}개",
+        "other": "에이전트 세션 {count}개"
+      },
+      "forks": {
+        "one": "분기 {count}개",
+        "few": "분기 {count}개",
+        "other": "분기 {count}개"
+      }
+    },
+    "titleGeneration": {
+      "generate": "제목 생성",
+      "regenerate": "제목 다시 생성",
+      "pending": "제목 생성 중…",
+      "failed": "제목을 생성하지 못했습니다."
+    },
     "selectAvailableTitleModel": "Claudian 설정에서 사용 가능한 제목 생성 모델을 선택하세요.",
     "rewind": {
       "confirmMessage": "이 시점으로 되감을까요? 이 메시지 이후의 파일 변경 사항이 덮어쓰이거나 삭제될 수 있으며, 되돌릴 수 없습니다.",
@@ -858,7 +893,10 @@
       "providers": "제공자",
       "skills": "스킬"
     },
+    "saveFailed": "설정을 저장할 수 없습니다.",
+    "refreshFailed": "설정은 저장되었지만 화면을 새로 고칠 수 없습니다.",
     "providerSettings": {
+      "loading": "{provider} 설정을 불러오는 중…",
       "unavailable": "제공자 설정을 사용할 수 없습니다.",
       "loadFailed": "제공자 설정을 불러올 수 없습니다: {message}"
     },
@@ -928,6 +966,10 @@
       "desc": "Approve for me 및 Ask for approval 모드의 파일 접근 권한입니다. 읽기 전용은 편집할 때마다 확인을 요청하며, Full access에서는 무시됩니다."
     },
     "environment": "환경",
+    "environmentReview": "다음 변수가 속한 환경을 확인하세요: {names}",
+    "environmentApplied": "환경 변수를 적용했습니다.",
+    "environmentSaveFailed": "환경 변수를 업데이트하지 못했습니다.",
+    "environmentRefreshFailed": "환경 변수를 저장했지만 일부 설정을 화면에 반영하지 못했습니다.",
     "sharedEnvironment": {
       "name": "공유 환경",
       "desc": "모든 제공자가 공유하는 런타임 환경 변수입니다. PATH, 프록시, 인증서, 임시 디렉터리 변수에 사용하세요."
@@ -955,6 +997,12 @@
         "update": "업데이트",
         "cancel": "취소"
       },
+      "saved": "환경 스니펫 “{name}”을 저장했습니다",
+      "updated": "환경 스니펫 “{name}”을 업데이트했습니다",
+      "deleted": "환경 스니펫 “{name}”을 삭제했습니다",
+      "saveFailed": "환경 스니펫을 저장하지 못했습니다.",
+      "updateFailed": "환경 스니펫을 업데이트하지 못했습니다.",
+      "refreshFailed": "환경 스니펫을 저장했지만 설정을 새로 고치지 못했습니다.",
       "insertFailed": "스니펫을 삽입하지 못했습니다",
       "deleteConfirm": "\"{name}\" 환경 변수 스니펫을 삭제할까요?",
       "deleteFailed": "스니펫을 삭제하지 못했습니다"
@@ -1083,6 +1131,10 @@
       "available": "{count}개 사용 가능",
       "noneDiscovered": "아직 발견된 모델이 없습니다",
       "selected": "선택됨 ({count})",
+      "aliasSaveFailed": "모델 별칭을 저장하지 못했습니다. 다시 시도하세요.",
+      "selectionSaveFailed": "선택한 모델을 저장하지 못했습니다. 다시 시도하세요.",
+      "refreshFailed": "저장했지만 일부 모델 설정을 화면에 반영하지 못했습니다.",
+      "reconcileFailed": "{provider} 모델을 업데이트하지 못했습니다.",
       "clearAllLabel": "선택한 {provider} 모델 모두 지우기",
       "reorderLabel": "{model} 순서 변경. 드래그하거나 위/아래 화살표 키를 사용하세요",
       "unavailable": "사용 불가",
@@ -1297,17 +1349,22 @@
           "instructions": "지침이 없습니다. 파일에 추가한 뒤 다시 동기화하세요.",
           "unreadable": "프론트매터를 읽을 수 없습니다. 파일을 수정한 뒤 다시 동기화하세요.",
           "sharedConflict": "\"{name}\" 공유 스킬이 이미 있습니다.",
-          "itemConflict": "다른 항목에서도 \"{name}\" 이름을 이미 사용 중입니다."
+          "itemConflict": "다른 항목에서도 \"{name}\" 이름을 이미 사용 중입니다.",
+          "linkChange": "이 스킬을 이동하면 다음 링크의 대상이 바뀔 수 있습니다 ({paths}).",
+          "sharedUnavailable": "공유 스킬 “{name}”을 읽을 수 없습니다. 다른 이름을 선택하거나 접근 권한을 확인하세요."
         },
         "options": {
           "fix": "수정",
           "replace": "공유 스킬 교체",
           "discard": "버리기(휴지통으로 이동)",
-          "keep": "명령어로 유지"
+          "keep": "명령어로 유지",
+          "allowLinkChange": "이 링크를 포함하여 이동"
         },
         "continue": "계속",
         "confirmTitle": ".claude/skills를 링크로 바꿀까요?",
         "confirmBody": ".claude/skills가 .agents/skills로의 링크로 바뀝니다. 되돌릴 수 없습니다.",
+        "changed": "미리보기 이후 보관함이 변경되었습니다. 다시 동기화하세요.",
+        "restoreFailed": "{backup}을(를) {original}(으)로 복원하지 못했습니다. {error}",
         "repairBody": ".claude/skills는 .agents/skills로의 링크로 바뀝니다. 현재 가리키는 폴더는 변경되지 않습니다.",
         "linkBody": ".claude/skills를 .agents/skills로의 링크로 만들어 Claude Code가 공유 스킬을 사용하게 합니다. 파일은 이동하지 않습니다.",
         "linkWithItemsBody": "명령어가 스킬로 변환된 뒤 .claude/skills가 .agents/skills를 가리키는 링크로 생성됩니다. 되돌릴 수 없습니다.",
@@ -1329,6 +1386,8 @@
         "name": "WSL 배포판 재정의",
         "desc": "선택적 고급 설정입니다. 비워 두면 가능한 경우 WSL 작업 공간 경로에서 배포판을 추론하고, 그렇지 않으면 기본 WSL 배포판을 사용합니다."
       },
+      "saveFailed": "실행 설정을 저장할 수 없습니다. 다시 시도하세요.",
+      "refreshFailed": "실행 설정을 저장했지만 설치 정보를 새로 고칠 수 없습니다.",
       "wslWindowsPath": "WSL 모드에서는 Windows 실행 파일 경로가 아니라 Linux 명령어 또는 Linux 절대 경로를 입력해야 합니다."
     }
   }

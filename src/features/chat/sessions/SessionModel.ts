@@ -5,7 +5,7 @@ import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceReg
 import type { TitleGenerationService } from '@/core/providers/types';
 import type { ChatMessage, SubagentInfo, ToolCallInfo } from '@/core/types';
 import { type BackgroundTaskList, projectBackgroundTasks } from '@/features/chat/background-tasks/ChatBackgroundTask';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ComposerPromptSuggestion } from '@/features/chat/composer/ComposerPromptSuggestion';
 import { SessionComposer } from '@/features/chat/composer/SessionComposer';
@@ -78,7 +78,7 @@ export class SessionModel {
     | { phase: 'idle' | 'ready' | 'failed' }
     | { phase: 'loading' | 'publishing'; promise: Promise<void> };
 
-  constructor(readonly session: ChatSessionRuntime, private readonly plugin: ChatFeatureHost) {
+  constructor(readonly session: ChatSessionRuntime, private readonly plugin: ChatSessionHost) {
     const getRenderer = () => this.transcript?.renderer ?? null;
     this.#hydration = { phase: session.conversationId ? 'idle' : 'ready' };
     this.state = new ChatState({
@@ -302,9 +302,12 @@ export class SessionModel {
     return this.#agents.agents;
   }
 
-  /** Admitted input and async subagents keep the session working without a foreground turn. */
   get hasPendingWork(): boolean {
-    return this.subagentManager.hasActiveAsyncSubagents() || this.inputController.hasUnsettledMainWork || !!this.state.queuedMessage;
+    return this.subagentManager.hasActiveAsyncSubagents() || this.inputController.hasUnsettledMainWork;
+  }
+
+  get hasQueuedInput(): boolean {
+    return !!this.inputController.queue.message;
   }
 
   get hasPendingInteraction(): boolean {
@@ -406,7 +409,7 @@ export class SessionModel {
   scheduleReplyRead(): void {
     const { conversationId, providerId } = this.session;
     if (!conversationId || !providerId || !this.presentation) return;
-    const services = ProviderWorkspaceRegistry.getServices(providerId);
+    const services = ProviderWorkspaceRegistry.getIfInitialized(providerId);
     if (!services?.markReplyRead) return;
 
     // Never fall back to an earlier checkpoint when the displayed tail has no confirmed completion.
@@ -488,7 +491,7 @@ export class SessionModel {
     if (coordinator.state === 'idle' || coordinator.state === 'active') return true;
     try {
       const providerId = requireSessionProviderId(this.session, this.plugin);
-      await ProviderWorkspaceRegistry.ensureInitialized(this.plugin.providerHost, providerId, 'session-execution');
+      await ProviderWorkspaceRegistry.ensureInitialized(this.plugin.providerHost, providerId);
       if (this.session.isDisposed) return false;
       const conversation = this.session.conversationId ? await this.plugin.getReconciledConversation(this.session.conversationId) : null;
       if (this.session.isDisposed) return false;
@@ -524,7 +527,7 @@ export function createSessionMessageId(): string {
 }
 
 /** Kept outside the evictable main model so a completed child and its source remain available. */
-export function createSessionSideChat(session: ChatSessionRuntime, plugin: ChatFeatureHost): SideChatController {
+export function createSessionSideChat(session: ChatSessionRuntime, plugin: ChatSessionHost): SideChatController {
   return new SideChatController({
     plugin,
     // Drafts belong to the attached view; only unsent recovery may need a model to retain it.

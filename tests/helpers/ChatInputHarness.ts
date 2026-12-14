@@ -8,6 +8,7 @@ import { App, Component } from 'obsidian';
 import type { Mock } from 'vitest';
 
 import type { ProviderExecutionEvent } from '@/core/execution';
+import { DEFAULT_CHAT_PROVIDER_ID } from '@/core/providers/types';
 import { ImageContextManager } from '@/features/chat/composer/ImageContextManager';
 import { ConversationController } from '@/features/chat/conversation/ConversationController';
 import { BuiltInCommandController, type BuiltInCommandControllerDeps } from '@/features/chat/input/BuiltInCommandController';
@@ -103,7 +104,7 @@ export async function createFixture(overrides: ChatInputFixtureOptions = {}) {
   const queueIndicator = document.createElement('div');
   state.queueIndicatorEl = queueIndicator;
   let id = 0;
-  const providerId = dependencyOverrides.getTabProviderId?.() ?? 'claude';
+  const providerId = dependencyOverrides.getTabProviderId?.() ?? DEFAULT_CHAT_PROVIDER_ID;
   const native = nativeSession ?? new FakeSession(providerId, 'session-1');
   native.respond.mockImplementation(run => {
     run.emit({ type: 'turn_started', accepted: true });
@@ -161,7 +162,7 @@ export async function createFixture(overrides: ChatInputFixtureOptions = {}) {
     generateId: () => `id-${++id}`,
     getSettings: () => ({ model: 'claude-model', reasoning: 'high', permissionMode: 'normal', serviceTier: 'standard' }),
     getExecutionCoordinator: () => coordinator,
-    getTabProviderId: () => 'claude',
+    getTabProviderId: () => providerId,
     ensureExecutionInitialized: vi.fn(async () => {
       await coordinator.bindConversation(state.currentConversationId
         ? { conversationId: state.currentConversationId, providerId } : null);

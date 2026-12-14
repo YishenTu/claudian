@@ -13,11 +13,12 @@ import { Notice } from 'obsidian';
 
 import type { ClaudianSettings } from '@/core/types';
 import { ClaudianSettingTab } from '@/features/settings/ClaudianSettings';
-import { t } from '@/i18n/i18n';
+import { setLocale, t } from '@/i18n/i18n';
 
-afterEach(() => { document.body.replaceChildren(); vi.clearAllMocks(); });
+afterEach(() => { setLocale('en'); document.body.replaceChildren(); vi.clearAllMocks(); });
 
 it('retries an unchanged user-name draft on the next blur after a rejected save', async () => {
+  setLocale('es');
   globalThis.structuredClone ??= value => deserialize(serialize(value));
   let saved = JSON.stringify({ userName: 'Before' });
   const persist = vi.fn().mockRejectedValueOnce(new Error('Disk unavailable')).mockImplementation(async draft => {
@@ -35,7 +36,7 @@ it('retries an unchanged user-name draft on the next blur after a rejected save'
   const input = within(row).getByRole('textbox') as HTMLInputElement;
   fireEvent.input(input, { target: { value: 'After' } });
   fireEvent.blur(input);
-  await waitFor(() => expect(Notice).toHaveBeenCalledWith('Failed to save settings'));
+  await waitFor(() => expect(Notice).toHaveBeenCalledWith('No se pudieron guardar los ajustes.'));
   expect(settings.userName).toBe('Before');
   expect(JSON.parse(saved).userName).toBe('Before');
   expect(input.value).toBe('After');
@@ -186,6 +187,7 @@ it.each([
 });
 
 it('does not restart or replay a prompt edit after publication of its durable commit fails', async () => {
+  setLocale('es');
   let saved = '';
   const persist = vi.fn(async (draft: ClaudianSettings) => { saved = JSON.stringify(draft); });
   const execution = createHarness();
@@ -202,7 +204,7 @@ it('does not restart or replay a prompt edit after publication of its durable co
   try {
     fireEvent.input(input, { target: { value: 'After' } });
     fireEvent.blur(input);
-    await waitFor(() => expect(Notice).toHaveBeenCalledWith('Failed to save settings'));
+    await waitFor(() => expect(Notice).toHaveBeenCalledWith('Se guardaron los ajustes, pero no se pudo actualizar la vista.'));
     expect(await tab['textEdits'].flush()).toBe(false);
     expect(settings.userName).toBe('After');
     expect(JSON.parse(saved).userName).toBe('After');

@@ -1,5 +1,5 @@
+import type { ProviderId } from '../../types/provider';
 import type { SlashCommandSource } from '../../types/settings';
-import type { ProviderId } from '../types';
 
 export type ProviderCommandKind = 'command' | 'skill';
 export type ProviderCommandScope = 'builtin' | 'vault' | 'user' | 'system' | 'runtime';

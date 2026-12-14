@@ -5,6 +5,8 @@ import { testDate } from '@test/helpers/testClock';
 
 import { ConversationRepository } from '@/app/conversations/ConversationRepository';
 import { ConversationService } from '@/app/conversations/ConversationService';
+import { PinnedLinkedContentPathCoordinator } from '@/app/settings/PinnedLinkedContentPathCoordinator';
+import { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
@@ -41,12 +43,26 @@ function fixture() {
   const service = new ConversationService({
     repository,
     sessionMetadata: {} as never,
-    pinnedLinkedContentPaths: {} as never,
+    pinnedLinkedContentPaths: new PinnedLinkedContentPathCoordinator(new SettingsCoordinator(settings, async () => undefined)),
     nativeSessionArchives: { sync: async () => undefined },
     onConversationListChanged,
   });
-  return { conversation, onConversationListChanged, repository, service };
+  return { conversation, onConversationListChanged, repository, service, settings };
 }
+
+it.each([false, true])('orders a rename before deletion of its destination (folder %s)', async folder => {
+  const { repository, service, settings } = fixture();
+  const suffix = folder ? '/Note.md' : '';
+  const { id } = await service.createConversation({ linkedContentPath: 'Old' + suffix });
+  await service.setLinkedContentPinned('Old' + suffix, true);
+  await service.setLinkedContentPinned('Older', true);
+  await Promise.all([
+    service.applyVaultRename('Old', 'Next', folder),
+    service.applyVaultDeletion('Next', folder),
+  ]);
+  expect(repository.getMetadataSync(id)?.linkedContentPath).toBe('Next' + suffix);
+  expect(settings.pinnedLinkedContentPaths).toEqual(['Older']);
+});
 
 const progress: ConversationMutablePatch = {
   // A streaming reply grows in place: the transcript changes, its message count does not.

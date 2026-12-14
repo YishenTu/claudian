@@ -46,11 +46,11 @@ it('shares one durable settings transaction between the feature, provider and ru
   const change = runtime.updateConfig(config => { config.enabled = false; return true; });
   await writing;
   expect(runtime.config.enabled).toBe(true);
-  expect(fixture.host.getCommittedSettings().providerConfigs.codex?.enabled).toBe(true);
+  expect(fixture.host.settings.providerConfigs.codex?.enabled).toBe(true);
   finishWrite();
   await expect(change).resolves.toBe(true);
   expect(runtime.config.enabled).toBe(false);
-  expect(fixture.host.getCommittedSettings()).toBe(fixture.providerHost.settings);
+  expect(fixture.host.settings).toBe(fixture.providerHost.settings);
   expect(fixture.host.storage.getAdapter()).toBe(fixture.vault.files);
   expect(JSON.parse(await fixture.vault.read(CLAUDIAN_SETTINGS_PATH)).providerConfigs.codex.enabled).toBe(false);
   publish.mockRejectedValueOnce(new Error('Publication failed'));

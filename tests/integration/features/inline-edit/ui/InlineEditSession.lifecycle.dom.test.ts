@@ -154,7 +154,6 @@ it.each(['plugin unload', 'editor destruction', 'second invocation'] as const)(
     let initialized = false;
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
-    ProviderWorkspaceRegistry.setServices('claude', undefined);
     ProviderWorkspaceRegistry.register('claude', {
       async initialize() { initialized = true; await gate; return {}; },
     });
@@ -165,7 +164,7 @@ it.each(['plugin unload', 'editor destruction', 'second invocation'] as const)(
     else await h.createModal().openAndWait();
     await expect(result).resolves.toEqual({ decision: 'reject' });
     release();
-    await ProviderWorkspaceRegistry.ensureInitialized(h.plugin.providerHost, 'claude', 'test-settlement');
+    await ProviderWorkspaceRegistry.ensureInitialized(h.plugin.providerHost, 'claude');
     expect(screen.queryByRole('textbox', { name: 'Edit instructions' })).toBeNull();
     expect(h.backend.sessions).toHaveLength(0);
   },
@@ -180,7 +179,6 @@ it.each(['cursor', 'selection'] as const)('rejects changed %s context during pro
   let initialized = false;
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  ProviderWorkspaceRegistry.setServices('claude', undefined);
   ProviderWorkspaceRegistry.register('claude', {
     async initialize() { initialized = true; await gate; return {}; },
   });
@@ -536,7 +534,8 @@ it('uses provider-scoped hidden commands and cancels widget-owned discovery on r
     getDropdownConfig: () => ({ providerId: 'claude', triggerChars: ['/'] }),
     async listDropdownEntries({ signal }) { signals.push(signal!); return entries; },
   };
-  ProviderWorkspaceRegistry.setServices('claude', { commandCatalog: catalog });
+  ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({ commandCatalog: catalog }) });
+  await ProviderWorkspaceRegistry.ensureInitialized(h.plugin.providerHost, 'claude');
   await h.plugin.mutateSettings(settings => { settings.hiddenCommands = ['analyze']; });
   const session = h.createSession();
   session.show();
@@ -556,24 +555,36 @@ it('uses provider-scoped hidden commands and cancels widget-owned discovery on r
   expect(screen.queryByRole('listbox')).toBeNull();
 });
 
-it('discovers commands as a blank chat tab does when the provider reports them through its loader', async () => {
+it('discovers commands without a chat session and refreshes the same widget after a provider change', async () => {
   const h = await createHarness();
   // A runtime catalog lists only what a session or loader reported; nothing has chatted in this run.
   const catalog = new RuntimeCommandCatalog({
     dropdownConfig: { providerId: 'claude', triggerChars: ['/'] },
   });
+  let name = 'summarize';
   const loadCommands = vi.fn(async () => ({ status: 'ready' as const, items: [
-    { id: 'skill:summarize', name: 'summarize', description: 'Summarize', content: '', kind: 'skill' as const },
+    { id: 'skill:' + name, name, description: name, content: '', kind: 'skill' as const },
   ] as [ProviderCommandEntry] }));
-  ProviderWorkspaceRegistry.setServices('claude', {
-    commandCatalog: catalog,
-    commandLoader: { getCacheFingerprint: () => 'test', isAvailable: () => true, loadCommands },
+  ProviderWorkspaceRegistry.register('claude', {
+    initialize: async () => ({
+      commandCatalog: catalog,
+      commandLoader: { getCacheFingerprint: () => 'test', isAvailable: () => true, loadCommands },
+    }),
   });
+  await ProviderWorkspaceRegistry.ensureInitialized(h.plugin.providerHost, 'claude');
   h.createSession().show();
   typeInstruction('/');
   await screen.findByRole('option', { name: /^\/summarize\b/ });
   expect(loadCommands).toHaveBeenCalledWith(expect.objectContaining({ allowIsolatedMetadataCreation: true, conversation: null }));
   expect(screen.queryByRole('option', { name: '/clear' })).toBeNull();
+
+  fireEvent.keyDown(input(), { key: 'Escape' });
+  expect(screen.getByRole('listbox').classList.contains('is-visible')).toBe(false);
+  typeInstruction('');
+  await h.plugin.providerHost.executionLifecycleRegistry.runTransition(['claude'], async () => { name = 'updated'; });
+  typeInstruction('/');
+  await screen.findByRole('option', { name: /^\/updated\b/ });
+  expect(screen.queryByRole('option', { name: /^\/summarize\b/ })).toBeNull();
 });
 
 async function rejectAfterSourceChange(h: Awaited<ReturnType<typeof createHarness>>, expectedRequests: number): Promise<void> {
@@ -688,6 +699,14 @@ it('revises a pending proposal through follow-ups in the same conversation', asy
   h.editorView.contentDOM.addEventListener('keydown', reachedEditor);
   // A stray Enter while the follow-up runs neither accepts the proposal it may replace nor edits the note.
   fireEvent.keyDown(document.body, { key: 'Enter' });
+  const accept = screen.getByRole<HTMLButtonElement>('button', { name: 'Accept inline edit' });
+  accept.focus();
+  if (fireEvent.keyDown(accept, { key: 'Enter' })) accept.click();
+  // A click already dispatched to the session must also recheck the decision.
+  fireEvent.click(accept);
+  expect(h.editorView.state.doc.toString()).toBe('hello world');
+  expect(accept.disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Reject inline edit' }).disabled).toBe(false);
   expect(reachedEditor).not.toHaveBeenCalled();
   expect(h.settled).not.toHaveBeenCalled();
   h.backend.sessions[0].emitText('It is shorter.');
@@ -695,6 +714,7 @@ it('revises a pending proposal through follow-ups in the same conversation', asy
   // The answer shows under the question it answers, and the proposal stays pending.
   const composer = input().closest<HTMLElement>('.claudian-inline-input-container')!;
   await within(composer).findByText('It is shorter.');
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Accept inline edit' }).disabled).toBe(false);
   expect(within(composer).getByText('Why Hi?')).toBeDefined();
   expect(preview().textContent).toContain('Hi');
   expect(await axe(composer)).toHaveNoViolations();
@@ -770,6 +790,6 @@ it('keeps the proposal pending when a follow-up fails', async () => {
   await waitFor(() => expect(input().disabled).toBe(false));
   // A selection change does not swap the pending proposal's preview back to a new edit's composer.
   h.changeSelection();
-  fireEvent.click(screen.getByRole('button', { name: 'Accept inline edit' }));
+  screen.getByRole<HTMLButtonElement>('button', { name: 'Accept inline edit' }).click();
   expect(h.settled.mock.calls).toEqual([[{ decision: 'accept', editedText: 'Hi' }]]);
 });

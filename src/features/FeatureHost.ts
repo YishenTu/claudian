@@ -12,10 +12,9 @@ import type {
 export interface FeatureHost {
   readonly app: App;
   readonly providerHost: ProviderHost;
+  /** The last durable settings. Pending mutations stay private to the settings owner. */
   readonly settings: Readonly<ClaudianSettings>;
   readonly storage: SharedAppStorage;
-
-  getCommittedSettings(): Readonly<ClaudianSettings>;
 
   mutateSettings(
     mutation: (settings: ClaudianSettings) => void | Promise<void>,

@@ -7,6 +7,7 @@ import { deserialize, serialize } from 'node:v8';
 import { axe } from '@test/helpers/accessibility';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -52,7 +53,7 @@ afterEach(async () => {
 
 async function render() {
   control = services.settingsTabRenderer!.render(container, {
-    plugin: fixture.host, notifyProviderModelOptionsChanged: notify,
+    plugin: fixture.host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: notify,
   });
   await services.modelCatalog!.refresh();
 }

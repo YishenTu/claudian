@@ -1,11 +1,10 @@
+import { deferred } from '@test/helpers/async';
 import { testDate } from '@test/helpers/testClock';
 import type { Mocked } from 'vitest';
 
-import { SessionStorage } from '@/app/storage/SessionStorage';
+import { type SessionMetadataReadResult, SessionStorage } from '@/app/storage/SessionStorage';
 import { getDeviceSessionsPath, SESSIONS_PATH } from '@/core/bootstrap/storagePaths';
 import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
-
-
 
 const DEVICE_KEY = `device-${'a'.repeat(64)}`;
 
@@ -45,8 +44,11 @@ describe('SessionStorage', () => {
 
     const records = await storage.revalidate(scan.records);
 
-    expect(records.map(({ metadata, source }) => [metadata.id, metadata.title, source])).toEqual([
-      ['same', 'Original', 'unscoped'], ['edited', 'Changed', 'unscoped'], ['moved', 'Device', 'device'],
+    expect(records).toMatchObject([
+      { status: 'unchanged', record: { metadata: { id: 'same', title: 'Original' }, source: 'unscoped' } },
+      { status: 'changed', record: { metadata: { id: 'edited', title: 'Changed' }, source: 'unscoped' } },
+      { status: 'changed', record: { metadata: { id: 'moved', title: 'Device' }, source: 'device' } },
+      { status: 'absent', id: 'gone' },
     ]);
     expect(mockAdapter.read).toHaveBeenCalledTimes(6);
   });
@@ -65,7 +67,7 @@ describe('SessionStorage', () => {
     );
   });
 
-  describe('loadMetadata', () => {
+  describe('load', () => {
     it('migrates saved directory selections while preserving conversation identity and provider state', async () => {
       mockAdapter.exists.mockImplementation(async (path: string) => (
         path === `${SESSIONS_PATH}/session-directories.meta.json`
@@ -147,24 +149,20 @@ describe('SessionStorage', () => {
     });
 
     it.each([
-      ['project-a', 'project-a', false],
-      [42, undefined, true],
-      ['../outside', undefined, true],
-    ])('keeps only a safe project id %o and migrates malformed ones', async (stored, expected, needsMigration) => {
+      { stored: { projectId: 'project-a' }, expected: { projectId: 'project-a' }, needsMigration: false },
+      { stored: { projectId: 42 }, expected: {}, needsMigration: true },
+      { stored: { projectId: '../outside' }, expected: {}, needsMigration: true },
+      { stored: { isPinned: true, isArchived: true }, expected: { isPinned: false, isArchived: true }, needsMigration: false },
+    ])('decodes session placement $stored', async ({ stored, expected, needsMigration }) => {
       mockAdapter.exists.mockImplementation(async (path: string) => (
         path === `${SESSIONS_PATH}/session-project.meta.json`
       ));
-      mockAdapter.read.mockResolvedValue(JSON.stringify({
-        id: 'session-project',
-        title: 'Project member',
-        createdAt: 100,
-        lastActivityAt: 200,
-        projectId: stored,
-      }));
+      const base = { id: 'session-project', title: 'Project member', createdAt: 100, lastActivityAt: 200 };
+      mockAdapter.read.mockResolvedValue(JSON.stringify({ ...base, ...stored }));
 
       const result = await storage.load('session-project');
 
-      expect('projectId' in result!.metadata ? result!.metadata.projectId : 'absent').toBe(expected ?? 'absent');
+      expect(result?.metadata).toStrictEqual({ ...base, ...expected });
       expect(result?.needsMigration).toBe(needsMigration);
     });
 
@@ -261,7 +259,7 @@ describe('SessionStorage', () => {
     it('returns null if file does not exist', async () => {
       mockAdapter.exists.mockResolvedValue(false);
 
-      const result = await storage.loadMetadata('session-123');
+      const result = await storage.load('session-123');
 
       expect(result).toBeNull();
     });
@@ -269,7 +267,7 @@ describe('SessionStorage', () => {
     it('ignores retired .claude session metadata', async () => {
       mockAdapter.exists.mockImplementation(async path => path === '.claude/sessions/session-retired.meta.json');
       mockAdapter.read.mockResolvedValue(JSON.stringify({ id: 'session-retired', title: 'Retired' }));
-      expect(await storage.loadMetadata('session-retired')).toBeNull();
+      expect(await storage.load('session-retired')).toBeNull();
       expect(mockAdapter.read).not.toHaveBeenCalled();
       expect(mockAdapter.write).not.toHaveBeenCalled();
       expect(mockAdapter.delete).not.toHaveBeenCalled();
@@ -289,9 +287,9 @@ describe('SessionStorage', () => {
       ));
       mockAdapter.read.mockResolvedValue(JSON.stringify(metadata));
 
-      const result = await storage.loadMetadata('session-abc');
+      const result = await storage.load('session-abc');
 
-      expect(result).toEqual(metadata);
+      expect(result).toEqual({ metadata, source: 'device', needsMigration: false });
     });
 
     it('preserves explicit providerId on load', async () => {
@@ -308,9 +306,9 @@ describe('SessionStorage', () => {
       ));
       mockAdapter.read.mockResolvedValue(JSON.stringify(metadata));
 
-      const result = await storage.loadMetadata('session-codex');
+      const result = await storage.load('session-codex');
 
-      expect(result!.providerId).toBe('codex');
+      expect(result?.metadata.providerId).toBe('codex');
     });
 
     it('returns null on parse error', async () => {
@@ -319,24 +317,23 @@ describe('SessionStorage', () => {
       ));
       mockAdapter.read.mockResolvedValue('invalid json');
 
-      const result = await storage.loadMetadata('session-bad');
+      const result = await storage.load('session-bad');
 
       expect(result).toBeNull();
     });
 
-    it('returns null on read error', async () => {
+    it('rejects when the retry also fails to read metadata', async () => {
       mockAdapter.exists.mockImplementation(async (path: string) => (
         path === `${getDeviceSessionsPath(DEVICE_KEY)}/session-error.meta.json`
       ));
       mockAdapter.read.mockRejectedValue(new Error('Read error'));
 
-      const result = await storage.loadMetadata('session-error');
-
-      expect(result).toBeNull();
+      await expect(storage.load('session-error')).rejects.toThrow('Read error');
+      expect(mockAdapter.read).toHaveBeenCalledTimes(2);
     });
   });
 
-  describe('listMetadata', () => {
+  describe('scan', () => {
     it('returns metadata for .meta.json files', async () => {
       mockAdapter.listFiles.mockResolvedValue([
         '.claudian/sessions/native-1.meta.json',
@@ -363,86 +360,44 @@ describe('SessionStorage', () => {
         return Promise.resolve('{}');
       });
 
-      const metas = await storage.listMetadata();
+      const { records, complete } = await storage.scan();
 
-      expect(metas).toHaveLength(2);
-      expect(metas.map(m => m.id)).toContain('native-1');
-      expect(metas.map(m => m.id)).toContain('native-2');
+      expect(complete).toBe(true);
+      expect(records.map(({ metadata }) => metadata.id)).toEqual(['native-1', 'native-2']);
     });
 
     it('handles empty sessions directory', async () => {
       mockAdapter.listFiles.mockResolvedValue([]);
 
-      const metas = await storage.listMetadata();
-
-      expect(metas).toEqual([]);
+      await expect(storage.scan()).resolves.toEqual({ records: [], complete: true, invalidMetadataCount: 0 });
     });
 
-    it('handles listFiles error gracefully', async () => {
-      mockAdapter.listFiles.mockRejectedValue(new Error('List error'));
-
-      const metas = await storage.listMetadata();
-
-      expect(metas).toEqual([]);
-    });
-
-    it('reports an incomplete scan when a metadata directory cannot be listed', async () => {
-      mockAdapter.listFiles.mockRejectedValue(new Error('List error'));
-
-      await expect(storage.scanMetadata()).resolves.toEqual({
-        metadata: [],
-        complete: false,
-        invalidMetadataCount: 0,
-      });
-    });
-
-    it('skips files that fail to load', async () => {
-      mockAdapter.listFiles.mockResolvedValue([
-        '.claudian/sessions/good.meta.json',
-        '.claudian/sessions/bad.meta.json',
-      ]);
-
-      mockAdapter.read.mockImplementation((path: string) => {
-        if (path.includes('good')) {
-          return Promise.resolve(JSON.stringify({
-            id: 'good',
-            title: 'Good',
-            createdAt: 1700000000,
-            lastActivityAt: 1700001000,
-          }));
-        }
-        return Promise.reject(new Error('Read error'));
-      });
-
-      const metas = await storage.listMetadata();
-
-      expect(metas).toHaveLength(1);
-      expect(metas[0].id).toBe('good');
-    });
-
-    it('reports an incomplete scan when a metadata file cannot be read', async () => {
-      mockAdapter.listFiles.mockImplementation(async (path: string) => (
-        path === SESSIONS_PATH
-          ? [
-            `${SESSIONS_PATH}/good.meta.json`,
-            `${SESSIONS_PATH}/bad.meta.json`,
-          ]
-          : []
-      ));
-      mockAdapter.read.mockImplementation(async (path: string) => {
-        if (path.endsWith('/bad.meta.json')) {
-          throw new Error('Read error');
-        }
-        return JSON.stringify({
-          id: 'good',
-          title: 'Good',
-          createdAt: 1,
-          lastActivityAt: 2,
+    it.each([getDeviceSessionsPath(DEVICE_KEY), SESSIONS_PATH])(
+      'reports an incomplete scan when %s cannot be listed',
+      async directory => {
+        mockAdapter.listFiles.mockImplementation(async path => {
+          if (path === directory) throw new Error('List error');
+          return [];
         });
+
+        await expect(storage.scan()).resolves.toEqual({ records: [], complete: false, invalidMetadataCount: 0 });
+      },
+    );
+
+    it.each([
+      { directory: getDeviceSessionsPath(DEVICE_KEY), source: 'device' },
+      { directory: SESSIONS_PATH, source: 'unscoped' },
+    ])('keeps readable $source records and reports an incomplete scan if a file cannot be read', async ({ directory, source }) => {
+      mockAdapter.listFiles.mockImplementation(async path => (
+        path === directory ? [`${directory}/good.meta.json`, `${directory}/bad.meta.json`] : []
+      ));
+      mockAdapter.read.mockImplementation(async path => {
+        if (path.endsWith('/bad.meta.json')) throw new Error('Read error');
+        return JSON.stringify({ id: 'good', title: 'Good', createdAt: 1, lastActivityAt: 2 });
       });
 
-      await expect(storage.scanMetadata()).resolves.toEqual({
-        metadata: [expect.objectContaining({ id: 'good' })],
+      await expect(storage.scan()).resolves.toMatchObject({
+        records: [{ metadata: { id: 'good' }, source }],
         complete: false,
         invalidMetadataCount: 0,
       });
@@ -456,8 +411,8 @@ describe('SessionStorage', () => {
       ));
       mockAdapter.read.mockResolvedValue('{"id":');
 
-      await expect(storage.scanMetadata()).resolves.toEqual({
-        metadata: [],
+      await expect(storage.scan()).resolves.toEqual({
+        records: [],
         complete: true,
         invalidMetadataCount: 1,
       });
@@ -465,7 +420,7 @@ describe('SessionStorage', () => {
 
     it('does not scan the retired metadata namespace', async () => {
       mockAdapter.listFiles.mockImplementation(async path => path === '.claude/sessions' ? ['.claude/sessions/retired.meta.json'] : []);
-      expect(await storage.listMetadata()).toEqual([]);
+      expect((await storage.scan()).records).toEqual([]);
       expect(mockAdapter.listFiles).not.toHaveBeenCalledWith('.claude/sessions');
       expect(mockAdapter.read).not.toHaveBeenCalled();
       expect(mockAdapter.write).not.toHaveBeenCalled();
@@ -485,7 +440,7 @@ describe('SessionStorage', () => {
       ]);
       mockAdapter.read.mockResolvedValue(original);
 
-      await expect(storage.listMetadata()).resolves.toEqual([]);
+      await expect(storage.scan()).resolves.toEqual({ records: [], complete: true, invalidMetadataCount: 1 });
       expect(mockAdapter.read).toHaveBeenCalledTimes(1);
       expect(mockAdapter.write).not.toHaveBeenCalled();
       expect(mockAdapter.delete).not.toHaveBeenCalled();
@@ -510,21 +465,18 @@ describe('SessionStorage', () => {
         return JSON.stringify({ id, title: id, createdAt: 1, lastActivityAt: 1 });
       });
 
-      const metas = await storage.listMetadata();
+      const { records } = await storage.scan();
 
       expect(maxActiveReads).toBeGreaterThan(1);
       expect(maxActiveReads).toBeLessThanOrEqual(8);
-      expect(metas.map(meta => meta.id)).toEqual(ids);
+      expect(records.map(({ metadata }) => metadata.id)).toEqual(ids);
     });
 
     it('publishes completed metadata batches before the full scan settles', async () => {
       const ids = Array.from({ length: 12 }, (_, index) => `session-${index}`);
       const blockedIds = new Set(ids.slice(4));
-      let releaseBlockedReads!: () => void;
-      const blockedReads = new Promise<void>(resolve => {
-        releaseBlockedReads = resolve;
-      });
-      const onBatch = vi.fn();
+      const blockedReads = deferred();
+      const firstBatch = deferred<SessionMetadataReadResult[]>();
       mockAdapter.listFiles.mockImplementation(async (path: string) => (
         path === SESSIONS_PATH
           ? ids.map(id => `${SESSIONS_PATH}/${id}.meta.json`)
@@ -533,23 +485,19 @@ describe('SessionStorage', () => {
       mockAdapter.read.mockImplementation(async (path: string) => {
         const id = path.split('/').pop()!.replace('.meta.json', '');
         if (blockedIds.has(id)) {
-          await blockedReads;
+          await blockedReads.promise;
         }
         return JSON.stringify({ id, title: id, createdAt: 1, lastActivityAt: 1 });
       });
 
-      const scan = storage.listMetadata({ onBatch, batchSize: 4 });
-      for (let attempt = 0; attempt < 10 && onBatch.mock.calls.length === 0; attempt += 1) {
-        await Promise.resolve();
+      const scan = storage.scan({ onBatch: firstBatch.resolve, batchSize: 4 });
+      try {
+        const records = await firstBatch.promise;
+        expect(records.map(({ metadata }) => metadata.id).sort()).toEqual(ids.slice(0, 4));
+      } finally {
+        blockedReads.resolve();
       }
-
-      expect(onBatch).toHaveBeenCalledWith(expect.arrayContaining([
-        expect.objectContaining({ id: 'session-0' }),
-      ]));
-
-      releaseBlockedReads();
-      await expect(scan).resolves.toHaveLength(ids.length);
+      expect((await scan).records.map(({ metadata }) => metadata.id)).toEqual(ids);
     });
   });
-
 });

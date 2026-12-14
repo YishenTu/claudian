@@ -64,6 +64,24 @@ class FakeMetadataNative implements GrokExecutionNativeConnection {
 }
 
 describe('GrokCommandMetadataProbe', () => {
+  it('rechecks availability when another transition starts as a waiter resumes', async () => {
+    const { host } = await createProviderHostFixture({
+      overrides: { workingDirectory: '/vault', getResolvedProviderCliPath: async () => '/configured/grok' },
+    });
+    const create = vi.fn(() => new FakeMetadataNative('fresh', false));
+    const probe = new GrokCommandMetadataProbe(host.getRuntimeHost('grok'), { create });
+    onTestFinished(() => probe.dispose());
+    probe.beginEnvironmentTransition();
+    const load = probe.load().catch(error => error);
+    probe.endEnvironmentTransition();
+    await new Promise<void>(resolve => queueMicrotask(() => { probe.beginEnvironmentTransition(); resolve(); }));
+    await probe.quiesceForEnvironmentChange();
+    expect(create).not.toHaveBeenCalled();
+    probe.endEnvironmentTransition();
+    expect(await load).toMatchObject([{ name: 'fresh' }]);
+    expect(create).toHaveBeenCalledOnce();
+  });
+
   it('registers a load before a synchronously started transition quiesces', async () => {
     const cliResolution = new Deferred<string | null>();
     const nativeFactory: GrokExecutionNativeFactory = {

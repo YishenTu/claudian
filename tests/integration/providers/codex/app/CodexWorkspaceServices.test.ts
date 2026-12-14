@@ -108,25 +108,22 @@ it('blocks metadata during a workspace transition and reads only the new native 
   const held = new Promise<void>(resolve => { finishMutation = resolve; });
   const transition = h.registry.runTransition(['codex'], async () => { startMutation(); await held; h.settings.providerConfigs.codex!.environmentVariables = 'KEY=new'; });
   await entered;
-  const modelRefresh = h.services.modelCatalogCoordinator.refresh();
+  const modelRefresh = h.services.modelCatalog!.refresh({ force: true });
   const skillListing = h.services.commandCatalog.listDropdownEntries({});
   let settled = false;
   void Promise.all([modelRefresh, skillListing]).then(() => { settled = true; });
   try {
-    await Promise.resolve();
+    await new Promise(resolve => setImmediate(resolve));
     expect(mockNative.processes).toEqual([]);
-    expect(settled).toBe(false);
-    h.settings.providerConfigs.codex!.environmentVariables = 'KEY=new';
-    await h.services.modelCatalogCoordinator.refresh({ providerTransitionOwner: true });
-    expect(mockNative.processes).toHaveLength(1);
-    expect(mockNative.processes[0].requests.filter(rpc => rpc.method === 'skills/list')).toEqual([]);
     expect(settled).toBe(false);
   } finally {
     finishMutation(); await transition;
     await Promise.all([modelRefresh, skillListing]);
   }
   expect(mockNative.processes).toHaveLength(1);
-  expect(mockNative.processes[0].requests.filter(rpc => rpc.method === 'model/list')).toHaveLength(2);
+  expect(mockNative.processes[0].requests.filter(rpc => rpc.method === 'model/list')).toHaveLength(1);
+  const { default: spawn } = await import('cross-spawn');
+  expect(vi.mocked(spawn).mock.calls.at(-1)![2]?.env?.KEY).toBe('new');
   expect(await skillListing).toEqual([expect.objectContaining({ name: 'remote-skill' })]);
 });
 

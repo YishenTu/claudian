@@ -5,14 +5,12 @@ import { CLAUDE_PROVIDER_ICON } from '@/shared/icons';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
 import { renderExecutionTargetSettings, validateExecutionTargetCLIPath } from '@/shared/settings/ExecutionTargetSettings';
+import { createProviderEnablement } from '@/shared/settings/ProviderEnablementSetting';
 
 import type { ProviderModelCatalog } from '../../../core/providers/models/ProviderModelCatalog';
-import { ProviderSettingsCoordinator } from '../../../core/providers/ProviderSettingsCoordinator';
 import type { ProviderSettingsTabRenderer } from '../../../core/providers/types';
 import { t } from '../../../i18n/i18n';
 import { renderEnvironmentSettingsSection } from '../../../shared/settings/EnvironmentSettingsSection';
-import type { ProviderEnablementSettingOptions } from '../../../shared/settings/ProviderEnablementSetting';
-import { renderLastEnabledProviderWarning, renderProviderModelEnablementWarning } from '../../../shared/settings/ProviderModelEnablementWarning';
 import { renderProviderModelsSection } from '../../../shared/settings/ProviderModelsSection';
 import {
   getClaudeModelOptions,
@@ -36,41 +34,8 @@ export function createClaudeSettingsTabRenderer(
 
       // --- Setup ---
 
-      const enablement: Omit<ProviderEnablementSettingOptions, 'container' | 'description'> = {
-        getValue: () => getClaudeProviderSettings(settingsBag).enabled,
-        name: t('settings.providerEnablement.name', { provider: 'Claude Code' }),
-        onChange: async (value) => {
-          if (!ProviderSettingsCoordinator.canApplyProviderEnablement(
-            settingsBag,
-            'claude',
-            value,
-          )) {
-            lastProviderWarning.showFor();
-            return;
-          }
-
-          let accepted = true;
-          await context.plugin.runProviderExecutionTransition(['claude'], async () => {
-            await context.plugin.mutateSettings((settings) => {
-              accepted = ProviderSettingsCoordinator.applyProviderEnablement(
-                settings,
-                'claude',
-                value,
-              );
-            });
-          });
-          if (accepted) {
-            lastProviderWarning.hide();
-          } else {
-            lastProviderWarning.showFor();
-          }
-          modelWarning.context.notifyProviderModelOptionsChanged('claude');
-        },
-      };
-
       const installationContainer = container.createDiv({ cls: 'claudian-claude-installation' });
-      const lastProviderWarning = renderLastEnabledProviderWarning(container);
-      const modelWarning = renderProviderModelEnablementWarning(container, context, {
+      const enablement = createProviderEnablement(container, context, {
         getHasEnabledModels: () => getClaudeModelOptions(getClaudeModelSource(settingsBag)).length > 0,
         getIsEnabled: () => getClaudeProviderSettings(settingsBag).enabled,
         providerId: 'claude',
@@ -87,7 +52,7 @@ export function createClaudeSettingsTabRenderer(
         icon: CLAUDE_PROVIDER_ICON,
         inspect: () => inspectClaudeInstallation(context.plugin.getRuntimeHost('claude')),
         container: installationContainer,
-        enablement,
+        enablement: enablement.toggle,
         getValue: () => {
           const config = getClaudeProviderSettings(settingsBag);
           return config.cliPathsByHost[hostnameKey] ?? '';
@@ -116,7 +81,8 @@ export function createClaudeSettingsTabRenderer(
         placeholder: getPlaceholder(),
         validate: value => validateExecutionTargetCLIPath(value, getClaudeProviderSettings(settingsBag)),
       });
-      renderExecutionTargetSettings({
+      const stopTarget = renderExecutionTargetSettings({
+        providerId: 'claude', textEdits: context.textEdits,
         container, providerName: 'Claude Code',
         getValue: () => getClaudeProviderSettings(settingsBag),
         onChange: async updates => {
@@ -152,8 +118,8 @@ export function createClaudeSettingsTabRenderer(
         outputStyleDropdown.setValue(outputStyle ?? INHERITED_OUTPUT_STYLE);
       };
 
-      const modelPicker = renderProviderModelsSection(container, 'claude', 'Claude Code', claudeWorkspace.modelCatalog, () => {
-        modelWarning.refresh();
+      const modelPicker = renderProviderModelsSection(container, 'claude', 'Claude Code', claudeWorkspace.modelCatalog, context.textEdits, () => {
+        enablement.refresh();
         renderOutputStyleOptions();
       });
 
@@ -205,7 +171,8 @@ export function createClaudeSettingsTabRenderer(
 
       // --- Environment ---
 
-      renderEnvironmentSettingsSection({
+      const stopEnvironment = renderEnvironmentSettingsSection({
+        textEdits: context.textEdits,
         container,
         plugin: context.plugin,
         scope: 'provider:claude',
@@ -232,7 +199,10 @@ export function createClaudeSettingsTabRenderer(
             })
         );
 
-      return modelPicker;
+      return {
+        refresh: () => modelPicker.refresh(),
+        dispose() { stopTarget(); stopEnvironment(); modelPicker.dispose(); },
+      };
     },
   };
 }

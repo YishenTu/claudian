@@ -12,7 +12,6 @@ import {
 } from '@/core/process/windowsCmdShim';
 
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
-import type { ProviderTransitionOwnerContext } from '../../../core/providers/types';
 import { decodeGrokConfig } from '../config';
 import {
   type GrokDiscoveredModel,
@@ -65,10 +64,7 @@ export type GrokModelCatalogDiscoveryResult =
   };
 
 export interface GrokModelDiscoveryServiceLike {
-  discoverCatalog(
-    signal?: AbortSignal,
-    context?: ProviderTransitionOwnerContext,
-  ): Promise<GrokModelCatalogDiscoveryResult>;
+  discoverCatalog(signal?: AbortSignal): Promise<GrokModelCatalogDiscoveryResult>;
 }
 
 export interface GrokModelDiscoveryServiceOptions {
@@ -154,16 +150,13 @@ export class GrokModelDiscoveryService implements GrokModelDiscoveryServiceLike 
     this.probe = options.probe ?? new GrokModelCatalogProbe();
   }
 
-  async discoverCatalog(
-    signal?: AbortSignal,
-    ownerContext?: ProviderTransitionOwnerContext,
-  ): Promise<GrokModelCatalogDiscoveryResult> {
+  async discoverCatalog(signal?: AbortSignal): Promise<GrokModelCatalogDiscoveryResult> {
     if (!decodeGrokConfig(this.host.config, this.host.selection).enabled) {
       return { kind: 'skipped', reason: 'provider-disabled' };
     }
 
     try {
-      const context = await this.#resolveCommandContext(ownerContext);
+      const context = await this.#resolveCommandContext();
       const fingerprint = await this.#resolveFingerprint(context, signal);
       try {
         const launch = buildTargetLaunchSpec({ ...context, args: ['agent', '--no-leader', 'stdio'] });
@@ -235,10 +228,8 @@ export class GrokModelDiscoveryService implements GrokModelDiscoveryServiceLike 
     }
   }
 
-  async #resolveCommandContext(
-    ownerContext?: ProviderTransitionOwnerContext,
-  ): Promise<GrokResolvedCatalogCommandContext> {
-    const context = await resolveGrokExecutionContext(this.host, undefined, ownerContext);
+  async #resolveCommandContext(): Promise<GrokResolvedCatalogCommandContext> {
+    const context = await resolveGrokExecutionContext(this.host);
     return { ...context, environmentKeys: Object.keys(parseEnvironmentVariables(this.host.environmentText)) };
   }
 

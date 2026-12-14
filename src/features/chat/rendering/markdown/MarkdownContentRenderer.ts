@@ -2,6 +2,7 @@ import type { App, Component } from 'obsidian';
 import { MarkdownRenderer } from 'obsidian';
 
 import type { ClaudianSettings } from '@/core/types';
+import { enhanceRenderedCodeFence } from '@/features/chat/rendering/markdown/CopyableCodeFence';
 import {
   getPluginFenceLanguageSet,
   prepareDisplayOnlyCodeFences,
@@ -21,7 +22,6 @@ import {
   WIDGET_FENCE_LANGUAGE,
 } from '@/features/chat/rendering/widgets/WidgetRenderer';
 import { t } from '@/i18n/i18n';
-import { enhanceRenderedCodeFence } from '@/shared/components/CopyableCodeFence';
 import { MarkdownRenderScope } from '@/shared/components/MarkdownRenderScope';
 import { escapeWikilinkPipesForTables, processFileLinks } from '@/utils/fileLink';
 import { replaceImageEmbedsWithHTML } from '@/utils/imageEmbed';

@@ -2,14 +2,14 @@ import { Notice } from 'obsidian';
 
 import { type BuiltInCommand, isBuiltInCommandSupported } from '@/core/commands/builtInCommands';
 import type { ProviderCapabilities } from '@/core/providers/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
+import { ResumeSessionDropdown } from '@/features/chat/input/ResumeSessionDropdown';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
 import { t } from '@/i18n/i18n';
-import { ResumeSessionDropdown } from '@/shared/components/ResumeSessionDropdown';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 
 export interface BuiltInCommandControllerDeps {
-  plugin: Pick<ChatFeatureHost, 'getConversationList'>;
+  plugin: Pick<ChatSessionHost, 'getConversationList'>;
   getCurrentConversationId: () => string | null;
   getInputContainerEl: () => HTMLElement;
   getInputEl: () => ComposerInputElement;

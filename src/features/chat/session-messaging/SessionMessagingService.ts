@@ -19,20 +19,20 @@ import type {
   SessionToolSessionStatus,
   SessionToolSessionSummary,
 } from '@/core/session-tools/sessionToolSpecs';
-import type { AskUserAnswers, ChatMessage, Conversation, ConversationMeta } from '@/core/types';
+import type { AskUserAnswers, ChatMessage, Conversation, ConversationMeta, ConversationSummary } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
-import type { SessionToolBinding } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
 import { formatLastReply, formatSessionSnapshot } from '@/features/chat/session-messaging/formatSessionSnapshot';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { setSessionReasoningSelection } from '@/features/chat/sessions/sessionSettings';
 import { throwIfAborted } from '@/utils/abort';
 
-interface NewSessionChoice {
+interface SessionChoice {
   readonly providerId: ProviderId;
   readonly model: string;
-  /** Explicit choice only; omitted reasoning keeps the new-tab default. */
+  /** Omission keeps the destination's own reasoning selection. */
   readonly reasoning?: string;
 }
 
@@ -103,8 +103,10 @@ export class SessionMessagingService {
     if (!Number.isInteger(limit) || limit < 1 || limit > CLIENT_LIST_LIMIT_MAX) {
       return Promise.reject(new Error(`"limit" must be an integer from 1 to ${CLIENT_LIST_LIMIT_MAX}.`));
     }
-    return this.track(this.shutdown.signal, async () => {
-      const { records, truncated } = this.recentSessions(this.deps.getHost().getConversationList(), limit);
+    return this.track(this.shutdown.signal, async signal => {
+      const candidates = await this.deps.getHost().loadConversationList();
+      throwIfAborted(signal, 'Session tool call was cancelled');
+      const { records, truncated } = this.recentSessions(candidates, limit);
       return { sessions: records.map(record => this.summarize(record)), ...(truncated ? { truncated } : {}) };
     });
   }
@@ -156,12 +158,15 @@ export class SessionMessagingService {
     while (this.pending.size) await Promise.allSettled([...this.pending]);
   }
 
-  private async resolve(id: string, signal: AbortSignal): Promise<ConversationMeta> {
+  private async resolve(id: string, signal: AbortSignal): Promise<ConversationSummary> {
     const host = this.deps.getHost();
     await host.ensureConversationMetadataLoaded([id]);
     throwIfAborted(signal, 'Session tool call was cancelled');
-    const record = host.getConversationList().find(candidate => candidate.id === id && !candidate.isArchived);
-    if (!record) throw new Error('The session does not exist or is archived');
+    return this.requireActiveSession(host.getConversationSummary(id));
+  }
+
+  private requireActiveSession(record: ConversationSummary | null | undefined): ConversationSummary {
+    if (!record || record.isArchived) throw new Error('The session does not exist or is archived');
     return record;
   }
 
@@ -170,9 +175,12 @@ export class SessionMessagingService {
     args: SessionToolListDestinationsArgs,
     signal: AbortSignal,
   ): Promise<SessionToolDestinations> {
-    const caller = await this.resolve(callerId, signal);
     const host = this.deps.getHost();
-    let candidates = host.getConversationList();
+    await host.ensureConversationMetadataLoaded([callerId]);
+    throwIfAborted(signal, 'Session tool call was cancelled');
+    let candidates = await host.loadConversationList();
+    throwIfAborted(signal, 'Session tool call was cancelled');
+    const caller = this.requireActiveSession(candidates.find(record => record.id === callerId));
     if (args.project) {
       const project = host.projects.get(caller.projectId);
       if (!project) throw new Error('This session is not in a project.');
@@ -186,7 +194,7 @@ export class SessionMessagingService {
     return {
       sessions,
       ...(truncated ? { truncated } : {}),
-      ...(args.includeProviders ? { providers: listProviderDestinations(host.getCommittedSettings()) } : {}),
+      ...(args.includeProviders ? { providers: listProviderDestinations(host.settings) } : {}),
       ...(args.includeProjects ? { projects: liveProjects(host).map(project => ({
         projectId: project.id, name: project.name, ...(project.id === caller.projectId ? { current: true as const } : {}),
       })) } : {}),
@@ -250,7 +258,7 @@ export class SessionMessagingService {
       : runtime?.isWorking ? 'running' : 'idle';
   }
 
-  private async ensureRecipient(target: ConversationMeta, signal: AbortSignal): Promise<ChatSessionRuntime> {
+  private async ensureRecipient(target: ConversationSummary, signal: AbortSignal): Promise<ChatSessionRuntime> {
     const { sessionRuntimes } = this.deps.getHost();
     // Check while the recipient is still idle, before the mailbox admits pending work. A recipient open in a
     // tab, even a hidden one, keeps its model: a changed history is loaded again in place before delivery,
@@ -265,13 +273,12 @@ export class SessionMessagingService {
     const caller = await this.resolve(callerId, signal);
     const host = this.deps.getHost();
     if (args.sessionId === callerId) throw new Error('A session cannot send a message to itself');
-    let target: ConversationMeta;
-    let reasoning: string | undefined;
+    let target: ConversationSummary;
+    let choice: SessionChoice | undefined;
     if (args.sessionId) {
       target = await this.resolve(args.sessionId, signal);
     } else {
-      const choice = resolveNewSessionChoice(args, host.getCommittedSettings());
-      reasoning = choice.reasoning;
+      choice = resolveSessionChoice(args, host.settings);
       // An explicit project must be live; creation would silently drop it otherwise.
       if (args.projectId !== undefined && host.projects.get(args.projectId)?.isArchived !== false) {
         const live = liveProjects(host).map(project => project.id);
@@ -294,27 +301,50 @@ export class SessionMessagingService {
       await host.sessionRuntimes.awaitConversationCreations();
       target = await this.resolve(target.id, signal);
     }
-    // Validated against the destination before anything changes; a rejected send switches nothing.
-    let model: string | undefined;
-    if (args.sessionId) ({ model, reasoning } = resolveSessionSwitch(args, target, host));
+    if (args.sessionId && (args.model !== undefined || args.reasoning !== undefined)) {
+      // History can supersede a usage hint or default. Validate effort against the recovered model
+      // before acquiring a runtime. An explicit model takes precedence without waiting for recovery.
+      if (args.model === undefined && !target.selectedModel) {
+        return host.withRecoveredModel(target.id, summary => {
+          throwIfAborted(signal, 'Session tool call was cancelled');
+          const current = this.requireActiveSession(summary);
+          return this.deliver(caller, current, args, resolveSessionChoice(args, host.settings, current), signal);
+        });
+      }
+      choice = resolveSessionChoice(args, host.settings, target);
+    }
+    return this.deliver(caller, target, args, choice, signal);
+  }
+
+  private async deliver(
+    caller: ConversationSummary,
+    target: ConversationSummary,
+    args: SessionToolSendMessageArgs,
+    choice: SessionChoice | undefined,
+    signal: AbortSignal,
+  ): Promise<SessionToolSendMessageResult> {
+    const host = this.deps.getHost();
     throwIfAborted(signal, 'Session tool call was cancelled');
     const runtime = await this.ensureRecipient(target, signal);
     const mailbox = runtime.mailbox;
     if (!mailbox) throw new Error('The target session cannot receive messages');
     const recipient = { sessionId: target.id, title: target.title, provider: target.providerId };
     const message = args.text === undefined ? null : { from: caller.title, sessionId: caller.id, text: args.text };
-    // Applied like the user's own choice: a later choice wins, and a send that fails after it keeps the switch.
-    if (model !== undefined) {
-      await host.updateConversation(target.id, { selectedModel: model });
-      throwIfAborted(signal, 'Session tool call was cancelled');
+    if (choice) {
+      // Compare explicit intent to the durable choice. Recovery can replace an inferred default.
+      const switchModel = args.sessionId && args.model !== undefined && choice.model !== target.selectedModel;
+      if (switchModel) {
+        await host.updateConversation(target.id, { selectedModel: choice.model });
+        throwIfAborted(signal, 'Session tool call was cancelled');
+      }
+      if (choice.reasoning !== undefined) {
+        setSessionReasoningSelection(runtime, choice.providerId, choice.model, choice.reasoning);
+      }
+      if (args.sessionId && (switchModel || choice.reasoning !== undefined)) {
+        try { this.deps.refreshModelControls(target.providerId); } catch { /* The switch already committed. */ }
+      }
     }
-    if (reasoning !== undefined) {
-      const resultingModel = model ?? resolveConversationModel(host.getCommittedSettings(), target.providerId, target).model;
-      setSessionReasoningSelection(runtime, target.providerId, resultingModel, reasoning);
-    }
-    if (args.sessionId && (model !== undefined || reasoning !== undefined)) {
-      try { this.deps.refreshModelControls(target.providerId); } catch { /* The switch already committed. */ }
-    }
+    // As with a user choice, a later switch wins and a failed delivery keeps a committed switch.
     const status = await mailbox.deliver({ message, mode: args.mode, signal });
     return { ...recipient, status };
   }
@@ -356,59 +386,34 @@ function listProviderDestinations(settings: Record<string, unknown>): SessionToo
   });
 }
 
-/** Omitted values follow the new-tab policy; explicit values are validated and never substituted. */
-function resolveNewSessionChoice(args: SessionToolSendMessageArgs, settings: Record<string, unknown>): NewSessionChoice {
-  const defaults = resolveNewConversationModel(settings);
-  const enabled = ProviderRegistry.getEnabledProviderIds(settings);
-  const providerId = args.provider ?? defaults?.providerId;
-  if (!providerId || !enabled.includes(providerId)) {
-    throw new Error(args.provider
-      ? `Unknown or disabled provider "${args.provider}". Available: ${formatOptions(enabled)}`
-      : 'No provider is available for a new session');
+/** Validate once for the model the recipient will use, retaining its canonical id even without a write. */
+function resolveSessionChoice(
+  args: SessionToolSendMessageArgs,
+  settings: Record<string, unknown>,
+  target?: ConversationSummary,
+): SessionChoice {
+  const defaults = target ? null : resolveNewConversationModel(settings);
+  const providerId = target?.providerId ?? args.provider ?? defaults?.providerId;
+  if (!providerId) throw new Error('No provider is available for a new session');
+  if (!target) {
+    const enabled = ProviderRegistry.getEnabledProviderIds(settings);
+    if (!enabled.includes(providerId)) {
+      throw new Error(`Unknown or disabled provider "${providerId}". Available: ${formatOptions(enabled)}`);
+    }
   }
   let model: string | null;
-  if (args.model) {
+  if (args.model !== undefined) {
     model = findProviderModelOption(providerId, args.model, settings);
     if (!model) {
       const options = ProviderRegistry.getModelPolicy(providerId).getModelOptions(settings).map(option => option.value);
       throw new Error(`Unknown model "${args.model}" for ${providerId}. Available: ${formatOptions(options)}`);
     }
   } else {
-    // Decoding rejects a provider without a model, so this is the new-tab choice.
-    model = defaults?.model ?? null;
+    model = target ? resolveConversationModel(settings, providerId, target).model : defaults?.model ?? null;
     if (!model) throw new Error(`No model is available for ${providerId}`);
   }
   if (args.reasoning !== undefined) validateReasoning(providerId, model, args.reasoning, settings);
-  return { providerId, model, ...(args.reasoning !== undefined ? { reasoning: args.reasoning } : {}) };
-}
-
-/**
- * An existing session's switch, validated against its own provider and resulting model.
- * Model is omitted when it would not change; omitted reasoning keeps the session's selection.
- */
-function resolveSessionSwitch(
-  args: SessionToolSendMessageArgs,
-  target: ConversationMeta,
-  host: ChatFeatureHost,
-): { model?: string; reasoning?: string } {
-  if (args.model === undefined && args.reasoning === undefined) return {};
-  const settings = host.getCommittedSettings();
-  const providerId = target.providerId;
-  const current = resolveConversationModel(settings, providerId, host.getConversationSummary(target.id) ?? target).model;
-  let model = current;
-  if (args.model !== undefined) {
-    const selected = findProviderModelOption(providerId, args.model, settings);
-    if (!selected) {
-      const options = ProviderRegistry.getModelPolicy(providerId).getModelOptions(settings).map(option => option.value);
-      throw new Error(`Unknown model "${args.model}" for ${providerId}. Available: ${formatOptions(options)}`);
-    }
-    model = selected;
-  }
-  if (args.reasoning !== undefined) validateReasoning(providerId, model, args.reasoning, settings);
-  return {
-    ...(model !== current ? { model } : {}),
-    ...(args.reasoning !== undefined ? { reasoning: args.reasoning } : {}),
-  };
+  return { providerId, model, reasoning: args.reasoning };
 }
 
 function validateReasoning(providerId: ProviderId, model: string, value: string, settings: Record<string, unknown>): void {

@@ -156,11 +156,14 @@ it.skipIf(onWindows).each(['save', 'compact'] as const)('uses asynchronously res
     await persistence.deleteCurrentMetadata(conversation.id).catch(() => undefined);
     repository.replaceAll([structuredClone(conversation)]);
     await (operation === 'save' ? repository.rename(conversation.id, 'Saved') : repository.compactPersistedProviderState(() => false));
-    return persistence.metadataReader.loadMetadata(conversation.id);
+    return persistence.metadataReader.load(conversation.id);
   };
   // A cold save persists the full state; a cold compaction leaves the metadata unwritten.
   const retained = operation === 'save' ? providerState : 'unsaved';
-  const persistedState = async () => { const metadata = await run(); return metadata ? metadata.providerState : 'unsaved'; };
+  const persistedState = async () => {
+    const record = await run();
+    return record ? record.metadata.providerState : 'unsaved';
+  };
 
   // Cold synchronous projections retain state without probing.
   expect(await persistedState()).toEqual(retained);
@@ -171,7 +174,7 @@ it.skipIf(onWindows).each(['save', 'compact'] as const)('uses asynchronously res
   expect(native.requests).toHaveLength(1);
   const compacted = await run();
   expect(compacted).not.toBeNull();
-  expect(compacted?.providerState).toBeUndefined();
+  expect(compacted?.metadata.providerState).toBeUndefined();
 
   settings.providerConfigs.claude!.environmentVariables = `TEST_STORE=${operation}\nCLAUDE_CONFIG_DIR=/different-store`;
   expect(await persistedState()).toEqual(retained);

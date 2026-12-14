@@ -31,9 +31,13 @@ import type {
 import { asRecord } from '@/utils/plainData';
 
 import { firstString } from './codexNotificationValues';
-import type { RawToolResult } from './CodexToolLedger';
 
 /** Pure projections from app-server items to visible tool calls and results. */
+
+export interface RawToolResult {
+  content: string;
+  isError: boolean;
+}
 
 export interface CodexToolUseProjection {
   name: string;

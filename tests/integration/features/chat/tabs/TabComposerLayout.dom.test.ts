@@ -58,7 +58,6 @@ async function createTab(linkedContentPath?: string, options: { steerable?: bool
     },
     providerHost: harness.plugin.providerHost, bindSessionTools: harness.plugin.bindSessionTools, projects: harness.plugin.projects, sessionRuntimes: pool,
     app,
-    getCommittedSettings: () => plugin.settings,
     settings: {
       model: 'claude-sonnet-4-5', effortLevel: 'high', permissionMode: 'normal',
       providerConfigs: { claude: { enabled: true, visibleModels: ['claude-sonnet-4-5'],
@@ -134,7 +133,7 @@ it('attaches localized queued follow-ups above the input and preserves composer 
     await host.mutateSettings(settings => { settings.requireCommandOrControlEnterToSend = false; });
 
     fireEvent.click(box.getByRole('button', { name: 'Edit queued message' }));
-    expect(tab.state.queuedMessage).toBeNull();
+    expect(tab.controllers.inputController.queue.message).toBeNull();
     expect(strip.classList.contains('claudian-hidden')).toBe(true);
     expect(box.queryByRole('button', { name: 'Edit queued message' })).toBeNull();
     expect(tab.dom.inputEl.value).toBe('also add a created date');
@@ -158,7 +157,7 @@ it('attaches localized queued follow-ups above the input and preserves composer 
     expect(await axe(strip)).toHaveNoViolations();
 
     fireEvent.click(queue.getByRole('button', { name: t('chat.queue.edit') }));
-    expect(tab.state.queuedMessage).toBeNull();
+    expect(tab.controllers.inputController.queue.message).toBeNull();
     expect(strip.classList.contains('claudian-hidden')).toBe(true);
     expect(queue.queryByRole('button', { name: t('chat.queue.edit') })).toBeNull();
     expect(tab.dom.inputEl.value).toBe(content);
@@ -170,7 +169,7 @@ it('attaches localized queued follow-ups above the input and preserves composer 
     });
     expect(queue.getByText(`[images] 1234567890123456789012345678901... ${t('chat.queue.images')}`)).toBeDefined();
     fireEvent.click(queue.getByRole('button', { name: t('chat.queue.discard') }));
-    expect(tab.state.queuedMessage).toBeNull();
+    expect(tab.controllers.inputController.queue.message).toBeNull();
     expect(strip.classList.contains('claudian-hidden')).toBe(true);
     expect(backend.latest.getSnapshot().status).toBe('executing');
     expect(backend.latest.cancelCalls).toBe(0);
@@ -213,7 +212,7 @@ it.each([
     expect(tab.dom.inputEl.value).toBe('');
     const steeredInput = outcome === 'steers' ? (await steered).input : null;
     expect({
-      steeredInput, queued: tab.state.queuedMessage?.content ?? null, steers: backend.latestSteerable.steerRequests.length,
+      steeredInput, queued: tab.controllers.inputController.queue.message?.content ?? null, steers: backend.latestSteerable.steerRequests.length,
     }).toEqual(outcome === 'steers'
       ? { steeredInput: [{ type: 'text', text: 'use a table instead' }], queued: null, steers: 1 }
       : { steeredInput: null, queued: 'use a table instead', steers: 0 });

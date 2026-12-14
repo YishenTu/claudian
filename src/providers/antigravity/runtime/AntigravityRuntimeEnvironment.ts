@@ -3,7 +3,7 @@ import { getEnhancedPath, parseEnvironmentVariables } from '@/core/process/env';
 import { resolveExecutionTarget } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 
-import { createRuntimeInputFingerprint } from '../../../core/providers/settings/RuntimeInputFingerprint';
+import { createEnvironmentRuntimeInputFingerprint } from '../../../core/providers/settings/RuntimeInputFingerprint';
 import type { AntigravityProviderSettings } from '../config';
 
 export function buildAntigravityRuntimeEnv(
@@ -27,14 +27,8 @@ export function computeAntigravityRuntimeInputHash(
   environmentText: string,
   target = resolveExecutionTarget({ settings }),
 ): string {
-  const environment = Object.entries(parseEnvironmentVariables(environmentText))
-    .sort(([left], [right]) => left.localeCompare(right));
-  return createRuntimeInputFingerprint({
-    additionalInputs: {
-      hostnameCliPath: (settings.cliPathsByHost[getInstallationKey()] ?? '').trim(),
-      target: JSON.stringify(target),
-    },
-    environmentKeys: environment.map(([key]) => key),
-    environmentText,
+  return createEnvironmentRuntimeInputFingerprint(environmentText, {
+    hostnameCliPath: (settings.cliPathsByHost[getInstallationKey()] ?? '').trim(),
+    target: JSON.stringify(target),
   });
 }

@@ -1,3 +1,13 @@
+/** The settings write is durable. Only a subsequent publication or refresh failed. */
+export class SettingsPostCommitError extends Error {
+  readonly committed = true;
+  readonly phase = 'post-commit';
+
+  constructor(readonly cause: unknown) {
+    super('Settings were persisted, but post-commit publication failed.');
+    this.name = 'SettingsPostCommitError';
+  }
+}
 
 /** What an approval option decides, as documented scripting metadata; answers name the option's value. */
 export type ApprovalDecision =
@@ -74,6 +84,11 @@ export type SessionAutoArchiveAfter = 'off' | '7d' | '14d' | '30d';
 
 /** Scope for environment variable storage and snippets. */
 export type EnvironmentScope = 'shared' | `provider:${string}`;
+
+export interface EnvironmentScopeUpdate {
+  scope: EnvironmentScope;
+  envText: string;
+}
 
 /** Opaque device-keyed CLI paths for per-device configuration. */
 export type HostnameCLIPaths = Record<string, string>;

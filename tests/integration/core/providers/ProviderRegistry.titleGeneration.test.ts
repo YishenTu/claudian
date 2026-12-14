@@ -8,7 +8,7 @@ import { claudeProviderRegistration } from '@/providers/claude/registration';
 async function createReadyService() {
   const backend = new FakeAuxiliaryBackend();
   ProviderWorkspaceRegistry.clear();
-  ProviderWorkspaceRegistry.setServices('claude', {});
+  ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({}) });
   ProviderRegistry.register('claude', {
     ...claudeProviderRegistration,
     isEnabled: () => true,

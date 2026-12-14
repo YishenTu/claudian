@@ -18,7 +18,7 @@ import type { ProviderExecutionLifecycleRegistry } from '@/core/execution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { ClaudianSettings } from '@/core/types';
-import { t } from '@/i18n/i18n';
+import { setLocale, t } from '@/i18n/i18n';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { createPiWorkspaceServices, type PiWorkspaceServices } from '@/providers/pi/app/PiWorkspaceServices';
 import { piProviderRegistration } from '@/providers/pi/registration';
@@ -53,6 +53,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  setLocale('en');
   await workspace?.dispose();
   await fixture.dispose();
   await fs.rm(tempRoot, { recursive: true, force: true });
@@ -194,6 +195,12 @@ it.each(['before', 'after'] as const)('keeps the CLI input consistent when a fai
   expect(notify).not.toHaveBeenCalled();
 });
 
+it('uses the active settings locale for the model heading', async () => {
+  setLocale('es');
+  await render();
+  expect(within(container).getByText('Modelos')).toBeDefined();
+});
+
 it('renders accessible Pi controls without skill or hidden-command management', async () => {
   await render();
   expect(toggle()).toBeTruthy();
@@ -234,6 +241,7 @@ it('preserves spaces typed into the real Pi WSL CLI path until the final commit'
     fireEvent.change(method, { target: { value: 'wsl' } });
     await waitFor(() => expect(distro.disabled).toBe(false));
     fireEvent.input(distro, { target: { value: 'Debian' } });
+    fireEvent.blur(distro);
     await waitFor(() => expect(getPiProviderSettings(settings).wslDistroOverride).toBe('Debian'));
     expect((await axe(method.parentElement!)).violations).toEqual([]);
     expect((await axe(distro.parentElement!)).violations).toEqual([]);

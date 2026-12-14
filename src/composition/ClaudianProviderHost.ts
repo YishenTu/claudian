@@ -1,6 +1,6 @@
 import type { App } from 'obsidian';
 
-import type { EnvironmentSettingsService, EnvironmentUpdate } from '@/app/settings/EnvironmentSettingsService';
+import type { EnvironmentSettingsService } from '@/app/settings/EnvironmentSettingsService';
 import type { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
 import type { ProviderHostStorage } from '@/core/bootstrap/storage';
 import type {
@@ -27,7 +27,7 @@ import type {
 } from '@/core/providers/types';
 import type { SessionToolEndpoint } from '@/core/session-tools/SessionToolEndpoint';
 import type { ClaudianSettings } from '@/core/types';
-import type { EnvironmentScope } from '@/core/types/settings';
+import type { EnvironmentScope, EnvironmentScopeUpdate } from '@/core/types/settings';
 import { getVaultPath } from '@/utils/path';
 
 export interface ClaudianProviderHostDeps {
@@ -94,11 +94,11 @@ export class ClaudianProviderHost implements ProviderHost {
     return this.deps.environment.getEnvironmentVariablesForScope(scope);
   }
 
-  applyEnvironmentVariables(scope: EnvironmentScope, envText: string): Promise<void> {
+  applyEnvironmentVariables(scope: EnvironmentScope, envText: string): Promise<EnvironmentScope[]> {
     return this.deps.environment.applyEnvironmentVariables(scope, envText);
   }
 
-  applyEnvironmentVariablesBatch(updates: EnvironmentUpdate[]): Promise<void> {
+  applyEnvironmentVariablesBatch(updates: readonly EnvironmentScopeUpdate[]): Promise<EnvironmentScope[]> {
     return this.deps.environment.applyEnvironmentVariablesBatch(updates);
   }
 
@@ -116,10 +116,10 @@ export class ClaudianProviderHost implements ProviderHost {
   ): Promise<string | null> {
     // Provider launches resolve their CLI here first, so the login-shell PATH is ready for them.
     await resolveLoginShellPath();
-    if (context?.providerTransitionOwner !== true) {
-      await ProviderWorkspaceRegistry.ensureInitialized(this, providerId, 'cli-resolution');
-    }
-    const cliResolver = ProviderWorkspaceRegistry.getCliResolver(providerId);
+    const services = context?.providerTransitionOwner
+      ? ProviderWorkspaceRegistry.getIfInitialized(providerId)
+      : await ProviderWorkspaceRegistry.ensureInitialized(this, providerId);
+    const cliResolver = services?.cliResolver;
     if (!cliResolver) {
       if (context?.providerTransitionOwner === true) {
         throw new Error(
@@ -135,8 +135,8 @@ export class ClaudianProviderHost implements ProviderHost {
   /** Null when the provider has no native archive; initializes only archive providers. */
   async getSessionArchive(providerId: ProviderId): Promise<ProviderSessionArchive | null> {
     if (!ProviderWorkspaceRegistry.providesSessionArchive(providerId)) return null;
-    await ProviderWorkspaceRegistry.ensureInitialized(this, providerId, 'session-archive');
-    return ProviderWorkspaceRegistry.getIfInitialized(providerId)?.sessionArchive ?? null;
+    const services = await ProviderWorkspaceRegistry.ensureInitialized(this, providerId);
+    return services.sessionArchive ?? null;
   }
 
   runProviderExecutionTransition<T>(
@@ -182,7 +182,7 @@ export function createProviderRuntimeHost(
 ): ProviderRuntimeHost {
   const committed = (): Readonly<Record<string, unknown>> => settings.getCommittedSettings();
   return {
-    get config() { return getProviderConfig(committed(), providerId); },
+    get config() { return structuredClone(getProviderConfig(committed(), providerId)); },
     get selection() { return getProviderSelectionInputs(committed(), providerId); },
     get providerSelection() {
       return getProviderSelectionDefaults(ProviderSettingsCoordinator.getProviderSettingsSnapshot(committed(), providerId));

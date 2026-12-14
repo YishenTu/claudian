@@ -11,6 +11,7 @@ import type {
   DualPaneSide,
   SessionAutoArchiveAfter,
 } from '@/core/types/settings';
+import { SettingsPostCommitError } from '@/core/types/settings';
 import { type SkillsSettingsHost, SkillsSettingsTab } from '@/features/agent-skills/SkillsSettingsTab';
 import type { FeatureHost } from '@/features/FeatureHost';
 import { buildNavMappingText, parseNavMappings } from '@/features/settings/keyboardNavigation';
@@ -34,6 +35,7 @@ interface SettingsPanel {
   readonly syncProviderEnablement: (providerId: ProviderId) => void;
   refreshTitleModelOptions?: () => void;
   skills?: SkillsSettingsTab;
+  stopEnvironment?: () => void;
 }
 
 export class ClaudianSettingTab extends PluginSettingTab {
@@ -59,7 +61,11 @@ export class ClaudianSettingTab extends PluginSettingTab {
           || settings.mediaFolder !== mediaFolder;
       });
       if (promptChanged) await this.restartServiceForPromptChange();
-    }, () => { new Notice('Failed to save settings'); });
+    }, error => {
+      new Notice(error instanceof SettingsPostCommitError
+        ? t('settings.refreshFailed')
+        : t('settings.saveFailed'));
+    });
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
@@ -124,18 +130,15 @@ export class ClaudianSettingTab extends PluginSettingTab {
       providerContent.empty();
       providerContent.createDiv({
         cls: 'claudian-settings-provider-loading',
-        text: `Loading ${ProviderRegistry.getProviderDisplayName(providerId)} settings...`,
+        text: t('settings.providerSettings.loading', { provider: ProviderRegistry.getProviderDisplayName(providerId) }),
       });
 
       try {
-        await ProviderWorkspaceRegistry.ensureInitialized(
-          this.host.providerHost,
-          providerId,
-          'settings-tab',
+        const { settingsTabRenderer: renderer } = await ProviderWorkspaceRegistry.ensureInitialized(
+          this.host.providerHost, providerId,
         );
         if (panel !== this.panel) return;
         providerContent.empty();
-        const renderer = ProviderWorkspaceRegistry.getSettingsTabRenderer(providerId);
         if (!renderer) {
           panel.providers.set(providerId, { phase: 'rendered' });
           providerContent.createDiv({ text: t('settings.providerSettings.unavailable') });
@@ -143,6 +146,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
         }
         const handle = renderer.render(providerContent, {
           plugin: this.host.providerHost,
+          textEdits: this.textEdits,
           notifyProviderModelOptionsChanged: (changedProviderId) => {
             this.notifyProviderModelOptionsChanged(changedProviderId);
           },
@@ -154,10 +158,11 @@ export class ClaudianSettingTab extends PluginSettingTab {
         if (panel !== this.panel) return;
         panel.providers.delete(providerId);
         providerContent.empty();
-        const message = error instanceof Error ? error.message : 'Unknown error';
         providerContent.createDiv({
           cls: 'claudian-setting-validation claudian-setting-validation-error',
-          text: t('settings.providerSettings.loadFailed', { message }),
+          text: error instanceof Error
+            ? t('settings.providerSettings.loadFailed', { message: error.message })
+            : t('settings.providerSettings.unavailable'),
         });
       }
     };
@@ -191,7 +196,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
       tabContents.set(id, content);
     }
 
-    this.renderGeneralTab(tabContents.get('general')!);
+    panel.stopEnvironment = this.renderGeneralTab(tabContents.get('general')!);
     frameSettingsGroups(tabContents.get('general')!);
 
     // Rendered on first activation so opening settings never touches skill folders.
@@ -252,7 +257,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
     };
   }
 
-  private renderGeneralTab(container: HTMLElement): void {
+  private renderGeneralTab(container: HTMLElement): () => void {
     const textDraft = this.textEdits.projectDraft(this.host.settings);
     new AccessibleSetting(container)
       .setName(t('settings.language.name'))
@@ -661,8 +666,9 @@ export class ClaudianSettingTab extends PluginSettingTab {
 
     // --- Environment ---
 
-    renderEnvironmentSettingsSection({
+    const stopEnvironment = renderEnvironmentSettingsSection({
       container,
+      textEdits: this.textEdits,
       plugin: this.host.providerHost,
       scope: 'shared',
       heading: t('settings.environment'),
@@ -683,6 +689,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
           await this.host.mutateSettings(settings => { settings.allowPluginAPIActions = value; });
         });
       });
+    return stopEnvironment;
   }
 
   private disposePanel(): void {
@@ -692,6 +699,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
     for (const provider of panel.providers.values()) {
       if (provider.phase === 'rendered') provider.handle?.dispose();
     }
+    panel.stopEnvironment?.();
     panel.skills?.dispose();
   }
 

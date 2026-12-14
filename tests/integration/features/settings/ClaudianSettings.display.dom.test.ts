@@ -13,7 +13,7 @@ import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceReg
 import type { ProviderSettingsTabRenderer } from '@/core/providers/types';
 import type { ClaudianSettings } from '@/core/types';
 import { ClaudianSettingTab } from '@/features/settings/ClaudianSettings';
-import { t } from '@/i18n/i18n';
+import { setLocale, t } from '@/i18n/i18n';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { updateClaudeProviderSettings } from '@/providers/claude/settings';
 import { codexProviderRegistration } from '@/providers/codex/registration';
@@ -21,6 +21,7 @@ import { codexProviderRegistration } from '@/providers/codex/registration';
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   vi.useRealTimers();
+  setLocale('en');
   for (const cleanup of cleanups.splice(0)) await cleanup();
   await ProviderWorkspaceRegistry.disposeInitialized();
   ProviderWorkspaceRegistry.clear();
@@ -209,10 +210,11 @@ it('omits title guidance while automatic titles are disabled', async () => {
 });
 
 it('lazily initializes provider services once and reuses their settings without changing chat selection', async () => {
-  const h = await createSettings();
+  const h = await createSettings({ locale: 'es' });
   const original = structuredClone(h.settings);
   for (const provider of h.providers) expect(provider.initialize).not.toHaveBeenCalled();
   fireEvent.click(within(h.container).getByRole('button', { name: t('settings.tabs.providers') }));
+  expect(within(h.container).getByText('Cargando los ajustes de Claude Code…')).toBeDefined();
   await within(h.container).findByText('claude settings loaded');
   const first = within(h.container).getByText('claude settings loaded');
   fireEvent.click(within(h.container).getByRole('button', { name: 'Codex' }));
@@ -225,6 +227,16 @@ it('lazily initializes provider services once and reuses their settings without 
   }
   expect(h.persist).not.toHaveBeenCalled();
   expect(h.settings).toEqual(original);
+});
+
+it.each([
+  [new Error('Offline'), 'No se pudieron cargar los ajustes del proveedor: Offline'],
+  [undefined, 'Los ajustes del proveedor no están disponibles.'],
+])('localizes initialization errors while retaining provider diagnostics (%s)', async (failure, expected) => {
+  const h = await createSettings({ locale: 'es' });
+  h.providers[0].initialize.mockRejectedValueOnce(failure);
+  fireEvent.click(within(h.container).getByRole('button', { name: t('settings.tabs.providers') }));
+  expect(await within(h.container).findByText(expected)).toBeDefined();
 });
 
 it('titles each provider tab with its own icon, keeping the provider name as its accessible name', async () => {

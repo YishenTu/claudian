@@ -4,21 +4,23 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ConversationMeta, SessionManagerOrganization, SessionManagerSort } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { getObsidianLanguage } from '@/features/chat/session-manager/ProvisionalNoteNames';
+import {
+  createSessionHeaderAction,
+  createSessionHeaderMenuAction,
+  setControlAvailability,
+  showMenuAt,
+} from '@/features/chat/session-manager/sessionControls';
 import { SessionGroupCollapse } from '@/features/chat/session-manager/SessionGroupCollapse';
 import { renderSessionGroupToggleIcon } from '@/features/chat/session-manager/SessionManagerIcons';
 import {
   archiveScopeOptions,
   beginInlineRenameNextFrame,
   bindSessionSearchInput,
-  createSessionHeaderAction,
-  createSessionHeaderMenuAction,
   IDLE_SEARCH_COMPOSITION,
   SessionListRender,
   type SessionSearchComposition,
   type SessionSurfaceNavigation,
   type SessionSurfaceShared,
-  setControlAvailability,
-  showMenuAt,
 } from '@/features/chat/session-manager/SessionSurfaceShared';
 import {
   cancelScheduledAnimationFrame,

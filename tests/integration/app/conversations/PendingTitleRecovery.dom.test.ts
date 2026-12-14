@@ -79,7 +79,7 @@ it('offers and completes title retry after loading an interrupted job from disk'
     f.render();
     fireEvent.click(within(f.container).getByRole('button', { name: 'Regenerate title' }));
     await waitFor(() => expect(f.repository.list()[0]).toMatchObject({ title: 'Recovered title', titleGenerationStatus: 'success' }));
-    expect(await f.persistence.metadataReader.loadMetadata(f.metadata.id)).toMatchObject({ title: 'Recovered title', titleGenerationStatus: 'success' });
+    expect((await f.persistence.metadataReader.load(f.metadata.id))?.metadata).toMatchObject({ title: 'Recovered title', titleGenerationStatus: 'success' });
     expect(f.container.querySelector('.claudian-action-loading')).toBeNull();
   } finally { await f.dispose(); }
 });

@@ -14,7 +14,7 @@ import { OpencodeConversationHistoryService } from '@/providers/opencode/history
 import { opencodeProviderRegistration } from '@/providers/opencode/registration';
 
 it.each(['standalone', 'registered before workspace initialization'])('loads V2 history, recovers its model, and forks using %s history', async kind => {
-  expect(ProviderWorkspaceRegistry.getServices('opencode')).toBeNull();
+  expect(ProviderWorkspaceRegistry.getIfInitialized('opencode')).toBeNull();
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'claudian-http-history-')));
   const cliPath = path.join(root, 'opencode.cjs');
   const databasePath = path.join(root, 'data', 'opencode', 'native.db');
@@ -64,7 +64,7 @@ it.each(['standalone', 'registered before workspace initialization'])('loads V2 
     getResolvedProviderCliPath: async () => cliPath,
   } });
   ProviderWorkspaceRegistry.register('opencode', opencodeProviderRegistration.workspace!);
-  const historyContext = { ...context, ensureWorkspace: () => ProviderWorkspaceRegistry.ensureInitialized(host, 'opencode', 'history') };
+  const historyContext = { ...context, ensureWorkspace: async () => { await ProviderWorkspaceRegistry.ensureInitialized(host, 'opencode'); } };
   try {
     await expect(history.recoverConversationModelSelection!(conversation, root, historyContext)).resolves.toBe('opencode:deepseek/chat');
     Object.assign(conversation, await history.hydrateConversationHistory(conversation, root, historyContext));

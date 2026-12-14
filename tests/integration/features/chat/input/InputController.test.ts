@@ -1,23 +1,24 @@
-import '@/providers';
-
+/** @vitest-environment jsdom */
 import { deferred } from '@test/helpers/async';
-// @vitest-environment jsdom
 import type { FakeRun } from '@test/helpers/ChatExecutionHarness';
 import { createFixture } from '@test/helpers/ChatInputHarness';
 import { Notice } from 'obsidian';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { ToolCallInfo } from '@/core/types';
 import { t } from '@/i18n/i18n';
+import { claudeProviderRegistration } from '@/providers/claude/registration';
+import { codexProviderRegistration } from '@/providers/codex/registration';
 
-const nativeCapabilities = ProviderRegistry.getCapabilities('claude');
+registerProviderModules([claudeProviderRegistration, codexProviderRegistration]);
+
 beforeEach(() => {
-  vi.spyOn(ProviderRegistry, 'getCapabilities').mockReturnValue({ ...nativeCapabilities, supportsTurnSteer: true });
+  vi.clearAllMocks();
   vi.spyOn(ProviderRegistry, 'formatQuestionReply');
 });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
-
 
 describe('mailbox input', () => {
   const message = { from: 'Sender', sessionId: 'sender', text: 'Please inspect this' };
@@ -122,7 +123,7 @@ describe('composer wikilinks', () => {
       fixture.input.value = '    keepIndented()\n';
       fixture.controller.queue.withdrawToComposer();
       expect(fixture.input.value).toBe('Queued request\n\n    keepIndented()\n');
-      expect(fixture.state.queuedMessage).toBeNull();
+      expect(fixture.controller.queue.message).toBeNull();
     } finally {
       await release();
     }
@@ -130,22 +131,7 @@ describe('composer wikilinks', () => {
 });
 
 describe('InputController admission', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(ProviderRegistry.getCapabilities).mockReturnValue({
-      ...nativeCapabilities,
-      providerId: 'claude',
-      supportsFork: true,
-      supportsNativeHistory: true,
-      supportsTurnSteer: true,
-    });
-
-  });
-
   it('handles /approve before admission without writing a chat exchange', async () => {
-    vi.mocked(ProviderRegistry.getCapabilities).mockReturnValue({
-      ...nativeCapabilities, providerId: 'codex', supportsAutoReviewOverride: true,
-    });
     const fixture = await createFixture({ getTabProviderId: () => 'codex' });
     fixture.input.value = '/approve';
     await fixture.controller.sendMessage();
@@ -386,7 +372,7 @@ describe('Stop before anything comes back', () => {
     const notices = vi.mocked(Notice).mock.calls.length;
 
     await expect(fixture.controller.sendMessage({ content: 'Sent meanwhile' })).resolves.not.toBe('rejected');
-    expect(fixture.state.queuedMessage).toMatchObject({ content: 'Sent meanwhile' });
+    expect(fixture.controller.queue.message).toMatchObject({ content: 'Sent meanwhile' });
     withdrawing.resolve(fixture.native.rewindResult);
     await sending;
 
@@ -463,7 +449,7 @@ describe('async question answer submission', () => {
     // The handoff is ambiguous, so the answer turn stays in the transcript carrying the ordinary error.
     expect(fixture.state.messages.map(message => message.role)).toEqual(['assistant', 'user', 'assistant']);
     expect(fixture.deps.getMessagesEl()?.textContent).toContain(t('chat.executionNotices.sessionUnavailable'));
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
   });
 
   it.each(['clear', 'withdrawToComposer'] as const)('accepts a definitely rejected answer into the queue and permits %s', async action => {
@@ -473,10 +459,10 @@ describe('async question answer submission', () => {
     await fixture.holdResponse();
     fixture.nativeSteer.mockResolvedValueOnce(false);
     await fixture.controller.answerQuestion(tool, { '0': 'Answer' }, 'conversation-1');
-    expect(fixture.state.queuedMessage).toMatchObject({ content: '', turnRequest: { text: 'native reply payload', draftContent: 'Answer' } });
+    expect(fixture.controller.queue.message).toMatchObject({ content: '', turnRequest: { text: 'native reply payload', draftContent: 'Answer' } });
     expect(fixture.native.requests).toHaveLength(0);
     fixture.controller.queue[action]();
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     expect(fixture.native.steerRequests).toHaveLength(1);
     expect(fixture.input.value).toBe(action === 'withdrawToComposer' ? 'Answer' : '');
   });
@@ -501,7 +487,7 @@ describe('async question answer submission', () => {
     await fixture.controller.answerQuestion(tool, { '0': 'Answer' }, 'conversation-1');
     expect(fixture.native.steerRequests[0].input).toEqual([{ type: 'text', text: 'native reply payload' }]);
     expect(fixture.coordinator.getSteerSubmission(fixture.native.steerRequests[0].inputId!)?.rawDisplayText).toBe('');
-    expect(fixture.state.queuedMessage?.content).toBe('Also check rendering');
+    expect(fixture.controller.queue.message?.content).toBe('Also check rendering');
   });
 
   it('starts the answer in a new turn when the active turn ends before steering accepts it', async () => {
@@ -516,7 +502,7 @@ describe('async question answer submission', () => {
     await fixture.controller.answerQuestion(tool, { '0': 'Answer' }, 'conversation-1');
     expect(fixture.native.requests).toMatchObject([{ input: [{ type: 'text', text: 'native reply payload' }] }]);
     expect(fixture.state.messages.find(message => message.role === 'user')?.displayContent).toBe('');
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
   });
 
   it.each(['declined', 'failed before handoff'] as const)('queues a definitely unsent answer without waiting for delivery (%s)', async outcome => {
@@ -527,7 +513,7 @@ describe('async question answer submission', () => {
     if (outcome === 'declined') fixture.nativeSteer.mockResolvedValueOnce(false);
     else fixture.execution.repository.assertConversationExecutionAuthority.mockRejectedValueOnce(new Error('Authority check failed'));
     await fixture.controller.answerQuestion(tool, { '0': 'Answer' }, 'conversation-1');
-    expect(fixture.state.queuedMessage?.turnRequest?.text).toBe('native reply payload');
+    expect(fixture.controller.queue.message?.turnRequest?.text).toBe('native reply payload');
     expect(fixture.native.requests).toHaveLength(0);
   });
 
@@ -540,7 +526,7 @@ describe('async question answer submission', () => {
     await fixture.controller.answerQuestion(tool, { '0': 'Answer' }, 'conversation-1');
     expect(fixture.native.steerRequests).toHaveLength(1);
     expect(fixture.native.requests).toHaveLength(0);
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
     expect(Notice).toHaveBeenCalledWith(expect.stringContaining('could not be confirmed'));
   });
 
@@ -558,7 +544,7 @@ describe('async question answer submission', () => {
     handoff.resolve(false);
     await expect(answering).rejects.toThrow('different conversation');
     expect(fixture.native.requests).toHaveLength(0);
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
   });
 
   it('rejects answers from another conversation or when admission is blocked', async () => {
@@ -568,7 +554,7 @@ describe('async question answer submission', () => {
     await expect(fixture.controller.answerQuestion(tool, { '0': 'Answer' }, 'other-conversation')).rejects.toThrow('different conversation');
     await expect(fixture.controller.answerQuestion(tool, { '0': 'Answer' }, 'conversation-1')).rejects.toThrow('not sent');
     expect(fixture.native.requests).toHaveLength(0);
-    expect(fixture.state.queuedMessage).toBeNull();
+    expect(fixture.controller.queue.message).toBeNull();
   });
 });
 
@@ -613,7 +599,10 @@ describe('steer intent', () => {
     ['plain send', { content: 'follow-up' }, true],
     ['provider without steering', { content: 'follow-up', intent: 'steer' as const }, false],
   ])('queues instead of steering on %s', async (_label, options, supportsTurnSteer) => {
-    vi.mocked(ProviderRegistry.getCapabilities).mockReturnValue({ ...nativeCapabilities, supportsTurnSteer });
+    if (!supportsTurnSteer) {
+      const capabilities = ProviderRegistry.getCapabilities('claude');
+      vi.spyOn(ProviderRegistry, 'getCapabilities').mockReturnValue({ ...capabilities, supportsTurnSteer: false });
+    }
     const fixture = await createFixture();
     await fixture.holdResponse();
 

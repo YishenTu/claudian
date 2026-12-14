@@ -1,19 +1,15 @@
 import type { ProviderId } from '@/core/providers/types';
 import type {
-  Conversation,
   ConversationMeta,
-  ConversationMetadataSnapshot,
-  ConversationMutablePatch,
-  ConversationOrigin,
   ConversationSummary,
   ProjectMemoryOperations,
   ProjectMutations,
   ProjectReader,
   StoredChatModelSelection,
 } from '@/core/types';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
 import type { ChatExecutionPersistence } from '@/features/chat/execution/ChatExecutionCoordinator';
-import type { SessionToolBinding } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { SessionRuntimePool } from '@/features/chat/sessions/SessionRuntimePool';
 import type { ChatTab, TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
 import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';
@@ -91,49 +87,24 @@ export type ChatSessionRuntimes = Pick<SessionRuntimePool, 'awaitConversationCre
 /** Live project records, their mutations and memory; membership is written through `ConversationLifecycle`. */
 export type ChatProjects = ProjectReader & ProjectMutations & ProjectMemoryOperations;
 
-/** Application capabilities chat needs on top of the feature-neutral `FeatureHost`. */
-export interface ChatFeatureHost extends FeatureHost {
+/** Chat composition, workspace and view capabilities in addition to those of a single session. */
+export interface ChatFeatureHost extends FeatureHost, ChatSessionHost {
   /** Advances when vault skills change, invalidating provider command caches. */
   getAgentSkillResourceGeneration(): number;
   readonly sessionRuntimes: ChatSessionRuntimes;
-  bindSessionTools(conversationId: string): SessionToolBinding;
   readonly chatModelSelection: ChatModelSelectionPort;
-  createConversation(options?: {
-    providerId?: ProviderId;
-    sessionId?: string;
-    selectedModel?: string;
-    linkedContentPath?: string;
-    /** Kept only when it names a live project at creation. */
-    projectId?: string;
-    origin?: ConversationOrigin;
-  }): Promise<Conversation>;
   assignConversationToCurrentDevice(id: string): Promise<boolean>;
   /** Removes a record without tab policy; only for rolling back a conversation the caller created. */
   deleteConversation(id: string): Promise<void>;
   /** The single owner of user archive, restore, pin, and delete intents. */
   readonly conversationLifecycle: ConversationLifecycle;
-  renameConversation(id: string, title: string): Promise<void>;
-  /** Completes generation atomically; null records failure. A changed title takes precedence. */
-  completeConversationTitleGeneration(id: string, expectedTitle: string, title: string | null): Promise<void>;
   setLinkedContentPinned(contentPath: string, isPinned: boolean): Promise<void>;
   /** Sessions held by any chat pane's tabs, including unloaded panes and pending restoration. */
   getWorkspaceConversationIds(): ReadonlySet<string>;
-  /**
-   * `messages` is the saving session's transcript, which it keeps owning. `retainHistory` stores them instead as
-   * history for a conversation no session has saved yet.
-   */
-  updateConversation(id: string, updates: ConversationMutablePatch, options?: { retainHistory?: boolean }): Promise<void>;
-  /** An open session's live transcript, or history read from storage; nothing keeps the returned messages. */
-  getConversationById(id: string): Promise<Conversation | null>;
-  /** History for the session that will own it; the repository keeps no copy. */
-  loadConversationForSession(id: string): Promise<Conversation | null>;
-  /** Metadata after the native binding was checked and the model recovered, without reading history. */
-  getReconciledConversation(id: string): Promise<ConversationMetadataSnapshot | null>;
-  getConversationSummary(id: string): ConversationSummary | null;
-  /** A detached copy without message history or any check of the native binding. */
-  getConversationMetadata(id: string): ConversationMetadataSnapshot | null;
-  getConversationList(): ConversationMeta[];
-  ensureConversationMetadataLoaded(conversationIds: readonly string[]): Promise<void>;
+  /** Use the recovered model for admission without retaining a binding on validation failure. */
+  withRecoveredModel<T>(id: string, accept: (summary: ConversationSummary | null) => Promise<T>): Promise<T>;
+  /** Joins the startup scan for a one-shot list, returning known rows on a read failure. */
+  loadConversationList(): Promise<ConversationMeta[]>;
 
   readonly executionPersistence: ChatExecutionPersistence;
   /** Resolve a conversation's raw `projectId` through `projects.get`; null means no project. */

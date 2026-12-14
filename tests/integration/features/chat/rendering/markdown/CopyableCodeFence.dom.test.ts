@@ -3,7 +3,7 @@
 import { axe } from '@test/helpers/accessibility';
 import { fireEvent, within } from '@testing-library/dom';
 
-import { bindCopyFeedback } from '@/shared/components/CopyableCodeFence';
+import { bindCopyFeedback } from '@/features/chat/rendering/markdown/CopyableCodeFence';
 
 it('copies through the clicked control\'s window after it moves into a popout', async () => {
   const frame = document.body.appendChild(document.createElement('iframe'));

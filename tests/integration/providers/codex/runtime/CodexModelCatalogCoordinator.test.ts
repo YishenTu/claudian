@@ -84,16 +84,20 @@ it('rejects a discovery result captured before the environment changes', async (
   expect(fixture.saves).toEqual([]);
 });
 
-it('rejects a queued old catalog after an owner refresh supersedes its generation', async () => {
+it('cancels a queued write through the refresh signal and accepts a fresh discovery', async () => {
   const queue = await holdSettingsQueue();
-  const old = catalog.refresh();
-  let owner: ReturnType<typeof catalog.refresh> | undefined;
+  const controller = new AbortController();
+  const old = catalog.refresh(controller.signal);
   try {
-    await answer('old-model'); await queue.queued(1);
-    owner = catalog.refresh({ providerTransitionOwner: true });
-    await answer('new-model', 2); await queue.queued(2);
+    await answer('old-model');
+    await queue.queued(1);
+    controller.abort();
   } finally { await queue.release(); }
-  await Promise.all([old, owner]);
+  await expect(old).resolves.toMatchObject({ kind: 'skipped', refreshed: false });
+  expect(fixture.saves).toEqual([]);
+  const replacement = catalog.refresh();
+  await answer('new-model', 2);
+  await replacement;
   expect(modelIDs()).toEqual(['new-model']);
   expect(await savedIDs()).toEqual(['new-model']);
   expect(fixture.saves).toHaveLength(1);

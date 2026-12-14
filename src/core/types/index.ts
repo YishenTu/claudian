@@ -5,6 +5,7 @@ export {
   type CitationGroup,
   type ContentBlock,
   type Conversation,
+  type ConversationCreateInput,
   type ConversationMeta,
   type ConversationMetadataSnapshot,
   type ConversationModelRecoverySource,

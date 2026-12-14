@@ -10,6 +10,7 @@ import {
 } from '@/features/chat/projects/projectActions';
 import { projectIconId } from '@/features/chat/projects/projectIcon';
 import { projectsForPicker } from '@/features/chat/projects/projectOrder';
+import { showMenuAt } from '@/features/chat/session-manager/sessionControls';
 import type { SessionDropTarget } from '@/features/chat/session-manager/SessionDrag';
 import type { SessionListSectionKind } from '@/features/chat/session-manager/SessionListOrganizer';
 import type { SessionMultiSelection } from '@/features/chat/session-manager/SessionMultiSelection';
@@ -19,7 +20,6 @@ import {
   isCompletedReview,
   type SessionStatusDisplay,
 } from '@/features/chat/session-manager/SessionStatusPresentation';
-import { showMenuAt } from '@/features/chat/session-manager/SessionSurfaceShared';
 import type { TabAttention } from '@/features/chat/state/types';
 import { runSessionAction } from '@/features/chat/utils/runSessionAction';
 import { t } from '@/i18n/i18n';
@@ -91,7 +91,6 @@ export interface SessionRow extends SessionRowActionInput {
   folded?: readonly { readonly id: string; readonly isRunning: boolean }[];
 }
 
-/** Project texts are localized when shown; session texts are not localized yet. */
 type ActionText = string | { key: TranslationKey };
 
 function actionText(text: ActionText): string {
@@ -102,7 +101,7 @@ const ROW_ACTION_TITLES: Readonly<Record<SessionRowActionKind, ActionText>> = {
   'open-in-new-tab': 'Open in new tab',
   'open-in-background-tab': 'Open in background tab',
   'switch-to-open': 'Switch to open session',
-  'open-parent': 'Open parent session',
+  'open-parent': { key: 'chat.lineage.openParent' },
   'assign-device': 'Assign to this device',
   pin: 'Pin',
   unpin: 'Unpin',

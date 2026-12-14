@@ -31,9 +31,9 @@ async function persistMetadata(conversation: Conversation): Promise<SessionMetad
   const snapshot = repository.getMetadataSync(conversation.id)!;
   await repository.persistConversations([snapshot]);
   expect(repository.getMetadataSync(conversation.id)).toEqual(snapshot);
-  const metadata = await store.metadataReader.loadMetadata(conversation.id);
-  expect(metadata).not.toBeNull();
-  return metadata!;
+  const record = await store.metadataReader.load(conversation.id);
+  assert.isNotNull(record);
+  return record.metadata;
 }
 
   describe('public metadata persistence - subagents', () => {

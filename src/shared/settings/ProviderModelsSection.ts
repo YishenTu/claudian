@@ -1,5 +1,5 @@
 import type { ProviderModelCatalog } from '../../core/providers/models/ProviderModelCatalog';
-import type { ProviderId } from '../../core/providers/types';
+import type { ProviderId, SettingsTextEdits } from '../../core/providers/types';
 import { t } from '../../i18n/i18n';
 import { type ProviderModelPickerController, renderProviderModelPicker } from './ProviderModelPicker';
 
@@ -8,6 +8,7 @@ export function renderProviderModelsSection(
   providerId: ProviderId,
   providerName: string,
   catalog: ProviderModelCatalog,
+  textEdits: SettingsTextEdits,
   onUpdate?: () => void,
   emptyCatalogText?: string,
 ): ProviderModelPickerController {
@@ -22,6 +23,7 @@ export function renderProviderModelsSection(
     container,
     providerName,
     modifier: providerId,
+    textEdits,
     getState: () => catalog.getSnapshot(),
     emptyCatalogText: emptyCatalogText ? '' : t('settings.modelPicker.emptyCatalog', { provider: providerName }),
     loadingCatalogText: t('settings.modelPicker.loadingCatalog', { provider: providerName }),

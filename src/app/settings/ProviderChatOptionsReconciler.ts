@@ -1,16 +1,14 @@
-import { Notice } from 'obsidian';
-
-import type { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import type { ProviderId } from '@/core/providers/types';
 import type { ClaudianSettings, Conversation } from '@/core/types';
+import { SettingsPostCommitError } from '@/core/types/settings';
+import { tryPublish } from '@/utils/error';
 import { SerialQueue } from '@/utils/SerialQueue';
 
 import type { SettingsCoordinator } from './SettingsCoordinator';
 
 export interface ProviderChatOptionsReconcilerDeps {
   readonly settings: Pick<SettingsCoordinator<ClaudianSettings>, 'mutateConditionally'>;
-  readonly providers: Pick<typeof ProviderRegistry, 'getProviderDisplayName'>;
   readonly providerSettings: Pick<typeof ProviderSettingsCoordinator, 'reconcileTitleGenerationModelSelection'>;
   reconcileConversationModels(providerId: ProviderId): Promise<Conversation[]>;
   /** Title-model settings were reconciled; settings surfaces refresh their model options. */
@@ -36,27 +34,19 @@ export class ProviderChatOptionsReconciler {
 
   async #reconcile(providerId: ProviderId): Promise<void> {
     const { deps } = this;
-    let didReconcile = false;
+    const errors: unknown[] = [];
     try {
       await deps.settings.mutateConditionally(
         settings => deps.providerSettings.reconcileTitleGenerationModelSelection(settings),
       );
-      deps.onSettingsReconciled();
-      const changedConversations = await deps.reconcileConversationModels(providerId);
-      didReconcile = true;
-      if (changedConversations.length > 0) {
-        deps.onConversationsChanged();
-      }
     } catch (error) {
-      const providerName = deps.providers.getProviderDisplayName(providerId);
-      new Notice(
-        error instanceof Error
-          ? `Failed to reconcile ${providerName} models: ${error.message}`
-          : `Failed to reconcile ${providerName} models.`,
-      );
+      if (!(error instanceof SettingsPostCommitError)) throw error;
+      errors.push(error.cause);
     }
-    if (didReconcile) {
-      deps.onReconciled(providerId);
-    }
+    tryPublish(errors, () => deps.onSettingsReconciled());
+    const changedConversations = await deps.reconcileConversationModels(providerId);
+    if (changedConversations.length > 0) tryPublish(errors, () => deps.onConversationsChanged());
+    tryPublish(errors, () => deps.onReconciled(providerId));
+    if (errors.length) throw new AggregateError(errors, 'Model refresh failed.');
   }
 }

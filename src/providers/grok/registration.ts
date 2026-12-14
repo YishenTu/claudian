@@ -5,7 +5,6 @@ import type { ProviderModule } from '../../core/providers/types';
 import {
   getGrokWorkspaceServices,
   grokWorkspaceRegistration,
-  type GrokWorkspaceServices,
   maybeGetGrokWorkspaceServices,
 } from './app/GrokWorkspaceServices';
 import { GROK_PROVIDER_CAPABILITIES, GROK_UNIFIED_PROVIDER_CAPABILITIES } from './capabilities';
@@ -24,8 +23,7 @@ export const grokProviderRegistration: ProviderModule = {
   blankTabOrder: 12,
   /** Unified, the current build, until a check of the configured CLI finds Grok 1.x. */
   get capabilities() {
-    // Workspace services are registered as untyped bags; a host may register Grok's without its CLI check.
-    const cliBuild = (maybeGetGrokWorkspaceServices() as Partial<GrokWorkspaceServices> | null)?.cliBuild;
+    const cliBuild = maybeGetGrokWorkspaceServices()?.cliBuild;
     return cliBuild?.lastKnown === 'legacy'
       ? GROK_PROVIDER_CAPABILITIES
       : GROK_UNIFIED_PROVIDER_CAPABILITIES;

@@ -368,6 +368,15 @@ test('a provider-internal change selects no other provider suites through the re
   const registersCodex = file => readFileSync(file, 'utf8').includes('codexProviderRegistration');
   assert.deepEqual(selection.testFiles.filter(file => others.test(file) && !registersCodex(file)), []);
   assert.ok(selection.testFiles.includes('tests/integration/providers/claude/execution/ClaudeExecutionBackend.test.ts'));
+  const claudeFeatures = [
+    'tests/integration/features/chat/tabs/forking/ForkSource.claude.test.ts',
+    'tests/integration/shared/modals/ImagePreviewModal.dom.test.ts',
+  ];
+  const claude = selectRelatedCiTests({ changes: [{ status: 'M', path: 'src/providers/claude/registration.ts' }] });
+  for (const file of claudeFeatures) {
+    assert.ok(claude.testFiles.includes(file), file);
+    assert.ok(!selection.testFiles.includes(file), file);
+  }
   // The tracker is platform-neutral, so the native WSL job does not run.
   assert.deepEqual(selection.wslSuites, []);
 });
@@ -626,6 +635,12 @@ test('repository automation and lint configuration select only their own checks'
     assert.equal(workflow.crossPlatform, false, change.status);
     assert.equal(workflow.wslWindows, false, change.status);
     assert.deepEqual(jobs(workflow), { ...noJobs, workflows: true }, change.status);
+  }
+  for (const status of ['M', 'D']) {
+    const nightly = select([{ status, path: '.github/workflows/nightly.yml' }]);
+    assert.deepEqual(nightly.testFiles, [], status);
+    assert.deepEqual(nightly.scriptTests, [architecture, 'scripts/ciTestSelection.test.mjs'], status);
+    assert.deepEqual(jobs(nightly), { ...noJobs, workflows: true }, status);
   }
   const wsl = select(['.github/wsl/provision-rootfs.sh']);
   assert.deepEqual([wsl.testFiles, wsl.scriptTests, wsl.crossPlatform, wsl.wslWindows], [[], [], false, true]);

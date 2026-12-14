@@ -1,11 +1,11 @@
 import type { ProviderSessionReference } from '@/core/execution/ProviderExecutionRequest';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { findComposerSessionMentions } from '@/features/chat/composer/composerSessionMentions';
 import { t } from '@/i18n/i18n';
 
 /** Mentions become id references; the agent reads the session itself with the read-session tool. */
 export async function resolveSessionMentions(
-  host: ChatFeatureHost,
+  host: ChatSessionHost,
   text: string,
   signal: AbortSignal,
 ): Promise<{ text: string; references: ProviderSessionReference[] }> {

@@ -22,7 +22,7 @@ export function createGrokModels(host: ProviderRuntimeHost, native: Pick<GrokMod
       },
     }),
     discover: async signal => {
-      const result = await native.refresh(undefined, signal);
+      const result = await native.refresh(signal);
       return { changed: result.changed, diagnostics: result.diagnostics };
     },
   });

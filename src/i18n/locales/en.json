@@ -27,6 +27,41 @@
     "selectAvailableModel": "Select an available model before sending.",
     "reloadingHistory": "This chat changed outside Claudian and is reloading. Send again when it finishes.",
     "changedOutsideWithBackgroundTask": "This chat continued outside Claudian while a background task from its earlier session is still running. Stop the task or wait for it to finish, then send again.",
+    "lineage": {
+      "created": "Created",
+      "lastActive": "Last active",
+      "startedBy": "Started by",
+      "forkedFrom": "Forked from",
+      "started": "Started",
+      "forked": "Forked",
+      "openParent": "Open parent session",
+      "agentSessions": {
+        "one": "{count} agent session",
+        "few": "{count} agent sessions",
+        "other": "{count} agent sessions"
+      },
+      "sessions": {
+        "one": "{count} session",
+        "few": "{count} sessions",
+        "other": "{count} sessions"
+      },
+      "agents": {
+        "one": "{count} Agent Session",
+        "few": "{count} Agent Sessions",
+        "other": "{count} Agent Sessions"
+      },
+      "forks": {
+        "one": "{count} Fork",
+        "few": "{count} Forks",
+        "other": "{count} Forks"
+      }
+    },
+    "titleGeneration": {
+      "generate": "Generate title",
+      "regenerate": "Regenerate title",
+      "pending": "Generating title...",
+      "failed": "Failed to generate title"
+    },
     "selectAvailableTitleModel": "Select an available title model in Claudian settings.",
     "rewind": {
       "confirmMessage": "Rewind to this point? File changes after this message may be overwritten or removed. This cannot be undone.",
@@ -858,7 +893,10 @@
       "providers": "Providers",
       "skills": "Skills"
     },
+    "saveFailed": "Could not save settings.",
+    "refreshFailed": "Settings were saved, but the view could not refresh.",
     "providerSettings": {
+      "loading": "Loading {provider} settings…",
       "unavailable": "Provider settings are unavailable.",
       "loadFailed": "Could not load provider settings: {message}"
     },
@@ -928,6 +966,10 @@
       "desc": "File access in Approve for me and Ask for approval modes. Read only asks before every edit; Full access ignores this."
     },
     "environment": "Environment",
+    "environmentReview": "Review environment ownership for: {names}",
+    "environmentApplied": "Environment variables applied.",
+    "environmentSaveFailed": "Could not complete environment update.",
+    "environmentRefreshFailed": "Environment variables were saved, but some controls could not refresh.",
     "sharedEnvironment": {
       "name": "Shared environment",
       "desc": "Provider-neutral runtime variables shared across all providers. Use this for PATH, proxy, cert, and temp variables."
@@ -955,6 +997,12 @@
         "update": "Update",
         "cancel": "Cancel"
       },
+      "saved": "Environment snippet \"{name}\" saved",
+      "updated": "Environment snippet \"{name}\" updated",
+      "deleted": "Environment snippet \"{name}\" deleted",
+      "saveFailed": "Could not complete environment snippet save",
+      "updateFailed": "Could not complete environment snippet update",
+      "refreshFailed": "Environment snippet was saved, but settings refresh failed.",
       "insertFailed": "Failed to insert snippet",
       "deleteConfirm": "Delete environment snippet \"{name}\"?",
       "deleteFailed": "Failed to delete snippet"
@@ -1083,6 +1131,10 @@
       "available": "{count} available",
       "noneDiscovered": "No models discovered yet",
       "selected": "Selected ({count})",
+      "aliasSaveFailed": "Could not save model alias. Try again.",
+      "selectionSaveFailed": "Could not save model selection. Try again.",
+      "refreshFailed": "Saved, but some model controls could not refresh.",
+      "reconcileFailed": "Could not update models for {provider}.",
       "clearAllLabel": "Clear all selected {provider} models",
       "reorderLabel": "Reorder {model}; drag or use the Up and Down Arrow keys",
       "unavailable": "Unavailable",
@@ -1297,17 +1349,22 @@
           "instructions": "No instructions. Add them to the file and sync again.",
           "unreadable": "Its frontmatter can't be read. Fix the file and sync again.",
           "sharedConflict": "A shared skill named \"{name}\" already exists.",
-          "itemConflict": "Another item is also named \"{name}\"."
+          "itemConflict": "Another item is also named \"{name}\".",
+          "linkChange": "These links may point elsewhere after the move ({paths}).",
+          "sharedUnavailable": "Could not read the shared skill “{name}”. Choose another name or check file access."
         },
         "options": {
           "fix": "Fix",
           "replace": "Replace shared skill",
           "discard": "Discard (move to trash)",
-          "keep": "Keep as command"
+          "keep": "Keep as command",
+          "allowLinkChange": "Move with these links"
         },
         "continue": "Continue",
         "confirmTitle": "Replace .claude/skills with a link?",
         "confirmBody": ".claude/skills will be replaced by a link to .agents/skills. This can't be undone.",
+        "changed": "The vault changed since the preview. Run Sync again.",
+        "restoreFailed": "Could not restore {backup} to {original}. {error}",
         "repairBody": ".claude/skills will be replaced by a link to .agents/skills. The folder it points to now is not changed.",
         "linkBody": "Creates .claude/skills as a link to .agents/skills so Claude Code uses the shared skills. No files move.",
         "linkWithItemsBody": "Commands become skills, then .claude/skills is created as a link to .agents/skills. This can't be undone.",
@@ -1329,6 +1386,8 @@
         "name": "WSL distro override",
         "desc": "Optional advanced override. Leave empty to infer the distro from a WSL workspace path when possible, otherwise use the default WSL distro."
       },
+      "saveFailed": "Could not save the launch settings. Try again.",
+      "refreshFailed": "Launch settings were saved, but the installation could not refresh.",
       "wslWindowsPath": "WSL mode expects a Linux command or Linux absolute path, not a Windows executable path."
     }
   }

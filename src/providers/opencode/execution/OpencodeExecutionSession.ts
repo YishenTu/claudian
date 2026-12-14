@@ -30,13 +30,12 @@ import { projectOpencodeMetadata } from '../metadata/OpencodeMetadataProjection'
 import { OPENCODE_DEFAULT_THINKING_LEVEL } from '../models';
 import { buildOpencodePrompt } from '../runtime/buildOpencodePrompt';
 import { resolveOpencodeSessionLaunch } from '../runtime/OpencodeBindingDatabase';
-import { AUX_AGENT_IDS, OPENCODE_BUILD_AGENT_ID } from '../runtime/OpencodeExecutionAgents';
+import { AUX_AGENT_IDS, OPENCODE_BUILD_AGENT_ID, type OpencodeExecutionProfile } from '../runtime/OpencodeExecutionAgents';
 import { assertOpencodeModelAvailable } from '../runtime/OpencodeModelAvailability';
 import { getOpencodeState } from '../types';
 import { OpencodeHTTPSessionKernel } from './OpencodeHTTPSessionKernel';
 import { rewindOpencodeSession } from './OpencodeRewind';
 import {
-  type OpencodeExecutionProfile,
   type OpencodeNativeOutput,
   type OpencodeNativeSessionInfo,
   type OpencodeSessionKernel,

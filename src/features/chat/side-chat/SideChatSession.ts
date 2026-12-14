@@ -16,7 +16,7 @@ import type {
 import { isSteerableExecutionSession } from '@/core/execution';
 import { presentExecutionError } from '@/core/execution/presentExecutionError';
 import type { ImageAttachment, ProviderId } from '@/core/types';
-import type { SessionToolBinding } from '@/features/chat/execution/ChatExecutionCoordinator';
+import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import { consumeExecutionEvents } from '@/features/chat/execution/consumeExecutionEvents';
 import { ExecutionInteractions } from '@/features/chat/execution/ExecutionInteractions';
 import { ExecutionSessionSupervisor } from '@/features/chat/execution/ExecutionSessionSupervisor';
@@ -347,6 +347,8 @@ export class SideChatSession {
     const admitted = binding.events.accept(event, binding.model);
     if (!admitted) return;
     if (event.type === 'background_turn_completed') {
+      // The child tracks queued rendering separately in #trackWork.
+      binding.events.settleBackgroundTurn(event.scope.turnId);
       this.#interactions.dismissTurn(event.scope.turnId, 'native-rejected');
     } else if (event.type === 'session_error') {
       binding.events.endBackgroundTurns();

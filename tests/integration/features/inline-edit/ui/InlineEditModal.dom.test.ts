@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { axe } from '@test/helpers/accessibility';
+import { deferred } from '@test/helpers/async';
 import {
   createInlineEditHarness as createHarness,
   disposeInlineEditHarnesses,
@@ -85,30 +86,20 @@ describe('provider and model resolution', () => {
   });
 });
 
-/**
- * Holds a provider's start until the test settles it. Like the provider registry, callers share the
- * start in flight, and a call after a failed start begins a new one.
- */
-function holdProviderStart(heldProviderId: string) {
-  let pending: { promise: Promise<void>; resolve: () => void; reject: (error: Error) => void } | null = null;
-  const ensureInitialized = ProviderWorkspaceRegistry.ensureInitialized.bind(ProviderWorkspaceRegistry);
-  vi.spyOn(ProviderWorkspaceRegistry, 'ensureInitialized').mockImplementation((host, providerId, reason) => {
-    if (providerId !== heldProviderId) return ensureInitialized(host, providerId, reason);
-    if (!pending) {
-      let resolve = (): void => {};
-      let reject = (_error: Error): void => {};
-      const promise = new Promise<void>((onResolve, onReject) => { resolve = onResolve; reject = onReject; });
-      pending = { promise, resolve, reject };
-    }
-    return pending.promise;
+/** Control the native result while the real registry owns sharing and retry. */
+function holdProviderStart(providerId: string) {
+  let outcome = deferred<Error | undefined>();
+  ProviderWorkspaceRegistry.register(providerId, {
+    async initialize() {
+      const failure = await outcome.promise;
+      outcome = deferred<Error | undefined>();
+      if (failure) throw failure;
+      return {};
+    },
   });
   return {
-    finish: () => pending?.resolve(),
-    fail: (error: Error) => {
-      const failed = pending;
-      pending = null;
-      failed?.reject(error);
-    },
+    finish: () => outcome.resolve(undefined),
+    fail: (error: Error) => outcome.resolve(error),
   };
 }
 
@@ -217,6 +208,18 @@ describe('a submit waiting for a picked provider to start', () => {
     expect(screen.getByRole('button', { name: 'Change model (GPT)' })).toBeDefined();
   });
 
+  it('rejects a changed document before sending the captured selection to the newly started provider', async () => {
+    const { h, codex, result, start } = await openWithHeldCodexStart();
+    submitInstruction('Make it formal');
+    expect(input().disabled).toBe(true);
+    h.editorView.dispatch({ changes: { from: 0, insert: 'Edited ' } });
+    start.finish();
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit instructions' })).toBeNull());
+    await expect(result).resolves.toEqual({ decision: 'reject' });
+    expect(h.editorView.state.doc.toString()).toBe('Edited hello world');
+    expect([h.backend.sessions, codex.sessions]).toEqual([[], []]);
+  });
+
   it('sends nothing when the picked provider fails to start, and retries it on the next submit', async () => {
     const { h, codex, result, start } = await openWithHeldCodexStart();
     submitInstruction('Make it formal');
@@ -238,18 +241,22 @@ describe('a submit waiting for a picked provider to start', () => {
   });
 
   it('sends at once on the current provider when a later pick returns to it', async () => {
-    const { h, codex, result } = await openWithHeldCodexStart();
-    fireEvent.click(screen.getByRole('button', { name: 'Change model (GPT)' }));
-    fireEvent.click(within(screen.getByRole('tablist', { name: 'Provider' })).getByRole('tab', { name: 'claude' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Opus' }));
-    await screen.findByRole('button', { name: 'Model: Opus, effort High' });
-    submitInstruction();
-    // The codex start never settles; the edit no longer waits for it.
-    await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
-    expect(h.backend.sessions[0].requests[0].configuration).toMatchObject({ model: 'opus' });
-    expect(codex.sessions).toHaveLength(0);
-    fireEvent.keyDown(h.editorView.contentDOM, { key: 'Escape' });
-    await expect(result).resolves.toEqual({ decision: 'reject' });
+    const { h, codex, result, start } = await openWithHeldCodexStart();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Change model (GPT)' }));
+      fireEvent.click(within(screen.getByRole('tablist', { name: 'Provider' })).getByRole('tab', { name: 'claude' }));
+      fireEvent.click(screen.getByRole('option', { name: 'Opus' }));
+      await screen.findByRole('button', { name: 'Model: Opus, effort High' });
+      submitInstruction();
+      // The edit completes while Codex startup is still pending.
+      await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
+      expect(h.backend.sessions[0].requests[0].configuration).toMatchObject({ model: 'opus' });
+      expect(codex.sessions).toHaveLength(0);
+      fireEvent.keyDown(h.editorView.contentDOM, { key: 'Escape' });
+      await expect(result).resolves.toEqual({ decision: 'reject' });
+    } finally {
+      start.finish();
+    }
   });
 });
 

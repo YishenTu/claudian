@@ -47,8 +47,10 @@ Promise<ChatFeatureHost & { settings: ClaudianSettings }> {
       return metadata;
     },
     getConversationMetadata: () => null,
+    withRecoveredModel: unconfiguredCapability,
     getConversationSummary: () => null,
     getConversationList: () => [],
+    async loadConversationList() { return this.getConversationList(); },
     ensureConversationMetadataLoaded: unconfiguredCapability,
     registerZenModeSource: unconfiguredCapability,
     getView: () => null,

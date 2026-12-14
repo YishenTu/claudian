@@ -3,19 +3,14 @@ import { PI_PROVIDER_ICON } from '@/shared/icons';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
 import { renderExecutionTargetSettings, validateExecutionTargetCLIPath } from '@/shared/settings/ExecutionTargetSettings';
+import { createProviderEnablement } from '@/shared/settings/ProviderEnablementSetting';
 
 import type { ProviderModelCatalog } from '../../../core/providers/models/ProviderModelCatalog';
-import { ProviderSettingsCoordinator } from '../../../core/providers/ProviderSettingsCoordinator';
 import type {
   ProviderSettingsTabRenderer
 } from '../../../core/providers/types';
 import { t } from '../../../i18n/i18n';
 import { renderEnvironmentSettingsSection } from '../../../shared/settings/EnvironmentSettingsSection';
-import type { ProviderEnablementSettingOptions } from '../../../shared/settings/ProviderEnablementSetting';
-import {
-  renderLastEnabledProviderWarning,
-  renderProviderModelEnablementWarning,
-} from '../../../shared/settings/ProviderModelEnablementWarning';
 import { renderProviderModelsSection } from '../../../shared/settings/ProviderModelsSection';
 import { inspectPiInstallation } from '../runtime/PiCLIInstallation';
 import {
@@ -31,42 +26,8 @@ export function createPiSettingsTabRenderer(
       const settingsBag = context.plugin.settings as unknown as Record<string, unknown>;
       const hostnameKey = context.plugin.storage.installationKey;
 
-      const enablement: Omit<ProviderEnablementSettingOptions, 'container' | 'description'> = {
-        getValue: () => getPiProviderSettings(settingsBag).enabled,
-        name: t('settings.providerEnablement.name', { provider: 'Pi' }),
-        onChange: async (value) => {
-          if (!ProviderSettingsCoordinator.canApplyProviderEnablement(
-            settingsBag,
-            'pi',
-            value,
-          )) {
-            lastProviderWarning.showFor();
-            return;
-          }
-
-          let accepted = true;
-          await context.plugin.runProviderExecutionTransition(['pi'], async () => {
-            await context.plugin.mutateSettings((settings) => {
-              accepted = ProviderSettingsCoordinator.applyProviderEnablement(
-                settings,
-                'pi',
-                value,
-              );
-            });
-          });
-          if (accepted) {
-            lastProviderWarning.hide();
-          } else {
-            lastProviderWarning.showFor();
-          }
-          modelWarning.context.notifyProviderModelOptionsChanged('pi');
-        },
-      };
-
       const installationContainer = container.createDiv();
-      const lastProviderWarning = renderLastEnabledProviderWarning(container);
-
-      const modelWarning = renderProviderModelEnablementWarning(container, context, {
+      const enablement = createProviderEnablement(container, context, {
         getHasEnabledModels: () => getPiProviderSettings(settingsBag).visibleModels.length > 0,
         getIsEnabled: () => getPiProviderSettings(settingsBag).enabled,
         providerId: 'pi',
@@ -81,7 +42,7 @@ export function createPiSettingsTabRenderer(
         icon: PI_PROVIDER_ICON,
         inspect: () => inspectPiInstallation(context.plugin.getRuntimeHost('pi')),
         container: installationContainer,
-        enablement,
+        enablement: enablement.toggle,
         getValue: () => {
           const config = getPiProviderSettings(settingsBag);
           return config.cliPathsByHost[hostnameKey] ?? '';
@@ -112,7 +73,8 @@ export function createPiSettingsTabRenderer(
         validate: value => validateExecutionTargetCLIPath(value, getPiProviderSettings(settingsBag)),
       });
 
-      renderExecutionTargetSettings({
+      const stopTarget = renderExecutionTargetSettings({
+        providerId: 'pi', textEdits: context.textEdits,
         container, providerName: 'Pi', getValue: () => getPiProviderSettings(settingsBag),
         onChange: async updates => {
           await context.plugin.applyProviderRuntimeSettings(['pi'], settings => {
@@ -127,10 +89,11 @@ export function createPiSettingsTabRenderer(
         },
       });
 
-      new AccessibleSetting(container).setName('Models').setDesc(t('settings.pi.models.desc')).setHeading();
-      const modelPicker = renderProviderModelsSection(container, 'pi', 'Pi', workspace.modelCatalog, () => modelWarning.refresh());
+      new AccessibleSetting(container).setName(t('settings.models')).setDesc(t('settings.pi.models.desc')).setHeading();
+      const modelPicker = renderProviderModelsSection(container, 'pi', 'Pi', workspace.modelCatalog, context.textEdits, () => enablement.refresh());
 
-      renderEnvironmentSettingsSection({
+      const stopEnvironment = renderEnvironmentSettingsSection({
+        textEdits: context.textEdits,
         container,
         desc: t('settings.pi.environment.desc'),
         heading: t('settings.environment'),
@@ -139,7 +102,10 @@ export function createPiSettingsTabRenderer(
         plugin: context.plugin,
         scope: 'provider:pi',
       });
-      return modelPicker;
+      return {
+        refresh: () => modelPicker.refresh(),
+        dispose() { stopTarget(); stopEnvironment(); modelPicker.dispose(); },
+      };
     },
   };
 }

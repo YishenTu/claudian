@@ -78,6 +78,6 @@ it('hides failed-title retry while title generation is disabled and restores wor
     fireEvent.click(within(container).getByRole('button', { name: 'Regenerate title' }));
     await waitFor(() => expect(repository.getMetadataSync(conversation.id)).toMatchObject({ title: 'Code explained', titleGenerationStatus: 'success' }));
     expect(generateTitle).toHaveBeenCalledTimes(1);
-    expect(await persistence.metadataReader.loadMetadata(conversation.id)).toMatchObject({ title: 'Code explained', titleGenerationStatus: 'success' });
+    expect((await persistence.metadataReader.load(conversation.id))?.metadata).toMatchObject({ title: 'Code explained', titleGenerationStatus: 'success' });
   } finally { browser.dispose(); await vault.dispose(); }
 });

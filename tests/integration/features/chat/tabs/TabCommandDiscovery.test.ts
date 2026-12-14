@@ -5,12 +5,16 @@ import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
 import { conversationRecord, createManager, createPlugin } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
+import { waitFor } from '@testing-library/dom';
 
 import { RuntimeCommandCatalog } from '@/core/providers/commands/RuntimeCommandCatalog';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { ProviderCommandLoader } from '@/core/providers/types';
 import type { Conversation, SlashCommand } from '@/core/types';
 import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
+import { createClaudeWorkspaceServices } from '@/providers/claude/app/ClaudeWorkspaceServices';
+import { getClaudeProviderSettings, updateClaudeProviderSettings } from '@/providers/claude/settings';
+import { SlashCommandSource } from '@/shared/composer-dropdown/SlashCommandSource';
 
 let provider: ReturnType<typeof registerChatTestProvider>;
 beforeEach(() => {
@@ -33,7 +37,7 @@ it('validates cached workspace ownership during command lookup', async () => {
   const vaultA = await DesktopVault.create();
   onTestFinished(() => vaultA.dispose());
   const hostA = await createFeatureHostFixture({ vault: vaultA });
-  await ProviderWorkspaceRegistry.ensureInitialized(hostA.providerHost, 'claude', 'host-a');
+  await ProviderWorkspaceRegistry.ensureInitialized(hostA.providerHost, 'claude');
   await expect(reloadDiscovery(tab)).resolves.toMatchObject({ status: 'error' });
   expect(provider.loadCommands).not.toHaveBeenCalled();
 });
@@ -90,7 +94,7 @@ it('does not admit command observation after its tab becomes inactive during ini
   initialized.resolve();
   await switching;
   // Joining the same initializer and a discovery request also joins observer admission.
-  await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'claude', 'verify');
+  await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'claude');
   await reloadDiscovery(second);
   expect(watchCommands).not.toHaveBeenCalled();
   controller.abort();
@@ -136,14 +140,55 @@ it('rejects command context loaded for a conversation rebound during lookup', as
   expect(provider.loadCommands).toHaveBeenCalledWith(expect.objectContaining({ conversation: conversationB }));
 });
 
+it.each([false, true])('reopens the Claude picker with the new CLI commands (queried during transition: %s)', async during => {
+  const probe = vi.fn(async () => [command('review')]);
+  provider.initialize.mockImplementation(({ plugin }) => createClaudeWorkspaceServices(plugin, {
+    commandProbe: probe,
+    catalogProbe: async () => ({ models: [], outputStyles: [] }),
+  }));
+  const { manager, plugin } = await createManager();
+  const tab = (await manager.createTab())!;
+  const { discovery, config } = tab.providerCatalogResolver()!;
+  const picker = new SlashCommandSource({ providerConfig: config, providerDiscovery: discovery, includeBuiltIns: false });
+  onTestFinished(() => picker.destroy());
+  const entries = () => picker.load(picker.match('/', 1)!, new AbortController().signal).map(item => item.label);
+  picker.onOpen();
+  await waitFor(() => expect(entries()).toEqual(['/review']));
+  picker.onClose();
+  probe.mockResolvedValue([command('updated')]);
+  const key = plugin.providerHost.storage.installationKey;
+  const cliPath = '/usr/local/test/alternate-cli';
+  let blockedStatus: string | undefined;
+  await plugin.providerHost.applyProviderRuntimeSettings(['claude'], settings => {
+    updateClaudeProviderSettings(settings, { cliPathsByHost: { [key]: cliPath } });
+  }, async () => {
+    ProviderWorkspaceRegistry.getIfInitialized('claude')!.cliResolver!.reset();
+    if (during) {
+      picker.onOpen();
+      entries();
+      blockedStatus = (await discovery.load()).status;
+      picker.onClose();
+    }
+  });
+  expect(blockedStatus).toBe(during ? 'empty' : undefined);
+  expect(getClaudeProviderSettings(plugin.settings).cliPathsByHost[key]).toBe(cliPath);
+  picker.onOpen();
+  expect(entries()).not.toContain('/review');
+  await waitFor(() => expect(entries()).toEqual(['/updated']));
+});
+
 it('reloads cached commands after the provider lifecycle generation advances', async () => {
   const { manager, plugin } = await createManager();
   const tab = (await manager.createTab())!;
-  await expect(reloadDiscovery(tab)).resolves.toMatchObject({ status: 'ready' });
+  const discovery = discoveryFor(tab);
+  await expect(discovery.load()).resolves.toMatchObject({ status: 'ready' });
+  // Reprojecting the same context also reuses the raw loader answer.
   await expect(reloadDiscovery(tab)).resolves.toMatchObject({ status: 'ready' });
   expect(provider.loadCommands).toHaveBeenCalledTimes(1);
   await plugin.providerHost.executionLifecycleRegistry.runTransition(['claude'], async () => undefined);
-  await expect(reloadDiscovery(tab)).resolves.toMatchObject({ status: 'ready' });
+  provider.loadCommands.mockResolvedValue({ status: 'ready', items: [command('updated')] });
+  expect(discovery.getSnapshot()).toEqual({ status: 'idle' });
+  await expect(discovery.load()).resolves.toMatchObject({ status: 'ready', items: [{ name: 'updated' }] });
   expect(provider.loadCommands).toHaveBeenCalledTimes(2);
 });
 
@@ -153,14 +198,33 @@ it('rejects an old command result from the cache across a provider lifecycle tra
   provider.loadCommands.mockImplementationOnce(() => { started.resolve(); return reply.promise; });
   const { manager, plugin } = await createManager();
   const tab = (await manager.createTab())!;
-  const oldLoad = reloadDiscovery(tab);
+  const discovery = discoveryFor(tab);
+  const oldLoad = discovery.load();
   await started.promise;
   await plugin.providerHost.executionLifecycleRegistry.runTransition(['claude'], async () => undefined);
   reply.resolve({ status: 'ready', items: [command('old')] });
-  await expect(oldLoad).resolves.toMatchObject({ status: 'ready', items: [{ name: 'old' }] });
+  await expect(oldLoad).resolves.toEqual({ status: 'empty' });
+  expect(discovery.getSnapshot()).toEqual({ status: 'idle' });
   provider.loadCommands.mockResolvedValueOnce({ status: 'ready', items: [command('fresh')] });
-  await expect(reloadDiscovery(tab)).resolves.toMatchObject({ status: 'ready', items: [{ name: 'fresh' }] });
+  await expect(discovery.load()).resolves.toMatchObject({ status: 'ready', items: [{ name: 'fresh' }] });
   expect(provider.loadCommands).toHaveBeenCalledTimes(2);
+});
+
+it('starts a fresh load immediately when resources change during lookup', async () => {
+  const { manager, plugin } = await createManager();
+  const tab = (await manager.createTab())!;
+  const discovery = discoveryFor(tab);
+  const started = deferred<void>();
+  const stale = deferred<Awaited<ReturnType<ProviderCommandLoader['loadCommands']>>>();
+  provider.loadCommands.mockImplementationOnce(() => { started.resolve(); return stale.promise; });
+  const first = discovery.load();
+  await started.promise;
+  vi.spyOn(plugin, 'getAgentSkillResourceGeneration').mockReturnValue(1);
+  const fresh = discovery.load();
+  stale.resolve({ status: 'ready', items: [command('old')] });
+  await first;
+  expect(await fresh).toMatchObject({ status: 'ready', items: [{ name: 'review' }] });
+  expect(discovery.getSnapshot()).toMatchObject({ status: 'ready', items: [{ name: 'review' }] });
 });
 
 it('does not start command discovery after its tab begins closing', async () => {

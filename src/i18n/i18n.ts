@@ -1,32 +1,13 @@
-/**
- * i18n - Internationalization service for Claudian
- *
- * Provides translation functionality for all UI strings.
- * Supports 10 locales with English as the default fallback.
- */
-
+import { DEFAULT_LOCALE, getLocaleInfo, SUPPORTED_LOCALES } from './constants';
 import type * as en from './locales/en.json';
 import type { Locale, TranslationKey } from './types';
 
 type TranslationDictionary = typeof en;
 
-const AVAILABLE_LOCALES: readonly Locale[] = [
-  'en',
-  'zh-CN',
-  'zh-TW',
-  'ja',
-  'ko',
-  'de',
-  'fr',
-  'es',
-  'ru',
-  'pt',
-];
-
 /** Dictionaries decode on first use, so a complete non-English locale never decodes English. */
 const translations: Partial<Record<Locale, TranslationDictionary>> = {};
 
-function loadTranslation(locale: Locale): TranslationDictionary | undefined {
+function loadTranslation(locale: Locale): TranslationDictionary {
   switch (locale) {
     case 'en':
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- Keep bundled locale initialization lazy.
@@ -58,13 +39,17 @@ function loadTranslation(locale: Locale): TranslationDictionary | undefined {
     case 'pt':
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- Keep bundled locale initialization lazy.
       return require('./locales/pt.json') as TranslationDictionary;
-    default:
-      return undefined;
   }
 }
 
-const DEFAULT_LOCALE: Locale = 'en';
 let currentLocale: Locale = DEFAULT_LOCALE;
+let pluralRules: Intl.PluralRules | undefined;
+
+/** Forms needed for positive integer counts in the supported locales. */
+export function countForm(count: number): 'one' | 'few' | 'other' {
+  const form = (pluralRules ??= new Intl.PluralRules(currentLocale)).select(count);
+  return form === 'one' || form === 'few' ? form : 'other';
+}
 
 /**
  * Get a translation by key with optional parameters
@@ -99,12 +84,13 @@ function lookupTranslation(dictionary: TranslationDictionary | undefined, key: T
  * @returns true if locale was set successfully, false if locale is invalid
  */
 export function setLocale(locale: Locale): boolean {
-  if (!AVAILABLE_LOCALES.includes(locale)) {
+  if (!getLocaleInfo(locale)) {
     return false;
   }
   if (!getTranslation(locale)) {
     return false;
   }
+  if (currentLocale !== locale) pluralRules = undefined;
   currentLocale = locale;
   return true;
 }
@@ -113,24 +99,12 @@ export function setLocale(locale: Locale): boolean {
  * Get all available locales
  */
 export function getAvailableLocales(): Locale[] {
-  return [...AVAILABLE_LOCALES];
+  return SUPPORTED_LOCALES.map(locale => locale.code);
 }
 
 /**
  * Get display name for a locale
  */
 export function getLocaleDisplayName(locale: Locale): string {
-  const names: Record<Locale, string> = {
-    'en': 'English',
-    'zh-CN': '简体中文',
-    'zh-TW': '繁體中文',
-    'ja': '日本語',
-    'ko': '한국어',
-    'de': 'Deutsch',
-    'fr': 'Français',
-    'es': 'Español',
-    'ru': 'Русский',
-    'pt': 'Português',
-  };
-  return (Object.hasOwn(names, locale) ? names[locale] : undefined) || locale;
+  return getLocaleInfo(locale)?.displayName ?? locale;
 }

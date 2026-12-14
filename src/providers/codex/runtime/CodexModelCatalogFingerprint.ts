@@ -9,11 +9,10 @@
 import { createHash } from 'node:crypto';
 
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
+import { createEnvironmentRuntimeInputFingerprint } from '@/core/providers/settings/RuntimeInputFingerprint';
 
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
-import type { ProviderTransitionOwnerContext } from '../../../core/providers/types';
 import { decodeCodexConfig } from '../config';
-import { computeCodexEnvHash } from './codexEnvironmentHash';
 
 const CATALOG_FINGERPRINT_VERSION = '2';
 
@@ -37,10 +36,7 @@ export function buildCodexCatalogFingerprint(
     .digest('hex')}`;
 }
 
-export async function computeCodexCatalogFingerprint(
-  host: ProviderRuntimeHost,
-  context?: ProviderTransitionOwnerContext,
-): Promise<string> {
+export async function computeCodexCatalogFingerprint(host: ProviderRuntimeHost): Promise<string> {
   // Read before awaiting so the fingerprint describes one configuration.
   const envText = host.environmentText;
   const hostVaultPath = host.workingDirectory;
@@ -48,17 +44,14 @@ export async function computeCodexCatalogFingerprint(
     settings: decodeCodexConfig(host.config),
     hostVaultPath,
   });
-  const resolvedCliCommand = await host.resolveCliPath({
-    ...context,
-    executionTarget,
-  });
+  const resolvedCliCommand = await host.resolveCliPath({ executionTarget });
   const executionTargetKey = [
     executionTarget.method,
     executionTarget.platformFamily,
     executionTarget.platformOs,
     executionTarget.distroName ?? '',
   ].join(':');
-  const envHash = computeCodexEnvHash(envText);
+  const envHash = createEnvironmentRuntimeInputFingerprint(envText);
 
   return buildCodexCatalogFingerprint({
     resolvedCliCommand,

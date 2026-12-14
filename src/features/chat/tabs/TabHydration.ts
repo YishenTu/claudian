@@ -12,7 +12,6 @@ export interface TabHydrationDeps {
   ensureWorkspaceServices(
     tab: AssembledTabRuntime,
     providerId: ProviderId | null,
-    reason: string,
   ): Promise<boolean>;
   /** Resets the tab's hydration when its native history changed outside Claudian; null when nothing to check. */
   revalidateSession(tab: AssembledTabRuntime): Promise<void> | null;
@@ -50,7 +49,7 @@ export class TabHydration {
     }
 
     try {
-      if (!await deps.ensureWorkspaceServices(tab, providerId, 'tab-activation')) {
+      if (!await deps.ensureWorkspaceServices(tab, providerId)) {
         return 'aborted';
       }
 

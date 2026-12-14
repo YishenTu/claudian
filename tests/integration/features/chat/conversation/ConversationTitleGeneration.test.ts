@@ -45,8 +45,8 @@ function createFixture(result: TitleGenerationResult = { success: true, title: '
     async generateTitle(id, _content, callback) {
       started.resolve();
       await finishGeneration.promise;
-      await callback(id, result);
-      completed.resolve();
+      try { await callback(id, result); }
+      finally { completed.resolve(); }
     },
     cancel() {},
   };
@@ -113,6 +113,34 @@ it.each([true, false])('commits the generated title and its status together (suc
   };
   expect(repository.getMetadataSync(conversation.id)).toMatchObject(expected);
   expect(saved).toEqual([expected]);
+});
+
+it.each(['first turn', 'regenerate'])('restores a retry after a title result write fails during %s', async origin => {
+  const { completed, conversation, finishGeneration, persistence, repository, started, titles } = createFixture();
+  const pending = origin === 'first turn'
+    ? titles.titleFirstTurn(conversation.id, conversation.messages[0])
+    : titles.regenerate(conversation.id);
+  await started.promise;
+  expect(repository.getMetadataSync(conversation.id)?.titleGenerationStatus).toBe('pending');
+  vi.mocked(persistence.saveMetadata).mockRejectedValueOnce(new Error('Write failed'));
+  finishGeneration.resolve();
+  await Promise.all([pending, completed.promise]);
+  const expected = {
+    title: origin === 'first turn' ? 'Explain the note' : 'Original title', titleGenerationStatus: 'failed',
+  };
+  expect(repository.getMetadataSync(conversation.id)).toMatchObject(expected);
+  expect(persistence.saveMetadata).toHaveBeenLastCalledWith(expect.objectContaining(expected));
+  await titles.regenerate(conversation.id);
+  expect(repository.getMetadataSync(conversation.id)?.title).toBe('Generated title');
+});
+
+it('reports a persistent write failure to the retry action', async () => {
+  const { conversation, finishGeneration, persistence, started, titles } = createFixture();
+  const pending = titles.regenerate(conversation.id);
+  await started.promise;
+  vi.mocked(persistence.saveMetadata).mockRejectedValue(new Error('Still unavailable'));
+  finishGeneration.resolve();
+  await expect(pending).rejects.toThrow('Still unavailable');
 });
 
 it('does not recreate a conversation deleted before title completion', async () => {

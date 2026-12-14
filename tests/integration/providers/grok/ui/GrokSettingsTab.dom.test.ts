@@ -9,12 +9,12 @@ import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { createGrokVersionRunner,GROK_LEGACY_VERSION, GROK_UNIFIED_VERSION } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
+import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
-import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { ClaudianSettings } from '@/core/types';
 import { t } from '@/i18n/i18n';
@@ -23,7 +23,6 @@ import { createGrokWorkspaceServices, type GrokWorkspaceServices } from '@/provi
 import { grokProviderRegistration } from '@/providers/grok/registration';
 import { GrokCLIBuildDetector } from '@/providers/grok/runtime/GrokCLIBuildDetector';
 import { getGrokProviderSettings, updateGrokProviderSettings } from '@/providers/grok/settings';
-import { grokSettingsTabRenderer } from '@/providers/grok/ui/GrokSettingsTab';
 import { refreshCLIInstallations } from '@/shared/settings/CLIInstallationSetting';
 
 registerProviderModules([claudeProviderRegistration, grokProviderRegistration]);
@@ -62,7 +61,6 @@ beforeEach(async () => {
   });
   writeGrokCatalog(fixture.settings, makeCatalog());
   workspace = await createGrokWorkspaceServices(fixture.host);
-  ProviderWorkspaceRegistry.setServices('grok', workspace);
   container = document.body.createDiv();
   vi.mocked(spawn).mockClear();
 });
@@ -71,15 +69,14 @@ afterEach(async () => {
   renderer?.dispose();
   renderer = undefined;
   await workspace.dispose();
-  ProviderWorkspaceRegistry.setServices('grok', undefined);
   await fixture.dispose();
   container.remove();
   vi.restoreAllMocks();
 });
 
 async function render(): Promise<void> {
-  const rendered = grokSettingsTabRenderer.render(container, {
-    plugin: fixture.host, notifyProviderModelOptionsChanged: notify,
+  const rendered = workspace.settingsTabRenderer?.render(container, {
+    plugin: fixture.host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: notify,
   });
   if (!rendered) throw new Error('Grok settings must expose cleanup');
   renderer = rendered;
@@ -264,7 +261,6 @@ it.each([
   workspace = await createGrokWorkspaceServices(fixture.host, {
     cliBuild: new GrokCLIBuildDetector(fixture.host.getRuntimeHost('grok'), createGrokVersionRunner(version)),
   });
-  ProviderWorkspaceRegistry.setServices('grok', workspace);
   const file = await executable();
   vi.spyOn(fixture.host, 'getResolvedProviderCliPath').mockResolvedValue(file);
   await render();
@@ -284,7 +280,6 @@ it('drops the switch notice once the CLI is updated in place to the unified buil
   workspace = await createGrokWorkspaceServices(fixture.host, {
     cliBuild: new GrokCLIBuildDetector(fixture.host.getRuntimeHost('grok'), runner),
   });
-  ProviderWorkspaceRegistry.setServices('grok', workspace);
   vi.spyOn(fixture.host, 'getResolvedProviderCliPath').mockResolvedValue(await executable());
   await render();
   const prompt = t('settings.grok.switchToUnified');
@@ -341,10 +336,16 @@ describe('Windows installation method', () => {
     const cli = cliInput();
     const card = cli.closest<HTMLElement>('.claudian-cli-installation')!;
     expect(method.value).toBe(initial);
+    const apply = vi.spyOn(fixture.host, 'applyProviderRuntimeSettings');
     fireEvent.change(method, { target: { value: requested } });
-    const failure = await controlChangeSettled(method).then(() => null, (error: unknown) => error);
-    expect(failure instanceof Error ? failure.message : failure)
-      .toBe({ accepted: null, rejected: 'Disk full', 'committed-error': 'Runtime reset failed' }[outcome]);
+    await controlChangeSettled(method);
+    // The control handles the failure for the user. The settings owner still reports the durable outcome.
+    const failure = await apply.mock.results[0].value.then(() => null, (error: unknown) => error);
+    expect(failure).toEqual({
+      accepted: null,
+      rejected: new Error('Disk full'),
+      'committed-error': expect.objectContaining({ committed: true, cause: new Error('Runtime reset failed') }),
+    }[outcome]);
     // The method change is written once and records no conversation-session invalidation.
     expect(persist.mock.calls.map(([settings]) => [
       getGrokProviderSettings(settings).installationMethod, Object.hasOwn(settings, 'pendingProviderSessionInvalidations'),

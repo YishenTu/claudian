@@ -1,5 +1,8 @@
 import { Notice, Setting } from 'obsidian';
 
+import type { SettingsTextEdits } from '@/core/providers/types';
+import { SettingsPostCommitError } from '@/core/types/settings';
+
 import type { ProviderCatalogModel, ProviderModelCatalogSnapshot, ProviderModelSelectionChange } from '../../core/providers/models/ProviderModelCatalog';
 import { t } from '../../i18n/i18n';
 import { LiveListSorter } from '../components/LiveListSorter';
@@ -18,6 +21,7 @@ export interface ProviderModelPickerOptions {
   loadCatalog(force: boolean): Promise<void>;
   loadingCatalogText: string;
   modifier: string;
+  textEdits: SettingsTextEdits;
   onAliasChange(modelId: string, alias: string): Promise<void>;
   onSelectionChange(change: ProviderModelSelectionChange): Promise<void>;
   providerName: string;
@@ -40,7 +44,9 @@ export function renderProviderModelPicker(
   const isLoading = () => options.getState().status === 'loading';
   // Only a redraw suppresses blur saves. Closing the picker can also blur a dirty field.
   let renderingSelected = false;
-  const aliasDrafts = new Map<string, string>();
+  const { textEdits } = options;
+  const aliasPrefix = `alias:${options.modifier}:`;
+  const aliasKey = (modelId: string) => aliasPrefix + modelId;
   const sorter = new LiveListSorter({
     ignoreSelector: '.claudian-provider-model-picker-selected-controls',
     onDrop: (modelId, target, placement) => persistSelection({ type: 'move', modelId, target, placement }),
@@ -133,15 +139,17 @@ export function renderProviderModelPicker(
     );
   };
 
-  const persistAlias = async (modelId: string, value: string): Promise<void> => {
-    aliasDrafts.set(modelId, value);
+  const persistAlias = async (modelId: string): Promise<void> => {
+    const key = aliasKey(modelId);
+    const draft = textEdits.getText(key);
+    if (!draft || draft.phase === 'saving') return;
     try {
-      await options.onAliasChange(modelId, value);
-      if (aliasDrafts.get(modelId) === value) aliasDrafts.delete(modelId);
-    } catch {
-      new Notice('Could not save model alias. Try again.');
+      await textEdits.saveText([key], () => options.onAliasChange(modelId, draft.value));
+    } catch (error) {
+      new Notice(t(error instanceof SettingsPostCommitError
+        ? 'settings.modelPicker.refreshFailed'
+        : 'settings.modelPicker.aliasSaveFailed'));
     }
-    renderSelected();
   };
 
   const renderSelectedRows = (): void => {
@@ -246,14 +254,14 @@ export function renderProviderModelPicker(
       });
       aliasInput.placeholder = defaultLabel;
       aliasInput.value = aliasInput.defaultValue = Object.hasOwn(state.aliases, model.id) ? state.aliases[model.id] : '';
-      aliasInput.value = aliasDrafts.get(model.id) ?? aliasInput.value;
+      aliasInput.value = textEdits.getText(aliasKey(model.id))?.value ?? aliasInput.value;
       aliasInput.setAttribute('aria-label', t('settings.customModelAliases.ariaLabel', { model: defaultLabel }));
       aliasInput.setAttribute('aria-description', t('settings.customModelAliases.ariaDescription'));
       aliasInput.addEventListener('input', () => {
-        aliasDrafts.set(model.id, aliasInput.value);
+        textEdits.editText(aliasKey(model.id), aliasInput.value);
       });
       aliasInput.addEventListener('blur', () => {
-        if (!renderingSelected) void persistAlias(model.id, aliasInput.value);
+        if (!renderingSelected) void persistAlias(model.id);
       });
       aliasInput.addEventListener('keydown', (event) => {
         if (event.isComposing) return;
@@ -263,7 +271,7 @@ export function renderProviderModelPicker(
         } else if (event.key === 'Escape') {
           event.preventDefault();
           const aliases = options.getState().aliases;
-          aliasDrafts.delete(model.id);
+          textEdits.discardText(aliasKey(model.id));
           aliasInput.value = Object.hasOwn(aliases, model.id) ? aliases[model.id] : '';
           aliasInput.blur();
         }
@@ -362,8 +370,10 @@ export function renderProviderModelPicker(
   const persistSelection = async (change: ProviderModelSelectionChange): Promise<void> => {
     try {
       await options.onSelectionChange(change);
-    } catch {
-      new Notice('Could not save model selection. Try again.');
+    } catch (error) {
+      new Notice(t(error instanceof SettingsPostCommitError
+        ? 'settings.modelPicker.refreshFailed'
+        : 'settings.modelPicker.selectionSaveFailed'));
     }
     renderAll();
   };
@@ -453,12 +463,16 @@ export function renderProviderModelPicker(
     await options.loadCatalog(force);
   };
 
+  const unsubscribe = textEdits.onTextSettled(keys => {
+    if (keys.some(key => key.startsWith(aliasPrefix))) renderSelected();
+  });
   renderAll();
   void loadCatalog(false);
   return {
     refresh: renderAll,
     dispose() {
       disposed = true;
+      unsubscribe();
       sorter.dispose();
     },
   };

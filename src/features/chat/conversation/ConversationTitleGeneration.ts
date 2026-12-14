@@ -4,11 +4,11 @@ import { getUserDisplayText } from '@/core/prompt/promptContext';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { TitleGenerationService } from '@/core/providers/types';
 import type { ChatMessage } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { t } from '@/i18n/i18n';
 
 export interface ConversationTitleGenerationDeps {
-  host: Pick<ChatFeatureHost,
+  host: Pick<ChatSessionHost,
     'settings' | 'getConversationById' | 'renameConversation' | 'updateConversation' | 'completeConversationTitleGeneration'>;
   getService: () => TitleGenerationService | null;
   /** Observes stored title status changes, such as a session list that renders them. */
@@ -50,7 +50,9 @@ export class ConversationTitleGeneration {
 
     await this.#markPending(conversationId);
     // The turn does not wait for its title; a failed generation keeps the fallback.
-    void this.#generate(service, conversationId, userContent, fallbackTitle).catch(() => undefined);
+    void this.#generate(service, conversationId, userContent, fallbackTitle).catch(() => {
+      new Notice(t('chat.titleGeneration.failed'));
+    });
   }
 
   /** Regenerates a stored Conversation's title from its first user message. */
@@ -86,7 +88,12 @@ export class ConversationTitleGeneration {
   ): Promise<void> {
     const { host } = this.deps;
     return service.generateTitle(conversationId, userContent, async (id, result) => {
-      await host.completeConversationTitleGeneration(id, expectedTitle, result.success ? result.title : null);
+      try {
+        await host.completeConversationTitleGeneration(id, expectedTitle, result.success ? result.title : null);
+      } catch {
+        // Clear the pending marker through the same conditional write. A manual rename still wins.
+        await host.completeConversationTitleGeneration(id, expectedTitle, null);
+      }
       this.deps.onChanged?.();
     });
   }

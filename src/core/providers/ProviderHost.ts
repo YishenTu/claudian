@@ -6,10 +6,9 @@ import type {
   ProviderExecutionTransitionScope,
 } from '../execution';
 import type { SessionToolEndpoint } from '../session-tools/SessionToolEndpoint';
-import type { ClaudianSettings } from '../types';
-import type { EnvironmentScope } from '../types/settings';
-import type { ProviderRuntimeHost } from './ProviderRuntimeHost';
-import type { ProviderCLIResolutionContext, ProviderId } from './types';
+import type { ClaudianSettings, ProviderId } from '../types';
+import type { EnvironmentScope, EnvironmentScopeUpdate } from '../types/settings';
+import type { ProviderCLIResolutionContext, ProviderRuntimeHost } from './ProviderRuntimeHost';
 
 /**
  * Application capabilities available to provider adapters.
@@ -38,10 +37,9 @@ export interface ProviderHost {
   ): Promise<void>;
 
   getEnvironmentVariablesForScope(scope: EnvironmentScope): string;
-  applyEnvironmentVariables(scope: EnvironmentScope, envText: string): Promise<void>;
-  applyEnvironmentVariablesBatch(
-    updates: Array<{ scope: EnvironmentScope; envText: string }>,
-  ): Promise<void>;
+  /** Returns only scopes whose persisted environment changed. */
+  applyEnvironmentVariables(scope: EnvironmentScope, envText: string): Promise<EnvironmentScope[]>;
+  applyEnvironmentVariablesBatch(updates: readonly EnvironmentScopeUpdate[]): Promise<EnvironmentScope[]>;
   /** Persists runtime inputs and their reconciled fingerprints in one settings transaction. */
   applyProviderRuntimeSettings(
     providerIds: ProviderId[],

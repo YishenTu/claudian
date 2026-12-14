@@ -4,16 +4,12 @@ import { ProviderTransitionFence } from '@/core/providers/metadata/ProviderTrans
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import type { SlashCommand } from '@/core/types';
 
-import type {
-  GrokExecutionNativeConnection,
-  GrokExecutionNativeFactory,
-} from '../execution/GrokExecutionBackend';
-import { GrokExecutionNativeConnectionImpl } from '../execution/GrokExecutionNativeConnection';
+import {
+  defaultGrokNativeFactory,
+  type GrokExecutionNativeConnection,
+  type GrokExecutionNativeFactory,
+} from '../execution/GrokExecutionNativeConnection';
 import { resolveGrokExecutionContext } from '../runtime/GrokExecutionContext';
-
-const DEFAULT_NATIVE_FACTORY: GrokExecutionNativeFactory = {
-  create: options => new GrokExecutionNativeConnectionImpl(options),
-};
 
 interface GrokCommandProbeResource {
   readonly cwd: string;
@@ -31,7 +27,7 @@ export class GrokCommandMetadataProbe {
 
   constructor(
     private readonly host: ProviderRuntimeHost,
-    private readonly nativeFactory: GrokExecutionNativeFactory = DEFAULT_NATIVE_FACTORY,
+    private readonly nativeFactory: GrokExecutionNativeFactory = defaultGrokNativeFactory,
   ) {
     this.probes = new OwnedProbeRegistry({
       abortMessage: ABORT_MESSAGE,
@@ -41,7 +37,7 @@ export class GrokCommandMetadataProbe {
   }
 
   async load(signal?: AbortSignal): Promise<SlashCommand[]> {
-    if (this.transitionFence.isUnavailable()) {
+    while (this.transitionFence.isUnavailable()) {
       const available = await this.transitionFence.waitUntilAvailable(signal);
       if (!available) throw new Error(DISPOSED_MESSAGE);
     }

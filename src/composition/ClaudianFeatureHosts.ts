@@ -13,17 +13,17 @@ import type { ProviderId } from '@/core/providers/types';
 import type {
   ClaudianSettings,
   Conversation,
+  ConversationCreateInput,
   ConversationMeta,
   ConversationMetadataSnapshot,
   ConversationMutablePatch,
-  ConversationOrigin,
   ConversationSummary,
   StoredChatModelSelection,
 } from '@/core/types';
 import type { ChatFeatureHost, ChatProjects, ChatSessionRuntimes } from '@/features/chat/ChatFeatureHost';
+import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import type { ClaudianView } from '@/features/chat/ClaudianView';
 import type { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
-import type { SessionToolBinding } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import type { SessionRuntimePool } from '@/features/chat/sessions/SessionRuntimePool';
 import type { ZenModeSource } from '@/features/chat/zen/types';
@@ -72,10 +72,6 @@ export class ClaudianFeatureHost implements FeatureHost {
     return this.domains.settings.getCommittedSettings();
   }
 
-  getCommittedSettings(): Readonly<ClaudianSettings> {
-    return this.domains.settings.getCommittedSettings();
-  }
-
   mutateSettings(mutation: (settings: ClaudianSettings) => void | Promise<void>): Promise<void> {
     return this.domains.settings.mutate(mutation);
   }
@@ -101,7 +97,7 @@ export class ClaudianFeatureHost implements FeatureHost {
     const providerId = conversation?.providerId ?? tab.providerId;
     if (!providerId) return null;
     const model = conversation
-      ? resolveConversationModel(this.getCommittedSettings(), providerId, conversation).model
+      ? resolveConversationModel(this.settings, providerId, conversation).model
       : tab.draftModel;
     return model ? { providerId, model } : null;
   }
@@ -132,14 +128,7 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     return this.domains.sessionMessaging.bindSessionTools(conversationId);
   }
 
-  createConversation(options?: {
-    providerId?: ProviderId;
-    sessionId?: string;
-    selectedModel?: string;
-    linkedContentPath?: string;
-    projectId?: string;
-    origin?: ConversationOrigin;
-  }): Promise<Conversation> {
+  createConversation(options?: ConversationCreateInput): Promise<Conversation> {
     return this.domains.conversations.createConversation(options);
   }
 
@@ -186,6 +175,10 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     return this.domains.conversations.loadConversationForSession(id);
   }
 
+  withRecoveredModel<T>(id: string, accept: (summary: ConversationSummary | null) => Promise<T>): Promise<T> {
+    return this.domains.conversations.withRecoveredModel(id, accept);
+  }
+
   getReconciledConversation(id: string): Promise<ConversationMetadataSnapshot | null> {
     return this.domains.conversations.getReconciledConversation(id);
   }
@@ -200,6 +193,10 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
 
   getConversationList(): ConversationMeta[] {
     return this.domains.conversations.getConversationList();
+  }
+
+  loadConversationList(): Promise<ConversationMeta[]> {
+    return this.domains.conversations.loadConversationList();
   }
 
   ensureConversationMetadataLoaded(conversationIds: readonly string[]): Promise<void> {

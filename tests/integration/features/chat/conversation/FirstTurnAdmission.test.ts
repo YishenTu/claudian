@@ -1,34 +1,22 @@
-import '@/providers';
-
+/** @vitest-environment jsdom */
 import { deferred } from '@test/helpers/async';
-// @vitest-environment jsdom
 import { createFixture, waitForCall } from '@test/helpers/ChatInputHarness';
 import { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
 import { createProjectsFake } from '@test/helpers/features/chat/ProjectsFake';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import { registerProviderModules } from '@/core/providers/registerProviderModules';
+import { claudeProviderRegistration } from '@/providers/claude/registration';
 
-const nativeCapabilities = ProviderRegistry.getCapabilities('claude');
+registerProviderModules([claudeProviderRegistration]);
+
 beforeEach(() => {
+  vi.clearAllMocks();
   vi.spyOn(ProviderRegistry, 'resolveTitleGenerationSelection');
-  vi.spyOn(ProviderRegistry, 'getCapabilities').mockReturnValue({ ...nativeCapabilities, supportsTurnSteer: true });
 });
 afterEach(() => vi.restoreAllMocks());
 
-
 describe('FirstTurnAdmission', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(ProviderRegistry.getCapabilities).mockReturnValue({
-      ...nativeCapabilities,
-      providerId: 'claude',
-      supportsFork: true,
-      supportsNativeHistory: true,
-      supportsTurnSteer: true,
-    });
-
-  });
-
   it('skips title generation when no enabled title selection resolves', async () => {
     vi.mocked(ProviderRegistry.resolveTitleGenerationSelection).mockReturnValueOnce(null);
     const generateTitle = vi.fn().mockResolvedValue(undefined);
@@ -153,9 +141,9 @@ describe('FirstTurnAdmission', () => {
 
     await fixture.controller.sendMessage({ content: 'Promoted queued turn' });
 
-    expect(fixture.state.queuedMessage?.turnRequest?.linkedContentPath).toBeUndefined();
+    expect(fixture.controller.queue.message?.turnRequest?.linkedContentPath).toBeUndefined();
 
-    const queuedMessage = fixture.state.queuedMessage!;
+    const queuedMessage = fixture.controller.queue.message!;
     fixture.controller.queue.clear();
     fixture.state.messages = [];
     await releaseTurn();

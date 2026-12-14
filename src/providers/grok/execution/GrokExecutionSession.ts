@@ -93,11 +93,11 @@ import { computeGrokRuntimeInputHash } from '../runtime/GrokRuntimeEnvironment';
 import { GrokSessionNotificationMirrorDeduplicator } from '../runtime/GrokSessionNotificationMirrorDeduplicator';
 import { parseGrokProviderState } from '../types';
 import { GrokBackgroundWork } from './GrokBackgroundWork';
+import { GrokExecutionInteractionRouter } from './GrokExecutionInteractionRouter';
 import type {
   GrokExecutionNativeConnection,
   GrokExecutionNativeFactory,
-} from './GrokExecutionBackend';
-import { GrokExecutionInteractionRouter } from './GrokExecutionInteractionRouter';
+} from './GrokExecutionNativeConnection';
 import type { GrokSessionLeaseHolder, GrokSessionLeases } from './GrokSessionLeases';
 import {
   normalizeGrokSessionModelMetadata,

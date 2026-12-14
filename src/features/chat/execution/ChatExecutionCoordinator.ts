@@ -20,7 +20,6 @@ import type {
   ProviderNativeResumeSeed,
   ProviderSessionEvent,
   ProviderSessionSnapshot,
-  ProviderSessionToolPort,
   ProviderSystemInstructions,
   ProviderToolPolicy,
 } from '@/core/execution';
@@ -36,6 +35,7 @@ import type {
   ImageAttachment,
   ProviderId,
 } from '@/core/types';
+import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import { consumeExecutionEvents, isExecutionTerminalEvent } from '@/features/chat/execution/consumeExecutionEvents';
 import { ExecutionInteractions } from '@/features/chat/execution/ExecutionInteractions';
 import {
@@ -52,13 +52,6 @@ import { t } from '@/i18n/i18n';
 import { throwIfAborted } from '@/utils/abort';
 import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { toError } from '@/utils/error';
-
-
-/** Session tools bound to one conversation; disposing releases the binding. */
-export interface SessionToolBinding {
-  readonly port: ProviderSessionToolPort;
-  dispose(): void;
-}
 
 export type ChatExecutionCoordinatorState =
   | 'absent'
@@ -1014,20 +1007,24 @@ export class ChatExecutionCoordinator {
     if (event.type === 'session_state_changed' || event.type === 'permission_mode_changed') {
       eventWork.push(this.#persistSnapshot(binding, event.snapshot));
     }
+    let handling: void | Promise<void>;
     try {
-      eventWork.push(Promise.resolve(
-        this.deps.onSessionEvent?.(
-          admitted,
-          this.#createEventContext(binding),
-        ),
-      ));
+      handling = this.deps.onSessionEvent?.(admitted, this.#createEventContext(binding));
     } catch (error) {
-      eventWork.push(Promise.reject(toError(error, 'Session event handler failed')));
+      handling = Promise.reject(toError(error, 'Session event handler failed'));
     }
-    this.#trackBindingWork(binding, Promise.all(eventWork));
     if (event.type === 'background_turn_completed') {
+      // Completion listeners must be able to read the response behind earlier queued writes.
+      const settle = () => {
+        binding.events.settleBackgroundTurn(event.scope.turnId);
+        if (this.#sessionBinding === binding) this.#publishBackgroundWork();
+      };
+      if (handling) handling = handling.finally(settle);
+      else settle();
       this.#restartIdleTimer();
     }
+    if (handling) eventWork.push(handling);
+    this.#trackBindingWork(binding, Promise.all(eventWork));
   }
 
   async #persistSnapshot(

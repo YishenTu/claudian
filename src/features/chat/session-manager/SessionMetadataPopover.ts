@@ -2,8 +2,9 @@ import { setIcon } from 'obsidian';
 
 import type { ProviderIconSvg } from '@/core/providers/types';
 import type { ConversationMeta } from '@/core/types';
-import { lineageIcon, type SessionLineage } from '@/features/chat/session-manager/SessionLineage';
+import { lineageCount, lineageIcon, type SessionLineage } from '@/features/chat/session-manager/SessionLineage';
 import { getLinkedContentTitle, isLegacyProvisionalLinkedContent } from '@/features/chat/session-manager/SessionListOrganizer';
+import { t } from '@/i18n/i18n';
 import { createProviderIconSvg } from '@/shared/icons';
 
 /** Presentation inputs the popover reads from the current list render. */
@@ -167,16 +168,16 @@ export class SessionMetadataPopover {
         setIcon(parent.icon, iconId);
         parent.iconId = iconId;
       }
-      parent.label.textContent = lineage.parent.kind === 'fork' ? 'Forked from' : 'Started by';
+      parent.label.textContent = t(lineage.parent.kind === 'fork' ? 'chat.lineage.forkedFrom' : 'chat.lineage.startedBy');
       parent.value.textContent = lineage.parent.title;
     }
     const count = (kind: string): number => lineage?.children.filter(child => child.origin?.kind === kind).length ?? 0;
-    const showCount = (value: HTMLElement, total: number, singular: string, plural: string): void => {
+    const showCount = (value: HTMLElement, total: number, kind: 'sessions' | 'agentSessions'): void => {
       value.parentElement!.classList.toggle('claudian-hidden', total === 0);
-      value.textContent = `${total} ${total === 1 ? singular : plural}`;
+      value.textContent = lineageCount(kind, total);
     };
-    showCount(view.started, count('session-tool'), 'agent session', 'agent sessions');
-    showCount(view.forked, count('fork'), 'session', 'sessions');
+    showCount(view.started, count('session-tool'), 'agentSessions');
+    showCount(view.forked, count('fork'), 'sessions');
 
     const icon = options.getProviderIcon?.(conversation);
     const iconKey = JSON.stringify([conversation.providerId, icon ?? null]);
@@ -297,7 +298,7 @@ export class SessionMetadataPopover {
   }
 
   #renderLineageRow(parent: HTMLElement): LineageRow {
-    const value = this.#renderRow(parent, 'bot', 'Started by', '');
+    const value = this.#renderRow(parent, 'bot', t('chat.lineage.startedBy'), '');
     const row = value.parentElement!;
     return {
       row,
@@ -319,11 +320,11 @@ export class SessionMetadataPopover {
     const provider = providerRow.createSpan({ cls: 'claudian-session-metadata-value claudian-session-metadata-value--provider' });
     this.view = {
       el, linkedContent, provider,
-      created: this.#renderRow(el, 'calendar-days', 'Created', ''),
-      lastActive: this.#renderRow(el, 'clock-3', 'Last active', ''),
+      created: this.#renderRow(el, 'calendar-days', t('chat.lineage.created'), ''),
+      lastActive: this.#renderRow(el, 'clock-3', t('chat.lineage.lastActive'), ''),
       parent: this.#renderLineageRow(el),
-      started: this.#renderRow(el, 'bot', 'Started', ''),
-      forked: this.#renderRow(el, 'git-branch', 'Forked', ''),
+      started: this.#renderRow(el, 'bot', t('chat.lineage.started'), ''),
+      forked: this.#renderRow(el, 'git-branch', t('chat.lineage.forked'), ''),
       providerIcon: null, providerIconKey: '',
     };
     return this.view;

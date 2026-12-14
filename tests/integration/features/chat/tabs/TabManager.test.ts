@@ -484,7 +484,7 @@ it('validates cached workspace ownership during admission', async () => {
   const vault = await DesktopVault.create();
   onTestFinished(() => vault.dispose());
   const foreign = await createFeatureHostFixture({ vault });
-  await ProviderWorkspaceRegistry.ensureInitialized(foreign.providerHost, 'claude', 'other-vault');
+  await ProviderWorkspaceRegistry.ensureInitialized(foreign.providerHost, 'claude');
   const tab = await manager.createTab();
   expect(within(tab!.dom.messagesEl).getByRole('button', { name: 'Retry' })).toBeTruthy();
   expect(provider.sessions).toEqual([]);
@@ -1429,10 +1429,8 @@ describe('returning to a tab whose native history changed', () => {
 
   it('keeps saving a loaded transcript after provider startup fails on reactivation', async () => {
     const t = await setupChangedTab();
-    const startup = vi.spyOn(ProviderWorkspaceRegistry, 'ensureInitialized');
-    startup.mockImplementation(async (_host, _providerId, reason) => {
-      if (reason === 'tab-activation') throw new Error('Provider unavailable');
-    });
+    const startup = vi.spyOn(ProviderWorkspaceRegistry, 'ensureInitialized')
+      .mockRejectedValue(new Error('Provider unavailable'));
     try {
       await t.goAwayAndBack();
       expect(t.one.dom.messagesEl.textContent).toContain('Provider unavailable');

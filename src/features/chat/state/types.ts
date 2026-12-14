@@ -72,9 +72,6 @@ export interface ChatStateData {
   // Conversation identity
   currentConversationId: string | null;
 
-  // Queued message
-  queuedMessage: QueuedMessage | null;
-
   // Active streaming DOM state
   currentContentEl: HTMLElement | null;
   /** The visible block can detach while the response keeps receiving content. */

@@ -4,16 +4,17 @@ import type { TitleGenerationService } from '@/core/providers/types';
 import type { ConversationMeta, SessionManagerOrganization, SessionManagerSort } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { ConversationTitleGeneration } from '@/features/chat/conversation/ConversationTitleGeneration';
+import { createProject } from '@/features/chat/projects/projectActions';
 import { projectColorClasses } from '@/features/chat/projects/projectColor';
 import { projectIconId } from '@/features/chat/projects/projectIcon';
 import { moveProject, savedProjectOrder } from '@/features/chat/projects/projectOrder';
-import { renderProjectsHeaderActions } from '@/features/chat/session-manager/ProjectsHeaderActions';
 import {
   canMultiSelect,
   type SessionActionOptions,
   SessionActions,
   type SessionRow,
 } from '@/features/chat/session-manager/SessionActions';
+import { bindMenuToggle, createSessionHeaderAction, showMenuAt } from '@/features/chat/session-manager/sessionControls';
 import { SessionDrag } from '@/features/chat/session-manager/SessionDrag';
 import { SessionInlineRename } from '@/features/chat/session-manager/SessionInlineRename';
 import {
@@ -50,7 +51,6 @@ import {
   type SessionStatusIndicatorKind,
   sessionStatusText,
 } from '@/features/chat/session-manager/SessionStatusPresentation';
-import { bindMenuToggle, showMenuAt } from '@/features/chat/session-manager/SessionSurfaceShared';
 import { runSessionAction } from '@/features/chat/utils/runSessionAction';
 import { t } from '@/i18n/i18n';
 import { LiveListSorter } from '@/shared/components/LiveListSorter';
@@ -783,7 +783,10 @@ export class SessionBrowser {
     });
     const items = section.createDiv({ cls: 'claudian-history-section-items claudian-session-project-items' });
     this.#renderSectionToggle(section, header, label, items, sessionManagerSectionKey('projects'), options);
-    if (options.sessionScope !== 'archived') renderProjectsHeaderActions(header, this.deps.plugin);
+    if (options.sessionScope !== 'archived') {
+      const actions = header.createDiv({ cls: 'claudian-session-header-actions' });
+      createSessionHeaderAction(actions, 'plus', t('chat.projects.newProjectAction'), () => createProject(this.deps.plugin));
+    }
     for (const projectSection of projectSections) {
       this.#renderProjectSection(items, projectSection, options, conversationsByProject);
     }
@@ -1184,7 +1187,7 @@ export class SessionBrowser {
         cls: 'claudian-action-btn claudian-action-loading',
       });
       setIcon(loadingEl, 'loader-2');
-      loadingEl.setAttribute('aria-label', 'Generating title...');
+      loadingEl.setAttribute('aria-label', t('chat.titleGeneration.pending'));
       return;
     }
     if (
@@ -1199,12 +1202,12 @@ export class SessionBrowser {
     });
     setIcon(regenerateBtn, 'refresh-cw');
     regenerateBtn.setAttribute('aria-label', conversation.titleGenerationStatus === 'failed'
-      ? 'Regenerate title' : 'Generate title');
+      ? t('chat.titleGeneration.regenerate') : t('chat.titleGeneration.generate'));
     regenerateBtn.addEventListener('click', (event) => {
       event.stopPropagation();
       runSessionAction(
         () => this.titles.regenerate(conversation.id),
-        'Failed to generate title',
+        t('chat.titleGeneration.failed'),
       );
     });
   }

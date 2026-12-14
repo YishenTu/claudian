@@ -14,6 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import compressedStaticAssets from './compressedStaticAssets.js';
+import { obsidianPluginPath } from './obsidianPluginPath.mjs';
 import { CDP, until } from './obsidian-smoke/cdp.mjs';
 import { enableTemporaryPlugins, stagePluginBootstrap } from './obsidian-smoke/bootstrap.mjs';
 import { checkHost } from './obsidian-smoke/checks.mjs';
@@ -203,7 +204,7 @@ export async function runSmoke(options) {
       const result = await Promise.race([building.done, aborted]);
       assert.equal(result.code, 0, 'Build failed; see build.log');
       groups.delete(building.child.pid);
-      const installed = path.join(vault, '.obsidian/plugins/claudian');
+      const installed = obsidianPluginPath(vault, checkout);
       for (const name of ['main.js', 'styles.css', 'manifest.json']) assert.deepEqual(readFileSync(path.join(installed, name)), readFileSync(path.join(checkout, name)), `${name} installed into temp vault`);
     });
     const probeDir = path.join(vault, '.obsidian/plugins/claudian-smoke-probe');

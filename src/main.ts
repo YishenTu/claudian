@@ -55,6 +55,7 @@ import { InlineEditSessionOwner } from './features/inline-edit/InlineEditSession
 import { ClaudianSettingTab } from './features/settings/ClaudianSettings';
 import { t } from './i18n/i18n';
 import { getBuiltInProviderDefaultConfigs } from './providers/defaultProviderConfigs';
+import { settleFailures } from './utils/error';
 
 // Runs after every import above has evaluated.
 StartupProfiler.finishModuleEvaluation();
@@ -270,9 +271,9 @@ export default class ClaudianPlugin extends Plugin {
       onConversationDeleted: conversationId => this.conversationLifecycle.resetDeletedConversationTabs(conversationId),
       onConversationListChanged: () => this.chatViews.notifyConversationListChanged(),
       onAllMetadataLoaded: () => this.inactiveSessionArchiver.request(),
-      ensureProviderWorkspace: providerId => (
-        ProviderWorkspaceRegistry.ensureInitialized(this.providerHost, providerId, 'history')
-      ),
+      ensureProviderWorkspace: async providerId => {
+        await ProviderWorkspaceRegistry.ensureInitialized(this.providerHost, providerId);
+      },
       getSessionArchive: providerId => this.providerHost.getSessionArchive(providerId),
     });
     const settings = domains.settings;
@@ -288,7 +289,6 @@ export default class ClaudianPlugin extends Plugin {
 
     this.providerChatOptions = new ProviderChatOptionsReconciler({
       settings,
-      providers: ProviderRegistry,
       providerSettings: ProviderSettingsCoordinator,
       reconcileConversationModels: providerId => domains.conversationRepository.reconcileSelectedModels(providerId),
       onSettingsReconciled: () => this.settingsTab?.refreshModelOptions(),
@@ -296,7 +296,9 @@ export default class ClaudianPlugin extends Plugin {
       onReconciled: providerId => this.chatViews.refreshModelSelector(providerId),
     });
     const notifyProviderChatOptionsChanged = (providerId: ProviderId): Promise<void> => (
-      this.providerChatOptions.notifyChanged(providerId)
+      this.providerChatOptions.notifyChanged(providerId).catch(() => {
+        new Notice(t('settings.modelPicker.reconcileFailed', { provider: ProviderRegistry.getProviderDisplayName(providerId) }));
+      })
     );
     const environment = new EnvironmentSettingsService({
       getSettings: () => settings.getCommittedSettings(),
@@ -305,8 +307,9 @@ export default class ClaudianPlugin extends Plugin {
       providers: ProviderRegistry,
       providerSettings: ProviderSettingsCoordinator,
       onEnvironmentApplied: async (providerIds) => {
-        this.chatViews.invalidateProviderCommandCaches(providerIds);
-        await Promise.all(providerIds.map(notifyProviderChatOptionsChanged));
+        const errors = this.chatViews.invalidateProviderCommandCaches(providerIds);
+        errors.push(...await settleFailures(providerIds.map(id => this.providerChatOptions.notifyChanged(id))));
+        if (errors.length) throw new AggregateError(errors, 'Environment refresh failed.');
       },
     });
     this.providerHost = new ClaudianProviderHost({
@@ -339,7 +342,7 @@ export default class ClaudianPlugin extends Plugin {
       retainedDetachedSessions: 3,
       onChanged: () => this.chatViews.notifyConversationListChanged(),
       onStatusChanged: () => this.chatViews.notifySessionStatusChanged(),
-      onSessionSettled: sessionId => {
+      onTurnEnded: sessionId => {
         this.app.workspace.trigger(CLAUDIAN_TURN_ENDED_EVENT, { sessionId } satisfies ClaudianTurnEndedEvent);
       },
       onSessionSignal: (sessionId, signal) => {

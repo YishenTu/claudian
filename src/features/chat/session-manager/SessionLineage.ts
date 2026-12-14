@@ -1,4 +1,5 @@
 import type { ConversationMeta, ConversationOriginKind } from '@/core/types';
+import { countForm, t } from '@/i18n/i18n';
 
 const LINEAGE_FOLD_KEY_PREFIX = 'lineage:';
 
@@ -20,8 +21,8 @@ export function lineageIcon(kind: ConversationOriginKind): string {
   return LINEAGE_ICONS[kind];
 }
 
-function plural(count: number, singular: string, pluralForm: string): string {
-  return `${count} ${count === 1 ? singular : pluralForm}`;
+export function lineageCount(kind: 'agents' | 'forks' | 'agentSessions' | 'sessions', count: number): string {
+  return t(`chat.lineage.${kind}.${countForm(count)}`, { count });
 }
 
 /** Counts sessions by how they were started, such as "2 Agent Sessions · 1 Fork". */
@@ -29,8 +30,8 @@ export function lineageChildrenLabel(children: readonly ConversationMeta[]): str
   const started = children.filter(child => child.origin?.kind === 'session-tool').length;
   const forked = children.filter(child => child.origin?.kind === 'fork').length;
   return [
-    started > 0 ? plural(started, 'Agent Session', 'Agent Sessions') : '',
-    forked > 0 ? plural(forked, 'Fork', 'Forks') : '',
+    started > 0 ? lineageCount('agents', started) : '',
+    forked > 0 ? lineageCount('forks', forked) : '',
   ].filter(Boolean).join(' · ');
 }
 

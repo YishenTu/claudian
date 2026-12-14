@@ -13,7 +13,7 @@ import { GrokCLIResolver } from '../runtime/GrokCLIResolver';
 import { GrokModelCatalogCoordinator } from '../runtime/GrokModelCatalogCoordinator';
 import { GrokModelDiscoveryService } from '../runtime/GrokModelDiscoveryService';
 import { createGrokModels } from '../runtime/GrokModels';
-import { grokSettingsTabRenderer } from '../ui/GrokSettingsTab';
+import { createGrokSettingsTabRenderer } from '../ui/GrokSettingsTab';
 import { GrokCommandLoader } from './GrokCommandLoader';
 import { GrokCommandMetadataProbe } from './GrokCommandMetadataProbe';
 
@@ -78,15 +78,16 @@ export async function createGrokWorkspaceServices(
       },
     });
 
+  const cliResolver = new GrokCLIResolver();
   return {
     cliBuild,
-    cliResolver: new GrokCLIResolver(),
+    cliResolver,
     commandCatalog: new GrokCommandCatalog(),
     modelCatalogCoordinator,
     replayReader,
     sessionLeases,
     commandLoader: new GrokCommandLoader(commandMetadataProbe),
-    settingsTabRenderer: grokSettingsTabRenderer,
+    settingsTabRenderer: createGrokSettingsTabRenderer({ cliResolver, modelCatalog, cliBuild }),
     modelCatalog,
     async dispose() {
       unregisterTransitionHook();
@@ -110,5 +111,5 @@ export function getGrokWorkspaceServices(): GrokWorkspaceServices {
 }
 
 export function maybeGetGrokWorkspaceServices(): GrokWorkspaceServices | null {
-  return ProviderWorkspaceRegistry.getServices('grok') as GrokWorkspaceServices | null;
+  return ProviderWorkspaceRegistry.getIfInitialized('grok') as GrokWorkspaceServices | null;
 }

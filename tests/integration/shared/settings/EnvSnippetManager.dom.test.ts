@@ -4,6 +4,7 @@ import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Notice } from 'obsidian';
 import type { Mock } from 'vitest';
@@ -64,7 +65,7 @@ function notifyCalls(notice: Mock): string[] {
 it.each(['Name', 'Description'])('closes once when host Escape reaches the %s field', async fieldName => {
   const { host } = await createProviderHostFixture();
   const save = vi.fn();
-  const modal = new EnvSnippetModal(host.app, host, null, 'provider:claude', save);
+  const modal = new EnvSnippetModal(host.app, '', null, 'provider:claude', save);
   onTestFinished(() => {
     if (modal.containerEl.isConnected) modal.close();
   });
@@ -117,7 +118,7 @@ it.each([
   } });
   const container = document.body.createEl('main');
   const completed = vi.fn();
-  new EnvSnippetManager(container, host, 'provider:claude', completed);
+  new EnvSnippetManager(container, host, 'provider:claude', createSettingsTextEdits(), completed);
 
   fireEvent.click(within(container).getByRole('button', { name: 'Insert' }));
   await waitFor(() => expect(completed).toHaveBeenCalledTimes(1));
@@ -151,11 +152,11 @@ it.each<Record<string, string>>([{}, { custom: ' Snippet name ' }])('leaves prov
     id: 'snippet', name: 'Custom endpoint', description: '', scope: 'provider:claude',
     envVars: 'ANTHROPIC_MODEL=custom', modelAliases,
   }];
-  const applyEnvironmentVariables = vi.fn().mockResolvedValue(undefined);
+  const applyEnvironmentVariables = vi.fn().mockResolvedValue(['provider:claude']);
 
   const container = document.body.createEl('main');
   const onChanged = vi.fn();
-  new EnvSnippetManager(container, host, 'provider:claude', onChanged);
+  new EnvSnippetManager(container, host, 'provider:claude', createSettingsTextEdits(), onChanged);
   expect(['Insert', 'Edit', 'Delete'].map(name =>
     within(container).getByRole<HTMLButtonElement>('button', { name }).type,
   )).toEqual(['button', 'button', 'button']);
@@ -179,7 +180,7 @@ it('offers saving the current environment from the empty snippet state', async (
   settings.envSnippets = [];
 
   const container = document.body.createEl('main');
-  new EnvSnippetManager(container, host, 'provider:claude');
+  new EnvSnippetManager(container, host, 'provider:claude', createSettingsTextEdits());
 
   expect(within(container).getAllByRole('button')).toHaveLength(1);
   expect(await axe(container)).toHaveNoViolations();
@@ -221,7 +222,7 @@ it('keeps stored aliases when an edited snippet no longer declares their models'
   };
   const save = vi.fn();
 
-  const modal = new EnvSnippetModal(host.app, host, snippet, 'provider:claude', save);
+  const modal = new EnvSnippetModal(host.app, snippet.envVars, snippet, 'provider:claude', save);
   const joinFocusTimers = captureModalFocusTimers(() => { modal.open(); });
   const dialog = within(document.body).getByRole('dialog', { name: 'Edit snippet' });
   const environment = within(dialog).getByRole<HTMLTextAreaElement>('textbox', { name: 'Environment variables' });
@@ -272,7 +273,7 @@ it.each(['Update', 'name Enter', 'Save'] as const)(
     const mutateSettings = vi.spyOn(host, 'mutateSettings');
 
     const container = document.body.createEl('main');
-    new EnvSnippetManager(container, host, 'provider:claude');
+    new EnvSnippetManager(container, host, 'provider:claude', createSettingsTextEdits());
     const joinFocusTimers = captureModalFocusTimers(() => {
       fireEvent.click(within(container).getByRole('button', {
         name: action === 'Save' ? 'Save current environment as a snippet' : 'Edit',
@@ -354,7 +355,7 @@ it.each(['Save', 'Update'] as const)('retains every %s draft after persistence f
     .mockRejectedValueOnce(new Error('storage unavailable')).mockResolvedValue(undefined);
 
   const container = document.body.createEl('main');
-  new EnvSnippetManager(container, host, 'provider:claude');
+  new EnvSnippetManager(container, host, 'provider:claude', createSettingsTextEdits());
   const joinFocusTimers = captureModalFocusTimers(() => {
     fireEvent.click(within(container).getByRole('button', {
       name: action === 'Save' ? 'Save current environment as a snippet' : 'Edit',
@@ -414,7 +415,7 @@ it.each(['Save', 'Update'] as const)('does not offer another %s after persistenc
   const publish = vi.fn(() => { throw new Error('view refresh failed'); });
 
   const container = document.body.createEl('main');
-  new EnvSnippetManager(container, host, 'provider:claude');
+  new EnvSnippetManager(container, host, 'provider:claude', createSettingsTextEdits());
   await captureModalFocusTimers(() => {
     fireEvent.click(within(container).getByRole('button', {
       name: action === 'Save' ? 'Save current environment as a snippet' : 'Edit',
@@ -447,7 +448,7 @@ it('saves a snippet through the coordinator and renders it when persistence succ
   const persist = vi.fn<(...args: [typeof settings]) => Promise<void>>().mockResolvedValue(undefined);
 
   const container = document.body.createEl('main');
-  new EnvSnippetManager(container, host, 'provider:claude');
+  new EnvSnippetManager(container, host, 'provider:claude', createSettingsTextEdits());
 
   const joinFocusTimers = captureModalFocusTimers(() => {
     fireEvent.click(within(container).getByRole('button', { name: 'Save current environment as a snippet' }));

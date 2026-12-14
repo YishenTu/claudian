@@ -14,13 +14,11 @@ import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceReg
 describe('ProviderRegistry', () => {
   beforeEach(() => {
     ProviderWorkspaceRegistry.clear();
-    ProviderWorkspaceRegistry.setServices('claude', {
-    });
-    vi.spyOn(ProviderWorkspaceRegistry, 'ensureInitialized')
-      .mockResolvedValue(undefined);
+    vi.spyOn(ProviderWorkspaceRegistry, 'ensureInitialized');
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await ProviderWorkspaceRegistry.disposeInitialized();
     vi.restoreAllMocks();
   });
 
@@ -313,8 +311,11 @@ describe('ProviderRegistry', () => {
       },
     };
     const fixture = await createProviderHostFixture({ settings });
-    vi.mocked(ProviderWorkspaceRegistry.ensureInitialized).mockImplementation(async () => {
-      fixture.settings.providerConfigs.codex!.enabled = false;
+    ProviderWorkspaceRegistry.register('codex', {
+      async initialize() {
+        fixture.settings.providerConfigs.codex!.enabled = false;
+        return {};
+      },
     });
     const createBackend = vi.spyOn(ProviderRegistry, 'createExecutionBackend');
     const service = ProviderRegistry.createTitleGenerationService(fixture.host);

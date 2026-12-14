@@ -5,7 +5,7 @@ import type {
   StreamChunk,
   ToolCallInfo,
 } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { renderCitationGroup } from '@/features/chat/rendering/CitationRenderer';
 import type { LiveTranscriptOptions, MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { createResponseTextBlock, renderStopHook } from '@/features/chat/rendering/ResponseLayout';
@@ -26,7 +26,7 @@ import { mergeToolProviderPayload, ToolCallStream } from '@/features/chat/turns/
 
 export interface StreamControllerDeps {
   onQuestionToolChanged?: (tool: ToolCallInfo) => void;
-  plugin: ChatFeatureHost;
+  plugin: ChatSessionHost;
   state: ChatState;
   renderer: MessageRenderer | null;
   subagentManager: SubagentManager;

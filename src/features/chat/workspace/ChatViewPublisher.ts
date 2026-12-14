@@ -1,6 +1,7 @@
 import type { ProviderId } from '@/core/providers/types';
 import type { ClaudianSettings } from '@/core/types';
 import type { ChatViewHost } from '@/features/chat/ChatFeatureHost';
+import { tryPublish } from '@/utils/error';
 
 export interface ChatViewPublisherDeps {
   readonly views: { getAllViews(): readonly ChatViewHost[] };
@@ -20,9 +21,6 @@ export class ChatViewPublisher {
    */
   publishSettings(settings: Readonly<ClaudianSettings>, previous: Readonly<ClaudianSettings>): void {
     const errors: unknown[] = [];
-    const publish = (refresh: () => void): void => {
-      try { refresh(); } catch (error) { errors.push(error); }
-    };
     const layoutChanged = settings.enableDualPane !== previous.enableDualPane || settings.dualPaneSide !== previous.dualPaneSide;
     const commandsChanged = JSON.stringify(settings.hiddenCommands) !== JSON.stringify(previous.hiddenCommands);
     const sessionsChanged = settings.enableAutoTitleGeneration !== previous.enableAutoTitleGeneration
@@ -33,14 +31,14 @@ export class ChatViewPublisher {
     const sendKeyChanged = settings.requireCommandOrControlEnterToSend !== previous.requireCommandOrControlEnterToSend;
     if (layoutChanged || commandsChanged || sessionsChanged || sendKeyChanged) {
       for (const view of this.deps.views.getAllViews()) {
-        if (layoutChanged) publish(() => view.refreshDualPaneLayout());
-        if (commandsChanged) publish(() => view.updateHiddenCommands());
-        if (sendKeyChanged) publish(() => view.refreshSendKeyHints());
-        if (sessionsChanged) publish(() => view.notifyConversationListChanged());
+        if (layoutChanged) tryPublish(errors, () => view.refreshDualPaneLayout());
+        if (commandsChanged) tryPublish(errors, () => view.updateHiddenCommands());
+        if (sendKeyChanged) tryPublish(errors, () => view.refreshSendKeyHints());
+        if (sessionsChanged) tryPublish(errors, () => view.notifyConversationListChanged());
       }
     }
-    if (settings.enableZenMode !== previous.enableZenMode) publish(() => this.deps.zenMode.reconcile());
-    if (settings.chatFontScale !== previous.chatFontScale) publish(() => this.deps.fontScale.reconcile());
+    if (settings.enableZenMode !== previous.enableZenMode) tryPublish(errors, () => this.deps.zenMode.reconcile());
+    if (settings.chatFontScale !== previous.chatFontScale) tryPublish(errors, () => this.deps.fontScale.reconcile());
     if (
       (
         settings.sessionAutoArchiveAfter !== previous.sessionAutoArchiveAfter
@@ -76,14 +74,18 @@ export class ChatViewPublisher {
   }
 
   refreshModelSelector(providerId: ProviderId): void {
+    const errors: unknown[] = [];
     for (const view of this.deps.views.getAllViews()) {
-      view.refreshModelSelector(providerId);
+      tryPublish(errors, () => view.refreshModelSelector(providerId));
     }
+    if (errors.length) throw new AggregateError(errors, 'Model selector refresh failed.');
   }
 
-  invalidateProviderCommandCaches(providerIds: ProviderId[]): void {
+  invalidateProviderCommandCaches(providerIds: ProviderId[]): unknown[] {
+    const errors: unknown[] = [];
     for (const view of this.deps.views.getAllViews()) {
-      view.invalidateProviderCommandCaches(providerIds);
+      tryPublish(errors, () => view.invalidateProviderCommandCaches(providerIds));
     }
+    return errors;
   }
 }

@@ -1,6 +1,6 @@
 import { AsyncDisposal } from '@/utils/AsyncDisposal';
+import { settleFailures, toError } from '@/utils/error';
 
-import { toError } from '../../utils/error';
 import type { ProviderId } from '../types/provider';
 import type {
   ProviderExecutionBackend,
@@ -240,6 +240,13 @@ export class ProviderExecutionLifecycleRegistry {
     return this.states.get(providerId)?.generation ?? 0;
   }
 
+  /** A probe blocked during a transition cannot populate the cache for its released generation. */
+  getProviderCacheKey(providerId: ProviderId): string {
+    const generation = this.getProviderGeneration(providerId);
+    const phase = this.states.get(providerId)?.transitionReservations ? 'transition' : 'ready';
+    return `${providerId}:${generation}:${phase}`;
+  }
+
   /**
    * Runs a provider transition with explicit ownership across async boundaries.
    * Work that can start another transition must forward the received scope as
@@ -465,18 +472,6 @@ export class ProviderExecutionLifecycleRegistry {
     }
     return state;
   }
-}
-
-async function settleFailures(promises: Promise<void>[]): Promise<unknown[]> {
-  const results = await Promise.allSettled(promises);
-  const failures: unknown[] = [];
-  for (const result of results) {
-    if (result.status === 'rejected') {
-      const reason: unknown = result.reason;
-      failures.push(reason);
-    }
-  }
-  return failures;
 }
 
 function combineErrors(errors: unknown[], prefix: string): unknown {

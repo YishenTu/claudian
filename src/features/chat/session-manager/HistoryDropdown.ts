@@ -1,12 +1,12 @@
 import { setIcon } from 'obsidian';
 
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import { createSessionHeaderAction } from '@/features/chat/session-manager/sessionControls';
 import { SessionGroupCollapse } from '@/features/chat/session-manager/SessionGroupCollapse';
 import {
   archiveScopeOptions,
   beginInlineRenameNextFrame,
   bindSessionSearchInput,
-  createSessionHeaderAction,
   IDLE_SEARCH_COMPOSITION,
   SessionListRender,
   type SessionSearchComposition,

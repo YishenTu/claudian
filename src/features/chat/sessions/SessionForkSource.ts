@@ -7,7 +7,7 @@ import {
   type ChatMessage,
   isCanonicalUserMessage,
 } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ForkContext, ForkSourceCapture } from '@/features/chat/conversation/forkSourceTypes';
 import type { ChatSessionRuntime, SessionIdentity } from '@/features/chat/sessions/ChatSessionRuntime';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
@@ -57,7 +57,7 @@ function settledForkHistory(tab: ForkSourceOwner): ChatMessage[] | null {
 
 async function resolveForkSource(
   tab: ForkSourceOwner,
-  plugin: ChatFeatureHost,
+  plugin: ChatSessionHost,
   assistantCheckpointId: string,
 ): Promise<ForkSource | null> {
   const conversation = tab.conversationId
@@ -106,7 +106,7 @@ async function resolveForkSource(
  */
 export async function captureLatestCompletedForkSource<T extends ForkSourceOwner>(
   tab: T,
-  plugin: ChatFeatureHost,
+  plugin: ChatSessionHost,
   isRuntimeLive: (tab: T) => boolean,
 ): Promise<ForkSourceCapture> {
   const { state } = tab;
@@ -151,7 +151,7 @@ export async function captureLatestCompletedForkSource<T extends ForkSourceOwner
 
 export async function handleForkRequest<T extends ForkSourceOwner>(
   tab: T,
-  plugin: ChatFeatureHost,
+  plugin: ChatSessionHost,
   assistantMessageId: string,
   forkRequestCallback: (forkContext: ForkContext) => Promise<void>,
   isRuntimeLive: (tab: T) => boolean,

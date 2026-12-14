@@ -4,6 +4,7 @@ import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
 import { conversationRecord, createManager, createPlugin, holdHistory, navigationOwner } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
 import { fireEvent, within } from '@testing-library/dom';
+import { Notice } from 'obsidian';
 
 import { BUILT_IN_COMMANDS } from '@/core/commands/builtInCommands';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -11,6 +12,43 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 beforeEach(() => {
   useNextTaskAnimationFrames();
   registerChatTestProvider('claude', { models: [{ value: 'claude-default', label: 'Claude' }] });
+});
+
+it.each(['current', 'new', 'preview'])('keeps the layout if a requested %s tab destination has disappeared', async target => {
+  const lookup = (id: string) => id === 'deleted' ? null : conversationRecord(id);
+  const plugin = await createPlugin({ getConversationMetadata: lookup, getConversationById: async id => lookup(id) });
+  const { manager } = await createManager(plugin);
+  const original = await manager.createTab('open', 'open-tab');
+  const before = manager.getPersistedState();
+  expect(original?.conversationId).toBe('open');
+
+  if (target === 'preview') await manager.viewerSlot.show('deleted');
+  else await manager.openConversation('deleted', { preferNewTab: target === 'new' });
+
+  expect(manager.getPersistedState()).toEqual(before);
+  expect(manager.getActiveTab()).toBe(original);
+  expect(manager.getAllTabs()).toEqual([original]);
+  expect((await manager.createTab())?.conversationId).toBeNull();
+});
+
+it('opens a labeled blank tab if a restored session disappeared before its first activation', async () => {
+  let removed = false;
+  const lookup = (id: string) => removed && id === 'cold' ? null : conversationRecord(id);
+  const plugin = await createPlugin({ getConversationMetadata: lookup, getConversationById: async id => lookup(id) });
+  const { manager } = await createManager(plugin);
+  await manager.restoreState({
+    openTabs: [{ tabId: 'open', conversationId: null }, { tabId: 'inactive', conversationId: 'cold', label: 'Notes' }],
+    activeTabId: 'open',
+  });
+  expect(manager.getPersistedState().openTabs[1]?.conversationId).toBe('cold');
+  removed = true;
+  manager.reconcileUnloadedSessions();
+  vi.mocked(Notice).mockClear();
+  await manager.switchToTab('inactive');
+
+  expect(manager.getActiveTab()).toMatchObject({ id: 'inactive', conversationId: null, label: 'Notes' });
+  expect(manager.getPersistedState().openTabs[1]).toMatchObject({ tabId: 'inactive', conversationId: null, label: 'Notes' });
+  expect(Notice).toHaveBeenCalledWith('That session no longer exists.');
 });
 
 it('lets the layout open a session picked through the real tab command before rebinding the source', async () => {

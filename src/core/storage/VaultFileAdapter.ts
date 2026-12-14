@@ -377,6 +377,18 @@ export class VaultFileAdapter {
     }));
   }
 
+  /** Read the link itself, including a dangling link, under a verified parent. */
+  async readManagedLink(linkPath: string): Promise<string> {
+    const link = normalizeManagedPath(linkPath);
+    const parent = path.posix.dirname(link);
+    if (parent !== '.') await this.verifyManagedPath(parent, { expectedType: 'folder' });
+    try {
+      return await fs.readlink(this.#resolveManagedDesktopPath(this.#basePath(), link));
+    } catch (error) {
+      throw new ManagedResourcePathError(`Could not read managed link: ${link}`, { cause: error });
+    }
+  }
+
   /** True when following the path lands on a directory. A dangling or non-folder link is false. */
   async isManagedDirectory(resourcePath: string): Promise<boolean> {
     const normalized = normalizeManagedPath(resourcePath);
@@ -461,14 +473,15 @@ export class VaultFileAdapter {
    * Renames the complete package after rejecting existing targets. A directory created
    * after the check may be replaced if it is still empty when the filesystem renames.
    */
-  async relocateManagedPackage(sourcePath: string, targetPath: string): Promise<void> {
+  async relocateManagedPackage(sourcePath: string, targetPath: string, type: 'folder' | 'link' = 'folder'): Promise<void> {
     const source = normalizeManagedPath(sourcePath);
     const target = normalizeManagedPath(targetPath);
-    await this.verifyManagedPath(source, { expectedType: 'folder' });
+    if (type === 'link') await this.readManagedLink(source);
+    else await this.verifyManagedPath(source, { expectedType: 'folder' });
     const parent = path.posix.dirname(target);
     if (parent !== '.') await this.verifyManagedPath(parent, { expectedType: 'folder' });
     if (await this.#managedTargetExists(target)) {
-      if (await this.#renameSameManagedEntry(source, target)) return;
+      if (type === 'folder' && await this.#renameSameManagedEntry(source, target)) return;
       throw new ManagedResourceCollisionError(target);
     }
     const basePath = this.#basePath();

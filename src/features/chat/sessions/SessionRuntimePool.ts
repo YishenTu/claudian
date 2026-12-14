@@ -33,6 +33,9 @@ interface SessionStatus {
   readonly conversationId: string | null;
   readonly isWorking: boolean;
   readonly isMainWorking: boolean;
+  // The next turn can start before the previous turn's background work finishes.
+  readonly hasActiveTurn: boolean;
+  readonly hasPendingTurnWork: boolean;
   readonly attention: ChatSessionRuntime['statusAttention'];
 }
 
@@ -58,6 +61,7 @@ interface SessionRecord {
   retired: boolean;
   /** Holders that will reattach this session by its key; a held draft is never disposed as idle. */
   holds: number;
+  pendingTurnEnds: number;
   settledWaiters: Array<(settled: boolean) => void>;
   /** When a presentation last detached it; 0 if none ever has. Orders retention of viewed sessions. */
   viewedAt: number;
@@ -78,7 +82,14 @@ interface SessionRecord {
 export const NATIVE_REVISION_READ_TIMEOUT_MS = 5_000;
 
 function readStatus(runtime: ChatSessionRuntime): SessionStatus {
-  return { conversationId: runtime.conversationId, isWorking: runtime.isWorking, isMainWorking: runtime.isMainWorking, attention: runtime.statusAttention };
+  return {
+    conversationId: runtime.conversationId,
+    isWorking: runtime.isWorking,
+    isMainWorking: runtime.isMainWorking,
+    hasActiveTurn: runtime.hasActiveTurn,
+    hasPendingTurnWork: runtime.hasPendingTurnWork,
+    attention: runtime.statusAttention,
+  };
 }
 
 export class SessionRuntimePool {
@@ -101,8 +112,8 @@ export class SessionRuntimePool {
     onChanged(): void;
     /** A session started or stopped working, or its attention changed; the sessions listed are unchanged. */
     onStatusChanged(): void;
-    /** A conversation's session finished its work: running turns, background work and side chat. */
-    onSessionSettled?(conversationId: string): void;
+    /** One completed main turn, once its background work has settled. */
+    onTurnEnded?(conversationId: string): void;
     /** A conversation's session streamed output or changed a pending interaction; drafts have no id yet. */
     onSessionSignal?(conversationId: string, signal: SessionSignal): void;
     onError(error: unknown): void;
@@ -312,7 +323,7 @@ export class SessionRuntimePool {
     });
     const record: SessionRecord = {
       runtime, status: readStatus(runtime),
-      attachment: null, eviction: null, retired: false, holds: 0, settledWaiters: [], viewedAt: 0,
+      attachment: null, eviction: null, retired: false, holds: 0, pendingTurnEnds: 0, settledWaiters: [], viewedAt: 0,
       freshness: { state: 'unknown' }, revisionRead: null, ownWorkCheck: null, revalidation: null,
       unsubscribe: () => undefined,
     };
@@ -325,6 +336,11 @@ export class SessionRuntimePool {
       void this.observeHydratedRevision(record);
     });
     const unsubscribeSignals = runtime.subscribeSignals(signal => {
+      if (signal.type === 'automatic-reply') {
+        // Several automatic replies can finish rendering in one uninterrupted busy period.
+        record.pendingTurnEnds++;
+        return;
+      }
       const conversationId = runtime.conversationId;
       if (conversationId) this.deps.onSessionSignal?.(conversationId, signal);
     });
@@ -376,7 +392,7 @@ export class SessionRuntimePool {
       this.observeNativeRevision(record, record.ownWorkCheck);
       record.ownWorkCheck = null;
     }
-    if (previous.isWorking && !status.isWorking && status.conversationId) this.deps.onSessionSettled?.(status.conversationId);
+    this.publishTurnEnds(record, previous);
     if (!status.isWorking) this.settleWaiters(record, true);
     if (record.retired) {
       if (this.isReleasable(record)) void this.disposeRecord(record).catch(error => this.deps.onError(error));
@@ -391,6 +407,19 @@ export class SessionRuntimePool {
       }
     }
     this.scheduleEviction(record);
+  }
+
+  private publishTurnEnds(record: SessionRecord, previous: SessionStatus): void {
+    const { conversationId, hasActiveTurn, hasPendingTurnWork } = record.status;
+    if (!conversationId) return;
+    if (previous.hasActiveTurn && !hasActiveTurn) record.pendingTurnEnds++;
+    if (hasPendingTurnWork) return;
+
+    // Preserve completions for work that settles without a foreground turn or visible reply.
+    const standalone = previous.hasPendingTurnWork && !hasActiveTurn;
+    const count = record.pendingTurnEnds || (standalone ? 1 : 0);
+    record.pendingTurnEnds = 0;
+    for (let index = 0; index < count; index++) this.deps.onTurnEnded?.(conversationId);
   }
 
   private scheduleEviction(record: SessionRecord): void {

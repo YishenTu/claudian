@@ -1,11 +1,6 @@
 import type { StreamChunk } from '@/core/types';
 
-import { mergeApplyPatchInputs } from './codexItemToolProjection';
-
-export interface RawToolResult {
-  content: string;
-  isError: boolean;
-}
+import { mergeApplyPatchInputs, type RawToolResult } from './codexItemToolProjection';
 
 /**
  * Turn-scoped tool lifecycle facts shared across the notification router's correlators.

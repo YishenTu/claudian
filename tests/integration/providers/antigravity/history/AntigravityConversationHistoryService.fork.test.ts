@@ -11,10 +11,7 @@ import type { ProviderHost } from '@/core/providers/ProviderHost';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { ProviderHistoryInput, ProviderHistoryPathContext } from '@/core/providers/types';
 import { t } from '@/i18n/i18n';
-import {
-  type AntigravityWorkspaceServices,
-  createAntigravityWorkspaceServices,
-} from '@/providers/antigravity/app/AntigravityWorkspaceServices';
+import { getAntigravityWorkspaceServices } from '@/providers/antigravity/app/AntigravityWorkspaceServices';
 import { resolveAntigravityTranscriptPaths } from '@/providers/antigravity/history/AntigravityHistoryPaths';
 import { antigravityProviderRegistration } from '@/providers/antigravity/registration';
 import { updateAntigravityProviderSettings } from '@/providers/antigravity/settings';
@@ -23,7 +20,6 @@ vi.mock('cross-spawn', () => ({ default: vi.fn() }));
 
 const service = antigravityProviderRegistration.historyService;
 let host: ProviderHost;
-let services: AntigravityWorkspaceServices;
 let vault: string;
 let pathContext: ProviderHistoryPathContext;
 const spawned: AntigravityNativeProcess[] = [];
@@ -48,13 +44,12 @@ beforeEach(async () => {
     spawned.push(peer);
     return peer.child;
   });
-  services = await createAntigravityWorkspaceServices(host);
-  ProviderWorkspaceRegistry.setServices('antigravity', services);
+  ProviderWorkspaceRegistry.register('antigravity', antigravityProviderRegistration.workspace);
+  await ProviderWorkspaceRegistry.ensureInitialized(host, 'antigravity');
 });
 
 afterEach(async () => {
-  ProviderWorkspaceRegistry.setServices('antigravity', undefined);
-  await services.dispose();
+  await ProviderWorkspaceRegistry.disposeInitialized();
   spawned.splice(0);
   forkIds = [];
   advertisesFork = true;
@@ -209,7 +204,7 @@ describe('Antigravity session forker', () => {
   it('refuses to fork with an agy that does not offer session/fork', async () => {
     advertisesFork = false;
 
-    await expect(services.sessionForker.fork('session-parent', 'step-1'))
+    await expect(getAntigravityWorkspaceServices().sessionForker.fork('session-parent', 'step-1'))
       .rejects.toThrow(t('chat.fork.errorCLIOutdated', { cli: 'agy' }));
     expect(spawned).toHaveLength(1);
     expect(spawned[0].forkRequests).toEqual([]);
@@ -218,7 +213,7 @@ describe('Antigravity session forker', () => {
   it('refuses a fork agy answers with the source session itself', async () => {
     forkIds = ['session-parent'];
 
-    await expect(services.sessionForker.fork('session-parent', 'step-1')).rejects.toThrow(t('chat.fork.errorInvalidFork'));
+    await expect(getAntigravityWorkspaceServices().sessionForker.fork('session-parent', 'step-1')).rejects.toThrow(t('chat.fork.errorInvalidFork'));
     expect(spawned[0].forkRequests).toEqual([forkAt('session-parent', 'step-1')]);
   });
 });

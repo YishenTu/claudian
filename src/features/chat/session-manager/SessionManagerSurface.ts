@@ -11,7 +11,7 @@ import {
   type ScheduledAnimationFrame,
 } from '@/features/chat/utils/animationFrame';
 
-export { setControlAvailability } from '@/features/chat/session-manager/SessionSurfaceShared';
+export { setControlAvailability } from '@/features/chat/session-manager/sessionControls';
 
 export interface SessionManagerSurfaceDeps {
   plugin: ChatFeatureHost;

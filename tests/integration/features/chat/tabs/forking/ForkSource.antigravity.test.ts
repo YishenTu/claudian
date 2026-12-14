@@ -11,10 +11,6 @@ import { createProviderHistoryPathContext } from '@/core/providers/historyPathCo
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { ChatMessage } from '@/core/types';
-import {
-  type AntigravityWorkspaceServices,
-  createAntigravityWorkspaceServices,
-} from '@/providers/antigravity/app/AntigravityWorkspaceServices';
 import { AntigravityExecutionBackend } from '@/providers/antigravity/execution/AntigravityExecutionBackend';
 import { resolveAntigravityTranscriptPaths } from '@/providers/antigravity/history/AntigravityHistoryPaths';
 import { antigravityProviderRegistration } from '@/providers/antigravity/registration';
@@ -39,19 +35,16 @@ function createNativeAgy() {
 
 describe('Antigravity fork integration', () => {
   let env: ForkTestEnvironment;
-  let services: AntigravityWorkspaceServices;
   beforeEach(async () => {
     env = await createForkTestEnvironment();
     updateAntigravityProviderSettings(env.plugin.settings, {
       enabled: true, environmentVariables: `HOME=${env.root}\nUSERPROFILE=${env.root}`,
     });
-    services = await createAntigravityWorkspaceServices(env.host);
-    ProviderWorkspaceRegistry.setServices('antigravity', services);
+    await ProviderWorkspaceRegistry.ensureInitialized(env.host, 'antigravity');
   });
   afterEach(async () => {
     await env.dispose();
-    ProviderWorkspaceRegistry.setServices('antigravity', undefined);
-    await services.dispose();
+    await ProviderWorkspaceRegistry.disposeInitialized();
     vi.mocked(spawn).mockReset();
   });
 
