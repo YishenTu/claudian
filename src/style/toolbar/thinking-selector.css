@@ -24,12 +24,11 @@
   color: var(--text-muted);
 }
 
-.claudian-thinking-current[data-effort='sparkles'],
+.claudian-thinking-current:is([data-effort='sparkles'], [data-effort='infinity']),
 .claudian-model-config[data-effort='sparkles'] .claudian-config-effort {
   color: var(--claudian-effort-violet);
 }
 
-.claudian-thinking-current[data-effort='infinity'],
 .claudian-model-config[data-effort='infinity'] .claudian-config-effort {
   color: var(--text-normal);
 }

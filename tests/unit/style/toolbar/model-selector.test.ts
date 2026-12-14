@@ -24,7 +24,7 @@ describe('Toolbar popover styles', () => {
           <button type="button" class="claudian-toolbar-chip claudian-model-btn">
             <span class="claudian-toolbar-chip-primary claudian-model-label">Sonnet</span>
             <span class="claudian-toolbar-chip-secondary claudian-thinking-current">High</span>
-            <span class="claudian-toolbar-chip-secondary claudian-service-tier-indicator"></span>
+            <span class="claudian-toolbar-chip-secondary claudian-service-tier-indicator"><span><svg></svg></span></span>
           </button>
           <div class="claudian-toolbar-popover claudian-model-popover" data-popover="model">
             <div class="claudian-model-column claudian-model-providers" role="tablist">
@@ -257,6 +257,16 @@ describe('Toolbar popover styles', () => {
   it('shows fast mode on in its own amber, not the provider brand', () => {
     const toolbar = renderToolbar();
     expect(style(toolbar.querySelector('.claudian-config-tier')!).color).toBe('var(--claudian-fast-mode)');
+  });
+
+  it('shows Persistent in the Ultra violet and the fast-mode zap filled on the model button', () => {
+    const toolbar = renderToolbar();
+    const effort = toolbar.querySelector<HTMLElement>('.claudian-thinking-current')!;
+    effort.dataset.effort = 'sparkles';
+    expect(style(effort).color).toBe('var(--claudian-effort-violet)');
+    effort.dataset.effort = 'infinity';
+    expect(style(effort).color).toBe('var(--claudian-effort-violet)');
+    expect(style(toolbar.querySelector('.claudian-service-tier-indicator svg')!).fill).toBe('currentColor');
   });
 
   it('fills the entire bar for persistent effort and returns to the slider position on exit', () => {

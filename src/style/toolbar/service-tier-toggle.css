@@ -12,6 +12,7 @@
 .claudian-service-tier-indicator svg {
   width: 11px;
   height: 11px;
+  fill: currentColor;
 }
 
 .claudian-service-tier-indicator > span + span {
