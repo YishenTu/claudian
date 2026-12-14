@@ -1,6 +1,9 @@
 import type { ChatTab, TabTranscriptPlacement } from '@/features/chat/tabs/ChatTab';
 import type { ZenModeSlots } from '@/features/chat/zen/types';
 
+/** The zen slots that receive tab presentation; the view lends its session controls itself. */
+type ZenTabSlots = Pick<ZenModeSlots, 'historyEl' | 'composerEl' | 'sideChatChipEl'>;
+
 export interface ChatPresentationContext {
   getActiveTab(): ChatTab | null;
   isWide(): boolean;
@@ -29,7 +32,7 @@ export class ChatPresentationPlacement {
   private activeInputTab: ChatTab | null = null;
   // Chip hosts move independently on layout changes. A placed transcript survives until restored.
   private sideChatChipTab: ChatTab | null = null;
-  private zenSlots: ZenModeSlots | null = null;
+  private zenSlots: ZenTabSlots | null = null;
   private zenTranscript: { tab: ChatTab; placement: TabTranscriptPlacement } | null = null;
 
   constructor(private readonly context: ChatPresentationContext) {}
@@ -125,8 +128,13 @@ export class ChatPresentationPlacement {
     chipTab?.placement.setFullHeightHost(this.zenSlots ? null : this.footer.chatPanelEl);
   }
 
+  /** Whether zen currently presents this view's chat. */
+  get isZenAttached(): boolean {
+    return this.zenSlots !== null;
+  }
+
   /** Lends presentation to zen slots until the returned release runs. */
-  attachZen(slots: ZenModeSlots): () => void {
+  attachZen(slots: ZenTabSlots): () => void {
     this.zenSlots = slots;
     this.update();
     return () => {

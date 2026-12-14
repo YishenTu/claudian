@@ -218,6 +218,10 @@ export class SessionBrowser {
     return this.inlineRename.cancel();
   }
 
+  clearSelection(): void {
+    this.selection.clear();
+  }
+
   /**
    * Re-presents the rows of the list in `container` whose session status (open, current, running, attention)
    * changed, keeping every other row, and patches group headers in place. Returns false when the list must be

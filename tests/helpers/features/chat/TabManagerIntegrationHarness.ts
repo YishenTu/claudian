@@ -73,6 +73,8 @@ export async function createManager(
   const root = document.body.createDiv();
   const view: ChatViewHost = Object.assign(new Component(), {
     leaf: Object.assign(new WorkspaceLeaf(), plugin.app.workspace.getLeaf()),
+    // A sidebar view outside zen: showing it reveals its leaf.
+    reveal: async () => { await plugin.app.workspace.revealLeaf(view.leaf); },
     getTabManager: () => manager, getCompactTabManager: () => manager,
     getActiveTab: () => manager.getActiveTab(),
     startNewConversation: async () => { await manager.createTab(); },

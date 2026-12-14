@@ -14,6 +14,8 @@ const BOTTOM_CLEARANCE_PROPERTY = '--claudian-zen-bottom-clearance';
 const INSET_PROPERTY = '--claudian-zen-inset';
 const PADDING_PROPERTY = '--claudian-zen-padding';
 const COMPOSER_RADIUS_PROPERTY = '--claudian-zen-composer-radius';
+// Room between the composer and the host edge its menus open toward, inside the inset.
+const POPUP_ROOM_PROPERTY = '--claudian-zen-popup-room';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 // A dragged panel released this close to its dock snaps back into it.
 const DOCK_SNAP_DISTANCE = 32;
@@ -137,7 +139,12 @@ export class ZenPanelDock {
     // Menus open from the composer toward the side with more room; history above it does not count.
     const hostRect = this.#hostEl.getBoundingClientRect();
     const anchorRect = this.#composerEl.getBoundingClientRect();
-    this.#rootEl.toggleClass(OPENS_BELOW_CLASS, hostRect.bottom - anchorRect.bottom > anchorRect.top - hostRect.top);
+    // A fixed status bar under the panel covers the bottom of the room below.
+    const roomBelow = hostRect.bottom - anchorRect.bottom - this.#bottomClearance(offset.x);
+    const roomAbove = anchorRect.top - hostRect.top;
+    this.#rootEl.toggleClass(OPENS_BELOW_CLASS, roomBelow > roomAbove);
+    const room = Math.max(0, Math.floor(Math.max(roomBelow, roomAbove) - this.#inset()));
+    this.#rootEl.style.setProperty(POPUP_ROOM_PROPERTY, `${room}px`);
     if (this.#state.phase === 'dragging') {
       const dock = this.#dockOffset();
       const snapped = offset.x === dock.x && offset.y === dock.y;

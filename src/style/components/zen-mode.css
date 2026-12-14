@@ -10,6 +10,9 @@
   --claudian-zen-composer-radius: 18px;
   --claudian-zen-padding: 8px;
 
+  /* Room at the input row's leading edge for the session history control; ZenComposerLayout measures with it. */
+  --claudian-zen-composer-lead: 30px;
+
   position: relative;
 }
 
@@ -303,9 +306,58 @@
   height: 16px;
 }
 
-.claudian-zen-composer {
+.claudian-zen-composer-frame {
+  position: relative;
   flex-shrink: 0;
   min-width: 0;
+}
+
+.claudian-zen-composer {
+  min-width: 0;
+}
+
+/*
+ * The view lends its session history control to the composer's leading corner: beside the single
+ * input row, or at the start of the controls row once stacked. Prompts that replace the input row hide it.
+ */
+.claudian-zen-sessions-slot button.claudian-history-btn,
+.claudian-zen-sessions-slot button.claudian-history-btn:is(:hover, :focus, :focus-visible, :active) {
+  position: absolute;
+  inset-inline-start: 9px;
+  bottom: 6px;
+  z-index: 1;
+  pointer-events: auto;
+}
+
+/* Only the glyph shows: muted at rest, normal while hovered or open. */
+.claudian-zen-sessions-slot button.claudian-history-btn[aria-expanded="true"] {
+  color: var(--text-normal);
+}
+
+.claudian-zen-composer:not(.claudian-zen-composer--stacked) .claudian-input-wrapper > .claudian-composer-editor,
+.claudian-zen-composer.claudian-zen-composer--stacked .claudian-input-wrapper > .claudian-context-row {
+  margin-inline-start: var(--claudian-zen-composer-lead);
+}
+
+/* The menu spans the composer and opens toward the room ZenPanelDock measures, as the composer's own menus do. */
+.claudian-zen-sessions-slot {
+  --claudian-history-menu-max-height: min(440px, calc(var(--claudian-zen-popup-room, 440px) - 6px));
+}
+
+.claudian-zen-sessions-slot .claudian-history-menu {
+  inset-inline: 0;
+  bottom: 100%;
+  margin-bottom: 6px;
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-l);
+  pointer-events: auto;
+}
+
+.claudian-zen--opens-below .claudian-zen-sessions-slot .claudian-history-menu {
+  top: 100%;
+  bottom: auto;
+  margin-top: 6px;
+  margin-bottom: 0;
 }
 
 .claudian-zen-composer > .claudian-input-composer > .claudian-input-container {

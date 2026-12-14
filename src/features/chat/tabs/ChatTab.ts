@@ -15,6 +15,9 @@ export interface TabManagerViewHost extends Component {
   /** Reference to the workspace leaf for revealing the view. */
   leaf: WorkspaceLeaf;
 
+  /** Shows the view: reveals its leaf unless zen already presents it over a collapsed sidebar. */
+  reveal(): Promise<void>;
+
   /** Gets the tab manager instance (used for cross-view coordination). */
   getTabManager(): TabManagerInterface | null;
 

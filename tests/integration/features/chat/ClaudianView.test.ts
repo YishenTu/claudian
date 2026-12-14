@@ -362,6 +362,37 @@ describe('ClaudianView provider and presentation wiring', () => {
     await enter.mock.results[1].value;
   });
 
+  it.each([400, 640])('keeps the session picked in zen active when the sidebar reopens at width %i', async width => {
+    const { manager, contentEl, view } = await openView({ width });
+    const tabs = manager.getTabCount();
+    const slots = {
+      historyEl: document.body.createDiv(), composerEl: document.body.createDiv(),
+      sideChatChipEl: document.body.createDiv(), sessionsEl: document.body.createDiv(),
+    };
+    const release = view.attachZenPresentation(slots);
+    try {
+      const picker = within(slots.sessionsEl);
+      const button = picker.getByRole('button', { name: 'Chat history' });
+      fireEvent.click(button);
+      fireEvent.click(picker.getByText('two'));
+      await waitFor(() => expect(button.getAttribute('aria-expanded')).toBe('false'));
+
+      const active = manager.getActiveTab()!;
+      expect(active.conversationId).toBe('two');
+      expect(slots.composerEl.contains(active.dom.inputComposerEl)).toBe(true);
+      expect(slots.historyEl.contains(active.dom.messagesWrapperEl)).toBe(true);
+      // The current compact tab or wide preview takes the selection in place.
+      expect(active.lifecycleState).toBe(width === 640 ? 'provisional' : 'open');
+      expect(manager.getTabCount()).toBe(tabs);
+    } finally {
+      release();
+    }
+    const shown = manager.getActiveTab()!;
+    expect(shown.conversationId).toBe('two');
+    expect(contentEl.querySelector('.claudian-active-input-slot')?.contains(shown.dom.inputComposerEl)).toBe(true);
+    expect(shown.dom.contentEl.contains(shown.dom.messagesWrapperEl)).toBe(true);
+  });
+
   it('notifies other open views when the real session publishes work or attention changes', async () => {
     const { view, manager, plugin } = await openView();
     const other = await createClaudianView({ host: plugin });
@@ -448,7 +479,7 @@ describe('ClaudianView tab controls and layout', () => {
     expect(contentEl.querySelector('.claudian-history-menu')?.classList.contains('visible')).toBe(true);
     const navRow = contentEl.querySelector('.claudian-view-input-nav-row');
     expect(navRow?.contains(newTab)).toBe(true);
-    expect(view.getSharedSelectionFocusScopeEls!()).toEqual([navRow]);
+    expect(view.getSharedSelectionFocusScopeEls!()).toEqual([navRow, history.closest('.claudian-history-container')]);
   });
 
   it.each(['en', 'zh-CN'] as const)('runs the %s palette commands through the real compact navigation and persists a rename', async locale => {

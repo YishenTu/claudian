@@ -120,6 +120,24 @@ it('ignores a matching local tab after its close has begun', async () => {
   expect(closing.dom.contentEl.isConnected).toBe(false);
 });
 
+it('shows a local owner through its view, which leaves a zen-presented sidebar collapsed', async () => {
+  const plugin = await createPlugin();
+  // A view zen presents is already shown, so its reveal does not touch the leaf.
+  const reveal = vi.fn(async () => undefined);
+  const { manager } = await createManager(plugin, {}, { reveal });
+  await manager.createTab();
+  const target = (await manager.createTab('conversation-1', undefined, { activate: false }))!;
+  // The shared workspace mock keeps calls from earlier navigation.
+  const revealLeaf = vi.spyOn(plugin.app.workspace, 'revealLeaf');
+  revealLeaf.mockClear();
+
+  await manager.openConversation('conversation-1');
+
+  expect(manager.getActiveTab()?.id).toBe(target.id);
+  expect(reveal).toHaveBeenCalled();
+  expect(revealLeaf).not.toHaveBeenCalled();
+});
+
 it('falls back locally when an attached owner closes during its awaited reveal', async () => {
   const { manager, plugin } = await createManager();
   const source = (await manager.createTab())!;

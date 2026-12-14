@@ -403,9 +403,12 @@ export class SideChatController {
     }
   }
 
+  get isShowingPrompt(): boolean {
+    return this.isExpanded && this.#runtime?.state.attention?.kind === 'action-required';
+  }
+
   #syncPromptPresentation(): void {
-    this.#presentation?.composerEl.toggleClass('claudian-side-chat-prompt',
-      this.isExpanded && this.#runtime?.state.attention?.kind === 'action-required');
+    this.#presentation?.composerEl.toggleClass('claudian-side-chat-prompt', this.isShowingPrompt);
   }
 
   #refreshPanel(): void {

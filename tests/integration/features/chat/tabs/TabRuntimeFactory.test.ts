@@ -139,6 +139,7 @@ function createTabManager(
   const view = Object.assign(component, {
     getTabManager: vi.fn(),
     leaf: new WorkspaceLeaf(),
+    reveal: async () => undefined,
     ...viewOverrides,
   });
   return new TabManager(

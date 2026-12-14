@@ -338,10 +338,14 @@ export class SessionInteractions {
     for (const listener of this.listeners) listener();
   }
 
+  get isShowingPrompt(): boolean {
+    return this.active && [...this.pending.values()].some(entry => entry.inline !== null);
+  }
+
   #syncSuppression(): void {
     const el = this.deps.getSuppressedEl?.();
     if (!el) return;
-    if (this.active && [...this.pending.values()].some(entry => entry.inline !== null)) el.addClass('claudian-hidden');
+    if (this.isShowingPrompt) el.addClass('claudian-hidden');
     else el.removeClass('claudian-hidden');
   }
 }

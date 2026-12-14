@@ -3,8 +3,11 @@ import {
   scheduleAnimationFrame,
   type ScheduledAnimationFrame,
 } from '@/features/chat/utils/animationFrame';
+import type { ZenModeSlots } from '@/features/chat/zen/types';
 
 const STACKED_CLASS = 'claudian-zen-composer--stacked';
+// Room the stylesheet keeps at the input row's leading edge for the session history control.
+const LEAD_PROPERTY = '--claudian-zen-composer-lead';
 // Room kept between the typed text and the controls before they move to their own row.
 const CONTROL_CLEARANCE = 16;
 
@@ -18,7 +21,8 @@ interface MeasuredLine {
 /**
  * Keeps the zen composer's controls on the input row until the typed text would
  * reach them, then gives the text the whole row and the controls a row below.
- * It only toggles a class on the zen-owned slot; the moved composer is untouched.
+ * ClaudianView owns this layout while zen hosts the composer. The view reports
+ * when a prompt replaces the input row so the layout can hide history and close its menu.
  */
 export class ZenComposerLayout {
   #state:
@@ -28,7 +32,11 @@ export class ZenComposerLayout {
   #resizeObserver: ResizeObserver | null = null;
   #mutationObserver: MutationObserver | null = null;
 
-  constructor(private readonly slotEl: HTMLElement) {
+  constructor(
+    private readonly slots: Pick<ZenModeSlots, 'composerEl' | 'sessionsEl'>,
+    private readonly controls: { hasInputRow(): boolean; closeHistoryMenu(): void },
+  ) {
+    const slotEl = slots.composerEl;
     const ownerWindow = slotEl.ownerDocument.defaultView;
     const ResizeObserverConstructor = ownerWindow?.ResizeObserver;
     if (typeof ResizeObserverConstructor === 'function') {
@@ -39,7 +47,8 @@ export class ZenComposerLayout {
     if (typeof MutationObserverConstructor === 'function') {
       // Typing, draft replacement, editor mounting and control label changes all mutate the slot's subtree.
       this.#mutationObserver = new MutationObserverConstructor((records) => {
-        if (records.some(record => record.target !== slotEl)) this.#schedule();
+        // A tab switch can replace the composer with one already showing a prompt.
+        if (records.some(record => record.target !== slotEl || record.type === 'childList')) this.#schedule();
       });
       this.#mutationObserver.observe(slotEl, {
         attributes: true,
@@ -60,33 +69,43 @@ export class ZenComposerLayout {
     this.#resizeObserver = null;
     this.#mutationObserver?.disconnect();
     this.#mutationObserver = null;
-    this.slotEl.removeClass(STACKED_CLASS);
+    this.slots.composerEl.removeClass(STACKED_CLASS);
+    this.slots.sessionsEl.hidden = false;
   }
 
   #schedule(): void {
     if (this.#state.phase !== 'idle') return;
-    const frame = scheduleAnimationFrame(() => this.#refresh(), this.slotEl.ownerDocument.defaultView);
+    const frame = scheduleAnimationFrame(() => this.#refresh(), this.slots.composerEl.ownerDocument.defaultView);
     this.#state = { phase: 'scheduled', frame };
   }
 
   #refresh(): void {
     if (this.#state.phase === 'destroyed') return;
     this.#state = { phase: 'idle' };
+    const { sessionsEl } = this.slots;
+    const hideHistory = !this.controls.hasInputRow();
+    if (hideHistory !== sessionsEl.hidden) {
+      if (hideHistory) this.controls.closeHistoryMenu();
+      sessionsEl.hidden = hideHistory;
+    }
     const stacked = this.#shouldStack();
-    if (stacked !== null) this.slotEl.toggleClass(STACKED_CLASS, stacked);
+    if (stacked !== null) this.slots.composerEl.toggleClass(STACKED_CLASS, stacked);
   }
 
   /** Null keeps the current layout when there is nothing laid out to measure. */
   #shouldStack(): boolean | null {
-    const wrapperEl = this.slotEl.querySelector<HTMLElement>('.claudian-input-wrapper');
+    const wrapperEl = this.slots.composerEl.querySelector<HTMLElement>('.claudian-input-wrapper');
     const editorEl = wrapperEl?.querySelector<HTMLElement>(':scope > .claudian-composer-editor');
     const toolbarEl = wrapperEl?.querySelector<HTMLElement>(':scope > .claudian-input-toolbar');
     if (!wrapperEl || !editorEl || !toolbarEl) return false;
     // Attachments share the controls' row, which then sits below the input.
     if (wrapperEl.querySelector(':scope > .claudian-context-row.has-content')) return true;
 
-    const style = this.slotEl.ownerDocument.defaultView?.getComputedStyle(wrapperEl);
-    const innerWidth = wrapperEl.clientWidth - pixels(style?.paddingLeft) - pixels(style?.paddingRight);
+    const view = this.slots.composerEl.ownerDocument.defaultView;
+    const style = view?.getComputedStyle(wrapperEl);
+    // The leading room applies only beside the controls, so both layouts measure against it alike.
+    const lead = pixels(view?.getComputedStyle(this.slots.composerEl).getPropertyValue(LEAD_PROPERTY));
+    const innerWidth = wrapperEl.clientWidth - pixels(style?.paddingLeft) - pixels(style?.paddingRight) - lead;
     if (innerWidth <= 0) return null;
 
     const line = this.#measureLine(editorEl);
@@ -100,7 +119,7 @@ export class ZenComposerLayout {
   }
 
   #measureLine(editorEl: HTMLElement): MeasuredLine | 'multiple' | null {
-    const view = this.slotEl.ownerDocument.defaultView;
+    const view = this.slots.composerEl.ownerDocument.defaultView;
     const contentEl = editorEl.querySelector<HTMLElement>('.cm-content');
     // Before its first focus, the composer shows the draft as plain text.
     if (!contentEl) {

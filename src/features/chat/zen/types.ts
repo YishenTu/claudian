@@ -11,6 +11,8 @@ export interface ZenModeSlots {
   readonly composerEl: HTMLElement;
   /** Receives the collapsed side-chat chip below the composer. */
   readonly sideChatChipEl: HTMLElement;
+  /** Receives the view's session history control, shown at the composer's leading corner. */
+  readonly sessionsEl: HTMLElement;
 }
 
 /**
@@ -27,7 +29,10 @@ export interface ZenModeSource {
   getZenProviderId(): ProviderId | null;
   /** Notifies readiness, active-runtime, and brand-provider changes. */
   onZenPresentationChanged(listener: () => void): () => void;
-  /** Moves the active runtime's transcript and composer; the release restores them and is idempotent. */
+  /**
+   * Moves the active runtime's transcript and composer, and lends the view's session history control; the
+   * release restores them and is idempotent.
+   */
   attachZenPresentation(slots: ZenModeSlots): () => void;
 }
 
@@ -44,6 +49,8 @@ export interface ZenPresentationPort {
     readonly waitingStatus: string | null;
     readonly messages: readonly ChatMessage[];
   };
+  /** False while a prompt replaces the composer's input row. */
+  readonly hasInputRow: boolean;
   readonly window: Window | null;
   subscribeActivity(listener: () => void): () => void;
   captureScroll(): ZenScrollSnapshot;

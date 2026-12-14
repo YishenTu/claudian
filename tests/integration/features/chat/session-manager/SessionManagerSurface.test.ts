@@ -23,9 +23,6 @@ import { t } from '@/i18n/i18n';
 /** Longer than the sidebar search pause before filtering; the pause itself is not a contract. */
 const SEARCH_SETTLE_MS = 1000;
 
-/** A document click whose dispatch path never entered the history control. */
-const outsideClick = () => ({ composedPath: () => [] }) as unknown as Event;
-
 type MockMenuItem = { title: string; checked: boolean | null; clickHandler: (() => void) | null };
 type MockMenu = { items: MockMenuItem[] };
 
@@ -985,8 +982,8 @@ describe('SessionManagerSurface history dropdown', () => {
     expect(item.querySelector<HTMLElement>('.claudian-open-new-tab-btn')!).not.toBeNull();
     expect(item.querySelector<HTMLElement>('.claudian-pin-btn')!).toBeNull();
 
-    // An outside click hides the menu without abandoning the rendered list.
-    h.surface.dismissDropdownFor(outsideClick());
+    // An outside press hides the menu without abandoning the rendered list.
+    fireEvent.pointerDown(h.historyMenu.ownerDocument.body);
     expect(h.historyMenu.hasClass('visible')).toBe(false);
     const beginRename = vi.fn();
     globalRequestAnimationFrame.mockClear();
@@ -996,6 +993,29 @@ describe('SessionManagerSurface history dropdown', () => {
     expect(beginRename).toHaveBeenCalledWith(item);
     expect(ownerRequestAnimationFrame).toHaveBeenCalledTimes(1);
     expect(globalRequestAnimationFrame).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the history menu lent to a pop-out on that window’s frames', async () => {
+    const h = await createHarness({ conversations: [conversation('conversation-1')], wide: true });
+    const popout = createPopoutDocument();
+    // The main window can stop painting while the user works in the pop-out, with a refresh still pending there.
+    vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+    popout.defaultView!.requestAnimationFrame = (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    };
+    h.conversations.unshift(conversation('conversation-2', { lastActivityAt: testDate().getTime() }));
+    h.surface.invalidate();
+
+    const release = h.surface.lendHistoryControl(popout.body.createDiv());
+    onTestFinished(release);
+    h.historyButton.click();
+    expect(renderedIds(h.historyMenu)).toEqual(['conversation-2', 'conversation-1']);
+
+    h.conversations.unshift(conversation('conversation-3', { lastActivityAt: testDate({ minutes: 1 }).getTime() }));
+    h.surface.invalidate();
+
+    expect(renderedIds(h.historyMenu)).toEqual(['conversation-3', 'conversation-2', 'conversation-1']);
   });
 
   it('opens history entries through navigation and closes the dropdown', async () => {
@@ -1115,7 +1135,7 @@ describe('SessionManagerSurface history dropdown', () => {
     expect(signalOf(2).aborted).toBe(false);
 
     // Dismissing keeps the current render, so reopening does not rebuild the list.
-    h.surface.dismissDropdownFor(outsideClick());
+    fireEvent.pointerDown(h.historyMenu.ownerDocument.body);
     h.historyButton.click();
     expect(h.historyMenu.hasClass('visible')).toBe(true);
     expect(render).toHaveBeenCalledTimes(3);
@@ -1137,7 +1157,7 @@ describe('SessionManagerSurface wide layout transitions', () => {
     expect(signalOf(render, 0).aborted).toBe(false);
 
     h.state.wide = true;
-    h.surface.enterWide();
+    h.surface.closeHistoryMenu();
 
     expect(h.historyMenu.hasClass('visible')).toBe(false);
     expect(signalOf(render, 0).aborted).toBe(true);
@@ -1166,7 +1186,7 @@ describe('SessionManagerSurface wide layout transitions', () => {
     expect(renderedIds(h.historyMenu)).toEqual(['active']);
 
     h.state.wide = true;
-    h.surface.enterWide();
+    h.surface.closeHistoryMenu();
     h.surface.renderSidebar();
 
     expect(renderedIds(h.sessionSurfaceEl)).toEqual(['active']);
@@ -1183,7 +1203,7 @@ describe('SessionManagerSurface wide layout transitions', () => {
     h.state.wide = false;
     h.surface.leaveWide();
     h.state.wide = true;
-    h.surface.enterWide();
+    h.surface.closeHistoryMenu();
     h.surface.renderSidebar();
     h.sessionSurfaceEl.querySelector<HTMLButtonElement>('.claudian-history-load-more')!.click();
     expect(renderedIds(h.sessionSurfaceEl)).toHaveLength(conversations.length);

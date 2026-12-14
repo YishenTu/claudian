@@ -1,5 +1,4 @@
 import type { TranscriptFollow } from '@/features/chat/rendering/TranscriptFollow';
-import type { ChatState } from '@/features/chat/state/ChatState';
 import type { TabComposerPort, TabLinkedContentPort, TabPlacementPort, TabTranscriptPlacement } from '@/features/chat/tabs/ChatTab';
 import type { TabRuntimeControllerBundle } from '@/features/chat/tabs/runtime/TabRuntimeConstruction';
 import { refreshTabContextUsage, refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
@@ -23,7 +22,7 @@ export function buildTabRuntimePorts(
 ): TabRuntimePorts {
   const { controllers, renderer } = controllerBundle;
   return {
-    zenPresentation: createTabZenPresentation(() => getRuntime().state, dom.messagesEl, renderer.follow),
+    zenPresentation: createTabZenPresentation(getRuntime, dom.messagesEl, renderer.follow),
     composer: createTabComposerPort(dom.inputEl, ui),
     linkedContent: ui.linkedContentController,
     placement: createTabPlacementPort(dom, {
@@ -123,14 +122,18 @@ export function createTabPlacementPort(
 
 /** Keeps scroll mutation with the tab's follow owner while zen can relocate its transcript. */
 function createTabZenPresentation(
-  getState: () => ChatState,
+  getRuntime: () => AssembledTabRuntime,
   messagesEl: HTMLElement,
   follow: TranscriptFollow,
 ): ZenPresentationPort {
   return {
-    get state() { return getState(); },
+    get state() { return getRuntime().state; },
+    get hasInputRow() {
+      const { inlinePrompts, sideChatController } = getRuntime().controllers;
+      return !inlinePrompts.isShowingPrompt && !sideChatController.isShowingPrompt;
+    },
     get window() { return messagesEl.ownerDocument.defaultView; },
-    subscribeActivity: listener => getState().subscribeActivity(listener),
+    subscribeActivity: listener => getRuntime().state.subscribeActivity(listener),
     captureScroll: () => follow.capture(),
     restoreScroll: snapshot => follow.restore(snapshot),
   };
