@@ -21,9 +21,9 @@ import type {
   StoredChatModelSelection,
 } from '@/core/types';
 import type { ChatFeatureHost, ChatProjects, ChatSessionRuntimes } from '@/features/chat/ChatFeatureHost';
+import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import type { ClaudianView } from '@/features/chat/ClaudianView';
 import type { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
-import type { SessionToolBinding } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import type { SessionRuntimePool } from '@/features/chat/sessions/SessionRuntimePool';
 import type { ZenModeSource } from '@/features/chat/zen/types';
@@ -173,6 +173,10 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
 
   loadConversationForSession(id: string): Promise<Conversation | null> {
     return this.domains.conversations.loadConversationForSession(id);
+  }
+
+  withRecoveredModel<T>(id: string, accept: (summary: ConversationSummary | null) => Promise<T>): Promise<T> {
+    return this.domains.conversations.withRecoveredModel(id, accept);
   }
 
   getReconciledConversation(id: string): Promise<ConversationMetadataSnapshot | null> {

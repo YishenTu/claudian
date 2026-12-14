@@ -88,16 +88,17 @@ export const fileNamingRule = {
 
 // Chat modules form one strict order, lowest first: a module may import only itself and modules
 // listed before it, so folder imports cannot form cycles. Layers only group the order for readers.
-// Hub contracts are importable from every module and may only type-import chat modules, so they
-// never create a runtime dependency.
+// Hubs may type-import any chat module. Keep the detached session contract below even the hubs
+// so it cannot reach the full feature host, pool or views through a type import.
+const CHAT_HUBS = new Set(['ChatFeatureHost', 'ChatSettings']);
 const CHAT_LAYERS = [
+  ['contracts', ['ChatSessionHost', ...CHAT_HUBS]],
   ['utilities', ['utils']],
   ['renderers', ['rendering', 'interactions', 'navigation']],
   ['presentation', ['state', 'composer', 'linked-content', 'zen', 'background-tasks']],
   ['session', ['execution', 'turns', 'conversation', 'side-chat', 'input', 'sessions', 'session-messaging']],
   ['shell', ['projects', 'tabs', 'session-manager', 'workspace', 'view', 'ClaudianView']],
 ];
-const CHAT_HUBS = new Set(['ChatFeatureHost', 'ChatSettings']);
 const CHAT_ROOT = 'src/features/chat/';
 const chatOrderOf = new Map(CHAT_LAYERS
   .flatMap(([layer, modules]) => modules.map(module => ({ module, layer })))
@@ -147,12 +148,10 @@ export const chatLayersRule = {
       if (typeof specifier !== 'string') return;
       const to = chatImportTarget(sourceRelative, specifier);
       if (to === null || to === from) return;
-      // Checked before the hub-target exemption, so hubs cannot value-import each other either.
       if (fromHub) {
         if (!isTypeOnlyImport(node)) context.report({ node, messageId: 'hubValueImport', data: { from } });
         return;
       }
-      if (CHAT_HUBS.has(to)) return;
       const toLayer = chatOrderOf.get(to);
       if (!toLayer) {
         context.report({ node, messageId: 'unassigned', data: { module: to } });

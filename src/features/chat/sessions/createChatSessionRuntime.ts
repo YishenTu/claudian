@@ -66,9 +66,10 @@ export function createChatSessionRuntime(
   );
   runtime.installMailbox(new SessionMailbox({
     runtime,
-    isTargetAvailable: () => !!runtime.conversationId && plugin.getConversationList().some(
-      record => record.id === runtime.conversationId && !record.isArchived,
-    ),
+    isTargetAvailable: () => {
+      const target = runtime.conversationId && plugin.getConversationSummary(runtime.conversationId);
+      return !!target && !target.isArchived;
+    },
     onDiscard: messages => {
       const senders = [...new Set(messages.flatMap(message => message.from ?? []))].join(', ');
       if (senders) new Notice(t('chat.sessionMessage.undelivered', { senders }));

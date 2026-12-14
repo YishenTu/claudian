@@ -1,5 +1,4 @@
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
-import type { ProviderTransitionOwnerContext } from '../../../core/providers/types';
 import { decodeCodexConfig } from '../config';
 import {
   type CodexDiscoveredModel,
@@ -20,10 +19,7 @@ export type CodexModelDiscoveryResult =
   };
 
 export interface CodexModelDiscoveryServiceLike {
-  discoverModels(
-    signal?: AbortSignal,
-    context?: ProviderTransitionOwnerContext,
-  ): Promise<CodexModelDiscoveryResult>;
+  discoverModels(signal?: AbortSignal): Promise<CodexModelDiscoveryResult>;
 }
 
 const MODEL_LIST_PAGE_SIZE = 100;
@@ -31,10 +27,7 @@ const MODEL_LIST_PAGE_SIZE = 100;
 export class CodexModelDiscoveryService implements CodexModelDiscoveryServiceLike {
   constructor(private readonly host: ProviderRuntimeHost, private readonly runtime: CodexAppServerRuntime) {}
 
-  async discoverModels(
-    signal?: AbortSignal,
-    context?: ProviderTransitionOwnerContext,
-  ): Promise<CodexModelDiscoveryResult> {
+  async discoverModels(signal?: AbortSignal): Promise<CodexModelDiscoveryResult> {
     if (!decodeCodexConfig(this.host.config).enabled) {
       return { kind: 'skipped', reason: 'provider-disabled' };
     }
@@ -50,7 +43,7 @@ export class CodexModelDiscoveryService implements CodexModelDiscoveryServiceLik
     let lease: CodexAppServerLease | null = null;
 
     try {
-      lease = await this.runtime.acquire({ readiness: 'initialized', signal, context });
+      lease = await this.runtime.acquire({ readiness: 'initialized', signal });
       const { transport } = lease.connection;
 
       const entries: unknown[] = [];

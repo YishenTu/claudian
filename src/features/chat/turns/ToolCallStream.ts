@@ -10,7 +10,7 @@ import { normalizeToolProviderPayload } from '@/core/tools/toolProviderPayload';
 import { extractToolResultContent } from '@/core/tools/toolResultContent';
 import { applyToolResultPresentation } from '@/core/tools/toolResultDetails';
 import type { ChatMessage, StreamChunk, ToolCallInfo } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { refreshToolCallHeader, updateToolCallResult } from '@/features/chat/rendering/tools/ToolCallRenderer';
 import { isSilentWriteStdinTool, renderToolCard } from '@/features/chat/rendering/tools/toolCardDispatch';
 import { finalizeWriteEditBlock, updateWriteEditWithDiff } from '@/features/chat/rendering/tools/WriteEditRenderer';
@@ -94,7 +94,7 @@ export function applyToolCompletion(toolCall: ToolCallInfo, chunk: ToolCompletio
 }
 
 export interface ToolCallStreamDeps {
-  plugin: Pick<ChatFeatureHost, 'app' | 'settings'>;
+  plugin: Pick<ChatSessionHost, 'app' | 'settings'>;
   state: ChatState;
   indicator: Pick<ThinkingIndicator, 'show'>;
   getMessagesEl: () => HTMLElement | null;

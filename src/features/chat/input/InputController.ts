@@ -14,7 +14,7 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderCapabilities, ProviderId, TitleGenerationService } from '@/core/providers/types';
 import { encodeSessionMessage, type MailboxMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { AskUserAnswers, ChatMessage, ToolCallInfo } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ChatSettings } from '@/features/chat/ChatSettings';
 import { type ComposerKeyIntent, composerSteerShortcut } from '@/features/chat/composer/ComposerKeyIntent';
 import { findComposerSessionMentions } from '@/features/chat/composer/composerSessionMentions';
@@ -55,7 +55,7 @@ export interface InputSession {
 }
 
 export interface InputControllerDeps {
-  plugin: ChatFeatureHost;
+  plugin: ChatSessionHost;
   state: ChatState;
   renderer: MessageRenderer | null;
   streamController: StreamController;

@@ -11,7 +11,7 @@ import type {
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderCapabilities, ProviderId, TitleGenerationService } from '@/core/providers/types';
 import type { AskUserAnswers, ChatMessage, ImageAttachment, ToolCallInfo } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { buildChatExecutionConfiguration, resolveChatSystemInstructions } from '@/features/chat/execution/chatExecutionConfiguration';
 import { deliverAsyncQuestion } from '@/features/chat/interactions/asyncQuestionDelivery';
 import { createInteractionPromptPort } from '@/features/chat/interactions/interactionPromptPort';
@@ -39,7 +39,7 @@ import { t } from '@/i18n/i18n';
 import { AsyncDisposal } from '@/utils/AsyncDisposal';
 
 export interface SideChatRuntimeDeps {
-  readonly plugin: ChatFeatureHost;
+  readonly plugin: ChatSessionHost;
   readonly source: SideChatSource;
   readonly settings: SideChatSettingsProjection;
   readonly lifecycleRegistry: ProviderExecutionLifecycleRegistry;

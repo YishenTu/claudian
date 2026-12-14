@@ -1,3 +1,4 @@
+import { deferred } from '@test/helpers/async';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { grokEnvironmentHash, readGrokCatalog } from '@test/helpers/providers/grokSettings';
 
@@ -199,115 +200,73 @@ describe('GrokModelCatalogCoordinator', () => {
     expect(quiesced).toBe(true);
   });
 
-  it('admits only transition-owner refreshes while fenced and releases waiters on disposal', async () => {
+  it('shares discovery after a transition and releases blocked refreshes and merges on disposal', async () => {
     const service = makeService(completedResult());
-    const coordinator = new GrokModelCatalogCoordinator(runtimeHost((await makeHost())), service);
+    const coordinator = new GrokModelCatalogCoordinator(runtimeHost(await makeHost()), service);
     coordinator.beginEnvironmentTransition();
-
-    const ordinaryRefresh = coordinator.refresh();
-    await Promise.resolve();
+    const first = coordinator.refresh();
+    const second = coordinator.refresh();
+    await new Promise(resolve => setImmediate(resolve));
     expect(service.discoverCatalog).not.toHaveBeenCalled();
-
-    await expect(coordinator.refresh({ providerTransitionOwner: true })).resolves.toMatchObject({
-      kind: 'completed',
-    });
+    coordinator.endEnvironmentTransition();
+    await expect(Promise.all([first, second])).resolves.toMatchObject([{ kind: 'completed' }, { kind: 'completed' }]);
     expect(service.discoverCatalog).toHaveBeenCalledTimes(1);
 
-    coordinator.endEnvironmentTransition();
-    await ordinaryRefresh;
-    expect(service.discoverCatalog).toHaveBeenCalledTimes(2);
-
     coordinator.beginEnvironmentTransition();
+    const blocked = coordinator.refresh();
     const fencedMerge = coordinator.mergeLiveModels([makeModel('never-persisted')]);
-    coordinator.dispose();
+    await coordinator.dispose();
+    await expect(blocked).resolves.toMatchObject({ kind: 'skipped' });
     await expect(fencedMerge).resolves.toEqual({ changed: false });
+    expect(service.discoverCatalog).toHaveBeenCalledTimes(1);
   });
 
-  it('ignores an abort-insensitive non-owner discovery completing after its owner replacement', async () => {
-    let resolveOld!: (result: GrokModelCatalogDiscoveryResult) => void;
-    let resolveOwner!: (result: GrokModelCatalogDiscoveryResult) => void;
-    const oldDiscovery = new Promise<GrokModelCatalogDiscoveryResult>(resolve => {
-      resolveOld = resolve;
-    });
-    const ownerDiscovery = new Promise<GrokModelCatalogDiscoveryResult>(resolve => {
-      resolveOwner = resolve;
-    });
-    const service: GrokModelDiscoveryServiceLike = {
-      discoverCatalog: vi.fn()
-        .mockImplementationOnce(() => oldDiscovery)
-        .mockImplementationOnce(() => ownerDiscovery),
-    };
-    const host = (await makeHost());
+  it('cancels discovery for a replaced environment and ignores its late result', async () => {
+    const host = await makeHost();
+    const stale = deferred<GrokModelCatalogDiscoveryResult>();
+    const service = makeService(completedResult());
+    vi.mocked(service.discoverCatalog).mockImplementationOnce(() => stale.promise);
     const coordinator = new GrokModelCatalogCoordinator(runtimeHost(host), service);
 
-    const oldRefresh = coordinator.refresh();
-    await Promise.resolve();
-    const ownerRefresh = coordinator.refresh({ providerTransitionOwner: true });
-    resolveOwner(completedResult({
-      defaultModelId: 'owner-model',
-      fingerprint: 'owner-fingerprint',
-      models: [makeModel('owner-model')],
-    }));
-    await ownerRefresh;
-    resolveOld(completedResult({
-      defaultModelId: 'old-model',
-      fingerprint: 'old-fingerprint',
-      models: [makeModel('old-model')],
-    }));
-    await oldRefresh;
+    const first = coordinator.refresh();
+    const signal = vi.mocked(service.discoverCatalog).mock.calls[0][0]!;
+    reconcileNewEnvironment(host);
+    const second = coordinator.refresh();
+    expect(signal.aborted).toBe(true);
+    await expect(second).resolves.toMatchObject({ kind: 'completed' });
+    stale.resolve(completedResult({ models: [makeModel('stale-model')] }));
+    await expect(first).resolves.toMatchObject({ kind: 'skipped' });
 
     expect(runtimeHost(host).updateConfig).toHaveBeenCalledTimes(1);
     expect(readGrokCatalog(host.settings)).toMatchObject({
-      defaultModelId: 'owner-model',
-      fingerprint: 'owner-fingerprint',
-      models: [expect.objectContaining({ rawId: 'owner-model' })],
+      defaultModelId: 'kimi-coding', fingerprint: 'fingerprint-current',
+      models: [expect.objectContaining({ rawId: 'kimi-coding' })],
     });
   });
 
-  it('rejects an already queued non-owner write after the owner refresh persists', async () => {
-    let resolveOld!: (result: GrokModelCatalogDiscoveryResult) => void;
-    let resolveOwner!: (result: GrokModelCatalogDiscoveryResult) => void;
-    const oldDiscovery = new Promise<GrokModelCatalogDiscoveryResult>(resolve => {
-      resolveOld = resolve;
-    });
-    const ownerDiscovery = new Promise<GrokModelCatalogDiscoveryResult>(resolve => {
-      resolveOwner = resolve;
-    });
-    const service: GrokModelDiscoveryServiceLike = {
-      discoverCatalog: vi.fn()
-        .mockImplementationOnce(() => oldDiscovery)
-        .mockImplementationOnce(() => ownerDiscovery),
-    };
-    const host = (await makeHost());
-    const mutations = deferConditionalMutations(host, 2);
+  it('rejects an already queued write after a cancelled refresh is replaced', async () => {
+    const host = await makeHost();
+    const mutation = deferNextConditionalMutation(host);
+    const service = makeService(completedResult());
+    vi.mocked(service.discoverCatalog).mockResolvedValueOnce(completedResult({
+      defaultModelId: 'old-model', fingerprint: 'old-fingerprint', models: [makeModel('old-model')],
+    }));
     const coordinator = new GrokModelCatalogCoordinator(runtimeHost(host), service);
-
-    const oldRefresh = coordinator.refresh();
-    resolveOld(completedResult({
-      defaultModelId: 'old-model',
-      fingerprint: 'old-fingerprint',
-      models: [makeModel('old-model')],
-    }));
-    await new Promise(resolve => setImmediate(resolve));
-    const ownerRefresh = coordinator.refresh({ providerTransitionOwner: true });
-    resolveOwner(completedResult({
-      defaultModelId: 'owner-model',
-      fingerprint: 'owner-fingerprint',
-      models: [makeModel('owner-model')],
-    }));
-    await mutations.queued;
-
-    await mutations.execute(1);
-    await ownerRefresh;
-    await mutations.execute(0);
-    await oldRefresh;
-
+    const controller = new AbortController();
+    const old = coordinator.refresh(controller.signal);
+    await mutation.queued;
+    controller.abort();
+    const replacement = coordinator.refresh();
+    try {
+      expect(service.discoverCatalog).toHaveBeenCalledTimes(2);
+      await replacement;
+    } finally { await mutation.execute(); }
+    await expect(old).resolves.toMatchObject({ kind: 'skipped' });
     expect(readGrokCatalog(host.settings)).toMatchObject({
-      defaultModelId: 'owner-model',
-      fingerprint: 'owner-fingerprint',
-      models: [expect.objectContaining({ rawId: 'owner-model' })],
+      defaultModelId: 'kimi-coding', fingerprint: 'fingerprint-current',
+      models: [expect.objectContaining({ rawId: 'kimi-coding' })],
     });
-    expect(host.notifyProviderChatOptionsChanged).toHaveBeenCalledWith('grok');
+    expect(host.notifyProviderChatOptionsChanged).toHaveBeenCalledTimes(1);
   });
 
   it('composes concurrent disjoint live-model deltas in serialized persistence', async () => {
@@ -605,17 +564,16 @@ describe('GrokModelCatalogCoordinator', () => {
   });
 });
 
-it('does not reuse canceled discovery for a transition owner or publish its delayed result', async () => {
+it('drains canceled discovery during disposal without replacing a newer catalog', async () => {
   const host = (await makeHost());
   let finishOld!: (result: GrokModelCatalogDiscoveryResult) => void;
   const fresh = { kind: 'completed' as const, models: [makeModel('fresh-model')], defaultModelId: null, fingerprint: 'fingerprint-current' };
   const service = makeService(fresh);
   vi.mocked(service.discoverCatalog).mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }));
   const catalog = new GrokModelCatalogCoordinator(runtimeHost(host), service);
-  const owner = { providerTransitionOwner: true as const };
-  const old = catalog.refresh(owner);
+  const old = catalog.refresh();
   catalog.cancel();
-  const replacement = catalog.refresh(owner);
+  const replacement = catalog.refresh();
   expect(service.discoverCatalog).toHaveBeenCalledTimes(2);
   await replacement;
   expect(readGrokCatalog(host.settings)?.models.map(model => model.rawId)).toEqual(['fresh-model']);

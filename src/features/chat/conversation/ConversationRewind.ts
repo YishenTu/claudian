@@ -3,7 +3,7 @@ import { Notice } from 'obsidian';
 import type { ChatRewindConflict, ChatRewindMode, ChatRewindResult } from '@/core/execution';
 import { extractUserDisplayContent } from '@/core/prompt/promptContext';
 import type { ChatMessage } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { ChatState } from '@/features/chat/state/ChatState';
@@ -20,7 +20,7 @@ export type ConversationSaveOptions = {
 };
 
 export interface ConversationRewindDeps {
-  plugin: Pick<ChatFeatureHost, 'app'>;
+  plugin: Pick<ChatSessionHost, 'app'>;
   state: ChatState;
   setRewinding(value: boolean): void;
   session: { readonly hasActiveTurn: boolean };

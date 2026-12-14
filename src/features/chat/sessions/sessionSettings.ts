@@ -8,7 +8,7 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import type { ProviderCapabilities, ProviderChatUIConfig, ProviderId } from '@/core/providers/types';
 import type { ClaudianSettings, ConversationSummary } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { type ChatSettings, getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import type { SessionIdentity } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
@@ -45,7 +45,7 @@ export type SessionSettingsSnapshot = Record<string, unknown> & {
 
 export function getSessionCapabilities(
   tab: Readonly<SessionIdentity>,
-  plugin: ChatFeatureHost,
+  plugin: ChatSessionHost,
 ): ProviderCapabilities {
   const providerId = getSessionProviderId(tab, plugin);
   return providerId && ProviderRegistry.getRegisteredProviderIds().includes(providerId)
@@ -55,7 +55,7 @@ export function getSessionCapabilities(
 
 export function getSessionChatUIConfig(
   tab: Readonly<SessionIdentity>,
-  plugin: ChatFeatureHost,
+  plugin: ChatSessionHost,
 ): ProviderChatUIConfig {
   const providerId = getSessionProviderId(tab, plugin);
   return providerId ? ProviderRegistry.getChatUIConfig(providerId) : UNRESOLVED_TAB_UI;
@@ -77,7 +77,7 @@ function readProviderServiceTierIntent(
 
 export function getSessionSettingsSnapshot(
   tab: Readonly<SessionIdentity> & Pick<ChatSessionRuntime, 'reasoningSelections' | 'providerSelections' | 'identityRevision' | 'admitsConversationOperations'>,
-  plugin: ChatFeatureHost,
+  plugin: ChatSessionHost,
 ): SessionSettingsSnapshot & ChatSettings {
   const conversation = tab.conversationId ? plugin.getConversationSummary(tab.conversationId) : null;
   const settings = plugin.settings;
@@ -120,7 +120,7 @@ export function getSessionSettingsSnapshot(
 
 export async function updateSessionReasoning(
   tab: ChatSessionRuntime,
-  plugin: ChatFeatureHost,
+  plugin: ChatSessionHost,
   reasoning: string,
   serviceTier?: string,
 ): Promise<void> {
@@ -151,7 +151,7 @@ function reasoningSelectionKey(providerId: string, model: string): string {
 
 export function getSessionSelectedModel(
   tab: Readonly<SessionIdentity>,
-  plugin: ChatFeatureHost,
+  plugin: ChatSessionHost,
   settings: Readonly<ClaudianSettings> = plugin.settings,
   conversation: ConversationSummary | null = tab.conversationId ? plugin.getConversationSummary(tab.conversationId) : null,
 ): string | null {
@@ -173,7 +173,7 @@ export function getSessionSelectedModel(
 /** `update` must be a pure projection: it applies the same intent to the saved settings and to this session's view. */
 export async function updateSessionProviderSettings(
   tab: Readonly<SessionIdentity> & Pick<ChatSessionRuntime, 'reasoningSelections' | 'providerSelections' | 'identityRevision' | 'admitsConversationOperations'>,
-  plugin: ChatFeatureHost,
+  plugin: ChatSessionHost,
   update: (settings: SessionSettingsSnapshot) => void,
 ): Promise<SessionSettingsSnapshot | null> {
   const providerId = requireSessionProviderId(tab, plugin);

@@ -6,7 +6,7 @@ import type { ProviderExecutionContext } from '@/core/execution';
 import { createProviderHistoryPathContext } from '@/core/providers/historyPathContext';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ImageAttachment } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ForkSourceUnavailableReason } from '@/features/chat/conversation/forkSourceTypes';
 import { resolveSessionInstructions } from '@/features/chat/execution/projectInstructions';
@@ -26,7 +26,7 @@ import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { getVaultPath } from '@/utils/path';
 
 export interface SideChatControllerDeps {
-  readonly plugin: ChatFeatureHost;
+  readonly plugin: ChatSessionHost;
   readonly drafts: Pick<ComposerDraftController, 'capture' | 'consume' | 'restore' | 'changeDestination'>;
   readonly parent: SideChatParent;
   readonly onDestinationChanged: () => void;

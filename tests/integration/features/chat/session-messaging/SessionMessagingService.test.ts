@@ -103,7 +103,9 @@ async function setup(options: {
     sessionRuntimes: pool, bindSessionTools: id => service.bindSessionTools(id),
     app, settings,
     projects: options.projects ?? createProjectsFake(),
-    getConversationSummary: (id: string) => repository.getMetadataSync(id),
+    getConversationSummary: id => repository.getSummary(id),
+    withRecoveredModel: (id, accept) => repository.withRecoveredModel(id, accept),
+    getReconciledConversation: id => repository.ensureReconciled(id),
     getConversationMetadata: (id: string) => repository.getMetadataSync(id),
     // Saved transcripts stand in for native history, which a session reads back once its model is released.
     getConversationById: async (id: string) => {
@@ -416,6 +418,19 @@ it('queues a steer while the recipient waits on a question, and never resends an
   native.complete();
   await h.pool.get('recipient')!.turns.drain();
   expect(native.requests.map(request => decodeSessionMessage(requestText(request))?.text)).toEqual(['Start', 'While asking']);
+});
+
+it.each(['archived', 'deleted'])('discards a queued message when the recipient is %s while busy', async change => {
+  const h = await setup();
+  const runtime = h.pool.ensure({ conversationId: 'recipient', providerId: 'claude', draftModel: null });
+  await runtime.turns.run(async () => {
+    const receipt = await h.binding.port.send({ sessionId: 'recipient', text: 'Wait' }, signal());
+    expect(receipt.status).toBe('queued');
+    if (change === 'archived') await h.repository.setArchived('recipient', true);
+    else await h.repository.delete('recipient');
+  });
+  expect(runtime.mailbox!.hasPending).toBe(false);
+  expect(h.backend.sessions).toHaveLength(0);
 });
 
 it.each(['sender', 'archived', 'missing'])('rejects unavailable recipient %s without creating a runtime', async sessionId => {

@@ -913,6 +913,22 @@ export class ConversationRepository {
   }
 
   /**
+   * Check a prospective session without claiming its binding. Hydration reuses the recovery
+   * result even when no model was found. If admission fails, the next reader can retry.
+   * Run admission outside the persistence queue so it can write to the same conversation.
+   */
+  async withRecoveredModel<T>(id: string, accept: (summary: ConversationSummary | null) => Promise<T>): Promise<T> {
+    const record = await this.#ensureReconciledRecord(id);
+    if (!record) return accept(null);
+    try {
+      return await accept(this.getSummary(id));
+    } catch (error) {
+      this.modelRecovery.forgetUnresolved(id);
+      throw error;
+    }
+  }
+
+  /**
    * Recovers the model without reading history, for readers of the binding. A kept check is not repeated until the
    * binding changes.
    */

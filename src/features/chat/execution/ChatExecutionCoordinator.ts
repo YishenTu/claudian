@@ -20,7 +20,6 @@ import type {
   ProviderNativeResumeSeed,
   ProviderSessionEvent,
   ProviderSessionSnapshot,
-  ProviderSessionToolPort,
   ProviderSystemInstructions,
   ProviderToolPolicy,
 } from '@/core/execution';
@@ -36,6 +35,7 @@ import type {
   ImageAttachment,
   ProviderId,
 } from '@/core/types';
+import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import { consumeExecutionEvents, isExecutionTerminalEvent } from '@/features/chat/execution/consumeExecutionEvents';
 import { ExecutionInteractions } from '@/features/chat/execution/ExecutionInteractions';
 import {
@@ -52,13 +52,6 @@ import { t } from '@/i18n/i18n';
 import { throwIfAborted } from '@/utils/abort';
 import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { toError } from '@/utils/error';
-
-
-/** Session tools bound to one conversation; disposing releases the binding. */
-export interface SessionToolBinding {
-  readonly port: ProviderSessionToolPort;
-  dispose(): void;
-}
 
 export type ChatExecutionCoordinatorState =
   | 'absent'

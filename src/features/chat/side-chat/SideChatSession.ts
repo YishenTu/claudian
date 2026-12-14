@@ -16,7 +16,7 @@ import type {
 import { isSteerableExecutionSession } from '@/core/execution';
 import { presentExecutionError } from '@/core/execution/presentExecutionError';
 import type { ImageAttachment, ProviderId } from '@/core/types';
-import type { SessionToolBinding } from '@/features/chat/execution/ChatExecutionCoordinator';
+import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import { consumeExecutionEvents } from '@/features/chat/execution/consumeExecutionEvents';
 import { ExecutionInteractions } from '@/features/chat/execution/ExecutionInteractions';
 import { ExecutionSessionSupervisor } from '@/features/chat/execution/ExecutionSessionSupervisor';

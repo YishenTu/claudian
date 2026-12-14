@@ -6,7 +6,7 @@ import type {
   ConversationMutablePatch,
   ProviderId,
 } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { SessionComposerPort } from '@/features/chat/composer/SessionComposer';
 import { ConversationBranching } from '@/features/chat/conversation/ConversationBranching';
 import { ConversationRewind, type ConversationSaveOptions } from '@/features/chat/conversation/ConversationRewind';
@@ -43,7 +43,7 @@ export interface ConversationSession {
 }
 
 export interface ConversationControllerDeps {
-  plugin: ChatFeatureHost;
+  plugin: ChatSessionHost;
   state: ChatState;
   renderer: MessageRenderer | null;
   getWelcomeEl: () => HTMLElement | null;

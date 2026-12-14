@@ -1,4 +1,4 @@
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { resolveSessionMentions } from '@/features/chat/composer/resolveSessionMentions';
 import type { SideChatSubmission } from '@/features/chat/side-chat/SideChatRuntime';
 
@@ -9,7 +9,7 @@ export class SideChatCommandSubmission {
   #released = false;
 
   constructor(
-    host: ChatFeatureHost,
+    host: ChatSessionHost,
     submission: SideChatSubmission,
     private readonly restore: (error?: unknown) => void,
   ) {

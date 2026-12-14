@@ -181,6 +181,10 @@ export class ConversationService {
     return this.deps.repository.loadHistory(id, { forSession: true });
   }
 
+  withRecoveredModel<T>(id: string, accept: (summary: ConversationSummary | null) => Promise<T>): Promise<T> {
+    return this.deps.repository.withRecoveredModel(id, accept);
+  }
+
   getReconciledConversation(id: string): Promise<ConversationMetadataSnapshot | null> {
     return this.deps.repository.ensureReconciled(id);
   }

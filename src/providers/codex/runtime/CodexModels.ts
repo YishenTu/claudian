@@ -24,7 +24,7 @@ export function createCodexModels(
       },
     }),
     discover: async signal => {
-      const result = await native.refresh(undefined, signal);
+      const result = await native.refresh(signal);
       return { changed: result.refreshed, diagnostics: result.diagnostics };
     },
   });

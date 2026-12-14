@@ -15,6 +15,7 @@ import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFin
 import { testClock } from '@test/helpers/testClock';
 import { createWSLDistroFixture } from '@test/helpers/WSLProcessFixture';
 import { within } from '@testing-library/dom';
+import { statSync } from 'fs';
 import { App, Component, Events, MarkdownRenderer, Notice, type PluginManifest, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 
 import type { ConversationRepository } from '@/app/conversations/ConversationRepository';
@@ -1887,7 +1888,7 @@ describe('ClaudianPlugin', () => {
       expect(initialize).not.toHaveBeenCalled();
     });
 
-    it('refreshes an initialized Grok catalog through its owned CLI path while gated', async () => {
+    it('discovers the Grok catalog through the configured workspace CLI', async () => {
       await plugin.onload();
       updateGrokProviderSettings(plugin.settings, {
         cliPathsByHost: { [getHostnameKey()]: process.execPath },
@@ -1910,66 +1911,14 @@ describe('ClaudianPlugin', () => {
       const coordinator = new GrokModelCatalogCoordinator(plugin.providerHost.getRuntimeHost('grok'), service);
       const cliResolver = new GrokCLIResolver();
       vi.spyOn(grokProviderRegistration.workspace, 'initialize').mockResolvedValue({ cliResolver });
-      await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'grok');
+      onTestFinished(() => coordinator.dispose());
 
-      const refresh = coordinator.refresh({
-        providerTransitionOwner: true,
+      // The CLI resolver verifies the configured executable even when the command runner is a fake.
+      const fs = await vi.importActual<typeof import('fs')>('fs');
+      await vi.mocked(statSync).withImplementation(fs.statSync, async () => {
+        await expect(coordinator.refresh()).resolves.toMatchObject({ kind: 'completed' });
       });
-      let refreshed = false;
-      void refresh.then(() => { refreshed = true; });
-      await new Promise(resolve => setImmediate(resolve));
-      expect(refreshed).toBe(true);
-      expect(runner.run).toHaveBeenCalled();
-
-      await refresh;
-    });
-
-    it('computes an initialized Codex catalog fingerprint through owned CLI while gated', async () => {
-      await plugin.onload();
-      updateCodexProviderSettings(plugin.settings, { enabled: true });
-      const discoveredModel = {
-        defaultReasoningEffort: 'medium',
-        defaultServiceTier: null,
-        description: 'Owned model',
-        displayName: 'Owned model',
-        inputModalities: ['text'] as const,
-        isDefault: true,
-        model: 'owned-model',
-        serviceTiers: [],
-        supportedReasoningEfforts: [],
-      };
-      const discovery = {
-        discoverModels: vi.fn().mockResolvedValue({
-          kind: 'completed',
-          models: [discoveredModel],
-        }),
-      };
-      const coordinator = new CodexModelCatalogCoordinator(
-        plugin.providerHost.getRuntimeHost('codex'),
-        discovery,
-        createCodexModelCatalogCommit(plugin.providerHost),
-      );
-      const cliResolver = {
-        reset: vi.fn(),
-        resolveFromSettings: vi.fn().mockReturnValue('/owned/codex'),
-      };
-      vi.spyOn(codexProviderRegistration.workspace, 'initialize').mockResolvedValue({ cliResolver });
-      await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'codex');
-
-      const refresh = coordinator.refresh({
-        providerTransitionOwner: true,
-      });
-      let refreshed = false;
-      void refresh.then(() => { refreshed = true; });
-      await new Promise(resolve => setImmediate(resolve));
-      expect(refreshed).toBe(true);
-      expect(discovery.discoverModels).toHaveBeenCalledWith(
-        expect.any(AbortSignal),
-        { providerTransitionOwner: true },
-      );
-      expect(cliResolver.resolveFromSettings).toHaveBeenCalled();
-
-      await refresh;
+      expect(runner.run).toHaveBeenCalledWith(expect.objectContaining({ command: process.execPath, args: ['models'] }));
     });
 
     describe('Codex catalog commits', () => {
@@ -1993,8 +1942,9 @@ describe('ClaudianPlugin', () => {
         updateCodexProviderSettings(plugin.settings, { enabled: true, visibleModels: ['committed-model'] });
         // A raw runtime ID that model normalization encodes once the catalog lists it.
         Object.assign(plugin.settings, { settingsProvider: 'codex', model: 'committed-model' });
+        const resolveFromSettings = vi.fn().mockReturnValue('/configured/codex');
         vi.spyOn(codexProviderRegistration.workspace, 'initialize').mockResolvedValue({
-          cliResolver: { reset: vi.fn(), resolveFromSettings: vi.fn().mockReturnValue('/owned/codex') },
+          cliResolver: { reset: vi.fn(), resolveFromSettings },
         });
         const coordinator = new CodexModelCatalogCoordinator(
           plugin.providerHost.getRuntimeHost('codex'),
@@ -2008,12 +1958,13 @@ describe('ClaudianPlugin', () => {
         );
         const writes = () => mockApp.vault.adapter.write.mock.calls
           .filter(([path]) => path === settingsPath);
-        return { coordinator, files, writes, writesBefore: writes().length };
+        return { coordinator, files, writes, writesBefore: writes().length, resolveFromSettings };
       }
 
-      it('rejects a catalog whose fingerprint went stale during discovery without writing', async () => {
-        const { coordinator, files, writes, writesBefore } = await prepareCodexCatalog(() => {
-          updateCodexProviderSettings(plugin.settings, { environmentVariables: 'OPENAI_API_KEY=rotated' });
+      it.each(['environment', 'CLI path'])('rejects a catalog when its %s changes during discovery', async change => {
+        const { coordinator, files, writes, writesBefore, resolveFromSettings } = await prepareCodexCatalog(() => {
+          if (change === 'CLI path') resolveFromSettings.mockReturnValue('/replacement/codex');
+          else updateCodexProviderSettings(plugin.settings, { environmentVariables: 'OPENAI_API_KEY=rotated' });
         });
         const persistedBefore = files.get(settingsPath);
 
@@ -4389,6 +4340,120 @@ describe('ClaudianPlugin', () => {
     });
   });
 
+  describe('session tool model selection', () => {
+    const opus = 'claude-opus-4-6';
+    const sonnet = 'claude-sonnet-4-5';
+    const haiku = 'claude-haiku-4-5';
+
+    async function setupRecipient({ selected, usage, native }: {
+      selected?: string;
+      usage?: string;
+      native?: string | null;
+    }) {
+      const backend = new FakeSideBackend();
+      vi.spyOn(ProviderRegistry, 'createExecutionBackend').mockReturnValue(backend);
+      const files = installVaultFiles({});
+      await plugin.onload();
+      const host = chatHostOf();
+      await host.mutateSettings(settings => {
+        const catalog = claudeCatalogFixture([opus, sonnet, haiku], ['low', 'high']);
+        delete catalog.discoveredModels[2].supportedEffortLevels;
+        settings.providerConfigs.claude = catalog;
+        settings.model = opus;
+        settings.lastSelectedChatModel = { providerId: 'claude', model: opus };
+        settings.effortLevel = 'high';
+        settings.enableAutoTitleGeneration = false;
+      });
+      vi.spyOn(claudeProviderRegistration.workspace, 'initialize').mockResolvedValue({});
+      const { id: caller } = await host.createConversation({ providerId: 'claude', selectedModel: opus });
+      const id = 'recipient';
+      const now = testClock()().getTime();
+      vi.spyOn(sdkSession, 'loadSDKSessionModel').mockResolvedValue(native ?? null);
+      vi.spyOn(sdkSession, 'loadSDKSessionMessages').mockResolvedValue({
+        messages: [
+          { id: 'question', role: 'user', content: 'Earlier question', timestamp: now - 2500 },
+          { id: 'reply', role: 'assistant', content: 'Earlier answer', timestamp: now - 2000, assistantMessageId: 'prior-assistant' },
+        ],
+        skippedLines: 0,
+      });
+      files.set(`${getDeviceSessionsPath(getHostnameKey())}/${id}.meta.json`, JSON.stringify({
+        id, providerId: 'claude', title: 'Recipient', createdAt: now, lastActivityAt: now,
+        sessionId: native === undefined ? null : 'native-session', selectedModel: selected,
+        ...(usage ? { usage: { model: usage, inputTokens: 19, contextWindow: 200000, contextTokens: 19, percentage: 0.01 } } : {}),
+      }));
+      const binding = host.bindSessionTools(caller);
+      onTestFinished(() => binding.dispose());
+      const sendTurn = async (message: { text: string; model?: string; reasoning?: string }) => {
+        const next = backend.nextRequest(() => true);
+        await binding.port.send({ sessionId: id, ...message }, new AbortController().signal);
+        const { configuration } = await next;
+        backend.latest.complete();
+        await host.sessionRuntimes.get(id)!.turns.drain();
+        return configuration;
+      };
+      return { host, backend, port: binding.port, id, sendTurn };
+    }
+
+    it.each([
+      { source: 'saved selection', record: { selected: sonnet, usage: sonnet }, expected: sonnet },
+      { source: 'usage alone', record: { usage: sonnet }, expected: sonnet },
+      { source: 'usage with native history', record: { usage: sonnet, native: sonnet }, expected: sonnet },
+      { source: 'native history over a stale usage hint', record: { usage: opus, native: sonnet }, expected: sonnet },
+      { source: 'native history alone', record: { native: sonnet }, expected: sonnet },
+      { source: 'explicit default', record: { native: sonnet }, model: opus, expected: opus },
+      { source: 'explicit non-default', record: { native: sonnet }, model: sonnet, expected: sonnet },
+      { source: 'history without a model', record: { native: null }, expected: opus },
+    ])('applies reasoning to the model from $source on delivery and later turns', async ({ record, model, expected }) => {
+      const { host, sendTurn } = await setupRecipient(record);
+      const selection = { model: `claude-code/${expected}`, reasoning: 'low' };
+      expect(await sendTurn({ text: 'Review', model, reasoning: 'low' })).toMatchObject(selection);
+      expect(await sendTurn({ text: 'Follow up' })).toMatchObject(selection);
+      expect(host.settings.effortLevel).toBe('high');
+    });
+
+    it('uses the same model for validation and delivery when native history initially has no model', async () => {
+      const { sendTurn } = await setupRecipient({ native: sonnet });
+      vi.mocked(sdkSession.loadSDKSessionModel).mockResolvedValueOnce(null);
+      const configuration = await sendTurn({ text: 'Review', reasoning: 'low' });
+      expect(configuration).toMatchObject({ model: `claude-code/${opus}`, reasoning: 'low' });
+      expect(sdkSession.loadSDKSessionModel).toHaveBeenCalledTimes(1);
+    });
+
+    it('allows the next delivery to retry recovery after a rejected switch', async () => {
+      const { port, id, sendTurn } = await setupRecipient({ native: null });
+      await expect(port.send({ sessionId: id, text: 'Review', reasoning: 'invalid' }, new AbortController().signal))
+        .rejects.toThrow('Unknown reasoning');
+      vi.mocked(sdkSession.loadSDKSessionModel).mockResolvedValue(sonnet);
+      expect(await sendTurn({ text: 'Try again' })).toMatchObject({ model: `claude-code/${sonnet}`, reasoning: 'high' });
+    });
+
+    it('does not admit a recipient if the sender cancels during native recovery', async () => {
+      const { host, backend, port, id } = await setupRecipient({ native: null });
+      const started = deferred<void>();
+      const recovery = deferred<string | null>();
+      vi.mocked(sdkSession.loadSDKSessionModel).mockImplementationOnce(() => {
+        started.resolve();
+        return recovery.promise;
+      });
+      const sender = new AbortController();
+      const send = port.send({ sessionId: id, text: 'Review', reasoning: 'low' }, sender.signal);
+      await started.promise;
+      sender.abort(new Error('Sender cancelled'));
+      recovery.resolve(null);
+      await expect(send).rejects.toThrow('Sender cancelled');
+      expect(host.sessionRuntimes.get(id)).toBeNull();
+      expect(backend.sessions).toHaveLength(0);
+    });
+
+    it('rejects reasoning unsupported by the recovered model before admitting a recipient', async () => {
+      const { host, backend, port, id } = await setupRecipient({ native: haiku });
+      await expect(port.send({ sessionId: id, text: 'Review', reasoning: 'low' }, new AbortController().signal))
+        .rejects.toThrow('has no reasoning control');
+      expect(host.sessionRuntimes.get(id)).toBeNull();
+      expect(backend.sessions).toHaveLength(0);
+    });
+  });
+
   describe('outside-client API', () => {
     it('publishes the API and fires the turn-ended workspace event once a session settles', async () => {
       await plugin.onload();
@@ -4423,6 +4488,8 @@ describe('ClaudianPlugin', () => {
       vi.spyOn(claudeProviderRegistration.workspace, 'initialize').mockResolvedValue({});
       const { id } = await host.createConversation({ providerId: 'claude', selectedModel: host.settings.model });
       const runtime = host.sessionRuntimes.ensure({ conversationId: id, providerId: 'claude', draftModel: null });
+      // Delivery and receipt reads address one session even when the vault contains many.
+      const lists = vi.spyOn(repositoryOf(), 'list');
       const reads: Promise<string>[] = [];
       mockApp.workspace.trigger.mockImplementation((name: string, payload: { sessionId: string }) => {
         if (name === 'claudian:turn-ended' && payload.sessionId === id) reads.push(plugin.api.read(id));
@@ -4448,6 +4515,7 @@ describe('ClaudianPlugin', () => {
         await runtime.turns.drain();
         expect(await Promise.all(beforeSecondReply)).toEqual(['First reply']);
         expect(await Promise.all(reads)).toEqual(['First reply', 'Second reply']);
+        expect(lists).not.toHaveBeenCalled();
       });
     });
 

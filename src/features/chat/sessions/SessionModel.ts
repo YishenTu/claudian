@@ -5,7 +5,7 @@ import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceReg
 import type { TitleGenerationService } from '@/core/providers/types';
 import type { ChatMessage, SubagentInfo, ToolCallInfo } from '@/core/types';
 import { type BackgroundTaskList, projectBackgroundTasks } from '@/features/chat/background-tasks/ChatBackgroundTask';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ComposerPromptSuggestion } from '@/features/chat/composer/ComposerPromptSuggestion';
 import { SessionComposer } from '@/features/chat/composer/SessionComposer';
@@ -78,7 +78,7 @@ export class SessionModel {
     | { phase: 'idle' | 'ready' | 'failed' }
     | { phase: 'loading' | 'publishing'; promise: Promise<void> };
 
-  constructor(readonly session: ChatSessionRuntime, private readonly plugin: ChatFeatureHost) {
+  constructor(readonly session: ChatSessionRuntime, private readonly plugin: ChatSessionHost) {
     const getRenderer = () => this.transcript?.renderer ?? null;
     this.#hydration = { phase: session.conversationId ? 'idle' : 'ready' };
     this.state = new ChatState({
@@ -527,7 +527,7 @@ export function createSessionMessageId(): string {
 }
 
 /** Kept outside the evictable main model so a completed child and its source remain available. */
-export function createSessionSideChat(session: ChatSessionRuntime, plugin: ChatFeatureHost): SideChatController {
+export function createSessionSideChat(session: ChatSessionRuntime, plugin: ChatSessionHost): SideChatController {
   return new SideChatController({
     plugin,
     // Drafts belong to the attached view; only unsent recovery may need a model to retain it.

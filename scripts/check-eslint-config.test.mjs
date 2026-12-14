@@ -292,6 +292,8 @@ test('chat layers are enforced for source files', async () => {
 test('chat layers reject imports of a later module by alias, relative path, re-export or dynamic import', () => {
   for (const prefix of ['/repo/', 'D:\\repo\\']) {
     for (const [file, code] of [
+      ['src/features/chat/ChatSessionHost.ts', "import type { SessionRuntimePool } from './sessions/SessionRuntimePool';"],
+      ['src/features/chat/ChatSessionHost.ts', "import type { ChatFeatureHost } from './ChatFeatureHost';"],
       ['src/features/chat/state/ChatState.ts', "import type { TurnCoordinator } from '@/features/chat/turns/TurnCoordinator';"],
       ['src/features/chat/state/ChatState.ts', "import { TurnCoordinator } from '../turns/TurnCoordinator';"],
       ['src/features/chat/rendering/tools/ToolRenderer.ts', "export { ChatState } from '../../state/ChatState';"],
@@ -316,7 +318,8 @@ test('chat layers allow earlier-module, own-folder, hub and non-chat imports', (
     ['src/features/chat/sessions/SessionModel.ts', "import { InputController } from '@/features/chat/input/InputController';"],
     ['src/features/chat/rendering/MessageRenderer.ts', "import { renderSubagent } from './subagents/SubagentRenderer';"],
     ['src/features/chat/tabs/TabBar.ts', "import { TabId } from './ChatTab';"],
-    ['src/features/chat/rendering/MessageRenderer.ts', "import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';"],
+    ['src/features/chat/rendering/MessageRenderer.ts', "import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';"],
+    ['src/features/chat/tabs/TabManager.ts', "import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';"],
     ['src/features/chat/composer/toolbar/types.ts', "import type { ChatSettings } from '../../ChatSettings';"],
     ['src/features/chat/utils/rewind.ts', "import type { ChatMessage } from '@/core/types';"],
     ['src/features/chat/state/ChatState.ts', "import { t } from '../../../i18n/i18n';"],

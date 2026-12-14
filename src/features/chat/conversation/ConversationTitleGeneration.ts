@@ -4,11 +4,11 @@ import { getUserDisplayText } from '@/core/prompt/promptContext';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { TitleGenerationService } from '@/core/providers/types';
 import type { ChatMessage } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { t } from '@/i18n/i18n';
 
 export interface ConversationTitleGenerationDeps {
-  host: Pick<ChatFeatureHost,
+  host: Pick<ChatSessionHost,
     'settings' | 'getConversationById' | 'renameConversation' | 'updateConversation' | 'completeConversationTitleGeneration'>;
   getService: () => TitleGenerationService | null;
   /** Observes stored title status changes, such as a session list that renders them. */

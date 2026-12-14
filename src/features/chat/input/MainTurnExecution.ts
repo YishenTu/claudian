@@ -6,7 +6,7 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { ChatMessage, ImageAttachment } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ChatSettings } from '@/features/chat/ChatSettings';
 import type { SessionComposerPort } from '@/features/chat/composer/SessionComposer';
 import type { ConversationController } from '@/features/chat/conversation/ConversationController';
@@ -59,7 +59,7 @@ export interface MainTurn {
 }
 
 export interface MainTurnExecutionDeps {
-  plugin: ChatFeatureHost;
+  plugin: ChatSessionHost;
   state: ChatState;
   renderer: MessageRenderer | null;
   streamController: StreamController;

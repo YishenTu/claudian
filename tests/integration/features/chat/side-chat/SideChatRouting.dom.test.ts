@@ -16,7 +16,7 @@ import { Component } from 'obsidian';
 
 import type { ConversationBranchResult } from '@/core/execution';
 import type { ChatMessage, ConversationMetadataSnapshot, ImageAttachment } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { ConversationController } from '@/features/chat/conversation/ConversationController';
 import { BuiltInCommandController } from '@/features/chat/input/BuiltInCommandController';
 import { type ComposerSelectionCapture, ComposerSelections } from '@/features/chat/input/ComposerSelections';
@@ -34,7 +34,7 @@ import { StreamController } from '@/features/chat/turns/StreamController';
 afterEach(releaseSideChatHarnesses);
 
 /** Holds metadata loading for `conv-1-source` mentions; `release(null)` means the session does not exist. */
-function holdSourceMetadata(plugin: ChatFeatureHost) {
+function holdSourceMetadata(plugin: ChatSessionHost) {
   const load = deferred<void>();
   const entered = deferred<void>();
   const loads = vi.fn(() => { entered.resolve(); return load.promise; });
@@ -43,7 +43,6 @@ function holdSourceMetadata(plugin: ChatFeatureHost) {
   Object.assign(plugin, {
     ensureConversationMetadataLoaded: loads,
     getConversationMetadata: (id: string) => id === 'conv-1-source' ? source : metadata(id),
-    findConversationAcrossViews: () => null,
   });
   return {
     entered: entered.promise,

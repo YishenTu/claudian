@@ -2,7 +2,6 @@ import { resolveExecutionTargetAsync } from '@/core/process/execution-target/Exe
 import type { BuildTargetLaunchSpecOptions } from '@/core/process/execution-target/TargetLaunchSpec';
 import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPathMapper';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
-import type { ProviderCLIResolutionContext } from '@/core/providers/types';
 
 import { decodeGrokConfig } from '../config';
 import { resolveGrokWSLCLIPath } from './grokCLIReference';
@@ -27,13 +26,12 @@ export async function resolveGrokExecutionWorkingDirectory(host: ProviderRuntime
 export async function resolveGrokExecutionContext(
   host: ProviderRuntimeHost,
   hostCwd = host.workingDirectory ?? process.cwd(),
-  ownerContext?: ProviderCLIResolutionContext,
 ): Promise<GrokExecutionContext> {
   const settings = decodeGrokConfig(host.config, host.selection);
   const target = await resolveGrokExecutionTarget(host, hostCwd);
   const command = target.method === 'wsl'
     ? resolveGrokWSLCLIPath(settings)
-    : await host.resolveCliPath(ownerContext) ?? 'grok';
+    : await host.resolveCliPath() ?? 'grok';
   const environmentText = host.environmentText;
   const env = Object.fromEntries(Object.entries(buildGrokRuntimeEnv(environmentText, command, target))
     .filter((entry): entry is [string, string] => entry[1] !== undefined));

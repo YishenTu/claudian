@@ -668,6 +668,22 @@ test('a delayed history read cannot recreate a removed file when model recovery 
   expect(result).toBeNull();
 });
 
+test('a rejected model switch leaves a provisional record free to disappear during sync', async () => {
+  const repository = createRepository();
+  await store.saveMetadata({ ...metadata, sessionId: 'old' }, 'unscoped');
+  vi.spyOn(ProviderRegistry.getConversationHistoryService('claude'), 'recoverConversationModelSelection')
+    .mockResolvedValueOnce(null);
+  const scan = repository.beginMetadataScan();
+  const { records } = await store.metadataReader.scan({ onBatch: scan.publishBatch });
+  await expect(repository.withRecoveredModel(metadata.id, async () => { throw new Error('Refused'); }))
+    .rejects.toThrow('Refused');
+  expect(repository.getMetadataSync(metadata.id)?.sessionId).toBe('old');
+
+  await vault.remove(`${SESSIONS_PATH}/${metadata.id}.meta.json`);
+  await scan.finalize(await store.metadataReader.revalidate(records));
+  expect(repository.getSummary(metadata.id)).toBeNull();
+});
+
 test.each(['corrected', 'promoted'] as const)('preserves a %s binding during a transient read', async change => {
   const { repository, result } = await readDuringSync(change);
   await repository.rename(metadata.id, 'Renamed after sync');

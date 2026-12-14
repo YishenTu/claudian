@@ -5,10 +5,7 @@ import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { equalSerializedJSON } from '@/utils/plainData';
 
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
-import type {
-  ProviderModelCatalogRefreshResult,
-  ProviderTransitionOwnerContext,
-} from '../../../core/providers/types';
+import type { ProviderModelCatalogRefreshResult } from '../../../core/providers/types';
 import {
   decodeGrokConfig,
   type GrokCatalogSnapshot,
@@ -57,28 +54,20 @@ export class GrokModelCatalogCoordinator {
     return decodeGrokConfig(this.host.config, this.host.selection).currentCatalog;
   }
 
-  refresh(context?: ProviderTransitionOwnerContext, signal?: AbortSignal): Promise<GrokCatalogResult> {
+  refresh(signal?: AbortSignal): Promise<GrokCatalogResult> {
     if (this.disposal.started || signal?.aborted || !decodeGrokConfig(this.host.config, this.host.selection).enabled) {
       return Promise.resolve(this.#skippedResult());
     }
     return this.runMetadataOperation(
-      () => this.#refreshUnfenced(context, signal),
-      context?.providerTransitionOwner === true,
+      () => this.#refreshUnfenced(signal),
       () => this.#skippedResult(),
     );
   }
 
-  async #refreshUnfenced(
-    context?: ProviderTransitionOwnerContext,
-    signal?: AbortSignal,
-  ): Promise<GrokCatalogResult> {
+  async #refreshUnfenced(signal?: AbortSignal): Promise<GrokCatalogResult> {
     if (signal?.aborted) return this.#skippedResult();
     const live = this.#prepareLiveContext(this.#getContextKey());
-    return this.refreshes.run(
-      { contextKey: live.key, transitionOwner: context?.providerTransitionOwner === true },
-      refreshSignal => this.#runRefresh(refreshSignal, live, context),
-      signal,
-    );
+    return this.refreshes.run(refreshSignal => this.#runRefresh(refreshSignal, live), signal, live.key);
   }
 
   mergeLiveModels(
@@ -95,7 +84,6 @@ export class GrokModelCatalogCoordinator {
         defaultModelId,
         sourceContextKey,
       ),
-      false,
       () => ({ changed: false }),
     );
   }
@@ -176,13 +164,12 @@ export class GrokModelCatalogCoordinator {
 
   private runMetadataOperation<T>(
     operation: () => Promise<T>,
-    transitionOwner: boolean,
     disposedResult: () => T,
   ): Promise<T> {
     if (this.disposal.started) return Promise.resolve(disposedResult());
-    if (!transitionOwner && this.transitions.isUnavailable()) {
+    if (this.transitions.isUnavailable()) {
       return this.transitions.waitUntilAvailable().then(() =>
-        this.runMetadataOperation(operation, transitionOwner, disposedResult));
+        this.runMetadataOperation(operation, disposedResult));
     }
 
     const promise = operation();
@@ -194,20 +181,13 @@ export class GrokModelCatalogCoordinator {
     return promise;
   }
 
-  async #runRefresh(
-    signal: AbortSignal,
-    live: LiveCatalog,
-    context?: ProviderTransitionOwnerContext,
-  ): Promise<GrokCatalogResult> {
+  async #runRefresh(signal: AbortSignal, live: LiveCatalog): Promise<GrokCatalogResult> {
     const contextKey = live.key;
     const refreshStartRevision = live.revision;
     const pendingLiveRevisionsAtStart = new Set(live.pending);
 
     try {
-      const discovery = await this.service.discoverCatalog(
-        signal,
-        context,
-      );
+      const discovery = await this.service.discoverCatalog(signal);
       if (signal.aborted) {
         return this.#skippedResult();
       }

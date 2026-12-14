@@ -1,6 +1,6 @@
 import type { ProviderId, TitleGenerationService } from '@/core/providers/types';
 import { type ChatMessage, isCanonicalUserMessage } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ConversationController } from '@/features/chat/conversation/ConversationController';
 import { ConversationTitleGeneration } from '@/features/chat/conversation/ConversationTitleGeneration';
 import type { LinkedContentController, LinkedContentSubmissionToken } from '@/features/chat/linked-content';
@@ -8,7 +8,7 @@ import type { ChatState } from '@/features/chat/state/ChatState';
 import type { ChatTurnRequest } from '@/features/chat/state/types';
 
 export interface FirstTurnAdmissionDeps {
-  host: ChatFeatureHost;
+  host: ChatSessionHost;
   state: ChatState;
   conversationController: Pick<
     ConversationController, 'createConversation' | 'freezeDraftProject' | 'releaseDraftProject'

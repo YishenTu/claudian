@@ -1,6 +1,5 @@
 import type { TargetLaunchSpec } from '@/core/process/execution-target/types';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
-import type { ProviderTransitionOwnerContext } from '@/core/providers/types';
 import { AsyncDisposal } from '@/utils/AsyncDisposal';
 
 import { decodeCodexConfig } from '../config';
@@ -188,17 +187,16 @@ export class CodexAppServerRuntime {
   async acquire(options: {
     readiness?: 'initialized' | 'plugins';
     signal?: AbortSignal;
-    context?: ProviderTransitionOwnerContext;
   } = {}): Promise<CodexAppServerLease> {
-    const { signal, context } = options;
+    const { signal } = options;
     signal?.throwIfAborted();
-    if (!context?.providerTransitionOwner && !await this.gate.waitUntilAvailable(signal)) {
+    if (!await this.gate.waitUntilAvailable(signal)) {
       throw new Error('Codex runtime is disposed.');
     }
     this.#assertAvailable();
     const generation = this.generation;
     const launchSpec = await waitForCodexOperation(
-      resolveCodexAppServerLaunchSpec(this.host, context), signal,
+      resolveCodexAppServerLaunchSpec(this.host), signal,
     );
     this.#assertAvailable();
     if (generation !== this.generation) return this.acquire(options);
@@ -228,7 +226,7 @@ export class CodexAppServerRuntime {
       await waitForCodexOperation<unknown>(options.readiness === 'initialized' ? connection.initialized : connection.ready, signal);
       connection.assertAlive();
       signal?.throwIfAborted();
-      if (generation !== this.generation && !context?.providerTransitionOwner) {
+      if (generation !== this.generation) {
         await lease.release();
         return this.acquire(options);
       }

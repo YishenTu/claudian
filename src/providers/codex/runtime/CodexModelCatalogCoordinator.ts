@@ -6,9 +6,6 @@ import { equalSerializedJSON } from '@/utils/plainData';
 
 import { StartupProfiler } from '../../../core/performance/StartupProfiler';
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
-import type {
-  ProviderTransitionOwnerContext
-} from '../../../core/providers/types';
 import { decodeCodexConfig, updateCodexConfig } from '../config';
 import { CodexMetadataTransitionGate } from '../metadata/CodexMetadataTransitionGate';
 import type { CodexDiscoveredModel } from '../models';
@@ -59,19 +56,15 @@ export class CodexModelCatalogCoordinator {
     return decodeCodexConfig(this.host.config).discoveredModels;
   }
 
-  async refresh(context?: ProviderTransitionOwnerContext, signal?: AbortSignal): Promise<CodexCatalogResult> {
-    if (
-      context?.providerTransitionOwner !== true
-      && this.transitionGate.isUnavailable()
-      && !await this.transitionGate.waitUntilAvailable(signal)
-    ) {
-      return { kind: 'skipped', models: this.getCachedCatalog(), refreshed: false };
+  async refresh(signal?: AbortSignal): Promise<CodexCatalogResult> {
+    if (this.transitionGate.isUnavailable() && !await this.transitionGate.waitUntilAvailable(signal)) {
+      return this.#supersededResult();
     }
     if (this.disposal.started || signal?.aborted || !decodeCodexConfig(this.host.config).enabled) {
       return { kind: 'skipped', models: this.getCachedCatalog(), refreshed: false };
     }
-    return this.refreshes.run({ transitionOwner: context?.providerTransitionOwner === true }, async refreshSignal => {
-      const pending = this.#runRefresh(refreshSignal, context);
+    return this.refreshes.run(async refreshSignal => {
+      const pending = this.#runRefresh(refreshSignal);
       this.pendingRefreshes.add(pending);
       try {
         return await pending;
@@ -105,16 +98,13 @@ export class CodexModelCatalogCoordinator {
     });
   }
 
-  async #runRefresh(
-    signal: AbortSignal,
-    context?: ProviderTransitionOwnerContext,
-  ): Promise<CodexCatalogResult> {
+  async #runRefresh(signal: AbortSignal): Promise<CodexCatalogResult> {
     const span = StartupProfiler.start('codex-model-discovery');
     try {
       let catalogFingerprint: string | null = null;
       let catalogFingerprintError: unknown;
       try {
-        catalogFingerprint = await computeCodexCatalogFingerprint(this.host, context);
+        catalogFingerprint = await computeCodexCatalogFingerprint(this.host);
       } catch (error) {
         catalogFingerprintError = error;
       }
@@ -122,10 +112,7 @@ export class CodexModelCatalogCoordinator {
         return this.#supersededResult();
       }
 
-      const discoveryResult = await this.discovery.discoverModels(
-        signal,
-        context,
-      );
+      const discoveryResult = await this.discovery.discoverModels(signal);
 
       if (signal.aborted) {
         return this.#supersededResult();
@@ -150,12 +137,7 @@ export class CodexModelCatalogCoordinator {
           ? catalogFingerprintError
           : new Error('Codex catalog fingerprint resolution failed');
       }
-      const persistedResult = await this.#persistCatalog(
-        discoveryResult.models,
-        catalogFingerprint,
-        signal,
-        context,
-      );
+      const persistedResult = await this.#persistCatalog(discoveryResult.models, catalogFingerprint, signal);
       if (signal.aborted) return this.#supersededResult();
       if (!persistedResult.accepted) {
         return {
@@ -192,7 +174,6 @@ export class CodexModelCatalogCoordinator {
     models: CodexDiscoveredModel[],
     fingerprint: string,
     signal: AbortSignal,
-    context?: ProviderTransitionOwnerContext,
   ): Promise<{
     accepted: boolean;
     changed: boolean;
@@ -206,7 +187,7 @@ export class CodexModelCatalogCoordinator {
       }
       let currentFingerprint: string;
       try {
-        currentFingerprint = await computeCodexCatalogFingerprint(this.host, context);
+        currentFingerprint = await computeCodexCatalogFingerprint(this.host);
       } catch {
         return null;
       }
