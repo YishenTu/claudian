@@ -90,6 +90,24 @@ it.each<{ policy: ProviderToolPolicy; agent: string }>([
   } finally { await session.dispose(); }
 });
 
+it('preserves project denies when OpenCode first exposes only the built-in build agent', async () => {
+  const f = await setup();
+  const allow = { action: '*', resource: '*', effect: 'allow' };
+  const deny = { action: 'edit', resource: '.opencode/*', effect: 'deny' };
+  await post(f.control, '/fixture/agent-startup', {
+    initial: [{ id: 'build', permissions: [allow] }],
+    build: { id: 'build', permissions: [allow, deny] },
+  });
+  const session = f.createSession();
+  try {
+    const events = await watch(session.execute(turn('edit rules'))).done;
+    expect(events.at(-1)).toMatchObject({ type: 'turn_completed' });
+    const { data } = await f.control.request<{ data: { agent: string } }>(`/api/session/${session.getSnapshot().providerSessionId}`);
+    const catalog = await f.control.request<{ data: { id: string; permissions?: unknown[] }[] }>('/api/agent');
+    expect(catalog.data.find(agent => agent.id === data.agent)?.permissions).toEqual([allow, deny]);
+  } finally { await session.dispose(); }
+});
+
 it('reports native interruption as provider cancellation without a caller Stop', async () => {
   const f = await setup();
   const session = f.createSession();
