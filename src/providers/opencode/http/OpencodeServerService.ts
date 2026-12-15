@@ -9,6 +9,7 @@ import { toAbortError } from '@/utils/abort';
 import { AsyncDisposal } from '@/utils/AsyncDisposal';
 import { isRecord } from '@/utils/plainData';
 
+import { AUX_AGENT_IDS } from '../runtime/OpencodeExecutionAgents';
 import { opencodeEnvironment,OpencodeTargetEnvironment, opencodeTargetPath } from '../runtime/OpencodeExecutionTarget';
 import { prepareOpencodeLaunchArtifacts } from '../runtime/OpencodeLaunchArtifacts';
 import { resolveOpencodeDatabasePath } from '../runtime/OpencodePaths';
@@ -384,11 +385,18 @@ export class OpencodeServerLease {
   /** Copies native base agents under session-owned ids so instructions never leak across sessions. */
   async registerAgents(bases: readonly string[], system: string): Promise<Record<string, string>> {
     const signal = this.signal();
-    const read = (): Promise<{ data: Record<string, unknown>[] }> => this.request('/api/agent', { signal });
-    const catalog = await pollOpencodeUntil(read, current => bases.every(base => current.data.some(agent => agent.id === base)), 10_000, signal);
+    type AgentCatalog = Record<string, unknown>[];
+    const read = async (): Promise<AgentCatalog> => {
+      const { data } = await this.request<{ data: AgentCatalog }>('/api/agent', { signal });
+      // OpenCode publishes built-ins before loading project rules. Copying build then would
+      // apply its default allow after project denies. Our auxiliary agents appear with config.
+      const configured = Object.values(AUX_AGENT_IDS).some(id => data.some(agent => agent.id === id));
+      return configured ? data : [];
+    };
+    const catalog = await pollOpencodeUntil(read, current => bases.every(base => current.some(agent => agent.id === base)), 10_000, signal);
     const mapping: Record<string, string> = {}, definitions: Record<string, Record<string, unknown>> = {};
     for (const base of bases) {
-      const agent = catalog.data.find(agent => agent.id === base);
+      const agent = catalog.find(agent => agent.id === base);
       if (!agent) throw new Error(`OpenCode managed agent is unavailable: ${base}`);
       const id = `${base}-${randomUUID()}`;
       const { id: _id, name: _name, model, ...definition } = agent;
@@ -397,8 +405,8 @@ export class OpencodeServerLease {
       this.agentIds.push(id);
     }
     await this.server.config.add(definitions);
-    const isLoaded = (current: { data: Record<string, unknown>[] }): boolean => Object.values(mapping)
-      .every(id => current.data.some(agent => agent.id === id && agent.system === system));
+    const isLoaded = (current: AgentCatalog): boolean => Object.values(mapping)
+      .every(id => current.some(agent => agent.id === id && agent.system === system));
     if (!isLoaded(await pollOpencodeUntil(read, isLoaded, 10_000, signal))) throw new Error('OpenCode did not load the session system instructions.');
     return mapping;
   }

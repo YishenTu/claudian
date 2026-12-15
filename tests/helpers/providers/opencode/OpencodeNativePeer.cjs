@@ -760,6 +760,8 @@ const routeErrors = new Map();
 const heldRoutes = new Map();
 const save = () => { if (env.OPENCODE_DB !== ':memory:') fs.writeFileSync(store, JSON.stringify({sessions:[...sessions],deleted,sequence})); };
 const config = readConfig, agents = readAgents;
+/** @type {{initial?: WireObject[], build: WireObject} | undefined} */
+let agentStartup;
 
 /** @type {Handler} */
 const handle = async (req, res, url, body, route) => {
@@ -820,7 +822,19 @@ const handle = async (req, res, url, body, route) => {
  if (route === '/fixture/hold-commands') { heldCommands = []; res.writeHead(204).end(); return; }
  if (route === '/fixture/release-commands') { const pending = heldCommands ?? []; heldCommands = null; for (const send of pending) send(); res.writeHead(204).end(); return; }
  if (route === '/api/command') { commandReads++; const send = () => reply(fs.existsSync(env.PROCESS_LOG + '.commands') ? JSON.parse(fs.readFileSync(env.PROCESS_LOG + '.commands','utf8')) : [{ name: 'init' }]); if (heldCommands) heldCommands.push(send); else send(); return; }
- if (route === '/api/agent') return reply(agents());
+ if (route === '/fixture/agent-startup') {
+   agentStartup = { initial: body.initial, build: body.build };
+   res.writeHead(204).end(); return;
+ }
+ if (route === '/api/agent') {
+   // OpenCode can serve the built-ins before publishing the configured catalog.
+   if (agentStartup?.initial) {
+     const initial = agentStartup.initial;
+     delete agentStartup.initial;
+     return reply(initial);
+   }
+   return reply(agents().map(agent => agentStartup && agent.id === 'build' ? agentStartup.build : agent));
+ }
  if (route === '/fixture/sessions') return reply({ ids:[...sessions.keys()], held:held?.length ?? 0, deleted });
  if (route === '/fixture/drop-stage-response') { dropStageResponse = true; res.writeHead(204).end(); return; }
  if (route === '/fixture/system') return reply({ sessions:Object.fromEntries([...sessions].map(([id,s]) => [id, agents().find(a => a.id === s.agent)?.system ?? null])), agents:agents().map(a => a.id) });
