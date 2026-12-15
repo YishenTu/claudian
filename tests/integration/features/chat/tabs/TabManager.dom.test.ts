@@ -139,7 +139,8 @@ it('keeps execution alive across tab rebind and close, restoring the owner and u
     expect(current).not.toBe(first);
     expect(first.conversationId).toBe('conversation');
     expect(current.lifecycleState).toBe('open');
-    expect(current.controllers.drafts.capture('main').content).toBe('Unsent draft');
+    // The unsent draft stays parked with its conversation; the destination shows only its own draft.
+    expect(current.controllers.drafts.capture('main').content).toBe('');
     expect(manager.getTabCount()).toBe(1);
     expect(pool.get('conversation')).toBe(first.session.runtime);
     expect(pool.isRunning('conversation')).toBe(true);
@@ -228,6 +229,42 @@ it('parks each narrow tab draft while wide and restores its identity and text wh
     await manager.switchToTab(first.id);
     expect(shownText()).toBe('first note');
     expect(backend.sessions).toHaveLength(0);
+  } finally {
+    await manager.destroy();
+  }
+});
+
+it('parks the composer draft with its conversation while narrow navigation rebinds the tab', async () => {
+  const { backend, manager } = await setup();
+  const text = () => manager.getActiveTab()!.controllers.drafts.capture('main').content;
+  try {
+    const first = (await manager.createTab('conversation'))!;
+    first.controllers.drafts.restore('main', { content: 'first session note' });
+    // The sessions sidebar opens a conversation with no live owner tab: the active tab rebinds in place.
+    await manager.openConversation('second');
+    expect(manager.getActiveTab()?.conversationId).toBe('second');
+    expect(text()).toBe('');
+    manager.getActiveTab()!.controllers.drafts.restore('main', { content: 'second session note' });
+    await manager.openConversation('conversation');
+    expect(text()).toBe('first session note');
+    await manager.openConversation('second');
+    expect(text()).toBe('second session note');
+    expect(manager.getTabCount()).toBe(1);
+    expect(backend.sessions).toHaveLength(0);
+  } finally {
+    await manager.destroy();
+  }
+});
+
+it('carries a conversation-less blank tab draft into the conversation it rebinds to', async () => {
+  const { manager } = await setup();
+  const text = () => manager.getActiveTab()!.controllers.drafts.capture('main').content;
+  try {
+    const blank = await manager.createTab();
+    blank!.controllers.drafts.restore('main', { content: 'unpublished note' });
+    await manager.openConversation('second');
+    expect(manager.getActiveTab()?.conversationId).toBe('second');
+    expect(text()).toBe('unpublished note');
   } finally {
     await manager.destroy();
   }
