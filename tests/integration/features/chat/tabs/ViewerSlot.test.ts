@@ -740,3 +740,23 @@ it('retains detached recovery through a superseded rebind without carrying unrel
   expect(shownDraft(manager)).toBe('unsent');
   expect(target.model.composer.hasRecovery).toBe(false);
 });
+
+it('keeps a resumed draft reachable when the user types before a newer selection wins', async () => {
+  const activated = deferred<void>();
+  let watch = false;
+  const { manager } = await createManager(await createPlugin(), {
+    onActiveTabChanged: () => { if (watch) activated.resolve(); },
+  }, {}, { showsPreviews: () => true });
+  const slot = manager.viewerSlot;
+  await slot.startDraft();
+  await slot.show('first');
+  watch = true;
+  const resume = slot.startDraft();
+  await activated.promise;
+  manager.getActiveTab()!.controllers.drafts.restore('main', { content: 'typed', images: [] }, { notify: true });
+  await Promise.all([resume, slot.show('second')]);
+  expect(manager.getActiveTab()?.conversationId).toBe('second');
+  await slot.startDraft();
+  expect(shownDraft(manager)).toBe('typed');
+  expect(manager.getAllTabs()).toHaveLength(1);
+});

@@ -216,15 +216,17 @@ export class ViewerSlot {
     if (!tab) throw new Error('Failed to create a provisional chat tab');
     if (!isCurrent()) {
       await this.#discardUnowned(tab, null);
-      return null;
-    }
-    try {
-      if (newSession) tab.linkedContent.reopenAutoDraft();
-      // Assembly applied the seed before publishing the draft.
-      if (membership.getActiveTabId() === tab.id) tab.composer.focus();
-    } catch (error) {
-      await this.host.closeTab(tab.id).catch(() => false);
-      throw error;
+      // Typing claims the preview. If it survived, complete the handoff before the next selection.
+      if (!membership.isTabAlive(tab)) return null;
+    } else {
+      try {
+        if (newSession) tab.linkedContent.reopenAutoDraft();
+        // Assembly applied the seed before publishing the draft.
+        if (membership.getActiveTabId() === tab.id) tab.composer.focus();
+      } catch (error) {
+        await this.host.closeTab(tab.id).catch(() => false);
+        throw error;
+      }
     }
     // A superseded reattachment must leave the held session reachable by New.
     if (this.#newSession?.key === tab.session.runtime.sessionKey) {

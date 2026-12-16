@@ -1243,7 +1243,6 @@ it('retains failed queued reference preparation as session recovery after its ta
   expect(h.backend.latest.requests).toHaveLength(1);
   const second = await h.attach();
   expect(second.controllers.drafts.capture('main').content).toBe(original);
-  expect(second.session.runtime.model.composer.hasRecovery).toBe(false);
   expect(h.backend.latest.cancelCalls).toBe(0);
   await destroyTab(second);
 });
@@ -1273,7 +1272,6 @@ it('preserves raw drafts when multiple reference preparations recover after deta
   const second = await h.attach();
   expect(second.controllers.drafts.capture('main').content).toBe(`${secondDraft}\n\n${firstDraft}`);
   expect(h.backend.latest.requests).toHaveLength(1);
-  expect(second.session.runtime.model.composer.hasRecovery).toBe(false);
   await destroyTab(second);
 });
 

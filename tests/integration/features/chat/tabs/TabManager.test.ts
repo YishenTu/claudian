@@ -1473,3 +1473,24 @@ describe('returning to a tab whose native history changed', () => {
     expect(t.one.dom.messagesEl.textContent).toContain('Reply from the CLI');
   });
 });
+
+it('reloads changed native history when reopening a session with detached recovery', async () => {
+  let revision = 'before';
+  const plugin = await createPlugin({
+    getConversationById: async id => conversationRecord(id, {
+      messages: [{ id: revision, role: 'assistant', content: revision, timestamp: testDate().getTime() }],
+    }),
+  }, { retainedDetachedSessions: 3, readNativeHistoryRevision: async () => revision });
+  const { manager } = await createManager(plugin);
+  const first = (await manager.createTab('first'))!;
+  expect(first.dom.messagesEl.textContent).toContain('before');
+  await manager.createTab('other');
+  const model = first.session.runtime.model;
+  await manager.closeTab(first.id);
+  expect(first.session.runtime.peekModel).toBe(model);
+  model.composer.restore('main', { content: 'recover me' });
+  revision = 'external reply';
+  const reopened = (await manager.createTab('first'))!;
+  expect(reopened.controllers.drafts.capture('main').content).toBe('recover me');
+  expect(reopened.dom.messagesEl.textContent).toContain('external reply');
+});
