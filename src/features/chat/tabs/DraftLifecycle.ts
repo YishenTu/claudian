@@ -87,23 +87,19 @@ export class DraftLifecycle {
 
   /** A first turn may have consumed the composer while preparing input it can still return. */
   #needsOwner(runtime: ChatSessionRuntime): boolean {
-    return !runtime.conversationId && !this.#compactOwner(runtime) && (
+    return !runtime.conversationId && !this.compactOwner(runtime) && (
       this.#parked.hasParkedInput(runtime) || runtime.turns.isActive
       || !!runtime.peekModel?.hasPendingWork || !!runtime.peekModel?.composer.hasRecovery
     );
   }
 
-  #compactOwner(runtime: ChatSessionRuntime): Readonly<TabIdentity> | undefined {
+  /** A held draft may already have promoted before its compact identity is reconciled. */
+  compactOwner(runtime: ChatSessionRuntime): Readonly<TabIdentity> | undefined {
     return this.membership.getTabIdentities().find(tab =>
-      tab.lifecycleState === 'open' && this.membership.isTabAlive(tab)
-      && this.compactRuntime(tab.id) === runtime);
-  }
-
-  compactOwner(tab: AssembledTabRuntime): Readonly<TabIdentity> | undefined {
-    if (!tab.conversationId) return this.#compactOwner(tab.session.runtime);
-    return this.membership.getTabIdentities().find(identity =>
-      identity.lifecycleState === 'open' && this.membership.isTabAlive(identity)
-      && identity.conversationId === tab.conversationId);
+      tab.lifecycleState === 'open' && this.membership.isTabAlive(tab) && (
+        this.compactRuntime(tab.id) === runtime
+        || (!!runtime.conversationId && tab.conversationId === runtime.conversationId)
+      ));
   }
 
   /** Move the hold itself to a lazy tab. No activation, runtime construction or new conversation. */
