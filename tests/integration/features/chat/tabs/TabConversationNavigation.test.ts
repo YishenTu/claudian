@@ -315,3 +315,19 @@ it('does not join its own close while a duplicate cold successor tries to reveal
   expect(manager.getActiveTabId()).toBe('one');
   expect(manager.getTab('one')?.session.runtime.acceptsIntents).toBe(true);
 });
+
+it('keeps recovered input when a new compact tab is superseded during hydration', async () => {
+  const { manager, plugin } = await createManager();
+  await manager.createTab('first');
+  const target = plugin.pool.ensure({ conversationId: 'recover', providerId: 'claude', draftModel: null });
+  target.model.composer.restore('main', { content: 'unsent' });
+  const hydration = holdHistory(plugin, 'recover');
+  const opening = manager.openConversation('recover', { preferNewTab: true });
+  await hydration.started;
+  const next = manager.openConversation('second');
+  hydration.release();
+  await Promise.all([opening, next]);
+  expect(manager.getActiveTab()?.conversationId).toBe('second');
+  await manager.openConversation('recover', { preferNewTab: true });
+  expect(manager.getActiveTab()?.controllers.drafts.capture('main').content).toBe('unsent');
+});

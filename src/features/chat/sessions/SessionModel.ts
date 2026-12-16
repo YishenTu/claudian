@@ -325,14 +325,14 @@ export class SessionModel {
    * conversation that can be reattached; nothing can acquire a detached draft again.
    */
   get canEvict(): boolean {
-    return !this.presentation && this.canRefreshHistory;
+    return !this.presentation && this.canRefreshHistory
+      && (!this.composer.hasRecovery || !this.session.conversationId);
   }
 
   /** Nothing but the presentation depends on the loaded history, so it can be read again in place. */
   get canRefreshHistory(): boolean {
     return !('promise' in this.#hydration) && this.titleWork.size === 0 && !this.recovery.hasPendingWork
-      && !this.conversationController.hasPendingPersistence && !this.conversationController.hasBranchDraft
-      && (!this.composer.hasRecovery || !this.session.conversationId);
+      && !this.conversationController.hasPendingPersistence && !this.conversationController.hasBranchDraft;
   }
 
   /**
