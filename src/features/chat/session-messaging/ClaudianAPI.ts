@@ -2,8 +2,11 @@ import type { SessionToolSendStatus } from '@/core/session-tools/sessionToolSpec
 import type { AskUserAnswers, ClaudianSettings } from '@/core/types';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
 import type {
+  ClientCreatedSession,
+  ClientCreateSessionOptions,
   ClientSendOptions,
   ClientSessionList,
+  ClientSessionOptions,
   SessionMessagingService,
 } from '@/features/chat/session-messaging/SessionMessagingService';
 import type { SessionSignal } from '@/features/chat/sessions/ChatSessionRuntime';
@@ -41,6 +44,10 @@ export interface ClaudianAPI {
   getActiveSessionId(): string | null;
   /** Sessions most recently active first, with their status; archived sessions are omitted. */
   listSessions(options?: { limit?: number }): Promise<ClientSessionList>;
+  /** Enabled providers, models, reasoning levels and live projects available for a new session. */
+  listSessionOptions(): Promise<ClientSessionOptions>;
+  /** Creates a background session and submits the first prompt as the user. */
+  createSession(options: ClientCreateSessionOptions): Promise<ClientCreatedSession>;
   /** Shows the session in a chat view, opening one when none exists; focus moves only when asked. */
   openSession(sessionId: string, options?: { focus?: boolean }): Promise<void>;
   /** Delivers text as the user's own prompt; `interrupt` without text only stops the session. */
@@ -71,6 +78,11 @@ export function createClaudianAPI(
     version: 1 as const,
     getActiveSessionId: () => messaging.getActiveSessionId(),
     listSessions: (options?: { limit?: number }) => messaging.listSessions(options),
+    listSessionOptions: () => messaging.listSessionOptions(),
+    createSession: async (options: ClientCreateSessionOptions) => {
+      requireActionsAllowed();
+      return messaging.createSession(options);
+    },
     openSession: async (sessionId: string, options: { focus?: boolean } = {}) => {
       requireActionsAllowed();
       await messaging.requireSession(sessionId);

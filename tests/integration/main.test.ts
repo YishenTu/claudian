@@ -17,12 +17,13 @@ import {
   resetIntersectionObservers,
   triggerIntersection,
 } from '@test/helpers/dom/IntersectionObserver';
+import { projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { renderFencesAsHost } from '@test/helpers/obsidianFenceRendering';
 import { testClock } from '@test/helpers/testClock';
 import { createWSLDistroFixture } from '@test/helpers/WSLProcessFixture';
 import { within } from '@testing-library/dom';
-import { Component, Events, MarkdownRenderer, Notice } from 'obsidian';
+import { Component, Events, MarkdownRenderer, Notice, TFile } from 'obsidian';
 import type { Mock } from 'vitest';
 
 import { ProjectStore } from '@/app/projects/ProjectStore';
@@ -1604,7 +1605,7 @@ describe('ClaudianPlugin', () => {
       expect(fixture.app.workspace.trigger).toHaveBeenCalledWith('claudian:turn-ended', { sessionId: conversation.id });
     });
 
-    it.each(['composer', 'mailbox'])('lets a turn-ended listener read each reply once across the %s queue', async route => {
+    async function setupClientBackend() {
       const backend = new FakeSideBackend();
       vi.spyOn(ProviderRegistry, 'createExecutionBackend').mockReturnValue(backend);
       await fixture.plugin.onload();
@@ -1617,6 +1618,76 @@ describe('ClaudianPlugin', () => {
         settings.enableAutoTitleGeneration = false;
       });
       vi.spyOn(claudeProviderRegistration.workspace, 'initialize').mockResolvedValue({});
+      return backend;
+    }
+
+    it('refuses delivery if the project is archived while session creation waits for the archive write', async () => {
+      const project = projectRecord({ id: 'research' });
+      vi.spyOn(ProjectStore.prototype, 'load').mockResolvedValue({ records: [project], invalidCount: 0 });
+      const backend = await setupClientBackend();
+      const { host, plugin } = fixture;
+      const saving = deferred<void>();
+      const release = deferred<void>();
+      vi.spyOn(ProjectStore.prototype, 'save').mockImplementationOnce(async () => {
+        saving.resolve();
+        await release.promise;
+      });
+      const create = vi.spyOn(host, 'createConversation');
+      const archiving = host.conversationLifecycle.archiveProject(project.id);
+      await saving.promise;
+      const starting = plugin.api.createSession({ text: 'Summarize', projectId: project.id });
+      try {
+        await waitForCondition(() => create.mock.calls.length > 0);
+      } finally {
+        release.resolve();
+      }
+      await archiving;
+      const created = await create.mock.results[0].value;
+      await expect(starting).rejects.toMatchObject({ sessionId: created.id, cause: expect.any(Error) });
+      expect(host.getConversationMetadata(created.id)?.projectId).toBeUndefined();
+      expect(host.sessionRuntimes.get(created.id)).toBeNull();
+      expect(backend.sessions).toHaveLength(0);
+    });
+
+    it('starts one headless user turn with the requested project, linked note and model selection', async () => {
+      const project = projectRecord({ id: 'research', instructions: 'Use footnotes.' });
+      vi.spyOn(ProjectStore.prototype, 'load').mockResolvedValue({ records: [project], invalidCount: 0 });
+      const backend = await setupClientBackend();
+      const { host, plugin, app } = fixture;
+      await host.mutateSettings(settings => {
+        settings.providerConfigs.claude = claudeCatalogFixture(['claude-sonnet-4-5', 'claude-haiku-4-5'], ['low', 'high']);
+        settings.lastSelectedChatModel = { providerId: 'claude', model: 'claude-haiku-4-5' };
+        settings.effortLevel = 'high';
+      });
+      const defaults = await plugin.api.listSessionOptions();
+      const note = Object.assign(new TFile(), { path: 'Notes/Topic.md' });
+      vi.spyOn(app.vault, 'getAllLoadedFiles').mockReturnValue([note]);
+      const first = backend.nextRequest(() => true);
+      const { sessionId, status } = await plugin.api.createSession({
+        text: 'Summarize', provider: 'claude', model: 'claude-sonnet-4-5', reasoning: 'low',
+        projectId: project.id, linkedContentPath: 'Notes/./Topic.md',
+      });
+      expect(status).toBe('started');
+      const request = await first;
+      expect(request.configuration).toMatchObject({
+        model: 'claude-code/claude-sonnet-4-5', reasoning: 'low',
+        systemInstructions: { instructions: expect.stringContaining('Use footnotes.') },
+      });
+      expect(request.input).toEqual([{ type: 'text', text: 'Summarize' }]);
+      expect(request.context?.linkedContent).toEqual({ path: note.path });
+      const record = host.getConversationMetadata(sessionId);
+      expect(record).toMatchObject({ projectId: project.id, linkedContentPath: note.path });
+      expect(record?.origin).toBeUndefined();
+      expect(host.sessionRuntimes.getAttachment(sessionId)).toBeNull();
+      backend.latest.complete();
+      await host.sessionRuntimes.get(sessionId)!.turns.drain();
+      expect(backend.latest.requests).toHaveLength(1);
+      expect(await plugin.api.listSessionOptions()).toEqual(defaults);
+    });
+
+    it.each(['composer', 'mailbox'])('lets a turn-ended listener read each reply once across the %s queue', async route => {
+      const backend = await setupClientBackend();
+      const host = fixture.host;
       const { id } = await host.createConversation({ providerId: 'claude', selectedModel: host.settings.model });
       const runtime = host.sessionRuntimes.ensure({ conversationId: id, providerId: 'claude', draftModel: null });
       // Delivery and receipt reads address one session even when the vault contains many.

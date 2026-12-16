@@ -14,9 +14,11 @@ export const deepseekModelPolicy: ProviderModelPolicy = {
     const current = getDeepSeekProviderSettings(settings);
     return current.visibleModels.map(id => {
       const model = findDeepSeekModel(current, id);
+      const isAvailable = !!model && model.available !== false;
       return {
         value: id,
-        label: model && model.available !== false
+        isAvailable,
+        label: isAvailable
           ? current.modelAliases[id] ?? model.label : `${current.modelAliases[id] ?? model?.label ?? id} (unavailable)`,
         group: model?.providerName ?? model?.provider,
         description: model?.description,

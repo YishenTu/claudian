@@ -18,7 +18,6 @@ import type {
 
 /** Narrow provider boundary with controllable snapshots and session-level events. */
 export class FakeSideSession implements ProviderExecutionSession {
-  readonly providerId = 'claude' as const;
   readonly sessionInstanceId = randomUUID();
   readonly requests: ProviderExecutionRequest[] = [];
   disposeCalls = 0;
@@ -45,6 +44,7 @@ export class FakeSideSession implements ProviderExecutionSession {
   constructor(
     readonly config: ProviderSessionConfig,
     private readonly onExecute: (request: ProviderExecutionRequest) => void = () => undefined,
+    readonly providerId: string = 'claude',
   ) {}
 
   private get active(): FakeExecutionRun | null {
@@ -184,11 +184,13 @@ export class SteerableFakeSideSession extends FakeSideSession implements Steerab
 }
 
 export class FakeSideBackend implements ProviderExecutionBackend {
-  readonly providerId = 'claude' as const;
+  readonly providerId: string;
   readonly sessions: FakeSideSession[] = [];
   private readonly requestListeners = new Set<(request: ProviderExecutionRequest) => void>();
 
-  constructor(private readonly options: { steerable?: boolean } = {}) {}
+  constructor(private readonly options: { steerable?: boolean; providerId?: string } = {}) {
+    this.providerId = options.providerId ?? 'claude';
+  }
 
   /** Arm before submitting so tests observe provider handoff without polling the DOM. */
   nextRequest(matches: (request: ProviderExecutionRequest) => boolean): Promise<ProviderExecutionRequest> {
@@ -206,7 +208,8 @@ export class FakeSideBackend implements ProviderExecutionBackend {
     const onExecute = (request: ProviderExecutionRequest): void => {
       for (const listener of [...this.requestListeners]) listener(request);
     };
-    const session = this.options.steerable ? new SteerableFakeSideSession(config, onExecute) : new FakeSideSession(config, onExecute);
+    const Session = this.options.steerable ? SteerableFakeSideSession : FakeSideSession;
+    const session = new Session(config, onExecute, this.providerId);
     this.sessions.push(session);
     return session;
   }

@@ -1,5 +1,5 @@
 import type { MailboxMessage } from '@/core/session-tools/sessionMessageEnvelope';
-import type { SessionToolSendMode, SessionToolSendStatus } from '@/core/session-tools/sessionToolSpecs';
+import type { SessionToolDeliveryStatus, SessionToolSendMode, SessionToolSendStatus } from '@/core/session-tools/sessionToolSpecs';
 import { SessionMessageDeferredError } from '@/features/chat/input/MainTurnExecution';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { SessionModel } from '@/features/chat/sessions/SessionModel';
@@ -40,6 +40,8 @@ export class SessionMailbox {
 
   get hasPending(): boolean { return this.pending.length > 0; }
 
+  deliver(delivery: { message: MailboxMessage; mode?: undefined; signal: AbortSignal }): Promise<SessionToolDeliveryStatus>;
+  deliver(delivery: SessionMessageDelivery): Promise<SessionToolSendStatus>;
   async deliver({ message, mode, signal }: SessionMessageDelivery): Promise<SessionToolSendStatus> {
     if (mode === 'steer' && message) {
       const model = this.deps.runtime.peekModel;

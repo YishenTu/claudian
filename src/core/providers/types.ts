@@ -254,8 +254,8 @@ export type ProviderServiceTierToggleConfig = ProviderServiceTierPolicy;
 /** Provider model and execution preferences, independent of chat rendering. */
 export interface ProviderModelPolicy {
   readonly permissionModes?: ProviderPermissionModePolicy;
-  /** Available models in durable selection order, independent of dropdown layout. */
-  getModelOptions(settings: Record<string, unknown>): ProviderUIOption[];
+  /** Selected models in durable order. Mark retained, unavailable entries so callers can exclude them from execution. */
+  getModelOptions(settings: Record<string, unknown>): Array<ProviderUIOption & { isAvailable?: boolean }>;
 
   /** Semantic default model, independent from selector display order. */
   getDefaultModel?(settings: Record<string, unknown>): string | null;
