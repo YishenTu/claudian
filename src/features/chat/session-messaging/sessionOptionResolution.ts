@@ -1,0 +1,151 @@
+import { assertLinkedContentPath } from '@/core/path/LinkedContentPath';
+import {
+  findProviderModelOption,
+  resolveConversationModel,
+  resolveNewConversationModel,
+} from '@/core/providers/conversationModel';
+import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import type { ProviderId } from '@/core/providers/types';
+import type {
+  SessionToolProjectDestination,
+  SessionToolProviderDestination,
+  SessionToolReasoningDestination,
+} from '@/core/session-tools/sessionToolSpecs';
+import type { ConversationSummary, StoredChatModelSelection } from '@/core/types';
+import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
+
+export interface SessionChoice {
+  readonly providerId: ProviderId;
+  readonly model: string;
+  /** Omission keeps the destination's own reasoning selection. */
+  readonly reasoning?: string;
+}
+
+export interface SessionOptions {
+  readonly provider?: string;
+  readonly model?: string;
+  readonly reasoning?: string;
+  readonly projectId?: string;
+  readonly linkedContentPath?: string;
+}
+
+export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOptions) {
+  for (const key of ['provider', 'model', 'reasoning', 'projectId'] as const) {
+    const value = args[key];
+    if (value !== undefined && (typeof value !== 'string' || !value.trim())) {
+      throw new Error(`"${key}" must be a non-empty string.`);
+    }
+  }
+  if (args.provider !== undefined && args.model === undefined) throw new Error('"provider" requires "model".');
+  const choice = resolveSessionChoice(args, host.settings);
+  const { projectId } = args;
+  // Creation drops unavailable projects. Reject an explicit choice before publishing anything.
+  if (projectId !== undefined && host.projects.get(projectId)?.isArchived !== false) {
+    const live = liveProjects(host).map(project => project.id);
+    throw new Error(live.length ? `Unknown project "${projectId}". Available: ${formatOptions(live)}` : 'No project is available');
+  }
+  const linkedContentPath = args.linkedContentPath === undefined ? undefined : assertLinkedContentPath(args.linkedContentPath);
+  if (linkedContentPath && !host.app.vault.getAbstractFileByPath(linkedContentPath)) {
+    throw new Error(`Linked content "${linkedContentPath}" does not exist`);
+  }
+  return { ...choice, linkedContentPath };
+}
+
+/** The reasoning a new session with this model would carry; null when the model has no reasoning control. */
+function resolveReasoningDestination(
+  providerId: ProviderId,
+  model: string,
+  settings: Record<string, unknown>,
+): SessionToolReasoningDestination | null {
+  if (ProviderRegistry.getCapabilities(providerId).reasoningControl === 'none') return null;
+  const snapshot = getChatSettingsSnapshot(settings, providerId, model);
+  if (snapshot.reasoning === null) return null;
+  const uiConfig = ProviderRegistry.getChatUIConfig(providerId);
+  const options = uiConfig.getReasoningOptions(snapshot.model, snapshot).map(option => option.value);
+  if (!options.length) return null;
+  if (options.includes(snapshot.reasoning)) return { options, default: snapshot.reasoning };
+  const preferred = uiConfig.getDefaultReasoningValue(snapshot.model, snapshot);
+  return { options, default: options.includes(preferred) ? preferred : options[0] };
+}
+
+/** A blank tab can retain unavailable selections. A background prompt needs a runnable model. */
+function sessionModels(
+  providerId: ProviderId,
+  settings: Record<string, unknown>,
+  defaults: StoredChatModelSelection | null,
+) {
+  const ids = ProviderRegistry.getModelPolicy(providerId).getModelOptions(settings)
+    .filter(option => option.isAvailable !== false).map(option => option.value);
+  const defaultModel = defaults?.providerId === providerId
+    ? (ids.includes(defaults.model) ? defaults.model : ids[0])
+    : undefined;
+  return { ids, defaultModel };
+}
+
+export function listProviderDestinations(settings: Record<string, unknown>): SessionToolProviderDestination[] {
+  const defaults = resolveNewConversationModel(settings);
+  return ProviderRegistry.getEnabledProviderIds(settings).map(providerId => {
+    const { ids, defaultModel } = sessionModels(providerId, settings, defaults);
+    const models = ids.map(id => {
+      const reasoning = resolveReasoningDestination(providerId, id, settings);
+      return {
+        id,
+        ...(id === defaultModel ? { default: true as const } : {}),
+        ...(reasoning ? { reasoning } : {}),
+      };
+    });
+    return { provider: providerId, ...(defaultModel ? { default: true as const } : {}), models };
+  });
+}
+
+/** Validate once for the model the recipient will use, retaining its canonical id even without a write. */
+export function resolveSessionChoice(
+  args: SessionOptions,
+  settings: Record<string, unknown>,
+  target?: ConversationSummary,
+): SessionChoice {
+  const defaults = target ? null : resolveNewConversationModel(settings);
+  const providerId = target?.providerId ?? args.provider ?? defaults?.providerId;
+  if (!providerId) throw new Error('No provider is available for a new session');
+  if (!target) {
+    const enabled = ProviderRegistry.getEnabledProviderIds(settings);
+    if (!enabled.includes(providerId)) {
+      throw new Error(`Unknown or disabled provider "${providerId}". Available: ${formatOptions(enabled)}`);
+    }
+  }
+  let model: string | null;
+  if (target && args.model === undefined) {
+    model = resolveConversationModel(settings, providerId, target).model;
+  } else {
+    const { ids, defaultModel } = sessionModels(providerId, settings, defaults);
+    model = args.model === undefined ? defaultModel ?? null : findProviderModelOption(providerId, args.model, settings);
+    if (args.model !== undefined && (!model || !ids.includes(model))) {
+      throw new Error(`Unknown model "${args.model}" for ${providerId}. Available: ${formatOptions(ids)}`);
+    }
+  }
+  if (!model) throw new Error(`No model is available for ${providerId}`);
+  if (target && args.reasoning === undefined) return { providerId, model };
+  const reasoning = resolveReasoningDestination(providerId, model, settings);
+  if (args.reasoning === undefined) return { providerId, model, reasoning: reasoning?.default };
+  if (!reasoning) throw new Error(`Model ${model} for ${providerId} has no reasoning control.`);
+  if (!reasoning.options.includes(args.reasoning)) {
+    throw new Error(`Unknown reasoning "${args.reasoning}" for ${providerId} model ${model}. Available: ${formatOptions(reasoning.options)}`);
+  }
+  return { providerId, model, reasoning: args.reasoning };
+}
+
+/** Projects a new session can start in. */
+function liveProjects(host: ChatFeatureHost) {
+  return host.projects.list().filter(project => !project.isArchived);
+}
+
+export function listProjectDestinations(host: ChatFeatureHost, currentId?: string): SessionToolProjectDestination[] {
+  return liveProjects(host).map(({ id, name }) => ({
+    projectId: id, name, ...(id === currentId ? { current: true as const } : {}),
+  }));
+}
+
+function formatOptions(options: readonly string[]): string {
+  return options.length > 0 ? options.join(', ') : 'none';
+}
