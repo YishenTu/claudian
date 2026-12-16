@@ -47,6 +47,8 @@ type WorkspaceLifecycle =
  */
 export class TabWorkspaceLifecycle {
   private persistence: TabStatePersistenceCoordinator | null = null;
+  // Callers can arrive before Obsidian delivers state or announces layout readiness.
+  private readonly readyWaiters = new Set<() => void>();
   private lifecycle: WorkspaceLifecycle = { phase: 'waiting', revision: 0 };
   // A delivery may precede open or supersede metadata loading. A null plan is a delivered fresh start.
   private delivery: { plan: AppTabManagerState | null } | null = null;
@@ -93,6 +95,7 @@ export class TabWorkspaceLifecycle {
 
   /** Starts an open lifecycle; a reopen during close keeps the finalized snapshot. */
   beginOpen(): TabWorkspaceOpening {
+    this.releaseWaiters();
     const isReopening = this.lifecycle.phase === 'closing';
     const closingSnapshot = isReopening ? this.shutdownSnapshotPromise : null;
     if (!isReopening) this.finalizedState = null;
@@ -153,6 +156,20 @@ export class TabWorkspaceLifecycle {
     return this.lifecycle.phase === 'ready';
   }
 
+  /** Wait for this open only. A closed, superseded or failed restore cannot accept a draft. */
+  async whenReady(): Promise<void> {
+    const { revision, phase } = this.lifecycle;
+    if (phase !== 'ready' && phase !== 'closing') {
+      await new Promise<void>(resolve => this.readyWaiters.add(resolve));
+    }
+    if (!this.isInitialized(revision)) throw new Error('Chat tabs are unavailable');
+  }
+
+  private releaseWaiters(): void {
+    for (const resolve of this.readyWaiters) resolve();
+    this.readyWaiters.clear();
+  }
+
   /** Records live membership, unless the pending restore plan is still the authority. */
   persist(
     tabManager: Pick<TabManager, 'getPersistedState'> | null = this.host.getTabManager(),
@@ -166,6 +183,7 @@ export class TabWorkspaceLifecycle {
 
   /** Starts a close lifecycle and returns its revision. */
   beginClose(): number {
+    this.releaseWaiters();
     this.lifecycle = { phase: 'closing', revision: this.lifecycle.revision + 1 };
     return this.lifecycle.revision;
   }
@@ -199,6 +217,7 @@ export class TabWorkspaceLifecycle {
 
   /** Snapshots without closing the view; the drain itself begins tab-manager shutdown. */
   async prepareForPluginUnload(): Promise<void> {
+    this.releaseWaiters();
     await this.snapshotForShutdown(this.host.getTabManager(), this.persistence);
   }
 
@@ -249,6 +268,7 @@ export class TabWorkspaceLifecycle {
     try {
       await promise;
     } finally {
+      if (this.isCurrent(revision)) this.releaseWaiters();
       if ('promise' in this.lifecycle && this.lifecycle.promise === promise) {
         this.lifecycle = { phase: 'waiting', revision };
       }

@@ -231,7 +231,7 @@ export class TabManager implements TabManagerInterface {
       const tab = await this.#createTab(null, undefined, { draft });
       if (!tab) return false;
       if (!isCurrent() || this.getActiveTab() !== tab) {
-        if (!tab.session.isUserClaimed && !tab.conversationId) await this.discardTab(tab.id);
+        if (!tab.session.isUserClaimed && !tab.conversationId) await this.#discardSuperseded(tab.id);
         return false;
       }
       tab.composer.focus();
@@ -474,6 +474,15 @@ export class TabManager implements TabManagerInterface {
   ): Promise<AssembledTabRuntime | null> {
     if (!isCurrent() || !this.membership.isTabStateMutable(source)) return null;
     if (conversationId && source.conversationId === conversationId) return source;
+    if (!options.parkSourceDrafts && this.drafts.needsFirstTurnOwner(source)) {
+      // The composer may be empty only because preparation has temporarily consumed its input.
+      const created = await this.createTab(conversationId, undefined, { seed: options.seed });
+      if (created && !isCurrent() && !created.session.isUserClaimed) {
+        await this.#discardSuperseded(created.id);
+        return null;
+      }
+      return created;
+    }
     const conversation = conversationId ? this.plugin.getConversationMetadata(conversationId) : null;
     if (conversationId && !conversation) return null;
     const identity = createTabIdentity(this.plugin.settings, conversation, {
@@ -531,6 +540,11 @@ export class TabManager implements TabManagerInterface {
   #discardSuperseded(tabId: TabId): Promise<boolean> {
     const tab = this.getTab(tabId);
     if (tab) this.drafts.park(tab);
+    // A cancelled compact admission returns to the previous selection, not its nearest neighbour.
+    if (tab?.lifecycleState === 'open' && this.membership.getActiveTabId() === tabId) {
+      const previous = this.membership.getRetainedActiveTabId(tabId, true);
+      if (previous) return this.closePolicy.handOver(tabId, previous);
+    }
     return this.discardTab(tabId);
   }
 

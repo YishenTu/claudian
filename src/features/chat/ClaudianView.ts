@@ -536,7 +536,8 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   async openDraft(options: ResolvedDraftOptions): Promise<void> {
-    if (!this.tabManager || !this.tabWorkspace.isReady) throw new Error('Chat tabs are unavailable');
+    await this.tabWorkspace.whenReady();
+    if (!this.tabManager) throw new Error('Chat tabs are unavailable');
     await this.tabManager.openDraft(options);
   }
 

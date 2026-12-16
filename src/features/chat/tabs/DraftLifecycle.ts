@@ -110,11 +110,18 @@ export class DraftLifecycle {
     }
   }
 
+  needsFirstTurnOwner(tab: AssembledTabRuntime): boolean {
+    return !tab.conversationId && this.#hasPendingInput(tab.session.runtime);
+  }
+
   /** A first turn may have consumed the composer while preparing input it can still return. */
+  #hasPendingInput(runtime: ChatSessionRuntime): boolean {
+    return runtime.turns.isActive || !!runtime.peekModel?.hasPendingWork || !!runtime.peekModel?.composer.hasRecovery;
+  }
+
   #needsOwner(runtime: ChatSessionRuntime, tab?: AssembledTabRuntime): boolean {
     return !runtime.conversationId && !this.compactOwner(runtime) && (
-      (tab ? this.#parked.hasInput(tab) : this.#parked.hasParkedInput(runtime)) || runtime.turns.isActive
-      || !!runtime.peekModel?.hasPendingWork || !!runtime.peekModel?.composer.hasRecovery
+      (tab ? this.#parked.hasInput(tab) : this.#parked.hasParkedInput(runtime)) || this.#hasPendingInput(runtime)
     );
   }
 

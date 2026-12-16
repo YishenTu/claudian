@@ -999,6 +999,55 @@ describe('fresh plugin drafts', () => {
     expect(shownDraft(manager)).toBe(edited ? 'edited' : '');
   });
 
+  it('returns a superseded compact prefill to the previous tab, leaving its neighbour intact', async () => {
+    const activated = deferred<void>();
+    let watch = false;
+    const { manager } = await createManager(await createPlugin(), {
+      onActiveTabChanged: () => { if (watch) activated.resolve(); },
+    });
+    const first = (await manager.createTab('original'))!;
+    const neighbour = (await manager.createTab('other', undefined, { activate: false }))!;
+    neighbour.controllers.drafts.restore('main', { content: 'private note' });
+    neighbour.controllers.drafts.restore('side', { content: 'side note' });
+    watch = true;
+    const opening = manager.openDraft({ text: 'prefill' });
+    await activated.promise;
+    const selection = manager.openConversation('winner');
+    await expect(opening).rejects.toThrow(/superseded/);
+    await selection;
+    expect(manager.getActiveTab()).toMatchObject({ id: first.id, conversationId: 'winner' });
+    expect(shownDraft(manager)).toBe('');
+    expect(manager.getTab(neighbour.id)).toBe(neighbour);
+    expect(neighbour.controllers.drafts.capture('main').content).toBe('private note');
+    expect(neighbour.controllers.drafts.capture('side').content).toBe('side note');
+  });
+
+  it('keeps a failed first send on its compact draft when navigating away during preparation', async () => {
+    const reference = deferred<void>();
+    const started = deferred<void>();
+    const plugin = await createPlugin({
+      ensureConversationMetadataLoaded: async () => { started.resolve(); await reference.promise; },
+      getConversationMetadata: id => id === 'conv-1-source' ? null : conversationRecord(id),
+    });
+    const { manager } = await createManager(plugin);
+    const original = '@[Reference](claudian-session:conv-1-source)';
+    await manager.openDraft({ text: original });
+    const draft = manager.getActiveTab()!;
+    const sending = draft.controllers.inputController.sendMessage();
+    await started.promise;
+    try {
+      await manager.openConversation('other');
+    } finally {
+      reference.resolve();
+      await sending;
+    }
+    expect(manager.getActiveTab()?.conversationId).toBe('other');
+    expect(shownDraft(manager)).toBe('');
+    await manager.switchToTab(draft.id);
+    expect(shownDraft(manager)).toBe(original);
+    expect(manager.getActiveTab()?.conversationId).toBeNull();
+  });
+
   it.each([false, true])('rejects a superseded draft without seeding the winner (wide %s)', async isWide => {
     const { manager } = await createManager(await createPlugin(), {}, {}, { showsPreviews: () => isWide });
     if (isWide) await manager.viewerSlot.startDraft();

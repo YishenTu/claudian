@@ -118,16 +118,17 @@ const { sessionId } = await api.createSession({
 await api.openSession(sessionId, { focus: true });
 ```
 
-- Supply nonblank `text`. As with `send`, the call skips live selections, session mention expansion and composer command handling. The execution layer still recognizes `/compact` and omits linked content on that turn.
+- Supply nonblank `text`. Claudian reads the options when you call `createSession`. As with `send`, the call skips live selections, session mention expansion and composer command handling. The execution layer still recognizes `/compact` and omits linked content on that turn.
 - Omit `provider` and `model` to use the new-chat defaults. If the saved model is unavailable, Claudian uses the first available model from that provider or rejects if there is none. An explicit provider requires a model. A model alone uses the default provider. An explicit `reasoning` must be supported by that model. Choices apply to this session and leave saved defaults unchanged.
 - Pass a live `projectId` to use its instructions and memory. Pass an existing vault-relative file or folder as `linkedContentPath` to include it on the first turn. By default the new session has no project, parent session or linked note.
 - Invalid options reject before creation. If delivery fails after creation, the error carries the created `sessionId` and original `cause`. If the project is archived during creation and the session loses its membership, Claudian rejects the call without sending the prompt.
+- A session can appear in `listSessions` while creation is still in progress. Calls to `send` for that session wait for the initial prompt to be accepted. If the initial submission fails, those waiting calls reject too.
 - Check the session's project before retrying with `send`. An explicit reasoning choice may be lost if delivery failed before it was applied or Claudian restarted. Repeating `createSession` creates another conversation.
 - `started` and `queued` mean Claudian accepted the prompt. Provider execution and completion happen separately. Use the turn-ended event and `read` for the reply.
 
 ### `openDraft`
 
-Opens and focuses a fresh composer. All options are optional. The text stays editable, including slash commands. The call returns no ID. Claudian creates a conversation only when the user submits the draft. Unsent text lives in memory and is lost on reload.
+Opens and focuses a fresh composer. If the chat view is restoring its tabs, the call waits for restoration and rejects if the view closes. All options are optional. The text stays editable, including slash commands. The editor normalizes Windows line endings to LF. The call returns no ID. Claudian creates a conversation only when the user submits the draft. Unsent text lives in memory and is lost on reload.
 
 ```ts
 if (!api.openDraft) return;
@@ -135,7 +136,8 @@ await api.openDraft({ text: 'Summarize the key decisions in this note.' });
 ```
 
 - Explicit provider, model, reasoning, project and linked content choices follow the validation rules for `createSession` and leave saved preferences unchanged. With no model or reasoning choice, the draft uses the usual new-tab defaults. With no project it starts outside any project. Omitting the linked path leaves normal automatic note linking in effect.
-- Compact mode opens a separate tab. Wide mode replaces the preview. If the existing draft has unsent input and no compact tab of its own, the call rejects with `error.code === 'draft-conflict'`. This includes text or images in the main or side composer of a draft held for **New**. The same protection applies while a first message is being prepared and when Claudian has recovered it after a failed send. Leave the existing draft intact and let the user decide when to try again.
+- Compact mode opens a separate tab. If the user navigates away while Claudian prepares the first message, the draft keeps its tab so a failed send can restore the input.
+- Wide mode replaces the preview. If the existing draft has unsent input and no compact tab of its own, the call rejects with `error.code === 'draft-conflict'`. This includes text or images in the main or side composer of a draft held for **New**. The same protection applies while a first message is being prepared and when Claudian has recovered it after a failed send. Leave the existing draft intact and let the user decide when to try again.
 - If the user browses away from a wide draft and then narrows the pane, Claudian keeps the unsent draft in a compact tab and leaves the selected conversation active.
 - A newer navigation request can supersede the call. Handle rejection without appending text to the active composer or sending it automatically. For links from outside Obsidian, use `openDraft` so the user can review the prompt before it runs. Enabling API actions also permits other enabled plugins to send prompts and answer approvals.
 

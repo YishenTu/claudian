@@ -160,7 +160,9 @@ describe('ClaudianView real tab lifecycle', () => {
     } });
     const restoring = view.setState({ tabWorkspace: { version: 1, activeTabId: 'bound', openTabs: [{ tabId: 'bound', conversationId: 'one' }] } }, { history: false });
     await entered.promise;
+    const draft = view.openDraft({ text: 'cancelled' });
     const closing = view.onClose();
+    await expect(draft).rejects.toThrow('Chat tabs are unavailable');
     expect(unregister).toHaveBeenCalledTimes(1);
     expect(manager.canCreateTab()).toBe(false);
     expect(vi.mocked(plugin.app.vault.offref).mock.calls.map(([ref]) => (ref as unknown as { name: string }).name)).toEqual(expect.arrayContaining(['create', 'delete', 'rename']));
@@ -1322,6 +1324,29 @@ describe('opening a session for another plugin', () => {
     return leaf;
   };
 
+  it('waits for startup restoration before opening a draft', async () => {
+    const metadata = deferred<void>();
+    const entered = deferred<void>();
+    const { view, manager, plugin } = await createView({ host: {
+      ensureConversationMetadataLoaded: () => { entered.resolve(); return metadata.promise; },
+    } });
+    const views = workspaceViews(plugin, [leafOf(view)]);
+    const restoring = view.setState({ tabWorkspace: {
+      version: 1, activeTabId: 'bound', openTabs: [{ tabId: 'bound', conversationId: 'one' }],
+    } }, { history: false });
+    await entered.promise;
+    const open = vi.spyOn(view, 'openDraft');
+    const opening = views.openDraft({ text: 'linked prompt' });
+    try {
+      await waitFor(() => expect(open).toHaveBeenCalled());
+    } finally {
+      metadata.resolve();
+    }
+    await Promise.all([restoring, opening]);
+    expect(manager.getTab('bound')?.conversationId).toBe('one');
+    expect(manager.getActiveTab()!.controllers.drafts.capture('main').content).toBe('linked prompt');
+  });
+
   it('leaves the editor in front when an existing wide draft prevents a prefill', async () => {
     const { view, manager, plugin } = await openView({ width: 640 });
     const views = workspaceViews(plugin, [leafOf(view)]);
@@ -1341,12 +1366,14 @@ describe('opening a session for another plugin', () => {
     const views = workspaceViews(plugin, [leaf]);
     const previous = manager.getActiveTab();
     document.body.createEl('input').focus();
-    const text = '/compact focus on decisions\n  keep these details';
+    const text = '/compact focus on decisions\r\n  keep these details\nend';
     await views.openDraft({ text });
     const tab = manager.getActiveTab()!;
     expect(tab).not.toBe(previous);
     expect(tab.conversationId).toBeNull();
-    expect(tab.controllers.drafts.capture('main').content).toBe(text);
+    const expected = '/compact focus on decisions\n  keep these details\nend';
+    expect(tab.controllers.drafts.capture('main').content).toBe(expected);
+    expect(tab.dom.inputEl.selectionStart).toBe(expected.length);
     expect(plugin.app.workspace.revealLeaf).toHaveBeenCalledWith(leaf);
     expect(tab.dom.inputComposerEl.contains(document.activeElement)).toBe(true);
   });
