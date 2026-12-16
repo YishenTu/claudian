@@ -1322,6 +1322,22 @@ describe('opening a session for another plugin', () => {
     return leaf;
   };
 
+  it.each([['compact', 400], ['wide', 640]] as const)('focuses an unsent multiline command in a fresh %s draft', async (_layout, width) => {
+    const { view, manager, plugin } = await openView({ width });
+    const leaf = leafOf(view);
+    const views = workspaceViews(plugin, [leaf]);
+    const previous = manager.getActiveTab();
+    document.body.createEl('input').focus();
+    const text = '/compact focus on decisions\n  keep these details';
+    await views.openDraft({ text });
+    const tab = manager.getActiveTab()!;
+    expect(tab).not.toBe(previous);
+    expect(tab.conversationId).toBeNull();
+    expect(tab.controllers.drafts.capture('main').content).toBe(text);
+    expect(plugin.app.workspace.revealLeaf).toHaveBeenCalledWith(leaf);
+    expect(tab.dom.inputComposerEl.contains(document.activeElement)).toBe(true);
+  });
+
   it.each([['compact', 400], ['wide', 640]] as const)('shows the session in the %s layout and moves focus only when asked', async (_layout, width) => {
     const { view, manager, plugin } = await openView({ width });
     const leaf = leafOf(view);

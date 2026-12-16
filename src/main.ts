@@ -358,7 +358,7 @@ export default class ClaudianPlugin extends Plugin {
     });
     this.api = createClaudianAPI(
       this.sessionMessaging,
-      { openSession: (id, options) => this.views.openSession(id, options) },
+      this.views,
       () => this.settings,
     );
     this.conversationLifecycle = new ConversationLifecycle({

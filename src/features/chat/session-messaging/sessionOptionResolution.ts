@@ -30,7 +30,25 @@ export interface SessionOptions {
   readonly linkedContentPath?: string;
 }
 
+export interface OpenDraftOptions extends SessionOptions {
+  readonly text?: string;
+}
+
 export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOptions) {
+  validateSessionOptions(args);
+  return { ...resolveSessionChoice(args, host.settings), ...resolveContext(host, args) };
+}
+
+/** Without an explicit selection, use the same defaults as a new blank tab, even with an empty catalog. */
+export function resolveDraftOptions(host: ChatFeatureHost, args: OpenDraftOptions) {
+  if (args.text !== undefined && typeof args.text !== 'string') throw new Error('"text" must be a string.');
+  validateSessionOptions(args);
+  const choice = args.model !== undefined || args.reasoning !== undefined
+    ? resolveSessionChoice(args, host.settings) : undefined;
+  return { choice, seed: { projectId: args.projectId, ...resolveContext(host, args) }, text: args.text };
+}
+
+function validateSessionOptions(args: SessionOptions): void {
   for (const key of ['provider', 'model', 'reasoning', 'projectId'] as const) {
     const value = args[key];
     if (value !== undefined && (typeof value !== 'string' || !value.trim())) {
@@ -38,7 +56,9 @@ export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOpt
     }
   }
   if (args.provider !== undefined && args.model === undefined) throw new Error('"provider" requires "model".');
-  const choice = resolveSessionChoice(args, host.settings);
+}
+
+function resolveContext(host: ChatFeatureHost, args: SessionOptions) {
   const { projectId } = args;
   // Creation drops unavailable projects. Reject an explicit choice before publishing anything.
   if (projectId !== undefined && host.projects.get(projectId)?.isArchived !== false) {
@@ -49,7 +69,7 @@ export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOpt
   if (linkedContentPath && !host.app.vault.getAbstractFileByPath(linkedContentPath)) {
     throw new Error(`Linked content "${linkedContentPath}" does not exist`);
   }
-  return { ...choice, linkedContentPath };
+  return { linkedContentPath };
 }
 
 /** The reasoning a new session with this model would carry; null when the model has no reasoning control. */

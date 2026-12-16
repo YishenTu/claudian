@@ -9,6 +9,7 @@ import type {
   ClientSessionOptions,
   SessionMessagingService,
 } from '@/features/chat/session-messaging/SessionMessagingService';
+import type { OpenDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import type { SessionSignal } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { ResponseProgress } from '@/features/chat/state/types';
 
@@ -48,6 +49,8 @@ export interface ClaudianAPI {
   listSessionOptions(): Promise<ClientSessionOptions>;
   /** Creates a background session and submits the first prompt as the user. */
   createSession(options: ClientCreateSessionOptions): Promise<ClientCreatedSession>;
+  /** Focuses a fresh, optionally prefilled composer without submitting anything. */
+  openDraft(options?: OpenDraftOptions): Promise<void>;
   /** Shows the session in a chat view, opening one when none exists; focus moves only when asked. */
   openSession(sessionId: string, options?: { focus?: boolean }): Promise<void>;
   /** Delivers text as the user's own prompt; `interrupt` without text only stops the session. */
@@ -66,7 +69,10 @@ export interface ClaudianAPI {
  */
 export function createClaudianAPI(
   messaging: SessionMessagingService,
-  views: { openSession(sessionId: string, options: { focus: boolean }): Promise<void> },
+  views: {
+    openDraft(options: OpenDraftOptions): Promise<void>;
+    openSession(sessionId: string, options: { focus: boolean }): Promise<void>;
+  },
   getSettings: () => Readonly<Pick<ClaudianSettings, 'allowPluginAPIActions'>>,
 ): ClaudianAPI {
   const requireActionsAllowed = (): void => {
@@ -82,6 +88,10 @@ export function createClaudianAPI(
     createSession: async (options: ClientCreateSessionOptions) => {
       requireActionsAllowed();
       return messaging.createSession(options);
+    },
+    openDraft: async (options = {}) => {
+      requireActionsAllowed();
+      await views.openDraft({ ...options });
     },
     openSession: async (sessionId: string, options: { focus?: boolean } = {}) => {
       requireActionsAllowed();

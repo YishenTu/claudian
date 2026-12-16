@@ -3,8 +3,10 @@ import { type App, Notice } from 'obsidian';
 import { type AppTabManagerState, normalizeTabLabel } from '@/core/bootstrap/tabManagerState';
 import type { ProviderId } from '@/core/providers/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
+import { type OpenDraftOptions, resolveDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { type DraftSessionHold, SessionAlreadyAttached, type SessionRevealOptions } from '@/features/chat/sessions/SessionRuntimePool';
+import { setSessionReasoningSelection } from '@/features/chat/sessions/sessionSettings';
 import type { TabBarItem, TabManagerInterface, TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
 import { inheritedDraftSeed } from '@/features/chat/tabs/draftSeed';
 import type { ForkTargetHost } from '@/features/chat/tabs/forking/ForkTarget';
@@ -33,6 +35,7 @@ import {
 import { TabMembership } from '@/features/chat/tabs/TabMembership';
 import { onProviderAvailabilityChanged } from '@/features/chat/tabs/tabProviderLifecycle';
 import { TabProviderPresence } from '@/features/chat/tabs/TabProviderPresence';
+import { refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
 import { createTabRuntimeCallbacks, type TabRuntimeCallbackHost } from '@/features/chat/tabs/TabRuntimeCallbacks';
 import { createTabRuntime } from '@/features/chat/tabs/TabRuntimeFactory';
 import type {
@@ -56,6 +59,8 @@ type CreateTabOptions = {
 type AdmissionOptions = CreateTabOptions & {
   lifecycleState?: Extract<AssembledTabRuntime['lifecycleState'], 'provisional' | 'open'>;
   draftSessionKey?: string;
+  /** Runs only for a newly assembled tab, never for a rebind. */
+  initializeDraft?: (tab: AssembledTabRuntime) => void;
 };
 
 /**
@@ -206,7 +211,8 @@ export class TabManager implements TabManagerInterface {
       // A held session keeps its own selection; only a new draft takes the saved one.
       createPreview: (conversationId, draft, seed) => this.#createTab(conversationId, undefined, {
         lifecycleState: 'provisional',
-        ...(seed ? { seed } : {}),
+        seed,
+        initializeDraft: draft?.initializeDraft,
         ...(draft?.draftSessionKey ? { draftSessionKey: draft.draftSessionKey }
           : draft?.draftModel ? { draftModel: draft.draftModel, providerId: draft.providerId ?? null }
             : {}),
@@ -245,6 +251,40 @@ export class TabManager implements TabManagerInterface {
     options: CreateTabOptions = {},
   ): Promise<AssembledTabRuntime | null> {
     return this.#createTab(conversationId, tabId, options);
+  }
+
+  /** A plugin prefill always gets its own composer, even if New would reuse the shown draft. */
+  async openDraft(options: OpenDraftOptions): Promise<void> {
+    const { choice, seed, text } = resolveDraftOptions(this.plugin, options);
+    const shown = await this.navigation.enqueue(null, async isCurrent => {
+      const wide = this.layoutPolicy.showsPreviews();
+      const draft = {
+        draftModel: choice?.model,
+        providerId: choice?.providerId,
+        initializeDraft: (target: AssembledTabRuntime) => {
+          if (!isCurrent()) throw new Error('Draft navigation was superseded');
+          if (seed.projectId && this.plugin.projects.get(seed.projectId)?.isArchived !== false) {
+            throw new Error('The draft project is no longer available');
+          }
+          if (choice?.reasoning) {
+            setSessionReasoningSelection(target.session.runtime, choice.providerId, choice.model, choice.reasoning);
+            refreshTabProviderUI(target);
+          }
+          if (text) target.controllers.drafts.restore('main', { content: text });
+        },
+      };
+      const tab = wide
+        ? await this.viewerSlot.openFreshDraft(isCurrent, draft, seed)
+        : await this.#createTab(null, undefined, { ...draft, seed });
+      if (!tab) return false;
+      if (!isCurrent() || this.getActiveTab() !== tab) {
+        if (!wide && !tab.session.isUserClaimed && !tab.conversationId) await this.discardTab(tab.id);
+        return false;
+      }
+      tab.composer.focus();
+      return true;
+    });
+    if (!shown) throw new Error('Draft navigation was superseded');
   }
 
   async #createTab(
@@ -353,6 +393,7 @@ export class TabManager implements TabManagerInterface {
       this.parkedDrafts.restoreInto(tab);
       // A reattached held draft keeps its own seed, which its pending first turn may have frozen.
       if (!draftSessionKey) applyDraftSeed(this.plugin.app, tab, seed);
+      options.initializeDraft?.(tab);
     } catch (error) {
       const rollbackErrors = await this.#discardUnpublished(tab, runtimeTabId);
       if (rollbackErrors.length > 0) {

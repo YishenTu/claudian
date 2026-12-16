@@ -1024,7 +1024,7 @@
     },
     "allowPluginAPIActions": {
       "name": "Allow other plugins to act through the plugin API",
-      "desc": "Lets other enabled plugins send prompts that arrive as your own, stop running turns, answer approvals and questions, and create or open sessions through Claudian's plugin API. Reading sessions and replies stays available while this is off."
+      "desc": "Lets other enabled plugins send prompts that arrive as your own, stop running turns, answer approvals and questions, prefill drafts, and create or open sessions through Claudian's plugin API. Reading sessions and replies stays available while this is off."
     },
     "sessionAutoArchiveAfter": {
       "name": "Auto-archive inactive sessions",

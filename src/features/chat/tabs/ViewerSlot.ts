@@ -44,12 +44,15 @@ export interface ViewerSlotHost {
   rebind(tab: AssembledTabRuntime, conversationId: string, isCurrent: NavigationRequestCheck): Promise<AssembledTabRuntime | null>;
   /** Unloads a narrow tab to its identity; its session keeps running unattached. */
   unloadTab(tab: AssembledTabRuntime): Promise<void>;
-  /** Closes a preview and then activates the narrow tab that takes over its session. */
+  /** Closes a preview and then activates its designated successor. */
   handOver(tabId: TabId, successorId: TabId): Promise<boolean>;
 }
 
 /** Where a blank preview's draft session comes from: a held session, or a saved selection. */
-export type DraftSource = { draftSessionKey?: string } & Partial<Pick<TabIdentity, 'draftModel' | 'providerId'>>;
+export type DraftSource = Partial<Pick<TabIdentity, 'draftModel' | 'providerId'>> & {
+  draftSessionKey?: string;
+  initializeDraft?: (tab: AssembledTabRuntime) => void;
+};
 
 export interface ViewerSlotRequest {
   /** The tab whose command issued the request; the request lapses once it stops being live. */
@@ -90,6 +93,45 @@ export class ViewerSlot {
     await this.host.navigation.enqueue(null, async (isCurrent) => {
       await this.#startDraft(isCurrent, { linkedContentPath, projectId });
     });
+  }
+
+  /** A second independent draft would displace the first the next time the user browses away. */
+  #assertFreshDraftAllowed(): void {
+    const { parkedDrafts, membership } = this.host;
+    const held = this.#currentNewSession();
+    const unownedHold = held && parkedDrafts.hasParkedInput(held.runtime)
+      && !membership.getTabIdentities().some(tab => this.host.heldDraftKey(tab.id) === held.key);
+    const unownedPreview = this.#livePreviews().some(tab =>
+      !tab.conversationId && !this.#narrowTabFor(tab) && parkedDrafts.hasInput(tab));
+    if (unownedHold || unownedPreview) {
+      throw Object.assign(new Error('A wide draft already has unsent input.'), { code: 'draft-conflict' });
+    }
+  }
+
+  /** A plugin draft never reuses the current or held session. Retire the old preview only on success. */
+  async openFreshDraft(
+    isCurrent: NavigationRequestCheck,
+    draft: Omit<DraftSource, 'draftSessionKey'>,
+    seed: DraftSeed,
+  ): Promise<AssembledTabRuntime | null> {
+    const tab = await this.host.createPreview(null, {
+      ...draft,
+      initializeDraft: target => {
+        this.#assertFreshDraftAllowed();
+        draft.initializeDraft?.(target);
+      },
+    }, seed);
+    if (!tab) return null;
+    const previous = this.#livePreviews().filter(preview => preview !== tab);
+    if ((!isCurrent() || this.#activePreview() !== tab) && !tab.session.isUserClaimed && !tab.conversationId) {
+      // Closing an active preview creates a replacement. Hand back to the old one when it still exists.
+      if (previous.length) await this.host.handOver(tab.id, previous[0].id);
+      else await this.host.discardTab(tab.id);
+      return null;
+    }
+    for (const preview of previous) this.host.parkedDrafts.park(preview);
+    await this.#closePreviews(tab.id);
+    return tab;
   }
 
   /**

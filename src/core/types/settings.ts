@@ -180,7 +180,7 @@ export interface ClaudianSettings {
   enableDualPane: boolean;
   dualPaneSide: DualPaneSide;
   restoreTabsOnStartup: boolean;
-  /** Lets other plugins send prompts, answer interactions, and create or open sessions through the plugin API. */
+  /** Lets other plugins send prompts, answer interactions, prefill drafts, and create or open sessions through the plugin API. */
   allowPluginAPIActions: boolean;
   /**
    * Vault-wide record that Sync unified Claude skills into `.agents/skills`. The

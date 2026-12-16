@@ -760,3 +760,102 @@ it('keeps a resumed draft reachable when the user types before a newer selection
   expect(shownDraft(manager)).toBe('typed');
   expect(manager.getAllTabs()).toHaveLength(1);
 });
+
+describe('fresh plugin drafts', () => {
+  const wide = { showsPreviews: () => true };
+  it.each(['shown', 'held'] as const)('protects a %s wide-only draft, including a side image without text', async state => {
+    const { manager } = await createManager(await createPlugin(), {}, {}, wide);
+    await manager.viewerSlot.startDraft();
+    const source = manager.getActiveTab()!;
+    const image = { id: 'img', name: 'a.png', mediaType: 'image/png', data: 'abc', size: 3, source: 'paste' } as const;
+    source.controllers.drafts.restore('side', { content: '', images: [image] });
+    if (state === 'held') await manager.viewerSlot.show('other');
+    const current = manager.getActiveTab();
+    await expect(manager.openDraft({ text: 'other work' })).rejects.toMatchObject({ code: 'draft-conflict' });
+    expect(manager.getActiveTab()).toBe(current);
+    if (state === 'held') await manager.viewerSlot.startDraft();
+    expect(manager.getActiveTab()!.session.runtime).toBe(source.session.runtime);
+    expect(manager.getActiveTab()!.controllers.drafts.capture('side').images).toEqual([image]);
+  });
+
+  it('opens a fresh preview over a compact-owned draft and preserves both through narrowing', async () => {
+    const { manager } = await createManager(await createPlugin(), {}, {}, wide);
+    const compact = (await manager.createTab())!;
+    compact.controllers.drafts.restore('main', { content: 'original' });
+    await manager.viewerSlot.enter();
+    await manager.openDraft({ text: 'fresh' });
+    expect(shownDraft(manager)).toBe('fresh');
+    expect(manager.getAllTabs()).toHaveLength(1);
+    await manager.viewerSlot.release();
+    expect(shownDraft(manager)).toBe('fresh');
+    await manager.switchToTab(compact.id);
+    expect(shownDraft(manager)).toBe('original');
+  });
+
+  it('parks the current conversation and seeds a new preview before first activation', async () => {
+    const { plugin } = await linkedContentPlugin(['Folder/Note.md']);
+    const seen: string[] = [];
+    const { manager } = await createManager(plugin, {
+      onActiveTabChanged: () => { seen.push(shownDraft(manager)); },
+    }, {}, wide);
+    await manager.viewerSlot.show('existing');
+    manager.getActiveTab()!.controllers.drafts.restore('main', { content: 'original' });
+    await manager.openDraft({ text: 'line one\nline two', projectId: 'project-1', linkedContentPath: 'Folder/./Note.md' });
+    expect(seen.at(-1)).toBe('line one\nline two');
+    const fresh = manager.getActiveTab()!;
+    expect(fresh.controllers.conversationController.project.projectId).toBe('project-1');
+    expect(fresh.session.runtime.model.linkedContentController.getSnapshot().path).toBe('Folder/Note.md');
+    await expect(manager.openDraft({ text: 'second' })).rejects.toMatchObject({ code: 'draft-conflict' });
+    await manager.viewerSlot.show('existing');
+    expect(shownDraft(manager)).toBe('original');
+    expect(plugin.createConversation).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('keeps a single wide preview when superseded during activation (edited %s)', async edited => {
+    const activated = deferred<void>();
+    let watch = false;
+    const { manager } = await createManager(await createPlugin(), {
+      onActiveTabChanged: () => { if (watch) activated.resolve(); },
+    }, {}, wide);
+    await manager.viewerSlot.show('original');
+    manager.getActiveTab()!.controllers.drafts.restore('main', { content: 'original input' });
+    watch = true;
+    const opening = manager.openDraft({ text: 'prefill' });
+    await activated.promise;
+    if (edited) manager.getActiveTab()!.controllers.drafts.restore('main', { content: 'edited' }, { notify: true });
+    const selection = manager.viewerSlot.show('winner');
+    await expect(opening).rejects.toThrow(/superseded/);
+    await selection;
+    expect(manager.getActiveTab()?.conversationId).toBe('winner');
+    expect(manager.getAllTabs().map(tab => tab.conversationId)).toEqual(['winner']);
+    await manager.viewerSlot.show('original');
+    expect(shownDraft(manager)).toBe('original input');
+    await manager.viewerSlot.startDraft();
+    expect(shownDraft(manager)).toBe(edited ? 'edited' : '');
+  });
+
+  it.each([false, true])('rejects a superseded draft without seeding the winner (wide %s)', async isWide => {
+    const { manager } = await createManager(await createPlugin(), {}, {}, { showsPreviews: () => isWide });
+    if (isWide) await manager.viewerSlot.startDraft();
+    else await manager.createTab();
+    const opening = manager.openDraft({ text: 'wrong target' });
+    const selection = isWide ? manager.viewerSlot.show('winner') : manager.openConversation('winner');
+    await expect(opening).rejects.toThrow(/superseded/);
+    await selection;
+    expect(manager.getActiveTab()?.conversationId).toBe('winner');
+    expect(shownDraft(manager)).toBe('');
+  });
+
+  it.each([
+    { projectId: 'missing' }, { linkedContentPath: 'missing.md' }, { model: 'missing' },
+    { provider: 'claude' }, { reasoning: 'missing' }, { text: 42 as unknown as string },
+  ])('rejects invalid options %j without disturbing the current draft', async options => {
+    const { plugin } = await linkedContentPlugin([]);
+    const { manager } = await createManager(plugin);
+    const current = await manager.createTab();
+    current!.controllers.drafts.restore('main', { content: 'keep' });
+    await expect(manager.openDraft(options)).rejects.toThrow();
+    expect(manager.getAllTabs()).toEqual([current]);
+    expect(shownDraft(manager)).toBe('keep');
+  });
+});

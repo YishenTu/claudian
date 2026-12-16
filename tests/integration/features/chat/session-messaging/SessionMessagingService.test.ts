@@ -99,7 +99,7 @@ async function setup(options: {
     },
   });
   const refreshModelControls = vi.fn();
-  const views = { openSession: vi.fn(async (_id: string, _options: { focus: boolean }) => undefined) };
+  const views = { openDraft: vi.fn(async () => undefined), openSession: vi.fn(async (_id: string, _options: { focus: boolean }) => undefined) };
   const service = new SessionMessagingService({ getHost: () => host, getActiveConversationId: () => 'sender', refreshModelControls });
   onTestFinished(() => service.dispose());
   const host = await createChatFeatureHost({

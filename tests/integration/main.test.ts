@@ -17,6 +17,7 @@ import {
   resetIntersectionObservers,
   triggerIntersection,
 } from '@test/helpers/dom/IntersectionObserver';
+import { createClaudianView } from '@test/helpers/features/chat/ClaudianViewHarness';
 import { projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { renderFencesAsHost } from '@test/helpers/obsidianFenceRendering';
@@ -1621,6 +1622,56 @@ describe('ClaudianPlugin', () => {
       return backend;
     }
 
+    it('opens a separate draft and submits the selected model, project and note only on manual send', async () => {
+      const project = projectRecord({ id: 'research', instructions: 'Use footnotes.' });
+      vi.spyOn(ProjectStore.prototype, 'load').mockResolvedValue({ records: [project], invalidCount: 0 });
+      const backend = await setupClientBackend();
+      const { host, plugin, app } = fixture;
+      await host.mutateSettings(settings => {
+        settings.providerConfigs.claude = claudeCatalogFixture(['claude-sonnet-4-5', 'claude-haiku-4-5'], ['low', 'high']);
+        settings.lastSelectedChatModel = { providerId: 'claude', model: 'claude-haiku-4-5' };
+      });
+      const note = Object.assign(new TFile(), { path: 'Notes/Topic.md' });
+      vi.spyOn(app.vault, 'getAllLoadedFiles').mockReturnValue([note]);
+      const events = new Events();
+      Object.assign(app.workspace, { on: events.on.bind(events), offref: events.offref.bind(events) });
+      const view = await createClaudianView({ host, contentEl: document.body.createDiv() });
+      view.load();
+      onTestFinished(async () => { await view.onClose(); view.unload(); });
+      await view.onOpen();
+      await view.setState({}, { history: false });
+      const leaf = { view, loadIfDeferred: vi.fn(async () => undefined) };
+      Object.assign(view, { leaf });
+      app.workspace.getLeavesOfType.mockReturnValue([leaf]);
+      const original = view.getTabManager()!.getActiveTab()!;
+      original.controllers.drafts.restore('main', { content: 'keep' });
+      const before = await plugin.api.listSessionOptions();
+      await plugin.api.openDraft({
+        text: 'Summarize', provider: 'claude', model: 'claude-sonnet-4-5', reasoning: 'low',
+        projectId: project.id, linkedContentPath: note.path,
+      });
+      const draft = view.getTabManager()!.getActiveTab()!;
+      expect(draft.conversationId).toBeNull();
+      expect(draft.id).not.toBe(original.id);
+      expect(original.controllers.drafts.capture('main').content).toBe('keep');
+      expect(draft.controllers.drafts.capture('main').content).toBe('Summarize');
+      expect(host.getConversationList()).toHaveLength(0);
+      expect(backend.sessions).toHaveLength(0);
+      expect(await plugin.api.listSessionOptions()).toEqual(before);
+      const request = backend.nextRequest(() => true);
+      const sending = draft.controllers.inputController.sendMessage();
+      const first = await request;
+      backend.latest.complete();
+      await sending;
+      expect(first.configuration).toMatchObject({
+        model: 'claude-code/claude-sonnet-4-5', reasoning: 'low',
+        systemInstructions: { instructions: expect.stringContaining('Use footnotes.') },
+      });
+      expect(first.context?.linkedContent).toEqual({ path: note.path });
+      expect(first.input).toEqual([{ type: 'text', text: 'Summarize' }]);
+      expect(host.getConversationList()).toHaveLength(1);
+    });
+
     it('refuses delivery if the project is archived while session creation waits for the archive write', async () => {
       const project = projectRecord({ id: 'research' });
       vi.spyOn(ProjectStore.prototype, 'load').mockResolvedValue({ records: [project], invalidCount: 0 });
@@ -1743,6 +1794,7 @@ describe('ClaudianPlugin', () => {
       fixture.app.workspace.getRightLeaf.mockReturnValue(rightLeaf);
       await fixture.plugin.onload();
       // Acting members are off by default and follow the committed setting without republishing the API.
+      await expect(fixture.plugin.api.openDraft()).rejects.toThrow('Other plugins are not allowed');
       await expect(fixture.plugin.api.openSession('missing')).rejects.toThrow('Other plugins are not allowed to act through the Claudian API');
       await fixture.host.mutateSettings(settings => { settings.allowPluginAPIActions = true; });
       await expect(fixture.plugin.api.openSession('missing')).rejects.toThrow('The session does not exist or is archived');
