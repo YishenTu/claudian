@@ -9,7 +9,7 @@ import type {
   ClientSessionOptions,
   SessionMessagingService,
 } from '@/features/chat/session-messaging/SessionMessagingService';
-import type { OpenDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
+import type { OpenDraftOptions, ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import type { SessionSignal } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { ResponseProgress } from '@/features/chat/state/types';
 
@@ -70,7 +70,7 @@ export interface ClaudianAPI {
 export function createClaudianAPI(
   messaging: SessionMessagingService,
   views: {
-    openDraft(options: OpenDraftOptions): Promise<void>;
+    openDraft(options: ResolvedDraftOptions): Promise<void>;
     openSession(sessionId: string, options: { focus: boolean }): Promise<void>;
   },
   getSettings: () => Readonly<Pick<ClaudianSettings, 'allowPluginAPIActions'>>,
@@ -91,7 +91,7 @@ export function createClaudianAPI(
     },
     openDraft: async (options = {}) => {
       requireActionsAllowed();
-      await views.openDraft({ ...options });
+      await views.openDraft(messaging.resolveDraft(options));
     },
     openSession: async (sessionId: string, options: { focus?: boolean } = {}) => {
       requireActionsAllowed();

@@ -3,7 +3,7 @@ import { type App, Notice } from 'obsidian';
 import { type AppTabManagerState, normalizeTabLabel } from '@/core/bootstrap/tabManagerState';
 import type { ProviderId } from '@/core/providers/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
-import { type OpenDraftOptions, resolveDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
+import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { type DraftSessionHold, SessionAlreadyAttached, type SessionRevealOptions } from '@/features/chat/sessions/SessionRuntimePool';
 import { setSessionReasoningSelection } from '@/features/chat/sessions/sessionSettings';
@@ -254,8 +254,9 @@ export class TabManager implements TabManagerInterface {
   }
 
   /** A plugin prefill always gets its own composer, even if New would reuse the shown draft. */
-  async openDraft(options: OpenDraftOptions): Promise<void> {
-    const { choice, seed, text } = resolveDraftOptions(this.plugin, options);
+  async openDraft({ choice, text, ...seed }: ResolvedDraftOptions): Promise<void> {
+    // A known conflict must not supersede a selection already in the navigation queue.
+    if (this.layoutPolicy.showsPreviews()) this.viewerSlot.assertFreshDraftAllowed();
     const shown = await this.navigation.enqueue(null, async isCurrent => {
       const wide = this.layoutPolicy.showsPreviews();
       const draft = {

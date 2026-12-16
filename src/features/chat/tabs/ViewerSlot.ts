@@ -96,13 +96,17 @@ export class ViewerSlot {
   }
 
   /** A second independent draft would displace the first the next time the user browses away. */
-  #assertFreshDraftAllowed(): void {
+  assertFreshDraftAllowed(): void {
     const { parkedDrafts, membership } = this.host;
     const held = this.#currentNewSession();
-    const unownedHold = held && parkedDrafts.hasParkedInput(held.runtime)
+    // Preparing a first turn consumes the composer. Failure can restore the input after detachment.
+    const hasUnsentTurn = (runtime: ChatSessionRuntime) =>
+      runtime.turns.isActive || runtime.peekModel?.hasPendingWork || runtime.peekModel?.composer.hasRecovery;
+    const unownedHold = held && (parkedDrafts.hasParkedInput(held.runtime) || hasUnsentTurn(held.runtime))
       && !membership.getTabIdentities().some(tab => this.host.heldDraftKey(tab.id) === held.key);
     const unownedPreview = this.#livePreviews().some(tab =>
-      !tab.conversationId && !this.#narrowTabFor(tab) && parkedDrafts.hasInput(tab));
+      !tab.conversationId && !this.#narrowTabFor(tab)
+      && (parkedDrafts.hasInput(tab) || hasUnsentTurn(tab.session.runtime)));
     if (unownedHold || unownedPreview) {
       throw Object.assign(new Error('A wide draft already has unsent input.'), { code: 'draft-conflict' });
     }
@@ -117,7 +121,7 @@ export class ViewerSlot {
     const tab = await this.host.createPreview(null, {
       ...draft,
       initializeDraft: target => {
-        this.#assertFreshDraftAllowed();
+        this.assertFreshDraftAllowed();
         draft.initializeDraft?.(target);
       },
     }, seed);

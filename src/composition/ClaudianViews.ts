@@ -8,7 +8,7 @@ import {
 import { VIEW_TYPE_CLAUDIAN } from '@/core/types';
 import type { ChatViewPlacement } from '@/core/types/settings';
 import type { ClaudianView } from '@/features/chat/ClaudianView';
-import type { OpenDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
+import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import type { TabComposerPort } from '@/features/chat/tabs/ChatTab';
 import type { ZenModeController } from '@/features/chat/zen/ZenModeController';
 
@@ -183,7 +183,7 @@ export class ClaudianViews {
     if (options.focus) await this.activateView(this.findConversationAcrossViews(conversationId)?.view.leaf ?? leaf);
   }
 
-  async openDraft(options: OpenDraftOptions): Promise<void> {
+  async openDraft(options: ResolvedDraftOptions): Promise<void> {
     const { leaf, view } = await this.#ensureChatView(true);
     await this.workspace.revealLeaf(leaf);
     await view.openDraft(options);

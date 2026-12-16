@@ -8,7 +8,7 @@ import { VIEW_TYPE_CLAUDIAN } from '@/core/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import { SessionManagerSurface, setControlAvailability } from '@/features/chat/session-manager/SessionManagerSurface';
 import { SessionNavigation } from '@/features/chat/session-manager/SessionNavigation';
-import type { OpenDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
+import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import type { ChatTab } from '@/features/chat/tabs/ChatTab';
 import { inheritedDraftSeed } from '@/features/chat/tabs/draftSeed';
@@ -535,7 +535,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     else await tabManager.openConversation(conversationId, options);
   }
 
-  async openDraft(options: OpenDraftOptions): Promise<void> {
+  async openDraft(options: ResolvedDraftOptions): Promise<void> {
     if (!this.tabManager || !this.tabWorkspace.isReady) throw new Error('Chat tabs are unavailable');
     await this.tabManager.openDraft(options);
   }

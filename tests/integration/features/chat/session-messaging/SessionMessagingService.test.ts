@@ -720,6 +720,16 @@ describe('outside-client API', () => {
     }
   });
 
+  it.each([
+    { projectId: 'missing' }, { linkedContentPath: 'missing.md' }, { model: 'missing' },
+    { provider: 'claude' }, { reasoning: 'missing' }, { text: 42 as unknown as string },
+  ])('rejects invalid draft options %j before opening a view', async options => {
+    const h = await setup();
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    await expect(api.openDraft(options)).rejects.toThrow();
+    expect(h.views.openDraft).not.toHaveBeenCalled();
+  });
+
   it('creates a user session with new-chat defaults independent of the active project', async () => {
     const h = await setup({ members: { sender: 'p' }, projects: createProjectsFake([projectRecord({ id: 'p' })]) });
     const api = createClaudianAPI(h.service, h.views, () => h.host.settings);

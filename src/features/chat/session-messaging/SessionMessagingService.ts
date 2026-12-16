@@ -22,6 +22,8 @@ import { formatLastReply, formatSessionSnapshot } from '@/features/chat/session-
 import {
   listProjectDestinations,
   listProviderDestinations,
+  type OpenDraftOptions,
+  resolveDraftOptions,
   resolveNewSessionOptions,
   resolveSessionChoice,
   type SessionChoice,
@@ -98,6 +100,11 @@ export class SessionMessagingService {
       const host = this.deps.getHost();
       return { providers: listProviderDestinations(host.settings), projects: listProjectDestinations(host) };
     });
+  }
+
+  /** Validate before a companion request can open a view or take focus. */
+  resolveDraft(options: OpenDraftOptions) {
+    return resolveDraftOptions(this.deps.getHost(), options);
   }
 
   createSession(options: ClientCreateSessionOptions): Promise<ClientCreatedSession> {

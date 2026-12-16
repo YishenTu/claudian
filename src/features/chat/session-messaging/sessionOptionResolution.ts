@@ -34,18 +34,22 @@ export interface OpenDraftOptions extends SessionOptions {
   readonly text?: string;
 }
 
+export interface ResolvedDraftOptions extends Pick<OpenDraftOptions, 'text' | 'projectId' | 'linkedContentPath'> {
+  readonly choice?: SessionChoice;
+}
+
 export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOptions) {
   validateSessionOptions(args);
   return { ...resolveSessionChoice(args, host.settings), ...resolveContext(host, args) };
 }
 
 /** Without an explicit selection, use the same defaults as a new blank tab, even with an empty catalog. */
-export function resolveDraftOptions(host: ChatFeatureHost, args: OpenDraftOptions) {
+export function resolveDraftOptions(host: ChatFeatureHost, args: OpenDraftOptions): ResolvedDraftOptions {
   if (args.text !== undefined && typeof args.text !== 'string') throw new Error('"text" must be a string.');
   validateSessionOptions(args);
   const choice = args.model !== undefined || args.reasoning !== undefined
     ? resolveSessionChoice(args, host.settings) : undefined;
-  return { choice, seed: { projectId: args.projectId, ...resolveContext(host, args) }, text: args.text };
+  return { choice, projectId: args.projectId, ...resolveContext(host, args), text: args.text };
 }
 
 function validateSessionOptions(args: SessionOptions): void {

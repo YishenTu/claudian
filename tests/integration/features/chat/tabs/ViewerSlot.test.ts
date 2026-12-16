@@ -763,6 +763,73 @@ it('keeps a resumed draft reachable when the user types before a newer selection
 
 describe('fresh plugin drafts', () => {
   const wide = { showsPreviews: () => true };
+  it('does not cancel a pending session selection when a draft conflict is already known', async () => {
+    const { manager, plugin } = await createManager(await createPlugin(), {}, {}, wide);
+    await manager.viewerSlot.startDraft();
+    manager.getActiveTab()!.controllers.drafts.restore('main', { content: 'keep me' });
+    const hydration = holdHistory(plugin, 'selected');
+    const selection = manager.viewerSlot.show('selected');
+    await hydration.started;
+    const rejected = await expect(manager.openDraft({ text: 'new' })).rejects.toMatchObject({ code: 'draft-conflict' });
+    hydration.release();
+    await Promise.all([selection, rejected]);
+    expect(manager.getActiveTab()?.conversationId).toBe('selected');
+    await manager.viewerSlot.startDraft();
+    expect(shownDraft(manager)).toBe('keep me');
+  });
+
+  it.each(['preparing', 'recovered'] as const)('protects a %s first message with a session reference', async state => {
+    const reference = deferred<void>();
+    const started = deferred<void>();
+    const plugin = await createPlugin({
+      ensureConversationMetadataLoaded: async () => { started.resolve(); await reference.promise; },
+      getConversationMetadata: id => id === 'conv-1-source' ? null : conversationRecord(id),
+    });
+    const { manager } = await createManager(plugin, {}, {}, wide);
+    await manager.viewerSlot.startDraft();
+    const draft = manager.getActiveTab()!;
+    const original = '@[Reference](claudian-session:conv-1-source)';
+    draft.controllers.drafts.restore('main', { content: original });
+    const sending = draft.controllers.inputController.sendMessage();
+    await started.promise;
+    try {
+      if (state === 'recovered') {
+        await manager.viewerSlot.show('other');
+        reference.resolve();
+        await sending;
+      }
+      expect(draft.session.runtime.model.composer.hasRecovery).toBe(state === 'recovered');
+      await expect(manager.openDraft({ text: 'another' })).rejects.toMatchObject({ code: 'draft-conflict' });
+    } finally {
+      reference.resolve();
+      await sending;
+    }
+    await manager.viewerSlot.startDraft();
+    expect(shownDraft(manager)).toBe(original);
+  });
+
+  it.each([false, true])('preserves the old conversation when narrowing during draft activation (edited %s)', async edited => {
+    const activated = deferred<void>();
+    let watch = false;
+    const { manager } = await createManager(await createPlugin(), {
+      onActiveTabChanged: () => { if (watch) activated.resolve(); },
+    }, {}, wide);
+    await manager.viewerSlot.show('original');
+    manager.getActiveTab()!.controllers.drafts.restore('main', { content: 'original input' });
+    watch = true;
+    const opening = manager.openDraft({ text: 'prefill' });
+    await activated.promise;
+    if (edited) manager.getActiveTab()!.controllers.drafts.restore('main', { content: 'edited' }, { notify: true });
+    const narrowing = manager.viewerSlot.release();
+    await expect(opening).rejects.toThrow(/superseded/);
+    await narrowing;
+    expect(manager.getAllTabs()).toHaveLength(1);
+    expect(shownDraft(manager)).toBe(edited ? 'edited' : 'original input');
+    if (edited) await manager.createTab('original');
+    expect(manager.getActiveTab()?.conversationId).toBe('original');
+    expect(shownDraft(manager)).toBe('original input');
+  });
+
   it.each(['shown', 'held'] as const)('protects a %s wide-only draft, including a side image without text', async state => {
     const { manager } = await createManager(await createPlugin(), {}, {}, wide);
     await manager.viewerSlot.startDraft();
@@ -800,7 +867,7 @@ describe('fresh plugin drafts', () => {
     }, {}, wide);
     await manager.viewerSlot.show('existing');
     manager.getActiveTab()!.controllers.drafts.restore('main', { content: 'original' });
-    await manager.openDraft({ text: 'line one\nline two', projectId: 'project-1', linkedContentPath: 'Folder/./Note.md' });
+    await manager.openDraft({ text: 'line one\nline two', projectId: 'project-1', linkedContentPath: 'Folder/Note.md' });
     expect(seen.at(-1)).toBe('line one\nline two');
     const fresh = manager.getActiveTab()!;
     expect(fresh.controllers.conversationController.project.projectId).toBe('project-1');
@@ -844,18 +911,5 @@ describe('fresh plugin drafts', () => {
     await selection;
     expect(manager.getActiveTab()?.conversationId).toBe('winner');
     expect(shownDraft(manager)).toBe('');
-  });
-
-  it.each([
-    { projectId: 'missing' }, { linkedContentPath: 'missing.md' }, { model: 'missing' },
-    { provider: 'claude' }, { reasoning: 'missing' }, { text: 42 as unknown as string },
-  ])('rejects invalid options %j without disturbing the current draft', async options => {
-    const { plugin } = await linkedContentPlugin([]);
-    const { manager } = await createManager(plugin);
-    const current = await manager.createTab();
-    current!.controllers.drafts.restore('main', { content: 'keep' });
-    await expect(manager.openDraft(options)).rejects.toThrow();
-    expect(manager.getAllTabs()).toEqual([current]);
-    expect(shownDraft(manager)).toBe('keep');
   });
 });

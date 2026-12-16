@@ -1648,7 +1648,7 @@ describe('ClaudianPlugin', () => {
       const before = await plugin.api.listSessionOptions();
       await plugin.api.openDraft({
         text: 'Summarize', provider: 'claude', model: 'claude-sonnet-4-5', reasoning: 'low',
-        projectId: project.id, linkedContentPath: note.path,
+        projectId: project.id, linkedContentPath: 'Notes/./Topic.md',
       });
       const draft = view.getTabManager()!.getActiveTab()!;
       expect(draft.conversationId).toBeNull();
@@ -1797,6 +1797,7 @@ describe('ClaudianPlugin', () => {
       await expect(fixture.plugin.api.openDraft()).rejects.toThrow('Other plugins are not allowed');
       await expect(fixture.plugin.api.openSession('missing')).rejects.toThrow('Other plugins are not allowed to act through the Claudian API');
       await fixture.host.mutateSettings(settings => { settings.allowPluginAPIActions = true; });
+      await expect(fixture.plugin.api.openDraft({ projectId: 'missing' })).rejects.toThrow(/project/i);
       await expect(fixture.plugin.api.openSession('missing')).rejects.toThrow('The session does not exist or is archived');
       expect(rightLeaf.setViewState).not.toHaveBeenCalled();
       const conversation = await fixture.host.createConversation();
