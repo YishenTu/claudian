@@ -1,3 +1,4 @@
+import { assertLinkedContentPath } from '@/core/path/LinkedContentPath';
 import {
   findProviderModelOption,
   resolveConversationModel,
@@ -6,8 +7,10 @@ import {
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import type {
+  SessionToolDeliveryStatus,
   SessionToolDestinations,
   SessionToolListDestinationsArgs,
+  SessionToolProjectDestination,
   SessionToolProviderDestination,
   SessionToolReadSessionArgs,
   SessionToolReadSessionResult,
@@ -19,13 +22,12 @@ import type {
   SessionToolSessionStatus,
   SessionToolSessionSummary,
 } from '@/core/session-tools/sessionToolSpecs';
-import type { AskUserAnswers, ChatMessage, Conversation, ConversationMeta, ConversationSummary } from '@/core/types';
+import type { AskUserAnswers, ChatMessage, Conversation, ConversationMeta, ConversationSummary, StoredChatModelSelection } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
 import { formatLastReply, formatSessionSnapshot } from '@/features/chat/session-messaging/formatSessionSnapshot';
-import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { setSessionReasoningSelection } from '@/features/chat/sessions/sessionSettings';
 import { throwIfAborted } from '@/utils/abort';
 
@@ -34,6 +36,29 @@ interface SessionChoice {
   readonly model: string;
   /** Omission keeps the destination's own reasoning selection. */
   readonly reasoning?: string;
+}
+
+export interface ClientSessionOptions {
+  readonly providers: readonly SessionToolProviderDestination[];
+  readonly projects: readonly Omit<SessionToolProjectDestination, 'current'>[];
+}
+
+export interface ClientCreateSessionOptions {
+  readonly text: string;
+  readonly provider?: string;
+  readonly model?: string;
+  readonly reasoning?: string;
+  readonly projectId?: string;
+  readonly linkedContentPath?: string;
+}
+
+type SessionStart =
+  | { kind: 'plugin'; options: ClientCreateSessionOptions }
+  | { kind: 'session'; caller: ConversationSummary; options: SessionToolSendMessageArgs };
+
+export interface ClientCreatedSession {
+  readonly sessionId: string;
+  readonly status: SessionToolDeliveryStatus;
 }
 
 export interface ClientSendOptions {
@@ -81,6 +106,20 @@ export class SessionMessagingService {
 
   getActiveSessionId(): string | null { return this.deps.getActiveConversationId(); }
 
+  listSessionOptions(): Promise<ClientSessionOptions> {
+    return this.track(this.shutdown.signal, async () => {
+      const host = this.deps.getHost();
+      return { providers: listProviderDestinations(host.settings), projects: listProjectDestinations(host) };
+    });
+  }
+
+  createSession(options: ClientCreateSessionOptions): Promise<ClientCreatedSession> {
+    return this.track(this.shutdown.signal, async signal => {
+      const { sessionId, status } = await this.startSession({ kind: 'plugin', options }, signal);
+      return { sessionId, status };
+    });
+  }
+
   /** An outside client's send: plain user input, or a stop when an interrupt has no text. */
   sendAsUser(sessionId: string, options: ClientSendOptions): Promise<SessionToolSendStatus> {
     const { text, mode = 'queue' } = options;
@@ -88,11 +127,8 @@ export class SessionMessagingService {
       return Promise.reject(new Error('"text" is required unless mode is "interrupt"'));
     }
     return this.track(this.shutdown.signal, async signal => {
-      const host = this.deps.getHost();
-      if (!host.sessionRuntimes.get(sessionId)) await host.sessionRuntimes.awaitConversationCreations();
-      const target = await this.resolve(sessionId, signal);
-      const mailbox = (await this.ensureRecipient(target, signal)).mailbox;
-      if (!mailbox) throw new Error('The target session cannot receive messages');
+      const target = await this.resolveRecipient(sessionId, signal);
+      const { mailbox } = await this.ensureRecipient(target, signal);
       return mailbox.deliver({ message: text === undefined ? null : { text }, ...(mode === 'queue' ? {} : { mode }), signal });
     });
   }
@@ -195,9 +231,7 @@ export class SessionMessagingService {
       sessions,
       ...(truncated ? { truncated } : {}),
       ...(args.includeProviders ? { providers: listProviderDestinations(host.settings) } : {}),
-      ...(args.includeProjects ? { projects: liveProjects(host).map(project => ({
-        projectId: project.id, name: project.name, ...(project.id === caller.projectId ? { current: true as const } : {}),
-      })) } : {}),
+      ...(args.includeProjects ? { projects: listProjectDestinations(host, caller.projectId) } : {}),
     };
   }
 
@@ -258,7 +292,14 @@ export class SessionMessagingService {
       : runtime?.isWorking ? 'running' : 'idle';
   }
 
-  private async ensureRecipient(target: ConversationSummary, signal: AbortSignal): Promise<ChatSessionRuntime> {
+  /** A published first-turn shell may still be adopting its original runtime. */
+  private async resolveRecipient(id: string, signal: AbortSignal): Promise<ConversationSummary> {
+    const { sessionRuntimes } = this.deps.getHost();
+    if (!sessionRuntimes.get(id)) await sessionRuntimes.awaitConversationCreations();
+    return this.resolve(id, signal);
+  }
+
+  private async ensureRecipient(target: ConversationSummary, signal: AbortSignal) {
     const { sessionRuntimes } = this.deps.getHost();
     // Check while the recipient is still idle, before the mailbox admits pending work. A recipient open in a
     // tab, even a hidden one, keeps its model: a changed history is loaded again in place before delivery,
@@ -266,42 +307,76 @@ export class SessionMessagingService {
     const revalidation = sessionRuntimes.revalidate(target.id, sessionRuntimes.getAttachment(target.id) ?? undefined);
     if (revalidation) await revalidation;
     throwIfAborted(signal, 'Session tool call was cancelled');
-    return sessionRuntimes.ensure({ conversationId: target.id, providerId: target.providerId, draftModel: null });
+    const runtime = sessionRuntimes.ensure({ conversationId: target.id, providerId: target.providerId, draftModel: null });
+    const mailbox = runtime.mailbox;
+    if (!mailbox) throw new Error('The target session cannot receive messages');
+    return { runtime, mailbox };
+  }
+
+  private async startSession(start: SessionStart, signal: AbortSignal) {
+    const args = start.options;
+    const { text, projectId } = args;
+    if (typeof text !== 'string' || !text.trim()) throw new Error('"text" must be a non-empty string.');
+    for (const key of ['provider', 'model', 'reasoning', 'projectId'] as const) {
+      const value = args[key];
+      if (value !== undefined && (typeof value !== 'string' || !value.trim())) {
+        throw new Error(`"${key}" must be a non-empty string.`);
+      }
+    }
+    if (args.provider !== undefined && args.model === undefined) throw new Error('"provider" requires "model".');
+    const host = this.deps.getHost();
+    const choice = resolveSessionChoice(args, host.settings);
+    // Creation drops unavailable projects. Reject an explicit choice before publishing anything.
+    if (projectId !== undefined && host.projects.get(projectId)?.isArchived !== false) {
+      const live = liveProjects(host).map(project => project.id);
+      throw new Error(live.length ? `Unknown project "${projectId}". Available: ${formatOptions(live)}` : 'No project is available');
+    }
+    const parent = start.kind === 'session' ? start.caller : undefined;
+    const destination = projectId ?? parent?.projectId;
+    const linkedContentPath = start.kind === 'plugin' && start.options.linkedContentPath !== undefined
+      ? assertLinkedContentPath(start.options.linkedContentPath) : undefined;
+    if (linkedContentPath && !host.app.vault.getAbstractFileByPath(linkedContentPath)) {
+      throw new Error(`Linked content "${linkedContentPath}" does not exist`);
+    }
+    throwIfAborted(signal, 'Session tool call was cancelled');
+    const created = await host.createConversation({
+      providerId: choice.providerId,
+      selectedModel: choice.model,
+      ...(destination ? { projectId: destination } : {}),
+      ...(linkedContentPath ? { linkedContentPath } : {}),
+      ...(parent ? { origin: { kind: 'session-tool', conversationId: parent.id } } : {}),
+    });
+    // The session is now published. A failed first delivery must leave it addressable.
+    try {
+      throwIfAborted(signal, 'Session tool call was cancelled');
+      const target = await this.resolveRecipient(created.id, signal);
+      // Creation may have queued behind an archive and dropped the requested membership.
+      if (start.kind === 'plugin' && projectId !== undefined && target.projectId !== projectId) {
+        throw new Error(`Project "${projectId}" became unavailable during session creation`);
+      }
+      const { runtime, mailbox } = await this.ensureRecipient(target, signal);
+      if (choice.reasoning !== undefined) {
+        setSessionReasoningSelection(runtime, choice.providerId, choice.model, choice.reasoning);
+      }
+      const message = parent ? { from: parent.title, sessionId: parent.id, text } : { text };
+      const status = await mailbox.deliver({ message, signal });
+      return { sessionId: target.id, title: target.title, provider: target.providerId, status };
+    } catch (cause) {
+      if (start.kind === 'session') throw cause;
+      throw Object.assign(new Error('Session created but the first message could not be submitted', { cause }), {
+        sessionId: created.id,
+      });
+    }
   }
 
   private async send(callerId: string, args: SessionToolSendMessageArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult> {
     const caller = await this.resolve(callerId, signal);
-    const host = this.deps.getHost();
+    if (!args.sessionId) return this.startSession({ kind: 'session', caller, options: args }, signal);
     if (args.sessionId === callerId) throw new Error('A session cannot send a message to itself');
-    let target: ConversationSummary;
+    const target = await this.resolveRecipient(args.sessionId, signal);
+    const host = this.deps.getHost();
     let choice: SessionChoice | undefined;
-    if (args.sessionId) {
-      target = await this.resolve(args.sessionId, signal);
-    } else {
-      choice = resolveSessionChoice(args, host.settings);
-      // An explicit project must be live; creation would silently drop it otherwise.
-      if (args.projectId !== undefined && host.projects.get(args.projectId)?.isArchived !== false) {
-        const live = liveProjects(host).map(project => project.id);
-        throw new Error(live.length ? `Unknown project "${args.projectId}". Available: ${formatOptions(live)}` : 'No project is available');
-      }
-      const projectId = args.projectId ?? caller.projectId;
-      throwIfAborted(signal, 'Session tool call was cancelled');
-      // A spawned session joins the chosen or caller's project while it is live; creation drops a deleted one.
-      // Creation publishes the shell; cancellation after this point never rolls it back.
-      const created = await host.createConversation({
-        providerId: choice.providerId,
-        selectedModel: choice.model,
-        ...(projectId ? { projectId } : {}),
-        origin: { kind: 'session-tool', conversationId: caller.id },
-      });
-      throwIfAborted(signal, 'Session tool call was cancelled');
-      target = await this.resolve(created.id, signal);
-    }
-    if (!host.sessionRuntimes.get(target.id)) {
-      await host.sessionRuntimes.awaitConversationCreations();
-      target = await this.resolve(target.id, signal);
-    }
-    if (args.sessionId && (args.model !== undefined || args.reasoning !== undefined)) {
+    if (args.model !== undefined || args.reasoning !== undefined) {
       // History can supersede a usage hint or default. Validate effort against the recovered model
       // before acquiring a runtime. An explicit model takes precedence without waiting for recovery.
       if (args.model === undefined && !target.selectedModel) {
@@ -325,14 +400,12 @@ export class SessionMessagingService {
   ): Promise<SessionToolSendMessageResult> {
     const host = this.deps.getHost();
     throwIfAborted(signal, 'Session tool call was cancelled');
-    const runtime = await this.ensureRecipient(target, signal);
-    const mailbox = runtime.mailbox;
-    if (!mailbox) throw new Error('The target session cannot receive messages');
+    const { runtime, mailbox } = await this.ensureRecipient(target, signal);
     const recipient = { sessionId: target.id, title: target.title, provider: target.providerId };
     const message = args.text === undefined ? null : { from: caller.title, sessionId: caller.id, text: args.text };
     if (choice) {
       // Compare explicit intent to the durable choice. Recovery can replace an inferred default.
-      const switchModel = args.sessionId && args.model !== undefined && choice.model !== target.selectedModel;
+      const switchModel = args.model !== undefined && choice.model !== target.selectedModel;
       if (switchModel) {
         await host.updateConversation(target.id, { selectedModel: choice.model });
         throwIfAborted(signal, 'Session tool call was cancelled');
@@ -340,7 +413,7 @@ export class SessionMessagingService {
       if (choice.reasoning !== undefined) {
         setSessionReasoningSelection(runtime, choice.providerId, choice.model, choice.reasoning);
       }
-      if (args.sessionId && (switchModel || choice.reasoning !== undefined)) {
+      if (switchModel || choice.reasoning !== undefined) {
         try { this.deps.refreshModelControls(target.providerId); } catch { /* The switch already committed. */ }
       }
     }
@@ -361,28 +434,39 @@ function resolveReasoningDestination(
   if (snapshot.reasoning === null) return null;
   const uiConfig = ProviderRegistry.getChatUIConfig(providerId);
   const options = uiConfig.getReasoningOptions(snapshot.model, snapshot).map(option => option.value);
-  return {
-    options,
-    default: options.includes(snapshot.reasoning)
-      ? snapshot.reasoning
-      : uiConfig.getDefaultReasoningValue(snapshot.model, snapshot),
-  };
+  if (!options.length) return null;
+  if (options.includes(snapshot.reasoning)) return { options, default: snapshot.reasoning };
+  const preferred = uiConfig.getDefaultReasoningValue(snapshot.model, snapshot);
+  return { options, default: options.includes(preferred) ? preferred : options[0] };
+}
+
+/** A blank tab can retain unavailable selections. A background prompt needs a runnable model. */
+function sessionModels(
+  providerId: ProviderId,
+  settings: Record<string, unknown>,
+  defaults: StoredChatModelSelection | null,
+) {
+  const ids = ProviderRegistry.getModelPolicy(providerId).getModelOptions(settings)
+    .filter(option => option.isAvailable !== false).map(option => option.value);
+  const defaultModel = defaults?.providerId === providerId
+    ? (ids.includes(defaults.model) ? defaults.model : ids[0])
+    : undefined;
+  return { ids, defaultModel };
 }
 
 function listProviderDestinations(settings: Record<string, unknown>): SessionToolProviderDestination[] {
   const defaults = resolveNewConversationModel(settings);
   return ProviderRegistry.getEnabledProviderIds(settings).map(providerId => {
-    // Only the new-tab model is a default: an explicit provider always comes with a model.
-    const defaultModel = providerId === defaults?.providerId ? defaults.model : null;
-    const models = ProviderRegistry.getModelPolicy(providerId).getModelOptions(settings).map(option => {
-      const reasoning = resolveReasoningDestination(providerId, option.value, settings);
+    const { ids, defaultModel } = sessionModels(providerId, settings, defaults);
+    const models = ids.map(id => {
+      const reasoning = resolveReasoningDestination(providerId, id, settings);
       return {
-        id: option.value,
-        ...(option.value === defaultModel ? { default: true as const } : {}),
+        id,
+        ...(id === defaultModel ? { default: true as const } : {}),
         ...(reasoning ? { reasoning } : {}),
       };
     });
-    return { provider: providerId, ...(providerId === defaults?.providerId ? { default: true as const } : {}), models };
+    return { provider: providerId, ...(defaultModel ? { default: true as const } : {}), models };
   });
 }
 
@@ -402,31 +486,35 @@ function resolveSessionChoice(
     }
   }
   let model: string | null;
-  if (args.model !== undefined) {
-    model = findProviderModelOption(providerId, args.model, settings);
-    if (!model) {
-      const options = ProviderRegistry.getModelPolicy(providerId).getModelOptions(settings).map(option => option.value);
-      throw new Error(`Unknown model "${args.model}" for ${providerId}. Available: ${formatOptions(options)}`);
-    }
+  if (target && args.model === undefined) {
+    model = resolveConversationModel(settings, providerId, target).model;
   } else {
-    model = target ? resolveConversationModel(settings, providerId, target).model : defaults?.model ?? null;
-    if (!model) throw new Error(`No model is available for ${providerId}`);
+    const { ids, defaultModel } = sessionModels(providerId, settings, defaults);
+    model = args.model === undefined ? defaultModel ?? null : findProviderModelOption(providerId, args.model, settings);
+    if (args.model !== undefined && (!model || !ids.includes(model))) {
+      throw new Error(`Unknown model "${args.model}" for ${providerId}. Available: ${formatOptions(ids)}`);
+    }
   }
-  if (args.reasoning !== undefined) validateReasoning(providerId, model, args.reasoning, settings);
-  return { providerId, model, reasoning: args.reasoning };
-}
-
-function validateReasoning(providerId: ProviderId, model: string, value: string, settings: Record<string, unknown>): void {
+  if (!model) throw new Error(`No model is available for ${providerId}`);
+  if (target && args.reasoning === undefined) return { providerId, model };
   const reasoning = resolveReasoningDestination(providerId, model, settings);
+  if (args.reasoning === undefined) return { providerId, model, reasoning: reasoning?.default };
   if (!reasoning) throw new Error(`Model ${model} for ${providerId} has no reasoning control.`);
-  if (!reasoning.options.includes(value)) {
-    throw new Error(`Unknown reasoning "${value}" for ${providerId} model ${model}. Available: ${formatOptions(reasoning.options)}`);
+  if (!reasoning.options.includes(args.reasoning)) {
+    throw new Error(`Unknown reasoning "${args.reasoning}" for ${providerId} model ${model}. Available: ${formatOptions(reasoning.options)}`);
   }
+  return { providerId, model, reasoning: args.reasoning };
 }
 
 /** Projects a new session can start in. */
 function liveProjects(host: ChatFeatureHost) {
   return host.projects.list().filter(project => !project.isArchived);
+}
+
+function listProjectDestinations(host: ChatFeatureHost, currentId?: string): SessionToolProjectDestination[] {
+  return liveProjects(host).map(({ id, name }) => ({
+    projectId: id, name, ...(id === currentId ? { current: true as const } : {}),
+  }));
 }
 
 function formatOptions(options: readonly string[]): string {

@@ -1,10 +1,10 @@
 # Plugin API (experimental)
 
-Other Obsidian plugins can list and open Claudian sessions, send prompts to them, stop them, follow their output as it streams, read their replies, and answer their approvals and questions. A voice companion, for example, sends the user's transcript, speaks the reply as it arrives, and reads approvals aloud.
+Other Obsidian plugins can create, list and open Claudian sessions, send prompts to them, stop them, follow their output as it streams, read their replies, and answer their approvals and questions. A voice companion, for example, sends the user's transcript, speaks the reply as it arrives, and reads approvals aloud.
 
 The API reports state and events as Claudian has them and makes no decisions for the caller: which streamed blocks to use, which approval options to offer, and how to present them are up to the client.
 
-The API is experimental: its shape may change in minor releases while `version` is `1`. Check `version` before using it.
+The API is experimental: its shape may change in minor releases while `version` is `1`. Check `version` before using it. Some version 1 installations predate `createSession` and `listSessionOptions`, so check for each method before calling it.
 
 ## Getting the API
 
@@ -27,7 +27,7 @@ Resolve the API when you need it rather than caching it across plugin reloads: d
 
 ## Allowing actions
 
-`send`, `answerInteraction` and `openSession` act in the user's name, so they are off by default. They work only while **Settings → General → Advanced → Allow other plugins to act through the plugin API** is on; otherwise they reject with an error that says so. The setting applies on the next call, without reloading either plugin. The reading members and the workspace events stay available either way. Tell your users to turn the setting on, and handle the rejection.
+`createSession`, `send`, `answerInteraction` and `openSession` act in the user's name, so they are off by default. They work only while **Settings → General → Advanced → Allow other plugins to act through the plugin API** is on; otherwise they reject with an error that says so. The setting applies on the next call, without reloading either plugin. The reading members and the workspace events stay available either way. Tell your users to turn the setting on, and handle the rejection.
 
 ## Interface
 
@@ -38,6 +38,10 @@ interface ClaudianAPI {
   getActiveSessionId(): string | null;
   /** Sessions most recently active first, with their status; archived sessions are omitted. */
   listSessions(options?: { limit?: number }): Promise<{ sessions: SessionSummary[]; truncated?: true }>;
+  /** Current choices for a new session, available even when actions are off. */
+  listSessionOptions(): Promise<SessionOptions>;
+  /** Starts a background session with the first user prompt. */
+  createSession(options: CreateSessionOptions): Promise<{ sessionId: string; status: 'started' | 'queued' }>;
   /** Shows the session in a chat view, opening one when none exists; focus moves only when asked. */
   openSession(sessionId: string, options?: { focus?: boolean }): Promise<void>;
   /** Delivers text as the user's own prompt; `interrupt` without text only stops the session. */
@@ -51,6 +55,28 @@ interface ClaudianAPI {
 }
 
 type SendStatus = 'started' | 'queued' | 'steered' | 'uncertain' | 'interrupted' | 'idle';
+
+interface SessionOptions {
+  providers: Array<{
+    provider: string;
+    default?: true;
+    models: Array<{
+      id: string;
+      default?: true;
+      reasoning?: { options: string[]; default: string };
+    }>;
+  }>;
+  projects: Array<{ projectId: string; name: string }>;
+}
+
+interface CreateSessionOptions {
+  text: string;
+  provider?: string;
+  model?: string;
+  reasoning?: string;
+  projectId?: string;
+  linkedContentPath?: string;
+}
 
 interface SessionSummary {
   sessionId: string;
@@ -67,13 +93,43 @@ interface SessionSummary {
 
 Returns non-archived sessions, most recently active first. `limit` is an integer from 1 to 200 and defaults to 50; `truncated` is `true` when more sessions exist. Use `status` to check whether a session is busy before sending.
 
+### `listSessionOptions`
+
+Returns enabled providers, available models, supported reasoning levels and non-archived projects. The default provider and model carry `default: true`. If the new-chat provider has no available models, neither marker is present. When a model offers reasoning levels, `reasoning.default` is one of its options and is the level used when you omit `reasoning`. The call reads current choices each time and starts no session.
+
+### `createSession`
+
+Creates a background session and submits `text` as the user's first prompt. Call it only when the user intends to send. Opening the session is a separate step, so a failed reveal can be retried with the same ID. This example uses the ID chosen in the companion’s project picker (`selectedProjectId`).
+
+```ts
+if (!api.createSession || !api.listSessionOptions) return;
+const { projects } = await api.listSessionOptions();
+const project = projects.find(p => p.projectId === selectedProjectId);
+const note = this.app.workspace.getActiveFile();
+if (!project || !note) return;
+
+const { sessionId } = await api.createSession({
+  text: 'Summarize the linked note.',
+  projectId: project.projectId,
+  linkedContentPath: note.path,
+});
+await api.openSession(sessionId, { focus: true });
+```
+
+- Supply nonblank `text`. As with `send`, the call skips live selections, session mention expansion and composer command handling. The execution layer still recognizes `/compact` and omits linked content on that turn.
+- Omit `provider` and `model` to use the new-chat defaults. If the saved model is unavailable, Claudian uses the first available model from that provider or rejects if there is none. An explicit provider requires a model. A model alone uses the default provider. An explicit `reasoning` must be supported by that model. Choices apply to this session and leave saved defaults unchanged.
+- Pass a live `projectId` to use its instructions and memory. Pass an existing vault-relative file or folder as `linkedContentPath` to include it on the first turn. By default the new session has no project, parent session or linked note.
+- Invalid options reject before creation. If delivery fails after creation, the error carries the created `sessionId` and original `cause`. If the project is archived during creation and the session loses its membership, Claudian rejects the call without sending the prompt.
+- Check the session's project before retrying with `send`. An explicit reasoning choice may be lost if delivery failed before it was applied or Claudian restarted. Repeating `createSession` creates another conversation.
+- `started` and `queued` mean Claudian accepted the prompt. Provider execution and completion happen separately. Use the turn-ended event and `read` for the reply.
+
 ### `openSession`
 
 Shows the session the way the session list does: in the viewer of the wide layout, or in a tab of the compact layout, reusing the tab that already shows it. When no chat view exists, one opens at the configured placement. `{ focus: true }` also reveals the chat view and focuses its composer. Without it, Claudian does not activate the view itself, but showing a session follows the same path as a click in the session list: a session already open in another tab or view is revealed there, and a pending approval or question takes focus as it does on screen. It rejects when the session does not exist or is archived.
 
 ### `send`
 
-The text arrives in the session as an ordinary user prompt, exactly as if the user had typed it. The session runs on its own provider, model and reasoning settings, and it does not need to be open in a tab.
+The text arrives as an ordinary user prompt and bypasses composer processing, as described under `createSession`. The session runs on its own provider, model and reasoning settings, and it does not need to be open in a tab.
 
 | `mode` | Behavior | Status |
 |---|---|---|

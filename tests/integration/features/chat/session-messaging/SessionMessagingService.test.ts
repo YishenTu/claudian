@@ -3,12 +3,14 @@ import '@/providers';
 
 import { deferred } from '@test/helpers/async';
 import { claudeCatalogFixture } from '@test/helpers/claudeModels';
+import { TEST_CODEX_CATALOG } from '@test/helpers/codexModels';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
+import { modelCatalogCases } from '@test/helpers/providerModelCatalogs';
 import { testDate } from '@test/helpers/testClock';
 import { waitFor } from '@testing-library/dom';
 import { App } from 'obsidian';
@@ -35,13 +37,14 @@ const isInteraction = (interactionId: string, pending: boolean) => (entry: Signa
   entry.signal.type === 'interaction' && entry.signal.interactionId === interactionId && entry.signal.pending === pending;
 
 async function setup(options: {
+  providerId?: string;
   projects?: ChatFeatureHost['projects'];
   members?: Record<string, string>;
   onTurnEnded?: (id: string) => void;
 } = {}) {
   const app = new App();
   Object.assign(app.vault.adapter, { basePath: '/vault' });
-  const backend = new FakeSideBackend();
+  const backend = new FakeSideBackend({ providerId: options.providerId });
   vi.spyOn(ProviderRegistry, 'createExecutionBackend').mockReturnValue(backend);
   ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({}) });
   // Sonnet has effort control; Haiku has none.
@@ -468,7 +471,7 @@ it('applies an explicit model and reasoning to the new session before its first 
   await h.pool.get('created')!.turns.drain();
 });
 
-it('keeps a published shell on cancellation and joins creation during shutdown', async () => {
+it.each(['tool', 'plugin'])('keeps a published %s shell on cancellation and joins creation during shutdown', async route => {
   const h = (await setup());
   const created = h.record('created');
   const completion = deferred<Conversation>();
@@ -476,7 +479,9 @@ it('keeps a published shell on cancellation and joins creation during shutdown',
     h.records.set(created.id, created);
     return completion.promise;
   });
-  const sending = h.binding.port.send({ text: 'Hello' }, signal());
+  const sending = route === 'tool'
+    ? h.binding.port.send({ text: 'Hello' }, signal())
+    : createClaudianAPI(h.service, h.views, () => h.host.settings).createSession({ text: 'Hello' });
   const rejected = sending.catch(error => error as unknown);
   await waitFor(() => expect(h.host.createConversation).toHaveBeenCalled());
   h.service.beginShutdown();
@@ -486,7 +491,10 @@ it('keeps a published shell on cancellation and joins creation during shutdown',
   expect(drained).toBe(false);
   expect(h.records.get('created')).toBe(created);
   completion.resolve(created);
-  expect(await rejected).toBeInstanceOf(Error);
+  const error = await rejected;
+  expect(error).toBeInstanceOf(Error);
+  const shutdown = { message: 'Session messaging is shutting down' };
+  expect(error).toMatchObject(route === 'plugin' ? { sessionId: created.id, cause: shutdown } : shutdown);
   await draining;
   expect(h.records.get('created')).toBe(created);
   expect(h.pool.get('created')).toBeNull();
@@ -649,6 +657,99 @@ it('applies no switch when the call is cancelled before admission', async () => 
 });
 
 describe('outside-client API', () => {
+  it('discovers current session options without actions or a caller-specific project marker', async () => {
+    const projects = createProjectsFake([projectRecord({ id: 'p', name: 'Notes' }), projectRecord({ id: 'old', isArchived: true })]);
+    const h = await setup({ members: { sender: 'p' }, projects });
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    await h.host.mutateSettings(settings => { settings.allowPluginAPIActions = false; });
+    expect(await api.listSessionOptions()).toEqual({
+      providers: [{ provider: 'claude', default: true, models: [
+        { id: 'claude-code/claude-sonnet-4-5', default: true, reasoning: { options: ['low', 'high'], default: 'high' } },
+        { id: 'claude-code/claude-haiku-4-5' },
+      ] }],
+      projects: [{ projectId: 'p', name: 'Notes' }],
+    });
+    projects.remove('p');
+    expect((await api.listSessionOptions()).projects).toEqual([]);
+    expect(h.pool.getAll()).toHaveLength(0);
+    expect(h.host.createConversation).not.toHaveBeenCalled();
+  });
+
+  it.each(['deepseek', 'opencode'] as const)('excludes unavailable %s selections and rejects a stale default before creation', async provider => {
+    const h = await setup();
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    const entry = modelCatalogCases.find(row => row.id === provider)!;
+    await h.host.mutateSettings(settings => {
+      entry.populate(settings);
+      settings.lastSelectedChatModel = { providerId: provider, model: entry.selected };
+      const config = settings.providerConfigs[provider]!;
+      config.discoveredModels = provider === 'opencode' ? [] : entry.read(settings).map(model => ({ ...model, available: false }));
+    });
+    const { providers } = await api.listSessionOptions();
+    expect.soft(providers.find(row => row.provider === provider)).toEqual({ provider, models: [] });
+    await expect.soft(api.createSession({ text: 'Explicit', provider, model: entry.selected })).rejects.toThrow(/model/);
+    await expect(api.createSession({ text: 'Implicit' })).rejects.toThrow(/model/);
+    expect(h.host.createConversation).not.toHaveBeenCalled();
+  });
+
+  it.each(['codex', 'opencode'] as const)('submits the supported %s default with omitted and explicit reasoning', async provider => {
+    const h = await setup({ providerId: provider });
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    ProviderWorkspaceRegistry.register(provider, { initialize: async () => ({}) });
+    vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
+    await h.host.mutateSettings(settings => {
+      modelCatalogCases.find(entry => entry.id === provider)!.populate(settings);
+      settings.savedProviderEffort[provider] = 'high';
+      const config = settings.providerConfigs[provider]!;
+      if (provider === 'codex') {
+        config.discoveredModels = [TEST_CODEX_CATALOG[1]];
+        config.visibleModels = [TEST_CODEX_CATALOG[1].model];
+      } else {
+        config.thinkingOptionsByModel = { 'anthropic/selected': [{ value: 'medium', label: 'Medium' }] };
+      }
+    });
+    const { providers } = await api.listSessionOptions();
+    const model = providers.find(row => row.provider === provider)!.models[0];
+    expect.soft(model.reasoning).toEqual({ options: ['medium'], default: 'medium' });
+    for (const reasoning of [undefined, model.reasoning!.default]) {
+      const first = h.backend.nextRequest(() => true);
+      const { sessionId } = await api.createSession({ text: 'Start', provider, model: model.id, reasoning });
+      expect.soft(modelChoice(await first)).toEqual({ model: model.id, reasoning: 'medium' });
+      h.backend.latest.complete();
+      await h.pool.get(sessionId)!.turns.drain();
+    }
+  });
+
+  it('creates a user session with new-chat defaults independent of the active project', async () => {
+    const h = await setup({ members: { sender: 'p' }, projects: createProjectsFake([projectRecord({ id: 'p' })]) });
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    const first = h.backend.nextRequest(() => true);
+    expect(await api.createSession({ text: 'Start here' })).toEqual({ sessionId: 'created', status: 'started' });
+    expect(h.host.createConversation).toHaveBeenCalledWith({ providerId: 'claude', selectedModel: 'claude-code/claude-sonnet-4-5' });
+    expect(requestText(await first)).toBe('Start here');
+    expect(h.views.openSession).not.toHaveBeenCalled();
+    h.backend.latest.complete();
+    await h.pool.get('created')!.turns.drain();
+  });
+
+  it.each([
+    [{ text: '   ' }, /text/],
+    [{ provider: 'claude' }, /requires "model"/],
+    [{ provider: null as unknown as string, model: 'claude-sonnet-4-5' }, /provider/],
+    [{ provider: 'missing', model: 'foo' }, /provider/],
+    [{ model: 'missing' }, /model/],
+    [{ reasoning: 'missing' }, /reasoning/],
+    [{ projectId: 'old' }, /project/],
+    [{ linkedContentPath: '../Outside.md' }, /Invalid Linked content path/],
+    [{ linkedContentPath: 'Missing.md' }, /Missing.md/],
+  ] as const)('rejects invalid plugin creation options %j before publication', async (options, error) => {
+    const h = await setup({ projects: createProjectsFake([projectRecord({ id: 'old', isArchived: true })]) });
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    await expect(api.createSession({ text: 'Start here', ...options })).rejects.toThrow(error);
+    expect(h.host.createConversation).not.toHaveBeenCalled();
+    expect(h.pool.getAll()).toHaveLength(0);
+  });
+
   it.each([
     { label: 'tool only', finalText: undefined, isError: false, interrupted: false, trailingNotification: false, expected: '(no reply)' },
     { label: 'blank text after work', finalText: ' \n', isError: false, interrupted: false, trailingNotification: false, expected: '(no reply)' },
@@ -1039,6 +1140,8 @@ describe('outside-client API', () => {
     await expect(api.send('recipient', { mode: 'interrupt' })).rejects.toThrow(refusal);
     await expect(api.answerInteraction('recipient', 'approve', answer)).rejects.toThrow(refusal);
     await expect(api.openSession('recipient')).rejects.toThrow(refusal);
+    await expect(api.createSession({ text: 'Start another session' })).rejects.toThrow(refusal);
+    expect(h.host.createConversation).not.toHaveBeenCalled();
     expect(native.cancelCalls).toBe(0);
     expect(h.pool.get('sender')).toBeNull();
     expect(h.views.openSession).not.toHaveBeenCalled();
