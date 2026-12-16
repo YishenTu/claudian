@@ -1,16 +1,15 @@
-import { type App, Notice } from 'obsidian';
+import { Notice } from 'obsidian';
 
 import { type AppTabManagerState, normalizeTabLabel } from '@/core/bootstrap/tabManagerState';
 import type { ProviderId } from '@/core/providers/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
-import { type DraftSessionHold, SessionAlreadyAttached, type SessionRevealOptions } from '@/features/chat/sessions/SessionRuntimePool';
-import { setSessionReasoningSelection } from '@/features/chat/sessions/sessionSettings';
+import { SessionAlreadyAttached, type SessionRevealOptions } from '@/features/chat/sessions/SessionRuntimePool';
 import type { TabBarItem, TabManagerInterface, TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
-import { inheritedDraftSeed } from '@/features/chat/tabs/draftSeed';
+import { DraftLifecycle } from '@/features/chat/tabs/DraftLifecycle';
+import { type DraftRequest, inheritedDraftSeed } from '@/features/chat/tabs/draftSeed';
 import type { ForkTargetHost } from '@/features/chat/tabs/forking/ForkTarget';
-import { ParkedDrafts } from '@/features/chat/tabs/ParkedDrafts';
 import { TabActivation } from '@/features/chat/tabs/TabActivation';
 import { TabClosePolicy, throwCollectedErrors } from '@/features/chat/tabs/TabClosePolicy';
 import { TabCommandDiscovery } from '@/features/chat/tabs/TabCommandDiscovery';
@@ -35,7 +34,6 @@ import {
 import { TabMembership } from '@/features/chat/tabs/TabMembership';
 import { onProviderAvailabilityChanged } from '@/features/chat/tabs/tabProviderLifecycle';
 import { TabProviderPresence } from '@/features/chat/tabs/TabProviderPresence';
-import { refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
 import { createTabRuntimeCallbacks, type TabRuntimeCallbackHost } from '@/features/chat/tabs/TabRuntimeCallbacks';
 import { createTabRuntime } from '@/features/chat/tabs/TabRuntimeFactory';
 import type {
@@ -44,37 +42,17 @@ import type {
   TabLayoutPolicy,
   TabManagerCallbacks,
 } from '@/features/chat/tabs/types';
-import { linkedContentExists, ViewerSlot } from '@/features/chat/tabs/ViewerSlot';
+import { ViewerSlot } from '@/features/chat/tabs/ViewerSlot';
 import { t } from '@/i18n/i18n';
 import type { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
 
-type CreateTabOptions = {
+type CreateTabOptions = Omit<Extract<DraftRequest, { kind: 'new' }>, 'kind'> & { activate?: boolean };
+
+type AdmissionOptions = {
   activate?: boolean;
-  draftModel?: string;
-  providerId?: ProviderId | null;
-  /** Applied to a blank draft before it is published. */
-  seed?: DraftSeed;
-};
-
-type AdmissionOptions = CreateTabOptions & {
   lifecycleState?: Extract<AssembledTabRuntime['lifecycleState'], 'provisional' | 'open'>;
-  draftSessionKey?: string;
-  /** Runs only for a newly assembled tab, never for a rebind. */
-  initializeDraft?: (tab: AssembledTabRuntime) => void;
+  draft?: DraftRequest;
 };
-
-/**
- * Seeds a blank draft before publication; the caller rolls back the unpublished tab if this throws, including for
- * Linked content deleted while the draft was assembled.
- */
-function applyDraftSeed(app: Pick<App, 'vault'>, tab: AssembledTabRuntime, seed: DraftSeed | undefined): void {
-  if (!seed || tab.conversationId) return;
-  if (seed.linkedContentPath !== undefined) {
-    if (!linkedContentExists(app, seed.linkedContentPath)) throw new Error('Linked content is no longer available');
-    tab.linkedContent.selectExplicit(seed.linkedContentPath);
-  }
-  if (seed.projectId !== undefined) tab.controllers.conversationController.seedDraftProject(seed.projectId);
-}
 
 /** In the narrow layout a saved preview of a session that has a narrow tab returns to that tab. */
 function returnPreviewToNarrowTab(state: AppTabManagerState): AppTabManagerState {
@@ -105,10 +83,7 @@ export class TabManager implements TabManagerInterface {
 
   /** The single owner of per-tab state; collaborators read it as a `TabMembershipView`. */
   private readonly membership = new TabMembership();
-  /** Unsent composer text no presentation shows: wide-layout sessions and unloaded narrow tabs. */
-  private readonly parkedDrafts = new ParkedDrafts();
-  /** Draft sessions held for unloaded blank tabs, which reattach them by key. */
-  private readonly draftHolds = new Map<TabId, DraftSessionHold>();
+  private readonly drafts: DraftLifecycle;
   private callbacks: TabManagerCallbacks;
   private readonly commandDiscovery: TabCommandDiscovery;
   private readonly providerPresence: TabProviderPresence;
@@ -135,6 +110,7 @@ export class TabManager implements TabManagerInterface {
     this.view = view;
     this.callbacks = callbacks;
     const { membership } = this;
+    this.drafts = new DraftLifecycle(plugin, membership, callbacks);
     this.commandDiscovery = new TabCommandDiscovery(plugin, membership);
     const forkTargetHost: ForkTargetHost = {
       plugin,
@@ -187,7 +163,7 @@ export class TabManager implements TabManagerInterface {
         : Promise.resolve(null)),
       releaseMetadata: tabId => this.commandDiscovery.releaseTab(tabId),
       onTabClosed: tabId => {
-        this.#releaseDraftHold(tabId);
+        this.drafts.releaseCompact(tabId);
         this.callbacks.onTabClosed?.(tabId);
       },
     });
@@ -208,27 +184,14 @@ export class TabManager implements TabManagerInterface {
       app: plugin.app,
       membership,
       navigation: this.navigation,
-      // A held session keeps its own selection; only a new draft takes the saved one.
-      createPreview: (conversationId, draft, seed) => this.#createTab(conversationId, undefined, {
-        lifecycleState: 'provisional',
-        seed,
-        initializeDraft: draft?.initializeDraft,
-        ...(draft?.draftSessionKey ? { draftSessionKey: draft.draftSessionKey }
-          : draft?.draftModel ? { draftModel: draft.draftModel, providerId: draft.providerId ?? null }
-            : {}),
-      }),
-      holdDraft: tab => this.plugin.sessionRuntimes.holdDraft(tab.session.runtime),
-      heldDraftKey: tabId => this.draftHolds.get(tabId)?.key ?? null,
-      adoptDraft: (tabId, tab) => {
-        const identity = membership.getIdentity(tabId);
-        if (!identity || membership.getTab(tabId) || identity.conversationId) return;
-        this.#holdDraftFor(tabId, this.plugin.sessionRuntimes.holdDraft(tab.session.runtime));
-      },
+      drafts: this.drafts,
+      createPreview: target => target.kind === 'conversation'
+        ? this.#createTab(target.id, undefined, { lifecycleState: 'provisional' })
+        : this.#createTab(null, undefined, { lifecycleState: 'provisional', draft: target }),
       switchToTab: tabId => this.switchToTab(tabId),
       closeTab: tabId => this.closeTab(tabId),
       discardTab: tabId => this.#discardSuperseded(tabId),
       rebind: (tab, id, isCurrent) => this.rebindTab(tab, id, isCurrent, { parkSourceDrafts: true }),
-      parkedDrafts: this.parkedDrafts,
       unloadTab: tab => this.#unloadTab(tab),
       handOver: (tabId, successorId) => this.closePolicy.handOver(tabId, successorId),
     });
@@ -250,36 +213,23 @@ export class TabManager implements TabManagerInterface {
     tabId?: TabId,
     options: CreateTabOptions = {},
   ): Promise<AssembledTabRuntime | null> {
-    return this.#createTab(conversationId, tabId, options);
+    const { activate, ...draft } = options;
+    return this.#createTab(conversationId, tabId, { activate, draft: { kind: 'new', ...draft } });
   }
 
-  /** A plugin prefill always gets its own composer, even if New would reuse the shown draft. */
-  async openDraft({ choice, text, ...seed }: ResolvedDraftOptions): Promise<void> {
-    // A known conflict must not supersede a selection already in the navigation queue.
-    if (this.layoutPolicy.showsPreviews()) this.viewerSlot.assertFreshDraftAllowed();
+  /** A prefill always opens its own composer. A known conflict must not cancel pending navigation. */
+  async openDraft(options: ResolvedDraftOptions): Promise<void> {
+    if (this.layoutPolicy.showsPreviews()) this.drafts.assertFreshDraftAllowed();
     const shown = await this.navigation.enqueue(null, async isCurrent => {
-      const wide = this.layoutPolicy.showsPreviews();
-      const draft = {
-        draftModel: choice?.model,
-        providerId: choice?.providerId,
-        initializeDraft: (target: AssembledTabRuntime) => {
-          if (!isCurrent()) throw new Error('Draft navigation was superseded');
-          if (seed.projectId && this.plugin.projects.get(seed.projectId)?.isArchived !== false) {
-            throw new Error('The draft project is no longer available');
-          }
-          if (choice?.reasoning) {
-            setSessionReasoningSelection(target.session.runtime, choice.providerId, choice.model, choice.reasoning);
-            refreshTabProviderUI(target);
-          }
-          if (text) target.controllers.drafts.restore('main', { content: text });
-        },
-      };
-      const tab = wide
-        ? await this.viewerSlot.openFreshDraft(isCurrent, draft, seed)
-        : await this.#createTab(null, undefined, { ...draft, seed });
+      const draft: DraftRequest = { kind: 'fresh', options, isCurrent };
+      if (this.layoutPolicy.showsPreviews()) {
+        const preview = await this.viewerSlot.presentDraft(draft, isCurrent);
+        return !!preview && isCurrent() && this.getActiveTab() === preview;
+      }
+      const tab = await this.#createTab(null, undefined, { draft });
       if (!tab) return false;
       if (!isCurrent() || this.getActiveTab() !== tab) {
-        if (!wide && !tab.session.isUserClaimed && !tab.conversationId) await this.discardTab(tab.id);
+        if (!tab.session.isUserClaimed && !tab.conversationId) await this.discardTab(tab.id);
         return false;
       }
       tab.composer.focus();
@@ -327,14 +277,11 @@ export class TabManager implements TabManagerInterface {
     const { membership } = this;
     if (membership.isDestroyed()) return null;
 
-    const {
-      activate = true,
-      draftModel,
-      providerId,
-      lifecycleState = 'open',
-      draftSessionKey,
-      seed,
-    } = options;
+    const { activate = true, lifecycleState = 'open', draft } = options;
+    const draftSessionKey = draft?.kind === 'resume' ? draft.sessionKey : undefined;
+    const { draftModel, providerId } = draft?.kind === 'fresh'
+      ? { draftModel: draft.options.choice?.model, providerId: draft.options.choice?.providerId }
+      : draft?.kind === 'new' ? draft : {};
 
     const conversation = conversationId
       ? this.plugin.getConversationMetadata(conversationId)
@@ -373,7 +320,7 @@ export class TabManager implements TabManagerInterface {
       // A held draft session owns its own selection and may have created its conversation.
       if (membership.isDestroyed() || (restoredIdentity && (
         !membership.isTabAlive(restoredIdentity)
-        || (!this.draftHolds.has(restoredIdentity.id) && (
+        || (!this.drafts.compactRuntime(restoredIdentity.id) && (
           restoredIdentity.conversationId !== tab.conversationId
           || restoredIdentity.draftModel !== tab.draftModel
           || restoredIdentity.providerId !== tab.providerId
@@ -391,10 +338,7 @@ export class TabManager implements TabManagerInterface {
       // A rename while the restored tab assembled lands on its identity, not the runtime's copy.
       if (restoredIdentity) tab.session.setLabel(restoredIdentity.label ?? null);
       this.commandDiscovery.registerTab(tab.id);
-      this.parkedDrafts.restoreInto(tab);
-      // A reattached held draft keeps its own seed, which its pending first turn may have frozen.
-      if (!draftSessionKey) applyDraftSeed(this.plugin.app, tab, seed);
-      options.initializeDraft?.(tab);
+      this.drafts.prepare(tab, draft);
     } catch (error) {
       const rollbackErrors = await this.#discardUnpublished(tab, runtimeTabId);
       if (rollbackErrors.length > 0) {
@@ -434,7 +378,7 @@ export class TabManager implements TabManagerInterface {
     }
 
     membership.admit(tab.id);
-    this.#commitDrafts(tab);
+    this.drafts.commit(tab);
     this.providerPresence.startForTab(tab);
     if (membership.getActiveTabId() === tab.id) membership.recordCommittedActivation(tab.id);
 
@@ -485,14 +429,13 @@ export class TabManager implements TabManagerInterface {
   async #assembleRestoredTab(identity: TabIdentity): Promise<AssembledTabRuntime | null> {
     this.membership.reserve(identity.id);
     try {
-      const draftSessionKey = this.draftHolds.get(identity.id)?.key;
-      const tab = await this.#assembleReservedTab(identity.conversationId, identity.id, {
-        activate: false, draftModel: identity.draftModel ?? undefined, providerId: identity.providerId,
-        ...(draftSessionKey ? { draftSessionKey } : {}),
+      const held = this.drafts.compactRuntime(identity.id);
+      return await this.#assembleReservedTab(identity.conversationId, identity.id, {
+        activate: false,
+        draft: held
+          ? { kind: 'resume', sessionKey: held.sessionKey }
+          : { kind: 'new', draftModel: identity.draftModel ?? undefined, providerId: identity.providerId },
       }, null, identity);
-      // Once reattached, the attachment keeps the draft session; the unloaded tab's hold ends.
-      if (tab) this.#releaseDraftHold(identity.id);
-      return tab;
     } finally {
       this.membership.endReservation(identity.id);
     }
@@ -516,11 +459,6 @@ export class TabManager implements TabManagerInterface {
     if (!isCurrent() || !identity || !this.membership.isTabAlive(identity)) return;
     await this.switchToTab(tabId);
     if (options.awaitClose && this.membership.isCloseClaimed(tabId)) await this.closePolicy.drain();
-  }
-
-  #commitDrafts(tab: AssembledTabRuntime): void {
-    this.parkedDrafts.commit(tab);
-    tab.session.runtime.model.composer.commitRecovery();
   }
 
   /** Replaces presentation in place; the prior session stays independently owned by the pool. */
@@ -554,13 +492,7 @@ export class TabManager implements TabManagerInterface {
       target.session.setLabel(source.label ?? null);
       // A branch preview's prefilled prompt belongs to the source transcript; restore the user's own draft first.
       source.controllers.conversationController.cancelBranchDraft();
-      if (!options.parkSourceDrafts) {
-        for (const destination of ['main', 'side'] as const) {
-          target.controllers.drafts.restore(destination, source.controllers.drafts.capture(destination), { merge: true });
-        }
-      }
-      this.parkedDrafts.restoreInto(target);
-      applyDraftSeed(this.plugin.app, target, options.seed);
+      this.drafts.prepare(target, { kind: 'new', seed: options.seed }, options.parkSourceDrafts ? undefined : source);
       const wasActive = this.membership.getActiveTabId() === source.id;
       if (wasActive) deactivateTab(source);
       this.membership.install(target);
@@ -575,8 +507,8 @@ export class TabManager implements TabManagerInterface {
         }
         throw error;
       }
-      if (options.parkSourceDrafts) this.parkedDrafts.park(source);
-      this.#commitDrafts(target);
+      if (options.parkSourceDrafts) this.drafts.leavePreview(source);
+      this.drafts.commit(target);
       // Membership has committed. Cleanup or observer failures cannot retract the new binding.
       try { await destroyTab(source); } catch (error) {
         new Notice(error instanceof Error ? error.message : 'Failed to release the previous tab presentation');
@@ -594,7 +526,7 @@ export class TabManager implements TabManagerInterface {
   /** Even an unclaimed tab may have received parked or recovered input at admission. */
   #discardSuperseded(tabId: TabId): Promise<boolean> {
     const tab = this.getTab(tabId);
-    if (tab) this.parkedDrafts.park(tab);
+    if (tab) this.drafts.park(tab);
     return this.discardTab(tabId);
   }
 
@@ -659,7 +591,7 @@ export class TabManager implements TabManagerInterface {
    * saved conversation.
    */
   #sessionOf(tabId: TabId): Pick<ChatSessionRuntime, 'isWorking' | 'statusAttention'> | null {
-    const runtime = this.getTab(tabId)?.session.runtime ?? this.draftHolds.get(tabId)?.runtime;
+    const runtime = this.getTab(tabId)?.session.runtime ?? this.drafts.compactRuntime(tabId);
     if (runtime) return runtime;
     const conversationId = this.membership.getIdentity(tabId)?.conversationId;
     return conversationId ? this.plugin.sessionRuntimes.get(conversationId) : null;
@@ -677,7 +609,7 @@ export class TabManager implements TabManagerInterface {
         changed = onProviderAvailabilityChanged(runtime, this.plugin);
       } else {
         // An unloaded tab's held draft session owns its draft and is what reattaches.
-        const held = this.draftHolds.get(identity.id)?.runtime;
+        const held = this.drafts.compactRuntime(identity.id);
         const selection = resolveBlankTabReselection(held ?? identity, this.plugin);
         if (selection) {
           held?.selectDraft(selection.providerId, selection.draftModel);
@@ -810,9 +742,8 @@ export class TabManager implements TabManagerInterface {
   async #unloadTab(tab: AssembledTabRuntime): Promise<void> {
     const { membership } = this;
     if (membership.getTab(tab.id) !== tab || !membership.isTabAlive(tab) || tab.lifecycleState !== 'open') return;
-    // A session with a conversation stays reachable by it; a draft is held for this tab.
-    const hold = tab.conversationId ? null : this.plugin.sessionRuntimes.holdDraft(tab.session.runtime);
-    if (hold) this.#holdDraftFor(tab.id, hold);
+    this.drafts.park(tab);
+    if (!tab.conversationId) this.drafts.holdCompact(tab.id, tab);
     if (membership.getActiveTabId() === tab.id) {
       deactivateTab(tab);
       membership.setActiveTabId(null);
@@ -829,26 +760,8 @@ export class TabManager implements TabManagerInterface {
     await destroyTab(tab);
   }
 
-  #holdDraftFor(tabId: TabId, hold: DraftSessionHold): void {
-    this.draftHolds.get(tabId)?.release();
-    this.draftHolds.set(tabId, hold);
-  }
-
-  #releaseDraftHold(tabId: TabId): void {
-    this.draftHolds.get(tabId)?.release();
-    this.draftHolds.delete(tabId);
-  }
-
-  /** Binds unloaded blank tabs to the conversation their held draft session has since created. */
   reconcileUnloadedSessions(): void {
-    const { membership } = this;
-    for (const [tabId, hold] of this.draftHolds) {
-      const identity = membership.getIdentity(tabId);
-      const conversationId = hold.runtime.conversationId;
-      if (!identity || membership.getTab(tabId) || !conversationId || identity.conversationId === conversationId) continue;
-      membership.replaceRestored({ ...identity, conversationId, draftModel: null, providerId: hold.runtime.providerId });
-      try { this.callbacks.onTabConversationChanged?.(tabId, conversationId); } catch { /* committed */ }
-    }
+    this.drafts.reconcile();
   }
 
   /** Checks if more tabs can be created. */
@@ -976,14 +889,7 @@ export class TabManager implements TabManagerInterface {
 
   async #drainForShutdownSnapshotOnce(): Promise<void> {
     const drainErrors = await this.#joinAdmittedWork();
-    // Unloaded blank tabs follow their held drafts: join conversation creation, then rebind them.
-    const settlements = await Promise.allSettled(
-      [...this.draftHolds.values()].map(hold => hold.runtime.awaitIdentitySettlement()),
-    );
-    for (const settlement of settlements) {
-      if (settlement.status === 'rejected') drainErrors.push(settlement.reason);
-    }
-    this.reconcileUnloadedSessions();
+    drainErrors.push(...await this.drafts.settleIdentities());
     this.#reconcileShutdownSnapshotOwner();
     const results = await Promise.all(
       this.getAllTabs().map(tab => drainTabForShutdownSnapshot(tab)),
@@ -1039,8 +945,7 @@ export class TabManager implements TabManagerInterface {
       if (result.status === 'rejected') destroyErrors.push(result.reason);
     }
     this.membership.clear();
-    for (const tabId of [...this.draftHolds.keys()]) this.#releaseDraftHold(tabId);
-    this.viewerSlot.dispose();
+    this.drafts.dispose();
 
     throwCollectedErrors(destroyErrors, 'Failed to destroy every tab cleanly');
   }
