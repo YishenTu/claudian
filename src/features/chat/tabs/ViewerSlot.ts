@@ -111,7 +111,7 @@ export class ViewerSlot {
       const { membership, drafts } = this.host;
       drafts.retireWideDraft();
       const active = this.#activePreview();
-      const narrowTab = active ? drafts.compactOwner(active) : null;
+      const narrowTab = active ? drafts.compactOwner(active.session.runtime) : null;
       if (active && narrowTab) {
         drafts.park(active);
         await this.host.handOver(active.id, narrowTab.id);

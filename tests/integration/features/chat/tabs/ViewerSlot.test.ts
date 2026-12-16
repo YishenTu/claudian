@@ -828,6 +828,19 @@ describe('returning wide drafts to compact tabs', () => {
   });
 });
 
+it('returns a promoted wide draft to its original compact tab before the identity refresh', async () => {
+  const { manager } = await createManager();
+  const original = (await manager.createTab())!;
+  await manager.viewerSlot.enter();
+  const preview = manager.getActiveTab()!;
+  preview.session.runtime.setConversationId('created');
+  preview.controllers.drafts.restore('main', { content: 'next question' });
+  await manager.viewerSlot.release();
+  expect(manager.getTabIdentities().map(tab => tab.id)).toEqual([original.id]);
+  expect(manager.getActiveTab()?.conversationId).toBe('created');
+  expect(shownDraft(manager)).toBe('next question');
+});
+
 describe('fresh plugin drafts', () => {
   const wide = { showsPreviews: () => true };
   it('returns a prefilled wide draft to compact without losing edits or switching focus', async () => {
