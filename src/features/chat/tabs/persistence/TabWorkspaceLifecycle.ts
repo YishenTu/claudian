@@ -36,7 +36,7 @@ export interface TabWorkspaceOpening {
 }
 
 type WorkspaceLifecycle =
-  | { phase: 'waiting' | 'ready' | 'closing'; revision: number }
+  | { phase: 'waiting' | 'ready' | 'failed' | 'closing'; revision: number }
   | { phase: 'restoring' | 'admitted'; revision: number; promise: Promise<void> };
 
 /**
@@ -159,7 +159,7 @@ export class TabWorkspaceLifecycle {
   /** Wait for this open only. A closed, superseded or failed restore cannot accept a draft. */
   async whenReady(): Promise<void> {
     const { revision, phase } = this.lifecycle;
-    if (phase !== 'ready' && phase !== 'closing') {
+    if (phase === 'waiting' || phase === 'restoring' || phase === 'admitted') {
       await new Promise<void>(resolve => this.readyWaiters.add(resolve));
     }
     if (!this.isInitialized(revision)) throw new Error('Chat tabs are unavailable');
@@ -268,10 +268,11 @@ export class TabWorkspaceLifecycle {
     try {
       await promise;
     } finally {
-      if (this.isCurrent(revision)) this.releaseWaiters();
       if ('promise' in this.lifecycle && this.lifecycle.promise === promise) {
-        this.lifecycle = { phase: 'waiting', revision };
+        // Only a new state delivery can retry a failed restore.
+        this.lifecycle = { phase: 'failed', revision };
       }
+      if (this.isCurrent(revision)) this.releaseWaiters();
     }
   }
 

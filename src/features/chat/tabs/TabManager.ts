@@ -472,17 +472,19 @@ export class TabManager implements TabManagerInterface {
     isCurrent: () => boolean = () => this.membership.isTabAlive(source),
     options: { parkSourceDrafts?: boolean; seed?: DraftSeed } = {},
   ): Promise<AssembledTabRuntime | null> {
-    if (!isCurrent() || !this.membership.isTabStateMutable(source)) return null;
+    const canProceed = () => isCurrent() && this.membership.isTabStateMutable(source);
+    if (!canProceed()) return null;
     if (conversationId && source.conversationId === conversationId) return source;
-    if (!options.parkSourceDrafts && this.drafts.needsFirstTurnOwner(source)) {
-      // The composer may be empty only because preparation has temporarily consumed its input.
+    const keepSource = () => !options.parkSourceDrafts && this.drafts.needsFirstTurnOwner(source);
+    const openSeparately = async () => {
       const created = await this.createTab(conversationId, undefined, { seed: options.seed });
       if (created && !isCurrent() && !created.session.isUserClaimed) {
         await this.#discardSuperseded(created.id);
         return null;
       }
       return created;
-    }
+    };
+    if (keepSource()) return openSeparately();
     const conversation = conversationId ? this.plugin.getConversationMetadata(conversationId) : null;
     if (conversationId && !conversation) return null;
     const identity = createTabIdentity(this.plugin.settings, conversation, {
@@ -499,7 +501,13 @@ export class TabManager implements TabManagerInterface {
         ...createTabRuntimeCallbacks(this.runtimeCallbackHost, () => target),
       });
       await target.session.runtime.model.hydrate();
-      if (!isCurrent() || !this.membership.isTabStateMutable(source)) { await destroyTab(target); return null; }
+      if (!canProceed()) { await destroyTab(target); return null; }
+      // The source can start a first send while history loads. Release the unpublished
+      // attachment before opening the destination beside the draft that owns recovery.
+      if (keepSource()) {
+        await destroyTab(target);
+        return canProceed() ? openSeparately() : null;
+      }
       if (source.lifecycleState === 'open') target.session.commitAdmission();
       if (source.session.isUserClaimed) target.session.claimUserOwnership();
       target.session.setLabel(source.label ?? null);

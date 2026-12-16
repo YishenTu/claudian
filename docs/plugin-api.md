@@ -128,7 +128,7 @@ await api.openSession(sessionId, { focus: true });
 
 ### `openDraft`
 
-Opens and focuses a fresh composer. If the chat view is restoring its tabs, the call waits for restoration and rejects if the view closes. All options are optional. The text stays editable, including slash commands. The editor normalizes Windows line endings to LF. The call returns no ID. Claudian creates a conversation only when the user submits the draft. Unsent text lives in memory and is lost on reload.
+Opens and focuses a fresh composer. If the chat view is restoring its tabs, the call waits for restoration and rejects if the view closes or restoration fails. After a failed restore, new calls reject until the view starts restoring again. All options are optional. The text stays editable, including slash commands. The editor normalizes Windows line endings to LF. The call returns no ID. Claudian creates a conversation only when the user submits the draft. Unsent text lives in memory and is lost on reload.
 
 ```ts
 if (!api.openDraft) return;
@@ -136,7 +136,7 @@ await api.openDraft({ text: 'Summarize the key decisions in this note.' });
 ```
 
 - Explicit provider, model, reasoning, project and linked content choices follow the validation rules for `createSession` and leave saved preferences unchanged. With no model or reasoning choice, the draft uses the usual new-tab defaults. With no project it starts outside any project. Omitting the linked path leaves normal automatic note linking in effect.
-- Compact mode opens a separate tab. If the user navigates away while Claudian prepares the first message, the draft keeps its tab so a failed send can restore the input.
+- Compact mode opens a separate tab. If the user starts a first send before or during navigation to another conversation, the draft keeps its tab while the send is pending so a failed send can restore the input.
 - Wide mode replaces the preview. If the existing draft has unsent input and no compact tab of its own, the call rejects with `error.code === 'draft-conflict'`. This includes text or images in the main or side composer of a draft held for **New**. The same protection applies while a first message is being prepared and when Claudian has recovered it after a failed send. Leave the existing draft intact and let the user decide when to try again.
 - If the user browses away from a wide draft and then narrows the pane, Claudian keeps the unsent draft in a compact tab and leaves the selected conversation active.
 - A newer navigation request can supersede the call. Handle rejection without appending text to the active composer or sending it automatically. For links from outside Obsidian, use `openDraft` so the user can review the prompt before it runs. Enabling API actions also permits other enabled plugins to send prompts and answer approvals.

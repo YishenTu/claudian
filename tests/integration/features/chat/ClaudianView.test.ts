@@ -1347,6 +1347,23 @@ describe('opening a session for another plugin', () => {
     expect(manager.getActiveTab()!.controllers.drafts.capture('main').content).toBe('linked prompt');
   });
 
+  it('rejects drafts after a failed restore until a later restore succeeds', async () => {
+    const { view, manager, plugin } = await createView({ host: {
+      ensureConversationMetadataLoaded: vi.fn(async () => undefined).mockRejectedValueOnce(new Error('metadata unavailable')),
+    } });
+    const views = workspaceViews(plugin, [leafOf(view)]);
+    const state = { tabWorkspace: {
+      version: 1, activeTabId: 'bound', openTabs: [{ tabId: 'bound', conversationId: 'one' }],
+    } };
+    await expect(view.setState(state, { history: false })).rejects.toThrow('metadata unavailable');
+    await expect(Promise.race([views.openDraft({ text: 'stale' }), nextTask()])).rejects.toThrow('Chat tabs are unavailable');
+    await view.setState(state, { history: false });
+    await views.openDraft({ text: 'retry' });
+    expect(manager.getTabCount()).toBe(2);
+    expect(manager.getTab('bound')?.conversationId).toBe('one');
+    expect(manager.getActiveTab()!.controllers.drafts.capture('main').content).toBe('retry');
+  });
+
   it('leaves the editor in front when an existing wide draft prevents a prefill', async () => {
     const { view, manager, plugin } = await openView({ width: 640 });
     const views = workspaceViews(plugin, [leafOf(view)]);

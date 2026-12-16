@@ -1022,7 +1022,7 @@ describe('fresh plugin drafts', () => {
     expect(neighbour.controllers.drafts.capture('side').content).toBe('side note');
   });
 
-  it('keeps a failed first send on its compact draft when navigating away during preparation', async () => {
+  it.each(['before', 'during'] as const)('keeps a failed first send started %s compact navigation on its draft', async timing => {
     const reference = deferred<void>();
     const started = deferred<void>();
     const plugin = await createPlugin({
@@ -1033,10 +1033,15 @@ describe('fresh plugin drafts', () => {
     const original = '@[Reference](claudian-session:conv-1-source)';
     await manager.openDraft({ text: original });
     const draft = manager.getActiveTab()!;
+    const history = holdHistory(plugin, 'other');
+    const opening = timing === 'during' ? manager.openConversation('other') : null;
+    if (opening) await history.started;
+    expect(manager.getActiveTab()).toBe(draft);
     const sending = draft.controllers.inputController.sendMessage();
     await started.promise;
     try {
-      await manager.openConversation('other');
+      history.release();
+      await (opening ?? manager.openConversation('other'));
     } finally {
       reference.resolve();
       await sending;
@@ -1045,6 +1050,7 @@ describe('fresh plugin drafts', () => {
     expect(shownDraft(manager)).toBe('');
     await manager.switchToTab(draft.id);
     expect(shownDraft(manager)).toBe(original);
+    expect(manager.getActiveTab()).toBe(draft);
     expect(manager.getActiveTab()?.conversationId).toBeNull();
   });
 
