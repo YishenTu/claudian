@@ -1494,3 +1494,37 @@ it('reloads changed native history when reopening a session with detached recove
   expect(reopened.controllers.drafts.capture('main').content).toBe('recover me');
   expect(reopened.dom.messagesEl.textContent).toContain('external reply');
 });
+
+it('does not resurrect a deleted conversation from its original compact draft hold', async () => {
+  const { manager } = await createManager();
+  const blank = (await manager.createTab())!;
+  await manager.viewerSlot.enter();
+  manager.getActiveTab()!.session.runtime.setConversationId('deleted');
+  manager.reconcileUnloadedSessions();
+  await manager.viewerSlot.show('other');
+  await manager.resetConversationTabs('deleted');
+  manager.reconcileUnloadedSessions();
+  expect(manager.getPersistedState().openTabs.find(tab => tab.tabId === blank.id)?.conversationId).toBeNull();
+  await manager.viewerSlot.release();
+  await manager.switchToTab(blank.id);
+  expect(manager.getActiveTab()?.conversationId).toBeNull();
+});
+
+it.each(['New', 'narrow'])('reselects a disabled model in a wide-only draft before returning via %s', async path => {
+  const { manager } = await createManager();
+  await manager.viewerSlot.startDraft();
+  const draft = manager.getActiveTab()!;
+  draft.session.selectDraft('claude', 'claude-alternate');
+  draft.controllers.drafts.restore('main', { content: 'keep' });
+  await manager.viewerSlot.show('other');
+  registerChatTestProvider('claude', { models: [{ value: 'claude-top', label: 'Top' }] });
+  manager.reconcileProviderAvailability();
+  if (path === 'New') await manager.viewerSlot.startDraft();
+  else {
+    await manager.viewerSlot.release();
+    await manager.switchToTab(manager.getTabIdentities().find(tab => !tab.conversationId)!.id);
+  }
+  const restored = manager.getActiveTab()!;
+  expect(restored.controllers.drafts.capture('main').content).toBe('keep');
+  expect(restored.draftModel).toBe('claude-top');
+});
