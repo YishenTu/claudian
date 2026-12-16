@@ -1698,6 +1698,53 @@ describe('ClaudianPlugin', () => {
       expect(host.getConversationMetadata(created.id)?.projectId).toBeUndefined();
       expect(host.sessionRuntimes.get(created.id)).toBeNull();
       expect(backend.sessions).toHaveLength(0);
+      // A failed initial delivery must not leave the id reserved.
+      await expect(plugin.api.send(created.id, { mode: 'interrupt' })).resolves.toBe('idle');
+    });
+
+    it.each(['plugin', 'tool'])('admits the creator before a competing %s send during metadata persistence', async route => {
+      const backend = await setupClientBackend();
+      const { plugin, host, app, storage } = fixture;
+      const caller = await host.createConversation();
+      const binding = host.bindSessionTools(caller.id);
+      onTestFinished(() => binding.dispose());
+      const note = Object.assign(new TFile(), { path: 'Notes/Topic.md' });
+      vi.spyOn(app.vault, 'getAllLoadedFiles').mockReturnValue([note]);
+      const saving = deferred<void>();
+      const release = deferred<void>();
+      const persistence = storage.conversationPersistence;
+      const save = persistence.saveMetadata.bind(persistence);
+      vi.spyOn(persistence, 'saveMetadata').mockImplementationOnce(async (...args) => {
+        saving.resolve();
+        await release.promise;
+        return save(...args);
+      });
+      const first = backend.nextRequest(() => true);
+      const starting = plugin.api.createSession({ text: 'Original', linkedContentPath: note.path });
+      await saving.promise;
+      let competing;
+      try {
+        const listed = await plugin.api.listSessions();
+        const id = listed.sessions.find(session => session.sessionId !== caller.id)!.sessionId;
+        competing = route === 'plugin'
+          ? plugin.api.send(id, { text: 'Competing' })
+          : binding.port.send({ sessionId: id, text: 'Competing' }, new AbortController().signal).then(result => result.status);
+        // A send to an unrelated session must still complete while this save is blocked.
+        await expect(plugin.api.send(caller.id, { mode: 'interrupt' })).resolves.toBe('idle');
+      } finally {
+        release.resolve();
+      }
+      const [created, status] = await Promise.all([starting, competing]);
+      const request = await first;
+      const second = backend.nextRequest(() => true);
+      backend.latest.complete();
+      const followUp = await second;
+      backend.latest.complete();
+      await host.sessionRuntimes.get(created.sessionId)!.turns.drain();
+      expect([created.status, status]).toEqual(['started', 'queued']);
+      expect(request.input).toEqual([{ type: 'text', text: 'Original' }]);
+      expect(request.context?.linkedContent).toEqual({ path: note.path });
+      expect(followUp.context?.linkedContent).toBeUndefined();
     });
 
     it('starts one headless user turn with the requested project, linked note and model selection', async () => {

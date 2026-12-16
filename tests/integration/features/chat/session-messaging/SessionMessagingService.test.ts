@@ -461,6 +461,7 @@ it('applies an explicit model and reasoning to the new session before its first 
   expect(await h.binding.port.send({ text: 'New task', provider: 'claude', model: 'claude-sonnet-4-5', reasoning: 'low' }, signal()))
     .toEqual({ sessionId: 'created', title: 'created', provider: 'claude', status: 'started' });
   expect(h.host.createConversation).toHaveBeenCalledWith({
+    onIdAllocated: expect.any(Function),
     providerId: 'claude', selectedModel: 'claude-code/claude-sonnet-4-5', origin: { kind: 'session-tool', conversationId: 'sender' },
   });
   await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
@@ -538,6 +539,7 @@ it('creates a headless session using the selected default without mutating the f
   const seed = structuredClone(h.host.settings.lastSelectedChatModel);
   expect(await h.binding.port.send({ text: 'New task' }, signal())).toEqual({ sessionId: 'created', title: 'created', provider: 'claude', status: 'started' });
   expect(h.host.createConversation).toHaveBeenCalledWith({
+    onIdAllocated: expect.any(Function),
     providerId: 'claude', selectedModel: 'claude-code/claude-sonnet-4-5', origin: { kind: 'session-tool', conversationId: 'sender' },
   });
   expect(h.host.settings.lastSelectedChatModel).toEqual(seed);
@@ -730,12 +732,25 @@ describe('outside-client API', () => {
     expect(h.views.openDraft).not.toHaveBeenCalled();
   });
 
+  it('rejects a cached draft action after shutdown before looking up a replacement view', async () => {
+    const h = await setup();
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    await h.service.dispose();
+    await expect(api.openDraft({ text: 'stale' })).rejects.toThrow(/shutting down/);
+    expect(h.views.openDraft).not.toHaveBeenCalled();
+  });
+
   it('creates a user session with new-chat defaults independent of the active project', async () => {
     const h = await setup({ members: { sender: 'p' }, projects: createProjectsFake([projectRecord({ id: 'p' })]) });
     const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
     const first = h.backend.nextRequest(() => true);
-    expect(await api.createSession({ text: 'Start here' })).toEqual({ sessionId: 'created', status: 'started' });
-    expect(h.host.createConversation).toHaveBeenCalledWith({ providerId: 'claude', selectedModel: 'claude-code/claude-sonnet-4-5' });
+    const options = { text: 'Start here' };
+    const starting = api.createSession(options);
+    options.text = 'Next prompt';
+    expect(await starting).toEqual({ sessionId: 'created', status: 'started' });
+    expect(h.host.createConversation).toHaveBeenCalledWith({
+      onIdAllocated: expect.any(Function), providerId: 'claude', selectedModel: 'claude-code/claude-sonnet-4-5',
+    });
     expect(requestText(await first)).toBe('Start here');
     expect(h.views.openSession).not.toHaveBeenCalled();
     h.backend.latest.complete();

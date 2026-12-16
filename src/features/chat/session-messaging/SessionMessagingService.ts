@@ -71,6 +71,8 @@ const CLIENT_LIST_LIMIT_MAX = 200;
 export class SessionMessagingService {
   private readonly shutdown = new AbortController();
   private readonly pending = new Set<Promise<unknown>>();
+  /** A new id can appear in listings during the first metadata write, before it has a mailbox. */
+  private readonly firstDeliveries = new Map<string, Promise<unknown>>();
 
   constructor(private readonly deps: {
     getHost(): ChatFeatureHost;
@@ -104,12 +106,14 @@ export class SessionMessagingService {
 
   /** Validate before a companion request can open a view or take focus. */
   resolveDraft(options: OpenDraftOptions) {
+    throwIfAborted(this.shutdown.signal, 'Session messaging is shutting down');
     return resolveDraftOptions(this.deps.getHost(), options);
   }
 
   createSession(options: ClientCreateSessionOptions): Promise<ClientCreatedSession> {
+    const start = { kind: 'plugin', options: { ...options } } as const;
     return this.track(this.shutdown.signal, async signal => {
-      const { sessionId, status } = await this.startSession({ kind: 'plugin', options }, signal);
+      const { sessionId, status } = await this.startSession(start, signal);
       return { sessionId, status };
     });
   }
@@ -289,7 +293,13 @@ export class SessionMessagingService {
   /** A published first-turn shell may still be adopting its original runtime. */
   private async resolveRecipient(id: string, signal: AbortSignal): Promise<ConversationSummary> {
     const { sessionRuntimes } = this.deps.getHost();
-    if (!sessionRuntimes.get(id)) await sessionRuntimes.awaitConversationCreations();
+    const first = this.firstDeliveries.get(id);
+    if (first) {
+      await first;
+      throwIfAborted(signal, 'Session tool call was cancelled');
+    } else if (!sessionRuntimes.get(id)) {
+      await sessionRuntimes.awaitConversationCreations();
+    }
     return this.resolve(id, signal);
   }
 
@@ -307,7 +317,17 @@ export class SessionMessagingService {
     return { runtime, mailbox };
   }
 
-  private async startSession(start: SessionStart, signal: AbortSignal) {
+  private startSession(start: SessionStart, signal: AbortSignal) {
+    // Bind the operation before creation can publish its id, even for a synchronous host.
+    const delivery = Promise.resolve().then(() => this.createAndDeliver(start, signal, id => {
+      this.firstDeliveries.set(id, delivery);
+      const release = () => this.firstDeliveries.delete(id);
+      void delivery.then(release, release);
+    }));
+    return delivery;
+  }
+
+  private async createAndDeliver(start: SessionStart, signal: AbortSignal, onIdAllocated: (id: string) => void) {
     const args = start.options;
     const { text, projectId } = args;
     if (typeof text !== 'string' || !text.trim()) throw new Error('"text" must be a non-empty string.');
@@ -318,6 +338,7 @@ export class SessionMessagingService {
     const { linkedContentPath } = choice;
     throwIfAborted(signal, 'Session tool call was cancelled');
     const created = await host.createConversation({
+      onIdAllocated,
       providerId: choice.providerId,
       selectedModel: choice.model,
       ...(destination ? { projectId: destination } : {}),
@@ -327,7 +348,7 @@ export class SessionMessagingService {
     // The session is now published. A failed first delivery must leave it addressable.
     try {
       throwIfAborted(signal, 'Session tool call was cancelled');
-      const target = await this.resolveRecipient(created.id, signal);
+      const target = await this.resolve(created.id, signal);
       // Creation may have queued behind an archive and dropped the requested membership.
       if (start.kind === 'plugin' && projectId !== undefined && target.projectId !== projectId) {
         throw new Error(`Project "${projectId}" became unavailable during session creation`);
