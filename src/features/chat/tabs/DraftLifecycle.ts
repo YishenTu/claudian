@@ -1,0 +1,152 @@
+import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
+import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
+import type { DraftSessionHold } from '@/features/chat/sessions/SessionRuntimePool';
+import { type DraftRequest, linkedContentExists } from '@/features/chat/tabs/draftSeed';
+import { ParkedDrafts } from '@/features/chat/tabs/ParkedDrafts';
+import { generateTabId, type TabIdentity } from '@/features/chat/tabs/TabIdentity';
+import type { TabMembership } from '@/features/chat/tabs/TabMembership';
+import type { AssembledTabRuntime, TabManagerCallbacks } from '@/features/chat/tabs/types';
+
+/**
+ * Owns one view's draft transfers. A compact identity and wide New can independently
+ * refer to the same session. The pool keeps it alive until both holds are released.
+ */
+export class DraftLifecycle {
+  readonly #parked = new ParkedDrafts();
+  readonly #compact = new Map<TabId, DraftSessionHold>();
+  #wide: DraftSessionHold | null = null;
+
+  constructor(
+    private readonly host: Pick<ChatFeatureHost, 'app' | 'sessionRuntimes'>,
+    private readonly membership: TabMembership,
+    private readonly callbacks: Pick<TabManagerCallbacks, 'onTabOrderChanged' | 'onTabConversationChanged'>,
+  ) {}
+
+  /** Stage the input before publication. Rollback can discard the target without consuming either store. */
+  prepare(tab: AssembledTabRuntime, request?: DraftRequest, carryFrom?: AssembledTabRuntime): void {
+    if (carryFrom) {
+      for (const destination of ['main', 'side'] as const) {
+        tab.controllers.drafts.restore(destination, carryFrom.controllers.drafts.capture(destination), { merge: true });
+      }
+    }
+    this.#parked.restoreInto(tab);
+    if (!request || request.kind === 'resume' || tab.conversationId) return;
+    const { linkedContentPath, projectId } = request.seed ?? {};
+    if (linkedContentPath !== undefined) {
+      if (!linkedContentExists(this.host.app, linkedContentPath)) throw new Error('Linked content is no longer available');
+      tab.linkedContent.selectExplicit(linkedContentPath);
+    }
+    if (projectId !== undefined) tab.controllers.conversationController.seedDraftProject(projectId);
+  }
+
+  commit(tab: AssembledTabRuntime): void {
+    this.#parked.commit(tab);
+    tab.session.runtime.model.composer.commitRecovery();
+    this.releaseCompact(tab.id);
+  }
+
+  park(tab: AssembledTabRuntime): void {
+    this.#parked.park(tab);
+  }
+
+  compactRuntime(tabId: TabId): ChatSessionRuntime | undefined {
+    return this.#compact.get(tabId)?.runtime;
+  }
+
+  /** An unloaded blank tab must keep its session even before any text has been entered. */
+  holdCompact(tabId: TabId, tab: AssembledTabRuntime): void {
+    const hold = this.host.sessionRuntimes.holdDraft(tab.session.runtime);
+    this.releaseCompact(tabId);
+    this.#compact.set(tabId, hold);
+  }
+
+  releaseCompact(tabId: TabId): void {
+    this.#compact.get(tabId)?.release();
+    this.#compact.delete(tabId);
+  }
+
+  /** New can resume this session until its first conversation has been created. */
+  get wideDraft(): ChatSessionRuntime | undefined {
+    if (this.#wide?.runtime.conversationId) this.retireWideDraft();
+    return this.#wide?.runtime;
+  }
+
+  /** Only replace New's previous target after the incoming presentation commits. */
+  leavePreview(tab: AssembledTabRuntime): void {
+    this.park(tab);
+    if (tab.conversationId || this.#wide?.runtime === tab.session.runtime) return;
+    this.retireWideDraft();
+    this.#wide = this.host.sessionRuntimes.holdDraft(tab.session.runtime);
+  }
+
+  resumePreview(tab: AssembledTabRuntime): void {
+    if (this.#wide?.runtime !== tab.session.runtime) return;
+    this.#wide.release();
+    this.#wide = null;
+  }
+
+  /** A first turn may have consumed the composer while preparing input it can still return. */
+  #needsOwner(runtime: ChatSessionRuntime): boolean {
+    return !runtime.conversationId && !this.#compactOwner(runtime) && (
+      this.#parked.hasParkedInput(runtime) || runtime.turns.isActive
+      || !!runtime.peekModel?.hasPendingWork || !!runtime.peekModel?.composer.hasRecovery
+    );
+  }
+
+  #compactOwner(runtime: ChatSessionRuntime): Readonly<TabIdentity> | undefined {
+    return this.membership.getTabIdentities().find(tab =>
+      tab.lifecycleState === 'open' && this.membership.isTabAlive(tab)
+      && this.compactRuntime(tab.id) === runtime);
+  }
+
+  compactOwner(tab: AssembledTabRuntime): Readonly<TabIdentity> | undefined {
+    if (!tab.conversationId) return this.#compactOwner(tab.session.runtime);
+    return this.membership.getTabIdentities().find(identity =>
+      identity.lifecycleState === 'open' && this.membership.isTabAlive(identity)
+      && identity.conversationId === tab.conversationId);
+  }
+
+  /** Move the hold itself to a lazy tab. No activation, runtime construction or new conversation. */
+  retireWideDraft(): void {
+    const hold = this.#wide;
+    if (!hold) return;
+    this.#wide = null;
+    if (!this.#needsOwner(hold.runtime)) {
+      hold.release();
+      return;
+    }
+    const id = generateTabId();
+    const { draftModel, providerId } = hold.runtime;
+    this.#compact.set(id, hold);
+    this.membership.addRestored({ id, draftModel, providerId, conversationId: null, lifecycleState: 'open' });
+    try { this.callbacks.onTabOrderChanged?.(); } catch { /* membership is committed */ }
+  }
+
+  /** Unloaded drafts may acquire conversation identities while their compact tabs are absent. */
+  reconcile(): void {
+    for (const [tabId, hold] of this.#compact) {
+      const identity = this.membership.getIdentity(tabId);
+      const conversationId = hold.runtime.conversationId;
+      if (!identity || this.membership.getTab(tabId) || !conversationId || identity.conversationId === conversationId) continue;
+      this.membership.replaceRestored({ ...identity, conversationId, draftModel: null, providerId: hold.runtime.providerId });
+      try { this.callbacks.onTabConversationChanged?.(tabId, conversationId); } catch { /* committed */ }
+    }
+  }
+
+  async settleIdentities(): Promise<unknown[]> {
+    const results = await Promise.allSettled(
+      [...this.#compact.values()].map(hold => hold.runtime.awaitIdentitySettlement()),
+    );
+    this.reconcile();
+    const errors: unknown[] = [];
+    for (const result of results) if (result.status === 'rejected') errors.push(result.reason);
+    return errors;
+  }
+
+  dispose(): void {
+    this.#wide?.release();
+    this.#wide = null;
+    for (const hold of this.#compact.values()) hold.release();
+    this.#compact.clear();
+  }
+}

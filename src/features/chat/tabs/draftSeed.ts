@@ -1,6 +1,21 @@
+import type { App } from 'obsidian';
+
+import type { ProviderId } from '@/core/providers/types';
 import type { ProjectReader } from '@/core/types';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { DraftSeed } from '@/features/chat/tabs/types';
+
+/** Resume always takes its context from the held runtime. Only new drafts accept a seed. */
+export type DraftRequest =
+  | { kind: 'new'; seed?: DraftSeed; draftModel?: string; providerId?: ProviderId | null }
+  | { kind: 'resume'; sessionKey: string; relink?: 'active-note' };
+
+/** Whether Linked content still exists; vaults without path lookup accept every path. */
+export function linkedContentExists(app: Pick<App, 'vault'>, contentPath: string): boolean {
+  const { vault } = app;
+  return typeof vault.getAbstractFileByPath !== 'function'
+    || vault.getAbstractFileByPath(contentPath) !== null;
+}
 
 /** The raw project a session belongs to, or its blank draft is seeded with. */
 export function sessionProjectId(runtime: ChatSessionRuntime): string | undefined {

@@ -716,6 +716,7 @@ it.each(['enter', 'resume'] as const)('retains both inputs when navigation super
   await activated.promise;
   expect(shownDraft(manager)).toBe('main draft');
   await Promise.all([opening, slot.show('second')]);
+  expect(manager.getAllTabs().map(tab => tab.conversationId)).toEqual(['second']);
   expect(manager.getActiveTab()?.conversationId).toBe('second');
   expect(shownDraft(manager)).toBe('');
   if (action === 'enter') await slot.show('first');
@@ -759,4 +760,70 @@ it('keeps a resumed draft reachable when the user types before a newer selection
   await slot.startDraft();
   expect(shownDraft(manager)).toBe('typed');
   expect(manager.getAllTabs()).toHaveLength(1);
+});
+
+describe('returning wide drafts to compact tabs', () => {
+  it('keeps a hidden draft and its context in an inactive tab when narrowing', async () => {
+    let wide = true;
+    const { plugin } = await linkedContentPlugin(['Topic.md']);
+    const { manager } = await createManager(plugin, {}, {}, { showsPreviews: () => wide });
+    const slot = manager.viewerSlot;
+    await slot.startDraft({ projectId: 'project-1', linkedContentPath: 'Topic.md' });
+    const source = manager.getActiveTab()!;
+    const image = { id: 'img', name: 'a.png', mediaType: 'image/png', data: 'abc', size: 3, source: 'paste' } as const;
+    source.controllers.drafts.restore('main', { content: 'unfinished' }, { notify: true });
+    source.controllers.drafts.restore('side', { content: '', images: [image] });
+    await slot.show('other');
+    wide = false;
+    await slot.release();
+    expect(manager.getActiveTab()?.conversationId).toBe('other');
+    const drafts = manager.getTabIdentities().filter(tab => !tab.conversationId);
+    expect(drafts).toHaveLength(1);
+    expect(manager.getTab(drafts[0].id)).toBeNull();
+    expect(JSON.stringify(manager.getPersistedState())).not.toContain('unfinished');
+    await manager.switchToTab(drafts[0].id);
+    const restored = manager.getActiveTab()!;
+    expect(restored.session.runtime).toBe(source.session.runtime);
+    expect(shownDraft(manager)).toBe('unfinished');
+    expect(restored.controllers.drafts.capture('side').images).toEqual([image]);
+    expect(restored.controllers.conversationController.project.projectId).toBe('project-1');
+    expect(restored.session.runtime.model.linkedContentController.getSnapshot().path).toBe('Topic.md');
+    expect(plugin.createConversation).not.toHaveBeenCalled();
+  });
+
+  it('preserves both edited projects when browsing displaces an earlier held draft', async () => {
+    let wide = true;
+    const { manager } = await createManager(await createPlugin(), {}, {}, { showsPreviews: () => wide });
+    const slot = manager.viewerSlot;
+    for (const id of ['project-1', 'project-2']) {
+      await slot.startDraft({ projectId: id });
+      manager.getActiveTab()!.controllers.drafts.restore('main', { content: id });
+    }
+    await slot.show('other');
+    await slot.startDraft({ projectId: 'project-2' });
+    expect(shownDraft(manager)).toBe('project-2');
+    wide = false;
+    await slot.release();
+    const drafts = manager.getTabIdentities().filter(tab => !tab.conversationId);
+    expect(drafts).toHaveLength(2);
+    const contents = [];
+    for (const draft of drafts) {
+      await manager.switchToTab(draft.id);
+      contents.push(shownDraft(manager));
+    }
+    expect(contents.sort()).toEqual(['project-1', 'project-2']);
+  });
+
+  it('neither duplicates a compact owner nor creates a tab for an untouched wide draft', async () => {
+    const { manager } = await createManager();
+    const original = (await manager.createTab())!;
+    original.controllers.drafts.restore('main', { content: 'one' });
+    await manager.viewerSlot.enter();
+    await manager.viewerSlot.startDraft({ projectId: 'project-2' });
+    await manager.viewerSlot.show('other');
+    await manager.viewerSlot.release();
+    expect(manager.getTabIdentities().filter(tab => !tab.conversationId).map(tab => tab.id)).toEqual([original.id]);
+    await manager.switchToTab(original.id);
+    expect(shownDraft(manager)).toBe('one');
+  });
 });
