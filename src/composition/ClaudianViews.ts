@@ -184,8 +184,7 @@ export class ClaudianViews {
   }
 
   async openDraft(options: ResolvedDraftOptions): Promise<void> {
-    const { leaf, view } = await this.#ensureChatView(true);
-    await this.workspace.revealLeaf(leaf);
+    const { view } = await this.#ensureChatView(true);
     await view.openDraft(options);
   }
 

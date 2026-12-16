@@ -221,6 +221,8 @@ export class TabManager implements TabManagerInterface {
   async openDraft(options: ResolvedDraftOptions): Promise<void> {
     if (this.layoutPolicy.showsPreviews()) this.drafts.assertFreshDraftAllowed();
     const shown = await this.navigation.enqueue(null, async isCurrent => {
+      await this.view.reveal();
+      if (!isCurrent()) return false;
       const draft: DraftRequest = { kind: 'fresh', options, isCurrent };
       if (this.layoutPolicy.showsPreviews()) {
         const preview = await this.viewerSlot.presentDraft(draft, isCurrent);

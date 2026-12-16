@@ -1322,6 +1322,19 @@ describe('opening a session for another plugin', () => {
     return leaf;
   };
 
+  it('leaves the editor in front when an existing wide draft prevents a prefill', async () => {
+    const { view, manager, plugin } = await openView({ width: 640 });
+    const views = workspaceViews(plugin, [leafOf(view)]);
+    await views.openDraft({ text: 'unsent' });
+    vi.mocked(plugin.app.workspace.revealLeaf).mockClear();
+    const editor = document.body.createEl('input');
+    editor.focus();
+    await expect(views.openDraft({ text: 'other' })).rejects.toMatchObject({ code: 'draft-conflict' });
+    expect(plugin.app.workspace.revealLeaf).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(editor);
+    expect(manager.getActiveTab()!.controllers.drafts.capture('main').content).toBe('unsent');
+  });
+
   it.each([['compact', 400], ['wide', 640]] as const)('focuses an unsent multiline command in a fresh %s draft', async (_layout, width) => {
     const { view, manager, plugin } = await openView({ width });
     const leaf = leafOf(view);
