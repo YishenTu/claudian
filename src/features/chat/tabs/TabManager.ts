@@ -277,11 +277,8 @@ export class TabManager implements TabManagerInterface {
     const { membership } = this;
     if (membership.isDestroyed()) return null;
 
-    const { activate = true, lifecycleState = 'open', draft } = options;
-    const draftSessionKey = draft?.kind === 'resume' ? draft.sessionKey : undefined;
-    const { draftModel, providerId } = draft?.kind === 'fresh'
-      ? { draftModel: draft.options.choice?.model, providerId: draft.options.choice?.providerId }
-      : draft?.kind === 'new' ? draft : {};
+    const { activate = true, lifecycleState = 'open' } = options;
+    let { draft } = options;
 
     const conversation = conversationId
       ? this.plugin.getConversationMetadata(conversationId)
@@ -290,9 +287,14 @@ export class TabManager implements TabManagerInterface {
       // The startup scan can retire a session after its tab was restored.
       if (!restoredIdentity || !membership.isTabAlive(restoredIdentity)) return null;
       restoredIdentity = this.#resetRestoredTab(restoredIdentity);
+      draft = undefined;
       new Notice(t('chat.sessionTools.sessionMissing'));
     }
 
+    const draftSessionKey = draft?.kind === 'resume' ? draft.sessionKey : undefined;
+    const { draftModel, providerId } = draft?.kind === 'fresh'
+      ? { draftModel: draft.options.choice?.model, providerId: draft.options.choice?.providerId }
+      : draft?.kind === 'new' ? draft : {};
     let tab: AssembledTabRuntime | null = null;
     try {
       tab = await createTabRuntime({
@@ -623,6 +625,12 @@ export class TabManager implements TabManagerInterface {
       }
       this.providerPresence.startForTab(identity);
     }
+    // A draft held solely for New has no compact identity in the loop above.
+    const wide = this.drafts.wideDraft;
+    if (wide && !this.drafts.compactOwner(wide)) {
+      const selection = resolveBlankTabReselection(wide, this.plugin);
+      if (selection) wide.selectDraft(selection.providerId, selection.draftModel);
+    }
   }
 
   async resetConversationTabs(conversationId: string): Promise<void> {
@@ -648,6 +656,7 @@ export class TabManager implements TabManagerInterface {
       lifecycleState: identity.lifecycleState,
       ...(identity.label ? { label: identity.label } : {}),
     });
+    this.drafts.releaseCompact(identity.id);
     this.membership.replaceRestored(blank);
     this.providerPresence.startForTab(blank);
     this.callbacks.onTabConversationChanged?.(blank.id, null);
