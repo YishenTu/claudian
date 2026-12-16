@@ -1,8 +1,8 @@
 import type { ChatFeatureHost, ChatViewHost } from '@/features/chat/ChatFeatureHost';
 import type { HistoryConversationStatus } from '@/features/chat/session-manager/SessionStatusPresentation';
+import { linkedContentExists } from '@/features/chat/tabs/draftSeed';
 import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';
 import type { TabManager } from '@/features/chat/tabs/TabManager';
-import { linkedContentExists } from '@/features/chat/tabs/ViewerSlot';
 
 export interface SessionNavigationDeps {
   plugin: ChatFeatureHost;
