@@ -226,9 +226,10 @@ export class ComposerEditor {
         get: () => this.state.doc.toString(),
         set: (value: string) => {
           // A replacement starts a new draft with its own undo history.
+          const changes = this.state.changes({ from: 0, to: this.state.doc.length, insert: value });
           this.apply(this.state.update({
-            changes: { from: 0, to: this.state.doc.length, insert: value },
-            selection: { anchor: value.length },
+            changes,
+            selection: { anchor: changes.newLength },
             effects: this.historyConfig.reconfigure([]),
             annotations: [programmatic.of(true), Transaction.addToHistory.of(false)],
           }));
@@ -262,7 +263,7 @@ export class ComposerEditor {
       const change = this.state.changes({ from, to, insert: text });
       this.apply(this.state.update({
         changes: change,
-        selection: { anchor: from + text.length },
+        selection: { anchor: change.mapPos(to, 1) },
         annotations: programmatic.of(true),
         userEvent: 'input.complete',
       }));

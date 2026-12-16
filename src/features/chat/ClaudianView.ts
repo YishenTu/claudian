@@ -8,6 +8,7 @@ import { VIEW_TYPE_CLAUDIAN } from '@/core/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import { SessionManagerSurface, setControlAvailability } from '@/features/chat/session-manager/SessionManagerSurface';
 import { SessionNavigation } from '@/features/chat/session-manager/SessionNavigation';
+import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import type { ChatTab } from '@/features/chat/tabs/ChatTab';
 import { inheritedDraftSeed } from '@/features/chat/tabs/draftSeed';
@@ -532,6 +533,12 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     if (!tabManager) throw new Error('Chat tabs are unavailable');
     if (this.layout.isWide) await tabManager.viewerSlot.show(conversationId);
     else await tabManager.openConversation(conversationId, options);
+  }
+
+  async openDraft(options: ResolvedDraftOptions): Promise<void> {
+    await this.tabWorkspace.whenReady();
+    if (!this.tabManager) throw new Error('Chat tabs are unavailable');
+    await this.tabManager.openDraft(options);
   }
 
   /** New from the view (sidebar New, compact New tab) stays in the shown session's project. */

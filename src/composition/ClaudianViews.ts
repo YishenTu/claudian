@@ -8,6 +8,7 @@ import {
 import { VIEW_TYPE_CLAUDIAN } from '@/core/types';
 import type { ChatViewPlacement } from '@/core/types/settings';
 import type { ClaudianView } from '@/features/chat/ClaudianView';
+import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import type { TabComposerPort } from '@/features/chat/tabs/ChatTab';
 import type { ZenModeController } from '@/features/chat/zen/ZenModeController';
 
@@ -176,6 +177,18 @@ export class ClaudianViews {
    * placement. Focus and reveal follow only when asked; a new view then opens as the active leaf.
    */
   async openSession(conversationId: string, options: { focus: boolean }): Promise<void> {
+    const { leaf, view } = await this.#ensureChatView(options.focus);
+    await view.openSession(conversationId);
+    // Navigation may show the session in the view that already holds it rather than this one.
+    if (options.focus) await this.activateView(this.findConversationAcrossViews(conversationId)?.view.leaf ?? leaf);
+  }
+
+  async openDraft(options: ResolvedDraftOptions): Promise<void> {
+    const { view } = await this.#ensureChatView(true);
+    await view.openDraft(options);
+  }
+
+  async #ensureChatView(focus: boolean) {
     const leaves = this.workspace.getLeavesOfType(VIEW_TYPE_CLAUDIAN);
     let leaf: WorkspaceLeaf | null = this.#getActiveView(leaves)?.leaf ?? leaves[0] ?? null;
     if (leaf) {
@@ -183,12 +196,10 @@ export class ClaudianViews {
     } else {
       leaf = this.#getLeafForPlacement(this.getPlacement());
       if (!leaf) throw new Error('No chat view could be opened');
-      await leaf.setViewState({ type: VIEW_TYPE_CLAUDIAN, active: options.focus });
+      await leaf.setViewState({ type: VIEW_TYPE_CLAUDIAN, active: focus });
     }
     if (!isClaudianView(leaf.view)) throw new Error('The chat view is not ready');
-    await leaf.view.openSession(conversationId);
-    // Navigation may show the session in the view that already holds it rather than this one.
-    if (options.focus) await this.activateView(this.findConversationAcrossViews(conversationId)?.view.leaf ?? leaf);
+    return { leaf, view: leaf.view };
   }
 
   #getExpandedSidebar(leaf: WorkspaceLeaf): { collapse(): void } | null {

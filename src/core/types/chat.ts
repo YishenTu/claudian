@@ -156,6 +156,8 @@ export function settleInterruptedTurn(
 
 /** Local ids are always allocated by the repository. Native ids arrive through the execution binding. */
 export interface ConversationCreateInput {
+  /** Synchronous reservation before the new id becomes visible, even to in-memory readers. */
+  readonly onIdAllocated?: (id: string) => void;
   readonly providerId?: ProviderId;
   readonly selectedModel?: string;
   readonly linkedContentPath?: string;

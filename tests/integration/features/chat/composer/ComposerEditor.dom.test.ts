@@ -1260,3 +1260,17 @@ it.each(['loading', 'error'] as const)('localizes provider command %s wrappers t
     dropdown.destroy(); files.destroy(); editor.destroy(); parent.remove(); setLocale('en');
   }
 });
+
+it('places the caret after multiline replacement text using editor offsets', () => {
+  const parent = document.body.createDiv();
+  const editor = createEditor(parent);
+  try {
+    editor.element.value = 'a-b';
+    editor.element.replaceText!(1, 2, 'c\r\nd');
+    expect(editor.element.value).toBe('ac\ndb');
+    expect(editor.element.selectionStart).toBe(4);
+  } finally {
+    editor.destroy();
+    parent.remove();
+  }
+});

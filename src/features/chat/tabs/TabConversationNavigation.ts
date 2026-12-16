@@ -57,10 +57,10 @@ export class TabConversationNavigation {
    * queued, the manager is destroyed, or `sourceTab` stops being live; `isCurrent` repeats that
    * check after the operation's own awaits.
    */
-  async enqueue(
+  async enqueue<T>(
     sourceTab: AssembledTabRuntime | null,
-    operation: (isCurrent: NavigationRequestCheck) => Promise<void>,
-  ): Promise<void> {
+    operation: (isCurrent: NavigationRequestCheck) => Promise<T>,
+  ): Promise<T | undefined> {
     const { membership } = this.host;
     if (
       membership.isDestroyed()
@@ -69,10 +69,7 @@ export class TabConversationNavigation {
     ) return;
     const requestRevision = ++this.#requestRevision;
     const isCurrent = (): boolean => this.#isCurrent(requestRevision, sourceTab);
-    await this.#queue.run(async () => {
-      if (!isCurrent()) return;
-      await operation(isCurrent);
-    });
+    return this.#queue.run(() => isCurrent() ? operation(isCurrent) : undefined);
   }
 
   /**

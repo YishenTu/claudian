@@ -2,12 +2,15 @@ import type { App } from 'obsidian';
 
 import type { ProviderId } from '@/core/providers/types';
 import type { ProjectReader } from '@/core/types';
+import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
+import type { NavigationRequestCheck } from '@/features/chat/tabs/TabConversationNavigation';
 import type { DraftSeed } from '@/features/chat/tabs/types';
 
-/** Resume always takes its context from the held runtime. Only new drafts accept a seed. */
+/** A resume takes its context from the held runtime. Only fresh drafts can prefill input. */
 export type DraftRequest =
   | { kind: 'new'; seed?: DraftSeed; draftModel?: string; providerId?: ProviderId | null }
+  | { kind: 'fresh'; options: ResolvedDraftOptions; isCurrent: NavigationRequestCheck }
   | { kind: 'resume'; sessionKey: string; relink?: 'active-note' };
 
 /** Whether Linked content still exists; vaults without path lookup accept every path. */

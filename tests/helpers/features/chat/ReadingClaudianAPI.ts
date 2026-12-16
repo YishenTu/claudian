@@ -5,7 +5,10 @@ import type { SessionMessagingService } from '@/features/chat/session-messaging/
 export function createReadingClaudianAPI(messaging: SessionMessagingService): ClaudianAPI {
   return createClaudianAPI(
     messaging,
-    { openSession: async () => { throw new Error('Chat views are not modeled by this fixture'); } },
+    {
+      openSession: async () => { throw new Error('Chat views are not modeled by this fixture'); },
+      openDraft: async () => { throw new Error('Chat views are not modeled by this fixture'); },
+    },
     () => ({ allowPluginAPIActions: false }),
   );
 }

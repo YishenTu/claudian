@@ -1,10 +1,12 @@
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { DraftSessionHold } from '@/features/chat/sessions/SessionRuntimePool';
+import { setSessionReasoningSelection } from '@/features/chat/sessions/sessionSettings';
 import { type DraftRequest, linkedContentExists } from '@/features/chat/tabs/draftSeed';
 import { ParkedDrafts } from '@/features/chat/tabs/ParkedDrafts';
 import { generateTabId, type TabIdentity } from '@/features/chat/tabs/TabIdentity';
 import type { TabMembership } from '@/features/chat/tabs/TabMembership';
+import { refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
 import type { AssembledTabRuntime, TabManagerCallbacks } from '@/features/chat/tabs/types';
 
 /**
@@ -17,7 +19,7 @@ export class DraftLifecycle {
   #wide: DraftSessionHold | null = null;
 
   constructor(
-    private readonly host: Pick<ChatFeatureHost, 'app' | 'sessionRuntimes'>,
+    private readonly host: Pick<ChatFeatureHost, 'app' | 'sessionRuntimes' | 'projects'>,
     private readonly membership: TabMembership,
     private readonly callbacks: Pick<TabManagerCallbacks, 'onTabOrderChanged' | 'onTabConversationChanged'>,
   ) {}
@@ -31,7 +33,20 @@ export class DraftLifecycle {
     }
     this.#parked.restoreInto(tab);
     if (!request || request.kind === 'resume' || tab.conversationId) return;
-    const { linkedContentPath, projectId } = request.seed ?? {};
+    const { linkedContentPath, projectId } = request.kind === 'fresh' ? request.options : request.seed ?? {};
+    if (request.kind === 'fresh') {
+      if (!request.isCurrent()) throw new Error('Draft navigation was superseded');
+      if (tab.lifecycleState === 'provisional') this.assertFreshDraftAllowed();
+      if (projectId && this.host.projects.get(projectId)?.isArchived !== false) {
+        throw new Error('The draft project is no longer available');
+      }
+      const { choice, text } = request.options;
+      if (choice?.reasoning) {
+        setSessionReasoningSelection(tab.session.runtime, choice.providerId, choice.model, choice.reasoning);
+        refreshTabProviderUI(tab);
+      }
+      if (text) tab.controllers.drafts.restore('main', { content: text });
+    }
     if (linkedContentPath !== undefined) {
       if (!linkedContentExists(this.host.app, linkedContentPath)) throw new Error('Linked content is no longer available');
       tab.linkedContent.selectExplicit(linkedContentPath);
@@ -85,11 +100,28 @@ export class DraftLifecycle {
     this.#wide = null;
   }
 
+  /** A companion must never displace an independent draft, even if New could recover it later. */
+  assertFreshDraftAllowed(): void {
+    const held = this.wideDraft;
+    if ((held && this.#needsOwner(held)) || this.membership.getAllTabs().some(tab =>
+      tab.lifecycleState === 'provisional' && this.membership.isTabAlive(tab)
+      && this.#needsOwner(tab.session.runtime, tab))) {
+      throw Object.assign(new Error('A wide draft already has unsent input.'), { code: 'draft-conflict' });
+    }
+  }
+
+  needsFirstTurnOwner(tab: AssembledTabRuntime): boolean {
+    return !tab.conversationId && this.#hasPendingInput(tab.session.runtime);
+  }
+
   /** A first turn may have consumed the composer while preparing input it can still return. */
-  #needsOwner(runtime: ChatSessionRuntime): boolean {
+  #hasPendingInput(runtime: ChatSessionRuntime): boolean {
+    return runtime.turns.isActive || !!runtime.peekModel?.hasPendingWork || !!runtime.peekModel?.composer.hasRecovery;
+  }
+
+  #needsOwner(runtime: ChatSessionRuntime, tab?: AssembledTabRuntime): boolean {
     return !runtime.conversationId && !this.compactOwner(runtime) && (
-      this.#parked.hasParkedInput(runtime) || runtime.turns.isActive
-      || !!runtime.peekModel?.hasPendingWork || !!runtime.peekModel?.composer.hasRecovery
+      (tab ? this.#parked.hasInput(tab) : this.#parked.hasParkedInput(runtime)) || this.#hasPendingInput(runtime)
     );
   }
 

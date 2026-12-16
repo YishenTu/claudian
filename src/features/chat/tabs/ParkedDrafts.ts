@@ -21,6 +21,10 @@ export class ParkedDrafts {
   /** A draft session's text, kept after it creates its conversation and dropped with the session. */
   readonly #byDraftSession = new WeakMap<ChatSessionRuntime, ComposerDrafts>();
 
+  hasInput(tab: AssembledTabRuntime): boolean {
+    return captureDrafts(tab) !== null;
+  }
+
   hasParkedInput(runtime: ChatSessionRuntime): boolean {
     return this.#byDraftSession.has(runtime);
   }

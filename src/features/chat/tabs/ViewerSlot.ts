@@ -93,7 +93,7 @@ export class ViewerSlot {
       const request: DraftRequest = held
         ? { kind: 'resume', sessionKey: held.sessionKey }
         : { kind: 'new', draftModel: saved?.draftModel ?? undefined, providerId: saved?.providerId };
-      const draft = await this.#presentDraft(request, isCurrent);
+      const draft = await this.presentDraft(request, isCurrent);
       if (saved && draft && !held && membership.isTabAlive(saved) && !membership.getTab(saved.id)) {
         drafts.holdCompact(saved.id, draft);
       }
@@ -166,11 +166,11 @@ export class ViewerSlot {
     const request: DraftRequest = held && matchesSeed(held)
       ? { kind: 'resume', sessionKey: held.sessionKey, relink: 'active-note' }
       : { kind: 'new', seed };
-    await this.#presentDraft(request, isCurrent);
+    await this.presentDraft(request, isCurrent);
   }
 
-  /** Replace a preview only after its successor is admitted. An interrupted resume keeps its hold. */
-  async #presentDraft(request: DraftRequest, isCurrent: NavigationRequestCheck): Promise<AssembledTabRuntime | null> {
+  /** Runs inside the navigation queue. An interrupted resume keeps its hold until its successor is admitted. */
+  async presentDraft(request: DraftRequest, isCurrent: NavigationRequestCheck): Promise<AssembledTabRuntime | null> {
     const { drafts, membership } = this.host;
     const tab = await this.host.createPreview(request);
     if (!tab) throw new Error('Failed to create a provisional chat tab');

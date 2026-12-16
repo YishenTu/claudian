@@ -3,6 +3,7 @@ import { Notice } from 'obsidian';
 import { type AppTabManagerState, normalizeTabLabel } from '@/core/bootstrap/tabManagerState';
 import type { ProviderId } from '@/core/providers/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
+import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { SessionAlreadyAttached, type SessionRevealOptions } from '@/features/chat/sessions/SessionRuntimePool';
 import type { TabBarItem, TabManagerInterface, TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
@@ -216,6 +217,29 @@ export class TabManager implements TabManagerInterface {
     return this.#createTab(conversationId, tabId, { activate, draft: { kind: 'new', ...draft } });
   }
 
+  /** A prefill always opens its own composer. A known conflict must not cancel pending navigation. */
+  async openDraft(options: ResolvedDraftOptions): Promise<void> {
+    if (this.layoutPolicy.showsPreviews()) this.drafts.assertFreshDraftAllowed();
+    const shown = await this.navigation.enqueue(null, async isCurrent => {
+      await this.view.reveal();
+      if (!isCurrent()) return false;
+      const draft: DraftRequest = { kind: 'fresh', options, isCurrent };
+      if (this.layoutPolicy.showsPreviews()) {
+        const preview = await this.viewerSlot.presentDraft(draft, isCurrent);
+        return !!preview && isCurrent() && this.getActiveTab() === preview;
+      }
+      const tab = await this.#createTab(null, undefined, { draft });
+      if (!tab) return false;
+      if (!isCurrent() || this.getActiveTab() !== tab) {
+        if (!tab.session.isUserClaimed && !tab.conversationId) await this.#discardSuperseded(tab.id);
+        return false;
+      }
+      tab.composer.focus();
+      return true;
+    });
+    if (!shown) throw new Error('Draft navigation was superseded');
+  }
+
   async #createTab(
     conversationId: string | null | undefined,
     tabId: TabId | undefined,
@@ -270,7 +294,9 @@ export class TabManager implements TabManagerInterface {
     }
 
     const draftSessionKey = draft?.kind === 'resume' ? draft.sessionKey : undefined;
-    const { draftModel, providerId } = draft?.kind === 'new' ? draft : {};
+    const { draftModel, providerId } = draft?.kind === 'fresh'
+      ? { draftModel: draft.options.choice?.model, providerId: draft.options.choice?.providerId }
+      : draft?.kind === 'new' ? draft : {};
     let tab: AssembledTabRuntime | null = null;
     try {
       tab = await createTabRuntime({
@@ -446,8 +472,19 @@ export class TabManager implements TabManagerInterface {
     isCurrent: () => boolean = () => this.membership.isTabAlive(source),
     options: { parkSourceDrafts?: boolean; seed?: DraftSeed } = {},
   ): Promise<AssembledTabRuntime | null> {
-    if (!isCurrent() || !this.membership.isTabStateMutable(source)) return null;
+    const canProceed = () => isCurrent() && this.membership.isTabStateMutable(source);
+    if (!canProceed()) return null;
     if (conversationId && source.conversationId === conversationId) return source;
+    const keepSource = () => !options.parkSourceDrafts && this.drafts.needsFirstTurnOwner(source);
+    const openSeparately = async () => {
+      const created = await this.createTab(conversationId, undefined, { seed: options.seed });
+      if (created && !isCurrent() && !created.session.isUserClaimed) {
+        await this.#discardSuperseded(created.id);
+        return null;
+      }
+      return created;
+    };
+    if (keepSource()) return openSeparately();
     const conversation = conversationId ? this.plugin.getConversationMetadata(conversationId) : null;
     if (conversationId && !conversation) return null;
     const identity = createTabIdentity(this.plugin.settings, conversation, {
@@ -464,7 +501,13 @@ export class TabManager implements TabManagerInterface {
         ...createTabRuntimeCallbacks(this.runtimeCallbackHost, () => target),
       });
       await target.session.runtime.model.hydrate();
-      if (!isCurrent() || !this.membership.isTabStateMutable(source)) { await destroyTab(target); return null; }
+      if (!canProceed()) { await destroyTab(target); return null; }
+      // The source can start a first send while history loads. Release the unpublished
+      // attachment before opening the destination beside the draft that owns recovery.
+      if (keepSource()) {
+        await destroyTab(target);
+        return canProceed() ? openSeparately() : null;
+      }
       if (source.lifecycleState === 'open') target.session.commitAdmission();
       if (source.session.isUserClaimed) target.session.claimUserOwnership();
       target.session.setLabel(source.label ?? null);
@@ -505,6 +548,11 @@ export class TabManager implements TabManagerInterface {
   #discardSuperseded(tabId: TabId): Promise<boolean> {
     const tab = this.getTab(tabId);
     if (tab) this.drafts.park(tab);
+    // A cancelled compact admission returns to the previous selection, not its nearest neighbour.
+    if (tab?.lifecycleState === 'open' && this.membership.getActiveTabId() === tabId) {
+      const previous = this.membership.getRetainedActiveTabId(tabId, true);
+      if (previous) return this.closePolicy.handOver(tabId, previous);
+    }
     return this.discardTab(tabId);
   }
 

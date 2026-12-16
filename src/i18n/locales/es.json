@@ -1024,7 +1024,7 @@
     },
     "allowPluginAPIActions": {
       "name": "Permitir que otros plugins actúen a través de la API de plugins",
-      "desc": "Permite que otros plugins activados envíen instrucciones que llegan como si fueran tuyas, detengan turnos en curso, respondan aprobaciones y preguntas, y creen o abran sesiones a través de la API de plugins de Claudian. La lectura de sesiones y respuestas sigue disponible aunque esté desactivado."
+      "desc": "Permite que otros plugins activados envíen instrucciones que llegan como si fueran tuyas, detengan turnos en curso, respondan aprobaciones y preguntas, rellenen borradores y creen o abran sesiones a través de la API de plugins de Claudian. La lectura de sesiones y respuestas sigue disponible aunque esté desactivado."
     },
     "sessionAutoArchiveAfter": {
       "name": "Archivar automáticamente sesiones inactivas",
