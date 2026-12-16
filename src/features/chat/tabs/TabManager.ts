@@ -169,7 +169,7 @@ export class TabManager implements TabManagerInterface {
       membership,
       switchToTab: tabId => this.switchToTab(tabId),
       createTab: (conversationId, activate) => this.createTab(conversationId, undefined, { activate }),
-      discardTab: tabId => this.discardTab(tabId),
+      discardTab: tabId => this.#discardSuperseded(tabId),
       rebind: (tab, id, isCurrent) => this.rebindTab(tab, id, isCurrent),
     });
     this.closePolicy = new TabClosePolicy({
@@ -220,7 +220,7 @@ export class TabManager implements TabManagerInterface {
       },
       switchToTab: tabId => this.switchToTab(tabId),
       closeTab: tabId => this.closeTab(tabId),
-      discardTab: tabId => this.discardTab(tabId),
+      discardTab: tabId => this.#discardSuperseded(tabId),
       rebind: (tab, id, isCurrent) => this.rebindTab(tab, id, isCurrent, { parkSourceDrafts: true }),
       parkedDrafts: this.parkedDrafts,
       unloadTab: tab => this.#unloadTab(tab),
@@ -392,6 +392,7 @@ export class TabManager implements TabManagerInterface {
     }
 
     membership.admit(tab.id);
+    this.#commitDrafts(tab);
     this.providerPresence.startForTab(tab);
     if (membership.getActiveTabId() === tab.id) membership.recordCommittedActivation(tab.id);
 
@@ -475,6 +476,11 @@ export class TabManager implements TabManagerInterface {
     if (options.awaitClose && this.membership.isCloseClaimed(tabId)) await this.closePolicy.drain();
   }
 
+  #commitDrafts(tab: AssembledTabRuntime): void {
+    this.parkedDrafts.commit(tab);
+    tab.session.runtime.model.composer.commitRecovery();
+  }
+
   /** Replaces presentation in place; the prior session stays independently owned by the pool. */
   private async rebindTab(
     source: AssembledTabRuntime,
@@ -506,9 +512,7 @@ export class TabManager implements TabManagerInterface {
       target.session.setLabel(source.label ?? null);
       // A branch preview's prefilled prompt belongs to the source transcript; restore the user's own draft first.
       source.controllers.conversationController.cancelBranchDraft();
-      if (options.parkSourceDrafts) {
-        this.parkedDrafts.park(source);
-      } else {
+      if (!options.parkSourceDrafts) {
         for (const destination of ['main', 'side'] as const) {
           target.controllers.drafts.restore(destination, source.controllers.drafts.capture(destination), { merge: true });
         }
@@ -529,6 +533,8 @@ export class TabManager implements TabManagerInterface {
         }
         throw error;
       }
+      if (options.parkSourceDrafts) this.parkedDrafts.park(source);
+      this.#commitDrafts(target);
       // Membership has committed. Cleanup or observer failures cannot retract the new binding.
       try { await destroyTab(source); } catch (error) {
         new Notice(error instanceof Error ? error.message : 'Failed to release the previous tab presentation');
@@ -541,6 +547,13 @@ export class TabManager implements TabManagerInterface {
       if (error instanceof SessionAlreadyAttached) { await error.attachment.owner.reveal(); return null; }
       throw error;
     }
+  }
+
+  /** Even an unclaimed tab may have received parked or recovered input at admission. */
+  #discardSuperseded(tabId: TabId): Promise<boolean> {
+    const tab = this.getTab(tabId);
+    if (tab) this.parkedDrafts.park(tab);
+    return this.discardTab(tabId);
   }
 
   async waitForTabSwitchIdle(): Promise<void> {

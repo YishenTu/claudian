@@ -214,11 +214,6 @@ export class ViewerSlot {
     }
     const tab = await this.host.createPreview(null, draft, seed);
     if (!tab) throw new Error('Failed to create a provisional chat tab');
-    // Attached again, the new session no longer needs the slot's hold.
-    if (this.#newSession?.key === tab.session.runtime.sessionKey) {
-      this.#newSession.release();
-      this.#newSession = null;
-    }
     if (!isCurrent()) {
       await this.#discardUnowned(tab, null);
       return null;
@@ -230,6 +225,11 @@ export class ViewerSlot {
     } catch (error) {
       await this.host.closeTab(tab.id).catch(() => false);
       throw error;
+    }
+    // A superseded reattachment must leave the held session reachable by New.
+    if (this.#newSession?.key === tab.session.runtime.sessionKey) {
+      this.#newSession.release();
+      this.#newSession = null;
     }
     // One preview per view: the draft replaces every earlier one.
     await this.#closePreviews(tab.id);

@@ -46,7 +46,11 @@ export class SessionComposer implements SessionComposerPort {
     if (!presentation) return;
     for (const [destination, draft] of this.recovered) {
       presentation.restore(destination, draft, { merge: true });
-      this.recovered.delete(destination);
     }
+  }
+
+  /** Attachment is optimistic. A discarded presentation must leave recovery for the next one. */
+  commitRecovery(): void {
+    this.recovered.clear();
   }
 }

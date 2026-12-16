@@ -674,3 +674,69 @@ it.each(['turn', 'background', 'interaction'] as const)('detaches a preview hold
     expect(preview.session.runtime.isDisposed).toBe(false);
   } finally { await release(); }
 });
+
+it('keeps parked input when activation rolls back and consumes it once on retry', async () => {
+  let reject = false;
+  const { manager } = await createManager(await createPlugin(), {
+    onActiveTabChanged: () => {
+      if (!reject) return;
+      reject = false;
+      throw new Error('activation failed');
+    },
+  });
+  const slot = manager.viewerSlot;
+  await slot.show('first');
+  manager.getActiveTab()!.controllers.drafts.restore('main', { content: 'first draft' });
+  await slot.show('second');
+  manager.getActiveTab()!.controllers.drafts.restore('main', { content: 'second draft' });
+  reject = true;
+  await expect(slot.show('first')).rejects.toThrow('activation failed');
+  expect(shownDraft(manager)).toBe('second draft');
+  await slot.show('first');
+  expect(shownDraft(manager)).toBe('first draft');
+  await slot.show('second');
+  expect(shownDraft(manager)).toBe('second draft');
+});
+
+it.each(['enter', 'resume'] as const)('retains both inputs when navigation supersedes wide %s', async action => {
+  const activated = deferred<void>();
+  let watch = false;
+  const { manager } = await createManager(await createPlugin(), {
+    onActiveTabChanged: () => { if (watch) activated.resolve(); },
+  }, {}, { showsPreviews: () => true });
+  const slot = manager.viewerSlot;
+  if (action === 'enter') await manager.createTab('first');
+  else await slot.startDraft();
+  const source = manager.getActiveTab()!;
+  source.controllers.drafts.restore('main', { content: 'main draft' });
+  source.controllers.drafts.restore('side', { content: 'side draft' });
+  if (action === 'resume') await slot.show('other');
+  watch = true;
+  const opening = action === 'enter' ? slot.enter() : slot.startDraft();
+  await activated.promise;
+  expect(shownDraft(manager)).toBe('main draft');
+  await Promise.all([opening, slot.show('second')]);
+  expect(manager.getActiveTab()?.conversationId).toBe('second');
+  expect(shownDraft(manager)).toBe('');
+  if (action === 'enter') await slot.show('first');
+  else await slot.startDraft();
+  expect(shownDraft(manager)).toBe('main draft');
+  expect(manager.getActiveTab()!.controllers.drafts.capture('side').content).toBe('side draft');
+});
+
+it('retains detached recovery through a superseded rebind without carrying unrelated input into recovery', async () => {
+  const { manager, plugin } = await createManager();
+  await manager.viewerSlot.show('first');
+  const target = plugin.pool.ensure({ conversationId: 'recover', providerId: 'claude', draftModel: null });
+  target.model.composer.restore('main', { content: 'unsent' });
+  const hydration = holdHistory(plugin, 'recover');
+  const opening = manager.viewerSlot.show('recover');
+  await hydration.started;
+  const next = manager.viewerSlot.show('second');
+  hydration.release();
+  await Promise.all([opening, next]);
+  expect(shownDraft(manager)).toBe('');
+  await manager.viewerSlot.show('recover');
+  expect(shownDraft(manager)).toBe('unsent');
+  expect(target.model.composer.hasRecovery).toBe(false);
+});

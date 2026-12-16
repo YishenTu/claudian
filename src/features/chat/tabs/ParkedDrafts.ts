@@ -30,20 +30,24 @@ export class ParkedDrafts {
     }
   }
 
-  /** Moves the text held for `tab`'s session into its composer, including text parked before promotion. */
+  /** Show the input immediately, but keep it available if the new presentation rolls back. */
   restoreInto(tab: AssembledTabRuntime): void {
     const { conversationId, session: { runtime } } = tab;
     const held = [
       conversationId ? this.#byConversation.get(conversationId) : undefined,
       this.#byDraftSession.get(runtime),
     ];
-    if (conversationId) this.#byConversation.delete(conversationId);
-    this.#byDraftSession.delete(runtime);
     for (const drafts of held) {
       if (!drafts) continue;
       for (const destination of DESTINATIONS) {
         tab.controllers.drafts.restore(destination, drafts[destination], { merge: true });
       }
     }
+  }
+
+  /** A successful admission takes ownership of input parked before or after promotion. */
+  commit(tab: AssembledTabRuntime): void {
+    if (tab.conversationId) this.#byConversation.delete(tab.conversationId);
+    this.#byDraftSession.delete(tab.session.runtime);
   }
 }

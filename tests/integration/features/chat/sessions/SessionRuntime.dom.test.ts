@@ -81,6 +81,7 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
     });
     await tab.session.runtime.model.hydrate();
     activateTab(tab);
+    tab.session.runtime.model.composer.commitRecovery();
     return tab;
   };
   return { attach, pool, plugin, backend, workspace, messaging, saves, statusChanges, mentionable, setNativeHistory: (messages: Conversation['messages']) => { nativeHistory = messages; } };
