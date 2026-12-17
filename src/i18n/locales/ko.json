@@ -509,7 +509,8 @@
         "almostThere": "거의 다 됐어요…",
         "giveMeAMoment": "잠시만 기다려 주세요…"
       },
-      "hint": " (Esc 키로 중단 · {duration})"
+      "hint": " (Esc 키로 중단 · {duration})",
+      "stop": "중지"
     },
     "contextUsage": {
       "label": "컨텍스트 사용량",

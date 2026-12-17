@@ -12,3 +12,42 @@
   inset-inline-start: auto;
   inset-inline-end: 0;
 }
+
+/* Stop sits after the permission control while a turn or background work can be stopped. */
+.claudian-input-toolbar button.claudian-composer-stop,
+.claudian-input-toolbar button.claudian-composer-stop:is(:hover, :focus, :focus-visible, :active) {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-inline-start: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--background-modifier-hover);
+  box-shadow: none;
+  color: var(--text-normal);
+  cursor: pointer;
+}
+
+.claudian-input-toolbar button.claudian-composer-stop:hover {
+  background: var(--background-modifier-active-hover);
+}
+
+.claudian-input-toolbar button.claudian-composer-stop:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: 1px;
+}
+
+.claudian-input-toolbar button.claudian-composer-stop[hidden] {
+  display: none;
+}
+
+/* A filled square is the familiar stop glyph; an outline one reads as a checkbox. */
+.claudian-composer-stop svg {
+  width: 10px;
+  height: 10px;
+  fill: currentColor;
+}

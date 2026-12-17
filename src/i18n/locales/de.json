@@ -509,7 +509,8 @@
         "almostThere": "Fast fertig…",
         "giveMeAMoment": "Gib mir einen Moment…"
       },
-      "hint": " (Esc zum Unterbrechen · {duration})"
+      "hint": " (Esc zum Unterbrechen · {duration})",
+      "stop": "Stoppen"
     },
     "contextUsage": {
       "label": "Kontextnutzung",
