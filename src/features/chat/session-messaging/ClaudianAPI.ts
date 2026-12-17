@@ -53,6 +53,8 @@ export interface ClaudianAPI {
   openDraft(options?: OpenDraftOptions): Promise<void>;
   /** Shows the session in a chat view, opening one when none exists; focus moves only when asked. */
   openSession(sessionId: string, options?: { focus?: boolean }): Promise<void>;
+  /** Inserts text into the session's composer without submitting it; replaces the draft when `replace` is true. */
+  insertComposerText(sessionId: string, text: string, options?: { replace?: boolean; focus?: boolean }): Promise<void>;
   /** Delivers text as the user's own prompt; `interrupt` without text only stops the session. */
   send(sessionId: string, options: ClientSendOptions): Promise<SessionToolSendStatus>;
   /** The last finished turn's final reply as Markdown; empty when none has finished. */
@@ -72,6 +74,7 @@ export function createClaudianAPI(
   views: {
     openDraft(options: ResolvedDraftOptions): Promise<void>;
     openSession(sessionId: string, options: { focus: boolean }): Promise<void>;
+    insertComposerText(sessionId: string, text: string, options: { replace: boolean; focus: boolean }): Promise<void>;
   },
   getSettings: () => Readonly<Pick<ClaudianSettings, 'allowPluginAPIActions'>>,
 ): ClaudianAPI {
@@ -97,6 +100,14 @@ export function createClaudianAPI(
       requireActionsAllowed();
       await messaging.requireSession(sessionId);
       await views.openSession(sessionId, { focus: options.focus === true });
+    },
+    insertComposerText: async (sessionId: string, text: string, options: { replace?: boolean; focus?: boolean } = {}) => {
+      requireActionsAllowed();
+      await messaging.requireSession(sessionId);
+      await views.insertComposerText(sessionId, text, {
+        replace: options.replace === true,
+        focus: options.focus === true,
+      });
     },
     send: async (sessionId: string, options: ClientSendOptions) => {
       requireActionsAllowed();

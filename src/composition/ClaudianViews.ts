@@ -188,6 +188,20 @@ export class ClaudianViews {
     await view.openDraft(options);
   }
 
+  async insertComposerText(
+    conversationId: string,
+    text: string,
+    options: { replace: boolean; focus: boolean },
+  ): Promise<void> {
+    await this.openSession(conversationId, { focus: options.focus });
+    const match = this.findConversationAcrossViews(conversationId);
+    const tab = match
+      ? match.view.getTabManager()?.getTab(match.tabId) ?? match.view.getActiveTab()
+      : null;
+    if (!tab) throw new Error('Session composer is unavailable');
+    tab.composer.insertText(text, options);
+  }
+
   async #ensureChatView(focus: boolean) {
     const leaves = this.workspace.getLeavesOfType(VIEW_TYPE_CLAUDIAN);
     let leaf: WorkspaceLeaf | null = this.#getActiveView(leaves)?.leaf ?? leaves[0] ?? null;
