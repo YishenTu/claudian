@@ -281,13 +281,14 @@ function decodeExecEnvelopeToolInput(
   tokens: readonly JavaScriptToken[],
   call: ExecEnvelopeToolCall,
 ): Record<string, unknown> | null {
+  const closeParenTokenIndex = findMatchingToken(tokens, call.openParenTokenIndex, '(', ')');
+  if (closeParenTokenIndex === null) return null;
+
   if (call.name === 'apply_patch') {
-    const patch = extractApplyPatch(tokens, call);
+    const patch = extractApplyPatch(tokens, call, closeParenTokenIndex);
     return patch ? { patch } : null;
   }
 
-  const closeParenTokenIndex = findMatchingToken(tokens, call.openParenTokenIndex, '(', ')');
-  if (closeParenTokenIndex === null) return null;
   if (call.openParenTokenIndex + 1 === closeParenTokenIndex) return {};
 
   const parsedArgument = parseStaticJavaScriptValue(tokens, call.openParenTokenIndex + 1);
@@ -416,9 +417,13 @@ function parseStaticJavaScriptArray(
 function extractApplyPatch(
   tokens: readonly JavaScriptToken[],
   call: ExecEnvelopeToolCall,
+  closeParenTokenIndex: number,
 ): string | null {
   const argumentToken = tokens[call.openParenTokenIndex + 1];
-  if (argumentToken?.kind === 'string') return argumentToken.value;
+  // A literal joined with other values (`"…" + item.name + "…"`) is only the patch's first piece.
+  if (argumentToken?.kind === 'string') {
+    return call.openParenTokenIndex + 2 === closeParenTokenIndex ? argumentToken.value : null;
+  }
   if (argumentToken?.kind !== 'identifier') return null;
 
   let patch: string | null = null;

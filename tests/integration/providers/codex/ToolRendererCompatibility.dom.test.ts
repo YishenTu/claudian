@@ -777,3 +777,14 @@ it.each(['live', 'history'] as const)('ignores apply_patch appends that precede 
   ]);
   expect(tools).toMatchObject([{ name: 'apply_patch', input: { patch: header + rest } }]);
 });
+
+it.each(['live', 'history'] as const)('keeps a concatenated apply_patch argument as its script in %s', mode => {
+  const header = '*** Begin Patch\n*** Update File: config.json\n@@\n {\n+  "name": "';
+  const rest = '",\n*** End Patch';
+  const source = `const item = load(); text(await tools.apply_patch(${JSON.stringify(header)} + item.name + ${JSON.stringify(rest)}));`;
+  const tools = restoreSession(mode, [
+    { raw: { type: 'custom_tool_call', name: 'exec', call_id: 'concatenated-patch', input: source } },
+    { raw: { type: 'custom_tool_call_output', call_id: 'concatenated-patch', output: 'Script completed\nOutput:\nSuccess' } },
+  ]);
+  expect(tools).toMatchObject([{ name: 'exec', input: { raw: source } }]);
+});
