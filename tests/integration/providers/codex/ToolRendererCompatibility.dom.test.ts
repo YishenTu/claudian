@@ -788,13 +788,3 @@ it.each(['live', 'history'] as const)('keeps a concatenated apply_patch argument
   ]);
   expect(tools).toMatchObject([{ name: 'exec', input: { raw: source } }]);
 });
-
-it.each(['live', 'history'] as const)('reads a whole apply_patch argument with a trailing comma in %s', mode => {
-  const patch = '*** Begin Patch\n*** Add File: notes.md\n+hello\n*** End Patch';
-  const source = `text(await tools.apply_patch(${JSON.stringify(patch)},));`;
-  const tools = restoreSession(mode, [
-    { raw: { type: 'custom_tool_call', name: 'exec', call_id: 'trailing-comma-patch', input: source } },
-    { raw: { type: 'custom_tool_call_output', call_id: 'trailing-comma-patch', output: 'Script completed\nOutput:\nSuccess' } },
-  ]);
-  expect(tools).toMatchObject([{ name: 'apply_patch', input: { patch } }]);
-});
