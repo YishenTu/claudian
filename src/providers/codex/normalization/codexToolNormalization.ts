@@ -418,7 +418,13 @@ function extractApplyPatch(
   call: ExecEnvelopeToolCall,
 ): string | null {
   const argumentToken = tokens[call.openParenTokenIndex + 1];
-  if (argumentToken?.kind === 'string') return argumentToken.value;
+  // A literal joined with other values (`"…" + item.name + "…"`) is only the patch's first piece.
+  if (argumentToken?.kind === 'string') {
+    const next = call.openParenTokenIndex + 2;
+    const closes = (index: number) => tokens[index]?.kind === 'punctuation' && tokens[index]?.value === ')';
+    const isWhole = closes(next) || (tokens[next]?.value === ',' && closes(next + 1));
+    return isWhole ? argumentToken.value : null;
+  }
   if (argumentToken?.kind !== 'identifier') return null;
 
   let patch: string | null = null;
