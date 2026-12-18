@@ -509,7 +509,8 @@
         "almostThere": "Almost there...",
         "giveMeAMoment": "Give me a moment..."
       },
-      "hint": " (esc to interrupt · {duration})"
+      "hint": " (esc to interrupt · {duration})",
+      "stop": "Stop"
     },
     "contextUsage": {
       "label": "Context usage",

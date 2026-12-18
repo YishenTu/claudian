@@ -509,7 +509,8 @@
         "almostThere": "Почти готово…",
         "giveMeAMoment": "Дайте мне минутку…"
       },
-      "hint": " (Esc — прервать · {duration})"
+      "hint": " (Esc — прервать · {duration})",
+      "stop": "Остановить"
     },
     "contextUsage": {
       "label": "Использование контекста",
