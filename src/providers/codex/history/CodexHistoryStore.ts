@@ -146,6 +146,8 @@ export interface CodexSessionRecord {
   timestamp: number;
   type?: string;
   payload?: PersistedPayload;
+  /** The header of a physical rollout, whose thread owns the records after it. */
+  startsRollout?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -1589,48 +1591,88 @@ export function codexRewindGeneration(file: string): string | undefined {
 
 type RolloutSegment = { file: string; end?: number };
 
-/** Native history_base points to a physical rollout generation and an exclusive byte offset within it. */
-async function readRevertedRollout(file: string, accept: (line: string) => boolean | void): Promise<void> {
-  const segments: RolloutSegment[] = [{ file }];
+type HistoryBase = { thread_id: string; end_byte_offset: number };
+
+function parseHistoryBase(line: string, requireHeader: boolean): HistoryBase | undefined {
+  const header = parseSessionRecord(line);
+  if (header?.type === 'session_meta') {
+    return (header.payload as { history_base?: HistoryBase } | undefined)?.history_base;
+  }
+  if (requireHeader) throw new Error('Invalid Codex rollout header');
+  return undefined;
+}
+
+/**
+ * Reads a thread's whole history in order. A rewind or a fork starts a rollout that records only later turns; its
+ * header's `history_base` names the rollout, and the exclusive byte offset within it, that it continues.
+ * `accept` also learns which lines start a rollout.
+ */
+async function readRolloutHistory(
+  file: string,
+  accept: (line: string, startsRollout: boolean) => boolean | void,
+  options?: Parameters<typeof forEachJSONLLine>[2],
+): Promise<void> {
+  // Most rollouts have no base, so the header is checked as part of the only read they need.
+  let base: HistoryBase | undefined;
+  let first = true;
+  await forEachJSONLLine(file, line => {
+    if (!first) return accept(line, false);
+    first = false;
+    base = parseHistoryBase(line, !!codexRewindGeneration(file));
+    return base ? false : accept(line, true);
+  }, options);
+  if (!base) return;
+
+  for (const segment of [...await resolveRolloutAncestry(file, base), { file }]) {
+    let bytes = 0;
+    let stopped = false;
+    await forEachJSONLLine(segment.file, line => {
+      if (segment.end !== undefined && bytes >= segment.end) return false;
+      const startsRollout = bytes === 0;
+      bytes += Buffer.byteLength(line) + 1;
+      if (segment.end !== undefined && bytes > segment.end) throw new Error('Invalid Codex history boundary');
+      stopped = accept(line, startsRollout) === false;
+      return !stopped && bytes !== segment.end;
+    }, options);
+    if (stopped) return;
+    if (segment.end !== undefined && bytes !== segment.end) throw new Error('Incomplete Codex rollout ancestry');
+  }
+}
+
+/**
+ * The rollout prefixes that a rollout continues, oldest first. A fork whose ancestor was deleted keeps its readable
+ * turns; a rewound thread rejects, since its own rollout may hold none of the turns the rewind kept.
+ */
+async function resolveRolloutAncestry(file: string, fileBase: HistoryBase): Promise<RolloutSegment[]> {
+  const segments: RolloutSegment[] = [];
   const visited = new Set([file]);
   const root = deriveCodexSessionsRootFromSessionPath(file);
   const archived = path.dirname(file);
   const roots = root ? [root, path.join(path.dirname(root), 'archived_sessions')]
     : path.basename(archived) === 'archived_sessions' ? [archived, path.join(path.dirname(archived), 'sessions')] : [archived];
   const deadline = Date.now() + 10_000;
-  for (let current = file; ; ) {
-    let base: { thread_id: string; end_byte_offset: number } | undefined;
-    await forEachJSONLLine(current, line => {
-      const header = JSON.parse(line) as { type?: string; payload?: { history_base?: typeof base } };
-      if (header.type !== 'session_meta') throw new Error('Invalid Codex rollout header');
-      base = header.payload?.history_base;
-      return false;
-    }, { chunkBytes: MODEL_RECOVERY_CHUNK_BYTES });
-    if (!base) break;
+  let current = file;
+  let base: HistoryBase | undefined = fileBase;
+  while (base) {
     if (!Number.isSafeInteger(base.end_byte_offset) || base.end_byte_offset < 0) throw new Error('Invalid Codex history boundary');
     let parent: string | null = null;
     for (const location of [path.dirname(current), ...roots]) {
       parent = await findCodexSessionFileAsync(base.thread_id, location, deadline - Date.now());
       if (parent) break;
     }
+    // A search cut short by the deadline does not show that the ancestor is gone.
+    if (!parent && !codexRewindGeneration(file) && Date.now() < deadline) return segments;
     if (!parent || visited.has(parent)) throw new Error('Cannot resolve Codex rollout ancestry');
-    segments.push({ file: parent, end: base.end_byte_offset });
+    segments.unshift({ file: parent, end: base.end_byte_offset });
     visited.add(parent);
     current = parent;
+    base = undefined;
+    await forEachJSONLLine(current, line => {
+      base = parseHistoryBase(line, true);
+      return false;
+    }, { chunkBytes: MODEL_RECOVERY_CHUNK_BYTES });
   }
-  for (const segment of segments.reverse()) {
-    let bytes = 0;
-    let stopped = false;
-    await forEachJSONLLine(segment.file, line => {
-      if (segment.end !== undefined && bytes >= segment.end) return false;
-      bytes += Buffer.byteLength(line) + 1;
-      if (segment.end !== undefined && bytes > segment.end) throw new Error('Invalid Codex history boundary');
-      stopped = accept(line) === false;
-      return !stopped && bytes !== segment.end;
-    });
-    if (stopped) return;
-    if (segment.end !== undefined && bytes !== segment.end) throw new Error('Incomplete Codex rollout ancestry');
-  }
+  return segments;
 }
 
 /**
@@ -1641,10 +1683,9 @@ async function readRevertedRollout(file: string, accept: (line: string) => boole
 export async function readCodexSessionRecords(filePath: string): Promise<CodexSessionRecord[] | null> {
   const records: CodexSessionRecord[] = [];
   try {
-    const read = codexRewindGeneration(filePath) ? readRevertedRollout : forEachJSONLLine;
-    await read(filePath, (line) => {
+    await readRolloutHistory(filePath, (line, startsRollout) => {
       const record = parseSessionRecord(line);
-      if (record) records.push(record);
+      if (record) records.push(startsRollout ? { ...record, startsRollout } : record);
     });
   } catch (error) {
     if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') return null;
@@ -1714,22 +1755,17 @@ class SessionModelReader {
  * because it ends at the checkpoint's first turn context, and does not read the remainder of the file.
  */
 export async function readCodexSessionModel(file: string, resumeAtTurnId?: string): Promise<string | null> {
-  if (codexRewindGeneration(file)) {
-    const reader = new SessionModelReader(resumeAtTurnId);
-    await readRevertedRollout(file, line => reader.accept(line));
-    return reader.result();
-  }
-  if (!resumeAtTurnId && !file.endsWith('.zst')) {
+  // A rewound thread's model is trusted only once the history it continues resolves.
+  if (!resumeAtTurnId && !file.endsWith('.zst') && !codexRewindGeneration(file)) {
     const search = await findLastJSONLLine(file, (line) => {
       const record = parseTurnContext(line);
       return record && turnContextModel(record);
     });
     if (search?.kind === 'found') return search.value;
-    if (search?.kind === 'absent') return null;
-    // An unreadable file or a model beyond the largest window: the forward read decides.
+    // An unreadable file, a model beyond the largest window, or one only in inherited history: the forward read decides.
   }
   const reader = new SessionModelReader(resumeAtTurnId);
-  await forEachJSONLLine(file, line => reader.accept(line), { chunkBytes: MODEL_RECOVERY_CHUNK_BYTES });
+  await readRolloutHistory(file, line => reader.accept(line), { chunkBytes: MODEL_RECOVERY_CHUNK_BYTES });
   return reader.result();
 }
 
@@ -1815,8 +1851,8 @@ function parseModernSessionTurns(records: CodexSessionRecord[]): CodexParsedTurn
 
     const payload = parsed.payload as Record<string, unknown> | undefined;
     if (parsed.type === 'session_meta') {
-      // A fork's own header precedes inherited parent metadata.
-      threadId ??= typeof payload?.id === 'string' ? payload.id : undefined;
+      // Within a rollout, a fork's own header precedes inherited parent metadata.
+      if (parsed.startsRollout || threadId === undefined) threadId = typeof payload?.id === 'string' ? payload.id : undefined;
     }
     if (parsed.type === 'turn_context' && typeof payload?.cwd === 'string') {
       ctx.workingDirectory = payload.cwd;
