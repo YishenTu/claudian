@@ -1022,7 +1022,7 @@
     },
     "restoreTabsOnStartup": {
       "name": "Restaurer les onglets au démarrage",
-      "desc": "Rouvrir tous les onglets en mode volet unique, ou uniquement le dernier onglet actif en mode double volet."
+      "desc": "Au démarrage d’Obsidian ou à la réouverture de Claudian, restaurer tous les onglets en mode volet unique ou uniquement le dernier onglet actif en mode double volet."
     },
     "allowPluginAPIActions": {
       "name": "Autoriser les autres plugins à agir via l'API de plugin",

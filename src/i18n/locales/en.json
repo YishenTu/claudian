@@ -1022,7 +1022,7 @@
     },
     "restoreTabsOnStartup": {
       "name": "Restore tabs on startup",
-      "desc": "Reopen all tabs in single-pane mode or the last active tab in dual-pane mode."
+      "desc": "When Obsidian starts or you reopen Claudian, restore all tabs in single-pane mode or the last active tab in dual-pane mode."
     },
     "allowPluginAPIActions": {
       "name": "Allow other plugins to act through the plugin API",

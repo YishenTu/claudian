@@ -181,6 +181,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   private createTabWorkspace(): TabWorkspaceLifecycle {
     return new TabWorkspaceLifecycle({
       getPlugin: () => this.plugin,
+      hasOtherChatLeaf: () => this.app.workspace.getLeavesOfType(VIEW_TYPE_CLAUDIAN).some(leaf => leaf !== this.leaf),
       getTabManager: () => this.tabManager,
       getTabBar: () => this.tabBar,
       onInitialized: () => {

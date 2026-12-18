@@ -1022,7 +1022,7 @@
     },
     "restoreTabsOnStartup": {
       "name": "시작할 때 탭 복원",
-      "desc": "단일 창 모드에서는 모든 탭을, 이중 창 모드에서는 마지막 활성 탭만 다시 엽니다."
+      "desc": "Obsidian을 시작하거나 Claudian을 다시 열 때 단일 창 모드에서는 모든 탭을, 이중 창 모드에서는 마지막 활성 탭만 복원합니다."
     },
     "allowPluginAPIActions": {
       "name": "다른 플러그인이 플러그인 API로 작업하도록 허용",

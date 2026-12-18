@@ -1022,7 +1022,7 @@
     },
     "restoreTabsOnStartup": {
       "name": "Restaurar pestañas al iniciar",
-      "desc": "Volver a abrir todas las pestañas en el modo de panel único o solo la última pestaña activa en el modo de panel doble."
+      "desc": "Al iniciar Obsidian o volver a abrir Claudian, restaurar todas las pestañas en el modo de panel único o solo la última pestaña activa en el modo de panel doble."
     },
     "allowPluginAPIActions": {
       "name": "Permitir que otros plugins actúen a través de la API de plugins",

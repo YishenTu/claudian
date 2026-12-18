@@ -1022,7 +1022,7 @@
     },
     "restoreTabsOnStartup": {
       "name": "啟動時還原分頁",
-      "desc": "單欄模式下重新開啟所有分頁，雙欄模式下僅重新開啟上次使用的分頁。"
+      "desc": "啟動 Obsidian 或重新開啟 Claudian 時，單欄模式下還原所有分頁，雙欄模式下僅還原上次使用的分頁。"
     },
     "allowPluginAPIActions": {
       "name": "允許其他外掛透過外掛 API 執行操作",
