@@ -69,12 +69,15 @@ let sharedVault: DesktopVault;
 beforeAll(async () => { sharedVault = await DesktopVault.create(); });
 afterAll(async () => { await sharedVault.dispose(); });
 
-async function createHost({ writesSettings = false } = {}) {
+async function createHost({ writesSettings = false, enableChrome = false } = {}) {
   return createProviderHostFixture({
     vault: writesSettings ? undefined : sharedVault,
     beforePersist: writesSettings ? undefined : () => { throw new Error('Unexpected write in a read-only host fixture'); },
     settings: {
-      providerConfigs: { claude: claudeCatalogFixture(['claude-sonnet-4-5', 'claude-opus-4-6', 'claude-haiku-4-5', 'custom-model', 'custom-model-a', 'custom-model-b'], ['low', 'medium', 'high']) },
+      providerConfigs: { claude: {
+        ...claudeCatalogFixture(['claude-sonnet-4-5', 'claude-opus-4-6', 'claude-haiku-4-5', 'custom-model', 'custom-model-a', 'custom-model-b'], ['low', 'medium', 'high']),
+        enableChrome,
+      } },
       model: 'claude-sonnet-4-5', permissionMode: 'ask', effortLevel: 'medium',
       mediaFolder: 'media', systemPrompt: '', userName: '',
     },
@@ -1360,7 +1363,28 @@ describe('ClaudeExecutionBackend', () => {
     }));
   });
 
-  // MCP servers from the user's setting sources survive `tools`, which limits built-in tools only.
+  // `tools` limits built-in tools only. MCP tools a launch cannot call must stay out of it: without
+  // ToolSearch, Claude Code puts every definition in the prompt, which can exceed the model's limit.
+  it.each([
+    ['provider-default', { strictMcpConfig: false, chrome: true }],
+    ['read-only', { strictMcpConfig: true, chrome: false }],
+    ['passive', { strictMcpConfig: true, chrome: false }],
+  ] as const)('loads the user MCP servers and Chrome only when %s policy can call them', async (kind, expected) => {
+    sdkMock.setMockMessages([
+      { type: 'result', subtype: 'success' },
+    ], { appendResult: false });
+    const session = new ClaudeExecutionBackend((await createHost({ enableChrome: true })).host.getRuntimeHost('claude'))
+      .createSession(createConfig({ lifecycle: 'ephemeral' }));
+
+    await collectEvents(session.execute(createRequest({ toolPolicy: { kind } })).events);
+
+    const options = sdkMock.getLastOptions();
+    expect({
+      strictMcpConfig: options?.strictMcpConfig ?? false,
+      chrome: 'chrome' in (options?.extraArgs ?? {}),
+    }).toEqual(expected);
+  });
+
   it.each([
     ['read-only', ['Read', 'Grep', 'Glob', 'LS', 'WebSearch', 'WebFetch']],
     ['passive', []],

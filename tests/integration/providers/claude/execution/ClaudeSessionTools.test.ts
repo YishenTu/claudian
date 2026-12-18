@@ -66,7 +66,6 @@ async function until(check: () => boolean) {
 async function connect() {
   const server = sdk.getLastOptions()?.mcpServers?.claudian_sessions;
   expect(server).toMatchObject({ type: 'sdk', name: 'claudian_sessions', timeout: expect.any(Number), disableAutoBackground: true });
-  expect(sdk.getLastOptions()).not.toHaveProperty('strictMcpConfig');
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await (server as unknown as { instance: SessionToolMCPServer }).instance.connect(serverTransport);
   const client = new Client({ name: 'claude-session-tools-test', version: '1' });
@@ -89,6 +88,8 @@ describe('Claude session tools', () => {
     try {
       await drain(bound.execute(request()).events);
       const first = sdk.getLastOptions()?.mcpServers?.claudian_sessions;
+      // Session tools join the user's own MCP servers instead of replacing them.
+      expect(sdk.getLastOptions()).not.toHaveProperty('strictMcpConfig');
       const client = await connect();
       const tools = (await client.listTools()).tools;
       expect(tools.map(t => t.name)).toEqual(['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session']);
