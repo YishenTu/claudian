@@ -124,6 +124,75 @@ describe('ClaudianView real tab lifecycle', () => {
     expect(manager.getTabCount()).toBe(2);
   });
 
+  it('restores the final working set and selection only once in a fresh leaf', async () => {
+    const fixture = await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true } });
+    const original = await openView({ fixture }, {
+      tabWorkspace: {
+        version: 1,
+        openTabs: [{ tabId: 'first', conversationId: 'one' }, { tabId: 'second', conversationId: 'two' }],
+        activeTabId: 'second',
+        expandedTitleTabIds: ['first'],
+      },
+    });
+    await original.manager.switchToTab('first');
+    await original.view.onClose();
+
+    const ensureConversationMetadataLoaded = vi.fn(async () => undefined);
+    const reopened = await createView({ fixture, host: { ensureConversationMetadataLoaded } });
+    const leaves = [reopened.view.leaf];
+    vi.mocked(fixture.host.app.workspace.getLeavesOfType).mockImplementation(type => type === 'claudian-view' ? leaves : []);
+    await reopened.view.setState({}, { history: false });
+    expect(reopened.manager.getTabIdentities().map(tab => tab.id)).toEqual(['first', 'second']);
+    expect(reopened.manager.getActiveTab()?.conversationId).toBe('one');
+    expect(reopened.view.getState()).toMatchObject({ tabWorkspace: { expandedTitleTabIds: ['first'] } });
+    expect(ensureConversationMetadataLoaded).toHaveBeenCalledWith(['one', 'two']);
+
+    // A leaf lost without a close callback must not resurrect an already restored snapshot.
+    leaves.length = 0;
+    const fresh = await openView({ fixture });
+    expect(fresh.manager.getTabCount()).toBe(1);
+    expect(fresh.manager.getActiveTab()?.conversationId).toBeNull();
+  });
+
+  it('skips the closed workspace while another Claudian leaf is open', async () => {
+    const fixture = await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true } });
+    const existing = await openView({ fixture });
+    const closed = await openView({ fixture }, workspaceState());
+    await closed.view.onClose();
+
+    const other = await createView({ fixture });
+    vi.mocked(fixture.host.app.workspace.getLeavesOfType).mockImplementation(type =>
+      type === 'claudian-view' ? [existing.view.leaf, other.view.leaf] : []);
+    await other.view.setState({}, { history: false });
+    expect(other.manager.getTabCount()).toBe(1);
+  });
+
+  async function closeWorkspace() {
+    const fixture = await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true } });
+    const { view } = await openView({ fixture }, workspaceState());
+    await view.onClose();
+    return fixture;
+  }
+
+  it('prefers a delivered workspace over the closed workspace', async () => {
+    const fixture = await closeWorkspace();
+    const { manager } = await openView({ fixture }, workspaceState(['delivered']));
+    expect(manager.getTabIdentities().map(tab => tab.id)).toEqual(['delivered']);
+  });
+
+  it('ignores and clears the closed workspace when restoration is disabled', async () => {
+    const fixture = await closeWorkspace();
+    await fixture.coordinator.mutate(settings => { settings.restoreTabsOnStartup = false; });
+    const disabled = await openView({ fixture });
+    expect(disabled.manager.getTabCount()).toBe(1);
+    await disabled.view.createNewTab();
+    await disabled.view.onClose();
+
+    await fixture.coordinator.mutate(settings => { settings.restoreTabsOnStartup = true; });
+    const enabled = await openView({ fixture });
+    expect(enabled.manager.getTabCount()).toBe(1);
+  });
+
   it('keeps restored tab displays and shows titles only on tabs opened while titles are on by default', async () => {
     const fixture = await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true, enableAutoTitleGeneration: false, showTabTitlesByDefault: true } });
     const { view, manager, contentEl } = await openView({ fixture }, {

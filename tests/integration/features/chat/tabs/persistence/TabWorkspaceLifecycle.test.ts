@@ -29,6 +29,7 @@ async function createHarness(options: {
   };
   const lifecycle = new TabWorkspaceLifecycle({
     getPlugin: () => plugin,
+    hasOtherChatLeaf: () => false,
     getTabManager: () => host.manager as never,
     getTabBar: () => host.tabBar as never,
     onInitialized: host.onInitialized,
@@ -65,9 +66,12 @@ describe('TabWorkspaceLifecycle', () => {
       }],
     ])('starts fresh from %s', async (_label, tabWorkspace) => {
       const restoreState = vi.fn().mockResolvedValue(undefined);
-      const { lifecycle } = await createHarness({
+      const { lifecycle, plugin } = await createHarness({
         manager: { restoreState, getPersistedState: () => ({ activeTabId: null, openTabs: [] }) },
       });
+      vi.spyOn(plugin.app, 'loadLocalStorage').mockReturnValue(viewState({
+        activeTabId: 'closed', openTabs: [{ tabId: 'closed', conversationId: null }],
+      }).tabWorkspace);
 
       await lifecycle.setState({ tabWorkspace });
 

@@ -1022,7 +1022,7 @@
     },
     "restoreTabsOnStartup": {
       "name": "Tabs beim Start wiederherstellen",
-      "desc": "Im Einzelbereichsmodus alle Tabs, im Zwei-Spalten-Modus nur den zuletzt aktiven Tab erneut öffnen."
+      "desc": "Beim Start von Obsidian oder beim erneuten Öffnen von Claudian im Einzelbereichsmodus alle Tabs und im Zwei-Spalten-Modus nur den zuletzt aktiven Tab wiederherstellen."
     },
     "allowPluginAPIActions": {
       "name": "Anderen Plugins Aktionen über die Plugin-API erlauben",

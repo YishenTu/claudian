@@ -1022,7 +1022,7 @@
     },
     "restoreTabsOnStartup": {
       "name": "Restaurar abas ao iniciar",
-      "desc": "Reabrir todas as abas no modo de painel único ou apenas a última aba ativa no modo de painel duplo."
+      "desc": "Ao iniciar o Obsidian ou reabrir o Claudian, restaurar todas as abas no modo de painel único ou apenas a última aba ativa no modo de painel duplo."
     },
     "allowPluginAPIActions": {
       "name": "Permitir que outros plugins ajam pela API de plugins",

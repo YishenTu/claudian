@@ -1022,7 +1022,7 @@
     },
     "restoreTabsOnStartup": {
       "name": "启动时恢复标签页",
-      "desc": "单栏模式下重新打开所有标签页，双栏模式下仅重新打开上次活动的标签页。"
+      "desc": "启动 Obsidian 或重新打开 Claudian 时，单栏模式下恢复所有标签页，双栏模式下仅恢复上次使用的标签页。"
     },
     "allowPluginAPIActions": {
       "name": "允许其他插件通过插件 API 执行操作",

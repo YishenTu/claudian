@@ -300,6 +300,18 @@ export class MetadataCache extends Events {
 }
 
 export class App {
+  private readonly localStorage = new Map<string, string>();
+
+  loadLocalStorage(key: string): unknown {
+    const data = this.localStorage.get(key);
+    return data === undefined ? null : JSON.parse(data);
+  }
+
+  saveLocalStorage(key: string, data: unknown | null): void {
+    if (data === null) this.localStorage.delete(key);
+    else this.localStorage.set(key, JSON.stringify(data));
+  }
+
   metadataCache = new MetadataCache();
   keymap = createObsidianKeymap(new Scope(), () =>
     activeDocument?.defaultView ?? (typeof document === 'undefined' ? null : document.defaultView));
