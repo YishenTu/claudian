@@ -4,6 +4,7 @@ import { claudeProviderRegistration } from './claude/registration';
 import { codexProviderRegistration } from './codex/registration';
 import { deepseekProviderRegistration } from './deepseek/registration';
 import { grokProviderRegistration } from './grok/registration';
+import { kiroProviderRegistration } from './kiro/registration';
 import { opencodeProviderRegistration } from './opencode/registration';
 import { piProviderRegistration } from './pi/registration';
 
@@ -13,6 +14,7 @@ export const BUILT_IN_PROVIDER_MODULES = [
   codexProviderRegistration,
   deepseekProviderRegistration,
   grokProviderRegistration,
+  kiroProviderRegistration,
   opencodeProviderRegistration,
   piProviderRegistration,
 ] as const;
