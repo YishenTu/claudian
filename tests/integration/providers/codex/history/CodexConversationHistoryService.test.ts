@@ -74,6 +74,15 @@ describe('CodexConversationHistoryService', () => {
     expect((await service.hydrateConversationHistory(conversation, null)).messages?.map(message => message.content)).toEqual(['Keep this']);
     expect(await service.recoverConversationModelSelection(conversation, null)).toContain('kept-model');
 
+    // Without the rollout it continues, the rewound thread's history is unknown, and so is its model.
+    const moved = path.join(tempHome, 'moved.jsonl');
+    const header = fs.readFileSync(replaced, 'utf8');
+    fs.renameSync(original, moved);
+    fs.writeFileSync(replaced, `${header}\n${JSON.stringify({ type: 'turn_context', payload: { turn_id: 'later-turn', model: 'later-model' } })}`);
+    await expect(service.hydrateConversationHistory(conversation, null)).rejects.toThrow('Cannot resolve Codex rollout ancestry');
+    expect(await service.recoverConversationModelSelection(conversation, null)).toBeNull();
+    fs.renameSync(moved, original);
+
     // A first-turn rewind has no base. The old rollout can survive in the archive.
     const archive = path.join(tempHome, '.codex', 'archived_sessions');
     fs.mkdirSync(archive);
@@ -84,6 +93,89 @@ describe('CodexConversationHistoryService', () => {
       sessionId: null, messages: [], providerState: { previousSegments: [{ threadId, sessionFilePath: replaced }] },
     }, null);
     expect(retired.messages).toEqual([]);
+  });
+
+  describe('a fork whose rollout references its inherited prefix', () => {
+    const parentId = '11111111-1111-7111-8111-111111111111';
+    const childId = '22222222-2222-7222-8222-222222222222';
+    const grandchildId = '33333333-3333-7333-8333-333333333333';
+    const parentFile = `rollout-parent-${parentId}.jsonl`;
+    let root: string;
+
+    const serialize = (records: object[]) => records.map(record => JSON.stringify({ timestamp: testDate().toISOString(), ...record }) + '\n').join('');
+    const turn = (id: string, threadId: string, outputTokens: number) => serialize([
+      { type: 'event_msg', payload: { type: 'task_started', turn_id: `turn-${id}` } },
+      { type: 'turn_context', payload: { turn_id: `turn-${id}`, model: `model-${id}` } },
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: `Ask ${id}` }] } },
+      { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `Reply ${id}` }] } },
+      { type: 'token_usage_record', payload: { thread_id: threadId, turn_id: `turn-${id}`, turn_token_usage: { output_tokens: outputTokens } } },
+      { type: 'event_msg', payload: { type: 'task_complete', turn_id: `turn-${id}`, duration_ms: 1000 } },
+    ]);
+    // Codex 0.179 names the thread it forked and, separately, the rollout and byte offset that end the prefix.
+    const forkHeader = (id: string, sourceId: string, prefix: string) => serialize([{ type: 'session_meta', payload: {
+      id, forked_from_id: sourceId, history_mode: 'paginated', history_base: { thread_id: sourceId, end_byte_offset: Buffer.byteLength(prefix) },
+    } }]);
+    const bound = (threadId: string, name: string) => ({
+      sessionId: threadId,
+      providerState: { threadId, sessionFilePath: path.join(root, name), transcriptRootPath: root },
+      messages: [],
+    });
+    const contents = async (input: Parameters<CodexConversationHistoryService['hydrateConversationHistory']>[0]) => (
+      (await new CodexConversationHistoryService().hydrateConversationHistory(input, null)).messages?.map(message => message.content)
+    );
+    const child = () => bound(childId, `rollout-child-${childId}.jsonl`);
+    const grandchild = () => bound(grandchildId, `rollout-grandchild-${grandchildId}.jsonl`);
+
+    beforeEach(() => {
+      root = path.join(tempHome, '.codex', 'sessions');
+      fs.mkdirSync(root, { recursive: true });
+      const parentPrefix = serialize([{ type: 'session_meta', payload: { id: parentId } }]) + turn('a', parentId, 10);
+      const childRollout = forkHeader(childId, parentId, parentPrefix) + turn('c', childId, 30);
+      fs.writeFileSync(path.join(root, parentFile), parentPrefix + turn('b', parentId, 20));
+      fs.writeFileSync(child().providerState.sessionFilePath, childRollout + turn('d', childId, 40));
+      fs.writeFileSync(grandchild().providerState.sessionFilePath, forkHeader(grandchildId, childId, childRollout));
+    });
+
+    it.each(['in place', 'archived'])('reloads the inherited turns but none after the fork point with its source %s', async location => {
+      if (location === 'archived') {
+        const archive = path.join(tempHome, '.codex', 'archived_sessions');
+        fs.mkdirSync(archive);
+        fs.renameSync(path.join(root, parentFile), path.join(archive, parentFile));
+      }
+      expect(await contents(child())).toEqual(['Ask a', 'Reply a', 'Ask c', 'Reply c', 'Ask d', 'Reply d']);
+      expect(await contents(grandchild())).toEqual(['Ask a', 'Reply a', 'Ask c', 'Reply c']);
+    });
+
+    it('forks again at an inherited turn from the thread that shows it', async () => {
+      const service = new CodexConversationHistoryService();
+      const state = await service.buildForkProviderState(grandchildId, 'turn-a', grandchild().providerState);
+      // The parent may since have been rewound past the turn; the child keeps it.
+      expect(state).toMatchObject({ forkSource: { sessionId: grandchildId, resumeAt: 'turn-a' } });
+      expect(await contents({ sessionId: null, providerState: state, messages: [] })).toEqual(['Ask a', 'Reply a']);
+      await expect(service.buildForkProviderState(childId, 'turn-b', child().providerState))
+        .rejects.toThrow('Fork checkpoint not found');
+    });
+
+    it('recovers the model from its own turns, then from the inherited ones', async () => {
+      const service = new CodexConversationHistoryService();
+      expect(await service.recoverConversationModelSelection(child(), null)).toContain('model-d');
+      expect(await service.recoverConversationModelSelection({ ...child(), resumeAtMessageId: 'turn-a' }, null)).toContain('model-a');
+      expect(await service.recoverConversationModelSelection(grandchild(), null)).toContain('model-c');
+    });
+
+    it('keeps the turn statistics of inherited and own replies', async () => {
+      const { messages } = await new CodexConversationHistoryService().hydrateConversationHistory(child(), null);
+      expect(messages?.filter(message => message.role === 'assistant').map(message => message.turnStats?.outputTokens)).toEqual([10, 30, 40]);
+    });
+
+    it('still reads its own turns when the rollout it continues is gone', async () => {
+      fs.unlinkSync(path.join(root, parentFile));
+      const service = new CodexConversationHistoryService();
+      expect(await contents(child())).toEqual(['Ask c', 'Reply c', 'Ask d', 'Reply d']);
+      expect(await contents(grandchild())).toEqual(['Ask c', 'Reply c']);
+      expect(await service.recoverConversationModelSelection({ ...child(), resumeAtMessageId: 'turn-c' }, null)).toContain('model-c');
+      await expect(service.buildForkProviderState(childId, 'turn-a', child().providerState)).rejects.toThrow('Fork checkpoint not found');
+    });
   });
 
   it('preserves visible history around native file-backed image references', async () => {
