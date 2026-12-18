@@ -917,6 +917,10 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
     if (step) this.promptAnchor = { previousStep: step, sessionId: notification.sessionId };
     const reported = withoutStepMessageId(notification.update);
     trackDaemon(owner.daemons, reported);
+    // agy fails a subagent's call after 60 seconds without an answer but never cancels its approval request.
+    if (reported.sessionUpdate === 'tool_call_update' && (reported.status === 'failed' || reported.status === 'completed')) {
+      this.interactionController.dismissToolCall(reported.toolCallId);
+    }
     let update = (reported.sessionUpdate === 'tool_call' || reported.sessionUpdate === 'tool_call_update'
       ? mapAntigravityToolCallPaths(reported, owner.store?.pathMapper)
       : reported) as ACPSessionNotification['update'] & { name?: unknown };

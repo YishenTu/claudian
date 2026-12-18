@@ -27,7 +27,7 @@
 
 ## Permissions and tools
 
-- agy relays subagent and workflow approvals and `ask_question` forms on the parent session with prefixed call ids. Only subagent calls needing input reach ACP. Saved permissions apply first. YOLO runs native `default` and approves relayed requests, leaving native denials intact. Never pass `--dangerously-skip-permissions`, which is process-wide, or select native `plan`.
+- agy relays subagent and workflow approvals and `ask_question` forms on the parent session with prefixed call ids. Only subagent calls needing input reach ACP. Saved permissions apply first. agy fails a subagent call whose approval goes unanswered for 60 seconds without cancelling the request, so dismiss an open approval once its call ends. YOLO runs native `default` and approves relayed requests, leaving native denials intact. Never pass `--dangerously-skip-permissions`, which is process-wide, or select native `plan`.
 - Auxiliary passive policy denies all requests. Read-only denies all except `run_command`, which Inline Edit auto-approves. agy lacks a read-only shell, asks even for `ls` and can allow writes unasked in native Auto.
 - Advertise elicitation for `ask_question`. Match option `const` values before labels and put free text in `<field>_other`. Retain answers by tool call id because the completed update omits them.
 - Live ACP completions for `search_web` and `manage_task` can omit tool output. Recover it from SQLite only when both the native call id and tool name match.
