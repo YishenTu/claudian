@@ -182,6 +182,7 @@ it('presents native tool inputs, read windows and applied hunks in the neutral t
   call(5, 'edit', 'edit', { file_path: '/vault/note.md', old_string: 'b', new_string: 'B' });
   result(6, 'edit', 'The file /vault/note.md has been updated successfully.', { diffs: [{ path: '/vault/note.md', oldText: 'a\nb\nc', newText: 'a\nB\nc' }] });
   call(7, 'write', 'write', { file_path: '/vault/new.md', content: 'x\n' });
+  call(7.4, 'bash', 'bash', { command: 'pwd' });
   // Windows composes native pwsh in place of bash; both are shell commands.
   call(7.5, 'pwsh', 'pwsh', { command: 'Get-ChildItem', description: 'List files' });
   // Native names the Codex patch text `input`; the neutral apply_patch contract reads `patch`, directly and in code mode.
@@ -193,6 +194,7 @@ it('presents native tool inputs, read windows and applied hunks in the neutral t
     { name: 'Skill', input: { skill: 'obsidian-cli' } },
     { name: 'send_message', input: { target: 'session-root', message: 'Findings' } },
     { name: 'Read' }, { name: 'Edit' }, { name: 'Write' },
+    { name: 'Bash', input: { command: 'pwd' } },
     { name: 'Bash', input: { command: 'Get-ChildItem', description: 'List files' } },
     { name: 'apply_patch', input: { patch } },
   ]);

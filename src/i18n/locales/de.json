@@ -287,6 +287,7 @@
       "nodes": "{count} Knoten ausgewählt"
     },
     "questions": {
+      "expiresIn": "Läuft in {seconds} s ab",
       "title": "Frage",
       "submit": "Absenden",
       "review": "Antworten überprüfen",
@@ -610,6 +611,7 @@
       "searchContent": "Passende Inhalte suchen: {pattern}",
       "unknownPattern": "(unbekannt)",
       "deepseekRequest": "DeepSeek fordert eine Berechtigung an.",
+      "computerUse": "Computersteuerung",
       "deepseekTool": "DeepSeek-Werkzeug"
     },
     "disclosure": {

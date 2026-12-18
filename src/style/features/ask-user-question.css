@@ -125,6 +125,12 @@ button.claudian-ask-tab--submit.is-ready {
   margin-bottom: 8px;
 }
 
+.claudian-ask-question-detail {
+  margin-bottom: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ── Options ─────────────────────────────────── */
 
 .claudian-ask-list {

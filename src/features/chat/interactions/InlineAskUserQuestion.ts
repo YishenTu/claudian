@@ -1,7 +1,9 @@
 import { setIcon } from 'obsidian';
 
+import type { ProviderInteractionTimeout } from '@/core/execution';
 import type { AskUserAnswers, AskUserQuestionItem, AskUserQuestionOption } from '@/core/types/tools';
 import { askOptionValue, parseAskUserQuestions } from '@/features/chat/interactions/askUserQuestions';
+import { mountInteractionTimeout } from '@/features/chat/interactions/interactionTimeout';
 import { QuestionInteractionState } from '@/features/chat/interactions/QuestionInteractionState';
 import { scheduleAnimationFrame, type ScheduledAnimationFrame } from '@/features/chat/utils/animationFrame';
 import { t } from '@/i18n/i18n';
@@ -9,7 +11,7 @@ import { t } from '@/i18n/i18n';
 const CHECK_GLYPH = '\u2713';
 /** `focusedItemIndex` value while no item is active; arrow keys then start at the first item. */
 const NO_FOCUSED_ITEM = -1;
-let optionDescriptionSequence = 0;
+let descriptionSequence = 0;
 
 export type QuestionAnswerHandler = (answers: AskUserAnswers) => Promise<void>;
 
@@ -29,6 +31,7 @@ export interface InlineActionPicker {
 
 export interface InlineAskQuestionConfig {
   state?: QuestionInteractionState;
+  timeout?: ProviderInteractionTimeout;
   onSubmit?: QuestionAnswerHandler;
   title?: string;
   headerEl?: HTMLElement;
@@ -43,6 +46,7 @@ type QuestionPresentation =
     phase: 'mounted';
     rootEl: HTMLElement;
     focusFrame: ScheduledAnimationFrame;
+    timeout?: ReturnType<typeof mountInteractionTimeout>;
     tabBar: HTMLElement | null;
     contentArea: HTMLElement;
     tabElements: HTMLElement[];
@@ -57,8 +61,7 @@ export class InlineAskUserQuestion {
   private readonly questions: AskUserQuestionItem[];
   private readonly onAbort = () => this.#handleResolve(null);
   private readonly boundKeyDown = (event: KeyboardEvent) => this.#handleKeyDown(event);
-  private readonly config: Required<Omit<InlineAskQuestionConfig, 'actionPicker' | 'headerEl' | 'onSubmit' | 'state'>>
-    & Pick<InlineAskQuestionConfig, 'actionPicker' | 'headerEl' | 'onSubmit'>;
+  private readonly config: InlineAskQuestionConfig & Required<Pick<InlineAskQuestionConfig, 'title' | 'showCustomInput' | 'immediateSelect'>>;
 
   private focusedItemIndex = 0;
 
@@ -73,6 +76,7 @@ export class InlineAskUserQuestion {
     this.state = config?.state ?? new QuestionInteractionState();
     this.questions = parseAskUserQuestions(input);
     this.config = {
+      timeout: config?.timeout,
       onSubmit: config?.onSubmit,
       title: config?.title ?? t('chat.questions.title'),
       headerEl: config?.headerEl,
@@ -138,6 +142,7 @@ export class InlineAskUserQuestion {
       tabElements: [],
       currentItems: [],
     };
+    if (this.config.timeout) this.presentation.timeout = mountInteractionTimeout(this.config.timeout, rootEl, titleEl);
     this.#renderTabBar();
     this.#renderTabContent();
     if (picker) this.#renderKeyHints(picker);
@@ -145,6 +150,10 @@ export class InlineAskUserQuestion {
     rootEl.setAttribute('tabindex', '0');
     rootEl.addEventListener('keydown', this.boundKeyDown);
     this.signal?.addEventListener('abort', this.onAbort, { once: true });
+  }
+
+  holdTimeout(): void {
+    if (this.presentation.phase === 'mounted') this.presentation.timeout?.hold();
   }
 
   setVisible(visible: boolean): void {
@@ -156,6 +165,7 @@ export class InlineAskUserQuestion {
     const previous = this.presentation;
     this.presentation = { phase: 'detached' };
     if (previous.phase !== 'mounted') return;
+    previous.timeout?.dispose();
     previous.focusFrame.cancel();
     previous.rootEl.removeEventListener('keydown', this.boundKeyDown);
     this.signal?.removeEventListener('abort', this.onAbort);
@@ -253,6 +263,9 @@ export class InlineAskUserQuestion {
       });
     }
 
+    const detailId = q.detail ? `claudian-ask-detail-${++descriptionSequence}` : undefined;
+    if (detailId) contentArea.createDiv({ cls: 'claudian-ask-question-detail', text: q.detail, attr: { id: detailId } });
+
     const listEl = contentArea.createDiv({ cls: 'claudian-ask-list' });
 
     for (let optIdx = 0; optIdx < q.options.length; optIdx++) {
@@ -282,7 +295,7 @@ export class InlineAskUserQuestion {
 
       if (option.description) {
         // The label replaces the button's content as its name, so the description must be linked to be announced.
-        const descriptionId = `claudian-ask-item-desc-${++optionDescriptionSequence}`;
+        const descriptionId = `claudian-ask-item-desc-${++descriptionSequence}`;
         labelBlock.createSpan({ text: option.description, cls: 'claudian-ask-item-desc', attr: { id: descriptionId } });
         row.setAttribute('aria-describedby', descriptionId);
       }
@@ -315,6 +328,7 @@ export class InlineAskUserQuestion {
       inputEl.value = customText;
       inputEl.setAttribute('type', q.isSecret ? 'password' : 'text');
       inputEl.setAttribute('aria-label', q.question);
+      if (detailId) inputEl.setAttribute('aria-describedby', detailId);
       inputEl.setAttribute('placeholder', q.isSecret ? t('chat.questions.secret') : t('chat.questions.customAnswer'));
 
       inputEl.addEventListener('input', () => {

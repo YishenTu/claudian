@@ -287,6 +287,7 @@
       "nodes": "{count} nœuds sélectionnés"
     },
     "questions": {
+      "expiresIn": "Expire dans {seconds} s",
       "title": "Question",
       "submit": "Envoyer",
       "review": "Vérifiez vos réponses",
@@ -610,6 +611,7 @@
       "searchContent": "Rechercher le contenu correspondant à : {pattern}",
       "unknownPattern": "(inconnu)",
       "deepseekRequest": "DeepSeek demande une autorisation.",
+      "computerUse": "Utilisation de l’ordinateur",
       "deepseekTool": "Outil DeepSeek"
     },
     "disclosure": {

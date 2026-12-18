@@ -287,6 +287,7 @@
       "nodes": "已选择 {count} 个节点"
     },
     "questions": {
+      "expiresIn": "{seconds} 秒后过期",
       "title": "问题",
       "submit": "提交",
       "review": "检查你的回答",
@@ -610,6 +611,7 @@
       "searchContent": "搜索匹配的内容：{pattern}",
       "unknownPattern": "（未知）",
       "deepseekRequest": "DeepSeek 请求授权。",
+      "computerUse": "自动电脑操作",
       "deepseekTool": "DeepSeek 工具"
     },
     "disclosure": {

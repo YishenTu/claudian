@@ -37,6 +37,7 @@ export function activateTab(tab: AssembledTabRuntime): void {
   tab.dom.contentEl.removeClass('claudian-hidden');
   tab.controllers.streamController.setTabActive(true);
   tab.controllers.sideChatController.setTabActive(true);
+  tab.controllers.inlinePrompts.holdActiveTimeouts();
   tab.controllers.composerSelections.start();
   tab.ui.navigationSidebar.updateVisibility();
 }

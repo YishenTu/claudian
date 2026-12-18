@@ -24,6 +24,7 @@ export interface AskUserQuestionOption {
 /** Parsed question for AskUserQuestion tool. */
 export interface AskUserQuestionItem {
   question: string;
+  detail?: string;
   id?: string;
   header: string;
   options: AskUserQuestionOption[];

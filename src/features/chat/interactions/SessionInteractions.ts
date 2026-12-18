@@ -12,7 +12,7 @@ import { t } from '@/i18n/i18n';
 /** What the approval prompt shows; the answer is the selected option's value. */
 export type ApprovalPromptRequest = Pick<
   ProviderApprovalInteractionRequest,
-  'interactionId' | 'toolName' | 'description' | 'decisionReason' | 'blockedPath' | 'decisionOptions' | 'presentation'
+  'interactionId' | 'toolName' | 'description' | 'decisionReason' | 'blockedPath' | 'decisionOptions' | 'presentation' | 'timeout'
 >;
 
 const ACTION_ICONS: Record<ProviderActionKind, string> = {
@@ -47,6 +47,7 @@ export interface PendingInteractionQuestion {
   readonly id?: string;
   readonly header: string;
   readonly question: string;
+  readonly detail?: string;
   readonly options: readonly PendingInteractionOption[];
   readonly multiSelect: boolean;
   /** Free-text answers are accepted. */
@@ -181,7 +182,7 @@ export class SessionInteractions {
       }] },
       signal,
       config: {
-        immediateSelect: true, showCustomInput: false, actionPicker,
+        immediateSelect: true, showCustomInput: false, actionPicker, timeout: request.timeout,
         title: picker ? t('chat.approval.review.pickerTitle') : t('chat.approval.title'),
       },
     });
@@ -241,12 +242,21 @@ export class SessionInteractions {
   }
 
   setActive(active: boolean): void {
+    const wasActive = this.active;
     this.active = active;
     for (const [id, entry] of this.pending) {
+      const activated = active && (!wasActive || !entry.inline);
       this.#mount(id, entry);
       entry.inline?.setVisible(active);
+      if (activated) entry.inline?.holdTimeout();
     }
     this.#syncSuppression();
+  }
+
+  /** Retained tabs regain visibility without remounting or changing the main/side destination. */
+  holdActiveTimeouts(): void {
+    if (!this.active) return;
+    for (const entry of this.pending.values()) entry.inline?.holdTimeout();
   }
 
   detachPresentation(): void {
@@ -394,6 +404,7 @@ function snapshotPending(interactionId: string, entry: PendingPrompt): PendingIn
     ...(question.id !== undefined ? { id: question.id } : {}),
     header: question.header,
     question: question.question,
+    ...(question.detail ? { detail: question.detail } : {}),
     options: question.options.map((option): PendingInteractionOption => {
       const value = askOptionValue(option);
       const decision = approval?.decisionOptions.find(candidate => candidate.value === value)?.decision;

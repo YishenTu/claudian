@@ -19,6 +19,7 @@ export function parseAskUserQuestions(input: Record<string, unknown>): AskUserQu
     })
     .map((q, idx) => ({
       question: q.question,
+      detail: typeof q.detail === 'string' ? q.detail : undefined,
       id: typeof q.id === 'string' ? q.id : undefined,
       header: typeof q.header === 'string' ? q.header.slice(0, 12) : `Q${idx + 1}`,
       options: deduplicateOptions((Array.isArray(q.options) ? q.options as unknown[] : []).map(coerceOption)),

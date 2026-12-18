@@ -34,9 +34,16 @@ export interface ProviderApprovalChoice<Reply> {
   readonly reply: Reply;
 }
 
+/** The provider owns expiry. A confirmed hold stops the countdown without answering. */
+export interface ProviderInteractionTimeout {
+  watch(update: (remainingMs: number | null) => void): () => void;
+  hold(): Promise<boolean>;
+}
+
 export interface ProviderApprovalInteractionRequest
   extends ProviderInteractionIdentity {
   readonly kind: 'approval';
+  readonly timeout?: ProviderInteractionTimeout;
   readonly toolName: string;
   readonly input: Readonly<Record<string, unknown>>;
   readonly description: string;
@@ -57,6 +64,8 @@ export interface ProviderApprovalInteractionResponse {
 export interface ProviderQuestionInteractionRequest
   extends ProviderInteractionIdentity {
   readonly kind: 'question';
+  readonly timeout?: ProviderInteractionTimeout;
+  readonly presentation?: 'acknowledgement';
   readonly input: Readonly<Record<string, unknown>>;
 }
 

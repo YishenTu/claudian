@@ -5,14 +5,14 @@ import { holdAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 
-import { InlineAskUserQuestion } from '@/features/chat/interactions/InlineAskUserQuestion';
+import { type InlineAskQuestionConfig, InlineAskUserQuestion } from '@/features/chat/interactions/InlineAskUserQuestion';
 import { SessionInteractions } from '@/features/chat/interactions/SessionInteractions';
 import { NavigationController } from '@/features/chat/navigation/NavigationController';
 import { setLocale, t } from '@/i18n/i18n';
 
 beforeEach(() => document.body.replaceChildren());
 
-function mountPopoutApproval() {
+function mountPopoutApproval(timeout?: InlineAskQuestionConfig['timeout']) {
   const frame = document.body.appendChild(document.createElement('iframe'));
   const popout = frame.contentWindow!;
   const mainFrames = holdAnimationFrames();
@@ -21,7 +21,7 @@ function mountPopoutApproval() {
   const resolve = vi.fn();
   const panel = new InlineAskUserQuestion(parent, {
     questions: [{ question: 'Allow this command?', options: [{ label: 'Allow once' }, { label: 'Deny' }] }],
-  }, resolve, undefined, { immediateSelect: true, showCustomInput: false });
+  }, resolve, undefined, { immediateSelect: true, showCustomInput: false, timeout });
   onTestFinished(() => { panel.disposePresentation(); parent.remove(); frame.remove(); });
   panel.render();
   const region = within(parent).getByRole('region', { name: 'Question' });
@@ -50,6 +50,25 @@ it('moves pending focus with a prompt returning from a closing pop-out', () => {
   h.mainFrames.release();
   expect(document.activeElement).toBe(h.region);
   expect(h.scroll).toHaveBeenCalledTimes(1);
+});
+
+it('keeps counting in the main window after the pop-out closes', () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    const h = mountPopoutApproval({
+      watch(update) { update(4000); return () => {}; },
+      hold: async () => false,
+    });
+    const timer = within(h.region).getByRole('timer');
+    expect(timer.textContent).toContain('4s');
+    document.body.appendChild(h.parent);
+    h.popout.dispatchEvent(new Event('pagehide'));
+    h.popout.frameElement!.remove();
+    vi.advanceTimersByTime(2000);
+    expect(timer.textContent).toContain('2s');
+    expect(h.resolve).not.toHaveBeenCalled();
+    h.panel.disposePresentation();
+  } finally { vi.useRealTimers(); }
 });
 
 it('cancels pending pop-out focus when the presentation detaches', () => {

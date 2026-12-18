@@ -14,7 +14,9 @@ export function createInteractionPromptPort(
     }),
     askUserQuestion: async (request, signal) => ({
       interactionId: request.interactionId,
-      answers: await getPrompts().askUserQuestion(request.interactionId, { ...request.input }, signal),
+      answers: await getPrompts().askUserQuestion(request.interactionId, { ...request.input }, signal, {
+        timeout: request.timeout, immediateSelect: request.presentation === 'acknowledgement',
+      }),
     }),
     dismissInteraction: id => {
       getPrompts().dismiss(id);
