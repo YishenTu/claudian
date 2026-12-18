@@ -31,7 +31,7 @@ function createPort(): Mocked<ProviderInteractionPort> {
 }
 
 describe('ACPInteractionController', () => {
-  it.each(['caller-abort', 'cancel', 'dispose'] as const)('rejects an already-fulfilled approval after %s', reason => {
+  it.each(['caller-abort', 'cancel', 'tool-call-ended', 'dispose'] as const)('rejects an already-fulfilled approval after %s', reason => {
     const port = createPort();
     port.requestApproval.mockImplementation(async request => answerApproval(request, 'allow'));
     const controller = new ACPInteractionController({
@@ -41,6 +41,7 @@ describe('ACPInteractionController', () => {
     const pending = controller.requestPermission(PERMISSION_REQUEST, caller.signal);
     if (reason === 'caller-abort') caller.abort();
     else if (reason === 'cancel') controller.dismissAll('cancelled');
+    else if (reason === 'tool-call-ended') controller.dismissToolCall('tool-1');
     else controller.dispose();
     return expect(pending).resolves.toEqual({ outcome: { outcome: 'cancelled' } });
   });

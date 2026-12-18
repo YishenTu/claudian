@@ -1748,6 +1748,76 @@ describe('AntigravityExecutionSession', () => {
     expect(port.requestApproval.mock.calls.map(([approval]) => approval.toolName)).toEqual(['Bash']);
   });
 
+  it('dismisses only the approval whose subagent call agy has already failed', async () => {
+    const port = createInteractionPort();
+    const asked = deferred<void>();
+    const open = new Map<string, (value: string | null) => void>();
+    port.requestApproval.mockImplementation(approval => new Promise(resolve => {
+      open.set(approval.interactionId, value => resolve({ interactionId: approval.interactionId, value }));
+      if (open.size === 2) asked.resolve();
+    }));
+    port.dismissInteraction.mockImplementation(id => open.get(id)?.(null));
+    const session = await createSession({ interactionPort: port });
+    const run = session.execute(request('Delegate'));
+    const peer = await firstPeer();
+    await peer.waitForPrompts(1);
+    const calls = ['sub-1:call-1', 'sub-2:call-1'].map(toolCallId => ({
+      kind: 'execute' as const, name: 'run_command', rawInput: { CommandLine: 'touch a.txt' }, title: 'touch a.txt', toolCallId,
+    }));
+    const [expired, waiting] = calls.map(call => {
+      peer.emit({ ...call, sessionUpdate: 'tool_call', status: 'pending' }, 'session-new');
+      return peer.requestPermission({ ...permissionRequest('run_command'), toolCall: call });
+    });
+    await asked.promise;
+
+    // agy 1.6.0 gives a subagent's approval 60 seconds, then fails its call without cancelling the request.
+    peer.emit({ ...calls[0], sessionUpdate: 'tool_call_update', status: 'in_progress' }, 'session-new');
+    peer.emit({ ...calls[0], rawOutput: 'permission check failed: timed out waiting for user response after 60s',
+      sessionUpdate: 'tool_call_update', status: 'failed' }, 'session-new');
+    await expect(expired).resolves.toEqual({ outcome: { outcome: 'cancelled' } });
+
+    const [expiredId, waitingId] = open.keys();
+    expect(port.dismissInteraction.mock.calls).toEqual([[expiredId, 'native-rejected']]);
+    open.get(waitingId)?.('allow');
+    await expect(waiting).resolves.toEqual({ outcome: { optionId: 'allow', outcome: 'selected' } });
+    peer.finishPrompt();
+    expect((await collect(run.events)).at(-1)).toMatchObject({ type: 'turn_completed' });
+  });
+
+  it('releases the next prompt after an approval in agy\'s own reply expires', async () => {
+    const port = createInteractionPort();
+    let dismiss = (): void => {};
+    const asked = deferred<void>();
+    port.requestApproval.mockImplementation(approval => new Promise(resolve => {
+      dismiss = () => resolve({ interactionId: approval.interactionId, value: null });
+      asked.resolve();
+    }));
+    port.dismissInteraction.mockImplementation(() => dismiss());
+    const session = await createSession({ interactionPort: port });
+    const first = session.execute(request('Delegate'));
+    const peer = await firstPeer();
+    await peer.waitForPrompts(1);
+    peer.finishPrompt();
+    await collect(first.events);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const background = backgroundTurn(session);
+    const call = { kind: 'execute' as const, name: 'run_command', rawInput: { CommandLine: 'touch a.txt' }, title: 'touch a.txt', toolCallId: 'sub-1:call-1' };
+    peer.emit({ ...call, sessionUpdate: 'tool_call', status: 'pending' }, 'session-new');
+    const expired = peer.requestPermission({ ...permissionRequest('run_command'), toolCall: call });
+    await asked.promise;
+    const second = session.execute(request('Meanwhile'));
+    peer.emit({ ...call, sessionUpdate: 'tool_call_update', status: 'failed' }, 'session-new');
+    await expired;
+    peer.emit({ sessionUpdate: 'usage_update', size: 1_048_576, used: 9_000 }, 'session-new');
+    await background.reached('usage_updated');
+    await vi.advanceTimersByTimeAsync(1_000);
+    await background.completed;
+    await peer.waitForPrompts(2);
+    peer.finishPrompt();
+    expect((await collect(second.events)).at(-1)).toMatchObject({ type: 'turn_completed' });
+  });
+
   it('denies auxiliary sessions\' requests even in YOLO', async () => {
     const session = await createSession();
     const run = session.execute({ ...titleRequest(), configuration: { ...titleRequest().configuration, permissionMode: 'yolo' } });

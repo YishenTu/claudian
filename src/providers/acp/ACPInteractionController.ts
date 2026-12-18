@@ -35,6 +35,8 @@ export class ACPInteractionController {
   private disposed = false;
   private interactionSequence = 0;
   private readonly pending: PendingInteractionLedger;
+  /** The native tool call each forwarded approval belongs to, by interaction id. */
+  private readonly toolCallIds = new Map<string, string>();
 
   constructor(private readonly options: ACPInteractionControllerOptions) {
     this.pending = new PendingInteractionLedger(options.interactionPort);
@@ -56,6 +58,7 @@ export class ACPInteractionController {
     ].join(':');
     const pending = this.pending.begin(interactionId, signal);
     if (!pending) return CANCELLED_ACP_PERMISSION_RESPONSE;
+    this.toolCallIds.set(interactionId, request.toolCall.toolCallId);
 
     try {
       const input = normalizeToolInput(request.toolCall.rawInput);
@@ -91,7 +94,15 @@ export class ACPInteractionController {
       this.pending.settle(pending, 'cancelled');
       return CANCELLED_ACP_PERMISSION_RESPONSE;
     } finally {
+      this.toolCallIds.delete(interactionId);
       this.pending.release(pending);
+    }
+  }
+
+  /** Dismisses the approvals still open for a tool call the agent has already ended. */
+  dismissToolCall(toolCallId: string): void {
+    for (const [interactionId, id] of this.toolCallIds) {
+      if (id === toolCallId) this.pending.abort(interactionId, 'native-rejected');
     }
   }
 
