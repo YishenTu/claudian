@@ -1653,6 +1653,22 @@ export async function readCodexSessionRecords(filePath: string): Promise<CodexSe
   return records;
 }
 
+/**
+ * A fork child inherits its source prefix by reference: its rollout header names
+ * `session_meta.forked_from_id`, and the file itself only records the turns it owns.
+ */
+export async function readCodexSessionForkParent(filePath: string): Promise<string | null> {
+  let forkedFromId: string | null = null;
+  await forEachJSONLLine(filePath, (line) => {
+    const header = JSON.parse(line) as { type?: unknown; payload?: { forked_from_id?: unknown } } | null;
+    if (!header || header.type !== 'session_meta') throw new Error('Invalid Codex rollout header');
+    const value = header.payload?.forked_from_id;
+    forkedFromId = typeof value === 'string' && value.trim() ? value : null;
+    return false;
+  }, { chunkBytes: MODEL_RECOVERY_CHUNK_BYTES });
+  return forkedFromId;
+}
+
 /** Missing transcripts have no history; other read failures reject. */
 export async function parseCodexSessionFileAsync(filePath: string): Promise<ChatMessage[]> {
   const records = await readCodexSessionRecords(filePath);

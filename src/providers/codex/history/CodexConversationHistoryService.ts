@@ -29,6 +29,7 @@ import {
   parseCodexSessionFileAsync,
   parseCodexSessionTurns,
   parseCodexSessionTurnsThrough,
+  readCodexSessionForkParent,
   readCodexSessionModel,
   readCodexSessionRecords,
 } from './CodexHistoryStore';
@@ -526,7 +527,21 @@ export class CodexConversationHistoryService implements ProviderConversationHist
       }
     }
     if (!sourcePath || !turns.some(turn => turn.turnId === resumeAt)) {
-      throw new Error(`Fork checkpoint not found: ${resumeAt}. Reload the source conversation and choose an available checkpoint.`);
+      const inherited = await this.#resolveInheritedForkCheckpoint(
+        sourcePath,
+        sourceSessionId,
+        sourceTranscriptRootPath,
+        pathContext,
+        resumeAt,
+        deadline,
+      );
+      if (!inherited) {
+        throw new Error(`Fork checkpoint not found: ${resumeAt}. Reload the source conversation and choose an available checkpoint.`);
+      }
+      // The chosen checkpoint lives on the fork ancestry: re-point the fork at the owning thread.
+      providerState.forkSource = { sessionId: inherited.sessionId, resumeAt };
+      providerState.forkSourceSessionFilePath = inherited.sessionFilePath;
+      return providerState as Record<string, unknown>;
     }
     providerState.forkSourceSessionFilePath = sourcePath;
     return providerState as Record<string, unknown>;
@@ -562,6 +577,41 @@ export class CodexConversationHistoryService implements ProviderConversationHist
       pathContext,
       lookupDeadline,
     );
+  }
+
+  /**
+   * A fork child inherits its source prefix by reference, so its own rollout only holds the turns it
+   * owns. A checkpoint chosen from that prefix is resolved against the fork ancestry, bounded like
+   * the other history lookups.
+   */
+  async #resolveInheritedForkCheckpoint(
+    sourcePath: string | null,
+    sourceSessionId: string,
+    transcriptRootPath: string | null,
+    pathContext: CodexHistoryPathContext | undefined,
+    resumeAt: string,
+    deadline: number,
+  ): Promise<{ sessionId: string; sessionFilePath: string } | null> {
+    let sessionId = sourceSessionId;
+    let sessionFilePath = sourcePath;
+    for (let depth = 0; depth < 8 && sessionFilePath; depth += 1) {
+      let parentId: string | null;
+      try {
+        parentId = await readCodexSessionForkParent(sessionFilePath);
+      } catch {
+        // An unreadable header ends the walk; the caller surfaces the original lookup failure.
+        return null;
+      }
+      if (!parentId || parentId === sessionId) return null;
+      const parentPath = await resolveCodexRolloutFile(null, parentId, transcriptRootPath, pathContext, deadline);
+      if (!parentPath) return null;
+      if ((await readSessionTurns(parentPath)).some(turn => turn.turnId === resumeAt)) {
+        return { sessionId: parentId, sessionFilePath: parentPath };
+      }
+      sessionId = parentId;
+      sessionFilePath = parentPath;
+    }
+    return null;
   }
 
   #truncateTurnsAtCheckpoint(

@@ -1816,6 +1816,61 @@ describe('CodexConversationHistoryService', () => {
       content: 'Second prompt',
     });
   });
+
+  it('resolves a fork checkpoint against the fork ancestry the child inherits by reference', async () => {
+    const root = path.join(tempHome, '.codex', 'sessions');
+    fs.mkdirSync(root, { recursive: true });
+    const parentId = '11111111-1111-7111-8111-111111111111';
+    const childId = '22222222-2222-7222-8222-222222222222';
+    const grandchildId = '33333333-3333-7333-8333-333333333333';
+    const parentFile = path.join(root, `rollout-2026-01-01T00-00-00-${parentId}.jsonl`);
+    const childFile = path.join(root, `rollout-2026-01-01T00-01-00-${childId}.jsonl`);
+    const grandchildFile = path.join(root, `rollout-2026-01-01T00-02-00-${grandchildId}.jsonl`);
+    const turn = (turnId: string, text: string, seconds: number) => [
+      { type: 'event_msg', payload: { type: 'task_started', turn_id: turnId } },
+      { type: 'turn_context', payload: { turn_id: turnId, cwd: root } },
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } },
+      { type: 'response_item', payload: { type: 'message', id: `msg_${turnId}`, role: 'assistant', content: [{ type: 'output_text', text: `Reply: ${text}` }] } },
+      { type: 'event_msg', payload: { type: 'task_complete', turn_id: turnId } },
+    ].map(record => JSON.stringify({ timestamp: testDate({ seconds }).toISOString(), ...record }));
+    const parentTurns = [...turn('turn-a', 'apples', 0), ...turn('turn-b', 'pears', 10)];
+    fs.writeFileSync(parentFile, parentTurns.join('\n') + '\n', 'utf-8');
+    // A fork child names the thread it inherited and records none of its prefix turns.
+    const forkHeader = (id: string, forkedFromId: string, seconds: number) => JSON.stringify({
+      timestamp: testDate({ seconds }).toISOString(),
+      type: 'session_meta',
+      payload: {
+        id,
+        forked_from_id: forkedFromId,
+        forked_from_ordinal_exclusive: 2,
+        history_mode: 'paginated',
+        history_base: { thread_id: forkedFromId, end_ordinal_exclusive: 2, end_byte_offset: 1 },
+      },
+    });
+    fs.writeFileSync(childFile, [forkHeader(childId, parentId, 20), ...turn('turn-c', 'cherries', 21)].join('\n') + '\n', 'utf-8');
+    fs.writeFileSync(grandchildFile, [forkHeader(grandchildId, childId, 30), ...turn('turn-d', 'dates', 31)].join('\n') + '\n', 'utf-8');
+    const service = new CodexConversationHistoryService();
+    const childState = { threadId: childId, sessionFilePath: childFile, transcriptRootPath: root };
+    const grandchildState = { threadId: grandchildId, sessionFilePath: grandchildFile, transcriptRootPath: root };
+
+    // A prefix checkpoint resolves against the parent thread the child inherits.
+    const fromChild = await service.buildForkProviderState(childId, 'turn-a', childState);
+    expect(getCodexState(fromChild).forkSource).toEqual({ sessionId: parentId, resumeAt: 'turn-a' });
+    expect(getCodexState(fromChild).forkSourceSessionFilePath).toBe(parentFile);
+
+    // A child-owned checkpoint stays on the child thread.
+    const ownTurn = await service.buildForkProviderState(childId, 'turn-c', childState);
+    expect(getCodexState(ownTurn).forkSource).toEqual({ sessionId: childId, resumeAt: 'turn-c' });
+    expect(getCodexState(ownTurn).forkSourceSessionFilePath).toBe(childFile);
+
+    // The walk crosses fork chains: a grandchild prefix checkpoint reaches the root parent.
+    const fromGrandchild = await service.buildForkProviderState(grandchildId, 'turn-b', grandchildState);
+    expect(getCodexState(fromGrandchild).forkSource).toEqual({ sessionId: parentId, resumeAt: 'turn-b' });
+
+    // A checkpoint no thread of the ancestry owns still fails loudly.
+    await expect(service.buildForkProviderState(grandchildId, 'turn-missing', grandchildState))
+      .rejects.toThrow(/Fork checkpoint not found/);
+  });
 });
 
 
