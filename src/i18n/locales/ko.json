@@ -287,6 +287,7 @@
       "nodes": "{count}개 노드 선택됨"
     },
     "questions": {
+      "expiresIn": "{seconds}초 후 만료",
       "title": "질문",
       "submit": "제출",
       "review": "답변 검토",
@@ -610,6 +611,7 @@
       "searchContent": "일치하는 내용 검색: {pattern}",
       "unknownPattern": "(알 수 없음)",
       "deepseekRequest": "DeepSeek에서 권한을 요청합니다.",
+      "computerUse": "컴퓨터 사용",
       "deepseekTool": "DeepSeek 도구"
     },
     "disclosure": {

@@ -287,6 +287,7 @@
       "nodes": "Выбрано узлов: {count}"
     },
     "questions": {
+      "expiresIn": "Истекает через {seconds} с",
       "title": "Вопрос",
       "submit": "Отправить",
       "review": "Проверьте ответы",
@@ -610,6 +611,7 @@
       "searchContent": "Найти содержимое по шаблону: {pattern}",
       "unknownPattern": "(неизвестно)",
       "deepseekRequest": "DeepSeek запрашивает разрешение.",
+      "computerUse": "Управление компьютером",
       "deepseekTool": "Инструмент DeepSeek"
     },
     "disclosure": {

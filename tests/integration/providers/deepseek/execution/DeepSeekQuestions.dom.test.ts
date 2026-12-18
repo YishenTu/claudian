@@ -85,8 +85,10 @@ const claimed = (events: ProviderExecutionEvent[]) => published(events, { type: 
 
 it.each([
   {
-    name: 'a free-text answer', question: { id: 'native-name', question: 'Project name?' },
-    respond: async () => fireEvent.input(await within(document.body).findByRole('textbox', { name: 'Project name?' }), { target: { value: 'Atlas' } }),
+    name: 'a free-text answer', question: { id: 'native-name', question: 'Project name?', detail: 'Choose a short name.' },
+    respond: async () => fireEvent.input(await within(document.body).findByRole('textbox', {
+      name: 'Project name?', description: 'Choose a short name.',
+    }), { target: { value: 'Atlas' } }),
     sent: { id: 'native-name', selected: [], custom: 'Atlas' },
   },
   {
@@ -237,11 +239,124 @@ const nativeReason = {
   displayReason: { en: 'Allow this operation with danger-full-access permissions: update generated files', zh: '允许本次操作使用 danger-full-access 权限：update generated files' },
 };
 
-function renderApprovals(): void {
+function renderApprovals(): SessionInteractions {
   document.body.replaceChildren();
   const prompts = new SessionInteractions({ getPromptParentEl: () => document.body });
   port = createInteractionPromptPort(() => prompts);
+  return prompts;
 }
+
+it('shows scoped Computer Use choices and holds the native timeout without granting access', async () => {
+  const prompts = renderApprovals();
+  const ui = within(document.body);
+  const open = peer.onOpen;
+  peer.onOpen = (endpoint, args, send, fail) => {
+    if (endpoint === 'userQuestions/watchTimeout') {
+      if (args.agentId === 'root' && args.id === 'timer') send({ remainingMs: 30000 });
+    } else open(endpoint, args, send, fail);
+  };
+  const call = peer.onCall;
+  peer.onCall = (method, args) => method === 'userQuestions/holdTimeout' ? true : call(method, args);
+  try {
+    create();
+    const run = session.execute(request());
+    const done = collect(run.events, []);
+    await peer.waitForCall('session/prompt');
+    begin(run.executionId);
+    peer.send('$events', { type: 'waterfall', eventId: 'access', event: 'user-questions/request', agentId: 'root', request: {
+      timeout: { id: 'timer' }, questions: [{
+        id: 'cua-app-access', question: 'Control Notes?', detail: 'Includes reading and capturing Notes.',
+        options: ['Allow for this session', 'Deny', 'Always allow', 'Always deny'].map(label => ({ label })),
+        intent: { kind: 'approval', approve: 'Allow for this session', reject: 'Deny', remember: { approve: 'Always allow', reject: 'Always deny' } },
+      }],
+    } });
+    await waitFor(() => expect(prompts.pendingCount).toBe(1));
+    expect(prompts.listPending()[0]).toMatchObject({ kind: 'approval', questions: [{ isOther: false }] });
+    expect(ui.getByText('Control Notes?')).toBeTruthy();
+    expect(ui.getByText('Includes reading and capturing Notes.')).toBeTruthy();
+    expect(ui.queryByRole('textbox')).toBeNull();
+    const timer = await ui.findByRole('timer');
+    await waitFor(() => expect(timer.textContent).toContain('30'));
+    expect(peer.calls.some(c => c.method === 'userQuestions/holdTimeout')).toBe(false);
+    fireEvent.pointerMove(timer);
+    expect((await peer.waitForCall('userQuestions/holdTimeout')).args).toEqual({ agentId: 'root', id: 'timer' });
+    await waitFor(() => expect(ui.queryByRole('timer')).toBeNull());
+    expect(prompts.pendingCount).toBe(1);
+    expect(await axe(document.body)).toHaveNoViolations();
+    fireEvent.click(ui.getByRole('button', { name: 'Always deny' }));
+    expect((await peer.waitForCall('$events/result')).args).toMatchObject({
+      eventId: 'access', outcome: { kind: 'result', value: { answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] } },
+    });
+    answer('done');
+    await done;
+  } finally { prompts.dismissAll(); }
+});
+
+it.each(['Escape', 'Deny'])('distinguishes %s on a system input approval from the other response', async action => {
+  const prompts = renderApprovals();
+  create();
+  const run = session.execute(request());
+  const done = collect(run.events, []);
+  try {
+    await peer.waitForCall('session/prompt');
+    begin(run.executionId);
+    peer.send('$events', { type: 'waterfall', eventId: 'input', event: 'user-questions/request', agentId: 'root', request: {
+      questions: [{
+        id: 'cua-system-input', question: 'Control your keyboard and mouse?', detail: 'For this session only.',
+        options: [{ label: 'Allow for this session' }, { label: 'Deny' }],
+        intent: { kind: 'approval', approve: 'Allow for this session', reject: 'Deny' },
+      }],
+    } });
+    const region = await within(document.body).findByRole('region', { name: t('chat.approval.title') });
+    if (action === 'Escape') fireEvent.keyDown(region, { key: 'Escape' });
+    else fireEvent.click(within(region).getByRole('button', { name: 'Deny' }));
+    expect((await peer.waitForCall('$events/result')).args).toMatchObject({
+      eventId: 'input',
+      outcome: action === 'Escape'
+        ? { kind: 'rejected', error: { name: 'UserQuestionError', code: 'ASK_CANCELLED' } }
+        : { kind: 'result', value: { answers: [{ id: 'cua-system-input', selected: ['Deny'] }] } },
+    });
+  } finally {
+    prompts.dismissAll();
+    answer('done');
+    await done;
+  }
+});
+
+it('shows the first-use instructions and closes an expired notice without answering', async () => {
+  const prompts = renderApprovals();
+  const ui = within(document.body);
+  const open = peer.onOpen;
+  peer.onOpen = (endpoint, args, send, fail) => {
+    if (endpoint === 'userQuestions/watchTimeout') send({ remainingMs: 8000 });
+    else open(endpoint, args, send, fail);
+  };
+  try {
+    create();
+    const run = session.execute(request());
+    const done = collect(run.events, []);
+    await peer.waitForCall('session/prompt');
+    begin(run.executionId);
+    peer.send('$events', { type: 'waterfall', eventId: 'notice', event: 'user-questions/request', agentId: 'root', request: {
+      timeout: { id: 'notice-timer' }, questions: [{ id: 'cua-first-use', question: 'New feature: computer use',
+        detail: 'Grant Accessibility and Screen Recording permissions.', options: [{ label: 'Got it' }] }],
+    } });
+    await waitFor(() => expect(prompts.pendingCount).toBe(1));
+    expect(ui.getByText('New feature: computer use')).toBeTruthy();
+    expect(ui.getByText('Grant Accessibility and Screen Recording permissions.')).toBeTruthy();
+    expect(prompts.listPending()[0].questions[0]).toMatchObject({
+      question: 'New feature: computer use', detail: 'Grant Accessibility and Screen Recording permissions.',
+    });
+    expect(ui.getAllByRole('button')).toEqual([ui.getByRole('button', { name: 'Got it' })]);
+    await ui.findByText(/Expires in 8s/);
+    peer.send('$events', { type: 'cancel', eventId: 'notice' });
+    await waitFor(() => expect(prompts.pendingCount).toBe(0));
+    expect(ui.queryByRole('timer')).toBeNull();
+    answer('done');
+    await done;
+    expect(peer.calls.some(c => c.method === '$events/result')).toBe(false);
+  } finally { prompts.dismissAll(); }
+});
 
 function approve(agentId: string, callId?: string): void {
   peer.send('$events', { type: 'waterfall', eventId: 'approval', event: 'approval/request', agentId, request: { toolName: 'bash', ...(callId ? { callId } : {}), ...nativeReason } });

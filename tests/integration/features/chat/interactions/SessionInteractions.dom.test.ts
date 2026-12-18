@@ -40,6 +40,40 @@ it('makes long approval details a named keyboard-scrollable region', async () =>
   await pending;
 });
 
+it('keeps counting until a hold is confirmed, and observes a fresh deadline when reattached', async () => {
+  const parent = document.body.createDiv();
+  const prompts = new SessionInteractions({ getPromptParentEl: () => parent });
+  const off = vi.fn();
+  const hold = vi.fn(async () => false);
+  let update!: (remaining: number | null) => void;
+  vi.useFakeTimers();
+  try {
+    const pending = prompts.requestApproval({
+      interactionId: 'timed', toolName: 'Bash', description: 'Run command', decisionOptions: approvalDecisionOptions(),
+      timeout: { watch(listener) { update = listener; return off; }, hold },
+    });
+    const ui = within(parent);
+    update(2500);
+    expect(ui.getByRole('timer').textContent).toContain('3s');
+    fireEvent.keyDown(ui.getByRole('region', { name: t('chat.approval.title') }), { key: 'Enter' });
+    expect(hold).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(ui.getByRole('timer').textContent).toContain('2s');
+    prompts.detachPresentation();
+    expect(off).toHaveBeenCalledTimes(1);
+    prompts.setActive(true);
+    expect(hold).toHaveBeenCalledTimes(2);
+    update(900);
+    expect(ui.getByRole('timer').textContent).toContain('1s');
+    update(null);
+    expect(ui.queryByRole('timer')).toBeNull();
+    expect(prompts.pendingCount).toBe(1);
+    prompts.dismiss('timed');
+    await expect(pending).resolves.toBeNull();
+    expect(off).toHaveBeenCalledTimes(2);
+  } finally { prompts.dismissAll(); vi.useRealTimers(); }
+});
+
 it('ignores Enter on a fresh allow-first approval until the user moves to an option', async () => {
   const parent = document.body.createDiv();
   const prompts = new SessionInteractions({ getPromptParentEl: () => parent });

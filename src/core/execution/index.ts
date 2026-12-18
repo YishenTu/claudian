@@ -80,6 +80,7 @@ export {
   type ProviderInteractionDismissReason,
   type ProviderInteractionIdentity,
   type ProviderInteractionPort,
+  type ProviderInteractionTimeout,
   type ProviderQuestionInteractionRequest,
   type ProviderQuestionInteractionResponse,
   resolveApprovalChoice,

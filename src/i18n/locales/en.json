@@ -287,6 +287,7 @@
       "nodes": "{count} nodes selected"
     },
     "questions": {
+      "expiresIn": "Expires in {seconds}s",
       "title": "Question",
       "submit": "Submit",
       "review": "Review your answers",
@@ -610,6 +611,7 @@
       "searchContent": "Search content matching: {pattern}",
       "unknownPattern": "(unknown)",
       "deepseekRequest": "DeepSeek requests permission.",
+      "computerUse": "Computer Use",
       "deepseekTool": "DeepSeek tool"
     },
     "disclosure": {

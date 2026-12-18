@@ -304,6 +304,7 @@ export class SideChatRuntime {
 
   setTabActive(active: boolean): void {
     this.#stream.setTabActive(active);
+    if (active) this.#prompts.holdActiveTimeouts();
   }
 
   /** Preparation belongs to this child, including cancellation and disposal. */

@@ -287,6 +287,7 @@
       "nodes": "{count} nodos seleccionados"
     },
     "questions": {
+      "expiresIn": "Caduca en {seconds} s",
       "title": "Pregunta",
       "submit": "Enviar",
       "review": "Revisa tus respuestas",
@@ -610,6 +611,7 @@
       "searchContent": "Buscar contenido que coincida con: {pattern}",
       "unknownPattern": "(desconocido)",
       "deepseekRequest": "DeepSeek solicita permiso.",
+      "computerUse": "Uso del ordenador",
       "deepseekTool": "Herramienta de DeepSeek"
     },
     "disclosure": {

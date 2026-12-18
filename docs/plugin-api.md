@@ -182,6 +182,7 @@ interface PendingInteraction {
     id?: string;
     header: string;
     question: string;
+    detail?: string;
     options: Array<{
       label: string;
       value: string;

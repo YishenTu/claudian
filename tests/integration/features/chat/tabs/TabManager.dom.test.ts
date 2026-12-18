@@ -83,7 +83,28 @@ async function setup() {
   return { backend, manager, onTabAttentionChanged, onActiveTabChanged, plugin, pool, root, conversations, view };
 }
 
-it('badges the tab and notifies the tab bar while its side chat awaits approval', async () => {
+it('holds a pending approval when its retained tab becomes visible', async () => {
+  const { manager } = await setup();
+  try {
+    const tab = (await manager.createTab('conversation'))!;
+    await manager.createTab('second');
+    const hold = vi.fn(async () => true);
+    const prompts = tab.controllers.inlinePrompts;
+    const response = prompts.requestApproval({
+      interactionId: 'background', toolName: 'Read', description: 'Read note', decisionOptions: approvalDecisionOptions(),
+      timeout: { watch(update) { update(30000); return () => {}; }, hold },
+    });
+    expect(hold).not.toHaveBeenCalled();
+    await manager.switchToTab(tab.id);
+    expect(manager.getActiveTab()).toBe(tab);
+    expect(hold).toHaveBeenCalledOnce();
+    expect(prompts.pendingCount).toBe(1);
+    prompts.dismiss('background');
+    await expect(response).resolves.toBeNull();
+  } finally { await manager.destroy(); }
+});
+
+it('badges the tab and holds only the visible side chat approval when switching back', async () => {
   const { backend, manager, onTabAttentionChanged } = await setup();
   try {
     const tab = (await manager.createTab('conversation'))!;
@@ -97,7 +118,10 @@ it('badges the tab and notifies the tab bar while its side chat awaits approval'
     const native = backend.latest;
     expect(manager.getTabBarItems()[0].attention).toBeNull();
 
+    const second = (await manager.createTab('second'))!;
+    const hold = vi.fn(async () => true);
     const approval = native.config.interactionPort.requestApproval({
+      timeout: { watch(update) { update(30000); return () => {}; }, hold },
       decisionOptions: approvalDecisionOptions(),
       interactionId: 'side-approval', sessionInstanceId: native.sessionInstanceId, turnId: native.activeTurnId,
       kind: 'approval', toolName: 'Read', input: {}, description: 'Read note',
@@ -109,6 +133,18 @@ it('badges the tab and notifies the tab bar while its side chat awaits approval'
     expect(manager.getTabBarItems()[0].attention).toMatchObject({ kind: 'action-required' });
     expect(onTabAttentionChanged).toHaveBeenLastCalledWith(tab.id, expect.objectContaining({ kind: 'action-required' }));
 
+    const mainHold = vi.fn(async () => true);
+    const prompts = tab.controllers.inlinePrompts;
+    void prompts.requestApproval({
+      interactionId: 'hidden-main', toolName: 'Read', description: 'Main', decisionOptions: approvalDecisionOptions(),
+      timeout: { watch(update) { update(30000); return () => {}; }, hold: mainHold },
+    });
+    expect(manager.getActiveTab()).toBe(second);
+    expect(hold).not.toHaveBeenCalled();
+    await manager.switchToTab(tab.id);
+    expect(hold).toHaveBeenCalledOnce();
+    expect(mainHold).not.toHaveBeenCalled();
+    prompts.dismiss('hidden-main');
     native.config.interactionPort.dismissInteraction('side-approval', 'superseded');
     native.complete();
     await starting;
