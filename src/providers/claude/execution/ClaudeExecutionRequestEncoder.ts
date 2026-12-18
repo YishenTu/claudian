@@ -165,7 +165,8 @@ export class ClaudeExecutionRequestEncoder {
         'enable-auto-mode': null,
         // Replays acknowledge when a streamed send, including a steer, enters a native turn.
         'replay-user-messages': null,
-        ...(claudeSettings.enableChrome ? { chrome: null } : {}),
+        // Chrome's tools are MCP tools, which `strictMcpConfig` does not exclude.
+        ...(claudeSettings.enableChrome && policy.loadsUserMCP ? { chrome: null } : {}),
       },
       includePartialMessages: true,
       // Subagent cards show the SDK's periodic one-line summaries while they run.
@@ -180,6 +181,7 @@ export class ClaudeExecutionRequestEncoder {
       ],
       ...(policy.tools !== undefined ? { tools: policy.tools } : {}),
       ...(policy.hooks ? { hooks: policy.hooks } : {}),
+      ...(policy.loadsUserMCP ? {} : { strictMcpConfig: true }),
       ...(resume.sessionId ? { resume: resume.sessionId } : {}),
       ...(resume.resumeAt ? { resumeSessionAt: resume.resumeAt } : {}),
       ...(resume.fork ? { forkSession: true } : {}),
@@ -271,9 +273,14 @@ function resolveToolPolicy(request: ProviderExecutionRequest): {
   tools?: string[];
   hooks?: { PreToolUse: HookCallbackMatcher[] };
   allowedTools: ReadonlySet<string> | null;
+  /**
+   * False when the hook denies every MCP tool. These launches also lack ToolSearch, so Claude Code would put each
+   * definition in the prompt, which can exceed the model's limit.
+   */
+  loadsUserMCP: boolean;
 } {
   switch (request.toolPolicy.kind) {
-    // `tools` limits built-in tools only; the hook also stops MCP tools, whatever the permission mode.
+    // `tools` limits built-in tools only; the hook also stops MCP tools such as session tools, whatever the permission mode.
     case 'passive':
       return {
         tools: [],
@@ -281,6 +288,7 @@ function resolveToolPolicy(request: ProviderExecutionRequest): {
           PreToolUse: [createToolGateHook(() => false, 'Passive')],
         },
         allowedTools: new Set(),
+        loadsUserMCP: false,
       };
     case 'read-only': {
       const allowedTools = new Set<string>(READ_ONLY_TOOLS);
@@ -290,11 +298,13 @@ function resolveToolPolicy(request: ProviderExecutionRequest): {
           PreToolUse: [createToolGateHook(isReadOnlyTool, 'Read-only')],
         },
         allowedTools,
+        loadsUserMCP: false,
       };
     }
     case 'provider-default':
       return {
         allowedTools: null,
+        loadsUserMCP: true,
       };
   }
 }
