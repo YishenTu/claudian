@@ -391,7 +391,7 @@ function parseAntigravityTranscript(
           break;
         }
         const [tool] = pending.splice(index, 1);
-        const output = tool.rawName === 'run_command' && result.commandOutput;
+        const output = result.background?.name === tool.rawName && result.background.output;
         complete(tool, output ? { ...step, content: output, status: 'DONE' } : step);
         break;
       }

@@ -637,25 +637,27 @@ describe('loadAntigravityHistory', () => {
     ]);
   });
 
+  const backgroundLaunch = 'Tool is running as a background task with task id: s/task-2';
   it.each([
-    ['Command exited with code 0.\n\nCommand output:\npebble\r\n', 'completed', 'pebble'],
-    ['Command exited with code 1.\n\nNo output from the command.', 'error', 'exit: 1'],
-  ])('restores a background command from its finished database row (%s)', async (output, status, result) => {
+    ['run_command', 'Command exited with code 0.\n\nCommand output:\npebble\r\n', 'completed', 'pebble'],
+    ['run_command', 'Command exited with code 1.\n\nNo output from the command.', 'error', 'exit: 1'],
+    ['run_workflow', 'Workflow "Test" completed.\nOutput:\nReady', 'completed', 'Duration: 3s\nWorkflow "Test" completed.\nOutput:\nReady'],
+    ['run_workflow', 'Unrelated command output', 'completed', backgroundLaunch, 'run_command'],
+  ])('restores a background %s only from a matching finished row (%s)', async (name, output, status, result, storedName = name) => {
+    const args = name === 'run_command' ? { CommandLine: 'sleep 3' } : { ScriptPath: 'test.py' };
     await installSteps([
       userStep(0, 'Start'),
-      replyStep(1, { tool_calls: [{ name: 'run_command', args: { CommandLine: 'sleep 3' } }] }),
-      { step_index: 2, type: 'GENERIC', status: 'RUNNING', content: 'Tool is running as a background task with task id: s/task-2' },
+      replyStep(1, { tool_calls: [{ name, args }] }),
+      { step_index: 2, type: 'GENERIC', status: 'RUNNING', content: backgroundLaunch },
       replyStep(3, { content: 'Started' }),
     ]);
     await installAntigravitySteps(storeRoot, SESSION_ID, [
-      planner(1, ['call_bg']), resultStep(2, 'call_bg', 'run_command', 'Duration: 3s\n' + output),
+      planner(1, ['call_bg']), resultStep(2, 'call_bg', storedName, 'Duration: 3s\n' + output),
     ]);
     const [, reply] = await loadAntigravityHistory(storeRoot, SESSION_ID);
     expect(reply.toolCalls?.[0]).toMatchObject({ status, result });
     const [, inherited] = await loadAntigravityHistory(storeRoot, SESSION_ID, undefined, 4);
-    expect(inherited.toolCalls?.[0]).toMatchObject({
-      status: 'completed', result: 'Tool is running as a background task with task id: s/task-2',
-    });
+    expect(inherited.toolCalls?.[0]).toMatchObject({ status: 'completed', result: backgroundLaunch });
   });
 
   it('shows a background launch without agy\'s instructions to the model', async () => {
@@ -710,7 +712,7 @@ describe('loadAntigravityHistory', () => {
       { hasDiff: false, input: { Action: 'list' }, name: 'list_agents',
         result: 'Notes Reviewer (idle)\nTest Runner (running)', status: 'completed' },
       { hasDiff: false, input: { Action: 'kill_all' }, name: 'close_agent', result: expect.stringContaining('Killed roles'), status: 'completed' },
-      // A workflow runs in the background like a daemon command; its outcome is the later task report.
+      // Without a matching database result, JSONL retains only the workflow launch.
       { hasDiff: false, input: expect.objectContaining({ code: 'await agent("Review")', language: 'Python', title: 'Review in parallel' }),
         name: 'Workflow', result: expect.stringContaining('background task'), status: 'completed' },
     ]);

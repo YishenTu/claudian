@@ -45,7 +45,7 @@ export function hasAntigravityCheckpoint(root: string, sessionId: string, after:
   ).get(after, before, CHECKPOINT, DONE)) ?? false;
 }
 
-/** The ACP completion omits search and task output. Match the stored result by both native id and tool. */
+/** An ACP completion can omit tool output. Match the stored result by both native id and tool. */
 export function readAntigravityToolOutput(
   root: string, sessionId: string, id: string, name: string,
 ): string | undefined {
@@ -77,10 +77,15 @@ function toolOutput(payload: unknown): string | undefined {
   return payload instanceof Uint8Array ? stringField(message(message(payload, 140), 2), 1) : undefined;
 }
 
+interface ResultCall {
+  readonly id: string;
+  readonly background?: { name: string; output: string };
+}
+
 export interface AntigravitySessionSteps {
   readonly timings: ReadonlyMap<number, TurnTiming>;
   readonly plannerCalls: ReadonlyMap<number, readonly (string | undefined)[]>;
-  readonly resultCalls: ReadonlyMap<number, { id: string; commandOutput?: string }>;
+  readonly resultCalls: ReadonlyMap<number, ResultCall>;
 }
 
 /** ACP and JSONL both include reasoning in the output total. Some models do not report a breakdown. */
@@ -123,7 +128,7 @@ export function readAntigravitySessionSteps(
 function readSteps(db: DatabaseSync, first: number, last: number, toolSteps?: ReadonlySet<number>): AntigravitySessionSteps {
   const timings = new Map<number, TurnTiming>();
   const plannerCalls = new Map<number, (string | undefined)[]>();
-  const resultCalls = new Map<number, { id: string; commandOutput?: string }>();
+  const resultCalls = new Map<number, ResultCall>();
   const payload = toolSteps?.size ? db.prepare('SELECT step_payload FROM steps WHERE idx = ?') : undefined;
   const query = db.prepare(`
     SELECT idx, step_type, status, metadata FROM steps WHERE idx BETWEEN ? AND ? AND step_type IN (?, ?, ?) ORDER BY idx
@@ -141,10 +146,11 @@ function readSteps(db: DatabaseSync, first: number, last: number, toolSteps?: Re
       const call = message(bytes, 4);
       const id = stringField(call, 1);
       if (!id) continue;
-      // agy rewrites background launch rows with the eventual command output.
-      const commandOutput = status === DONE && toolSteps?.has(idx) && stringField(call, 2) === 'run_command'
+      // agy rewrites command and workflow launches with the eventual output.
+      const name = status === DONE && toolSteps?.has(idx) ? stringField(call, 2) : undefined;
+      const output = name === 'run_command' || name === 'run_workflow'
         ? toolOutput(payload?.get(idx)?.step_payload) : undefined;
-      resultCalls.set(idx, { id, commandOutput });
+      resultCalls.set(idx, { id, background: name && output ? { name, output } : undefined });
       continue;
     }
     if (toolSteps?.has(idx)) {
