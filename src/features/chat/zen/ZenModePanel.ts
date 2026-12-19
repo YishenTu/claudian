@@ -20,6 +20,8 @@ export interface ZenModePanelOptions {
   onHistoryExpandedChange(expanded: boolean): void;
   readonly position: ZenModePosition | null;
   onPositionChange(position: ZenModePosition | null): void;
+  readonly historyHeight: number | null;
+  onHistoryHeightChange(height: number | null): void;
 }
 
 const HOST_CLASS = 'claudian-zen-host';
@@ -58,6 +60,7 @@ export class ZenModePanel {
     = { phase: 'unbound' };
   #historyExpanded: boolean;
   #hasHistory = false;
+  readonly #resizeHandleEl: HTMLButtonElement;
   readonly #dock: ZenPanelDock;
 
   constructor(
@@ -76,6 +79,10 @@ export class ZenModePanel {
     // The drawer groups the transcript and its preview line so expansion can open into the composer.
     const drawerEl = this.#rootEl.createDiv({ cls: 'claudian-zen-drawer' });
     this.#drawerEl = drawerEl;
+    this.#resizeHandleEl = drawerEl.createEl('button', {
+      cls: 'claudian-zen-resize-handle',
+      attr: { type: 'button', tabindex: '-1', 'aria-label': t('chat.zen.resizeHeight') },
+    });
     this.#historyEl = drawerEl.createDiv({
       cls: 'claudian-zen-history', attr: { id: historyId, tabindex: '-1' },
     });
@@ -131,10 +138,23 @@ export class ZenModePanel {
 
     this.slots = { historyEl: this.#historyEl, composerEl, sideChatChipEl, sessionsEl };
     this.#applyHistoryExpanded();
-    this.#dock = new ZenPanelDock({ hostEl, rootEl: this.#rootEl, gripEl, drawerEl, composerEl }, {
-      position: options.position,
-      onPositionChange: position => options.onPositionChange(position),
-    });
+    this.#dock = new ZenPanelDock(
+      {
+        hostEl,
+        rootEl: this.#rootEl,
+        gripEl,
+        drawerEl,
+        historyEl: this.#historyEl,
+        composerEl,
+        resizeHandleEl: this.#resizeHandleEl,
+      },
+      {
+        position: options.position,
+        onPositionChange: position => options.onPositionChange(position),
+        historyHeight: options.historyHeight,
+        onHistoryHeightChange: height => options.onHistoryHeightChange(height),
+      },
+    );
   }
 
   get runtime(): ZenPresentationPort | null {
@@ -197,6 +217,7 @@ export class ZenModePanel {
     }
     this.#rootEl.toggleClass('claudian-zen--expanded', expanded);
     this.#disclosureEl.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    this.#resizeHandleEl.hidden = !expanded || !this.#hasHistory;
     if (!expanded && this.#hasHistory && this.#historyEl.contains(this.hostEl.ownerDocument.activeElement)) {
       this.#disclosureEl.focus({ preventScroll: true });
     }

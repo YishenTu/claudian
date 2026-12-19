@@ -177,6 +177,7 @@
       "regionLabel": "Claudian-Chat",
       "showHistory": "Unterhaltung anzeigen",
       "move": "Chat-Bereich verschieben",
+      "resizeHeight": "Höhe des Chat-Panels anpassen",
       "working": "Arbeitet…",
       "thinking": "Denkt nach…",
       "interrupted": "Unterbrochen",

@@ -177,6 +177,7 @@
       "regionLabel": "Chat Claudian",
       "showHistory": "Afficher la conversation",
       "move": "Déplacer le panneau de conversation",
+      "resizeHeight": "Redimensionner la hauteur du panneau de chat",
       "working": "En cours…",
       "thinking": "Réflexion…",
       "interrupted": "Interrompu",
