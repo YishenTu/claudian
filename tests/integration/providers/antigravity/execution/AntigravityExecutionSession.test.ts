@@ -530,15 +530,17 @@ describe('AntigravityExecutionSession', () => {
       .toEqual(['text_delta', 'context_compacted', 'text_delta', 'text_delta']);
   });
 
-  it('recovers only missing search and task outputs from matching completed native calls', async () => {
-    const { run, peer } = await startPrompt('Search and list');
+  it('recovers only missing search, task and workflow outputs from matching completed native calls', async () => {
+    const { run, peer } = await startPrompt('Search, list tasks and run a workflow');
     await installAntigravitySteps(path.join(vault, '.gemini', 'antigravity-cli'), 'session-new', [
       { index: 0, type: 14 }, resultStep(1, 'old', 'search_web', 'Earlier turn'), { index: 2, type: 14 },
       resultStep(3, 'web', 'search_web', 'Search result'), resultStep(4, 'task', 'manage_task', 'No tasks'),
       resultStep(5, 'mismatch', 'manage_task', 'Unrelated result'), resultStep(6, 'provided', 'search_web', 'Old'),
+      resultStep(7, 'flow', 'run_workflow', 'Workflow completed.\nOutput:\nReady'),
     ]);
     for (const [toolCallId, name] of [
-      ['web', 'search_web'], ['task', 'manage_task'], ['mismatch', 'search_web'], ['old', 'search_web'], ['provided', 'search_web'],
+      ['web', 'search_web'], ['task', 'manage_task'], ['mismatch', 'search_web'],
+      ['old', 'search_web'], ['provided', 'search_web'], ['flow', 'run_workflow'],
     ]) {
       const call = { name, toolCallId, title: name, rawInput: {} };
       peer.emit({ ...call, sessionUpdate: 'tool_call', status: 'in_progress' }, 'session-new');
@@ -547,7 +549,8 @@ describe('AntigravityExecutionSession', () => {
     }
     peer.finishPrompt();
     const events = await collect(run.events);
-    expect(events.filter(e => e.type === 'tool_completed').map(e => e.content ?? '')).toEqual(['Search result', 'No tasks', '', '', 'Live']);
+    expect(events.filter(e => e.type === 'tool_completed').map(e => e.content ?? ''))
+      .toEqual(['Search result', 'No tasks', '', '', 'Live', 'Workflow completed.\nOutput:\nReady']);
   });
 
   it('uses the native turn duration and summed ACP output including reasoning, even before transcript hydration', async () => {
@@ -1827,6 +1830,23 @@ describe('AntigravityExecutionSession', () => {
     await expect(peer.requestPermission(permissionRequest('run_command'))).resolves.toEqual({ outcome: { outcome: 'cancelled' } });
     peer.finishPrompt();
     await collect(run.events);
+  });
+
+  it.each([18_515, undefined])('marks /compact once before a follow-up reply and keeps only its new reading (%s)', async used => {
+    const { run, peer } = await startPrompt('/compact keep the plan');
+    await installAntigravitySteps(path.join(vault, '.gemini', 'antigravity-cli'), 'session-new', [
+      { index: 0, type: 14 }, { index: 1, type: 23 }, planner(2, []),
+    ]);
+    peer.emit({ sessionUpdate: 'usage_update', size: 1_048_576, used: 20_618 }, 'session-new');
+    peer.emit({ content: { text: 'Done', type: 'text' }, messageId: 'step-2', sessionUpdate: 'agent_message_chunk' }, 'session-new');
+    if (used !== undefined) peer.emit({ sessionUpdate: 'usage_update', size: 1_048_576, used }, 'session-new');
+    peer.finishPrompt({ stopReason: 'end_turn', usage: { inputTokens: 39_000, outputTokens: 133, totalTokens: 39_133 } });
+
+    const events = await collect(run.events);
+    expect(events.filter(e => e.type === 'context_compacted' || e.type === 'text_delta').map(e => e.type))
+      .toEqual(['context_compacted', 'text_delta']);
+    expect(events.filter(e => e.type === 'usage_updated').at(-1)?.usage)
+      .toMatchObject({ contextTokens: used ?? 0, contextWindow: 1_048_576 });
   });
 
   it('marks a completed /compact with a context boundary', async () => {

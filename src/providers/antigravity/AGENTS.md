@@ -30,7 +30,7 @@
 - agy relays subagent and workflow approvals and `ask_question` forms on the parent session with prefixed call ids. Only subagent calls needing input reach ACP. Saved permissions apply first. agy fails a subagent call whose approval goes unanswered for 60 seconds without cancelling the request, so dismiss an open approval once its call ends. YOLO runs native `default` and approves relayed requests, leaving native denials intact. Never pass `--dangerously-skip-permissions`, which is process-wide, or select native `plan`.
 - Auxiliary passive policy denies all requests. Read-only denies all except `run_command`, which Inline Edit auto-approves. agy lacks a read-only shell, asks even for `ls` and can allow writes unasked in native Auto.
 - Advertise elicitation for `ask_question`. Match option `const` values before labels and put free text in `<field>_other`. Retain answers by tool call id because the completed update omits them.
-- Live ACP completions for `search_web` and `manage_task` can omit tool output. Recover it from SQLite only when both the native call id and tool name match.
+- Live ACP completions for `search_web`, `manage_task` and `run_workflow` can omit tool output. Recover it from the current prompt's completed SQLite rows only when both the native call id and tool name match.
 - `session/prompt` waits for subagents, background commands, workflows and one-shot schedules. A steer inherits the wait. Reports reach only the transcript, but the replies stream before settlement. agy echoes no prompt or steer. Emit user boundaries explicitly, including a prompt agy answers cancelled before output. Confirm a steer when its predecessor settles or the turn completes.
 
 ## Between turns and shutdown
@@ -42,9 +42,9 @@
 
 ## History and usage
 
-- Prefer transcript JSONL for history because ACP replay drops results. SQLite is optional and read-only. Match stored steps to each transcript's own session and range because a fork database includes inherited steps.
+- Prefer transcript JSONL for history because ACP replay drops results. SQLite is optional and read-only. Match stored steps to each transcript's own session and range because a fork database includes inherited steps. Keep the original launch in inherited history because agy can rewrite command and workflow rows after the fork.
 - Both prompt response usage and transcript planner counts include reasoning in output. Omit restored rates when any model call's count is missing or timing cannot be tied to that prompt.
-- Use only `usage_update`'s `used` and `size` for context. Neither size nor native model metadata establishes a compaction threshold. Hide the meter without a usable report and for `/compact`, whose usage still describes the old context.
-- ACP has no compaction event. Emit a boundary for successful `/compact` unless a steer took over. Automatic compaction needs a completed checkpoint between known steps. Replay completed `CHECKPOINT`s. Task-sender `SYSTEM_MESSAGE`s are notifications. System-sender notices supply context only.
+- Use only `usage_update`'s `used` and `size` for context. Neither size nor native model metadata establishes a compaction threshold. Hide the meter without a usable report. A summarizing call measures the old context. A later call can measure the new context within the same `/compact` prompt.
+- ACP has no compaction event. Emit one boundary for successful `/compact` unless a steer took over. A completed checkpoint before a streamed reply already supplies that boundary. Automatic compaction needs a completed checkpoint between known steps. Replay completed `CHECKPOINT`s. Task-sender `SYSTEM_MESSAGE`s are notifications. System-sender notices supply context only.
 - A stopped model or tool step marked `CANCELED` means interruption even mid-transcript. Exclude cancellations caused by a denied batch. A final planner reply without tools, completed checkpoint or terminal permission denial completes a reply. Denial also completes live.
 - Otherwise mark unfinished output interrupted without completion timing only at transcript end. That snapshot may still be running elsewhere. A user input could be a steer and a task report can split a run. Neither, nor an empty or system-only segment or a background launch marked `RUNNING`, proves a stop.
