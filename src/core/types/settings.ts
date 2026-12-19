@@ -177,6 +177,8 @@ export interface ClaudianSettings {
   enableZenMode: boolean;
   /** Null keeps the zen panel docked. */
   zenModePosition: ZenModePosition | null;
+  /** Null keeps the stylesheet's default zen history height. */
+  zenModeHistoryHeight: number | null;
   enableDualPane: boolean;
   dualPaneSide: DualPaneSide;
   restoreTabsOnStartup: boolean;

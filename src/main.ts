@@ -96,6 +96,11 @@ export default class ClaudianPlugin extends Plugin {
       // A failed write restores the committed position; the panel stays where it was dropped.
       void this.settingsCoordinator.mutate((draft) => { draft.zenModePosition = position; }).catch(() => undefined);
     },
+    getHistoryHeight: () => this.settings.zenModeHistoryHeight,
+    saveHistoryHeight: (height) => {
+      // A failed write restores the committed height; the panel stays as resized.
+      void this.settingsCoordinator.mutate((draft) => { draft.zenModeHistoryHeight = height; }).catch(() => undefined);
+    },
   });
   private readonly fontScale = new ChatFontScale({
     workspace: this.app.workspace,

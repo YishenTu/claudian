@@ -84,6 +84,7 @@ describe('Zen mode styles', () => {
         </div>
         <div class="claudian-container claudian-zen">
           <div class="claudian-zen-drawer">
+            <button type="button" class="claudian-zen-resize-handle" aria-label="Resize chat panel height"></button>
             <div class="claudian-zen-history">
               <div class="claudian-messages-wrapper"><div class="claudian-messages"></div></div>
             </div>
@@ -396,6 +397,7 @@ describe('Zen mode styles', () => {
       '.claudian-composer-editor',
       '.claudian-side-chat-status',
       '.claudian-zen-grip',
+      '.claudian-zen-resize-handle',
     ]) {
       expect([selector, pointerEvents(panel.querySelector(selector)!)]).toEqual([selector, 'auto']);
     }
@@ -414,6 +416,21 @@ describe('Zen mode styles', () => {
   it('subtracts status-bar clearance from the available panel height', () => {
     // jsdom cannot lay out the history, but this guards the TS/CSS property contract used to shrink it.
     expect(window.getComputedStyle(renderPanel()).maxHeight).toContain('var(--claudian-zen-bottom-clearance, 0px)');
+  });
+
+  it('uses the custom history height variable with stylesheet defaults as fallbacks', () => {
+    const panel = renderPanel();
+    const historyStyle = window.getComputedStyle(panel.querySelector('.claudian-zen-history')!);
+    expect(historyStyle.height).toBe('var(--claudian-zen-history-height, auto)');
+    expect(historyStyle.maxHeight).toBe('var(--claudian-zen-history-height, var(--claudian-zen-history-max-height))');
+  });
+
+  it('shows the drawer resize handle only while the transcript is expanded', () => {
+    const panel = renderPanel();
+    const handle = panel.querySelector('.claudian-zen-drawer > .claudian-zen-resize-handle')!;
+    expect(window.getComputedStyle(handle).display).toBe('none');
+    panel.classList.add('claudian-zen--expanded');
+    expect(window.getComputedStyle(handle).display).toBe('flex');
   });
 
   // Notes render behind the floating surfaces, so translucent themes must not show through them.

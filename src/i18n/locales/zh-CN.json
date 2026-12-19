@@ -177,6 +177,7 @@
       "regionLabel": "Claudian 聊天",
       "showHistory": "显示对话",
       "move": "移动聊天面板",
+      "resizeHeight": "调整聊天面板高度",
       "working": "处理中…",
       "thinking": "思考中…",
       "interrupted": "已中断",

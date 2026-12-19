@@ -102,6 +102,12 @@ function normalizeZenModePosition(value: unknown): ZenModePosition | null {
     : null;
 }
 
+function normalizeZenModeHistoryHeight(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.round(value)
+    : null;
+}
+
 function normalizeDualPaneSide(value: unknown): DualPaneSide {
   return typeof value === 'string'
     && (DUAL_PANE_SIDES as readonly string[]).includes(value)
@@ -362,6 +368,7 @@ export class ClaudianSettingsStorage {
     const enableFlavorTexts = normalizeEnableFlavorTexts(stored.enableFlavorTexts);
     const enableZenMode = normalizeEnableZenMode(stored.enableZenMode);
     const zenModePosition = normalizeZenModePosition(stored.zenModePosition);
+    const zenModeHistoryHeight = normalizeZenModeHistoryHeight(stored.zenModeHistoryHeight);
     const enableDualPane = normalizeEnableDualPane(stored.enableDualPane);
     const dualPaneSide = normalizeDualPaneSide(stored.dualPaneSide);
     const skillsSynced = stored.skillsSynced === true;
@@ -394,6 +401,7 @@ export class ClaudianSettingsStorage {
       enableFlavorTexts,
       enableZenMode,
       zenModePosition,
+      zenModeHistoryHeight,
       enableDualPane,
       dualPaneSide,
       restoreTabsOnStartup,

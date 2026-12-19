@@ -217,6 +217,10 @@ export async function createChatWorkspaceFixture(options: { enabled?: boolean; r
     savePosition: (position) => {
       void settingsCoordinator.mutate((draft) => { draft.zenModePosition = position; });
     },
+    getHistoryHeight: () => settingsCoordinator.getCommittedSettings().zenModeHistoryHeight,
+    saveHistoryHeight: (height) => {
+      void settingsCoordinator.mutate((draft) => { draft.zenModeHistoryHeight = height; });
+    },
   });
   const find = (id: string) => conversations.find(entry => entry.id === id) ?? null;
   const pool = createSessionRuntimePool(() => plugin);
