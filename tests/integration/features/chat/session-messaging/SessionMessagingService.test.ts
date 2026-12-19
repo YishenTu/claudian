@@ -99,7 +99,7 @@ async function setup(options: {
     },
   });
   const refreshModelControls = vi.fn();
-  const views = { openDraft: vi.fn(async () => undefined), openSession: vi.fn(async (_id: string, _options: { focus: boolean }) => undefined) };
+  const views = { openDraft: vi.fn(async () => undefined), openSession: vi.fn(async (_id: string, _options: { focus: boolean }) => undefined), insertComposerText: vi.fn(async (_id: string, _text: string, _options: { replace: boolean; focus: boolean }) => undefined) };
   const service = new SessionMessagingService({ getHost: () => host, getActiveConversationId: () => 'sender', refreshModelControls });
   onTestFinished(() => service.dispose());
   const host = await createChatFeatureHost({
@@ -1141,6 +1141,8 @@ describe('outside-client API', () => {
     const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
     await expect(api.openSession('archived')).rejects.toThrow('The session does not exist or is archived');
     expect(h.views.openSession).not.toHaveBeenCalled();
+    await expect(api.insertComposerText('archived', 'draft')).rejects.toThrow('The session does not exist or is archived');
+    expect(h.views.insertComposerText).not.toHaveBeenCalled();
   });
 
   it('refuses acting members while plugin API actions are turned off, keeping reads available', async () => {
@@ -1165,11 +1167,13 @@ describe('outside-client API', () => {
     await expect(api.send('recipient', { mode: 'interrupt' })).rejects.toThrow(refusal);
     await expect(api.answerInteraction('recipient', 'approve', answer)).rejects.toThrow(refusal);
     await expect(api.openSession('recipient')).rejects.toThrow(refusal);
+    await expect(api.insertComposerText('recipient', 'draft')).rejects.toThrow(refusal);
     await expect(api.createSession({ text: 'Start another session' })).rejects.toThrow(refusal);
     expect(h.host.createConversation).not.toHaveBeenCalled();
     expect(native.cancelCalls).toBe(0);
     expect(h.pool.get('sender')).toBeNull();
     expect(h.views.openSession).not.toHaveBeenCalled();
+    expect(h.views.insertComposerText).not.toHaveBeenCalled();
     expect(api.getPendingInteractions('recipient')).toEqual([pending]);
     expect(api.getActiveSessionId()).toBe('sender');
     expect((await api.listSessions()).sessions.find(session => session.sessionId === 'recipient')?.status).toBe('awaiting-user');
