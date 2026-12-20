@@ -10,7 +10,6 @@ import { scheduleAnimationFrame } from '@/features/chat/utils/animationFrame';
 import { t } from '@/i18n/i18n';
 import type { TranslationKey } from '@/i18n/types';
 import { LiveListSorter, type SortPlacement } from '@/shared/components/LiveListSorter';
-import { isRTL } from '@/utils/textDirection';
 
 const EXPANDED_TITLE_MAX_LENGTH = 32;
 const TRUNCATED_TITLE_SUFFIX = '...';
@@ -457,25 +456,14 @@ export class TabBar {
     badgeEl.remove();
   }
 
-  /** The slots that `key` moves among: every slot for a tab, whole groups and ungrouped tabs for a group. */
-  #peers(key: string): TabBarSlot[] {
-    return this.#findSlot(key)?.kind === 'group'
-      ? this.slots.filter(slot => slot.kind === 'group' || !slot.item.group)
-      : this.slots;
-  }
-
-  /** Moves a dragged tab or group beside the slot it was dropped on. */
+  /** Moves a dragged tab or group beside the slot it was dropped on; a group moves among whole groups and ungrouped tabs. */
   #moveNextTo(key: string, targetKey: string, placement: SortPlacement): void {
-    const others = this.#peers(key).filter(slot => slot.key !== key);
+    const isGroup = this.#findSlot(key)?.kind === 'group';
+    const others = this.slots.filter(slot => (
+      slot.key !== key && !(isGroup && slot.kind === 'tab' && slot.item.group)
+    ));
     const targetIndex = others.findIndex(slot => slot.key === targetKey);
     if (targetIndex >= 0) this.#moveTo(key, others, placement === 'before' ? targetIndex : targetIndex + 1);
-  }
-
-  /** Moves a tab or group one slot toward the start (-1) or the end (1), as the menu's keyboard path. */
-  #moveBy(key: string, offset: -1 | 1): void {
-    const peers = this.#peers(key);
-    const index = peers.findIndex(slot => slot.key === key) + offset;
-    if (index >= 0 && index < peers.length) this.#moveTo(key, peers.filter(slot => slot.key !== key), index);
   }
 
   /**
@@ -532,7 +520,6 @@ export class TabBar {
       .setTitle(isTitleExpanded ? t('chat.tabNavigation.showNumber') : hasLabel ? t('chat.tabNavigation.showName') : t('chat.tabNavigation.showTitle'))
       .setIcon(isTitleExpanded ? 'hash' : 'type')
       .onClick(() => this.#toggleBadgeTitle(item.id)));
-    this.#addMoveItems(menu, item.id);
     menu.addSeparator();
     menu.addItem(menuItem => menuItem
       .setTitle(t('chat.tabNavigation.newGroup'))
@@ -564,26 +551,6 @@ export class TabBar {
     menu.showAtMouseEvent(event);
   }
 
-  #addMoveItems(menu: Menu, key: string): void {
-    const peers = this.#peers(key);
-    const index = peers.findIndex(slot => slot.key === key);
-    const left = isRTL(this.containerEl) ? 1 : -1;
-    const canMove = (offset: -1 | 1): boolean => index >= 0 && !!peers[index + offset];
-    if (canMove(left)) {
-      menu.addItem(menuItem => menuItem
-        .setTitle(t('chat.tabNavigation.moveLeft'))
-        .setIcon('arrow-left')
-        .onClick(() => this.#moveBy(key, left)));
-    }
-    const right = left === 1 ? -1 : 1;
-    if (canMove(right)) {
-      menu.addItem(menuItem => menuItem
-        .setTitle(t('chat.tabNavigation.moveRight'))
-        .setIcon('arrow-right')
-        .onClick(() => this.#moveBy(key, right)));
-    }
-  }
-
   #openGroupMenu(group: TabGroup, event: MouseEvent): void {
     const menu = new Menu().setUseNativeMenu(false);
     menu.addItem(menuItem => menuItem
@@ -592,7 +559,6 @@ export class TabBar {
       .onClick(() => {
         this.beginRename(group.id);
       }));
-    this.#addMoveItems(menu, group.id);
     menu.addSeparator();
     for (const color of PROJECT_COLORS) {
       menu.addItem(menuItem => menuItem
