@@ -11,8 +11,6 @@ export type HistoryConversationStatus = {
   tabIndex?: number;
 };
 
-export type SessionStatusIndicatorKind = SessionStatusKind;
-
 /** Surface flags that decide how a session row presents its status. */
 export interface SessionStatusDisplay {
   showAttentionState?: boolean;
@@ -21,7 +19,7 @@ export interface SessionStatusDisplay {
 }
 
 /** A null icon is drawn by the indicator's own styles. */
-const INDICATOR_PRESENTATION: Readonly<Record<SessionStatusIndicatorKind, {
+const INDICATOR_PRESENTATION: Readonly<Record<SessionStatusKind, {
   icon: string | null;
   label: string;
 }>> = {
@@ -47,7 +45,7 @@ export function isCompletedReview(attention: TabAttention | undefined): boolean 
 export function sessionIndicatorKind(
   status: HistoryConversationStatus,
   display: SessionStatusDisplay,
-): SessionStatusIndicatorKind | null {
+): SessionStatusKind | null {
   if (display.showOpenStateLabels !== false) return null;
 
   return sessionStatusKind(status.isRunning, canShowAttention(display) ? status.attention : undefined);
@@ -57,11 +55,11 @@ export function sessionIndicatorKind(
 export function groupIndicatorKind(
   statuses: readonly HistoryConversationStatus[],
   display: SessionStatusDisplay,
-): SessionStatusIndicatorKind | null {
+): SessionStatusKind | null {
   return mostUrgentStatus(statuses.map(status => sessionIndicatorKind(status, display)));
 }
 
-export function indicatorPresentation(kind: SessionStatusIndicatorKind): {
+export function indicatorPresentation(kind: SessionStatusKind): {
   icon: string | null;
   label: string;
 } {

@@ -1,12 +1,21 @@
+import type { TabGroup } from '@/core/bootstrap/tabManagerState';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import type { TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
 import { commitProvisionalTab } from '@/features/chat/tabs/TabLifecycle';
 import type { AssembledTabRuntime, TabMembershipView } from '@/features/chat/tabs/types';
 import { SerialQueue } from '@/utils/SerialQueue';
 
+/** Where a new tab joins the bar; by default at the end, outside any group. */
+export interface TabPlacement {
+  readonly index: number;
+  readonly group: TabGroup | null;
+}
+
 export type OpenConversationOptions = {
   preferNewTab?: boolean;
   activate?: boolean;
+  /** Applies only when opening creates a tab. */
+  placement?: TabPlacement;
 };
 
 /** Revalidates a queued request after each await: false once it was superseded or lost its source. */
@@ -19,7 +28,7 @@ export interface TabConversationNavigationHost {
   readonly membership: TabMembershipView;
   switchToTab(tabId: TabId): Promise<void>;
   /** Creates a retained tab; previews are created only by the viewer slot. */
-  createTab(conversationId: string, activate: boolean): Promise<AssembledTabRuntime | null>;
+  createTab(conversationId: string, activate: boolean, placement?: TabPlacement): Promise<AssembledTabRuntime | null>;
   discardTab(tabId: TabId): Promise<boolean>;
   rebind(tab: AssembledTabRuntime, conversationId: string | null, isCurrent: NavigationRequestCheck): Promise<AssembledTabRuntime | null>;
 }
@@ -42,11 +51,12 @@ export class TabConversationNavigation {
     options: OpenConversationOptions,
     sourceTab: AssembledTabRuntime | null,
   ): Promise<void> {
-    const { preferNewTab = false, activate = true } = options;
+    const { preferNewTab = false, activate = true, placement } = options;
     return this.enqueue(sourceTab, isCurrent => this.#openImmediately(
       conversationId,
       preferNewTab,
       activate,
+      placement,
       sourceTab,
       isCurrent,
     ));
@@ -187,6 +197,7 @@ export class TabConversationNavigation {
     conversationId: string,
     preferNewTab: boolean,
     activate: boolean,
+    placement: TabPlacement | undefined,
     sourceTab: AssembledTabRuntime | null,
     isCurrent: NavigationRequestCheck,
   ): Promise<void> {
@@ -196,7 +207,7 @@ export class TabConversationNavigation {
     if (await this.focusOwner(conversationId, isCurrent) || !isCurrent()) return;
 
     if (preferNewTab) {
-      const createdTab = await host.createTab(conversationId, activate);
+      const createdTab = await host.createTab(conversationId, activate, placement);
       if (!isCurrent()) {
         if (
           createdTab

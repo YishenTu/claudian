@@ -766,8 +766,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   renameActiveTab(): boolean {
     const activeTabId = this.tabManager?.getActiveTabId();
     if (!activeTabId || !this.isTabBarVisible()) return false;
-    const group = this.tabManager?.getTabGroup(activeTabId);
-    if (group) this.tabManager?.updateTabGroup(group.id, { collapsed: false });
+    this.tabManager?.unfoldTab(activeTabId);
     return this.beginTabBarRename(activeTabId);
   }
 

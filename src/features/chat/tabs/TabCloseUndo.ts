@@ -137,7 +137,10 @@ export class TabCloseUndo {
     const reusesBlank = closed.wasOnlyTab && idsBefore.length === 1 && !!active && !active.conversationId
       && active.state.messages.length === 0 && !active.session.isUserClaimed;
     try {
-      await tabs.openConversation(closed.conversationId, { preferNewTab: !reusesBlank });
+      await tabs.openConversation(closed.conversationId, {
+        preferNewTab: !reusesBlank,
+        placement: { index: closed.index, group: closed.group },
+      });
     } catch {
       new Notice(t('chat.tabNavigation.createTabFailed'));
       return;
@@ -150,8 +153,10 @@ export class TabCloseUndo {
     ));
     if (!reopened) return;
     if (closed.label !== null && !reopened.label) tabs.setTabLabel(reopened.id, closed.label);
-    const others = tabs.getTabIdentities().filter(identity => identity.id !== reopened.id);
-    tabs.moveTab(reopened.id, others[closed.index]?.id ?? null, closed.group);
+    // A new tab opened in its old place; the reused blank is the only tab, so it can only regain its group.
+    if (reusesBlank && closed.group && !tabs.getTabGroup(reopened.id)) {
+      tabs.moveTab(reopened.id, null, { ...closed.group, collapsed: false });
+    }
   }
 
   #offer(closed: ClosedTab): void {

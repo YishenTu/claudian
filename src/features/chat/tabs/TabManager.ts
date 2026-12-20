@@ -19,6 +19,7 @@ import { TabCommandDiscovery } from '@/features/chat/tabs/TabCommandDiscovery';
 import {
   type OpenConversationOptions,
   TabConversationNavigation,
+  type TabPlacement,
 } from '@/features/chat/tabs/TabConversationNavigation';
 import {
   createTabIdentity,
@@ -55,6 +56,7 @@ type AdmissionOptions = {
   activate?: boolean;
   lifecycleState?: Extract<AssembledTabRuntime['lifecycleState'], 'provisional' | 'open'>;
   draft?: DraftRequest;
+  placement?: TabPlacement;
 };
 
 /** In the narrow layout a saved preview of a session that has a narrow tab returns to that tab. */
@@ -155,7 +157,9 @@ export class TabManager implements TabManagerInterface {
       view,
       membership,
       switchToTab: tabId => this.switchToTab(tabId),
-      createTab: (conversationId, activate) => this.createTab(conversationId, undefined, { activate }),
+      createTab: (conversationId, activate, placement) => (
+        this.#createTab(conversationId, undefined, { activate, placement, draft: { kind: 'new' } })
+      ),
       discardTab: tabId => this.#discardSuperseded(tabId),
       rebind: (tab, id, isCurrent) => this.rebindTab(tab, id, isCurrent),
     });
@@ -367,6 +371,12 @@ export class TabManager implements TabManagerInterface {
 
     let rollbackActiveTabId = membership.getActiveTabId();
     membership.install(tab);
+    // Placed before it is published, so it never moves back over a change the user makes while it loads.
+    if (options.placement) {
+      const { index, group } = options.placement;
+      const others = membership.getTabIdentities().filter(identity => identity.id !== runtimeTabId);
+      membership.move(runtimeTabId, others[index]?.id ?? null, group);
+    }
     try {
       if (activate) {
         await this.activation.activateAdmitted(tab.id, activationRequestRevision, previousTabId => {
@@ -736,6 +746,12 @@ export class TabManager implements TabManagerInterface {
       this.providerPresence.startForTab(identity);
     }
 
+    // The saved selection counts as the tab last worked in, so showing it again leaves its group folded.
+    const selectedId = returnPreviewToNarrowTab(savedState).activeTabId;
+    if (selectedId && membership.getIdentity(selectedId)?.lifecycleState === 'open') {
+      membership.recordCommittedActivation(selectedId);
+    }
+
     // The wide layout never shows narrow tabs: show the saved preview, else the active tab's session.
     if (this.layoutPolicy.showsPreviews()) {
       const selected = state.activeTabId ? membership.getIdentity(state.activeTabId) : null;
@@ -836,7 +852,7 @@ export class TabManager implements TabManagerInterface {
    * Moves a tab before another tab, or to the end (null), into `group` or out of any group (null). Order and
    * groups persist with the tab identities; no tab reloads and the active tab stays active.
    */
-  moveTab(tabId: TabId, beforeTabId: TabId | null, group: TabGroup | null = null): void {
+  moveTab(tabId: TabId, beforeTabId: TabId | null, group: TabGroup | null): void {
     if (this.isTabLive(tabId) && this.membership.move(tabId, beforeTabId, group)) this.#publishOrder();
   }
 
@@ -844,11 +860,14 @@ export class TabManager implements TabManagerInterface {
   createTabGroup(tabId: TabId): string | null {
     if (!this.isTabLive(tabId)) return null;
     const ids = this.membership.getTabIdentities().map(identity => identity.id);
-    const used = this.membership.getGroups().map(group => group.color);
-    const uses = (color: ProjectColor): number => used.filter(candidate => candidate === color).length;
+    const groups = this.membership.getGroups();
+    const uses = (color: ProjectColor): number => groups.filter(group => group.color === color).length;
+    const baseName = t('chat.tabNavigation.defaultGroupName');
+    let name = baseName;
+    for (let count = 2; groups.some(group => group.name === name); count++) name = `${baseName} ${count}`;
     const group: TabGroup = {
       id: randomUUID(),
-      name: t('chat.tabNavigation.defaultGroupName'),
+      name,
       color: AUTOMATIC_GROUP_COLORS.reduce((best, color) => (uses(color) < uses(best) ? color : best)),
       collapsed: false,
     };
@@ -856,8 +875,16 @@ export class TabManager implements TabManagerInterface {
     return group.id;
   }
 
-  updateTabGroup(groupId: string, patch: Partial<Omit<TabGroup, 'id'>>): void {
-    if (!this.membership.isDestroyed() && this.membership.updateGroup(groupId, patch)) this.#publishOrder();
+  /** Changes a group; its name is normalized like a tab's, and a blank one keeps the current name. */
+  updateTabGroup(groupId: string, { name, ...patch }: Partial<Omit<TabGroup, 'id'>>): void {
+    const normalized = name === undefined ? null : normalizeTabLabel(name);
+    const changes = normalized === null ? patch : { ...patch, name: normalized };
+    if (!this.membership.isDestroyed() && this.membership.updateGroup(groupId, changes)) this.#publishOrder();
+  }
+
+  /** Makes a tab visible in the bar by unfolding the group that hides it. */
+  unfoldTab(tabId: TabId): void {
+    if (!this.membership.isDestroyed() && this.membership.unfold(tabId)) this.#publishOrder();
   }
 
   /** Moves a whole group before a tab, or to the end (null). */

@@ -3,7 +3,7 @@ import { Menu } from 'obsidian';
 import { normalizeTabLabel, type TabGroup } from '@/core/bootstrap/tabManagerState';
 import { PROJECT_COLORS } from '@/core/types';
 import type { TabId } from '@/features/chat/ChatFeatureHost';
-import { projectColorClass } from '@/features/chat/projects/projectColor';
+import { applyProjectColor } from '@/features/chat/projects/projectColor';
 import { mostUrgentStatus, type SessionStatusKind, sessionStatusKind } from '@/features/chat/state/sessionStatus';
 import type { TabBarItem } from '@/features/chat/tabs/ChatTab';
 import { scheduleAnimationFrame } from '@/features/chat/utils/animationFrame';
@@ -158,7 +158,7 @@ export class TabBar {
     if (this.#sorter.deferRender(() => this.update(items))) return;
     this.#captureStableScrollPosition();
     const activeElement = this.containerEl.ownerDocument.activeElement;
-    const focusedSlot = this.slots.find(slot => this.badgeEls.has(slot.key) && this.badgeEls.get(slot.key) === activeElement);
+    const focusedSlot = this.slots.find(slot => this.badgeEls.get(slot.key) === activeElement);
     this.#pruneDisplayState(items);
     this.#setItems(items);
 
@@ -208,6 +208,8 @@ export class TabBar {
     const focusedBadgeEl = focusedSlot && this.#controlOf(focusedSlot);
     if (focusedBadgeEl && focusedBadgeEl !== this.containerEl.ownerDocument.activeElement) {
       focusedBadgeEl.focus();
+      // A control taking over the focus may have been out of view; keep the scroll that reveals it.
+      if (!this.badgeEls.has(focusedSlot.key)) this.captureScrollPosition();
     }
     this.restoreScrollPosition();
   }
@@ -318,9 +320,7 @@ export class TabBar {
     const next = trayGroup(this.slots[this.slots.indexOf(slot) + 1]);
     el.toggleClass('claudian-tab-tray', !!group);
     el.toggleClass('claudian-tab-tray--continues', !!group && next?.id === group.id);
-    for (const color of PROJECT_COLORS) {
-      el.toggleClass(projectColorClass(color), (slot.kind === 'group' ? slot.group : group)?.color === color);
-    }
+    applyProjectColor(el, (slot.kind === 'group' ? slot.group : group)?.color);
   }
 
   /** Registers every control for dragging; a group's name carries its visible tabs. */

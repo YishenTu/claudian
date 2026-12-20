@@ -742,6 +742,23 @@ describe('TabBar groups', () => {
     expect(document.activeElement).toBe(button(ui, /^Research/));
   });
 
+  it('scrolls to the control that takes over keyboard focus, and stays put on other refreshes', () => {
+    const { container, tabBar, ui } = setup(grouped({ collapsed: true }));
+    const chip = button(ui, /^Research/);
+    // A browser scrolls a focused control into view; jsdom does not.
+    chip.focus = () => { HTMLElement.prototype.focus.call(chip); container.scrollLeft = 80; };
+    button(ui, /^A,/).focus();
+    const moved = grouped({ collapsed: true });
+    moved[0] = { ...moved[0], group: moved[1].group };
+    tabBar.update(moved);
+    expect(document.activeElement).toBe(chip);
+    expect(container.scrollLeft).toBe(80);
+
+    container.scrollLeft = 20;
+    tabBar.update(moved);
+    expect(container.scrollLeft).toBe(20);
+  });
+
   it('groups, regroups and ungroups tabs from the menus', () => {
     const { callbacks, ui } = setup(grouped());
     chooseMenuItem(openMenu(button(ui, /^A/)), 'New group');

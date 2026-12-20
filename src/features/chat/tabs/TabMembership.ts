@@ -131,10 +131,8 @@ export class TabMembership implements TabMembershipView {
     // A layout change clears the active tab on the way to the next one.
     const previous = this.#activeTabId ?? this.getRetainedActiveTabId();
     this.#activeTabId = tabId;
-    // Opening a folded tab reveals it, except the first one, which a restored workspace activates.
-    const opened = tabId !== null && tabId !== previous && this.#activationClock > 0;
-    const group = opened ? this.getGroup(tabId) : null;
-    if (group?.collapsed) this.updateGroup(group.id, { collapsed: false });
+    // Opening a folded tab reveals it; returning to the tab last worked in does not.
+    if (tabId !== null && tabId !== previous) this.unfold(tabId);
   }
 
   /** Holds `tabId` for an assembly: a new ID, or the restored tab being assembled. */
@@ -150,12 +148,13 @@ export class TabMembership implements TabMembershipView {
     else if (record) record.reserved = false;
   }
 
-  /** Adds an admitted restored tab, appended to membership order next to its group's earlier members. */
+  /** Appends an admitted restored tab; a saved group's tabs are adjacent, so they arrive one after another. */
   addRestored(identity: TabIdentity, group: TabGroup | null = null): void {
     this.#records.set(identity.id, {
       phase: 'admitted', member: { kind: 'restored', identity }, closeClaimed: false, reserved: false, activation: null,
+      groupId: group?.id,
     });
-    if (group) this.move(identity.id, null, group);
+    if (group) this.#groups.set(group.id, group);
   }
 
   /** Unloads an assembled tab to its restored identity, keeping position and activation history. */
@@ -253,7 +252,7 @@ export class TabMembership implements TabMembershipView {
    * within its group's run, and other tabs land after a run they would split. A group without members yet starts
    * with this tab. Returns whether order or membership changed.
    */
-  move(tabId: TabId, beforeTabId: TabId | null, group: TabGroup | null = null): boolean {
+  move(tabId: TabId, beforeTabId: TabId | null, group: TabGroup | null): boolean {
     const record = this.#records.get(tabId);
     if (!record?.member || tabId === beforeTabId) return false;
     const before = this.#memberIds();
@@ -261,10 +260,8 @@ export class TabMembership implements TabMembershipView {
     let index = beforeTabId === null ? ids.length : ids.indexOf(beforeTabId);
     if (index < 0) return false;
 
-    const groupIdAt = (at: number): string | undefined => this.#records.get(ids[at])?.groupId;
-    const first = group ? ids.findIndex((_, at) => groupIdAt(at) === group.id) : -1;
-    if (group && first >= 0) index = Math.min(Math.max(index, first), this.#runEnd(ids, first));
-    else if (index > 0 && groupIdAt(index) && groupIdAt(index) === groupIdAt(index - 1)) index = this.#runEnd(ids, index);
+    const first = group ? ids.findIndex(id => this.#records.get(id)?.groupId === group.id) : -1;
+    index = first >= 0 ? Math.min(Math.max(index, first), this.#runEnd(ids, first)) : this.#pastSplitRun(ids, index);
     ids.splice(index, 0, tabId);
 
     const regrouped = record.groupId !== group?.id;
@@ -295,18 +292,20 @@ export class TabMembership implements TabMembershipView {
     return true;
   }
 
+  /** Unfolds the group hiding a tab, if any. Returns whether the group changed. */
+  unfold(tabId: TabId): boolean {
+    const group = this.getGroup(tabId);
+    return !!group && this.updateGroup(group.id, { collapsed: false });
+  }
+
   /** Moves a whole group before a tab, or to the end (null), never into another group. */
   moveGroup(groupId: string, beforeTabId: TabId | null): boolean {
     const before = this.#memberIds();
     const members = before.filter(id => this.#records.get(id)?.groupId === groupId);
     const ids = before.filter(id => !members.includes(id));
-    let index = beforeTabId === null ? ids.length : ids.indexOf(beforeTabId);
+    const index = beforeTabId === null ? ids.length : ids.indexOf(beforeTabId);
     if (index < 0 || members.length === 0) return false;
-    const targetGroupId = this.#records.get(ids[index])?.groupId;
-    if (index > 0 && targetGroupId && this.#records.get(ids[index - 1])?.groupId === targetGroupId) {
-      index = this.#runEnd(ids, index);
-    }
-    ids.splice(index, 0, ...members);
+    ids.splice(this.#pastSplitRun(ids, index), 0, ...members);
     if (ids.every((id, at) => id === before[at])) return false;
     this.#reorder(ids);
     return true;
@@ -317,6 +316,13 @@ export class TabMembership implements TabMembershipView {
     if (!this.#groups.delete(groupId)) return false;
     for (const record of this.#records.values()) if (record.groupId === groupId) delete record.groupId;
     return true;
+  }
+
+  /** `index`, or the end of the group run that inserting there would split. */
+  #pastSplitRun(ids: readonly TabId[], index: number): number {
+    const groupId = this.#records.get(ids[index])?.groupId;
+    const splits = groupId !== undefined && index > 0 && this.#records.get(ids[index - 1])?.groupId === groupId;
+    return splits ? this.#runEnd(ids, index) : index;
   }
 
   /** The index after the last member of the group run that `ids[index]` belongs to. */

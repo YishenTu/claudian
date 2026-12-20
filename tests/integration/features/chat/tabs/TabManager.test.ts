@@ -9,6 +9,7 @@ import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Notice } from 'obsidian';
 
+import { decodeTabWorkspaceViewState } from '@/core/bootstrap/tabManagerState';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { Conversation } from '@/core/types';
 import { NATIVE_REVISION_READ_TIMEOUT_MS } from '@/features/chat/sessions/SessionRuntimePool';
@@ -408,11 +409,11 @@ beforeEach(() => {
       expect(layout()).toEqual(['Research:two', 'Research:one', 'Research:three', 'four']);
       // Added from afar, a tab joins at the group's end; an ungrouped tab never lands inside a group.
       manager.moveTab('four', null, group);
-      manager.moveTab('two', 'three');
+      manager.moveTab('two', 'three', null);
       expect(layout()).toEqual(['Research:one', 'Research:three', 'Research:four', 'two']);
       manager.moveTabGroup(group.id, null);
       expect(layout()).toEqual(['two', 'Research:one', 'Research:three', 'Research:four']);
-      manager.moveTab('three', null);
+      manager.moveTab('three', null, null);
       manager.ungroupTabs(group.id);
       expect(layout()).toEqual(['two', 'one', 'four', 'three']);
       expect(manager.getPersistedState()).not.toHaveProperty('tabGroups');
@@ -447,6 +448,49 @@ beforeEach(() => {
       await manager.destroy();
       await restored.restoreState(persisted);
       expect(restored.getPersistedState()).toEqual(persisted);
+    });
+
+    it.each([
+      ['compact', null],
+      ['wide', { tabId: 'preview', conversationId: 'two', preview: true as const }],
+    ])('keeps a fold saved in the %s layout when the workspace restores wide and then narrows', async (_layout, preview) => {
+      let wide = true;
+      const { manager } = await createManager(await createPlugin({
+        getConversationMetadata: (id: string) => conversationRecord(id, { providerId: 'claude' }),
+      }), {}, {}, { showsPreviews: () => wide });
+      await manager.restoreState({
+        openTabs: [
+          { tabId: 'one', conversationId: 'one' },
+          { tabId: 'two', conversationId: 'two', groupId: 'research' },
+          ...(preview ? [preview] : []),
+        ],
+        tabGroups: [{ id: 'research', name: 'Research', color: 'pink', collapsed: true }],
+        activeTabId: preview?.tabId ?? 'two',
+      });
+      wide = false;
+      await manager.viewerSlot.release();
+      expect(manager.getActiveTab()?.id).toBe('two');
+      expect(manager.getTabGroup('two')?.collapsed).toBe(true);
+    });
+
+    it('numbers default group names that are already taken', async () => {
+      const { manager } = await groupedManager();
+      const created = ['one', 'four', 'two'].map(id => manager.createTabGroup(id)!);
+      const name = (id: string) => manager.getTabGroup(id)?.name;
+      expect(['one', 'four', 'two'].map(name)).toEqual(['Group', 'Group 2', 'Group 3']);
+      manager.ungroupTabs(created[1]);
+      manager.createTabGroup('four');
+      expect(name('four')).toBe('Group 2');
+    });
+
+    it('bounds group names like tab names, so the saved workspace always loads', async () => {
+      const { manager, research } = await groupedManager();
+      manager.updateTabGroup('research', { name: `  ${'n'.repeat(40)}  ` });
+      expect(research()?.name).toBe('n'.repeat(32));
+      manager.updateTabGroup('research', { name: '   ', color: 'cyan' });
+      expect(research()).toMatchObject({ name: 'n'.repeat(32), color: 'cyan' });
+      const persisted = manager.getPersistedState();
+      expect(decodeTabWorkspaceViewState({ version: 1, ...persisted })).toEqual(persisted);
     });
 
     it('unfolds a group when one of its tabs is opened, but not when it is restored active', async () => {
@@ -491,17 +535,17 @@ beforeEach(() => {
     });
     const active = manager.getTab('two')!;
 
-    manager.moveTab('three', 'one');
-    manager.moveTab('one', null);
+    manager.moveTab('three', 'one', null);
+    manager.moveTab('one', null, null);
 
     expect(manager.getTabBarItems().map(item => [item.id, item.index, item.isActive])).toEqual([
       ['three', 1, false], ['two', 2, true], ['one', 3, false],
     ]);
     expect(manager.getTab('two')).toBe(active);
     expect(onTabOrderChanged).toHaveBeenCalledTimes(2);
-    manager.moveTab('one', null);
-    manager.moveTab('three', 'two');
-    manager.moveTab('missing', 'one');
+    manager.moveTab('one', null, null);
+    manager.moveTab('three', 'two', null);
+    manager.moveTab('missing', 'one', null);
     expect(onTabOrderChanged).toHaveBeenCalledTimes(2);
 
     const persisted = manager.getPersistedState();
