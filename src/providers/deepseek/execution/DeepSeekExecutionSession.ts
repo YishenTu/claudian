@@ -29,7 +29,7 @@ import { isRecord } from '@/utils/plainData';
 import { readDeepSeekCommands } from '../commands/DeepSeekCommandCatalog';
 import { decodeDeepSeekConfig } from '../config';
 import { materializeDeepSeekToolImages } from '../history/DeepSeekImages';
-import { readDeepSeekJournal, readDeepSeekProjection } from '../history/DeepSeekJournal';
+import { DEEPSEEK_EMPTY_LOG_CURSOR, readDeepSeekJournal, readDeepSeekProjection } from '../history/DeepSeekJournal';
 import { decodeDeepSeekModelId } from '../models';
 import { DeepSeekOutput, type DeepSeekOutputEvent, DeepSeekReplayError, deepseekText, type DeepSeekToolCall, deepseekToolName } from '../normalization/DeepSeekOutput';
 import { DeepSeekSubagents } from '../normalization/DeepSeekSubagents';
@@ -419,7 +419,8 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
         if (saved && saved.preset !== nativePreset) throw new Error('DeepSeek native preset differs from the saved conversation binding. Restore the original native preset before continuing.');
         if (policy ? nativePreset !== policy : isDeepSeekAuxiliaryPreset(nativePreset)) throw new Error('DeepSeek native tool policy differs from the requested conversation policy.');
         this.binding = { ...this.binding, preset: nativePreset };
-        this.permission = await readDeepSeekPermission(lease.client, existingId);
+        // Native pins the permissions of an empty log when it activates the session; admission reads them after that.
+        if (projection.asOfSeq !== DEEPSEEK_EMPTY_LOG_CURSOR) this.permission = await readDeepSeekPermission(lease.client, existingId);
         // Claudian archive state is authoritative: a native archive left by a failed restore or dsh web would gate every turn.
         // A pending fork's source is another conversation, and its fork is an independent native root.
         // Native never archives an ephemeral session.

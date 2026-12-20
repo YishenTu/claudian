@@ -53,6 +53,16 @@ it.each([
 
 it('reports unavailable native sessions without using activating follow', async () => {
   peer.onCall = () => null;
-  await expect(readDeepSeekPermission(peer.client, 'root')).rejects.toThrow(/missing/i);
+  await expect(readDeepSeekPermission(peer.client, 'root')).rejects.toThrow(/native session is missing/);
   expect(peer.calls.map(call => call.method)).toEqual(['session/projections']);
+});
+
+it('refuses a resumed session whose profile does not mount native permission presets', async () => {
+  // dsh leaves `permissions` out and records no facts, also when its shell executor does not confine commands.
+  peer.onCall = method => {
+    if (method === 'session/projections') return { kind: 'sequenced', asOfSeq: 0, values: { agentPreset: 'claudian' } };
+    if (method === 'session/page') return { hasMore: false, records: [{ type: 'event', event: { type: 'session/end-seed', seq: 0, time, data: {} } }] };
+    throw new Error(`Unexpected ${method}`);
+  };
+  await expect(readDeepSeekPermission(peer.client, 'root')).rejects.toThrow(/permission presets plugin is not active/);
 });

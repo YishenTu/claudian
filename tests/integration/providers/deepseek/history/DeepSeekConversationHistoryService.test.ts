@@ -94,6 +94,23 @@ it('defers native forks to first execution and reads only the selected source pr
     .rejects.toThrow(/checkpoint is not present/i);
 });
 
+it('hydrates a blank native session at its empty-log cursor and notices its first commit', async () => {
+  const ordinary = peer.onCall;
+  let asOfSeq = -1;
+  peer.onCall = (method, args) => {
+    if (method === 'session/projections') return projection(asOfSeq);
+    if (method === 'session/page' && nativeRequest(args).throughSeq! > asOfSeq) throw new Error(`session history cut ${nativeRequest(args).throughSeq} exceeds ${asOfSeq}`);
+    return ordinary(method, args);
+  };
+  await expect(history.hydrateConversationHistory(input, '/vault')).resolves.toEqual({ messages: [] });
+  const blank = await history.readNativeHistoryRevision(input, '/vault');
+  expect(blank).not.toBeNull();
+
+  asOfSeq = 8;
+  expect((await history.hydrateConversationHistory(input, '/vault')).messages).toHaveLength(2);
+  await expect(history.readNativeHistoryRevision(input, '/vault')).resolves.not.toBe(blank);
+});
+
 it('reads a native history revision only from an already-running Host, changing as native commits history', async () => {
   // A cold Host stays cold: the revision never starts the native process.
   await expect(history.readNativeHistoryRevision(input, '/vault')).resolves.toBeNull();

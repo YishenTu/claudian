@@ -47,7 +47,8 @@ async function findCatalogSession(reader: DeepSeekReader, cwd: string): Promise<
   const listed = await reader.call('session/list', { _request: {} });
   if (!isRecord(listed) || !Array.isArray(listed.items)) throw new Error('Malformed DeepSeek session roster.');
   const roots = listed.items.filter(isRecord)
-    .filter(row => typeof row.sessionId === 'string' && row.cwd === cwd && row.origin !== 'subagent')
+    // Native serves no preset or cursor for a log in a format older than any Claudian session.
+    .filter(row => typeof row.sessionId === 'string' && row.cwd === cwd && row.origin !== 'subagent' && row.formatStatus !== 'migration-required')
     .sort((left, right) => Number(right.updatedAt) - Number(left.updatedAt))
     .slice(0, CATALOG_CANDIDATES);
   for (const row of roots) {
