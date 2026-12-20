@@ -315,7 +315,7 @@
 }
 
 .claudian-zen[data-tone="action-required"] .claudian-zen-preview {
-  color: var(--text-warning);
+  color: var(--claudian-warning-text, var(--text-warning));
 }
 
 .claudian-zen[data-tone="error"] .claudian-zen-preview {

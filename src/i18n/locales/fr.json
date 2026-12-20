@@ -934,6 +934,10 @@
       "name": "Taille de police du chat",
       "desc": "Ajuste le texte du chat par rapport à la taille de police des notes. 100 % correspond aux notes."
     },
+    "colorBlindFriendlyColors": {
+      "name": "Couleurs adaptées au daltonisme",
+      "desc": "Afficher en cyan les onglets et les tâches terminés, en bleu les autres réussites et les ajouts, et en jaune les avertissements et les demandes de saisie. Les erreurs et les suppressions restent en rouge."
+    },
     "autoTitle": {
       "name": "Générer automatiquement les titres de conversation",
       "desc": "Génère automatiquement les titres de conversation après le premier message de l’utilisateur."

@@ -87,7 +87,7 @@
 }
 
 .claudian-cli-installation-dot[data-state="found"] {
-  background: var(--color-green);
+  background: var(--claudian-success, var(--color-green));
 }
 
 .claudian-cli-installation-dot[data-state="missing"] {

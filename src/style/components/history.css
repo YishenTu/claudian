@@ -472,7 +472,7 @@
 }
 
 .claudian-session-status-indicator--action-required {
-  color: var(--color-orange);
+  color: var(--claudian-warning-text, var(--color-orange));
 }
 
 .claudian-session-status-indicator--error {

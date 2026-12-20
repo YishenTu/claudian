@@ -183,7 +183,7 @@
 }
 
 .claudian-setting-validation-warning {
-  color: var(--text-warning);
+  color: var(--claudian-warning-text, var(--text-warning));
 }
 
 .claudian-settings-cli-path-input {

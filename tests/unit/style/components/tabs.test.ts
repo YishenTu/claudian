@@ -8,15 +8,18 @@ describe('tab attention styles', () => {
     'utf8',
   );
 
-  it('visually distinguishes review from action-required attention', () => {
+  it('keeps the active accent separate from finished and input-request borders in both palettes', () => {
     expect(tabsCss).toMatch(
-      /\.claudian-tab-badge-review \{[\s\S]*?border-color: var\(--color-green\);[\s\S]*?\}/,
+      /\.claudian-tab-badge-active \{[^}]*border-color: var\(--interactive-accent\);/,
     );
     expect(tabsCss).toMatch(
-      /\.claudian-tab-badge-review-error \{[\s\S]*?border-color: var\(--text-error\);[\s\S]*?\}/,
+      /\.claudian-tab-badge-review \{[^}]*border-color: var\(--claudian-completed, var\(--color-green\)\);[\s\S]*?\}/,
     );
     expect(tabsCss).toMatch(
-      /\.claudian-tab-badge-action-required \{[\s\S]*?border-color: var\(--color-orange\);[\s\S]*?\}/,
+      /\.claudian-tab-badge-review-error \{[^}]*border-color: var\(--text-error\);[\s\S]*?\}/,
+    );
+    expect(tabsCss).toMatch(
+      /\.claudian-tab-badge-action-required \{[^}]*border-color: var\(--claudian-warning, var\(--color-orange\)\);[\s\S]*?\}/,
     );
   });
 

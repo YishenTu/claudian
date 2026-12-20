@@ -133,6 +133,7 @@ export interface ClaudianSettings {
   showTabTitlesByDefault: boolean;
   /** Chat text size as a percentage of the note font size. */
   chatFontScale: number;
+  colorBlindFriendlyColors: boolean;
 
   // Content settings
   excludedTags: string[];

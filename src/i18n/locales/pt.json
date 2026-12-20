@@ -934,6 +934,10 @@
       "name": "Tamanho da fonte do chat",
       "desc": "Ajusta o texto do chat em relação ao tamanho da fonte das notas. 100% corresponde às notas."
     },
+    "colorBlindFriendlyColors": {
+      "name": "Cores para pessoas com daltonismo",
+      "desc": "Usar ciano para abas e tarefas concluídas, azul para outros indicadores de sucesso e adições e amarelo para avisos e solicitações de entrada. Erros e remoções continuam em vermelho."
+    },
     "autoTitle": {
       "name": "Gerar títulos de conversa automaticamente",
       "desc": "Gera automaticamente títulos de conversa após a primeira mensagem do usuário."

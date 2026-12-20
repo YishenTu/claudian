@@ -235,7 +235,7 @@ body.claudian-selection-highlight-active ::highlight(claudian-selection) {
 }
 
 .claudian-diff-ins:not(.claudian-diff-block) {
-  background: rgb(80 200 80 / 20%);
+  background: rgba(var(--claudian-success-rgb, 80, 200, 80), 20%);
 }
 
 .claudian-diff-block.claudian-diff-del {
@@ -246,8 +246,8 @@ body.claudian-selection-highlight-active ::highlight(claudian-selection) {
 }
 
 .claudian-diff-block.claudian-diff-ins {
-  background: rgb(80 200 120 / 12%);
-  box-shadow: inset 3px 0 rgb(70 190 110 / 90%);
+  background: rgba(var(--claudian-success-rgb, 80, 200, 120), 12%);
+  box-shadow: inset 3px 0 rgba(var(--claudian-success-rgb, 70, 190, 110), 90%);
 }
 
 /* Review bar: line counts, then Reject and Accept with their keys. */
@@ -279,7 +279,7 @@ body.claudian-selection-highlight-active ::highlight(claudian-selection) {
 }
 
 .claudian-inline-diff-stat-ins {
-  color: var(--color-green);
+  color: var(--claudian-success, var(--color-green));
 }
 
 .claudian-inline-preview-actions button.claudian-inline-preview-action,

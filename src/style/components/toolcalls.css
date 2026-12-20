@@ -86,7 +86,7 @@
 }
 
 .claudian-tool-status.status-completed {
-  color: var(--color-green);
+  color: var(--claudian-success, var(--color-green));
 }
 
 .claudian-tool-status.status-error {
@@ -94,7 +94,7 @@
 }
 
 .claudian-tool-status.status-blocked {
-  color: var(--color-orange);
+  color: var(--claudian-warning-text, var(--color-orange));
 }
 
 .claudian-tool-status.status-cancelled {

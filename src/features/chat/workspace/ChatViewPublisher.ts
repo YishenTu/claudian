@@ -6,7 +6,7 @@ import { tryPublish } from '@/utils/error';
 export interface ChatViewPublisherDeps {
   readonly views: { getAllViews(): readonly ChatViewHost[] };
   readonly zenMode: { reconcile(): void };
-  readonly fontScale: { reconcile(): void };
+  readonly appearance: { reconcile(previous: Readonly<ClaudianSettings>): void };
   readonly inactiveSessions: { request(): void };
   hasLoadedAllSessionMetadata(): boolean;
 }
@@ -38,7 +38,7 @@ export class ChatViewPublisher {
       }
     }
     if (settings.enableZenMode !== previous.enableZenMode) tryPublish(errors, () => this.deps.zenMode.reconcile());
-    if (settings.chatFontScale !== previous.chatFontScale) tryPublish(errors, () => this.deps.fontScale.reconcile());
+    tryPublish(errors, () => this.deps.appearance.reconcile(previous));
     if (
       (
         settings.sessionAutoArchiveAfter !== previous.sessionAutoArchiveAfter

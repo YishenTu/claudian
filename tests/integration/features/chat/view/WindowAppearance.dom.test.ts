@@ -1,4 +1,7 @@
+// @test-ci {"inputs":["src/style/base/variables.css"]}
 /** @vitest-environment jsdom */
+import { readFileSync } from 'node:fs';
+
 import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
@@ -8,7 +11,7 @@ import { fireEvent, within } from '@testing-library/dom';
 import type { Workspace } from 'obsidian';
 
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
-import { ChatFontScale } from '@/features/chat/view/ChatFontScale';
+import { WindowAppearance } from '@/features/chat/view/WindowAppearance';
 import { ChatViewPublisher } from '@/features/chat/workspace/ChatViewPublisher';
 import { ClaudianSettingTab } from '@/features/settings/ClaudianSettings';
 import { t } from '@/i18n/i18n';
@@ -22,7 +25,16 @@ afterEach(() => {
 
 const SCALE = '--claudian-font-scale';
 
-it('scales chat text in every window from the committed slider value until unload', async () => {
+it('applies saved appearance settings in every window and follows committed changes until unload', async () => {
+  const style = document.createElement('style');
+  style.textContent = readFileSync('src/style/base/variables.css', 'utf8');
+  document.head.appendChild(style);
+  onTestFinished(() => style.remove());
+  const palette = () => {
+    const css = getComputedStyle(document.body);
+    return ['--claudian-completed', '--claudian-success', '--claudian-warning', '--claudian-success-rgb', '--claudian-warning-rgb']
+      .map(token => css.getPropertyValue(token).trim());
+  };
   // A popout already open when the plugin loads, such as after a plugin update.
   const existingPopout = document.implementation.createHTMLDocument('existing popout');
   const leaves = [{ view: { containerEl: existingPopout.body.createDiv() } }];
@@ -32,21 +44,28 @@ it('scales chat text in every window from the committed slider value until unloa
   const publisher = new ChatViewPublisher({
     views: { getAllViews: () => [] },
     zenMode: { reconcile() {} },
-    fontScale: { reconcile: () => fontScale.reconcile() },
+    appearance: { reconcile: previous => appearance.reconcile(previous) },
     inactiveSessions: { request() {} },
     hasLoadedAllSessionMetadata: () => true,
   });
   const fixture = await createFeatureHostFixture({
-    settings: { chatFontScale: 90, providerConfigs: { claude: { ...claudeCatalogFixture(['sonnet']) } } },
+    settings: {
+      chatFontScale: 90, colorBlindFriendlyColors: true,
+      providerConfigs: { claude: { ...claudeCatalogFixture(['sonnet']) } },
+    },
     afterPublish: (settings, previous) => publisher.publishSettings(settings, previous),
   });
   onTestFinished(() => fixture.dispose());
-  const fontScale = new ChatFontScale({
+  const appearance = new WindowAppearance({
     workspace: workspace as unknown as Workspace,
-    getPercent: () => fixture.settings.chatFontScale,
+    getSettings: () => fixture.settings,
   });
-  fontScale.start();
-  // A saved scale applies on load, before any settings edit.
+  appearance.start();
+  onTestFinished(() => appearance.dispose());
+  // A saved palette applies on load, before any settings edit.
+  expect(palette()).toEqual([
+    'var(--color-cyan)', 'var(--color-blue)', 'var(--color-yellow)', 'var(--color-blue-rgb)', 'var(--color-yellow-rgb)',
+  ]);
   expect(document.body.style.getPropertyValue(SCALE)).toBe('0.9');
   expect(existingPopout.body.style.getPropertyValue(SCALE)).toBe('0.9');
 
@@ -67,7 +86,23 @@ it('scales chat text in every window from the committed slider value until unloa
   workspace.trigger('window-open', {}, { document: popout });
   expect(popout.body.style.getPropertyValue(SCALE)).toBe('1.1');
 
-  fontScale.dispose();
+  const windows = [document, existingPopout, popout];
+  const enabled = () => windows.map(doc => doc.body.classList.contains('claudian-color-blind-friendly'));
+  expect(enabled()).toEqual([true, true, true]);
+  const toggle = within(container).getByRole('switch', { name: t('settings.colorBlindFriendlyColors.name') });
+  fireEvent.click(toggle);
+  await controlChangeSettled(toggle);
+  expect(palette()).toEqual(['', '', '', '', '']);
+  expect(popout.body.style.getPropertyValue(SCALE)).toBe('1.1');
+  expect(enabled()).toEqual([false, false, false]);
+  fireEvent.click(toggle);
+  await controlChangeSettled(toggle);
+  expect(enabled()).toEqual([true, true, true]);
+  workspace.trigger('window-close', {}, { document: existingPopout });
+  expect(enabled()).toEqual([true, false, true]);
+
+  appearance.dispose();
+  expect(enabled()).toEqual([false, false, false]);
   expect(document.body.style.getPropertyValue(SCALE)).toBe('');
   expect(popout.body.style.getPropertyValue(SCALE)).toBe('');
   expect(existingPopout.body.style.getPropertyValue(SCALE)).toBe('');

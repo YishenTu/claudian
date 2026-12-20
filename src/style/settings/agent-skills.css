@@ -80,7 +80,7 @@
 }
 
 .claudian-agent-skill-delete-description {
-  color: var(--text-warning);
+  color: var(--claudian-warning-text, var(--text-warning));
 }
 
 .claudian-skills-status {
@@ -110,7 +110,7 @@
   padding: 8px 12px;
   border-radius: 6px;
   background: var(--background-modifier-hover);
-  color: var(--text-warning);
+  color: var(--claudian-warning-text, var(--text-warning));
   font-size: var(--font-ui-small);
 }
 
@@ -130,7 +130,7 @@
 }
 
 .claudian-skill-sync-con {
-  color: var(--text-warning);
+  color: var(--claudian-warning-text, var(--text-warning));
 }
 
 .claudian-skill-sync-cards {
@@ -162,7 +162,7 @@
 }
 
 .claudian-skill-sync-status.claudian-skill-sync-status--ready {
-  color: var(--text-success);
+  color: var(--claudian-success, var(--text-success));
 }
 
 .claudian-skill-sync-field {
@@ -208,7 +208,7 @@
   height: 8px;
   margin: 0 6px;
   border-radius: 50%;
-  background: var(--color-green);
+  background: var(--claudian-success, var(--color-green));
 }
 
 .claudian-skills-subtabs-actions {
