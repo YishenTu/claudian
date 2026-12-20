@@ -17,7 +17,7 @@ import { setLocale, t } from '@/i18n/i18n';
 
 
 type MockMenu = Menu & {
-  items: Array<{ title: string; clickHandler: (() => void) | null }>;
+  items: Array<{ title: string; titleContent: string | DocumentFragment; checked: boolean | null; clickHandler: (() => void) | null }>;
   showAtMouseEvent: Mock;
 };
 
@@ -782,6 +782,55 @@ describe('TabBar groups', () => {
     expect(callbacks.onTabGroupRemove).toHaveBeenCalledExactlyOnceWith('research');
     chooseMenuItem(groupMenu, 'Close tabs in group');
     expect(callbacks.onTabGroupClose).toHaveBeenCalledExactlyOnceWith('research');
+  });
+
+  it('shows each color before its name in the group menu, marking the current one', () => {
+    const { ui } = setup(grouped());
+    const colors = openMenu(button(ui, /^Research/)).items.flatMap(({ title, titleContent, checked }) => {
+      if (typeof titleContent === 'string') return [];
+      const [dot, label] = Array.from(titleContent.childNodes);
+      expect(label.textContent).toBe(title);
+      return [{ title, color: /claudian-project-color--(\w+)/.exec((dot as HTMLElement).className)?.[1], checked }];
+    });
+    expect(colors).toEqual(['Gray', 'Pink', 'Red', 'Orange', 'Yellow', 'Green', 'Cyan', 'Blue', 'Purple'].map(title => ({
+      title, color: title.toLowerCase(), checked: title === 'Purple',
+    })));
+  });
+
+  describe('clicking a group name', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('folds on a click, and renames on a double click without folding on the way', () => {
+      const { callbacks, ui } = setup(grouped());
+      const chip = button(ui, /^Research/);
+      fireEvent.click(chip, { detail: 1 });
+      vi.runAllTimers();
+      expect(callbacks.onTabGroupChange).toHaveBeenCalledExactlyOnceWith('research', { collapsed: true });
+      callbacks.onTabGroupChange.mockClear();
+
+      fireEvent.click(chip, { detail: 1 });
+      fireEvent.click(chip, { detail: 2 });
+      fireEvent.dblClick(chip, { detail: 2 });
+      vi.runAllTimers();
+      const input = ui.getByRole<HTMLInputElement>('textbox', { name: 'Group name' });
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe('Research');
+      expect(callbacks.onTabGroupChange).not.toHaveBeenCalled();
+    });
+
+    it('restores the fold when a slower double click had already changed it', () => {
+      const { callbacks, tabBar, ui } = setup(grouped());
+      callbacks.onTabGroupChange.mockImplementation((_id, patch) => tabBar.update(grouped(patch)));
+      const chip = button(ui, /^Research/);
+      fireEvent.click(chip, { detail: 1 });
+      vi.runAllTimers();
+      fireEvent.click(chip, { detail: 2 });
+      fireEvent.dblClick(chip, { detail: 2 });
+      vi.runAllTimers();
+      expect(callbacks.onTabGroupChange.mock.calls).toEqual([['research', { collapsed: true }], ['research', { collapsed: false }]]);
+      expect(document.activeElement).toBe(ui.getByRole('textbox', { name: 'Group name' }));
+    });
   });
 
   it('renames a group in place, keeping its name when the edit is empty or cancelled', () => {
