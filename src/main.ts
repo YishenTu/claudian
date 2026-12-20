@@ -43,7 +43,7 @@ import {
 import { SessionMessagingService } from './features/chat/session-messaging/SessionMessagingService';
 import { createChatSessionRuntime } from './features/chat/sessions/createChatSessionRuntime';
 import { SessionRuntimePool } from './features/chat/sessions/SessionRuntimePool';
-import { ChatFontScale } from './features/chat/view/ChatFontScale';
+import { WindowAppearance } from './features/chat/view/WindowAppearance';
 import { createChatFocusCommand } from './features/chat/workspace/ChatFocusCommand';
 import { createChatTabCommands } from './features/chat/workspace/ChatTabCommands';
 import { ChatViewPublisher } from './features/chat/workspace/ChatViewPublisher';
@@ -102,14 +102,14 @@ export default class ClaudianPlugin extends Plugin {
       void this.settingsCoordinator.mutate((draft) => { draft.zenModeHistoryHeight = height; }).catch(() => undefined);
     },
   });
-  private readonly fontScale = new ChatFontScale({
+  private readonly appearance = new WindowAppearance({
     workspace: this.app.workspace,
-    getPercent: () => this.settings.chatFontScale,
+    getSettings: () => this.settings,
   });
   private readonly chatViews = new ChatViewPublisher({
     views: this.views,
     zenMode: this.zenMode,
-    fontScale: this.fontScale,
+    appearance: this.appearance,
     inactiveSessions: { request: () => this.inactiveSessionArchiver.request() },
     hasLoadedAllSessionMetadata: () => this.sessionMetadata.hasLoadedAll,
   });
@@ -144,7 +144,7 @@ export default class ClaudianPlugin extends Plugin {
       // Unloaded while loading: shutdown owns the domains just built, and nothing may register after cleanup ran.
       if (this.isUnloading) return;
       this.zenMode.start();
-      this.fontScale.start();
+      this.appearance.start();
       // Provider workspace services are initialized lazily on first use.
 
       this.registerView(
@@ -246,7 +246,7 @@ export default class ClaudianPlugin extends Plugin {
     this.fenceLoadedDomains();
     // Return any zen presentation to its view before asynchronous shutdown.
     this.zenMode.dispose();
-    this.fontScale.dispose();
+    this.appearance.dispose();
     if (this.sessionInputCleanup?.phase === 'scheduled') {
       window.clearTimeout(this.sessionInputCleanup.timer);
       this.sessionInputCleanup = null;

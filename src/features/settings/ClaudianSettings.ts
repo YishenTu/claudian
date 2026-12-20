@@ -318,6 +318,15 @@ export class ClaudianSettingTab extends PluginSettingTab {
       });
 
     new AccessibleSetting(container)
+      .setName(t('settings.colorBlindFriendlyColors.name'))
+      .setDesc(t('settings.colorBlindFriendlyColors.desc'))
+      .addToggle((toggle) => {
+        bindCommittedControl(toggle, () => this.host.settings.colorBlindFriendlyColors, async value => {
+          await this.host.mutateSettings(settings => { settings.colorBlindFriendlyColors = value; });
+        });
+      });
+
+    new AccessibleSetting(container)
       .setName(t('settings.enableZenMode.name'))
       .setDesc(t('settings.enableZenMode.desc'))
       .addToggle((toggle) => {

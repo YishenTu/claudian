@@ -934,6 +934,10 @@
       "name": "Schriftgröße im Chat",
       "desc": "Chat-Text relativ zur Schriftgröße der Notizen skalieren. 100 % entspricht den Notizen."
     },
+    "colorBlindFriendlyColors": {
+      "name": "Farben für Menschen mit Farbsehschwäche",
+      "desc": "Abgeschlossene Tabs und erledigte Aufgaben werden türkis angezeigt, andere Erfolgsmeldungen und Ergänzungen blau, Warnungen und Eingabeaufforderungen gelb. Fehler und Löschungen bleiben rot."
+    },
     "autoTitle": {
       "name": "Unterhaltungstitel automatisch generieren",
       "desc": "Generiert nach der ersten Nutzernachricht automatisch Unterhaltungstitel."

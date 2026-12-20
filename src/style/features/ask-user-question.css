@@ -99,7 +99,7 @@ button.claudian-ask-tab--submit.is-ready {
 
 .claudian-ask-tab-step {
   font-size: calc(10 * var(--claudian-font-px));
-  color: var(--color-green);
+  color: var(--claudian-success, var(--color-green));
 }
 
 .claudian-ask-tab-step:empty {
@@ -500,8 +500,8 @@ button.claudian-ask-action.claudian-ask-action--primary .claudian-ask-item-label
   width: 34px;
   height: 34px;
   border-radius: 8px;
-  color: var(--color-orange);
-  background: rgba(var(--color-orange-rgb), 0.14);
+  color: var(--claudian-warning-text, var(--color-orange));
+  background: rgba(var(--claudian-warning-rgb, var(--color-orange-rgb)), 0.14);
 }
 
 .claudian-ask-picker-icon svg {

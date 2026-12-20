@@ -40,7 +40,7 @@
 }
 
 .claudian-todo-list-container .claudian-todo-completed .claudian-todo-status-icon {
-  color: var(--color-green);
+  color: var(--claudian-completed, var(--color-green));
 }
 
 .claudian-todo-list-container .claudian-todo-completed .claudian-todo-text {

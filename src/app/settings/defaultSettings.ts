@@ -23,6 +23,7 @@ export const DEFAULT_CLAUDIAN_SETTINGS: ClaudianSettings = {
   titleGenerationModel: '',
   showTabTitlesByDefault: true,
   chatFontScale: 100,
+  colorBlindFriendlyColors: false,
 
   excludedTags: [],
   mediaFolder: '',

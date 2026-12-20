@@ -934,6 +934,10 @@
       "name": "Chat font size",
       "desc": "Scale chat text relative to the note font size. 100% matches notes."
     },
+    "colorBlindFriendlyColors": {
+      "name": "Color-blind friendly colors",
+      "desc": "Use cyan for finished tabs and completed to-dos, blue for other successes and additions, and yellow for warnings and input requests. Errors and removals stay red."
+    },
     "autoTitle": {
       "name": "Auto-generate conversation titles",
       "desc": "Automatically generate conversation titles after the first user message is sent."

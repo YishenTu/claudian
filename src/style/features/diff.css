@@ -53,7 +53,7 @@
 }
 
 .claudian-write-edit-stats .added {
-  color: var(--color-green);
+  color: var(--claudian-success, var(--color-green));
 }
 
 .claudian-write-edit-stats .removed {
@@ -154,16 +154,16 @@
 }
 
 .claudian-diff-insert {
-  background: rgb(80 200 80 / 18%);
+  background: rgba(var(--claudian-success-rgb, 80, 200, 80), 18%);
   color: var(--text-normal);
 }
 
 .claudian-diff-insert .claudian-diff-prefix {
-  color: var(--color-green);
+  color: var(--claudian-success, var(--color-green));
 }
 
 .claudian-diff-inline-insert {
-  background: rgb(80 200 80 / 38%);
+  background: rgba(var(--claudian-success-rgb, 80, 200, 80), 38%);
   border-radius: 2px;
 }
 

@@ -95,7 +95,7 @@ body.theme-dark button.claudian-tab-badge-streaming {
 }
 
 button.claudian-tab-badge-review {
-  border-color: var(--color-green);
+  border-color: var(--claudian-completed, var(--color-green));
 }
 
 button.claudian-tab-badge-review-error {
@@ -103,7 +103,7 @@ button.claudian-tab-badge-review-error {
 }
 
 button.claudian-tab-badge-action-required {
-  border-color: var(--color-orange);
+  border-color: var(--claudian-warning, var(--color-orange));
 }
 
 /* A dragged badge covers the badges sliding under it; stays opaque when translucent themes clear the primary background. */

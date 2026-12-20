@@ -116,6 +116,18 @@ describe('ClaudianPlugin', () => {
     expect(scale()).toBe('');
   });
 
+  it('keeps the opted-in palette on the window body only until unload', async () => {
+    const { body } = fixture.app.workspace.containerEl.ownerDocument;
+    const enabled = () => body.classList.contains('claudian-color-blind-friendly');
+    await fixture.plugin.onload();
+    expect(fixture.plugin.settings.colorBlindFriendlyColors).toBe(false);
+    expect(enabled()).toBe(false);
+    await fixture.host.mutateSettings(settings => { settings.colorBlindFriendlyColors = true; });
+    expect(enabled()).toBe(true);
+    fixture.plugin.onunload();
+    expect(enabled()).toBe(false);
+  });
+
   it('publishes committed presentation settings to every view after persistence', async () => {
     await fixture.plugin.onload();
     const views = createPublishedViews();
