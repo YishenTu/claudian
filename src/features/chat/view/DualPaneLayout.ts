@@ -2,7 +2,9 @@ import { Notice } from 'obsidian';
 
 import { t } from '@/i18n/i18n';
 
-const WIDE_SESSION_LAYOUT_MIN_WIDTH = 600;
+const ENTER_WIDE_MIN_WIDTH = 600;
+/** Lower than entering, so resizing around one width does not switch layouts, and rebuild tabs, repeatedly. */
+const STAY_WIDE_MIN_WIDTH = 560;
 const MIN_CHAT_PANEL_WIDTH = 320;
 const MIN_SESSION_SIDEBAR_WIDTH = 180;
 const SESSION_RESIZER_WIDTH = 5;
@@ -139,7 +141,7 @@ export class DualPaneLayout {
     containerEl.toggleClass('claudian-session-sidebar-left', settings?.dualPaneSide === 'left');
 
     const shouldUseWideLayout = (settings?.enableDualPane ?? true)
-      && width >= WIDE_SESSION_LAYOUT_MIN_WIDTH;
+      && width >= (this.state.phase === 'wide' ? STAY_WIDE_MIN_WIDTH : ENTER_WIDE_MIN_WIDTH);
     if (shouldUseWideLayout) {
       if (this.state.phase === 'wide') {
         const { drag } = this.state;

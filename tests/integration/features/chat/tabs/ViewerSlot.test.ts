@@ -129,6 +129,24 @@ it('enters wide again after a release that overlapped the request', async () => 
       }));
     });
 
+it('stays in the narrow layout when the pane widens and narrows again before the first release finishes', async () => {
+  const { manager } = await createManager(await conversationPlugin());
+  const other = (await manager.createTab('conversation-1'))!;
+  const narrow = (await manager.createTab('conversation-2'))!;
+  const slot = manager.viewerSlot;
+  await slot.enter();
+
+  await Promise.all([slot.release(), slot.enter(), slot.release()]);
+
+  expect(manager.getTabIdentities().map(tab => tab.id)).toEqual([other.id, narrow.id]);
+  expect(manager.getActiveTab()).toMatchObject({ id: narrow.id, lifecycleState: 'open' });
+
+  await slot.enter();
+  await Promise.all([slot.release(), slot.enter(), slot.release(), slot.enter()]);
+  expect(manager.getActiveTab()).toMatchObject({ conversationId: 'conversation-2', lifecycleState: 'provisional' });
+  expect(manager.getAllTabs()).toHaveLength(1);
+});
+
 it("seeds a cold wide restore's new session from the saved blank tab selection", async () => {
       const { manager } = await createManager(await conversationPlugin(), {}, {}, { showsPreviews: () => true });
 
