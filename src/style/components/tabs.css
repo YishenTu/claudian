@@ -72,7 +72,9 @@ button.claudian-tab-badge-expanded {
 
 button.claudian-tab-badge:hover,
 button.claudian-tab-badge:active {
-  background: var(--background-modifier-hover);
+  --claudian-tab-fill: var(--background-modifier-hover);
+
+  background: var(--claudian-tab-fill);
   color: var(--text-normal);
   box-shadow: var(--claudian-tab-tray, none);
 }
@@ -211,9 +213,11 @@ button.claudian-tab-badge-review::before {
 /*
  * Groups: an unfolded group's name and tabs share a tinted tray, drawn by each of them so it follows a drag.
  * Rings of 2px meet across the 4px gap; a second, shifted ring squares off the joint with the next slot.
+ * The rings overlap each other and the next slot, so the tray and its slots must be opaque: translucent themes clear
+ * the primary background but keep the secondary one.
  */
 .claudian-tab-tray {
-  --claudian-tab-tray-color: color-mix(in srgb, var(--claudian-project-color) 12%, var(--background-primary));
+  --claudian-tab-tray-color: color-mix(in srgb, var(--claudian-project-color) 12%, var(--background-secondary));
   --claudian-tab-tray: 0 0 0 2px var(--claudian-tab-tray-color);
 }
 
@@ -236,7 +240,7 @@ button.claudian-tab-badge-review::before {
 button.claudian-tab-group,
 button.claudian-tab-group:hover,
 button.claudian-tab-group:active {
-  --claudian-tab-fill: color-mix(in srgb, var(--claudian-project-color) 22%, var(--background-primary));
+  --claudian-tab-fill: color-mix(in srgb, var(--claudian-project-color) 22%, var(--background-secondary));
 
   flex: 0 0 auto;
   gap: 5px;
@@ -249,7 +253,7 @@ button.claudian-tab-group:active {
 }
 
 button.claudian-tab-group:hover {
-  --claudian-tab-fill: color-mix(in srgb, var(--claudian-project-color) 32%, var(--background-primary));
+  --claudian-tab-fill: color-mix(in srgb, var(--claudian-project-color) 32%, var(--background-secondary));
 }
 
 button.claudian-tab-group.claudian-tab-badge-idle {
@@ -273,8 +277,18 @@ button.claudian-tab-group.claudian-tab-badge-idle {
   display: none;
 }
 
+button.claudian-tab-badge.claudian-tab-tray,
+.claudian-tab-label-editor.claudian-tab-tray {
+  background:
+    linear-gradient(var(--claudian-tab-fill), var(--claudian-tab-fill)),
+    linear-gradient(var(--background-primary), var(--background-primary)),
+    var(--background-secondary);
+}
+
 /* The rename wrapper owns the surface; its embedded input stays transparent and borderless. */
 .claudian-tab-label-editor {
+  --claudian-tab-fill: var(--background-primary);
+
   display: flex;
   align-items: center;
   flex: 0 0 auto;
@@ -283,7 +297,7 @@ button.claudian-tab-group.claudian-tab-badge-idle {
   box-sizing: border-box;
   border-radius: 4px;
   border: 2px solid var(--interactive-accent);
-  background: var(--background-primary);
+  background: var(--claudian-tab-fill);
   box-shadow: var(--claudian-tab-tray, none);
 }
 
