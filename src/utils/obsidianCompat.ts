@@ -9,12 +9,43 @@ export function getEditorView(editor: Editor): EditorView | undefined {
   return (editor as unknown as { cm?: EditorView }).cm;
 }
 
+/** Space between a menu and its submenu, in pixels. */
+const SUBMENU_GAP = 2;
+
 /**
- * Gives an item of an in-app menu a submenu and returns it. Obsidian's types leave out `setSubmenu`. A submenu does
- * not inherit its parent's choice, so with native menus enabled it would open as a system menu over the parent.
+ * Gives an item of an in-app menu a submenu and returns it. Obsidian's types leave out `setSubmenu` and `dom`. A
+ * submenu does not inherit its parent's choice, so with native menus enabled it would open as a system menu over the
+ * parent. Obsidian also opens it a few pixels inside the parent, or over it in a narrow window, so it is moved clear.
  */
 export function createSubmenu(item: MenuItem): Menu {
-  return (item as unknown as { setSubmenu(): Menu }).setSubmenu().setUseNativeMenu(false);
+  const { dom: itemEl } = item as unknown as { dom: HTMLElement };
+  const submenu = (item as unknown as { setSubmenu(): Menu & { dom: HTMLElement } }).setSubmenu();
+  submenu.setUseNativeMenu(false);
+  const showAtPosition = submenu.showAtPosition.bind(submenu);
+  submenu.showAtPosition = (position, doc) => {
+    showAtPosition(position, doc);
+    const parentEl = itemEl.closest('.menu');
+    // Phones show menus as sheets, which Obsidian leaves without a position.
+    if (parentEl && submenu.dom.style.left) placeSubmenu(submenu.dom, parentEl.getBoundingClientRect());
+    return submenu;
+  };
+  return submenu;
+}
+
+/** Moves a shown submenu beside its parent, or below or above it when neither side has room, within the window. */
+function placeSubmenu(submenuEl: HTMLElement, parent: DOMRect): void {
+  const { clientWidth, clientHeight } = submenuEl.ownerDocument.body;
+  const { offsetWidth: width, offsetHeight: height } = submenuEl;
+  const maxLeft = clientWidth - width;
+  const maxTop = clientHeight - height;
+  let top = submenuEl.getBoundingClientRect().top;
+  let left = [parent.right + SUBMENU_GAP, parent.left - SUBMENU_GAP - width].find(x => x >= 0 && x <= maxLeft);
+  if (left === undefined) {
+    left = parent.left;
+    top = [parent.bottom + SUBMENU_GAP, parent.top - SUBMENU_GAP - height].find(y => y >= 0 && y <= maxTop) ?? top;
+  }
+  submenuEl.style.left = `${Math.max(0, Math.min(left, maxLeft))}px`;
+  submenuEl.style.top = `${Math.max(0, Math.min(top, maxTop))}px`;
 }
 
 export function getVaultFileByPath(app: App, filePath: string): TFile | null {
