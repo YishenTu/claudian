@@ -1047,6 +1047,13 @@ it('toggles history through its hotkey command while preserving focus and the ac
   history.focus();
   expect(command.checkCallback!(false)).toBe(true);
   expect(document.activeElement).toBe(show);
+  expect(command.checkCallback!(false)).toBe(true);
+  const resize = within(panel).getByRole('button', { name: 'Resize chat panel height' });
+  expect(resize.tabIndex).toBe(0);
+  resize.focus();
+  expect(document.activeElement).toBe(resize);
+  expect(command.checkCallback!(false)).toBe(true);
+  expect(document.activeElement).toBe(show);
   expect(show.getAttribute('aria-expanded')).toBe('false');
   expect(tab.dom.inputEl.value).toBe('Unsent draft');
   expect(tab.controllers.sideChatController.destination).toBe('main');
@@ -1602,10 +1609,173 @@ it('releases every moved node and subscription on close and disposal', async () 
   expect(screen.queryByRole('region', { name: 'Claudian chat' })).toBeNull();
 });
 
+it('resizes the expanded history height by its top handle, respects workspace bounds, and remembers it', async () => {
+  // jsdom lacks PointerEvent, so fireEvent would dispatch plain events without pointer coordinates.
+  const originalPointerEvent = window.PointerEvent;
+  window.PointerEvent = class extends MouseEvent {
+    readonly pointerId: number;
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init);
+      this.pointerId = init.pointerId ?? 0;
+    }
+  } as unknown as typeof PointerEvent;
+  cleanups.push(() => { window.PointerEvent = originalPointerEvent; });
+
+  const { tab, rootEl, rightSplit, setCollapsed, settingsCoordinator, noteEditor } = await createChatWorkspaceFixture();
+  seedHistory(tab);
+
+  Object.defineProperty(rootEl, 'clientWidth', { configurable: true, value: 1000 });
+  Object.defineProperty(rootEl, 'clientHeight', { configurable: true, value: 800 });
+  vi.spyOn(rootEl, 'getBoundingClientRect').mockImplementation(() => ({ left: 0, right: 1000, width: 1000, top: 0, bottom: 800, height: 800 } as DOMRect));
+
+  const stubPanel = (panel: HTMLElement) => {
+    const parsePx = (value: string, fallback: number) => {
+      const parsed = Number.parseFloat(value);
+      return Number.isFinite(parsed) ? parsed : fallback;
+    };
+    const panelWidth = 600;
+    const offsetX = () => parsePx(panel.style.getPropertyValue('--claudian-zen-offset-x'), 0);
+    const offsetY = () => parsePx(panel.style.getPropertyValue('--claudian-zen-offset-y'), 0);
+    const isExpanded = () => panel.classList.contains('claudian-zen--expanded');
+    const historyHeight = () => isExpanded()
+      ? parsePx(panel.style.getPropertyValue('--claudian-zen-history-height'), 220)
+      : 0;
+    const composerHeight = 60;
+    const chromeHeight = 80; // composer + padding
+    const totalHeight = () => isExpanded() ? chromeHeight + historyHeight() : 100;
+    const center = () => 500 + offsetX();
+    const bottom = () => 800 - offsetY();
+    vi.spyOn(panel, 'getBoundingClientRect').mockImplementation(() => {
+      const height = totalHeight();
+      const left = center() - panelWidth / 2;
+      return { left, right: left + panelWidth, width: panelWidth, top: bottom() - height, bottom: bottom(), height } as DOMRect;
+    });
+    vi.spyOn(panel.querySelector<HTMLElement>('.claudian-zen-history')!, 'getBoundingClientRect')
+      .mockImplementation(() => {
+        const height = historyHeight();
+        const width = panelWidth * 0.9;
+        const left = center() - width / 2;
+        const histBottom = bottom() - composerHeight;
+        return { left, right: left + width, width, top: histBottom - height, bottom: histBottom, height } as DOMRect;
+      });
+    vi.spyOn(panel.querySelector<HTMLElement>('.claudian-zen-composer')!, 'getBoundingClientRect')
+      .mockImplementation(() => {
+        const left = center() - panelWidth / 2;
+        return { left, right: left + panelWidth, width: panelWidth, top: bottom() - composerHeight, bottom: bottom(), height: composerHeight } as DOMRect;
+      });
+    vi.spyOn(panel.querySelector<HTMLElement>('.claudian-zen-drawer')!, 'getBoundingClientRect')
+      .mockImplementation(() => {
+        const height = isExpanded() ? historyHeight() : 24;
+        const width = panelWidth * 0.9;
+        const left = center() - width / 2;
+        const drawerBottom = bottom() - composerHeight;
+        return { left, right: left + width, width, top: drawerBottom - height, bottom: drawerBottom, height } as DOMRect;
+      });
+  };
+
+  const committedHeight = async () => {
+    await settingsCoordinator.persistCurrent();
+    return settingsCoordinator.getCommittedSettings().zenModeHistoryHeight;
+  };
+  const committedPosition = async () => {
+    await settingsCoordinator.persistCurrent();
+    return settingsCoordinator.getCommittedSettings().zenModePosition;
+  };
+  const drag = (handle: HTMLElement, from: [number, number], to: [number, number]) => {
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 7, clientX: from[0], clientY: from[1] });
+    fireEvent.pointerMove(handle, { pointerId: 7, clientX: to[0], clientY: to[1] });
+    fireEvent.pointerUp(handle, { pointerId: 7, clientX: to[0], clientY: to[1] });
+  };
+
+  setCollapsed(rightSplit, true);
+  let panel = zenPanel()!;
+  stubPanel(panel);
+
+  // Height handle is unavailable while history is collapsed.
+  expect(within(panel).queryByRole('button', { name: 'Resize chat panel height' })).toBeNull();
+
+  // Expand history to expose the height handle.
+  fireEvent.click(within(panel).getByRole('button', { name: 'Show conversation' }));
+  const topHandle = within(panel).getByRole('button', { name: 'Resize chat panel height' });
+  expect(topHandle.tagName).toBe('BUTTON');
+  expect(topHandle.getAttribute('type')).toBe('button');
+  expect(await axe(topHandle)).toHaveNoViolations();
+
+  // jsdom has no pointer capture. The browser needs it to deliver releases over widget frames.
+  topHandle.setPointerCapture = vi.fn();
+  // Docked drag up increases history height, leaves position docked, and keeps history open on outside release.
+  drag(topHandle, [500, 520], [500, 400]); // +120 from 220 -> 340
+  expect(topHandle.setPointerCapture).toHaveBeenCalledWith(7);
+  expect(panel.style.getPropertyValue('--claudian-zen-history-height')).toBe('340px');
+  expect(panel.classList.contains('claudian-zen--expanded')).toBe(true);
+  expect(panel.style.getPropertyValue('--claudian-zen-offset-x')).toBe('0px');
+  expect(panel.style.getPropertyValue('--claudian-zen-offset-y')).toBe('0px');
+  expect(await committedPosition()).toBeNull();
+  expect(await committedHeight()).toBe(340);
+
+  // Clamp docked height to [120, availableHeight = 800 - 80 = 720].
+  drag(topHandle, [500, 400], [500, -200]);
+  expect(panel.style.getPropertyValue('--claudian-zen-history-height')).toBe('720px');
+  drag(topHandle, [500, 0], [500, 750]);
+  expect(panel.style.getPropertyValue('--claudian-zen-history-height')).toBe('120px');
+
+  // Floating drag respects reduced available height without changing saved position.
+  const grip = within(panel).getByRole('button', { name: 'Move chat panel' });
+  drag(grip, [500, 700], [400, 500]); // offset (-100, 200) -> available height = 800 - 200 - 80 = 520
+  expect(panel.style.getPropertyValue('--claudian-zen-offset-x')).toBe('-100px');
+  expect(panel.style.getPropertyValue('--claudian-zen-offset-y')).toBe('200px');
+  drag(topHandle, [400, 420], [400, -200]);
+  expect(panel.style.getPropertyValue('--claudian-zen-history-height')).toBe('520px');
+  expect(await committedHeight()).toBe(520);
+  expect(await committedPosition()).toEqual({ x: -0.1, y: 0.25 });
+
+  // Reattaching restores the remembered history height.
+  setCollapsed(rightSplit, false);
+  noteEditor.focus();
+  setCollapsed(rightSplit, true);
+  panel = zenPanel()!;
+  stubPanel(panel);
+  expect(panel.style.getPropertyValue('--claudian-zen-history-height')).toBe('520px');
+
+  // Keyboard resize and reset.
+  const reopenedTop = within(panel).getByRole('button', { name: 'Resize chat panel height' });
+  reopenedTop.focus();
+  expect(document.activeElement).toBe(reopenedTop);
+  fireEvent.keyDown(reopenedTop, { key: 'ArrowDown' });
+  expect(panel.style.getPropertyValue('--claudian-zen-history-height')).toBe('504px');
+  fireEvent.keyDown(reopenedTop, { key: 'ArrowDown', shiftKey: true });
+  expect(panel.style.getPropertyValue('--claudian-zen-history-height')).toBe('440px');
+  fireEvent.keyDown(reopenedTop, { key: 'ArrowUp' });
+  expect(panel.style.getPropertyValue('--claudian-zen-history-height')).toBe('456px');
+  expect(await committedHeight()).toBe(456);
+
+  // Home resets height to stylesheet default.
+  fireEvent.keyDown(reopenedTop, { key: 'Home' });
+  expect(panel.style.getPropertyValue('--claudian-zen-history-height')).toBe('');
+  expect(await committedHeight()).toBeNull();
+
+  // Double-click resets height to stylesheet default.
+  fireEvent.keyDown(reopenedTop, { key: 'ArrowUp', shiftKey: true });
+  expect(await committedHeight()).toBe(284);
+  fireEvent.dblClick(reopenedTop);
+  expect(panel.style.getPropertyValue('--claudian-zen-history-height')).toBe('');
+  expect(await committedHeight()).toBeNull();
+
+  // Detaching during an active resize clears host state and stops reacting to document pointer moves.
+  reopenedTop.setPointerCapture = vi.fn();
+  fireEvent.pointerDown(reopenedTop, { button: 0, pointerId: 9, clientX: 400, clientY: 320 });
+  expect(panel.classList.contains('claudian-zen--resizing')).toBe(true);
+  expect(rootEl.classList.contains('claudian-zen-host--resizing')).toBe(true);
+  setCollapsed(rightSplit, false);
+  expect(rootEl.classList.contains('claudian-zen-host--resizing')).toBe(false);
+  fireEvent.pointerMove(document, { pointerId: 9, clientX: 400, clientY: 160 });
+  expect(settingsCoordinator.getCommittedSettings().zenModeHistoryHeight).toBeNull();
+});
+
 it('announces the current error when the same zen panel binds another failed session', async () => {
   const host = document.body.createDiv();
   const panel = new ZenModePanel(host, { keymap: null, parentScope: new Scope(),
-    historyExpanded: false, position: null, onPositionChange() {}, onHistoryExpandedChange() {} });
+    historyExpanded: false, position: null, onPositionChange() {}, historyHeight: null, onHistoryHeightChange() {}, onHistoryExpandedChange() {} });
   cleanups.push(() => panel.destroy());
   const source = (message: string): ZenPresentationPort => {
     const state = new ChatState();

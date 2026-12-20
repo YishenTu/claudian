@@ -4,12 +4,16 @@ import { dockOutlinePath, type OutlineBox } from '@/features/chat/zen/dockOutlin
 import { pixels } from './ZenComposerLayout';
 
 const DRAGGING_CLASS = 'claudian-zen--dragging';
+const RESIZING_CLASS = 'claudian-zen--resizing';
+const HOST_RESIZING_CLASS = 'claudian-zen-host--resizing';
+const HANDLE_ACTIVE_CLASS = 'claudian-zen-resize-handle--active';
 const SNAPPED_CLASS = 'claudian-zen--snapped';
 const HINT_CLASS = 'claudian-zen-dock-hint';
 const HINT_ACTIVE_CLASS = 'claudian-zen-dock-hint--active';
 const OPENS_BELOW_CLASS = 'claudian-zen--opens-below';
 const OFFSET_X_PROPERTY = '--claudian-zen-offset-x';
 const OFFSET_Y_PROPERTY = '--claudian-zen-offset-y';
+const HISTORY_HEIGHT_PROPERTY = '--claudian-zen-history-height';
 const BOTTOM_CLEARANCE_PROPERTY = '--claudian-zen-bottom-clearance';
 const INSET_PROPERTY = '--claudian-zen-inset';
 const PADDING_PROPERTY = '--claudian-zen-padding';
@@ -21,6 +25,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const DOCK_SNAP_DISTANCE = 32;
 const KEY_STEP = 16;
 const LARGE_KEY_STEP = 64;
+const MIN_HISTORY_HEIGHT = 120;
 
 /** Bottom-center offset from the original inset in pixels; y grows upward. */
 interface Offset {
@@ -39,49 +44,75 @@ interface Drag {
   readonly origin: Offset;
 }
 
+interface Resize {
+  readonly phase: 'resizing';
+  readonly pointerId: number;
+  readonly startY: number;
+  readonly startHistoryHeight: number;
+  readonly chromeHeight: number;
+  readonly origin: Offset;
+  draftHeight: number | null;
+}
+
 export interface ZenPanelDockElements {
   readonly hostEl: HTMLElement;
   readonly rootEl: HTMLElement;
   readonly gripEl: HTMLElement;
   /** The narrower drawer above the composer; while shown, it shapes the dock hint. */
   readonly drawerEl: HTMLElement;
+  /** The expanded transcript container whose height can be resized. */
+  readonly historyEl: HTMLElement;
   /** The composer: its menus open above or below it, and it shapes the dock hint. */
   readonly composerEl: HTMLElement;
+  /** Top-edge button that resizes the expanded history height. */
+  readonly resizeHandleEl: HTMLElement;
 }
 
 export interface ZenPanelDockOptions {
   readonly position: ZenModePosition | null;
   onPositionChange(position: ZenModePosition | null): void;
+  readonly historyHeight: number | null;
+  onHistoryHeightChange(height: number | null): void;
 }
 
 /**
- * Owns where the floating panel sits in its host: grip dragging and keys, the magnetic
- * dock, and keeping the panel inside the host. The remembered position stays as the
- * user left it; only its rendering is clamped, so a temporary squeeze recovers.
+ * Owns where the floating panel sits and how tall its expanded history renders in its host:
+ * grip dragging, top-edge height resizing, keyboard controls, the magnetic dock, and keeping
+ * the panel inside the host. Remembered position and height stay as the user left them;
+ * only rendering is clamped, so a temporary squeeze recovers.
  */
 export class ZenPanelDock {
   #position: ZenModePosition | null;
+  #historyHeight: number | null;
   #rendered: Offset = DOCKED;
-  #state: { phase: 'idle' | 'destroyed' } | Drag = { phase: 'idle' };
+  #state: { readonly phase: 'idle' | 'destroyed' } | Drag | Resize = { phase: 'idle' };
   #resizeObserver: ResizeObserver | null = null;
   #statusBarEl: HTMLElement | null = null;
   readonly #hostEl: HTMLElement;
   readonly #rootEl: HTMLElement;
   readonly #gripEl: HTMLElement;
   readonly #drawerEl: HTMLElement;
+  readonly #historyEl: HTMLElement;
   readonly #composerEl: HTMLElement;
+  readonly #resizeHandleEl: HTMLElement;
 
   constructor(elements: ZenPanelDockElements, private readonly options: ZenPanelDockOptions) {
-    const { hostEl, rootEl, gripEl } = elements;
+    const { hostEl, rootEl, gripEl, resizeHandleEl } = elements;
     this.#hostEl = hostEl;
     this.#rootEl = rootEl;
     this.#gripEl = gripEl;
     this.#drawerEl = elements.drawerEl;
+    this.#historyEl = elements.historyEl;
     this.#composerEl = elements.composerEl;
+    this.#resizeHandleEl = resizeHandleEl;
     this.#position = options.position;
+    this.#historyHeight = options.historyHeight;
     gripEl.addEventListener('pointerdown', this.#handlePointerDown);
     gripEl.addEventListener('keydown', this.#handleKeyDown);
     gripEl.addEventListener('dblclick', this.#dock);
+    resizeHandleEl.addEventListener('pointerdown', this.#handleResizePointerDown);
+    resizeHandleEl.addEventListener('keydown', this.#handleResizeKeyDown);
+    resizeHandleEl.addEventListener('dblclick', this.#resetHistoryHeight);
     const ResizeObserverConstructor = hostEl.ownerDocument.defaultView?.ResizeObserver;
     if (typeof ResizeObserverConstructor === 'function') {
       // The host follows window and sidebar resizes; the panel grows with history and typed text.
@@ -110,6 +141,7 @@ export class ZenPanelDock {
   destroy(): void {
     if (this.#state.phase === 'destroyed') return;
     this.#endDrag();
+    this.#endResize();
     this.#state = { phase: 'destroyed' };
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
@@ -117,6 +149,9 @@ export class ZenPanelDock {
     this.#gripEl.removeEventListener('pointerdown', this.#handlePointerDown);
     this.#gripEl.removeEventListener('keydown', this.#handleKeyDown);
     this.#gripEl.removeEventListener('dblclick', this.#dock);
+    this.#resizeHandleEl.removeEventListener('pointerdown', this.#handleResizePointerDown);
+    this.#resizeHandleEl.removeEventListener('keydown', this.#handleResizeKeyDown);
+    this.#resizeHandleEl.removeEventListener('dblclick', this.#resetHistoryHeight);
   }
 
   #apply(): void {
@@ -127,9 +162,31 @@ export class ZenPanelDock {
       this.#updateHint(this.#dockOffset());
       return;
     }
+    if (this.#state.phase === 'resizing') {
+      this.#renderHistoryHeight(this.#state.draftHeight);
+      this.#render(this.#clamp(this.#rendered));
+      return;
+    }
+    this.#renderHistoryHeight(this.#historyHeight);
     const { width, height } = this.#hostSize();
     const position = this.#position;
     this.#render(this.#clamp(position ? { x: position.x * width, y: position.y * height } : DOCKED));
+  }
+
+  #renderHistoryHeight(height: number | null): void {
+    if (height !== null) {
+      this.#rootEl.style.setProperty(HISTORY_HEIGHT_PROPERTY, `${Math.round(height)}px`);
+    } else {
+      this.#rootEl.style.removeProperty(HISTORY_HEIGHT_PROPERTY);
+    }
+  }
+
+  #commitHistoryHeight(height: number | null): void {
+    const normalized = height !== null ? Math.round(height) : null;
+    this.#renderHistoryHeight(normalized);
+    if (normalized === this.#historyHeight) return;
+    this.#historyHeight = normalized;
+    this.options.onHistoryHeightChange(normalized);
   }
 
   #render(offset: Offset): void {
@@ -264,6 +321,111 @@ export class ZenPanelDock {
     doc.removeEventListener('pointerup', this.#handlePointerUp);
     doc.removeEventListener('pointercancel', this.#handlePointerUp);
   }
+
+  readonly #handleResizePointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0 || this.#state.phase !== 'idle') return;
+    const rootRect = this.#rootEl.getBoundingClientRect();
+    const startHistoryHeight = this.#historyEl.getBoundingClientRect().height;
+    if (startHistoryHeight <= 0) return;
+
+    event.preventDefault();
+    // Keep receiving moves and the release when the pointer crosses a widget iframe.
+    this.#resizeHandleEl.setPointerCapture(event.pointerId);
+    this.#state = {
+      phase: 'resizing',
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startHistoryHeight,
+      chromeHeight: Math.max(0, rootRect.height - startHistoryHeight),
+      origin: this.#rendered,
+      draftHeight: this.#historyHeight,
+    };
+    this.#rootEl.addClass(RESIZING_CLASS);
+    this.#resizeHandleEl.addClass(HANDLE_ACTIVE_CLASS);
+    this.#hostEl.addClass(HOST_RESIZING_CLASS);
+    const doc = this.#hostEl.ownerDocument;
+    doc.addEventListener('pointermove', this.#handleResizeMove);
+    doc.addEventListener('pointerup', this.#handleResizeUp);
+    doc.addEventListener('pointercancel', this.#handleResizeUp);
+  };
+
+  readonly #handleResizeMove = (event: PointerEvent): void => {
+    const state = this.#state;
+    if (state.phase !== 'resizing' || event.pointerId !== state.pointerId) return;
+    const deltaHeight = -(event.clientY - state.startY);
+    state.draftHeight = this.#computeVerticalResize(
+      state.startHistoryHeight,
+      deltaHeight,
+      state.origin.y,
+      state.chromeHeight,
+    );
+    this.#renderHistoryHeight(state.draftHeight);
+    this.#render(this.#clamp(state.origin));
+  };
+
+  readonly #handleResizeUp = (event: PointerEvent): void => {
+    const state = this.#state;
+    if (state.phase !== 'resizing' || event.pointerId !== state.pointerId) return;
+    const { draftHeight } = state;
+    this.#endResize();
+    this.#commitHistoryHeight(draftHeight);
+    this.#render(this.#clamp(this.#rendered));
+  };
+
+  #endResize(): void {
+    if (this.#state.phase !== 'resizing') return;
+    this.#state = { phase: 'idle' };
+    this.#rootEl.removeClass(RESIZING_CLASS);
+    this.#resizeHandleEl.removeClass(HANDLE_ACTIVE_CLASS);
+    this.#hostEl.removeClass(HOST_RESIZING_CLASS);
+    const doc = this.#hostEl.ownerDocument;
+    doc.removeEventListener('pointermove', this.#handleResizeMove);
+    doc.removeEventListener('pointerup', this.#handleResizeUp);
+    doc.removeEventListener('pointercancel', this.#handleResizeUp);
+  }
+
+  #computeVerticalResize(
+    startHistoryHeight: number,
+    deltaHeight: number,
+    offsetY: number,
+    chromeHeight: number,
+  ): number {
+    const hostHeight = this.#hostSize().height;
+    const inset = this.#inset();
+    const availableHeight = Math.max(0, hostHeight - 2 * inset - offsetY - chromeHeight);
+    const minHeight = Math.min(MIN_HISTORY_HEIGHT, availableHeight);
+    return Math.round(clamp(startHistoryHeight + deltaHeight, minHeight, availableHeight));
+  }
+
+  readonly #handleResizeKeyDown = (event: KeyboardEvent): void => {
+    if (this.#state.phase !== 'idle') return;
+    if (event.key === 'Home') {
+      event.preventDefault();
+      this.#resetHistoryHeight();
+      return;
+    }
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const rootHeight = this.#rootEl.getBoundingClientRect().height;
+    const startHistoryHeight = this.#historyEl.getBoundingClientRect().height;
+    if (startHistoryHeight <= 0) return;
+    const step = event.shiftKey ? LARGE_KEY_STEP : KEY_STEP;
+    const deltaHeight = event.key === 'ArrowUp' ? step : -step;
+    const height = this.#computeVerticalResize(
+      startHistoryHeight,
+      deltaHeight,
+      this.#rendered.y,
+      Math.max(0, rootHeight - startHistoryHeight),
+    );
+    this.#commitHistoryHeight(height);
+    this.#render(this.#clamp(this.#rendered));
+  };
+
+  readonly #resetHistoryHeight = (): void => {
+    if (this.#state.phase !== 'idle') return;
+    this.#commitHistoryHeight(null);
+    this.#apply();
+  };
 
   #createHint(): HTMLElement {
     const hintEl = this.#hostEl.createDiv({ cls: HINT_CLASS, attr: { 'aria-hidden': 'true' } });

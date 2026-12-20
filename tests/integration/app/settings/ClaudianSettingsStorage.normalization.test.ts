@@ -326,6 +326,23 @@ describe('ClaudianSettingsStorage', () => {
       expect(result.zenModePosition).toEqual(expected);
     });
 
+    it.each([
+      ['missing', {}, null],
+      ['default', { zenModeHistoryHeight: null }, null],
+      ['positive integer', { zenModeHistoryHeight: 420 }, 420],
+      ['rounded float', { zenModeHistoryHeight: 420.6 }, 421],
+      ['zero', { zenModeHistoryHeight: 0 }, null],
+      ['negative', { zenModeHistoryHeight: -5 }, null],
+      ['non-number', { zenModeHistoryHeight: 'tall' }, null],
+    ])('loads a %s zen panel history height', async (_label, stored, expected) => {
+      mockAdapter.exists.mockResolvedValue(true);
+      mockAdapter.read.mockResolvedValue(JSON.stringify(stored));
+
+      const result = await storage.load();
+
+      expect(result.zenModeHistoryHeight).toEqual(expected);
+    });
+
     it('normalizes claude provider CLI paths from loaded data', async () => {
       mockAdapter.exists.mockResolvedValue(true);
       mockAdapter.read.mockResolvedValue(JSON.stringify({

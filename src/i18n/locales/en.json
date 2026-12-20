@@ -177,6 +177,7 @@
       "regionLabel": "Claudian chat",
       "showHistory": "Show conversation",
       "move": "Move chat panel",
+      "resizeHeight": "Resize chat panel height",
       "working": "Working…",
       "thinking": "Thinking…",
       "interrupted": "Interrupted",

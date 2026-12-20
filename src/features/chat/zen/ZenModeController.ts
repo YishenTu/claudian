@@ -14,6 +14,10 @@ export interface ZenModeControllerDeps {
   getPosition(): ZenModePosition | null;
   /** Remembers where the user moved the panel. */
   savePosition(position: ZenModePosition | null): void;
+  /** Reads custom expanded history height in pixels; null keeps the stylesheet default. */
+  getHistoryHeight(): number | null;
+  /** Remembers custom expanded history height in pixels. */
+  saveHistoryHeight(height: number | null): void;
 }
 
 interface ZenAttachment {
@@ -256,6 +260,8 @@ export class ZenModeController {
       onHistoryExpandedChange: expanded => this.#historyExpanded.set(source, expanded),
       position: this.deps.getPosition(),
       onPositionChange: position => this.deps.savePosition(position),
+      historyHeight: this.deps.getHistoryHeight(),
+      onHistoryHeightChange: height => this.deps.saveHistoryHeight(height),
     });
     this.#attachment = { source, hostEl, panel, release: source.attachZenPresentation(panel.slots) };
     panel.bind(runtime, source.getZenProviderId());

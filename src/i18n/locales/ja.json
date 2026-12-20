@@ -177,6 +177,7 @@
       "regionLabel": "Claudian チャット",
       "showHistory": "会話を表示",
       "move": "チャットパネルを移動",
+      "resizeHeight": "チャットパネルの高さを変更",
       "working": "処理中…",
       "thinking": "思考中…",
       "interrupted": "中断されました",

@@ -177,6 +177,7 @@
       "regionLabel": "Chat do Claudian",
       "showHistory": "Mostrar conversa",
       "move": "Mover painel de chat",
+      "resizeHeight": "Redimensionar a altura do painel de chat",
       "working": "Trabalhando…",
       "thinking": "Pensando…",
       "interrupted": "Interrompido",

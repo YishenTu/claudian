@@ -91,7 +91,8 @@
   transition: opacity 120ms ease;
 }
 
-.claudian-zen button.claudian-zen-grip::before {
+.claudian-zen button.claudian-zen-grip::before,
+.claudian-zen-drawer > button.claudian-zen-resize-handle::before {
   content: "";
   width: 32px;
   height: 4px;
@@ -175,6 +176,64 @@
   cursor: grabbing;
 }
 
+/* Top-edge resize handle for the expanded transcript drawer. */
+.claudian-zen-drawer > button.claudian-zen-resize-handle,
+.claudian-zen-drawer > button.claudian-zen-resize-handle:hover,
+.claudian-zen-drawer > button.claudian-zen-resize-handle:focus,
+.claudian-zen-drawer > button.claudian-zen-resize-handle:active {
+  position: absolute;
+  top: -7px;
+  right: 10px;
+  left: 10px;
+  z-index: 2;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  cursor: ns-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.claudian-zen--expanded .claudian-zen-drawer > button.claudian-zen-resize-handle,
+.claudian-zen--expanded .claudian-zen-drawer > button.claudian-zen-resize-handle:hover,
+.claudian-zen--expanded .claudian-zen-drawer > button.claudian-zen-resize-handle:focus,
+.claudian-zen--expanded .claudian-zen-drawer > button.claudian-zen-resize-handle:active {
+  display: flex;
+}
+
+.claudian-zen-drawer > button.claudian-zen-resize-handle:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.claudian-zen-drawer > button.claudian-zen-resize-handle::before {
+  opacity: 0;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.claudian-zen-drawer > button.claudian-zen-resize-handle:hover::before,
+.claudian-zen-drawer > button.claudian-zen-resize-handle:focus-visible::before,
+.claudian-zen-drawer > button.claudian-zen-resize-handle.claudian-zen-resize-handle--active::before {
+  background: var(--interactive-accent);
+  opacity: 1;
+}
+
+.claudian-zen.claudian-zen--resizing,
+.workspace-split.mod-root.claudian-zen-host.claudian-zen-host--resizing {
+  user-select: none;
+}
+
+.workspace-split.mod-root.claudian-zen-host.claudian-zen-host--resizing,
+.workspace-split.mod-root.claudian-zen-host.claudian-zen-host--resizing * {
+  cursor: ns-resize;
+}
+
 /* Moved into the upper half, the composer's menus open downward, where the room is. */
 .claudian-zen--opens-below .claudian-zen-composer .claudian-toolbar-popover {
   top: calc(100% + 8px);
@@ -190,6 +249,7 @@
 
 /* The collapsible preview line and transcript sit narrower than the composer. */
 .claudian-zen-drawer {
+  position: relative;
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
@@ -209,8 +269,9 @@
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
+  height: var(--claudian-zen-history-height, auto);
   min-height: 0;
-  max-height: var(--claudian-zen-history-max-height);
+  max-height: var(--claudian-zen-history-height, var(--claudian-zen-history-max-height));
   overflow: hidden;
 
   /* Outside the scroller, so scrolled messages stop short of the drawer border. */
@@ -218,12 +279,12 @@
 }
 
 .claudian-zen-history > .claudian-messages-wrapper {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-height: 0;
 }
 
 .claudian-zen-history .claudian-messages {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-height: 0;
 
   /* Matches the assistant message inset so user bubbles clear the drawer border. */
@@ -493,6 +554,7 @@
 }
 
 .claudian-zen-composer .claudian-side-chat-panel {
+  /* The composer cannot shrink to fit a saved transcript height from a larger workspace. */
   max-height: var(--claudian-zen-history-max-height);
 }
 
