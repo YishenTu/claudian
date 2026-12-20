@@ -42,6 +42,9 @@ export interface ViewerSlotRequest {
  * back to its narrow tab or turns the preview into one.
  */
 export class ViewerSlot {
+  /** Counts layout requests. Entering waits for a running release, and only the newest request may act after it. */
+  #layoutRevision = 0;
+
   constructor(private readonly host: ViewerSlotHost) {}
 
   /** Shows a session: its live owner elsewhere or a preview already showing it, otherwise the preview. */
@@ -69,11 +72,14 @@ export class ViewerSlot {
   /**
    * Enters the wide layout: unloads every narrow tab, parking its unsent input, then shows the
    * selected tab's session in the preview (a blank tab's held draft, or a new one it adopts).
-   * Without an explicit `selected`, the selection is read after any in-flight release settles.
+   * Without an explicit `selected`, the selection is read after any in-flight release settles. A
+   * newer enter or release replaces a request still waiting for that.
    * A request superseded after unloading leaves the presentation to whatever superseded it.
    */
   async enter(selected?: Readonly<TabIdentity> | null): Promise<void> {
+    const revision = ++this.#layoutRevision;
     await this.host.navigation.awaitFence().catch(() => undefined);
+    if (revision !== this.#layoutRevision) return;
     const target = selected === undefined ? this.#activeIdentity() : selected;
     if (target?.lifecycleState === 'provisional') return;
     const selection = target ? { id: target.id, conversationId: target.conversationId } : null;
@@ -107,6 +113,7 @@ export class ViewerSlot {
    */
   async release(): Promise<void> {
     if (this.host.membership.isDestroyed()) return;
+    this.#layoutRevision += 1;
     await this.host.navigation.fence(async () => {
       const { membership, drafts } = this.host;
       drafts.retireWideDraft();

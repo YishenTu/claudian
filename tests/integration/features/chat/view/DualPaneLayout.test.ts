@@ -148,7 +148,7 @@ describe('DualPaneLayout', () => {
     harness.containerEl.append(harness.resizerEl, harness.sidebarEl);
     const separator = within(harness.containerEl).getByRole('separator', { name: t('chat.tabNavigation.resize') });
 
-    observer.resize(599);
+    observer.resize(559);
 
     expect(harness.layout.isWide).toBe(true);
     expect(harness.containerEl.hasClass('claudian-wide-session-layout')).toBe(true);
@@ -164,6 +164,24 @@ describe('DualPaneLayout', () => {
     expect(separator.getAttribute('aria-valuenow')).toBeNull();
     expect(harness.containerEl.hasClass('claudian-wide-session-layout')).toBe(false);
     expect(harness.calls).toEqual(['leave-wide', 'discard', 'wide-changed']);
+  });
+
+  it('switches once, not on every wobble, when resized around the width that opens dual mode', async () => {
+    const harness = createLayoutHarness({ width: 599 });
+    const observer = observeWidths(harness);
+    expect(harness.layout.isWide).toBe(false);
+
+    for (const width of [600, 599, 601, 598, 560]) observer.resize(width);
+    expect(harness.layout.isWide).toBe(true);
+    expect(harness.hooks.onEnterWide).toHaveBeenCalledOnce();
+    expect(harness.hooks.releaseViewerSlot).not.toHaveBeenCalled();
+
+    observer.resize(559);
+    await waitFor(() => expect(harness.layout.isWide).toBe(false));
+    for (const width of [560, 599]) observer.resize(width);
+    expect(harness.layout.isWide).toBe(false);
+    expect(harness.hooks.onEnterWide).toHaveBeenCalledOnce();
+    expect(harness.hooks.releaseViewerSlot).toHaveBeenCalledOnce();
   });
 
   it('keeps dual mode and its previews while the view has no width, as in a collapsed sidebar', () => {
@@ -191,9 +209,9 @@ describe('DualPaneLayout', () => {
     const observer = observeWidths(harness);
     (Notice as unknown as Mock).mockClear();
 
-    observer.resize(599);
+    observer.resize(559);
     observer.resize(600);
-    observer.resize(599);
+    observer.resize(559);
     sharedCleanup.reject(new Error('close failed'));
     await waitFor(() => expect(harness.layout.isWide).toBe(false));
 
@@ -210,7 +228,7 @@ describe('DualPaneLayout', () => {
     const observer = observeWidths(harness);
     harness.hooks.renderSidebar.mockClear();
 
-    observer.resize(599);
+    observer.resize(559);
     observer.resize(600);
     cleanup.resolve();
     await cleanup.promise;
@@ -228,7 +246,7 @@ describe('DualPaneLayout', () => {
     });
     const observer = observeWidths(harness);
 
-    observer.resize(599);
+    observer.resize(559);
     harness.layout.dispose();
     cleanup.resolve();
     await cleanup.promise;
