@@ -17,6 +17,7 @@ import { setLocale, t } from '@/i18n/i18n';
 
 
 type MockMenu = Menu & {
+  useNativeMenu: boolean | null;
   items: Array<{ title: string; titleContent: string | DocumentFragment; checked: boolean | null; clickHandler: (() => void) | null; submenu: MockMenu | null }>;
   showAtMouseEvent: Mock;
 };
@@ -772,6 +773,8 @@ describe('TabBar groups', () => {
     const menu = openMenu(button(ui, /^A,/));
     expect(menuTitles(menu)).toEqual(['Rename tab…', 'Show title', 'New group', 'Move to group', 'Close tab']);
     const submenu = menu.items.find(({ title }) => title === 'Move to group')!.submenu!;
+    // Obsidian's native menus would drop the colors and cover the menu; each menu opts out on its own.
+    expect([menu.useNativeMenu, submenu.useNativeMenu]).toEqual([false, false]);
     // Groups may share a name, so each shows its color too.
     expect(submenu.items.map(({ title, titleContent }) => [
       title, /claudian-project-color--(\w+)/.exec(((titleContent as DocumentFragment).firstChild as HTMLElement).className)?.[1],

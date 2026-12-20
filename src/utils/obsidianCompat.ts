@@ -9,9 +9,12 @@ export function getEditorView(editor: Editor): EditorView | undefined {
   return (editor as unknown as { cm?: EditorView }).cm;
 }
 
-/** Gives a menu item a submenu and returns it. Obsidian's types leave out `setSubmenu`. */
+/**
+ * Gives an item of an in-app menu a submenu and returns it. Obsidian's types leave out `setSubmenu`. A submenu does
+ * not inherit its parent's choice, so with native menus enabled it would open as a system menu over the parent.
+ */
 export function createSubmenu(item: MenuItem): Menu {
-  return (item as unknown as { setSubmenu(): Menu }).setSubmenu();
+  return (item as unknown as { setSubmenu(): Menu }).setSubmenu().setUseNativeMenu(false);
 }
 
 export function getVaultFileByPath(app: App, filePath: string): TFile | null {
