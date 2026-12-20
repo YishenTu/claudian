@@ -81,7 +81,7 @@ export class ZenModePanel {
     this.#drawerEl = drawerEl;
     this.#resizeHandleEl = drawerEl.createEl('button', {
       cls: 'claudian-zen-resize-handle',
-      attr: { type: 'button', tabindex: '-1', 'aria-label': t('chat.zen.resizeHeight') },
+      attr: { type: 'button', 'aria-label': t('chat.zen.resizeHeight') },
     });
     this.#historyEl = drawerEl.createDiv({
       cls: 'claudian-zen-history', attr: { id: historyId, tabindex: '-1' },
@@ -208,17 +208,18 @@ export class ZenModePanel {
 
   #applyHistoryExpanded(): void {
     const expanded = this.#historyExpanded;
+    const active = this.hostEl.ownerDocument.activeElement;
     // A new conversation shows only the composer; the remembered choice waits for messages.
     this.#drawerEl.toggleClass('claudian-hidden', !this.#hasHistory);
     this.#historyEl.toggleClass('claudian-hidden', !expanded || !this.#hasHistory);
     // Transfer focus before CSS hides the disclosure, keeping the zen keyboard scope active.
-    if (expanded && this.#hasHistory && this.hostEl.ownerDocument.activeElement === this.#disclosureEl) {
+    if (expanded && this.#hasHistory && active === this.#disclosureEl) {
       this.#historyEl.focus({ preventScroll: true });
     }
     this.#rootEl.toggleClass('claudian-zen--expanded', expanded);
     this.#disclosureEl.setAttribute('aria-expanded', expanded ? 'true' : 'false');
     this.#resizeHandleEl.hidden = !expanded || !this.#hasHistory;
-    if (!expanded && this.#hasHistory && this.#historyEl.contains(this.hostEl.ownerDocument.activeElement)) {
+    if (!expanded && this.#hasHistory && this.#drawerEl.contains(active)) {
       this.#disclosureEl.focus({ preventScroll: true });
     }
   }

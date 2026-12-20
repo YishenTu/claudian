@@ -1047,6 +1047,13 @@ it('toggles history through its hotkey command while preserving focus and the ac
   history.focus();
   expect(command.checkCallback!(false)).toBe(true);
   expect(document.activeElement).toBe(show);
+  expect(command.checkCallback!(false)).toBe(true);
+  const resize = within(panel).getByRole('button', { name: 'Resize chat panel height' });
+  expect(resize.tabIndex).toBe(0);
+  resize.focus();
+  expect(document.activeElement).toBe(resize);
+  expect(command.checkCallback!(false)).toBe(true);
+  expect(document.activeElement).toBe(show);
   expect(show.getAttribute('aria-expanded')).toBe('false');
   expect(tab.dom.inputEl.value).toBe('Unsent draft');
   expect(tab.controllers.sideChatController.destination).toBe('main');
@@ -1676,8 +1683,8 @@ it('resizes the expanded history height by its top handle, respects workspace bo
   };
   const drag = (handle: HTMLElement, from: [number, number], to: [number, number]) => {
     fireEvent.pointerDown(handle, { button: 0, pointerId: 7, clientX: from[0], clientY: from[1] });
-    fireEvent.pointerMove(document, { pointerId: 7, clientX: to[0], clientY: to[1] });
-    fireEvent.pointerUp(document, { pointerId: 7, clientX: to[0], clientY: to[1] });
+    fireEvent.pointerMove(handle, { pointerId: 7, clientX: to[0], clientY: to[1] });
+    fireEvent.pointerUp(handle, { pointerId: 7, clientX: to[0], clientY: to[1] });
   };
 
   setCollapsed(rightSplit, true);
@@ -1692,11 +1699,13 @@ it('resizes the expanded history height by its top handle, respects workspace bo
   const topHandle = within(panel).getByRole('button', { name: 'Resize chat panel height' });
   expect(topHandle.tagName).toBe('BUTTON');
   expect(topHandle.getAttribute('type')).toBe('button');
-  expect(topHandle.tabIndex).toBe(-1);
   expect(await axe(topHandle)).toHaveNoViolations();
 
+  // jsdom has no pointer capture. The browser needs it to deliver releases over widget frames.
+  topHandle.setPointerCapture = vi.fn();
   // Docked drag up increases history height, leaves position docked, and keeps history open on outside release.
   drag(topHandle, [500, 520], [500, 400]); // +120 from 220 -> 340
+  expect(topHandle.setPointerCapture).toHaveBeenCalledWith(7);
   expect(panel.style.getPropertyValue('--claudian-zen-history-height')).toBe('340px');
   expect(panel.classList.contains('claudian-zen--expanded')).toBe(true);
   expect(panel.style.getPropertyValue('--claudian-zen-offset-x')).toBe('0px');
@@ -1730,6 +1739,8 @@ it('resizes the expanded history height by its top handle, respects workspace bo
 
   // Keyboard resize and reset.
   const reopenedTop = within(panel).getByRole('button', { name: 'Resize chat panel height' });
+  reopenedTop.focus();
+  expect(document.activeElement).toBe(reopenedTop);
   fireEvent.keyDown(reopenedTop, { key: 'ArrowDown' });
   expect(panel.style.getPropertyValue('--claudian-zen-history-height')).toBe('504px');
   fireEvent.keyDown(reopenedTop, { key: 'ArrowDown', shiftKey: true });
@@ -1751,6 +1762,7 @@ it('resizes the expanded history height by its top handle, respects workspace bo
   expect(await committedHeight()).toBeNull();
 
   // Detaching during an active resize clears host state and stops reacting to document pointer moves.
+  reopenedTop.setPointerCapture = vi.fn();
   fireEvent.pointerDown(reopenedTop, { button: 0, pointerId: 9, clientX: 400, clientY: 320 });
   expect(panel.classList.contains('claudian-zen--resizing')).toBe(true);
   expect(rootEl.classList.contains('claudian-zen-host--resizing')).toBe(true);

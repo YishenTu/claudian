@@ -329,6 +329,8 @@ export class ZenPanelDock {
     if (startHistoryHeight <= 0) return;
 
     event.preventDefault();
+    // Keep receiving moves and the release when the pointer crosses a widget iframe.
+    this.#resizeHandleEl.setPointerCapture(event.pointerId);
     this.#state = {
       phase: 'resizing',
       pointerId: event.pointerId,

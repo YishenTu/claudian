@@ -91,7 +91,8 @@
   transition: opacity 120ms ease;
 }
 
-.claudian-zen button.claudian-zen-grip::before {
+.claudian-zen button.claudian-zen-grip::before,
+.claudian-zen-drawer > button.claudian-zen-resize-handle::before {
   content: "";
   width: 32px;
   height: 4px;
@@ -181,14 +182,14 @@
 .claudian-zen-drawer > button.claudian-zen-resize-handle:focus,
 .claudian-zen-drawer > button.claudian-zen-resize-handle:active {
   position: absolute;
-  top: -6px;
+  top: -7px;
   right: 10px;
   left: 10px;
   z-index: 2;
   display: none;
   align-items: center;
   justify-content: center;
-  height: 10px;
+  height: 12px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-s);
@@ -212,17 +213,8 @@
 }
 
 .claudian-zen-drawer > button.claudian-zen-resize-handle::before {
-  content: "";
-  width: 32px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--text-faint);
   opacity: 0;
   transition: opacity 120ms ease, background-color 120ms ease;
-}
-
-.claudian-zen--expanded .claudian-zen-drawer:hover > button.claudian-zen-resize-handle::before {
-  opacity: 0.65;
 }
 
 .claudian-zen-drawer > button.claudian-zen-resize-handle:hover::before,
@@ -562,7 +554,8 @@
 }
 
 .claudian-zen-composer .claudian-side-chat-panel {
-  max-height: var(--claudian-zen-history-height, var(--claudian-zen-history-max-height));
+  /* The composer cannot shrink to fit a saved transcript height from a larger workspace. */
+  max-height: var(--claudian-zen-history-max-height);
 }
 
 .claudian-zen-status {
