@@ -1,5 +1,6 @@
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 
 const [input, output] = process.argv.slice(2);
 if (!input || !output) {
@@ -7,8 +8,9 @@ if (!input || !output) {
 }
 
 const results = JSON.parse(await readFile(input, 'utf8'));
+const suiteFile = suite => path.relative(process.cwd(), suite.name).split(path.sep).join('/');
 const tests = results.testResults.flatMap(suite => suite.assertionResults.map(test => ({
-  file: path.relative(process.cwd(), suite.name).split(path.sep).join('/'),
+  file: suiteFile(suite),
   name: test.fullName,
   status: test.status,
   durationMs: Number.isFinite(test.duration) ? test.duration : null,
@@ -24,7 +26,7 @@ const suites = results.testResults.map(suite => {
   const endTime = startTime !== null && Number.isFinite(suite.endTime) && suite.endTime >= startTime
     ? suite.endTime : null;
   return {
-    file: path.relative(process.cwd(), suite.name).split(path.sep).join('/'),
+    file: suiteFile(suite),
     status: suite.status,
     startTime,
     endTime,
@@ -52,6 +54,33 @@ const report = {
 const cell = value => String(value)
   .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   .replaceAll('|', '&#124;').replace(/[\r\n]+/g, ' ');
+
+// Keep assertion details out of the uploaded timing artifacts.
+function failureSummary() {
+  const failures = results.testResults.flatMap(suite => suite.assertionResults
+    .filter(test => test.status === 'failed')
+    .map(test => ({ suite, test })));
+  if (!failures.length) return '';
+
+  const failureCell = value => cell(value).replace(/[\\`*_~[\]]/g, '\\$&');
+  const rows = failures.slice(0, 8).map(({ suite, test }) => {
+    const message = stripVTControlCharacters(test.failureMessages?.[0] ?? '').trim().split(/[\r\n]/, 1)[0];
+    const preview = message.length > 200 ? `${message.slice(0, 200)}…` : message;
+    return `| ${failureCell(suiteFile(suite))} | ${failureCell(test.fullName)} | ${failureCell(preview)} |`;
+  });
+  const remaining = failures.length - rows.length;
+  return [
+    '## Failed tests',
+    '',
+    '| File | Test | First error line |',
+    '| --- | --- | --- |',
+    ...rows,
+    '',
+    ...(remaining > 0 ? [`See the job log for ${remaining} more.`, ''] : []),
+    '',
+  ].join('\n');
+}
+
 const summary = [
   '## Vitest timings',
   '',
@@ -83,4 +112,4 @@ const summary = [
 await mkdir(output, { recursive: true });
 await writeFile(path.join(output, 'timings.json'), `${JSON.stringify(report, null, 2)}\n`);
 await writeFile(path.join(output, 'slowest-tests.md'), summary);
-if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, summary);
+if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, failureSummary() + summary);

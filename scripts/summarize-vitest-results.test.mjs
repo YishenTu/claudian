@@ -24,7 +24,7 @@ test('reports every test, retains failed timings, and summarizes the slowest cas
           { fullName: 'recovery skipped', status: 'skipped', duration: null },
           { fullName: 'recovery immediate', status: 'passed', duration: 0 },
           { fullName: 'recovery <target> | restart', status: 'failed', duration: 30001,
-            failureMessages: ['private assertion payload'] },
+            failureMessages: ['\n\x1b[31mExpected <a> | [link](url)\x1b[0m\r\nprivate assertion payload'] },
         ],
       }, {
         name: path.join(root, 'tests/integration/load-error.test.ts'),
@@ -56,8 +56,47 @@ test('reports every test, retains failed timings, and summarizes the slowest cas
     assert.match(markdown, /Failed suites: 2/);
     assert.match(markdown, /31000 \| failed \| tests\/integration\/recovery/);
     assert.match(markdown, /30001 \| failed \|.*recovery &lt;target&gt; &#124; restart/);
-    assert.doesNotMatch(markdown, /recovery skipped|private assertion payload/);
-    assert.equal(await readFile(summary, 'utf8'), markdown);
+    assert.doesNotMatch(markdown, /recovery skipped|Expected|private assertion payload/);
+    const actions = await readFile(summary, 'utf8');
+    assert.ok(actions.endsWith(markdown));
+    assert.ok(actions.includes(String.raw`Expected &lt;a&gt; &#124; \[link\](url)`));
+    assert.doesNotMatch(actions, /\x1b|private assertion payload|private module-load failure/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('shows up to eight fast failures before the slowest tests in Actions', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'claudian-vitest-report-'));
+  try {
+    const input = path.join(directory, 'vitest.json');
+    const output = path.join(directory, 'timings');
+    const summary = path.join(directory, 'summary.md');
+    await writeFile(input, JSON.stringify({
+      numPassedTests: 20, numFailedTests: 9, numPendingTests: 0,
+      testResults: [{
+        name: path.join(root, 'tests/unit/example.test.ts'),
+        status: 'failed',
+        assertionResults: [
+          ...Array.from({ length: 20 }, (_, i) => ({ fullName: `slow ${i}`, status: 'passed', duration: 100 })),
+          ...Array.from({ length: 9 }, (_, i) => ({
+            fullName: `nested fast ${i}`, status: 'failed', duration: 1,
+            failureMessages: i === 0 ? [`Mismatch ${'x'.repeat(500)}`] : [],
+          })),
+        ],
+      }],
+    }));
+    const result = spawnSync(process.execPath, [script, input, output], {
+      cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const actions = await readFile(summary, 'utf8');
+    const [failures, timings] = actions.split('## Vitest timings');
+    assert.match(failures, /## Failed tests/);
+    assert.match(failures, /tests\/unit\/example\.test\.ts \| nested fast 0 \| Mismatch x{1,200}…/);
+    assert.equal(failures.match(/nested fast/g).length, 8);
+    assert.match(failures, /1 more/);
+    assert.doesNotMatch(timings, /nested fast/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -68,6 +107,7 @@ test('bounds the summary while retaining timings for all tests', async () => {
   try {
     const input = path.join(directory, 'vitest.json');
     const output = path.join(directory, 'timings');
+    const summary = path.join(directory, 'summary.md');
     await writeFile(input, JSON.stringify({
       numPassedTests: 25, numFailedTests: 0, numPendingTests: 0, numFailedTestSuites: 0,
       testResults: [{
@@ -78,12 +118,13 @@ test('bounds the summary while retaining timings for all tests', async () => {
       }],
     }));
     const result = spawnSync(process.execPath, [script, input, output], {
-      cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '' },
+      cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
     });
     assert.equal(result.status, 0, result.stderr);
     const report = JSON.parse(await readFile(path.join(output, 'timings.json'), 'utf8'));
     assert.equal(report.tests.length, 25);
     const markdown = await readFile(path.join(output, 'slowest-tests.md'), 'utf8');
+    assert.equal(await readFile(summary, 'utf8'), markdown);
     assert.equal(markdown.split('Slowest 20 completed tests.')[1].split('\n').filter(line => /^\| \d/.test(line)).length, 20);
     assert.match(markdown, /\| 24 \| passed \|.*case 24/);
     assert.doesNotMatch(markdown, /case 4\s*\|/);
