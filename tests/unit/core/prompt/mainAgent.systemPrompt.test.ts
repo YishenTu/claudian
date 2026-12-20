@@ -107,6 +107,12 @@ describe('systemPrompt', () => {
       expect(prompt).toContain('Missing Linked content');
     });
 
+    it('should tell the agent how to find the note that is open now', () => {
+      const prompt = buildSystemPrompt();
+
+      expect(prompt).toContain('`obsidian vault="Vault Name" file`');
+    });
+
     it('should document selection context and image embeds without duplicate sections', () => {
       const prompt = buildSystemPrompt();
 
