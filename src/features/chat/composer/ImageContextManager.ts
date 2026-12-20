@@ -304,11 +304,12 @@ export class ImageContextManager {
     }
 
     const images = Array.from(draft.images);
-    this.contextTray.setItems('images', images.map(([id, image], index) => ({
+    this.contextTray.setItems('images', images.map(([id, image]) => ({
       id,
-      kind: 'image' as const,
-      label: images.length === 1 ? t('chat.images.label') : t('chat.images.numbered', { number: index + 1 }),
+      label: image.name,
+      thumbnail: imageAttachmentPreview(image).src,
       ariaLabel: t('chat.images.attachment', { name: image.name, size: this.formatSize(image.size) }),
+      preview: cardEl => this.#renderPreview(cardEl, image),
       onActivate: () => this.showFullImage(image),
       onRemove: () => {
         draft.images.delete(id);
@@ -316,6 +317,15 @@ export class ImageContextManager {
         this.callbacks.onUserImagesChanged?.();
       },
     })));
+  }
+
+  #renderPreview(cardEl: HTMLElement, image: ImageAttachment): void {
+    cardEl.addClass('claudian-hover-card--image');
+    cardEl.createEl('img', { attr: { alt: '', src: imageAttachmentPreview(image).src } });
+    // The thumbnail's own name already says this.
+    const footerEl = cardEl.createDiv({ cls: 'claudian-hover-card-footer', attr: { 'aria-hidden': 'true' } });
+    footerEl.createSpan({ cls: 'claudian-hover-card-title', text: image.name });
+    footerEl.createSpan({ cls: 'claudian-hover-card-detail', text: this.formatSize(image.size) });
   }
 
   private showFullImage(image: ImageAttachment) {

@@ -1577,7 +1577,7 @@ describe('Tab provider execution ownership', () => {
     selectionController['updateIndicator']();
 
     expect(tab.session.isUserClaimed).toBe(false);
-    fireEvent.click(within(tab.dom.contextRowEl).getByRole('button', { name: 'Remove 1 line selected' }));
+    fireEvent.click(within(tab.dom.contextRowEl).getByRole('button', { name: 'Remove note, 1 line' }));
 
     expect(tab.lifecycleState).toBe('provisional');
     expect(tab.session.isUserClaimed).toBe(true);

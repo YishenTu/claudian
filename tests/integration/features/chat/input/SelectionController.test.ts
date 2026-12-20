@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { EditorState } from '@codemirror/state';
+import { type EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { installBrowserHighlights } from '@test/helpers/BrowserHighlights';
 import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
@@ -81,13 +81,63 @@ describe('SelectionController', () => {
       startLine: 1,
     });
     expect(contextTray.setItems).toHaveBeenLastCalledWith('editor-selection', [
-      expect.objectContaining({ label: '1 line selected' }),
+      expect.objectContaining({ label: 'test', detail: '1' }),
     ]);
-    expect(within(trayEl).getByRole('button', { name: 'Remove 1 line selected' })).toBeDefined();
+    expect(within(trayEl).getByRole('button', { name: 'Remove test 1, 1 line' })).toBeDefined();
 
     controller.showHighlight();
     expect(editorView.dom.querySelector('.claudian-selection-highlight')?.textContent).toBe('selected text');
     expect(highlighting.showSelectionHighlight).toHaveBeenCalledWith(editorView, 0, 13);
+  });
+
+  it('previews the selected text on hover and returns to it in its note on click', async () => {
+    const view = app.workspace.getActiveViewOfType(MarkdownView)!;
+    document.body.append(view.containerEl);
+    view.containerEl.append(editorView.dom);
+    const leaf = Object.assign(new WorkspaceLeaf(), { view });
+    app.workspace.iterateAllLeaves = callback => { callback(leaf); };
+    startPolling(controller);
+    vi.advanceTimersByTime(250);
+    const chip = within(trayEl).getByRole('button', { name: 'test 1, 1 line' });
+
+    fireEvent.mouseEnter(chip);
+    fireEvent.mouseMove(chip);
+    vi.advanceTimersByTime(1000);
+    const preview = within(document.body).getByRole('tooltip');
+    expect(Array.from(preview.querySelectorAll('span'), part => part.textContent)).toEqual(['notes/test.md', '1', 'Click to open']);
+    expect(preview.textContent).toContain('selected text');
+    expect(chip.getAttribute('aria-describedby')).toBe(preview.id);
+
+    const scrollTo = vi.spyOn(EditorView, 'scrollIntoView');
+    // The agent can edit the note above the selection while the user is in the composer.
+    inputEl.focus();
+    editorView.dispatch({ changes: { from: 0, insert: 'New heading\n' } });
+    fireEvent.click(chip);
+    await vi.waitFor(() => expect(app.workspace.setActiveLeaf).toHaveBeenCalledWith(leaf, { focus: true }));
+    expect(app.workspace.revealLeaf).toHaveBeenCalledWith(leaf);
+    const { from, to } = scrollTo.mock.calls[0][0] as EditorSelection['main'];
+    expect(editorView.state.sliceDoc(from, to)).toBe('selected text');
+    expect(editorView.hasFocus).toBe(true);
+    expect(within(document.body).queryByRole('tooltip')).toBeNull();
+    expect(controller.getContext()).toMatchObject({ selectedText: 'selected text' });
+  });
+
+  it.each(['closed', 'reused for another note', 'renamed'] as const)('opens only an existing note when the editor that held the selection was %s', async change => {
+    const view = app.workspace.getActiveViewOfType(MarkdownView)!;
+    document.body.append(view.containerEl);
+    view.containerEl.append(editorView.dom);
+    app.workspace.iterateAllLeaves = callback => { callback(Object.assign(new WorkspaceLeaf(), { view })); };
+    const note = Object.assign(new TFile(), { path: 'notes/test.md', basename: 'test' });
+    vi.spyOn(app.vault, 'getAbstractFileByPath').mockImplementation(path => change !== 'renamed' && path === note.path ? note : null);
+    startPolling(controller);
+    vi.advanceTimersByTime(250);
+    if (change === 'closed') editorView.dom.remove();
+    else view.file = Object.assign(new TFile(), { path: 'notes/other.md' });
+    fireEvent.click(within(trayEl).getByRole('button', { name: 'test 1, 1 line' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(app.workspace.setActiveLeaf).not.toHaveBeenCalled();
+    // Opening a path that no longer exists would create an empty note.
+    expect(vi.mocked(app.workspace.openLinkText).mock.calls).toEqual(change === 'renamed' ? [] : [['notes/test.md', '', 'tab']]);
   });
 
   it('rereads the editor selection only after its document or selection changes', () => {
@@ -103,7 +153,7 @@ describe('SelectionController', () => {
     vi.advanceTimersByTime(250);
     expect(controller.getContext()).toEqual(expect.objectContaining({ selectedText: 'changed\ntext!', lineCount: 2 }));
     expect(contextTray.setItems).toHaveBeenLastCalledWith('editor-selection', [
-      expect.objectContaining({ label: '2 lines selected' }),
+      expect.objectContaining({ label: 'test', detail: '1–2' }),
     ]);
 
     editorView.dispatch({ selection: { anchor: 13, head: 0 } });
@@ -141,7 +191,7 @@ describe('SelectionController', () => {
     startPolling(controller);
     vi.advanceTimersByTime(250);
 
-    fireEvent.click(within(trayEl).getByRole('button', { name: 'Remove 1 line selected' }));
+    fireEvent.click(within(trayEl).getByRole('button', { name: 'Remove test 1, 1 line' }));
 
     expect(controller.getContext()).toBeNull();
     expect(contextTray.clearItems).toHaveBeenCalledWith('editor-selection');
@@ -409,7 +459,29 @@ describe('SelectionController preview ranges', () => {
       notePath: 'notes/reading.md', mode: 'selection',
       selectedText: '  reading selection\nsecond line  ', lineCount: 2,
     });
-    expect(within(trayEl).getByRole('button', { name: 'Remove 2 lines selected' })).toBeDefined();
+    expect(within(trayEl).getByRole('button', { name: 'Remove reading, 2 lines' })).toBeDefined();
+  });
+
+  it('returns to a preview selection and centres its text inside a long element', async () => {
+    const leaf = Object.assign(new WorkspaceLeaf(), { view });
+    app.workspace.iterateAllLeaves = callback => { callback(leaf); };
+    Object.assign(view.containerEl.style, { overflowX: 'auto', overflowY: 'auto' });
+    vi.spyOn(view.containerEl, 'scrollWidth', 'get').mockReturnValue(3000);
+    vi.spyOn(view.containerEl, 'clientWidth', 'get').mockReturnValue(300);
+    vi.spyOn(view.containerEl, 'scrollHeight', 'get').mockReturnValue(4000);
+    vi.spyOn(view.containerEl, 'clientHeight', 'get').mockReturnValue(200);
+    vi.spyOn(view.containerEl, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200));
+    vi.spyOn(Range.prototype, 'getClientRects').mockReturnValue([new DOMRect(2100, 1790, 80, 20)] as unknown as DOMRectList);
+    select(source, 2, 9);
+    document.getSelection()!.removeAllRanges();
+    input.focus();
+    fireEvent.click(within(trayEl).getByRole('button', { name: 'reading, 1 line' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(app.workspace.setActiveLeaf).toHaveBeenCalledWith(leaf, { focus: true });
+    expect(document.getSelection()!.toString()).toBe('reading');
+    // The text's vertical middle (1800) and its start (2100) land on the pane's middle (200 down, 150 across).
+    expect(view.containerEl.scrollTop).toBe(1600);
+    expect(view.containerEl.scrollLeft).toBe(1950);
   });
 
   it('prefers native selection until its range changes, then highlights the captured range', () => {

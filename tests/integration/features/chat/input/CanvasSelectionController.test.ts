@@ -72,9 +72,18 @@ describe('CanvasSelectionController', () => {
       nodeIds: expect.arrayContaining(['abc123', 'def456']),
     });
     expect(contextTray.setItems).toHaveBeenLastCalledWith('canvas-selection', [
-      expect.objectContaining({ label: '2 nodes selected' }),
+      expect.objectContaining({ label: 'my-canvas', detail: '2 nodes' }),
     ]);
-    expect(within(trayEl).getByRole('button', { name: 'Remove 2 nodes selected' })).toBeDefined();
+    expect(within(trayEl).getByRole('button', { name: 'Remove my-canvas, 2 nodes' })).toBeDefined();
+  });
+
+  it('returns to the canvas that holds the selection', async () => {
+    const leaf = Object.assign(new WorkspaceLeaf(), { view: canvasView });
+    app.workspace.iterateAllLeaves = callback => { callback(leaf); };
+    startPolling(controller);
+    vi.advanceTimersByTime(250);
+    fireEvent.click(within(trayEl).getByRole('button', { name: 'my-canvas, 2 nodes' }));
+    await vi.waitFor(() => expect(app.workspace.setActiveLeaf).toHaveBeenCalledWith(leaf, { focus: true }));
   });
 
   it('shows node ID for single selection', () => {
@@ -86,7 +95,7 @@ describe('CanvasSelectionController', () => {
 
     expect(controller.getContext()?.nodeIds).toEqual(['single1']);
     expect(contextTray.setItems).toHaveBeenLastCalledWith('canvas-selection', [
-      expect.objectContaining({ label: '1 node selected' }),
+      expect.objectContaining({ label: 'my-canvas', detail: '1 node' }),
     ]);
   });
 
@@ -181,7 +190,7 @@ describe('CanvasSelectionController', () => {
     startPolling(controller);
     vi.advanceTimersByTime(250);
 
-    fireEvent.click(within(trayEl).getByRole('button', { name: 'Remove 2 nodes selected' }));
+    fireEvent.click(within(trayEl).getByRole('button', { name: 'Remove my-canvas, 2 nodes' }));
 
     expect(controller.getContext()).toBeNull();
     expect(contextTray.clearItems).toHaveBeenCalledWith('canvas-selection');

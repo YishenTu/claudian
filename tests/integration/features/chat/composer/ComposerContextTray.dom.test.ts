@@ -1,6 +1,8 @@
 /** @vitest-environment jsdom */
 
 import { axe } from '@test/helpers/accessibility';
+import { startNodeInsertAnimations } from '@test/helpers/dom/nodeInsertion';
+import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { fireEvent, within } from '@testing-library/dom';
 
 import { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
@@ -31,9 +33,9 @@ afterEach(() => {
 });
 
 it('moves focus to the next remaining remove action after an image is removed', async () => {
-  const second = { id: 'second', kind: 'image' as const, label: 'Second image', onRemove: vi.fn() };
+  const second = { id: 'second', label: 'Second image', onRemove: vi.fn() };
   tray.setItems('images', [{
-    id: 'first', kind: 'image', label: 'First image',
+    id: 'first', label: 'First image',
     onRemove: () => tray.setItems('images', [second]),
   }, second]);
   const remove = within(host).getByRole('button', { name: 'Remove First image' });
@@ -46,19 +48,19 @@ it('moves focus to the next remaining remove action after an image is removed', 
 });
 
 it('keeps focus on the same selection action when a different context slot changes', () => {
-  tray.setItems('editor-selection', [{ id: 'editor', kind: 'selection', label: 'Editor selection', onActivate: vi.fn() }]);
+  tray.setItems('editor-selection', [{ id: 'editor', label: 'Editor selection', onActivate: vi.fn() }]);
   within(host).getByRole('button', { name: 'Editor selection' }).focus();
-  tray.setItems('images', [{ id: 'first', kind: 'image', label: 'Image', onRemove: vi.fn() }]);
+  tray.setItems('images', [{ id: 'first', label: 'Image', onRemove: vi.fn() }]);
   expect(document.activeElement).toBe(within(host).getByRole('button', { name: 'Editor selection' }));
 });
 
 it('keeps remaining overflow collapsed when the restored action is already in its visible row', () => {
   const remaining = [
-    { id: 'same-row', kind: 'image' as const, label: 'Visible image', onRemove: vi.fn() },
-    { id: 'second', kind: 'image' as const, label: 'Overflow image', onRemove: vi.fn() },
+    { id: 'same-row', label: 'Visible image', onRemove: vi.fn() },
+    { id: 'second', label: 'Overflow image', onRemove: vi.fn() },
   ];
   tray.setItems('images', [{
-    id: 'first', kind: 'image', label: 'Removed image',
+    id: 'first', label: 'Removed image',
     onRemove: () => tray.setItems('images', remaining),
   }, ...remaining]);
   tray.refreshLayout();
@@ -72,8 +74,8 @@ it('keeps remaining overflow collapsed when the restored action is already in it
 
 it('expands before restoring a focused action that would otherwise be hidden', () => {
   const items = [
-    { id: 'first', kind: 'image' as const, label: 'First image', onRemove: vi.fn() },
-    { id: 'second', kind: 'image' as const, label: 'Second image', onRemove: vi.fn() },
+    { id: 'first', label: 'First image', onRemove: vi.fn() },
+    { id: 'second', label: 'Second image', onRemove: vi.fn() },
   ];
   tray.setItems('images', items);
   tray.refreshLayout();
@@ -87,8 +89,8 @@ it('expands before restoring a focused action that would otherwise be hidden', (
 
 it('does not blur a focused overflow control while recomputing its layout', () => {
   tray.setItems('images', [
-    { id: 'first', kind: 'image', label: 'First image', onRemove: vi.fn() },
-    { id: 'second', kind: 'image', label: 'Second image', onRemove: vi.fn() },
+    { id: 'first', label: 'First image', onRemove: vi.fn() },
+    { id: 'second', label: 'Second image', onRemove: vi.fn() },
   ]);
   tray.refreshLayout();
   const more = within(host).getByRole('button', { name: 'Show 1 more context items' });
@@ -109,7 +111,7 @@ it('keeps activation separate from removal and drops a withdrawn remove action',
   const onActivate = vi.fn();
   const onRemove = vi.fn();
   const item = {
-    id: 'editor', kind: 'selection' as const, label: 'Architecture.md',
+    id: 'editor', label: 'Architecture.md',
     ariaLabel: 'notes/Architecture.md', onActivate,
   };
   tray.setItems('editor-selection', [{ ...item, onRemove }]);
@@ -157,13 +159,13 @@ it('releases its observer when construction fails after observation starts', () 
 
 it('leaves a replacement tray intact on late updates and repeated cleanup', () => {
   const previous = tray;
-  const image = { id: 'file', kind: 'image' as const, label: 'Image', onRemove: vi.fn() };
+  const image = { id: 'file', label: 'Image', onRemove: vi.fn() };
   previous.setItems('images', [image]);
   expect(within(host).getByRole('button', { name: 'Remove Image' })).toBeInstanceOf(HTMLButtonElement);
   previous.destroy();
 
   tray = new ComposerContextTray(host);
-  tray.setItems('editor-selection', [{ id: 'editor', kind: 'selection', label: 'Editor selection', onActivate: vi.fn() }]);
+  tray.setItems('editor-selection', [{ id: 'editor', label: 'Editor selection', onActivate: vi.fn() }]);
   const selected = within(host).getByRole('button', { name: 'Editor selection' });
   previous.setItems('images', [image]);
   expect(previous.hasContent).toBe(false);
@@ -180,20 +182,17 @@ it('owns empty-state visibility and renders slots in semantic order', () => {
 
     tray.setItems('images', [{
       id: 'image-1',
-      kind: 'image',
       label: 'Image',
       onRemove: vi.fn(),
     }]);
     tray.setItems('editor-selection', [{
       id: 'editor-selection',
-      kind: 'selection',
       label: '3 lines · Draft.md',
       icon: 'text-select',
       onRemove: vi.fn(),
     }]);
     tray.setItems('browser-selection', [{
       id: 'browser-selection',
-      kind: 'selection',
       label: 'Selection · example.com',
       icon: 'globe',
       onRemove: vi.fn(),
@@ -214,7 +213,6 @@ it('collapses content after the first visual row and exposes the hidden count', 
 
     tray.setItems('images', Array.from({ length: 4 }, (_, index) => ({
       id: `image-${index}`,
-      kind: 'image' as const,
       label: `image-${index}.png`,
       onRemove: vi.fn(),
     })));
@@ -238,24 +236,87 @@ it('collapses content after the first visual row and exposes the hidden count', 
     expect(moreButton?.textContent).toBe('Show less');
   });
 
+it('keeps selections and the first row of images when later images overflow', () => {
+  tray.setItems('editor-selection', [{ id: 'selection', label: 'Draft', onRemove: vi.fn() }]);
+  tray.setItems('images', Array.from({ length: 4 }, (_, index) => ({
+    id: `image-${index}`, label: `image-${index}.png`, onRemove: vi.fn(),
+  })));
+  vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+    if (this.dataset.contextSlot === 'editor-selection') return 0;
+    return ['image-2', 'image-3'].includes(this.dataset.contextId ?? '') ? 80 : 30;
+  });
+  tray.refreshLayout();
+  expect(within(host).getAllByRole('button').map(button => button.getAttribute('aria-label')))
+    .toEqual(['Remove Draft', 'Remove image-0.png', 'Remove image-1.png', 'Show 2 more context items']);
+});
+
+it('gives images no row of their own where a presentation puts everything on one row', () => {
+  tray.setItems('editor-selection', [{ id: 'selection', label: 'Draft', onRemove: vi.fn() }]);
+  tray.setItems('images', [{ id: 'second', label: 'a.png', onRemove: vi.fn() }]);
+  // `display: contents` leaves a group without a box.
+  vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('claudian-context-group') ? null : this.parentElement;
+  });
+  tray.refreshLayout();
+  expect(within(host).getAllByRole('button').map(button => button.getAttribute('aria-label')))
+    .toEqual(['Remove Draft', 'Show 1 more context items']);
+});
+
+it('fits the hidden count it shows, not the one it showed before', () => {
+  tray.setItems('images', Array.from({ length: 14 }, (_, index) => ({ id: `${index}`, label: `${index}.png`, onRemove: vi.fn() })));
+  vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+    if (this.dataset.contextId) return Number(this.dataset.contextId) < 4 ? 0 : 40;
+    if (!this.classList.contains('claudian-context-more')) return 0;
+    // Four thumbnails leave room for "+9 more" but not for "+10 more".
+    const visible = host.querySelectorAll('.claudian-context-chip:not(.claudian-context-chip--overflow-hidden)').length;
+    return visible * 10 + this.textContent!.length > 47 ? 40 : 0;
+  });
+  for (let pass = 0; pass < 3; pass++) {
+    tray.refreshLayout();
+    expect(within(host).getByRole('button', { name: 'Show 11 more context items' }).textContent).toBe('+11 more');
+  }
+});
+
+it('closes an open or pending preview when the composer moves to another window', () => {
+  vi.useFakeTimers();
+  try {
+    tray.setItems('editor-selection', [{
+      id: 'selection', label: 'Draft', onActivate: vi.fn(), preview: el => { el.createSpan({ text: 'Selected text' }); },
+    }]);
+    const chip = within(host).getByRole('button', { name: 'Draft' });
+    const popout = createPopoutDocument();
+    const shown = () => [document, popout].flatMap(doc => within(doc.body).queryAllByText('Selected text'));
+    for (const [body, delay] of [[popout.body, 1000], [document.body, 100]] as const) {
+      fireEvent.mouseEnter(chip);
+      fireEvent.mouseMove(chip);
+      vi.advanceTimersByTime(delay);
+      expect(shown()).toHaveLength(delay === 1000 ? 1 : 0);
+      body.append(host);
+      startNodeInsertAnimations(host);
+      vi.advanceTimersByTime(1000);
+      expect(shown()).toEqual([]);
+      expect(chip.hasAttribute('aria-describedby')).toBe(false);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('does not collapse vertically centered items that share one flex row', () => {
     const containerEl = host;
 
     tray.setItems('browser-selection', [{
       id: 'browser',
-      kind: 'selection',
       label: 'Selection · example.com',
       onRemove: vi.fn(),
     }]);
     tray.setItems('editor-selection', [{
       id: 'selection',
-      kind: 'selection',
       label: '1 line selected',
       onRemove: vi.fn(),
     }]);
     tray.setItems('images', [{
       id: 'image',
-      kind: 'image',
       label: 'Image',
       onRemove: vi.fn(),
     }]);
@@ -275,10 +336,9 @@ it('does not collapse vertically centered items that share one flex row', () => 
 
 it('measures rows from rendered chips only, ignoring chips a presentation hides', () => {
     const containerEl = host;
-    tray.setItems('editor-selection', [{ id: 'selection', kind: 'selection', label: '1 line selected', onRemove: vi.fn() }]);
+    tray.setItems('editor-selection', [{ id: 'selection', label: '1 line selected', onRemove: vi.fn() }]);
     tray.setItems('images', Array.from({ length: 3 }, (_, index) => ({
       id: `image-${index}`,
-      kind: 'image' as const,
       label: `image-${index}.png`,
       onRemove: vi.fn(),
     })));
@@ -310,7 +370,6 @@ it('removes the tray when the final owner clears its items', () => {
 
     tray.setItems('canvas-selection', [{
       id: 'canvas-selection',
-      kind: 'selection',
       label: '2 nodes · Board.canvas',
       onRemove: vi.fn(),
     }]);

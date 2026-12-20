@@ -282,10 +282,11 @@
       "updatePinnedFailed": "No se pudo actualizar el contenido vinculado fijado"
     },
     "selectedContext": {
-      "line": "{count} línea seleccionada",
-      "lines": "{count} líneas seleccionadas",
-      "node": "{count} nodo seleccionado",
-      "nodes": "{count} nodos seleccionados"
+      "line": "{count} línea",
+      "lines": "{count} líneas",
+      "node": "{count} nodo",
+      "nodes": "{count} nodos",
+      "open": "Haz clic para abrir"
     },
     "questions": {
       "expiresIn": "Caduca en {seconds} s",
@@ -635,7 +636,6 @@
       "unsupportedType": "Tipo de imagen no compatible.",
       "attachFailed": "No se pudo adjuntar la imagen.",
       "label": "Imagen",
-      "numbered": "Imagen {number}",
       "attachment": "Imagen adjunta: {name} · {size}",
       "fileNotFound": "{message} (Archivo no encontrado)",
       "permissionDenied": "{message} (Permiso denegado)",

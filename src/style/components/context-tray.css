@@ -7,11 +7,28 @@
   gap: 6px;
   min-width: 0;
   max-width: 100%;
-  padding: 8px 8px 0;
+
+  /* What a 24px chip leaves of the row height set in composer-editor.css. */
+  padding: calc(var(--claudian-context-row-height) - 24px) 8px 0;
 }
 
 .claudian-context-row.has-content {
   display: flex;
+}
+
+/* Thumbnails raise the box anyway, so the text below them gets more room. */
+.claudian-context-row[data-context-slots~="images"] {
+  padding-block: 8px 4px;
+}
+
+/* Selections and images each start their own row. */
+.claudian-context-group {
+  display: flex;
+  align-items: center;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
 }
 
 .claudian-context-chip {
@@ -20,7 +37,7 @@
   flex: 0 1 auto;
   gap: 4px;
   min-width: 0;
-  max-width: min(200px, 100%);
+  max-width: min(260px, 100%);
   height: 24px;
   padding: 3px 6px 3px 8px;
   overflow: hidden;
@@ -53,6 +70,9 @@
   font-size: calc(12 * var(--claudian-font-px));
   line-height: 1;
   text-align: start;
+
+  /* The hover card replaces Obsidian's aria-label tooltip. */
+  --no-tooltip: true;
   box-shadow: none;
 }
 
@@ -90,6 +110,14 @@
   overflow: hidden;
   color: var(--text-normal);
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The amount selected stays readable when a long source name truncates. */
+.claudian-context-chip-detail {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -132,6 +160,56 @@
   background-image: none;
   color: var(--text-normal);
   box-shadow: none;
+}
+
+/* Images are thumbnails with the remove control over the corner. */
+.claudian-context-chip--image {
+  --claudian-context-thumbnail: 48px;
+  --claudian-context-thumbnail-remove: 16px;
+
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--claudian-context-thumbnail);
+  height: var(--claudian-context-thumbnail);
+  padding: 0;
+  border-radius: 8px;
+  background: var(--background-secondary);
+}
+
+.claudian-context-chip--image:is(:hover, :focus-within) {
+  border-color: var(--text-muted);
+}
+
+.claudian-context-chip--image > button.claudian-context-chip-main {
+  width: 100%;
+  height: 100%;
+}
+
+.claudian-context-chip--image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.claudian-context-chip--image > button.claudian-context-chip-remove,
+.claudian-context-chip--image > button.claudian-context-chip-remove:is(:hover, :focus, :focus-visible, :active) {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+  width: var(--claudian-context-thumbnail-remove);
+  height: var(--claudian-context-thumbnail-remove);
+
+  /* Over a picture the control needs its own contrast in every theme. */
+  background: rgb(0 0 0 / 65%);
+  color: #fff;
+}
+
+/* Without hover the control stays visible, as it is the only way to remove an image by touch. */
+@media (hover: hover) {
+  .claudian-context-chip--image:not(:hover, :focus-within) > button.claudian-context-chip-remove {
+    opacity: 0;
+  }
 }
 
 .claudian-context-chip--overflow-hidden {

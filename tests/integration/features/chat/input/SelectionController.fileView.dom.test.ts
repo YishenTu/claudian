@@ -135,7 +135,7 @@ it.each([false, true])('attaches a selection from any text file view with its ex
   expect(appendEditorContext('Explain', context)).toBe(
     'Explain\n\n<editor_selection path="code/A &amp; B.py" lines="4-4">\n<![CDATA[print(value)]]>\n</editor_selection>',
   );
-  const remove = within(active.trayEl).getByRole('button', { name: 'Remove 1 line selected' });
+  const remove = within(active.trayEl).getByRole('button', { name: 'Remove A & B.py 4, 1 line' });
   expect((await axe(remove.parentElement!)).violations).toEqual([]);
   fireEvent.click(remove);
   expect(active.selections.capture()).toEqual({});

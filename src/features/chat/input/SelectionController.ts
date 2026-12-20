@@ -1,13 +1,14 @@
 import type { EditorSelection, Text } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { EditorView } from '@codemirror/view';
 import type { App, WorkspaceLeaf } from 'obsidian';
 import { FileView, MarkdownView, TextFileView } from 'obsidian';
 
 import type { EditorSelectionContext } from '@/core/prompt/editorContext';
 import type { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
+import { renderSelectionPreview, revealSelectionLeaf, scrollRangeIntoView, selectionSourceName } from '@/features/chat/input/selectionSource';
 import { t } from '@/i18n/i18n';
 import { hideSelectionHighlight, showSelectionHighlight } from '@/shared/components/SelectionHighlight';
-import { getEditorView } from '@/utils/obsidianCompat';
+import { getEditorView, getVaultFileByPath } from '@/utils/obsidianCompat';
 
 const INPUT_HANDOFF_GRACE_MS = 1500;
 const HIGHLIGHT_KEY = 'claudian-selection';
@@ -440,14 +441,20 @@ export class SelectionController {
 
   private updateIndicator(): void {
     if (this.storedSelection) {
-      const { lineCount } = this.storedSelection;
-      const label = t(lineCount === 1 ? 'chat.selectedContext.line' : 'chat.selectedContext.lines', { count: lineCount });
+      const { lineCount, notePath, selectedText, startLine } = this.storedSelection;
+      const label = selectionSourceName(notePath);
+      const amount = t(lineCount === 1 ? 'chat.selectedContext.line' : 'chat.selectedContext.lines', { count: lineCount });
+      const detail = startLine === undefined
+        ? amount
+        : lineCount === 1 ? String(startLine) : `${startLine}–${startLine + lineCount - 1}`;
       this.contextTray.setItems('editor-selection', [{
         id: 'editor-selection',
-        kind: 'selection',
         label,
+        detail,
+        ariaLabel: startLine === undefined ? undefined : `${label} ${detail}, ${amount}`,
         icon: 'text-select',
-        ariaLabel: label,
+        preview: el => renderSelectionPreview(el, selectedText, notePath, startLine === undefined ? undefined : detail),
+        onActivate: () => { void this.#returnToSource(); },
         onRemove: () => {
           this.clear();
           this.onUserSelectionChanged?.();
@@ -456,6 +463,32 @@ export class SelectionController {
     } else {
       this.contextTray.clearItems('editor-selection');
     }
+  }
+
+  /** Returns to the captured text in its note. A preview's selection is restored, as the composer may have taken it. */
+  async #returnToSource(): Promise<void> {
+    const sel = this.storedSelection;
+    if (!sel) return;
+    const sourceEl = sel.kind === 'editor' ? sel.editorView.dom : sel.domRanges[0]?.startContainer;
+    // Obsidian reuses a leaf's editor for the next note opened there, so the element alone does not identify the note.
+    const isOpen = sourceEl?.isConnected && await revealSelectionLeaf(this.app, ({ view }) =>
+      view instanceof FileView && view.file?.path === sel.notePath && view.containerEl.contains(sourceEl));
+    if (!isOpen) {
+      // Opening a path that no longer exists would create an empty note.
+      if (getVaultFileByPath(this.app, sel.notePath)) await this.app.workspace.openLinkText(sel.notePath, '', 'tab');
+      return;
+    }
+    if (sel.kind === 'editor') {
+      // The editor keeps its selection while unfocused and moves it with edits, unlike the captured offsets.
+      const { main } = sel.editorView.state.selection;
+      sel.editorView.dispatch({ effects: EditorView.scrollIntoView(main, { y: 'center' }) });
+      sel.editorView.focus();
+      return;
+    }
+    const selection = this.#getDocumentSelection(sel.domRanges[0].startContainer.ownerDocument);
+    selection?.removeAllRanges();
+    for (const range of sel.domRanges) selection?.addRange(range);
+    scrollRangeIntoView(sel.domRanges[0]);
   }
 
   // ============================================

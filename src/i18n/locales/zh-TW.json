@@ -282,10 +282,11 @@
       "updatePinnedFailed": "無法更新已釘選的關聯內容"
     },
     "selectedContext": {
-      "line": "已選取 {count} 行",
-      "lines": "已選取 {count} 行",
-      "node": "已選取 {count} 個節點",
-      "nodes": "已選取 {count} 個節點"
+      "line": "{count} 行",
+      "lines": "{count} 行",
+      "node": "{count} 個節點",
+      "nodes": "{count} 個節點",
+      "open": "點擊開啟"
     },
     "questions": {
       "expiresIn": "{seconds} 秒後到期",
@@ -635,7 +636,6 @@
       "unsupportedType": "不支援的圖片格式。",
       "attachFailed": "新增圖片附件失敗。",
       "label": "圖片",
-      "numbered": "圖片 {number}",
       "attachment": "圖片附件：{name} · {size}",
       "fileNotFound": "{message}（檔案不存在）",
       "permissionDenied": "{message}（無存取權限）",

@@ -282,10 +282,11 @@
       "updatePinnedFailed": "Не удалось обновить закреплённое связанное содержимое"
     },
     "selectedContext": {
-      "line": "Выбрана {count} строка",
-      "lines": "Выбрано строк: {count}",
-      "node": "Выбран {count} узел",
-      "nodes": "Выбрано узлов: {count}"
+      "line": "{count} строка",
+      "lines": "Строк: {count}",
+      "node": "{count} узел",
+      "nodes": "Узлов: {count}",
+      "open": "Нажмите, чтобы открыть"
     },
     "questions": {
       "expiresIn": "Истекает через {seconds} с",
@@ -635,7 +636,6 @@
       "unsupportedType": "Неподдерживаемый формат изображения.",
       "attachFailed": "Не удалось прикрепить изображение.",
       "label": "Изображение",
-      "numbered": "Изображение {number}",
       "attachment": "Вложенное изображение: {name} · {size}",
       "fileNotFound": "{message} (Файл не найден)",
       "permissionDenied": "{message} (Доступ запрещён)",

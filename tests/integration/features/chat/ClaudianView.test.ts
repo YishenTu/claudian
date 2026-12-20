@@ -1303,6 +1303,28 @@ describe('ClaudianView composer and scoped keys', () => {
     await release();
   });
 
+  it('closes an image preview on Escape, through the host keymap, before it can cancel the turn', async () => {
+    const { view, manager } = await openView();
+    const tab = manager.getActiveTab()!;
+    const release = holdResponse(tab.session.runtime.turns);
+    tab.ui.imageContextManager.setImages([{ id: 'a', name: 'a.png', mediaType: 'image/png', data: 'aGVsbG8=', size: 5, source: 'paste' }]);
+    const thumbnail = within(tab.dom.contextRowEl).getByRole('button', { name: 'Image attachment: a.png · 5 B' });
+    tab.dom.inputEl.focus();
+    thumbnail.focus();
+    expect(within(document.body).getByRole('tooltip')).toBeDefined();
+    view.app.keymap.pushScope(view.scope!);
+    try {
+      fireEvent.keyDown(thumbnail, { key: 'Escape' });
+      expect(within(document.body).queryByRole('tooltip')).toBeNull();
+      expect(tab.session.runtime.turns.cancelRequested).toBe(false);
+      fireEvent.keyDown(thumbnail, { key: 'Escape' });
+      expect(tab.session.runtime.turns.cancelRequested).toBe(true);
+    } finally {
+      view.app.keymap.popScope(view.scope!);
+    }
+    await release();
+  });
+
   it('lets session search and IME consume Escape before cancelling the active turn', async () => {
     const { view, manager, contentEl } = await openView({ width: 640 });
     const tab = manager.getActiveTab()!;

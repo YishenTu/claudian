@@ -56,18 +56,15 @@ describe('Composer input styles', () => {
     const wrapper = style(composer.querySelector('.claudian-input-wrapper')!);
     expect(['', '0', '0px', 'auto']).toContain(wrapper.minHeight);
     expect(wrapper.flexDirection).toBe('column');
-    // About two lines of text before the toolbar.
-    expect(style(composer.querySelector('.claudian-composer-editor')!).minHeight).toBe('48px');
-    expect(style(composer.querySelector('.cm-content')!).minHeight).toBe('48px');
   });
 
-  it('lays a wrapped hint out inline, so the caret beside it stays one line tall', () => {
+  it('takes a wrapped hint out of the line, so the caret beside it stays one line tall', () => {
     const composer = renderComposer();
     const hint = document.createElement('span');
     hint.className = 'cm-placeholder';
     composer.querySelector('.cm-content')!.appendChild(hint);
     // CodeMirror's default inline-block makes the native caret as tall as the whole wrapped hint.
-    expect(style(hint).display).toBe('inline');
+    expect(style(hint).position).toBe('absolute');
   });
 
   it('keeps the input box unfilled, as before the redesign, and sizes toolbar labels from it', () => {

@@ -10,8 +10,11 @@
   width: 100%;
   min-width: 0;
 
-  /* About two lines when idle; the editor grows with its content. */
-  min-height: 48px;
+  /* Two lines of the line height below fit before the editor grows. */
+  --claudian-composer-min-lines: 2;
+  --claudian-composer-min-height: calc(var(--claudian-composer-padding-top) + var(--claudian-composer-min-lines) * 1.4em + var(--claudian-composer-padding-bottom));
+
+  min-height: var(--claudian-composer-min-height);
   flex: 1 1 auto;
   border: 0;
   background: transparent;
@@ -26,16 +29,35 @@
   white-space: pre-wrap;
 }
 
+/*
+ * Attached context takes the place of the first line, so a selection chip over at most one line
+ * of text leaves the box as tall as it was. The row and the padding left above the text add up to
+ * one line (19.6 = 14 * 1.4) plus the usual 14px of vertical padding, also at small font sizes.
+ */
+.claudian-input-wrapper {
+  --claudian-context-row-height: min(29px, 14px + 19.6 * var(--claudian-font-px));
+}
+
+/* Zen lays context out below the text; `:where` lets its own insets win. */
+.claudian-input-wrapper :where(.claudian-context-row.has-content) ~ .claudian-composer-editor {
+  --claudian-composer-padding-top: calc(14px + 1.4em - var(--claudian-context-row-height));
+  --claudian-composer-padding-bottom: 0px;
+  --claudian-composer-min-lines: 1;
+}
+
 .claudian-composer-editor:focus,
 .claudian-composer-editor .cm-editor.cm-focused {
   outline: none;
 }
 
 .claudian-composer-editor:empty::before {
-  display: block;
+  display: -webkit-box;
+  overflow: hidden;
   padding: var(--claudian-composer-padding-top) var(--claudian-composer-padding-inline) var(--claudian-composer-padding-bottom);
   content: attr(data-placeholder);
   color: var(--text-muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--claudian-composer-min-lines);
 }
 
 /* Restored drafts are plain text until first focus mounts CodeMirror. */
@@ -62,24 +84,52 @@
  */
 .claudian-composer-editor .cm-content {
   padding: var(--claudian-composer-padding-top) 0 var(--claudian-composer-padding-bottom);
-  min-height: 48px;
+  min-height: var(--claudian-composer-min-height);
   caret-color: var(--text-normal);
 }
 
 .claudian-composer-editor .cm-line {
+  position: relative;
   padding: 0 var(--claudian-composer-padding-inline);
 }
 
 /*
- * CodeMirror's inline-block hint makes the native caret beside it as tall as the whole hint
- * once it wraps; inline, the caret takes the first line's height and the hint wraps the same.
+ * The hint is clamped to the lines an empty editor shows, so its length never changes the height.
+ * Out of the line's flow it also leaves the native caret one line tall; CodeMirror's inline-block
+ * hint would stretch the caret over every wrapped line.
  */
 .claudian-composer-editor .cm-placeholder {
-  display: inline;
+  position: absolute;
+  top: 0;
+  inset-inline: var(--claudian-composer-padding-inline);
+  display: -webkit-box;
+  overflow: hidden;
   color: var(--text-muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--claudian-composer-min-lines);
+}
+
+/* A long suggestion is clamped beside its hint; in a narrow editor each keeps half the line. */
+.claudian-composer-editor .claudian-prompt-suggestion {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.3em;
+}
+
+.claudian-composer-editor .claudian-prompt-suggestion-text {
+  display: -webkit-box;
+  overflow: hidden;
+  min-width: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--claudian-composer-min-lines);
 }
 
 .claudian-composer-editor .claudian-prompt-suggestion-hint {
+  flex: none;
+  overflow: hidden;
+  max-width: 50%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-faint);
 }
 
