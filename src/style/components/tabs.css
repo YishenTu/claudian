@@ -19,6 +19,11 @@
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
+  /* Room inside the scroller's clip for status marks and focus rings; more would cover controls in the row above. */
+  margin-block: -4px;
+  margin-inline-end: 12px;
+  padding-block: 4px;
+  padding-inline-end: 4px;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -30,6 +35,7 @@
 /* Retain button specificity to override Obsidian's native control chrome. */
 button.claudian-tab-badge {
   appearance: none;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -51,8 +57,6 @@ button.claudian-tab-badge {
   color: var(--text-muted);
   background: var(--background-primary);
   box-shadow: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
@@ -77,21 +81,68 @@ button.claudian-tab-badge:focus-visible {
   outline-offset: 1px;
 }
 
+/* The underline alone says which tab is current; the border and corner mark keep showing its state. */
 button.claudian-tab-badge-active {
-  border-color: var(--interactive-accent);
   color: var(--text-normal);
 }
 
+/* A heavier title would widen its badge and shift the others on every tab switch. */
+button.claudian-tab-badge-active:not(.claudian-tab-badge-expanded) {
+  font-weight: 600;
+}
+
+button.claudian-tab-badge-active::after {
+  position: absolute;
+  inset-inline: 3px;
+  bottom: -6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--interactive-accent);
+  pointer-events: none;
+  content: "";
+  /* High-contrast modes would paint it in the page background. */
+  forced-color-adjust: none;
+}
+
+/* Working: a steady gray border, upgraded to a gray arc circling the idle border where motion is welcome. */
 button.claudian-tab-badge-streaming {
-  border-color: var(--text-normal);
+  border-color: var(--text-faint);
 }
 
-body.theme-light button.claudian-tab-badge-streaming {
-  border-color: #000;
+@property --claudian-tab-arc-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
 }
 
-body.theme-dark button.claudian-tab-badge-streaming {
-  border-color: #fff;
+@keyframes claudian-tab-arc {
+  to { --claudian-tab-arc-angle: 360deg; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Without mask compositing the arc would fill the whole badge, so older Chromium keeps the steady border. */
+  @supports (mask-composite: exclude) {
+    button.claudian-tab-badge-streaming {
+      border-color: var(--background-modifier-border);
+    }
+
+    button.claudian-tab-badge-streaming::before {
+      position: absolute;
+      inset: -2px;
+      padding: 2px;
+      border-radius: 4px;
+      background: conic-gradient(from var(--claudian-tab-arc-angle), transparent 62%, var(--text-muted) 96%, transparent);
+      mask: linear-gradient(#000, #000) content-box exclude, linear-gradient(#000, #000);
+      pointer-events: none;
+      content: "";
+      animation: claudian-tab-arc 2s linear infinite;
+    }
+
+    /* Obsidian can hide a collapsed sidebar with visibility alone, which keeps animations running. */
+    .is-sidedock-collapsed button.claudian-tab-badge-streaming::before {
+      animation-play-state: paused;
+    }
+  }
 }
 
 button.claudian-tab-badge-review {
@@ -104,6 +155,45 @@ button.claudian-tab-badge-review-error {
 
 button.claudian-tab-badge-action-required {
   border-color: var(--claudian-warning, var(--color-orange));
+}
+
+/*
+ * Corner marks: a tab carries one only while it wants the user, with a shape per state so color is
+ * never the only cue. Running and idle tabs stay unmarked. Near-black glyphs stay legible on every
+ * mark color in both themes.
+ */
+button.claudian-tab-badge-action-required::before,
+button.claudian-tab-badge-review-error::before,
+button.claudian-tab-badge-review::before {
+  position: absolute;
+  inset-block-start: -6px;
+  inset-inline-end: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  pointer-events: none;
+  content: "";
+  /* High-contrast modes flatten every border and background, which would erase the marks. */
+  forced-color-adjust: none;
+}
+
+button.claudian-tab-badge-action-required::before {
+  background-color: var(--claudian-warning, var(--color-orange));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M5 2.3v3M5 7.6v.1' stroke='%23111' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+button.claudian-tab-badge-review-error::before {
+  border-radius: 3px;
+  background-color: var(--text-error);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='m3.4 3.4 3.2 3.2m0-3.2L3.4 6.6' stroke='%23111' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+button.claudian-tab-badge-review::before {
+  inset-block-start: -5px;
+  inset-inline-end: -3px;
+  width: 8px;
+  height: 8px;
+  background-color: var(--claudian-completed, var(--color-green));
 }
 
 /* A dragged badge covers the badges sliding under it; stays opaque when translucent themes clear the primary background. */

@@ -745,7 +745,6 @@
       "closeTab": "Fermer l’onglet",
       "undoClose": "Annuler",
       "undoCloseName": "Annuler la fermeture de {title}",
-      "active": "actif",
       "needsInput": "nécessite votre intervention",
       "working": "en cours",
       "errorReview": "arrêté à la suite d’une erreur, prêt à être examiné",

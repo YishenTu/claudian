@@ -745,7 +745,6 @@
       "closeTab": "Cerrar pestaña",
       "undoClose": "Deshacer",
       "undoCloseName": "Deshacer cierre de {title}",
-      "active": "activa",
       "needsInput": "requiere tu intervención",
       "working": "en curso",
       "errorReview": "detenida por un error, lista para revisar",

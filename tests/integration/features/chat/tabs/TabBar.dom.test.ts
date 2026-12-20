@@ -1,4 +1,7 @@
+// @test-ci {"inputs":["src/style/components/tabs.css"]}
 /** @vitest-environment jsdom */
+import * as fs from 'node:fs';
+
 import { axe } from '@test/helpers/accessibility';
 import { firePointer } from '@test/helpers/dom/pointer';
 import { testDate } from '@test/helpers/testClock';
@@ -59,6 +62,34 @@ function chooseMenuItem(menu: MockMenu, title: string): void {
   entry.clickHandler();
 }
 
+interface CornerMark {
+  disc: string | undefined;
+  glyph: string | undefined;
+}
+
+/**
+ * Each badge's corner mark without its color: the disc's corner rounding and the glyph's image,
+ * or null when nothing is drawn. jsdom cannot compute pseudo-element styles, so this resolves the
+ * stylesheet's own rules, in order, against the rendered badges.
+ */
+function cornerMarks(badges: HTMLElement[]): Array<CornerMark | null> {
+  const styleEl = document.head.createEl('style', { text: fs.readFileSync('src/style/components/tabs.css', 'utf8') });
+  try {
+    const rules = [...styleEl.sheet!.cssRules].filter((rule): rule is CSSStyleRule => 'selectorText' in rule);
+    const resolve = (badge: HTMLElement, pseudo: string, property: string): string | undefined => rules
+      .filter(rule => rule.selectorText.split(',').map(selector => selector.trim())
+        .some(selector => selector.endsWith(pseudo) && badge.matches(selector.slice(0, -pseudo.length))))
+      .map(rule => rule.style.getPropertyValue(property))
+      .filter(Boolean).at(-1);
+    return badges.map(badge => resolve(badge, '::before', 'content') ? {
+      disc: resolve(badge, '::before', 'border-radius'),
+      glyph: resolve(badge, '::before', 'background-image'),
+    } : null);
+  } finally {
+    styleEl.remove();
+  }
+}
+
 /** Lays badges out 24px apart, since jsdom has no layout. */
 function layOut(badges: HTMLElement[]): void {
   badges.forEach((badge, index) => {
@@ -105,6 +136,28 @@ describe('TabBar tab labels', () => {
     expect(menuTitles(openMenu(pinned))).toEqual(['Rename tab…', 'Show title', 'Move left']);
   });
 
+  it('marks only tabs that want the user, with a shape per state that does not rely on color', () => {
+    const since = testDate().getTime();
+    const needsInput = { kind: 'action-required', since } as const;
+    const failed = { kind: 'review', outcome: 'error', since } as const;
+    const finished = { kind: 'review', outcome: 'completed', since } as const;
+    const { ui } = setup([
+      item({ id: 'input', attention: needsInput }),
+      item({ id: 'error', attention: failed }),
+      item({ id: 'finished', attention: finished }),
+      item({ id: 'idle' }),
+      item({ id: 'working', isWorking: true }),
+      item({ id: 'current', isActive: true }),
+    ]);
+    const [input, error, done, ...unmarked] = cornerMarks(ui.getAllByRole('button'));
+
+    expect(input?.glyph).toBeTruthy();
+    expect(error?.glyph).toBeTruthy();
+    expect(error?.glyph).not.toBe(input?.glyph);
+    expect(done).toEqual({ disc: expect.any(String), glyph: undefined });
+    expect(unmarked).toEqual([null, null, null]);
+  });
+
   it('renders whole localized badge names for every status without translating titles or labels', () => {
     const since = testDate().getTime();
     const rows = [
@@ -117,13 +170,13 @@ describe('TabBar tab labels', () => {
       item({ title: 'Archive', label: '新建 · working', isActive: true }),
     ];
     const expectedNames = () => [
-      t('chat.tabNavigation.badge', { title: 'working', status: t('chat.tabNavigation.active') }),
+      t('chat.tabNavigation.badge', { title: 'working', status: t('chat.tabNavigation.needsInput') }),
       t('chat.tabNavigation.badge', { title: 'Archive', status: t('chat.tabNavigation.needsInput') }),
       t('chat.tabNavigation.badge', { title: 'working', status: t('chat.tabNavigation.working') }),
       t('chat.tabNavigation.badge', { title: 'Archive', status: t('chat.tabNavigation.errorReview') }),
       t('chat.tabNavigation.badge', { title: 'New Chat', status: t('chat.tabNavigation.finishedReview') }),
       t('chat.tabNavigation.badge', { title: 'Archive', status: t('chat.tabNavigation.idle') }),
-      t('chat.tabNavigation.namedBadge', { label: '新建 · working', title: 'Archive', status: t('chat.tabNavigation.active') }),
+      t('chat.tabNavigation.namedBadge', { label: '新建 · working', title: 'Archive', status: t('chat.tabNavigation.idle') }),
     ];
     const english = expectedNames();
     setLocale('zh-CN');
@@ -228,7 +281,7 @@ describe('TabBar tab labels', () => {
       item({ index: 3 }),
     ]);
     expect(names()).toEqual([
-      'Second session, active', 'Third session, working', 'Refactor ACP session restore, idle',
+      'Second session, idle', 'Third session, working', 'Refactor ACP session restore, idle',
     ]);
     expect(ui.getByRole('button', { name: /^Second/ })).toBe(second);
     expect(ui.getByRole('button', { name: /^Refactor/ })).toBe(first);
@@ -273,7 +326,7 @@ describe('TabBar tab labels', () => {
       item({ label: 'ACP restore', title: 'A brand new session', isActive: true }),
       item({ id: 'tab-2', index: 2, title: 'Second session' }),
     ]);
-    const refreshed = ui.getByRole('button', { name: 'ACP restore (A brand new session), active' });
+    const refreshed = ui.getByRole('button', { name: 'ACP restore (A brand new session), idle' });
     expect(refreshed.textContent).toBe('ACP restore');
     expect(document.activeElement).toBe(refreshed);
   });

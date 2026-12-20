@@ -8,10 +8,7 @@ describe('tab attention styles', () => {
     'utf8',
   );
 
-  it('keeps the active accent separate from finished and input-request borders in both palettes', () => {
-    expect(tabsCss).toMatch(
-      /\.claudian-tab-badge-active \{[^}]*border-color: var\(--interactive-accent\);/,
-    );
+  it('uses distinct finished, error and input-request borders in both palettes', () => {
     expect(tabsCss).toMatch(
       /\.claudian-tab-badge-review \{[^}]*border-color: var\(--claudian-completed, var\(--color-green\)\);[\s\S]*?\}/,
     );
@@ -23,18 +20,12 @@ describe('tab attention styles', () => {
     );
   });
 
-  it('uses theme-neutral working borders without provider overrides', () => {
-    expect(tabsCss).toMatch(
-      /\.claudian-tab-badge-streaming \{[\s\S]*?border-color: var\(--text-normal\);[\s\S]*?\}/,
-    );
-    expect(tabsCss).toMatch(
-      /body\.theme-light (?:button)?\.claudian-tab-badge-streaming \{[\s\S]*?border-color: #000(?:000)?;[\s\S]*?\}/,
-    );
-    expect(tabsCss).toMatch(
-      /body\.theme-dark (?:button)?\.claudian-tab-badge-streaming \{[\s\S]*?border-color: #fff(?:fff)?;[\s\S]*?\}/,
-    );
-    expect(tabsCss).not.toMatch(
-      /\.claudian-tab-badge-streaming\[data-provider=/,
-    );
+  it('animates working tabs only where motion is welcome, keeping a steady border otherwise', () => {
+    const guard = tabsCss.indexOf('@media (prefers-reduced-motion: no-preference)');
+    const unconditional = tabsCss.slice(0, guard);
+
+    expect(tabsCss.slice(guard)).toMatch(/\.claudian-tab-badge-streaming::before \{[^}]*animation: claudian-tab-arc /);
+    expect(unconditional).toMatch(/\.claudian-tab-badge-streaming \{\s*border-color: var\(--text-faint\);\s*\}/);
+    expect(unconditional).not.toContain('animation');
   });
 });

@@ -7,7 +7,7 @@ body {
 
 /* Each consumer falls back to its original theme token or tint when the setting is off. */
 body.claudian-color-blind-friendly {
-  /* Tab borders and to-do icons compete with the accent for active and in-progress states. */
+  /* Finished tabs and to-dos sit beside the accent, which marks the current tab and in-progress to-dos. */
   --claudian-completed: var(--color-cyan);
   --claudian-success: var(--color-blue);
   --claudian-success-rgb: var(--color-blue-rgb);

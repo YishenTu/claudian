@@ -111,18 +111,28 @@ describe('TabBar', () => {
 
   describe('badge state classes', () => {
 
-    it('should prioritize active over attention states', () => {
+    it.each([
+      [{}, 'idle', 'claudian-tab-badge-idle'],
+      [{ isWorking: true }, 'working', 'claudian-tab-badge-streaming'],
+      [{ attention: { kind: 'action-required', since: 1 } }, 'needs your input', 'claudian-tab-badge-action-required'],
+    ] as const)('should show the current tab as current without hiding its state', (overrides, status, stateClass) => {
       const containerEl = document.createElement('div');
-      const callbacks = createMockCallbacks();
-      const tabBar = new TabBar(containerEl, callbacks);
+      const tabBar = new TabBar(containerEl, createMockCallbacks());
+      const badges = () => [...containerEl.children].map(badge => ({
+        name: badge.getAttribute('aria-label'),
+        current: badge.getAttribute('aria-current'),
+        underlined: badge.classList.contains('claudian-tab-badge-active'),
+        hasState: badge.classList.contains(stateClass),
+      }));
+      const current = { name: `Test Tab, ${status}`, current: 'true', underlined: true, hasState: true };
+      const other = { ...current, current: null, underlined: false };
 
-      tabBar.update([createTabBarItem({
-        isActive: true,
-        attention: { kind: 'action-required', since: 1 },
-      })]);
+      tabBar.update([createTabBarItem({ id: 'a', ...overrides, isActive: true }), createTabBarItem({ id: 'b', ...overrides })]);
+      expect(badges()).toEqual([current, other]);
 
-      expect(containerEl.children[0].classList.contains('claudian-tab-badge-active')).toBe(true);
-      expect(containerEl.children[0].classList.contains('claudian-tab-badge-action-required')).toBe(false);
+      // Switching tabs reuses the badges, so the old one must stop being current.
+      tabBar.update([createTabBarItem({ id: 'a', ...overrides }), createTabBarItem({ id: 'b', ...overrides, isActive: true })]);
+      expect(badges()).toEqual([other, current]);
     });
 
     it('should prioritize action-required attention over ongoing work', () => {
@@ -156,17 +166,6 @@ describe('TabBar', () => {
         expect(containerEl.children[0].classList.contains('claudian-tab-badge-review-error')).toBe(false);
       },
     );
-
-    it('should prioritize active over streaming', () => {
-      const containerEl = document.createElement('div');
-      const callbacks = createMockCallbacks();
-      const tabBar = new TabBar(containerEl, callbacks);
-
-      tabBar.update([createTabBarItem({ isActive: true, isWorking: true })]);
-
-      expect(containerEl.children[0].classList.contains('claudian-tab-badge-active')).toBe(true);
-      expect(containerEl.children[0].classList.contains('claudian-tab-badge-streaming')).toBe(false);
-    });
 
     it.each([
       [createTabBarItem(), 'idle', 'claudian-tab-badge-idle', []],
