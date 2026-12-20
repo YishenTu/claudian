@@ -17,7 +17,7 @@ import { setLocale, t } from '@/i18n/i18n';
 
 
 type MockMenu = Menu & {
-  items: Array<{ title: string; titleContent: string | DocumentFragment; checked: boolean | null; clickHandler: (() => void) | null }>;
+  items: Array<{ title: string; titleContent: string | DocumentFragment; checked: boolean | null; clickHandler: (() => void) | null; submenu: MockMenu | null }>;
   showAtMouseEvent: Mock;
 };
 
@@ -759,6 +759,29 @@ describe('TabBar groups', () => {
     expect(callbacks.onTabGroupRemove).toHaveBeenCalledExactlyOnceWith('research');
     chooseMenuItem(groupMenu, 'Close tabs in group');
     expect(callbacks.onTabGroupClose).toHaveBeenCalledExactlyOnceWith('research');
+  });
+
+  it('lists the groups a tab can move to in a submenu once there are several', () => {
+    const groups = (['Code', 'Notes', 'Code'] as const).map((name, index): TabGroup => ({
+      id: `group-${index}`, name, color: (['blue', 'pink', 'green'] as const)[index], collapsed: false,
+    }));
+    const { callbacks, ui } = setup([
+      item({ id: 'A', title: 'A' }),
+      ...groups.map((group, index) => item({ id: `member-${index}`, index: index + 2, title: `Member ${index}`, group })),
+    ]);
+    const menu = openMenu(button(ui, /^A,/));
+    expect(menuTitles(menu)).toEqual(['Rename tab…', 'Show title', 'New group', 'Move to group', 'Close tab']);
+    const submenu = menu.items.find(({ title }) => title === 'Move to group')!.submenu!;
+    // Groups may share a name, so each shows its color too.
+    expect(submenu.items.map(({ title, titleContent }) => [
+      title, /claudian-project-color--(\w+)/.exec(((titleContent as DocumentFragment).firstChild as HTMLElement).className)?.[1],
+    ])).toEqual([['Code', 'blue'], ['Notes', 'pink'], ['Code', 'green']]);
+    submenu.items[2].clickHandler!();
+    expect(callbacks.onTabMove).toHaveBeenCalledExactlyOnceWith('A', null, groups[2]);
+
+    // A member is offered only the other groups.
+    const memberMenu = openMenu(button(ui, /^Member 1/));
+    expect(memberMenu.items.find(({ title }) => title === 'Move to group')!.submenu!.items.map(({ title }) => title)).toEqual(['Code', 'Code']);
   });
 
   it('shows each color before its name in the group menu, marking the current one', () => {

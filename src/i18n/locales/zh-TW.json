@@ -744,6 +744,7 @@
       "newGroup": "新增群組",
       "defaultGroupName": "群組",
       "moveToGroup": "移動到「{name}」",
+      "moveToAnyGroup": "移動到群組",
       "leaveGroup": "從群組中移除",
       "renameGroup": "重新命名群組…",
       "groupName": "群組名稱",

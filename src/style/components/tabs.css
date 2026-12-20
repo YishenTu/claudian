@@ -277,7 +277,7 @@ button.claudian-tab-group.claudian-tab-badge-idle {
   display: none;
 }
 
-/* A color's dot in the group menu: it fills the icon column, which a menu item without an icon leaves empty. */
+/* A color's dot in the tab and group menus: it fills the icon column, which a menu item without an icon leaves empty. */
 .claudian-tab-group-color {
   display: inline-block;
   width: var(--icon-s);

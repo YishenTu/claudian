@@ -744,6 +744,7 @@
       "newGroup": "新建分组",
       "defaultGroupName": "分组",
       "moveToGroup": "移动到“{name}”",
+      "moveToAnyGroup": "移动到分组",
       "leaveGroup": "从分组中移除",
       "renameGroup": "重命名分组…",
       "groupName": "分组名称",

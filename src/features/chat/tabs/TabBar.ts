@@ -1,7 +1,7 @@
 import { Menu } from 'obsidian';
 
 import { normalizeTabLabel, type TabGroup } from '@/core/bootstrap/tabManagerState';
-import { PROJECT_COLORS } from '@/core/types';
+import { PROJECT_COLORS, type ProjectColor } from '@/core/types';
 import type { TabId } from '@/features/chat/ChatFeatureHost';
 import { applyProjectColor, projectColorClass } from '@/features/chat/projects/projectColor';
 import { mostUrgentStatus, type SessionStatusKind, sessionStatusKind } from '@/features/chat/state/sessionStatus';
@@ -10,6 +10,7 @@ import { scheduleAnimationFrame } from '@/features/chat/utils/animationFrame';
 import { t } from '@/i18n/i18n';
 import type { TranslationKey } from '@/i18n/types';
 import { LiveListSorter, type SortPlacement } from '@/shared/components/LiveListSorter';
+import { createSubmenu } from '@/utils/obsidianCompat';
 
 const EXPANDED_TITLE_MAX_LENGTH = 32;
 const TRUNCATED_TITLE_SUFFIX = '...';
@@ -92,6 +93,13 @@ const TAB_STATES: Readonly<Record<TabState, { className: string; label: Translat
 /** The most urgent state among tabs, ranked as the session list ranks its rows. */
 function tabState(items: readonly TabBarItem[]): TabState {
   return mostUrgentStatus(items.map(item => sessionStatusKind(item.isWorking, item.attention))) ?? 'idle';
+}
+
+/** A menu title with a color's dot before it. */
+function colorTitle(color: ProjectColor, text: string): DocumentFragment {
+  return createFragment((title) => {
+    title.append(createSpan({ cls: ['claudian-tab-group-color', projectColorClass(color)] }), text);
+  });
 }
 
 interface TabLabelEditor {
@@ -525,12 +533,21 @@ export class TabBar {
       .setTitle(t('chat.tabNavigation.newGroup'))
       .setIcon('folder-plus')
       .onClick(() => this.callbacks.onTabGroupCreate(item.id)));
-    for (const slot of this.slots) {
-      if (slot.kind !== 'group' || slot.key === item.group?.id) continue;
+    const targets = this.slots.flatMap(slot => (slot.kind === 'group' && slot.key !== item.group?.id ? [slot.group] : []));
+    if (targets.length === 1) {
       menu.addItem(menuItem => menuItem
-        .setTitle(t('chat.tabNavigation.moveToGroup', { name: slot.group.name }))
+        .setTitle(t('chat.tabNavigation.moveToGroup', { name: targets[0].name }))
         .setIcon('folder-input')
-        .onClick(() => this.callbacks.onTabMove(item.id, null, slot.group)));
+        .onClick(() => this.callbacks.onTabMove(item.id, null, targets[0])));
+    } else if (targets.length > 1) {
+      menu.addItem((menuItem) => {
+        const submenu = createSubmenu(menuItem.setTitle(t('chat.tabNavigation.moveToAnyGroup')).setIcon('folder-input'));
+        for (const group of targets) {
+          submenu.addItem(groupItem => groupItem
+            .setTitle(colorTitle(group.color, group.name))
+            .onClick(() => this.callbacks.onTabMove(item.id, null, group)));
+        }
+      });
     }
     if (item.group) {
       menu.addItem(menuItem => menuItem
@@ -562,12 +579,7 @@ export class TabBar {
     menu.addSeparator();
     for (const color of PROJECT_COLORS) {
       menu.addItem(menuItem => menuItem
-        .setTitle(createFragment((title) => {
-          title.append(
-            createSpan({ cls: ['claudian-tab-group-color', projectColorClass(color)] }),
-            t(`chat.projects.editor.colors.${color}`),
-          );
-        }))
+        .setTitle(colorTitle(color, t(`chat.projects.editor.colors.${color}`)))
         .setChecked(color === group.color)
         .onClick(() => this.callbacks.onTabGroupChange(group.id, { color })));
     }

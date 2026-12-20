@@ -1,5 +1,5 @@
 import type { EditorView } from '@codemirror/view';
-import type { App, Editor, TFile } from 'obsidian';
+import type { App, Editor, Menu, MenuItem, TFile } from 'obsidian';
 
 /**
  * Gets the CodeMirror EditorView from an Obsidian Editor.
@@ -7,6 +7,11 @@ import type { App, Editor, TFile } from 'obsidian';
  */
 export function getEditorView(editor: Editor): EditorView | undefined {
   return (editor as unknown as { cm?: EditorView }).cm;
+}
+
+/** Gives a menu item a submenu and returns it. Obsidian's types leave out `setSubmenu`. */
+export function createSubmenu(item: MenuItem): Menu {
+  return (item as unknown as { setSubmenu(): Menu }).setSubmenu();
 }
 
 export function getVaultFileByPath(app: App, filePath: string): TFile | null {

@@ -744,6 +744,7 @@
       "newGroup": "Новая группа",
       "defaultGroupName": "Группа",
       "moveToGroup": "Переместить в «{name}»",
+      "moveToAnyGroup": "Переместить в группу",
       "leaveGroup": "Убрать из группы",
       "renameGroup": "Переименовать группу…",
       "groupName": "Имя группы",

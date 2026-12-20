@@ -664,6 +664,7 @@ class MockMenuItem {
   checked: boolean | null = null;
   isLabel = false;
   clickHandler: (() => void) | null = null;
+  submenu: Menu | null = null;
 
   setTitle = vi.fn((title: string | DocumentFragment) => {
     this.title = typeof title === 'string' ? title : title.textContent ?? '';
@@ -692,6 +693,15 @@ class MockMenuItem {
   });
 
   setWarning = vi.fn((_isWarning: boolean) => this);
+
+  /** Undocumented in Obsidian's types; a submenu opens from its item, so it is not among the shown `instances`. */
+  setSubmenu = vi.fn((): Menu => {
+    if (!this.submenu) {
+      this.submenu = new Menu();
+      Menu.instances.splice(Menu.instances.indexOf(this.submenu), 1);
+    }
+    return this.submenu;
+  });
 
   onClick = vi.fn((handler: () => void) => {
     this.clickHandler = handler;
