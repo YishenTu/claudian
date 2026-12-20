@@ -31,11 +31,16 @@
 
 /*
  * Attached context takes the place of the first line, so a selection chip over at most one line
- * of text leaves the box as tall as it was. 14px is the usual top and bottom padding, 29px the
- * context row with one row of chips. Zen lays context out below the text; `:where` lets its own insets win.
+ * of text leaves the box as tall as it was. The row and the padding left above the text add up to
+ * one line (19.6 = 14 * 1.4) plus the usual 14px of vertical padding, also at small font sizes.
  */
+.claudian-input-wrapper {
+  --claudian-context-row-height: min(29px, 14px + 19.6 * var(--claudian-font-px));
+}
+
+/* Zen lays context out below the text; `:where` lets its own insets win. */
 .claudian-input-wrapper :where(.claudian-context-row.has-content) ~ .claudian-composer-editor {
-  --claudian-composer-padding-top: max(0px, 14px + 1.4em - 29px);
+  --claudian-composer-padding-top: calc(14px + 1.4em - var(--claudian-context-row-height));
   --claudian-composer-padding-bottom: 0px;
   --claudian-composer-min-lines: 1;
 }

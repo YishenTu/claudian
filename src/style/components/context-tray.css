@@ -8,8 +8,8 @@
   min-width: 0;
   max-width: 100%;
 
-  /* With a 24px chip this fills the editor's first line, also at small font sizes; see composer-editor.css. */
-  padding: min(5px, 19.6 * var(--claudian-font-px) - 10px) 8px 0;
+  /* What a 24px chip leaves of the row height set in composer-editor.css. */
+  padding: calc(var(--claudian-context-row-height) - 24px) 8px 0;
 }
 
 .claudian-context-row.has-content {

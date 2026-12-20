@@ -2,7 +2,6 @@ type RenderCard = (cardEl: HTMLElement) => void;
 
 interface OpenCard {
   readonly target: HTMLElement;
-  readonly el: HTMLElement;
   readonly dispose: () => void;
   cancelClose?: () => void;
 }
@@ -74,7 +73,7 @@ export class HoverCard {
     doc.addEventListener('scroll', closeOnOutsideChange, true);
     view.addEventListener('resize', closeOnOutsideChange);
     this.#open = {
-      target, el,
+      target,
       dispose: () => {
         doc.removeEventListener('scroll', closeOnOutsideChange, true);
         view.removeEventListener('resize', closeOnOutsideChange);
@@ -87,6 +86,10 @@ export class HoverCard {
   /** Returns whether a card was showing. */
   close(): boolean {
     this.#cancelPending?.();
+    return this.#removeCard();
+  }
+
+  #removeCard(): boolean {
     this.#keepOpen();
     const open = this.#open;
     this.#open = null;
@@ -109,9 +112,8 @@ export class HoverCard {
     const view = target.ownerDocument.defaultView;
     if (open?.target !== target || !view) return;
     this.#keepOpen();
-    const timer = view.setTimeout(() => {
-      if (this.#open === open) this.close();
-    }, CLOSE_DELAY_MS);
+    // The pointer may already be waiting on the next target, so its pending card stays.
+    const timer = view.setTimeout(() => this.#removeCard(), CLOSE_DELAY_MS);
     open.cancelClose = () => view.clearTimeout(timer);
   }
 

@@ -58,6 +58,17 @@ it('stays open while the pointer moves from the target onto the card, then close
   expect(shown()).toBeNull();
 });
 
+it('replaces the preview when the pointer moves straight on to the next target', () => {
+  const next = document.body.createEl('button', { text: 'Next' });
+  card.attach(next, el => { el.createSpan({ text: 'Next preview' }); });
+  hover();
+  fireEvent.mouseLeave(target);
+  fireEvent.mouseEnter(next);
+  fireEvent.mouseMove(next);
+  vi.advanceTimersByTime(1000);
+  expect(shown()?.textContent).toBe('Next preview');
+});
+
 it.each([
   ['a scroll elsewhere', () => fireEvent.scroll(document)],
   ['a window resize', () => fireEvent(window, new Event('resize'))],
