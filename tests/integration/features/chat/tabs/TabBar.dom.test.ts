@@ -771,8 +771,8 @@ describe('TabBar groups', () => {
       ...groups.map((group, index) => item({ id: `member-${index}`, index: index + 2, title: `Member ${index}`, group })),
     ]);
     const menu = openMenu(button(ui, /^A,/));
-    expect(menuTitles(menu)).toEqual(['Rename tab…', 'Show title', 'New group', 'Move to group', 'Close tab']);
-    const submenu = menu.items.find(({ title }) => title === 'Move to group')!.submenu!;
+    expect(menuTitles(menu)).toEqual(['Rename tab…', 'Show title', 'New group', 'Move to', 'Close tab']);
+    const submenu = menu.items.find(({ title }) => title === 'Move to')!.submenu!;
     // Obsidian's native menus would drop the colors and cover the menu; each menu opts out on its own.
     expect([menu.useNativeMenu, submenu.useNativeMenu]).toEqual([false, false]);
     // Groups may share a name, so each shows its color too.
@@ -784,7 +784,7 @@ describe('TabBar groups', () => {
 
     // A member is offered only the other groups.
     const memberMenu = openMenu(button(ui, /^Member 1/));
-    expect(memberMenu.items.find(({ title }) => title === 'Move to group')!.submenu!.items.map(({ title }) => title)).toEqual(['Code', 'Code']);
+    expect(memberMenu.items.find(({ title }) => title === 'Move to')!.submenu!.items.map(({ title }) => title)).toEqual(['Code', 'Code']);
   });
 
   it('shows each color before its name in the group menu, marking the current one', () => {

@@ -744,7 +744,7 @@
       "newGroup": "New group",
       "defaultGroupName": "Group",
       "moveToGroup": "Move to “{name}”",
-      "moveToAnyGroup": "Move to group",
+      "moveToAnyGroup": "Move to",
       "leaveGroup": "Remove from group",
       "renameGroup": "Rename group…",
       "groupName": "Group name",

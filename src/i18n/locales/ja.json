@@ -744,7 +744,7 @@
       "newGroup": "新しいグループ",
       "defaultGroupName": "グループ",
       "moveToGroup": "「{name}」へ移動",
-      "moveToAnyGroup": "グループへ移動",
+      "moveToAnyGroup": "移動先",
       "leaveGroup": "グループから外す",
       "renameGroup": "グループ名を変更…",
       "groupName": "グループ名",
