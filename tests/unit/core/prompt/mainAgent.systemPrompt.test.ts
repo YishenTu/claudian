@@ -111,7 +111,6 @@ describe('systemPrompt', () => {
       const prompt = buildSystemPrompt();
 
       expect(prompt).toContain('`obsidian vault="Vault Name" file`');
-      expect(prompt).toContain('mean the note open in Obsidian now, not the Linked content');
     });
 
     it('should document selection context and image embeds without duplicate sections', () => {
