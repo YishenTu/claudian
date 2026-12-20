@@ -81,12 +81,18 @@ it('lists vault skills for the dropdown from saved native sessions without activ
     { sessionId: 'chat', updatedAt: 2, agentAvailable: false, running: false, blank: false, cwd: host.workingDirectory },
     { sessionId: 'elsewhere', updatedAt: 5, agentAvailable: false, running: false, blank: false, cwd: '/other' },
     { sessionId: 'title', updatedAt: 4, agentAvailable: false, running: false, blank: false, cwd: host.workingDirectory },
+    { sessionId: 'empty', updatedAt: 6, agentAvailable: false, running: false, blank: true, cwd: host.workingDirectory },
+    { sessionId: 'old-format', updatedAt: 7, agentAvailable: false, running: false, blank: false, cwd: host.workingDirectory, formatStatus: 'migration-required' },
   ];
   const presets: Record<string, string> = { 'older-chat': 'claudian', elsewhere: 'claudian', title: 'claudian-passive', child: 'claudian', chat: 'claudian', saved: 'claudian-code', relocated: 'claudian' };
   let listFailure: Error | undefined;
   peer.onCall = (method, args) => {
     if (method === 'session/list') { if (listFailure) throw listFailure; return { items: rows }; }
-    if (method === 'session/projections') return { asOfSeq: 1, values: { agentPreset: presets[nativeSessionId(args)] } };
+    if (method === 'session/projections') {
+      const sessionId = nativeSessionId(args);
+      if (sessionId === 'old-format') return { kind: 'migration-required', values: {} };
+      return { asOfSeq: sessionId === 'empty' ? -1 : 1, values: { agentPreset: presets[sessionId] } };
+    }
     if (method === 'skills/list') return { skills: [{ name: `skill-of-${nativeRequest(args).sessionId}`, description: 'Native skill', modelInvocable: true }] };
     throw new Error(`Skill discovery called ${method}.`);
   };

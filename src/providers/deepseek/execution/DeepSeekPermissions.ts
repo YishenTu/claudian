@@ -10,7 +10,10 @@ const PRESETS = { normal: 'workspace-write', yolo: 'danger-full-access', 'read-o
 export async function readDeepSeekPermission(client: DeepSeekReader, sessionId: string): Promise<DeepSeekPermission> {
   const projection = await readDeepSeekProjection(client, sessionId);
   const permissions = projection.values.permissions;
-  const preset = isRecord(permissions) ? permissions.currentValue : undefined;
+  // Native reports this projection at every cut while its plugin is mounted. Without it no policy can be verified: the
+  // plugin also refuses to mount over a shell that does not confine commands, so native defaults must not be assumed.
+  if (!isRecord(permissions)) throw new Error('DeepSeek\'s permission presets plugin is not active, so the sandbox and approval policy cannot be verified. Enable permission presets and the sandboxed shell in the native DeepSeek profile before continuing.');
+  const preset = permissions.currentValue;
   let sandbox: unknown;
   let approval: unknown;
   for await (const records of readDeepSeekJournal(client, sessionId, projection.asOfSeq)) {

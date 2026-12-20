@@ -311,6 +311,46 @@ it('refuses a second live view of the same native conversation', async () => {
   expect(peer.calls.filter(c => c.method === 'session/prompt')).toHaveLength(1);
 });
 
+it.each([
+  { name: 'adopts', pinned: 'workspace-write', switched: [] },
+  { name: 'replaces', pinned: 'danger-full-access', switched: ['/permission workspace-write'] },
+])('resumes a stored session with an empty log and $name the $pinned permission native pins on activation', async ({ pinned, switched }) => {
+  permissions.alpha = pinned;
+  const ordinary = peer.onCall;
+  const prompted: string[] = [];
+  peer.onCall = (method, args) => {
+    if (method === 'session/prompt') prompted.push(permissions.alpha);
+    // Native records no permission fact until activation, then pins its own default.
+    if (!created.includes('alpha')) {
+      if (method === 'session/projections') return { kind: 'sequenced', asOfSeq: -1, values: { agentPreset: 'claudian', permissions: { currentValue: 'workspace-write' } } };
+      if (method === 'session/page') {
+        if (nativeRequest(args).throughSeq! > -1) throw new DeepSeekRemoteError('session history cut exceeds -1', 'gateway/bad-request');
+        return { cursor: -1, records: [], hasMore: false };
+      }
+    }
+    return ordinary(method, args);
+  };
+  const session = open(port(), 'alpha');
+  expect(texts(await run(session, request('Prompt'), 'first answer'))).toBe('first answer');
+  expect(peer.calls.filter(c => c.method === 'commands/execute').map(c => c.args.line)).toEqual(switched);
+  expect(prompted).toEqual(['workspace-write']);
+});
+
+it('sends nothing to a new session whose native permission presets are not mounted', async () => {
+  // The log stays empty, so follow snapshots report the same cursor, and native registers no /permission command.
+  seq = -1;
+  const ordinary = peer.onCall;
+  peer.onCall = (method, args) => {
+    if (method === 'commands/list') return [];
+    if (method === 'session/projections') return { kind: 'sequenced', asOfSeq: -1, values: { agentPreset: 'claudian' } };
+    if (method === 'session/page') return { cursor: -1, records: [], hasMore: false };
+    return ordinary(method, args);
+  };
+  const events = await run(open(), request('Prompt'));
+  expect(events.at(-1)).toMatchObject({ type: 'execution_error', message: expect.stringContaining('permission presets plugin is not active') });
+  expect(peer.calls.some(c => c.method === 'session/prompt')).toBe(false);
+});
+
 it('waits for a reloaded Host to release the writer, then names the other process', async () => {
   vi.useFakeTimers({ toNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
   const backoff = elapseWaitsUpTo(1_000);
