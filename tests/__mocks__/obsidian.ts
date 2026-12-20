@@ -656,15 +656,18 @@ export function renderSettingDefinitions(container: HTMLElement, definitions: Se
 }
 
 class MockMenuItem {
+  /** The visible text; a fragment title also keeps its nodes in `titleContent`. */
   title = '';
+  titleContent: string | DocumentFragment = '';
   icon = '';
   disabled = false;
   checked: boolean | null = null;
   isLabel = false;
   clickHandler: (() => void) | null = null;
 
-  setTitle = vi.fn((title: string) => {
-    this.title = title;
+  setTitle = vi.fn((title: string | DocumentFragment) => {
+    this.title = typeof title === 'string' ? title : title.textContent ?? '';
+    this.titleContent = title;
     return this;
   });
 

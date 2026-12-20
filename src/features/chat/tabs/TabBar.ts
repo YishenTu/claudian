@@ -3,7 +3,7 @@ import { Menu } from 'obsidian';
 import { normalizeTabLabel, type TabGroup } from '@/core/bootstrap/tabManagerState';
 import { PROJECT_COLORS } from '@/core/types';
 import type { TabId } from '@/features/chat/ChatFeatureHost';
-import { applyProjectColor } from '@/features/chat/projects/projectColor';
+import { applyProjectColor, projectColorClass } from '@/features/chat/projects/projectColor';
 import { mostUrgentStatus, type SessionStatusKind, sessionStatusKind } from '@/features/chat/state/sessionStatus';
 import type { TabBarItem } from '@/features/chat/tabs/ChatTab';
 import { scheduleAnimationFrame } from '@/features/chat/utils/animationFrame';
@@ -15,6 +15,8 @@ import { isRTL } from '@/utils/textDirection';
 const EXPANDED_TITLE_MAX_LENGTH = 32;
 const TRUNCATED_TITLE_SUFFIX = '...';
 const MIDDLE_MOUSE_BUTTON = 1;
+/** How long a click on a group's name waits for a second one, which renames instead of folding. */
+const GROUP_DOUBLE_CLICK_MS = 200;
 /** How long a held rename editor waits for the click after a pointer release before yielding. */
 const HELD_EDITOR_CLICK_GRACE_MS = 100;
 
@@ -237,6 +239,7 @@ export class TabBar {
     if (!badgeEl) return false;
 
     const editorEl = this.containerEl.createDiv({ cls: 'claudian-tab-label-editor' });
+    editorEl.toggleClass('claudian-tab-label-editor--group', slot.kind === 'group');
     const inputEl = editorEl.createEl('input', {
       cls: 'claudian-tab-label-input',
       attr: {
@@ -340,11 +343,34 @@ export class TabBar {
     const chipEl = this.containerEl.createEl('button', { attr: { type: 'button' } });
     chipEl.createSpan({ cls: 'claudian-tab-group-name' });
     chipEl.createSpan({ cls: 'claudian-tab-group-count' });
-    chipEl.addEventListener('click', () => {
+    const toggleFold = (): void => {
       const slot = this.#findSlot(groupId);
       if (slot?.kind !== 'group') return;
       this.captureScrollPosition();
       this.callbacks.onTabGroupChange(groupId, { collapsed: !slot.group.collapsed });
+    };
+    let pendingFold: number | undefined;
+    chipEl.addEventListener('click', (e) => {
+      const view = chipEl.ownerDocument.defaultView;
+      // Keyboard and assistive clicks have no click count and cannot become a double click.
+      if (e.detail === 0 || !view) {
+        toggleFold();
+        return;
+      }
+      if (pendingFold !== undefined) {
+        view.clearTimeout(pendingFold);
+        pendingFold = undefined;
+        return;
+      }
+      pendingFold = view.setTimeout(() => {
+        pendingFold = undefined;
+        toggleFold();
+      }, GROUP_DOUBLE_CLICK_MS);
+    });
+    chipEl.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.beginRename(groupId);
     });
     chipEl.addEventListener('contextmenu', (e) => {
       e.preventDefault();
@@ -570,7 +596,12 @@ export class TabBar {
     menu.addSeparator();
     for (const color of PROJECT_COLORS) {
       menu.addItem(menuItem => menuItem
-        .setTitle(t(`chat.projects.editor.colors.${color}`))
+        .setTitle(createFragment((title) => {
+          title.append(
+            createSpan({ cls: ['claudian-tab-group-color', projectColorClass(color)] }),
+            t(`chat.projects.editor.colors.${color}`),
+          );
+        }))
         .setChecked(color === group.color)
         .onClick(() => this.callbacks.onTabGroupChange(group.id, { color })));
     }
