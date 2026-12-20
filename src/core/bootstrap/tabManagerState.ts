@@ -1,7 +1,18 @@
 import { isRecord } from '@/utils/plainData';
 
+import { isProjectColor, type ProjectColor } from '../types/project';
 import type { ProviderId } from '../types/provider';
 import { isValidSessionMetadataId } from './storagePaths';
+
+/** A named, foldable run of adjacent tabs. It only organizes the tab bar and never affects its sessions. */
+export interface TabGroup {
+  readonly id: string;
+  readonly name: string;
+  /** Shares the theme palette projects use. */
+  readonly color: ProjectColor;
+  /** The tab bar shows only the group's name in place of its tabs. */
+  readonly collapsed: boolean;
+}
 
 /** Chat tab workspace state persisted per view across restarts. */
 export interface AppTabManagerState {
@@ -14,7 +25,11 @@ export interface AppTabManagerState {
     label?: string;
     /** The active entry was the wide viewer's replaceable preview, not a retained tab. */
     preview?: true;
+    /** The `tabGroups` entry the tab belongs to; members are adjacent. */
+    groupId?: string;
   }>;
+  /** Every group with at least one tab in `openTabs`. */
+  tabGroups?: TabGroup[];
   activeTabId: string | null;
   expandedTitleTabIds?: string[];
 }
@@ -38,6 +53,26 @@ function isNonBlankString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+function decodeTabGroups(data: unknown): Map<string, TabGroup> | null {
+  if (!Array.isArray(data)) return null;
+  const groups = new Map<string, TabGroup>();
+  for (const group of data) {
+    if (
+      !isRecord(group)
+      || !isNonBlankString(group.id)
+      || groups.has(group.id)
+      || typeof group.name !== 'string'
+      || normalizeTabLabel(group.name) !== group.name
+      || !isProjectColor(group.color)
+      || typeof group.collapsed !== 'boolean'
+    ) {
+      return null;
+    }
+    groups.set(group.id, { id: group.id, name: group.name, color: group.color, collapsed: group.collapsed });
+  }
+  return groups;
+}
+
 export function decodeTabWorkspaceViewState(data: unknown): AppTabManagerState | null {
   if (
     !isRecord(data)
@@ -47,6 +82,10 @@ export function decodeTabWorkspaceViewState(data: unknown): AppTabManagerState |
   ) {
     return null;
   }
+
+  const groups = decodeTabGroups('tabGroups' in data ? data.tabGroups : []);
+  if (!groups) return null;
+  const usedGroupIds = new Set<string>();
 
   const openTabs: AppTabManagerState['openTabs'] = [];
   const openTabIds = new Set<string>();
@@ -76,6 +115,11 @@ export function decodeTabWorkspaceViewState(data: unknown): AppTabManagerState |
       ))
       || ('label' in tab && (typeof tab.label !== 'string' || normalizeTabLabel(tab.label) !== tab.label))
       || ('preview' in tab && (tab.preview !== true || tab.tabId !== data.activeTabId))
+      || ('groupId' in tab && (
+        typeof tab.groupId !== 'string'
+        || !groups.has(tab.groupId)
+        || (usedGroupIds.has(tab.groupId) && openTabs.at(-1)?.groupId !== tab.groupId)
+      ))
     ) {
       return null;
     }
@@ -87,10 +131,13 @@ export function decodeTabWorkspaceViewState(data: unknown): AppTabManagerState |
       ...('providerId' in tab ? { providerId: tab.providerId as string | null } : {}),
       ...(typeof tab.label === 'string' ? { label: tab.label } : {}),
       ...(tab.preview === true ? { preview: true as const } : {}),
+      ...(typeof tab.groupId === 'string' ? { groupId: tab.groupId } : {}),
     });
+    if (typeof tab.groupId === 'string') usedGroupIds.add(tab.groupId);
     openTabIds.add(tab.tabId);
   }
 
+  if (usedGroupIds.size !== groups.size) return null;
   if (data.activeTabId !== null && !openTabIds.has(data.activeTabId)) {
     return null;
   }
@@ -118,6 +165,7 @@ export function decodeTabWorkspaceViewState(data: unknown): AppTabManagerState |
 
   return {
     openTabs,
+    ...(groups.size > 0 ? { tabGroups: [...groups.values()] } : {}),
     activeTabId: data.activeTabId,
     ...(expandedTitleTabIds.length > 0 ? { expandedTitleTabIds } : {}),
   };

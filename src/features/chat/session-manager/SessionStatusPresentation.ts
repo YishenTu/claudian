@@ -1,3 +1,4 @@
+import { mostUrgentStatus, type SessionStatusKind, sessionStatusKind } from '@/features/chat/state/sessionStatus';
 import type { TabAttention } from '@/features/chat/state/types';
 
 export type HistoryConversationOpenState = 'closed' | 'open' | 'current';
@@ -10,7 +11,7 @@ export type HistoryConversationStatus = {
   tabIndex?: number;
 };
 
-export type SessionStatusIndicatorKind = 'action-required' | 'error' | 'running' | 'unread';
+export type SessionStatusIndicatorKind = SessionStatusKind;
 
 /** Surface flags that decide how a session row presents its status. */
 export interface SessionStatusDisplay {
@@ -49,15 +50,7 @@ export function sessionIndicatorKind(
 ): SessionStatusIndicatorKind | null {
   if (display.showOpenStateLabels !== false) return null;
 
-  const showAttention = canShowAttention(display);
-  if (showAttention && status.attention?.kind === 'action-required') {
-    return 'action-required';
-  }
-  if (status.isRunning) return 'running';
-  if (showAttention && status.attention?.kind === 'review') {
-    return status.attention.outcome === 'error' ? 'error' : 'unread';
-  }
-  return null;
+  return sessionStatusKind(status.isRunning, canShowAttention(display) ? status.attention : undefined);
 }
 
 /** A group shows its most urgent member badge, in the same order as a row. */
@@ -65,12 +58,7 @@ export function groupIndicatorKind(
   statuses: readonly HistoryConversationStatus[],
   display: SessionStatusDisplay,
 ): SessionStatusIndicatorKind | null {
-  const kinds = statuses.map(status => sessionIndicatorKind(status, display));
-  if (kinds.includes('action-required')) return 'action-required';
-  if (kinds.includes('running')) return 'running';
-  if (kinds.includes('error')) return 'error';
-  if (kinds.includes('unread')) return 'unread';
-  return null;
+  return mostUrgentStatus(statuses.map(status => sessionIndicatorKind(status, display)));
 }
 
 export function indicatorPresentation(kind: SessionStatusIndicatorKind): {

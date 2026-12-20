@@ -34,6 +34,8 @@
 
 /* Retain button specificity to override Obsidian's native control chrome. */
 button.claudian-tab-badge {
+  --claudian-tab-fill: var(--background-primary);
+
   appearance: none;
   position: relative;
   display: flex;
@@ -55,8 +57,8 @@ button.claudian-tab-badge {
   line-height: 1;
   cursor: pointer;
   color: var(--text-muted);
-  background: var(--background-primary);
-  box-shadow: none;
+  background: var(--claudian-tab-fill);
+  box-shadow: var(--claudian-tab-tray, none);
   white-space: nowrap;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
@@ -72,11 +74,11 @@ button.claudian-tab-badge:hover,
 button.claudian-tab-badge:active {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
-  box-shadow: none;
+  box-shadow: var(--claudian-tab-tray, none);
 }
 
 button.claudian-tab-badge:focus-visible {
-  box-shadow: none;
+  box-shadow: var(--claudian-tab-tray, none);
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
 }
@@ -124,6 +126,10 @@ button.claudian-tab-badge-streaming {
   @supports (mask-composite: exclude) {
     button.claudian-tab-badge-streaming {
       border-color: var(--background-modifier-border);
+    }
+
+    button.claudian-tab-group.claudian-tab-badge-streaming {
+      border-color: transparent;
     }
 
     button.claudian-tab-badge-streaming::before {
@@ -199,7 +205,72 @@ button.claudian-tab-badge-review::before {
 /* A dragged badge covers the badges sliding under it; stays opaque when translucent themes clear the primary background. */
 .claudian-tab-badges.claudian-live-sorting > button.claudian-tab-badge.claudian-live-sort-lifted {
   background-color: var(--background-secondary);
-  background-image: linear-gradient(var(--background-primary), var(--background-primary));
+  background-image: linear-gradient(var(--claudian-tab-fill), var(--claudian-tab-fill));
+}
+
+/*
+ * Groups: an unfolded group's name and tabs share a tinted tray, drawn by each of them so it follows a drag.
+ * Rings of 2px meet across the 4px gap; a second, shifted ring squares off the joint with the next slot.
+ */
+.claudian-tab-tray {
+  --claudian-tab-tray-color: color-mix(in srgb, var(--claudian-project-color) 12%, var(--background-primary));
+  --claudian-tab-tray: 0 0 0 2px var(--claudian-tab-tray-color);
+}
+
+.claudian-tab-tray--continues {
+  --claudian-tab-tray: 0 0 0 2px var(--claudian-tab-tray-color), 8px 0 0 2px var(--claudian-tab-tray-color);
+}
+
+[dir='rtl'] .claudian-tab-tray--continues {
+  --claudian-tab-tray: 0 0 0 2px var(--claudian-tab-tray-color), -8px 0 0 2px var(--claudian-tab-tray-color);
+}
+
+.claudian-tab-tray:not(.claudian-tab-tray--continues) {
+  margin-inline-end: 2px;
+}
+
+.claudian-live-sorting > .claudian-tab-tray.claudian-live-sort-lifted {
+  --claudian-tab-tray: none;
+}
+
+button.claudian-tab-group,
+button.claudian-tab-group:hover,
+button.claudian-tab-group:active {
+  --claudian-tab-fill: color-mix(in srgb, var(--claudian-project-color) 22%, var(--background-primary));
+
+  flex: 0 0 auto;
+  gap: 5px;
+  width: auto;
+  margin-inline-start: 2px;
+  padding: 0 7px;
+  font-weight: 600;
+  color: var(--text-normal);
+  background: var(--claudian-tab-fill);
+}
+
+button.claudian-tab-group:hover {
+  --claudian-tab-fill: color-mix(in srgb, var(--claudian-project-color) 32%, var(--background-primary));
+}
+
+button.claudian-tab-group.claudian-tab-badge-idle {
+  border-color: transparent;
+}
+
+.claudian-tab-group-name {
+  max-width: 14ch;
+  /* Keeps descenders inside the ellipsis clip. */
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.claudian-tab-group-count {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.claudian-tab-group-count:empty {
+  display: none;
 }
 
 /* The rename wrapper owns the surface; its embedded input stays transparent and borderless. */
@@ -213,6 +284,7 @@ button.claudian-tab-badge-review::before {
   border-radius: 4px;
   border: 2px solid var(--interactive-accent);
   background: var(--background-primary);
+  box-shadow: var(--claudian-tab-tray, none);
 }
 
 .claudian-tab-label-editor input.claudian-tab-label-input,

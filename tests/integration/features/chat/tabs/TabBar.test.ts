@@ -11,6 +11,11 @@ function createMockCallbacks(): TabBarCallbacks {
     onTabClose: vi.fn(),
     onTabLabelChange: vi.fn(),
     onTabMove: vi.fn(),
+    onTabGroupCreate: vi.fn(),
+    onTabGroupChange: vi.fn(),
+    onTabGroupMove: vi.fn(),
+    onTabGroupRemove: vi.fn(),
+    onTabGroupClose: vi.fn(),
   };
 }
 

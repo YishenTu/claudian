@@ -133,3 +133,30 @@ it('preserves the active preview through versioned decoding', () => {
   expect(decodeTabWorkspaceViewState({ ...sessionPreview, version: 1 })).toEqual(sessionPreview);
   expect(decodeTabWorkspaceViewState({ ...state, version: 1 })).toEqual(state);
 });
+
+describe('tab groups', () => {
+  const writing = { id: 'writing', name: 'Writing', color: 'blue', collapsed: true };
+  const tab = (tabId: string, groupId?: unknown) => ({ tabId, conversationId: null, ...(groupId === undefined ? {} : { groupId }) });
+  const decode = (openTabs: unknown[], tabGroups?: unknown) => decodeTabWorkspaceViewState({
+    version: 1, activeTabId: 'a', openTabs, ...(tabGroups === undefined ? {} : { tabGroups }),
+  });
+
+  it('keeps groups and their members through versioned decoding', () => {
+    const openTabs = [tab('a'), tab('b', 'writing'), tab('c', 'writing')];
+    expect(decode(openTabs, [writing])).toEqual({ activeTabId: 'a', openTabs, tabGroups: [writing] });
+  });
+
+  it.each([
+    ['an unknown group', [tab('a', 'missing')], [writing]],
+    ['a malformed group id', [tab('a', 42)], [writing]],
+    ['members split by another tab', [tab('a', 'writing'), tab('b'), tab('c', 'writing')], [writing]],
+    ['a group without members', [tab('a')], [writing]],
+    ['a repeated group', [tab('a', 'writing')], [writing, writing]],
+    ['an invalid name', [tab('a', 'writing')], [{ ...writing, name: ' ' }]],
+    ['an invalid color', [tab('a', 'writing')], [{ ...writing, color: 'teal' }]],
+    ['an invalid fold state', [tab('a', 'writing')], [{ ...writing, collapsed: 'yes' }]],
+    ['a malformed group list', [tab('a')], {}],
+  ])('rejects a workspace with %s', (_name, openTabs, tabGroups) => {
+    expect(decode(openTabs, tabGroups)).toBeNull();
+  });
+});

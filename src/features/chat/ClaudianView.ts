@@ -453,7 +453,17 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         void this.handleTabClose(tabId);
       },
       onTabLabelChange: (tabId, label) => this.tabManager?.setTabLabel(tabId, label),
-      onTabMove: (tabId, beforeTabId) => this.tabManager?.moveTab(tabId, beforeTabId),
+      onTabMove: (tabId, beforeTabId, group) => this.tabManager?.moveTab(tabId, beforeTabId, group),
+      onTabGroupCreate: (tabId) => {
+        const groupId = this.tabManager?.createTabGroup(tabId);
+        if (groupId) this.beginTabBarRename(groupId);
+      },
+      onTabGroupChange: (groupId, patch) => this.tabManager?.updateTabGroup(groupId, patch),
+      onTabGroupMove: (groupId, beforeTabId) => this.tabManager?.moveTabGroup(groupId, beforeTabId),
+      onTabGroupRemove: (groupId) => this.tabManager?.ungroupTabs(groupId),
+      onTabGroupClose: (groupId) => {
+        void this.closeTabGroup(groupId);
+      },
       onDisplayStateChanged: () => this.tabWorkspace.persist(),
     });
 
@@ -605,6 +615,21 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     }
   }
 
+  /** Closes a group's tabs one at a time, the current one last so its neighbours are not activated on the way. */
+  private async closeTabGroup(groupId: string): Promise<void> {
+    const members = this.tabManager?.getTabBarItems().filter(item => item.group?.id === groupId) ?? [];
+    for (const { id } of members.sort((a, b) => Number(a.isActive) - Number(b.isActive))) await this.handleTabClose(id);
+    // The last tab stays open as a blank draft, which nothing is left to group with.
+    if (this.tabManager?.getTabBarItems().every(item => !item.canClose)) this.tabManager.ungroupTabs(groupId);
+  }
+
+  /** Renames a tab or group whose control may only now be entering the bar. */
+  private beginTabBarRename(key: string): boolean {
+    if (!this.tabManager || !this.tabBar) return false;
+    this.tabBar.update(this.tabManager.getTabBarItems());
+    return this.tabBar.beginRename(key);
+  }
+
   async createNewTab(): Promise<AssembledTabRuntime | null> {
     const tab = await this.tabManager?.createTab(null, undefined, { seed: this.inheritedDraftSeed() });
     if (!tab) return null;
@@ -740,7 +765,10 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
   renameActiveTab(): boolean {
     const activeTabId = this.tabManager?.getActiveTabId();
-    return !!activeTabId && this.isTabBarVisible() && !!this.tabBar?.beginRename(activeTabId);
+    if (!activeTabId || !this.isTabBarVisible()) return false;
+    const group = this.tabManager?.getTabGroup(activeTabId);
+    if (group) this.tabManager?.updateTabGroup(group.id, { collapsed: false });
+    return this.beginTabBarRename(activeTabId);
   }
 
   /** Appends text to the active composer without sending it. */
