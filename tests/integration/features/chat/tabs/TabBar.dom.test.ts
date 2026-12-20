@@ -17,7 +17,8 @@ import { setLocale, t } from '@/i18n/i18n';
 
 
 type MockMenu = Menu & {
-  items: Array<{ title: string; titleContent: string | DocumentFragment; checked: boolean | null; clickHandler: (() => void) | null }>;
+  useNativeMenu: boolean | null;
+  items: Array<{ title: string; titleContent: string | DocumentFragment; checked: boolean | null; clickHandler: (() => void) | null; submenu: MockMenu | null }>;
   showAtMouseEvent: Mock;
 };
 
@@ -154,12 +155,12 @@ describe('TabBar tab labels', () => {
 
     const menu = openMenu(closeable);
     expect(callbacks.onTabClose).not.toHaveBeenCalled();
-    expect(menuTitles(menu)).toEqual(['Rename tab…', 'Show title', 'Move right', 'New group', 'Close tab']);
+    expect(menuTitles(menu)).toEqual(['Rename tab…', 'Show title', 'New group', 'Close tab']);
     chooseMenuItem(menu, 'Close tab');
     expect(callbacks.onTabClose).toHaveBeenCalledWith('tab-1');
 
     const pinned = ui.getByRole('button', { name: 'Pinned session, idle' });
-    expect(menuTitles(openMenu(pinned))).toEqual(['Rename tab…', 'Show title', 'Move left', 'New group']);
+    expect(menuTitles(openMenu(pinned))).toEqual(['Rename tab…', 'Show title', 'New group']);
   });
 
   it('marks only tabs that want the user, with a shape per state that does not rely on color', () => {
@@ -418,7 +419,7 @@ describe('TabBar tab labels', () => {
     tabBar.update([item(), item({ id: 'tab-2', index: 2, title: 'Second session', label: 'Docs' })]);
     expect(ui.getByRole('button', { name: /^Docs/ }).textContent).toBe('2');
     const menu = openMenu(ui.getByRole('button', { name: /^Docs/ }));
-    expect(menuTitles(menu)).toEqual(['Rename tab…', 'Reset tab name', 'Show name', 'Move left', 'New group', 'Close tab']);
+    expect(menuTitles(menu)).toEqual(['Rename tab…', 'Reset tab name', 'Show name', 'New group', 'Close tab']);
     chooseMenuItem(menu, 'Reset tab name');
     expect(callbacks.onTabLabelChange).toHaveBeenLastCalledWith('tab-2', null);
   });
@@ -533,22 +534,6 @@ describe('TabBar tab labels', () => {
     expect(callbacks.onDisplayStateChanged).toHaveBeenCalledTimes(4);
   });
 
-  it('moves a tab one position from the menu, emitting the tab it moves before', () => {
-    const { callbacks, ui } = setup([
-      item(),
-      item({ id: 'tab-2', index: 2, title: 'Second session' }),
-      item({ id: 'tab-3', index: 3, title: 'Third session' }),
-    ]);
-    const middle = ui.getByRole('button', { name: /^Second/ });
-
-    chooseMenuItem(openMenu(middle), 'Move left');
-    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('tab-2', 'tab-1', null);
-    chooseMenuItem(openMenu(middle), 'Move right');
-    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('tab-2', null, null);
-    chooseMenuItem(openMenu(ui.getByRole('button', { name: /^Refactor/ })), 'Move right');
-    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('tab-1', 'tab-3', null);
-  });
-
   it('starts renaming the requested tab from a command', () => {
     const { tabBar, ui } = setup();
 
@@ -623,7 +608,7 @@ describe('TabBar live sorting', () => {
     expect(callbacks.onTabMove).toHaveBeenCalledExactlyOnceWith('tab-1', 'tab-3', null);
   });
 
-  it('drags and moves tabs toward the side they read to in a right-to-left bar', () => {
+  it('drags tabs toward the side they read to in a right-to-left bar', () => {
     const { callbacks, container, ui } = setup(threeItems());
     container.style.direction = 'rtl';
     layOutLive(container);
@@ -635,13 +620,6 @@ describe('TabBar live sorting', () => {
     expect([first, second, third].map(badge => badge.style.transform)).toEqual(['translateX(-30px)', 'translateX(28px)', '']);
     firePointer('pointerUp', document, 0, 360);
     expect(callbacks.onTabMove).toHaveBeenCalledExactlyOnceWith('tab-1', 'tab-3', null);
-
-    expect(menuTitles(openMenu(first))).not.toContain('Move right');
-    const menu = openMenu(second);
-    chooseMenuItem(menu, 'Move left');
-    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('tab-2', null, null);
-    chooseMenuItem(menu, 'Move right');
-    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('tab-2', 'tab-1', null);
   });
 
   it('keeps clicks, Escape and renames free of drags', async () => {
@@ -772,16 +750,41 @@ describe('TabBar groups', () => {
     expect(menuTitles(openMenu(button(ui, /^A/)))).not.toContain('Remove from group');
 
     const groupMenu = openMenu(button(ui, /^Research/));
+    expect(menuTitles(groupMenu)).toEqual([
+      'Rename group…', 'Gray', 'Pink', 'Red', 'Orange', 'Yellow', 'Green', 'Cyan', 'Blue', 'Purple',
+      'Ungroup', 'Close tabs in group',
+    ]);
     chooseMenuItem(groupMenu, 'Green');
     expect(callbacks.onTabGroupChange).toHaveBeenLastCalledWith('research', { color: 'green' });
-    chooseMenuItem(groupMenu, 'Move left');
-    expect(callbacks.onTabGroupMove).toHaveBeenLastCalledWith('research', 'A');
-    chooseMenuItem(groupMenu, 'Move right');
-    expect(callbacks.onTabGroupMove).toHaveBeenLastCalledWith('research', null);
     chooseMenuItem(groupMenu, 'Ungroup');
     expect(callbacks.onTabGroupRemove).toHaveBeenCalledExactlyOnceWith('research');
     chooseMenuItem(groupMenu, 'Close tabs in group');
     expect(callbacks.onTabGroupClose).toHaveBeenCalledExactlyOnceWith('research');
+  });
+
+  it('lists the groups a tab can move to in a submenu once there are several', () => {
+    const groups = (['Code', 'Notes', 'Code'] as const).map((name, index): TabGroup => ({
+      id: `group-${index}`, name, color: (['blue', 'pink', 'green'] as const)[index], collapsed: false,
+    }));
+    const { callbacks, ui } = setup([
+      item({ id: 'A', title: 'A' }),
+      ...groups.map((group, index) => item({ id: `member-${index}`, index: index + 2, title: `Member ${index}`, group })),
+    ]);
+    const menu = openMenu(button(ui, /^A,/));
+    expect(menuTitles(menu)).toEqual(['Rename tab…', 'Show title', 'New group', 'Move to', 'Close tab']);
+    const submenu = menu.items.find(({ title }) => title === 'Move to')!.submenu!;
+    // Obsidian's native menus would drop the colors and cover the menu; each menu opts out on its own.
+    expect([menu.useNativeMenu, submenu.useNativeMenu]).toEqual([false, false]);
+    // Groups may share a name, so each shows its color too.
+    expect(submenu.items.map(({ title, titleContent }) => [
+      title, /claudian-project-color--(\w+)/.exec(((titleContent as DocumentFragment).firstChild as HTMLElement).className)?.[1],
+    ])).toEqual([['Code', 'blue'], ['Notes', 'pink'], ['Code', 'green']]);
+    submenu.items[2].clickHandler!();
+    expect(callbacks.onTabMove).toHaveBeenCalledExactlyOnceWith('A', null, groups[2]);
+
+    // A member is offered only the other groups.
+    const memberMenu = openMenu(button(ui, /^Member 1/));
+    expect(memberMenu.items.find(({ title }) => title === 'Move to')!.submenu!.items.map(({ title }) => title)).toEqual(['Code', 'Code']);
   });
 
   it('shows each color before its name in the group menu, marking the current one', () => {
