@@ -239,6 +239,7 @@ export class TabBar {
     if (!badgeEl) return false;
 
     const editorEl = this.containerEl.createDiv({ cls: 'claudian-tab-label-editor' });
+    editorEl.toggleClass('claudian-tab-label-editor--group', slot.kind === 'group');
     const inputEl = editorEl.createEl('input', {
       cls: 'claudian-tab-label-input',
       attr: {
