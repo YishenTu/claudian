@@ -1,6 +1,8 @@
 // @test-ci {"native":true}
 /** @vitest-environment jsdom */
 
+import '@test/helpers/nativeProcessProbe';
+
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -129,7 +131,9 @@ describe('DeepSeekSettingsTab', () => {
   it('shows a selected Desktop app with installation instructions under its CLI path', async () => {
     const app = process.platform === 'win32' ? 'C:\\test\\DeepSeek Harness.exe' : '/test/DeepSeek Harness.app';
     const cli = process.execPath;
+    const probeFinished = observeActualCLIProbe();
     const { ui, container } = await render(true, cli, app);
+    await probeFinished;
     fireEvent.click(ui.getByRole('button', { name: 'DeepSeek Harness installation' }));
     const input = ui.getByRole('textbox', { name: 'CLI path' }) as HTMLInputElement;
     expect(input.value).toBe(app);

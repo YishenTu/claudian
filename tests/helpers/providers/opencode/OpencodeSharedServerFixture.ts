@@ -1,3 +1,5 @@
+import '@test/helpers/nativeProcessProbe';
+
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,8 +12,6 @@ import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/Openco
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import type { ProviderExecutionRequest, ProviderSessionConfig } from '@/core/execution';
 import { findNodeExecutable, getEnhancedPath } from '@/core/process/env';
-import type { ManagedStdioProcessOptions } from '@/core/process/ManagedStdioProcess';
-import type * as ProcessProbe from '@/core/process/ProcessProbe';
 import { createProviderHistoryPathContext } from '@/core/providers/historyPathContext';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import { SideChatSession } from '@/features/chat/side-chat/SideChatSession';
@@ -19,13 +19,6 @@ import { getOpencodeWorkspaceServices } from '@/providers/opencode/app/OpencodeW
 import { OpencodeExecutionBackend } from '@/providers/opencode/execution/OpencodeExecutionBackend';
 import { opencodeProviderRegistration } from '@/providers/opencode/registration';
 import { buildOpencodeRuntimeEnv } from '@/providers/opencode/runtime/OpencodeRuntimeEnvironment';
-
-// A cold Windows runner can exceed the product's 5-second version probe deadline even after the
-// warmup below. This suite is not about that deadline, so give probes a budget under the test timeout.
-vi.mock('@/core/process/ProcessProbe', async () => {
-  const actual: typeof ProcessProbe = (await vi.importActual<typeof import('@/core/process/ProcessProbe')>('@/core/process/ProcessProbe'));
-  return { ...actual, runProcessProbe: (options: ManagedStdioProcessOptions) => actual.runProcessProbe(options, 30_000) };
-});
 
 // On a cold Windows runner the first Node launch alone can take seconds, so pay that cost once here,
 // without a deadline, before any test probes or starts the CLI.
