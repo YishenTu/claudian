@@ -35,7 +35,7 @@ export function parseMutationArgs(args, directory = root) {
     }
     files.add(file);
   }
-  if (!files.size) throw new Error('Choose at least one scope or src/ file. Run npm run mutation -- --help.');
+  if (!files.size) throw new Error('Choose at least one scope or src/ file. Run bun run mutation --help.');
   return { files: [...files], incremental };
 }
 
@@ -125,17 +125,17 @@ function run(command, args, directory) {
 function installTools() {
   const manifestDirectory = path.join(root, 'scripts/mutation');
   const version = hash(readFileSync(path.join(manifestDirectory, 'package.json'), 'utf8')
-    + readFileSync(path.join(manifestDirectory, 'package-lock.json'), 'utf8'));
+    + readFileSync(path.join(manifestDirectory, 'bun.lock'), 'utf8'));
   const directory = path.join(root, '.mutation/tools', version);
   const ready = path.join(directory, '.ready');
   if (!existsSync(ready)) {
     mkdirSync(directory, { recursive: true });
-    for (const file of ['package.json', 'package-lock.json']) {
+    for (const file of ['package.json', 'bun.lock']) {
       copyFileSync(path.join(manifestDirectory, file), path.join(directory, file));
     }
     console.log(`Installing pinned mutation tools in ${directory}`);
-    // Reuse the root Vitest peer; neither root lockfile is changed.
-    run('npm', ['ci', '--legacy-peer-deps', '--ignore-scripts', '--no-audit', '--no-fund'], directory);
+    // Resolve the Vitest peer from the root installation.
+    run('bun', ['ci', '--omit=peer', '--ignore-scripts'], directory);
     writeFileSync(ready, `${version}\n`);
   }
   return directory;
@@ -144,7 +144,7 @@ function installTools() {
 function main() {
   const options = parseMutationArgs(process.argv.slice(2));
   if (options.help) {
-    console.log(`Usage: npm run mutation -- <scope|src/file.ts>... [--incremental]
+    console.log(`Usage: bun run mutation <scope|src/file.ts>... [--incremental]
 
 Scopes: ${Object.keys(scopes).join(', ')}
 Runs locally only; the first run installs pinned Stryker tools under .mutation/.

@@ -327,7 +327,7 @@ test('unsafe deletions and global or unknown changes retain full verification', 
   for (const change of [
     { status: 'D', path: 'src/core/prompt/mainAgent.ts' },
     { status: 'D', path: 'tests/helpers/testClock.ts' },
-    ...['package-lock.json', 'vitest.config.mts', 'scripts/vitest-open-handles.config.mts', 'tests/setupWindow.ts',
+    ...['bun.lock', 'vitest.config.mts', 'scripts/vitest-open-handles.config.mts', 'tests/setupWindow.ts',
       'scripts/check-startup-performance.mjs', 'scripts/runtimeDependencyParity.mjs',
       'scripts/ciTestSelection.mjs', '.github/workflows/ci.yml', 'unknown-config'].map(path => ({ status: 'M', path })),
   ]) {
@@ -621,8 +621,8 @@ test('pipeline jobs run only for the changes they verify', () => {
   assert.deepEqual(jobs(select(['src/core/prompt/mainAgent.ts'], [prompt])), { ...noJobs, build: true });
   assert.deepEqual(jobs(select([prompt, 'scripts/run-tests.test.mjs'])), noJobs);
   assert.deepEqual(jobs(select(['README.md'])), noJobs);
-  assert.deepEqual(jobs(select(['scripts/check-lockfile-parity.mjs'])), { ...noJobs, build: true, dependencies: true });
-  for (const full of [select(['package.json']), select([], [], 'workflow_call')]) {
+  assert.deepEqual(jobs(select(['scripts/check-lockfiles.mjs'])), { ...noJobs, build: true, dependencies: true });
+  for (const full of [select(['package.json']), select(['bun.lock']), select([], [], 'workflow_call')]) {
     assert.deepEqual(jobs(full), { build: true, dependencies: true, workflows: true });
   }
 });
@@ -671,10 +671,10 @@ test('dependency audit runs for every change that triggers CI and gates the buil
   const audit = workflow.jobs['dependency-audit'];
   assert.equal(audit.if, undefined);
   assert.equal(audit.needs, undefined);
-  assert.ok(audit.steps.some(step => step.run === 'npm audit --audit-level=moderate'));
+  assert.ok(audit.steps.some(step => step.run === 'bun audit --audit-level=moderate' && !step['working-directory']));
   assert.ok(workflow.jobs.build.needs.includes('dependency-audit'));
   for (const job of ['typecheck', 'lint', 'dependencies']) {
-    assert.equal(workflow.jobs[job].steps.some(step => step.run?.startsWith('npm audit')), false, job);
+    assert.equal(workflow.jobs[job].steps.some(step => step.run?.startsWith('bun audit')), false, job);
   }
 });
 
@@ -695,8 +695,8 @@ test('CI starts independent checks immediately and runs affected WSL suites toge
   for (const job of ['typecheck', 'lint', 'dependency-audit', 'test-scope', 'diff-hygiene']) {
     assert.equal(workflow.jobs[job].needs, undefined, job);
   }
-  assert.ok(workflow.jobs.typecheck.steps.some(step => step.run === 'npm run typecheck'));
-  assert.ok(workflow.jobs.lint.steps.some(step => step.run === 'npm run lint'));
+  assert.ok(workflow.jobs.typecheck.steps.some(step => step.run === 'bun run typecheck'));
+  assert.ok(workflow.jobs.lint.steps.some(step => step.run === 'bun run lint'));
   const wsl = workflow.jobs['wsl-native'];
   assert.equal(wsl.strategy, undefined);
   const suites = wsl.steps.find(step => step.env?.WSL_TESTS);

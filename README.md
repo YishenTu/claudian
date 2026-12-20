@@ -73,6 +73,8 @@ Or install directly from the [community plugin page](https://community.obsidian.
 
 ### From source (development)
 
+Use the Node.js version in `.node-version` and the Bun version in the `packageManager` field of `package.json`.
+
 1. Clone this repository into your vault's plugins folder:
    ```bash
    cd /path/to/vault/.obsidian/plugins
@@ -82,8 +84,8 @@ Or install directly from the [community plugin page](https://community.obsidian.
 
 2. Install dependencies and build:
    ```bash
-   npm install
-   npm run build
+   bun ci
+   bun run build
    ```
 
 3. Enable the plugin in Obsidian:
@@ -93,10 +95,10 @@ Or install directly from the [community plugin page](https://community.obsidian.
 
 ```bash
 # Watch mode
-npm run dev
+bun run dev
 
 # Production build
-npm run build
+bun run build
 ```
 
 ## Privacy & Data Use

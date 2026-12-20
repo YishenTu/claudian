@@ -42,19 +42,8 @@ export function parseBunLock(source) {
   }
 }
 
-export function inspectRuntimeDependencyParity({ bunLock, packageJson, packageLock }) {
+export function inspectRuntimeDependencyParity({ bunLock, packageJson }) {
   const violations = [];
-  const sources = [
-    {
-      dependencies: packageLock.packages?.['']?.dependencies,
-      source: 'package-lock.json manifest',
-    },
-    {
-      dependencies: bunLock.workspaces?.['']?.dependencies,
-      source: 'bun.lock manifest',
-    },
-  ];
-
   for (const dependency of bundleCriticalRuntimeDependencies) {
     const expected = packageJson.dependencies?.[dependency];
     if (typeof expected !== 'string' || !exactVersionPattern.test(expected)) {
@@ -66,21 +55,9 @@ export function inspectRuntimeDependencyParity({ bunLock, packageJson, packageLo
       });
       continue;
     }
-    for (const source of sources) {
-      const actual = source.dependencies?.[dependency];
-      if (actual !== expected) {
-        violations.push({ actual, dependency, expected, source: source.source });
-      }
-    }
-
-    const npmActual = packageLock.packages?.[`node_modules/${dependency}`]?.version;
-    if (npmActual !== expected) {
-      violations.push({
-        actual: npmActual,
-        dependency,
-        expected,
-        source: 'package-lock.json resolution',
-      });
+    const declared = bunLock.workspaces?.['']?.dependencies?.[dependency];
+    if (declared !== expected) {
+      violations.push({ actual: declared, dependency, expected, source: 'bun.lock manifest' });
     }
 
     const bunActual = bunResolutionVersion(bunLock.packages?.[dependency]);
@@ -104,7 +81,6 @@ export function assertRuntimeDependencyParity(root = path.resolve(
   const violations = inspectRuntimeDependencyParity({
     bunLock: parseBunLock(readFileSync(path.join(root, 'bun.lock'), 'utf8')),
     packageJson: readJson(path.join(root, 'package.json')),
-    packageLock: readJson(path.join(root, 'package-lock.json')),
   });
   if (violations.length === 0) return;
 

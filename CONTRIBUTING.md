@@ -30,7 +30,7 @@ Remove API keys, tokens, private vault content, personal paths, and other sensit
 
 AI coding agents are welcome, and current state-of-the-art models are recommended.
 
-- Use the Node.js version declared in `.node-version`.
+- Use the Node.js version in `.node-version` and the Bun version in `package.json` (`packageManager`). Run `bun ci` to install dependencies.
 - Follow [AGENTS.md](AGENTS.md) and the scoped `AGENTS.md`. They are the authoritative development, testing and verification rules.
 - For a bug fix or behavior change, write the failing test first, confirm it fails for the intended reason, then make the narrowest change that passes it.
 - Before submitting a pull request, run the verification your change requires.

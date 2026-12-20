@@ -39,14 +39,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+      - name: Set up Node and dependencies
+        uses: ./.github/actions/setup-dependencies
 
       - name: Run full test suite
         id: tests
@@ -61,7 +55,7 @@ jobs:
             # With one worker, Vitest defaults to all host memory as the recycling threshold.
             macOS) worker_args=(--vmMemoryLimit=1GiB) ;;
           esac
-          npm run test -- --script-selection "$SCRIPT_SELECTION" "${worker_args[@]}" --shard="$TEST_SHARD" --reporter=default --reporter=json --outputFile=test-results/vitest.json
+          bun run test --script-selection "$SCRIPT_SELECTION" "${worker_args[@]}" --shard="$TEST_SHARD" --reporter=default --reporter=json --outputFile=test-results/vitest.json
 
       - name: Show interrupted test progress
         if: failure() && hashFiles('test-results/vitest.json.progress.json') != ''
@@ -88,7 +82,7 @@ jobs:
           SHUFFLE_SEED: ${{ github.run_id }}
         run: |
           echo "Vitest shuffle seed: $SHUFFLE_SEED"
-          npm run test:unit -- --sequence.shuffle --sequence.seed="$SHUFFLE_SEED"
+          bun run test:unit --sequence.shuffle --sequence.seed="$SHUFFLE_SEED"
 
   open-handles:
     runs-on: ubuntu-latest
@@ -96,14 +90,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+      - name: Set up Node and dependencies
+        uses: ./.github/actions/setup-dependencies
 
       - name: Detect Vitest lifecycle leaks
-        run: npm run check:open-handles
+        run: bun run check:open-handles

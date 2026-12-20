@@ -2,13 +2,13 @@
 
 ## Commands and selection
 
-- Use package test commands: `npm run test:unit -- <path>` runs either a unit or integration Vitest file with the required Node local-storage option, but not the Node script checks.
+- Use package test commands: `bun run test:unit <path>` runs either a unit or integration Vitest file with the required Node local-storage option, but not the Node script checks.
 - For regular PR/push smoke on macOS and Windows, mark real-process suites with `// @test-ci {"native":true}`. Linux results cannot establish native process or launch behavior on those platforms. The Windows Pi launch test has its own step. Register native WSL suites separately in `wslTests` in `scripts/ciTestSelection.mjs`. That job uses WSL1 and cannot establish WSL2 NAT behavior.
 - Vitest's import graph misses files read through `fs` (CSS, locales, captured fixtures). Declare those inputs for CI and `test:affected`, e.g. `// @test-ci {"inputs":["src/style/**"]}`. Use repository-relative paths or Node globs under `src/` or `tests/`, each matching an existing file. Runtime selection excludes type-only imports by design. Typecheck covers them.
 - Combine `native` and `inputs` when applicable in one leading `// @test-ci` JSON object before the first code line. Declarations belong only in `tests/unit/**/*.test.ts` or `tests/integration/**/*.test.ts`. Keep them with the coverage when moving or splitting a suite.
-- Register Node script checks in `scriptTests` in `scripts/testSuites.cjs`. A new `*.test.mjs` file alone will be skipped by `npm run test`.
+- Register Node script checks in `scriptTests` in `scripts/testSuites.cjs`. A new `*.test.mjs` file alone will be skipped by `bun run test`.
 - Register only the providers a suite exercises with `registerProviderModules` (Claude, the default provider, plus its own); `import '@/providers'` registers every provider and makes CI select the suite for any provider's change. Keep the barrel for suites whose contract spans all providers, and leave helpers free of registration side effects.
-- `npm run mutation -- <history|sessions|settings|src/file.ts>` (optionally `--incremental`) checks whether tests detect seeded faults. It runs locally outside CI and `npm run test` and writes reports to `.mutation/reports/`.
+- `bun run mutation <history|sessions|settings|src/file.ts>` (optionally `--incremental`) checks whether tests detect seeded faults. It runs locally outside CI and `bun run test` and writes reports to `.mutation/reports/`.
 
 ## Test boundaries and fakes
 
