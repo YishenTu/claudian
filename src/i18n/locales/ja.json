@@ -745,7 +745,6 @@
       "closeTab": "タブを閉じる",
       "undoClose": "元に戻す",
       "undoCloseName": "{title} を閉じたのを元に戻す",
-      "active": "アクティブ",
       "needsInput": "入力が必要",
       "working": "作業中",
       "errorReview": "エラーで停止（要確認）",

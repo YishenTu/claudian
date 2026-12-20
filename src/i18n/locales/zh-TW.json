@@ -745,7 +745,6 @@
       "closeTab": "關閉分頁",
       "undoClose": "復原",
       "undoCloseName": "復原關閉 {title}",
-      "active": "目前",
       "needsInput": "需要你輸入",
       "working": "處理中",
       "errorReview": "因錯誤而停止，可供檢閱",

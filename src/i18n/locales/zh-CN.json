@@ -745,7 +745,6 @@
       "closeTab": "关闭标签页",
       "undoClose": "撤销",
       "undoCloseName": "撤销关闭 {title}",
-      "active": "当前",
       "needsInput": "需要你输入",
       "working": "处理中",
       "errorReview": "因错误而停止，可供查看",

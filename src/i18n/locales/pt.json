@@ -745,7 +745,6 @@
       "closeTab": "Fechar aba",
       "undoClose": "Desfazer",
       "undoCloseName": "Desfazer fechamento de {title}",
-      "active": "ativa",
       "needsInput": "precisa da sua resposta",
       "working": "em andamento",
       "errorReview": "interrompida por um erro, pronta para revisão",

@@ -745,7 +745,6 @@
       "closeTab": "탭 닫기",
       "undoClose": "실행 취소",
       "undoCloseName": "{title} 닫기 실행 취소",
-      "active": "활성",
       "needsInput": "사용자 입력 필요",
       "working": "작업 중",
       "errorReview": "오류로 중지됨, 검토 가능",

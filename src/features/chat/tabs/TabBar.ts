@@ -252,11 +252,9 @@ export class TabBar {
 
   /** Applies a tab's state and display to its badge. */
   #applyBadgeState(badgeEl: HTMLElement, item: TabBarItem): void {
-    // Determine state class (priority: active > action required > working > review > idle)
+    // Determine state class (priority: action required > working > review > idle)
     let stateClass = 'claudian-tab-badge-idle';
-    if (item.isActive) {
-      stateClass = 'claudian-tab-badge-active';
-    } else if (item.attention?.kind === 'action-required') {
+    if (item.attention?.kind === 'action-required') {
       stateClass = 'claudian-tab-badge-action-required';
     } else if (item.isWorking) {
       stateClass = 'claudian-tab-badge-streaming';
@@ -267,6 +265,10 @@ export class TabBar {
     }
 
     badgeEl.className = `claudian-tab-badge ${stateClass}`;
+    // Which tab is current is independent of its state, so both show.
+    badgeEl.toggleClass('claudian-tab-badge-active', item.isActive);
+    if (item.isActive) badgeEl.setAttribute('aria-current', 'true');
+    else badgeEl.removeAttribute('aria-current');
     this.#applyBadgeDisplay(badgeEl, item);
     // Re-registering restores the sort class the state class assignment cleared.
     this.#sorter.attach([badgeEl], { id: item.id });
@@ -517,7 +519,6 @@ export class TabBar {
   }
 
   #getBadgeStatusLabel(item: TabBarItem): string {
-    if (item.isActive) return t('chat.tabNavigation.active');
     if (item.attention?.kind === 'action-required') return t('chat.tabNavigation.needsInput');
     if (item.isWorking) return t('chat.tabNavigation.working');
     if (item.attention?.kind === 'review') {
