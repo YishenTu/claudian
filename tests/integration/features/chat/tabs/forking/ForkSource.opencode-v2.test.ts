@@ -1,4 +1,5 @@
 // @test-ci {"native":true,"inputs":["tests/helpers/providers/opencode/OpencodeNativePeer.cjs"]}
+import '@test/helpers/nativeProcessProbe';
 import '@/providers';
 
 import { readFileSync, writeFileSync } from 'node:fs';

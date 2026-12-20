@@ -1,3 +1,5 @@
+import '@test/helpers/nativeProcessProbe';
+
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -7,8 +9,6 @@ import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/OpencodeNativePeer';
 
 import { type ProviderExecutionRequest } from '@/core/execution';
-import type { ManagedStdioProcessOptions } from '@/core/process/ManagedStdioProcess';
-import type * as ProcessProbe from '@/core/process/ProcessProbe';
 import type { AskUserAnswers } from '@/core/types';
 import { OpencodeExecutionBackend } from '@/providers/opencode/execution/OpencodeExecutionBackend';
 import { OpencodeHTTPClient } from '@/providers/opencode/http/OpencodeHTTPClient';
@@ -17,16 +17,6 @@ import { isRecord } from '@/utils/plainData';
 
 // A cold first turn includes the version probe and the HTTP server's 10-second readiness budget.
 const NATIVE_STARTUP_TIMEOUT_MS = 40_000;
-
-// Keep the native probe real, with the same cold-launch allowance as OpencodeSharedServer.
-// Explicit probe deadlines still apply; this suite does not test the production default deadline.
-vi.mock('@/core/process/ProcessProbe', async () => {
-  const actual: typeof ProcessProbe = (await vi.importActual<typeof import('@/core/process/ProcessProbe')>('@/core/process/ProcessProbe'));
-  return {
-    ...actual,
-    runProcessProbe: (options: ManagedStdioProcessOptions, timeoutMs = 30_000) => actual.runProcessProbe(options, timeoutMs),
-  };
-});
 
 /** Observe real prompt admission without replacing transport or kernel behavior. */
 function releaseSteeringEventsOnAdmission(): void {

@@ -1,20 +1,11 @@
+import '@test/helpers/nativeProcessProbe';
+
 import { mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
 import { createProviderHostFixture, type ProviderHostFixtureOptions } from '@test/helpers/providerRuntimeHost';
 import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/OpencodeNativePeer';
-import type { MockInstance } from 'vitest';
-
-import * as ProcessProbe from '@/core/process/ProcessProbe';
-
-// Keep probing real, with the same default allowance as the other native OpenCode suites.
-const runProcessProbe = ProcessProbe.runProcessProbe;
-let probe: MockInstance;
-beforeEach(() => {
-  probe = vi.spyOn(ProcessProbe, 'runProcessProbe').mockImplementation((options, timeoutMs = 30_000) => runProcessProbe(options, timeoutMs));
-});
-afterEach(() => probe.mockRestore());
 
 const pluginEnvironmentKeys = [
   'OPENCODE_DB',

@@ -1,4 +1,6 @@
 // @test-ci {"native":true}
+import '@test/helpers/nativeProcessProbe';
+
 import { spawn as spawnProcess } from 'node:child_process';
 
 import { packageQueryFixture } from '@test/helpers/providers/codex/codexWindowsPackages';
