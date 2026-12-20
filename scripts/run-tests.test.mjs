@@ -23,7 +23,10 @@ test('the runner executes only selected Vitest and script suites, and handles em
     const unrelated = path.join(root, 'tests/unit/unrelated.test.ts');
     writeFileSync(unrelated, '// @test-ci invalid\n');
     const selected = ['tests/unit/example.test.ts'];
-    run('--selection', JSON.stringify(selected), '--script-selection', scriptSelection);
+    // Exercise JSON argument forwarding through the package script on Windows too.
+    copyFileSync('package.json', path.join(root, 'package.json'));
+    execFileSync('bun', ['run', 'test', '--selection', JSON.stringify(selected), '--script-selection', scriptSelection],
+      { cwd: root, stdio: 'pipe', env });
     assert.deepEqual(JSON.parse(readFileSync(path.join(root, 'vitest-args.json'))), [...selected]);
     assert.equal(readFileSync(path.join(root, 'script-ran'), 'utf8'), 'yes');
     writeFileSync(unrelated, '');

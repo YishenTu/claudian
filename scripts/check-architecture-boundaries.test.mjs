@@ -780,19 +780,22 @@ test('Claudian is independent from the standalone collaboration plugin', () => {
   }
 });
 
-test('documented and scheduled npm commands exist in the package manifest', () => {
+test('documented and scheduled project commands use Bun and reference existing scripts', () => {
   const { scripts } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   const files = [
     'README.md',
     'CONTRIBUTING.md',
+    'AGENTS.md', 'tests/AGENTS.md', 'scripts/AGENTS.md', 'package.json',
     ...fs.readdirSync('.github/workflows')
       .filter(file => /\.ya?ml$/.test(file))
       .map(file => path.join('.github/workflows', file)),
   ];
   for (const file of files) {
     const source = fs.readFileSync(file, 'utf8');
-    for (const [, command] of source.matchAll(/\bnpm run ([\w:-]+)/g)) {
-      assert.ok(Object.hasOwn(scripts, command), `${file} invokes missing npm script: ${command}`);
+    assert.doesNotMatch(source, /\b(?:npm run|bun (?:test|build))\b/, file);
+    if (file !== 'README.md') assert.doesNotMatch(source, /\b(?:npm (?:install|ci)|npx)\b/, file);
+    for (const [, command] of source.matchAll(/\bbun run ([\w:-]+)/g)) {
+      assert.ok(Object.hasOwn(scripts, command), `${file} invokes missing Bun script: ${command}`);
     }
   }
 });

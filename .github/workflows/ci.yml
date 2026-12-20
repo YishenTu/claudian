@@ -46,33 +46,31 @@ jobs:
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
 
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
 
-      - name: Check Bun lockfile
-        run: npm run check:lockfile
-
-      - name: Check npm lockfile
-        run: npm install --package-lock-only --ignore-scripts && git diff --exit-code package-lock.json
+      - name: Check lockfiles
+        run: bun run check:lockfile
 
   # Advisories can appear without a dependency edit, so every change that triggers CI audits the lockfile.
-  # npm audit reads the lockfile and needs no installed dependencies.
   dependency-audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          node-version-file: .node-version
+          bun-version-file: package.json
 
       - name: Audit dependencies
-        run: npm audit --audit-level=moderate
+        run: bun audit --audit-level=moderate
 
   # Typecheck and lint each take most of a runner's time, so they run on separate runners.
   typecheck:
@@ -85,7 +83,7 @@ jobs:
         uses: ./.github/actions/setup-dependencies
 
       - name: Typecheck
-        run: npm run typecheck
+        run: bun run typecheck
 
   lint:
     runs-on: ubuntu-latest
@@ -97,7 +95,7 @@ jobs:
         uses: ./.github/actions/setup-dependencies
 
       - name: Lint
-        run: npm run lint
+        run: bun run lint
 
   diff-hygiene:
     if: github.event_name == 'pull_request'
@@ -188,10 +186,10 @@ jobs:
           TEST_LANE: ${{ matrix.lane }}
         run: |
           if [ "$TEST_LANE" = scripts ]; then
-            faketime -m -f +1100d npm run test -- --selection '[]' --script-selection "$SCRIPT_SELECTION"
+            faketime -m -f +1100d bun run test --selection '[]' --script-selection "$SCRIPT_SELECTION"
           else
             mkdir -p test-results
-            faketime -m -f +1100d npm run test -- --selection "$TEST_SELECTION" --script-selection '[]' --shard="$TEST_LANE" --maxWorkers=4 --reporter=default --reporter=json --outputFile=test-results/vitest.json
+            faketime -m -f +1100d bun run test --selection "$TEST_SELECTION" --script-selection '[]' --shard="$TEST_LANE" --maxWorkers=4 --reporter=default --reporter=json --outputFile=test-results/vitest.json
           fi
 
       - name: Save Vitest file durations
@@ -296,17 +294,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+      - name: Set up Node and dependencies
+        uses: ./.github/actions/setup-dependencies
 
       - name: Build production plugin
-        run: npm run build
+        run: bun run build
 
       - name: Run affected platform and real-process tests
         id: native-tests
@@ -316,7 +308,7 @@ jobs:
           TEST_WORKERS: ${{ runner.os == 'Windows' && '4' || '3' }}
         run: |
           mkdir -p test-results
-          npm run test:cross-platform -- --selection "$TEST_SELECTION" --maxWorkers="$TEST_WORKERS" --reporter=default --reporter=json --outputFile=test-results/native.json
+          bun run test:cross-platform --selection "$TEST_SELECTION" --maxWorkers="$TEST_WORKERS" --reporter=default --reporter=json --outputFile=test-results/native.json
 
       - name: Summarize native test timings
         if: always() && steps.native-tests.outcome != 'skipped' && needs.test-scope.outputs.cross-platform-tests != '[]'
@@ -333,7 +325,7 @@ jobs:
 
       - name: Run Windows Pi launch integration
         if: runner.os == 'Windows' && needs.test-scope.outputs.pi-windows == 'true'
-        run: npm run test:unit -- --maxWorkers=1 tests/integration/providers/pi/runtime/PiSubprocess.windows.test.ts
+        run: bun run test:unit --maxWorkers=1 tests/integration/providers/pi/runtime/PiSubprocess.windows.test.ts
 
   # Script checks do not need the build or native suites, so they run on their own runner in parallel.
   windows-scripts:
@@ -345,25 +337,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+      - name: Set up Node and dependencies
+        uses: ./.github/actions/setup-dependencies
 
       # The selected script suite normally includes this check; retain it for script-only changes.
       - name: Run Windows architecture boundaries
         if: needs.test-scope.outputs.script-tests != 'null' && !contains(fromJSON(needs.test-scope.outputs.script-tests), 'scripts/check-architecture-boundaries.test.mjs')
-        run: npm run test:architecture
+        run: bun run test:architecture
 
       - name: Run affected Windows script checks
         shell: bash
         env:
           SCRIPT_SELECTION: ${{ needs.test-scope.outputs.script-tests }}
-        run: npm run test -- --selection '[]' --script-selection "$SCRIPT_SELECTION"
+        run: bun run test --selection '[]' --script-selection "$SCRIPT_SELECTION"
 
   wsl-native:
     needs: test-scope
@@ -376,7 +362,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: npm
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
 
       # WSL1 avoids a nested virtualization requirement on hosted runners.
       # This verifies launch/filesystem/env mechanics, not WSL2 NAT networking.
@@ -395,11 +385,11 @@ jobs:
         env:
           ROOTFS_HIT: ${{ steps.rootfs.outputs.cache-hit }}
         run: |
-          $npmLog = Join-Path $env:RUNNER_TEMP 'npm-ci.log'
-          $npmErr = Join-Path $env:RUNNER_TEMP 'npm-ci.err.log'
-          $npm = Start-Process -FilePath npm.cmd -ArgumentList ci -NoNewWindow -PassThru -RedirectStandardOutput $npmLog -RedirectStandardError $npmErr
+          $bunLog = Join-Path $env:RUNNER_TEMP 'bun-ci.log'
+          $bunErr = Join-Path $env:RUNNER_TEMP 'bun-ci.err.log'
+          $bun = Start-Process -FilePath bun.exe -ArgumentList ci -NoNewWindow -PassThru -RedirectStandardOutput $bunLog -RedirectStandardError $bunErr
           # Without a cached handle, ExitCode is unavailable after the process exits.
-          $null = $npm.Handle
+          $null = $bun.Handle
           $distro = 'claudian-ci'
           $rootfs = Join-Path $env:RUNNER_TEMP 'claudian-wsl-rootfs.tar'
           $location = Join-Path $env:RUNNER_TEMP 'claudian-wsl'
@@ -423,10 +413,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           'for c in bash zsh csh tcsh fish python3 node; do command -v "$c"; done; node --version; /opt/claudian-opencode-v2/opencode --version' | wsl --exec /bin/sh -c "tr -d '\r' | /bin/sh -e"
           $wslExit = $LASTEXITCODE
-          $npm.WaitForExit()
-          Get-Content $npmLog, $npmErr
+          $bun.WaitForExit()
+          Get-Content $bunLog, $bunErr
           if ($wslExit -ne 0) { exit $wslExit }
-          if ($npm.ExitCode -ne 0) { exit $npm.ExitCode }
+          if ($bun.ExitCode -ne 0) { exit $bun.ExitCode }
 
       - name: Save provisioned WSL rootfs
         if: steps.rootfs.outputs.cache-hit != 'true'
@@ -443,7 +433,7 @@ jobs:
           # Space-separated repository paths of the affected WSL suites.
           WSL_TESTS: ${{ join(fromJSON(needs.test-scope.outputs.wsl-suites), ' ') }}
         # PowerShell, unlike Git Bash, passes the POSIX CLI path through unconverted.
-        run: npm run test:unit -- --maxWorkers=3 @($env:WSL_TESTS -split ' ')
+        run: bun run test:unit --maxWorkers=3 @($env:WSL_TESTS -split ' ')
 
   build-artifacts:
     needs: test-scope
@@ -463,7 +453,7 @@ jobs:
         run: node scripts/check-release-version.mjs "$RELEASE_TAG"
 
       - name: Build and inspect production artifacts
-        run: npm run build && npm run check:performance
+        run: bun run build && bun run check:performance
 
       - name: Upload verified release artifacts
         if: startsWith(github.ref, 'refs/tags/')

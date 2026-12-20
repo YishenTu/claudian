@@ -34,8 +34,6 @@ const isAutomation = file => file.startsWith('.github/');
 const isWorkflow = file => file.startsWith('.github/workflows/');
 const isBuildInput = file => !isDocumentation(file) && !isAutomation(file) && !file.startsWith('tests/')
   && !/^scripts\/.*\.test\.mjs$/.test(file) && file !== 'eslint.config.mjs';
-// Inputs to the lockfile parity check; other manifest and lockfile edits already select everything.
-const dependencyInputs = new Set(['scripts/check-lockfile-parity.mjs']);
 const architectureTest = 'scripts/check-architecture-boundaries.test.mjs';
 // Source whose behavior can differ under WSL: launch, execution target, path handling, the session-tool relay,
 // and anything that chooses or reads the installation method. Other source is platform-neutral for WSL.
@@ -83,7 +81,7 @@ export function selectCiTests({ changes, relatedTests, eventName }) {
     } else if (scriptConsumers.has(file)) {
       scripts.add(scriptConsumers.get(file));
     } else if (isWorkflow(file)) {
-      // The architecture check validates npm commands invoked by every workflow.
+      // The architecture check validates Bun commands invoked by every workflow.
       scripts.add(architectureTest);
       // The selection suite verifies that the scheduled workflow still runs full CI.
       if (file === '.github/workflows/nightly.yml') scripts.add('scripts/ciTestSelection.test.mjs');
@@ -125,7 +123,8 @@ export function selectCiTests({ changes, relatedTests, eventName }) {
     wslWindows: wslSuites.length > 0,
     wslSuites,
     build: changes.some(change => isBuildInput(change.path)),
-    dependencies: changes.some(change => dependencyInputs.has(change.path)),
+    // Manifest and lockfile changes already select full verification.
+    dependencies: changes.some(change => change.path === 'scripts/check-lockfiles.mjs'),
     workflows: changes.some(change => isWorkflow(change.path)),
   };
 }

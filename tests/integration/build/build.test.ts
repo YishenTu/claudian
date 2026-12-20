@@ -16,7 +16,7 @@ describe('build script', () => {
     const root = await mkdtemp(path.join(tmpdir(), 'claudian-node-builtins-'));
     try {
       await writeStyles(root);
-      await Promise.all(['package.json', 'package-lock.json', 'bun.lock'].map(file => (
+      await Promise.all(['package.json', 'bun.lock'].map(file => (
         copyFile(path.resolve(file), path.join(root, file))
       )));
       await writeFile(path.join(root, 'src/main.ts'), `
@@ -61,7 +61,7 @@ describe('build script', () => {
     const plugins = path.join(vault, '.obsidian', 'plugins');
     await mkdir(plugins, { recursive: true });
     await writeStyles(root, styleIndex);
-    await Promise.all(['package.json', 'package-lock.json', 'bun.lock', 'manifest.json'].map(name =>
+    await Promise.all(['package.json', 'bun.lock', 'manifest.json'].map(name =>
       copyFile(path.resolve(name), path.join(root, name))));
     await writeFile(path.join(root, 'src/main.ts'), 'export const version = 2;');
     const { id }: { id: string } = JSON.parse(await readFile(path.join(root, 'manifest.json'), 'utf8'));

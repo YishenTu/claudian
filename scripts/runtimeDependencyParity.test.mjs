@@ -22,13 +22,6 @@ test('bundle-critical runtime dependencies require exact manifest and lock agree
       'chart.js': '4.6.3',
     },
   };
-  const packageLock = {
-    packages: {
-      '': { dependencies: { ...packageJson.dependencies } },
-      'node_modules/@anthropic-ai/claude-agent-sdk': { version: '0.3.226' },
-      'node_modules/chart.js': { version: '4.6.3' },
-    },
-  };
   const bunLock = {
     workspaces: {
       '': { dependencies: { ...packageJson.dependencies } },
@@ -39,12 +32,12 @@ test('bundle-critical runtime dependencies require exact manifest and lock agree
     },
   };
 
-  assert.deepEqual(inspectRuntimeDependencyParity({ bunLock, packageJson, packageLock }), []);
+  assert.deepEqual(inspectRuntimeDependencyParity({ bunLock, packageJson }), []);
 
   const rangedManifest = structuredClone(packageJson);
   rangedManifest.dependencies['@anthropic-ai/claude-agent-sdk'] = '^0.3.220';
   assert.deepEqual(
-    inspectRuntimeDependencyParity({ bunLock, packageJson: rangedManifest, packageLock }),
+    inspectRuntimeDependencyParity({ bunLock, packageJson: rangedManifest }),
     [{
       actual: '^0.3.220',
       dependency: '@anthropic-ai/claude-agent-sdk',
@@ -57,26 +50,20 @@ test('bundle-critical runtime dependencies require exact manifest and lock agree
   const rangedLibrary = structuredClone(packageJson);
   rangedLibrary.dependencies['chart.js'] = '^4.6.3';
   assert.deepEqual(
-    inspectRuntimeDependencyParity({ bunLock, packageJson: rangedLibrary, packageLock }),
+    inspectRuntimeDependencyParity({ bunLock, packageJson: rangedLibrary }),
     [{ actual: '^4.6.3', dependency: 'chart.js', expected: 'an exact version', source: 'package.json' }],
   );
 
-  const staleNpmLock = structuredClone(packageLock);
-  staleNpmLock.packages['node_modules/@anthropic-ai/claude-agent-sdk'].version = '0.3.220';
-  assert.deepEqual(
-    inspectRuntimeDependencyParity({ bunLock, packageJson, packageLock: staleNpmLock }),
-    [{
-      actual: '0.3.220',
-      dependency: '@anthropic-ai/claude-agent-sdk',
-      expected: '0.3.226',
-      source: 'package-lock.json resolution',
-    }],
-  );
+  const staleManifest = structuredClone(bunLock);
+  staleManifest.workspaces[''].dependencies['chart.js'] = '4.6.2';
+  assert.deepEqual(inspectRuntimeDependencyParity({ bunLock: staleManifest, packageJson }), [
+    { actual: '4.6.2', dependency: 'chart.js', expected: '4.6.3', source: 'bun.lock manifest' },
+  ]);
 
   const staleBunLock = structuredClone(bunLock);
   staleBunLock.packages['@anthropic-ai/claude-agent-sdk'][0] = '@anthropic-ai/claude-agent-sdk@0.3.220';
   assert.deepEqual(
-    inspectRuntimeDependencyParity({ bunLock: staleBunLock, packageJson, packageLock }),
+    inspectRuntimeDependencyParity({ bunLock: staleBunLock, packageJson }),
     [{
       actual: '0.3.220',
       dependency: '@anthropic-ai/claude-agent-sdk',
@@ -113,24 +100,17 @@ test('production artifact entry rejects dependency drift before emitting main.js
     fs.writeFileSync(path.join(fixtureRoot, 'package.json'), JSON.stringify({
       dependencies: {
         '@anthropic-ai/claude-agent-sdk': '0.3.226',
-      },
-    }));
-    fs.writeFileSync(path.join(fixtureRoot, 'package-lock.json'), JSON.stringify({
-      packages: {
-        '': {
-          dependencies: {
-            '@anthropic-ai/claude-agent-sdk': '0.3.226',
-          },
-        },
-        'node_modules/@anthropic-ai/claude-agent-sdk': { version: '0.3.220' },
+        'chart.js': '4.6.3',
       },
     }));
     fs.writeFileSync(path.join(fixtureRoot, 'bun.lock'), `{
       "workspaces": { "": { "dependencies": {
         "@anthropic-ai/claude-agent-sdk": "0.3.226",
+        "chart.js": "4.6.3",
       }, }, },
       "packages": {
-        "@anthropic-ai/claude-agent-sdk": ["@anthropic-ai/claude-agent-sdk@0.3.226"],
+        "@anthropic-ai/claude-agent-sdk": ["@anthropic-ai/claude-agent-sdk@0.3.220"],
+        "chart.js": ["chart.js@4.6.3"],
       },
     }`);
 
@@ -146,7 +126,7 @@ test('production artifact entry rejects dependency drift before emitting main.js
 
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /Bundle-critical runtime dependency parity failed/);
-    assert.match(result.stderr, /package-lock\.json resolution: @anthropic-ai\/claude-agent-sdk/);
+    assert.match(result.stderr, /bun\.lock resolution: @anthropic-ai\/claude-agent-sdk/);
     assert.equal(fs.existsSync(path.join(fixtureRoot, 'main.js')), false);
   } finally {
     fs.rmSync(fixtureRoot, { force: true, recursive: true });
