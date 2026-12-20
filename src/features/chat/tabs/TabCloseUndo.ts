@@ -1,5 +1,6 @@
 import { Notice, setIcon } from 'obsidian';
 
+import type { TabGroup } from '@/core/bootstrap/tabManagerState';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import { getTabTitle } from '@/features/chat/tabs/TabLifecycle';
 import type { TabManager } from '@/features/chat/tabs/TabManager';
@@ -11,6 +12,8 @@ interface ClosedTab {
   readonly conversationId: string;
   readonly index: number;
   readonly label: string | null;
+  /** Recreated on reopen when the close removed its last tab. */
+  readonly group: TabGroup | null;
   /** Closing the only tab installs a blank replacement, which reopening then reuses. */
   readonly wasOnlyTab: boolean;
   /** The name its badge showed: the label when set, else the conversation title. */
@@ -35,7 +38,7 @@ interface PendingUndo {
 
 type ClosableTabs = Pick<
   TabManager,
-  'closeTab' | 'getTabIdentities' | 'getActiveTab' | 'openConversation' | 'setTabLabel' | 'moveTab'
+  'closeTab' | 'getTabIdentities' | 'getActiveTab' | 'openConversation' | 'setTabLabel' | 'moveTab' | 'getTabGroup'
 >;
 
 export interface TabCloseUndoHost {
@@ -109,6 +112,7 @@ export class TabCloseUndo {
       conversationId: identity.conversationId,
       index,
       label: identity.label ?? null,
+      group: tabs.getTabGroup(tabId),
       wasOnlyTab: identities.length === 1,
       displayName: identity.label ?? getTabTitle(identity, this.host.plugin),
     };
@@ -133,7 +137,10 @@ export class TabCloseUndo {
     const reusesBlank = closed.wasOnlyTab && idsBefore.length === 1 && !!active && !active.conversationId
       && active.state.messages.length === 0 && !active.session.isUserClaimed;
     try {
-      await tabs.openConversation(closed.conversationId, { preferNewTab: !reusesBlank });
+      await tabs.openConversation(closed.conversationId, {
+        preferNewTab: !reusesBlank,
+        placement: { index: closed.index, group: closed.group },
+      });
     } catch {
       new Notice(t('chat.tabNavigation.createTabFailed'));
       return;
@@ -146,8 +153,10 @@ export class TabCloseUndo {
     ));
     if (!reopened) return;
     if (closed.label !== null && !reopened.label) tabs.setTabLabel(reopened.id, closed.label);
-    const others = tabs.getTabIdentities().filter(identity => identity.id !== reopened.id);
-    tabs.moveTab(reopened.id, others[closed.index]?.id ?? null);
+    // A new tab opened in its old place; the reused blank is the only tab, so it can only regain its group.
+    if (reusesBlank && closed.group && !tabs.getTabGroup(reopened.id)) {
+      tabs.moveTab(reopened.id, null, { ...closed.group, collapsed: false });
+    }
   }
 
   #offer(closed: ClosedTab): void {

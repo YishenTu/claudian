@@ -224,7 +224,7 @@ export interface TabManagerCallbacks {
   /** Called when the user's custom label for a tab changes. */
   onTabLabelChanged?: (tabId: TabId, label: string | null) => void;
 
-  /** Called when the user reorders tabs. */
+  /** Called when the user reorders tabs or changes a tab group. */
   onTabOrderChanged?: () => void;
 
   /** Called when tab attention state changes (approval pending, etc.). */

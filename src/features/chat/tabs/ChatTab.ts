@@ -1,5 +1,6 @@
 import type { Component, TFile, WorkspaceLeaf } from 'obsidian';
 
+import type { TabGroup } from '@/core/bootstrap/tabManagerState';
 import type { ProviderId, TitleGenerationService } from '@/core/providers/types';
 import type { TabId } from '@/features/chat/ChatFeatureHost';
 import type { TabAttention } from '@/features/chat/state/types';
@@ -156,4 +157,6 @@ export interface TabBarItem {
   isWorking: boolean;
   attention: TabAttention;
   canClose: boolean;
+  /** The group the tab belongs to; its members are adjacent items. */
+  group?: TabGroup;
 }

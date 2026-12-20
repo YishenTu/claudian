@@ -1,4 +1,4 @@
-import type { AppTabManagerState } from '@/core/bootstrap/tabManagerState';
+import type { AppTabManagerState, TabGroup } from '@/core/bootstrap/tabManagerState';
 import type { ProviderId } from '@/core/providers/types';
 import type { TabId } from '@/features/chat/ChatFeatureHost';
 import type { BlankTabSelection, TabIdentity } from '@/features/chat/tabs/TabIdentity';
@@ -16,7 +16,7 @@ export function memberIdentity(member: TabMember): Readonly<TabIdentity> {
 
 // A restored member remains admitted during assembly. A close claim is reversible
 // and can overlap both a reservation and admission until teardown finishes.
-type TabRecord = { closeClaimed: boolean } & (
+type TabRecord = { closeClaimed: boolean; groupId?: string } & (
   | { phase: 'reserved'; member: null }
   | { phase: 'uncommitted'; member: TabMember; reserved: boolean }
   | { phase: 'admitted'; member: TabMember; reserved: boolean; activation: number | null }
@@ -24,11 +24,13 @@ type TabRecord = { closeClaimed: boolean } & (
 
 /**
  * One record per tab: membership, admission, close claims, assembly reservations, and committed
- * activation history, plus the optimistic active tab. Only TabManager and the owners it composes
+ * activation history, plus tab groups and the optimistic active tab. Only TabManager and the owners it composes
  * (activation, close policy) mutate it; collaborators read it through `TabMembershipView`.
  */
 export class TabMembership implements TabMembershipView {
   readonly #records = new Map<TabId, TabRecord>();
+  /** Groups with at least one member. Members are always adjacent in membership order. */
+  readonly #groups = new Map<string, TabGroup>();
   #activeTabId: TabId | null = null;
   #activationClock = 0;
   /**
@@ -126,7 +128,11 @@ export class TabMembership implements TabMembershipView {
   }
 
   setActiveTabId(tabId: TabId | null): void {
+    // A layout change clears the active tab on the way to the next one.
+    const previous = this.#activeTabId ?? this.getRetainedActiveTabId();
     this.#activeTabId = tabId;
+    // Opening a folded tab reveals it; returning to the tab last worked in does not.
+    if (tabId !== null && tabId !== previous) this.unfold(tabId);
   }
 
   /** Holds `tabId` for an assembly: a new ID, or the restored tab being assembled. */
@@ -142,11 +148,13 @@ export class TabMembership implements TabMembershipView {
     else if (record) record.reserved = false;
   }
 
-  /** Adds an admitted restored tab, appended to membership order. */
-  addRestored(identity: TabIdentity): void {
+  /** Appends an admitted restored tab; a saved group's tabs are adjacent, so they arrive one after another. */
+  addRestored(identity: TabIdentity, group: TabGroup | null = null): void {
     this.#records.set(identity.id, {
       phase: 'admitted', member: { kind: 'restored', identity }, closeClaimed: false, reserved: false, activation: null,
+      groupId: group?.id,
     });
+    if (group) this.#groups.set(group.id, group);
   }
 
   /** Unloads an assembled tab to its restored identity, keeping position and activation history. */
@@ -202,6 +210,7 @@ export class TabMembership implements TabMembershipView {
     else record.member.identity.lifecycleState = 'closing';
     const { member, reserved, closeClaimed } = record;
     this.#records.set(tabId, { phase: 'uncommitted', member, reserved, closeClaimed });
+    this.#dropEmptyGroups();
   }
 
   /** Drops the tab; a reserved ID stays held until its assembly settles. */
@@ -238,23 +247,110 @@ export class TabMembership implements TabMembershipView {
   }
 
   /**
-   * Moves a tab before another member, or to the end (null), keeping its record so admission,
-   * activation history and the runtime are untouched. Returns whether membership order changed.
+   * Moves a tab before another member, or to the end (null), into `group` or out of any group (null). Records are
+   * kept, so admission, activation history and the runtime are untouched. Groups stay adjacent: a member lands
+   * within its group's run, and other tabs land after a run they would split. A group without members yet starts
+   * with this tab. Returns whether order or membership changed.
    */
-  move(tabId: TabId, beforeTabId: TabId | null): boolean {
+  move(tabId: TabId, beforeTabId: TabId | null, group: TabGroup | null): boolean {
     const record = this.#records.get(tabId);
     if (!record?.member || tabId === beforeTabId) return false;
-    if (beforeTabId !== null && !this.#records.get(beforeTabId)?.member) return false;
-    const memberIds = [...this.#records].flatMap(([id, candidate]) => (candidate.member ? [id] : []));
-    const target = beforeTabId === null ? memberIds.length : memberIds.indexOf(beforeTabId);
-    if (target === memberIds.indexOf(tabId) + 1) return false;
+    const before = this.#memberIds();
+    const ids = before.filter(id => id !== tabId);
+    let index = beforeTabId === null ? ids.length : ids.indexOf(beforeTabId);
+    if (index < 0) return false;
 
-    const entries = [...this.#records].filter(([id]) => id !== tabId);
-    const insertAt = beforeTabId === null ? entries.length : entries.findIndex(([id]) => id === beforeTabId);
-    entries.splice(insertAt, 0, [tabId, record]);
-    this.#records.clear();
-    for (const [id, entry] of entries) this.#records.set(id, entry);
+    const first = group ? ids.findIndex(id => this.#records.get(id)?.groupId === group.id) : -1;
+    index = first >= 0 ? Math.min(Math.max(index, first), this.#runEnd(ids, first)) : this.#pastSplitRun(ids, index);
+    ids.splice(index, 0, tabId);
+
+    const regrouped = record.groupId !== group?.id;
+    if (!regrouped && ids.every((id, at) => id === before[at])) return false;
+    if (group && !this.#groups.has(group.id)) this.#groups.set(group.id, group);
+    record.groupId = group?.id;
+    this.#reorder(ids);
+    this.#dropEmptyGroups();
     return true;
+  }
+
+  getGroup(tabId: TabId): TabGroup | null {
+    const groupId = this.#records.get(tabId)?.groupId;
+    return groupId === undefined ? null : this.#groups.get(groupId) ?? null;
+  }
+
+  getGroups(): readonly TabGroup[] {
+    return [...this.#groups.values()];
+  }
+
+  /** Returns whether the group changed. */
+  updateGroup(groupId: string, patch: Partial<Omit<TabGroup, 'id'>>): boolean {
+    const group = this.#groups.get(groupId);
+    if (!group) return false;
+    const updated = { ...group, ...patch };
+    if (updated.name === group.name && updated.color === group.color && updated.collapsed === group.collapsed) return false;
+    this.#groups.set(groupId, updated);
+    return true;
+  }
+
+  /** Unfolds the group hiding a tab, if any. Returns whether the group changed. */
+  unfold(tabId: TabId): boolean {
+    const group = this.getGroup(tabId);
+    return !!group && this.updateGroup(group.id, { collapsed: false });
+  }
+
+  /** Moves a whole group before a tab, or to the end (null), never into another group. */
+  moveGroup(groupId: string, beforeTabId: TabId | null): boolean {
+    const before = this.#memberIds();
+    const members = before.filter(id => this.#records.get(id)?.groupId === groupId);
+    const ids = before.filter(id => !members.includes(id));
+    const index = beforeTabId === null ? ids.length : ids.indexOf(beforeTabId);
+    if (index < 0 || members.length === 0) return false;
+    ids.splice(this.#pastSplitRun(ids, index), 0, ...members);
+    if (ids.every((id, at) => id === before[at])) return false;
+    this.#reorder(ids);
+    return true;
+  }
+
+  /** Dissolves a group, leaving its tabs where they are. */
+  ungroup(groupId: string): boolean {
+    if (!this.#groups.delete(groupId)) return false;
+    for (const record of this.#records.values()) if (record.groupId === groupId) delete record.groupId;
+    return true;
+  }
+
+  /** `index`, or the end of the group run that inserting there would split. */
+  #pastSplitRun(ids: readonly TabId[], index: number): number {
+    const groupId = this.#records.get(ids[index])?.groupId;
+    const splits = groupId !== undefined && index > 0 && this.#records.get(ids[index - 1])?.groupId === groupId;
+    return splits ? this.#runEnd(ids, index) : index;
+  }
+
+  /** The index after the last member of the group run that `ids[index]` belongs to. */
+  #runEnd(ids: readonly TabId[], index: number): number {
+    const groupId = this.#records.get(ids[index])?.groupId;
+    let end = index;
+    while (end < ids.length && this.#records.get(ids[end])?.groupId === groupId) end++;
+    return end;
+  }
+
+  #memberIds(): TabId[] {
+    return [...this.#records].flatMap(([id, record]) => (record.member ? [id] : []));
+  }
+
+  /** Applies a new member order; reserved IDs without a member keep their places. */
+  #reorder(ids: readonly TabId[]): void {
+    const order = ids[Symbol.iterator]();
+    const entries = [...this.#records].map(([id, record]): [TabId, TabRecord] => {
+      const next = record.member ? order.next().value as TabId : id;
+      return [next, this.#records.get(next)!];
+    });
+    this.#records.clear();
+    for (const [id, record] of entries) this.#records.set(id, record);
+  }
+
+  #dropEmptyGroups(): void {
+    const used = new Set([...this.#records.values()].map(record => record.groupId));
+    for (const groupId of this.#groups.keys()) if (!used.has(groupId)) this.#groups.delete(groupId);
   }
 
   /** Seals every identity for the final shutdown snapshot. */
@@ -265,6 +361,7 @@ export class TabMembership implements TabMembershipView {
 
   clear(): void {
     this.#records.clear();
+    this.#groups.clear();
     this.#activeTabId = null;
   }
 
@@ -313,9 +410,15 @@ export class TabMembership implements TabMembershipView {
           : {}),
         ...(tab.label ? { label: tab.label } : {}),
         ...(isActivePreview ? { preview: true as const } : {}),
+        ...(record.groupId === undefined ? {} : { groupId: record.groupId }),
       });
     }
-    return { openTabs, activeTabId: activePreviewId ?? this.getRetainedActiveTabId() };
+    const tabGroups = this.getGroups().filter(group => openTabs.some(tab => tab.groupId === group.id));
+    return {
+      openTabs,
+      ...(tabGroups.length > 0 ? { tabGroups } : {}),
+      activeTabId: activePreviewId ?? this.getRetainedActiveTabId(),
+    };
   }
 
   /** The most recently activated admitted tab, when it is a provisional preview. */

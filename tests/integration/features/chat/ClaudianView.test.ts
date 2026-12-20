@@ -11,6 +11,7 @@ import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProvid
 import { createClaudianView } from '@test/helpers/features/chat/ClaudianViewHarness';
 import { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
 import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
+import { holdHistory } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Menu, Notice, Platform, Scope, TFile, Vault } from 'obsidian';
@@ -796,6 +797,132 @@ describe('ClaudianView tab controls and layout', () => {
       expect.objectContaining({ conversationId: 'two', label: 'Spec' }),
       expect.objectContaining({ id: typed.id, conversationId: null }),
     ]);
+  });
+
+  it('creates, names, folds and closes a tab group from the bar, and Undo brings the group back', async () => {
+    const { view, manager, contentEl } = await openView();
+    await manager.openConversation('one');
+    await manager.openConversation('two', { preferNewTab: true });
+    await view.createNewTab();
+    const [first, second] = manager.getTabIdentities();
+    const bar = within(contentEl.querySelector<HTMLElement>('.claudian-tab-badges')!);
+    const choose = async (control: RegExp, title: string) => {
+      fireEvent.contextMenu(await bar.findByRole('button', { name: control }));
+      const { items } = (Menu as unknown as { instances: Array<{ items: Array<{ title: string; clickHandler: () => void }> }> }).instances.at(-1)!;
+      items.find(entry => entry.title === title)!.clickHandler();
+    };
+
+    // The new group opens for naming at once, without waiting for the next bar refresh.
+    await choose(/\(two\)|^two/, t('chat.tabNavigation.newGroup'));
+    const input = bar.getByRole<HTMLInputElement>('textbox', { name: t('chat.tabNavigation.groupName') });
+    expect(document.activeElement).toBe(input);
+    fireEvent.input(input, { target: { value: 'Research' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(manager.getTabGroup(second.id)).toMatchObject({ name: 'Research' });
+
+    await manager.switchToTab(second.id);
+    fireEvent.click(await bar.findByRole('button', { name: /^Research/ }));
+    await waitFor(() => expect(bar.getAllByRole('button')).toHaveLength(3));
+    expect(view.getState()).toMatchObject({ tabWorkspace: { tabGroups: [{ name: 'Research', collapsed: true }] } });
+    // Renaming the current tab unfolds the group that hides it.
+    expect(view.renameActiveTab()).toBe(true);
+    fireEvent.keyDown(bar.getByRole('textbox', { name: t('chat.tabNavigation.tabName') }), { key: 'Escape' });
+
+    const closed = vi.spyOn(manager, 'closeTab');
+    await choose(/^Research/, t('chat.tabNavigation.closeGroup'));
+    await waitFor(() => expect(closed).toHaveBeenCalledOnce());
+    await closed.mock.results[0].value;
+    await waitFor(() => expect(bar.queryByRole('button', { name: /^Research/ })).toBeNull());
+    const opened = vi.spyOn(manager, 'openConversation');
+    view.reopenClosedTab();
+    await settledCall(opened, 0);
+    expect(manager.getTabIdentities().map(tab => tab.conversationId)).toEqual(['one', 'two', null]);
+    expect(manager.getTabGroup(manager.getTabIdentities()[1].id)).toMatchObject({ name: 'Research' });
+    expect(manager.getTabGroup(first.id)).toBeNull();
+  });
+
+  it('closes every tab of a group, leaving the last blank draft open outside it', async () => {
+    const { view, manager, contentEl } = await openView();
+    await manager.openConversation('one');
+    await manager.openConversation('two', { preferNewTab: true });
+    await view.createNewTab();
+    const [first, second, blank] = manager.getTabIdentities();
+    manager.createTabGroup(first.id);
+    for (const { id } of [second, blank]) manager.moveTab(id, null, manager.getTabGroup(first.id));
+    const bar = within(contentEl.querySelector<HTMLElement>('.claudian-tab-badges')!);
+    const groupName = new RegExp(`^${t('chat.tabNavigation.defaultGroupName')}`);
+
+    fireEvent.contextMenu(await bar.findByRole('button', { name: groupName }));
+    const { items } = (Menu as unknown as { instances: Array<{ items: Array<{ title: string; clickHandler: () => void }> }> }).instances.at(-1)!;
+    items.find(entry => entry.title === t('chat.tabNavigation.closeGroup'))!.clickHandler();
+
+    await waitFor(() => expect(bar.queryByRole('button', { name: groupName })).toBeNull());
+    expect(bar.getAllByRole('button')).toHaveLength(1);
+    expect(manager.getTabIdentities().map(tab => tab.id)).toEqual([blank.id]);
+  });
+
+  it('shows a tab reopened into a folded group, whether or not the group outlived the close', async () => {
+    const { view, manager } = await openView();
+    await manager.openConversation('one');
+    await manager.openConversation('two', { preferNewTab: true });
+    const [first, second] = manager.getTabIdentities();
+    const groupId = manager.createTabGroup(second.id)!;
+    const closed = vi.spyOn(manager, 'closeTab');
+    const opened = vi.spyOn(manager, 'openConversation');
+    const reopenFromFold = async () => {
+      manager.updateTabGroup(groupId, { collapsed: true });
+      closed.mockClear();
+      opened.mockClear();
+      view.closeActiveTab();
+      await closed.mock.results[0].value;
+      await waitFor(() => expect(view.canReopenClosedTab()).toBe(true));
+      view.reopenClosedTab();
+      await settledCall(opened, 0);
+      return manager.getTabBarItems().find(item => item.isActive);
+    };
+
+    expect(await reopenFromFold()).toMatchObject({ title: 'two', group: { id: groupId, collapsed: false } });
+    // The group now keeps a member while its current tab closes, and is folded again before Undo.
+    manager.moveTab(first.id, null, manager.getTabGroup(manager.getActiveTabId()!));
+    closed.mockClear();
+    opened.mockClear();
+    view.closeActiveTab();
+    await closed.mock.results[0].value;
+    await waitFor(() => expect(view.canReopenClosedTab()).toBe(true));
+    manager.updateTabGroup(groupId, { collapsed: true });
+    view.reopenClosedTab();
+    await settledCall(opened, 0);
+    expect(manager.getTabBarItems().find(item => item.isActive)).toMatchObject({ title: 'two', group: { id: groupId, collapsed: false } });
+
+    // As the only tab, it refills the blank draft that replaced it and brings the group back with it.
+    await manager.closeTab(first.id);
+    expect(await reopenFromFold()).toMatchObject({ title: 'two', group: { id: groupId, collapsed: false } });
+    expect(manager.getTabCount()).toBe(1);
+  });
+
+  it('puts a reopened tab back before its history loads, so a move made meanwhile stands', async () => {
+    const { view, manager, plugin } = await openView();
+    await manager.openConversation('one');
+    await manager.openConversation('two', { preferNewTab: true });
+    const [first, second] = manager.getTabIdentities();
+    const research = manager.createTabGroup(first.id)!;
+    const code = manager.createTabGroup(second.id)!;
+    manager.moveTabGroup(code, first.id);
+    const closed = vi.spyOn(manager, 'closeTab');
+    const opened = vi.spyOn(manager, 'openConversation');
+    const layout = () => manager.getTabBarItems().map(item => [item.title, item.group?.id]);
+
+    view.closeActiveTab();
+    await closed.mock.results[0].value;
+    await waitFor(() => expect(view.canReopenClosedTab()).toBe(true));
+    const history = holdHistory(plugin, 'two');
+    view.reopenClosedTab();
+    await history.started;
+    expect(layout()).toEqual([['two', code], ['one', research]]);
+    manager.moveTab(manager.getActiveTabId()!, null, manager.getTabGroup(first.id));
+    history.release();
+    await settledCall(opened, 0);
+    expect(layout()).toEqual([['one', research], ['two', research]]);
   });
 
   it('reopens recent closes newest first from the command, sharing the history with the pill', async () => {

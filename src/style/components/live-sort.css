@@ -16,6 +16,11 @@
   display: none;
 }
 
+/* Stands in for the folded elements; shrinking in a scrolled row would shift it under the pointer. */
+.claudian-live-sort-spacer {
+  flex: none;
+}
+
 /* The lifted row paints above the rows sliding under it and lets the pointer through. */
 .claudian-live-sorting > .claudian-live-sort-lifted {
   position: relative;

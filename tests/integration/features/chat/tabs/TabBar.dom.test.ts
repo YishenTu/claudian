@@ -9,6 +9,7 @@ import { createEvent, fireEvent, within } from '@testing-library/dom';
 import { Menu } from 'obsidian';
 import type { Mock } from 'vitest';
 
+import type { TabGroup } from '@/core/bootstrap/tabManagerState';
 import type { TabBarItem } from '@/features/chat/tabs/ChatTab';
 import { TabBar } from '@/features/chat/tabs/TabBar';
 import { setLocale, t } from '@/i18n/i18n';
@@ -40,6 +41,11 @@ function setup(items: TabBarItem[] = [item(), item({ id: 'tab-2', index: 2, titl
     onTabClose: vi.fn(),
     onTabLabelChange: vi.fn(),
     onTabMove: vi.fn(),
+    onTabGroupCreate: vi.fn(),
+    onTabGroupChange: vi.fn(),
+    onTabGroupMove: vi.fn(),
+    onTabGroupRemove: vi.fn(),
+    onTabGroupClose: vi.fn(),
     onDisplayStateChanged: vi.fn(),
   };
   const tabBar = new TabBar(container, callbacks);
@@ -97,6 +103,26 @@ function layOut(badges: HTMLElement[]): void {
   });
 }
 
+/**
+ * Lays the bar out live, since jsdom has no layout: 24px tabs and 60px group names, 4px apart in reading order.
+ * Folded controls take no room.
+ */
+function layOutLive(container: HTMLElement, barWidth = 400): void {
+  const widthOf = (el: Element): number => {
+    if (el.classList.contains('claudian-live-sort-folded')) return 0;
+    return el.classList.contains('claudian-tab-group') ? 60 : 24;
+  };
+  for (const el of Array.from(container.children)) {
+    el.getBoundingClientRect = () => {
+      const before = Array.from(container.children).slice(0, Array.from(container.children).indexOf(el));
+      const start = before.reduce((sum, sibling) => sum + (widthOf(sibling) && widthOf(sibling) + 4), 0);
+      const width = widthOf(el);
+      const x = container.style.direction === 'rtl' ? barWidth - start - width : start;
+      return DOMRect.fromRect({ x, y: 0, width, height: 24 });
+    };
+  }
+}
+
 function threeItems(overrides: Partial<TabBarItem> = {}): TabBarItem[] {
   return [
     item(overrides),
@@ -128,12 +154,12 @@ describe('TabBar tab labels', () => {
 
     const menu = openMenu(closeable);
     expect(callbacks.onTabClose).not.toHaveBeenCalled();
-    expect(menuTitles(menu)).toEqual(['Rename tab…', 'Show title', 'Move right', 'Close tab']);
+    expect(menuTitles(menu)).toEqual(['Rename tab…', 'Show title', 'Move right', 'New group', 'Close tab']);
     chooseMenuItem(menu, 'Close tab');
     expect(callbacks.onTabClose).toHaveBeenCalledWith('tab-1');
 
     const pinned = ui.getByRole('button', { name: 'Pinned session, idle' });
-    expect(menuTitles(openMenu(pinned))).toEqual(['Rename tab…', 'Show title', 'Move left']);
+    expect(menuTitles(openMenu(pinned))).toEqual(['Rename tab…', 'Show title', 'Move left', 'New group']);
   });
 
   it('marks only tabs that want the user, with a shape per state that does not rely on color', () => {
@@ -213,6 +239,7 @@ describe('TabBar tab labels', () => {
       expect(menuTitles(menu)).toEqual([
         t('chat.tabNavigation.renameTab'),
         t('chat.tabNavigation.showTitle'),
+        t('chat.tabNavigation.newGroup'),
         t('chat.tabNavigation.closeTab'),
       ]);
       chooseMenuItem(menu, t('chat.tabNavigation.showTitle'));
@@ -241,6 +268,7 @@ describe('TabBar tab labels', () => {
         t('chat.tabNavigation.renameTab'),
         t('chat.tabNavigation.resetName'),
         t('chat.tabNavigation.showName'),
+        t('chat.tabNavigation.newGroup'),
         t('chat.tabNavigation.closeTab'),
       ]);
       chooseMenuItem(namedMenu, t('chat.tabNavigation.showName'));
@@ -390,7 +418,7 @@ describe('TabBar tab labels', () => {
     tabBar.update([item(), item({ id: 'tab-2', index: 2, title: 'Second session', label: 'Docs' })]);
     expect(ui.getByRole('button', { name: /^Docs/ }).textContent).toBe('2');
     const menu = openMenu(ui.getByRole('button', { name: /^Docs/ }));
-    expect(menuTitles(menu)).toEqual(['Rename tab…', 'Reset tab name', 'Show name', 'Move left', 'Close tab']);
+    expect(menuTitles(menu)).toEqual(['Rename tab…', 'Reset tab name', 'Show name', 'Move left', 'New group', 'Close tab']);
     chooseMenuItem(menu, 'Reset tab name');
     expect(callbacks.onTabLabelChange).toHaveBeenLastCalledWith('tab-2', null);
   });
@@ -514,11 +542,11 @@ describe('TabBar tab labels', () => {
     const middle = ui.getByRole('button', { name: /^Second/ });
 
     chooseMenuItem(openMenu(middle), 'Move left');
-    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('tab-2', 'tab-1');
+    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('tab-2', 'tab-1', null);
     chooseMenuItem(openMenu(middle), 'Move right');
-    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('tab-2', null);
+    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('tab-2', null, null);
     chooseMenuItem(openMenu(ui.getByRole('button', { name: /^Refactor/ })), 'Move right');
-    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('tab-1', 'tab-3');
+    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('tab-1', 'tab-3', null);
   });
 
   it('starts renaming the requested tab from a command', () => {
@@ -558,7 +586,7 @@ describe('TabBar live sorting', () => {
     firePointer('pointerUp', document, 0, 90);
     fireEvent.click(first);
 
-    expect(callbacks.onTabMove).toHaveBeenCalledExactlyOnceWith('tab-1', null);
+    expect(callbacks.onTabMove).toHaveBeenCalledExactlyOnceWith('tab-1', null, null);
     expect(callbacks.onTabClick).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(0);
     expect(third.classList.contains('claudian-tab-badge-streaming')).toBe(true);
@@ -577,7 +605,7 @@ describe('TabBar live sorting', () => {
     firePointer('pointerMove', document, 0, 46);
     expect([first, second, third].map(badge => badge.style.transform)).toEqual(['', 'translateX(28px)', 'translateX(-14px)']);
     firePointer('pointerUp', document, 0, 46);
-    expect(callbacks.onTabMove).toHaveBeenCalledExactlyOnceWith('tab-3', 'tab-2');
+    expect(callbacks.onTabMove).toHaveBeenCalledExactlyOnceWith('tab-3', 'tab-2', null);
     fireEvent.click(third);
     expect(callbacks.onTabClick).not.toHaveBeenCalled();
   });
@@ -592,7 +620,28 @@ describe('TabBar live sorting', () => {
     firePointer('pointerMove', document, 0, 40);
     expect([first, second, third].map(badge => badge.style.transform)).toEqual(['translateX(30px)', 'translateX(-28px)', '']);
     firePointer('pointerUp', document, 0, 40);
-    expect(callbacks.onTabMove).toHaveBeenCalledExactlyOnceWith('tab-1', 'tab-3');
+    expect(callbacks.onTabMove).toHaveBeenCalledExactlyOnceWith('tab-1', 'tab-3', null);
+  });
+
+  it('drags and moves tabs toward the side they read to in a right-to-left bar', () => {
+    const { callbacks, container, ui } = setup(threeItems());
+    container.style.direction = 'rtl';
+    layOutLive(container);
+    const [first, second, third] = ui.getAllByRole('button');
+
+    // The first tab sits rightmost, so dragging it left moves it toward the end.
+    firePointer('pointerDown', first, 0, 390);
+    firePointer('pointerMove', document, 0, 360);
+    expect([first, second, third].map(badge => badge.style.transform)).toEqual(['translateX(-30px)', 'translateX(28px)', '']);
+    firePointer('pointerUp', document, 0, 360);
+    expect(callbacks.onTabMove).toHaveBeenCalledExactlyOnceWith('tab-1', 'tab-3', null);
+
+    expect(menuTitles(openMenu(first))).not.toContain('Move right');
+    const menu = openMenu(second);
+    chooseMenuItem(menu, 'Move left');
+    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('tab-2', null, null);
+    chooseMenuItem(menu, 'Move right');
+    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('tab-2', 'tab-1', null);
   });
 
   it('keeps clicks, Escape and renames free of drags', async () => {
@@ -626,5 +675,188 @@ describe('TabBar live sorting', () => {
     firePointer('pointerUp', document, 0, 70);
     expect(offsets()).toEqual(['', '', '']);
     expect(callbacks.onTabMove).not.toHaveBeenCalled();
+  });
+});
+
+describe('TabBar groups', () => {
+  const research: TabGroup = { id: 'research', name: 'Research', color: 'purple', collapsed: false };
+  const since = testDate().getTime();
+
+  /** A | Research: B C | D */
+  function grouped(group: Partial<TabGroup> = {}, members: Partial<TabBarItem> = {}): TabBarItem[] {
+    return ['A', 'B', 'C', 'D'].map((title, index) => item({
+      id: title, index: index + 1, title,
+      ...(title === 'B' || title === 'C' ? { group: { ...research, ...group }, ...members } : {}),
+    }));
+  }
+  const names = (ui: ReturnType<typeof setup>['ui']) => ui.getAllByRole('button').map(button => button.getAttribute('aria-label'));
+  const button = (ui: ReturnType<typeof setup>['ui'], name: RegExp) => ui.getByRole('button', { name });
+
+  it('folds a group to one control that reports its tabs, most urgent state and the current tab', async () => {
+    const { callbacks, container, tabBar, ui } = setup(grouped());
+    expect(names(ui)).toEqual(['A, idle', 'Research, 2 tabs', 'B, idle', 'C, idle', 'D, idle']);
+    const chip = button(ui, /^Research/);
+    expect(chip.getAttribute('aria-expanded')).toBe('true');
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(chip);
+    expect(callbacks.onTabGroupChange).toHaveBeenCalledExactlyOnceWith('research', { collapsed: true });
+
+    const folded = grouped({ collapsed: true });
+    folded[1] = { ...folded[1], isWorking: true, isActive: true };
+    folded[2] = { ...folded[2], attention: { kind: 'action-required', since } };
+    chip.focus();
+    tabBar.update(folded);
+    expect(names(ui)).toEqual(['A, idle', 'Research, 2 tabs, needs your input', 'D, idle']);
+    expect(button(ui, /^Research/)).toBe(chip);
+    expect(document.activeElement).toBe(chip);
+    expect(chip.getAttribute('aria-expanded')).toBe('false');
+    expect(chip.getAttribute('aria-current')).toBe('true');
+    expect(cornerMarks([chip])[0]?.glyph).toBeTruthy();
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(chip);
+    expect(callbacks.onTabGroupChange).toHaveBeenLastCalledWith('research', { collapsed: false });
+
+    tabBar.update(grouped());
+    expect(chip.getAttribute('aria-current')).toBeNull();
+    expect(names(ui)).toHaveLength(5);
+  });
+
+  it('keeps a group name in place through a refresh, so a click that began before it lands', () => {
+    const { tabBar, ui } = setup(grouped());
+    const pressed = ui.getByText('Research');
+    tabBar.update(grouped({}, { isWorking: true }));
+    expect(ui.getByText('Research')).toBe(pressed);
+    tabBar.update(grouped({ collapsed: true }));
+    expect(ui.getByText('Research')).toBe(pressed);
+  });
+
+  it('keeps keyboard focus in the bar when the focused control leaves it', () => {
+    const { tabBar, ui } = setup(grouped());
+    button(ui, /^Research/).focus();
+    const ungrouped = grouped().map(({ group: _group, ...rest }) => rest);
+    tabBar.update(ungrouped);
+    expect(document.activeElement).toBe(button(ui, /^B,/));
+
+    // Moving the focused tab into a folded group leaves the group's name to stand in for it.
+    tabBar.update(grouped({ collapsed: true }));
+    expect(document.activeElement).toBe(button(ui, /^Research/));
+  });
+
+  it('scrolls to the control that takes over keyboard focus, and stays put on other refreshes', () => {
+    const { container, tabBar, ui } = setup(grouped({ collapsed: true }));
+    const chip = button(ui, /^Research/);
+    // A browser scrolls a focused control into view; jsdom does not.
+    chip.focus = () => { HTMLElement.prototype.focus.call(chip); container.scrollLeft = 80; };
+    button(ui, /^A,/).focus();
+    const moved = grouped({ collapsed: true });
+    moved[0] = { ...moved[0], group: moved[1].group };
+    tabBar.update(moved);
+    expect(document.activeElement).toBe(chip);
+    expect(container.scrollLeft).toBe(80);
+
+    container.scrollLeft = 20;
+    tabBar.update(moved);
+    expect(container.scrollLeft).toBe(20);
+  });
+
+  it('groups, regroups and ungroups tabs from the menus', () => {
+    const { callbacks, ui } = setup(grouped());
+    chooseMenuItem(openMenu(button(ui, /^A/)), 'New group');
+    expect(callbacks.onTabGroupCreate).toHaveBeenCalledExactlyOnceWith('A');
+    chooseMenuItem(openMenu(button(ui, /^A/)), 'Move to “Research”');
+    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('A', null, research);
+    const memberMenu = openMenu(button(ui, /^B/));
+    expect(menuTitles(memberMenu)).not.toContain('Move to “Research”');
+    chooseMenuItem(memberMenu, 'Remove from group');
+    expect(callbacks.onTabMove).toHaveBeenLastCalledWith('B', 'C', null);
+    expect(menuTitles(openMenu(button(ui, /^A/)))).not.toContain('Remove from group');
+
+    const groupMenu = openMenu(button(ui, /^Research/));
+    chooseMenuItem(groupMenu, 'Green');
+    expect(callbacks.onTabGroupChange).toHaveBeenLastCalledWith('research', { color: 'green' });
+    chooseMenuItem(groupMenu, 'Move left');
+    expect(callbacks.onTabGroupMove).toHaveBeenLastCalledWith('research', 'A');
+    chooseMenuItem(groupMenu, 'Move right');
+    expect(callbacks.onTabGroupMove).toHaveBeenLastCalledWith('research', null);
+    chooseMenuItem(groupMenu, 'Ungroup');
+    expect(callbacks.onTabGroupRemove).toHaveBeenCalledExactlyOnceWith('research');
+    chooseMenuItem(groupMenu, 'Close tabs in group');
+    expect(callbacks.onTabGroupClose).toHaveBeenCalledExactlyOnceWith('research');
+  });
+
+  it('renames a group in place, keeping its name when the edit is empty or cancelled', () => {
+    const { callbacks, tabBar, ui } = setup(grouped());
+    const rename = (value: string, key: string) => {
+      chooseMenuItem(openMenu(button(ui, /^(Research|Papers)/)), 'Rename group…');
+      const input = ui.getByRole<HTMLInputElement>('textbox', { name: 'Group name' });
+      fireEvent.input(input, { target: { value } });
+      fireEvent.keyDown(input, { key });
+    };
+    rename('   ', 'Enter');
+    rename('Other', 'Escape');
+    expect(callbacks.onTabGroupChange).not.toHaveBeenCalled();
+    rename('  Papers ', 'Enter');
+    expect(callbacks.onTabGroupChange).toHaveBeenCalledExactlyOnceWith('research', { name: 'Papers' });
+    expect(document.activeElement).toBe(button(ui, /^Papers, 2 tabs/));
+    expect(callbacks.onTabLabelChange).not.toHaveBeenCalled();
+
+    // Folding away the tab being renamed ends the edit instead of leaving a stray input.
+    tabBar.beginRename('B');
+    tabBar.update(grouped({ collapsed: true }));
+    expect(ui.queryByRole('textbox')).toBeNull();
+    expect(names(ui)).toEqual(['A, idle', 'Research, 2 tabs, idle', 'D, idle']);
+  });
+
+  describe('dragging', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+  afterEach(async () => {
+    await vi.runOnlyPendingTimersAsync();
+    vi.useRealTimers();
+  });
+
+  // Badges sit 28px apart: A 0, Research 28, B 56, C 84, D 112.
+  it.each([
+    ['A', 10, 45, 'just after its name, joining', ['A', 'B', research]],
+    ['A', 10, 70, 'between members, joining', ['A', 'C', research]],
+    ['A', 10, 98, 'just past its last tab, staying out', ['A', 'D', null]],
+    ['D', 120, 92, 'between members, joining', ['D', 'C', research]],
+    ['B', 66, 94, 'to its end, staying in', ['B', 'D', research]],
+    ['B', 66, 10, 'ahead of every tab, leaving', ['B', 'A', null]],
+    ['C', 94, 122, 'past the next tab, leaving', ['C', null, null]],
+  ] as const)('drags %s from %ipx to %ipx: %s', (title, from, to, _case, expected) => {
+    const { callbacks, ui } = setup(grouped());
+    layOut(ui.getAllByRole('button'));
+    firePointer('pointerDown', button(ui, new RegExp(`^${title},`)), 0, from);
+    firePointer('pointerMove', document, 0, to);
+    firePointer('pointerUp', document, 0, to);
+    expect(callbacks.onTabMove).toHaveBeenCalledExactlyOnceWith(...expected);
+    expect(callbacks.onTabGroupMove).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['right past a tab', 50, ['research', 'E']],
+    ['right past a tab and a whole group', 130, ['research', null]],
+    ['left past a tab', -28, ['research', 'A']],
+  ] as const)('drags a group as one piece %s', (_case, distance, expected) => {
+    const code: TabGroup = { ...research, id: 'code', name: 'Code' };
+    const { callbacks, container, ui } = setup([
+      ...grouped(),
+      item({ id: 'E', index: 5, title: 'E', group: code }),
+      item({ id: 'F', index: 6, title: 'F', group: code }),
+    ]);
+    layOutLive(container);
+    const [memberB, memberC] = [button(ui, /^B,/), button(ui, /^C,/)];
+
+    firePointer('pointerDown', button(ui, /^Research/), 0, 40);
+    firePointer('pointerMove', document, 0, 40 + distance);
+    // The members travel folded under the name they belong to, and another group slides aside whole.
+    for (const member of [memberB, memberC]) expect(member.classList.contains('claudian-live-sort-folded')).toBe(true);
+    const codeOffsets = [/^Code/, /^E,/, /^F,/].map(name => button(ui, name).style.transform);
+    expect(codeOffsets).toEqual(Array(3).fill(distance === 130 ? 'translateX(-64px)' : ''));
+    firePointer('pointerUp', document, 0, 40 + distance);
+    expect(callbacks.onTabGroupMove).toHaveBeenCalledExactlyOnceWith(...expected);
+    expect(callbacks.onTabMove).not.toHaveBeenCalled();
+    expect(callbacks.onTabGroupChange).not.toHaveBeenCalled();
+  });
   });
 });
