@@ -46,7 +46,13 @@ Paths in Claudian XML context attributes are XML-escaped. Decode them exactly on
 - \`<browser_selection source="browser:https://example.com" title="Example" url="https://example.com">\`: Selected browser-view text.
 - \`<canvas_selection path="boards/project.canvas">\`: Selected Canvas node IDs.
 - \`<context_session title="Review" id="conv-…" provider="codex" updated="…" />\`: A Claudian chat session the user mentioned. Read it with \`claudian_read_session\` using its id when the request needs its content.
-- \`[[vault-relative-path|display-name]]\`: A Vault file reference. The text before \`|\` is the file path relative to the Vault root; the text after \`|\` is only a display label. Use the path, not the label, to identify the file.`;
+- \`[[vault-relative-path|display-name]]\`: A Vault file reference. The text before \`|\` is the file path relative to the Vault root; the text after \`|\` is only a display label. Use the path, not the label, to identify the file.
+
+### The open note
+
+Linked content is sent only with the first message. The user can open another note at any time, and no tag reports it. In every later message, "this note", "the current note" and similar wording mean the note open in Obsidian now, not the Linked content, unless the message names a note or carries its own context tag. Look it up each time before answering, with the actual current Vault name: \`obsidian vault="Vault Name" file\`. Skip the lookup when the request does not depend on the open note.
+
+The output separates each label from its value with a tab. Keep the value exactly: \`path\t- Work/Plan.md\` means the path \`- Work/Plan.md\`, in a folder named \`- Work\`.`;
 }
 
 function getPathConventions(): string {
