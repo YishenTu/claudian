@@ -29,7 +29,7 @@ beforeEach(() => {
 afterEach(() => { visibility.remove(); vi.restoreAllMocks(); document.body.replaceChildren(); });
 
 it.each([
-  'active canvas', 'own composer', 'background canvas', 'ordinary editor', 'source closed', 'source navigated',
+  'active canvas', 'own composer', 'own context chip', 'background canvas', 'ordinary editor', 'source closed', 'source navigated',
   'own composer unfocused', 'other composer', 'other canvas',
 ] as const)('attaches only the selected canvas source: %s', async action => {
   const sourceView = { containerEl: document.body.createDiv(), getViewType: () => 'canvas',
@@ -53,11 +53,12 @@ it.each([
     await native.coordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'claude' });
     canvas.poll();
     if (action === 'ordinary editor') activeLeaf = editorLeaf;
-    if (['own composer', 'source closed', 'source navigated', 'own composer unfocused', 'other composer'].includes(action)) {
+    if (['own composer', 'own context chip', 'source closed', 'source navigated', 'own composer unfocused', 'other composer'].includes(action)) {
       activeLeaf = ownLeaf;
       input.focus();
       sourceView.canvas.selection.clear();
     }
+    if (action === 'own context chip') within(composer).getByRole('button', { name: 'Selected, 1 node' }).focus();
     if (action === 'own composer unfocused') input.blur();
     if (action === 'other composer') activeLeaf = { view: { containerEl: document.body.createDiv(), getViewType: () => 'claudian-view' } };
     if (action === 'other canvas') activeLeaf = { view: { containerEl: document.body.createDiv(), getViewType: () => 'canvas', file: { path: 'Empty.canvas' }, canvas: { selection: new Set() } } } as typeof sourceLeaf;
@@ -69,11 +70,11 @@ it.each([
     await fixture.controller.sendMessage();
     const requests = native.backends.get('claude')!.sessions.flatMap(session => session.requests);
     expect(requests).toHaveLength(1);
-    const attached = action === 'active canvas' || action === 'own composer';
+    const attached = ['active canvas', 'own composer', 'own context chip'].includes(action);
     expect(requests[0].context?.selections ?? []).toEqual(attached ? [{
       kind: 'canvas', selection: { canvasPath: 'Selected.canvas', nodeIds: ['chosen-node'] },
     }] : []);
-    expect(within(composer).queryAllByRole('button', { name: 'Remove 1 node selected' })).toHaveLength(attached ? 1 : 0);
+    expect(within(composer).queryAllByRole('button', { name: 'Remove Selected, 1 node' })).toHaveLength(attached ? 1 : 0);
     expect(await axe(composer)).toHaveNoViolations();
   } finally {
     selections.stop(); tray.destroy();

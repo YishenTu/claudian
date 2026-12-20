@@ -334,23 +334,16 @@ export class App {
     }),
     setActiveLeaf: vi.fn(),
     revealLeaf: vi.fn(),
+    openLinkText: vi.fn().mockResolvedValue(undefined),
     // No view is active until a test selects one.
     getActiveViewOfType: vi.fn().mockReturnValue(null),
   });
 }
 
-export class MarkdownView {
+export class MarkdownView extends TextFileView {
   editor: import('obsidian').Editor | undefined;
-  file?: import('obsidian').TFile;
-  containerEl: HTMLElement;
 
-  constructor(editor?: import('obsidian').Editor, file?: import('obsidian').TFile) {
-    this.editor = editor;
-    this.file = file;
-    this.containerEl = typeof document === 'undefined' ? undefined! : hostDocument().createElement('div');
-  }
-
-  getViewType(): string { return 'markdown'; }
+  override getViewType(): string { return 'markdown'; }
 
   // The host's current mode is source or preview. Tests can select preview through this public port.
   getMode(): 'source' | 'preview' { return 'source'; }

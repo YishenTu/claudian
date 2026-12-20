@@ -459,6 +459,7 @@
   --claudian-composer-padding-top: 8px;
   --claudian-composer-padding-inline: 10px;
   --claudian-composer-padding-bottom: 10px;
+  --claudian-composer-min-lines: 1;
 }
 
 /* Attachments share the controls row, left of the controls, below the input. */
@@ -467,6 +468,32 @@
   order: 1;
   min-width: 0;
   padding: 4px 6px;
+}
+
+/* Selections and images share that one row, so thumbnails shrink to the chips' height. */
+.claudian-zen-composer .claudian-context-group {
+  display: contents;
+}
+
+/* A long source name leaves room for a thumbnail or the hidden count. */
+.claudian-zen-composer .claudian-context-row[data-context-slots~="images"] .claudian-context-chip:not(.claudian-context-chip--image) {
+  max-width: clamp(80px, 100% - 90px, 260px);
+}
+
+/* In a narrow pill the name matters more than the amount, which the preview and accessible name keep. */
+@container (max-width: 480px) {
+  .claudian-zen-composer .claudian-context-row[data-context-slots~="images"] .claudian-context-chip-detail {
+    display: none;
+  }
+}
+
+.claudian-zen-composer .claudian-context-chip--image {
+  --claudian-context-thumbnail: 24px;
+
+  /* Leaves the middle of the thumbnail to open the image. */
+  --claudian-context-thumbnail-remove: 10px;
+
+  border-radius: 6px;
 }
 
 .claudian-zen-composer .claudian-input-wrapper > .claudian-composer-editor {
@@ -522,22 +549,6 @@
 .claudian-zen-composer .claudian-toolbar-popover {
   inset-inline-start: auto;
   inset-inline-end: 0;
-}
-
-/*
- * The placeholder truncates on the input row instead of wrapping into the controls. Truncation
- * needs a block box; a single line cannot stretch the caret.
- */
-.claudian-zen-composer .claudian-composer-editor .cm-placeholder {
-  display: inline-block;
-}
-
-.claudian-zen-composer .claudian-composer-editor .cm-placeholder,
-.claudian-zen-composer .claudian-composer-editor:empty::before {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .claudian-zen-composer .claudian-composer-editor .cm-scroller {

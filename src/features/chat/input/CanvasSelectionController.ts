@@ -2,6 +2,7 @@ import type { App, ItemView } from 'obsidian';
 
 import type { CanvasSelectionContext } from '@/core/prompt/canvasContext';
 import type { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
+import { revealSelectionLeaf, selectionSourceName } from '@/features/chat/input/selectionSource';
 import { t } from '@/i18n/i18n';
 
 type CanvasSelectionNode = { id?: unknown };
@@ -40,7 +41,7 @@ export class CanvasSelectionController {
     const stored = this.storedSelection;
     if (!canvasView) {
       const activeView = this.app.workspace.getMostRecentLeaf?.()?.view;
-      const ownInputHandoff = this.inputEl.contains(this.#getActiveElement())
+      const ownInputHandoff = this.#isComposerFocused()
         && activeView?.containerEl?.contains(this.inputEl)
         && stored && stored.source.file?.path === stored.context.canvasPath
         && this.app.workspace.getLeavesOfType('canvas').some(leaf => leaf.view === stored.source);
@@ -70,14 +71,14 @@ export class CanvasSelectionController {
         this.updateIndicator();
         this.onUserSelectionChanged?.();
       }
-    } else if (!this.inputEl.contains(this.#getActiveElement())
+    } else if (!this.#isComposerFocused()
       || stored?.source !== canvasView || stored.context.canvasPath !== canvasPath) {
       this.#clearSelection();
     }
   }
 
-  #getActiveElement(): Element | null {
-    return this.inputEl.ownerDocument?.activeElement ?? null;
+  #isComposerFocused(): boolean {
+    return this.inputEl.contains(this.inputEl.ownerDocument.activeElement) || this.contextTray.hasFocus;
   }
 
   #getCanvasView(): CanvasViewLike | null {
@@ -92,14 +93,14 @@ export class CanvasSelectionController {
 
   private updateIndicator(): void {
     if (this.storedSelection) {
-      const { nodeIds } = this.storedSelection.context;
-      const label = t(nodeIds.length === 1 ? 'chat.selectedContext.node' : 'chat.selectedContext.nodes', { count: nodeIds.length });
+      const { source, context: { canvasPath, nodeIds } } = this.storedSelection;
+      const count = nodeIds.length;
       this.contextTray.setItems('canvas-selection', [{
         id: 'canvas-selection',
-        kind: 'selection',
-        label,
+        label: selectionSourceName(canvasPath),
+        detail: t(count === 1 ? 'chat.selectedContext.node' : 'chat.selectedContext.nodes', { count }),
         icon: 'network',
-        ariaLabel: label,
+        onActivate: () => { void revealSelectionLeaf(this.app, leaf => leaf.view === source); },
         onRemove: () => {
           this.clear();
           this.onUserSelectionChanged?.();

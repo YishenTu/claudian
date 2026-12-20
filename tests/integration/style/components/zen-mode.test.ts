@@ -345,11 +345,9 @@ describe('Zen mode styles', () => {
     const menu = window.getComputedStyle(within(composer).getByRole('dialog', { name: 'Model options' }));
     expect({ start: menu.getPropertyValue('inset-inline-start'), end: menu.getPropertyValue('inset-inline-end') })
       .toEqual({ start: 'auto', end: '0' });
-    const placeholder = window.getComputedStyle(composer.querySelector('.cm-placeholder')!);
-    // A truncated single-line hint needs a block box without a wrapping caret.
-    expect(placeholder.display).toBe('inline-block');
-    expect({ whiteSpace: placeholder.whiteSpace, textOverflow: placeholder.textOverflow })
-      .toEqual({ whiteSpace: 'nowrap', textOverflow: 'ellipsis' });
+    // The hint is clamped to the lines the empty editor shows.
+    expect(window.getComputedStyle(composer.querySelector('.claudian-composer-editor')!)
+      .getPropertyValue('--claudian-composer-min-lines')).toBe('1');
   });
 
   it('drops the agent card\'s open-in-panel button, since zen has no background tasks panel', () => {

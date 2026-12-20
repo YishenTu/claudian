@@ -282,10 +282,11 @@
       "updatePinnedFailed": "Failed to update pinned Linked content"
     },
     "selectedContext": {
-      "line": "{count} line selected",
-      "lines": "{count} lines selected",
-      "node": "{count} node selected",
-      "nodes": "{count} nodes selected"
+      "line": "{count} line",
+      "lines": "{count} lines",
+      "node": "{count} node",
+      "nodes": "{count} nodes",
+      "open": "Click to open"
     },
     "questions": {
       "expiresIn": "Expires in {seconds}s",
@@ -635,7 +636,6 @@
       "unsupportedType": "Unsupported image type.",
       "attachFailed": "Failed to attach image.",
       "label": "Image",
-      "numbered": "Image {number}",
       "attachment": "Image attachment: {name} · {size}",
       "fileNotFound": "{message} (File not found)",
       "permissionDenied": "{message} (Permission denied)",

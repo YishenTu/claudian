@@ -31,7 +31,7 @@ beforeEach(() => {
 afterEach(() => { visibility.remove(); vi.restoreAllMocks(); document.body.replaceChildren(); });
 
 it.each([
-  'own composer', 'own composer unfocused', 'other browser', 'ordinary editor', 'other composer',
+  'own composer', 'own context chip', 'own composer unfocused', 'other browser', 'ordinary editor', 'other composer',
   'source closed', 'source replaced', 'source navigated', 'clear', 'stop',
 ] as const)('hands pending browser context to its own input only: %s', async action => {
   const source = document.body.createDiv();
@@ -77,20 +77,25 @@ it.each([
     if (action === 'stop') selections.stop();
     read.resolve('Selected source text');
     await pending;
+    if (action === 'own context chip') {
+      within(composer).getByRole('button', { name: 'Source page, 1 line' }).focus();
+      await browser.poll();
+    }
 
+    const attached = action === 'own composer' || action === 'own context chip';
     input.value = 'Explain this selection';
     await fixture.controller.sendMessage();
     const requests = native.backends.get('claude')!.sessions.flatMap(session => session.requests);
     expect(requests).toHaveLength(1);
     expect(requests[0].input).toEqual([{ type: 'text', text: 'Explain this selection' }]);
-    expect(requests[0].context?.selections ?? []).toEqual(action === 'own composer' ? [{
+    expect(requests[0].context?.selections ?? []).toEqual(attached ? [{
       kind: 'browser', selection: {
         source: 'browser:https://source.example/', selectedText: 'Selected source text', title: 'Source page', url: 'https://source.example/',
       },
     }] : []);
     expect(within(composer).getByRole('textbox', { name: 'Message' })).toBe(input);
-    expect(within(composer).queryAllByRole('button', { name: 'Remove 1 line selected' }))
-      .toHaveLength(action === 'own composer' ? 1 : 0);
+    expect(within(composer).queryAllByRole('button', { name: 'Remove Source page, 1 line' }))
+      .toHaveLength(attached ? 1 : 0);
     expect(await axe(composer)).toHaveNoViolations();
   } finally {
     selections.stop(); tray.destroy();

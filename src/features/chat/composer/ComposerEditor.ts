@@ -331,8 +331,8 @@ export class ComposerEditor {
 
   /** CodeMirror hides the placeholder from assistive tech; the content `aria-description` announces it. */
   private createGhostContent(text: string): HTMLElement {
-    const content = createSpan();
-    content.createSpan({ text });
+    const content = createSpan({ cls: 'claudian-prompt-suggestion' });
+    content.createSpan({ cls: 'claudian-prompt-suggestion-text', text });
     content.append(' ');
     content.createSpan({ cls: 'claudian-prompt-suggestion-hint', text: `(${t('chat.promptSuggestionHint')})` });
     return content;

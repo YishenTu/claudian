@@ -1,0 +1,65 @@
+/* Preview card mounted on the document body, above the chip or thumbnail it describes. */
+.claudian-hover-card {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  max-width: min(300px, calc(100vw - 16px));
+  overflow: hidden;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+
+  /* Translucent themes make the primary background transparent, so it paints over an opaque base. */
+  background-color: #fff;
+  background-image: linear-gradient(var(--background-primary), var(--background-primary));
+  box-shadow: var(--shadow-l);
+  color: var(--text-normal);
+  font-size: calc(13 * var(--claudian-font-px));
+}
+
+body.theme-dark .claudian-hover-card {
+  background-color: #1e1e1e;
+}
+
+.claudian-hover-card-text {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 10px 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+}
+
+.claudian-hover-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--background-modifier-border);
+  font-size: calc(11 * var(--claudian-font-px));
+}
+
+.claudian-hover-card-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claudian-hover-card-detail {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.claudian-hover-card--image > img {
+  display: block;
+  min-width: 160px;
+  max-width: 100%;
+  max-height: 240px;
+  margin: 0 auto;
+  object-fit: contain;
+}

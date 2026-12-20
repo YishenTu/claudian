@@ -6,6 +6,7 @@ import {
   type ScheduledAnimationFrame,
 } from '@/features/chat/utils/animationFrame';
 import { t } from '@/i18n/i18n';
+import { HoverCard } from '@/shared/components/HoverCard';
 
 /** Per-turn context only; Linked content lives in the composer info row. */
 export type ComposerContextSlot =
@@ -14,14 +15,18 @@ export type ComposerContextSlot =
   | 'canvas-selection'
   | 'images';
 
-export type ComposerContextItemKind = 'selection' | 'image';
-
 export interface ComposerContextItem {
   id: string;
-  kind: ComposerContextItemKind;
   label: string;
+  /** Secondary text beside the label, such as a line range; it stays whole when the label truncates. */
+  detail?: string;
   icon?: string;
+  /** Picture source shown in place of the label. */
+  thumbnail?: string;
+  /** Defaults to the label and detail. */
   ariaLabel?: string;
+  /** Fills the card shown while the item is hovered or keyboard-focused. */
+  preview?: (cardEl: HTMLElement) => void;
   onActivate?: () => void;
   onRemove?: () => void;
 }
@@ -37,7 +42,6 @@ const SLOT_ORDER: readonly ComposerContextSlot[] = [
   'images',
 ];
 
-const MAX_COLLAPSED_ROWS = 1;
 const ROW_OVERLAP_TOLERANCE = 1;
 
 interface ContextTrayRow {
@@ -62,14 +66,19 @@ export class ComposerContextTray {
   private readonly containerEl: HTMLElement;
   private readonly options: ComposerContextTrayOptions;
   private mount: TrayMount | null;
+  private readonly hoverCard = new HoverCard();
+  private readonly stopFollowingWindow: () => void;
 
   get hasContent(): boolean { return Boolean(this.mount?.items.size); }
+
+  get hasFocus(): boolean { return this.containerEl.contains(this.containerEl.ownerDocument.activeElement); }
 
   constructor(containerEl: HTMLElement, options: ComposerContextTrayOptions = {}) {
     this.containerEl = containerEl;
     this.options = options;
     this.mount = { items: new Map(), expanded: false };
     this.containerEl.addClass('claudian-context-row');
+    this.stopFollowingWindow = containerEl.onWindowMigrated(() => this.closePreview());
     try {
       this.#observeSize(this.mount);
       this.render(this.mount);
@@ -110,7 +119,11 @@ export class ComposerContextTray {
     if (chips.length === 0) return;
 
     const rows = this.#getRows(chips);
-    const hasOverflow = rows.length > MAX_COLLAPSED_ROWS;
+    // Collapsing keeps one row, or every selection row plus the first row of images below them.
+    // A presentation that dissolves the groups (`display: contents`) puts everything on one row.
+    const firstImage = chips.findIndex(chip => chip.dataset.contextSlot === 'images' && chip.parentElement!.offsetParent !== null);
+    const lastVisibleRow = rows.find(row => row.lastIndex >= firstImage)!;
+    const hasOverflow = rows[rows.length - 1] !== lastVisibleRow;
     if (!hasOverflow) {
       if (moreButton === this.containerEl.ownerDocument.activeElement) {
         this.containerEl.querySelector<HTMLElement>('.claudian-context-chip button')?.focus();
@@ -135,28 +148,38 @@ export class ComposerContextTray {
     this.containerEl.removeClass('claudian-context-row--expanded');
     moreButton.setAttribute('aria-expanded', 'false');
 
-    const lastVisibleRow = rows[MAX_COLLAPSED_ROWS - 1];
     let visibleCount = lastVisibleRow.lastIndex + 1;
 
     for (let index = visibleCount; index < chips.length; index++) {
       chips[index].addClass('claudian-context-chip--overflow-hidden');
     }
 
-    const minimumVisibleCount = Math.max(1, lastVisibleRow.firstIndex);
+    // The count's own width decides whether it fits, so it is written before each measurement.
+    const showHiddenCount = (): void => {
+      const count = chips.length - visibleCount;
+      moreButton.textContent = t('chat.composer.moreItems', { count });
+      moreButton.setAttribute('aria-label', t('chat.composer.moreContext', { count }));
+    };
+    showHiddenCount();
+    const minimumVisibleCount = lastVisibleRow.firstIndex + 1;
     while (visibleCount > minimumVisibleCount && moreButton.offsetTop >= lastVisibleRow.bottom) {
       visibleCount -= 1;
       chips[visibleCount].addClass('claudian-context-chip--overflow-hidden');
+      showHiddenCount();
     }
+  }
 
-    const hiddenCount = chips.length - visibleCount;
-    moreButton.textContent = t('chat.composer.moreItems', { count: hiddenCount });
-    moreButton.setAttribute('aria-label', t('chat.composer.moreContext', { count: hiddenCount }));
+  /** Returns whether a preview was showing. */
+  closePreview(): boolean {
+    return this.hoverCard.close();
   }
 
   destroy(): void {
     const { mount } = this;
     if (!mount) return;
     this.mount = null;
+    this.stopFollowingWindow();
+    this.closePreview();
     if (mount.frame) cancelScheduledAnimationFrame(mount.frame);
     mount.observer?.disconnect();
     this.containerEl.empty();
@@ -168,6 +191,7 @@ export class ComposerContextTray {
 
   private render(mount: TrayMount): void {
     mount.expanded = false;
+    this.hoverCard.close();
     const active = this.containerEl.ownerDocument.activeElement as HTMLElement | null;
     const oldButtons = Array.from(this.containerEl.querySelectorAll<HTMLElement>('button'));
     const oldIndex = active ? oldButtons.indexOf(active) : -1;
@@ -185,12 +209,16 @@ export class ComposerContextTray {
     if (filledSlots.length > 0) this.containerEl.dataset.contextSlots = filledSlots.join(' ');
     else delete this.containerEl.dataset.contextSlots;
 
-    for (const { item, slot } of entries) {
-      this.#renderItem(slot, item);
+    let groupEl = this.containerEl;
+    for (const [index, { item, slot }] of entries.entries()) {
+      if (index === 0 || (slot === 'images' && entries[index - 1].slot !== 'images')) {
+        groupEl = this.containerEl.createDiv({ cls: 'claudian-context-group' });
+      }
+      this.#renderItem(groupEl, slot, item);
     }
 
     if (entries.length > 0) {
-      const moreButton = this.containerEl.createEl('button', {
+      const moreButton = groupEl.createEl('button', {
         cls: 'claudian-context-more claudian-hidden',
         attr: {
           type: 'button',
@@ -226,9 +254,9 @@ export class ComposerContextTray {
     this.#scheduleLayout();
   }
 
-  #renderItem(slot: ComposerContextSlot, item: ComposerContextItem): void {
-    const chipEl = this.containerEl.createDiv({
-      cls: `claudian-context-chip claudian-context-chip--${item.kind}`,
+  #renderItem(groupEl: HTMLElement, slot: ComposerContextSlot, item: ComposerContextItem): void {
+    const chipEl = groupEl.createDiv({
+      cls: slot === 'images' ? 'claudian-context-chip claudian-context-chip--image' : 'claudian-context-chip',
     });
     chipEl.dataset.contextSlot = slot;
     chipEl.dataset.contextId = item.id;
@@ -240,9 +268,13 @@ export class ComposerContextTray {
       })
       : chipEl.createSpan({ cls: 'claudian-context-chip-main' });
 
-    contentEl.setAttribute('aria-label', item.ariaLabel ?? item.label);
+    const name = item.ariaLabel ?? (item.detail ? `${item.label}, ${item.detail}` : item.label);
+    contentEl.setAttribute('aria-label', name);
     if (item.onActivate) {
-      contentEl.addEventListener('click', item.onActivate);
+      contentEl.addEventListener('click', () => {
+        this.hoverCard.close();
+        item.onActivate?.();
+      });
     }
 
     if (item.icon) {
@@ -250,7 +282,10 @@ export class ComposerContextTray {
       setIcon(iconEl, item.icon);
     }
 
-    contentEl.createSpan({ cls: 'claudian-context-chip-label', text: item.label });
+    if (item.thumbnail) contentEl.createEl('img', { attr: { alt: '', src: item.thumbnail, draggable: 'false' } });
+    else contentEl.createSpan({ cls: 'claudian-context-chip-label', text: item.label });
+    if (item.detail) contentEl.createSpan({ cls: 'claudian-context-chip-detail', text: item.detail });
+    if (item.preview) this.hoverCard.attach(contentEl, item.preview);
 
     if (item.onRemove) {
       const removeButton = chipEl.createEl('button', {
@@ -258,7 +293,7 @@ export class ComposerContextTray {
         text: '\u00D7',
         attr: {
           type: 'button',
-          'aria-label': t('chat.removeItem', { item: item.ariaLabel ?? item.label }),
+          'aria-label': t('chat.removeItem', { item: name }),
         },
       });
       removeButton.addEventListener('click', item.onRemove);

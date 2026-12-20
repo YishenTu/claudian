@@ -900,7 +900,7 @@ it('moves the composer controls to their own row only once the typed text would 
   await waitFor(() => expect(stacked()).toBe(false));
 
   // Attachments take the controls' row with them, below the input.
-  tab.ui.contextTray.setItems('editor-selection', [{ id: 'selection', kind: 'selection', label: '3 lines selected' }]);
+  tab.ui.contextTray.setItems('editor-selection', [{ id: 'selection', label: '3 lines selected' }]);
   await waitFor(() => expect(stacked()).toBe(true));
   tab.ui.contextTray.clearItems('editor-selection');
   await waitFor(() => expect(stacked()).toBe(false));

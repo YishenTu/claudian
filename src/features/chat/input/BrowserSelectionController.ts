@@ -2,6 +2,7 @@ import type { App, ItemView } from 'obsidian';
 
 import type { BrowserSelectionContext } from '@/core/prompt/browserContext';
 import type { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
+import { renderSelectionPreview, revealSelectionLeaf } from '@/features/chat/input/selectionSource';
 import { t } from '@/i18n/i18n';
 
 type BrowserLikeWebview = HTMLElement & {
@@ -16,7 +17,7 @@ export class BrowserSelectionController {
   private contextTray: ComposerContextTray;
   private inputEl: HTMLElement;
   private onUserSelectionChanged: (() => void) | null;
-  private storedSelection: BrowserSelectionContext | null = null;
+  private storedSelection: { source: ItemView; context: BrowserSelectionContext } | null = null;
   // A refresh can be outstanding while the previous selection is still displayed.
   private pollInFlight: symbol | null = null;
 
@@ -40,7 +41,7 @@ export class BrowserSelectionController {
     try {
       const browserView = this.#getActiveBrowserView();
       if (!browserView) {
-        this.#clearWhenInputIsNotFocused();
+        this.#clearWhenComposerIsNotFocused();
         return;
       }
 
@@ -51,7 +52,7 @@ export class BrowserSelectionController {
       const sourceIsActive = active?.view === browserView.view && active.containerEl === browserView.containerEl;
       const currentView = this.app.workspace.getMostRecentLeaf?.()?.view as ItemView | undefined;
       const ownInputHandoff = !sourceIsActive
-        && this.inputEl.contains(this.inputEl.ownerDocument.activeElement)
+        && this.#isComposerFocused()
         && currentView?.containerEl?.contains(this.inputEl)
         && this.app.workspace.getLeavesOfType(browserView.viewType).some(leaf => leaf.view === browserView.view);
       if ((!sourceIsActive && !ownInputHandoff)
@@ -59,13 +60,13 @@ export class BrowserSelectionController {
         || this.#extractViewUrl(browserView.view, browserView.containerEl) !== url) return;
       if (selectedText) {
         const nextContext = this.#buildContext(browserView.view, browserView.viewType, browserView.containerEl, selectedText);
-        if (!this.#isSameSelection(nextContext, this.storedSelection)) {
-          this.storedSelection = nextContext;
+        if (!this.#isSameSelection(nextContext, this.storedSelection?.context ?? null)) {
+          this.storedSelection = { source: browserView.view, context: nextContext };
           this.updateIndicator();
           this.onUserSelectionChanged?.();
         }
       } else {
-        this.#clearWhenInputIsNotFocused();
+        this.#clearWhenComposerIsNotFocused();
       }
     } catch {
       // Ignore transient polling errors to keep selection tracking resilient.
@@ -238,8 +239,12 @@ export class BrowserSelectionController {
       && left.url === right.url;
   }
 
-  #clearWhenInputIsNotFocused(): void {
-    if (this.inputEl.contains(this.inputEl.ownerDocument.activeElement)) return;
+  #isComposerFocused(): boolean {
+    return this.inputEl.contains(this.inputEl.ownerDocument.activeElement) || this.contextTray.hasFocus;
+  }
+
+  #clearWhenComposerIsNotFocused(): void {
+    if (this.#isComposerFocused()) return;
     if (this.storedSelection) {
       this.storedSelection = null;
       this.updateIndicator();
@@ -249,14 +254,16 @@ export class BrowserSelectionController {
 
   private updateIndicator(): void {
     if (this.storedSelection) {
-      const lineCount = this.storedSelection.selectedText.split(/\r?\n/).length;
-      const label = t(lineCount === 1 ? 'chat.selectedContext.line' : 'chat.selectedContext.lines', { count: lineCount });
+      const { source, context } = this.storedSelection;
+      const lineCount = context.selectedText.split(/\r?\n/).length;
+      const name = context.title ?? context.url ?? context.source;
       this.contextTray.setItems('browser-selection', [{
         id: 'browser-selection',
-        kind: 'selection',
-        label,
+        label: name,
+        detail: t(lineCount === 1 ? 'chat.selectedContext.line' : 'chat.selectedContext.lines', { count: lineCount }),
         icon: 'globe',
-        ariaLabel: label,
+        preview: el => renderSelectionPreview(el, context.selectedText, context.url ?? name),
+        onActivate: () => { void revealSelectionLeaf(this.app, leaf => leaf.view === source); },
         onRemove: () => {
           this.clear();
           this.onUserSelectionChanged?.();
@@ -268,7 +275,7 @@ export class BrowserSelectionController {
   }
 
   getContext(): BrowserSelectionContext | null {
-    return this.storedSelection;
+    return this.storedSelection?.context ?? null;
   }
 
   clear(): void {

@@ -282,10 +282,11 @@
       "updatePinnedFailed": "无法更新已置顶的关联内容"
     },
     "selectedContext": {
-      "line": "已选择 {count} 行",
-      "lines": "已选择 {count} 行",
-      "node": "已选择 {count} 个节点",
-      "nodes": "已选择 {count} 个节点"
+      "line": "{count} 行",
+      "lines": "{count} 行",
+      "node": "{count} 个节点",
+      "nodes": "{count} 个节点",
+      "open": "点击打开"
     },
     "questions": {
       "expiresIn": "{seconds} 秒后过期",
@@ -635,7 +636,6 @@
       "unsupportedType": "不支持的图片格式。",
       "attachFailed": "添加图片附件失败。",
       "label": "图片",
-      "numbered": "图片 {number}",
       "attachment": "图片附件：{name} · {size}",
       "fileNotFound": "{message}（文件不存在）",
       "permissionDenied": "{message}（无访问权限）",

@@ -282,10 +282,11 @@
       "updatePinnedFailed": "ピン留めされたリンク済みコンテンツを更新できませんでした"
     },
     "selectedContext": {
-      "line": "{count} 行を選択",
-      "lines": "{count} 行を選択",
-      "node": "{count} 個のノードを選択",
-      "nodes": "{count} 個のノードを選択"
+      "line": "{count} 行",
+      "lines": "{count} 行",
+      "node": "{count} ノード",
+      "nodes": "{count} ノード",
+      "open": "クリックして開く"
     },
     "questions": {
       "expiresIn": "あと{seconds}秒で期限切れ",
@@ -635,7 +636,6 @@
       "unsupportedType": "未対応の画像形式です。",
       "attachFailed": "画像の添付に失敗しました。",
       "label": "画像",
-      "numbered": "画像 {number}",
       "attachment": "添付画像：{name} · {size}",
       "fileNotFound": "{message}（ファイルが見つかりません）",
       "permissionDenied": "{message}（アクセスが拒否されました）",

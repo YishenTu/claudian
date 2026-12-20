@@ -65,8 +65,8 @@ it('reads supported dropped image extensions into ordered, removable context ite
     name, mediaType, source: 'drop', size: 5, data: 'aGVsbG8=',
   })));
   expect(changed).toHaveBeenCalledTimes(entries.length);
-  expect(within(host).getAllByRole('button', { name: /^Image attachment:/ }).map(button => button.textContent))
-    .toEqual(['Image 1', 'Image 2', 'Image 3', 'Image 4', 'Image 5', 'Image 6', 'Image 7']);
+  expect(within(host).getAllByRole('button', { name: /^Image attachment:/ }).map(button => button.querySelector('img')?.src))
+    .toEqual(entries.map(([, mediaType]) => `data:${mediaType};base64,aGVsbG8=`));
   fireEvent.click(within(host).getByRole('button', { name: 'Remove Image attachment: photo.jpg · 5 B' }));
   expect(manager.getAttachedImages().map(image => image.name)).toEqual(entries.slice(1).map(([name]) => name));
   expect(within(host).queryByRole('button', { name: 'Image attachment: photo.jpg · 5 B' })).toBeNull();
@@ -302,10 +302,25 @@ it('opens the selected image from its named control and closes the preview on de
 });
 
 it.each([[500, '500 B'], [2048, '2.0 KB'], [5 * 1024 * 1024, '5.0 MB'], [1536, '1.5 KB'], [0, '0 B']])(
-  'renders a named removable image control with compact size %s', (size, expectedSize) => {
+  'renders a named removable thumbnail with compact size %s', (size, expectedSize) => {
     manager.setImages([attachment({ size: Number(size) })]);
-    expect(within(host).getByRole('button', { name: `Image attachment: photo.png · ${expectedSize}` }).textContent).toBe('Image');
-    expect(within(host).queryByRole('img')).toBeNull();
+    expect(within(host).getByRole('button', { name: `Image attachment: photo.png · ${expectedSize}` }).textContent).toBe('');
     expect(within(host).getByRole('button', { name: `Remove Image attachment: photo.png · ${expectedSize}` })).toBeDefined();
   },
 );
+
+it('previews a focused thumbnail with its name and size until it is opened', () => {
+  manager.setImages([attachment()]);
+  const thumbnail = within(host).getByRole('button', { name: 'Image attachment: photo.png · 5 B' });
+  thumbnail.focus();
+  // A closed dialog hands focus back the same way, and must not reopen the preview.
+  expect(within(document.body).queryByRole('tooltip')).toBeNull();
+  input.focus();
+  thumbnail.focus();
+  const card = within(document.body).getByRole('tooltip');
+  expect(card.querySelector('img')?.src).toBe('data:image/png;base64,aGVsbG8=');
+  expect(card.textContent).toBe('photo.png5 B');
+  fireEvent.click(thumbnail);
+  expect(within(document.body).queryByRole('tooltip')).toBeNull();
+  expect(within(document.body).getByRole('dialog', { name: 'Image preview: photo.png' })).toBeDefined();
+});

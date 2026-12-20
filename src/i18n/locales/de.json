@@ -282,10 +282,11 @@
       "updatePinnedFailed": "Angeheftete verknüpfte Inhalte konnten nicht aktualisiert werden"
     },
     "selectedContext": {
-      "line": "{count} Zeile ausgewählt",
-      "lines": "{count} Zeilen ausgewählt",
-      "node": "{count} Knoten ausgewählt",
-      "nodes": "{count} Knoten ausgewählt"
+      "line": "{count} Zeile",
+      "lines": "{count} Zeilen",
+      "node": "{count} Knoten",
+      "nodes": "{count} Knoten",
+      "open": "Klicken zum Öffnen"
     },
     "questions": {
       "expiresIn": "Läuft in {seconds} s ab",
@@ -635,7 +636,6 @@
       "unsupportedType": "Nicht unterstütztes Bildformat.",
       "attachFailed": "Bild konnte nicht angehängt werden.",
       "label": "Bild",
-      "numbered": "Bild {number}",
       "attachment": "Bildanhang: {name} · {size}",
       "fileNotFound": "{message} (Datei nicht gefunden)",
       "permissionDenied": "{message} (Zugriff verweigert)",

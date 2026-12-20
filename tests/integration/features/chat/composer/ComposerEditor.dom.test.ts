@@ -1171,7 +1171,6 @@ it('localizes image attachment labels and removal controls', async () => {
     expect(within(preview).getByRole('img', { name: 'photo.png' })).toBeDefined();
     expect(await axe(preview)).toHaveNoViolations();
     fireEvent.click(within(preview).getByRole('button', { name: t('chat.images.closePreview') }));
-    expect(within(parent).getByText(t('chat.images.label'))).toBeDefined();
     const remove = within(parent).getByRole('button', { name: t('chat.removeItem', { item: attachmentLabel }) });
     expect(await axe(remove)).toHaveNoViolations();
     fireEvent.click(remove);

@@ -282,10 +282,11 @@
       "updatePinnedFailed": "고정된 연결 콘텐츠를 업데이트하지 못했습니다"
     },
     "selectedContext": {
-      "line": "{count}줄 선택됨",
-      "lines": "{count}줄 선택됨",
-      "node": "{count}개 노드 선택됨",
-      "nodes": "{count}개 노드 선택됨"
+      "line": "{count}줄",
+      "lines": "{count}줄",
+      "node": "노드 {count}개",
+      "nodes": "노드 {count}개",
+      "open": "클릭하여 열기"
     },
     "questions": {
       "expiresIn": "{seconds}초 후 만료",
@@ -635,7 +636,6 @@
       "unsupportedType": "지원하지 않는 이미지 형식입니다.",
       "attachFailed": "이미지를 첨부하지 못했습니다.",
       "label": "이미지",
-      "numbered": "이미지 {number}",
       "attachment": "이미지 첨부: {name} · {size}",
       "fileNotFound": "{message} (파일 없음)",
       "permissionDenied": "{message} (권한 거부됨)",

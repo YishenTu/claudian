@@ -119,7 +119,8 @@ describe('BrowserSelectionController', () => {
     });
     expect(contextTray.setItems).toHaveBeenLastCalledWith('browser-selection', [
       expect.objectContaining({
-        label: '1 line selected',
+        label: 'Surfing',
+        detail: '1 line',
       }),
     ]);
     expect(contextTray.setItems.mock.calls[0][1][0]).not.toHaveProperty('title');
@@ -153,7 +154,7 @@ describe('BrowserSelectionController', () => {
     await flushMicrotasks();
 
     expect(contextTray.setItems).toHaveBeenLastCalledWith('browser-selection', [
-      expect.objectContaining({ label: '2 lines selected' }),
+      expect.objectContaining({ label: 'Surfing', detail: '2 lines' }),
     ]);
   });
 
