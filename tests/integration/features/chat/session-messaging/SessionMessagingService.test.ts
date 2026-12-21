@@ -11,7 +11,7 @@ import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/P
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { modelCatalogCases } from '@test/helpers/providerModelCatalogs';
-import { testDate } from '@test/helpers/testClock';
+import { testDate, testTime } from '@test/helpers/testClock';
 import { waitFor } from '@testing-library/dom';
 import { App } from 'obsidian';
 
@@ -66,12 +66,13 @@ async function setup(options: {
   for (const [id, projectId] of Object.entries(options.members ?? {})) {
     records.set(id, { ...(records.get(id) ?? record(id, -2)), projectId });
   }
+  const saveMetadata = vi.fn<ConversationPersistence['saveMetadata']>(async () => undefined);
   const repository = new ConversationRepository({
     providers: ProviderRegistry, providerSettings: ProviderSettingsCoordinator,
     getSettings: () => settings, getVaultPath: () => '/vault', onConversationDeleted: async () => undefined,
     persistence: {
       metadataReader: { revalidate: vi.fn(), load: vi.fn(), scan: vi.fn() },
-      saveMetadata: async () => undefined, deleteCurrentMetadata: async () => undefined, assignMetadataToDevice: async () => undefined,
+      saveMetadata, deleteCurrentMetadata: async () => undefined, assignMetadataToDevice: async () => undefined,
     } as ConversationPersistence,
   });
   repository.replaceAll([...records.values()]);
@@ -135,7 +136,7 @@ async function setup(options: {
   });
   settings = host.settings;
   const binding = service.bindSessionTools('sender');
-  return { host, pool, service, binding, records, repository, backend, saves, record, refreshModelControls, settled, signals, nextSignal, views };
+  return { host, pool, service, binding, records, repository, backend, saveMetadata, saves, record, refreshModelControls, settled, signals, nextSignal, views };
 }
 const requestText = (request: ProviderExecutionRequest) => request.input.filter(block => block.type === 'text').map(block => block.text).join('');
 const signal = () => new AbortController().signal;
@@ -147,16 +148,16 @@ const listArgs = (overrides: Partial<{ includeProviders: boolean; limit: number 
 it('lists recent sessions first without creating runtimes, omitting archived records and providers', async () => {
   const h = (await setup());
   expect(await h.binding.port.list(listArgs(), signal())).toEqual({ sessions: [
-    { sessionId: 'recipient', lastActivityAt: new Date(h.records.get('recipient')!.lastActivityAt).toISOString(), title: 'recipient', provider: 'claude', status: 'idle', active: false },
-    { sessionId: 'sender', lastActivityAt: new Date(h.records.get('sender')!.lastActivityAt).toISOString(), title: 'Research', provider: 'claude', status: 'idle', active: true, self: true },
+    { sessionId: 'recipient', lastActivityAt: testTime(), title: 'recipient', provider: 'claude', status: 'idle', active: false },
+    { sessionId: 'sender', lastActivityAt: testTime({ minutes: -1 }), title: 'Research', provider: 'claude', status: 'idle', active: true, self: true },
   ] });
   expect(await h.binding.port.list(listArgs({ limit: 1 }), signal())).toEqual({ sessions: [
-    { sessionId: 'recipient', lastActivityAt: new Date(h.records.get('recipient')!.lastActivityAt).toISOString(), title: 'recipient', provider: 'claude', status: 'idle', active: false },
+    { sessionId: 'recipient', lastActivityAt: testTime(), title: 'recipient', provider: 'claude', status: 'idle', active: false },
   ], truncated: true });
   // `self` follows the calling binding, independently of the user's active view.
   expect((await h.service.bindSessionTools('recipient').port.list(listArgs(), signal())).sessions).toEqual([
-    { sessionId: 'recipient', lastActivityAt: new Date(h.records.get('recipient')!.lastActivityAt).toISOString(), title: 'recipient', provider: 'claude', status: 'idle', active: false, self: true },
-    { sessionId: 'sender', lastActivityAt: new Date(h.records.get('sender')!.lastActivityAt).toISOString(), title: 'Research', provider: 'claude', status: 'idle', active: true },
+    { sessionId: 'recipient', lastActivityAt: testTime(), title: 'recipient', provider: 'claude', status: 'idle', active: false, self: true },
+    { sessionId: 'sender', lastActivityAt: testTime({ minutes: -1 }), title: 'Research', provider: 'claude', status: 'idle', active: true },
   ]);
   expect(h.pool.getAll()).toHaveLength(0);
   expect(h.backend.sessions).toHaveLength(0);
@@ -170,8 +171,8 @@ describe('project scope', () => {
     const h = (await setup({ members, projects: createProjectsFake([projectRecord({ id: 'project-1' }), projectRecord({ id: 'project-2' })]) }));
     const scoped = await h.binding.port.list({ ...listArgs(), project: true }, signal());
     expect(scoped.sessions).toEqual([
-      { sessionId: 'recipient', lastActivityAt: new Date(h.records.get('recipient')!.lastActivityAt).toISOString(), title: 'recipient', provider: 'claude', status: 'idle', active: false },
-      { sessionId: 'sender', lastActivityAt: new Date(h.records.get('sender')!.lastActivityAt).toISOString(), title: 'Research', provider: 'claude', status: 'idle', active: true, self: true },
+      { sessionId: 'recipient', lastActivityAt: testTime(), title: 'recipient', provider: 'claude', status: 'idle', active: false },
+      { sessionId: 'sender', lastActivityAt: testTime({ minutes: -1 }), title: 'Research', provider: 'claude', status: 'idle', active: true, self: true },
     ]);
     expect(sessionIds(await h.binding.port.list({ ...listArgs(), project: false }, signal()))).toEqual(['recipient', 'sender', 'outsider']);
     expect(sessionIds(await h.binding.port.list(listArgs(), signal()))).toEqual(['recipient', 'sender', 'outsider']);
@@ -466,12 +467,13 @@ it('filters archived sessions by project and title before paging, with no upper 
     projectId: 'other', includeArchived: true, query: 'CH', limit: 300,
   }, { port: h.binding.port, signal: signal(), toolPolicy: { kind: 'provider-default' } });
   expect(JSON.parse(result.text).sessions).toEqual([expect.objectContaining({
-    sessionId: 'archived', archived: true, lastActivityAt: new Date(h.records.get('archived')!.lastActivityAt).toISOString(),
+    sessionId: 'archived', archived: true, lastActivityAt: testTime({ minutes: 1 }),
   })]);
 });
 
 it('lists public profile choices and starts a session with the resolved setup on its first turn', async () => {
   const h = await setup();
+  await h.host.mutateSettings(settings => { settings.lastSelectedChatModel = { providerId: 'claude', model: 'claude-haiku-4-5' }; });
   const setupOptions = { model: 'claude-code/claude-sonnet-4-5', reasoning: 'low', permissionMode: 'yolo' };
   const profile = await h.host.profiles.save({
     name: 'Reviewer', description: 'Reviews notes', prompt: 'Private review rules', providerId: 'claude', ...setupOptions,
@@ -498,8 +500,9 @@ it('lists public profile choices and starts a session with the resolved setup on
   expect(result.isError).toBe(false);
   const { sessionId, status } = JSON.parse(result.text);
   expect(status).toBe('started');
-  expect(h.repository.getMetadataSync(sessionId)).toMatchObject({
-    selectedModel: setupOptions.model, selectedReasoning: 'low', selectedPermissionMode: 'yolo',
+  // The initial durable record must already contain the profile and its choices.
+  expect(h.saveMetadata.mock.calls[0][0]).toMatchObject({
+    id: sessionId, selectedModel: setupOptions.model, selectedReasoning: 'low', selectedPermissionMode: 'yolo',
     profileId: profile.id, origin: { kind: 'session-tool', conversationId: 'sender' },
   });
   await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
@@ -512,9 +515,10 @@ it('lists public profile choices and starts a session with the resolved setup on
 });
 
 it.each([
-  { reasoning: 'low', expected: 'low' },
-  { reasoning: undefined, expected: 'medium' },
-])('starts a session with the explicit model and $expected effort when High is unavailable', async ({ reasoning, expected }) => {
+  { tool: 'claudian_create_session', reasoning: 'low', expected: 'low' },
+  { tool: 'claudian_create_session', reasoning: undefined, expected: 'medium' },
+  { tool: 'claudian_send_message', reasoning: 'low', expected: 'low' },
+])('$tool starts a session with the explicit model and $expected effort when High is unavailable', async ({ tool, reasoning, expected }) => {
   const h = await setup();
   await h.host.mutateSettings(settings => {
     settings.providerConfigs.claude = claudeCatalogFixture(['claude-sonnet-4-5'], ['low', 'medium']);
@@ -522,9 +526,11 @@ it.each([
   const { providers } = await h.binding.port.list(listArgs({ includeProviders: true }), signal());
   expect(providers?.[0].models[0].reasoning).toEqual({ options: ['low', 'medium'], default: 'medium' });
   vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
-  const { sessionId, status, provider, title } = await h.binding.port.send({
-    text: 'New task', provider: 'claude', model: 'claude-sonnet-4-5', reasoning,
-  }, signal());
+  const result = await invokeSessionTool(tool, {
+    text: 'New task', provider: 'claude', model: 'claude-sonnet-4-5', ...(reasoning && { reasoning }),
+  }, { port: h.binding.port, signal: signal(), toolPolicy: { kind: 'provider-default' } });
+  expect(result.isError).toBe(false);
+  const { sessionId, status, provider, title } = JSON.parse(result.text);
   expect({ status, provider, title }).toEqual({ status: 'started', provider: 'claude', title: h.repository.getSummary(sessionId)?.title });
   expect(h.repository.getSummary(sessionId)).toMatchObject({
     selectedModel: 'claude-code/claude-sonnet-4-5', selectedReasoning: expected,
