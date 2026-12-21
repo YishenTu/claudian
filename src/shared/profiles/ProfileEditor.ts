@@ -57,11 +57,13 @@ export class ProfileEditor extends AccessibleModal {
     const updateChoices = (initialSetup?: ReturnType<typeof profileChoices> | null) => {
       const selected = selectedModel();
       const setup = initialSetup ?? (selected && profileChoices(settings, selected.providerId, selected.value));
-      const keep = setup && setup.providerId === previousProvider;
-      const keepEffort = keep && setup.efforts.some(option => option.value === effort.value());
-      effort.update(setup?.efforts ?? [], keepEffort ? effort.value() : setup?.reasoning);
-      permission.update(setup?.modes ?? [], keep ? permission.value() : setup?.permissionMode);
-      previousProvider = setup?.providerId;
+      // An unavailable profile has no setup to show, but a replacement model must still keep its choices.
+      const next = setup ?? initial;
+      const keeps = (options: readonly { value: string }[] | undefined, value: string) =>
+        next?.providerId === previousProvider && !!options?.some(option => option.value === value);
+      effort.update(setup?.efforts ?? [], keeps(setup?.efforts, effort.value()) ? effort.value() : next?.reasoning);
+      permission.update(setup?.modes ?? [], keeps(setup?.modes, permission.value()) ? permission.value() : next?.permissionMode);
+      previousProvider = next?.providerId;
     };
     updateChoices(current?.setup);
     model.addEventListener('change', () => updateChoices());

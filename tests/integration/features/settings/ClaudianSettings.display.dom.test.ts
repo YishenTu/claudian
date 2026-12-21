@@ -156,6 +156,28 @@ it('keeps saved and unsaved profile choices across models until the provider cha
   }));
 });
 
+it('keeps the choices of a profile whose model is gone when a replacement from the same provider is picked', async () => {
+  const { container, host } = await createSettings({
+    providerConfigs: { claude: claudeCatalogFixture(['sonnet'], ['low', 'high']) },
+    savedProviderPermissionMode: { claude: 'yolo' },
+  });
+  const profile = await host.profiles.save({
+    name: 'Writer', description: '', providerId: 'claude', model: 'retired',
+    permissionMode: 'manual', reasoning: 'low', prompt: '',
+  });
+  const ui = within(container);
+  fireEvent.click(ui.getByRole('button', { name: 'Profiles' }));
+  fireEvent.click(ui.getByRole('button', { name: 'Edit Writer' }));
+  const editor = within(within(document.body).getByRole('dialog'));
+  const model = editor.getByRole<HTMLSelectElement>('combobox', { name: 'Model' });
+  fireEvent.change(model, { target: { value: within(model).getByRole<HTMLOptionElement>('option', { name: /sonnet/i }).value } });
+  expect(editor.getByRole<HTMLSelectElement>('combobox', { name: 'Permission mode' }).value).toBe('manual');
+  fireEvent.click(editor.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(host.profiles.get(profile.id)).toMatchObject({
+    model: 'sonnet', permissionMode: 'manual', reasoning: 'low',
+  }));
+});
+
 it('renders the declarative settings surface and loads real skills only on first activation', async () => {
   const h = await createSettings();
   const [definition] = h.tab.getSettingDefinitions();
