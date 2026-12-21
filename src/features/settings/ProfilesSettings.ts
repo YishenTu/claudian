@@ -5,7 +5,7 @@ import { t } from '@/i18n/i18n';
 import { createProviderIconSvg } from '@/shared/icons';
 import { confirmDelete } from '@/shared/modals/ConfirmModal';
 import { ProfileEditor } from '@/shared/profiles/ProfileEditor';
-import { profileModels, resolveProfile } from '@/shared/profiles/profileOptions';
+import { describeProfile, profileModels } from '@/shared/profiles/profileOptions';
 
 function action(parent: HTMLElement, icon: string, label: string, run: () => void | Promise<void>): void {
   const button = parent.createEl('button', {
@@ -30,7 +30,7 @@ export function renderProfiles(container: HTMLElement, host: SettingsFeatureHost
     info.createDiv({ cls: 'claudian-sp-item-name', text: name });
     if (description) info.createDiv({ cls: 'claudian-sp-item-desc', text: description });
     const setup = info.createDiv({ cls: 'claudian-profile-setup' });
-    const { icon, detail } = resolveProfile(host.settings, profile, models);
+    const { icon, detail } = describeProfile(host.settings, profile, models);
     if (icon) createProviderIconSvg(icon, { width: 12, height: 12, parent: setup, className: 'claudian-profile-icon', dataProvider: profile.providerId });
     setup.createSpan({ text: detail });
     const actions = item.createDiv({ cls: 'claudian-sp-item-actions' });

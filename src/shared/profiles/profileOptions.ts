@@ -1,5 +1,5 @@
 import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
-import { findProviderModelOption } from '@/core/providers/conversationModel';
+import { resolveProfile } from '@/core/providers/ProfileResolution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderUIOption } from '@/core/providers/types';
 import type { ClaudianSettings } from '@/core/types';
@@ -11,7 +11,7 @@ export function profileModels(settings: Readonly<ClaudianSettings>) {
   return getProviderPickerModelOptions(() => settings).filter(model => model.isAvailable !== false);
 }
 
-export function resolveProfile(
+export function describeProfile(
   settings: Readonly<ClaudianSettings>,
   profile: ProfileSetup,
   models: readonly ProviderUIOption[],
@@ -19,18 +19,18 @@ export function resolveProfile(
   const { providerId } = profile;
   const registered = ProviderRegistry.getRegisteredProviderIds().includes(providerId);
   const icon = registered ? ProviderRegistry.getChatUIConfig(providerId).getProviderIcon?.() : null;
-  const enabled = registered && ProviderRegistry.isEnabled(providerId, settings);
-  const match = (value: string | null) => models.find(item => item.providerId === providerId && item.value === value);
-  const option = enabled && (match(profile.model) ?? match(findProviderModelOption(providerId, profile.model, settings)));
-  if (!option) {
-    const reason = enabled ? t('chat.modelPicker.unavailable') : t('settings.profiles.disabled');
+  const result = resolveProfile(settings, profile);
+  if (result.status === 'unavailable') {
+    const reason = result.reason === 'provider-disabled' ? t('settings.profiles.disabled') : t('chat.modelPicker.unavailable');
     return { icon, detail: `${reason} · ${profile.model}`, setup: null };
   }
 
-  const setup = profileChoices(settings, providerId, option.value, profile);
+  const { model } = result.setup;
+  const option = models.find(item => item.providerId === providerId && item.value === model);
+  const setup = profileChoices(settings, providerId, model, result.setup);
   const effort = setup.efforts.find(item => item.value === setup.reasoning);
   const mode = setup.modes.find(item => item.value === setup.permissionMode);
-  const detail = [option.label, effort?.ariaLabel ?? effort?.label, mode?.label].filter(Boolean).join(' · ');
+  const detail = [option?.label ?? model, effort?.ariaLabel ?? effort?.label, mode?.label].filter(Boolean).join(' · ');
   return { icon, detail, setup };
 }
 
@@ -38,16 +38,13 @@ export function profileChoices(
   settings: Readonly<ClaudianSettings>,
   providerId: string,
   model: string,
-  initial?: ProfileSetup,
+  resolved?: ProfileSetup,
 ) {
-  const snapshot = getChatSettingsSnapshot(settings, providerId, model, {
-    selectedReasoning: initial?.reasoning ?? undefined,
-    selectedPermissionMode: initial?.permissionMode,
-  });
+  const { reasoning, permissionMode } = resolved ?? getChatSettingsSnapshot(settings, providerId, model);
   const ui = ProviderRegistry.getChatUIConfig(providerId);
   return {
-    providerId, model, reasoning: snapshot.reasoning, permissionMode: snapshot.permissionMode,
-    efforts: ui.getReasoningOptions(model, snapshot),
-    modes: ui.getPermissionModeOptions?.(snapshot) ?? [],
+    providerId, model, reasoning, permissionMode,
+    efforts: ui.getReasoningOptions(model, settings),
+    modes: ui.getPermissionModeOptions?.(settings) ?? [],
   };
 }

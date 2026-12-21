@@ -4,7 +4,7 @@ import type { ClaudianSettings } from '@/core/types';
 import { type ProfileInput, ProfileNameError, type Profiles, type ProfileSetup } from '@/core/types/Profile';
 import { t } from '@/i18n/i18n';
 import { AccessibleModal } from '@/shared/modals/AccessibleModal';
-import { profileChoices, profileModels, resolveProfile } from '@/shared/profiles/profileOptions';
+import { describeProfile, profileChoices, profileModels } from '@/shared/profiles/profileOptions';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 
 interface ProfileEditorHost {
@@ -35,7 +35,7 @@ export class ProfileEditor extends AccessibleModal {
     const description = this.#field(t('settings.profiles.description'), record?.description ?? '', 2);
     const { settings } = this.host;
     const models = profileModels(settings);
-    const current = initial && resolveProfile(settings, initial, models);
+    const current = initial && describeProfile(settings, initial, models);
     const modelLabel = t('chat.modelPicker.model');
     const model = new AccessibleSetting(contentEl).setName(modelLabel).controlEl.createEl('select', {
       cls: 'dropdown', attr: { 'aria-label': modelLabel },

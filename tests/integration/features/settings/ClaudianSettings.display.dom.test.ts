@@ -92,7 +92,9 @@ it('creates a profile from the Profiles tab and rejects duplicate names in the e
   expect(editor().getByRole('option', { name: 'Approve for me' })).toBeDefined();
   expect(await axe(within(document.body).getByRole('dialog'))).toHaveNoViolations();
   fireEvent.click(editor().getByRole('button', { name: 'Save' }));
-  fireEvent.click(await ui.findByRole('button', { name: 'Duplicate Writer' }));
+  const duplicate = await ui.findByRole('button', { name: 'Duplicate Writer' });
+  expect(ui.getByText('GPT-5.5 · High · Approve for me')).toBeDefined();
+  fireEvent.click(duplicate);
   fireEvent.input(editor().getByRole('textbox', { name: 'Name' }), { target: { value: ' writer ' } });
   fireEvent.click(editor().getByRole('button', { name: 'Save' }));
   expect((await editor().findByRole('alert')).textContent).toMatch(/already/);

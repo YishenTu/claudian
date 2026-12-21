@@ -1051,7 +1051,7 @@ it('applies a profile across providers to this draft only and locks its referenc
     const none = ui.getByRole('option', { name: /^None/ });
     expect(document.activeElement).toBe(none);
     fireEvent.keyDown(none, { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(ui.getByRole('option', { name: /^Writer/ }));
+    expect(document.activeElement).toBe(ui.getByRole('option', { name: 'Writer, GPT-5.5 · Low · Ask for approval' }));
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(document.activeElement).toBe(ui.getByRole('button', { name: 'Profile None' }));
     open();

@@ -10,6 +10,7 @@ import {
   getEnabledProviderForModel,
   getProviderForModel,
 } from '@/core/providers/modelRouting';
+import { resolveProfile } from '@/core/providers/ProfileResolution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type {
   ProviderChatUIConfig,
@@ -43,7 +44,7 @@ import type {
 } from '@/features/chat/tabs/types';
 import { t } from '@/i18n/i18n';
 import { ProfileEditor } from '@/shared/profiles/ProfileEditor';
-import { profileModels, resolveProfile } from '@/shared/profiles/profileOptions';
+import { describeProfile, profileModels } from '@/shared/profiles/profileOptions';
 import { getProviderPickerModelOptions } from '@/shared/toolbar/providerPickerModelOptions';
 
 function buildContextManagers(
@@ -257,7 +258,7 @@ function buildInputToolbar(
         options: () => {
           const models = profileModels(plugin.settings);
           return profiles.map(profile => {
-            const { icon, detail, setup } = resolveProfile(plugin.settings, profile, models);
+            const { icon, detail, setup } = describeProfile(plugin.settings, profile, models);
             return { id: profile.id, name: profile.name, providerId: profile.providerId, icon, detail, disabled: !setup };
           });
         },
@@ -271,8 +272,8 @@ function buildInputToolbar(
           }
           const profile = plugin.profiles.get(id);
           if (!profile) return;
-          const { setup } = resolveProfile(plugin.settings, profile, profileModels(plugin.settings));
-          if (setup) await selectBlank({ ...setup, id });
+          const result = resolveProfile(plugin.settings, profile);
+          if (result.status === 'available') await selectBlank({ ...result.setup, id });
         },
         add: () => {
           const { model, reasoning, permissionMode } = getSessionSettingsSnapshot(core.session.runtime, plugin);
