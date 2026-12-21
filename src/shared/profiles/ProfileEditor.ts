@@ -53,15 +53,18 @@ export class ProfileEditor extends AccessibleModal {
     const effort = this.#choice(t('settings.profiles.effort'));
     const permission = this.#choice(t('chat.permissionMode.label'));
     const selectedModel = () => model.value ? models[Number(model.value)] : undefined;
-    const updateChoices = () => {
+    let previousProvider: string | undefined;
+    const updateChoices = (initialSetup?: ReturnType<typeof profileChoices> | null) => {
       const selected = selectedModel();
-      const setup = selected && current?.setup?.providerId === selected.providerId && current.setup.model === selected.value
-        ? current.setup : selected && profileChoices(settings, selected.providerId, selected.value);
-      effort.update(setup?.efforts ?? [], setup?.reasoning);
-      permission.update(setup?.modes ?? [], setup?.permissionMode);
+      const setup = initialSetup ?? (selected && profileChoices(settings, selected.providerId, selected.value));
+      const keep = setup && setup.providerId === previousProvider;
+      const keepEffort = keep && setup.efforts.some(option => option.value === effort.value());
+      effort.update(setup?.efforts ?? [], keepEffort ? effort.value() : setup?.reasoning);
+      permission.update(setup?.modes ?? [], keep ? permission.value() : setup?.permissionMode);
+      previousProvider = setup?.providerId;
     };
-    updateChoices();
-    model.addEventListener('change', updateChoices);
+    updateChoices(current?.setup);
+    model.addEventListener('change', () => updateChoices());
     const prompt = this.#field(t('settings.profiles.prompt'), record?.prompt ?? '', 5, t('settings.profiles.hint'));
     const actions = contentEl.createDiv({ cls: 'claudian-profile-actions' });
     const cancel = actions.createEl('button', { text: t('common.cancel'), attr: { type: 'button' } });
