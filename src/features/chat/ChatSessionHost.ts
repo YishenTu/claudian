@@ -1,4 +1,5 @@
 import type { ProviderSessionToolPort } from '@/core/execution';
+import type { ProviderId } from '@/core/providers/types';
 import type {
   Conversation,
   ConversationCreateInput,
@@ -20,6 +21,8 @@ export interface SessionToolBinding {
 export interface ChatSessionHost extends Pick<FeatureHost, 'app' | 'providerHost' | 'settings' | 'mutateSettings'> {
   readonly projects: Pick<ProjectReader, 'get'>;
   bindSessionTools(conversationId: string): SessionToolBinding;
+  /** Re-renders open model controls after a provider's saved defaults change. */
+  refreshModelControls(providerId: ProviderId): void;
 
   createConversation(options?: ConversationCreateInput): Promise<Conversation>;
   renameConversation(id: string, title: string): Promise<void>;

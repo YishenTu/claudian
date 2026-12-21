@@ -135,7 +135,10 @@ export async function updateSessionProviderSettings(
     ProviderSettingsCoordinator.commitProviderSettingsChange(settings, providerId, before, saved);
     committed = true;
   });
-  if (!committed || getSessionProviderId(tab, plugin) !== providerId) return;
+  if (!committed) return;
+  // Conversations without their own saved choices show these defaults.
+  try { plugin.refreshModelControls(providerId); } catch { /* The defaults are already saved. */ }
+  if (getSessionProviderId(tab, plugin) !== providerId) return;
   const changes = { ...patch };
   if (changes.selectedReasoning !== undefined && getSessionSelectedModel(tab, plugin) !== model) {
     delete changes.selectedReasoning;
