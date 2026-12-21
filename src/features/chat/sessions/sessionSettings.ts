@@ -136,8 +136,9 @@ export async function updateSessionProviderSettings(
     committed = true;
   });
   if (!committed) return;
-  if (conversationId) {
-    await plugin.updateConversation(conversationId, patch);
+  // A draft can become a conversation while the preference write is pending.
+  if (tab.conversationId) {
+    await plugin.updateConversation(tab.conversationId, patch);
   } else {
     tab.draftSelections?.set(providerId, { ...tab.draftSelections.get(providerId), selectedModel: model ?? undefined, ...patch });
   }

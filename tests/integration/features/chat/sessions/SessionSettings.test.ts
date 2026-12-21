@@ -329,3 +329,35 @@ it('seeds legacy choices once without writing on load or hydration, then saves t
     selectedReasoning: 'high', selectedPermissionMode: 'yolo', selectedServiceTier: 'priority',
   });
 });
+
+it('seeds legacy sessions by model within each batch and resolves missing effort alongside stored choices', async () => {
+  const fixture = await createCodexFixture('priority', FAST_MODEL);
+  onTestFinished(fixture.dispose);
+  const { repository, chatHost, store } = fixture;
+  const { id } = await repository.create({ providerId: 'codex' });
+  const record = await store.metadataReader.load(id);
+  assert.isNotNull(record);
+  const legacy = record.metadata;
+  delete legacy.selectedReasoning;
+  delete legacy.selectedPermissionMode;
+  delete legacy.selectedServiceTier;
+  const scan = repository.beginMetadataScan();
+  scan.publishBatch([
+    { ...record, metadata: { ...legacy, id: 'fast' } },
+    { ...record, metadata: { ...legacy, id: 'mini', selectedModel: 'openai-codex/gpt-5.4-mini' } },
+    { ...record, metadata: { ...legacy, id: 'another-fast', selectedPermissionMode: 'normal' } },
+  ]);
+  await updateSessionReasoning(fixture.tab, chatHost, 'low');
+  scan.publishBatch([
+    { ...record, metadata: { ...legacy, id: 'later' } },
+    { ...record, metadata: { ...legacy, id: 'partial', selectedPermissionMode: 'normal', selectedServiceTier: 'default' } },
+  ]);
+
+  expect(repository.getSummary('fast')).toMatchObject({ selectedReasoning: 'high', selectedPermissionMode: 'yolo' });
+  expect(repository.getSummary('mini')?.selectedReasoning).toBe('medium');
+  expect(repository.getSummary('another-fast')).toMatchObject({ selectedReasoning: 'high', selectedPermissionMode: 'normal' });
+  expect(repository.getSummary('later')?.selectedReasoning).toBe('low');
+  expect(getSessionSettingsSnapshot({
+    ...fixture.tab, conversationId: 'partial', draftModel: null, draftSelections: undefined,
+  }, chatHost)).toMatchObject({ reasoning: 'low', permissionMode: 'normal', serviceTier: 'default' });
+});

@@ -448,7 +448,7 @@ it('keeps the latest model choice when the previous conversation write is pendin
   }
 });
 
-it('replaces effort on each model switch, including a return to an earlier model', async () => {
+it('uses the saved effort on each model switch, including a return to an earlier model', async () => {
   const { createTab, sessions, tabs } = await createTwoModelHarness();
   try {
     const tab = await createTab();
@@ -459,6 +459,7 @@ it('replaces effort on each model switch, including a return to an earlier model
     };
     await selectReasoning(tab, 'low');
     await selectModel('Alternate');
+    await expectSubmission(tab, sessions, 'openai-codex/gpt-alternate', 'low');
     await selectReasoning(tab, 'high');
     await expectSubmission(tab, sessions, 'openai-codex/gpt-alternate', 'high');
     await selectModel('GPT-5.5');
@@ -721,6 +722,33 @@ it('promotes the draft choices even when another tab has since changed the defau
       selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
     });
   } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('applies a pending permission change to the conversation created during its save', async () => {
+  const { createTab, sessions, tabs, plugin, persist } = await createTwoModelHarness();
+  const saving = deferred();
+  const release = deferred();
+  try {
+    const draft = await createTab(true);
+    const runtime = draft.session.runtime;
+    await updateSessionProviderSettings(runtime, plugin, { selectedPermissionMode: 'yolo' });
+    persist.mockImplementationOnce(async () => {
+      saving.resolve();
+      await release.promise;
+    });
+    const changing = updateSessionProviderSettings(runtime, plugin, { selectedPermissionMode: 'normal' });
+    await saving.promise;
+    await expectSubmission(draft, sessions, 'openai-codex/gpt-5.5', 'high');
+    expect(runtime.conversationId).not.toBeNull();
+    release.resolve();
+    await changing;
+    expect(plugin.getConversationSummary(runtime.conversationId!)?.selectedPermissionMode).toBe('normal');
+    await expectSubmission(draft, sessions, 'openai-codex/gpt-5.5', 'high');
+    expect(sessions.at(-1)?.requests.at(-1)?.configuration.permissionMode).toBe('normal');
+  } finally {
+    release.resolve();
     for (const tab of tabs) await destroyTab(tab);
   }
 });

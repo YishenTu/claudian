@@ -6,7 +6,7 @@ import {
   assertLinkedContentPath,
   normalizeLinkedContentPath,
 } from '../../core/path/LinkedContentPath';
-import { conversationSelections, getChatSettingsSnapshot, resolveModelReasoning } from '../../core/providers/ChatSettings';
+import { conversationSelections, getChatSettingsSnapshot } from '../../core/providers/ChatSettings';
 import { normalizeProviderModelSelection } from '../../core/providers/conversationModel';
 import { createProviderHistoryPathContext } from '../../core/providers/historyPathContext';
 import type {
@@ -26,6 +26,7 @@ import {
   type ConversationMetadataSnapshot,
   type ConversationMutablePatch,
   type ConversationPlacement,
+  type ConversationSelections,
   type ConversationSummary,
   type ProjectReader,
   type SessionMetadata,
@@ -217,14 +218,18 @@ export class ConversationRepository {
     }
   }
 
-  #createShell(meta: SessionMetadata): Conversation {
+  #createShell(meta: SessionMetadata, batchDefaults: Map<string, ConversationSelections>): Conversation {
     const providerId = meta.providerId ?? DEFAULT_CHAT_PROVIDER_ID;
-    // Adopt missing preferences once in memory. Only an ordinary save writes them back.
-    const needsDefaults = meta.selectedPermissionMode === undefined || meta.selectedServiceTier === undefined
-      || meta.selectedReasoning === undefined;
-    const defaults = needsDefaults && this.deps.providers.getRegisteredProviderIds().includes(providerId)
-      ? getChatSettingsSnapshot(this.deps.getSettings(), providerId, meta.selectedModel)
-      : undefined;
+    // Models without effort controls omit reasoning. That alone doesn't make this a legacy record.
+    let defaults: ConversationSelections | undefined;
+    if (meta.selectedPermissionMode === undefined || meta.selectedServiceTier === undefined) {
+      const key = JSON.stringify([providerId, meta.selectedModel]);
+      defaults = batchDefaults.get(key);
+      if (!defaults && this.deps.providers.getRegisteredProviderIds().includes(providerId)) {
+        defaults = conversationSelections(getChatSettingsSnapshot(this.deps.getSettings(), providerId, meta.selectedModel));
+        batchDefaults.set(key, defaults);
+      }
+    }
     return {
       id: meta.id,
       providerId,
@@ -233,9 +238,9 @@ export class ConversationRepository {
       lastActivityAt: meta.lastActivityAt,
       sessionId: meta.sessionId !== undefined ? meta.sessionId : meta.id,
       selectedModel: meta.selectedModel,
-      selectedReasoning: meta.selectedReasoning ?? defaults?.reasoning ?? undefined,
-      selectedPermissionMode: meta.selectedPermissionMode ?? defaults?.permissionMode,
-      selectedServiceTier: meta.selectedServiceTier ?? defaults?.serviceTier,
+      selectedReasoning: meta.selectedReasoning ?? defaults?.selectedReasoning,
+      selectedPermissionMode: meta.selectedPermissionMode ?? defaults?.selectedPermissionMode,
+      selectedServiceTier: meta.selectedServiceTier ?? defaults?.selectedServiceTier,
       providerState: meta.providerState,
       modelRecoverySource: meta.modelRecoverySource,
       messages: [],
@@ -260,7 +265,8 @@ export class ConversationRepository {
     }>();
     return {
       publishBatch: (records: readonly SessionMetadataReadResult[]): void => {
-        const shells = records.map(({ metadata }) => this.#createShell(metadata))
+        const batchDefaults = new Map<string, ConversationSelections>();
+        const shells = records.map(({ metadata }) => this.#createShell(metadata, batchDefaults))
           .filter(shell => this.isSelectedModelPublicationSafe(shell));
         const targets = new Map(records.map(({ metadata, source }) => [metadata.id, source]));
         const added = this.mergeMetadataConversations(shells, targets);
@@ -304,8 +310,9 @@ export class ConversationRepository {
   }
 
   async adoptStoredMetadata(records: readonly SessionMetadataReadResult[]): Promise<number> {
+    const batchDefaults = new Map<string, ConversationSelections>();
     const entries = records.map(({ metadata, needsMigration, source }) => ({
-      conversation: this.#createShell(metadata), needsMigration, source,
+      conversation: this.#createShell(metadata, batchDefaults), needsMigration, source,
     }));
     const added = await this.adoptMetadataConversations(entries);
     this.registerHistoricalModelRecoverySources(entries.map(({ conversation }) => conversation));
@@ -635,9 +642,9 @@ export class ConversationRepository {
       listed = this.#toMeta(current);
       if (safeUpdates.selectedModel && safeUpdates.selectedModel !== current.selectedModel
         && safeUpdates.selectedReasoning === undefined) {
-        safeUpdates.selectedReasoning = resolveModelReasoning(
-          current.providerId, safeUpdates.selectedModel, this.deps.getSettings(),
-        );
+        safeUpdates.selectedReasoning = getChatSettingsSnapshot(
+          this.deps.getSettings(), current.providerId, safeUpdates.selectedModel,
+        ).reasoning ?? undefined;
       }
       return safeUpdates;
     }, transcript);

@@ -21,11 +21,11 @@ export function conversationSelections(settings: ChatSettings): ConversationSele
   };
 }
 
-export function resolveModelReasoning(
+function resolveModelReasoning(
   providerId: ProviderId,
   model: string,
   settings: Record<string, unknown>,
-  selected?: unknown,
+  selected: unknown,
 ): string | undefined {
   const policy = ProviderRegistry.getModelPolicy(providerId);
   const options = policy.getReasoningOptions(model, settings);
