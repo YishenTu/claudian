@@ -476,4 +476,3 @@ function clipBox(block: HTMLElement, host: HTMLElement, styleOf: (el: Element) =
   }
   return clip;
 }
-
