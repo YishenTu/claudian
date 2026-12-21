@@ -61,8 +61,8 @@ Keep the session list beside the chat, as shown above, or switch to a single pan
 
 <table>
   <tr>
-    <td align="center" valign="top" width="50%"><b>Single pane</b><br><br><a href="assets/main-chat-single-pane.png"><img src="assets/main-chat-single-pane.png" alt="Chat with tabs in a single pane"></a></td>
-    <td align="center" valign="top" width="50%"><b>Zen mode</b><br><br><a href="assets/zen-mode-expanded.png"><img src="assets/zen-mode-expanded.png" alt="Conversation opened above the compact composer in a note"></a></td>
+    <td align="center" valign="top" width="51.2%"><b>Single pane</b><br><br><a href="assets/main-chat-single-pane.png"><img src="assets/main-chat-single-pane.png" alt="Chat with tabs in a single pane"></a></td>
+    <td align="center" valign="top" width="48.8%"><b>Zen mode</b><br><br><a href="assets/zen-mode-expanded.png"><img src="assets/zen-mode-expanded.png" alt="Conversation opened above the compact composer in a note"></a></td>
   </tr>
 </table>
 
