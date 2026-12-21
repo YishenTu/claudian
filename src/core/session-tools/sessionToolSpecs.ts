@@ -236,7 +236,6 @@ const SEND_MESSAGE_PROPERTIES = {
       '"queue" (default): delivered when the recipient finishes its current work.',
       '"steer": added to the recipient\'s running turn; it is queued instead when there is no running turn to join.',
       '"interrupt": stops the recipient\'s current work like the user\'s Stop, then delivers the message first.',
-      '"steer" and "interrupt" need sessionId.',
     ].join(' '),
   },
   model: { type: 'string', description: `Model id on the recipient's provider. This switches that session's selection, which persists for later turns. ${LIST_OPTIONS_HINT}` },

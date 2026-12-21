@@ -21,6 +21,7 @@ import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
 import { formatLastReply, formatSessionSnapshot } from '@/features/chat/session-messaging/formatSessionSnapshot';
 import {
+  assertSessionProject,
   listProjectDestinations,
   listProviderDestinations,
   listSessionProfiles,
@@ -219,7 +220,9 @@ export class SessionMessagingService {
     throwIfAborted(signal, 'Session tool call was cancelled');
     const caller = this.requireActiveSession(candidates.find(record => record.id === callerId));
     let projectId = args.projectId;
-    if (args.project && !projectId) {
+    if (projectId !== undefined) {
+      assertSessionProject(host, projectId, 'list');
+    } else if (args.project) {
       const project = host.projects.get(caller.projectId);
       if (!project) throw new Error('This session is not in a project.');
       projectId = project.id;

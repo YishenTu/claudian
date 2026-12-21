@@ -186,6 +186,16 @@ describe('project scope', () => {
     await expect(h.binding.port.list({ ...listArgs(), project: true }, signal())).rejects.toThrow('This session is not in a project.');
   });
 
+  it('distinguishes a missing project from an empty project when listing by id', async () => {
+    const projects = createProjectsFake([projectRecord({ id: 'empty' }), projectRecord({ id: 'past', isArchived: true })]);
+    const h = await setup({ projects, members: { recipient: 'deleted' } });
+    const list = (projectId: string) => h.binding.port.list({ ...listArgs(), projectId }, signal());
+    await expect(list('empty')).resolves.toEqual({ sessions: [] });
+    await expect(list('missing')).rejects.toThrow('Unknown project "missing". Available: empty, past');
+    // Deletion leaves the old id on member sessions.
+    await expect(list('deleted')).rejects.toThrow('Unknown project "deleted". Available: empty, past');
+  });
+
   // Creation keeps the id only while the project is live (ConversationRepository project membership tests).
   it('starts a new session in the caller\'s project', async () => {
     const h = (await setup({ members }));
@@ -462,7 +472,10 @@ it.each([
 });
 
 it('filters archived sessions by project and title before paging, with no upper limit', async () => {
-  const h = await setup({ members: { archived: 'other', recipient: 'other' } });
+  const h = await setup({
+    members: { archived: 'other', recipient: 'other' },
+    projects: createProjectsFake([projectRecord({ id: 'other', isArchived: true })]),
+  });
   const result = await invokeSessionTool('claudian_list_destinations', {
     projectId: 'other', includeArchived: true, query: 'CH', limit: 300,
   }, { port: h.binding.port, signal: signal(), toolPolicy: { kind: 'provider-default' } });

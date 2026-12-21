@@ -96,13 +96,17 @@ function validateSessionOptions(args: SessionOptions): void {
   if (args.provider !== undefined && args.model === undefined) throw new Error('"provider" requires "model".');
 }
 
+export function assertSessionProject(host: ChatFeatureHost, projectId: string, purpose: 'list' | 'create'): void {
+  const project = host.projects.get(projectId);
+  if (project && (purpose === 'list' || !project.isArchived)) return;
+  const available = purpose === 'list' ? host.projects.list() : liveProjects(host);
+  if (!available.length) throw new Error('No project is available');
+  throw new Error(`Unknown project "${projectId}". Available: ${formatOptions(available.map(item => item.id))}`);
+}
+
 function resolveContext(host: ChatFeatureHost, args: SessionOptions) {
-  const { projectId } = args;
   // Creation drops unavailable projects. Reject an explicit choice before publishing anything.
-  if (projectId !== undefined && host.projects.get(projectId)?.isArchived !== false) {
-    const live = liveProjects(host).map(project => project.id);
-    throw new Error(live.length ? `Unknown project "${projectId}". Available: ${formatOptions(live)}` : 'No project is available');
-  }
+  if (args.projectId !== undefined) assertSessionProject(host, args.projectId, 'create');
   const linkedContentPath = args.linkedContentPath === undefined ? undefined : assertLinkedContentPath(args.linkedContentPath);
   if (linkedContentPath && !host.app.vault.getAbstractFileByPath(linkedContentPath)) {
     throw new Error(`Linked content "${linkedContentPath}" does not exist`);
