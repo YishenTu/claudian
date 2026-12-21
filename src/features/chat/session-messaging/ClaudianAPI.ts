@@ -39,6 +39,7 @@ export type ClaudianPendingInteraction = PendingInteractionSnapshot;
 /**
  * Experimental API for other plugins, reached as `app.plugins.getPlugin('realclaudian').api`.
  * Its shape may change in minor releases while `version` is 1.
+ * Every member except `version` fails unless the user allows the plugin API in settings.
  */
 export interface ClaudianAPI {
   readonly version: 1;
@@ -68,51 +69,76 @@ export interface ClaudianAPI {
   answerInteraction(sessionId: string, interactionId: string, answers: AskUserAnswers): Promise<void>;
 }
 
-/**
- * Members that act in the user's name read the setting on every call, so toggling it applies without a reload.
- * Reading members stay available either way.
- */
+type PluginAPISettings = Readonly<Pick<ClaudianSettings, 'allowPluginAPIActions'>>;
+
+/** Governs every API member and workspace event. */
+export function isPluginAPIAllowed(settings: PluginAPISettings): boolean {
+  return settings.allowPluginAPIActions === true;
+}
+
+/** Every member reads the setting on each call, so toggling it applies without a reload. */
 export function createClaudianAPI(
   messaging: SessionMessagingService,
   views: {
     openDraft(options: ResolvedDraftOptions): Promise<void>;
     openSession(sessionId: string, options: { focus: boolean }): Promise<void>;
   },
-  getSettings: () => Readonly<Pick<ClaudianSettings, 'allowPluginAPIActions'>>,
+  getSettings: () => PluginAPISettings,
 ): ClaudianAPI {
-  const requireActionsAllowed = (): void => {
-    if (getSettings().allowPluginAPIActions !== true) {
-      throw new Error('Other plugins are not allowed to act through the Claudian API. The user can allow it in Claudian settings.');
+  const requireAllowed = (): void => {
+    if (!isPluginAPIAllowed(getSettings())) {
+      throw new Error('Other plugins are not allowed to use the Claudian API. The user can allow it in Claudian settings.');
     }
   };
   return Object.freeze({
     version: 1 as const,
-    getActiveSessionId: () => messaging.getActiveSessionId(),
-    listSessions: (options?: ClientSessionListOptions) => messaging.listSessions(options),
-    listProfiles: () => messaging.listProfiles(),
-    listSessionOptions: () => messaging.listSessionOptions(),
+    getActiveSessionId: () => {
+      requireAllowed();
+      return messaging.getActiveSessionId();
+    },
+    listSessions: async (options?: ClientSessionListOptions) => {
+      requireAllowed();
+      return messaging.listSessions(options);
+    },
+    listProfiles: async () => {
+      requireAllowed();
+      return messaging.listProfiles();
+    },
+    listSessionOptions: async () => {
+      requireAllowed();
+      return messaging.listSessionOptions();
+    },
     createSession: async (options: ClientCreateSessionOptions) => {
-      requireActionsAllowed();
+      requireAllowed();
       return messaging.createSession(options);
     },
     openDraft: async (options = {}) => {
-      requireActionsAllowed();
+      requireAllowed();
       await views.openDraft(messaging.resolveDraft(options));
     },
     openSession: async (sessionId: string, options: { focus?: boolean } = {}) => {
-      requireActionsAllowed();
+      requireAllowed();
       await messaging.requireSession(sessionId);
       await views.openSession(sessionId, { focus: options.focus === true });
     },
     send: async (sessionId: string, options: ClientSendOptions) => {
-      requireActionsAllowed();
+      requireAllowed();
       return messaging.sendAsUser(sessionId, options);
     },
-    read: (sessionId: string) => messaging.readLastReply(sessionId),
-    readTranscript: (sessionId: string, options?: { beforeTurn?: number }) => messaging.readTranscript(sessionId, options),
-    getPendingInteractions: (sessionId: string) => messaging.getPendingInteractions(sessionId),
+    read: async (sessionId: string) => {
+      requireAllowed();
+      return messaging.readLastReply(sessionId);
+    },
+    readTranscript: async (sessionId: string, options?: { beforeTurn?: number }) => {
+      requireAllowed();
+      return messaging.readTranscript(sessionId, options);
+    },
+    getPendingInteractions: (sessionId: string) => {
+      requireAllowed();
+      return messaging.getPendingInteractions(sessionId);
+    },
     answerInteraction: async (sessionId: string, interactionId: string, answers: AskUserAnswers) => {
-      requireActionsAllowed();
+      requireAllowed();
       return messaging.answerInteraction(sessionId, interactionId, answers);
     },
   });

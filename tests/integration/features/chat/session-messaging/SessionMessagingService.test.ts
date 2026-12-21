@@ -852,11 +852,10 @@ describe('outside-client API', () => {
     expect(h.host.createConversation).not.toHaveBeenCalled();
   });
 
-  it('discovers current session options without actions or a caller-specific project marker', async () => {
+  it('discovers current session options without a caller-specific project marker', async () => {
     const projects = createProjectsFake([projectRecord({ id: 'p', name: 'Notes' }), projectRecord({ id: 'old', isArchived: true })]);
     const h = await setup({ members: { sender: 'p' }, projects });
     const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
-    await h.host.mutateSettings(settings => { settings.allowPluginAPIActions = false; });
     expect(await api.listSessionOptions()).toEqual({
       providers: [{ provider: 'claude', default: true, models: [
         { id: 'claude-code/claude-sonnet-4-5', default: true, reasoning: { options: ['low', 'high'], default: 'high' } },
@@ -1365,7 +1364,7 @@ describe('outside-client API', () => {
     expect(h.views.openSession).not.toHaveBeenCalled();
   });
 
-  it('refuses acting members while plugin API actions are turned off, keeping reads available', async () => {
+  it('refuses every call while the plugin API is turned off, then follows the setting', async () => {
     const h = await setup();
     const { api, native, port } = await startTurn(h);
     const requested = h.nextSignal(isInteraction('approve', true));
@@ -1381,7 +1380,7 @@ describe('outside-client API', () => {
     const answer = { [pending.questions[0].id ?? pending.questions[0].question]: allow.value };
 
     await h.host.mutateSettings(settings => { settings.allowPluginAPIActions = false; });
-    const refusal = 'Other plugins are not allowed to act through the Claudian API';
+    const refusal = 'Other plugins are not allowed to use the Claudian API';
     await expect(api.send('recipient', { text: 'Also delete the notes', mode: 'steer' })).rejects.toThrow(refusal);
     await expect(api.send('sender', { text: 'Start something else' })).rejects.toThrow(refusal);
     await expect(api.send('recipient', { mode: 'interrupt' })).rejects.toThrow(refusal);
@@ -1394,12 +1393,17 @@ describe('outside-client API', () => {
     expect(native.cancelCalls).toBe(0);
     expect(h.pool.get('sender')).toBeNull();
     expect(h.views.openSession).not.toHaveBeenCalled();
-    expect(api.getPendingInteractions('recipient')).toEqual([pending]);
-    expect(api.getActiveSessionId()).toBe('sender');
-    expect((await api.listSessions()).sessions.find(session => session.sessionId === 'recipient')?.status).toBe('awaiting-user');
+    expect(() => api.getActiveSessionId()).toThrow(refusal);
+    expect(() => api.getPendingInteractions('recipient')).toThrow(refusal);
+    await expect(api.listSessions()).rejects.toThrow(refusal);
+    await expect(api.listProfiles()).rejects.toThrow(refusal);
+    await expect(api.listSessionOptions()).rejects.toThrow(refusal);
+    await expect(api.read('recipient')).rejects.toThrow(refusal);
+    await expect(api.readTranscript('recipient')).rejects.toThrow(refusal);
 
     // The same API object follows the setting without a reload.
     await h.host.mutateSettings(settings => { settings.allowPluginAPIActions = true; });
+    expect(api.getPendingInteractions('recipient')).toEqual([pending]);
     await api.answerInteraction('recipient', 'approve', answer);
     expect(await approval).toEqual({ interactionId: 'approve', value: allow.value });
     native.complete();

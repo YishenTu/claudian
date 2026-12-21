@@ -25,9 +25,16 @@ if (api?.version !== 1) return; // Claudian is missing, disabled, still loading,
 
 Resolve the API when you need it rather than caching it across plugin reloads: disabling or updating Claudian replaces the plugin instance.
 
-## Allowing actions
+## Allowing access
 
-`createSession`, `openDraft`, `send`, `answerInteraction` and `openSession` act in the user's name, so they are off by default. They work only while **Settings → General → Advanced → Allow other plugins to act through the plugin API** is on. When the setting is off, these calls reject with an error. Enabling API actions lets a plugin start a session with a profile that skips approvals. The setting applies on the next call, without reloading either plugin. The reading members and the workspace events stay available either way. Tell your users to turn the setting on, and handle the rejection.
+The API is off by default. It works only while **Settings → General → Advanced → Allow other plugins to use the plugin API** is on. The setting applies at once, without reloading either plugin.
+
+While it is off:
+
+- `getActiveSessionId` and `getPendingInteractions` throw an error that says so. The other methods reject with the same error. `version` stays readable.
+- No [workspace events](#turn-ended-event) fire. Events missed in the meantime are not sent later.
+
+Tell your users to turn the setting on, and handle the error. It lets every other enabled plugin read sessions, send prompts as the user, answer approvals, and start sessions with profiles that skip approvals.
 
 ## Interface
 
@@ -45,7 +52,7 @@ interface ClaudianAPI {
   }): Promise<{ sessions: SessionSummary[]; truncated?: true }>;
   /** Profile choices and availability, without prompts. */
   listProfiles(): Promise<readonly SessionProfile[]>;
-  /** Current choices for a new session, available even when actions are off. */
+  /** Current choices for a new session. */
   listSessionOptions(): Promise<SessionOptions>;
   /** Starts a background session with the first user prompt. */
   createSession(options: CreateSessionOptions): Promise<{ sessionId: string; status: 'started' | 'queued' }>;
@@ -182,7 +189,7 @@ await api.openDraft({ text: 'Summarize the key decisions in this note.' });
 - Compact mode opens a separate tab. If the user starts a first send before or during navigation to another conversation, the draft keeps its tab while the send is pending so a failed send can restore the input.
 - Wide mode replaces the preview. If the existing draft has unsent input and no compact tab of its own, the call rejects with `error.code === 'draft-conflict'`. This includes text or images in the main or side composer of a draft held for **New**. The same protection applies while a first message is being prepared and when Claudian has recovered it after a failed send. Leave the existing draft intact and let the user decide when to try again.
 - If the user browses away from a wide draft and then narrows the pane, Claudian keeps the unsent draft in a compact tab and leaves the selected conversation active.
-- A newer navigation request can supersede the call. Handle rejection without appending text to the active composer or sending it automatically. For links from outside Obsidian, use `openDraft` so the user can review the prompt before it runs. Enabling API actions also permits other enabled plugins to send prompts and answer approvals.
+- A newer navigation request can supersede the call. Handle rejection without appending text to the active composer or sending it automatically. For links from outside Obsidian, use `openDraft` so the user can review the prompt before it runs.
 
 ### `openSession`
 

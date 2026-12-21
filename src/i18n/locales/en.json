@@ -1069,8 +1069,8 @@
       "desc": "When Obsidian starts or you reopen Claudian, restore all tabs in single-pane mode or the last active tab in dual-pane mode."
     },
     "allowPluginAPIActions": {
-      "name": "Allow other plugins to act through the plugin API",
-      "desc": "Lets other enabled plugins send prompts that arrive as your own, stop running turns, answer approvals and questions, prefill drafts, and create or open sessions through Claudian's plugin API. Reading sessions and replies stays available while this is off."
+      "name": "Allow other plugins to use the plugin API",
+      "desc": "Lets other enabled plugins read your sessions and profiles, follow replies as they arrive, send prompts that arrive as your own, stop running turns, answer approvals and questions, prefill drafts, and create or open sessions through Claudian's plugin API. While this is off, other plugins cannot use the API."
     },
     "sessionAutoArchiveAfter": {
       "name": "Auto-archive inactive sessions",

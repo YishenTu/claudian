@@ -62,6 +62,8 @@ describe('ClaudianPlugin', () => {
     return fixture.dispose;
   });
 
+  const allowPluginAPI = () => fixture.host.mutateSettings(settings => { settings.allowPluginAPIActions = true; });
+
   function getRegisteredCommand(commandId: string) {
     const call = (fixture.plugin.addCommand as Mock).mock.calls.find(
       ([config]) => config.id === commandId,
@@ -643,6 +645,7 @@ describe('ClaudianPlugin', () => {
       mockMetadataSources(...rows);
       await fixture.plugin.onload();
       expect(scan).not.toHaveBeenCalled();
+      await allowPluginAPI();
       const client = fixture.plugin.api!.listSessions({ limit: 1 });
       const binding = fixture.host.bindSessionTools('caller');
       try {
@@ -676,6 +679,7 @@ describe('ClaudianPlugin', () => {
         await release.promise;
         return 0;
       });
+      await allowPluginAPI();
       const ids = async () => (await fixture.plugin.api!.listSessions()).sessions.map(session => session.sessionId);
       const listed = vi.fn();
       const early = ids().then(listed);
@@ -707,6 +711,7 @@ describe('ClaudianPlugin', () => {
         .mockResolvedValueOnce({ records: deviceMetadataRecords(...rows), complete: true, invalidMetadataCount: 0 });
       await fixture.plugin.onload();
       await fixture.host.ensureConversationMetadataLoaded(['known']);
+      await allowPluginAPI();
       const ids = async () => (await fixture.plugin.api!.listSessions()).sessions.map(row => row.sessionId);
       expect(await ids()).toEqual(['known']);
       expect(await ids()).toEqual(['later', 'known']);
@@ -1602,6 +1607,7 @@ describe('ClaudianPlugin', () => {
   describe('outside-client API', () => {
     it('publishes the API and fires the turn-ended workspace event once a session settles', async () => {
       await fixture.plugin.onload();
+      await allowPluginAPI();
       expect(fixture.plugin.api.version).toBe(1);
       expect(fixture.plugin.api.getActiveSessionId()).toBeNull();
       const host = fixture.host;
@@ -1870,11 +1876,16 @@ describe('ClaudianPlugin', () => {
       });
     });
 
-    it('publishes session progress and interaction changes as workspace events', async () => {
+    it('publishes workspace events only while the plugin API is allowed', async () => {
       await fixture.plugin.onload();
       const host = fixture.host;
       const conversation = await host.createConversation();
       const runtime = host.sessionRuntimes.ensure({ conversationId: conversation.id, providerId: conversation.providerId, draftModel: null });
+      runtime.signal({ type: 'progress', progress: { kind: 'text', messageId: 'm', blockIndex: 0, text: 'Private' } });
+      runtime.signal({ type: 'interaction', interactionId: 'early', pending: true });
+      await runtime.turns.run(async () => undefined);
+      expect(fixture.app.workspace.trigger).not.toHaveBeenCalled();
+      await allowPluginAPI();
       runtime.signal({ type: 'progress', progress: { kind: 'text', messageId: 'm', blockIndex: 0, text: 'Hi' } });
       runtime.signal({ type: 'interaction', interactionId: 'ask', pending: true });
       runtime.signal({ type: 'interaction', interactionId: 'ask', pending: false });
@@ -1885,16 +1896,16 @@ describe('ClaudianPlugin', () => {
       ]);
     });
 
-    it('routes openSession through the workspace chat views once the user allows actions, refusing sessions that do not exist', async () => {
+    it('routes openSession through the workspace chat views once the user allows the API, refusing sessions that do not exist', async () => {
       // A placement leaf whose view never mounts: reaching it proves the API opened through the workspace views.
       const rightLeaf = { setViewState: vi.fn().mockResolvedValue(undefined) };
       fixture.app.workspace.getLeavesOfType.mockReturnValue([]);
       fixture.app.workspace.getRightLeaf.mockReturnValue(rightLeaf);
       await fixture.plugin.onload();
-      // Acting members are off by default and follow the committed setting without republishing the API.
+      // The API is off by default and follows the committed setting without being republished.
       await expect(fixture.plugin.api.openDraft()).rejects.toThrow('Other plugins are not allowed');
-      await expect(fixture.plugin.api.openSession('missing')).rejects.toThrow('Other plugins are not allowed to act through the Claudian API');
-      await fixture.host.mutateSettings(settings => { settings.allowPluginAPIActions = true; });
+      await expect(fixture.plugin.api.openSession('missing')).rejects.toThrow('Other plugins are not allowed to use the Claudian API');
+      await allowPluginAPI();
       await expect(fixture.plugin.api.openDraft({ projectId: 'missing' })).rejects.toThrow(/project/i);
       await expect(fixture.plugin.api.openSession('missing')).rejects.toThrow('The session does not exist or is archived');
       expect(rightLeaf.setViewState).not.toHaveBeenCalled();
