@@ -57,7 +57,7 @@ Grok Build 1.x support ends on March 6, 2027; use the [unified release](https://
 
 ### Layouts
 
-Keep the session list beside the chat, as shown above, or switch to a single pane with tabs. Collapse the sidebar for Zen mode, which leaves a compact composer at the bottom of your note and opens [the conversation](assets/zen-mode-expanded.png) on demand.
+Keep the session list beside the chat, as shown above, or switch to a single pane with tabs. Collapse the sidebar for Zen mode, which leaves a compact composer at the bottom of your note and opens the conversation on demand.
 
 <table>
   <tr>
@@ -71,7 +71,7 @@ Keep the session list beside the chat, as shown above, or switch to a single pan
 ### Requirements
 
 - Obsidian v1.13.0+ on desktop (macOS, Linux or Windows)
-- At least one [supported agent](#supported-agents), with a compatible subscription or API provider
+- At least one supported agent harness, with a compatible subscription or API provider
 
 ### Community plugins
 
