@@ -209,7 +209,7 @@ describe('project scope', () => {
   // Creation keeps the id only while the project is live (ConversationRepository project membership tests).
   it('starts a new session in the caller\'s project', async () => {
     const h = (await setup({ members }));
-    await h.binding.port.send({ text: 'Take this over' }, signal());
+    await h.binding.port.create({ text: 'Take this over' }, signal());
     expect(h.host.createConversation).toHaveBeenCalledTimes(1);
     expect(vi.mocked(h.host.createConversation).mock.calls[0][0]?.projectId).toBe('project-1');
   });
@@ -230,7 +230,7 @@ describe('project scope', () => {
   // A turn resolves instructions from its record's project (cold headless recipient test).
   it('starts a new session in a chosen project instead of the caller\'s', async () => {
     const h = (await setup({ members, projects: createProjectsFake([projectRecord({ id: 'project-1' }), projectRecord({ id: 'project-2' })]) }));
-    await h.binding.port.send({ text: 'Draft the post', projectId: 'project-2' }, signal());
+    await h.binding.port.create({ text: 'Draft the post', projectId: 'project-2' }, signal());
     expect(h.host.createConversation).toHaveBeenCalledTimes(1);
     expect(vi.mocked(h.host.createConversation).mock.calls[0][0]?.projectId).toBe('project-2');
   });
@@ -242,7 +242,7 @@ describe('project scope', () => {
     const h = (await setup({ members, projects: createProjectsFake([
       projectRecord({ id: 'project-1' }), projectRecord({ id: 'project-3', isArchived: true }),
     ]) }));
-    await expect(h.binding.port.send({ text: 'Draft the post', projectId }, signal()))
+    await expect(h.binding.port.create({ text: 'Draft the post', projectId }, signal()))
       .rejects.toThrow(`Unknown project "${projectId}". Available: project-1`);
     expect(h.host.createConversation).not.toHaveBeenCalled();
   });
@@ -477,7 +477,7 @@ it.each([
     /^Model claude-code\/claude-haiku-4-5 for claude has no reasoning control\.$/],
 ])('rejects %s before creating a shell, listing the valid options', async (_label, choice, error) => {
   const h = (await setup());
-  await expect(h.binding.port.send({ text: 'Hello', ...choice }, signal())).rejects.toThrow(error);
+  await expect(h.binding.port.create({ text: 'Hello', ...choice }, signal())).rejects.toThrow(error);
   expect(h.host.createConversation).not.toHaveBeenCalled();
 });
 
@@ -605,7 +605,7 @@ it.each(['tool', 'plugin'])('keeps a published %s shell on cancellation and join
     return completion.promise;
   });
   const sending = route === 'tool'
-    ? h.binding.port.send({ text: 'Hello' }, signal())
+    ? h.binding.port.create({ text: 'Hello' }, signal())
     : createClaudianAPI(h.service, h.views, () => h.host.settings).createSession({ text: 'Hello' });
   const rejected = sending.catch(error => error as unknown);
   await waitFor(() => expect(h.host.createConversation).toHaveBeenCalled());
@@ -661,7 +661,7 @@ it('defers a message when native background work starts during preparation, then
 it('creates a headless session using the selected default without mutating the future-tab seed', async () => {
   const h = (await setup());
   const seed = structuredClone(h.host.settings.lastSelectedChatModel);
-  expect(await h.binding.port.send({ text: 'New task' }, signal())).toEqual({ sessionId: 'created', title: 'created', provider: 'claude', status: 'started' });
+  expect(await h.binding.port.create({ text: 'New task' }, signal())).toEqual({ sessionId: 'created', title: 'created', provider: 'claude', status: 'started' });
   expect(h.host.createConversation).toHaveBeenCalledWith({
     onIdAllocated: expect.any(Function),
     providerId: 'claude', selectedModel: 'claude-code/claude-sonnet-4-5', selectedReasoning: 'high', origin: { kind: 'session-tool', conversationId: 'sender' },

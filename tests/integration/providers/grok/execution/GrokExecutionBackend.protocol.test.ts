@@ -506,7 +506,7 @@ describe('GrokExecutionBackend', () => {
       await native.waitForCall('prompt', 2);
       expect(fixture.registerMCPRoute).toHaveBeenCalledTimes(1);
       const handler = fixture.registerMCPRoute.mock.calls[0][0];
-      const result = await handler({ name: 'claudian_send_message', args: { text: 'hello' }, signal: new AbortController().signal });
+      const result = await handler({ name: 'claudian_send_message', args: { sessionId: 'recipient', text: 'hello' }, signal: new AbortController().signal });
       const allowed = kind === 'provider-default';
       expect(result.isError).toBe(!allowed);
       expect(fixture.port.send).toHaveBeenCalledTimes(allowed ? 1 : 0);

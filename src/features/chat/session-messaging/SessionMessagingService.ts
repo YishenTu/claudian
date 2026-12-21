@@ -380,11 +380,6 @@ export class SessionMessagingService {
   }
 
   private async send(callerId: string, args: SessionToolSendMessageArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult> {
-    if (!args.sessionId) {
-      // Older Codex threads start a session through send_message.
-      if (!args.text) throw new Error('"text" must be a non-empty string.');
-      return this.create(callerId, { ...args, text: args.text }, signal);
-    }
     const caller = await this.resolve(callerId, signal);
     if (args.sessionId === callerId) throw new Error('A session cannot send a message to itself');
     const target = await this.resolveRecipient(args.sessionId, signal);

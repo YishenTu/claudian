@@ -120,7 +120,10 @@ it.each([
   } finally { h.renderer.dispose(); }
 });
 
-it('streams a live send card whose recipient, requested model and message come from the result', async () => {
+it.each([
+  ['an existing session', { sessionId: RECIPIENT }, 'hi'],
+  ['a legacy creation', {}, 'New session'],
+] as const)('streams a send card for %s with the requested model and message', async (_kind, target, label) => {
   const h = setup();
   const state = new ChatState();
   const stream = new ToolCallStream({
@@ -132,7 +135,7 @@ it('streams a live send card whose recipient, requested model and message come f
   state.currentContentEl = contentEl;
   try {
     stream.use({ type: 'tool_use', id: 'send', name: 'claudian_send_message', input: {
-      sessionId: RECIPIENT, text: MESSAGE, model: 'deepseek-pro', reasoning: 'low',
+      ...target, text: MESSAGE, model: 'deepseek-pro', reasoning: 'low',
     } }, message);
     stream.flush();
     stream.complete({ type: 'tool_result', id: 'send', content: JSON.stringify({
@@ -146,7 +149,7 @@ it('streams a live send card whose recipient, requested model and message come f
     expect(within(card).getByText('low')).toBeTruthy();
     // The full message keeps its line break as plain text.
     expect(within(card).getByText((_, el) => el?.textContent === MESSAGE && el.children.length === 0)).toBeTruthy();
-    fireEvent.click(within(card).getByRole('button', { name: 'hi' }));
+    fireEvent.click(within(card).getByRole('button', { name: label }));
     await waitFor(() => expect(h.openConversation).toHaveBeenCalledWith(RECIPIENT));
     expect((await axe(h.messagesEl)).violations).toEqual([]);
   } finally { stream.cancelAll(); h.renderer.dispose(); }

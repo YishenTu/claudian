@@ -75,7 +75,7 @@ describe('invokeSessionTool', () => {
       invokeSessionTool('claudian_list_profiles', {}, { port: bound ? port : undefined, toolPolicy, signal }),
       invokeSessionTool('claudian_create_session', { text: 'Hi' }, { port: bound ? port : undefined, toolPolicy, signal }),
       invokeSessionTool('claudian_list_destinations', {}, { port: bound ? port : undefined, toolPolicy, signal }),
-      invokeSessionTool('claudian_send_message', { text: 'Hi' }, { port: bound ? port : undefined, toolPolicy, signal }),
+      invokeSessionTool('claudian_send_message', { sessionId: 'conv-2', text: 'Hi' }, { port: bound ? port : undefined, toolPolicy, signal }),
       invokeSessionTool('claudian_read_session', { sessionId: 'conv-2' }, { port: bound ? port : undefined, toolPolicy, signal }),
     ]);
 
@@ -113,6 +113,7 @@ describe('invokeSessionTool', () => {
     });
 
     expect(invalid).toEqual({ isError: true, text: '"text" must be a non-empty string.' });
+    expect(port.create).not.toHaveBeenCalled();
     expect(cancelled).toEqual({ isError: true, text: 'The session tool call was cancelled.' });
     expect(port.list).not.toHaveBeenCalled();
     expect(port.send).not.toHaveBeenCalled();

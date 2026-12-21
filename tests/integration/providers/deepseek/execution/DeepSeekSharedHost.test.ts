@@ -559,14 +559,14 @@ it('routes session tools through one Host route to the claimed root, denying unk
   await Promise.all([a.done, b.done]);
   expect(a.events).toContainEqual(expect.objectContaining({ type: 'tool_started', name: 'claudian_send_message', input: { sessionId: 'target', text: 'review' }, providerPayload: { rawName: 'claudian_send_message' } }));
   const next = await startSessionToolTurn(alpha, 'alpha');
-  expect(await endpoint.call('child', 'claudian_send_message', { text: 'late' })).toMatchObject({ isError: true });
+  expect(await endpoint.call('child', 'claudian_send_message', { sessionId: 'target', text: 'late' })).toMatchObject({ isError: true });
   expect(send).toHaveBeenCalledTimes(1);
   peer.send('session/follow', { type: 'event', event: { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } }, childFollow('child'));
   peer.send('session/follow', { type: 'event', event: { seq: 4, type: 'turn/start', data: { turn: 2 } } }, childFollow('child'));
   // A root event behind the child frames observes the real session's follow queue, not fixture timing.
   emit('alpha', 'tool/call', { callId: 'barrier', name: 'read', arguments: '{}' });
   await until(() => next.events.some(event => event.type === 'tool_started' && event.toolCallId === 'barrier'));
-  expect(await endpoint.call('child', 'claudian_send_message', { text: 'automatic second child turn' })).toMatchObject({ isError: true });
+  expect(await endpoint.call('child', 'claudian_send_message', { sessionId: 'target', text: 'automatic second child turn' })).toMatchObject({ isError: true });
   peer.send('session/follow', { type: 'snapshot', cursor: 4, records: [
     { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
     { event: { seq: 3, type: 'turn/end', data: { turn: 1 } } },
@@ -574,7 +574,7 @@ it('routes session tools through one Host route to the claimed root, denying unk
   ] }, childFollow('child'));
   emit('alpha', 'tool/call', { callId: 'replay-barrier', name: 'read', arguments: '{}' });
   await until(() => next.events.some(event => event.type === 'tool_started' && event.toolCallId === 'replay-barrier'));
-  expect(await endpoint.call('child', 'claudian_send_message', { text: 'replayed child turn' })).toMatchObject({ isError: true });
+  expect(await endpoint.call('child', 'claudian_send_message', { sessionId: 'target', text: 'replayed child turn' })).toMatchObject({ isError: true });
   peer.send('session/follow', { type: 'event', event: { seq: 5, type: 'turn/end', data: { turn: 2 } } }, childFollow('child'));
   emit('alpha', 'turn/end', { turn: seq, reason: { kind: 'completed' } });
   await next.done;

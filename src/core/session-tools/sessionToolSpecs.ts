@@ -95,20 +95,12 @@ export interface SessionToolCreateSessionArgs {
 }
 
 export interface SessionToolSendMessageArgs {
-  /** Omitted to create a new session. */
-  readonly sessionId?: string;
+  readonly sessionId: string;
   /** Required except for an interrupt that only stops the recipient. */
   readonly text?: string;
-  /** Steer and interrupt need sessionId. */
   readonly mode?: SessionToolSendMode;
-  /** New sessions only. */
-  readonly provider?: string;
-  /** Initial choice for a new session; a persistent switch for an existing one. */
   readonly model?: string;
-  /** Initial choice for a new session; a persistent switch for an existing one. */
   readonly reasoning?: string;
-  /** New sessions only; omitted joins the caller's project, if any. */
-  readonly projectId?: string;
 }
 
 /** `started` and `queued` report mailbox admission, never provider acceptance or completion. */
@@ -390,40 +382,43 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   if (mode !== 'queue' && mode !== 'steer' && mode !== 'interrupt') {
     return { ok: false, error: '"mode" must be "queue", "steer" or "interrupt".' };
   }
-  const sendArgs: { -readonly [K in keyof SessionToolSendMessageArgs]: SessionToolSendMessageArgs[K] } & { profile?: string } = {};
-  for (const key of ['sessionId', 'text', 'provider', 'model', 'reasoning', 'projectId', 'profile'] as const) {
+  const keys = ['sessionId', 'text', 'provider', 'model', 'reasoning', 'projectId', 'profile'] as const;
+  const fields: Partial<Record<typeof keys[number], string>> = {};
+  for (const key of keys) {
     const value = record[key];
     if ((value === undefined || value === null) && (key !== 'text' || mode === 'interrupt')) continue;
     if (typeof value !== 'string' || value.trim() === '') {
       return { ok: false, error: `"${key}" must be a non-empty string.` };
     }
-    sendArgs[key] = value;
+    fields[key] = value;
   }
-  if (mode !== 'queue') {
-    if (sendArgs.sessionId === undefined) return { ok: false, error: '"steer" and "interrupt" need "sessionId".' };
-    sendArgs.mode = mode;
+  if (mode !== 'queue' && fields.sessionId === undefined) {
+    return { ok: false, error: '"steer" and "interrupt" need "sessionId".' };
   }
-  const switches = sendArgs.model !== undefined || sendArgs.reasoning !== undefined;
+  const switches = fields.model !== undefined || fields.reasoning !== undefined;
   if (mode === 'steer' && switches) {
     return { ok: false, error: '"model" and "reasoning" cannot be used with "steer"; the running turn keeps its own.' };
   }
-  if (sendArgs.text === undefined && switches) {
+  if (fields.text === undefined && switches) {
     return { ok: false, error: '"model" and "reasoning" need "text".' };
   }
-  if (sendArgs.sessionId !== undefined && sendArgs.provider !== undefined) {
+  if (fields.sessionId !== undefined && fields.provider !== undefined) {
     return { ok: false, error: '"provider" applies only when "sessionId" is omitted.' };
   }
-  if (sendArgs.sessionId !== undefined && sendArgs.projectId !== undefined) {
+  if (fields.sessionId !== undefined && fields.projectId !== undefined) {
     return { ok: false, error: '"projectId" applies only when "sessionId" is omitted.' };
   }
-  if (sendArgs.profile !== undefined && (sendArgs.provider !== undefined || switches)) {
+  if (fields.profile !== undefined && (fields.provider !== undefined || switches)) {
     return { ok: false, error: '"profile" cannot be combined with "provider", "model" or "reasoning".' };
   }
-  if (sendArgs.provider !== undefined && sendArgs.model === undefined) {
+  if (fields.provider !== undefined && fields.model === undefined) {
     return { ok: false, error: '"provider" requires "model".' };
   }
-  if (name === TOOL_CLAUDIAN_CREATE_SESSION) {
-    return { ok: true, call: { tool: name, args: { ...sendArgs, text: sendArgs.text! } } };
+  // Older Codex threads start a session by sending without a recipient.
+  if (fields.sessionId === undefined) {
+    return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: { ...fields, text: fields.text! } } };
   }
-  return { ok: true, call: { tool: name, args: sendArgs } };
+  return { ok: true, call: { tool: TOOL_CLAUDIAN_SEND_MESSAGE, args: {
+    ...fields, sessionId: fields.sessionId, ...(mode !== 'queue' ? { mode } : {}),
+  } } };
 }

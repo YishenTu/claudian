@@ -347,12 +347,12 @@ describe('Codex shared runtime', () => {
     let enter!: () => void;
     const entered = new Promise<void>(resolve => { enter = resolve; });
     const admitted: string[] = [];
-    const port: ProviderSessionToolPort = { ...unconfiguredSessionTools, list: async () => ({ sessions: [] }), send: async (args, runSignal) => {
+    const port: ProviderSessionToolPort = { ...unconfiguredSessionTools, list: async () => ({ sessions: [] }), create: async (args, runSignal) => {
       signal = runSignal;
       enter();
       await creation;
       runSignal.throwIfAborted();
-      admitted.push(args.text!);
+      admitted.push(args.text);
       return { sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'started' };
     } };
     const session = createBackend(plugin, createRuntime()).createSession({ ...config, sessionTools: port });
@@ -377,9 +377,9 @@ describe('Codex shared runtime', () => {
     mockNative.autoReconcile = true;
     const admitted: string[] = [];
     let signal: AbortSignal | undefined;
-    const port: ProviderSessionToolPort = { ...unconfiguredSessionTools, list: vi.fn(async () => ({ sessions: [] })), send: async (args, runSignal) => {
+    const port: ProviderSessionToolPort = { ...unconfiguredSessionTools, list: vi.fn(async () => ({ sessions: [] })), create: async (args, runSignal) => {
       signal = runSignal;
-      admitted.push(args.text!);
+      admitted.push(args.text);
       return { sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'started' };
     } };
     const session = createBackend(plugin, createRuntime()).createSession({ ...config, sessionTools: port });

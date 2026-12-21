@@ -64,7 +64,7 @@ describe('ChatExecutionCoordinator', () => {
         for (let attempt = 0; attempt < 20 && !dispose.mock.calls.length; attempt++) await Promise.resolve();
         expect(dispose).toHaveBeenCalledTimes(1);
         await expect(port.list(listArgs, new AbortController().signal)).rejects.toThrow('Binding revoked');
-        await expect(port.send({ text: 'late' }, new AbortController().signal)).rejects.toThrow('Binding revoked');
+        await expect(port.send({ sessionId: 'recipient', text: 'late' }, new AbortController().signal)).rejects.toThrow('Binding revoked');
       } finally {
         teardown.resolve();
         await release;
