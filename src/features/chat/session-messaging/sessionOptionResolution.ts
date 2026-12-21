@@ -85,12 +85,8 @@ function resolveReasoningDestination(
   if (ProviderRegistry.getCapabilities(providerId).reasoningControl === 'none') return null;
   const snapshot = getChatSettingsSnapshot(settings, providerId, model);
   if (snapshot.reasoning === null) return null;
-  const uiConfig = ProviderRegistry.getChatUIConfig(providerId);
-  const options = uiConfig.getReasoningOptions(snapshot.model, snapshot).map(option => option.value);
-  if (!options.length) return null;
-  if (options.includes(snapshot.reasoning)) return { options, default: snapshot.reasoning };
-  const preferred = uiConfig.getDefaultReasoningValue(snapshot.model, snapshot);
-  return { options, default: options.includes(preferred) ? preferred : options[0] };
+  const options = ProviderRegistry.getModelPolicy(providerId).getReasoningOptions(snapshot.model, snapshot);
+  return { options: options.map(option => option.value), default: snapshot.reasoning };
 }
 
 /** A blank tab can retain unavailable selections. A background prompt needs a runnable model. */

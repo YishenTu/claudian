@@ -33,7 +33,8 @@ function resolveModelReasoning(
   if (typeof selected === 'string' && options.some(option => option.value === selected)) return selected;
   if (options.length === 1) return options[0].value;
   // Some policies consult effortLevel when choosing a default. Don't pass another session's effort.
-  return policy.getDefaultReasoningValue(model, { ...settings, model, effortLevel: undefined });
+  const preferred = policy.getDefaultReasoningValue(model, { ...settings, model, effortLevel: undefined });
+  return options.some(option => option.value === preferred) ? preferred : options[0].value;
 }
 
 export function getChatSettingsSnapshot<T extends Record<string, unknown>>(
