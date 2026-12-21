@@ -81,7 +81,7 @@ it('creates a fork with the source choices even when new sessions use different 
     persistence: new ConversationPersistenceStore(plugin.storage.getAdapter(), plugin.storage.installationKey),
     onConversationDeleted: async () => undefined,
   });
-  const parent = await repository.create({ providerId: 'codex', selectedModel: model });
+  const parent = await repository.create({ providerId: 'codex', selectedModel: model, profileId: 'reviewer' });
   await repository.update(parent.id, {
     sessionId: 'native-parent', selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
   });
@@ -99,7 +99,7 @@ it('creates a fork with the source choices even when new sessions use different 
   const child = manager.getActiveTab()!;
   expect(child.conversationId).not.toBe(parent.id);
   expect(repository.getSummary(child.conversationId!)).toMatchObject({
-    selectedModel: model, selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
+    profileId: 'reviewer', selectedModel: model, selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
   });
 });
 
