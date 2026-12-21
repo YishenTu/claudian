@@ -107,7 +107,7 @@ Then enable Claudian in **Settings → Community plugins**.
 
 ## Contributing
 
-Bug reports and feature requests are welcome in [GitHub issues](https://github.com/YishenTu/claudian/issues). Read the [contribution guide](CONTRIBUTING.md) before opening a pull request; pull requests that add a new provider are not accepted.
+Bug reports and feature requests are welcome in [GitHub issues](https://github.com/YishenTu/claudian/issues). Read the [contribution guide](CONTRIBUTING.md) before opening a pull request.
 
 ## Documentation
 
