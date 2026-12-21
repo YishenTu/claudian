@@ -135,7 +135,7 @@ export async function updateSessionProviderSettings(
     ProviderSettingsCoordinator.commitProviderSettingsChange(settings, providerId, before, saved);
     committed = true;
   });
-  if (!committed) return;
+  if (!committed || getSessionProviderId(tab, plugin) !== providerId) return;
   const changes = { ...patch };
   if (changes.selectedReasoning !== undefined && getSessionSelectedModel(tab, plugin) !== model) {
     delete changes.selectedReasoning;

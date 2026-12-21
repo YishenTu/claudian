@@ -400,16 +400,13 @@ export class SessionMessagingService {
     const recipient = { sessionId: target.id, title: target.title, provider: target.providerId };
     const message = args.text === undefined ? null : { from: caller.title, sessionId: caller.id, text: args.text };
     if (choice) {
-      // Compare explicit intent to the durable choice. Recovery can replace an inferred default.
-      const switchModel = args.model !== undefined && choice.model !== target.selectedModel;
-      if (switchModel || choice.reasoning !== undefined) {
-        await host.updateConversation(target.id, {
-          ...(switchModel && { selectedModel: choice.model }),
-          ...(choice.reasoning !== undefined && { selectedReasoning: choice.reasoning }),
-        });
-        throwIfAborted(signal, 'Session tool call was cancelled');
-        try { this.deps.refreshModelControls(target.providerId); } catch { /* The switch already committed. */ }
-      }
+      // A pending model write can change the recipient after the summary was read.
+      await host.updateConversation(target.id, {
+        ...(args.model !== undefined && { selectedModel: choice.model }),
+        ...(choice.reasoning !== undefined && { selectedReasoning: choice.reasoning }),
+      });
+      throwIfAborted(signal, 'Session tool call was cancelled');
+      try { this.deps.refreshModelControls(target.providerId); } catch { /* The switch already committed. */ }
     }
     // As with a user choice, a later switch wins and a failed delivery keeps a committed switch.
     const status = await mailbox.deliver({ message, mode: args.mode, signal });

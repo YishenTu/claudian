@@ -726,24 +726,34 @@ it('promotes the draft choices even when another tab has since changed the defau
   }
 });
 
-it('applies a pending permission change to the conversation created during its save', async () => {
-  const { createTab, sessions, tabs, plugin, persist } = await createTwoModelHarness();
+it.each(['claude', 'codex'])('applies a pending %s mode only if the promoted draft still uses that provider', async provider => {
+  const entry = modelCatalogCases.find(candidate => candidate.id === provider)!;
+  const settings = createSettings(entry);
+  if (provider === 'claude') modelCatalogCases.find(candidate => candidate.id === 'codex')!.populate(settings);
+  settings.savedProviderPermissionMode = { claude: 'manual', codex: provider === 'claude' ? 'normal' : 'yolo' };
+  const { createTab, sessions, tabs, plugin, persist } = await createChatHarness(settings, entry.id, entry.selected);
+  if (provider === 'claude') ProviderWorkspaceRegistry.register('codex', { initialize: async () => ({}) });
   const saving = deferred();
   const release = deferred();
   try {
     const draft = await createTab(true);
     const runtime = draft.session.runtime;
-    await updateSessionProviderSettings(runtime, plugin, { selectedPermissionMode: 'yolo' });
+    const mode = provider === 'claude' ? 'yolo' : 'normal';
     persist.mockImplementationOnce(async () => {
       saving.resolve();
       await release.promise;
     });
-    const changing = updateSessionProviderSettings(runtime, plugin, { selectedPermissionMode: 'normal' });
+    const changing = updateSessionProviderSettings(runtime, plugin, { selectedPermissionMode: mode });
     await saving.promise;
+    if (provider === 'claude') {
+      draft.session.selectDraft('codex', 'openai-codex/gpt-5.5');
+      refreshTabProviderUI(draft);
+    }
     await expectSubmission(draft, sessions, 'openai-codex/gpt-5.5', 'high');
     expect(runtime.conversationId).not.toBeNull();
     release.resolve();
     await changing;
+    expect(settings.savedProviderPermissionMode[provider]).toBe(mode);
     expect(plugin.getConversationSummary(runtime.conversationId!)?.selectedPermissionMode).toBe('normal');
     await expectSubmission(draft, sessions, 'openai-codex/gpt-5.5', 'high');
     expect(sessions.at(-1)?.requests.at(-1)?.configuration.permissionMode).toBe('normal');

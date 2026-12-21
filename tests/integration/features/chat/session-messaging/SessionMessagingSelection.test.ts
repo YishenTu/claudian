@@ -140,18 +140,18 @@ it('keeps a committed switch but delivers nothing when the send is cancelled dur
   expect(h.backend.sessions).toHaveLength(0);
 });
 
-it('applies its switch after a pending user model choice instead of rejecting the message', async () => {
+it.each([{ model: opus }, { model: sonnet, reasoning: 'low' }])('honors an explicit $model after a pending user model choice', async choice => {
   const h = (await setup());
   const write = h.pauseWrite();
   const selecting = h.repository.update('recipient', { selectedModel: haiku });
   await write.entered;
-  const sending = h.send({ model: opus });
+  const sending = h.send(choice);
   try { await h.waitForSend(); } finally { write.release(); }
   await selecting;
   await expect(sending).resolves.toMatchObject({ sessionId: 'recipient', status: 'started' });
-  expect(h.repository.getSummary('recipient')?.selectedModel).toBe(opus);
+  expect(h.stored.get('recipient')?.selectedModel).toBe(choice.model);
   await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
-  expect(h.backend.latest.requests[0].configuration).toMatchObject({ model: opus });
+  expect(h.backend.latest.requests[0].configuration).toMatchObject(choice);
   h.backend.latest.complete();
   await h.runtime.turns.drain();
 });
