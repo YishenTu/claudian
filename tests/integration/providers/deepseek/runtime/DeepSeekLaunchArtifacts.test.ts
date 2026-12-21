@@ -699,7 +699,7 @@ it.each(['http', 'relay'])('runs the sessions plugin over %s, forwarding caller 
       const after = await tools[1].execute({ sessionId: 'target', text: 'hello' }, exec);
       const stop = new AbortController();
       process.stdin.once('data', () => stop.abort());
-      const pending = tools[1].execute({ text: 'hold' }, { ...exec, signal: stop.signal });
+      const pending = tools[4].execute({ text: 'hold', profile: 'Reviewer' }, { ...exec, signal: stop.signal });
       let aborted = false;
       try { await pending; } catch { aborted = true; }
       process.stdout.write(JSON.stringify({ before, after, aborted, tools: tools.map(tool => ({ name: tool.name, timeoutMs: tool.timeoutMs, parameters: tool.parameters })) }));
@@ -713,13 +713,16 @@ it.each(['http', 'relay'])('runs the sessions plugin over %s, forwarding caller 
     expect(output.tools.every((tool: { name: string; timeoutMs: number }) => tool.timeoutMs > 0 && tool.timeoutMs <= 60_000)).toBe(true);
     // Required fields carry the native flag; optional ones omit it.
     expect(output.tools[2].parameters.sessionId).toMatchObject({ type: 'string', required: true });
-    expect(output.tools[1].parameters.sessionId.required).not.toBe(true);
+    expect(output.tools[1].parameters.sessionId.required).toBe(true);
+    expect(output.tools[3].parameters).toEqual({});
+    expect(output.tools[4].parameters.text.required).toBe(true);
+    expect(output.tools[4].parameters.profile).toEqual(expect.objectContaining({ type: 'string' }));
     expect(output.tools[1].parameters.text.required).not.toBe(true);
     await aborted;
     expect(calls).toEqual([
       { name: 'claudian_list_destinations', args: {}, callerNativeId: 'child-native' },
       { name: 'claudian_send_message', args: { sessionId: 'target', text: 'hello' }, callerNativeId: 'child-native' },
-      { name: 'claudian_send_message', args: { text: 'hold' }, callerNativeId: 'child-native' },
+      { name: 'claudian_create_session', args: { text: 'hold', profile: 'Reviewer' }, callerNativeId: 'child-native' },
     ]);
   } finally { await endpoint.close(); await replacement.close(); await artifacts.dispose(); }
 });
