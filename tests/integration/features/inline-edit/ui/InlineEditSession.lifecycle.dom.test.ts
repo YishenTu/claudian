@@ -2,6 +2,7 @@
 import { EditorState, StateEffect } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
 import { axe } from '@test/helpers/accessibility';
+import { installBrowserHighlights } from '@test/helpers/BrowserHighlights';
 import {
   createInlineEditHarness as createHarness,
   disposeInlineEditHarnesses,
@@ -65,6 +66,30 @@ it('removes completion menus when inline edit is rejected after selection change
   expect(offref).toHaveBeenCalledTimes(3);
   h.app.vault.trigger('create', newFolder);
   expect(sentinel).toHaveBeenCalledTimes(2);
+});
+
+it('leaves only the native selection once a rejected edit returns focus to the editor', async () => {
+  const highlights = installBrowserHighlights();
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  const h = await createHarness();
+  const session = h.createSession();
+  session.show();
+  await waitFor(() => expect(highlights.get('claudian-selection')?.ranges.map(String)).toEqual(['hello']));
+
+  session.reject();
+  expect(h.editorView.hasFocus).toBe(true);
+  expect(highlights.has('claudian-selection')).toBe(false);
+});
+
+it('stops highlighting the original text while its replacement is under review', async () => {
+  const highlights = installBrowserHighlights();
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  const h = await createHarness();
+  h.createSession().show();
+  await waitFor(() => expect(highlights.get('claudian-selection')?.ranges.map(String)).toEqual(['hello']));
+
+  await showReplacementPreview(h);
+  expect(highlights.has('claudian-selection')).toBe(false);
 });
 
 it('settles inline editing and releases provider work when its editor is destroyed', async () => {

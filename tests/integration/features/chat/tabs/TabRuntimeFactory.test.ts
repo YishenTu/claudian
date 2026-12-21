@@ -1568,7 +1568,8 @@ describe('Tab provider execution ownership', () => {
     selectionController['storedSelection'] = {
       kind: 'preview',
       domRanges: [],
-      highlightGate: null,
+      host: document.body,
+      hideHighlight: null,
       handoffUntil: null,
       lineCount: 1,
       notePath: 'note.md',

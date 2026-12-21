@@ -5,22 +5,13 @@ import { FileView, MarkdownView, TextFileView } from 'obsidian';
 
 import type { EditorSelectionContext } from '@/core/prompt/editorContext';
 import type { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
-import { renderSelectionPreview, revealSelectionLeaf, scrollRangeIntoView, selectionSourceName } from '@/features/chat/input/selectionSource';
+import { renderSelectionPreview, revealSelectionLeaf, scrollContainer, scrollRangeIntoView, selectionSourceName } from '@/features/chat/input/selectionSource';
 import { t } from '@/i18n/i18n';
-import { hideSelectionHighlight, showSelectionHighlight } from '@/shared/components/SelectionHighlight';
+import { selectionMatchesRanges, showRangeHighlight, showSelectionHighlight } from '@/shared/components/SelectionHighlight';
 import { getEditorView, getVaultFileByPath } from '@/utils/obsidianCompat';
 
 const INPUT_HANDOFF_GRACE_MS = 1500;
-const HIGHLIGHT_KEY = 'claudian-selection';
-// Gates the ::highlight() rule while the highlight is registered: an ungated rule makes Chromium
-// resolve a highlight style for every element on every restyle, even with no highlight registered.
-const HIGHLIGHT_ACTIVE_CLASS = 'claudian-selection-highlight-active';
 
-type CustomHighlightRegistry = {
-  delete: (name: string) => boolean;
-  set: (name: string, highlight: unknown) => void;
-};
-type CustomHighlightConstructor = new (...ranges: Range[]) => unknown;
 type FocusScopeInput = HTMLElement | HTMLElement[];
 /**
  * An edit-mode selection also keeps the immutable CodeMirror document and selection it was read from:
@@ -32,6 +23,8 @@ type TrackedSelection = {
   lineCount: number;
   startLine?: number;
   handoffUntil: number | null;
+  /** Removes this selection's stand-in, once one has been shown. */
+  hideHighlight: (() => void) | null;
 } & (
   | {
     kind: 'editor';
@@ -40,7 +33,7 @@ type TrackedSelection = {
     editorView: EditorView;
     source: { doc: Text; selection: EditorSelection };
   }
-  | { kind: 'preview'; domRanges: Range[]; highlightGate: HTMLElement | null }
+  | { kind: 'preview'; domRanges: Range[]; host: HTMLElement }
 );
 
 export class SelectionController {
@@ -137,52 +130,51 @@ export class SelectionController {
       return;
     }
 
+    const { doc, selection } = editorView.state;
+    if (selection.main.empty) {
+      this.#releaseUnlessHandingOff();
+      return;
+    }
+
     const notePath = view.file?.path || 'unknown';
-    const source = { doc: editorView.state.doc, selection: editorView.state.selection };
-    const s = this.storedSelection;
-    if (s?.kind === 'editor' && s.editorView === editorView && s.notePath === notePath
-      && s.source.doc === source.doc && s.source.selection === source.selection) {
-      s.handoffUntil = null;
+    const stored = this.storedSelection;
+    const sameNote = stored?.kind === 'editor' && stored.editorView === editorView && stored.notePath === notePath;
+    if (sameNote && stored.source.doc === doc && stored.source.selection === selection) {
+      stored.handoffUntil = null;
       return;
     }
 
     const selectedText = editor.getSelection();
-
-    if (selectedText.trim()) {
-      const fromPos = editor.getCursor('from');
-      const toPos = editor.getCursor('to');
-      const from = editor.posToOffset(fromPos);
-      const to = editor.posToOffset(toPos);
-      const startLine = fromPos.line + 1; // 1-indexed for display
-
-      const lineCount = selectedText.split(/\r?\n/).length;
-
-      const sameRange = s?.kind === 'editor'
-        && s.editorView === editorView
-        && s.from === from
-        && s.to === to
-        && s.notePath === notePath;
-      const unchanged = sameRange
-        && s.selectedText === selectedText
-        && s.lineCount === lineCount
-        && s.startLine === startLine;
-
-      if (!unchanged) {
-        if (s && !sameRange) {
-          this.#clearHighlight();
-        }
-        this.storedSelection = {
-          kind: 'editor', notePath, selectedText, lineCount, startLine, from, to, editorView, source, handoffUntil: null,
-        };
-        this.updateIndicator();
-        this.onUserSelectionChanged?.();
-      } else {
-        s.source = source;
-        s.handoffUntil = null;
-      }
-    } else {
+    if (!selectedText.trim()) {
       this.#releaseUnlessHandingOff();
+      return;
     }
+
+    const { from, to } = selection.main;
+    const startLine = doc.lineAt(from).number;
+    const sameRange = sameNote && stored.from === from && stored.to === to;
+    if (sameRange && stored.selectedText === selectedText && stored.startLine === startLine) {
+      stored.source = { doc, selection };
+      stored.handoffUntil = null;
+      return;
+    }
+
+    if (stored && !sameRange) this.storedSelection?.hideHighlight?.();
+    this.storedSelection = {
+      kind: 'editor',
+      notePath,
+      selectedText,
+      startLine,
+      lineCount: doc.lineAt(to).number - startLine + 1,
+      from,
+      to,
+      editorView,
+      source: { doc, selection },
+      handoffUntil: null,
+      hideHighlight: sameRange ? stored.hideHighlight : null,
+    };
+    this.updateIndicator();
+    this.onUserSelectionChanged?.();
   }
 
   #pollDOMSelection(view: FileView): void {
@@ -192,57 +184,47 @@ export class SelectionController {
       return;
     }
 
-    const selection = this.#getDocumentSelection(containerEl.ownerDocument);
-    const selectedText = selection?.toString() ?? '';
-
-    if (selectedText.trim()) {
-      const anchorNode = selection?.anchorNode;
-      const focusNode = selection?.focusNode;
-      if (
-        (!anchorNode || !containerEl.contains(anchorNode))
-        && (!focusNode || !containerEl.contains(focusNode))
-      ) {
-        this.#releaseUnlessHandingOff();
-        return;
-      }
-
-      const notePath = view.file?.path || 'unknown';
-      const lineCount = selectedText.split(/\r?\n/).length;
-      const domRanges = this.#cloneDOMRanges(selection);
-
-      const stored = this.storedSelection;
-      const unchanged = stored?.kind === 'preview'
-        && stored.notePath === notePath
-        && stored.selectedText === selectedText
-        && stored.lineCount === lineCount
-        && this.#rangeListsMatch(stored.domRanges, domRanges);
-
-      if (!unchanged) {
-        this.#clearHighlight();
-        const startLine = this.#findSourceLine(view, selection);
-        this.storedSelection = {
-          kind: 'preview',
-          handoffUntil: null,
-          highlightGate: null,
-          notePath,
-          selectedText,
-          lineCount,
-          domRanges,
-          ...(startLine !== undefined && { startLine }),
-        };
-        this.updateIndicator();
-        this.onUserSelectionChanged?.();
-      } else {
-        stored.handoffUntil = null;
-      }
-    } else {
+    const selection = containerEl.ownerDocument.getSelection();
+    if (!selection || selection.isCollapsed
+      || (!containerEl.contains(selection.anchorNode) && !containerEl.contains(selection.focusNode))) {
       this.#releaseUnlessHandingOff();
+      return;
     }
+
+    const selectedText = selection.toString();
+    if (!selectedText.trim()) {
+      this.#releaseUnlessHandingOff();
+      return;
+    }
+
+    const notePath = view.file?.path || 'unknown';
+    const stored = this.storedSelection;
+    if (stored?.kind === 'preview' && stored.notePath === notePath
+      && stored.selectedText === selectedText && selectionMatchesRanges(selection, stored.domRanges)) {
+      stored.handoffUntil = null;
+      return;
+    }
+
+    this.storedSelection?.hideHighlight?.();
+    const startLine = this.#findSourceLine(view, selection);
+    this.storedSelection = {
+      kind: 'preview',
+      handoffUntil: null,
+      host: scrollContainer(selection.getRangeAt(0).commonAncestorContainer, containerEl),
+      hideHighlight: null,
+      notePath,
+      selectedText,
+      lineCount: selectedText.split(/\r?\n/).length,
+      domRanges: this.#cloneDOMRanges(selection),
+      ...(startLine !== undefined && { startLine }),
+    };
+    this.updateIndicator();
+    this.onUserSelectionChanged?.();
   }
 
   /** Maps a selection to its 1-indexed source line only where the view renders its source verbatim. */
-  #findSourceLine(view: FileView, selection: Selection | null): number | undefined {
-    if (!(view instanceof TextFileView) || selection?.rangeCount !== 1) return undefined;
+  #findSourceLine(view: FileView, selection: Selection): number | undefined {
+    if (!(view instanceof TextFileView) || selection.rangeCount !== 1) return undefined;
 
     const source = view.getViewData();
     const range = selection.getRangeAt(0);
@@ -262,64 +244,12 @@ export class SelectionController {
     return undefined;
   }
 
-  /** A pop-out note's ranges only paint through its own window's highlight registry. */
-  #highlightApi(doc: Document | null | undefined): {
-    highlights: CustomHighlightRegistry | null;
-    Highlight: CustomHighlightConstructor | null;
-  } {
-    const view = doc?.defaultView as unknown as {
-      CSS?: { highlights?: CustomHighlightRegistry };
-      Highlight?: CustomHighlightConstructor;
-    } | null;
-    return { highlights: view?.CSS?.highlights ?? null, Highlight: view?.Highlight ?? null };
-  }
-
-  #rangesMatch(a: Range, b: Range): boolean {
-    return a.startContainer === b.startContainer
-      && a.startOffset === b.startOffset
-      && a.endContainer === b.endContainer
-      && a.endOffset === b.endOffset;
-  }
-
-  #rangeListsMatch(left: Range[], right: Range[]): boolean {
-    return left.length === right.length
-      && left.every((range, index) => this.#rangesMatch(range, right[index]));
-  }
-
-  #selectionMatchesRanges(selection: Selection | null, ranges: Range[]): boolean {
-    if (!selection || selection.rangeCount !== ranges.length) return false;
-    for (let i = 0; i < ranges.length; i++) {
-      if (!this.#rangesMatch(selection.getRangeAt(i), ranges[i])) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  #cloneDOMRanges(selection: Selection | null): Range[] {
-    if (!selection) return [];
+  #cloneDOMRanges(selection: Selection): Range[] {
     const ranges: Range[] = [];
     for (let i = 0; i < selection.rangeCount; i++) {
       ranges.push(selection.getRangeAt(i).cloneRange());
     }
     return ranges;
-  }
-
-  #getDocumentSelection(ownerDocument?: Document | null): Selection | null {
-    if (ownerDocument && typeof ownerDocument.getSelection === 'function') {
-      return ownerDocument.getSelection();
-    }
-
-    const fallbackDocument = this.inputEl.ownerDocument;
-    if (fallbackDocument && typeof fallbackDocument.getSelection === 'function') {
-      return fallbackDocument.getSelection();
-    }
-
-    return null;
-  }
-
-  #getActiveElement(ownerDocument?: Document | null): Element | null {
-    return ownerDocument?.activeElement ?? this.inputEl.ownerDocument?.activeElement ?? null;
   }
 
   #normalizeFocusScopes(focusScopeEl?: FocusScopeInput): HTMLElement[] {
@@ -348,24 +278,6 @@ export class SelectionController {
       && this.app.workspace.getMostRecentLeaf() === this.owningLeaf;
   }
 
-  #isNativeEditorSelectionVisible(sel: Extract<TrackedSelection, { kind: 'editor' }>): boolean {
-    const activeElement = this.#getActiveElement(sel.editorView.dom.ownerDocument) as Node | null;
-    if (activeElement === null || !sel.editorView.dom.contains(activeElement)) {
-      return false;
-    }
-
-    const cmSel = sel.editorView.state.selection.main;
-    return cmSel.from === sel.from && cmSel.to === sel.to;
-  }
-
-  #isNativePreviewSelectionVisible(ranges: Range[]): boolean {
-    if (this.#isFocusWithinChatSidebar()) {
-      return false;
-    }
-
-    return this.#selectionMatchesRanges(this.#getDocumentSelection(ranges[0]?.startContainer.ownerDocument), ranges);
-  }
-
   /** Drops the stored selection the user left, unless focus is moving into the chat input. */
   #releaseUnlessHandingOff(): void {
     if (!this.storedSelection) return;
@@ -388,51 +300,8 @@ export class SelectionController {
   showHighlight(): void {
     const sel = this.storedSelection;
     if (!sel) return;
-
-    // Edit mode: prefer native CM6 unfocused selection (.cm-selectionBackground)
-    if (sel.kind === 'editor') {
-      if (this.#isNativeEditorSelectionVisible(sel)) {
-        // Native is showing — clear any stale mock
-        hideSelectionHighlight(sel.editorView);
-        return;
-      }
-      // Native selection not visible (e.g., input has focus) — show mock
-      showSelectionHighlight(sel.editorView, sel.from, sel.to);
-      return;
-    }
-
-    // Preview mode: prefer native DOM selection (::selection)
-    if (sel.domRanges.length) {
-      if (this.#isNativePreviewSelectionVisible(sel.domRanges)) {
-        // Native is showing — clear any stale mock
-        this.#deletePreviewHighlight();
-        return;
-      }
-      // Native selection not visible (e.g., input has focus) — show mock
-      const validRanges = sel.domRanges.filter(r => r.startContainer.isConnected);
-      const doc = validRanges[0]?.startContainer.ownerDocument;
-      const { highlights, Highlight } = this.#highlightApi(doc);
-      if (validRanges.length && Highlight && highlights) {
-        this.#deletePreviewHighlight();
-        highlights.set(HIGHLIGHT_KEY, new Highlight(...validRanges));
-        sel.highlightGate = doc?.body ?? null;
-        sel.highlightGate?.addClass(HIGHLIGHT_ACTIVE_CLASS);
-      }
-    }
-  }
-
-  #deletePreviewHighlight(): void {
-    const sel = this.storedSelection;
-    if (sel?.kind !== 'preview' || !sel.highlightGate) return;
-    // The gate is the body of the document whose registry holds the highlight.
-    this.#highlightApi(sel.highlightGate.ownerDocument).highlights?.delete(HIGHLIGHT_KEY);
-    sel.highlightGate.removeClass(HIGHLIGHT_ACTIVE_CLASS);
-    sel.highlightGate = null;
-  }
-
-  #clearHighlight(): void {
-    if (this.storedSelection?.kind === 'editor') hideSelectionHighlight(this.storedSelection.editorView);
-    else this.#deletePreviewHighlight();
+    if (sel.kind === 'editor') sel.hideHighlight = showSelectionHighlight(sel.editorView, sel.from, sel.to);
+    else sel.hideHighlight = showRangeHighlight(sel.domRanges, sel.host);
   }
 
   // ============================================
@@ -485,7 +354,7 @@ export class SelectionController {
       sel.editorView.focus();
       return;
     }
-    const selection = this.#getDocumentSelection(sel.domRanges[0].startContainer.ownerDocument);
+    const selection = sel.domRanges[0].startContainer.ownerDocument?.getSelection();
     selection?.removeAllRanges();
     for (const range of sel.domRanges) selection?.addRange(range);
     scrollRangeIntoView(sel.domRanges[0]);
@@ -511,7 +380,7 @@ export class SelectionController {
   // ============================================
 
   clear(): void {
-    this.#clearHighlight();
+    this.storedSelection?.hideHighlight?.();
     this.storedSelection = null;
     this.updateIndicator();
   }

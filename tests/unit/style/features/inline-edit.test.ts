@@ -88,7 +88,8 @@ describe('inline-edit.css', () => {
     const css = readFileSync(path.resolve('src/style/features/inline-edit.css'), 'utf8');
     const highlightSelectors = css.match(/^[^{}\n]*::highlight\([^{]*/gm) ?? [];
 
-    expect(highlightSelectors.map(selector => selector.trim()))
-      .toEqual(['body.claudian-selection-highlight-active ::highlight(claudian-selection)']);
+    for (const selector of highlightSelectors) expect(selector).toMatch(/^\.claudian-selection-host[ :]/);
+    // A source viewer's scroll container can hold the text itself.
+    expect(highlightSelectors.join()).toContain('.claudian-selection-host::highlight(');
   });
 });

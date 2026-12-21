@@ -30,6 +30,15 @@ export async function revealSelectionLeaf(app: App, holds: (leaf: WorkspaceLeaf)
 
 const SCROLLS = /auto|scroll/;
 
+/** The element the selected text scrolls with, which a layer painted over that text must belong to. */
+export function scrollContainer(node: Node, boundary: HTMLElement): HTMLElement {
+  for (let el = node.instanceOf(HTMLElement) ? node : node.parentElement; el && boundary.contains(el); el = el.parentElement) {
+    const { overflowY } = el.win.getComputedStyle(el);
+    if (SCROLLS.test(overflowY) && el.scrollHeight > el.clientHeight) return el;
+  }
+  return boundary;
+}
+
 export function scrollRangeIntoView(range: Range): void {
   const { startContainer } = range;
   const element = startContainer.instanceOf(Element) ? startContainer : startContainer.parentElement;
