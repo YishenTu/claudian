@@ -69,7 +69,7 @@ it.each([false, true])('updates an open command menu while preserving focus and 
     dom: { contentEl: container },
     providerCatalogResolver: () => discovery.getProviderCatalogConfig(tab),
     services: { subagentManager: { setTaskResultInterpreter: () => undefined } },
-    session: { runtime: { ...tab, reasoningSelections: new Map(), providerSelections: new Map() } },
+    session: { runtime: { ...tab, draftSelections: new Map() } },
     state: { usage: null },
     ui: {
       composerDropdown: controller, promptSuggestion: { discard: () => undefined },

@@ -62,6 +62,7 @@ describe('FirstTurnAdmission', () => {
     expect(fixture.plugin.createConversation).toHaveBeenCalledWith({
       providerId: 'claude',
       selectedModel: 'claude-model',
+      selectedReasoning: 'high', selectedPermissionMode: 'normal', selectedServiceTier: 'standard',
       linkedContentPath: 'Projects/Plan.md',
     });
     expect(linkedContentController.getSnapshot()).toEqual({ mode: 'locked', path: 'Projects/Plan.md' });
@@ -101,7 +102,10 @@ describe('FirstTurnAdmission', () => {
     await expect(fixture.controller.sendMessage({ content: 'First attempt' })).rejects.toThrow('storage unavailable');
     await fixture.controller.sendMessage({ content: 'Retry' });
 
-    const expected = { providerId: 'claude', selectedModel: 'claude-model', projectId: 'project-1' };
+    const expected = {
+      providerId: 'claude', selectedModel: 'claude-model', projectId: 'project-1',
+      selectedReasoning: 'high', selectedPermissionMode: 'normal', selectedServiceTier: 'standard',
+    };
     expect(fixture.plugin.createConversation.mock.calls).toEqual([[expected], [expected]]);
     expect(fixture.state.currentConversationId).toBe('project-conversation');
   });

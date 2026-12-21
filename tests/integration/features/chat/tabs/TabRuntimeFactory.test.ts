@@ -29,6 +29,7 @@ import { createChatSessionRuntime } from '@/features/chat/sessions/createChatSes
 import { type ForkSourceOwner,handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import { SessionRuntimePool } from '@/features/chat/sessions/SessionRuntimePool';
+import { getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSettings';
 import {
   destroyTab,
   drainTabForShutdownSnapshot,
@@ -2258,7 +2259,7 @@ describe('Tab provider execution ownership', () => {
     });
 
     expect(plugin.settings.permissionMode).toBe('manual');
-    expect(yoloTab.session.runtime.providerSelections.get('claude')?.permissionMode).toBe('yolo');
+    expect(getSessionSettingsSnapshot(yoloTab.session.runtime, plugin).permissionMode).toBe('yolo');
   });
 
   it('updates permission settings for an unbound tab', async () => {

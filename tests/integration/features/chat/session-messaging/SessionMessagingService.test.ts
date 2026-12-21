@@ -458,18 +458,21 @@ it.each([
 
 it('applies an explicit model and reasoning to the new session before its first turn', async () => {
   const h = (await setup());
-  expect(await h.binding.port.send({ text: 'New task', provider: 'claude', model: 'claude-sonnet-4-5', reasoning: 'low' }, signal()))
-    .toEqual({ sessionId: 'created', title: 'created', provider: 'claude', status: 'started' });
-  expect(h.host.createConversation).toHaveBeenCalledWith({
-    onIdAllocated: expect.any(Function),
-    providerId: 'claude', selectedModel: 'claude-code/claude-sonnet-4-5', origin: { kind: 'session-tool', conversationId: 'sender' },
+  vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
+  const { sessionId, status, provider, title } = await h.binding.port.send({
+    text: 'New task', provider: 'claude', model: 'claude-sonnet-4-5', reasoning: 'low',
+  }, signal());
+  expect({ status, provider, title }).toEqual({ status: 'started', provider: 'claude', title: h.repository.getSummary(sessionId)?.title });
+  expect(h.repository.getSummary(sessionId)).toMatchObject({
+    selectedModel: 'claude-code/claude-sonnet-4-5', selectedReasoning: 'low',
   });
+  expect(h.repository.getMetadataSync(sessionId)?.origin).toEqual({ kind: 'session-tool', conversationId: 'sender' });
   await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
   expect(modelChoice(h.backend.latest.requests[0])).toEqual({ model: 'claude-code/claude-sonnet-4-5', reasoning: 'low' });
   // The session-owned choice does not rewrite the user's saved effort.
   expect(h.host.settings.effortLevel).toBe('high');
   h.backend.latest.complete();
-  await h.pool.get('created')!.turns.drain();
+  await h.pool.get(sessionId)!.turns.drain();
 });
 
 it.each(['tool', 'plugin'])('keeps a published %s shell on cancellation and joins creation during shutdown', async route => {
@@ -540,7 +543,7 @@ it('creates a headless session using the selected default without mutating the f
   expect(await h.binding.port.send({ text: 'New task' }, signal())).toEqual({ sessionId: 'created', title: 'created', provider: 'claude', status: 'started' });
   expect(h.host.createConversation).toHaveBeenCalledWith({
     onIdAllocated: expect.any(Function),
-    providerId: 'claude', selectedModel: 'claude-code/claude-sonnet-4-5', origin: { kind: 'session-tool', conversationId: 'sender' },
+    providerId: 'claude', selectedModel: 'claude-code/claude-sonnet-4-5', selectedReasoning: 'high', origin: { kind: 'session-tool', conversationId: 'sender' },
   });
   expect(h.host.settings.lastSelectedChatModel).toEqual(seed);
   expect(h.pool.getAttachment('created')).toBeNull();
@@ -717,6 +720,7 @@ describe('outside-client API', () => {
       const first = h.backend.nextRequest(() => true);
       const { sessionId } = await api.createSession({ text: 'Start', provider, model: model.id, reasoning });
       expect.soft(modelChoice(await first)).toEqual({ model: model.id, reasoning: 'medium' });
+      expect(h.repository.getSummary(sessionId)?.selectedReasoning).toBe('medium');
       h.backend.latest.complete();
       await h.pool.get(sessionId)!.turns.drain();
     }
@@ -749,7 +753,7 @@ describe('outside-client API', () => {
     options.text = 'Next prompt';
     expect(await starting).toEqual({ sessionId: 'created', status: 'started' });
     expect(h.host.createConversation).toHaveBeenCalledWith({
-      onIdAllocated: expect.any(Function), providerId: 'claude', selectedModel: 'claude-code/claude-sonnet-4-5',
+      onIdAllocated: expect.any(Function), providerId: 'claude', selectedModel: 'claude-code/claude-sonnet-4-5', selectedReasoning: 'high',
     });
     expect(requestText(await first)).toBe('Start here');
     expect(h.views.openSession).not.toHaveBeenCalled();

@@ -13,17 +13,20 @@ import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { App, Component, Notice } from 'obsidian';
 
+import { ConversationRepository } from '@/app/conversations/ConversationRepository';
 import { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@/app/settings/defaultSettings';
 import { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
+import { ConversationPersistenceStore } from '@/app/storage/ConversationPersistenceStore';
+import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import { formatReasoningValueLabel } from '@/core/providers/reasoning';
 import type { ProviderId } from '@/core/providers/types';
-import type { ClaudianSettings, Conversation } from '@/core/types';
+import type { ClaudianSettings, ConversationCreateInput, ConversationMutablePatch } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
-import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
-import { updateSessionProviderSettings, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
+import { getSessionSettingsSnapshot, updateSessionProviderSettings, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
 import { destroyTab } from '@/features/chat/tabs/TabLifecycle';
 import { refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
 import { createTabRuntime } from '@/features/chat/tabs/TabRuntimeFactory';
@@ -79,7 +82,12 @@ async function createChatHarness(settings: ClaudianSettings, id: ProviderId, sel
   Object.assign(app.vault.adapter, { basePath: '/vault' });
   Object.assign(app.vault, { on: () => ({}), offref: () => undefined });
   Object.assign(app.workspace, { getActiveFile: () => null });
-  const conversations: Conversation[] = [];
+  const repository = new ConversationRepository({
+    providers: ProviderRegistry, providerSettings: ProviderSettingsCoordinator,
+    getSettings: () => settings, getVaultPath: () => '/vault',
+    persistence: new ConversationPersistenceStore(harness.plugin.storage.getAdapter(), harness.plugin.storage.installationKey),
+    onConversationDeleted: async () => undefined,
+  });
   const tabs: AssembledTabRuntime[] = [];
   const sessions: FakeSideSession[] = [];
   const persist = vi.fn(async () => undefined);
@@ -106,29 +114,35 @@ async function createChatHarness(settings: ClaudianSettings, id: ProviderId, sel
       recordConversationActivity: async () => undefined,
     },
     getActiveEnvironmentVariables: () => '',
-    getConversationSummary(id: string) { return this.getConversationMetadata!(id); },
-    getConversationMetadata: (conversationId: string) => conversations.find(entry => entry.id === conversationId),
-    getConversationById: async (conversationId: string) => conversations.find(entry => entry.id === conversationId),
-    getConversationList: () => conversations,
-    updateConversation: async (conversationId: string, patch: Partial<Conversation>) =>
-      Object.assign(conversations.find(entry => entry.id === conversationId)!, patch),
+    getConversationSummary: (id: string) => repository.getSummary(id),
+    getConversationMetadata: (id: string) => repository.getMetadataSync(id),
+    getConversationById: async (id: string) => {
+      const metadata = repository.getMetadataSync(id);
+      return metadata && { ...metadata, messages: [...harness.tab.state.messages] };
+    },
+    getConversationList: () => repository.list(),
+    createConversation: (options: ConversationCreateInput) => repository.create(options),
+    updateConversation: async (id: string, patch: ConversationMutablePatch) => { await repository.update(id, patch); },
     mutateSettings: settingsCoordinator.mutate.bind(settingsCoordinator),
   })) as ChatFeatureHost;
   const createTab = async (blank = false, existingId?: string) => {
-    const conversation = conversations.find(entry => entry.id === existingId) ?? {
-      id: `conversation-${conversations.length}`, providerId: id, selectedModel: selected,
-      messages: [...harness.tab.state.messages], sessionId: `session-${conversations.length}`,
-    } as unknown as Conversation;
-    if (!blank && !existingId) conversations.push(conversation);
+    const conversation = blank ? undefined : existingId
+      ? (await plugin.getConversationById(existingId))!
+      : await repository.create({ providerId: id, selectedModel: selected });
+    if (conversation && !existingId) {
+      conversation.messages = [...harness.tab.state.messages];
+      conversation.sessionId = `session-${conversation.id}`;
+      await repository.update(conversation.id, { sessionId: conversation.sessionId });
+    }
     const tab = await createTabRuntime({
       plugin,
       component: Object.assign(new Component(), { registerDomEvent: () => undefined, registerEvent: () => undefined }) as never,
       containerEl: document.body.appendChild(document.createElement('div')),
       mentionDataProvider: new VaultMentionDataProvider(plugin.app),
-      conversation: blank ? undefined : conversation, providerId: id, draftModel: selected, getProviderCatalogConfig: () => null, isRuntimeLive: () => true,
+      conversation, providerId: id, draftModel: selected, getProviderCatalogConfig: () => null, isRuntimeLive: () => true,
     openConversation: async () => {}, startNewConversation: async () => {},
     });
-    if (!blank) {
+    if (conversation) {
       tab.state.currentConversationId = conversation.id;
       tab.state.messages = conversation.messages;
     }
@@ -250,7 +264,8 @@ it.each(['en', 'zh-CN'] as const)('defaults Codex to automatic review and persis
     ]) {
       fireEvent.click(ui.getByRole('button', { name: buttonName(currentLabel) }));
       fireEvent.click(ui.getByRole('menuitemradio', { name: new RegExp(`^${label}`) }));
-      await waitFor(() => expect(settings.savedProviderPermissionMode.codex).toBe(mode));
+      await waitFor(() => expect(ui.getByRole('button', { name: buttonName(label) })).toBeDefined());
+      expect(settings.savedProviderPermissionMode.codex).toBe(mode);
       currentLabel = label;
       await expectSubmission(tab, sessions, getChatSettingsSnapshot(settings, entry.id, entry.selected).model, 'high');
       expect(sessions.at(-1)?.requests.at(-1)?.configuration.permissionMode).toBe(mode);
@@ -274,9 +289,7 @@ it.each(['claude', 'codex', 'grok'] as const)('shows and submits the %s fail-clo
     // The first option differs from the fallback, so showing it would not fail closed.
     expect(options[0].value).not.toBe(fallbackValue);
     const fallback = options.find(option => option.value === fallbackValue)!;
-    await updateSessionProviderSettings(tab.session.runtime, plugin, snapshot => {
-      snapshot.permissionMode = 'retired-mode';
-    });
+    await updateSessionProviderSettings(tab.session.runtime, plugin, { selectedPermissionMode: 'retired-mode' });
     refreshTabProviderUI(tab);
     expect(within(tab.dom.inputComposerEl).getByRole('button', {
       name: t('chat.permissionMode.current', { mode: fallback.label }),
@@ -294,10 +307,7 @@ it('keeps permission and service tier independent across sessions and parent mod
   try {
     const first = await createTab();
     const second = await createTab();
-    await updateSessionProviderSettings(first.session.runtime, plugin, snapshot => {
-      snapshot.permissionMode = 'yolo';
-      snapshot.serviceTier = 'fast';
-    });
+    await updateSessionProviderSettings(first.session.runtime, plugin, { selectedPermissionMode: 'yolo', selectedServiceTier: 'fast' });
     const model = getChatSettingsSnapshot(plugin.settings, entry.id, entry.selected).model;
     await expectSubmission(second, sessions, model, 'high');
     expect(sessions.at(-1)?.requests.at(-1)?.configuration).toMatchObject({ permissionMode: 'auto-review', serviceTier: 'default' });
@@ -438,7 +448,7 @@ it('keeps the latest model choice when the previous conversation write is pendin
   }
 });
 
-it('restores the tab effort when returning to a previously selected model', async () => {
+it('replaces effort on each model switch, including a return to an earlier model', async () => {
   const { createTab, sessions, tabs } = await createTwoModelHarness();
   try {
     const tab = await createTab();
@@ -452,7 +462,7 @@ it('restores the tab effort when returning to a previously selected model', asyn
     await selectReasoning(tab, 'high');
     await expectSubmission(tab, sessions, 'openai-codex/gpt-alternate', 'high');
     await selectModel('GPT-5.5');
-    await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'low');
+    await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'high');
   } finally {
     for (const tab of tabs) await destroyTab(tab);
   }
@@ -679,8 +689,10 @@ test.each(['provider switch', 'switch back', 'closing'] as const)('queued toolba
     let release!: () => void;
     const blocker = plugin.mutateSettings(() => new Promise<void>(resolve => { release = resolve; }));
     await Promise.resolve();
+    const beforeMode = getSessionSettingsSnapshot(tab.session.runtime, plugin).permissionMode;
     const before = structuredClone(settings);
-    const pending = updateSessionProviderSettings(tab.session.runtime, plugin, snapshot => { snapshot.permissionMode = 'normal'; });
+    const nextMode = beforeMode === 'yolo' ? 'manual' : 'yolo';
+    const pending = updateSessionProviderSettings(tab.session.runtime, plugin, { selectedPermissionMode: nextMode });
     if (transition === 'closing') tab.session.beginClose();
     else {
       tab.session.selectDraft('codex', 'openai-codex/gpt-5.5');
@@ -688,7 +700,27 @@ test.each(['provider switch', 'switch back', 'closing'] as const)('queued toolba
     }
     release();
     await Promise.all([blocker, pending]);
-    expect(tab.session.runtime.providerSelections.get(entry.id)?.permissionMode).toBe(transition === 'closing' ? 'normal' : before.permissionMode);
+    if (transition === 'provider switch') tab.session.selectDraft(entry.id, entry.selected);
+    expect(getSessionSettingsSnapshot(tab.session.runtime, plugin).permissionMode).toBe(transition === 'closing' ? nextMode : beforeMode);
     expect(transition === 'closing' || JSON.stringify(settings) === JSON.stringify(before)).toBe(true);
   } finally { await destroyTab(tab); }
+});
+
+it('promotes the draft choices even when another tab has since changed the defaults', async () => {
+  const { createTab, sessions, tabs, plugin } = await createTwoModelHarness();
+  try {
+    const draft = await createTab(true);
+    const other = await createTab();
+    await updateSessionReasoning(draft.session.runtime, plugin, 'low');
+    await updateSessionProviderSettings(draft.session.runtime, plugin, { selectedPermissionMode: 'normal', selectedServiceTier: 'priority' });
+    await updateSessionReasoning(other.session.runtime, plugin, 'high');
+    await updateSessionProviderSettings(other.session.runtime, plugin, { selectedPermissionMode: 'yolo', selectedServiceTier: 'default' });
+    refreshTabProviderUI(draft);
+    await expectSubmission(draft, sessions, 'openai-codex/gpt-5.5', 'low');
+    expect(plugin.getConversationSummary(draft.conversationId!)).toMatchObject({
+      selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
+    });
+  } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
 });

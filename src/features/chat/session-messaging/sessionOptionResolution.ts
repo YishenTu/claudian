@@ -1,4 +1,5 @@
 import { assertLinkedContentPath } from '@/core/path/LinkedContentPath';
+import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import {
   findProviderModelOption,
   resolveConversationModel,
@@ -13,7 +14,6 @@ import type {
 } from '@/core/session-tools/sessionToolSpecs';
 import type { ConversationSummary, StoredChatModelSelection } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
-import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 
 export interface SessionChoice {
   readonly providerId: ProviderId;

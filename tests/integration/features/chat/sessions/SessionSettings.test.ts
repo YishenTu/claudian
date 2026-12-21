@@ -5,9 +5,13 @@ import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHo
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { CodexRuntimeHarness } from '@test/helpers/providers/codex/CodexRuntimeHarness';
 
+import { ConversationRepository } from '@/app/conversations/ConversationRepository';
+import { ConversationPersistenceStore } from '@/app/storage/ConversationPersistenceStore';
+import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import { buildChatExecutionConfiguration } from '@/features/chat/execution/chatExecutionConfiguration';
-import { getSessionSettingsSnapshot, updateSessionProviderSettings } from '@/features/chat/sessions/sessionSettings';
+import { getSessionSettingsSnapshot, updateSessionProviderSettings, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { CodexExecutionBackend } from '@/providers/codex/execution/CodexExecutionBackend';
 import { codexProviderRegistration } from '@/providers/codex/registration';
@@ -73,7 +77,27 @@ async function createCodexFixture(savedServiceTier: string, initialModel: string
     providerConfigs: { codex: codexConfig },
   };
 
-  const chatHost = await createChatFeatureHost({ settings: sharedSettings });
+  const store = new ConversationPersistenceStore(sharedVault.files, `device-${'a'.repeat(64)}`);
+  let repository: ConversationRepository;
+  const chatHost = await createChatFeatureHost({
+    settings: sharedSettings,
+    getConversationSummary: id => repository.getSummary(id),
+    getConversationById: id => repository.loadHistory(id),
+    updateConversation: async (id, patch) => { await repository.update(id, patch); },
+  });
+  const openRepository = () => new ConversationRepository({
+    providers: ProviderRegistry, providerSettings: ProviderSettingsCoordinator,
+    getSettings: () => chatHost.settings, getVaultPath: () => sharedVault.root,
+    persistence: store, onConversationDeleted: async () => undefined,
+  });
+  repository = openRepository();
+  const reopen = async (id: string) => {
+    repository = openRepository();
+    const record = await store.metadataReader.load(id);
+    assert.isNotNull(record);
+    await repository.adoptStoredMetadata([record]);
+    return { ...tab, draftModel: null, conversationId: id, draftSelections: undefined };
+  };
   const providerFixture = await createProviderHostFixture({
     vault: sharedVault,
     overrides: { getResolvedProviderCliPath: async () => '/native/codex' },
@@ -89,8 +113,7 @@ async function createCodexFixture(savedServiceTier: string, initialModel: string
     draftModel: `openai-codex/${initialModel}` as string | null,
     identityRevision: 1,
     admitsConversationOperations: true,
-    reasoningSelections: new Map<string, string>(),
-    providerSelections: new Map<string, { permissionMode: string; serviceTier: string }>(),
+    draftSelections: new Map(),
   };
 
   let turnCount = 0;
@@ -139,14 +162,14 @@ async function createCodexFixture(savedServiceTier: string, initialModel: string
     await codexRuntime.dispose();
   };
 
-  return { chatHost, tab, submitTurn, dispose };
+  return { chatHost, tab, submitTurn, dispose, repository, reopen, store };
 }
 
 describe('Codex session service-tier initialization and wire resolution', () => {
   it('seeds a fresh tab from the saved provider preference so switching models does not lose it', async () => {
     const fixture = await createCodexFixture('priority', ULTRAFAST_ONLY_WITH_DEFAULT);
     try {
-      // Fresh tab (empty providerSelections) opens on an Ultrafast-default model.
+      // Fresh tab opens on an Ultrafast-default model.
       const onUltrafastModel = await fixture.submitTurn();
       expect(codexChatUIConfig.getServiceTierToggle!(onUltrafastModel.snapshot)?.selection).toMatchObject({
         kind: 'accelerated',
@@ -183,9 +206,7 @@ describe('Codex session service-tier initialization and wire resolution', () => 
 
       // Explicitly choosing Standard persists 'default' even when the model already displays Standard,
       // so a fresh tab on the same model sends explicit 'default' on the wire.
-      await updateSessionProviderSettings(fastSelection.tab, fastSelection.chatHost, settings => {
-        settings.serviceTier = 'default';
-      });
+      await updateSessionProviderSettings(fastSelection.tab, fastSelection.chatHost, { selectedServiceTier: 'default' });
       expect(fastSelection.chatHost.settings.savedProviderServiceTier.codex).toBe('default');
       const freshTab = {
         conversationId: null,
@@ -193,8 +214,7 @@ describe('Codex session service-tier initialization and wire resolution', () => 
         draftModel: `openai-codex/${ULTRAFAST_ONLY_NO_DEFAULT}` as string | null,
         identityRevision: 1,
         admitsConversationOperations: true,
-        reasoningSelections: new Map<string, string>(),
-        providerSelections: new Map<string, { permissionMode: string; serviceTier: string }>(),
+        draftSelections: new Map(),
       };
       const freshResult = await fastSelection.submitTurn(freshTab);
       expect(freshResult.wireServiceTier).toBe('default');
@@ -227,8 +247,7 @@ describe('Codex session service-tier initialization and wire resolution', () => 
       draftModel: null as string | null,
       identityRevision: 1,
       admitsConversationOperations: true,
-      reasoningSelections: new Map<string, string>(),
-      providerSelections: new Map<string, { permissionMode: string; serviceTier: string }>(),
+      draftSelections: new Map(),
     };
 
     // Even before a model is available, a provider without a service-tier policy projects 'default'.
@@ -236,5 +255,77 @@ describe('Codex session service-tier initialization and wire resolution', () => 
 
     tab.draftModel = 'claude-code/claude-sonnet-4-5';
     expect(getSessionSettingsSnapshot(tab, host).serviceTier).toBe('default');
+  });
+});
+
+it('reopens the session with its own choices after a different session changes defaults', async () => {
+  const fixture = await createCodexFixture('default', FAST_MODEL);
+  onTestFinished(fixture.dispose);
+  const { chatHost, repository, reopen } = fixture;
+  const first = await repository.create({ providerId: 'codex' });
+  const second = await repository.create({ providerId: 'codex' });
+  const owner = { ...fixture.tab, conversationId: first.id, draftModel: null, draftSelections: undefined };
+  await updateSessionProviderSettings(owner, chatHost, { selectedPermissionMode: 'normal', selectedServiceTier: 'priority' });
+  await updateSessionReasoning(owner, chatHost, 'low');
+  const other = { ...owner, conversationId: second.id };
+  await updateSessionProviderSettings(other, chatHost, { selectedPermissionMode: 'yolo', selectedServiceTier: 'default' });
+  await updateSessionReasoning(other, chatHost, 'high');
+  expect(getSessionSettingsSnapshot(await reopen(first.id), chatHost)).toMatchObject({
+    permissionMode: 'normal', serviceTier: 'priority', reasoning: 'low',
+  });
+});
+
+it('replaces effort on model switch while retaining the tier preference across reload', async () => {
+  const fixture = await createCodexFixture('priority', FAST_MODEL);
+  onTestFinished(fixture.dispose);
+  const { repository, chatHost, reopen, store } = fixture;
+  const { id } = await repository.create({ providerId: 'codex', selectedReasoning: 'low' });
+  await repository.update(id, { selectedModel: 'openai-codex/gpt-5.4-mini' });
+  expect((await store.metadataReader.load(id))?.metadata).toMatchObject({
+    selectedReasoning: 'medium', selectedServiceTier: 'priority',
+  });
+  await repository.update(id, { selectedModel: `openai-codex/${FAST_MODEL}` });
+  expect(getSessionSettingsSnapshot(await reopen(id), chatHost)).toMatchObject({
+    reasoning: 'high', serviceTier: 'priority',
+  });
+});
+
+it.each(['retired', { invalid: true }])('fails closed on invalid stored choices (%j)', async invalid => {
+  const fixture = await createCodexFixture('default', FAST_MODEL);
+  onTestFinished(fixture.dispose);
+  const { repository, chatHost, reopen, store } = fixture;
+  const { id } = await repository.create({ providerId: 'codex' });
+  const record = await store.metadataReader.load(id);
+  assert.isNotNull(record);
+  await store.saveMetadata({
+    ...record.metadata, selectedPermissionMode: invalid as string, selectedReasoning: invalid as string,
+  }, 'device');
+  await updateSessionReasoning(fixture.tab, chatHost, 'low');
+  expect(getSessionSettingsSnapshot(await reopen(id), chatHost)).toMatchObject({
+    permissionMode: 'normal', reasoning: 'high',
+  });
+});
+
+it('seeds legacy choices once without writing on load or hydration, then saves them on the next edit', async () => {
+  const fixture = await createCodexFixture('priority', FAST_MODEL);
+  onTestFinished(fixture.dispose);
+  const { repository, chatHost, reopen, store } = fixture;
+  const { id } = await repository.create({ providerId: 'codex' });
+  const record = await store.metadataReader.load(id);
+  assert.isNotNull(record);
+  const legacy = record.metadata;
+  delete legacy.selectedReasoning;
+  delete legacy.selectedPermissionMode;
+  delete legacy.selectedServiceTier;
+  await store.saveMetadata(legacy);
+  const writes = vi.spyOn(store, 'saveMetadata');
+  const tab = await reopen(id);
+  expect(getSessionSettingsSnapshot(tab, chatHost).reasoning).toBe('high');
+  await chatHost.getConversationById(id);
+  expect(writes).not.toHaveBeenCalled();
+  await updateSessionReasoning(fixture.tab, chatHost, 'low');
+  await chatHost.updateConversation(id, { title: 'Edited' });
+  expect((await store.metadataReader.load(id))?.metadata).toMatchObject({
+    selectedReasoning: 'high', selectedPermissionMode: 'yolo', selectedServiceTier: 'priority',
   });
 });

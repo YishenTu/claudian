@@ -46,9 +46,7 @@ export async function updateTabServiceTier(
   plugin: ChatFeatureHost,
   serviceTier: string,
 ): Promise<void> {
-  await updateSessionProviderSettings(tab.session.runtime, plugin, (settings) => {
-    settings.serviceTier = serviceTier;
-  });
+  await updateSessionProviderSettings(tab.session.runtime, plugin, { selectedServiceTier: serviceTier });
   tab.ui.modelSelector.updateDisplay();
 }
 
@@ -102,9 +100,7 @@ export async function updateTabPermissionMode(
   mode: string,
 ): Promise<void> {
   try {
-    await updateSessionProviderSettings(tab.session.runtime, plugin, (settings) => {
-      settings.permissionMode = mode;
-    });
+    await updateSessionProviderSettings(tab.session.runtime, plugin, { selectedPermissionMode: mode });
   } finally {
     tab.ui.permissionToggle.updateDisplay();
   }

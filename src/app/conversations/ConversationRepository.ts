@@ -6,6 +6,7 @@ import {
   assertLinkedContentPath,
   normalizeLinkedContentPath,
 } from '../../core/path/LinkedContentPath';
+import { conversationSelections, getChatSettingsSnapshot, resolveModelReasoning } from '../../core/providers/ChatSettings';
 import { normalizeProviderModelSelection } from '../../core/providers/conversationModel';
 import { createProviderHistoryPathContext } from '../../core/providers/historyPathContext';
 import type {
@@ -217,14 +218,24 @@ export class ConversationRepository {
   }
 
   #createShell(meta: SessionMetadata): Conversation {
+    const providerId = meta.providerId ?? DEFAULT_CHAT_PROVIDER_ID;
+    // Adopt missing preferences once in memory. Only an ordinary save writes them back.
+    const needsDefaults = meta.selectedPermissionMode === undefined || meta.selectedServiceTier === undefined
+      || meta.selectedReasoning === undefined;
+    const defaults = needsDefaults && this.deps.providers.getRegisteredProviderIds().includes(providerId)
+      ? getChatSettingsSnapshot(this.deps.getSettings(), providerId, meta.selectedModel)
+      : undefined;
     return {
       id: meta.id,
-      providerId: meta.providerId ?? DEFAULT_CHAT_PROVIDER_ID,
+      providerId,
       title: meta.title,
       createdAt: meta.createdAt,
       lastActivityAt: meta.lastActivityAt,
       sessionId: meta.sessionId !== undefined ? meta.sessionId : meta.id,
       selectedModel: meta.selectedModel,
+      selectedReasoning: meta.selectedReasoning ?? defaults?.reasoning ?? undefined,
+      selectedPermissionMode: meta.selectedPermissionMode ?? defaults?.permissionMode,
+      selectedServiceTier: meta.selectedServiceTier ?? defaults?.serviceTier,
       providerState: meta.providerState,
       modelRecoverySource: meta.modelRecoverySource,
       messages: [],
@@ -447,6 +458,7 @@ export class ConversationRepository {
       lastActivityAt: Date.now(),
       sessionId: null,
       selectedModel,
+      ...conversationSelections(getChatSettingsSnapshot(settings, providerId, selectedModel, options)),
       messages: [],
       linkedContentPath: options?.linkedContentPath === undefined
         ? undefined
@@ -621,6 +633,12 @@ export class ConversationRepository {
     let listed: ConversationMeta | null = null;
     await this.#mutateMetadata(id, (current) => {
       listed = this.#toMeta(current);
+      if (safeUpdates.selectedModel && safeUpdates.selectedModel !== current.selectedModel
+        && safeUpdates.selectedReasoning === undefined) {
+        safeUpdates.selectedReasoning = resolveModelReasoning(
+          current.providerId, safeUpdates.selectedModel, this.deps.getSettings(),
+        );
+      }
       return safeUpdates;
     }, transcript);
     return listed !== null && !equalPlainData(listed, this.#toMeta(conversation));
@@ -1053,7 +1071,11 @@ export class ConversationRepository {
     const record = this.#getRecord(id);
     return record ? {
       id: record.id, providerId: record.providerId, title: record.title,
-      selectedModel: record.selectedModel, isPinned: record.isPinned,
+      selectedModel: record.selectedModel,
+      selectedReasoning: record.selectedReasoning,
+      selectedPermissionMode: record.selectedPermissionMode,
+      selectedServiceTier: record.selectedServiceTier,
+      isPinned: record.isPinned,
       ...(record.isArchived ? { isArchived: true } : {}),
       ...(record.projectId ? { projectId: record.projectId } : {}),
       ...(record.usage ? { usage: { model: record.usage.model } } : {}),
@@ -1369,6 +1391,9 @@ export class ConversationRepository {
       lastActivityAt: conversation.lastActivityAt,
       sessionId: conversation.sessionId,
       selectedModel: conversation.selectedModel,
+      selectedReasoning: conversation.selectedReasoning,
+      selectedPermissionMode: conversation.selectedPermissionMode,
+      selectedServiceTier: conversation.selectedServiceTier,
       providerState:
         providerState && Object.keys(providerState).length > 0
           ? providerState

@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { deferred } from '@test/helpers/async';
+import { TEST_CODEX_CATALOG, TEST_CODEX_MODEL } from '@test/helpers/codexModels';
 import { holdResponse } from '@test/helpers/ConversationPorts';
 import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
@@ -8,7 +9,12 @@ import { testClock } from '@test/helpers/testClock';
 import { fireEvent, screen, within } from '@testing-library/dom';
 import { Notice } from 'obsidian';
 
+import { ConversationRepository } from '@/app/conversations/ConversationRepository';
+import { ConversationPersistenceStore } from '@/app/storage/ConversationPersistenceStore';
+import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import type { ForkContext } from '@/features/chat/conversation/forkSourceTypes';
+import { handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
 import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
 import { t } from '@/i18n/i18n';
 
@@ -51,6 +57,50 @@ it('preserves linked content, source project, messages, and provider state in a 
   expect(plugin.updateConversation).toHaveBeenCalledWith('forked', expect.objectContaining({ messages, providerState: { fork: true } }), { retainHistory: true });
   expect(manager.getActiveTab()?.conversationId).toBe('forked');
   expect(manager.getTabCount()).toBe(2);
+});
+
+it('creates a fork with the source choices even when new sessions use different defaults', async () => {
+  registerChatTestProvider('codex');
+  const model = `openai-codex/${TEST_CODEX_MODEL}`;
+  const plugin = await createPlugin({
+    settings: {
+      providerConfigs: { codex: { enabled: true, discoveredModels: TEST_CODEX_CATALOG } },
+      savedProviderPermissionMode: { codex: 'yolo' }, savedProviderEffort: { codex: 'high' },
+    },
+    getConversationMetadata: id => repository.getMetadataSync(id),
+    getConversationById: async id => {
+      const metadata = repository.getMetadataSync(id);
+      return metadata && { ...metadata, messages: [] };
+    },
+    createConversation: options => repository.create(options),
+    updateConversation: async (id, patch, options) => { await repository.update(id, patch, options); },
+  });
+  const repository = new ConversationRepository({
+    providers: ProviderRegistry, providerSettings: ProviderSettingsCoordinator,
+    getSettings: () => plugin.settings, getVaultPath: () => plugin.providerHost.workingDirectory,
+    persistence: new ConversationPersistenceStore(plugin.storage.getAdapter(), plugin.storage.installationKey),
+    onConversationDeleted: async () => undefined,
+  });
+  const parent = await repository.create({ providerId: 'codex', selectedModel: model });
+  await repository.update(parent.id, {
+    sessionId: 'native-parent', selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
+  });
+  const { manager } = await createManager(plugin, {}, {}, VIEWER_FORKS);
+  const source = (await manager.createTab(parent.id))!;
+  source.state.messages = [{
+    id: 'reply', role: 'assistant', content: 'Done', assistantMessageId: 'checkpoint', timestamp: testClock()().getTime(),
+  }];
+  const runtime = source.session.runtime;
+  await handleForkRequest({
+    conversationId: parent.id, providerId: parent.providerId, draftModel: null,
+    state: source.state, executionCoordinator: runtime.executionCoordinator,
+    settledTranscriptEnd: messages => runtime.model.settledTranscriptEnd(messages),
+  }, plugin, 'reply', forkRequestFrom(manager, source), () => !runtime.isDisposed);
+  const child = manager.getActiveTab()!;
+  expect(child.conversationId).not.toBe(parent.id);
+  expect(repository.getSummary(child.conversationId!)).toMatchObject({
+    selectedModel: model, selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
+  });
 });
 
 it.each(['rebind', 'shutdown'] as const)('aborts when the source is invalidated during provider-state creation (%s)', async invalidation => {

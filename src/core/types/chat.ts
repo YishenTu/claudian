@@ -154,8 +154,17 @@ export function settleInterruptedTurn(
   });
 }
 
+/** Per-conversation choices. Older records acquire missing values on their next ordinary save. */
+export interface ConversationSelections {
+  /** Only the current model's effort. Absent for models without a reasoning control. */
+  selectedReasoning?: string;
+  selectedPermissionMode?: string;
+  /** Raw preference, before a model restricts the available tiers. */
+  selectedServiceTier?: string;
+}
+
 /** Local ids are always allocated by the repository. Native ids arrive through the execution binding. */
-export interface ConversationCreateInput {
+export interface ConversationCreateInput extends Readonly<ConversationSelections> {
   /** Synchronous reservation before the new id becomes visible, even to in-memory readers. */
   readonly onIdAllocated?: (id: string) => void;
   readonly providerId?: ProviderId;
@@ -167,7 +176,7 @@ export interface ConversationCreateInput {
 }
 
 /** Persisted conversation with messages and session state. */
-export interface Conversation {
+export interface Conversation extends ConversationSelections {
   id: string;
   providerId: ProviderId;
   title: string;
@@ -203,7 +212,7 @@ export interface Conversation {
 export type ConversationMetadataSnapshot = Omit<Conversation, 'messages'>;
 
 /** Detached metadata for controls that do not need transcript or native session state. */
-export type ConversationSummary = Readonly<Pick<Conversation, 'id' | 'providerId' | 'title' | 'selectedModel' | 'isPinned' | 'isArchived' | 'projectId'> & {
+export type ConversationSummary = Readonly<ConversationSelections & Pick<Conversation, 'id' | 'providerId' | 'title' | 'selectedModel' | 'isPinned' | 'isArchived' | 'projectId'> & {
   usage?: Readonly<Pick<UsageInfo, 'model'>>;
 }>;
 
@@ -260,7 +269,7 @@ export interface ConversationMeta {
  * Session metadata overlay for provider-native storage.
  * The provider handles message storage; this stores UI-only state.
  */
-export interface SessionMetadata {
+export interface SessionMetadata extends ConversationSelections {
   id: string;
   providerId?: ProviderId;
   title: string;

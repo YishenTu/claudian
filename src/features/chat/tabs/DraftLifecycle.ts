@@ -1,7 +1,6 @@
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { DraftSessionHold } from '@/features/chat/sessions/SessionRuntimePool';
-import { setSessionReasoningSelection } from '@/features/chat/sessions/sessionSettings';
 import { type DraftRequest, linkedContentExists } from '@/features/chat/tabs/draftSeed';
 import { ParkedDrafts } from '@/features/chat/tabs/ParkedDrafts';
 import { generateTabId, type TabIdentity } from '@/features/chat/tabs/TabIdentity';
@@ -42,7 +41,10 @@ export class DraftLifecycle {
       }
       const { choice, text } = request.options;
       if (choice?.reasoning) {
-        setSessionReasoningSelection(tab.session.runtime, choice.providerId, choice.model, choice.reasoning);
+        const draft = tab.session.runtime.draftSelections;
+        draft?.set(choice.providerId, {
+          ...draft.get(choice.providerId), selectedModel: choice.model, selectedReasoning: choice.reasoning,
+        });
         refreshTabProviderUI(tab);
       }
       if (text) tab.controllers.drafts.restore('main', { content: text });

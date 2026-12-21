@@ -5,6 +5,7 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import {
   type ChatMessage,
+  type ConversationSelections,
   isCanonicalUserMessage,
 } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
@@ -27,6 +28,7 @@ interface ForkSource {
   sourceSessionId: string;
   sourceProviderState?: Record<string, unknown>;
   sourceSelectedModel?: string;
+  sourceSelections?: ConversationSelections;
   sourceTitle?: string;
   linkedContentPath?: string;
   projectId?: string;
@@ -92,6 +94,11 @@ async function resolveForkSource(
     sourceSelectedModel: conversation
       ? resolveConversationModel(plugin.settings, providerId, conversation).model
       : getSessionSelectedModel(tab, plugin) ?? undefined,
+    sourceSelections: conversation ? {
+      selectedReasoning: conversation.selectedReasoning,
+      selectedPermissionMode: conversation.selectedPermissionMode,
+      selectedServiceTier: conversation.selectedServiceTier,
+    } : undefined,
     sourceTitle: conversation?.title,
     linkedContentPath: conversation?.linkedContentPath,
     projectId: conversation?.projectId,
@@ -203,6 +210,7 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
     sourceSessionId: source.sourceSessionId,
     sourceProviderState: source.sourceProviderState,
     sourceSelectedModel: source.sourceSelectedModel,
+    sourceSelections: source.sourceSelections,
     resumeAt: checkpoint,
     sourceTitle: source.sourceTitle,
     forkAtUserMessage: messages.filter(isCanonicalUserMessage).length + 1,

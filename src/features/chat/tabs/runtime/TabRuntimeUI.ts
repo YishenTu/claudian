@@ -1,5 +1,6 @@
 import { Notice } from 'obsidian';
 
+import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { getHiddenCommandSet } from '@/core/providers/commands/hiddenCommands';
 import {
   getProviderSettingsSnapshotWithModel,
@@ -14,7 +15,6 @@ import type {
   ProviderChatUIConfig,
   ProviderId,
 } from '@/core/providers/types';
-import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
 import { ComposerInfoRow } from '@/features/chat/composer/ComposerInfoRow';
 import { ComposerPromptSuggestion } from '@/features/chat/composer/ComposerPromptSuggestion';

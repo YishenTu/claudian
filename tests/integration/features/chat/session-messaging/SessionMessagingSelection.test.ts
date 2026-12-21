@@ -69,8 +69,7 @@ async function setup() {
   });
   settings = host.settings;
   const runtime = pool.ensure({ conversationId: 'recipient', providerId: 'claude', draftModel: null });
-  getSessionSettingsSnapshot(runtime, host);
-  const reasoningBefore = [...runtime.reasoningSelections];
+  const reasoningBefore = getSessionSettingsSnapshot(runtime, host).reasoning;
   const send = (
     choice: { model?: string; reasoning?: string } = { model: haiku, reasoning: 'low' },
     signal = new AbortController().signal,
@@ -99,6 +98,21 @@ it('does not reject a committed switch when its presentation refresh throws', as
   expect(h.backend.latest.requests[0].configuration).toMatchObject({ model: haiku, reasoning: 'low' });
   h.backend.latest.complete();
   await h.runtime.turns.drain();
+  expect(h.stored.get('recipient')).toMatchObject({ selectedModel: haiku, selectedReasoning: 'low' });
+});
+
+it('persists a native permission change alongside a reasoning-only session message', async () => {
+  const h = await setup();
+  const first = h.backend.nextRequest(() => true);
+  await h.send({ reasoning: 'low' });
+  expect((await first).configuration).toMatchObject({ reasoning: 'low', permissionMode: 'manual' });
+  h.backend.latest.emitOutput({
+    type: 'permission_mode_changed', permissionMode: 'yolo',
+    snapshot: { providerId: 'claude', revision: 1, status: 'executing' },
+  });
+  h.backend.latest.complete();
+  await h.runtime.turns.drain();
+  expect(h.stored.get('recipient')).toMatchObject({ selectedPermissionMode: 'yolo', selectedReasoning: 'low' });
 });
 
 it('rejects a send whose model write fails without switching reasoning or delivering', async () => {
@@ -106,7 +120,7 @@ it('rejects a send whose model write fails without switching reasoning or delive
   h.saveMetadata.mockRejectedValueOnce(new Error('Disk unavailable'));
   await expect(h.send()).rejects.toThrow('Disk unavailable');
   expect(h.repository.getSummary('recipient')?.selectedModel).toBe(sonnet);
-  expect([...h.runtime.reasoningSelections]).toEqual(h.reasoningBefore);
+  expect(getSessionSettingsSnapshot(h.runtime, h.host).reasoning).toBe(h.reasoningBefore);
   expect(h.runtime.mailbox!.hasPending).toBe(false);
   expect(h.backend.sessions).toHaveLength(0);
   expect(h.refreshModelControls).not.toHaveBeenCalled();
@@ -140,4 +154,11 @@ it('applies its switch after a pending user model choice instead of rejecting th
   expect(h.backend.latest.requests[0].configuration).toMatchObject({ model: opus });
   h.backend.latest.complete();
   await h.runtime.turns.drain();
+});
+
+it('uses the recipient model default when its stored effort disappears, even after another session picks Low', async () => {
+  const h = await setup();
+  await h.repository.update('recipient', { selectedReasoning: 'retired' });
+  await h.host.mutateSettings(settings => { settings.savedProviderEffort.claude = 'low'; });
+  expect(getSessionSettingsSnapshot(h.runtime, h.host).reasoning).toBe('high');
 });

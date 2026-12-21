@@ -240,6 +240,9 @@ export class SessionStorage implements SessionMetadataReader {
     const {
       externalContextPaths: _externalContextPaths,
       selectedModel: rawSelectedModel,
+      selectedReasoning,
+      selectedPermissionMode,
+      selectedServiceTier,
       modelRecoverySource: rawModelRecoverySource,
       linkedContentPath: _rawLinkedContentPath,
       projectId: rawProjectId,
@@ -259,6 +262,14 @@ export class SessionStorage implements SessionMetadataReader {
       ...metadataFields,
       ...(metadataFields.isArchived === true && metadataFields.isPinned === true ? { isPinned: false } : {}),
       ...(selectedModel !== undefined ? { selectedModel } : {}),
+      // An invalid choice must reach provider validation, not inherit a possibly permissive default.
+      ...(selectedPermissionMode !== undefined && {
+        selectedPermissionMode: typeof selectedPermissionMode === 'string' ? selectedPermissionMode : '',
+      }),
+      ...(selectedReasoning !== undefined && {
+        selectedReasoning: typeof selectedReasoning === 'string' ? selectedReasoning : '',
+      }),
+      ...(typeof selectedServiceTier === 'string' && { selectedServiceTier }),
       ...(modelRecoverySource ? { modelRecoverySource } : {}),
       ...(linkedContent.path ? { linkedContentPath: linkedContent.path } : {}),
       ...(projectId !== undefined ? { projectId } : {}),

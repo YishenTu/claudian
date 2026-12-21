@@ -10,12 +10,12 @@ import type { ProviderExecutionContext, ProviderExecutionEvent } from '@/core/ex
 import type { BrowserSelectionContext } from '@/core/prompt/browserContext';
 import type { CanvasSelectionContext } from '@/core/prompt/canvasContext';
 import type { EditorSelectionContext } from '@/core/prompt/editorContext';
+import type { ChatSettings } from '@/core/providers/ChatSettings';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderCapabilities, ProviderId, TitleGenerationService } from '@/core/providers/types';
 import { encodeSessionMessage, type MailboxMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { AskUserAnswers, ChatMessage, ToolCallInfo } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
-import type { ChatSettings } from '@/features/chat/ChatSettings';
 import { type ComposerKeyIntent, composerSteerShortcut } from '@/features/chat/composer/ComposerKeyIntent';
 import { findComposerSessionMentions } from '@/features/chat/composer/composerSessionMentions';
 import { resolveSessionMentions } from '@/features/chat/composer/resolveSessionMentions';

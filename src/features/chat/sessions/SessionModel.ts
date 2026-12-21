@@ -366,9 +366,7 @@ export class SessionModel {
    */
   async updatePermissionMode(mode: string): Promise<void> {
     if (getSessionSettingsSnapshot(this.session, this.plugin).permissionMode === mode) return;
-    await updateSessionProviderSettings(this.session, this.plugin, settings => {
-      settings.permissionMode = mode;
-    });
+    await updateSessionProviderSettings(this.session, this.plugin, { selectedPermissionMode: mode });
     this.publish('settings');
   }
 

@@ -7,10 +7,10 @@ import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarn
 import { testDate } from '@test/helpers/testClock';
 import { Component } from 'obsidian';
 
+import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderConversationHistoryService, ProviderRegistration } from '@/core/providers/types';
 import type { ChatMessage } from '@/core/types';
-import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { ImageContextManager } from '@/features/chat/composer/ImageContextManager';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';

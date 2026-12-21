@@ -2,12 +2,12 @@ import { Notice } from 'obsidian';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import type { ProviderExecutionEvent, ProviderTurnEventScope } from '@/core/execution';
+import { type ChatSettings, conversationSelections } from '@/core/providers/ChatSettings';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { ChatMessage, ImageAttachment } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
-import type { ChatSettings } from '@/features/chat/ChatSettings';
 import type { SessionComposerPort } from '@/features/chat/composer/SessionComposer';
 import type { ConversationController } from '@/features/chat/conversation/ConversationController';
 import type { FirstTurnAdmission } from '@/features/chat/conversation/FirstTurnAdmission';
@@ -240,10 +240,14 @@ export class MainTurnExecution {
     };
 
     try {
-      await admission.ensureConversation(() => ({
-        providerId: this.deps.getProviderId(),
-        model: this.deps.getSettings().model || undefined,
-      }));
+      await admission.ensureConversation(() => {
+        const settings = this.deps.getSettings();
+        return {
+          providerId: this.deps.getProviderId(),
+          selectedModel: settings.model || undefined,
+          ...conversationSelections(settings),
+        };
+      });
       if ((turn.origin === 'user' && this.#retainUnsentTurnOnClose(signal)) || restoreCancelledInput()) return;
       await admission.titleFirstTurn();
       if ((turn.origin === 'user' && this.#retainUnsentTurnOnClose(signal)) || restoreCancelledInput()) return;
