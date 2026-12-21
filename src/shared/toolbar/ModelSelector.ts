@@ -107,7 +107,7 @@ export class ModelSelector {
     const picker = row && 'select' in row ? row : null;
     this.panel.updateProfile(row);
     this.menu.menuEl.toggleClass('claudian-model-popover--profile', !!row);
-    const canConfigure = !!row || (modelInfo && available);
+    const canConfigure = !!row || (!!modelInfo && available);
     if (this.#state.phase === 'profiles' && !picker) this.#state = { phase: 'configuring', model: currentModel };
     if (this.#state.phase === 'selecting' && this.#state.model === currentModel
       && canConfigure && this.#state.providerId === (modelInfo?.providerId ?? null)) {
@@ -125,7 +125,7 @@ export class ModelSelector {
     }
     this.providersEl.hidden = configuring || state.phase === 'profiles' || !this.providersEl.childElementCount;
     this.optionsEl.hidden = configuring;
-    if (configuring) this.optionsEl.empty();
+    if (configuring && this.optionsEl.firstChild) this.optionsEl.empty();
     this.menu.menuEl.toggleClass('claudian-model-popover--config', configuring);
     this.panel.expanded = configuring;
     this.menu.restoreFocus();
@@ -145,7 +145,7 @@ export class ModelSelector {
     const title = t('settings.tabs.profiles');
     header.createSpan({ text: title });
     action('plus', t('settings.profiles.saveCurrent'), () => { this.menu.close(true); picker.add(); });
-    action('settings', t('settings.profiles.manage'), () => { this.menu.close(true); picker.manage(); });
+    action('sliders-horizontal', t('settings.profiles.manage'), () => { this.menu.close(true); picker.manage(); });
     const list = this.optionsEl.createDiv({ cls: 'claudian-model-list', attr: { role: 'listbox', 'aria-label': title } });
     const options = picker.options();
     const selectedId = picker.current?.id;

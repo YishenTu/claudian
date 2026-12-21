@@ -180,11 +180,13 @@ function buildInputToolbar(
   };
 
   const conversation = core.session.runtime.model.conversationController;
-  const selectBlank = async (model: string, profile?: ProfileSetup & { id: string }): Promise<void> => {
+  const selectBlank = async (choice: string | (ProfileSetup & { id: string })): Promise<void> => {
     const tab = runtimeRef.requirePublished();
-    const selectionIntent = profile ? null : plugin.chatModelSelection.beginIntent();
+    const target = typeof choice === 'string'
+      ? { model: choice, providerId: getEnabledProviderForModel(choice, plugin.settings), intent: plugin.chatModelSelection.beginIntent() }
+      : choice;
+    const { model, providerId: newProvider } = target;
     const request = modelSelection.beginRequest();
-    const newProvider = profile?.providerId ?? getEnabledProviderForModel(model, plugin.settings);
     if (!newProvider) {
       new Notice(t('chat.modelPicker.unavailable'));
       tab.ui.modelSelector.updateDisplay();
@@ -205,19 +207,20 @@ function buildInputToolbar(
     );
     if (!isSelectionTargetCurrent()) return;
 
-    if (profile) {
-      if (!conversation.context.changeable) return;
-      const selections = core.session.runtime.draftSelections!;
-      selections.set(newProvider, {
-        ...selections.get(newProvider), selectedModel: model,
-        selectedReasoning: profile.reasoning ?? undefined, selectedPermissionMode: profile.permissionMode,
-      });
-      conversation.selectProfile(profile.id);
-    } else {
+    if ('intent' in target) {
       const didCommit = await plugin.chatModelSelection.commitIntent(
-        selectionIntent!, { providerId: newProvider, model }, isSelectionTargetCurrent,
+        target.intent, { providerId: newProvider, model }, isSelectionTargetCurrent,
       );
       if (!didCommit || !isSelectionTargetCurrent()) return;
+    } else {
+      // Commit the profile only after the provider transition succeeds. Keep the draft's tier.
+      const selections = core.session.runtime.draftSelections;
+      if (!selections || !conversation.context.changeable) return;
+      selections.set(newProvider, {
+        ...selections.get(newProvider), selectedModel: model,
+        selectedReasoning: target.reasoning ?? undefined, selectedPermissionMode: target.permissionMode,
+      });
+      conversation.selectProfile(target.id);
     }
 
     const uiConfig = ProviderRegistry.getChatUIConfig(newProvider);
@@ -262,7 +265,7 @@ function buildInputToolbar(
           const profile = plugin.profiles.get(id);
           if (!profile) return;
           const { setup } = resolveProfile(plugin.settings, profile, profileModels(plugin.settings));
-          if (setup) await selectBlank(setup.model, { ...setup, id });
+          if (setup) await selectBlank({ ...setup, id });
         },
         add: () => {
           const { model, reasoning, permissionMode } = getSessionSettingsSnapshot(core.session.runtime, plugin);

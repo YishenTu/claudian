@@ -135,6 +135,7 @@ async function createChatHarness(settings: ClaudianSettings, id: ProviderId, sel
     updateConversation: async (id: string, patch: ConversationMutablePatch) => { await repository.update(id, patch); },
     mutateSettings: settingsCoordinator.mutate.bind(settingsCoordinator),
   })) as ChatFeatureHost;
+  const onProviderChanged = vi.fn(async () => {});
   const createTab = async (blank = false, existingId?: string) => {
     const conversation = blank ? undefined : existingId
       ? (await plugin.getConversationById(existingId))!
@@ -149,7 +150,7 @@ async function createChatHarness(settings: ClaudianSettings, id: ProviderId, sel
       component: Object.assign(new Component(), { registerDomEvent: () => undefined, registerEvent: () => undefined }) as never,
       containerEl: document.body.appendChild(document.createElement('div')),
       mentionDataProvider: new VaultMentionDataProvider(plugin.app),
-      conversation, providerId: id, draftModel: selected, getProviderCatalogConfig: () => null, isRuntimeLive: () => true,
+      conversation, onProviderChanged, providerId: id, draftModel: selected, getProviderCatalogConfig: () => null, isRuntimeLive: () => true,
     openConversation: async () => {}, startNewConversation: async () => {},
     });
     if (conversation) {
@@ -164,7 +165,7 @@ async function createChatHarness(settings: ClaudianSettings, id: ProviderId, sel
     views.push(view);
     onTestFinished(() => view.unload());
   };
-  return { createTab, tabs, sessions, persist, plugin, repository, mountView };
+  return { createTab, tabs, sessions, persist, plugin, repository, onProviderChanged, mountView };
 }
 
 function expandModel(tab: AssembledTabRuntime) {
@@ -469,6 +470,7 @@ async function selectModel(tab: AssembledTabRuntime, label: string) {
   fireEvent.click(ui.getByRole('button', { name: /^Change model/ }));
   fireEvent.click(ui.getByRole('option', { name: label }));
   await ui.findByRole('button', { name: `Change model (${label})` });
+  return ui;
 }
 
 it('uses the saved effort on each model switch, including a return to an earlier model', async () => {
@@ -476,11 +478,13 @@ it('uses the saved effort on each model switch, including a return to an earlier
   try {
     const tab = await createTab();
     await selectReasoning(tab, 'low');
-    await selectModel(tab, 'Alternate');
+    const ui = await selectModel(tab, 'Alternate');
+    expect(ui.getByRole('slider').getAttribute('aria-valuetext')).toBe('Low');
     await expectSubmission(tab, sessions, 'openai-codex/gpt-alternate', 'low');
     await selectReasoning(tab, 'high');
     await expectSubmission(tab, sessions, 'openai-codex/gpt-alternate', 'high');
     await selectModel(tab, 'GPT-5.5');
+    expect(ui.getByRole('slider').getAttribute('aria-valuetext')).toBe('High');
     await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'high');
   } finally {
     for (const tab of tabs) await destroyTab(tab);
@@ -908,11 +912,16 @@ it('applies a profile across providers to this draft only and locks its referenc
   const codex = modelCatalogCases.find(entry => entry.id === 'codex')!;
   const settings = createSettings(codex);
   modelCatalogCases.find(entry => entry.id === 'claude')!.populate(settings);
-  const { createTab, sessions, tabs, plugin, persist } = await createChatHarness(settings, 'claude', 'sonnet');
+  const { createTab, sessions, tabs, plugin, persist, onProviderChanged } = await createChatHarness(settings, 'claude', 'sonnet');
   ProviderWorkspaceRegistry.register('codex', { initialize: async () => ({}) });
   try {
     const tab = await createTab(true);
     activateTab(tab);
+    // With no effort or tier on this model, the original picker opens directly on its models.
+    const ui = expandModel(tab);
+    expect(ui.getByRole('option', { name: 'Selected label' })).toBeDefined();
+    expect(ui.queryByRole('button', { name: /^Profile / })).toBeNull();
+    fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
     const profile = await plugin.profiles.save({
       name: 'Writer', description: '', prompt: 'Write clearly.', providerId: 'codex', model: codex.selected,
       reasoning: 'low', permissionMode: 'normal',
@@ -920,7 +929,7 @@ it('applies a profile across providers to this draft only and locks its referenc
     await plugin.profiles.save({ ...profile, id: undefined, name: 'Missing', model: 'retired' });
     await plugin.profiles.save({ ...profile, id: undefined, name: 'Offline', providerId: 'unregistered' });
     const before = structuredClone(settings);
-    const ui = expandModel(tab);
+    expandModel(tab);
     const open = () => fireEvent.click(ui.getByRole('button', { name: /^Profile / }));
     open();
     expect(ui.getByRole<HTMLButtonElement>('option', { name: /Offline.*disabled/i }).disabled).toBe(true);
@@ -933,6 +942,12 @@ it('applies a profile across providers to this draft only and locks its referenc
     open();
     expect(ui.getByRole<HTMLButtonElement>('option', { name: /Missing.*unavailable/i }).disabled).toBe(true);
     expect((await axe(ui.getByRole('dialog'))).violations).toEqual([]);
+    onProviderChanged.mockRejectedValueOnce(new Error('Provider initialization failed'));
+    fireEvent.click(ui.getByRole('option', { name: /^Writer/ }));
+    await waitFor(() => expect(Notice).toHaveBeenCalledWith(t('chat.modelPicker.changeModelFailed')));
+    expect(tab.providerId).toBe('claude');
+    expect(ui.getByRole('button', { name: 'Model: Selected label' })).toBeDefined();
+    expect(ui.getByRole('option', { name: /^None/, selected: true })).toBeDefined();
     fireEvent.click(ui.getByRole('option', { name: /^Writer/ }));
     await ui.findByRole('button', { name: 'Profile Writer' });
     open();
@@ -956,6 +971,35 @@ it('applies a profile across providers to this draft only and locks its referenc
     expect(ui.queryByRole('button', { name: /^Profile / })).toBeNull();
     const next = await createTab(true);
     expect(expandModel(next).getByRole('button', { name: 'Profile None' })).toBeDefined();
+  } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('keeps the profile on manual model changes and prefills the editor from the current draft', async () => {
+  const { createTab, tabs, plugin } = await createTwoModelHarness();
+  try {
+    const tab = await createTab(true);
+    await updateSessionProviderSettings(tab.session.runtime, plugin, { selectedServiceTier: 'priority' });
+    await plugin.profiles.save({
+      name: 'Review', description: '', prompt: '', providerId: 'codex', model: 'gpt-5.5',
+      reasoning: 'retired', permissionMode: 'retired',
+    });
+    const ui = expandModel(tab);
+    fireEvent.click(ui.getByRole('button', { name: 'Profile None' }));
+    fireEvent.click(ui.getByRole('option', { name: /^Review/ }));
+    await ui.findByRole('button', { name: 'Profile Review' });
+    expect(getSessionSettingsSnapshot(tab.session.runtime, plugin)).toMatchObject({
+      reasoning: 'high', permissionMode: 'normal', serviceTier: 'priority',
+    });
+    await selectModel(tab, 'Alternate');
+    fireEvent.click(ui.getByRole('button', { name: 'Profile Review' }));
+    fireEvent.click(ui.getByRole('button', { name: 'Save current setup as a profile' }));
+    const editor = within(within(document.body).getByRole('dialog', { name: 'Add profile' }));
+    expect(editor.getByRole('option', { name: /Alternate/, selected: true })).toBeDefined();
+    expect(editor.getByRole('option', { name: 'High', selected: true })).toBeDefined();
+    expect(editor.getByRole('option', { name: 'Ask for approval', selected: true })).toBeDefined();
+    fireEvent.click(editor.getByRole('button', { name: 'Cancel' }));
   } finally {
     for (const tab of tabs) await destroyTab(tab);
   }
