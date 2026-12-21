@@ -57,12 +57,12 @@ Grok Build 1.x support ends on March 6, 2027; use the [unified release](https://
 
 ### Layouts
 
-Keep the session list beside the chat, as shown above, or switch to a single pane with tabs. Collapse the sidebar for Zen mode, which leaves a [compact composer](assets/zen-mode-collapsed.png) at the bottom of your note and opens the conversation on demand.
+Keep the session list beside the chat, as shown above, or switch to a single pane with tabs. Collapse the sidebar for Zen mode, which leaves a compact composer at the bottom of your note and opens [the conversation](assets/zen-mode-expanded.png) on demand.
 
 <table>
   <tr>
     <td align="center" valign="top" width="51.2%"><b>Single pane</b><br><br><a href="assets/main-chat-single-pane.png"><img src="assets/main-chat-single-pane.png" alt="Chat with tabs in a single pane"></a></td>
-    <td align="center" valign="top" width="48.8%"><b>Zen mode</b><br><br><a href="assets/zen-mode-expanded.png"><img src="assets/zen-mode-expanded.png" alt="Conversation opened above the compact composer in a note"></a></td>
+    <td align="center" valign="top" width="48.8%"><b>Zen mode</b><br><br><a href="assets/zen-mode-collapsed.png"><img src="assets/zen-mode-collapsed.png" alt="Compact composer with a one-line activity preview at the bottom of a note"></a></td>
   </tr>
 </table>
 
