@@ -82,7 +82,8 @@ A reasoning level chosen by an agent is saved with that session and leaves your 
 
 `claudian_read_session` returns a session's transcript as Markdown: each turn's prompt and final reply, without tool calls, thinking, or a turn still running. Turns are numbered from 1.
 
-- A read holds the latest turns that fit in about 40,000 characters. When `fromTurn` is greater than 1, the agent passes it as `beforeTurn` to page back. Claudian returns a single oversized turn in full. The provider may still shorten long tool results.
+- A read holds the latest turns that fit in 32 KiB, measured in UTF-8 bytes after JSON encoding. When `fromTurn` is greater than 1, the agent passes it as `beforeTurn` to page back.
+- Claudian always returns the newest eligible turn in full, even if it exceeds the page budget. Providers may shorten long tool results. On Codex, a single turn over about 48,000 bytes loses its middle.
 - A loaded session, in a tab or in the background, is read live; any other session is read from its stored history.
 - Archived sessions can be read by id.
 

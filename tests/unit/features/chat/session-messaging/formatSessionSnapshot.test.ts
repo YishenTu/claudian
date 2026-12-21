@@ -35,18 +35,20 @@ it.each([
 });
 
 describe('paging', () => {
-  const turn = (n: number) => `## T${n} user\nq${n}\n\n## T${n} assistant\na${n}`;
-  const messages = [1, 2, 3].flatMap(n => [user(`q${n}`), assistant({ content: `a${n}` })]);
-  const budget = turn(2).length + turn(3).length + 2;
+  // Each Chinese character and escaped quote takes five bytes. Two 16,346-byte replies
+  // plus 76 bytes of headings, prompts, separators and JSON quotes fill exactly 32 KiB.
+  const replies = ['前', '中"'.repeat(3269) + '.', '文"'.repeat(3269) + '.'];
+  const turn = (n: number) => `## T${n} user\nq${n}\n\n## T${n} assistant\n${replies[n - 1]}`;
+  const messages = replies.flatMap((content, index) => [user(`q${index + 1}`), assistant({ content })]);
 
-  it('returns the latest turns that fit the budget, keeping their session numbers', () => {
-    expect(formatSessionSnapshot(metadata, messages, false, { maxChars: budget })).toEqual({
-      content: `${header}\n\n${turn(2)}\n\n${turn(3)}\n`, fromTurn: 2, toTurn: 3, totalTurns: 3,
-    });
+  it('fits the newest turns within 32 KiB of JSON-encoded UTF-8, keeping their session numbers', () => {
+    const page = formatSessionSnapshot(metadata, messages, false);
+    expect([page.fromTurn, page.toTurn, page.totalTurns]).toEqual([2, 3, 3]);
+    expect(page.content).toBe(`${header}\n\n${turn(2)}\n\n${turn(3)}\n`);
   });
 
   it('pages back before a turn', () => {
-    expect(formatSessionSnapshot(metadata, messages, false, { maxChars: budget, beforeTurn: 2 })).toEqual({
+    expect(formatSessionSnapshot(metadata, messages, false, { beforeTurn: 2 })).toEqual({
       content: `${header}\n\n${turn(1)}\n`, fromTurn: 1, toTurn: 1, totalTurns: 3,
     });
   });
