@@ -4,7 +4,7 @@ Other Obsidian plugins can create, list and open Claudian sessions, send prompts
 
 The API reports state and events as Claudian has them and makes no decisions for the caller: which streamed blocks to use, which approval options to offer, and how to present them are up to the client.
 
-The API is experimental: its shape may change in minor releases while `version` is `1`. Check `version` before using it. Some version 1 installations predate `createSession`, `listSessionOptions` and `openDraft`, so check for each method before calling it.
+The API is experimental and may change in minor releases while `version` is `1`. Check the version and verify that each method exists before calling it. Older version 1 installations may lack newer methods. If `typeof api.listProfiles === 'function'`, both `createSession` and `openDraft` accept `profile`.
 
 ## Getting the API
 
@@ -27,7 +27,7 @@ Resolve the API when you need it rather than caching it across plugin reloads: d
 
 ## Allowing actions
 
-`createSession`, `openDraft`, `send`, `answerInteraction` and `openSession` act in the user's name, so they are off by default. They work only while **Settings → General → Advanced → Allow other plugins to act through the plugin API** is on; otherwise they reject with an error that says so. The setting applies on the next call, without reloading either plugin. The reading members and the workspace events stay available either way. Tell your users to turn the setting on, and handle the rejection.
+`createSession`, `openDraft`, `send`, `answerInteraction` and `openSession` act in the user's name, so they are off by default. They work only while **Settings → General → Advanced → Allow other plugins to act through the plugin API** is on. When the setting is off, these calls reject with an error. Enabling API actions lets a plugin start a session with a profile that skips approvals. The setting applies on the next call, without reloading either plugin. The reading members and the workspace events stay available either way. Tell your users to turn the setting on, and handle the rejection.
 
 ## Interface
 
@@ -36,8 +36,15 @@ interface ClaudianAPI {
   readonly version: 1;
   /** The session shown in the focused chat view, or null. */
   getActiveSessionId(): string | null;
-  /** Sessions most recently active first, with their status; archived sessions are omitted. */
-  listSessions(options?: { limit?: number }): Promise<{ sessions: SessionSummary[]; truncated?: true }>;
+  /** Most recently active first, excluding archived sessions by default. */
+  listSessions(options?: {
+    limit?: number;
+    query?: string;
+    projectId?: string;
+    includeArchived?: boolean;
+  }): Promise<{ sessions: SessionSummary[]; truncated?: true }>;
+  /** Profile choices and availability, without prompts. */
+  listProfiles(): Promise<readonly SessionProfile[]>;
   /** Current choices for a new session, available even when actions are off. */
   listSessionOptions(): Promise<SessionOptions>;
   /** Starts a background session with the first user prompt. */
@@ -50,6 +57,8 @@ interface ClaudianAPI {
   send(sessionId: string, options: { text?: string; mode?: 'queue' | 'steer' | 'interrupt' }): Promise<SendStatus>;
   /** The last finished turn's final reply as Markdown; empty when no turn has finished. */
   read(sessionId: string): Promise<string>;
+  /** A page of completed turns, in chronological order. */
+  readTranscript(sessionId: string, options?: { beforeTurn?: number }): Promise<TranscriptPage>;
   /** Approvals and questions awaiting the user, with every option the prompt offers. */
   getPendingInteractions(sessionId: string): PendingInteraction[];
   /** Answers a pending request as its on-screen prompt would. */
@@ -71,8 +80,18 @@ interface SessionOptions {
   projects: Array<{ projectId: string; name: string }>;
 }
 
+interface SessionProfile {
+  name: string;
+  description: string;
+  model: string;
+  reasoning: string | null;
+  permissionMode: string;
+  unavailable?: string;
+}
+
 interface CreateSessionOptions {
   text: string;
+  profile?: string;
   provider?: string;
   model?: string;
   reasoning?: string;
@@ -88,12 +107,34 @@ interface SessionSummary {
   status: 'idle' | 'running' | 'awaiting-user';
   /** The session shown in the focused chat view. */
   active: boolean;
+  lastActivityAt: string;
+  archived?: true;
+}
+
+interface TranscriptPage {
+  sessionId: string;
+  title: string;
+  provider: string;
+  status: SessionSummary['status'];
+  content: string;
+  fromTurn: number;
+  toTurn: number;
+  totalTurns: number;
 }
 ```
 
 ### `listSessions`
 
-Returns non-archived sessions, most recently active first. `limit` is an integer from 1 to 200 and defaults to 50; `truncated` is `true` when more sessions exist. Use `status` to check whether a session is busy before sending. The additional filters and uncapped limit in [agent session tools](cross-session-messaging.md) apply only to agents.
+Returns non-archived sessions by default, most recently active first. Each row includes an ISO 8601 timestamp in `lastActivityAt`. Use `status` to check whether a session is busy before sending.
+
+- `query` matches part of the title, ignoring case and surrounding whitespace. A blank query matches all titles.
+- `projectId` restricts the results to one project, including an archived project. An unknown or blank ID rejects the call.
+- `includeArchived: true` includes archived sessions and marks them with `archived: true`. You can read them by ID. They cannot receive messages.
+- `limit` accepts any positive integer and defaults to 50. Claudian applies the filters before the limit and sets `truncated: true` when more matches exist.
+
+### `listProfiles`
+
+Returns an array sorted by profile name. Each row includes the description, model, reasoning level and permission mode. Models without a reasoning control have `reasoning: null`. The optional `unavailable` field explains why a profile cannot be selected. The response never includes profile prompts.
 
 ### `listSessionOptions`
 
@@ -119,7 +160,8 @@ await api.openSession(sessionId, { focus: true });
 ```
 
 - Supply nonblank `text`. Claudian reads the options when you call `createSession`. As with `send`, the call skips live selections, session and profile mention expansion and composer command handling. The execution layer still recognizes `/compact` and omits linked content on that turn.
-- Omit `provider` and `model` to use the new-chat defaults. If the saved model is unavailable, Claudian uses the first available model from that provider or rejects if there is none. An explicit provider requires a model. A model alone uses the default provider. An explicit `reasoning` must be supported by that model. Choices apply to this session and leave saved defaults unchanged.
+- Pass a nonblank `profile` name from `listProfiles()` to use its model, reasoning level, permission mode and prompt from the first turn. Names are case-insensitive. If a name is unknown, ambiguous or unavailable, Claudian rejects the call before creating a session and lists the usable names in the error. You cannot combine `profile` with `provider`, `model` or `reasoning`.
+- Omit `profile`, `provider` and `model` to use the new-chat defaults. If the saved model is unavailable, Claudian uses the first available model from that provider or rejects if there is none. An explicit provider requires a model. A model alone uses the default provider. An explicit `reasoning` must be supported by that model. Choices apply to this session and leave saved defaults unchanged.
 - Pass a live `projectId` to use its instructions and memory. Pass an existing vault-relative file or folder as `linkedContentPath` to include it on the first turn. By default the new session has no project, parent session or linked note.
 - Invalid options reject before creation. If delivery fails after creation, the error carries the created `sessionId` and original `cause`. If the project is archived during creation and the session loses its membership, Claudian rejects the call without sending the prompt.
 - A session can appear in `listSessions` while creation is still in progress. Calls to `send` for that session wait for the initial prompt to be accepted. If the initial submission fails, those waiting calls reject too.
@@ -135,7 +177,8 @@ if (!api.openDraft) return;
 await api.openDraft({ text: 'Summarize the key decisions in this note.' });
 ```
 
-- Explicit provider, model, reasoning, project and linked content choices follow the validation rules for `createSession` and leave saved preferences unchanged. With no model or reasoning choice, the draft uses the usual new-tab defaults. With no project it starts outside any project. Omitting the linked path leaves normal automatic note linking in effect.
+- Pass `profile` by name to open the draft with that profile selected in the model picker. The user can change the selection until the first message. The selected profile supplies the model, reasoning level, permission mode and prompt for that first turn.
+- Profile, provider, model, reasoning, project and linked content choices follow the validation rules for `createSession` and leave saved preferences unchanged. Invalid options reject before a view opens or takes focus. With no profile, model or reasoning choice, the draft uses the usual new-tab defaults. With no project it starts outside any project. Omitting the linked path leaves normal automatic note linking in effect.
 - Compact mode opens a separate tab. If the user starts a first send before or during navigation to another conversation, the draft keeps its tab while the send is pending so a failed send can restore the input.
 - Wide mode replaces the preview. If the existing draft has unsent input and no compact tab of its own, the call rejects with `error.code === 'draft-conflict'`. This includes text or images in the main or side composer of a draft held for **New**. The same protection applies while a first message is being prepared and when Claudian has recovered it after a failed send. Leave the existing draft intact and let the user decide when to try again.
 - If the user browses away from a wide draft and then narrows the pane, Claudian keeps the unsent draft in a compact tab and leaves the selected conversation active.
@@ -164,6 +207,24 @@ The text arrives as an ordinary user prompt and bypasses composer processing, as
 ### `read`
 
 Returns the final answer of the last finished turn as Markdown: the text the agent wrote after its last piece of work, without progress commentary, tool calls or thinking. A turn still running is not included, even after a prompt was steered into it. When a turn produced no text, it returns `(interrupted)`, `(error)` or `(no reply)`. Stripping Markdown, for example for speech, is up to the caller.
+
+### `readTranscript`
+
+Returns a page of completed turns from a live or archived session. The Markdown in `content` contains a session header followed by each prompt and final reply in chronological order. It omits tool calls, thinking and the running turn. Claudian reads a loaded session live and uses stored history otherwise. Use `read` when you only need the latest final answer.
+
+The first page holds the newest turns that fit in about 40,000 characters. A single oversized turn is returned in full. `totalTurns` counts all completed turns. `fromTurn` and `toTurn` are the first and last turn numbers on this page, starting at 1. Both are 0 for an empty page.
+
+When `fromTurn` is greater than 1, pass it as `beforeTurn` to fetch the previous page. This option takes a positive integer and excludes the specified turn.
+
+```ts
+if (!api.readTranscript) return;
+let page = await api.readTranscript(sessionId);
+const pages = [page.content];
+while (page.fromTurn > 1) {
+  page = await api.readTranscript(sessionId, { beforeTurn: page.fromTurn });
+  pages.unshift(page.content);
+}
+```
 
 ### `getPendingInteractions` and `answerInteraction`
 
