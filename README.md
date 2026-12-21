@@ -79,7 +79,7 @@ Keep the session list beside the chat, as shown above, or switch to a single pan
 2. Search for **Claudian**, then install and enable it.
 3. Open Claudian from the ribbon icon or the command palette.
 
-You can also install it from the [plugin page](https://community.obsidian.md/plugins/realclaudian).
+You can also install it from the [official community plugin page](https://community.obsidian.md/plugins/realclaudian).
 
 <details>
 <summary><b>Build from source</b></summary>
