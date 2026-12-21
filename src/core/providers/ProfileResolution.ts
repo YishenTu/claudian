@@ -32,5 +32,7 @@ export function resolveProfile(settings: Readonly<Record<string, unknown>>, prof
     selectedReasoning: profile.reasoning ?? undefined,
     selectedPermissionMode: profile.permissionMode ?? undefined,
   });
+  // The model's effort options may not have loaded yet. Submission validates the saved choice.
+  snapshot.reasoning ??= profile.reasoning;
   return { status: 'available', setup: profileSetupFromChat(providerId, snapshot) };
 }

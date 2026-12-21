@@ -37,6 +37,7 @@ import { ChatViewPublisher } from '@/features/chat/workspace/ChatViewPublisher';
 import { setLocale, t } from '@/i18n/i18n';
 import { getCodexProviderSettings, updateCodexProviderSettings } from '@/providers/codex/settings';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
+import { ProfileEditor } from '@/shared/profiles/ProfileEditor';
 
 const originalResizeObserver = globalThis.ResizeObserver;
 const originalStructuredClone = globalThis.structuredClone;
@@ -1003,12 +1004,37 @@ it('applies the second pick during shared startup and restores the previous prof
   }
 });
 
-it('shows the profile permission while OpenCode prepares model metadata', async () => {
+it('keeps a saved effort when renaming an OpenCode profile before model metadata loads', async () => {
   const entry = modelCatalogCases.find(entry => entry.id === 'opencode')!;
   const settings = createSettings(entry);
   delete settings.providerConfigs.opencode!.thinkingOptionsByModel;
+  const { plugin } = await createChatHarness(settings, entry.id, entry.selected);
+  const writer = await plugin.profiles.save({
+    name: 'Writer', description: '', prompt: '', providerId: entry.id, model: entry.selected,
+    reasoning: 'low', permissionMode: 'normal',
+  });
+  const modal = new ProfileEditor(plugin, writer);
+  modal.open();
+  try {
+    const editor = within(within(document.body).getByRole('dialog', { name: 'Edit profile' }));
+    fireEvent.input(editor.getByRole('textbox', { name: 'Name' }), { target: { value: 'Author' } });
+    fireEvent.click(editor.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(plugin.profiles.get(writer.id)?.name).toBe('Author'));
+    expect(plugin.profiles.get(writer.id)?.reasoning).toBe('low');
+  } finally {
+    modal.close();
+  }
+});
+
+it.each(['low', null])('shows profile permission during OpenCode discovery and submits %s effort after it', async expected => {
+  const entry = modelCatalogCases.find(entry => entry.id === 'opencode')!;
+  const settings = createSettings(entry);
+  const config = settings.providerConfigs.opencode!;
+  const levels = config.thinkingOptionsByModel;
+  delete config.thinkingOptionsByModel;
+  delete config.preferredThinkingByModel;
   settings.savedProviderPermissionMode = { opencode: 'normal' };
-  const { createTab, tabs, plugin } = await createChatHarness(settings, entry.id, entry.selected);
+  const { createTab, tabs, plugin, sessions } = await createChatHarness(settings, entry.id, entry.selected);
   const metadata = deferred();
   try {
     const tab = await createTab(true);
@@ -1016,14 +1042,16 @@ it('shows the profile permission while OpenCode prepares model metadata', async 
     const prepare = vi.spyOn(ProviderRegistry.getChatUIConfig(entry.id), 'prepareModelMetadata').mockReturnValue(metadata.promise);
     await plugin.profiles.save({
       name: 'Writer', description: '', prompt: '', providerId: entry.id, model: entry.selected,
-      reasoning: null, permissionMode: 'yolo',
+      reasoning: 'low', permissionMode: 'yolo',
     });
     const ui = openProfiles(tab);
     fireEvent.click(ui.getByRole('option', { name: /^Writer/ }));
     await waitFor(() => expect(prepare).toHaveBeenCalled());
     expect(ui.getByRole('button', { name: 'Permission mode: YOLO' })).toBeDefined();
+    config.thinkingOptionsByModel = expected ? levels : { 'anthropic/selected': [{ value: 'default', label: 'Default' }] };
     metadata.resolve();
     await ui.findByRole('button', { name: 'Profile Writer' });
+    expect(await submitMessage(tab, sessions, 'low')).toMatchObject({ model: entry.selected, reasoning: expected });
   } finally {
     metadata.resolve();
     for (const tab of tabs) await destroyTab(tab);
