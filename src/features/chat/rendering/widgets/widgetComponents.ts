@@ -41,22 +41,36 @@ interface Result extends Comparison {
   note?: string;
 }
 
-function comparison(parent: HTMLElement, { share, left, right }: Comparison): void {
-  if (share === undefined || !Number.isFinite(share) || share < 0 || share > 100 || !left || !right) return;
+function createComparison(parent: HTMLElement) {
   const track = element('div', 'w-bar');
   track.setAttribute('aria-hidden', 'true');
   const fill = element('div');
-  fill.style.width = share + '%';
   track.append(fill);
   const legend = element('div', 'w-row w-caption');
-  legend.append(element('span', '', left), element('span', '', right));
+  const left = element('span');
+  const right = element('span');
+  legend.append(left, right);
   parent.append(track, legend);
+  return { fill, left, right };
+}
+
+function comparison(parent: HTMLElement, { share, left, right }: Comparison, bar?: ReturnType<typeof createComparison>) {
+  if (share === undefined || !Number.isFinite(share) || share < 0 || share > 100 || !left || !right) {
+    if (bar) parent.replaceChildren();
+    return;
+  }
+  bar ??= createComparison(parent);
+  bar.fill.style.width = share + '%';
+  bar.left.textContent = left;
+  bar.right.textContent = right;
+  return bar;
 }
 
 function metric(parent: HTMLElement, value: HTMLElement) {
   const caption = element('div', 'w-caption');
   const note = element('div', 'w-caption');
   const details = element('div');
+  let bar: ReturnType<typeof createComparison> | undefined;
   value.className = 'w-hero';
   parent.replaceChildren(caption, value, note, details);
   // Keep the live output mounted as its text changes.
@@ -65,8 +79,7 @@ function metric(parent: HTMLElement, value: HTMLElement) {
     value.textContent = String(result.value);
     note.hidden = !result.note;
     note.textContent = result.note ?? '';
-    details.replaceChildren();
-    comparison(details, result);
+    bar = comparison(details, result, bar);
   };
 }
 
@@ -131,7 +144,25 @@ function switcher(group: HTMLElement): void {
   select(0);
 }
 
-/** Expand only the opt-in markup. Each preview starts fresh and never parses chart data or runs a formula. */
+/** Keep interactive preview state while a trailing inline script grows without changing visible markup. */
+export function createPreview(root: HTMLElement, parse: (markup: string) => void) {
+  let scriptPrefix: string | undefined;
+  return (html: string) => {
+    if (scriptPrefix && html.startsWith(scriptPrefix) && !/<\/script/i.test(html.slice(scriptPrefix.length))) return;
+    // Hide a tag still being written, but keep text such as "a < b".
+    const partial = /<(?:[A-Za-z!/?][^<>]*)?$/.exec(html);
+    const markup = partial ? html.slice(0, partial.index) : html;
+    parse(markup);
+    // Only skip updates for a plain, unclosed script confirmed by the HTML parser.
+    const last = root.lastChild;
+    scriptPrefix = last instanceof HTMLScriptElement && markup.endsWith('<script>' + last.text)
+      ? markup.slice(0, markup.length - last.text.length)
+      : undefined;
+    prepare(root);
+  };
+}
+
+/** Expand only the opt-in markup. Previews never parse chart data or run a formula. */
 export function prepare(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>('div[data-kpi]').forEach(node => {
     const value = node.textContent;

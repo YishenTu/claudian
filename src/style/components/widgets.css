@@ -25,7 +25,7 @@
   background: transparent;
 }
 
-/* A frame not yet loaded holds a blank page in the browser's scheme; it keeps its space unseen. */
+/* A dormant widget holds its space without mounting a browser frame. */
 .claudian-container .claudian-widget-frame:not([srcdoc]) {
   visibility: hidden;
 }

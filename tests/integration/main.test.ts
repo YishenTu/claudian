@@ -299,22 +299,21 @@ describe('ClaudianPlugin', () => {
       vi.spyOn(MarkdownRenderer, 'render').mockImplementation(async (_app, text, el) => renderFencesAsHost(text, el as HTMLElement));
       const source = '~~~claudian-widget\nChart\n~~~';
       await renderer.renderContent(root, source + '\n\n' + source, { widgets: true });
-      const [visible, unseen] = root.querySelectorAll('iframe');
-      const pending = unseen.closest('.claudian-widget')!;
-      triggerIntersection(visible.closest('.claudian-widget')!, true);
-      expect(visible.hasAttribute('srcdoc')).toBe(true);
-      expect(unseen.hasAttribute('srcdoc')).toBe(false);
+      const [visible, pending] = root.querySelectorAll('.claudian-widget');
+      triggerIntersection(visible, true);
+      expect(visible.querySelector('iframe[srcdoc]')).not.toBeNull();
+      expect(pending.querySelector('iframe')).toBeNull();
 
       await chat.mutateSettings(settings => { settings.enableWidgets = false; });
       triggerIntersection(pending, true);
-      expect(unseen.hasAttribute('srcdoc')).toBe(false);
       expect(root.querySelector('iframe')).toBeNull();
       expect(within(root).getAllByRole('button', { name: 'Copy claudian-widget code' })).toHaveLength(2);
 
       await chat.mutateSettings(settings => { settings.enableWidgets = true; });
-      const restored = root.querySelector('iframe')!;
-      triggerIntersection(restored.closest('.claudian-widget')!, true);
-      expect(restored.hasAttribute('srcdoc')).toBe(true);
+      expect(root.querySelector('iframe')).toBeNull();
+      triggerIntersection(visible, true);
+      expect(visible.querySelector('iframe[srcdoc]')).not.toBeNull();
+      expect(pending.querySelector('iframe')).toBeNull();
     });
 
     it('writes the widget guide after layout while widgets are on, and again when they are turned back on', async () => {

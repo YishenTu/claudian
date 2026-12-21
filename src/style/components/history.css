@@ -444,8 +444,15 @@
 .claudian-session-running-indicator svg {
   width: 14px;
   height: 14px;
-  animation: claudian-spin 1s linear infinite;
   stroke-width: 2.5;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .claudian-session-group-running-indicator svg,
+  .claudian-session-running-indicator svg,
+  .claudian-history-item.running .claudian-history-item-icon svg {
+    animation: claudian-spin 1s linear;
+  }
 }
 
 .claudian-session-status-indicator {
@@ -1184,10 +1191,6 @@ body.theme-dark .claudian-nav-dropup-menu {
 
 .claudian-history-item.running .claudian-history-item-icon {
   color: var(--interactive-accent);
-}
-
-.claudian-history-item.running .claudian-history-item-icon svg {
-  animation: claudian-spin 1s linear infinite;
 }
 
 .claudian-history-item.running .claudian-history-item-date {
