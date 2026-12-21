@@ -29,7 +29,7 @@ import type { ProviderId } from '@/core/providers/types';
 import type { ClaudianSettings, ConversationCreateInput, ConversationMutablePatch } from '@/core/types';
 import type { ChatFeatureHost, ChatViewHost } from '@/features/chat/ChatFeatureHost';
 import { getSessionSettingsSnapshot, updateSessionProviderSettings, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
-import { destroyTab } from '@/features/chat/tabs/TabLifecycle';
+import { activateTab, destroyTab } from '@/features/chat/tabs/TabLifecycle';
 import { refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
 import { createTabRuntime } from '@/features/chat/tabs/TabRuntimeFactory';
 import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
@@ -464,21 +464,23 @@ it('keeps the latest model choice when the previous conversation write is pendin
   }
 });
 
+async function selectModel(tab: AssembledTabRuntime, label: string) {
+  const ui = expandModel(tab);
+  fireEvent.click(ui.getByRole('button', { name: /^Change model/ }));
+  fireEvent.click(ui.getByRole('option', { name: label }));
+  await ui.findByRole('button', { name: `Change model (${label})` });
+}
+
 it('uses the saved effort on each model switch, including a return to an earlier model', async () => {
   const { createTab, sessions, tabs } = await createTwoModelHarness();
   try {
     const tab = await createTab();
-    const ui = within(tab.dom.inputComposerEl);
-    const selectModel = async (label: string) => {
-      fireEvent.click(ui.getByText(label, { selector: '.claudian-model-option span' }));
-      await waitFor(() => expect(ui.getByText(label, { selector: '.claudian-model-label' })).toBeDefined());
-    };
     await selectReasoning(tab, 'low');
-    await selectModel('Alternate');
+    await selectModel(tab, 'Alternate');
     await expectSubmission(tab, sessions, 'openai-codex/gpt-alternate', 'low');
     await selectReasoning(tab, 'high');
     await expectSubmission(tab, sessions, 'openai-codex/gpt-alternate', 'high');
-    await selectModel('GPT-5.5');
+    await selectModel(tab, 'GPT-5.5');
     await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'high');
   } finally {
     for (const tab of tabs) await destroyTab(tab);
@@ -497,14 +499,9 @@ it('keeps the displayed SDK report across model selection until the new model re
         percentage: contextWindow ? Math.round(contextTokens / contextWindow * 100) : 0,
       } }, tab.state.messages[0]);
     };
-    const selectModel = async (label: string) => {
-      // The existing model picker exposes text options rather than option roles.
-      fireEvent.click(ui.getByText(label, { selector: '.claudian-model-option span' }));
-      await waitFor(() => expect(ui.getByText(label, { selector: '.claudian-model-label' })).toBeDefined());
-    };
     await report('gpt-5.5', 100_000, 1_000_000);
     const meter = ui.getByRole('progressbar', { name: 'Context usage: 10% · 100k / 1000k' });
-    await selectModel('Alternate');
+    await selectModel(tab, 'Alternate');
     expect(ui.getByRole('progressbar', { name: 'Context usage: 10% · 100k / 1000k' })).toBe(meter);
     expect(meter.classList.contains('claudian-hidden')).toBe(false);
     await report('gpt-alternate', 50_000, 0);
@@ -512,7 +509,7 @@ it('keeps the displayed SDK report across model selection until the new model re
     await report('gpt-alternate', 50_000, 200_000);
     expect(meter.getAttribute('aria-valuetext')).toBe('50k / 200k');
     expect(meter.getAttribute('aria-valuenow')).toBe('25');
-    await selectModel('GPT-5.5');
+    await selectModel(tab, 'GPT-5.5');
     expect(meter.getAttribute('aria-valuetext')).toBe('50k / 200k');
     expect(meter.classList.contains('claudian-hidden')).toBe(false);
     expect((await axe(meter)).violations).toEqual([]);
@@ -902,6 +899,63 @@ it('shows live defaults across views until the first turn saves them for a legac
     expect(repository.getSummary('legacy')).toMatchObject({
       selectedPermissionMode: 'yolo', selectedReasoning: 'low', selectedServiceTier: 'priority',
     });
+  } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('applies a profile across providers to this draft only and locks its reference on send', async () => {
+  const codex = modelCatalogCases.find(entry => entry.id === 'codex')!;
+  const settings = createSettings(codex);
+  modelCatalogCases.find(entry => entry.id === 'claude')!.populate(settings);
+  const { createTab, sessions, tabs, plugin, persist } = await createChatHarness(settings, 'claude', 'sonnet');
+  ProviderWorkspaceRegistry.register('codex', { initialize: async () => ({}) });
+  try {
+    const tab = await createTab(true);
+    activateTab(tab);
+    const profile = await plugin.profiles.save({
+      name: 'Writer', description: '', prompt: 'Write clearly.', providerId: 'codex', model: codex.selected,
+      reasoning: 'low', permissionMode: 'normal',
+    });
+    await plugin.profiles.save({ ...profile, id: undefined, name: 'Missing', model: 'retired' });
+    await plugin.profiles.save({ ...profile, id: undefined, name: 'Offline', providerId: 'unregistered' });
+    const before = structuredClone(settings);
+    const ui = expandModel(tab);
+    const open = () => fireEvent.click(ui.getByRole('button', { name: /^Profile / }));
+    open();
+    expect(ui.getByRole<HTMLButtonElement>('option', { name: /Offline.*disabled/i }).disabled).toBe(true);
+    const none = ui.getByRole('option', { name: /^None/ });
+    expect(document.activeElement).toBe(none);
+    fireEvent.keyDown(none, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(ui.getByRole('option', { name: /^Writer/ }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(document.activeElement).toBe(ui.getByRole('button', { name: 'Profile None' }));
+    open();
+    expect(ui.getByRole<HTMLButtonElement>('option', { name: /Missing.*unavailable/i }).disabled).toBe(true);
+    expect((await axe(ui.getByRole('dialog'))).violations).toEqual([]);
+    fireEvent.click(ui.getByRole('option', { name: /^Writer/ }));
+    await ui.findByRole('button', { name: 'Profile Writer' });
+    open();
+    fireEvent.click(ui.getByRole('option', { name: /^None/ }));
+    await ui.findByRole('button', { name: 'Profile None' });
+    expect(getSessionSettingsSnapshot(tab.session.runtime, plugin)).toMatchObject({
+      model: 'openai-codex/gpt-5.5', reasoning: 'low', permissionMode: 'normal',
+    });
+    open();
+    fireEvent.click(ui.getByRole('option', { name: /^Writer/ }));
+    await ui.findByRole('button', { name: 'Profile Writer' });
+    expect(settings).toEqual(before);
+    expect(persist).not.toHaveBeenCalled();
+    fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
+    await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'low');
+    expect(plugin.getConversationSummary(tab.conversationId!)).toMatchObject({
+      profileId: profile.id, selectedModel: 'openai-codex/gpt-5.5', selectedPermissionMode: 'normal', selectedReasoning: 'low',
+    });
+    expandModel(tab);
+    expect(ui.getByText('Writer')).toBeDefined();
+    expect(ui.queryByRole('button', { name: /^Profile / })).toBeNull();
+    const next = await createTab(true);
+    expect(expandModel(next).getByRole('button', { name: 'Profile None' })).toBeDefined();
   } finally {
     for (const tab of tabs) await destroyTab(tab);
   }
