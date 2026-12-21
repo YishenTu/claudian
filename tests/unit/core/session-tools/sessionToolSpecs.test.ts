@@ -13,7 +13,9 @@ describe('session tool specs', () => {
     const create = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_create_session')!;
     expect(create.inputSchema.required).toEqual(['text']);
     expect(Object.keys(create.inputSchema.properties).sort()).toEqual(['model', 'profile', 'projectId', 'provider', 'reasoning', 'text']);
-    expect(SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_profiles')?.inputSchema.properties).toEqual({});
+    const profiles = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_profiles')!;
+    expect(profiles.inputSchema.properties).toEqual({});
+    expect(profiles.description).toMatch(/permissionMode is null.*no permission modes/i);
     expect(Object.keys(send.inputSchema.properties)).toEqual(['sessionId', 'text', 'mode', 'model', 'reasoning']);
     expect(create.inputSchema.properties.projectId?.description).toContain('claudian_list_destinations with includeProjects: true');
     for (const mode of ['"queue"', '"steer"', '"interrupt"']) expect(send.inputSchema.properties.mode?.description).toContain(mode);

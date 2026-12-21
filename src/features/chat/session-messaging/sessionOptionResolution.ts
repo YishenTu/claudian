@@ -57,11 +57,14 @@ function resolveSessionProfile(host: ChatFeatureHost, name: string) {
 }
 
 export function listSessionProfiles(host: ChatFeatureHost): SessionToolProfile[] {
+  const registered = ProviderRegistry.getRegisteredProviderIds();
   return host.profiles.list().map(profile => {
     const { setup, unavailable } = resolveSessionProfile(host, profile.name);
-    const { model, reasoning, permissionMode } = setup ?? profile;
+    const { providerId, model, reasoning, permissionMode } = setup ?? profile;
+    const modes = registered.includes(providerId) && ProviderRegistry.getModelPolicy(providerId).permissionModes;
     return {
-      name: profile.name, description: profile.description, model, reasoning, permissionMode,
+      name: profile.name, description: profile.description, provider: providerId, model, reasoning,
+      permissionMode: modes ? permissionMode : null,
       ...(unavailable ? { unavailable } : {}),
     };
   });
@@ -78,7 +81,7 @@ export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOpt
     const { providerId, model, reasoning, permissionMode } = match.setup;
     return {
       providerId, selectedModel: model, selectedReasoning: reasoning ?? undefined, profileId: match.profile.id,
-      selectedPermissionMode: permissionMode, ...resolveContext(host, args),
+      selectedPermissionMode: permissionMode ?? undefined, ...resolveContext(host, args),
     };
   }
   const { providerId, model, reasoning } = resolveSessionChoice(args, host.settings);

@@ -79,9 +79,10 @@ export type SessionToolSendMode = 'steer' | 'interrupt';
 export interface SessionToolProfile {
   readonly name: string;
   readonly description: string;
+  readonly provider: string;
   readonly model: string;
   readonly reasoning: string | null;
-  readonly permissionMode: string;
+  readonly permissionMode: string | null;
   readonly unavailable?: string;
 }
 
@@ -305,12 +306,21 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
   },
   {
     name: TOOL_CLAUDIAN_LIST_PROFILES,
-    description: `List profiles for ${TOOL_CLAUDIAN_CREATE_SESSION}. Returns {profiles: [{name, description, model, reasoning, permissionMode, unavailable?}]}. The unavailable field explains why a profile cannot be used.`,
+    description: [
+      `List profiles for ${TOOL_CLAUDIAN_CREATE_SESSION}.`,
+      'Returns {profiles: [{name, description, provider, model, reasoning, permissionMode, unavailable?}]}.',
+      'provider is the provider id. permissionMode is null when the provider has no permission modes.',
+      'The unavailable field explains why a profile cannot be used.',
+    ].join(' '),
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: TOOL_CLAUDIAN_CREATE_SESSION,
-    description: 'Start a Claudian session with a task. Choose a profile by name or specify model options. Omitted options use new-tab defaults. Returns {sessionId, title, provider, status} on admission (started or queued), without waiting for a reply.',
+    description: [
+      'Start a Claudian session with a task. Choose a profile by name or specify model options. Omitted options use new-tab defaults.',
+      'Returns {sessionId, title, provider, status} on admission (started or queued), without waiting for a reply.',
+      `The result stays in the new session, so request a reply in the task or read it later with ${TOOL_CLAUDIAN_READ_SESSION}.`,
+    ].join(' '),
     inputSchema: { type: 'object', properties: CREATE_SESSION_PROPERTIES, required: ['text'], additionalProperties: false },
   },
 ];

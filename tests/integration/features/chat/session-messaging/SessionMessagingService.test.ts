@@ -517,7 +517,11 @@ it('marks every synced duplicate unavailable and excludes them from usable names
 
 it('lists public profile choices and starts a session with the resolved setup on its first turn', async () => {
   const h = await setup();
-  await h.host.mutateSettings(settings => { settings.lastSelectedChatModel = { providerId: 'claude', model: 'claude-haiku-4-5' }; });
+  const pi = modelCatalogCases.find(entry => entry.id === 'pi')!;
+  await h.host.mutateSettings(settings => {
+    settings.lastSelectedChatModel = { providerId: 'claude', model: 'claude-haiku-4-5' };
+    pi.populate(settings);
+  });
   setLocale('zh-CN');
   onTestFinished(() => { setLocale('en'); });
   const setupOptions = { model: 'claude-code/claude-sonnet-4-5', reasoning: 'low', permissionMode: 'yolo' };
@@ -526,20 +530,22 @@ it('lists public profile choices and starts a session with the resolved setup on
   });
   await h.host.profiles.save({ ...profile, id: undefined, name: 'Retired', model: 'gone' });
   await h.host.profiles.save({ ...profile, id: undefined, name: 'Disabled', providerId: 'codex', model: 'gpt' });
+  await h.host.profiles.save({ ...profile, id: undefined, name: 'Writer', providerId: 'pi', model: pi.selected, reasoning: 'high' });
   const invoke = (name: string, args: object) => invokeSessionTool(name, args, {
     port: h.binding.port, signal: signal(), toolPolicy: { kind: 'provider-default' },
   });
   const list = await invoke('claudian_list_profiles', {});
   expect(list.isError).toBe(false);
   expect(JSON.parse(list.text)).toEqual({ profiles: [
-    { name: 'Disabled', description: 'Reviews notes', ...setupOptions, model: 'gpt', unavailable: 'Provider "codex" is disabled.' },
-    { name: 'Retired', description: 'Reviews notes', ...setupOptions, model: 'gone', unavailable: 'Model "gone" is unavailable.' },
-    { name: 'Reviewer', description: 'Reviews notes', ...setupOptions },
+    { name: 'Disabled', description: 'Reviews notes', provider: 'codex', ...setupOptions, model: 'gpt', unavailable: 'Provider "codex" is disabled.' },
+    { name: 'Retired', description: 'Reviews notes', provider: 'claude', ...setupOptions, model: 'gone', unavailable: 'Model "gone" is unavailable.' },
+    { name: 'Reviewer', description: 'Reviews notes', provider: 'claude', ...setupOptions },
+    { name: 'Writer', description: 'Reviews notes', provider: 'pi', model: pi.selected, reasoning: 'high', permissionMode: null },
   ] });
   for (const [name, error] of [
-    ['unknown', /Unknown profile "unknown".*Available: Reviewer$/],
-    ['Retired', /Model "gone" is unavailable.*Available: Reviewer$/],
-    ['Disabled', /Provider "codex" is disabled.*Available: Reviewer$/],
+    ['unknown', /Unknown profile "unknown".*Available: Reviewer, Writer$/],
+    ['Retired', /Model "gone" is unavailable.*Available: Reviewer, Writer$/],
+    ['Disabled', /Provider "codex" is disabled.*Available: Reviewer, Writer$/],
   ] as const) {
     expect(await invoke('claudian_create_session', { profile: name, text: 'Check' })).toMatchObject({
       isError: true, text: expect.stringMatching(error),

@@ -11,7 +11,7 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 | Tool | What it does |
 |---|---|
 | `claudian_list_destinations` | Finds sessions and optionally lists projects, enabled providers, available models and reasoning levels. |
-| `claudian_list_profiles` | Lists [profile](profiles.md) names, descriptions, models, effort and permission modes, with a reason for unavailable profiles. Profile prompts stay private. |
+| `claudian_list_profiles` | Lists [profile](profiles.md) names, descriptions, provider ids, models, effort and permission modes, with a reason for unavailable profiles. `permissionMode` is `null` for providers without permission modes. Profile prompts stay private. |
 | `claudian_create_session` | Starts a session with a task, using a profile, explicit model options or new-tab defaults. |
 | `claudian_send_message` | Sends a message to an existing session. |
 | `claudian_read_session` | Reads another session's prompts and final replies. |
