@@ -9,8 +9,10 @@ import { codexProviderRegistration } from '@/providers/codex/registration';
 import { updateCodexProviderSettings } from '@/providers/codex/settings';
 import { deepseekProviderRegistration } from '@/providers/deepseek/registration';
 import { updateDeepSeekProviderSettings } from '@/providers/deepseek/settings';
+import { piProviderRegistration } from '@/providers/pi/registration';
+import { updatePiProviderSettings } from '@/providers/pi/settings';
 
-registerProviderModules([claudeProviderRegistration, codexProviderRegistration, deepseekProviderRegistration]);
+registerProviderModules([claudeProviderRegistration, codexProviderRegistration, deepseekProviderRegistration, piProviderRegistration]);
 
 it('resolves a profile to canonical session choices and distinguishes disabled providers from missing models', () => {
   const settings = structuredClone(DEFAULT_CLAUDIAN_SETTINGS);
@@ -24,6 +26,18 @@ it('resolves a profile to canonical session choices and distinguishes disabled p
   expect(resolveProfile(settings, profile)).toEqual({
     status: 'available', setup: { providerId: 'codex', model: 'openai-codex/gpt-5.5', reasoning: 'high', permissionMode: 'normal' },
   });
+});
+
+it('resolves Pi without a permission mode even when the settings projection has one', () => {
+  const settings = structuredClone(DEFAULT_CLAUDIAN_SETTINGS);
+  settings.permissionMode = 'yolo';
+  const model = 'pi:anthropic/selected';
+  updatePiProviderSettings(settings, {
+    enabled: true, visibleModels: [model],
+    discoveredModels: [{ encodedId: model, id: 'selected', provider: 'anthropic', label: 'Selected', input: ['text'], reasoning: false, thinkingLevels: [] }],
+  });
+  const profile = { providerId: 'pi', model, reasoning: null, permissionMode: null };
+  expect(resolveProfile(settings, profile)).toEqual({ status: 'available', setup: profile });
 });
 
 it('rejects a visible model marked unavailable by its provider', () => {

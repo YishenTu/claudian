@@ -10,7 +10,7 @@ import {
   getEnabledProviderForModel,
   getProviderForModel,
 } from '@/core/providers/modelRouting';
-import { resolveProfile } from '@/core/providers/ProfileResolution';
+import { profileSetupFromChat, resolveProfile } from '@/core/providers/ProfileResolution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type {
   ProviderChatUIConfig,
@@ -145,7 +145,7 @@ function buildInputToolbar(
       if ('id' in target) {
         runtime.draftSelections?.merge(providerId, {
           selectedModel: model, selectedReasoning: target.reasoning ?? undefined,
-          selectedPermissionMode: target.permissionMode,
+          ...(target.permissionMode !== null && { selectedPermissionMode: target.permissionMode }),
         });
         runtime.selectDraft(providerId, model, target.id);
         runtimeRef.requirePublished().ui.permissionToggle.updateDisplay();
@@ -276,9 +276,9 @@ function buildInputToolbar(
           if (result.status === 'available') await selectBlank({ ...result.setup, id });
         },
         add: () => {
-          const { model, reasoning, permissionMode } = getSessionSettingsSnapshot(core.session.runtime, plugin);
+          const snapshot = getSessionSettingsSnapshot(core.session.runtime, plugin);
           const providerId = core.providerId;
-          new ProfileEditor(plugin, providerId && model ? { providerId, model, reasoning, permissionMode } : undefined).open();
+          new ProfileEditor(plugin, providerId && snapshot.model ? profileSetupFromChat(providerId, snapshot) : undefined).open();
         },
         manage: () => plugin.openProfilesSettings(),
       };

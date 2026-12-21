@@ -1,12 +1,20 @@
 import type { ProfileSetup } from '@/core/types/Profile';
 
-import { getChatSettingsSnapshot } from './ChatSettings';
+import { type ChatSettings, getChatSettingsSnapshot } from './ChatSettings';
 import { findProviderModelOption } from './conversationModel';
 import { ProviderRegistry } from './ProviderRegistry';
 
 export type ProfileResolution =
   | { status: 'available'; setup: ProfileSetup }
   | { status: 'unavailable'; reason: 'provider-disabled' | 'model-unavailable' };
+
+export function profileSetupFromChat(providerId: string, settings: ChatSettings): ProfileSetup {
+  const { model, reasoning, permissionMode } = settings;
+  return {
+    providerId, model, reasoning,
+    permissionMode: ProviderRegistry.getModelPolicy(providerId).permissionModes ? permissionMode : null,
+  };
+}
 
 export function resolveProfile(settings: Readonly<Record<string, unknown>>, profile: ProfileSetup): ProfileResolution {
   const { providerId } = profile;
@@ -20,9 +28,9 @@ export function resolveProfile(settings: Readonly<Record<string, unknown>>, prof
   const option = match(profile.model) ?? match(findProviderModelOption(providerId, profile.model, settings));
   if (!option) return { status: 'unavailable', reason: 'model-unavailable' };
 
-  const { reasoning, permissionMode } = getChatSettingsSnapshot(settings, providerId, option.value, {
+  const snapshot = getChatSettingsSnapshot(settings, providerId, option.value, {
     selectedReasoning: profile.reasoning ?? undefined,
-    selectedPermissionMode: profile.permissionMode,
+    selectedPermissionMode: profile.permissionMode ?? undefined,
   });
-  return { status: 'available', setup: { providerId, model: option.value, reasoning, permissionMode } };
+  return { status: 'available', setup: profileSetupFromChat(providerId, snapshot) };
 }

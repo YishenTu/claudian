@@ -15,6 +15,7 @@ function decodeProfile(value: unknown, id: string): Profile | null {
   if (storedId !== id || typeof name !== 'string' || !name.trim()
     || typeof description !== 'string' || typeof prompt !== 'string'
     || typeof providerId !== 'string' || !providerId || typeof model !== 'string' || !model
-    || typeof permissionMode !== 'string' || (reasoning !== null && typeof reasoning !== 'string')) return null;
+    || (permissionMode !== null && typeof permissionMode !== 'string')
+    || (reasoning !== null && typeof reasoning !== 'string')) return null;
   return { id, name: name.trim(), description, prompt, providerId, model, reasoning, permissionMode };
 }

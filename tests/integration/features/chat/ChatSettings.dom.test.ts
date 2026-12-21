@@ -1092,6 +1092,44 @@ it('applies a profile across providers to this draft only and locks its referenc
   }
 });
 
+it('saves the current Pi setup without a permission mode and leaves the draft permission alone on pick', async () => {
+  const entry = modelCatalogCases.find(candidate => candidate.id === 'pi')!;
+  const settings = createSettings(entry);
+  settings.permissionMode = 'manual';
+  const { createTab, tabs, plugin, persist } = await createChatHarness(settings, entry.id, entry.selected);
+  try {
+    const tab = await createTab(true);
+    activateTab(tab);
+    await plugin.profiles.save({
+      name: 'Writer', description: '', prompt: '', providerId: 'pi', model: entry.selected,
+      reasoning: 'off', permissionMode: null,
+    });
+    const ui = openProfiles(tab);
+    fireEvent.click(ui.getByRole('button', { name: 'Save current setup as a profile' }));
+    const editor = within(within(document.body).getByRole('dialog', { name: 'Add profile' }));
+    fireEvent.input(editor.getByRole('textbox', { name: 'Name' }), { target: { value: 'Review' } });
+    fireEvent.click(editor.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(plugin.profiles.list()).toHaveLength(2));
+    expect(plugin.profiles.lookupByName('Review')).toMatchObject({
+      status: 'found', profile: { providerId: 'pi', permissionMode: null },
+    });
+    // Make an accidental replacement by a fresh projection observable.
+    expect(getSessionSettingsSnapshot(tab.session.runtime, plugin).permissionMode).toBe('manual');
+    settings.permissionMode = 'yolo';
+    const before = structuredClone(settings);
+    openProfiles(tab);
+    fireEvent.click(ui.getByRole('option', { name: /^Writer/ }));
+    await ui.findByRole('button', { name: 'Profile Writer' });
+    expect(getSessionSettingsSnapshot(tab.session.runtime, plugin)).toMatchObject({
+      reasoning: 'off', permissionMode: 'manual',
+    });
+    expect(settings).toEqual(before);
+    expect(persist).not.toHaveBeenCalled();
+  } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
 it('keeps the profile on manual model changes and prefills the editor from the current draft', async () => {
   const { createTab, tabs, plugin } = await createTwoModelHarness();
   try {

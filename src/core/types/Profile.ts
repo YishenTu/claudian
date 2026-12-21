@@ -2,7 +2,7 @@ export interface ProfileSetup {
   readonly providerId: string;
   readonly model: string;
   readonly reasoning: string | null;
-  readonly permissionMode: string;
+  readonly permissionMode: string | null;
 }
 
 export interface Profile extends ProfileSetup {

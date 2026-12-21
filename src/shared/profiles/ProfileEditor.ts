@@ -75,7 +75,7 @@ export class ProfileEditor extends AccessibleModal {
       const selected = selectedModel();
       const selection = selected ? {
         providerId: selected.providerId, model: selected.value,
-        reasoning: effort.value() || null, permissionMode: permission.value(),
+        reasoning: effort.value() || null, permissionMode: permission.value() || null,
       } : initial;
       if (!selection) return;
       save.disabled = true;

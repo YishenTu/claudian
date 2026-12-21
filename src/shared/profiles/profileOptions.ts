@@ -1,5 +1,5 @@
 import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
-import { resolveProfile } from '@/core/providers/ProfileResolution';
+import { profileSetupFromChat, resolveProfile } from '@/core/providers/ProfileResolution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderUIOption } from '@/core/providers/types';
 import type { ClaudianSettings } from '@/core/types';
@@ -40,10 +40,10 @@ export function profileChoices(
   model: string,
   resolved?: ProfileSetup,
 ) {
-  const { reasoning, permissionMode } = resolved ?? getChatSettingsSnapshot(settings, providerId, model);
+  const setup = resolved ?? profileSetupFromChat(providerId, getChatSettingsSnapshot(settings, providerId, model));
   const ui = ProviderRegistry.getChatUIConfig(providerId);
   return {
-    providerId, model, reasoning, permissionMode,
+    ...setup,
     efforts: ui.getReasoningOptions(model, settings),
     modes: ui.getPermissionModeOptions?.(settings) ?? [],
   };

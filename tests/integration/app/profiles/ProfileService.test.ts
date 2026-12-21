@@ -22,6 +22,11 @@ it('loads only valid profile files, preserving ids and leaving malformed files u
     expect(await store.load()).toEqual({ records: [stored], invalidCount: 2 });
     await service.remove(profile.id);
     expect(await store.load()).toEqual({ records: [], invalidCount: 2 });
+    const pi = await service.save({
+      ...profile, id: undefined, providerId: 'pi', model: 'pi:anthropic/selected', permissionMode: null, reasoning: null,
+    });
+    expect(await store.load()).toEqual({ records: [pi], invalidCount: 2 });
+    expect(JSON.parse(await vault.read(`${path}/${pi.id}.json`))).toMatchObject({ permissionMode: null });
     expect(await vault.read(`${path}/bad.json`)).toBe('{');
   } finally {
     await vault.dispose();
