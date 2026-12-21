@@ -78,6 +78,22 @@ export function createTabComposerPort(
       inputEl.focus();
       return true;
     },
+    insertText: (text, options = {}) => {
+      const replace = options.replace === true;
+      const currentValue = inputEl.value;
+      const start = replace ? 0 : (inputEl.selectionStart ?? currentValue.length);
+      const end = replace ? currentValue.length : (inputEl.selectionEnd ?? start);
+      if (inputEl.replaceText) inputEl.replaceText(start, end, text);
+      else inputEl.value = `${currentValue.slice(0, start)}${text}${currentValue.slice(end)}`;
+
+      const cursorPosition = start + text.length;
+      inputEl.selectionStart = cursorPosition;
+      inputEl.selectionEnd = cursorPosition;
+
+      const EventConstructor = inputEl.ownerDocument.defaultView?.Event ?? Event;
+      inputEl.dispatchEvent(new EventConstructor('input', { bubbles: true }));
+      if (options.focus === true) inputEl.focus();
+    },
     closeOpenMenu: reason => ui.toolbarMenus.closeOpenMenu(reason),
     dismissDropdownFor: (target) => {
       const dropdown = ui.composerDropdown;

@@ -8,6 +8,7 @@ export function createReadingClaudianAPI(messaging: SessionMessagingService): Cl
     {
       openSession: async () => { throw new Error('Chat views are not modeled by this fixture'); },
       openDraft: async () => { throw new Error('Chat views are not modeled by this fixture'); },
+      insertComposerText: async () => { throw new Error('Chat views are not modeled by this fixture'); },
     },
     () => ({ allowPluginAPIActions: false }),
   );
