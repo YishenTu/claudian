@@ -88,9 +88,10 @@ interface SessionOptions {
 interface SessionProfile {
   name: string;
   description: string;
+  provider: string;
   model: string;
   reasoning: string | null;
-  permissionMode: string;
+  permissionMode: string | null;
   unavailable?: string;
 }
 
@@ -128,7 +129,7 @@ Returns non-archived sessions by default, most recently active first. Each row i
 
 ### `listProfiles`
 
-Returns the user's [profiles](profiles.md) as an array sorted by name. Each row includes the description, model, reasoning level and permission mode. Models without a reasoning control have `reasoning: null`. The optional `unavailable` field explains why a profile cannot be selected. The response never includes profile prompts.
+Returns the user's [profiles](profiles.md) as an array sorted by name. Each row includes the description, provider, model, reasoning level and permission mode. Models without a reasoning control have `reasoning: null`. Providers without permission modes have `permissionMode: null`. The optional `unavailable` field explains why a profile cannot be selected. The response never includes profile prompts.
 
 ### `listSessionOptions`
 
