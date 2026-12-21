@@ -238,7 +238,8 @@ export class ConversationRepository {
       lastActivityAt: meta.lastActivityAt,
       sessionId: meta.sessionId !== undefined ? meta.sessionId : meta.id,
       selectedModel: meta.selectedModel,
-      selectedReasoning: meta.selectedReasoning ?? defaults?.selectedReasoning,
+      // Until history supplies the model, the provider default's effort is only a display fallback.
+      selectedReasoning: meta.selectedReasoning ?? (trimmedString(meta.selectedModel) ? defaults?.selectedReasoning : undefined),
       selectedPermissionMode: meta.selectedPermissionMode ?? defaults?.selectedPermissionMode,
       selectedServiceTier: meta.selectedServiceTier ?? defaults?.selectedServiceTier,
       providerState: meta.providerState,

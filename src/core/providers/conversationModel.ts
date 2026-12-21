@@ -123,11 +123,16 @@ export function normalizeProviderModelSelection(
     return null;
   }
 
+  const snapshot = ProviderSettingsCoordinator.getProviderSettingsSnapshot(settings, providerId);
+  return normalizeProjectedModel(providerId, snapshot, rawModel);
+}
+
+function normalizeProjectedModel(
+  providerId: ProviderId,
+  baseSettings: Record<string, unknown>,
+  rawModel: string,
+): string | null {
   const uiConfig = ProviderRegistry.getModelPolicy(providerId);
-  const baseSettings = ProviderSettingsCoordinator.getProviderSettingsSnapshot(
-    settings,
-    providerId,
-  );
   const rawSettings = {
     ...baseSettings,
     model: rawModel,
@@ -224,14 +229,18 @@ export function getProviderSettingsSnapshotWithModel<T extends Record<string, un
   providerId: ProviderId,
   model?: string | null,
 ): T {
-  const snapshot = ProviderSettingsCoordinator.getProviderSettingsSnapshot(
-    settings,
-    providerId,
-  );
-  const normalizedModel = normalizeProviderModelSelection(providerId, snapshot, model)
-    ?? trimModel(model);
-  if (normalizedModel) {
-    ProviderSettingsCoordinator.projectModelSelection(snapshot, providerId, normalizedModel);
-  }
+  const snapshot = ProviderSettingsCoordinator.getProviderSettingsSnapshot(settings, providerId);
+  applyModelToProviderSnapshot(snapshot, providerId, model);
   return snapshot;
+}
+
+export function applyModelToProviderSnapshot(
+  snapshot: Record<string, unknown>,
+  providerId: ProviderId,
+  model?: string | null,
+): void {
+  const rawModel = trimModel(model);
+  if (!rawModel) return;
+  const normalized = normalizeProjectedModel(providerId, snapshot, rawModel) ?? rawModel;
+  ProviderSettingsCoordinator.projectModelSelection(snapshot, providerId, normalized);
 }

@@ -69,7 +69,7 @@ switch cannot be combined with `steer`. Invalid model or reasoning choices are
 rejected before switching. Once a model switch commits, later cancellation or
 delivery failure does not undo it.
 
-A reasoning level chosen by an agent applies to that session only and does not change your saved setting, so it resets after Obsidian or the plugin restarts.
+A reasoning level chosen by an agent is saved with that session and leaves your default unchanged.
 
 ### Reading a session
 

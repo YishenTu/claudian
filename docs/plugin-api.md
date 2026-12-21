@@ -123,7 +123,7 @@ await api.openSession(sessionId, { focus: true });
 - Pass a live `projectId` to use its instructions and memory. Pass an existing vault-relative file or folder as `linkedContentPath` to include it on the first turn. By default the new session has no project, parent session or linked note.
 - Invalid options reject before creation. If delivery fails after creation, the error carries the created `sessionId` and original `cause`. If the project is archived during creation and the session loses its membership, Claudian rejects the call without sending the prompt.
 - A session can appear in `listSessions` while creation is still in progress. Calls to `send` for that session wait for the initial prompt to be accepted. If the initial submission fails, those waiting calls reject too.
-- Check the session's project before retrying with `send`. An explicit reasoning choice may be lost if delivery failed before it was applied or Claudian restarted. Repeating `createSession` creates another conversation.
+- Check the session's project before retrying with `send`. Repeating `createSession` creates another conversation.
 - `started` and `queued` mean Claudian accepted the prompt. Provider execution and completion happen separately. Use the turn-ended event and `read` for the reply.
 
 ### `openDraft`

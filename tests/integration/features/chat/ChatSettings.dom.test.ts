@@ -752,3 +752,37 @@ it('applies a pending permission change to the conversation created during its s
     for (const tab of tabs) await destroyTab(tab);
   }
 });
+
+it.each(['draft', 'started'])('keeps the new model’s effort when a previous save finishes in a %s session', async kind => {
+  const { createTab, tabs, plugin, persist } = await createTwoModelHarness();
+  const saving = deferred();
+  const release = deferred();
+  try {
+    const tab = await createTab(kind === 'draft');
+    const runtime = tab.session.runtime;
+    await updateSessionProviderSettings(runtime, plugin, { selectedPermissionMode: 'yolo', selectedServiceTier: 'default' });
+    persist.mockImplementationOnce(async () => {
+      saving.resolve();
+      await release.promise;
+    });
+    const changing = updateSessionProviderSettings(runtime, plugin, {
+      selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
+    });
+    await saving.promise;
+    const model = 'openai-codex/gpt-alternate';
+    if (runtime.conversationId) await plugin.updateConversation(runtime.conversationId, { selectedModel: model });
+    else tab.session.selectDraft('codex', model);
+    expect(getSessionSettingsSnapshot(runtime, plugin)).toMatchObject({
+      model, reasoning: 'high', permissionMode: 'yolo', serviceTier: 'default',
+    });
+    release.resolve();
+    await changing;
+    expect(plugin.settings.savedProviderEffort.codex).toBe('low');
+    expect(getSessionSettingsSnapshot(runtime, plugin)).toMatchObject({
+      model, reasoning: 'high', permissionMode: 'normal', serviceTier: 'priority',
+    });
+  } finally {
+    release.resolve();
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});

@@ -136,10 +136,19 @@ export async function updateSessionProviderSettings(
     committed = true;
   });
   if (!committed) return;
+  const changes = { ...patch };
+  if (changes.selectedReasoning !== undefined && getSessionSelectedModel(tab, plugin) !== model) {
+    delete changes.selectedReasoning;
+    if (Object.keys(changes).length === 0) return;
+  }
   // A draft can become a conversation while the preference write is pending.
   if (tab.conversationId) {
-    await plugin.updateConversation(tab.conversationId, patch);
+    await plugin.updateConversation(tab.conversationId, changes);
   } else {
-    tab.draftSelections?.set(providerId, { ...tab.draftSelections.get(providerId), selectedModel: model ?? undefined, ...patch });
+    tab.draftSelections?.set(providerId, {
+      ...tab.draftSelections.get(providerId),
+      ...(changes.selectedReasoning !== undefined && { selectedModel: model ?? undefined }),
+      ...changes,
+    });
   }
 }

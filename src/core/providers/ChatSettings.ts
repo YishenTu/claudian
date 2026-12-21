@@ -1,5 +1,5 @@
 import type { ConversationSelections } from '../types';
-import { getProviderSettingsSnapshotWithModel } from './conversationModel';
+import { applyModelToProviderSnapshot } from './conversationModel';
 import { resolvePermissionMode } from './permissionModes';
 import { ProviderRegistry } from './ProviderRegistry';
 import { ProviderSettingsCoordinator } from './ProviderSettingsCoordinator';
@@ -42,16 +42,15 @@ export function getChatSettingsSnapshot<T extends Record<string, unknown>>(
   model?: string | null,
   selections?: Readonly<ConversationSelections>,
 ): T & ChatSettings {
-  const snapshot = getProviderSettingsSnapshotWithModel(settings, providerId, model);
-  const selectedModel = typeof snapshot.model === 'string' ? snapshot.model : '';
+  const snapshot = ProviderSettingsCoordinator.getProviderSettingsSnapshot(settings, providerId);
   const policy = ProviderRegistry.getModelPolicy(providerId);
+  // Capture the preference before the model restricts the available tiers.
+  const tier = selections?.selectedServiceTier ?? (policy.getServiceTierPolicy ? snapshot.serviceTier : 'default');
+  applyModelToProviderSnapshot(snapshot, providerId, model);
+  const selectedModel = typeof snapshot.model === 'string' ? snapshot.model : '';
   const reasoning = resolveModelReasoning(
     providerId, selectedModel, snapshot, selections?.selectedReasoning ?? snapshot.effortLevel,
   ) ?? null;
-  // Keep raw intent even when the model currently offers a different set of tiers.
-  const tier = selections?.selectedServiceTier ?? (policy.getServiceTierPolicy
-    ? ProviderSettingsCoordinator.getProviderSettingsSnapshot(settings, providerId).serviceTier
-    : 'default');
   return {
     ...snapshot,
     model: selectedModel,
