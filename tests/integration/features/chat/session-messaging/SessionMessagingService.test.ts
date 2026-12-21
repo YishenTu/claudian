@@ -530,7 +530,7 @@ it('lists public profile choices and starts a session with the resolved setup on
   });
   await h.host.profiles.save({ ...profile, id: undefined, name: 'Retired', model: 'gone' });
   await h.host.profiles.save({ ...profile, id: undefined, name: 'Disabled', providerId: 'codex', model: 'gpt' });
-  await h.host.profiles.save({ ...profile, id: undefined, name: 'Writer', providerId: 'pi', model: pi.selected, reasoning: 'high' });
+  await h.host.profiles.save({ ...profile, id: undefined, name: 'Writer', providerId: 'pi', model: pi.selected, reasoning: 'high', permissionMode: null });
   const invoke = (name: string, args: object) => invokeSessionTool(name, args, {
     port: h.binding.port, signal: signal(), toolPolicy: { kind: 'provider-default' },
   });
