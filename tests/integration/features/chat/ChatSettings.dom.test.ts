@@ -841,6 +841,33 @@ it.each(['opencode', 'deepseek'])('refreshes a legacy %s tab when only the model
   }
 });
 
+it('keeps a started chat on the dragged effort while its session is still being saved', async () => {
+  const entry = modelCatalogCases.find(candidate => candidate.id === 'claude')!;
+  const { createTab, tabs, plugin, mountView } = await createChatHarness(createSettings(entry), entry.id, entry.selected);
+  const save = plugin.updateConversation.bind(plugin);
+  const started = deferred();
+  const release = deferred();
+  try {
+    const tab = await createTab();
+    await mountView(tab);
+    const slider = expandModel(tab).getByRole<HTMLInputElement>('slider');
+    const shown = () => slider.getAttribute('aria-valuetext');
+    expect(shown()).not.toBe('Low');
+    plugin.updateConversation = async (...args) => { started.resolve(); await release.promise; return save(...args); };
+    // A drag previews through input events before change commits it.
+    fireEvent.input(slider, { target: { value: '0' } });
+    fireEvent.change(slider);
+    await started.promise;
+    expect(shown()).toBe('Low');
+    release.resolve();
+    await waitFor(() => expect(getSessionSettingsSnapshot(tab.session.runtime, plugin).reasoning).toBe('low'));
+    expect(shown()).toBe('Low');
+  } finally {
+    release.resolve();
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
 it('shows live defaults across views until the first turn saves them for a legacy conversation', async () => {
   const entry = modelCatalogCases.find(candidate => candidate.id === 'codex')!;
   const settings = createSettings(entry);

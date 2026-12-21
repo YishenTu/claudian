@@ -136,22 +136,25 @@ export async function updateSessionProviderSettings(
     committed = true;
   });
   if (!committed) return;
-  // Conversations without their own saved choices show these defaults.
-  try { plugin.refreshModelControls(providerId); } catch { /* The defaults are already saved. */ }
-  if (getSessionProviderId(tab, plugin) !== providerId) return;
-  const changes = { ...patch };
-  if (changes.selectedReasoning !== undefined && getSessionSelectedModel(tab, plugin) !== model) {
-    delete changes.selectedReasoning;
-    if (Object.keys(changes).length === 0) return;
-  }
-  // A draft can become a conversation while the preference write is pending.
-  if (tab.conversationId) {
-    await plugin.updateConversation(tab.conversationId, changes);
-  } else {
-    tab.draftSelections?.set(providerId, {
-      ...tab.draftSelections.get(providerId),
-      ...(changes.selectedReasoning !== undefined && { selectedModel: model ?? undefined }),
-      ...changes,
-    });
+  try {
+    if (getSessionProviderId(tab, plugin) !== providerId) return;
+    const changes = { ...patch };
+    if (changes.selectedReasoning !== undefined && getSessionSelectedModel(tab, plugin) !== model) {
+      delete changes.selectedReasoning;
+      if (Object.keys(changes).length === 0) return;
+    }
+    // A draft can become a conversation while the preference write is pending.
+    if (tab.conversationId) {
+      await plugin.updateConversation(tab.conversationId, changes);
+    } else {
+      tab.draftSelections?.set(providerId, {
+        ...tab.draftSelections.get(providerId),
+        ...(changes.selectedReasoning !== undefined && { selectedModel: model ?? undefined }),
+        ...changes,
+      });
+    }
+  } finally {
+    // Conversations without their own saved choices show these defaults. Wait for this one's write, or it shows its old choice.
+    try { plugin.refreshModelControls(providerId); } catch { /* The defaults are already saved. */ }
   }
 }
