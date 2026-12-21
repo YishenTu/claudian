@@ -36,6 +36,7 @@ import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
 import { ChatViewPublisher } from '@/features/chat/workspace/ChatViewPublisher';
 import { setLocale, t } from '@/i18n/i18n';
 import { getCodexProviderSettings, updateCodexProviderSettings } from '@/providers/codex/settings';
+import { updateOpencodeProviderSettings } from '@/providers/opencode/settings';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
 import { ProfileEditor } from '@/shared/profiles/ProfileEditor';
 
@@ -1000,6 +1001,45 @@ it('applies the second pick during shared startup and restores the previous prof
     });
   } finally {
     startup.resolve();
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('distinguishes upstreams in profile details and editor options without repeating an existing group', async () => {
+  const entry = modelCatalogCases.find(entry => entry.id === 'opencode')!;
+  const settings = createSettings(entry);
+  const discoveredModels = [
+    { rawId: 'anthropic/sonnet', label: 'Anthropic/Sonnet' },
+    { rawId: 'openrouter/sonnet', label: 'OpenRouter/Sonnet' },
+    { rawId: 'openai/mini', label: 'OpenAI/OpenAI Mini' },
+  ];
+  updateOpencodeProviderSettings(settings, { discoveredModels, visibleModels: discoveredModels.map(model => model.rawId) });
+  const { createTab, tabs, plugin } = await createChatHarness(settings, entry.id, 'opencode:anthropic/sonnet');
+  try {
+    const tab = await createTab(true);
+    activateTab(tab);
+    for (const { rawId } of discoveredModels) {
+      await plugin.profiles.save({
+        name: rawId, description: '', prompt: '', providerId: entry.id, model: `opencode:${rawId}`,
+        reasoning: null, permissionMode: 'normal',
+      });
+    }
+    const ui = openProfiles(tab);
+    expect(ui.getByRole('option', { name: 'anthropic/sonnet, Anthropic/Sonnet · Ask' })).toBeDefined();
+    expect(ui.getByRole('option', { name: 'openrouter/sonnet, OpenRouter/Sonnet · Ask' })).toBeDefined();
+    expect(ui.getByRole('option', { name: 'openai/mini, OpenAI Mini · Ask' })).toBeDefined();
+    fireEvent.click(ui.getByRole('button', { name: 'Save current setup as a profile' }));
+    const dialog = within(document.body).getByRole('dialog', { name: 'Add profile' });
+    const model = within(dialog).getByRole('combobox', { name: 'Model' });
+    try {
+      for (const label of ['Anthropic/Sonnet', 'OpenRouter/Sonnet', 'OpenAI Mini']) {
+        expect(within(model).getByRole('option', { name: `OpenCode · ${label}` })).toBeDefined();
+      }
+      expect((await axe(dialog)).violations).toEqual([]);
+    } finally {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    }
+  } finally {
     for (const tab of tabs) await destroyTab(tab);
   }
 });

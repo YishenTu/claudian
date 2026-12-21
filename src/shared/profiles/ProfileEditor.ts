@@ -4,7 +4,7 @@ import type { ClaudianSettings } from '@/core/types';
 import { type ProfileInput, ProfileNameError, type Profiles, type ProfileSetup } from '@/core/types/Profile';
 import { t } from '@/i18n/i18n';
 import { AccessibleModal } from '@/shared/modals/AccessibleModal';
-import { describeProfile, profileChoices, profileModels } from '@/shared/profiles/profileOptions';
+import { describeProfile, profileChoices, profileModelLabel, profileModels } from '@/shared/profiles/profileOptions';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 
 interface ProfileEditorHost {
@@ -42,7 +42,8 @@ export class ProfileEditor extends AccessibleModal {
     });
     if (current && !current.setup) model.createEl('option', { text: current.detail, value: '' });
     for (const [index, option] of models.entries()) {
-      const item = model.createEl('option', { text: `${option.providerLabel} · ${option.label}`, value: String(index) });
+      const label = profileModelLabel(option, option.providerLabel);
+      const item = model.createEl('option', { text: `${option.providerLabel} · ${label}`, value: String(index) });
       item.selected = option.providerId === current?.setup?.providerId && option.value === current?.setup?.model;
     }
     if (!model.options.length) {

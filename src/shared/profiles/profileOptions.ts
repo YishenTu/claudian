@@ -11,6 +11,14 @@ export function profileModels(settings: Readonly<ClaudianSettings>) {
   return getProviderPickerModelOptions(() => settings).filter(model => model.isAvailable !== false);
 }
 
+export function profileModelLabel({ label, group }: ProviderUIOption, providerLabel?: string): string {
+  const upstream = group?.trim();
+  if (!upstream || [providerLabel, label].some(text => text?.toLowerCase().includes(upstream.toLowerCase()))) {
+    return label;
+  }
+  return `${upstream}/${label}`;
+}
+
 export function describeProfile(
   settings: Readonly<ClaudianSettings>,
   profile: ProfileSetup,
@@ -30,7 +38,7 @@ export function describeProfile(
   const setup = profileChoices(settings, providerId, model, result.setup);
   const effort = setup.efforts.find(item => item.value === setup.reasoning);
   const mode = setup.modes.find(item => item.value === setup.permissionMode);
-  const detail = [option?.label ?? model, effort?.ariaLabel ?? effort?.label, mode?.label].filter(Boolean).join(' · ');
+  const detail = [option ? profileModelLabel(option) : model, effort?.ariaLabel ?? effort?.label, mode?.label].filter(Boolean).join(' · ');
   return { icon, detail, setup };
 }
 
