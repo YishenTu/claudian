@@ -43,4 +43,4 @@ Type `@` in the composer and pick a profile, then say what it should do. The age
 - **Approvals:** if the profile skips approvals, the new session does too, even when the chat that starts it asks for them.
 - An unknown or unavailable profile is rejected before a session is created, and the agent is told which profiles it can use. The same happens when two profiles share a name, which can occur after syncing between devices; rename one of them.
 
-See [Cross-session messaging](cross-session-messaging.md) for the tools agents use and the providers that support them.
+See [Cross-session messaging](cross-session-messaging.md) for the tools agents use and the providers that support them. Other Obsidian plugins can list profiles and start sessions with them through the [Plugin API](plugin-api.md).

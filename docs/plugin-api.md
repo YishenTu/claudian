@@ -134,7 +134,7 @@ Returns non-archived sessions by default, most recently active first. Each row i
 
 ### `listProfiles`
 
-Returns an array sorted by profile name. Each row includes the description, model, reasoning level and permission mode. Models without a reasoning control have `reasoning: null`. The optional `unavailable` field explains why a profile cannot be selected. The response never includes profile prompts.
+Returns the user's [profiles](profiles.md) as an array sorted by name. Each row includes the description, model, reasoning level and permission mode. Models without a reasoning control have `reasoning: null`. The optional `unavailable` field explains why a profile cannot be selected. The response never includes profile prompts.
 
 ### `listSessionOptions`
 
