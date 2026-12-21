@@ -27,3 +27,27 @@ it('loads only valid profile files, preserving ids and leaving malformed files u
     await vault.dispose();
   }
 });
+
+it('reports ambiguous synced names until one profile is renamed, keeping both ids', async () => {
+  const vault = await DesktopVault.create();
+  try {
+    const store = new ProfileStore(vault.files);
+    const first = await new ProfileService([], store).save({
+      name: 'Writer', description: '', providerId: 'claude', model: 'sonnet',
+      reasoning: null, permissionMode: 'normal', prompt: 'First',
+    });
+    const second = await new ProfileService([], store).save({ ...first, id: undefined, name: 'WRITER', prompt: 'Second' });
+    const service = new ProfileService((await store.load()).records, store);
+    expect(service.lookupByName('writer')).toEqual({ status: 'ambiguous' });
+    expect(service.get(first.id)).toEqual(first);
+    expect(service.get(second.id)).toEqual(second);
+    await expect(service.save({ ...first, name: 'writer' })).rejects.toMatchObject({ reason: 'duplicate' });
+    expect(service.lookupByName('Editor')).toEqual({ status: 'missing' });
+    const renamed = await service.save({ ...second, name: 'Editor' });
+    expect(service.lookupByName('writer')).toEqual({ status: 'found', profile: first });
+    expect(service.lookupByName('EDITOR')).toEqual({ status: 'found', profile: renamed });
+    expect((await store.load()).records).toHaveLength(2);
+  } finally {
+    await vault.dispose();
+  }
+});

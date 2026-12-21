@@ -14,9 +14,15 @@ export interface Profile extends ProfileSetup {
 
 export type ProfileInput = Omit<Profile, 'id'> & { id?: string };
 
+export type ProfileLookup =
+  | { status: 'found'; profile: Profile }
+  | { status: 'missing' }
+  | { status: 'ambiguous' };
+
 export interface Profiles {
   list(): readonly Profile[];
   get(id: string | undefined): Profile | null;
+  lookupByName(name: string): ProfileLookup;
   save(input: ProfileInput): Promise<Profile>;
   remove(id: string): Promise<void>;
 }

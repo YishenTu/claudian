@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { type Profile, type ProfileInput, ProfileNameError, type Profiles } from '@/core/types/Profile';
+import { type Profile, type ProfileInput, type ProfileLookup, ProfileNameError, type Profiles } from '@/core/types/Profile';
 import { SerialQueue } from '@/utils/SerialQueue';
 
 import type { ProfileStore } from './ProfileStore';
@@ -21,11 +21,23 @@ export class ProfileService implements Profiles {
     return id ? this.#records.get(id) ?? null : null;
   }
 
+  lookupByName(name: string): ProfileLookup {
+    const key = name.trim().toLowerCase();
+    let match: Profile | undefined;
+    for (const profile of this.#records.values()) {
+      if (profile.name.toLowerCase() !== key) continue;
+      if (match) return { status: 'ambiguous' };
+      match = profile;
+    }
+    return match ? { status: 'found', profile: match } : { status: 'missing' };
+  }
+
   save(input: ProfileInput): Promise<Profile> {
     return this.#queue.run(async () => {
       const name = input.name.trim();
       if (!name) throw new ProfileNameError('required');
-      if (this.list().some(item => item.id !== input.id && item.name.toLowerCase() === name.toLowerCase())) {
+      const existing = this.lookupByName(name);
+      if (existing.status === 'ambiguous' || (existing.status === 'found' && existing.profile.id !== input.id)) {
         throw new ProfileNameError('duplicate');
       }
       if (input.id !== undefined && !this.get(input.id)) throw new Error('Unknown profile');
