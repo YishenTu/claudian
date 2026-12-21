@@ -51,9 +51,8 @@ export const DEFAULT_CLAUDE_PROVIDER_SETTINGS: Readonly<ClaudeProviderSettings> 
   loadUserSettings: true,
   enableChrome: false,
   discoveredModels: [],
-  // Fresh configurations have no saved selections to migrate. A stored config
-  // without the field predates the migration and still needs it.
-  visibleModels: [],
+  // Only fresh installs use these aliases. Missing stored selections follow the legacy migration.
+  visibleModels: ['opus', 'sonnet', 'haiku'],
   modelAliases: {},
   environmentVariables: '',
   environmentHash: '',
