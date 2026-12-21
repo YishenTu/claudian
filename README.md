@@ -49,10 +49,11 @@ Grok Build 1.x support ends on March 6, 2027; use the [unified release](https://
 
 - **Inline edit**: rewrite a selection or insert at the cursor, with a word-level diff preview.
 - **Interactive widgets**: get charts, diagrams and calculators you can adjust directly in chat.
+- **Profiles**: save a model, effort, permission mode and prompt under a name, then switch a new chat to it or have an agent start a session with it.
 - **Projects**: group sessions around one goal, with shared instructions and memory.
 - **Cross-session messaging**: let agents read, message and start other sessions on any provider.
 - **Side chat**: use `/side` or `/btw` to explore a tangent without touching the main chat.
-- **Commands, skills and mentions**: type `/` or `$` for commands and skills, `@` for files, folders and sessions.
+- **Commands, skills and mentions**: type `/` or `$` for commands and skills, `@` for files, folders, sessions and profiles.
 - **Plugin API** (experimental): let other Obsidian plugins work with your sessions.
 
 ### Layouts
@@ -111,6 +112,7 @@ Bug reports and feature requests are welcome in [GitHub issues](https://github.c
 
 ## Documentation
 
+- [Profiles](docs/profiles.md)
 - [Projects](docs/projects.md)
 - [Cross-session messaging](docs/cross-session-messaging.md)
 - [Plugin API](docs/plugin-api.md)
