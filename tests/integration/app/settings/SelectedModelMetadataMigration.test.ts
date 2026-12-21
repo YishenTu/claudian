@@ -62,6 +62,24 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+it('enables only Claude with Opus, Sonnet and Haiku on a fresh install', async () => {
+  const { host, settingsStorage } = await createProviderHostFixture();
+  expect(ProviderRegistry.getEnabledProviderIds(host.settings)).toEqual(['claude']);
+  const claudeHost = host.getRuntimeHost('claude');
+  const models = ['haiku', 'sonnet', 'opus', 'fable'].map(value => ({
+    value, label: value, description: '', reasoningMetadataResolved: true,
+  }));
+  const probe = async () => ({ models, outputStyles: [] });
+  const catalog = createClaudeModels(claudeHost, signal => discoverClaudeModels(claudeHost, signal, probe));
+  ProviderWorkspaceRegistry.register('claude', { initialize: async () => ({ modelCatalog: catalog }) });
+
+  await migrateSelectedModelMetadata(host, new AbortController().signal);
+
+  const options = ProviderRegistry.getChatUIConfig('claude').getModelOptions(await settingsStorage.load());
+  expect(options.map(option => option.value)).toEqual(['opus', 'sonnet', 'haiku']);
+  await catalog.dispose();
+});
+
 it.each([false, true])('repairs saved Claude family aliases through startup discovery and reload (cached: %s)', async cached => {
   const { host, storage, read } = await makeHost();
   const rows = [
