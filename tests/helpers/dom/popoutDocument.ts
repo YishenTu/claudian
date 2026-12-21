@@ -7,13 +7,19 @@ export function createPopoutDocument(): Document {
   document.body.append(frame);
   const popoutDocument = frame.contentDocument!;
   const popoutWindow = popoutDocument.defaultView! as unknown as typeof globalThis;
-  const popoutElement = popoutWindow.HTMLElement.prototype as unknown as Record<string, unknown>;
-  const createChild = function (this: HTMLElement, tag: string, info?: string | DomElementInfo): HTMLElement {
-    const el = this.ownerDocument.createElement(tag);
+  popoutWindow.createEl = (tag, info, callback) => {
+    const el = popoutDocument.createElement(tag);
     const options = typeof info === 'string' ? { cls: info } : info ?? {};
     if (options.cls) el.className = ([] as string[]).concat(options.cls).join(' ');
     if (options.text) el.textContent = String(options.text);
     for (const [key, value] of Object.entries(options.attr ?? {})) el.setAttribute(key, String(value));
+    callback?.(el);
+    return el;
+  };
+  popoutWindow.createDiv = (info, callback) => popoutWindow.createEl('div', info, callback);
+  const popoutElement = popoutWindow.HTMLElement.prototype as unknown as Record<string, unknown>;
+  const createChild = function <K extends keyof HTMLElementTagNameMap>(this: HTMLElement, tag: K, info?: string | DomElementInfo) {
+    const el = popoutWindow.createEl(tag, info);
     this.append(el);
     return el;
   };

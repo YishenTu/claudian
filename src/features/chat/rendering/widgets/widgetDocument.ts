@@ -122,14 +122,11 @@ function runtimeScript(): string {
   }
   // A preview's inline handlers may call what the unfinished script has yet to define.
   root.toggleAttribute('data-preview', true);
+  const preview = components.createPreview(root, markup => { root.innerHTML = markup; });
   addEventListener('message', e => {
     const data = e.data;
     if (e.source !== parent || !data || data[TAG] !== 1 || data.type !== 'content') return;
-    const html = String(data.html);
-    // Hide the tag currently being written. A '<' that cannot start a tag, as in 'a < b', is text already.
-    const partial = /<(?:[A-Za-z!/?][^<>]*)?$/.exec(html);
-    root.innerHTML = partial ? html.slice(0, partial.index) : html;
-    components.prepare(root);
+    preview(String(data.html));
     observer.observe(document.body);
   });
   post('ready', {});

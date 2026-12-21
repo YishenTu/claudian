@@ -424,67 +424,67 @@ it.each([
 
 describe('in a long chat', () => {
   const chartFence = (title: string) => `${chartOpener}\n<p>${title}</p>\n\`\`\``.replace('"Chart"', `"${title}"`);
-  const container = (frame: HTMLIFrameElement) => frame.closest<HTMLElement>('.claudian-widget')!;
-  const loaded = (frame: HTMLIFrameElement) => frame.hasAttribute('srcdoc');
+  function show(widget: HTMLElement): HTMLIFrameElement {
+    triggerIntersection(widget, true);
+    const [frame] = widgetFrames(widget);
+    expect(frame.hasAttribute('srcdoc')).toBe(true);
+    return frame;
+  }
 
   beforeEach(() => { vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver); });
   afterEach(() => { resetIntersectionObservers(); vi.unstubAllGlobals(); });
 
-  async function renderWidgets(count: number): Promise<HTMLIFrameElement[]> {
+  async function renderWidgets(count: number): Promise<HTMLElement[]> {
     for (let index = 0; index < count; index++) {
       await renderer.renderContent(host.createDiv(), chartFence(`W${index}`), { widgets: true });
     }
-    return widgetFrames();
+    const widgets = Array.from(host.querySelectorAll<HTMLElement>('.claudian-widget'));
+    expect(widgets).toHaveLength(count);
+    expect(widgetFrames()).toHaveLength(0);
+    return widgets;
   }
 
   it('sends a widget that streamed while off-screen its whole body once it loads', async () => {
     const fence = chartFence('Late');
     await renderer.renderStreamingContent(host, fence.slice(0, -10), STREAMING);
     await renderer.renderStreamingContent(host, `${fence}\n`, STREAMING);
-    const [frame] = widgetFrames();
-    expect(loaded(frame)).toBe(false);
+    expect(widgetFrames()).toHaveLength(0);
+    const frame = show(host.querySelector<HTMLElement>('.claudian-widget')!);
     const post = vi.spyOn(frame.contentWindow!, 'postMessage');
-    postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
-    expect(post).not.toHaveBeenCalled();
-    triggerIntersection(container(frame), true);
-    expect(loaded(frame)).toBe(true);
     postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith(contentMessage('<p>Late</p>', true, [expect.any(String)]), '*');
   });
 
   it(`unloads the least recently seen off-screen widgets beyond ${LIVE_WIDGET_CAP}, keeping their place`, async () => {
-    const frames = await renderWidgets(LIVE_WIDGET_CAP + 2);
-    for (const frame of frames) triggerIntersection(container(frame), true);
+    const widgets = await renderWidgets(LIVE_WIDGET_CAP + 2);
+    const frames = widgets.map(show);
     postFromFrame(frames[0], { claudianWidget: 1, type: 'height', value: 240 });
     // Visible widgets always run, however many there are.
-    expect(frames.every(loaded)).toBe(true);
+    expect(widgetFrames()).toHaveLength(frames.length);
 
     const unloadedWindow = frames[0].contentWindow;
-    for (const frame of frames.slice(0, 3)) triggerIntersection(container(frame), false);
-    // An unloaded widget's documents go with its element; an empty one keeps its height and position.
-    const current = widgetFrames();
-    expect(current.map(loaded)).toEqual(frames.map((_, index) => index >= 2));
-    expect(current.slice(2)).toEqual(frames.slice(2));
+    for (const widget of widgets.slice(0, 3)) triggerIntersection(widget, false);
+    expect(widgetFrames()).toEqual(frames.slice(2));
     expect(frames[0].isConnected).toBe(false);
-    expect(current[0].style.getPropertyValue('--claudian-widget-height')).toBe('240px');
+    const placeholder = widgets[0].querySelector<HTMLElement>('.claudian-widget-frame')!;
+    expect(placeholder.style.getPropertyValue('--claudian-widget-height')).toBe('240px');
 
-    // Messages queued by the unloaded documents are ignored.
-    const post = vi.spyOn(current[0].contentWindow!, 'postMessage');
-    postFromFrame(current[0], { claudianWidget: 1, type: 'ready' }, unloadedWindow);
-    postFromFrame(current[0], { claudianWidget: 1, type: 'ready' });
+    // Scrolling back restores its height and body, making room from the next least recently seen.
+    const restored = show(widgets[0]);
+    expect(restored.style.getPropertyValue('--claudian-widget-height')).toBe('240px');
+    expect(widgetFrames()).toEqual([restored, ...frames.slice(3)]);
+    const post = vi.spyOn(restored.contentWindow!, 'postMessage');
+    postFromFrame(restored, { claudianWidget: 1, type: 'ready' }, unloadedWindow);
     expect(post).not.toHaveBeenCalled();
-
-    // Scrolling back restores it with its final body and libraries, making room from the next least recently seen.
-    triggerIntersection(container(current[0]), true);
-    expect(widgetFrames().map(loaded).slice(0, 3)).toEqual([true, false, false]);
-    postFromFrame(current[0], { claudianWidget: 1, type: 'ready' });
+    postFromFrame(restored, { claudianWidget: 1, type: 'ready' });
+    expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith(contentMessage('<p>W0</p>', true, [expect.any(String)]), '*');
   });
 
   it('reloads running widgets when the theme changes, and only then', async () => {
-    const [shown, unseen] = await renderWidgets(2);
-    triggerIntersection(container(shown), true);
+    const [first, unseen] = await renderWidgets(2);
+    const shown = show(first);
     shown.focus();
     expect(document.activeElement).toBe(shown);
     const shell = shown.srcdoc;
@@ -499,25 +499,22 @@ describe('in a long chat', () => {
     postFromFrame(shown, { claudianWidget: 1, type: 'height', value: 240 });
     workspace.trigger('css-change');
     // A fresh frame element takes the new scheme, keeping the widget's place and height.
-    const [reloaded, stillUnseen] = widgetFrames();
+    const [reloaded] = widgetFrames();
     expect(reloaded).not.toBe(shown);
-    expect(document.activeElement).toBe(within(container(reloaded)).getByRole('button', { name: 'Show widget source' }));
-    expect(stillUnseen).toBe(unseen);
+    expect(document.activeElement).toBe(within(first).getByRole('button', { name: 'Show widget source' }));
     expect(reloaded.srcdoc).not.toBe(shell);
     expect(reloaded.classList.contains('claudian-widget-frame--dark')).toBe(true);
     expect(reloaded.style.getPropertyValue('--claudian-widget-height')).toBe('240px');
-    expect(loaded(unseen)).toBe(false);
-    triggerIntersection(container(unseen), true);
-    expect(unseen.classList.contains('claudian-widget-frame--dark')).toBe(true);
+    expect(widgetFrames(unseen)).toHaveLength(0);
+    expect(show(unseen).classList.contains('claudian-widget-frame--dark')).toBe(true);
     const post = vi.spyOn(reloaded.contentWindow!, 'postMessage');
     postFromFrame(reloaded, { claudianWidget: 1, type: 'ready' });
     expect(post).toHaveBeenCalledWith(contentMessage('<p>W0</p>', true, [expect.any(String)]), '*');
   });
 
   it('keeps answering, observing and theming widgets after the transcript moves to another window', async () => {
-    const [frame] = await renderWidgets(1);
-    const widget = container(frame);
-    triggerIntersection(widget, true);
+    const [widget] = await renderWidgets(1);
+    show(widget);
     const [original] = intersectionObserversOf(widget);
     const popout = createPopoutDocument();
     Object.assign(popout.defaultView!, { IntersectionObserver: ControlledIntersectionObserver });
@@ -539,13 +536,15 @@ describe('in a long chat', () => {
   });
 
   it('unloads the widget that left the viewport longest ago, not the one seen first', async () => {
-    const frames = await renderWidgets(LIVE_WIDGET_CAP + 1);
-    for (const frame of frames.slice(0, LIVE_WIDGET_CAP)) triggerIntersection(container(frame), true);
+    const widgets = await renderWidgets(LIVE_WIDGET_CAP + 1);
+    const frames = widgets.slice(0, LIVE_WIDGET_CAP).map(show);
     // Scrolling back up: the second widget leaves the viewport before the first.
-    triggerIntersection(container(frames[1]), false);
-    triggerIntersection(container(frames[0]), false);
-    triggerIntersection(container(frames[LIVE_WIDGET_CAP]), true);
-    expect(widgetFrames().map(loaded).slice(0, 2)).toEqual([true, false]);
+    triggerIntersection(widgets[1], false);
+    triggerIntersection(widgets[0], false);
+    show(widgets[LIVE_WIDGET_CAP]);
+    expect(widgetFrames(widgets[0])[0]).toBe(frames[0]);
+    expect(widgetFrames(widgets[1])).toHaveLength(0);
+    expect(widgetFrames(widgets[2])[0]).toBe(frames[2]);
   });
 
   it('observes nothing for replies without widgets', async () => {

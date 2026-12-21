@@ -3,7 +3,7 @@ import { axe } from '@test/helpers/accessibility';
 import { fireEvent, within } from '@testing-library/dom';
 
 import { WIDGET_GUIDE_FILES } from '@/core/prompt/widgetGuide';
-import { createSlider, format, prepare } from '@/features/chat/rendering/widgets/widgetComponents';
+import { createPreview, createSlider, format, prepare } from '@/features/chat/rendering/widgets/widgetComponents';
 
 let root: HTMLElement;
 beforeEach(() => { root = document.body.createDiv(); });
@@ -27,6 +27,25 @@ it('switches between the guide panels with named buttons and shows both parts of
   expect(view.getByText('Save $24')).toBeDefined();
   expect(view.getByText('Pay $120')).toBeDefined();
   expect((await axe(root)).violations).toEqual([]);
+});
+
+it('keeps the selected preview tab while only the unfinished script changes', () => {
+  const preview = createPreview(root, markup => { root.innerHTML = markup; });
+  const tabs = '<div class="w-tabs"><section data-tab="One">A</section><section data-tab="Two">B</section></div>';
+  const view = within(root);
+  preview(tabs + '<script>const a =');
+  const second = view.getByRole('button', { name: 'Two' });
+  second.focus();
+  fireEvent.click(second);
+  preview(tabs + '<script>const a = 42;');
+  expect(view.getByRole('button', { name: 'Two', pressed: true })).toBe(second);
+  expect(document.activeElement).toBe(second);
+
+  preview(tabs + '<script>const a = 42;</SCRIPT><p>Next</p>');
+  expect(view.getByText('Next')).toBeDefined();
+  preview(tabs + '<script>const b =');
+  preview('<p>Correction</p><script>const a =');
+  expect(view.getByText('Correction')).toBeDefined();
 });
 
 it('treats captions as plain text and skips invalid preview percentages', () => {
@@ -54,6 +73,7 @@ it('keeps slider focus while updating the input, accessible result and both part
   const result = view.getByRole('status', { name: 'Balance' });
   const usd = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 0 });
   expect(result.textContent).toBe(usd.format(105));
+  const fill = root.querySelector<HTMLElement>('.w-bar > *')!;
   slider.focus();
   for (const value of [0, 12.5, 15]) {
     fireEvent.input(slider, { target: { value: String(value) } });
@@ -62,7 +82,22 @@ it('keeps slider focus while updating the input, accessible result and both part
     expect(result.textContent).toBe(usd.format(100 + value));
     expect(view.getByText('Gain ' + value)).toBeDefined();
     expect(view.getByText('Base 100')).toBeDefined();
-    expect(root.querySelector<HTMLElement>('.w-bar > *')!.style.width).toBe(value + '%');
+    expect(root.querySelector('.w-bar > *')).toBe(fill);
+    expect(fill.style.width).toBe(value + '%');
   }
   expect((await axe(root)).violations).toEqual([]);
+});
+
+it('clears a slider comparison when the current result omits it and restores it on the next valid value', () => {
+  root.append(createSlider({ label: 'Share', value: 5 }, share => ({
+    label: 'Total', value: share, share: share || undefined, left: 'Part', right: 'Rest',
+  })));
+  const view = within(root);
+  const slider = view.getByRole('slider', { name: 'Share' });
+  expect(view.getByText('Rest')).toBeDefined();
+  fireEvent.input(slider, { target: { value: '0' } });
+  expect(view.queryByText('Rest')).toBeNull();
+  fireEvent.input(slider, { target: { value: '25' } });
+  expect(view.getByText('Rest')).toBeDefined();
+  expect(root.querySelector<HTMLElement>('.w-bar > *')!.style.width).toBe('25%');
 });

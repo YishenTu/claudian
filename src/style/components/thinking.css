@@ -3,16 +3,17 @@
   color: var(--claudian-brand);
   font-style: italic;
   text-align: start;
-  animation: thinking-pulse 1.5s ease-in-out infinite;
 }
 
 .claudian-thinking {
   padding: 4px 0;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: no-preference) {
+  .claudian-thinking,
   .claudian-container .claudian-widget-generating {
-    animation: none;
+    /* Stop at the full-opacity midpoint of the pulse. */
+    animation: thinking-pulse 1.5s ease-in-out 0.5;
   }
 }
 
