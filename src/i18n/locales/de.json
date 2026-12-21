@@ -688,6 +688,8 @@
       "openSession": "Sitzung {sessionId} öffnen",
       "openProviderSession": "{provider}-Sitzung {sessionId} öffnen",
       "sessionMissing": "Diese Sitzung existiert nicht mehr.",
+      "profileMention": "Profil: {name}",
+      "profileMissing": "Das Profil „{name}“ existiert nicht mehr.",
       "mentionFailed": "Sitzung \"{title}\" konnte nicht erwähnt werden: {reason}",
       "openFailed": "Sitzung konnte nicht geöffnet werden: {message}",
       "openUnavailable": "Sitzungen können hier nicht geöffnet werden.",

@@ -642,3 +642,45 @@ it('cancels a still-resolving queued mention after the active turn completes', a
     await fixture.native.registry.dispose();
   }
 });
+
+it('resolves a renamed profile picked from @ and retains the draft if the profile is deleted', async () => {
+  const fixture = await setup();
+  const { profiles } = fixture.plugin;
+  const profile = await profiles.save({
+    name: 'Old name', description: 'Review notes', prompt: 'Private rules', model: 'sonnet',
+    providerId: 'claude', permissionMode: 'yolo', reasoning: 'high',
+  });
+  const manager = new FileContextManager(new VaultMentionDataProvider(fixture.plugin.app), {
+    getConversationList: () => [], getCurrentConversationId: () => null, profiles,
+  });
+  try {
+    await fixture.native.coordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'claude' });
+    const source = manager.getMentionSource();
+    const match = source.match('@Old n', 6)!;
+    const item = source.load(match, new AbortController().signal).find(item => item.label === 'Old name');
+    if (!item) throw new Error('Missing profile');
+    const selected = source.select(item, match);
+    if (selected.kind !== 'replace') throw new Error('Expected a profile mention');
+    const draft = `Use ${selected.text}on [[note.md]]`;
+    await profiles.save({ ...profile, name: 'Reviewer' });
+    fixture.input.value = draft;
+    await fixture.controller.sendMessage();
+    const requests = () => fixture.native.backends.get('claude')!.sessions.flatMap(session => session.requests);
+    const request = requests()[0];
+    expect(request.input).toEqual([{ type: 'text', text: 'Use @"Reviewer" on [[note.md]]' }]);
+    expect(request.context?.profileReferences).toEqual([{ name: 'Reviewer', description: 'Review notes' }]);
+    expect(request.configuration.systemInstructions?.instructions).toContain('claudian_create_session');
+    expect(request.configuration.systemInstructions?.instructions).not.toMatch(/Private rules|Reviewer|Review notes/);
+
+    await profiles.remove(profile.id);
+    fixture.input.value = draft;
+    await fixture.controller.sendMessage();
+    expect(fixture.input.value).toBe(draft);
+    expect(Notice).toHaveBeenCalledWith('Profile "Old name" no longer exists.');
+    expect(requests()).toHaveLength(1);
+  } finally {
+    manager.destroy();
+    await fixture.native.coordinator.dispose();
+    await fixture.native.registry.dispose();
+  }
+});

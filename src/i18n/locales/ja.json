@@ -688,6 +688,8 @@
       "openSession": "セッション {sessionId} を開く",
       "openProviderSession": "{provider} のセッション {sessionId} を開く",
       "sessionMissing": "そのセッションはもう存在しません。",
+      "profileMention": "プロファイル：{name}",
+      "profileMissing": "プロファイル「{name}」は存在しません。",
       "mentionFailed": "セッション「{title}」をメンションできませんでした: {reason}",
       "openFailed": "セッションを開けませんでした：{message}",
       "openUnavailable": "ここからはセッションを開けません。",

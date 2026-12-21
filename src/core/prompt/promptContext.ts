@@ -20,9 +20,9 @@ const LINKED_CONTENT_TAG = 'linked_content';
  * Pattern to match XML context tags appended to prompts.
  * These tags are always preceded by \n\n separator.
  * Matches: linked_content, editor_selection (with attributes), editor_cursor (with attributes),
- * context_files, context_sessions, canvas_selection, browser_selection
+ * context_files, context_sessions, context_profiles, canvas_selection, browser_selection
  */
-const XML_CONTEXT_PATTERN = /\n\n<(?:linked_content|editor_selection|editor_cursor|context_files|context_sessions|canvas_selection|browser_selection)[\s>]/;
+const XML_CONTEXT_PATTERN = /\n\n<(?:linked_content|editor_selection|editor_cursor|context_files|context_sessions|context_profiles|canvas_selection|browser_selection)[\s>]/;
 
 /** Indented code and closed inline/fenced literals protect examples; unclosed fences stay unchanged. */
 function getCodeLiteralRanges(text: string): Array<{ from: number; to: number }> {
@@ -127,6 +127,7 @@ export function extractUserQuery(prompt: string): string {
     /<linked_content(?:\s[^>]*)?>[\s\S]*?<\/linked_content>\s*/g,
     /<editor_selection[\s\S]*?<\/editor_selection>\s*/g,
     /<editor_cursor[\s\S]*?<\/editor_cursor>\s*/g,
+    /<context_profiles>[\s\S]*?<\/context_profiles>\s*/g,
     /<context_sessions>[\s\S]*?<\/context_sessions>\s*/g,
     /<context_files>[\s\S]*?<\/context_files>\s*/g,
     /<canvas_selection[\s\S]*?<\/canvas_selection>\s*/g,
@@ -181,11 +182,15 @@ function appendSelectionContexts(prompt: string, context?: ProviderExecutionCont
 
 /**
  * Appends a request's captured context in the order every provider sends it:
- * Linked content, selections, then session references.
+ * Linked content, selections, then session and profile references.
  */
 export function appendExecutionContext(prompt: string, context?: ProviderExecutionContext): string {
   if (context?.linkedContent) {
     prompt = `${prompt}\n\n${formatLinkedContent(context.linkedContent.path)}`;
   }
-  return appendSessionReferences(appendSelectionContexts(prompt, context), context?.sessionReferences);
+  prompt = appendSessionReferences(appendSelectionContexts(prompt, context), context?.sessionReferences);
+  if (!context?.profileReferences?.length) return prompt;
+  const profiles = context.profileReferences.map(({ name, description }) =>
+    `<context_profile name="${escapePromptXMLAttribute(name)}" description="${escapePromptXMLAttribute(description)}" />`);
+  return `${prompt}\n\n<context_profiles>\n${profiles.join('\n')}\n</context_profiles>`;
 }

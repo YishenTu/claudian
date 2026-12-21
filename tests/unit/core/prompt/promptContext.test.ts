@@ -323,3 +323,11 @@ describe('Markdown code context examples', () => {
       .toBe('Explain `<editor_selection>` then end');
   });
 });
+
+it('sends escaped profile context and strips it from both forms of restored user text', () => {
+  const prompt = appendExecutionContext('Use @"Editor"', { profileReferences: [{ name: 'Editor', description: '"A" & <B>' }] });
+  expect(prompt).toBe('Use @"Editor"\n\n<context_profiles>\n<context_profile name="Editor" description="&quot;A&quot; &amp; &lt;B&gt;" />\n</context_profiles>');
+  expect(extractUserDisplayContent(prompt)).toBe('Use @"Editor"');
+  expect(extractUserQuery(prompt)).toBe('Use @"Editor"');
+  expect(extractUserQuery('Query <context_profiles>private</context_profiles> end')).toBe('Query end');
+});

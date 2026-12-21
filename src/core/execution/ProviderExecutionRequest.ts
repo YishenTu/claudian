@@ -18,6 +18,11 @@ export interface ProviderLinkedContentContext {
   readonly path: string;
 }
 
+export interface ProviderProfileReference {
+  readonly name: string;
+  readonly description: string;
+}
+
 export interface ProviderSessionReference {
   readonly id: string;
   readonly title: string;
@@ -33,6 +38,7 @@ export type ProviderSelectionSnapshot =
 export interface ProviderExecutionContext {
   /** Selections in capture order. */
   readonly selections?: readonly ProviderSelectionSnapshot[];
+  readonly profileReferences?: readonly ProviderProfileReference[];
   readonly sessionReferences?: readonly ProviderSessionReference[];
   readonly linkedContent?: ProviderLinkedContentContext;
 }

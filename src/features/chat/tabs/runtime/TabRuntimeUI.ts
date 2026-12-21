@@ -61,6 +61,7 @@ function buildContextManagers(
   const { dom } = core;
   const { plugin } = options;
   const fileContextManager = new FileContextManager(options.mentionDataProvider, {
+    profiles: plugin.profiles,
     getConversationList: () => plugin.getConversationList(),
     getCurrentConversationId: () => runtimeRef.current()?.conversationId,
   });

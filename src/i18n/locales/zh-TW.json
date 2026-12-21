@@ -688,6 +688,8 @@
       "openSession": "開啟工作階段 {sessionId}",
       "openProviderSession": "開啟 {provider} 工作階段 {sessionId}",
       "sessionMissing": "該工作階段已不存在。",
+      "profileMention": "設定檔：{name}",
+      "profileMissing": "設定檔「{name}」已不存在。",
       "mentionFailed": "無法提及工作階段「{title}」：{reason}",
       "openFailed": "無法開啟工作階段：{message}",
       "openUnavailable": "無法從這裡開啟工作階段。",

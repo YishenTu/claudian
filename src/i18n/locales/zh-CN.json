@@ -688,6 +688,8 @@
       "openSession": "打开会话 {sessionId}",
       "openProviderSession": "打开 {provider} 会话 {sessionId}",
       "sessionMissing": "该会话已不存在。",
+      "profileMention": "配置档：{name}",
+      "profileMissing": "配置档“{name}”已不存在。",
       "mentionFailed": "无法提及会话“{title}”：{reason}",
       "openFailed": "无法打开会话：{message}",
       "openUnavailable": "无法从此处打开会话。",

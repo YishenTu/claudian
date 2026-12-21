@@ -2,7 +2,8 @@ import type { TFile } from 'obsidian';
 
 import { isValidSessionMetadataId } from '@/core/bootstrap/storagePaths';
 import type { ConversationMeta } from '@/core/types';
-import { formatComposerSessionMention } from '@/features/chat/composer/composerSessionMentions';
+import type { Profiles } from '@/core/types/Profile';
+import { formatComposerMention } from '@/features/chat/composer/composerMentions';
 import { formatComposerWikilink } from '@/features/chat/composer/composerWikilinks';
 import { MentionSource } from '@/shared/composer-dropdown/MentionSource';
 import type { FolderMentionItem } from '@/shared/mention/types';
@@ -17,6 +18,7 @@ export class FileContextManager {
 
   /** The view-owned provider is required: the view registers and releases its vault listeners. */
   constructor(private readonly mentionDataProvider: VaultMentionDataProvider, sessions?: {
+    profiles?: Pick<Profiles, 'list'>;
     getConversationList(): readonly ConversationMeta[];
     getCurrentConversationId(): string | null | undefined;
   }) {
@@ -25,13 +27,17 @@ export class FileContextManager {
       getCachedVaultFiles: () => this.mentionDataProvider.getCachedVaultFiles(),
     }, {
       formatVaultFileMention: formatComposerWikilink,
+      getProfileItems: () => sessions?.profiles?.list().map(({ id, name, description }) => ({
+        id: `profile:${id}`, kind: 'value', label: name, icon: 'user-round', detail: description,
+        replacement: formatComposerMention(name, id, 'profile'),
+      })) ?? [],
       getSessionItems: sessions ? () => sessions.getConversationList()
         .filter(row => !row.isArchived && !row.isLegacySession && row.hasSessionReference !== false
           && isValidSessionMetadataId(row.id)
           && row.id !== sessions.getCurrentConversationId())
         .map(row => ({
           id: `session:${row.id}`, kind: 'value' as const, label: row.title, icon: 'message-circle-more',
-          replacement: formatComposerSessionMention(row.title, row.id),
+          replacement: formatComposerMention(row.title, row.id, 'session'),
           mtime: row.lastActivityAt,
         })) : undefined,
     });

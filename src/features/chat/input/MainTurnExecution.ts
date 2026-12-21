@@ -474,6 +474,7 @@ export class MainTurnExecution {
       canonicalText: request.text,
       context: {
         ...(selections.length ? { selections } : {}),
+        ...(request.profileReferences?.length ? { profileReferences: request.profileReferences } : {}),
         ...(request.sessionReferences?.length ? { sessionReferences: request.sessionReferences } : {}),
         ...(request.linkedContentPath
           ? { linkedContent: { path: request.linkedContentPath } }

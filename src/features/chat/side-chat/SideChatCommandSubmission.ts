@@ -1,5 +1,5 @@
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
-import { resolveSessionMentions } from '@/features/chat/composer/resolveSessionMentions';
+import { resolveComposerMentions } from '@/features/chat/composer/resolveComposerMentions';
 import type { SideChatSubmission } from '@/features/chat/side-chat/SideChatRuntime';
 
 /** A command reserves its queue position while its detached input is prepared. */
@@ -14,12 +14,12 @@ export class SideChatCommandSubmission {
     private readonly restore: (error?: unknown) => void,
   ) {
     const captured = JSON.parse(JSON.stringify(submission)) as SideChatSubmission;
-    this.settled = resolveSessionMentions(host, captured.content, this.#controller.signal)
+    this.settled = resolveComposerMentions(host, captured.content, this.#controller.signal)
       .then(resolved => ({
         ...captured,
         content: resolved.text,
         displayContent: resolved.text,
-        context: { ...captured.context, ...(resolved.references.length ? { sessionReferences: resolved.references } : {}) },
+        context: { ...captured.context, ...resolved.context },
       }))
       .catch(error => {
         this.#restore(this.#controller.signal.aborted ? undefined : error);

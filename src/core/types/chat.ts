@@ -1,4 +1,4 @@
-import type { ProviderSelectionSnapshot, ProviderSessionReference } from '../execution/ProviderExecutionRequest';
+import type { ProviderProfileReference, ProviderSelectionSnapshot, ProviderSessionReference } from '../execution/ProviderExecutionRequest';
 import type { ImageAttachment } from './ImageAttachment';
 import type { ProviderId } from './provider';
 import type { SubagentMode, ToolCallInfo, ToolProviderPayload, ToolResultDetails } from './tools';
@@ -32,6 +32,7 @@ export interface ExecutionInputLinkedContentSnapshot {
 
 export interface ExecutionInputContextSnapshot {
   selections?: readonly ProviderSelectionSnapshot[];
+  profileReferences?: readonly ProviderProfileReference[];
   sessionReferences?: readonly ProviderSessionReference[];
   linkedContent?: ExecutionInputLinkedContentSnapshot;
 }

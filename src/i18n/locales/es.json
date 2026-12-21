@@ -688,6 +688,8 @@
       "openSession": "Abrir la sesión {sessionId}",
       "openProviderSession": "Abrir la sesión {sessionId} de {provider}",
       "sessionMissing": "Esa sesión ya no existe.",
+      "profileMention": "Perfil: {name}",
+      "profileMissing": "El perfil «{name}» ya no existe.",
       "mentionFailed": "No se pudo mencionar la sesión \"{title}\": {reason}",
       "openFailed": "No se pudo abrir la sesión: {message}",
       "openUnavailable": "Las sesiones no se pueden abrir desde aquí.",
