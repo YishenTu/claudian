@@ -1,4 +1,4 @@
-import type { SessionToolSendStatus } from '@/core/session-tools/sessionToolSpecs';
+import type { SessionToolProfile, SessionToolReadSessionResult, SessionToolSendStatus } from '@/core/session-tools/sessionToolSpecs';
 import type { AskUserAnswers, ClaudianSettings } from '@/core/types';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
 import type {
@@ -6,6 +6,7 @@ import type {
   ClientCreateSessionOptions,
   ClientSendOptions,
   ClientSessionList,
+  ClientSessionListOptions,
   ClientSessionOptions,
   SessionMessagingService,
 } from '@/features/chat/session-messaging/SessionMessagingService';
@@ -43,8 +44,10 @@ export interface ClaudianAPI {
   readonly version: 1;
   /** The session shown in the focused chat view. */
   getActiveSessionId(): string | null;
-  /** Sessions most recently active first, with their status; archived sessions are omitted. */
-  listSessions(options?: { limit?: number }): Promise<ClientSessionList>;
+  /** Sessions most recently active first, excluding archived sessions by default. */
+  listSessions(options?: ClientSessionListOptions): Promise<ClientSessionList>;
+  /** Profile choices and availability, without prompts. */
+  listProfiles(): Promise<readonly SessionToolProfile[]>;
   /** Enabled providers, models, reasoning levels and live projects available for a new session. */
   listSessionOptions(): Promise<ClientSessionOptions>;
   /** Creates a background session and submits the first prompt as the user. */
@@ -57,6 +60,8 @@ export interface ClaudianAPI {
   send(sessionId: string, options: ClientSendOptions): Promise<SessionToolSendStatus>;
   /** The last finished turn's final reply as Markdown; empty when none has finished. */
   read(sessionId: string): Promise<string>;
+  /** A page of finished turns, ending before the optional turn number. */
+  readTranscript(sessionId: string, options?: { beforeTurn?: number }): Promise<SessionToolReadSessionResult>;
   /** Approvals and questions awaiting the user, with every option the prompt offers. */
   getPendingInteractions(sessionId: string): ClaudianPendingInteraction[];
   /** Answers a pending request as its on-screen prompt would; rejects answers the prompt would not accept. */
@@ -83,7 +88,8 @@ export function createClaudianAPI(
   return Object.freeze({
     version: 1 as const,
     getActiveSessionId: () => messaging.getActiveSessionId(),
-    listSessions: (options?: { limit?: number }) => messaging.listSessions(options),
+    listSessions: (options?: ClientSessionListOptions) => messaging.listSessions(options),
+    listProfiles: () => messaging.listProfiles(),
     listSessionOptions: () => messaging.listSessionOptions(),
     createSession: async (options: ClientCreateSessionOptions) => {
       requireActionsAllowed();
@@ -103,6 +109,7 @@ export function createClaudianAPI(
       return messaging.sendAsUser(sessionId, options);
     },
     read: (sessionId: string) => messaging.readLastReply(sessionId),
+    readTranscript: (sessionId: string, options?: { beforeTurn?: number }) => messaging.readTranscript(sessionId, options),
     getPendingInteractions: (sessionId: string) => messaging.getPendingInteractions(sessionId),
     answerInteraction: async (sessionId: string, interactionId: string, answers: AskUserAnswers) => {
       requireActionsAllowed();

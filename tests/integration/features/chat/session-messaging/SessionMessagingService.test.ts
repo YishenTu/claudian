@@ -9,6 +9,7 @@ import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
+import { createReadingClaudianAPI } from '@test/helpers/features/chat/ReadingClaudianAPI';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { modelCatalogCases } from '@test/helpers/providerModelCatalogs';
@@ -333,6 +334,11 @@ it('reads stored transcripts by id, archived included, loading metadata the defe
   });
   expect(read.content).toContain('## T1 user\nq1\n\n## T1 assistant\na1');
   expect(await h.binding.port.read({ sessionId: 'archived', beforeTurn: 1 }, signal())).toMatchObject({ fromTurn: 0, toTurn: 0, totalTurns: 1 });
+  const api = createReadingClaudianAPI(h.service);
+  expect(await api.readTranscript('archived')).toEqual(read);
+  expect(await api.readTranscript('archived', { beforeTurn: 1 })).toMatchObject({ fromTurn: 0, toTurn: 0, totalTurns: 1 });
+  await expect(api.readTranscript('archived', { beforeTurn: 1.5 })).rejects.toThrow(/beforeTurn/);
+  await expect(api.readTranscript(' ')).rejects.toThrow(/sessionId/);
   await expect(h.binding.port.read({ sessionId: 'missing' }, signal())).rejects.toThrow('The session does not exist');
   expect(h.pool.getAll()).toHaveLength(0);
 });
@@ -486,12 +492,17 @@ it('filters archived sessions by project and title before paging, with no upper 
     members: { archived: 'other', recipient: 'other' },
     projects: createProjectsFake([projectRecord({ id: 'other', isArchived: true })]),
   });
-  const result = await invokeSessionTool('claudian_list_destinations', {
-    projectId: 'other', includeArchived: true, query: 'CH', limit: 300,
-  }, { port: h.binding.port, signal: signal(), toolPolicy: { kind: 'provider-default' } });
+  const options = { projectId: 'other', includeArchived: true, query: ' CH ', limit: 300 };
+  const result = await invokeSessionTool('claudian_list_destinations', options, { port: h.binding.port, signal: signal(), toolPolicy: { kind: 'provider-default' } });
   expect(JSON.parse(result.text).sessions).toEqual([expect.objectContaining({
     sessionId: 'archived', archived: true, lastActivityAt: testTime({ minutes: 1 }),
   })]);
+  const api = createReadingClaudianAPI(h.service);
+  expect(await api.listSessions(options)).toEqual(JSON.parse(result.text));
+  await expect(api.listSessions({ projectId: 'missing' })).rejects.toThrow(/Unknown project/);
+  await expect(api.listSessions({ projectId: ' ' })).rejects.toThrow(/projectId/);
+  await expect(api.listSessions({ query: 1 as unknown as string })).rejects.toThrow(/query/);
+  await expect(api.listSessions({ includeArchived: 'no' as unknown as boolean })).rejects.toThrow(/includeArchived/);
 });
 
 it('marks every synced duplicate unavailable and excludes them from usable names', async () => {
@@ -542,6 +553,7 @@ it('lists public profile choices and starts a session with the resolved setup on
     { name: 'Reviewer', description: 'Reviews notes', provider: 'claude', ...setupOptions },
     { name: 'Writer', description: 'Reviews notes', provider: 'pi', model: pi.selected, reasoning: 'high', permissionMode: null },
   ] });
+  expect(await createReadingClaudianAPI(h.service).listProfiles()).toEqual(JSON.parse(list.text).profiles);
   for (const [name, error] of [
     ['unknown', /Unknown profile "unknown".*Available: Reviewer, Writer$/],
     ['Retired', /Model "gone" is unavailable.*Available: Reviewer, Writer$/],
@@ -1224,13 +1236,13 @@ describe('outside-client API', () => {
     const h = await setup();
     const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
     expect(await api.listSessions()).toEqual({ sessions: [
-      { sessionId: 'recipient', title: 'recipient', provider: 'claude', status: 'idle', active: false },
-      { sessionId: 'sender', title: 'Research', provider: 'claude', status: 'idle', active: true },
+      { sessionId: 'recipient', lastActivityAt: testTime(), title: 'recipient', provider: 'claude', status: 'idle', active: false },
+      { sessionId: 'sender', lastActivityAt: testTime({ minutes: -1 }), title: 'Research', provider: 'claude', status: 'idle', active: true },
     ] });
     expect(await api.listSessions({ limit: 1 })).toEqual({ sessions: [
-      { sessionId: 'recipient', title: 'recipient', provider: 'claude', status: 'idle', active: false },
+      { sessionId: 'recipient', lastActivityAt: testTime(), title: 'recipient', provider: 'claude', status: 'idle', active: false },
     ], truncated: true });
-    await expect(api.listSessions({ limit: 0 })).rejects.toThrow('"limit" must be an integer from 1 to 200.');
+    await expect(api.listSessions({ limit: 0 })).rejects.toThrow('"limit" must be a positive integer.');
     const { native } = await startTurn(h);
     expect((await api.listSessions()).sessions[0]).toMatchObject({ sessionId: 'recipient', status: 'running' });
     const requested = h.nextSignal(isInteraction('q', true));
