@@ -898,9 +898,33 @@
     "followUpPlaceholder": "提出修改要求，或按 Enter 接受"
   },
   "settings": {
+    "profiles": {
+      "label": "設定檔",
+      "help": "可重複使用的聊天設定。在新聊天的模型選擇器中選取設定檔。",
+      "add": "新增設定檔",
+      "edit": "編輯{name}",
+      "duplicate": "複製{name}",
+      "delete": "刪除{name}",
+      "confirm": "刪除「{name}」？相關聊天將不再使用此設定檔的提示詞。",
+      "title": "編輯設定檔",
+      "name": "名稱",
+      "description": "說明",
+      "effort": "思考強度",
+      "prompt": "提示詞",
+      "hint": "加在自訂指示之後。留空則只切換上方設定。",
+      "required": "請輸入設定檔名稱。",
+      "duplicateName": "已有同名設定檔。",
+      "failure": "無法更新設定檔。",
+      "disabled": "提供者已停用",
+      "back": "返回",
+      "saveCurrent": "將目前設定儲存為設定檔",
+      "manage": "管理設定檔",
+      "none": "只停用設定檔提示詞"
+    },
     "tabs": {
       "general": "一般",
       "providers": "提供者",
+      "profiles": "設定檔",
       "skills": "技能"
     },
     "saveFailed": "無法儲存設定。",

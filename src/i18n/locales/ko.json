@@ -898,9 +898,33 @@
     "followUpPlaceholder": "변경 사항을 요청하거나 Enter 키를 눌러 수락"
   },
   "settings": {
+    "profiles": {
+      "label": "프로필",
+      "help": "다시 쓸 수 있는 채팅 설정입니다. 새 채팅의 모델 선택기에서 프로필을 선택하세요.",
+      "add": "프로필 추가",
+      "edit": "{name} 편집",
+      "duplicate": "{name} 복제",
+      "delete": "{name} 삭제",
+      "confirm": "‘{name}’을 삭제할까요? 관련 채팅에서 이 프로필의 프롬프트를 더 이상 사용하지 않습니다.",
+      "title": "프로필 편집",
+      "name": "이름",
+      "description": "설명",
+      "effort": "추론 강도",
+      "prompt": "프롬프트",
+      "hint": "맞춤 지침 뒤에 추가됩니다. 위 설정만 전환하려면 비워 두세요.",
+      "required": "프로필 이름을 입력하세요.",
+      "duplicateName": "같은 이름의 프로필이 이미 있습니다.",
+      "failure": "프로필을 업데이트하지 못했습니다.",
+      "disabled": "제공업체 비활성화됨",
+      "back": "뒤로",
+      "saveCurrent": "현재 설정을 프로필로 저장",
+      "manage": "프로필 관리",
+      "none": "프로필 프롬프트만 끕니다"
+    },
     "tabs": {
       "general": "일반",
       "providers": "제공자",
+      "profiles": "프로필",
       "skills": "스킬"
     },
     "saveFailed": "설정을 저장할 수 없습니다.",

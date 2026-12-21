@@ -1,6 +1,6 @@
 import type { ProviderId } from '@/core/providers/types';
 import type { ForkSourceCapture } from '@/features/chat/conversation/forkSourceTypes';
-import type { SessionInstructions } from '@/features/chat/execution/sessionInstructions';
+import type { SessionInstructions } from '@/features/chat/execution/SessionInstructions';
 
 /** Composer destination derived from side panel expansion; never separately mutable. */
 export type SideChatDestination = 'main' | 'side';

@@ -78,6 +78,28 @@ async function createSettings(
   return { vault, tab, settings, storage: fixture.settingsStorage, persist, container, host, getAdapter, providers, dispose, mutations, notifications: fixture.notifications };
 }
 
+it('creates a profile from the Profiles tab and rejects duplicate names in the editor', async () => {
+  const h = await createSettings();
+  const ui = within(h.container);
+  fireEvent.click(ui.getByRole('button', { name: 'Profiles' }));
+  fireEvent.click(ui.getByRole('button', { name: 'Add profile' }));
+  const editor = () => within(within(document.body).getByRole('dialog'));
+  const name = editor().getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+  fireEvent.input(name, { target: { value: 'Writer' } });
+  const model = editor().getByRole<HTMLSelectElement>('combobox', { name: 'Model' });
+  const codex = within(model).getByRole<HTMLOptionElement>('option', { name: /Codex/ });
+  fireEvent.change(model, { target: { value: codex.value } });
+  expect(editor().getByRole('option', { name: 'Approve for me' })).toBeDefined();
+  expect(await axe(within(document.body).getByRole('dialog'))).toHaveNoViolations();
+  fireEvent.click(editor().getByRole('button', { name: 'Save' }));
+  fireEvent.click(await ui.findByRole('button', { name: 'Duplicate Writer' }));
+  fireEvent.input(editor().getByRole('textbox', { name: 'Name' }), { target: { value: ' writer ' } });
+  fireEvent.click(editor().getByRole('button', { name: 'Save' }));
+  expect((await editor().findByRole('alert')).textContent).toMatch(/already/);
+  fireEvent.click(editor().getByRole('button', { name: 'Cancel' }));
+  expect(h.host.profiles.list()).toMatchObject([{ name: 'Writer', providerId: 'codex' }]);
+});
+
 it('renders the declarative settings surface and loads real skills only on first activation', async () => {
   const h = await createSettings();
   const [definition] = h.tab.getSettingDefinitions();

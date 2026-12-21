@@ -23,6 +23,12 @@ async function createController(conversations?: ConversationMeta[]) {
     createdAt: testDate({ minutes: -1 }).getTime(), lastActivityAt: testDate().getTime(),
     linkedContentPath: 'Projects/A linked content title that overflows the popover.md',
   }] });
+  if (conversations?.[0]?.profileId) {
+    const profile = await plugin.profiles.save({
+      name: 'Writer', description: '', prompt: '', providerId: 'claude', model: 'sonnet', reasoning: 'high', permissionMode: 'normal',
+    });
+    conversations[0].profileId = profile.id;
+  }
   const controller = new SessionBrowser({
     plugin, getCurrentConversationId: () => state.currentConversationId,
     onListChanged: () => undefined, getTitleGenerationService: () => null,
@@ -46,7 +52,7 @@ describe('SessionBrowser session metadata popover', () => {
     const lastActivityAt = testDate().getTime();
     const controller = await createController([{
       id: 'session-1', providerId: 'codex', selectedModel: 'gpt-5.1-codex', title: 'Review architecture',
-      createdAt, lastActivityAt, linkedContentPath,
+      createdAt, lastActivityAt, linkedContentPath, profileId: 'live',
     }]);
     const container = document.createElement('div');
     document.body.append(container);
@@ -68,11 +74,11 @@ describe('SessionBrowser session metadata popover', () => {
     const tooltip = within(document.body).getByRole('tooltip');
     const visibleRows = [...tooltip.children].filter(row => !row.classList.contains('claudian-hidden'));
     expect(visibleRows.flatMap(row => [...row.querySelectorAll('.claudian-session-metadata-label')].map(label => label.textContent)))
-      .toEqual(['Created', 'Last active']);
+      .toEqual(['Profile', 'Created', 'Last active']);
     expect(visibleRows.map(row => row.querySelector('.claudian-session-metadata-value')?.textContent))
       .toEqual([
         ...(title ? [title] : []),
-        'GPT-5.1 Codex',
+        'GPT-5.1 Codex', 'Writer',
         formatSessionCreatedDate(createdAt),
         formatSessionLastActive(lastActivityAt),
       ]);

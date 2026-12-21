@@ -167,6 +167,7 @@ function isNewTabModifierClick(event: MouseEvent): boolean {
 
 export class SessionBrowser {
   private readonly metadataPopover = new SessionMetadataPopover(
+    id => this.deps.plugin.profiles.get(id)?.name,
     () => this.drag.isDragging || this.projectSorter.isDragging,
   );
   private readonly selection = new SessionMultiSelection();

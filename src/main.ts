@@ -384,6 +384,7 @@ export default class ClaudianPlugin extends Plugin {
     });
     this.chatHost = new ClaudianChatFeatureHost({
       ...featureDomains,
+      openProfilesSettings: () => this.settingsTab?.openProfiles(this.manifest.id),
       sessionRuntimes: this.sessionRuntimes,
       sessionMessaging: this.sessionMessaging,
       conversationLifecycle: this.conversationLifecycle,

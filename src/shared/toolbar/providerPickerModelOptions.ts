@@ -8,7 +8,7 @@ import type { ProviderId, ProviderUIOption } from '@/core/providers/types';
  */
 export function getProviderPickerModelOptions(
   getSettings: (providerId: ProviderId) => Record<string, unknown>,
-): ProviderUIOption[] {
+): (ProviderUIOption & { providerId: ProviderId; isAvailable?: boolean })[] {
   return ProviderRegistry.getRegisteredProviderIds()
     .filter(providerId => ProviderRegistry.isEnabled(providerId, getSettings(providerId)))
     .flatMap((providerId) => {

@@ -13,7 +13,7 @@ import { ConversationBranching } from '@/features/chat/conversation/Conversation
 import { ConversationRewind, type ConversationSaveOptions } from '@/features/chat/conversation/ConversationRewind';
 import { resolveChatSystemInstructions } from '@/features/chat/execution/chatExecutionConfiguration';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
-import { resolveSessionInstructions } from '@/features/chat/execution/sessionInstructions';
+import { resolveSessionInstructions } from '@/features/chat/execution/SessionInstructions';
 import type { LinkedContentController, LinkedContentSubmissionToken } from '@/features/chat/linked-content';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import {

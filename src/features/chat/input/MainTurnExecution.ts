@@ -21,7 +21,7 @@ import {
   ChatExecutionPreHandoffError,
   type ChatTurnSubmission,
 } from '@/features/chat/execution/ChatExecutionCoordinator';
-import { resolveSessionInstructions } from '@/features/chat/execution/sessionInstructions';
+import { resolveSessionInstructions } from '@/features/chat/execution/SessionInstructions';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { hasResponseOutput } from '@/features/chat/rendering/ResponseLayout';
 import type { ChatState } from '@/features/chat/state/ChatState';

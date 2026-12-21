@@ -898,9 +898,33 @@
     "followUpPlaceholder": "Ask for changes, or press Enter to accept"
   },
   "settings": {
+    "profiles": {
+      "label": "Profile",
+      "help": "Reusable chat setups. Choose a profile from the model picker in a new chat.",
+      "add": "Add profile",
+      "edit": "Edit {name}",
+      "duplicate": "Duplicate {name}",
+      "delete": "Delete {name}",
+      "confirm": "Delete “{name}”? Its chats will stop using the profile prompt.",
+      "title": "Edit profile",
+      "name": "Name",
+      "description": "Description",
+      "effort": "Effort",
+      "prompt": "Prompt",
+      "hint": "Added after your Custom Instructions. Leave empty to switch only the settings above.",
+      "required": "Enter a profile name.",
+      "duplicateName": "A profile with this name already exists.",
+      "failure": "Could not update the profile.",
+      "disabled": "Provider disabled",
+      "back": "Back",
+      "saveCurrent": "Save current setup as a profile",
+      "manage": "Manage profiles",
+      "none": "Turns off the profile prompt only"
+    },
     "tabs": {
       "general": "General",
       "providers": "Providers",
+      "profiles": "Profiles",
       "skills": "Skills"
     },
     "saveFailed": "Could not save settings.",

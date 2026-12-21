@@ -57,6 +57,7 @@ export interface ChatFeatureHostDomains extends FeatureHostDomains {
   readonly zenMode: Pick<ZenModeController, 'register'>;
   readonly projects: ProjectService;
   refreshModelControls(providerId: ProviderId): void;
+  openProfilesSettings(): void;
 }
 
 /** Feature-neutral application capabilities for settings, inline edit, and chat. */
@@ -123,6 +124,10 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     this.executionPersistence = domains.executionPersistence;
     this.conversationLifecycle = domains.conversationLifecycle;
     this.projects = domains.projects;
+  }
+
+  openProfilesSettings(): void {
+    this.domains.openProfilesSettings();
   }
 
   getAgentSkillResourceGeneration(): number {

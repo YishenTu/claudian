@@ -898,9 +898,33 @@
     "followUpPlaceholder": "Änderungen anfordern oder mit Enter übernehmen"
   },
   "settings": {
+    "profiles": {
+      "label": "Profil",
+      "help": "Wiederverwendbare Chat-Einstellungen. Wähle im Modellmenü eines neuen Chats ein Profil aus.",
+      "add": "Profil hinzufügen",
+      "edit": "{name} bearbeiten",
+      "duplicate": "{name} duplizieren",
+      "delete": "{name} löschen",
+      "confirm": "„{name}“ löschen? Die zugehörigen Chats verwenden die Profilanweisung dann nicht mehr.",
+      "title": "Profil bearbeiten",
+      "name": "Name",
+      "description": "Beschreibung",
+      "effort": "Denkaufwand",
+      "prompt": "Profilanweisung",
+      "hint": "Wird nach den benutzerdefinierten Anweisungen eingefügt. Leer lassen, um nur die obigen Einstellungen zu ändern.",
+      "required": "Gib einen Profilnamen ein.",
+      "duplicateName": "Ein Profil mit diesem Namen existiert bereits.",
+      "failure": "Das Profil konnte nicht aktualisiert werden.",
+      "disabled": "Anbieter deaktiviert",
+      "back": "Zurück",
+      "saveCurrent": "Aktuelle Einstellungen als Profil speichern",
+      "manage": "Profile verwalten",
+      "none": "Deaktiviert nur die Profilanweisung"
+    },
     "tabs": {
       "general": "Allgemein",
       "providers": "Anbieter",
+      "profiles": "Profile",
       "skills": "Skills"
     },
     "saveFailed": "Die Einstellungen konnten nicht gespeichert werden.",

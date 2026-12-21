@@ -1,5 +1,5 @@
 import { PROFILES_PATH } from '@/core/bootstrap/storagePaths';
-import type { Profile } from '@/core/types/profile';
+import type { Profile } from '@/core/types/Profile';
 
 import { type RecordFileAdapter, RecordStore } from '../storage/RecordStore';
 

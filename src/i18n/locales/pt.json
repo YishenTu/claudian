@@ -898,9 +898,33 @@
     "followUpPlaceholder": "Peça alterações ou pressione Enter para aceitar"
   },
   "settings": {
+    "profiles": {
+      "label": "Perfil",
+      "help": "Configurações de conversa reutilizáveis. Escolha um perfil no seletor de modelos de uma nova conversa.",
+      "add": "Adicionar perfil",
+      "edit": "Editar {name}",
+      "duplicate": "Duplicar {name}",
+      "delete": "Excluir {name}",
+      "confirm": "Excluir “{name}”? As conversas associadas deixarão de usar as instruções do perfil.",
+      "title": "Editar perfil",
+      "name": "Nome",
+      "description": "Descrição",
+      "effort": "Esforço",
+      "prompt": "Instruções",
+      "hint": "Adicionadas após suas instruções personalizadas. Deixe em branco para alterar apenas as configurações acima.",
+      "required": "Insira o nome do perfil.",
+      "duplicateName": "Já existe um perfil com esse nome.",
+      "failure": "Não foi possível atualizar o perfil.",
+      "disabled": "Provedor desativado",
+      "back": "Voltar",
+      "saveCurrent": "Salvar configuração atual como perfil",
+      "manage": "Gerenciar perfis",
+      "none": "Desativa apenas as instruções do perfil"
+    },
     "tabs": {
       "general": "Geral",
       "providers": "Provedores",
+      "profiles": "Perfis",
       "skills": "Skills"
     },
     "saveFailed": "Não foi possível salvar as configurações.",

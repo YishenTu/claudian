@@ -1,7 +1,7 @@
 import type { ProviderExecutionConfiguration, ProviderSystemInstructions } from '@/core/execution';
 import { buildSystemPrompt } from '@/core/prompt/mainAgent';
 import type { ClaudianSettings } from '@/core/types';
-import type { SessionInstructions } from '@/features/chat/execution/sessionInstructions';
+import type { SessionInstructions } from '@/features/chat/execution/SessionInstructions';
 import type { FeatureHost } from '@/features/FeatureHost';
 
 /** The host Vault root used for local filesystem operations and session configuration. */

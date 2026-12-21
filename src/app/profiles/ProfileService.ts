@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { type Profile, type ProfileInput, ProfileNameError, type Profiles } from '@/core/types/profile';
+import { type Profile, type ProfileInput, ProfileNameError, type Profiles } from '@/core/types/Profile';
 import { SerialQueue } from '@/utils/SerialQueue';
 
 import type { ProfileStore } from './ProfileStore';

@@ -1,0 +1,116 @@
+import { type App, Notice } from 'obsidian';
+
+import type { ClaudianSettings } from '@/core/types';
+import { type ProfileInput, ProfileNameError, type Profiles, type ProfileSetup } from '@/core/types/Profile';
+import { t } from '@/i18n/i18n';
+import { AccessibleModal } from '@/shared/modals/AccessibleModal';
+import { profileChoices, profileModels, resolveProfile } from '@/shared/profiles/profileOptions';
+import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
+
+interface ProfileEditorHost {
+  app: App;
+  settings: Readonly<ClaudianSettings>;
+  profiles: Profiles;
+}
+
+export class ProfileEditor extends AccessibleModal {
+  constructor(
+    private readonly host: ProfileEditorHost,
+    private readonly initial?: ProfileInput | ProfileSetup,
+    private readonly onSaved?: () => void,
+  ) {
+    super(host.app);
+  }
+
+  onOpen(): void {
+    const { initial, contentEl } = this;
+    const record = initial && 'name' in initial ? initial : undefined;
+    this.setTitle(record?.id ? t('settings.profiles.title') : t('settings.profiles.add'));
+    this.modalEl.addClass('claudian-profile-modal');
+    const name = new AccessibleSetting(contentEl).setName(t('settings.profiles.name'));
+    const input = name.controlEl.createEl('input', { attr: { type: 'text', 'aria-label': t('settings.profiles.name') } });
+    input.value = record?.name ?? '';
+    const error = contentEl.createDiv({ cls: 'claudian-setting-validation claudian-setting-validation-error' });
+    const description = this.#field(t('settings.profiles.description'), record?.description ?? '', 2);
+    const { settings } = this.host;
+    const models = profileModels(settings);
+    const current = initial && resolveProfile(settings, initial, models);
+    const model = this.#dropdown(contentEl, t('chat.modelPicker.model'));
+    if (current && !current.setup) model.createEl('option', { text: current.detail, value: '' });
+    for (const [index, option] of models.entries()) {
+      const item = model.createEl('option', { text: `${option.providerLabel} · ${option.label}`, value: String(index) });
+      item.selected = option.providerId === current?.setup?.providerId && option.value === current?.setup?.model;
+    }
+    if (!model.options.length) {
+      model.createEl('option', { text: t('chat.modelPicker.empty'), value: '' });
+      model.disabled = true;
+    }
+
+    const choices = contentEl.createDiv();
+    const renderChoices = (): (() => ProfileSetup | undefined) => {
+      choices.empty();
+      if (!model.value) return () => initial;
+      const { providerId, value } = models[Number(model.value)];
+      const setup = current?.setup?.providerId === providerId && current.setup.model === value
+        ? current.setup : profileChoices(settings, providerId, value);
+      const effort = setup.efforts.length ? this.#dropdown(choices, t('settings.profiles.effort')) : null;
+      for (const option of setup.efforts) {
+        effort?.createEl('option', { value: option.value, text: option.ariaLabel ?? option.label });
+      }
+      if (effort) effort.value = setup.reasoning ?? '';
+      const permission = setup.modes.length ? this.#dropdown(choices, t('chat.permissionMode.label')) : null;
+      for (const option of setup.modes) permission?.createEl('option', { value: option.value, text: option.label });
+      if (permission) permission.value = setup.permissionMode;
+      return () => ({
+        providerId, model: value, reasoning: effort?.value ?? setup.reasoning,
+        permissionMode: permission?.value ?? setup.permissionMode,
+      });
+    };
+    let readSetup = renderChoices();
+    model.addEventListener('change', () => { readSetup = renderChoices(); });
+    const prompt = this.#field(t('settings.profiles.prompt'), record?.prompt ?? '', 5, t('settings.profiles.hint'));
+    const actions = contentEl.createDiv({ cls: 'claudian-profile-actions' });
+    const cancel = actions.createEl('button', { text: t('common.cancel'), attr: { type: 'button' } });
+    cancel.addEventListener('click', () => this.close());
+    const save = actions.createEl('button', { text: t('common.save'), cls: 'mod-cta', attr: { type: 'button' } });
+    save.disabled = model.disabled;
+    const submit = async () => {
+      const setup = readSetup();
+      if (!setup) return;
+      save.disabled = true;
+      try {
+        await this.host.profiles.save({
+          ...setup, id: record?.id, name: input.value, description: description.value, prompt: prompt.value,
+        });
+      } catch (cause) {
+        save.disabled = false;
+        if (cause instanceof ProfileNameError) {
+          error.setAttribute('role', 'alert');
+          error.setText(cause.reason === 'duplicate' ? t('settings.profiles.duplicateName') : t('settings.profiles.required'));
+          input.focus();
+        } else {
+          new Notice(t('settings.profiles.failure'));
+        }
+        return;
+      }
+      this.close();
+      this.onSaved?.();
+    };
+    save.addEventListener('click', () => { void submit(); });
+    input.focus();
+  }
+
+  #field(label: string, value: string, rows: number, hint?: string): HTMLTextAreaElement {
+    const setting = new AccessibleSetting(this.contentEl).setName(label);
+    if (hint) setting.setDesc(hint);
+    setting.settingEl.addClass('claudian-profile-field');
+    const field = setting.controlEl.createEl('textarea', { attr: { rows: String(rows), 'aria-label': label } });
+    field.value = value;
+    return field;
+  }
+
+  #dropdown(parent: HTMLElement, label: string): HTMLSelectElement {
+    const setting = new AccessibleSetting(parent).setName(label);
+    return setting.controlEl.createEl('select', { cls: 'dropdown', attr: { 'aria-label': label } });
+  }
+}

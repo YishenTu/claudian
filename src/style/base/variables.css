@@ -75,7 +75,8 @@ body.theme-light .claudian-inline-menu-layer {
 .claudian-inline-input-container[data-provider="claude"],
 .claudian-inline-menu-layer[data-provider="claude"],
 .claudian-model-provider-tab[data-provider="claude"],
-.claudian-settings-provider-tab[data-provider="claude"] {
+.claudian-settings-provider-tab[data-provider="claude"],
+.claudian-profile-icon[data-provider="claude"] {
   --claudian-brand: var(--claudian-brand-claude);
   --claudian-brand-rgb: var(--claudian-brand-claude-rgb);
   --claudian-provider-logo: var(--claudian-brand-claude);
@@ -85,7 +86,8 @@ body.theme-light .claudian-inline-menu-layer {
 .claudian-inline-input-container[data-provider="codex"],
 .claudian-inline-menu-layer[data-provider="codex"],
 .claudian-model-provider-tab[data-provider="codex"],
-.claudian-settings-provider-tab[data-provider="codex"] {
+.claudian-settings-provider-tab[data-provider="codex"],
+.claudian-profile-icon[data-provider="codex"] {
   --claudian-brand: var(--claudian-brand-codex);
   --claudian-brand-rgb: var(--claudian-brand-codex-rgb);
   --claudian-provider-logo: var(--claudian-brand-codex);
@@ -95,7 +97,8 @@ body.theme-light .claudian-inline-menu-layer {
 .claudian-inline-input-container[data-provider="opencode"],
 .claudian-inline-menu-layer[data-provider="opencode"],
 .claudian-model-provider-tab[data-provider="opencode"],
-.claudian-settings-provider-tab[data-provider="opencode"] {
+.claudian-settings-provider-tab[data-provider="opencode"],
+.claudian-profile-icon[data-provider="opencode"] {
   --claudian-brand: var(--claudian-brand-opencode);
   --claudian-brand-rgb: var(--claudian-brand-opencode-rgb);
   --claudian-provider-logo: var(--claudian-brand-opencode);
@@ -105,7 +108,8 @@ body.theme-light .claudian-inline-menu-layer {
 .claudian-inline-input-container[data-provider="pi"],
 .claudian-inline-menu-layer[data-provider="pi"],
 .claudian-model-provider-tab[data-provider="pi"],
-.claudian-settings-provider-tab[data-provider="pi"] {
+.claudian-settings-provider-tab[data-provider="pi"],
+.claudian-profile-icon[data-provider="pi"] {
   --claudian-brand: var(--claudian-brand-pi);
   --claudian-brand-rgb: var(--claudian-brand-pi-rgb);
   --claudian-provider-logo: var(--claudian-brand-pi);
@@ -115,7 +119,8 @@ body.theme-light .claudian-inline-menu-layer {
 .claudian-inline-input-container[data-provider="grok"],
 .claudian-inline-menu-layer[data-provider="grok"],
 .claudian-model-provider-tab[data-provider="grok"],
-.claudian-settings-provider-tab[data-provider="grok"] {
+.claudian-settings-provider-tab[data-provider="grok"],
+.claudian-profile-icon[data-provider="grok"] {
   --claudian-brand: var(--claudian-brand-grok);
   --claudian-brand-rgb: var(--claudian-brand-grok-rgb);
   --claudian-provider-logo: var(--claudian-brand-grok);
@@ -125,7 +130,8 @@ body.theme-light .claudian-inline-menu-layer {
 .claudian-inline-input-container[data-provider="antigravity"],
 .claudian-inline-menu-layer[data-provider="antigravity"],
 .claudian-model-provider-tab[data-provider="antigravity"],
-.claudian-settings-provider-tab[data-provider="antigravity"] {
+.claudian-settings-provider-tab[data-provider="antigravity"],
+.claudian-profile-icon[data-provider="antigravity"] {
   /* Antigravity blue marks only its logo; its other accents read as normal text. */
   --claudian-brand: var(--claudian-brand-neutral);
   --claudian-brand-rgb: var(--claudian-brand-neutral-rgb);
@@ -136,7 +142,8 @@ body.theme-light .claudian-inline-menu-layer {
 .claudian-inline-input-container[data-provider="deepseek"],
 .claudian-inline-menu-layer[data-provider="deepseek"],
 .claudian-model-provider-tab[data-provider="deepseek"],
-.claudian-settings-provider-tab[data-provider="deepseek"] {
+.claudian-settings-provider-tab[data-provider="deepseek"],
+.claudian-profile-icon[data-provider="deepseek"] {
   /* DeepSeek blue marks only its logo; its other accents read as normal text. */
   --claudian-brand: var(--claudian-brand-neutral);
   --claudian-brand-rgb: var(--claudian-brand-neutral-rgb);

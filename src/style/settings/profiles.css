@@ -1,0 +1,62 @@
+.claudian-settings-profiles .claudian-sp-header {
+  gap: 12px;
+}
+
+.claudian-profile-help {
+  flex: 1;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.claudian-settings-profiles .claudian-sp-info {
+  overflow-wrap: anywhere;
+}
+
+.claudian-settings-profiles .claudian-sp-item-name {
+  font-family: inherit;
+}
+
+.claudian-profile-setup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.claudian-profile-icon {
+  flex-shrink: 0;
+  color: var(--claudian-provider-logo);
+}
+
+.modal.claudian-profile-modal {
+  --no-tooltip: true;
+  width: min(560px, 95vw);
+}
+
+.claudian-profile-modal .setting-item-control {
+  min-width: 0;
+}
+
+.claudian-profile-modal :is(input[type="text"], select) {
+  max-width: 100%;
+}
+
+.claudian-profile-modal .claudian-profile-field {
+  display: block;
+}
+
+.claudian-profile-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 8px;
+  resize: none;
+}
+
+.claudian-profile-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}

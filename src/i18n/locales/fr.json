@@ -898,9 +898,33 @@
     "followUpPlaceholder": "Demandez des modifications ou appuyez sur Entrée pour accepter"
   },
   "settings": {
+    "profiles": {
+      "label": "Profil",
+      "help": "Configurations de discussion réutilisables. Choisissez un profil dans le sélecteur de modèle d’une nouvelle discussion.",
+      "add": "Ajouter un profil",
+      "edit": "Modifier {name}",
+      "duplicate": "Dupliquer {name}",
+      "delete": "Supprimer {name}",
+      "confirm": "Supprimer « {name} » ? Les discussions associées n’utiliseront plus les instructions du profil.",
+      "title": "Modifier le profil",
+      "name": "Nom",
+      "description": "Description",
+      "effort": "Effort",
+      "prompt": "Instructions",
+      "hint": "Ajoutées après vos instructions personnalisées. Laissez ce champ vide pour ne changer que les réglages ci-dessus.",
+      "required": "Saisissez un nom de profil.",
+      "duplicateName": "Un profil porte déjà ce nom.",
+      "failure": "Impossible de mettre à jour le profil.",
+      "disabled": "Fournisseur désactivé",
+      "back": "Retour",
+      "saveCurrent": "Enregistrer la configuration actuelle comme profil",
+      "manage": "Gérer les profils",
+      "none": "Désactive uniquement les instructions du profil"
+    },
     "tabs": {
       "general": "Général",
       "providers": "Fournisseurs",
+      "profiles": "Profils",
       "skills": "Skills"
     },
     "saveFailed": "Impossible d’enregistrer les paramètres.",
