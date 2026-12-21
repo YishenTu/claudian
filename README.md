@@ -30,17 +30,18 @@ Claudian embeds AI coding agents in Obsidian and makes your vault their working 
 
 ## Supported agents
 
-<table align="center">
-  <tr>
-    <td align="center" width="126"><a href="https://code.claude.com/docs/en/overview"><img src="assets/agents/claude-code.svg" alt="" width="44" height="44"><br><sub><b>Claude Code</b></sub></a></td>
-    <td align="center" width="126"><a href="https://github.com/openai/codex"><img src="assets/agents/codex.svg" alt="" width="44" height="44"><br><sub><b>Codex</b></sub></a></td>
-    <td align="center" width="126"><a href="https://antigravity.google/product/antigravity-cli"><img src="assets/agents/antigravity.svg" alt="" width="44" height="44"><br><sub><b>Antigravity CLI</b></sub></a></td>
-    <td align="center" width="126"><a href="https://github.com/xai-org/grok-build"><img src="assets/agents/grok.svg" alt="" width="44" height="44"><br><sub><b>Grok Build</b></sub></a></td>
-    <td align="center" width="126"><a href="https://github.com/anomalyco/opencode"><img src="assets/agents/opencode.svg" alt="" width="44" height="44"><br><sub><b>OpenCode</b></sub></a></td>
-    <td align="center" width="126"><a href="https://github.com/earendil-works/pi"><img src="assets/agents/pi.svg" alt="" width="44" height="44"><br><sub><b>Pi</b></sub></a></td>
-    <td align="center" width="126"><a href="https://github.com/deepseek-ai/deepseek-harness"><img src="assets/agents/deepseek.svg" alt="" title="DeepSeek Harness" width="44" height="44"><br><sub><b>DeepSeek</b></sub></a></td>
-  </tr>
-</table>
+<p align="center">
+  <a href="https://antigravity.google/product/antigravity-cli"><img src="assets/agents/antigravity.svg" alt="" width="32" height="32" align="absmiddle"></a>&nbsp;&nbsp;<a href="https://antigravity.google/product/antigravity-cli">Antigravity&nbsp;CLI</a> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://code.claude.com/docs/en/overview"><img src="assets/agents/claude-code.svg" alt="" width="32" height="32" align="absmiddle"></a>&nbsp;&nbsp;<a href="https://code.claude.com/docs/en/overview">Claude&nbsp;Code</a> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://github.com/openai/codex"><img src="assets/agents/codex.svg" alt="" width="32" height="32" align="absmiddle"></a>&nbsp;&nbsp;<a href="https://github.com/openai/codex">Codex</a> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="assets/agents/deepseek.svg" alt="" width="32" height="32" align="absmiddle"></a>&nbsp;&nbsp;<a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek&nbsp;Harness</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/xai-org/grok-build"><img src="assets/agents/grok.svg" alt="" width="32" height="32" align="absmiddle"></a>&nbsp;&nbsp;<a href="https://github.com/xai-org/grok-build">Grok&nbsp;Build</a> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://github.com/anomalyco/opencode"><img src="assets/agents/opencode.svg" alt="" width="32" height="32" align="absmiddle"></a>&nbsp;&nbsp;<a href="https://github.com/anomalyco/opencode">OpenCode</a> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://github.com/earendil-works/pi"><img src="assets/agents/pi.svg" alt="" width="32" height="32" align="absmiddle"></a>&nbsp;&nbsp;<a href="https://github.com/earendil-works/pi">Pi</a>
+</p>
 
 Grok Build 1.x support ends on March 6, 2027; use the [unified release](https://docs.grok.com/build/whats-new).
 
