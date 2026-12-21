@@ -208,7 +208,8 @@ it('ignores selections outside the active file view', () => {
 it('gates the highlight style on only while the chat shows a mock selection highlight', () => {
   // jsdom lacks the CSS Custom Highlight API; stand in for the browser registry it exposes.
   const highlights = installBrowserHighlights();
-  const highlightStyled = () => document.body.classList.contains('claudian-selection-highlight-active');
+  // The stylesheet's ::highlight rule applies only inside this class.
+  const highlightStyled = () => document.querySelector('.claudian-selection-host') !== null;
   try {
     vi.useFakeTimers();
     const view = new SourceViewer(SOURCE);

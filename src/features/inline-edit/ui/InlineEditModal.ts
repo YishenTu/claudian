@@ -30,7 +30,7 @@ import { normalizeInsertionText } from '@/features/inline-edit/ui/normalizeInser
 import { highlightRenderedTextChanges } from '@/features/inline-edit/ui/renderedTextDiff';
 import { t } from '@/i18n/i18n';
 import { MarkdownRenderScope } from '@/shared/components/MarkdownRenderScope';
-import { hideSelectionHighlight, showSelectionHighlight } from '@/shared/components/SelectionHighlight';
+import { showSelectionHighlight } from '@/shared/components/SelectionHighlight';
 import {
   ComposerDropdownController,
   MentionSource,
@@ -345,6 +345,7 @@ export class InlineEditSession {
   #inlineEdit: { providerId: ProviderId; service: InlineEditService };
   /** Removes the session's key listeners, including the review's Enter/Escape handling once installed. */
   private releaseKeyHandler: (() => void) | null = null;
+  #hideSelectionHighlight: (() => void) | null = null;
   private selectionListener: ((e: Event) => void) | null = null;
   private instructionDraft = '';
   private inputPlaceholder: string | null = null;
@@ -482,9 +483,9 @@ export class InlineEditSession {
 
   #updateSelectionHighlight(): void {
     if (this.source.mode === 'selection' && this.source.from !== this.source.to) {
-      showSelectionHighlight(this.editorView, this.source.from, this.source.to);
+      this.#hideSelectionHighlight = showSelectionHighlight(this.editorView, this.source.from, this.source.to);
     } else {
-      hideSelectionHighlight(this.editorView);
+      this.#hideSelectionHighlight?.();
     }
   }
 
@@ -1027,7 +1028,7 @@ export class InlineEditSession {
       this.#updateHighlight();
       return;
     }
-    hideSelectionHighlight(this.editorView);
+    this.#hideSelectionHighlight?.();
     this.editorView.dispatch({
       effects: showReview.of({
         hidden: this.source.mode === 'selection' ? { from: this.source.from, to: this.source.to } : null,
@@ -1112,8 +1113,7 @@ export class InlineEditSession {
       return;
     }
     this.#phase = { name: 'settled' };
-    this.cleanup({ keepSelectionHighlight: true });
-    this.#restoreSelectionHighlight();
+    this.cleanup();
     this.#focusEditor();
     this.resolve({ decision: 'reject' });
   }
@@ -1138,7 +1138,7 @@ export class InlineEditSession {
     }
   }
 
-  private cleanup(options?: { keepSelectionHighlight?: boolean; editorDestroyed?: boolean }) {
+  private cleanup(options?: { editorDestroyed?: boolean }) {
     this.releaseMentionCacheEvents?.();
     this.releaseMentionCacheEvents = null;
     this.releasePreviews();
@@ -1154,16 +1154,7 @@ export class InlineEditSession {
     this.editorView.dispatch({
       effects: hideInlineEdit.of(null),
     });
-    if (!options?.keepSelectionHighlight) {
-      hideSelectionHighlight(this.editorView);
-    }
-  }
-
-  #restoreSelectionHighlight(): void {
-    if (this.source.mode !== 'selection' || this.source.from === this.source.to) {
-      return;
-    }
-    showSelectionHighlight(this.editorView, this.source.from, this.source.to);
+    this.#hideSelectionHighlight?.();
   }
 
   #isSourceUnchanged(): boolean {

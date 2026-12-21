@@ -1,3 +1,5 @@
+import { ControlledResizeObserver } from '@test/helpers/dom/ResizeObserver';
+
 /**
  * A document in its own window (an iframe), like an Obsidian popout: it has its own DOM constructors, and Obsidian's
  * element helpers create children in the owning document.
@@ -33,5 +35,7 @@ export function createPopoutDocument(): Document {
       if (!(key in target)) Object.defineProperty(target, key, descriptor);
     }
   }
+  popoutWindow.ResizeObserver ??= ControlledResizeObserver;
+  popoutWindow.Range.prototype.getClientRects ??= Range.prototype.getClientRects;
   return popoutDocument;
 }
