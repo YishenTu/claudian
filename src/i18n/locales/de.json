@@ -347,6 +347,8 @@
       "enteringPlan": "Planungsmodus wird gestartet",
       "planComplete": "Plan abgeschlossen",
       "messageAgent": "Agent benachrichtigen",
+      "listProfiles": "Profile auflisten",
+      "createSession": "Sitzung erstellen",
       "listDestinations": "Ziele auflisten",
       "messageSession": "Sitzung benachrichtigen",
       "stopSession": "Sitzung stoppen",
@@ -679,6 +681,9 @@
     },
     "sessionTools": {
       "noSessions": "Keine Sitzungen",
+      "profile": "Profil",
+      "noProfiles": "Keine Profile",
+      "archived": "Archiviert",
       "thisSession": "Diese Sitzung",
       "truncated": "Weitere Sitzungen nicht angezeigt",
       "recipient": "Empfänger",

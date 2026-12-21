@@ -5,7 +5,9 @@ import {
   TOOL_ASK_USER_QUESTION,
   TOOL_BASH,
   TOOL_BASH_OUTPUT,
+  TOOL_CLAUDIAN_CREATE_SESSION,
   TOOL_CLAUDIAN_LIST_DESTINATIONS,
+  TOOL_CLAUDIAN_LIST_PROFILES,
   TOOL_CLAUDIAN_READ_SESSION,
   TOOL_CLAUDIAN_SEND_MESSAGE,
   TOOL_CLOSE_AGENT,
@@ -43,6 +45,7 @@ import { renderAskUserQuestionContent } from '@/features/chat/rendering/tools/as
 import { getScriptLanguage, getScriptSummary, renderScriptContent } from '@/features/chat/rendering/tools/scriptContent';
 import {
   renderListDestinationsContent,
+  renderListProfilesContent,
   renderReadSessionContent,
   renderSendMessageContent,
 } from '@/features/chat/rendering/tools/sessionToolContent';
@@ -261,6 +264,14 @@ const TOOL_PRESENTATIONS: ReadonlyMap<string, ToolPresentation> = new Map<string
   }],
   [TOOL_WRITE_STDIN, { summary: getWriteStdinSummary }],
   [TOOL_WORKFLOW, scriptPresentation('Workflow')],
+  [TOOL_CLAUDIAN_LIST_PROFILES, {
+    name: () => t('chat.tools.listProfiles'),
+    body: renderListProfilesContent,
+  }],
+  [TOOL_CLAUDIAN_CREATE_SESSION, {
+    name: () => t('chat.tools.createSession'),
+    body: renderSendMessageContent,
+  }],
   [TOOL_CLAUDIAN_LIST_DESTINATIONS, {
     name: () => t('chat.tools.listDestinations'),
     body: renderListDestinationsContent,

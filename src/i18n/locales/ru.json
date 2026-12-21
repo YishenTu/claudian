@@ -347,6 +347,8 @@
       "enteringPlan": "Переход в режим планирования",
       "planComplete": "План готов",
       "messageAgent": "Отправить сообщение Agent",
+      "listProfiles": "Показать профили",
+      "createSession": "Создать сессию",
       "listDestinations": "Список адресатов",
       "messageSession": "Отправить сообщение сессии",
       "stopSession": "Остановить сессию",
@@ -679,6 +681,9 @@
     },
     "sessionTools": {
       "noSessions": "Нет сессий",
+      "profile": "Профиль",
+      "noProfiles": "Нет профилей",
+      "archived": "В архиве",
       "thisSession": "Эта сессия",
       "truncated": "Показаны не все сессии",
       "recipient": "Получатель",

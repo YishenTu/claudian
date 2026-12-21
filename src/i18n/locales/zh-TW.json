@@ -347,6 +347,8 @@
       "enteringPlan": "正在進入規劃模式",
       "planComplete": "規劃完成",
       "messageAgent": "向 Agent 傳送訊息",
+      "listProfiles": "列出設定檔",
+      "createSession": "建立工作階段",
       "listDestinations": "列出目標",
       "messageSession": "向工作階段傳送訊息",
       "stopSession": "停止工作階段",
@@ -679,6 +681,9 @@
     },
     "sessionTools": {
       "noSessions": "沒有工作階段",
+      "profile": "設定檔",
+      "noProfiles": "沒有設定檔",
+      "archived": "已封存",
       "thisSession": "此工作階段",
       "truncated": "還有更多工作階段未顯示",
       "recipient": "接收者",

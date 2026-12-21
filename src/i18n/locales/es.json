@@ -347,6 +347,8 @@
       "enteringPlan": "Entrando en modo de planificación",
       "planComplete": "Plan completado",
       "messageAgent": "Enviar mensaje al Agent",
+      "listProfiles": "Listar perfiles",
+      "createSession": "Crear sesión",
       "listDestinations": "Listar destinos",
       "messageSession": "Enviar mensaje a la sesión",
       "stopSession": "Detener sesión",
@@ -679,6 +681,9 @@
     },
     "sessionTools": {
       "noSessions": "No hay sesiones",
+      "profile": "Perfil",
+      "noProfiles": "Sin perfiles",
+      "archived": "Archivada",
       "thisSession": "Esta sesión",
       "truncated": "Hay más sesiones sin mostrar",
       "recipient": "Destinatario",

@@ -16,6 +16,7 @@ interface SessionRow {
   sessionId: string;
   title: string;
   self: boolean;
+  archived: boolean;
 }
 
 interface Destinations {
@@ -51,6 +52,7 @@ function parseSessionRow(value: unknown): SessionRow | null {
     sessionId,
     title: optionalString(row.title) ?? sessionId,
     self: row.self === true,
+    archived: row.archived === true,
   };
 }
 
@@ -106,6 +108,7 @@ export function renderListDestinationsContent(container: HTMLElement, tool: Tool
       } else {
         createSessionLink(row, { sessionId: session.sessionId, text: session.title, cls: 'claudian-session-tool-title', tooltip: false });
       }
+      if (session.archived) addBadge(row, t('chat.sessionTools.archived'), 'archived');
       if (session.self) addBadge(row, t('chat.sessionTools.thisSession'), 'self');
     }
   }
@@ -119,7 +122,33 @@ export function renderListDestinationsContent(container: HTMLElement, tool: Tool
 }
 
 // ============================================
-// claudian_send_message
+// claudian_list_profiles
+// ============================================
+
+export function renderListProfilesContent(container: HTMLElement, tool: ToolSnapshot): void {
+  const profiles = parseResult(tool)?.profiles;
+  if (!Array.isArray(profiles)) return renderRawResult(container, tool);
+  const root = container.createDiv({ cls: 'claudian-session-tool' });
+  if (!profiles.length) {
+    root.createDiv({ cls: 'claudian-tool-empty', text: t('chat.sessionTools.noProfiles') });
+    return;
+  }
+  const list = root.createEl('ul', { cls: 'claudian-session-tool-list' });
+  for (const value of profiles) {
+    const profile = asRecord(value);
+    const name = optionalString(profile?.name);
+    if (!profile || !name) continue;
+    const row = list.createEl('li', { cls: 'claudian-session-tool-row' });
+    row.createSpan({ cls: 'claudian-session-tool-title', text: name });
+    const description = optionalString(profile.description);
+    if (description) row.createSpan({ cls: 'claudian-session-tool-note', text: description });
+    const unavailable = optionalString(profile.unavailable);
+    if (unavailable) addBadge(row, unavailable, 'unavailable');
+  }
+}
+
+// ============================================
+// claudian_create_session and claudian_send_message
 // ============================================
 
 export function renderSendMessageContent(container: HTMLElement, tool: ToolSnapshot): void {
@@ -145,6 +174,8 @@ export function renderSendMessageContent(container: HTMLElement, tool: ToolSnaps
     const mode = getInputText(tool.input, 'mode');
     if (mode === 'steer') addField(t('chat.sessionTools.mode')).setText(t('chat.sessionTools.modeSteer'));
     if (mode === 'interrupt') addField(t('chat.sessionTools.mode')).setText(t('chat.sessionTools.modeInterrupt'));
+    const profile = getInputText(tool.input, 'profile');
+    if (profile) addField(t('chat.sessionTools.profile')).setText(profile);
     const model = getInputText(tool.input, 'model');
     if (model) addField(t('chat.sessionTools.model')).setText(model);
     const reasoning = getInputText(tool.input, 'reasoning');

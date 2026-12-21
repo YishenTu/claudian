@@ -347,6 +347,8 @@
       "enteringPlan": "Entering plan mode",
       "planComplete": "Plan complete",
       "messageAgent": "Message agent",
+      "listProfiles": "List profiles",
+      "createSession": "Create session",
       "listDestinations": "List destinations",
       "messageSession": "Message session",
       "stopSession": "Stop session",
@@ -679,6 +681,9 @@
     },
     "sessionTools": {
       "noSessions": "No sessions",
+      "profile": "Profile",
+      "noProfiles": "No profiles",
+      "archived": "Archived",
       "thisSession": "This session",
       "truncated": "More sessions not shown",
       "recipient": "Recipient",

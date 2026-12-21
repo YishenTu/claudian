@@ -347,6 +347,8 @@
       "enteringPlan": "プランモードに移行中",
       "planComplete": "プラン完了",
       "messageAgent": "Agent にメッセージを送信",
+      "listProfiles": "プロファイル一覧を表示",
+      "createSession": "セッションを作成",
       "listDestinations": "送信先を一覧表示",
       "messageSession": "セッションにメッセージを送信",
       "stopSession": "セッションを停止",
@@ -679,6 +681,9 @@
     },
     "sessionTools": {
       "noSessions": "セッションはありません",
+      "profile": "プロファイル",
+      "noProfiles": "プロファイルなし",
+      "archived": "アーカイブ済み",
       "thisSession": "このセッション",
       "truncated": "表示されていないセッションがあります",
       "recipient": "宛先",

@@ -347,6 +347,8 @@
       "enteringPlan": "계획 모드로 전환 중",
       "planComplete": "계획 완료",
       "messageAgent": "Agent에 메시지 보내기",
+      "listProfiles": "프로필 목록 보기",
+      "createSession": "세션 만들기",
       "listDestinations": "대상 목록 보기",
       "messageSession": "세션에 메시지 보내기",
       "stopSession": "세션 중지",
@@ -679,6 +681,9 @@
     },
     "sessionTools": {
       "noSessions": "세션 없음",
+      "profile": "프로필",
+      "noProfiles": "프로필 없음",
+      "archived": "보관됨",
       "thisSession": "이 세션",
       "truncated": "표시되지 않은 세션이 더 있습니다",
       "recipient": "받는 세션",

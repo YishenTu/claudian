@@ -347,6 +347,8 @@
       "enteringPlan": "正在进入规划模式",
       "planComplete": "规划完成",
       "messageAgent": "向 Agent 发送消息",
+      "listProfiles": "列出配置档",
+      "createSession": "创建会话",
       "listDestinations": "列出目标",
       "messageSession": "向会话发送消息",
       "stopSession": "停止会话",
@@ -679,6 +681,9 @@
     },
     "sessionTools": {
       "noSessions": "没有会话",
+      "profile": "配置档",
+      "noProfiles": "暂无配置档",
+      "archived": "已归档",
       "thisSession": "本会话",
       "truncated": "还有更多会话未显示",
       "recipient": "接收方",
