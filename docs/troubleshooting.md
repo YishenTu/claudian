@@ -66,4 +66,4 @@ When asking for help, share the variable names involved rather than their secret
 
 ## More help
 
-For provider-specific installation and configuration guidance, refer to the provider documentation linked in the [Requirements](../README.md#requirements) section. If you have a feature request or run into a bug, please [submit a GitHub issue](https://github.com/YishenTu/claudian/issues).
+For provider-specific installation and configuration guidance, refer to the provider documentation linked in the [Supported agents](../README.md#supported-agents) section. If you have a feature request or run into a bug, please [submit a GitHub issue](https://github.com/YishenTu/claudian/issues).
