@@ -129,30 +129,48 @@ function buildInputToolbar(
     };
   };
 
+  const { runtime } = core.session;
+  const conversation = runtime.model.conversationController;
   const modelSelection = new TabModelSelectionCoordinator({
     isOwnerLive: () => {
       const tab = runtimeRef.current();
       return tab !== null && options.isRuntimeLive(tab);
     },
-    readDraft: () => ({
-      providerId: core.providerId,
-      model: core.draftModel,
-    }),
-    applyModel: (model) => {
-      core.session.selectDraft(core.providerId, model);
+    canSelectDraft: () => conversation.context.changeable,
+    getProviderId: () => core.providerId,
+    applyTarget: target => {
+      const { providerId, model } = target;
+      const switching = providerId !== core.providerId;
+      if ('id' in target) {
+        runtime.draftSelections?.merge(providerId, {
+          selectedModel: model, selectedReasoning: target.reasoning ?? undefined,
+          selectedPermissionMode: target.permissionMode,
+        });
+        runtime.selectDraft(providerId, model, target.id);
+        runtimeRef.requirePublished().ui.permissionToggle.updateDisplay();
+      } else {
+        runtime.selectDraft(providerId, model);
+      }
+      if (switching) {
+        syncTabProviderServices(core, core.services);
+        runtimeRef.requirePublished().ui.composerDropdown.clearProviderCatalog();
+      }
     },
-    applyProviderTarget: ({ providerId, model }) => {
-      core.session.selectDraft(providerId, model);
-      syncTabProviderServices(core, core.services);
-      runtimeRef.requirePublished().ui.composerDropdown.clearProviderCatalog();
-    },
-    restoreDraft: ({ providerId, model }) => {
-      const tab = runtimeRef.requirePublished();
-      core.session.selectDraft(providerId, model);
-      syncTabProviderServices(core, core.services);
-      syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
-      refreshTabProviderUI(tab);
-      applyProviderUIGating(tab, plugin);
+    captureRollback: targetProvider => {
+      const { providerId, draftModel } = core;
+      const { profileId } = conversation.context;
+      // Only the destination's choices can be overwritten during this transition.
+      const choices = runtime.draftSelections?.get(targetProvider);
+      return () => {
+        const tab = runtimeRef.requirePublished();
+        if (choices) runtime.draftSelections?.set(targetProvider, choices);
+        else runtime.draftSelections?.delete(targetProvider);
+        runtime.selectDraft(providerId, draftModel, profileId ?? null);
+        syncTabProviderServices(core, core.services);
+        syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
+        refreshTabProviderUI(tab);
+        applyProviderUIGating(tab, plugin);
+      };
     },
     initializeProvider: async (providerId) => {
       await options.onProviderChanged?.(runtimeRef.requirePublished(), providerId);
@@ -179,7 +197,6 @@ function buildInputToolbar(
     return true;
   };
 
-  const conversation = core.session.runtime.model.conversationController;
   const selectBlank = async (choice: string | (ProfileSetup & { id: string })): Promise<void> => {
     const tab = runtimeRef.requirePublished();
     const target = typeof choice === 'string'
@@ -192,10 +209,9 @@ function buildInputToolbar(
       tab.ui.modelSelector.updateDisplay();
       return;
     }
-    const result = await modelSelection.selectBlank(request, {
-      providerId: newProvider,
-      model,
-    });
+    const result = await modelSelection.selectBlank(
+      request, 'intent' in target ? { providerId: newProvider, model } : target,
+    );
     if (result.status === 'superseded') return;
 
     const isSelectionTargetCurrent = (): boolean => (
@@ -212,15 +228,6 @@ function buildInputToolbar(
         target.intent, { providerId: newProvider, model }, isSelectionTargetCurrent,
       );
       if (!didCommit || !isSelectionTargetCurrent()) return;
-    } else {
-      // Commit the profile only after the provider transition succeeds. Keep the draft's tier.
-      const selections = core.session.runtime.draftSelections;
-      if (!selections || !conversation.context.changeable) return;
-      selections.merge(newProvider, {
-        selectedModel: model,
-        selectedReasoning: target.reasoning ?? undefined, selectedPermissionMode: target.permissionMode,
-      });
-      conversation.selectProfile(target.id);
     }
 
     const uiConfig = ProviderRegistry.getChatUIConfig(newProvider);

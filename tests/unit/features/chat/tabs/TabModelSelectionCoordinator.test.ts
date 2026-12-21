@@ -2,7 +2,7 @@ import { deferred } from '@test/helpers/async';
 
 import {
   TabModelSelectionCoordinator,
-  type TabModelSelectionDraft,
+  type TabModelTarget,
 } from '@/features/chat/tabs/TabModelSelectionCoordinator';
 
 interface Deferred {
@@ -12,7 +12,7 @@ interface Deferred {
 }
 
 function createHarness() {
-  let draft: TabModelSelectionDraft = {
+  let draft: TabModelTarget = {
     providerId: 'claude',
     model: 'claude-default',
   };
@@ -22,16 +22,19 @@ function createHarness() {
     initializations.set(providerId, transition);
     return transition.promise;
   });
-  const restoreDraft = vi.fn((restored: TabModelSelectionDraft) => {
+  const restoreDraft = vi.fn((restored: TabModelTarget) => {
     draft = { ...restored };
   });
   let ownerIsLive = true;
   const coordinator = new TabModelSelectionCoordinator({
     isOwnerLive: () => ownerIsLive,
-    readDraft: () => ({ ...draft }),
-    applyModel: (model) => { draft = { ...draft, model }; },
-    applyProviderTarget: (target) => { draft = { ...target }; },
-    restoreDraft,
+    canSelectDraft: () => true,
+    getProviderId: () => draft.providerId,
+    applyTarget: (target) => { draft = { ...target }; },
+    captureRollback: () => {
+      const previous = draft;
+      return () => restoreDraft(previous);
+    },
     initializeProvider,
   });
 

@@ -309,9 +309,18 @@ export class ChatSessionRuntime {
     this.replaceIdentity(conversationId, providerId, null);
   }
 
-  selectDraft(providerId: ProviderId | null, model: string | null): void {
-    if (this.conversationId !== null) throw new Error('Cannot select a draft on a bound session');
-    this.replaceIdentity(null, providerId, model);
+  /** Omit profileId for manual model changes. A rollback can explicitly clear it with null. */
+  selectDraft(providerId: ProviderId | null, model: string | null, profileId?: string | null): void {
+    const current = this.binding;
+    if (current.phase !== 'draft') throw new Error('Cannot select a draft on a bound session');
+    const changed = providerId !== current.providerId || model !== current.draftModel;
+    if (changed) {
+      this.binding = { ...current, providerId, draftModel: model };
+      this.identityRevisionValue++;
+    }
+    // Both context and identity notifications must observe the complete selection.
+    if (profileId !== undefined) this.model.conversationController.selectProfile(profileId ?? undefined);
+    if (changed) this.publish('identity');
   }
 
   setConversationId(conversationId: string | null): void {
@@ -327,14 +336,10 @@ export class ChatSessionRuntime {
       return;
     }
 
-    if (conversationId === null) {
-      if (providerId === current.providerId && draftModel === current.draftModel) return;
-      this.binding = { ...current, providerId, draftModel };
-    } else {
-      // The pool must accept the ID before the draft or its revision changes.
-      current.claimConversation?.(conversationId);
-      this.binding = { phase: 'bound', conversationId, providerId };
-    }
+    if (conversationId === null) return this.selectDraft(providerId, draftModel);
+    // The pool must accept the ID before the draft or its revision changes.
+    current.claimConversation?.(conversationId);
+    this.binding = { phase: 'bound', conversationId, providerId };
     this.identityRevisionValue++;
     this.publish('identity');
   }
