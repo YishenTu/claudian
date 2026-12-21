@@ -93,7 +93,7 @@ interface SessionSummary {
 
 ### `listSessions`
 
-Returns non-archived sessions, most recently active first. `limit` is an integer from 1 to 200 and defaults to 50; `truncated` is `true` when more sessions exist. Use `status` to check whether a session is busy before sending.
+Returns non-archived sessions, most recently active first. `limit` is an integer from 1 to 200 and defaults to 50; `truncated` is `true` when more sessions exist. Use `status` to check whether a session is busy before sending. The additional filters and uncapped limit in [agent session tools](cross-session-messaging.md) apply only to agents.
 
 ### `listSessionOptions`
 
@@ -118,7 +118,7 @@ const { sessionId } = await api.createSession({
 await api.openSession(sessionId, { focus: true });
 ```
 
-- Supply nonblank `text`. Claudian reads the options when you call `createSession`. As with `send`, the call skips live selections, session mention expansion and composer command handling. The execution layer still recognizes `/compact` and omits linked content on that turn.
+- Supply nonblank `text`. Claudian reads the options when you call `createSession`. As with `send`, the call skips live selections, session and profile mention expansion and composer command handling. The execution layer still recognizes `/compact` and omits linked content on that turn.
 - Omit `provider` and `model` to use the new-chat defaults. If the saved model is unavailable, Claudian uses the first available model from that provider or rejects if there is none. An explicit provider requires a model. A model alone uses the default provider. An explicit `reasoning` must be supported by that model. Choices apply to this session and leave saved defaults unchanged.
 - Pass a live `projectId` to use its instructions and memory. Pass an existing vault-relative file or folder as `linkedContentPath` to include it on the first turn. By default the new session has no project, parent session or linked note.
 - Invalid options reject before creation. If delivery fails after creation, the error carries the created `sessionId` and original `cause`. If the project is archived during creation and the session loses its membership, Claudian rejects the call without sending the prompt.

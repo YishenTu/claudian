@@ -2,7 +2,7 @@
 
 Agents in one Claudian session can find other sessions, read them, send them messages, steer or interrupt their work, and start new sessions on any enabled provider. An agent can hand off a task, consult a session that already has the right context, or delegate work to a different model.
 
-Agents use three tools for this. You don't call them yourself: ask the agent, for example "ask the Review session what it found" or "start a Codex session to write the tests".
+Agents use five tools for this. You don't call them yourself: ask the agent, for example "ask the Review session what it found" or "start a Codex session to write the tests".
 
 For other Obsidian plugins that want to send prompts to sessions, see the [Plugin API guide](plugin-api.md).
 
@@ -10,13 +10,15 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 
 | Tool | What it does |
 |---|---|
-| `claudian_list_destinations` | Lists the sessions an agent can message, and optionally the providers, models and reasoning levels it can start a new session with. |
-| `claudian_send_message` | Sends a message to an existing session, or starts a new session with it. |
+| `claudian_list_destinations` | Finds sessions and optionally lists projects, enabled providers, available models and reasoning levels. |
+| `claudian_list_profiles` | Lists profile names, descriptions, models, effort and permission modes, with a reason for unavailable profiles. Profile prompts stay private. |
+| `claudian_create_session` | Starts a session with a task, using a profile, explicit model options or new-tab defaults. |
+| `claudian_send_message` | Sends a message to an existing session. |
 | `claudian_read_session` | Reads another session's prompts and final replies. |
 
 ### Listing sessions
 
-`claudian_list_destinations` returns non-archived sessions, most recently active first. Each entry has the session's id, title, provider and status:
+`claudian_list_destinations` returns non-archived sessions by default, most recently active first. Each entry has the session's id, title, provider, last active time (`lastActivityAt`) and status.
 
 | Status | Meaning |
 |---|---|
@@ -25,9 +27,10 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 | `awaiting-user` | Waiting for you to answer a question or approval. |
 
 - The session you are viewing is marked `active`, and the calling session is marked `self`. A session cannot message itself.
-- It returns 50 sessions by default and at most 200; `truncated` is set when more exist.
+- It returns 50 sessions by default. Set `limit` to any positive integer. `truncated` is set when more matches exist.
+- `query` matches part of a title, ignoring case. With `includeArchived: true`, archived sessions appear with `archived: true`. Agents can read them but cannot message them.
 - With `includeProviders: true`, it also lists the enabled providers with their models and reasoning levels, and marks the provider, model and reasoning level a new tab would use.
-- With `project: true`, it lists only the sessions in the calling session's project. See [Projects](projects.md).
+- Set `projectId` to list sessions in a specific project. See [Projects](projects.md).
 - With `includeProjects: true`, it also lists the non-archived projects a new session can start in, and marks the calling session's project `current`.
 
 ### Sending a message
@@ -47,7 +50,11 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 
 #### Starting a new session
 
-Without a `sessionId`, the message starts a new session. Omitted choices follow your new-tab defaults. An agent can pick a `provider` (which then needs a `model`), a `model`, and a `reasoning` level. Invalid choices are rejected with the valid options listed. A session started from a project member joins that project. An agent can pass a `projectId` to start the session in another project instead: its first turn uses that project's instructions and memory, and it appears with the project's sessions. An unknown or archived project is rejected before the session is created.
+`claudian_create_session` accepts a task in `text` and returns the session details as soon as the task is accepted. Replies are never forwarded automatically.
+
+An agent can pass a `profile` by name, ignoring case. The new session uses that profile’s model, effort and permission mode, even if the caller asks for approval and the profile skips it. Unknown or unavailable profiles fail before creation. Profile names cannot be combined with model options.
+
+Without a profile, omitted choices follow your new-tab defaults. An agent can pick a `provider` (which then needs a `model`), a `model`, and a `reasoning` level. Invalid choices are rejected with the valid options listed. A session started from a project member joins that project. An agent can pass a `projectId` to start the session in another project instead: its first turn uses that project's instructions and memory, and it appears with the project's sessions. An unknown or archived project is rejected before the session is created.
 
 The new session records the session that started it, and the session list shows the two together. In the sidebar, sessions an agent started, and forks, fold under the session they came from, behind a collapsed row such as **2 Agent Sessions · 1 Fork**:
 
@@ -75,7 +82,7 @@ A reasoning level chosen by an agent is saved with that session and leaves your 
 
 `claudian_read_session` returns a session's transcript as Markdown: each turn's prompt and final reply, without tool calls, thinking, or a turn still running. Turns are numbered from 1.
 
-- A read holds the latest turns that fit in about 40,000 characters. When `fromTurn` is greater than 1, the agent passes it as `beforeTurn` to page back. A single turn that is too long is truncated.
+- A read holds the latest turns that fit in about 40,000 characters. When `fromTurn` is greater than 1, the agent passes it as `beforeTurn` to page back. Claudian returns a single oversized turn in full. The provider may still shorten long tool results.
 - A loaded session, in a tab or in the background, is read live; any other session is read from its stored history.
 - Archived sessions can be read by id.
 
@@ -100,12 +107,15 @@ The agent sees the message wrapped in `<session_message from="…" session_id="�
 | Tool | Card |
 |---|---|
 | List destinations | The returned sessions, linking to each, with the calling session marked **This session**. |
-| Message session | The recipient (**New session** when the send created it), the requested model and reasoning, the delivery mode, and the full message. A stop without a message is titled **Stop session**. |
+| List profiles | Profile names, descriptions and any reasons they are unavailable. |
+| Create session | A link to the new session, the requested profile or model options and the task. |
+| Message session | The recipient, any requested model and reasoning, the delivery mode and the full message. A stop without a message is titled **Stop session**. |
 | Read session | The session and the returned turn range. The transcript itself stays with the agent. |
 
-## Pointing an agent at a session
+## Pointing an agent at a session or profile
 
 - **@ mentions:** type `@` in the composer and pick a Claudian session. The agent receives the session's title, id, provider and last update, and reads it with `claudian_read_session` when it needs the content.
+- **Profiles:** pick a profile from the same `@` list. The agent receives its name and description. This leaves the current session unchanged.
 - **Copy session ID:** in a session's menu in the session list, choose **Copy session ID** and paste it into your prompt. It is offered for non-archived sessions.
 
 ## Availability
@@ -114,8 +124,9 @@ The tools are available in main chat and side chat sessions on these providers:
 
 | Provider | Notes |
 |---|---|
+| Antigravity | |
 | Claude Code | |
-| Codex | A thread keeps the tools it started with. Threads created before the session tools have none; older threads may lack the read tool, the send modes, project listing, or choosing a project for a new session. Start a new session to get the current tools. |
+| Codex | A thread keeps the tools it started with. Threads created before the session tools have none; older threads may lack the read tool, the send modes, project options, profiles, the create tool or newer search filters. Start a new session to get the current tools. |
 | DeepSeek Harness | |
 | Grok Build | |
 | OpenCode | |
@@ -124,4 +135,4 @@ The tools are available in main chat and side chat sessions on these providers:
 - On providers or threads without the read tool, an @ mention still carries the session id, but the agent cannot read the session.
 - Calls that Claudian cannot tie to a running chat session are rejected with "Session tools are only available in Claudian main chat sessions with the default tool policy." For example, a Codex fork or a session on a shared OpenCode or DeepSeek Harness process may see the tools listed without being bound to a Claudian chat; its calls fail.
 - A side chat acts as its parent session: its `self` entry and the sender of its messages are the parent, so it cannot message its own parent. A side chat on a draft that hasn't been sent yet has no session tools.
-- OpenCode, DeepSeek Harness and Grok Build sessions reach the tools through a listener that accepts connections from 127.0.0.1 only.
+- Antigravity, OpenCode, DeepSeek Harness and Grok Build sessions reach the tools through a listener that accepts connections from 127.0.0.1 only.
