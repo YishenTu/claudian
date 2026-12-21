@@ -459,19 +459,27 @@ it.each([
   expect(h.host.createConversation).not.toHaveBeenCalled();
 });
 
-it('applies an explicit model and reasoning to the new session before its first turn', async () => {
-  const h = (await setup());
+it.each([
+  { reasoning: 'low', expected: 'low' },
+  { reasoning: undefined, expected: 'medium' },
+])('starts a session with the explicit model and $expected effort when High is unavailable', async ({ reasoning, expected }) => {
+  const h = await setup();
+  await h.host.mutateSettings(settings => {
+    settings.providerConfigs.claude = claudeCatalogFixture(['claude-sonnet-4-5'], ['low', 'medium']);
+  });
+  const { providers } = await h.binding.port.list(listArgs({ includeProviders: true }), signal());
+  expect(providers?.[0].models[0].reasoning).toEqual({ options: ['low', 'medium'], default: 'medium' });
   vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
   const { sessionId, status, provider, title } = await h.binding.port.send({
-    text: 'New task', provider: 'claude', model: 'claude-sonnet-4-5', reasoning: 'low',
+    text: 'New task', provider: 'claude', model: 'claude-sonnet-4-5', reasoning,
   }, signal());
   expect({ status, provider, title }).toEqual({ status: 'started', provider: 'claude', title: h.repository.getSummary(sessionId)?.title });
   expect(h.repository.getSummary(sessionId)).toMatchObject({
-    selectedModel: 'claude-code/claude-sonnet-4-5', selectedReasoning: 'low',
+    selectedModel: 'claude-code/claude-sonnet-4-5', selectedReasoning: expected,
   });
   expect(h.repository.getMetadataSync(sessionId)?.origin).toEqual({ kind: 'session-tool', conversationId: 'sender' });
   await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
-  expect(modelChoice(h.backend.latest.requests[0])).toEqual({ model: 'claude-code/claude-sonnet-4-5', reasoning: 'low' });
+  expect(modelChoice(h.backend.latest.requests[0])).toEqual({ model: 'claude-code/claude-sonnet-4-5', reasoning: expected });
   // The session-owned choice does not rewrite the user's saved effort.
   expect(h.host.settings.effortLevel).toBe('high');
   h.backend.latest.complete();
