@@ -1,4 +1,4 @@
-import type { SessionToolProfile, SessionToolReadSessionResult, SessionToolSendStatus } from '@/core/session-tools/sessionToolSpecs';
+import type { SessionToolProfile, SessionToolSendStatus } from '@/core/session-tools/sessionToolSpecs';
 import type { AskUserAnswers, ClaudianSettings } from '@/core/types';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
 import type {
@@ -61,8 +61,6 @@ export interface ClaudianAPI {
   send(sessionId: string, options: ClientSendOptions): Promise<SessionToolSendStatus>;
   /** The last finished turn's final reply as Markdown; empty when none has finished. */
   read(sessionId: string): Promise<string>;
-  /** A page of finished turns, ending before the optional turn number. */
-  readTranscript(sessionId: string, options?: { beforeTurn?: number }): Promise<SessionToolReadSessionResult>;
   /** Approvals and questions awaiting the user, with every option the prompt offers. */
   getPendingInteractions(sessionId: string): ClaudianPendingInteraction[];
   /** Answers a pending request as its on-screen prompt would; rejects answers the prompt would not accept. */
@@ -128,10 +126,6 @@ export function createClaudianAPI(
     read: async (sessionId: string) => {
       requireAllowed();
       return messaging.readLastReply(sessionId);
-    },
-    readTranscript: async (sessionId: string, options?: { beforeTurn?: number }) => {
-      requireAllowed();
-      return messaging.readTranscript(sessionId, options);
     },
     getPendingInteractions: (sessionId: string) => {
       requireAllowed();

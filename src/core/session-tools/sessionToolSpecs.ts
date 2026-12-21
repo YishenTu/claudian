@@ -342,14 +342,6 @@ export function decodeSessionListOptions(options: { [K in keyof SessionListFilte
   };
 }
 
-export function decodeSessionRead(sessionId: unknown, beforeTurn: unknown): SessionToolReadSessionArgs | string {
-  if (typeof sessionId !== 'string' || sessionId.trim() === '') return '"sessionId" must be a non-empty string.';
-  if (beforeTurn !== undefined && (typeof beforeTurn !== 'number' || !Number.isInteger(beforeTurn) || beforeTurn < 1)) {
-    return '"beforeTurn" must be a positive integer.';
-  }
-  return { sessionId, ...(beforeTurn !== undefined ? { beforeTurn } : {}) };
-}
-
 export function sessionChoiceError({ profile, provider, model, reasoning }: Partial<SessionToolCreateSessionArgs>): string | undefined {
   if (profile !== undefined && (provider !== undefined || model !== undefined || reasoning !== undefined)) {
     return '"profile" cannot be combined with "provider", "model" or "reasoning".';
@@ -401,9 +393,15 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
     } } };
   }
   if (name === TOOL_CLAUDIAN_READ_SESSION) {
-    const read = decodeSessionRead(record.sessionId, record.beforeTurn ?? undefined);
-    if (typeof read === 'string') return { ok: false, error: read };
-    return { ok: true, call: { tool: name, args: read } };
+    const { sessionId } = record;
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') {
+      return { ok: false, error: '"sessionId" must be a non-empty string.' };
+    }
+    const beforeTurn = record.beforeTurn ?? undefined;
+    if (beforeTurn !== undefined && (typeof beforeTurn !== 'number' || !Number.isInteger(beforeTurn) || beforeTurn < 1)) {
+      return { ok: false, error: '"beforeTurn" must be a positive integer.' };
+    }
+    return { ok: true, call: { tool: name, args: { sessionId, ...(beforeTurn !== undefined ? { beforeTurn } : {}) } } };
   }
 
   const mode = record.mode ?? 'queue';

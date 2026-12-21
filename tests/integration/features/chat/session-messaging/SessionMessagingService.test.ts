@@ -334,11 +334,6 @@ it('reads stored transcripts by id, archived included, loading metadata the defe
   });
   expect(read.content).toContain('## T1 user\nq1\n\n## T1 assistant\na1');
   expect(await h.binding.port.read({ sessionId: 'archived', beforeTurn: 1 }, signal())).toMatchObject({ fromTurn: 0, toTurn: 0, totalTurns: 1 });
-  const api = createReadingClaudianAPI(h.service);
-  expect(await api.readTranscript('archived')).toEqual(read);
-  expect(await api.readTranscript('archived', { beforeTurn: 1 })).toMatchObject({ fromTurn: 0, toTurn: 0, totalTurns: 1 });
-  await expect(api.readTranscript('archived', { beforeTurn: 1.5 })).rejects.toThrow(/beforeTurn/);
-  await expect(api.readTranscript(' ')).rejects.toThrow(/sessionId/);
   await expect(h.binding.port.read({ sessionId: 'missing' }, signal())).rejects.toThrow('The session does not exist');
   expect(h.pool.getAll()).toHaveLength(0);
 });
@@ -1399,7 +1394,6 @@ describe('outside-client API', () => {
     await expect(api.listProfiles()).rejects.toThrow(refusal);
     await expect(api.listSessionOptions()).rejects.toThrow(refusal);
     await expect(api.read('recipient')).rejects.toThrow(refusal);
-    await expect(api.readTranscript('recipient')).rejects.toThrow(refusal);
 
     // The same API object follows the setting without a reload.
     await h.host.mutateSettings(settings => { settings.allowPluginAPIActions = true; });

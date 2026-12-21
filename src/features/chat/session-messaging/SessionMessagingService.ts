@@ -1,7 +1,6 @@
 import type { ProviderId } from '@/core/providers/types';
 import {
   decodeSessionListOptions,
-  decodeSessionRead,
   type SessionListFilters,
   type SessionToolCreateSessionArgs,
   type SessionToolDeliveryStatus,
@@ -144,12 +143,6 @@ export class SessionMessagingService {
     const filters = decodeSessionListOptions(options);
     if (typeof filters === 'string') return Promise.reject(new Error(filters));
     return this.track(this.shutdown.signal, signal => this.list(null, { ...filters, includeProviders: false }, signal));
-  }
-
-  readTranscript(sessionId: string, { beforeTurn }: { beforeTurn?: number } = {}): Promise<SessionToolReadSessionResult> {
-    const args = decodeSessionRead(sessionId, beforeTurn);
-    if (typeof args === 'string') return Promise.reject(new Error(args));
-    return this.track(this.shutdown.signal, signal => this.read(args, signal));
   }
 
   /** Rejects when the session does not exist or is archived. */

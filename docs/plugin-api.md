@@ -64,8 +64,6 @@ interface ClaudianAPI {
   send(sessionId: string, options: { text?: string; mode?: 'queue' | 'steer' | 'interrupt' }): Promise<SendStatus>;
   /** The last finished turn's final reply as Markdown; empty when no turn has finished. */
   read(sessionId: string): Promise<string>;
-  /** A page of completed turns, in chronological order. */
-  readTranscript(sessionId: string, options?: { beforeTurn?: number }): Promise<TranscriptPage>;
   /** Approvals and questions awaiting the user, with every option the prompt offers. */
   getPendingInteractions(sessionId: string): PendingInteraction[];
   /** Answers a pending request as its on-screen prompt would. */
@@ -116,17 +114,6 @@ interface SessionSummary {
   active: boolean;
   lastActivityAt: string;
   archived?: true;
-}
-
-interface TranscriptPage {
-  sessionId: string;
-  title: string;
-  provider: string;
-  status: SessionSummary['status'];
-  content: string;
-  fromTurn: number;
-  toTurn: number;
-  totalTurns: number;
 }
 ```
 
@@ -214,24 +201,6 @@ The text arrives as an ordinary user prompt and bypasses composer processing, as
 ### `read`
 
 Returns the final answer of the last finished turn as Markdown: the text the agent wrote after its last piece of work, without progress commentary, tool calls or thinking. A turn still running is not included, even after a prompt was steered into it. When a turn produced no text, it returns `(interrupted)`, `(error)` or `(no reply)`. Stripping Markdown, for example for speech, is up to the caller.
-
-### `readTranscript`
-
-Returns a page of completed turns from a live or archived session. The Markdown in `content` contains a session header followed by each prompt and final reply in chronological order. It omits tool calls, thinking and the running turn. Claudian reads a loaded session live and uses stored history otherwise. Use `read` when you only need the latest final answer.
-
-The first page holds the newest turns that fit in about 40,000 characters. A single oversized turn is returned in full. `totalTurns` counts all completed turns. `fromTurn` and `toTurn` are the first and last turn numbers on this page, starting at 1. Both are 0 for an empty page.
-
-When `fromTurn` is greater than 1, pass it as `beforeTurn` to fetch the previous page. This option takes a positive integer and excludes the specified turn.
-
-```ts
-if (!api.readTranscript) return;
-let page = await api.readTranscript(sessionId);
-const pages = [page.content];
-while (page.fromTurn > 1) {
-  page = await api.readTranscript(sessionId, { beforeTurn: page.fromTurn });
-  pages.unshift(page.content);
-}
-```
 
 ### `getPendingInteractions` and `answerInteraction`
 
