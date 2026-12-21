@@ -183,6 +183,16 @@ describe('MentionSource', () => {
   });
 });
 
+it('ranks profile names by exact match, prefix and substring, alphabetically within each group', () => {
+  const names = ['Doc Reviewer', 'Reviewer Pro', 'Code Reviewer', 'Reviewer', 'Reviewer Lite', 'Writer'];
+  const { source: value } = source({}, {
+    getProfileItems: () => names.map(label => ({ id: label, kind: 'value', label, replacement: label })),
+  });
+  const query = '@reviewer';
+  const items = value.load(value.match(query, query.length)!, new AbortController().signal);
+  expect(items.map(item => item.label)).toEqual(['Reviewer', 'Reviewer Lite', 'Reviewer Pro', 'Code Reviewer', 'Doc Reviewer']);
+});
+
 it('mixes opt-in sessions with files by prefix then recency, including the empty query', async () => {
   const now = testDate().getTime();
   const { source: value } = source({

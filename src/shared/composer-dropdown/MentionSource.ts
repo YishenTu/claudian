@@ -151,6 +151,11 @@ export class MentionSource implements ComposerDropdownSource {
     if (signal.aborted) throw new DOMException('Mention lookup was cancelled.', 'AbortError');
     const query = match.query.toLocaleLowerCase();
     const profiles = this.options.getProfileItems?.().filter(item => item.label.toLocaleLowerCase().includes(query)) ?? [];
+    const rank = (item: ComposerDropdownValueItem) => {
+      const name = item.label.toLocaleLowerCase();
+      return name === query ? 0 : name.startsWith(query) ? 1 : 2;
+    };
+    profiles.sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label));
     return [...profiles, ...this.#vaultItems(query, this.options.getSessionItems?.() ?? [])];
   }
 
