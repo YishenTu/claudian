@@ -147,8 +147,7 @@ export async function updateSessionProviderSettings(
     if (tab.conversationId) {
       await plugin.updateConversation(tab.conversationId, changes);
     } else {
-      tab.draftSelections?.set(providerId, {
-        ...tab.draftSelections.get(providerId),
+      tab.draftSelections?.merge(providerId, {
         ...(changes.selectedReasoning !== undefined && { selectedModel: model ?? undefined }),
         ...changes,
       });

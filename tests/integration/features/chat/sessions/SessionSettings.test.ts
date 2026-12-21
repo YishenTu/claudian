@@ -13,6 +13,7 @@ import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCo
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { ClaudianSettings } from '@/core/types';
 import { buildChatExecutionConfiguration } from '@/features/chat/execution/chatExecutionConfiguration';
+import { DraftSelections } from '@/features/chat/sessions/ChatSessionRuntime';
 import { getSessionSettingsSnapshot, updateSessionProviderSettings, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { CodexExecutionBackend } from '@/providers/codex/execution/CodexExecutionBackend';
@@ -124,7 +125,7 @@ async function createCodexFixture(savedServiceTier: string, initialModel: string
     draftModel: `openai-codex/${initialModel}` as string | null,
     identityRevision: 1,
     admitsConversationOperations: true,
-    draftSelections: new Map(),
+    draftSelections: new DraftSelections(),
   };
 
   let turnCount = 0;
@@ -225,7 +226,7 @@ describe('Codex session service-tier initialization and wire resolution', () => 
         draftModel: `openai-codex/${ULTRAFAST_ONLY_NO_DEFAULT}` as string | null,
         identityRevision: 1,
         admitsConversationOperations: true,
-        draftSelections: new Map(),
+        draftSelections: new DraftSelections(),
       };
       const freshResult = await fastSelection.submitTurn(freshTab);
       expect(freshResult.wireServiceTier).toBe('default');
@@ -258,7 +259,7 @@ describe('Codex session service-tier initialization and wire resolution', () => 
       draftModel: null as string | null,
       identityRevision: 1,
       admitsConversationOperations: true,
-      draftSelections: new Map(),
+      draftSelections: new DraftSelections(),
     };
 
     // Even before a model is available, a provider without a service-tier policy projects 'default'.

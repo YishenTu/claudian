@@ -216,8 +216,8 @@ function buildInputToolbar(
       // Commit the profile only after the provider transition succeeds. Keep the draft's tier.
       const selections = core.session.runtime.draftSelections;
       if (!selections || !conversation.context.changeable) return;
-      selections.set(newProvider, {
-        ...selections.get(newProvider), selectedModel: model,
+      selections.merge(newProvider, {
+        selectedModel: model,
         selectedReasoning: target.reasoning ?? undefined, selectedPermissionMode: target.permissionMode,
       });
       conversation.selectProfile(target.id);

@@ -18,7 +18,13 @@ export interface SessionIdentity {
   draftSessionKey?: string;
 }
 
-type DraftSelections = Map<ProviderId, ConversationSelections & { selectedModel?: string }>;
+type DraftChoices = ConversationSelections & { selectedModel?: string };
+
+export class DraftSelections extends Map<ProviderId, DraftChoices> {
+  merge(providerId: ProviderId, choices: DraftChoices): void {
+    this.set(providerId, { ...this.get(providerId), ...choices });
+  }
+}
 
 type SessionBinding = { providerId: ProviderId | null } & (
   | { phase: 'draft'; selections: DraftSelections; draftModel: string | null; claimConversation?: (id: string) => void }
@@ -171,7 +177,7 @@ export class ChatSessionRuntime {
   ) {
     const { providerId, conversationId, draftModel } = identity;
     this.binding = conversationId === null
-      ? { phase: 'draft', selections: new Map(), draftModel, providerId, claimConversation }
+      ? { phase: 'draft', selections: new DraftSelections(), draftModel, providerId, claimConversation }
       : { phase: 'bound', conversationId, providerId };
     let wasActive = false;
     this.turns.subscribe(() => {
