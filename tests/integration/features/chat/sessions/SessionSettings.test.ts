@@ -317,7 +317,7 @@ it.each(['retired', { invalid: true }])('fails closed on invalid stored choices 
   });
 });
 
-it('seeds legacy choices once without writing on load or hydration, then saves them on the next edit', async () => {
+it('reads current defaults for legacy sessions without pinning them on load, hydration or rename', async () => {
   const fixture = await createCodexFixture('priority', FAST_MODEL);
   onTestFinished(fixture.dispose);
   const { repository, chatHost, reopen, store } = fixture;
@@ -334,46 +334,21 @@ it('seeds legacy choices once without writing on load or hydration, then saves t
   expect(getSessionSettingsSnapshot(tab, chatHost).reasoning).toBe('high');
   await chatHost.getConversationById(id);
   expect(writes).not.toHaveBeenCalled();
-  await updateSessionReasoning(fixture.tab, chatHost, 'low');
-  await chatHost.updateConversation(id, { title: 'Edited' });
-  expect((await store.metadataReader.load(id))?.metadata).toMatchObject({
-    selectedReasoning: 'high', selectedPermissionMode: 'yolo', selectedServiceTier: 'priority',
+  await updateSessionProviderSettings(fixture.tab, chatHost, {
+    selectedPermissionMode: 'normal', selectedReasoning: 'low', selectedServiceTier: 'default',
   });
+  expect(getSessionSettingsSnapshot(tab, chatHost)).toMatchObject({
+    permissionMode: 'normal', reasoning: 'low', serviceTier: 'default',
+  });
+  await chatHost.updateConversation(id, { title: 'Edited' });
+  const edited = (await store.metadataReader.load(id))!.metadata;
+  expect(edited.title).toBe('Edited');
+  expect(edited.selectedPermissionMode).toBeUndefined();
+  expect(edited.selectedReasoning).toBeUndefined();
+  expect(edited.selectedServiceTier).toBeUndefined();
 });
 
-it('seeds legacy sessions by model within each batch and resolves missing effort alongside stored choices', async () => {
-  const fixture = await createCodexFixture('priority', FAST_MODEL);
-  onTestFinished(fixture.dispose);
-  const { repository, chatHost, store } = fixture;
-  const { id } = await repository.create({ providerId: 'codex' });
-  const record = await store.metadataReader.load(id);
-  assert.isNotNull(record);
-  const legacy = record.metadata;
-  delete legacy.selectedReasoning;
-  delete legacy.selectedPermissionMode;
-  delete legacy.selectedServiceTier;
-  const scan = repository.beginMetadataScan();
-  scan.publishBatch([
-    { ...record, metadata: { ...legacy, id: 'fast' } },
-    { ...record, metadata: { ...legacy, id: 'mini', selectedModel: 'openai-codex/gpt-5.4-mini' } },
-    { ...record, metadata: { ...legacy, id: 'another-fast', selectedPermissionMode: 'normal' } },
-  ]);
-  await updateSessionReasoning(fixture.tab, chatHost, 'low');
-  scan.publishBatch([
-    { ...record, metadata: { ...legacy, id: 'later' } },
-    { ...record, metadata: { ...legacy, id: 'partial', selectedPermissionMode: 'normal', selectedServiceTier: 'default' } },
-  ]);
-
-  expect(repository.getSummary('fast')).toMatchObject({ selectedReasoning: 'high', selectedPermissionMode: 'yolo' });
-  expect(repository.getSummary('mini')?.selectedReasoning).toBe('medium');
-  expect(repository.getSummary('another-fast')).toMatchObject({ selectedReasoning: 'high', selectedPermissionMode: 'normal' });
-  expect(repository.getSummary('later')?.selectedReasoning).toBe('low');
-  expect(getSessionSettingsSnapshot({
-    ...fixture.tab, conversationId: 'partial', draftModel: null, draftSelections: undefined,
-  }, chatHost)).toMatchObject({ reasoning: 'low', permissionMode: 'normal', serviceTier: 'default' });
-});
-
-it('saves missing effort for the recovered model and keeps an explicit choice', async () => {
+it('reads effort for the recovered model without saving it and keeps an explicit choice', async () => {
   const first = 'deepseek:native/a';
   const recovered = 'deepseek:native/b';
   const { repository, chatHost, store, reopen } = await createSessionStore({
@@ -404,9 +379,9 @@ it('saves missing effort for the recovered model and keeps an explicit choice', 
   expect(getSessionSettingsSnapshot(tab, chatHost)).toMatchObject({ model: first, reasoning: 'high' });
   expect(repository.getSummary(metadata.id)?.selectedReasoning).toBeUndefined();
   await repository.recoverMissingSelectedModels();
-  expect((await store.metadataReader.load(metadata.id))?.metadata).toMatchObject({
-    selectedModel: recovered, selectedReasoning: 'low',
-  });
+  const saved = (await store.metadataReader.load(metadata.id))!.metadata;
+  expect(saved.selectedModel).toBe(recovered);
+  expect(saved.selectedReasoning).toBeUndefined();
   expect(getSessionSettingsSnapshot(tab, chatHost)).toMatchObject({ model: recovered, reasoning: 'low' });
   expect((await store.metadataReader.load('explicit'))?.metadata).toMatchObject({
     selectedModel: recovered, selectedReasoning: 'high',
@@ -414,7 +389,7 @@ it('saves missing effort for the recovered model and keeps an explicit choice', 
   expect(getSessionSettingsSnapshot(await reopen(metadata.id), chatHost).reasoning).toBe('low');
 });
 
-it('persists the effort of a model inferred from usage when native history is absent', async () => {
+it('defers saving effort when inferring a model from usage', async () => {
   const { repository, store, dispose } = await createCodexFixture('priority', FAST_MODEL);
   onTestFinished(dispose);
   const time = testDate().getTime();
@@ -427,7 +402,7 @@ it('persists the effort of a model inferred from usage when native history is ab
     },
   }]);
   await repository.ensureReconciled(id);
-  expect((await store.metadataReader.load(id))?.metadata).toMatchObject({
-    selectedModel: 'openai-codex/gpt-5.4-mini', selectedReasoning: 'medium',
-  });
+  const saved = (await store.metadataReader.load(id))!.metadata;
+  expect(saved.selectedModel).toBe('openai-codex/gpt-5.4-mini');
+  expect(saved.selectedReasoning).toBeUndefined();
 });

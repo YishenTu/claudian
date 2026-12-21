@@ -258,6 +258,9 @@ it('delivers to a cold headless recipient with its current project and caller pr
     instructions: buildSystemPrompt({ vaultPath: '/vault', sessionInstructions: renderProjectMemberInstructions(record), widgets: true }),
   });
   expect(h.backend.latest.config.sessionTools).toBeDefined();
+  expect(h.repository.getSummary('recipient')).toMatchObject({
+    selectedPermissionMode: 'manual', selectedReasoning: 'high', selectedServiceTier: 'default',
+  });
   expect(h.pool.getAttachment('recipient')).toBeNull();
   h.backend.latest.complete();
   await h.pool.get('recipient')!.turns.drain();
@@ -695,6 +698,34 @@ describe('outside-client API', () => {
     await expect.soft(api.createSession({ text: 'Explicit', provider, model: entry.selected })).rejects.toThrow(/model/);
     await expect(api.createSession({ text: 'Implicit' })).rejects.toThrow(/model/);
     expect(h.host.createConversation).not.toHaveBeenCalled();
+  });
+
+  it('saves the OpenCode effort on the first API turn after discovery', async () => {
+    const h = await setup({ providerId: 'opencode' });
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    ProviderWorkspaceRegistry.register('opencode', { initialize: async () => ({}) });
+    vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
+    const entry = modelCatalogCases.find(candidate => candidate.id === 'opencode')!;
+    await h.host.mutateSettings(settings => entry.populate(settings));
+    const first = h.backend.nextRequest(() => true);
+    const { sessionId } = await api.createSession({ provider: 'opencode', model: entry.selected, text: 'Start' });
+    expect((await first).configuration.reasoning).toBeNull();
+    h.backend.latest.complete();
+    await h.pool.get(sessionId)!.turns.drain();
+    expect(h.repository.getSummary(sessionId)?.selectedReasoning).toBeUndefined();
+    expect(h.saves.filter(patch => 'selectedReasoning' in patch)).toHaveLength(0);
+
+    await h.host.mutateSettings(settings => {
+      settings.providerConfigs.opencode!.thinkingOptionsByModel = {
+        'anthropic/selected': [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }],
+      };
+    });
+    const next = h.backend.nextRequest(() => true);
+    await api.send(sessionId, { text: 'Continue' });
+    expect((await next).configuration.reasoning).toBe('high');
+    h.backend.latest.complete();
+    await h.pool.get(sessionId)!.turns.drain();
+    expect(h.repository.getSummary(sessionId)?.selectedReasoning).toBe('high');
   });
 
   it.each(['codex', 'opencode'] as const)('submits the supported %s default with omitted and explicit reasoning', async provider => {

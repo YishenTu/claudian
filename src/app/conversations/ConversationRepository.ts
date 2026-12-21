@@ -26,7 +26,6 @@ import {
   type ConversationMetadataSnapshot,
   type ConversationMutablePatch,
   type ConversationPlacement,
-  type ConversationSelections,
   type ConversationSummary,
   type ProjectReader,
   type SessionMetadata,
@@ -218,30 +217,18 @@ export class ConversationRepository {
     }
   }
 
-  #createShell(meta: SessionMetadata, batchDefaults: Map<string, ConversationSelections>): Conversation {
-    const providerId = meta.providerId ?? DEFAULT_CHAT_PROVIDER_ID;
-    // Models without effort controls omit reasoning. That alone doesn't make this a legacy record.
-    let defaults: ConversationSelections | undefined;
-    if (meta.selectedPermissionMode === undefined || meta.selectedServiceTier === undefined) {
-      const key = JSON.stringify([providerId, meta.selectedModel]);
-      defaults = batchDefaults.get(key);
-      if (!defaults && this.deps.providers.getRegisteredProviderIds().includes(providerId)) {
-        defaults = conversationSelections(getChatSettingsSnapshot(this.deps.getSettings(), providerId, meta.selectedModel));
-        batchDefaults.set(key, defaults);
-      }
-    }
+  #createShell(meta: SessionMetadata): Conversation {
     return {
       id: meta.id,
-      providerId,
+      providerId: meta.providerId ?? DEFAULT_CHAT_PROVIDER_ID,
       title: meta.title,
       createdAt: meta.createdAt,
       lastActivityAt: meta.lastActivityAt,
       sessionId: meta.sessionId !== undefined ? meta.sessionId : meta.id,
       selectedModel: meta.selectedModel,
-      // Until history supplies the model, the provider default's effort is only a display fallback.
-      selectedReasoning: meta.selectedReasoning ?? (trimmedString(meta.selectedModel) ? defaults?.selectedReasoning : undefined),
-      selectedPermissionMode: meta.selectedPermissionMode ?? defaults?.selectedPermissionMode,
-      selectedServiceTier: meta.selectedServiceTier ?? defaults?.selectedServiceTier,
+      selectedReasoning: meta.selectedReasoning,
+      selectedPermissionMode: meta.selectedPermissionMode,
+      selectedServiceTier: meta.selectedServiceTier,
       providerState: meta.providerState,
       modelRecoverySource: meta.modelRecoverySource,
       messages: [],
@@ -266,8 +253,7 @@ export class ConversationRepository {
     }>();
     return {
       publishBatch: (records: readonly SessionMetadataReadResult[]): void => {
-        const batchDefaults = new Map<string, ConversationSelections>();
-        const shells = records.map(({ metadata }) => this.#createShell(metadata, batchDefaults))
+        const shells = records.map(({ metadata }) => this.#createShell(metadata))
           .filter(shell => this.isSelectedModelPublicationSafe(shell));
         const targets = new Map(records.map(({ metadata, source }) => [metadata.id, source]));
         const added = this.mergeMetadataConversations(shells, targets);
@@ -311,9 +297,8 @@ export class ConversationRepository {
   }
 
   async adoptStoredMetadata(records: readonly SessionMetadataReadResult[]): Promise<number> {
-    const batchDefaults = new Map<string, ConversationSelections>();
     const entries = records.map(({ metadata, needsMigration, source }) => ({
-      conversation: this.#createShell(metadata, batchDefaults), needsMigration, source,
+      conversation: this.#createShell(metadata), needsMigration, source,
     }));
     const added = await this.adoptMetadataConversations(entries);
     this.registerHistoricalModelRecoverySources(entries.map(({ conversation }) => conversation));

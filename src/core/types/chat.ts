@@ -154,7 +154,7 @@ export function settleInterruptedTurn(
   });
 }
 
-/** Per-conversation choices. Older records acquire missing values on their next ordinary save. */
+/** Per-conversation choices. Missing values follow current defaults until the next turn uses them. */
 export interface ConversationSelections {
   /** Only the current model's effort. Absent for models without a reasoning control. */
   selectedReasoning?: string;

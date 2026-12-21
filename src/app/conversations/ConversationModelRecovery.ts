@@ -1,4 +1,3 @@
-import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import {
   getConversationModelPersistenceTarget,
   resolveConversationModel,
@@ -265,25 +264,17 @@ export class ConversationModelRecovery {
       return;
     }
 
-    const selection = this.#resolvedSelection(conversation, modelToPersist);
+    const snapshot = { ...conversation, selectedModel: modelToPersist };
     const didPersist = await this.fence.enqueuePersistence(conversation.id, async () => {
       if (!this.fence.canAdopt(conversation.id)) {
         return false;
       }
-      await this.fence.writeMetadata({ ...conversation, ...selection });
+      await this.fence.writeMetadata(snapshot);
       return true;
     });
     if (didPersist && !this.fence.getRecord(conversation.id)) {
-      Object.assign(conversation, selection);
+      conversation.selectedModel = modelToPersist;
     }
-  }
-
-  #resolvedSelection(conversation: Conversation, selectedModel: string) {
-    // Recovery fills missing choices. Canonicalizing an alias keeps the same model's explicit effort.
-    const selectedReasoning = conversation.selectedReasoning ?? getChatSettingsSnapshot(
-      this.fence.getSettings(), conversation.providerId, selectedModel,
-    ).reasoning ?? undefined;
-    return { selectedModel, selectedReasoning };
   }
 
   #recover(
@@ -406,16 +397,15 @@ export class ConversationModelRecovery {
       ) {
         return false;
       }
-      const selection = this.#resolvedSelection(conversation, selectedModel);
       const snapshot = {
         ...conversation,
-        ...selection,
+        selectedModel,
         ...(clearRecoverySource ? { modelRecoverySource: undefined } : {}),
       };
       await this.fence.writeMetadata(snapshot);
       if (!this.fence.isRetained(conversation)) return false;
       // Publish inside the same queue slot; a later explicit intent commits next.
-      Object.assign(conversation, selection);
+      conversation.selectedModel = selectedModel;
       if (clearRecoverySource) {
         conversation.modelRecoverySource = undefined;
       }

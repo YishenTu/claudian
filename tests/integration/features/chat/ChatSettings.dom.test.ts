@@ -10,6 +10,7 @@ import { createHarness, releaseSideChatHarnesses } from '@test/helpers/features/
 import { FakeSideSession } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { modelCatalogCases } from '@test/helpers/providerModelCatalogs';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
+import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { App, Component, Notice } from 'obsidian';
 
@@ -149,7 +150,7 @@ async function createChatHarness(settings: ClaudianSettings, id: ProviderId, sel
     tabs.push(tab);
     return tab;
   };
-  return { createTab, tabs, sessions, persist, plugin };
+  return { createTab, tabs, sessions, persist, plugin, repository };
 }
 
 function expandModel(tab: AssembledTabRuntime) {
@@ -794,6 +795,36 @@ it.each(['draft', 'started'])('keeps the new model’s effort when a previous sa
     });
   } finally {
     release.resolve();
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('keeps the defaults used by the first turn after scanning a legacy conversation', async () => {
+  const entry = modelCatalogCases.find(candidate => candidate.id === 'codex')!;
+  const settings = createSettings(entry);
+  settings.savedProviderPermissionMode.codex = 'yolo';
+  const { createTab, tabs, sessions, repository, plugin } = await createChatHarness(settings, entry.id, entry.selected);
+  const model = 'openai-codex/gpt-5.5';
+  const time = testDate().getTime();
+  repository.beginMetadataScan().publishBatch([{
+    source: 'device', needsMigration: false,
+    metadata: { id: 'legacy', providerId: 'codex', title: 'Legacy', createdAt: time, lastActivityAt: time, selectedModel: model },
+  }]);
+  try {
+    const other = await createTab();
+    await updateSessionProviderSettings(other.session.runtime, plugin, {
+      selectedPermissionMode: 'normal', selectedReasoning: 'low', selectedServiceTier: 'priority',
+    });
+    const tab = await createTab(false, 'legacy');
+    await expectSubmission(tab, sessions, model, 'low');
+    expect(sessions.at(-1)?.requests.at(-1)?.configuration).toMatchObject({ permissionMode: 'normal', serviceTier: 'priority' });
+    await updateSessionProviderSettings(other.session.runtime, plugin, {
+      selectedPermissionMode: 'yolo', selectedReasoning: 'high', selectedServiceTier: 'default',
+    });
+    expect(repository.getSummary('legacy')).toMatchObject({
+      selectedPermissionMode: 'normal', selectedReasoning: 'low', selectedServiceTier: 'priority',
+    });
+  } finally {
     for (const tab of tabs) await destroyTab(tab);
   }
 });
