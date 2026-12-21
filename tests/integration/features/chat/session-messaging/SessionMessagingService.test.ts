@@ -5,6 +5,7 @@ import { deferred } from '@test/helpers/async';
 import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { TEST_CODEX_CATALOG } from '@test/helpers/codexModels';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
+import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
@@ -16,6 +17,8 @@ import { waitFor } from '@testing-library/dom';
 import { App } from 'obsidian';
 
 import { ConversationRepository } from '@/app/conversations/ConversationRepository';
+import { ProfileService } from '@/app/profiles/ProfileService';
+import { ProfileStore } from '@/app/profiles/ProfileStore';
 import type { ConversationPersistence } from '@/app/storage/ConversationPersistenceStore';
 import { type ProviderExecutionRequest } from '@/core/execution';
 import { buildSystemPrompt } from '@/core/prompt/mainAgent';
@@ -26,11 +29,13 @@ import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceReg
 import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
 import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { ClaudianSettings, Conversation, ConversationMutablePatch } from '@/core/types';
+import type { Profile } from '@/core/types/Profile';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { createClaudianAPI } from '@/features/chat/session-messaging/ClaudianAPI';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import type { SessionSignal } from '@/features/chat/sessions/ChatSessionRuntime';
 import { getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSettings';
+import { setLocale } from '@/i18n/i18n';
 
 interface SignalEntry { readonly sessionId: string; readonly signal: SessionSignal }
 const isProgress = (entry: SignalEntry) => entry.signal.type === 'progress';
@@ -39,6 +44,7 @@ const isInteraction = (interactionId: string, pending: boolean) => (entry: Signa
 
 async function setup(options: {
   providerId?: string;
+  syncedProfiles?: readonly Profile[];
   projects?: ChatFeatureHost['projects'];
   members?: Record<string, string>;
   onTurnEnded?: (id: string) => void;
@@ -104,9 +110,13 @@ async function setup(options: {
   const views = { openDraft: vi.fn(async () => undefined), openSession: vi.fn(async (_id: string, _options: { focus: boolean }) => undefined) };
   const service = new SessionMessagingService({ getHost: () => host, getActiveConversationId: () => 'sender', refreshModelControls });
   onTestFinished(() => service.dispose());
+  const fixture = await createFeatureHostFixture({ app, settings });
   const host = await createChatFeatureHost({
     sessionRuntimes: pool, bindSessionTools: id => service.bindSessionTools(id),
-    app, settings,
+    fixture,
+    profiles: options.syncedProfiles
+      ? new ProfileService(options.syncedProfiles, new ProfileStore(fixture.vault.files))
+      : fixture.host.profiles,
     projects: options.projects ?? createProjectsFake(),
     getConversationSummary: id => repository.getSummary(id),
     withRecoveredModel: (id, accept) => repository.withRecoveredModel(id, accept),
@@ -484,26 +494,55 @@ it('filters archived sessions by project and title before paging, with no upper 
   })]);
 });
 
+it('marks every synced duplicate unavailable and excludes them from usable names', async () => {
+  const profile = {
+    description: '', prompt: '', providerId: 'claude', model: 'claude-sonnet-4-5', reasoning: 'low', permissionMode: 'normal',
+  };
+  const h = await setup({ syncedProfiles: [
+    { ...profile, id: 'first', name: 'Writer' },
+    { ...profile, id: 'second', name: 'WRITER' },
+    { ...profile, id: 'third', name: 'Editor' },
+  ] });
+  const { profiles } = await h.binding.port.listProfiles(signal());
+  const reason = /several profiles share.*ask the user to rename one/i;
+  expect(profiles).toHaveLength(3);
+  for (const name of ['Writer', 'WRITER']) {
+    expect(profiles.find(item => item.name === name)?.unavailable).toMatch(reason);
+  }
+  await expect(h.binding.port.create({ profile: 'writer', text: 'Check' }, signal())).rejects.toThrow(
+    /several profiles share.*ask the user to rename one.*Available: Editor$/i,
+  );
+  expect(h.host.createConversation).not.toHaveBeenCalled();
+});
+
 it('lists public profile choices and starts a session with the resolved setup on its first turn', async () => {
   const h = await setup();
   await h.host.mutateSettings(settings => { settings.lastSelectedChatModel = { providerId: 'claude', model: 'claude-haiku-4-5' }; });
+  setLocale('zh-CN');
+  onTestFinished(() => { setLocale('en'); });
   const setupOptions = { model: 'claude-code/claude-sonnet-4-5', reasoning: 'low', permissionMode: 'yolo' };
   const profile = await h.host.profiles.save({
     name: 'Reviewer', description: 'Reviews notes', prompt: 'Private review rules', providerId: 'claude', ...setupOptions,
   });
   await h.host.profiles.save({ ...profile, id: undefined, name: 'Retired', model: 'gone' });
+  await h.host.profiles.save({ ...profile, id: undefined, name: 'Disabled', providerId: 'codex', model: 'gpt' });
   const invoke = (name: string, args: object) => invokeSessionTool(name, args, {
     port: h.binding.port, signal: signal(), toolPolicy: { kind: 'provider-default' },
   });
   const list = await invoke('claudian_list_profiles', {});
   expect(list.isError).toBe(false);
   expect(JSON.parse(list.text)).toEqual({ profiles: [
-    { name: 'Retired', description: 'Reviews notes', model: 'gone', reasoning: 'low', permissionMode: 'yolo', unavailable: expect.stringContaining('gone') },
+    { name: 'Disabled', description: 'Reviews notes', ...setupOptions, model: 'gpt', unavailable: 'Provider "codex" is disabled.' },
+    { name: 'Retired', description: 'Reviews notes', ...setupOptions, model: 'gone', unavailable: 'Model "gone" is unavailable.' },
     { name: 'Reviewer', description: 'Reviews notes', ...setupOptions },
   ] });
-  for (const name of ['unknown', 'Retired']) {
+  for (const [name, error] of [
+    ['unknown', /Unknown profile "unknown".*Available: Reviewer$/],
+    ['Retired', /Model "gone" is unavailable.*Available: Reviewer$/],
+    ['Disabled', /Provider "codex" is disabled.*Available: Reviewer$/],
+  ] as const) {
     expect(await invoke('claudian_create_session', { profile: name, text: 'Check' })).toMatchObject({
-      isError: true, text: expect.stringMatching(/Available: Reviewer$/),
+      isError: true, text: expect.stringMatching(error),
     });
   }
   expect(h.host.createConversation).not.toHaveBeenCalled();

@@ -5,6 +5,7 @@ import {
   resolveConversationModel,
   resolveNewConversationModel,
 } from '@/core/providers/conversationModel';
+import { resolveProfile } from '@/core/providers/ProfileResolution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import type {
@@ -15,7 +16,6 @@ import type {
 } from '@/core/session-tools/sessionToolSpecs';
 import type { ConversationSummary, StoredChatModelSelection } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
-import { describeProfile, profileModels } from '@/shared/profiles/profileOptions';
 
 export interface SessionChoice {
   readonly providerId: ProviderId;
@@ -40,19 +40,29 @@ export interface ResolvedDraftOptions extends Pick<OpenDraftOptions, 'text' | 'p
   readonly choice?: SessionChoice;
 }
 
-function sessionProfiles(host: ChatFeatureHost) {
-  const models = profileModels(host.settings);
-  return host.profiles.list().map(profile => ({
-    profile, ...describeProfile(host.settings, profile, models),
-  }));
+function resolveSessionProfile(host: ChatFeatureHost, name: string) {
+  const match = host.profiles.lookupByName(name);
+  if (match.status === 'missing') return { unavailable: `Unknown profile "${name}".` };
+  if (match.status === 'ambiguous') {
+    return { unavailable: `Several profiles share the name "${name}". Ask the user to rename one.` };
+  }
+  const { profile } = match;
+  const result = resolveProfile(host.settings, profile);
+  if (result.status === 'unavailable') {
+    return { unavailable: result.reason === 'provider-disabled'
+      ? `Provider "${profile.providerId}" is disabled.`
+      : `Model "${profile.model}" is unavailable.` };
+  }
+  return { profile, setup: result.setup };
 }
 
 export function listSessionProfiles(host: ChatFeatureHost): SessionToolProfile[] {
-  return sessionProfiles(host).map(({ profile, setup, detail }) => {
+  return host.profiles.list().map(profile => {
+    const { setup, unavailable } = resolveSessionProfile(host, profile.name);
     const { model, reasoning, permissionMode } = setup ?? profile;
     return {
       name: profile.name, description: profile.description, model, reasoning, permissionMode,
-      ...(!setup ? { unavailable: detail } : {}),
+      ...(unavailable ? { unavailable } : {}),
     };
   });
 }
@@ -60,12 +70,10 @@ export function listSessionProfiles(host: ChatFeatureHost): SessionToolProfile[]
 export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOptions, profileName?: string) {
   validateSessionOptions(args);
   if (profileName !== undefined) {
-    const profiles = sessionProfiles(host);
-    const match = profiles.find(({ profile }) => profile.name.toLowerCase() === profileName.trim().toLowerCase());
-    if (!match?.setup) {
-      const usable = profiles.filter(item => item.setup).map(item => item.profile.name);
-      const reason = match ? match.detail : 'Unknown profile';
-      throw new Error(`${reason} "${profileName}". Available: ${formatOptions(usable)}`);
+    const match = resolveSessionProfile(host, profileName);
+    if (!match.setup) {
+      const usable = listSessionProfiles(host).filter(item => !item.unavailable).map(item => item.name);
+      throw new Error(`${match.unavailable} Available: ${formatOptions(usable)}`);
     }
     const { providerId, model, reasoning, permissionMode } = match.setup;
     return {
