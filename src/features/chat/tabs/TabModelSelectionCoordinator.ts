@@ -1,9 +1,9 @@
 import type { ProviderId } from '@/core/providers/types';
-import type { ProfileSetup } from '@/core/types/Profile';
+import type { ProfileSelection } from '@/core/types/Profile';
 
 export type TabModelTarget =
   | { providerId: ProviderId; model: string }
-  | (ProfileSetup & { id: string });
+  | ProfileSelection;
 
 export interface TabModelSelectionRequest {
   readonly revision: number;

@@ -1,6 +1,7 @@
 import type { ProviderBackgroundTask } from '@/core/execution';
 import type { ProviderId } from '@/core/providers/types';
 import type { ConversationSelections } from '@/core/types';
+import type { ProfileSelection } from '@/core/types/Profile';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { SessionMailbox } from '@/features/chat/sessions/SessionMailbox';
 import type { SessionChange, SessionModel } from '@/features/chat/sessions/SessionModel';
@@ -307,6 +308,14 @@ export class ChatSessionRuntime {
 
   bindConversation(conversationId: string | null, providerId: ProviderId | null): void {
     this.replaceIdentity(conversationId, providerId, null);
+  }
+
+  selectDraftProfile({ providerId, model, reasoning, permissionMode, id }: ProfileSelection): void {
+    this.draftSelections?.merge(providerId, {
+      selectedModel: model, selectedReasoning: reasoning ?? undefined,
+      ...(permissionMode !== null && { selectedPermissionMode: permissionMode }),
+    });
+    this.selectDraft(providerId, model, id);
   }
 
   /** Omit profileId for manual model changes. A rollback can explicitly clear it with null. */

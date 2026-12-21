@@ -5,8 +5,11 @@ export interface ProfileSetup {
   readonly permissionMode: string | null;
 }
 
-export interface Profile extends ProfileSetup {
+export interface ProfileSelection extends ProfileSetup {
   readonly id: string;
+}
+
+export interface Profile extends ProfileSelection {
   readonly name: string;
   readonly description: string;
   readonly prompt: string;

@@ -8,13 +8,15 @@ import {
 import { resolveProfile } from '@/core/providers/ProfileResolution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
-import type {
-  SessionToolProfile,
-  SessionToolProjectDestination,
-  SessionToolProviderDestination,
-  SessionToolReasoningDestination,
+import {
+  sessionChoiceError,
+  type SessionToolProfile,
+  type SessionToolProjectDestination,
+  type SessionToolProviderDestination,
+  type SessionToolReasoningDestination,
 } from '@/core/session-tools/sessionToolSpecs';
 import type { ConversationSummary, StoredChatModelSelection } from '@/core/types';
+import type { ProfileSelection } from '@/core/types/Profile';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 
 export interface SessionChoice {
@@ -25,6 +27,7 @@ export interface SessionChoice {
 }
 
 export interface SessionOptions {
+  readonly profile?: string;
   readonly provider?: string;
   readonly model?: string;
   readonly reasoning?: string;
@@ -37,7 +40,7 @@ export interface OpenDraftOptions extends SessionOptions {
 }
 
 export interface ResolvedDraftOptions extends Pick<OpenDraftOptions, 'text' | 'projectId' | 'linkedContentPath'> {
-  readonly choice?: SessionChoice;
+  readonly choice?: SessionChoice | ProfileSelection;
 }
 
 function resolveSessionProfile(host: ChatFeatureHost, name: string) {
@@ -67,17 +70,21 @@ export function listSessionProfiles(host: ChatFeatureHost): SessionToolProfile[]
   });
 }
 
-export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOptions, profileName?: string) {
+function requireSessionProfile(host: ChatFeatureHost, name: string): ProfileSelection {
+  const match = resolveSessionProfile(host, name);
+  if (!match.setup) {
+    const usable = listSessionProfiles(host).filter(item => !item.unavailable).map(item => item.name);
+    throw new Error(`${match.unavailable} Available: ${formatOptions(usable)}`);
+  }
+  return { ...match.setup, id: match.profile.id };
+}
+
+export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOptions) {
   validateSessionOptions(args);
-  if (profileName !== undefined) {
-    const match = resolveSessionProfile(host, profileName);
-    if (!match.setup) {
-      const usable = listSessionProfiles(host).filter(item => !item.unavailable).map(item => item.name);
-      throw new Error(`${match.unavailable} Available: ${formatOptions(usable)}`);
-    }
-    const { providerId, model, reasoning, permissionMode } = match.setup;
+  if (args.profile !== undefined) {
+    const { providerId, model, reasoning, permissionMode, id } = requireSessionProfile(host, args.profile);
     return {
-      providerId, selectedModel: model, selectedReasoning: reasoning ?? undefined, profileId: match.profile.id,
+      providerId, selectedModel: model, selectedReasoning: reasoning ?? undefined, profileId: id,
       selectedPermissionMode: permissionMode ?? undefined, ...resolveContext(host, args),
     };
   }
@@ -89,19 +96,20 @@ export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOpt
 export function resolveDraftOptions(host: ChatFeatureHost, args: OpenDraftOptions): ResolvedDraftOptions {
   if (args.text !== undefined && typeof args.text !== 'string') throw new Error('"text" must be a string.');
   validateSessionOptions(args);
-  const choice = args.model !== undefined || args.reasoning !== undefined
-    ? resolveSessionChoice(args, host.settings) : undefined;
+  const choice = args.profile !== undefined ? requireSessionProfile(host, args.profile)
+    : args.model !== undefined || args.reasoning !== undefined ? resolveSessionChoice(args, host.settings) : undefined;
   return { choice, projectId: args.projectId, ...resolveContext(host, args), text: args.text };
 }
 
 function validateSessionOptions(args: SessionOptions): void {
-  for (const key of ['provider', 'model', 'reasoning', 'projectId'] as const) {
+  for (const key of ['profile', 'provider', 'model', 'reasoning', 'projectId'] as const) {
     const value = args[key];
     if (value !== undefined && (typeof value !== 'string' || !value.trim())) {
       throw new Error(`"${key}" must be a non-empty string.`);
     }
   }
-  if (args.provider !== undefined && args.model === undefined) throw new Error('"provider" requires "model".');
+  const conflict = sessionChoiceError(args);
+  if (conflict) throw new Error(conflict);
 }
 
 export function assertSessionProject(host: ChatFeatureHost, projectId: string, purpose: 'list' | 'create'): void {

@@ -343,7 +343,7 @@ export class SessionMessagingService {
     const { text, projectId } = args;
     if (typeof text !== 'string' || !text.trim()) throw new Error('"text" must be a non-empty string.');
     const host = this.deps.getHost();
-    const choice = resolveNewSessionOptions(host, args, start.kind === 'session' ? start.options.profile : undefined);
+    const choice = resolveNewSessionOptions(host, args);
     const parent = start.kind === 'session' ? start.caller : undefined;
     const destination = projectId ?? parent?.projectId;
     throwIfAborted(signal, 'Session tool call was cancelled');

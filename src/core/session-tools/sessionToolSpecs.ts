@@ -350,6 +350,13 @@ export function decodeSessionRead(sessionId: unknown, beforeTurn: unknown): Sess
   return { sessionId, ...(beforeTurn !== undefined ? { beforeTurn } : {}) };
 }
 
+export function sessionChoiceError({ profile, provider, model, reasoning }: Partial<SessionToolCreateSessionArgs>): string | undefined {
+  if (profile !== undefined && (provider !== undefined || model !== undefined || reasoning !== undefined)) {
+    return '"profile" cannot be combined with "provider", "model" or "reasoning".';
+  }
+  if (provider !== undefined && model === undefined) return '"provider" requires "model".';
+}
+
 export function decodeSessionToolCall(rawName: string, args: unknown): SessionToolCallDecodeResult {
   const spec = SESSION_TOOL_SPECS.find(item => item.name === rawName);
   if (!spec) {
@@ -429,12 +436,8 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   if (fields.sessionId !== undefined && fields.projectId !== undefined) {
     return { ok: false, error: '"projectId" applies only when "sessionId" is omitted.' };
   }
-  if (fields.profile !== undefined && (fields.provider !== undefined || switches)) {
-    return { ok: false, error: '"profile" cannot be combined with "provider", "model" or "reasoning".' };
-  }
-  if (fields.provider !== undefined && fields.model === undefined) {
-    return { ok: false, error: '"provider" requires "model".' };
-  }
+  const conflict = sessionChoiceError(fields);
+  if (conflict) return { ok: false, error: conflict };
   // Older Codex threads start a session by sending without a recipient.
   if (fields.sessionId === undefined) {
     return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: { ...fields, text: fields.text! } } };

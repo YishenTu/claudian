@@ -23,10 +23,11 @@ import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarn
 import { renderFencesAsHost } from '@test/helpers/obsidianFenceRendering';
 import { testClock } from '@test/helpers/testClock';
 import { createWSLDistroFixture } from '@test/helpers/WSLProcessFixture';
-import { within } from '@testing-library/dom';
+import { fireEvent, within } from '@testing-library/dom';
 import { Component, Events, MarkdownRenderer, Notice, TFile } from 'obsidian';
 import type { Mock } from 'vitest';
 
+import { ProfileStore } from '@/app/profiles/ProfileStore';
 import { ProjectStore } from '@/app/projects/ProjectStore';
 import * as metadataMigration from '@/app/settings/SelectedModelMetadataMigration';
 import { SessionStorage } from '@/app/storage/SessionStorage';
@@ -1633,7 +1634,7 @@ describe('ClaudianPlugin', () => {
       return backend;
     }
 
-    it('opens a separate draft and submits the selected model, project and note only on manual send', async () => {
+    async function setupDraftView(width: number) {
       const project = projectRecord({ id: 'research', instructions: 'Use footnotes.' });
       vi.spyOn(ProjectStore.prototype, 'load').mockResolvedValue({ records: [project], invalidCount: 0 });
       const backend = await setupClientBackend();
@@ -1646,7 +1647,9 @@ describe('ClaudianPlugin', () => {
       vi.spyOn(app.vault, 'getAllLoadedFiles').mockReturnValue([note]);
       const events = new Events();
       Object.assign(app.workspace, { on: events.on.bind(events), offref: events.offref.bind(events) });
-      const view = await createClaudianView({ host, contentEl: document.body.createDiv() });
+      const contentEl = document.body.createDiv();
+      contentEl.getBoundingClientRect = () => new DOMRect(0, 0, width, 0);
+      const view = await createClaudianView({ host, contentEl });
       view.load();
       onTestFinished(async () => { await view.onClose(); view.unload(); });
       await view.onOpen();
@@ -1654,6 +1657,11 @@ describe('ClaudianPlugin', () => {
       const leaf = { view, loadIfDeferred: vi.fn(async () => undefined) };
       Object.assign(view, { leaf });
       app.workspace.getLeavesOfType.mockReturnValue([leaf]);
+      return { view, plugin, host, backend, project, note };
+    }
+
+    it('opens a separate draft and submits the selected model, project and note only on manual send', async () => {
+      const { view, plugin, host, backend, project, note } = await setupDraftView(400);
       const original = view.getTabManager()!.getActiveTab()!;
       original.controllers.drafts.restore('main', { content: 'keep' });
       const before = await plugin.api.listSessionOptions();
@@ -1681,6 +1689,38 @@ describe('ClaudianPlugin', () => {
       expect(first.context?.linkedContent).toEqual({ path: note.path });
       expect(first.input).toEqual([{ type: 'text', text: 'Summarize' }]);
       expect(host.getConversationList()).toHaveLength(1);
+    });
+
+    it.each([['compact', 400], ['wide', 640]] as const)('opens an editable profile in a fresh %s draft and uses it on first send', async (layout, width) => {
+      const profile = {
+        id: 'profile-1', name: 'Reviewer', prompt: 'Check the evidence.', description: '', providerId: 'claude',
+        model: 'claude-code/claude-sonnet-4-5', reasoning: 'low', permissionMode: 'yolo',
+      };
+      vi.spyOn(ProfileStore.prototype, 'load').mockResolvedValue({ records: [profile], invalidCount: 0 });
+      const { view, plugin, host, backend, project } = await setupDraftView(width);
+      const defaults = structuredClone(host.settings);
+      await plugin.api.openDraft({ text: 'Summarize', profile: 'reviewer', projectId: project.id });
+      const draft = view.getTabManager()!.getActiveTab()!;
+      expect(draft.lifecycleState).toBe(layout === 'wide' ? 'provisional' : 'open');
+      expect(host.getConversationList()).toHaveLength(0);
+      expect(backend.sessions).toHaveLength(0);
+      const ui = within(draft.dom.inputComposerEl);
+      expect(ui.getByRole('button', { name: 'Permission mode: YOLO' })).toBeDefined();
+      fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
+      fireEvent.click(ui.getByRole('button', { name: 'Profile Reviewer' }));
+      expect(ui.getByRole('option', { name: /^Reviewer/, selected: true })).toBeDefined();
+      fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
+      expect(host.settings).toEqual(defaults);
+
+      const request = backend.nextRequest(() => true);
+      const sending = draft.controllers.inputController.sendMessage();
+      const first = await request;
+      backend.latest.complete();
+      await sending;
+      expect(first.configuration).toMatchObject({ model: profile.model, reasoning: 'low', permissionMode: 'yolo' });
+      expect(first.configuration.systemInstructions.instructions).toContain(profile.prompt);
+      expect(first.configuration.systemInstructions.instructions).toContain(project.instructions);
+      expect(host.getConversationSummary(draft.conversationId!)?.profileId).toBe(profile.id);
     });
 
     it('refuses delivery if the project is archived while session creation waits for the archive write', async () => {

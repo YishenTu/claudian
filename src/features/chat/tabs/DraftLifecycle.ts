@@ -40,7 +40,10 @@ export class DraftLifecycle {
         throw new Error('The draft project is no longer available');
       }
       const { choice, text } = request.options;
-      if (choice?.reasoning) {
+      if (choice && 'id' in choice) {
+        tab.session.runtime.selectDraftProfile(choice);
+        refreshTabProviderUI(tab);
+      } else if (choice?.reasoning) {
         tab.session.runtime.draftSelections?.merge(choice.providerId, {
           selectedModel: choice.model, selectedReasoning: choice.reasoning,
         });
