@@ -11,7 +11,7 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 | Tool | What it does |
 |---|---|
 | `claudian_list_destinations` | Finds sessions and optionally lists projects, enabled providers, available models and reasoning levels. |
-| `claudian_list_profiles` | Lists profile names, descriptions, models, effort and permission modes, with a reason for unavailable profiles. Profile prompts stay private. |
+| `claudian_list_profiles` | Lists [profile](profiles.md) names, descriptions, models, effort and permission modes, with a reason for unavailable profiles. Profile prompts stay private. |
 | `claudian_create_session` | Starts a session with a task, using a profile, explicit model options or new-tab defaults. |
 | `claudian_send_message` | Sends a message to an existing session. |
 | `claudian_read_session` | Reads another session's prompts and final replies. |
@@ -52,7 +52,7 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 
 `claudian_create_session` accepts a task in `text` and returns the session details as soon as the task is accepted. Replies are never forwarded automatically.
 
-An agent can pass a `profile` by name, ignoring case. The new session uses that profile’s model, effort and permission mode, even if the caller asks for approval and the profile skips it. Unknown or unavailable profiles fail before creation. Profile names cannot be combined with model options.
+An agent can pass a [`profile`](profiles.md) by name, ignoring case. The new session uses that profile's model, effort, permission mode and prompt, even if the caller asks for approval and the profile skips it. An unknown or unavailable profile, or a name shared by several profiles, is rejected before creation with the usable names listed. `profile` cannot be combined with `provider`, `model` or `reasoning`.
 
 Without a profile, omitted choices follow your new-tab defaults. An agent can pick a `provider` (which then needs a `model`), a `model`, and a `reasoning` level. Invalid choices are rejected with the valid options listed. A session started from a project member joins that project. An agent can pass a `projectId` to start the session in another project instead: its first turn uses that project's instructions and memory, and it appears with the project's sessions. An unknown or archived project is rejected before the session is created.
 
