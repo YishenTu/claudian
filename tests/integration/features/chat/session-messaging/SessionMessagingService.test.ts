@@ -505,6 +505,18 @@ it('filters archived sessions by project and title before paging, with no upper 
   await expect(api.listSessions({ includeArchived: 'no' as unknown as boolean })).rejects.toThrow(/includeArchived/);
 });
 
+it('returns 50 matches by default and can return more than 200 through the plugin API', async () => {
+  const members = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`note-${i}`, 'notes']));
+  const h = await setup({ members, projects: createProjectsFake([projectRecord({ id: 'notes' })]) });
+  const api = createReadingClaudianAPI(h.service);
+  const recent = await api.listSessions();
+  expect(recent.sessions).toHaveLength(50);
+  expect(recent.truncated).toBe(true);
+  const all = await api.listSessions({ projectId: 'notes', limit: 201 });
+  expect(all.sessions).toHaveLength(201);
+  expect(all.truncated).toBeUndefined();
+});
+
 it('marks every synced duplicate unavailable and excludes them from usable names', async () => {
   const profile = {
     description: '', prompt: '', providerId: 'claude', model: 'claude-sonnet-4-5', reasoning: 'low', permissionMode: 'normal',
