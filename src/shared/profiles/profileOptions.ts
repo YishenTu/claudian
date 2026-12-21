@@ -20,11 +20,11 @@ export function resolveProfile(
   const registered = ProviderRegistry.getRegisteredProviderIds().includes(providerId);
   const icon = registered ? ProviderRegistry.getChatUIConfig(providerId).getProviderIcon?.() : null;
   const enabled = registered && ProviderRegistry.isEnabled(providerId, settings);
-  const value = enabled && findProviderModelOption(providerId, profile.model, settings);
-  const option = models.find(item => item.providerId === providerId && item.value === value);
+  const match = (value: string | null) => models.find(item => item.providerId === providerId && item.value === value);
+  const option = enabled && (match(profile.model) ?? match(findProviderModelOption(providerId, profile.model, settings)));
   if (!option) {
     const reason = enabled ? t('chat.modelPicker.unavailable') : t('settings.profiles.disabled');
-    return { icon, detail: `${profile.model} · ${reason}`, setup: null };
+    return { icon, detail: `${reason} · ${profile.model}`, setup: null };
   }
 
   const setup = profileChoices(settings, providerId, option.value, profile);

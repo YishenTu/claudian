@@ -35,6 +35,14 @@
   width: min(560px, 95vw);
 }
 
+.claudian-profile-modal .setting-item-name {
+  font-weight: var(--font-medium);
+}
+
+.claudian-profile-modal input[type="text"] {
+  width: 250px;
+}
+
 .claudian-profile-modal .setting-item-control {
   min-width: 0;
 }

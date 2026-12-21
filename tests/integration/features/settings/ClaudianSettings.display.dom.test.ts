@@ -5,7 +5,7 @@ import { TEST_CODEX_CATALOG } from '@test/helpers/codexModels';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createObsidianPlugin, mountSettingTab } from '@test/helpers/ObsidianSettingsHost';
-import { fireEvent, within } from '@testing-library/dom';
+import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Setting } from 'obsidian';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -96,8 +96,16 @@ it('creates a profile from the Profiles tab and rejects duplicate names in the e
   fireEvent.input(editor().getByRole('textbox', { name: 'Name' }), { target: { value: ' writer ' } });
   fireEvent.click(editor().getByRole('button', { name: 'Save' }));
   expect((await editor().findByRole('alert')).textContent).toMatch(/already/);
-  fireEvent.click(editor().getByRole('button', { name: 'Cancel' }));
-  expect(h.host.profiles.list()).toMatchObject([{ name: 'Writer', providerId: 'codex' }]);
+  fireEvent.input(editor().getByRole('textbox', { name: 'Name' }), { target: { value: 'Editor' } });
+  fireEvent.click(editor().getByRole('button', { name: 'Save' }));
+  fireEvent.click(await ui.findByRole('button', { name: 'Edit Editor' }));
+  fireEvent.input(editor().getByRole('textbox', { name: 'Name' }), { target: { value: 'Reviewer' } });
+  fireEvent.click(editor().getByRole('button', { name: 'Save' }));
+  fireEvent.click(await ui.findByRole('button', { name: 'Delete Reviewer' }));
+  fireEvent.click(editor().getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(h.host.profiles.list()).toMatchObject([{ name: 'Writer', providerId: 'codex' }]));
+  expect(ui.getByRole('button', { name: 'Edit Writer' })).toBeDefined();
+  expect(ui.queryByRole('button', { name: 'Edit Reviewer' })).toBeNull();
 });
 
 it('renders the declarative settings surface and loads real skills only on first activation', async () => {

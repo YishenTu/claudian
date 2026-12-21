@@ -31,11 +31,15 @@ export class ProfileEditor extends AccessibleModal {
     const input = name.controlEl.createEl('input', { attr: { type: 'text', 'aria-label': t('settings.profiles.name') } });
     input.value = record?.name ?? '';
     const error = contentEl.createDiv({ cls: 'claudian-setting-validation claudian-setting-validation-error' });
+    input.addEventListener('input', () => { error.empty(); input.removeAttribute('aria-invalid'); });
     const description = this.#field(t('settings.profiles.description'), record?.description ?? '', 2);
     const { settings } = this.host;
     const models = profileModels(settings);
     const current = initial && resolveProfile(settings, initial, models);
-    const model = this.#dropdown(contentEl, t('chat.modelPicker.model'));
+    const modelLabel = t('chat.modelPicker.model');
+    const model = new AccessibleSetting(contentEl).setName(modelLabel).controlEl.createEl('select', {
+      cls: 'dropdown', attr: { 'aria-label': modelLabel },
+    });
     if (current && !current.setup) model.createEl('option', { text: current.detail, value: '' });
     for (const [index, option] of models.entries()) {
       const item = model.createEl('option', { text: `${option.providerLabel} · ${option.label}`, value: String(index) });
@@ -46,28 +50,18 @@ export class ProfileEditor extends AccessibleModal {
       model.disabled = true;
     }
 
-    const choices = contentEl.createDiv();
-    const renderChoices = (): (() => ProfileSetup | undefined) => {
-      choices.empty();
-      if (!model.value) return () => initial;
-      const { providerId, value } = models[Number(model.value)];
-      const setup = current?.setup?.providerId === providerId && current.setup.model === value
-        ? current.setup : profileChoices(settings, providerId, value);
-      const effort = setup.efforts.length ? this.#dropdown(choices, t('settings.profiles.effort')) : null;
-      for (const option of setup.efforts) {
-        effort?.createEl('option', { value: option.value, text: option.ariaLabel ?? option.label });
-      }
-      if (effort) effort.value = setup.reasoning ?? '';
-      const permission = setup.modes.length ? this.#dropdown(choices, t('chat.permissionMode.label')) : null;
-      for (const option of setup.modes) permission?.createEl('option', { value: option.value, text: option.label });
-      if (permission) permission.value = setup.permissionMode;
-      return () => ({
-        providerId, model: value, reasoning: effort?.value ?? setup.reasoning,
-        permissionMode: permission?.value ?? setup.permissionMode,
-      });
+    const effort = this.#choice(t('settings.profiles.effort'));
+    const permission = this.#choice(t('chat.permissionMode.label'));
+    const selectedModel = () => model.value ? models[Number(model.value)] : undefined;
+    const updateChoices = () => {
+      const selected = selectedModel();
+      const setup = selected && current?.setup?.providerId === selected.providerId && current.setup.model === selected.value
+        ? current.setup : selected && profileChoices(settings, selected.providerId, selected.value);
+      effort.update(setup?.efforts ?? [], setup?.reasoning);
+      permission.update(setup?.modes ?? [], setup?.permissionMode);
     };
-    let readSetup = renderChoices();
-    model.addEventListener('change', () => { readSetup = renderChoices(); });
+    updateChoices();
+    model.addEventListener('change', updateChoices);
     const prompt = this.#field(t('settings.profiles.prompt'), record?.prompt ?? '', 5, t('settings.profiles.hint'));
     const actions = contentEl.createDiv({ cls: 'claudian-profile-actions' });
     const cancel = actions.createEl('button', { text: t('common.cancel'), attr: { type: 'button' } });
@@ -75,16 +69,21 @@ export class ProfileEditor extends AccessibleModal {
     const save = actions.createEl('button', { text: t('common.save'), cls: 'mod-cta', attr: { type: 'button' } });
     save.disabled = model.disabled;
     const submit = async () => {
-      const setup = readSetup();
-      if (!setup) return;
+      const selected = selectedModel();
+      const selection = selected ? {
+        providerId: selected.providerId, model: selected.value,
+        reasoning: effort.value() || null, permissionMode: permission.value(),
+      } : initial;
+      if (!selection) return;
       save.disabled = true;
       try {
         await this.host.profiles.save({
-          ...setup, id: record?.id, name: input.value, description: description.value, prompt: prompt.value,
+          ...selection, id: record?.id, name: input.value, description: description.value, prompt: prompt.value,
         });
       } catch (cause) {
         save.disabled = false;
         if (cause instanceof ProfileNameError) {
+          input.setAttribute('aria-invalid', 'true');
           error.setAttribute('role', 'alert');
           error.setText(cause.reason === 'duplicate' ? t('settings.profiles.duplicateName') : t('settings.profiles.required'));
           input.focus();
@@ -109,8 +108,21 @@ export class ProfileEditor extends AccessibleModal {
     return field;
   }
 
-  #dropdown(parent: HTMLElement, label: string): HTMLSelectElement {
-    const setting = new AccessibleSetting(parent).setName(label);
-    return setting.controlEl.createEl('select', { cls: 'dropdown', attr: { 'aria-label': label } });
+  #choice(label: string) {
+    const setting = new AccessibleSetting(this.contentEl).setName(label);
+    const select = setting.controlEl.createEl('select', { cls: 'dropdown', attr: { 'aria-label': label } });
+    return {
+      update(options: readonly { value: string; label: string; ariaLabel?: string }[], value?: string | null) {
+        select.empty();
+        for (const option of options) {
+          select.createEl('option', { value: option.value, text: option.ariaLabel ?? option.label });
+        }
+        // Preserve a fixed provider value even when there is no control to show.
+        if (!options.length && value) select.createEl('option', { value, text: value });
+        select.value = value ?? '';
+        setting.settingEl.toggleClass('claudian-hidden', !options.length);
+      },
+      value: () => select.value,
+    };
   }
 }
