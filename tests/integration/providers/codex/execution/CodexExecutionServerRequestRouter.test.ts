@@ -1,3 +1,5 @@
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
+
 import type {
   ProviderApprovalDecisionOption,
   ProviderApprovalInteractionRequest,
@@ -61,7 +63,7 @@ describe('CodexExecutionServerRequestRouter', () => {
 
   it.each(['provider-default', 'passive', 'read-only'] as const)(
     'checks the %s policy when a session or ordinary dynamic tool is called', async kind => {
-      const port = { list: vi.fn(async () => ({ sessions: [] })), send: vi.fn(), read: vi.fn() };
+      const port = { ...unconfiguredSessionTools, list: vi.fn(async () => ({ sessions: [] })) };
       const ordinary = vi.fn(async () => ({ success: true, contentItems: [] }));
       const router = createRouter(vi.fn(), { kind });
       const registry = new CodexDynamicToolRegistry();

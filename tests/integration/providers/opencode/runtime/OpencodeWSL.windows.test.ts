@@ -8,6 +8,7 @@ import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createReadingClaudianAPI } from '@test/helpers/features/chat/ReadingClaudianAPI';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 import { testDate } from '@test/helpers/testClock';
 import { hasNativeWSL } from '@test/helpers/WSLNativeTarget';
 import spawn from 'cross-spawn';
@@ -88,7 +89,7 @@ describe.skipIf(!available || !cli)('native OpenCode WSL adoption', () => {
         if (text.includes('\n')) resolve((JSON.parse(text.slice(0, text.indexOf('\n'))) as { url: string }).url);
       });
     });
-    const list = vi.fn(async () => ({ sessions: [{ sessionId: 'peer', title: 'WSL relay 中文', provider: 'opencode', status: 'idle' as const, active: false }] }));
+    const list = vi.fn(async () => ({ sessions: [{ sessionId: 'peer', title: 'WSL relay 中文', provider: 'opencode', status: 'idle' as const, active: false, lastActivityAt: testDate().toISOString() }] }));
     const environmentText = Object.entries({
       HOME: `${targetRoot}/home`, XDG_CONFIG_HOME: `${targetRoot}/config`, XDG_CACHE_HOME: `${targetRoot}/cache`,
       XDG_DATA_HOME: '', OPENCODE_CONFIG: '',
@@ -108,7 +109,7 @@ describe.skipIf(!available || !cli)('native OpenCode WSL adoption', () => {
     await ProviderWorkspaceRegistry.ensureInitialized(fixture.providerHost, 'opencode');
     const service = getOpencodeWorkspaceServices().serverService;
     const host = fixture.providerHost.getRuntimeHost('opencode');
-    const config: ProviderSessionConfig = { workingDirectory: root, lifecycle: 'persistent', nativePersistence: 'provider-default', interactionPort: { requestApproval: async request => ({ interactionId: request.interactionId, value: 'Allow once' }), askUserQuestion: async request => ({ interactionId: request.interactionId, answers: {} }), dismissInteraction() {} }, sessionTools: { list, read: async () => { throw new Error('unused'); }, send: async () => { throw new Error('unused'); } } };
+    const config: ProviderSessionConfig = { workingDirectory: root, lifecycle: 'persistent', nativePersistence: 'provider-default', interactionPort: { requestApproval: async request => ({ interactionId: request.interactionId, value: 'Allow once' }), askUserQuestion: async request => ({ interactionId: request.interactionId, answers: {} }), dismissInteraction() {} }, sessionTools: { ...unconfiguredSessionTools, list } };
     const output: unknown[] = [];
     const kernel = new OpencodeHTTPSessionKernel({ host, config, getActiveTurnId: () => 'wsl', sessionInstanceId: 'wsl', onClosed: error => output.push(error), onNativeOutput: event => output.push(event) }, service, new OpencodeSessionPersistence(config));
     let serverURL: string | undefined;

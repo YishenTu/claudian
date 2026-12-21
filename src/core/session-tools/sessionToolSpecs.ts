@@ -1,6 +1,8 @@
 import {
   type SessionToolName,
+  TOOL_CLAUDIAN_CREATE_SESSION,
   TOOL_CLAUDIAN_LIST_DESTINATIONS,
+  TOOL_CLAUDIAN_LIST_PROFILES,
   TOOL_CLAUDIAN_READ_SESSION,
   TOOL_CLAUDIAN_SEND_MESSAGE,
 } from '@/core/tools/toolNames';
@@ -16,11 +18,15 @@ export interface SessionToolSessionSummary {
   readonly active: boolean;
   /** Present only on the calling session's own row. */
   readonly self?: true;
+  readonly lastActivityAt: string;
+  readonly archived?: true;
 }
 
 export interface SessionToolListDestinationsArgs {
   readonly includeProviders: boolean;
-  /** Maximum number of sessions, 1 to 200. */
+  readonly projectId?: string;
+  readonly query?: string;
+  readonly includeArchived?: boolean;
   readonly limit: number;
   /** List only the calling session's live project members; the decoder sets it only when true. */
   readonly project?: boolean;
@@ -69,6 +75,24 @@ export interface SessionToolDestinations {
 
 /** How a message reaches a recipient; omitted means queue. */
 export type SessionToolSendMode = 'steer' | 'interrupt';
+
+export interface SessionToolProfile {
+  readonly name: string;
+  readonly description: string;
+  readonly model: string;
+  readonly reasoning: string | null;
+  readonly permissionMode: string;
+  readonly unavailable?: string;
+}
+
+export interface SessionToolCreateSessionArgs {
+  readonly text: string;
+  readonly profile?: string;
+  readonly projectId?: string;
+  readonly provider?: string;
+  readonly model?: string;
+  readonly reasoning?: string;
+}
 
 export interface SessionToolSendMessageArgs {
   /** Omitted to create a new session. */
@@ -127,6 +151,8 @@ export interface SessionToolReadSessionResult {
 }
 
 export type SessionToolCall =
+  | { readonly tool: typeof TOOL_CLAUDIAN_LIST_PROFILES }
+  | { readonly tool: typeof TOOL_CLAUDIAN_CREATE_SESSION; readonly args: SessionToolCreateSessionArgs }
   | { readonly tool: typeof TOOL_CLAUDIAN_LIST_DESTINATIONS; readonly args: SessionToolListDestinationsArgs }
   | { readonly tool: typeof TOOL_CLAUDIAN_SEND_MESSAGE; readonly args: SessionToolSendMessageArgs }
   | { readonly tool: typeof TOOL_CLAUDIAN_READ_SESSION; readonly args: SessionToolReadSessionArgs };
@@ -174,7 +200,6 @@ export interface SessionToolSpec {
 }
 
 const LIST_LIMIT_DEFAULT = 50;
-const LIST_LIMIT_MAX = 200;
 const LIST_OPTIONS_HINT = `Call ${TOOL_CLAUDIAN_LIST_DESTINATIONS} with includeProviders: true to see the options.`;
 const LIST_PROJECTS_HINT = `Call ${TOOL_CLAUDIAN_LIST_DESTINATIONS} with includeProjects: true to see the options.`;
 
@@ -185,12 +210,11 @@ const LIST_DESTINATIONS_PROPERTIES = {
   },
   limit: {
     type: 'integer',
-    description: `Maximum number of sessions to return, from 1 to ${LIST_LIMIT_MAX}. Defaults to ${LIST_LIMIT_DEFAULT}.`,
+    description: `Maximum number of sessions to return (positive integer). Defaults to ${LIST_LIMIT_DEFAULT}.`,
   },
-  project: {
-    type: 'boolean',
-    description: 'Return only sessions in the calling session\'s Claudian project, excluding archived ones. Fails when the calling session is not in a project. Defaults to false.',
-  },
+  projectId: { type: 'string', description: 'Filter by Claudian project id.' },
+  query: { type: 'string', description: 'Match a substring of the session title, ignoring case.' },
+  includeArchived: { type: 'boolean', description: 'Include archived sessions. They can be read but cannot receive messages.' },
   includeProjects: {
     type: 'boolean',
     description: 'Also return the non-archived Claudian projects a new session can start in. Defaults to false.',
@@ -200,7 +224,7 @@ const LIST_DESTINATIONS_PROPERTIES = {
 const SEND_MESSAGE_PROPERTIES = {
   sessionId: {
     type: 'string',
-    description: `Recipient sessionId from ${TOOL_CLAUDIAN_LIST_DESTINATIONS}, or the session_id of a received message. Omit to create a new session.`,
+    description: `Recipient sessionId from ${TOOL_CLAUDIAN_LIST_DESTINATIONS}, or the session_id of a received message.`,
   },
   text: {
     type: 'string',
@@ -215,34 +239,17 @@ const SEND_MESSAGE_PROPERTIES = {
       '"steer" and "interrupt" need sessionId.',
     ].join(' '),
   },
-  provider: {
-    type: 'string',
-    description: `Provider for a new session; requires model. Only valid when sessionId is omitted; omit both to use the user's new-tab provider and model. ${LIST_OPTIONS_HINT}`,
-  },
-  model: {
-    type: 'string',
-    description: [
-      'Model id. For a new session, sets its initial model, from provider when given, otherwise from the user\'s new-tab provider (omit to use the new-tab model).',
-      'With sessionId, switches that session\'s selection, which persists for its later turns; must belong to that session\'s provider.',
-      LIST_OPTIONS_HINT,
-    ].join(' '),
-  },
-  reasoning: {
-    type: 'string',
-    description: [
-      'Reasoning level, only for models with reasoning levels. For a new session, sets its initial level (defaults to the model\'s default level).',
-      'With sessionId, switches that session\'s selection, which persists for its later turns; applies to the model it will use.',
-      LIST_OPTIONS_HINT,
-    ].join(' '),
-  },
-  projectId: {
-    type: 'string',
-    description: [
-      'Claudian project for a new session; its first turn uses that project\'s instructions and memory.',
-      'Only valid when sessionId is omitted; omit to join the calling session\'s project, if any.',
-      LIST_PROJECTS_HINT,
-    ].join(' '),
-  },
+  model: { type: 'string', description: `Model id on the recipient's provider. This switches that session's selection, which persists for later turns. ${LIST_OPTIONS_HINT}` },
+  reasoning: { type: 'string', description: `Reasoning level supported by the target model. This switches that session's selection, which persists for later turns. ${LIST_OPTIONS_HINT}` },
+} as const satisfies Record<string, SessionToolProperty>;
+
+const CREATE_SESSION_PROPERTIES = {
+  text: { type: 'string', description: 'Self-contained task for the new session. It cannot see this conversation.' },
+  profile: { type: 'string', description: `Profile name from ${TOOL_CLAUDIAN_LIST_PROFILES} or <context_profile>. Cannot be combined with provider, model or reasoning.` },
+  provider: { type: 'string', description: `Provider id. Requires model. ${LIST_OPTIONS_HINT}` },
+  model: { type: 'string', description: `Model id for the specified or new-tab provider. ${LIST_OPTIONS_HINT}` },
+  reasoning: { type: 'string', description: `Reasoning level for the chosen model. ${LIST_OPTIONS_HINT}` },
+  projectId: { type: 'string', description: `Project whose instructions and memory the session uses. Defaults to the caller's project, if any. ${LIST_PROJECTS_HINT}` },
 } as const satisfies Record<string, SessionToolProperty>;
 
 const READ_SESSION_PROPERTIES = {
@@ -260,9 +267,9 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
   {
     name: TOOL_CLAUDIAN_LIST_DESTINATIONS,
     description: [
-      `List where ${TOOL_CLAUDIAN_SEND_MESSAGE} can deliver: existing Claudian chat sessions and, on request, options for a new session.`,
-      'Returns {sessions, truncated?, providers?}.',
-      'sessions is a list of {sessionId, title, provider, status, active, self?}, most recently active first and capped by limit; truncated is true when more exist.',
+      'List Claudian sessions for reading or messaging and, on request, options for a new session.',
+      'Returns {sessions, truncated?, providers?, projects?}.',
+      'sessions is a list of {sessionId, title, provider, status, active, lastActivityAt (ISO 8601), archived?, self?}, most recently active first and capped by limit; truncated is true when more exist.',
       'status is "idle", "running", or "awaiting-user"; active marks the session the user is viewing; self: true marks the calling session, which cannot be messaged.',
       'With includeProviders: true, providers lists the enabled providers as {provider, default?, models: [{id, default?, reasoning?: {options, default}}]};',
       'default marks what a new session uses when provider, model, or reasoning is omitted, and reasoning appears only for models with reasoning levels.',
@@ -273,7 +280,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
   {
     name: TOOL_CLAUDIAN_SEND_MESSAGE,
     description: [
-      'Send a message to another Claudian chat session, or omit sessionId to start a new one.',
+      'Send a message to another existing, non-archived Claudian chat session.',
       'The message starts a turn in the recipient, or queues until it is free.',
       'Returns {sessionId, title, provider, status} immediately, naming the recipient; it does not wait for the turn or a reply.',
       'status is "started" or "queued" for a delivered message, "steered" when it joined the running turn, "uncertain" when a steer may or may not have arrived (do not resend),',
@@ -285,6 +292,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
     inputSchema: {
       type: 'object',
       properties: SEND_MESSAGE_PROPERTIES,
+      required: ['sessionId'],
       additionalProperties: false,
     },
   },
@@ -304,33 +312,56 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: TOOL_CLAUDIAN_LIST_PROFILES,
+    description: `List profiles for ${TOOL_CLAUDIAN_CREATE_SESSION}. Returns {profiles: [{name, description, model, reasoning, permissionMode, unavailable?}]}. The unavailable field explains why a profile cannot be used.`,
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: TOOL_CLAUDIAN_CREATE_SESSION,
+    description: 'Start a Claudian session with a task. Choose a profile by name or specify model options. Omitted options use new-tab defaults. Returns {sessionId, title, provider, status} on admission (started or queued), without waiting for a reply.',
+    inputSchema: { type: 'object', properties: CREATE_SESSION_PROPERTIES, required: ['text'], additionalProperties: false },
+  },
 ];
 
-export function decodeSessionToolCall(name: string, args: unknown): SessionToolCallDecodeResult {
-  if (name !== TOOL_CLAUDIAN_LIST_DESTINATIONS && name !== TOOL_CLAUDIAN_SEND_MESSAGE && name !== TOOL_CLAUDIAN_READ_SESSION) {
-    return { ok: false, error: `Unknown session tool "${name}".` };
+export function decodeSessionToolCall(rawName: string, args: unknown): SessionToolCallDecodeResult {
+  const spec = SESSION_TOOL_SPECS.find(item => item.name === rawName);
+  if (!spec) {
+    return { ok: false, error: `Unknown session tool "${rawName}".` };
   }
+  const { name } = spec;
   const input = args ?? {};
   if (typeof input !== 'object' || Array.isArray(input)) {
     return { ok: false, error: 'Tool arguments must be an object.' };
   }
   const record = input as Record<string, unknown>;
-  const properties = name === TOOL_CLAUDIAN_SEND_MESSAGE ? SEND_MESSAGE_PROPERTIES
-    : name === TOOL_CLAUDIAN_READ_SESSION ? READ_SESSION_PROPERTIES : LIST_DESTINATIONS_PROPERTIES;
-  const unexpected = Object.keys(record).find(key => !Object.hasOwn(properties, key));
+  const properties = spec.inputSchema.properties;
+  // Codex threads retain their original schemas. Accept legacy keys only at the decoding boundary.
+  const legacy = name === TOOL_CLAUDIAN_SEND_MESSAGE ? ['provider', 'projectId']
+    : name === TOOL_CLAUDIAN_LIST_DESTINATIONS ? ['project'] : [];
+  const unexpected = Object.keys(record).find(key => !Object.hasOwn(properties, key) && !legacy.includes(key));
   if (unexpected !== undefined) {
     return { ok: false, error: `Unexpected argument "${unexpected}".` };
   }
   // Null is accepted as omitted: some native harnesses send null for absent optionals.
+  if (name === TOOL_CLAUDIAN_LIST_PROFILES) return { ok: true, call: { tool: name } };
   if (name === TOOL_CLAUDIAN_LIST_DESTINATIONS) {
     const includeProviders = record.includeProviders ?? false;
     if (typeof includeProviders !== 'boolean') {
       return { ok: false, error: '"includeProviders" must be a boolean.' };
     }
     const limit = record.limit ?? LIST_LIMIT_DEFAULT;
-    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > LIST_LIMIT_MAX) {
-      return { ok: false, error: `"limit" must be an integer from 1 to ${LIST_LIMIT_MAX}.` };
+    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) {
+      return { ok: false, error: '"limit" must be a positive integer.' };
     }
+    const includeArchived = record.includeArchived ?? false;
+    if (typeof includeArchived !== 'boolean') return { ok: false, error: '"includeArchived" must be a boolean.' };
+    const projectId = record.projectId ?? undefined;
+    const query = record.query ?? undefined;
+    if (projectId !== undefined && (typeof projectId !== 'string' || !projectId.trim())) {
+      return { ok: false, error: '"projectId" must be a non-empty string.' };
+    }
+    if (query !== undefined && typeof query !== 'string') return { ok: false, error: '"query" must be a string.' };
     const project = record.project ?? false;
     if (typeof project !== 'boolean') {
       return { ok: false, error: '"project" must be a boolean.' };
@@ -340,6 +371,7 @@ export function decodeSessionToolCall(name: string, args: unknown): SessionToolC
       return { ok: false, error: '"includeProjects" must be a boolean.' };
     }
     return { ok: true, call: { tool: name, args: {
+      ...(projectId ? { projectId } : {}), ...(query ? { query } : {}), ...(includeArchived ? { includeArchived } : {}),
       includeProviders, limit, ...(project ? { project } : {}), ...(includeProjects ? { includeProjects } : {}),
     } } };
   }
@@ -359,8 +391,8 @@ export function decodeSessionToolCall(name: string, args: unknown): SessionToolC
   if (mode !== 'queue' && mode !== 'steer' && mode !== 'interrupt') {
     return { ok: false, error: '"mode" must be "queue", "steer" or "interrupt".' };
   }
-  const sendArgs: { -readonly [K in keyof SessionToolSendMessageArgs]: SessionToolSendMessageArgs[K] } = {};
-  for (const key of ['sessionId', 'text', 'provider', 'model', 'reasoning', 'projectId'] as const) {
+  const sendArgs: { -readonly [K in keyof SessionToolSendMessageArgs]: SessionToolSendMessageArgs[K] } & { profile?: string } = {};
+  for (const key of ['sessionId', 'text', 'provider', 'model', 'reasoning', 'projectId', 'profile'] as const) {
     const value = record[key];
     if ((value === undefined || value === null) && (key !== 'text' || mode === 'interrupt')) continue;
     if (typeof value !== 'string' || value.trim() === '') {
@@ -385,8 +417,14 @@ export function decodeSessionToolCall(name: string, args: unknown): SessionToolC
   if (sendArgs.sessionId !== undefined && sendArgs.projectId !== undefined) {
     return { ok: false, error: '"projectId" applies only when "sessionId" is omitted.' };
   }
+  if (sendArgs.profile !== undefined && (sendArgs.provider !== undefined || switches)) {
+    return { ok: false, error: '"profile" cannot be combined with "provider", "model" or "reasoning".' };
+  }
   if (sendArgs.provider !== undefined && sendArgs.model === undefined) {
     return { ok: false, error: '"provider" requires "model".' };
+  }
+  if (name === TOOL_CLAUDIAN_CREATE_SESSION) {
+    return { ok: true, call: { tool: name, args: { ...sendArgs, text: sendArgs.text! } } };
   }
   return { ok: true, call: { tool: name, args: sendArgs } };
 }

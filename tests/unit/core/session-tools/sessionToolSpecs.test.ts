@@ -9,9 +9,13 @@ describe('session tool specs', () => {
     }
     const send = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_send_message')!;
     // Text is optional only for an interrupt that just stops; decoding enforces that.
-    expect(send.inputSchema.required).toBeUndefined();
-    expect(Object.keys(send.inputSchema.properties)).toEqual(['sessionId', 'text', 'mode', 'provider', 'model', 'reasoning', 'projectId']);
-    expect(send.inputSchema.properties.projectId?.description).toContain('claudian_list_destinations with includeProjects: true');
+    expect(send.inputSchema.required).toEqual(['sessionId']);
+    const create = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_create_session')!;
+    expect(create.inputSchema.required).toEqual(['text']);
+    expect(Object.keys(create.inputSchema.properties).sort()).toEqual(['model', 'profile', 'projectId', 'provider', 'reasoning', 'text']);
+    expect(SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_profiles')?.inputSchema.properties).toEqual({});
+    expect(Object.keys(send.inputSchema.properties)).toEqual(['sessionId', 'text', 'mode', 'model', 'reasoning']);
+    expect(create.inputSchema.properties.projectId?.description).toContain('claudian_list_destinations with includeProjects: true');
     for (const mode of ['"queue"', '"steer"', '"interrupt"']) expect(send.inputSchema.properties.mode?.description).toContain(mode);
     expect(send.description).toContain('<session_message');
     expect(send.description).toMatch(/only if a response is needed/);
@@ -20,13 +24,15 @@ describe('session tool specs', () => {
       expect(send.inputSchema.properties[key]?.description).toMatch(/switches that session's selection, which persists/);
     }
     for (const key of ['provider', 'model', 'reasoning']) {
-      expect(send.inputSchema.properties[key]?.description).toContain('claudian_list_destinations with includeProviders: true');
+      expect(create.inputSchema.properties[key]?.description).toContain('claudian_list_destinations with includeProviders: true');
     }
     const list = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_destinations')!;
     expect(list.inputSchema.properties).toEqual({
       includeProviders: expect.objectContaining({ type: 'boolean' }),
       limit: expect.objectContaining({ type: 'integer' }),
-      project: expect.objectContaining({ type: 'boolean' }),
+      projectId: expect.objectContaining({ type: 'string' }),
+      query: expect.objectContaining({ type: 'string' }),
+      includeArchived: expect.objectContaining({ type: 'boolean' }),
       includeProjects: expect.objectContaining({ type: 'boolean' }),
     });
     expect(list.inputSchema.required).toBeUndefined();
@@ -98,10 +104,15 @@ describe('decodeSessionToolCall', () => {
     ['array arguments', 'claudian_list_destinations', [], /arguments must be an object/i],
     ['unexpected list arguments', 'claudian_list_destinations', { sessionId: 'x' }, /unexpected argument "sessionId"/i],
     ['a non-boolean includeProviders', 'claudian_list_destinations', { includeProviders: 'true' }, /"includeProviders" must be a boolean/],
-    ['a zero limit', 'claudian_list_destinations', { limit: 0 }, /"limit" must be an integer from 1 to 200/],
-    ['an oversized limit', 'claudian_list_destinations', { limit: 201 }, /"limit" must be an integer from 1 to 200/],
-    ['a fractional limit', 'claudian_list_destinations', { limit: 2.5 }, /"limit" must be an integer from 1 to 200/],
-    ['a string limit', 'claudian_list_destinations', { limit: '10' }, /"limit" must be an integer from 1 to 200/],
+    ['a zero limit', 'claudian_list_destinations', { limit: 0 }, /"limit" must be a positive integer/],
+    ['a profile filter', 'claudian_list_profiles', { name: 'x' }, /unexpected argument/i],
+    ['a missing task', 'claudian_create_session', { profile: 'x' }, /text/],
+    ['a profile with a provider', 'claudian_create_session', { text: 'x', profile: 'x', provider: 'claude' }, /profile/],
+    ['a profile with a model', 'claudian_create_session', { text: 'x', profile: 'x', model: 'm' }, /profile/],
+    ['a profile with reasoning', 'claudian_create_session', { text: 'x', profile: 'x', reasoning: 'high' }, /profile/],
+    ['a profile on a send', 'claudian_send_message', { sessionId: 's', text: 'x', profile: 'x' }, /unexpected argument/i],
+    ['a fractional limit', 'claudian_list_destinations', { limit: 2.5 }, /"limit" must be a positive integer/],
+    ['a string limit', 'claudian_list_destinations', { limit: '10' }, /"limit" must be a positive integer/],
     ['a non-boolean project', 'claudian_list_destinations', { project: 'true' }, /"project" must be a boolean/],
     ['a numeric project', 'claudian_list_destinations', { project: 1 }, /"project" must be a boolean/],
     ['a non-boolean includeProjects', 'claudian_list_destinations', { includeProjects: 'yes' }, /"includeProjects" must be a boolean/],

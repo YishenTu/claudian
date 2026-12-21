@@ -16,7 +16,7 @@ export type ConversationOriginKind = 'fork' | 'session-tool';
 
 /**
  * The conversation that started this one, written once at creation: a fork records its source, and a session
- * created by `claudian_send_message` records its caller. Absent for sessions the user starts.
+ * created by a session tool records its caller. Absent for sessions the user starts.
  */
 export interface ConversationOrigin {
   readonly kind: ConversationOriginKind;

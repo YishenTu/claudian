@@ -7,6 +7,7 @@ import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOpti
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { AntigravityNativeProcess,type CapturedAntigravityAgent } from '@test/helpers/providers/antigravity/AntigravityNativeProcess';
 import { installAntigravitySteps, planner, promptStep, resultStep, timedReply } from '@test/helpers/providers/antigravity/AntigravityStepFixture';
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 import { testDate, testTime } from '@test/helpers/testClock';
 import { readWSLExec } from '@test/helpers/WSLLaunch';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
@@ -215,7 +216,7 @@ describe('AntigravityExecutionSession', () => {
     const entered = deferred<void>();
     const release = deferred<void>();
     const list = vi.fn(async () => ({ sessions: [] }));
-    const session = await createSession({ sessionTools: { list, read: vi.fn(), send: vi.fn() } }, peer => {
+    const session = await createSession({ sessionTools: { ...unconfiguredSessionTools, list } }, peer => {
       peer.resumeGate = async () => {
         entered.resolve();
         await release.promise;
@@ -234,7 +235,7 @@ describe('AntigravityExecutionSession', () => {
     expect(peer.resumeRequests[0].mcpServers).toEqual(peer.newRequests[0].mcpServers);
     // Without the eager flag agy hides the tools behind `call_mcp_tool` and schema-file reads.
     const tools = await peer.listMCPTools('session-new');
-    expect(tools.map(tool => tool.name)).toEqual(['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session']);
+    expect(tools.map(tool => tool.name)).toEqual(['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session', 'claudian_list_profiles', 'claudian_create_session']);
     expect(tools.every(tool => tool._meta?.['antigravity/alwaysLoad'] === true)).toBe(true);
     await peer.callMCP('session-new', 'claudian_list_destinations', {});
     expect(list).toHaveBeenCalledTimes(1);
@@ -275,7 +276,7 @@ describe('AntigravityExecutionSession', () => {
     const list = vi.fn(async () => ({ sessions: [] }));
     const restored = await createSession({
       resumeSeed: { providerSessionId: 'session-new', providerState: first.getSnapshot().providerState },
-      sessionTools: { list, read: vi.fn(), send: vi.fn() },
+      sessionTools: { ...unconfiguredSessionTools, list },
     });
     const run = restored.execute(request());
     const peer = await spawnedProcess(2);
@@ -1654,7 +1655,7 @@ describe('AntigravityExecutionSession', () => {
 
   it('runs a session tool agy calls in its background turn', async () => {
     const list = vi.fn(async () => ({ sessions: [] }));
-    const session = await createSession({ sessionTools: { list, read: vi.fn(), send: vi.fn() } });
+    const session = await createSession({ sessionTools: { ...unconfiguredSessionTools, list } });
     const run = session.execute(request('Start the build'));
     const peer = await firstPeer();
     await peer.waitForPrompts(1);
@@ -2123,7 +2124,7 @@ describe.skipIf(path.sep === '\\')('Antigravity WSL installations', () => {
   }
 
   it('runs agy in the distro with the Linux vault, a stdio session-tool relay and host tool paths', async () => {
-    const sessionTools = { list: vi.fn(async () => ({ sessions: [] })), read: vi.fn(), send: vi.fn() };
+    const sessionTools = { ...unconfiguredSessionTools, list: vi.fn(async () => ({ sessions: [] })) };
     const { launches, session } = await createWSLSession({ sessionTools });
     const run = session.execute(request('Edit notes'));
     const peer = await firstPeer();

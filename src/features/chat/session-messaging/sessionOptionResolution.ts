@@ -8,12 +8,14 @@ import {
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import type {
+  SessionToolProfile,
   SessionToolProjectDestination,
   SessionToolProviderDestination,
   SessionToolReasoningDestination,
 } from '@/core/session-tools/sessionToolSpecs';
 import type { ConversationSummary, StoredChatModelSelection } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import { describeProfile, profileModels } from '@/shared/profiles/profileOptions';
 
 export interface SessionChoice {
   readonly providerId: ProviderId;
@@ -38,9 +40,41 @@ export interface ResolvedDraftOptions extends Pick<OpenDraftOptions, 'text' | 'p
   readonly choice?: SessionChoice;
 }
 
-export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOptions) {
+function sessionProfiles(host: ChatFeatureHost) {
+  const models = profileModels(host.settings);
+  return host.profiles.list().map(profile => ({
+    profile, ...describeProfile(host.settings, profile, models),
+  }));
+}
+
+export function listSessionProfiles(host: ChatFeatureHost): SessionToolProfile[] {
+  return sessionProfiles(host).map(({ profile, setup, detail }) => {
+    const { model, reasoning, permissionMode } = setup ?? profile;
+    return {
+      name: profile.name, description: profile.description, model, reasoning, permissionMode,
+      ...(!setup ? { unavailable: detail } : {}),
+    };
+  });
+}
+
+export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOptions, profileName?: string) {
   validateSessionOptions(args);
-  return { ...resolveSessionChoice(args, host.settings), ...resolveContext(host, args) };
+  if (profileName !== undefined) {
+    const profiles = sessionProfiles(host);
+    const match = profiles.find(({ profile }) => profile.name.toLowerCase() === profileName.trim().toLowerCase());
+    if (!match?.setup) {
+      const usable = profiles.filter(item => item.setup).map(item => item.profile.name);
+      const reason = match ? match.detail : 'Unknown profile';
+      throw new Error(`${reason} "${profileName}". Available: ${formatOptions(usable)}`);
+    }
+    const { providerId, model, reasoning, permissionMode } = match.setup;
+    return {
+      providerId, selectedModel: model, selectedReasoning: reasoning ?? undefined, profileId: match.profile.id,
+      selectedPermissionMode: permissionMode, ...resolveContext(host, args),
+    };
+  }
+  const { providerId, model, reasoning } = resolveSessionChoice(args, host.settings);
+  return { providerId, selectedModel: model, selectedReasoning: reasoning, ...resolveContext(host, args) };
 }
 
 /** Without an explicit selection, use the same defaults as a new blank tab, even with an empty catalog. */
@@ -73,7 +107,7 @@ function resolveContext(host: ChatFeatureHost, args: SessionOptions) {
   if (linkedContentPath && !host.app.vault.getAbstractFileByPath(linkedContentPath)) {
     throw new Error(`Linked content "${linkedContentPath}" does not exist`);
   }
-  return { linkedContentPath };
+  return linkedContentPath ? { linkedContentPath } : {};
 }
 
 /** The reasoning a new session with this model would carry; null when the model has no reasoning control. */

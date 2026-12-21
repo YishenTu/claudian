@@ -5,6 +5,7 @@ import { deferred } from '@test/helpers/async';
 import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 
 import type { ProviderExecutionRequest, ProviderSessionConfig, ProviderSessionToolPort } from '@/core/execution';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
@@ -84,7 +85,7 @@ describe('Claude session tools', () => {
     await drain(unbound.execute(request()).events);
     expect(sdk.getLastOptions()?.mcpServers).toBeUndefined();
     await unbound.dispose();
-    const bound = await session({ list: async () => ({ sessions: [] }), send: vi.fn(), read: vi.fn() }, lifecycle);
+    const bound = await session({ ...unconfiguredSessionTools, list: async () => ({ sessions: [] }) }, lifecycle);
     try {
       await drain(bound.execute(request()).events);
       const first = sdk.getLastOptions()?.mcpServers?.claudian_sessions;
@@ -92,7 +93,7 @@ describe('Claude session tools', () => {
       expect(sdk.getLastOptions()).not.toHaveProperty('strictMcpConfig');
       const client = await connect();
       const tools = (await client.listTools()).tools;
-      expect(tools.map(t => t.name)).toEqual(['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session']);
+      expect(tools.map(t => t.name)).toEqual(['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session', 'claudian_list_profiles', 'claudian_create_session']);
       expect(tools.every(t => t._meta?.['anthropic/alwaysLoad'] === true)).toBe(true);
       expect(await client.callTool({ name: 'claudian_list_destinations', arguments: {} })).toMatchObject({ isError: true });
       await client.close();
@@ -111,7 +112,7 @@ describe('Claude session tools', () => {
     const end = deferred<unknown>();
     sdk.setMockMessages([tool('call'), end.promise], { appendResult: false });
     const list = vi.fn(async () => ({ sessions: [] }));
-    const bound = await session({ list, send: vi.fn(), read: vi.fn() });
+    const bound = await session({ ...unconfiguredSessionTools, list });
     const run = bound.execute(request(policy));
     const outputs: unknown[] = [];
     const consume = (async () => { for await (const event of run.events) outputs.push(event); })();
@@ -136,7 +137,7 @@ describe('Claude session tools', () => {
     const end = deferred<unknown>();
     sdk.setMockMessages([start.promise, end.promise], { appendResult: false });
     const list = vi.fn(async () => ({ sessions: [] }));
-    const bound = await session({ list, send: vi.fn(), read: vi.fn() });
+    const bound = await session({ ...unconfiguredSessionTools, list });
     const consume = drain(bound.execute(request()).events);
     let client: Client | undefined;
     try {
@@ -167,7 +168,7 @@ describe('Claude session tools', () => {
         signal.addEventListener('abort', () => reject(new Error('Cancelled')), { once: true });
       });
     });
-    const bound = await session({ list: vi.fn(), send, read: vi.fn() });
+    const bound = await session({ ...unconfiguredSessionTools, list: vi.fn(), send });
     const outputs: unknown[] = [];
     const run = bound.execute(request());
     const consume = (async () => { for await (const event of run.events) outputs.push(event); })();
@@ -203,7 +204,7 @@ describe('Claude session tools', () => {
         signal.addEventListener('abort', () => reject(new Error('Cancelled')), { once: true });
       });
     });
-    const bound = await session({ list, send: vi.fn(), read: vi.fn() });
+    const bound = await session({ ...unconfiguredSessionTools, list });
     const run = bound.execute(request());
     const outputs: unknown[] = [];
     const consume = (async () => { for await (const event of run.events) outputs.push(event); })();
@@ -266,7 +267,7 @@ describe('Claude session tools', () => {
       keepOpen.promise,
     ], { appendResult: false });
     const list = vi.fn(async () => ({ sessions: [] }));
-    const bound = await session({ list, send: vi.fn(), read: vi.fn() });
+    const bound = await session({ ...unconfiguredSessionTools, list });
     const sessionEvents: unknown[] = [];
     bound.onEvent(event => sessionEvents.push(event));
     let client: Client | undefined;

@@ -8,6 +8,7 @@ import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHo
 import { createReadingClaudianAPI } from '@test/helpers/features/chat/ReadingClaudianAPI';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 import { testDate } from '@test/helpers/testClock';
 import { hasNativeWSL } from '@test/helpers/WSLNativeTarget';
 import { WSL_LITERAL_ARGS, type WSLShellBehavior, wslShellFixtureFiles } from '@test/helpers/WSLShellFixture';
@@ -131,7 +132,7 @@ describe.skipIf(!available)('native Windows to WSL execution', { timeout: 60_000
         settings: decodePiConfig(piHost.config, piHost.selection), systemPrompt: promptText,
         providerState: { sessionFile }, enableTreeBridge: true, enableSessionTools: true,
       });
-      const port = { list: vi.fn().mockResolvedValue({ sessions: [] }), send: vi.fn(), read: vi.fn() };
+      const port = { ...unconfiguredSessionTools, list: vi.fn().mockResolvedValue({ sessions: [] }) };
       const kernel = new PiRPCSessionKernel(launch, {
         getSessionToolInvocation: () => ({ port, toolPolicy: { kind: 'provider-default' }, signal: new AbortController().signal }),
         onClose() {}, onEvent() {}, onExtensionChunk() {}, onExtensionRequest: () => true,

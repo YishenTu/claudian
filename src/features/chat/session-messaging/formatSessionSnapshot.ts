@@ -3,9 +3,8 @@ import { type ChatMessage, type Conversation, isCanonicalUserMessage } from '@/c
 import { getResponseSegments } from '@/features/chat/rendering/NotificationBoundaries';
 import { getFinalResponseText, isStandaloneTaskNotification } from '@/features/chat/rendering/ResponseLayout';
 
-/** Keeps one read within what native tool results accept. */
+/** Page budget, except that the newest eligible turn always fits. */
 const DEFAULT_MAX_CHARS = 40_000;
-const TRUNCATED = '\n(truncated)';
 
 export interface SessionSnapshotPage {
   readonly content: string;
@@ -99,14 +98,7 @@ export function formatSessionSnapshot(
     const text = formatTurn(index);
     const cost = text.length + (body.length ? 2 : 0);
     if (body.length && used + cost > maxChars) break;
-    // The newest turn is always returned, cut to the budget if it alone exceeds it.
-    let limit = maxChars;
-    if (text.length > limit) {
-      const before = text.charCodeAt(limit - 1);
-      const after = text.charCodeAt(limit);
-      if (before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF) limit--;
-    }
-    body.unshift(text.length > maxChars ? text.slice(0, limit) + TRUNCATED : text);
+    body.unshift(text);
     used += cost;
   }
   return {

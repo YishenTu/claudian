@@ -1,5 +1,6 @@
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { createOpencodeKernelLease } from '@test/helpers/providers/opencode/OpencodeKernelFixture';
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 import type { Mock } from 'vitest';
 
 import type { ProviderInteractionPort, ProviderSessionConfig, ProviderSessionToolPort } from '@/core/execution';
@@ -241,7 +242,7 @@ const startToolRun = async (policy: ProviderToolPolicy = {kind:'provider-default
 };
 it.each<ProviderToolPolicy>([{kind:'provider-default'},{kind:'read-only'},{kind:'passive'}])('dispatches session tools with the owning policy %j', async policy => {
   const list = vi.fn<ProviderSessionToolPort['list']>().mockResolvedValue({ sessions: [] });
-  sessionConfig.sessionTools = { list, send: vi.fn(() => { throw new Error('Unexpected send'); }), read: vi.fn(() => { throw new Error('Unexpected read'); }) };
+  sessionConfig.sessionTools = { ...unconfiguredSessionTools, list };
   const {completion} = await startToolRun(policy);
   const allowed = policy.kind === 'provider-default';
   expect((await callSessionTool()).isError).toBe(!allowed);
@@ -254,7 +255,7 @@ it('denies an unbound caller and pins child calls to the original run through se
   expect((await callSessionTool()).isError).toBe(true);
   event('session.execution.succeeded'); await unbound.completion;
   const list = vi.fn<ProviderSessionToolPort['list']>().mockResolvedValue({ sessions: [] });
-  sessionConfig.sessionTools = { list, send: vi.fn(() => { throw new Error('Unexpected send'); }), read: vi.fn(() => { throw new Error('Unexpected read'); }) };
+  sessionConfig.sessionTools = { ...unconfiguredSessionTools, list };
   const first = await startToolRun();
   event('session.tool.input.started',{id:'spawn',name:'subagent'});
   event('session.tool.called',{id:'spawn',input:{background:true}});
@@ -280,7 +281,7 @@ it('normalizes native session tools in live output without losing the raw name',
 
 it.each(['cancel', 'completion', 'failure'])('aborts an in-flight child session-tool call on child %s without cancelling the parent', async ending => {
   const list = vi.fn<ProviderSessionToolPort['list']>().mockResolvedValue({ sessions: [] });
-  sessionConfig.sessionTools = { list, send: vi.fn(() => { throw new Error('Unexpected send'); }), read: vi.fn(() => { throw new Error('Unexpected read'); }) };
+  sessionConfig.sessionTools = { ...unconfiguredSessionTools, list };
   const { completion } = await startToolRun();
   event('session.tool.input.started', { id: 'spawn', name: 'subagent' });
   event('session.tool.called', { id: 'spawn', input: {} });

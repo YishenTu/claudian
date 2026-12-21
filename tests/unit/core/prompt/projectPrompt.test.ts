@@ -28,9 +28,9 @@ const MEMBER_TEXT = [
   '',
   '### Working With Other Sessions',
   '',
-  '- When asked to find or check on other sessions in this project, use `claudian_list_destinations` with `project: true`, and `claudian_read_session` to read one.',
-  '- When asked to hand off, delegate, or coordinate work, use `claudian_send_message`. Messages must be self-contained; the recipient cannot see this conversation.',
-  '- Sessions you start with `claudian_send_message` join this project unless you pass another project\'s `projectId`.',
+  '- When asked to find or check on other sessions in this project, use `claudian_list_destinations` with `includeProjects: true`, then filter by the current `projectId`, and `claudian_read_session` to read one.',
+  '- To message an existing session, use `claudian_send_message`. Messages must be self-contained; the recipient cannot see this conversation.',
+  '- Sessions you start with `claudian_create_session` join this project unless you pass another project\'s `projectId`.',
   ].join('\n');
 
 describe('project prompt renderers', () => {

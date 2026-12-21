@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 
 import type { ProviderExecutionSession, ProviderSessionToolPort, ProviderToolPolicy } from '@/core/execution';
 import { PiExecutionBackend } from '@/providers/pi/execution/PiExecutionBackend';
@@ -128,7 +129,7 @@ describe('Pi session tools through the generated extension', () => {
     sessionFile = path.join(root, '.pi', 'agent', 'sessions', 'source.jsonl');
     await fs.mkdir(path.dirname(sessionFile), { recursive: true });
     await fs.writeFile(sessionFile, JSON.stringify({ type: 'session', version: 3, id: 'pi-source', cwd: root }) + '\n');
-    port = { list: vi.fn().mockResolvedValue({ sessions: [] }), send: vi.fn().mockResolvedValue({ sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'queued' }), read: vi.fn() };
+    port = { ...unconfiguredSessionTools, list: vi.fn().mockResolvedValue({ sessions: [] }), send: vi.fn().mockResolvedValue({ sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'queued' }) };
   });
 
   afterEach(async () => {
@@ -187,6 +188,8 @@ describe('Pi session tools through the generated extension', () => {
       { name: 'claudian_list_destinations', parameters: { type: 'object', properties: {} } },
       { name: 'claudian_send_message', parameters: { properties: expect.objectContaining({ text: expect.anything(), mode: expect.anything() }) } },
       { name: 'claudian_read_session', parameters: { required: ['sessionId'] } },
+      { name: 'claudian_list_profiles', parameters: { properties: {} } },
+      { name: 'claudian_create_session', parameters: { required: ['text'] } },
     ] });
     const { drained } = await openRun();
     expect(await kernel.request('fixture_tool', { name: 'claudian_list_destinations', toolCallId: 'list', args: {} }))

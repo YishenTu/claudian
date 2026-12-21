@@ -3,9 +3,14 @@ import {
   isSessionToolPolicyAllowed,
   type ProviderSessionToolPort,
 } from '@/core/execution/ProviderSessionToolPort';
-import { TOOL_CLAUDIAN_LIST_DESTINATIONS, TOOL_CLAUDIAN_SEND_MESSAGE } from '@/core/tools/toolNames';
+import {
+  TOOL_CLAUDIAN_CREATE_SESSION,
+  TOOL_CLAUDIAN_LIST_DESTINATIONS,
+  TOOL_CLAUDIAN_LIST_PROFILES,
+  TOOL_CLAUDIAN_SEND_MESSAGE,
+} from '@/core/tools/toolNames';
 
-import { decodeSessionToolCall, type SessionToolResult } from './sessionToolSpecs';
+import { decodeSessionToolCall, type SessionToolCall, type SessionToolResult } from './sessionToolSpecs';
 
 export interface SessionToolInvocation {
   /** Absent when the session was not configured as a main chat. */
@@ -32,10 +37,7 @@ export async function invokeSessionTool(
   if (signal.aborted) return toolError(CANCELLED);
 
   try {
-    const call = decoded.call;
-    const value = call.tool === TOOL_CLAUDIAN_LIST_DESTINATIONS ? await port.list(call.args, signal)
-      : call.tool === TOOL_CLAUDIAN_SEND_MESSAGE ? await port.send(call.args, signal)
-        : await port.read(call.args, signal);
+    const value = await dispatch(decoded.call, port, signal);
     return { isError: false, text: JSON.stringify(value) };
   } catch (error) {
     if (signal.aborted) return toolError(CANCELLED);
@@ -45,4 +47,14 @@ export async function invokeSessionTool(
 
 function toolError(text: string): SessionToolResult {
   return { isError: true, text };
+}
+
+function dispatch(call: SessionToolCall, port: ProviderSessionToolPort, signal: AbortSignal) {
+  switch (call.tool) {
+    case TOOL_CLAUDIAN_LIST_DESTINATIONS: return port.list(call.args, signal);
+    case TOOL_CLAUDIAN_LIST_PROFILES: return port.listProfiles(signal);
+    case TOOL_CLAUDIAN_CREATE_SESSION: return port.create(call.args, signal);
+    case TOOL_CLAUDIAN_SEND_MESSAGE: return port.send(call.args, signal);
+    default: return port.read(call.args, signal);
+  }
 }

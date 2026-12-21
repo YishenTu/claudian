@@ -2,6 +2,7 @@ import { deferred } from '@test/helpers/async';
 import type { FakeRun } from '@test/helpers/ChatExecutionHarness';
 import { beginExecution, createHarness, createSubmission, FakeSession, requestedScope } from '@test/helpers/ChatExecutionHarness';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 import { testDate } from '@test/helpers/testClock';
 import type { Mock, MockedFunction } from 'vitest';
 
@@ -24,12 +25,12 @@ describe('ChatExecutionCoordinator', () => {
     const bindSessionTools = vi.fn((_conversationId: string) => {
       const controller = new AbortController();
       const port: ProviderSessionToolPort = {
+        ...unconfiguredSessionTools,
         list: async () => { controller.signal.throwIfAborted(); return { sessions: [] }; },
         send: async () => {
           controller.signal.throwIfAborted();
           return { sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'queued' };
         },
-        read: vi.fn(),
       };
       const binding = { port, dispose: vi.fn(() => controller.abort(new Error('Binding revoked'))) };
       bindings.push(binding);

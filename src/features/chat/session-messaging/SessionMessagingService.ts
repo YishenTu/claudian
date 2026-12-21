@@ -1,5 +1,6 @@
 import type { ProviderId } from '@/core/providers/types';
 import type {
+  SessionToolCreateSessionArgs,
   SessionToolDeliveryStatus,
   SessionToolDestinations,
   SessionToolListDestinationsArgs,
@@ -22,6 +23,7 @@ import { formatLastReply, formatSessionSnapshot } from '@/features/chat/session-
 import {
   listProjectDestinations,
   listProviderDestinations,
+  listSessionProfiles,
   type OpenDraftOptions,
   resolveDraftOptions,
   resolveNewSessionOptions,
@@ -42,7 +44,7 @@ export interface ClientCreateSessionOptions extends SessionOptions {
 
 type SessionStart =
   | { kind: 'plugin'; options: ClientCreateSessionOptions }
-  | { kind: 'session'; caller: ConversationSummary; options: SessionToolSendMessageArgs };
+  | { kind: 'session'; caller: ConversationSummary; options: SessionToolCreateSessionArgs };
 
 export interface ClientCreatedSession {
   readonly sessionId: string;
@@ -55,8 +57,8 @@ export interface ClientSendOptions {
   readonly mode?: 'queue' | SessionToolSendMode;
 }
 
-/** A listed session for outside clients: the list tool's row without the caller marker. */
-export type ClientSessionSummary = Omit<SessionToolSessionSummary, 'self'>;
+/** A listed session for outside clients: the original plugin API row. */
+export type ClientSessionSummary = Omit<SessionToolSessionSummary, 'self' | 'lastActivityAt' | 'archived'>;
 
 export interface ClientSessionList {
   readonly sessions: readonly ClientSessionSummary[];
@@ -86,6 +88,8 @@ export class SessionMessagingService {
       this.track(AbortSignal.any([signal, binding.signal]), operation);
     return {
       port: {
+        listProfiles: signal => invoke(signal, async () => ({ profiles: listSessionProfiles(this.deps.getHost()) })),
+        create: (args, signal) => invoke(signal, current => this.create(conversationId, args, current)),
         list: (args, signal) => invoke(signal, current => this.list(conversationId, args, current)),
         send: (args, signal) => invoke(signal, current => this.send(conversationId, args, current)),
         read: (args, signal) => invoke(signal, current => this.read(args, current)),
@@ -214,14 +218,20 @@ export class SessionMessagingService {
     let candidates = await host.loadConversationList();
     throwIfAborted(signal, 'Session tool call was cancelled');
     const caller = this.requireActiveSession(candidates.find(record => record.id === callerId));
-    if (args.project) {
+    let projectId = args.projectId;
+    if (args.project && !projectId) {
       const project = host.projects.get(caller.projectId);
       if (!project) throw new Error('This session is not in a project.');
-      candidates = candidates.filter(record => record.projectId === project.id);
+      projectId = project.id;
     }
-    const { records, truncated } = this.recentSessions(candidates, args.limit);
+    const query = args.query?.trim().toLowerCase();
+    if (projectId) candidates = candidates.filter(record => record.projectId === projectId);
+    if (query) candidates = candidates.filter(record => record.title.toLowerCase().includes(query));
+    const { records, truncated } = this.recentSessions(candidates, args.limit, args.includeArchived);
     const sessions = records.map((record): SessionToolSessionSummary => ({
       ...this.summarize(record),
+      lastActivityAt: new Date(record.lastActivityAt).toISOString(),
+      ...(record.isArchived ? { archived: true as const } : {}),
       ...(record.id === callerId ? { self: true as const } : {}),
     }));
     return {
@@ -268,8 +278,8 @@ export class SessionMessagingService {
       : { conversation, messages: live.messages.slice(0, end), running: false };
   }
 
-  private recentSessions(candidates: readonly ConversationMeta[], limit: number): { records: ConversationMeta[]; truncated?: true } {
-    const records = candidates.filter(record => !record.isArchived).sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+  private recentSessions(candidates: readonly ConversationMeta[], limit: number, includeArchived = false): { records: ConversationMeta[]; truncated?: true } {
+    const records = candidates.filter(record => includeArchived || !record.isArchived).sort((a, b) => b.lastActivityAt - a.lastActivityAt);
     return { records: records.slice(0, limit), ...(records.length > limit ? { truncated: true as const } : {}) };
   }
 
@@ -331,18 +341,14 @@ export class SessionMessagingService {
     const { text, projectId } = args;
     if (typeof text !== 'string' || !text.trim()) throw new Error('"text" must be a non-empty string.');
     const host = this.deps.getHost();
-    const choice = resolveNewSessionOptions(host, args);
+    const choice = resolveNewSessionOptions(host, args, start.kind === 'session' ? start.options.profile : undefined);
     const parent = start.kind === 'session' ? start.caller : undefined;
     const destination = projectId ?? parent?.projectId;
-    const { linkedContentPath } = choice;
     throwIfAborted(signal, 'Session tool call was cancelled');
     const created = await host.createConversation({
       onIdAllocated,
-      providerId: choice.providerId,
-      selectedModel: choice.model,
-      selectedReasoning: choice.reasoning,
+      ...choice,
       ...(destination ? { projectId: destination } : {}),
-      ...(linkedContentPath ? { linkedContentPath } : {}),
       ...(parent ? { origin: { kind: 'session-tool', conversationId: parent.id } } : {}),
     });
     // The session is now published. A failed first delivery must leave it addressable.
@@ -365,9 +371,18 @@ export class SessionMessagingService {
     }
   }
 
-  private async send(callerId: string, args: SessionToolSendMessageArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult> {
+  private async create(callerId: string, options: SessionToolCreateSessionArgs, signal: AbortSignal) {
     const caller = await this.resolve(callerId, signal);
-    if (!args.sessionId) return this.startSession({ kind: 'session', caller, options: args }, signal);
+    return this.startSession({ kind: 'session', caller, options }, signal);
+  }
+
+  private async send(callerId: string, args: SessionToolSendMessageArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult> {
+    if (!args.sessionId) {
+      // Older Codex threads start a session through send_message.
+      if (!args.text) throw new Error('"text" must be a non-empty string.');
+      return this.create(callerId, { ...args, text: args.text }, signal);
+    }
+    const caller = await this.resolve(callerId, signal);
     if (args.sessionId === callerId) throw new Error('A session cannot send a message to itself');
     const target = await this.resolveRecipient(args.sessionId, signal);
     const host = this.deps.getHost();
