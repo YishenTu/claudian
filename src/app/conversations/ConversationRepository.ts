@@ -89,6 +89,7 @@ const IMMUTABLE_CONVERSATION_PATCH_FIELDS = [
   'createdAt',
   'linkedContentPath',
   'projectId',
+  'profileId',
   'origin',
   'isPinned',
   'isArchived',
@@ -234,6 +235,7 @@ export class ConversationRepository {
       messages: [],
       linkedContentPath: meta.linkedContentPath,
       projectId: meta.projectId,
+      profileId: meta.profileId,
       ...(meta.origin ? { origin: meta.origin } : {}),
       isPinned: meta.isPinned,
       isArchived: meta.isArchived,
@@ -456,6 +458,7 @@ export class ConversationRepository {
       linkedContentPath: options?.linkedContentPath === undefined
         ? undefined
         : assertLinkedContentPath(options.linkedContentPath),
+      ...(options?.profileId ? { profileId: options.profileId } : {}),
       ...(options?.projectId !== undefined && this.#isLiveProject(options.projectId)
         ? { projectId: options.projectId }
         : {}),
@@ -1070,6 +1073,7 @@ export class ConversationRepository {
       selectedServiceTier: record.selectedServiceTier,
       isPinned: record.isPinned,
       ...(record.isArchived ? { isArchived: true } : {}),
+      ...(record.profileId ? { profileId: record.profileId } : {}),
       ...(record.projectId ? { projectId: record.projectId } : {}),
       ...(record.usage ? { usage: { model: record.usage.model } } : {}),
     } : null;
@@ -1132,6 +1136,7 @@ export class ConversationRepository {
       lastActivityAt: conversation.lastActivityAt,
       linkedContentPath: conversation.linkedContentPath,
       projectId: conversation.projectId,
+      profileId: conversation.profileId,
       ...(conversation.origin ? { origin: { ...conversation.origin } } : {}),
       isPinned: conversation.isPinned,
       isArchived: conversation.isArchived,
@@ -1394,6 +1399,7 @@ export class ConversationRepository {
       ...(modelRecoverySource ? { modelRecoverySource } : {}),
       linkedContentPath,
       projectId: conversation.projectId,
+      profileId: conversation.profileId,
       ...(conversation.origin ? { origin: { ...conversation.origin } } : {}),
       isPinned: conversation.isPinned,
       isArchived: conversation.isArchived,

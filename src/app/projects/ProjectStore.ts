@@ -1,55 +1,15 @@
-import { isValidSessionMetadataId, PROJECTS_PATH } from '@/core/bootstrap/storagePaths';
+import { PROJECTS_PATH } from '@/core/bootstrap/storagePaths';
 import { normalizeProjectMemoryPath } from '@/core/path/ProjectMemoryPath';
-import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import { isProjectColor, type ProjectRecord } from '@/core/types';
-import { mapWithConcurrency } from '@/utils/concurrency';
 
-export type ProjectFileAdapter = Pick<
-  VaultFileAdapter,
-  'ensureManagedFolder' | 'listManagedFolderEntries' | 'readManagedFile' | 'removeManagedFile' | 'verifyManagedPath' | 'writeManagedFile'
->;
+import { type RecordFileAdapter, RecordStore } from '../storage/RecordStore';
 
-export interface ProjectStoreLoadResult {
-  readonly records: ProjectRecord[];
-  /** Files skipped because they could not be read or decoded; they are left untouched. */
-  readonly invalidCount: number;
-}
-
-const RECORD_SUFFIX = '.json';
-/** Startup waits for projects; each read verifies its path with several filesystem calls. */
-const PROJECT_READ_CONCURRENCY = 8;
-
-/**
- * One JSON file per project (`.claudian/projects/<id>.json`), so synced devices never contend
- * over a shared last-writer-wins file. Only records this store decoded are ever written.
- */
-export class ProjectStore {
-  constructor(private readonly adapter: ProjectFileAdapter) {}
-
-  async load(): Promise<ProjectStoreLoadResult> {
-    let files: string[];
-    try {
-      if (!await this.adapter.verifyManagedPath(PROJECTS_PATH, { expectedType: 'folder', allowMissing: true })) {
-        return { records: [], invalidCount: 0 };
-      }
-      files = (await this.adapter.listManagedFolderEntries(PROJECTS_PATH))
-        .filter(entry => entry.type !== 'folder')
-        .map(entry => entry.path);
-    } catch {
-      // Startup continues without projects; nothing is written for records that were not read.
-      return { records: [], invalidCount: 1 };
-    }
-    const read = await mapWithConcurrency(
-      files.filter(path => path.endsWith(RECORD_SUFFIX)).sort(),
-      file => this.#read(file, file.slice(file.lastIndexOf('/') + 1, -RECORD_SUFFIX.length)),
-      PROJECT_READ_CONCURRENCY,
-    );
-    const records = read.filter((record): record is ProjectRecord => record !== null);
-    return { records, invalidCount: read.length - records.length };
+export class ProjectStore extends RecordStore<ProjectRecord> {
+  constructor(adapter: RecordFileAdapter) {
+    super(adapter, PROJECTS_PATH, decodeProjectRecord);
   }
 
-  async save(record: ProjectRecord): Promise<void> {
-    await this.adapter.ensureManagedFolder(PROJECTS_PATH);
+  override async save(record: ProjectRecord): Promise<void> {
     const persisted: ProjectRecord = {
       id: record.id,
       name: record.name,
@@ -61,25 +21,7 @@ export class ProjectStore {
       isArchived: record.isArchived,
       createdAt: record.createdAt,
     };
-    await this.adapter.writeManagedFile(this.#path(record.id), `${JSON.stringify(persisted, null, 2)}\n`);
-  }
-
-  async remove(id: string): Promise<void> {
-    await this.adapter.removeManagedFile(this.#path(id));
-  }
-
-  #path(id: string): string {
-    if (!isValidSessionMetadataId(id)) throw new Error(`Invalid project id: ${id}`);
-    return `${PROJECTS_PATH}/${id}${RECORD_SUFFIX}`;
-  }
-
-  async #read(file: string, id: string): Promise<ProjectRecord | null> {
-    if (!isValidSessionMetadataId(id)) return null;
-    try {
-      return decodeProjectRecord(JSON.parse(await this.adapter.readManagedFile(file)), id);
-    } catch {
-      return null;
-    }
+    await super.save(persisted);
   }
 }
 

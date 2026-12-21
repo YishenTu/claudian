@@ -13,6 +13,7 @@ import { ConversationRepository } from '../conversations/ConversationRepository'
 import { ConversationService } from '../conversations/ConversationService';
 import { NativeSessionArchiveSync } from '../conversations/NativeSessionArchiveSync';
 import { SessionMetadataLoader } from '../conversations/SessionMetadataLoader';
+import { ProfileService } from '../profiles/ProfileService';
 import { ProjectService } from '../projects/ProjectService';
 import { ChatModelSelectionCoordinator } from '../settings/ChatModelSelectionCoordinator';
 import { PinnedLinkedContentPathCoordinator } from '../settings/PinnedLinkedContentPathCoordinator';
@@ -68,6 +69,7 @@ export interface ApplicationDomains {
   readonly nativeSessionArchives: NativeSessionArchiveSync;
   readonly runtimeSettings: RuntimeSettingsCoordinator;
   readonly sessionMetadata: SessionMetadataLoader;
+  readonly profiles: ProfileService;
   readonly projects: ProjectService;
   /**
    * The runtime reconciliation startup deferred until the default WSL distro is known; null when nothing was
@@ -86,9 +88,10 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
   const workspace = plugin.app.workspace;
   const storage = new SharedStorageService(plugin, options.defaultSettings);
   // Projects load before any chat turn can resolve a member's project.
-  const [{ claudian }, loadedProjects] = await Promise.all([
+  const [{ claudian }, loadedProjects, loadedProfiles] = await Promise.all([
     storage.initialize(),
     storage.projects.load(),
+    storage.profiles.load(),
   ]);
   StartupProfiler.recordCount('project-count', loadedProjects.records.length);
   StartupProfiler.recordCount('invalid-project-count', loadedProjects.invalidCount);
@@ -186,6 +189,7 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
     nativeSessionArchives,
     runtimeSettings,
     sessionMetadata,
+    profiles: new ProfileService(loadedProfiles.records, storage.profiles),
     projects,
     deferredReconciliation,
   };

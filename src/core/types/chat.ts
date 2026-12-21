@@ -172,6 +172,7 @@ export interface ConversationCreateInput extends Readonly<ConversationSelections
   readonly linkedContentPath?: string;
   /** Kept only when it names a live project at creation. */
   readonly projectId?: string;
+  readonly profileId?: string;
   readonly origin?: ConversationOrigin;
 }
 
@@ -194,6 +195,7 @@ export interface Conversation extends ConversationSelections {
   readonly linkedContentPath?: string;
   /** Raw project membership; resolve it through `ProjectReader.get` before use. */
   readonly projectId?: string;
+  readonly profileId?: string;
   /** Creation-only lineage; the named conversation may since have been deleted. */
   readonly origin?: ConversationOrigin;
   /** Whether the session is pinned in the dual-pane session manager. */
@@ -212,13 +214,13 @@ export interface Conversation extends ConversationSelections {
 export type ConversationMetadataSnapshot = Omit<Conversation, 'messages'>;
 
 /** Detached metadata for controls that do not need transcript or native session state. */
-export type ConversationSummary = Readonly<ConversationSelections & Pick<Conversation, 'id' | 'providerId' | 'title' | 'selectedModel' | 'isPinned' | 'isArchived' | 'projectId'> & {
+export type ConversationSummary = Readonly<ConversationSelections & Pick<Conversation, 'id' | 'providerId' | 'title' | 'selectedModel' | 'isPinned' | 'isArchived' | 'profileId' | 'projectId'> & {
   usage?: Readonly<Pick<UsageInfo, 'model'>>;
 }>;
 
 export type ConversationMutablePatch = Partial<Omit<
   Conversation,
-  'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'projectId' | 'origin' | 'isPinned' | 'isArchived'
+  'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'profileId' | 'projectId' | 'origin' | 'isPinned' | 'isArchived'
 >>;
 
 /**
@@ -251,6 +253,7 @@ export interface ConversationMeta {
   linkedContentPath?: string;
   /** Raw project membership; resolve it through `ProjectReader.get` before use. */
   projectId?: string;
+  profileId?: string;
   /** Creation-only lineage; the named conversation may since have been deleted. */
   origin?: ConversationOrigin;
   /** Whether the session is pinned in the dual-pane session manager. */
@@ -286,6 +289,7 @@ export interface SessionMetadata extends ConversationSelections {
   modelRecoverySource?: ConversationModelRecoverySource;
   linkedContentPath?: string;
   projectId?: string;
+  profileId?: string;
   origin?: ConversationOrigin;
   isPinned?: boolean;
   isArchived?: boolean;
