@@ -150,13 +150,18 @@ export class MentionSource implements ComposerDropdownSource {
   ): readonly ComposerDropdownValueItem[] {
     if (signal.aborted) throw new DOMException('Mention lookup was cancelled.', 'AbortError');
     const query = match.query.toLocaleLowerCase();
-    const profiles = this.options.getProfileItems?.().filter(item => item.label.toLocaleLowerCase().includes(query)) ?? [];
-    const rank = (item: ComposerDropdownValueItem) => {
+    const exact: ComposerDropdownValueItem[] = [];
+    const prefixes: ComposerDropdownValueItem[] = [];
+    const substrings: ComposerDropdownValueItem[] = [];
+    for (const item of this.options.getProfileItems?.() ?? []) {
       const name = item.label.toLocaleLowerCase();
-      return name === query ? 0 : name.startsWith(query) ? 1 : 2;
-    };
-    profiles.sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label));
-    return [...profiles, ...this.#vaultItems(query, this.options.getSessionItems?.() ?? [])];
+      if (name === query) exact.push(item);
+      else if (name.startsWith(query)) prefixes.push(item);
+      else if (name.includes(query)) substrings.push(item);
+    }
+    const byName = (a: ComposerDropdownValueItem, b: ComposerDropdownValueItem) => a.label.localeCompare(b.label);
+    const vault = this.#vaultItems(query, this.options.getSessionItems?.() ?? []);
+    return [...exact.sort(byName), ...prefixes.sort(byName), ...vault, ...substrings.sort(byName)];
   }
 
   match(input: string, cursor: number): ComposerTriggerMatch | null {
