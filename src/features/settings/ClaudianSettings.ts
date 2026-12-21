@@ -13,6 +13,7 @@ import type {
   SessionAutoArchiveAfter,
 } from '@/core/types/settings';
 import { SettingsPostCommitError } from '@/core/types/settings';
+import type { Profiles } from '@/core/types/profile';
 import { type SkillsSettingsHost, SkillsSettingsTab } from '@/features/agent-skills/SkillsSettingsTab';
 import type { FeatureHost } from '@/features/FeatureHost';
 import { buildNavMappingText, parseNavMappings } from '@/features/settings/keyboardNavigation';
@@ -29,7 +30,7 @@ type SettingsTabId = 'general' | 'providers' | 'skills';
 
 
 /** The shared host plus the capabilities of panels this tab renders. */
-export type SettingsFeatureHost = FeatureHost & SkillsSettingsHost;
+export type SettingsFeatureHost = FeatureHost & SkillsSettingsHost & { readonly profiles: Profiles };
 
 interface SettingsPanel {
   readonly providers: Map<ProviderId, { phase: 'loading' } | { phase: 'rendered'; handle?: ProviderSettingsTabRenderHandle }>;

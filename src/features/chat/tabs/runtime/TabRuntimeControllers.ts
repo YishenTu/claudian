@@ -208,7 +208,10 @@ export function buildTabRuntimeControllers(
         applyProviderUIGating(tab, plugin);
         syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
         break;
-      case 'project': ui.projectChip.refresh(); break;
+      case 'draftContext':
+        ui.projectChip.refresh();
+        ui.modelSelector.updateDisplay();
+        break;
       case 'tasks': backgroundTasks.refresh(); break;
       case 'agentActivity': backgroundTasks.refreshActivity(); break;
       case 'destination':

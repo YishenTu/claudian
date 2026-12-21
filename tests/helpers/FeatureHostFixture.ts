@@ -1,5 +1,7 @@
 import { createProviderHostFixture, type ProviderHostFixtureOptions } from '@test/helpers/providerRuntimeHost';
 
+import { ProfileService } from '@/app/profiles/ProfileService';
+import { ProfileStore } from '@/app/profiles/ProfileStore';
 import { AgentSkillResources } from '@/composition/AgentSkillResources';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { FeatureHost } from '@/features/FeatureHost';
@@ -16,6 +18,7 @@ export async function createFeatureHostFixture({ providerOverrides, overrides, .
   const providerHost = fixture.host;
   const agentSkills = new AgentSkillResources(() => []);
   const host: SettingsFeatureHost = {
+    profiles: new ProfileService([], new ProfileStore(fixture.vault.files)),
     app: providerHost.app, providerHost, settings: fixture.settings, storage: fixture.storage,
     mutateSettings: fixture.coordinator.mutate.bind(fixture.coordinator),
     getActiveEnvironmentVariables: id => fixture.getActiveEnvironmentVariables(id ?? ProviderRegistry.resolveSettingsProviderId(fixture.settings)),

@@ -21,7 +21,7 @@ import {
   ChatExecutionPreHandoffError,
   type ChatTurnSubmission,
 } from '@/features/chat/execution/ChatExecutionCoordinator';
-import { resolveSessionInstructions } from '@/features/chat/execution/projectInstructions';
+import { resolveSessionInstructions } from '@/features/chat/execution/sessionInstructions';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { hasResponseOutput } from '@/features/chat/rendering/ResponseLayout';
 import type { ChatState } from '@/features/chat/state/ChatState';
@@ -423,7 +423,7 @@ export class MainTurnExecution {
     // Membership and project edits apply from the next submission; a steer joins with the same prompt.
     const conversationId = state.currentConversationId;
     const conversation = conversationId ? plugin.getConversationSummary(conversationId) : null;
-    const sessionInstructions = resolveSessionInstructions(plugin.projects, conversation);
+    const sessionInstructions = resolveSessionInstructions(plugin, conversation);
 
     // Pin only missing choices, using the same snapshot as this turn, including newly discovered effort.
     if (conversation) {

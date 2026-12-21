@@ -219,6 +219,29 @@ describe('MainTurnExecution', () => {
       return { fixture, projects, record, leave: () => { projectId = undefined; } };
     }
 
+    it('reads the profile between custom and project instructions on each turn', async () => {
+      const { fixture, record } = await memberFixture();
+      const profile = await fixture.plugin.profiles.save({
+        name: 'Writer', description: '', prompt: 'Write clearly.', providerId: 'claude', model: 'sonnet',
+        reasoning: 'high', permissionMode: 'normal',
+      });
+      Object.assign(fixture.plugin.settings, { systemPrompt: 'Custom voice.' });
+      Object.assign(fixture.plugin, {
+        getConversationSummary: (id: string) => ({ id, providerId: 'claude', projectId: record.id, profileId: profile.id }),
+      });
+      await fixture.controller.sendMessage({ content: 'before edit' });
+      await fixture.plugin.profiles.save({ ...profile, name: 'Editor', prompt: 'Check spelling.' });
+      await fixture.controller.sendMessage({ content: 'after edit' });
+      await fixture.plugin.profiles.remove(profile.id);
+      await fixture.controller.sendMessage({ content: 'after deletion' });
+      const prompts = [0, 1, 2].map(index => systemInstructions(fixture, index).instructions);
+      expect(prompts[0]).toMatch(/Custom voice\.[\s\S]*Write clearly\.[\s\S]*Ship the beta\./);
+      expect(prompts[1]).toContain('Check spelling.');
+      expect(prompts[1]).not.toContain('Write clearly.');
+      expect(prompts[2]).toContain('Ship the beta.');
+      expect(prompts[2]).not.toContain('Check spelling.');
+    });
+
     it('resolves the live project paragraph for user and session-message turns, applying edits at the next turn', async () => {
       const { fixture, projects, record } = await memberFixture();
 

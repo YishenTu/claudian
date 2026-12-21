@@ -315,7 +315,7 @@ it('keeps a draft project chip focused, with its project icon, after its project
     .filter(([element]) => within(container).getByRole('button', { name: `Project: ${name}` }).contains(element)).at(-1)?.[1];
   const chip = new ProjectChip(row, {
     projects: { get: project, list: () => [project()] },
-    conversation: { project: { projectId: 'project', isDraft: true, changeable: true }, selectProject: async () => {} },
+    conversation: { context: { projectId: 'project', isDraft: true, changeable: true }, selectProject: async () => {} },
   });
   try {
     chip.refresh();

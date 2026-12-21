@@ -46,11 +46,11 @@ it('preserves linked content, source project, messages, and provider state in a 
   const { manager, plugin } = await createManager();
   const source = (await manager.createTab('source-conversation'))!;
   const messages: ForkContext['messages'] = [{ id: 'latest', role: 'assistant', content: 'Done', timestamp: Date.now() }];
-  const fork = forkRequestFrom(manager, source)(forkContext({ linkedContentPath: 'Projects', projectId: 'project-1', messages, sourceConversationId: source.conversationId }));
+  const fork = forkRequestFrom(manager, source)(forkContext({ linkedContentPath: 'Projects', profileId: 'writer', projectId: 'project-1', messages, sourceConversationId: source.conversationId }));
   choose();
   await fork;
   expect(plugin.createConversation).toHaveBeenCalledWith(expect.objectContaining({
-    linkedContentPath: 'Projects', providerId: 'claude', projectId: 'project-1',
+    linkedContentPath: 'Projects', providerId: 'claude', profileId: 'writer', projectId: 'project-1',
     origin: { kind: 'fork', conversationId: source.conversationId },
   }));
   // No session holds the fork yet, so its history is retained until the child's first save.

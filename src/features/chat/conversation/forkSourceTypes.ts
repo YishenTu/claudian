@@ -16,6 +16,7 @@ export interface ForkContext {
   linkedContentPath?: string;
   /** The source's raw project id; a fork or side chat resolves it through the live project reader. */
   projectId?: string;
+  profileId?: string;
 }
 
 export type ForkSourceUnavailableReason =

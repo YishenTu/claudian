@@ -94,6 +94,7 @@ describe('FirstTurnAdmission', () => {
     // No live record: whether the seed still names a project is the repository's decision at creation, not admission's.
     Object.assign(fixture.plugin, { projects: createProjectsFake([]) });
     fixture.state.currentConversationId = null;
+    fixture.deps.conversationController.selectProfile('writer');
     fixture.deps.conversationController.seedDraftProject('project-1');
     fixture.plugin.createConversation
       .mockRejectedValueOnce(new Error('storage unavailable'))
@@ -103,7 +104,7 @@ describe('FirstTurnAdmission', () => {
     await fixture.controller.sendMessage({ content: 'Retry' });
 
     const expected = {
-      providerId: 'claude', selectedModel: 'claude-model', projectId: 'project-1',
+      providerId: 'claude', selectedModel: 'claude-model', projectId: 'project-1', profileId: 'writer',
       selectedReasoning: 'high', selectedPermissionMode: 'normal', selectedServiceTier: 'standard',
     };
     expect(fixture.plugin.createConversation.mock.calls).toEqual([[expected], [expected]]);

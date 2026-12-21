@@ -22,7 +22,7 @@ export function linkedContentExists(app: Pick<App, 'vault'>, contentPath: string
 
 /** The raw project a session belongs to, or its blank draft is seeded with. */
 export function sessionProjectId(runtime: ChatSessionRuntime): string | undefined {
-  return runtime.model.conversationController.project.projectId;
+  return runtime.model.conversationController.context.projectId;
 }
 
 /**

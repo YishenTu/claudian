@@ -32,6 +32,7 @@ interface ForkSource {
   sourceTitle?: string;
   linkedContentPath?: string;
   projectId?: string;
+  profileId?: string;
 }
 
 /** Returns the provider-owned id of the transcript's latest completed assistant checkpoint. */
@@ -102,6 +103,7 @@ async function resolveForkSource(
     sourceTitle: conversation?.title,
     linkedContentPath: conversation?.linkedContentPath,
     projectId: conversation?.projectId,
+    profileId: conversation?.profileId,
   };
 }
 
@@ -142,6 +144,7 @@ export async function captureLatestCompletedForkSource<T extends ForkSourceOwner
       forkAtUserMessage: msgs.filter(isCanonicalUserMessage).length + 1,
       linkedContentPath: source.linkedContentPath,
       projectId: source.projectId,
+      profileId: source.profileId,
       providerId: source.providerId,
       resumeAt: lastAssistantUuid,
       sourceConversationId,
@@ -216,5 +219,6 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
     forkAtUserMessage: messages.filter(isCanonicalUserMessage).length + 1,
     linkedContentPath: source.linkedContentPath,
     projectId: source.projectId,
+    profileId: source.profileId,
   });
 }
