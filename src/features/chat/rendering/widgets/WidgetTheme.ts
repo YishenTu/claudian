@@ -19,6 +19,7 @@ const COLOR_TOKENS: ReadonlyArray<readonly [token: string, variable: string]> = 
 ];
 
 const VALUE_TOKENS: ReadonlyArray<readonly [token: string, variable: string]> = [
+  ['--radius', '--radius-m'],
   ['--font-mono', '--font-monospace'],
 ];
 

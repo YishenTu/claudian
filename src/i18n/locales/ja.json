@@ -133,6 +133,16 @@
       "generating": "ビジュアルを生成中…",
       "frameTitle": "インタラクティブウィジェット",
       "showSource": "ウィジェットのソースを表示",
+      "review": "ウィジェットの結果を確認",
+      "reset": "ウィジェットをリセット",
+      "expand": "ウィジェットを拡大",
+      "collapse": "ウィジェットを縮小",
+      "copy": "結果をコピー",
+      "insert": "入力欄に挿入",
+      "save": "スナップショットをノートに保存",
+      "saved": "{path} に保存しました",
+      "empty": "テキストの結果がありません。",
+      "failed": "操作を完了できませんでした。",
       "scriptError": "ウィジェットのスクリプトエラー: {message}"
     },
     "backgroundTasks": {

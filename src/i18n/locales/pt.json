@@ -133,6 +133,16 @@
       "generating": "Gerando visualização…",
       "frameTitle": "Widget interativo",
       "showSource": "Mostrar o código do widget",
+      "review": "Revisar resultado do widget",
+      "reset": "Redefinir widget",
+      "expand": "Expandir widget",
+      "collapse": "Recolher widget",
+      "copy": "Copiar resultado",
+      "insert": "Inserir na mensagem",
+      "save": "Salvar captura em nota",
+      "saved": "Salvo em {path}",
+      "empty": "Nenhum resultado em texto disponível.",
+      "failed": "Não foi possível concluir esta ação.",
       "scriptError": "Erro de script do widget: {message}"
     },
     "backgroundTasks": {

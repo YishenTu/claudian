@@ -40,6 +40,10 @@ export function buildTabRuntimeControllers(
   const model = core.session.runtime.model;
   const { conversationController, inputController, streamController, inlinePrompts } = model;
   const sideChatController = core.session.runtime.sideChat;
+  const onQuote = (text: string) => {
+    runtimeRef.requirePublished().session.claimUserOwnership();
+    appendQuoteToComposer(dom.inputEl, formatSelectionQuote(text));
+  };
   const renderer = new MessageRenderer(plugin, component, dom.messagesEl,
     (id, mode) => conversationController.rewind(id, mode),
     forkRequestCallback ? id => handleForkRequest({
@@ -52,7 +56,7 @@ export function buildTabRuntimeControllers(
     () => getSessionCapabilities(core, plugin),
     { navigate: (id, branchId) => conversationController.navigateBranch(id, branchId),
       isBusy: () => !core.session.canNavigateConversation },
-    async id => { if (isRuntimeLive(runtimeRef.requirePublished())) await openConversation(id); });
+    async id => { if (isRuntimeLive(runtimeRef.requirePublished())) await openConversation(id); }, onQuote);
   options.registerCleanup('tab message renderer', () => renderer.dispose());
   const sessionRuntime = core.session.runtime;
   const fullHeight = new FullHeightLease();
@@ -87,10 +91,7 @@ export function buildTabRuntimeControllers(
   const messageQuoteController = new MessageQuoteController({
     messagesEl: dom.messagesEl,
     label: t('chat.quote.buttonLabel'),
-    onQuote: (text) => {
-      runtimeRef.requirePublished().session.claimUserOwnership();
-      appendQuoteToComposer(dom.inputEl, formatSelectionQuote(text));
-    },
+    onQuote,
   });
   options.registerCleanup('tab message quote controller', () => messageQuoteController.dispose());
 
@@ -251,7 +252,7 @@ export function buildTabRuntimeControllers(
       drafts, selections: composerSelections, builtInCommands: builtInCommandController,
       suggestions: ui.promptSuggestion,
       vaultIndex: ui.fileContextManager,
-      side: { component, composerEl: dom.inputComposerEl, inputWrapperEl: dom.inputWrapper, getInputEl: () => dom.inputEl, fullHeight },
+      side: { component, composerEl: dom.inputComposerEl, inputWrapperEl: dom.inputWrapper, getInputEl: () => dom.inputEl, fullHeight, onQuote },
       getInputEl: () => dom.inputEl,
       getWelcomeEl: () => dom.welcomeEl,
       setWelcomeEl: element => {

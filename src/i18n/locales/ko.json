@@ -133,6 +133,16 @@
       "generating": "시각 자료 생성 중…",
       "frameTitle": "인터랙티브 위젯",
       "showSource": "위젯 소스 보기",
+      "review": "위젯 결과 확인",
+      "reset": "위젯 초기화",
+      "expand": "위젯 확대",
+      "collapse": "위젯 축소",
+      "copy": "결과 복사",
+      "insert": "입력창에 삽입",
+      "save": "스냅샷을 노트에 저장",
+      "saved": "{path}에 저장됨",
+      "empty": "텍스트 결과가 없습니다.",
+      "failed": "작업을 완료할 수 없습니다.",
       "scriptError": "위젯 스크립트 오류: {message}"
     },
     "backgroundTasks": {

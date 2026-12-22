@@ -133,6 +133,16 @@
       "generating": "正在產生視覺化內容…",
       "frameTitle": "互動式元件",
       "showSource": "顯示元件原始碼",
+      "review": "檢視元件結果",
+      "reset": "重設元件",
+      "expand": "展開元件",
+      "collapse": "收合元件",
+      "copy": "複製結果",
+      "insert": "插入輸入框",
+      "save": "將快照儲存至筆記",
+      "saved": "已儲存至 {path}",
+      "empty": "沒有可用的文字結果。",
+      "failed": "無法完成此操作。",
       "scriptError": "元件指令碼錯誤：{message}"
     },
     "backgroundTasks": {

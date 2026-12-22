@@ -133,6 +133,16 @@
       "generating": "Generating visual…",
       "frameTitle": "Interactive widget",
       "showSource": "Show widget source",
+      "review": "Review widget result",
+      "reset": "Reset widget",
+      "expand": "Expand widget",
+      "collapse": "Collapse widget",
+      "copy": "Copy result",
+      "insert": "Insert into composer",
+      "save": "Save snapshot to note",
+      "saved": "Saved to {path}",
+      "empty": "No text result available.",
+      "failed": "Could not complete this action.",
       "scriptError": "Widget script error: {message}"
     },
     "backgroundTasks": {

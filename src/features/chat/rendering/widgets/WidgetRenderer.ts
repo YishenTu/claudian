@@ -1,15 +1,15 @@
 import { loadWidgetLibrary, widgetLibraryNames } from 'claudian:widget-libraries';
 import type { Component } from 'obsidian';
-import { setIcon } from 'obsidian';
 
 import {
   type DisplayOnlyCodeFence,
   highlightCode,
   type RestoredCodeFence,
 } from '@/features/chat/rendering/markdown/DisplayOnlyCodeFences';
+import { WidgetActions } from '@/features/chat/rendering/widgets/WidgetActions';
 import { buildWidgetShell, WIDGET_FRAME_SANDBOX } from '@/features/chat/rendering/widgets/widgetDocument';
 import type { HostedWidget, WidgetFrameHost } from '@/features/chat/rendering/widgets/WidgetFrameHost';
-import { decodeWidgetFrameMessage, widgetContentMessage } from '@/features/chat/rendering/widgets/widgetProtocol';
+import { decodeWidgetFrameMessage, WIDGET_MESSAGE_TAG, widgetContentMessage } from '@/features/chat/rendering/widgets/widgetProtocol';
 import type { WidgetTheme } from '@/features/chat/rendering/widgets/WidgetTheme';
 import { t } from '@/i18n/i18n';
 
@@ -98,13 +98,13 @@ export function renderWidgets(
     const wrapper = code.closest<HTMLElement>('.claudian-code-wrapper');
     if (!wrapper) continue;
     // A live fence's own reading decides its body and whether it closed; the host's may already see a closer.
-    const widget = new WidgetFrame(wrapper, code, {
+    const owner = host();
+    const widget = new WidgetFrame(wrapper, code, owner, {
       body: live?.body ?? code.textContent ?? '',
       closed: live?.closed ?? fence.closed,
       title: widgetAttribute(fence.attributes, 'title') ?? t('chat.widget.frameTitle'),
       libraries: widgetLibraries(fence.attributes),
     });
-    const owner = host();
     owner.add(widget);
     scope.register(() => owner.remove(widget));
     if (live) return widget;
@@ -121,7 +121,9 @@ class WidgetFrame implements LiveWidget, HostedWidget {
   #runtime: WidgetRuntime;
   readonly #source: HTMLElement;
   readonly #notice: HTMLElement;
-  readonly #toggle: HTMLButtonElement;
+  readonly #actions: WidgetActions;
+  // Values belong to this fence, independently of a frame's visibility or theme.
+  #values?: number[];
   readonly #code: HTMLElement;
   readonly #title: string;
   readonly #libraries: readonly string[];
@@ -132,6 +134,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
   constructor(
     wrapper: HTMLElement,
     code: HTMLElement,
+    host: WidgetFrameHost,
     options: { body: string; closed: boolean; title: string; libraries: string[] },
   ) {
     this.#code = code;
@@ -142,23 +145,35 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     this.#libraries = options.libraries;
     this.container = (wrapper.ownerDocument.win as typeof window).createDiv();
 
-    const toggle = this.#toggle = this.container.createEl('button', {
-      cls: 'claudian-widget-toggle',
-      attr: { type: 'button', 'aria-label': t('chat.widget.showSource'), 'aria-pressed': 'false' },
+    const reset = () => {
+      this.#values = undefined;
+      this.suspend();
+      host.restart(this);
+    };
+    this.#actions = new WidgetActions(this.container, host, this.#title, {
+      reset,
+      source: () => {
+        this.#actions.closeReview();
+        const showSource = this.#source.hidden;
+        this.#source.hidden = !showSource;
+        this.#runtime.element.hidden = showSource;
+        this.#actions.source.setAttribute('aria-pressed', String(showSource));
+      },
+      read: () => {
+        if (this.#runtime.phase === 'ready') {
+          this.#runtime.element.contentWindow?.postMessage({ [WIDGET_MESSAGE_TAG]: 1, type: 'read' }, '*');
+        }
+      },
     });
-    setIcon(toggle, 'code-2');
+    this.#actions.setReady(false);
     this.#runtime = { phase: 'dormant', element: this.container.createDiv({ cls: 'claudian-widget-frame' }) };
-    this.#notice = this.container.createDiv({ cls: 'claudian-widget-error' });
-    const source = this.#source = this.container.createDiv({ cls: 'claudian-widget-source' });
+    this.#notice = this.container.createDiv({ cls: 'claudian-widget-error', attr: { role: 'alert' } });
+    this.#notice.createSpan();
+    const retry = this.#notice.createEl('button', { text: t('common.retry'), attr: { type: 'button' } });
+    retry.addEventListener('click', reset);
+    this.#source = this.container.createDiv({ cls: 'claudian-widget-source' });
     wrapper.before(this.container);
-    source.appendChild(wrapper);
-
-    toggle.addEventListener('click', () => {
-      const showSource = source.hidden;
-      source.hidden = !showSource;
-      this.#runtime.element.hidden = showSource;
-      toggle.setAttribute('aria-pressed', String(showSource));
-    });
+    this.#source.appendChild(wrapper);
   }
 
   /** Keep the code block and its copy control in place even when widgets are disabled. */
@@ -167,14 +182,18 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     this.#source.hidden = enabled;
     if (!enabled) {
       this.suspend();
+      if (this.container.hasAttribute('popover')) this.container.hidePopover();
       this.container.removeAttribute('aria-busy');
-      this.container.replaceChildren(this.#source);
+      this.#actions.toolbar.hidden = true;
+      this.#notice.hidden = true;
+      this.#runtime.element.hidden = true;
+      this.container.querySelector('.claudian-widget-generating')?.remove();
       return;
     }
     this.#runtime.element.hidden = false;
     this.#notice.hidden = true;
-    this.#toggle.setAttribute('aria-pressed', 'false');
-    if (!this.#runtime.element.parentElement) this.container.prepend(this.#toggle, this.#runtime.element, this.#notice);
+    this.#actions.toolbar.hidden = false;
+    this.#actions.source.setAttribute('aria-pressed', 'false');
     if (!this.#closed) {
       this.container.setAttribute('aria-busy', 'true');
       this.container.createSpan({ cls: 'claudian-widget-generating', text: t('chat.widget.generating') });
@@ -236,11 +255,27 @@ class WidgetFrame implements LiveWidget, HostedWidget {
         this.#notice.hidden = true;
         this.#deliver();
         break;
+      case 'state':
+        if (this.#runtime.phase === 'ready') this.#values = message.values;
+        this.#actions.closeReview();
+        break;
+      case 'changed':
+        this.#actions.closeReview();
+        break;
+      case 'collapse':
+        if (this.container.hasAttribute('popover')) this.container.hidePopover();
+        break;
+      case 'rendered':
+        if (this.#closed && this.#runtime.phase === 'ready') this.#actions.setReady(true);
+        break;
+      case 'result':
+        this.#actions.showResult(message.text, message.png);
+        break;
       case 'height':
         this.#runtime.element.setCssProps({ '--claudian-widget-height': `${message.value}px` });
         break;
       case 'error':
-        this.#notice.setText(t('chat.widget.scriptError', { message: message.message }));
+        this.#notice.querySelector('span')!.setText(t('chat.widget.scriptError', { message: message.message }));
         this.#notice.hidden = false;
         break;
     }
@@ -253,9 +288,10 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     next.element.hidden = previous.hidden;
     const height = previous.style.getPropertyValue('--claudian-widget-height');
     if (height) next.element.setCssProps({ '--claudian-widget-height': height });
+    this.#actions.setReady(false);
     this.#runtime = next;
     previous.replaceWith(next.element);
-    if (focused) this.#toggle.focus({ preventScroll: true });
+    if (focused) this.#actions.source.focus({ preventScroll: true });
   }
 
   #load(theme: WidgetTheme): void {
@@ -276,6 +312,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     if (!frameWindow) return;
     // Library sources decompress on first use and are cached for every later widget.
     const libraries = this.#closed ? this.#libraries.map(loadWidgetLibrary) : [];
-    frameWindow.postMessage(widgetContentMessage(this.#body, libraries, this.#closed), '*');
+    this.#actions.setReady(false);
+    frameWindow.postMessage(widgetContentMessage(this.#body, libraries, this.#closed, this.#values), '*');
   }
 }

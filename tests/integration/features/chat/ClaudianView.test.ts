@@ -1276,6 +1276,28 @@ describe('ClaudianView composer and scoped keys', () => {
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 
+  it('closes an expanded widget before Escape can cancel a turn', async () => {
+    const { view, manager } = await openView();
+    const tab = manager.getActiveTab()!;
+    const release = holdResponse(tab.session.runtime.turns);
+    // jsdom has no native popover API. Only model the browser boundary for the view keymap.
+    const widget = tab.dom.messagesEl.createDiv({ cls: 'claudian-widget', attr: { popover: 'auto' } });
+    const hide = vi.fn(() => widget.removeAttribute('popover'));
+    widget.hidePopover = hide;
+    const button = widget.createEl('button', { attr: { type: 'button' } });
+    view.app.keymap.pushScope(view.scope!);
+    try {
+      fireEvent.keyDown(button, { key: 'Escape' });
+      expect(hide).toHaveBeenCalledOnce();
+      expect(tab.session.runtime.turns.cancelRequested).toBe(false);
+      fireEvent.keyDown(button, { key: 'Escape' });
+      expect(tab.session.runtime.turns.cancelRequested).toBe(true);
+    } finally {
+      view.app.keymap.popScope(view.scope!);
+      await release();
+    }
+  });
+
   it('gives Escape to an open agent view as Back, through the host keymap, before it can cancel the turn', async () => {
     const { view, manager } = await openView();
     const tab = manager.getActiveTab()!;

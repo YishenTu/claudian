@@ -86,3 +86,31 @@ it('keeps the title and expands compact ticks when updated values are too close'
   }
   expect(await axe(canvas)).toHaveNoViolations();
 });
+
+it.each(['line', 'area', 'bar', 'stacked'])('keeps both %s series readable after an update', async type => {
+  Object.assign(canvas.dataset, { chart: type, labels: 'A,B', unit: ' h', series: JSON.stringify([
+    { label: 'Now', values: [36, 0] }, { label: 'Before', values: [28, 8] },
+  ]) });
+  await loadChart();
+  const chart = Chart.getChart(canvas)!;
+  expect(chart.data.datasets).toHaveLength(2);
+  expect(chart.options.scales?.y).toMatchObject({ stacked: type === 'stacked' });
+  chart.data.datasets[1].data[1] = 15;
+  chart.update('none');
+  expect(within(document.body).getByRole('img', { name: /Now.*A 36 h.*B 0 h.*Before.*B 15 h/ })).toBe(canvas);
+  chart.hide(1);
+  expect(within(document.body).getByRole('img', { name: 'Now A 36 h, B 0 h' })).toBe(canvas);
+});
+
+it('shows doughnut categories and values with no Cartesian axes', async () => {
+  Object.assign(canvas.dataset, { chart: 'doughnut', labels: 'A,B', values: '45,55' });
+  await loadChart();
+  expect(Object.keys(Chart.getChart(canvas)!.scales)).toEqual([]);
+  expect(within(document.body).getByRole('img', { name: 'A 45, B 55' })).toBe(canvas);
+});
+
+it('fills an area from zero even when all observations are close together', async () => {
+  Object.assign(canvas.dataset, { chart: 'area', labels: 'A,B,C', values: '95,97,100' });
+  await loadChart();
+  expect(Chart.getChart(canvas)!.scales.y.min).toBe(0);
+});

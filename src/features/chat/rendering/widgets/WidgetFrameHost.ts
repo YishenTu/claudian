@@ -1,5 +1,5 @@
-import type { App, Events } from 'obsidian';
-import { Component } from 'obsidian';
+import type { App, Events, TFile } from 'obsidian';
+import { base64ToArrayBuffer, Component, normalizePath } from 'obsidian';
 
 import { readWidgetTheme, type WidgetTheme } from '@/features/chat/rendering/widgets/WidgetTheme';
 import { bindToOwnerDocument, CHAT_FONT_SCALE_CHANGE } from '@/features/chat/utils/ownerDocument';
@@ -40,8 +40,36 @@ export class WidgetFrameHost extends Component {
     private readonly app: App,
     private readonly rootEl: HTMLElement,
     private readonly enabled: () => boolean,
+    readonly insertResult?: (text: string) => void,
   ) {
     super();
+  }
+
+  /** The host chooses both paths. Keep the model's title and result out of active Markdown. */
+  async saveResult(title: string, text: string, png?: string): Promise<string> {
+    const { fileManager, vault, workspace } = this.app;
+    const folder = fileManager.getNewFileParent(workspace.getActiveFile()?.path ?? '');
+    const heading = Array.from(title.normalize().replace(/[^\p{L}\p{M}\p{N} -]+/gu, ' ').replace(/ +/g, ' '))
+      .slice(0, 48).join('').trim() || 'Claudian';
+    const date = new Date().toISOString().replace('T', ' ').replace(/:/g, '-').replace('Z', ' UTC');
+    const name = heading + ' ' + date;
+    const path = normalizePath(folder.path + '/' + name + '.md');
+    const content = text.split(/\r\n?|\n/).map(line => '    ' + line).join('\n');
+    let attachment: TFile | undefined;
+    try {
+      let image = '';
+      if (png) {
+        const destination = await fileManager.getAvailablePathForAttachment(name + '.png', path);
+        attachment = await vault.createBinary(destination, base64ToArrayBuffer(png.slice(png.indexOf(',') + 1)));
+        const link = fileManager.generateMarkdownLink(attachment, path);
+        image = (link.startsWith('!') ? link : '!' + link) + '\n\n';
+      }
+      const file = await vault.create(path, '# ' + heading + '\n\n' + image + content + '\n');
+      return file.path;
+    } catch (error) {
+      if (attachment) await fileManager.trashFile(attachment);
+      throw error;
+    }
   }
 
   onload(): void {
@@ -67,6 +95,10 @@ export class WidgetFrameHost extends Component {
     // Without viewport observation every widget runs, uncapped.
     if (this.#observer) this.#observer.observe(widget.container);
     else widget.boot(this.#currentTheme(widget));
+  }
+
+  restart(widget: HostedWidget): void {
+    if (this.enabled()) widget.boot(this.#currentTheme(widget));
   }
 
   remove(widget: HostedWidget): void {

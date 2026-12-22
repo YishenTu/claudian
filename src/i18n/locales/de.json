@@ -133,6 +133,16 @@
       "generating": "Visualisierung wird erstellt…",
       "frameTitle": "Interaktives Widget",
       "showSource": "Widget-Quelltext anzeigen",
+      "review": "Widget-Ergebnis prüfen",
+      "reset": "Widget zurücksetzen",
+      "expand": "Widget vergrößern",
+      "collapse": "Widget verkleinern",
+      "copy": "Ergebnis kopieren",
+      "insert": "In Eingabefeld einfügen",
+      "save": "Momentaufnahme als Notiz speichern",
+      "saved": "Gespeichert unter {path}",
+      "empty": "Kein Textergebnis verfügbar.",
+      "failed": "Aktion konnte nicht abgeschlossen werden.",
       "scriptError": "Skriptfehler im Widget: {message}"
     },
     "backgroundTasks": {

@@ -10,7 +10,7 @@
   top: 12px;
   transform: translateY(-50%);
   left: 4px;
-  right: 36px;
+  right: 112px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -45,41 +45,112 @@
   display: none;
 }
 
-.claudian-container .claudian-widget-toggle {
+.claudian-container .claudian-widget-toolbar {
   position: absolute;
   top: 0;
-  right: 4px;
+  right: 0;
   display: flex;
+  gap: 2px;
+}
+
+.claudian-container .claudian-widget-toolbar[hidden],
+.claudian-container .claudian-widget-review[hidden] {
+  display: none;
+}
+
+.claudian-container .claudian-widget-toolbar button,
+.claudian-container .claudian-widget-toolbar button:is(:hover, :active, :disabled, :focus-visible) {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 4px;
   height: 24px;
   width: 24px;
+  border: 0;
+  border-radius: var(--radius-s);
   background: transparent;
-  border: none;
   box-shadow: none;
   color: var(--text-muted);
-  cursor: pointer;
 }
 
-.claudian-container .claudian-widget-toggle:hover,
-.claudian-container .claudian-widget-toggle:active,
-.claudian-container .claudian-widget-toggle:focus-visible,
-.claudian-container .claudian-widget-toggle[aria-pressed="true"] {
-  background: transparent;
-  border: none;
-  box-shadow: none;
+.claudian-container .claudian-widget-toolbar button:enabled:is(:hover, :active, :focus-visible, [aria-pressed=true], [aria-expanded=true]) {
+  background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
 
-.claudian-container .claudian-widget-toggle svg {
+.claudian-container .claudian-widget-toolbar button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+}
+
+.claudian-container .claudian-widget-toolbar svg {
   width: 16px;
   height: 16px;
-  stroke: currentcolor;
+}
+
+.claudian-container .claudian-widget:popover-open {
+  position: fixed;
+  inset: 0;
+  width: min(92vw, 960px);
+  max-height: 90vh;
+  height: fit-content;
+  overflow: auto;
+  margin: auto;
+  padding: 42px 18px 18px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l);
+  background: linear-gradient(var(--background-primary), var(--background-primary)), light-dark(white, #1e1e1e);
+  color: var(--text-normal);
+}
+
+.claudian-container .claudian-widget:popover-open::backdrop {
+  background: var(--background-modifier-cover);
+}
+
+.claudian-container .claudian-widget:popover-open .claudian-widget-toolbar {
+  right: 10px;
+  top: 8px;
+}
+
+.claudian-container .claudian-widget-review {
+  margin-bottom: 8px;
+  padding: 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  overflow-wrap: anywhere;
+}
+
+.claudian-container .claudian-widget-review pre {
+  max-height: 12em;
+  overflow: auto;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.claudian-container .claudian-widget-review > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.claudian-container .claudian-widget-review button {
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  padding: 5px 8px;
 }
 
 .claudian-container .claudian-widget-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
   margin-top: 4px;
   color: var(--text-error);
   font-size: calc(12 * var(--claudian-font-px));
+}
+
+.claudian-container .claudian-widget-review img {
+  display: block;
+  max-width: 100%;
+  height: auto;
 }

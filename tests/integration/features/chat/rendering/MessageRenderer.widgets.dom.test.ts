@@ -11,7 +11,7 @@ import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { renderFencesAsHost } from '@test/helpers/obsidianFenceRendering';
 import { fireEvent, within } from '@testing-library/dom';
-import { Component, MarkdownRenderer } from 'obsidian';
+import { Component, MarkdownRenderer, TFile, TFolder } from 'obsidian';
 import type { MockInstance } from 'vitest';
 
 import type { ChatMessage } from '@/core/types';
@@ -178,6 +178,11 @@ it('shows a script error the widget reports', async () => {
   const [frame] = widgetFrames();
   postFromFrame(frame, { claudianWidget: 1, type: 'error', message: 'draw is not defined' });
   expect(within(host).getByText(/draw is not defined/)).toBeDefined();
+  fireEvent.click(within(host).getByRole('button', { name: 'Retry' }));
+  const [retry] = widgetFrames();
+  expect(retry).not.toBe(frame);
+  postFromFrame(retry, { claudianWidget: 1, type: 'ready' });
+  expect(within(host).queryByRole('alert')).toBeNull();
 });
 
 it('toggles between the widget and its accessible source', async () => {
@@ -554,4 +559,115 @@ describe('in a long chat', () => {
     await renderWidgets(1);
     expect(listen.mock.calls.some(([type]) => type === 'message')).toBe(true);
   });
+});
+
+it('restores only numeric helper state from the current frame and clears it on reset', async () => {
+  await renderer.renderContent(host, widgetFence, { widgets: true });
+  const [frame] = widgetFrames();
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  postFromFrame(frame, { claudianWidget: 1, type: 'state', values: [1, 4.5] });
+  postFromFrame(frame, { claudianWidget: 1, type: 'state', values: ['bad'] });
+  postFromFrame(frame, { claudianWidget: 1, type: 'state', values: [2] }, window);
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  expect(post).toHaveBeenCalledWith({ ...contentMessage(widgetBody, true), values: [1, 4.5] }, '*');
+  postFromFrame(frame, { claudianWidget: 1, type: 'rendered' });
+  fireEvent.click(within(host).getByRole('button', { name: 'Reset widget' }));
+  const [fresh] = widgetFrames();
+  expect(fresh).not.toBe(frame);
+  const send = vi.spyOn(fresh.contentWindow!, 'postMessage');
+  postFromFrame(fresh, { claudianWidget: 1, type: 'ready' });
+  expect(send).toHaveBeenCalledWith(contentMessage(widgetBody, true), '*');
+});
+
+it('shows a requested result as inert text and only inserts it on a user action', async () => {
+  const insert = vi.fn();
+  const plugin = await createChatFeatureHost({});
+  vi.spyOn(plugin.app.fileManager, 'getNewFileParent').mockReturnValue(Object.assign(new TFolder(), { path: 'Inbox' }));
+  const create = vi.spyOn(plugin.app.vault, 'create').mockImplementation(async path => Object.assign(new TFile(), { path }));
+  renderer.dispose();
+  renderer = new MessageRenderer(plugin, owner, host, undefined, undefined, undefined, undefined, undefined, insert);
+  await renderer.renderContent(host, widgetFence, { widgets: true });
+  const [frame] = widgetFrames();
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  postFromFrame(frame, { claudianWidget: 1, type: 'rendered' });
+  const message = { claudianWidget: 1, type: 'result', text: '<b>Balance</b> $120' };
+  const view = within(host);
+  postFromFrame(frame, message);
+  expect(view.queryByText(message.text)).toBeNull();
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+  fireEvent.click(view.getByRole('button', { name: 'Review widget result' }));
+  expect(post).toHaveBeenCalledWith({ claudianWidget: 1, type: 'read' }, '*');
+  postFromFrame(frame, message, window);
+  expect(view.queryByText(message.text)).toBeNull();
+  postFromFrame(frame, message);
+  postFromFrame(frame, { ...message, text: 'swapped' });
+  expect(view.getByText(message.text)).toBeDefined();
+  expect(insert).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.click(view.getByRole('button', { name: 'Save snapshot to note' }));
+  expect(await view.findByText(/^Saved to Inbox\//)).toBeDefined();
+  expect(create).toHaveBeenCalledWith(expect.stringMatching(/^Inbox\/Compound interest \d{4}-\d\d-\d\d .*\.md$/), '# Compound interest\n\n    <b>Balance</b> $120\n');
+  fireEvent.click(view.getByRole('button', { name: 'Insert into composer' }));
+  expect(insert).toHaveBeenCalledWith(message.text);
+});
+
+it('previews a PNG chart before saving it and rejects other image formats', async () => {
+  const plugin = await createChatFeatureHost({});
+  const create = vi.spyOn(plugin.app.vault, 'create').mockImplementation(async path => Object.assign(new TFile(), { path }));
+  renderer.dispose();
+  renderer = new MessageRenderer(plugin, owner, host);
+  await renderer.renderContent(host, widgetFence, { widgets: true });
+  const [frame] = widgetFrames();
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  const view = within(host);
+  const review = view.getByRole('button', { name: 'Review widget result' });
+  postFromFrame(frame, { claudianWidget: 1, type: 'rendered' });
+  const attachment = Object.assign(new TFile(), { path: 'Images/Test.png' });
+  const destination = vi.spyOn(plugin.app.fileManager, 'getAvailablePathForAttachment').mockResolvedValue(attachment.path);
+  const write = vi.spyOn(plugin.app.vault, 'createBinary').mockResolvedValue(attachment);
+  const link = vi.spyOn(plugin.app.fileManager, 'generateMarkdownLink').mockReturnValue('[[Images/Test.png]]');
+  const trash = vi.spyOn(plugin.app.fileManager, 'trashFile').mockResolvedValue();
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+sLncAAAAASUVORK5CYII=';
+  const result = { claudianWidget: 1, type: 'result', text: 'Editor 15 h', png };
+  fireEvent.click(review);
+  postFromFrame(frame, { ...result, png: 'data:image/svg+xml,<svg/>' });
+  expect(view.getByText(result.text)).toBeDefined();
+  expect(host.querySelector('img')).toBeNull();
+  fireEvent.click(review);
+  fireEvent.click(review);
+  postFromFrame(frame, result);
+  expect(host.querySelector('img')?.src).toBe(png);
+  expect(create).not.toHaveBeenCalled();
+  const save = view.getByRole('button', { name: 'Save snapshot to note' });
+  create.mockRejectedValueOnce(new Error('Unable to create note'));
+  save.click();
+  save.click();
+  expect(await view.findByText('Could not complete this action.')).toBeDefined();
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(trash).toHaveBeenCalledWith(attachment);
+  save.click();
+  expect(await view.findByText(/^Saved to /)).toBeDefined();
+  const [path, contents] = create.mock.calls[1];
+  expect(destination).toHaveBeenLastCalledWith(expect.stringMatching(/^Compound interest .*\.png$/), path);
+  expect(write).toHaveBeenLastCalledWith(attachment.path, expect.anything());
+  expect(Array.from(new Uint8Array(write.mock.calls[1][1]).slice(0, 4))).toEqual([137, 80, 78, 71]);
+  expect(link).toHaveBeenLastCalledWith(attachment, path);
+  expect(contents).toBe('# Compound interest\n\n![[Images/Test.png]]\n\n    Editor 15 h\n');
+});
+
+it('waits for the final document and closes a reviewed snapshot when the user edits a control', async () => {
+  await renderer.renderContent(host, widgetFence, { widgets: true });
+  const [frame] = widgetFrames();
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  const view = within(host);
+  const review = view.getByRole<HTMLButtonElement>('button', { name: 'Review widget result' });
+  expect(review.disabled).toBe(true);
+  postFromFrame(frame, { claudianWidget: 1, type: 'rendered' });
+  review.click();
+  postFromFrame(frame, { claudianWidget: 1, type: 'result', text: 'Old result' });
+  expect(view.getByText('Old result')).toBeDefined();
+  postFromFrame(frame, { claudianWidget: 1, type: 'state', values: [2] });
+  expect(view.queryByText('Old result')).toBeNull();
+  expect(review.getAttribute('aria-expanded')).toBe('false');
 });

@@ -7,6 +7,9 @@ const MAX_ERROR_LENGTH = 300;
 
 export type WidgetFrameMessage =
   | { type: 'ready' }
+  | { type: 'rendered' | 'changed' | 'collapse' }
+  | { type: 'state'; values: number[] }
+  | { type: 'result'; text: string; png?: string }
   | { type: 'height'; value: number }
   | { type: 'error'; message: string };
 
@@ -19,10 +22,11 @@ export interface WidgetContentMessage {
   libraries: string[];
   /** The fence is closed: scripts run. Earlier bodies are previews whose scripts stay inert. */
   final: boolean;
+  values?: number[];
 }
 
-export function widgetContentMessage(html: string, libraries: string[], final: boolean): WidgetContentMessage {
-  return { [WIDGET_MESSAGE_TAG]: 1, type: 'content', html, libraries, final };
+export function widgetContentMessage(html: string, libraries: string[], final: boolean, values?: number[]): WidgetContentMessage {
+  return { [WIDGET_MESSAGE_TAG]: 1, type: 'content', html, libraries, final, ...(values ? { values } : {}) };
 }
 
 /** Decodes a message a widget frame posted, or null when it is not a well-formed widget message. */
@@ -33,6 +37,23 @@ export function decodeWidgetFrameMessage(data: unknown): WidgetFrameMessage | nu
   switch (message.type) {
     case 'ready':
       return { type: 'ready' };
+    case 'rendered':
+    case 'changed':
+    case 'collapse':
+      return { type: message.type };
+    case 'state': {
+      const values = message.values;
+      return Array.isArray(values) && values.length <= 128 && values.every((item): item is number => Number.isFinite(item))
+        ? { type: 'state', values } : null;
+    }
+    case 'result': {
+      if (typeof message.text !== 'string') return null;
+      // Only a bounded PNG data URL can become a Markdown image after the reader reviews it.
+      const image = message.png;
+      const png = typeof image === 'string' && image.length <= 1024 * 1024
+        && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(image) ? image : undefined;
+      return { type: 'result', text: message.text.trim().slice(0, 8192), png };
+    }
     case 'height': {
       const value = message.value;
       if (typeof value !== 'number' || !Number.isFinite(value)) return null;
