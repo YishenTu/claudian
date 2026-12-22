@@ -13,6 +13,7 @@ import { registerProviderModules } from '@/core/providers/registerProviderModule
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { FileContextManager } from '@/features/chat/composer/FileContextManager';
 import { MainChatComposerDropdown } from '@/features/chat/composer/MainChatComposerDropdown';
+import { DraftSelections } from '@/features/chat/sessions/ChatSessionRuntime';
 import { TabCommandDiscovery } from '@/features/chat/tabs/TabCommandDiscovery';
 import { deactivateTab } from '@/features/chat/tabs/TabLifecycle';
 import { onProviderAvailabilityChanged } from '@/features/chat/tabs/tabProviderLifecycle';
@@ -69,7 +70,7 @@ it.each([false, true])('updates an open command menu while preserving focus and 
     dom: { contentEl: container },
     providerCatalogResolver: () => discovery.getProviderCatalogConfig(tab),
     services: { subagentManager: { setTaskResultInterpreter: () => undefined } },
-    session: { runtime: { ...tab, draftSelections: new Map() } },
+    session: { runtime: { ...tab, draftSelections: new DraftSelections() } },
     state: { usage: null },
     ui: {
       composerDropdown: controller, promptSuggestion: { discard: () => undefined },

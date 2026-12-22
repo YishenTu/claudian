@@ -71,11 +71,14 @@ export function getSessionSettingsSnapshot(
   if (!providerId) return { ...settings, model: tab.draftModel ?? '', reasoning: null };
   const model = getSessionSelectedModel(tab, plugin, settings, conversation);
   const draft = tab.draftSelections?.get(providerId);
-  const snapshot = getChatSettingsSnapshot(settings, providerId, model, conversation ?? {
-    ...draft,
-    selectedReasoning: draft?.selectedModel === model ? draft.selectedReasoning : undefined,
+  const selectedReasoning = draft?.selectedModel === model ? draft.selectedReasoning : undefined;
+  const snapshot = getChatSettingsSnapshot(settings, providerId, model, conversation ?? { ...draft, selectedReasoning });
+  // A read before discovery must not erase this model's draft choice. Submit only the validated snapshot.
+  tab.draftSelections?.set(providerId, {
+    ...conversationSelections(snapshot),
+    selectedModel: snapshot.model,
+    selectedReasoning: snapshot.reasoning ?? selectedReasoning,
   });
-  tab.draftSelections?.set(providerId, { selectedModel: snapshot.model, ...conversationSelections(snapshot) });
   return snapshot;
 }
 
@@ -147,8 +150,7 @@ export async function updateSessionProviderSettings(
     if (tab.conversationId) {
       await plugin.updateConversation(tab.conversationId, changes);
     } else {
-      tab.draftSelections?.set(providerId, {
-        ...tab.draftSelections.get(providerId),
+      tab.draftSelections?.merge(providerId, {
         ...(changes.selectedReasoning !== undefined && { selectedModel: model ?? undefined }),
         ...changes,
       });

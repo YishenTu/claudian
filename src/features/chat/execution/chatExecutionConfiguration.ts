@@ -1,6 +1,7 @@
 import type { ProviderExecutionConfiguration, ProviderSystemInstructions } from '@/core/execution';
 import { buildSystemPrompt } from '@/core/prompt/mainAgent';
 import type { ClaudianSettings } from '@/core/types';
+import type { SessionInstructions } from '@/features/chat/execution/SessionInstructions';
 import type { FeatureHost } from '@/features/FeatureHost';
 
 /** The host Vault root used for local filesystem operations and session configuration. */
@@ -15,7 +16,7 @@ export function getChatWorkingDirectory(host: Pick<FeatureHost, 'providerHost'>)
 export function resolveChatSystemInstructions(
   settings: Pick<ClaudianSettings, 'mediaFolder' | 'systemPrompt' | 'userName' | 'enableWidgets'>,
   workingDirectory: string,
-  sessionInstructions?: string,
+  sections?: SessionInstructions,
 ): ProviderSystemInstructions {
   return {
     kind: 'main-agent',
@@ -24,7 +25,7 @@ export function resolveChatSystemInstructions(
       mediaFolder: settings.mediaFolder,
       userName: settings.userName,
       vaultPath: workingDirectory,
-      sessionInstructions,
+      ...sections,
       widgets: settings.enableWidgets !== false,
     }),
   };

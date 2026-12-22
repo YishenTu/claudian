@@ -10,6 +10,8 @@ export const DEVICE_SESSIONS_PATH = `${SESSIONS_PATH}/devices`;
 /** Folder of project record files (`<id>.json`). */
 export const PROJECTS_PATH = `${CLAUDIAN_STORAGE_PATH}/projects`;
 
+export const PROFILES_PATH = `${CLAUDIAN_STORAGE_PATH}/profiles`;
+
 const SAFE_METADATA_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /** Session ids name metadata files, so they must stay a single safe path segment. */

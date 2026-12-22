@@ -28,7 +28,7 @@ async function createController(conversations?: ConversationMeta[]) {
     onListChanged: () => undefined, getTitleGenerationService: () => null,
   });
   onTestFinished(() => controller.dispose());
-  return controller;
+  return { controller, profiles: plugin.profiles };
 }
 
 describe('SessionBrowser session metadata popover', () => {
@@ -44,10 +44,16 @@ describe('SessionBrowser session metadata popover', () => {
   ])('shows current metadata and accessible controls for linked content %s', async (linkedContentPath, title) => {
     const createdAt = testDate({ days: -1 }).getTime();
     const lastActivityAt = testDate().getTime();
-    const controller = await createController([{
+    const session: ConversationMeta = {
       id: 'session-1', providerId: 'codex', selectedModel: 'gpt-5.1-codex', title: 'Review architecture',
       createdAt, lastActivityAt, linkedContentPath,
-    }]);
+    };
+    const { controller, profiles } = await createController([session]);
+    const profile = await profiles.save({
+      name: 'Writer', description: '', prompt: '', providerId: 'codex', model: 'gpt-5.1-codex',
+      reasoning: 'high', permissionMode: 'normal',
+    });
+    session.profileId = profile.id;
     const container = document.createElement('div');
     document.body.append(container);
     controller.renderHistoryDropdown(container, {
@@ -68,11 +74,11 @@ describe('SessionBrowser session metadata popover', () => {
     const tooltip = within(document.body).getByRole('tooltip');
     const visibleRows = [...tooltip.children].filter(row => !row.classList.contains('claudian-hidden'));
     expect(visibleRows.flatMap(row => [...row.querySelectorAll('.claudian-session-metadata-label')].map(label => label.textContent)))
-      .toEqual(['Created', 'Last active']);
+      .toEqual(['Profile', 'Created', 'Last active']);
     expect(visibleRows.map(row => row.querySelector('.claudian-session-metadata-value')?.textContent))
       .toEqual([
         ...(title ? [title] : []),
-        'GPT-5.1 Codex',
+        'GPT-5.1 Codex', 'Writer',
         formatSessionCreatedDate(createdAt),
         formatSessionLastActive(lastActivityAt),
       ]);
@@ -82,13 +88,16 @@ describe('SessionBrowser session metadata popover', () => {
       .toBe(linkedContentPath ?? '');
     fireEvent.keyDown(content, { key: 'Escape' });
     expect(tooltip.isConnected).toBe(false);
+    await profiles.remove(profile.id);
     fireEvent.focusIn(content);
     expect(within(document.body).getAllByRole('tooltip')).toEqual([tooltip]);
+    expect(tooltip.textContent).toContain('GPT-5.1 Codex');
+    expect(tooltip.textContent).not.toContain('Writer');
     controller.dispose();
   });
 
   it('keeps focus off the row on a right-press, so closing its menu with Esc leaves no focus ring', async () => {
-    const controller = await createController();
+    const { controller } = await createController();
     const container = document.createElement('div');
     document.body.append(container);
     controller.renderHistoryDropdown(container, {
@@ -109,7 +118,7 @@ describe('SessionBrowser session metadata popover', () => {
     const first: ConversationMeta = { id: 'one', providerId: 'claude', title: 'First session',
       createdAt: testDate({ days: -2 }).getTime(), lastActivityAt: testDate().getTime(), linkedContentPath: 'First.md' };
     const second: ConversationMeta = { ...first, id: 'two', title: 'Second session', linkedContentPath: undefined };
-    const controller = await createController([first, second]);
+    const { controller } = await createController([first, second]);
     const container = document.createElement('div');
     document.body.append(container);
     const icon = { viewBox: '0 0 16 16', path: 'M0 0h8v8z' };
@@ -156,7 +165,7 @@ describe('SessionBrowser session metadata popover', () => {
   });
 
   it('detaches reused content and removes its ARIA association on abort and resize', async () => {
-    const controller = await createController();
+    const { controller } = await createController();
     const container = document.createElement('div');
     document.body.append(container);
     const abort = new AbortController();
@@ -182,7 +191,7 @@ describe('SessionBrowser session metadata popover', () => {
   });
 
   it('stays open for its own content scroll and closes for an external scroll', async () => {
-    const controller = await createController();
+    const { controller } = await createController();
     const container = document.createElement('div');
     document.body.appendChild(container);
     controller.renderHistoryDropdown(container, {

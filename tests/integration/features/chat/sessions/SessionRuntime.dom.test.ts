@@ -1688,7 +1688,7 @@ describe('composer project chip', () => {
     const row = within(tab.dom.infoRowEl);
 
     choose(openChipMenu(row), projectId ? 'Ops' : t('chat.projects.noProject'));
-    expect(tab.controllers.conversationController.project).toEqual({ projectId, isDraft: true, changeable: true });
+    expect(tab.controllers.conversationController.context).toEqual({ projectId, isDraft: true, changeable: true });
     expect(row.queryByRole('button', { name: /^Project:/ })?.getAttribute('aria-label')).toBe(
       projectId ? 'Project: Ops' : undefined,
     );
@@ -1743,14 +1743,14 @@ describe('composer project chip', () => {
     expect(menus()).toHaveLength(menuCount);
     expect(() => conversationController.seedDraftProject(null)).toThrow();
     choose(staleMenu, t('chat.projects.noProject'));
-    expect(conversationController.project).toEqual({ projectId: launch.id, isDraft: true, changeable: false });
+    expect(conversationController.context).toEqual({ projectId: launch.id, isDraft: true, changeable: false });
 
     creating.reject(new Error('Disk full'));
     await sending.catch(() => undefined);
 
     choose(openChipMenu(row), t('chat.projects.noProject'));
     expect(row.queryByRole('button', { name: chipName })).toBeNull();
-    expect(conversationController.project).toEqual({ projectId: undefined, isDraft: true, changeable: true });
+    expect(conversationController.context).toEqual({ projectId: undefined, isDraft: true, changeable: true });
     await destroyTab(tab);
   });
 

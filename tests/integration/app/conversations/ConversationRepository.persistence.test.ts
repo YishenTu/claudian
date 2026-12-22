@@ -149,6 +149,7 @@ test('protects identity and placement from generic patches and detached snapshot
   const update = repository.update.bind(repository) as (id: string, patch: Record<string, unknown>) => Promise<unknown>;
   for (const patch of [
     { linkedContentPath: 'Other' }, { linkedContentPath: undefined }, { projectId: 'project-a' }, { projectId: undefined },
+    { profileId: 'new-profile' }, { profileId: undefined },
     { origin: { kind: 'fork', conversationId: 'other' } }, { origin: undefined },
     { isPinned: true }, { isArchived: true },
   ]) {
@@ -261,6 +262,16 @@ test('persists the creation origin through save and reload, and keeps it out of 
   await adoptStored(reloaded);
   expect(reloaded.list().find(({ id }) => id === child.id)!.origin).toEqual(origin);
   expect(reloaded.list().find(({ id }) => id === plain.id)).not.toHaveProperty('origin');
+});
+
+test('preserves the creation profile across ordinary saves and startup without needing a live record', async () => {
+  const { id } = await repository.create({ profileId: 'writer' });
+  await repository.update(id, { title: 'Edited' });
+  expect((await readMetadata(id)).profileId).toBe('writer');
+  const reopened = createRepository();
+  await adoptStored(reopened);
+  expect(reopened.getSummary(id)?.profileId).toBe('writer');
+  expect(reopened.list().find(item => item.id === id)?.profileId).toBe('writer');
 });
 
 test('persists live project membership across create, join, move and leave', async () => {

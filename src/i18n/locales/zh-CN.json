@@ -898,9 +898,33 @@
     "followUpPlaceholder": "提出修改要求，或按 Enter 接受"
   },
   "settings": {
+    "profiles": {
+      "label": "配置档",
+      "help": "可重复使用的聊天设置。在新聊天的模型选择器中选择配置档。",
+      "add": "添加配置档",
+      "edit": "编辑{name}",
+      "duplicate": "复制{name}",
+      "delete": "删除{name}",
+      "confirm": "删除“{name}”？相关聊天将不再使用此配置档的提示词。",
+      "title": "编辑配置档",
+      "name": "名称",
+      "description": "描述",
+      "effort": "思考强度",
+      "prompt": "提示词",
+      "hint": "添加在自定义指令之后。留空则仅切换上方设置。",
+      "required": "请输入配置档名称。",
+      "duplicateName": "已存在同名配置档。",
+      "failure": "无法更新配置档。",
+      "disabled": "提供商已禁用",
+      "back": "返回",
+      "saveCurrent": "将当前设置保存为配置档",
+      "manage": "管理配置档",
+      "none": "仅关闭配置档提示词"
+    },
     "tabs": {
       "general": "通用",
       "providers": "提供商",
+      "profiles": "配置档",
       "skills": "技能"
     },
     "saveFailed": "无法保存设置。",

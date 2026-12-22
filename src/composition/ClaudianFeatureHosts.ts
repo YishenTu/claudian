@@ -2,6 +2,7 @@ import type { App } from 'obsidian';
 
 import type { ConversationRepository } from '@/app/conversations/ConversationRepository';
 import type { ConversationService } from '@/app/conversations/ConversationService';
+import type { ProfileService } from '@/app/profiles/ProfileService';
 import type { ProjectService } from '@/app/projects/ProjectService';
 import type { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import type { EnvironmentSettingsService } from '@/app/settings/EnvironmentSettingsService';
@@ -37,6 +38,7 @@ export interface FeatureHostDomains {
   readonly app: App;
   readonly providerHost: ProviderHost;
   readonly storage: SharedAppStorage;
+  readonly profiles: ProfileService;
   readonly settings: Pick<SettingsCoordinator<ClaudianSettings>, 'getCommittedSettings' | 'mutate'>;
   readonly environment: Pick<EnvironmentSettingsService, 'getActiveEnvironmentVariables'>;
   readonly agentSkills: AgentSkillResources;
@@ -55,6 +57,7 @@ export interface ChatFeatureHostDomains extends FeatureHostDomains {
   readonly zenMode: Pick<ZenModeController, 'register'>;
   readonly projects: ProjectService;
   refreshModelControls(providerId: ProviderId): void;
+  openProfilesSettings(): void;
 }
 
 /** Feature-neutral application capabilities for settings, inline edit, and chat. */
@@ -62,11 +65,13 @@ export class ClaudianFeatureHost implements FeatureHost {
   readonly app: App;
   readonly providerHost: ProviderHost;
   readonly storage: SharedAppStorage;
+  readonly profiles: ProfileService;
 
   constructor(protected readonly domains: FeatureHostDomains) {
     this.app = domains.app;
     this.providerHost = domains.providerHost;
     this.storage = domains.storage;
+    this.profiles = domains.profiles;
   }
 
   get settings(): Readonly<ClaudianSettings> {
@@ -119,6 +124,10 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     this.executionPersistence = domains.executionPersistence;
     this.conversationLifecycle = domains.conversationLifecycle;
     this.projects = domains.projects;
+  }
+
+  openProfilesSettings(): void {
+    this.domains.openProfilesSettings();
   }
 
   getAgentSkillResourceGeneration(): number {

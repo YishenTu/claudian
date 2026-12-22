@@ -1,5 +1,6 @@
 import type { ProviderId } from '@/core/providers/types';
 import type { ForkSourceCapture } from '@/features/chat/conversation/forkSourceTypes';
+import type { SessionInstructions } from '@/features/chat/execution/SessionInstructions';
 
 /** Composer destination derived from side panel expansion; never separately mutable. */
 export type SideChatDestination = 'main' | 'side';
@@ -21,8 +22,8 @@ export interface SideChatSource {
   readonly sessionId: string;
   readonly resumeAt: string;
   readonly providerState?: Record<string, unknown>;
-  /** Side-chat project instructions rendered from the parent's live project at start; never re-resolved. */
-  readonly sessionInstructions?: string;
+  /** Side-chat instructions resolved from the parent at start; never re-resolved. */
+  readonly sessionInstructions?: SessionInstructions;
 }
 
 /** In-memory provider settings projection owned by one side chat. */

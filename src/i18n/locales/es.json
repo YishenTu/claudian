@@ -898,9 +898,33 @@
     "followUpPlaceholder": "Pide cambios o pulsa Intro para aceptar"
   },
   "settings": {
+    "profiles": {
+      "label": "Perfil",
+      "help": "Configuraciones de chat reutilizables. Elige un perfil en el selector de modelos de un chat nuevo.",
+      "add": "Añadir perfil",
+      "edit": "Editar {name}",
+      "duplicate": "Duplicar {name}",
+      "delete": "Eliminar {name}",
+      "confirm": "¿Eliminar «{name}»? Sus chats dejarán de usar las instrucciones del perfil.",
+      "title": "Editar perfil",
+      "name": "Nombre",
+      "description": "Descripción",
+      "effort": "Esfuerzo",
+      "prompt": "Instrucciones",
+      "hint": "Se añaden después de tus instrucciones personalizadas. Deja este campo vacío para cambiar solo los ajustes anteriores.",
+      "required": "Introduce un nombre de perfil.",
+      "duplicateName": "Ya existe un perfil con ese nombre.",
+      "failure": "No se pudo actualizar el perfil.",
+      "disabled": "Proveedor desactivado",
+      "back": "Volver",
+      "saveCurrent": "Guardar la configuración actual como perfil",
+      "manage": "Gestionar perfiles",
+      "none": "Solo desactiva las instrucciones del perfil"
+    },
     "tabs": {
       "general": "General",
       "providers": "Proveedores",
+      "profiles": "Perfiles",
       "skills": "Skills"
     },
     "saveFailed": "No se pudieron guardar los ajustes.",

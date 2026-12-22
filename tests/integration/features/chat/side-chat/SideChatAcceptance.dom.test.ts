@@ -39,10 +39,14 @@ it('delivers an admitted prompt to the child even when the panel collapses durin
 it.each([true, false])('freezes the side-chat Main Agent prompt and project text at start (live project: %s)', async live => {
   const harness = await createHarness();
   const record = projectRecord({ id: 'project-1', name: 'Launch', instructions: 'Ship the beta.' });
+  const profile = await harness.plugin.profiles.save({
+    name: 'Writer', description: '', prompt: 'Write clearly.', providerId: 'claude', model: 'sonnet',
+    reasoning: 'high', permissionMode: 'normal',
+  });
   const projects = createProjectsFake(live ? [record] : []);
   Object.assign(harness.plugin, {
     projects,
-    getConversationMetadata: (id: string) => ({ id, providerId: 'claude', projectId: record.id }),
+    getConversationMetadata: (id: string) => ({ id, providerId: 'claude', projectId: record.id, profileId: profile.id }),
   });
   const { started } = await startSideChat(harness);
   harness.backend.latest.establishChild('child-session');
@@ -50,6 +54,7 @@ it.each([true, false])('freezes the side-chat Main Agent prompt and project text
   await started;
 
   // Later project edits, deletion or the parent leaving never reach the started side chat.
+  await harness.plugin.profiles.remove(profile.id);
   projects.put({ ...record, name: 'Renamed', instructions: 'Changed.' });
   Object.assign(harness.plugin, { getConversationMetadata: (id: string) => ({ id, providerId: 'claude' }) });
   Object.assign((harness.plugin as { settings: object }).settings, { systemPrompt: 'Changed custom prompt.', userName: 'Changed user' });
@@ -64,10 +69,11 @@ it.each([true, false])('freezes the side-chat Main Agent prompt and project text
     kind: 'main-agent',
     instructions: buildSystemPrompt({
       vaultPath: harness.plugin.providerHost.workingDirectory!, sessionInstructions: live ? renderProjectMemberInstructions(record) : undefined,
-      widgets: true,
+      profilePrompt: 'Write clearly.', widgets: true,
     }),
   };
-  expect(harness.backend.latest.requests.map(request => request.configuration.systemInstructions)).toEqual([expected, expected]);
+  const prompts = harness.backend.latest.requests.map(request => request.configuration.systemInstructions);
+  expect(prompts).toEqual([expected, expected]);
 });
 
 it('admits only one child per main conversation while startup is pending', async () => {

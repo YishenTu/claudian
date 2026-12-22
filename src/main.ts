@@ -6,6 +6,7 @@ import { type EventRef, Notice, Plugin } from 'obsidian';
 
 import type { NativeSessionArchiveSync } from './app/conversations/NativeSessionArchiveSync';
 import type { SessionMetadataLoader } from './app/conversations/SessionMetadataLoader';
+import type { ProfileService } from './app/profiles/ProfileService';
 import type { ProjectService } from './app/projects/ProjectService';
 import { createDefaultClaudianSettings } from './app/settings/defaultSettings';
 import { EnvironmentSettingsService } from './app/settings/EnvironmentSettingsService';
@@ -75,6 +76,7 @@ export default class ClaudianPlugin extends Plugin {
   private storage!: SharedStorageService;
   private sessionMetadata!: SessionMetadataLoader;
   private nativeSessionArchives!: NativeSessionArchiveSync;
+  private profiles!: ProfileService;
   private projects!: ProjectService;
   private providerChatOptions!: ProviderChatOptionsReconciler;
   private inactiveSessionArchiver!: InactiveSessionArchiver;
@@ -287,6 +289,7 @@ export default class ClaudianPlugin extends Plugin {
     this.storage = domains.storage;
     this.sessionMetadata = domains.sessionMetadata;
     this.nativeSessionArchives = domains.nativeSessionArchives;
+    this.profiles = domains.profiles;
     this.projects = domains.projects;
     this.deferredReconciliation = domains.deferredReconciliation;
     // Project sections and chips render from live records, so record changes refresh session lists.
@@ -334,6 +337,7 @@ export default class ClaudianPlugin extends Plugin {
       settings,
       environment,
       agentSkills: this.agentSkills,
+      profiles: domains.profiles,
       conversations: domains.conversations,
       views: this.views,
       notifyProviderChatOptionsChanged,
@@ -380,6 +384,7 @@ export default class ClaudianPlugin extends Plugin {
     });
     this.chatHost = new ClaudianChatFeatureHost({
       ...featureDomains,
+      openProfilesSettings: () => this.settingsTab?.openProfiles(this.manifest.id),
       sessionRuntimes: this.sessionRuntimes,
       sessionMessaging: this.sessionMessaging,
       conversationLifecycle: this.conversationLifecycle,
@@ -416,6 +421,7 @@ export default class ClaudianPlugin extends Plugin {
       await this.sessionMessaging?.dispose();
       await this.sessionRuntimes?.dispose().catch(() => undefined);
       await this.nativeSessionArchives?.dispose();
+      await this.profiles?.dispose();
       await this.projects?.dispose();
     } finally {
       try {

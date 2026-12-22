@@ -1,11 +1,14 @@
+import { setIcon } from 'obsidian';
+
 import type { ProviderUIOption } from '@/core/providers/types';
 import { t } from '@/i18n/i18n';
 import { createProviderIconSvg } from '@/shared/icons';
 import { ModelConfigPanel } from '@/shared/toolbar/ModelConfigPanel';
 import { nextToolbarId, runToolbarAction, ToolbarMenu, type ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
-import type { ModelPickerCallbacks } from '@/shared/toolbar/types';
+import type { ModelPickerCallbacks, ProfilePicker } from '@/shared/toolbar/types';
 
 type PickerState =
+  | { phase: 'profiles' }
   | { phase: 'browsing'; providerId: string | null }
   | { phase: 'selecting'; providerId: string | null; model: string }
   | { phase: 'configuring'; model: string };
@@ -57,7 +60,14 @@ export class ModelSelector {
       cls: 'claudian-model-column claudian-model-options',
     });
     this.optionsEl = column.createDiv();
-    this.panel = new ModelConfigPanel(this.menu, column, callbacks, () => this.updateDisplay(), () => this.#collapse());
+    this.panel = new ModelConfigPanel(
+      this.menu, column, callbacks, () => this.updateDisplay(), () => this.#collapse(),
+      () => {
+        this.#state = { phase: 'profiles' };
+        this.updateDisplay();
+        this.optionsEl.querySelector<HTMLElement>('[role="option"][tabindex="0"]')?.focus();
+      },
+    );
     this.updateDisplay();
   }
 
@@ -93,9 +103,14 @@ export class ModelSelector {
     this.menu.buttonEl.title = modelInfo ? '' : t('chat.modelPicker.guidance');
 
     // Inline edit can publish before saving. Only expand if the user is still on that provider.
-    const canConfigure = modelInfo && available;
+    const row = this.callbacks.getProfileRow?.() ?? null;
+    const picker = row && 'select' in row ? row : null;
+    this.panel.updateProfile(row);
+    this.menu.menuEl.toggleClass('claudian-model-popover--profile', !!row);
+    const canConfigure = !!row || (!!modelInfo && available);
+    if (this.#state.phase === 'profiles' && !picker) this.#state = { phase: 'configuring', model: currentModel };
     if (this.#state.phase === 'selecting' && this.#state.model === currentModel
-      && canConfigure && this.#state.providerId === (modelInfo.providerId ?? null)) {
+      && canConfigure && this.#state.providerId === (modelInfo?.providerId ?? null)) {
       this.#state = { phase: 'configuring', model: currentModel };
     } else if (this.#state.phase === 'configuring' && (this.#state.model !== currentModel || !canConfigure)) {
       this.#state = { phase: 'browsing', providerId: null };
@@ -103,14 +118,58 @@ export class ModelSelector {
 
     const state = this.#state;
     const configuring = state.phase === 'configuring';
-    if (!configuring) {
+    if (state.phase === 'profiles') {
+      if (picker) this.#renderProfiles(picker);
+    } else if (!configuring) {
       this.#renderOptions(models, currentModel, state.providerId);
     }
-    this.providersEl.hidden = configuring || !this.providersEl.childElementCount;
+    this.providersEl.hidden = configuring || state.phase === 'profiles' || !this.providersEl.childElementCount;
     this.optionsEl.hidden = configuring;
+    if (configuring && this.optionsEl.firstChild) this.optionsEl.empty();
     this.menu.menuEl.toggleClass('claudian-model-popover--config', configuring);
     this.panel.expanded = configuring;
     this.menu.restoreFocus();
+  }
+
+  #renderProfiles(picker: ProfilePicker): void {
+    this.optionsEl.empty();
+    const header = this.optionsEl.createDiv({ cls: 'claudian-toolbar-popover-heading claudian-profile-header' });
+    const action = (icon: string, label: string, run: () => void) => {
+      const button = header.createEl('button', {
+        attr: { type: 'button', 'aria-label': label, title: label, 'data-menu-key': icon },
+      });
+      setIcon(button, icon);
+      button.addEventListener('click', run);
+    };
+    action('chevron-left', t('settings.profiles.back'), () => this.#collapse());
+    const title = t('settings.tabs.profiles');
+    header.createSpan({ text: title });
+    action('plus', t('settings.profiles.saveCurrent'), () => { this.menu.close(true); picker.add(); });
+    action('sliders-horizontal', t('settings.profiles.manage'), () => { this.menu.close(true); picker.manage(); });
+    const list = this.optionsEl.createDiv({ cls: 'claudian-model-list', attr: { role: 'listbox', 'aria-label': title } });
+    const options = picker.options();
+    const selectedId = picker.current?.id;
+    const tabStop = options.find(item => item.id === selectedId && !item.disabled)?.id;
+    const state = this.#state;
+    for (const option of [...options, undefined]) {
+      const name = option?.name ?? t('common.none');
+      const detail = option?.detail ?? t('settings.profiles.none');
+      const button = this.menu.createItem(list, {
+        role: 'option', key: `profile:${option?.id ?? ''}`, checked: option?.id === selectedId,
+        tabbable: option?.id === tabStop, label: name, detail, showCheck: true, cls: 'claudian-model-option',
+        onSelect: () => runToolbarAction(async () => {
+          await picker.select(option?.id);
+          if (this.#state === state) this.#collapse();
+        }, t('chat.modelPicker.changeModelFailed')),
+      });
+      button.disabled = !!option?.disabled;
+      button.setAttribute('aria-label', `${name}, ${detail}`);
+      const slot = button.createSpan({ cls: 'claudian-profile-provider' });
+      button.prepend(slot);
+      if (option?.icon) createProviderIconSvg(option.icon, {
+        className: 'claudian-profile-icon', parent: slot, dataProvider: option.providerId, width: 13, height: 13,
+      });
+    }
   }
 
   #renderOptions(allModels: ProviderUIOption[], currentModel: string, browsedProvider: string | null): void {
@@ -204,6 +263,12 @@ export class ModelSelector {
   }
 
   #collapse(): boolean {
+    if (this.#state.phase === 'profiles') {
+      this.#state = { phase: 'configuring', model: this.callbacks.getSettings().model };
+      this.updateDisplay();
+      this.menu.menuEl.querySelector<HTMLElement>('[data-menu-key="profiles"]')?.focus();
+      return true;
+    }
     if (this.#state.phase !== 'configuring') return false;
     this.#state = { phase: 'browsing', providerId: null };
     this.updateDisplay();
@@ -227,7 +292,7 @@ export class ModelSelector {
         onSelect: () => {
           if (selected) return;
           // Browsing does not supersede a pending model choice.
-          if (this.#state.phase !== 'configuring') this.#state.providerId = providerId;
+          if ('providerId' in this.#state) this.#state.providerId = providerId;
           this.updateDisplay();
         },
       });

@@ -5,6 +5,7 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { ProviderId, ProviderSettingsTabRenderHandle } from '@/core/providers/types';
+import type { Profiles } from '@/core/types/Profile';
 import type {
   AutoScrollMode,
   ChatViewPlacement,
@@ -16,6 +17,7 @@ import { SettingsPostCommitError } from '@/core/types/settings';
 import { type SkillsSettingsHost, SkillsSettingsTab } from '@/features/agent-skills/SkillsSettingsTab';
 import type { FeatureHost } from '@/features/FeatureHost';
 import { buildNavMappingText, parseNavMappings } from '@/features/settings/keyboardNavigation';
+import { renderProfiles } from '@/features/settings/ProfilesSettings';
 import { getAvailableLocales, getLocaleDisplayName, setLocale, t } from '@/i18n/i18n';
 import type { Locale } from '@/i18n/types';
 import { createProviderIconSvg } from '@/shared/icons';
@@ -25,11 +27,11 @@ import { DebouncedSettingsWriter } from '@/shared/settings/DebouncedSettingsWrit
 import { renderEnvironmentSettingsSection } from '@/shared/settings/EnvironmentSettingsSection';
 import { frameSettingsGroups } from '@/shared/settings/SettingsGroups';
 
-type SettingsTabId = 'general' | 'providers' | 'skills';
+type SettingsTabId = 'general' | 'providers' | 'profiles' | 'skills';
 
 
 /** The shared host plus the capabilities of panels this tab renders. */
-export type SettingsFeatureHost = FeatureHost & SkillsSettingsHost;
+export type SettingsFeatureHost = FeatureHost & SkillsSettingsHost & { readonly profiles: Profiles };
 
 interface SettingsPanel {
   readonly providers: Map<ProviderId, { phase: 'loading' } | { phase: 'rendered'; handle?: ProviderSettingsTabRenderHandle }>;
@@ -69,6 +71,14 @@ export class ClaudianSettingTab extends PluginSettingTab {
     });
   }
 
+  openProfiles(pluginId: string): void {
+    this.activeTab = 'profiles';
+    // Obsidian exposes settings navigation on the desktop app outside its public typings.
+    const { setting } = this.app as App & { setting: { open(): void; openTabById(id: string): void } };
+    setting.open();
+    setting.openTabById(pluginId);
+  }
+
   getSettingDefinitions(): SettingDefinitionItem[] {
     return [{
       name: 'Claudian',
@@ -90,7 +100,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
     setLocale(this.host.settings.locale as Locale);
 
     const providerTabs = ProviderRegistry.getRegisteredProviderIds();
-    const tabIds: SettingsTabId[] = ['general', 'providers', 'skills'];
+    const tabIds: SettingsTabId[] = ['general', 'providers', 'profiles', 'skills'];
     const preferredProvider = providerTabs.includes(this.host.settings.settingsProvider)
       ? this.host.settings.settingsProvider
       : providerTabs[0] ?? null;
@@ -173,6 +183,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
       const button = tabBar.createEl('button', {
         cls: `claudian-settings-tab${id === this.activeTab ? ' claudian-settings-tab--active' : ''}`,
         text: label,
+        attr: { type: 'button' },
       });
       button.addEventListener('click', () => {
         void this.textEdits.flush();
@@ -185,6 +196,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
         if (id === 'providers' && this.activeProviderTab) {
           void renderProviderTab(this.activeProviderTab);
         }
+        if (id === 'profiles') renderProfiles(tabContents.get('profiles')!, this.host);
         if (id === 'skills') renderSkillsTab();
       });
       tabButtons.set(id, button);
@@ -211,6 +223,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
         this.textEdits,
       );
     };
+    if (this.activeTab === 'profiles') renderProfiles(tabContents.get('profiles')!, this.host);
     if (this.activeTab === 'skills') renderSkillsTab();
 
     for (const providerId of providerTabs) {

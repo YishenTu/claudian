@@ -1,9 +1,9 @@
 import type { ProviderId } from '@/core/providers/types';
+import type { ProfileSetup } from '@/core/types/Profile';
 
-export interface TabModelSelectionDraft {
-  providerId: ProviderId | null;
-  model: string | null;
-}
+export type TabModelTarget =
+  | { providerId: ProviderId; model: string }
+  | (ProfileSetup & { id: string });
 
 export interface TabModelSelectionRequest {
   readonly revision: number;
@@ -18,17 +18,17 @@ export type TabModelSelectionResult =
 
 export interface TabModelSelectionEffects {
   isOwnerLive(): boolean;
-  readDraft(): TabModelSelectionDraft;
-  applyModel(model: string): void;
-  applyProviderTarget(target: TabModelSelectionDraft): void;
-  restoreDraft(draft: TabModelSelectionDraft): void;
+  canSelectDraft(): boolean;
+  getProviderId(): ProviderId | null;
+  applyTarget(target: TabModelTarget): void;
+  captureRollback(providerId: ProviderId): () => void;
   initializeProvider(providerId: ProviderId): Promise<void>;
 }
 
 interface PendingProviderTransition {
   promise: Promise<void>;
   providerId: ProviderId;
-  stableDraft: TabModelSelectionDraft;
+  rollback(): void;
 }
 
 export class TabModelSelectionCoordinator {
@@ -49,55 +49,44 @@ export class TabModelSelectionCoordinator {
 
   async selectBlank(
     request: TabModelSelectionRequest,
-    target: TabModelSelectionDraft & { model: string; providerId: ProviderId },
+    target: TabModelTarget,
   ): Promise<TabModelSelectionResult> {
-    if (!this.isCurrent(request)) {
-      return { status: 'superseded' };
-    }
+    const current = () => this.isCurrent(request) && this.effects.canSelectDraft();
+    if (!current()) return { status: 'superseded' };
 
-    const pendingTransition = this.pendingTransition;
-    if (pendingTransition) {
-      if (pendingTransition.providerId === target.providerId) {
-        this.effects.applyModel(target.model);
-      }
+    const pending = this.pendingTransition;
+    if (pending) {
+      const shared = pending.providerId === target.providerId;
+      if (shared) this.effects.applyTarget(target);
       try {
-        await pendingTransition.promise;
+        await pending.promise;
       } catch (error) {
-        if (this.isCurrent(request)) {
-          this.effects.restoreDraft(pendingTransition.stableDraft);
-        }
-        if (pendingTransition.providerId === target.providerId) {
-          if (this.isCurrent(request)) {
-            throw error;
-          }
-          return { status: 'superseded' };
-        }
+        if (!current()) return { status: 'superseded' };
+        pending.rollback();
+        if (shared) throw error;
       }
-      if (!this.isCurrent(request)) {
-        return { status: 'superseded' };
-      }
+      if (!current()) return { status: 'superseded' };
+      if (shared) return this.succeeded(request);
     }
 
-    const previousDraft = this.effects.readDraft();
-    if (target.providerId === previousDraft.providerId) {
-      this.effects.applyModel(target.model);
+    if (target.providerId === this.effects.getProviderId()) {
+      this.effects.applyTarget(target);
       return this.succeeded(request);
     }
 
-    this.effects.applyProviderTarget(target);
+    const rollback = this.effects.captureRollback(target.providerId);
+    this.effects.applyTarget(target);
     const transition: PendingProviderTransition = {
       promise: this.effects.initializeProvider(target.providerId),
       providerId: target.providerId,
-      stableDraft: previousDraft,
+      rollback,
     };
     this.pendingTransition = transition;
     try {
       await transition.promise;
     } catch (error) {
-      if (!this.isCurrent(request)) {
-        return { status: 'superseded' };
-      }
-      this.effects.restoreDraft(previousDraft);
+      if (!current()) return { status: 'superseded' };
+      rollback();
       throw error;
     } finally {
       if (this.pendingTransition === transition) {

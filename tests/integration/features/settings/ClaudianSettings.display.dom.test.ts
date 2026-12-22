@@ -5,7 +5,7 @@ import { TEST_CODEX_CATALOG } from '@test/helpers/codexModels';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createObsidianPlugin, mountSettingTab } from '@test/helpers/ObsidianSettingsHost';
-import { fireEvent, within } from '@testing-library/dom';
+import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Setting } from 'obsidian';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -77,6 +77,106 @@ async function createSettings(
   cleanups.push(async () => { dispose(); await coordinator.persistCurrent(); await fixture.dispose(); });
   return { vault, tab, settings, storage: fixture.settingsStorage, persist, container, host, getAdapter, providers, dispose, mutations, notifications: fixture.notifications };
 }
+
+it('creates a profile from the Profiles tab and rejects duplicate names in the editor', async () => {
+  const h = await createSettings();
+  const ui = within(h.container);
+  fireEvent.click(ui.getByRole('button', { name: 'Profiles' }));
+  fireEvent.click(ui.getByRole('button', { name: 'Add profile' }));
+  const editor = () => within(within(document.body).getByRole('dialog'));
+  const name = editor().getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+  fireEvent.input(name, { target: { value: 'Writer' } });
+  const model = editor().getByRole<HTMLSelectElement>('combobox', { name: 'Model' });
+  const codex = within(model).getByRole<HTMLOptionElement>('option', { name: /Codex/ });
+  fireEvent.change(model, { target: { value: codex.value } });
+  expect(editor().getByRole('option', { name: 'Approve for me' })).toBeDefined();
+  expect(await axe(within(document.body).getByRole('dialog'))).toHaveNoViolations();
+  fireEvent.click(editor().getByRole('button', { name: 'Save' }));
+  const duplicate = await ui.findByRole('button', { name: 'Duplicate Writer' });
+  expect(ui.getByText('GPT-5.5 · High · Approve for me')).toBeDefined();
+  fireEvent.click(duplicate);
+  fireEvent.input(editor().getByRole('textbox', { name: 'Name' }), { target: { value: ' writer ' } });
+  fireEvent.click(editor().getByRole('button', { name: 'Save' }));
+  expect((await editor().findByRole('alert')).textContent).toMatch(/already/);
+  fireEvent.input(editor().getByRole('textbox', { name: 'Name' }), { target: { value: 'Editor' } });
+  fireEvent.click(editor().getByRole('button', { name: 'Save' }));
+  fireEvent.click(await ui.findByRole('button', { name: 'Edit Editor' }));
+  fireEvent.input(editor().getByRole('textbox', { name: 'Name' }), { target: { value: 'Reviewer' } });
+  fireEvent.click(editor().getByRole('button', { name: 'Save' }));
+  fireEvent.click(await ui.findByRole('button', { name: 'Delete Reviewer' }));
+  fireEvent.click(editor().getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(h.host.profiles.list()).toMatchObject([{ name: 'Writer', providerId: 'codex' }]));
+  expect(ui.getByRole('button', { name: 'Edit Writer' })).toBeDefined();
+  expect(ui.queryByRole('button', { name: 'Edit Reviewer' })).toBeNull();
+});
+
+it('keeps saved and unsaved profile choices across models until the provider changes', async () => {
+  const catalog = claudeCatalogFixture(['sonnet', 'opus', 'haiku'], ['low', 'medium', 'high']);
+  catalog.discoveredModels[2].supportedEffortLevels = ['high'];
+  const { container, host } = await createSettings({
+    providerConfigs: { claude: catalog },
+    savedProviderPermissionMode: { claude: 'yolo' },
+  });
+  const profile = await host.profiles.save({
+    name: 'Writer', description: '', providerId: 'claude', model: 'sonnet',
+    permissionMode: 'manual', reasoning: 'low', prompt: '',
+  });
+  const ui = within(container);
+  fireEvent.click(ui.getByRole('button', { name: 'Profiles' }));
+  fireEvent.click(ui.getByRole('button', { name: 'Edit Writer' }));
+  const editor = within(within(document.body).getByRole('dialog'));
+  const model = editor.getByRole<HTMLSelectElement>('combobox', { name: 'Model' });
+  const effort = editor.getByRole<HTMLSelectElement>('combobox', { name: 'Effort' });
+  const mode = editor.getByRole<HTMLSelectElement>('combobox', { name: 'Permission mode' });
+  const chooseModel = (name: RegExp) => {
+    const option = within(model).getByRole<HTMLOptionElement>('option', { name });
+    fireEvent.change(model, { target: { value: option.value } });
+  };
+  chooseModel(/opus/i);
+  expect(mode.value).toBe('manual');
+  expect(effort.value).toBe('low');
+  fireEvent.change(mode, { target: { value: 'acceptEdits' } });
+  fireEvent.change(effort, { target: { value: 'medium' } });
+  chooseModel(/sonnet/i);
+  expect(mode.value).toBe('acceptEdits');
+  expect(effort.value).toBe('medium');
+  chooseModel(/haiku/i);
+  expect(mode.value).toBe('acceptEdits');
+  expect(effort.value).toBe('high');
+  chooseModel(/Codex/);
+  expect(mode.value).toBe('auto-review');
+  chooseModel(/sonnet/i);
+  expect(mode.value).toBe('yolo');
+  fireEvent.change(mode, { target: { value: 'manual' } });
+  fireEvent.change(effort, { target: { value: 'low' } });
+  chooseModel(/opus/i);
+  fireEvent.click(editor.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(host.profiles.get(profile.id)).toMatchObject({
+    model: 'opus', permissionMode: 'manual', reasoning: 'low',
+  }));
+});
+
+it('keeps the choices of a profile whose model is gone when a replacement from the same provider is picked', async () => {
+  const { container, host } = await createSettings({
+    providerConfigs: { claude: claudeCatalogFixture(['sonnet'], ['low', 'high']) },
+    savedProviderPermissionMode: { claude: 'yolo' },
+  });
+  const profile = await host.profiles.save({
+    name: 'Writer', description: '', providerId: 'claude', model: 'retired',
+    permissionMode: 'manual', reasoning: 'low', prompt: '',
+  });
+  const ui = within(container);
+  fireEvent.click(ui.getByRole('button', { name: 'Profiles' }));
+  fireEvent.click(ui.getByRole('button', { name: 'Edit Writer' }));
+  const editor = within(within(document.body).getByRole('dialog'));
+  const model = editor.getByRole<HTMLSelectElement>('combobox', { name: 'Model' });
+  fireEvent.change(model, { target: { value: within(model).getByRole<HTMLOptionElement>('option', { name: /sonnet/i }).value } });
+  expect(editor.getByRole<HTMLSelectElement>('combobox', { name: 'Permission mode' }).value).toBe('manual');
+  fireEvent.click(editor.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(host.profiles.get(profile.id)).toMatchObject({
+    model: 'sonnet', permissionMode: 'manual', reasoning: 'low',
+  }));
+});
 
 it('renders the declarative settings surface and loads real skills only on first activation', async () => {
   const h = await createSettings();

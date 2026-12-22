@@ -46,11 +46,11 @@ it('preserves linked content, source project, messages, and provider state in a 
   const { manager, plugin } = await createManager();
   const source = (await manager.createTab('source-conversation'))!;
   const messages: ForkContext['messages'] = [{ id: 'latest', role: 'assistant', content: 'Done', timestamp: Date.now() }];
-  const fork = forkRequestFrom(manager, source)(forkContext({ linkedContentPath: 'Projects', projectId: 'project-1', messages, sourceConversationId: source.conversationId }));
+  const fork = forkRequestFrom(manager, source)(forkContext({ linkedContentPath: 'Projects', profileId: 'writer', projectId: 'project-1', messages, sourceConversationId: source.conversationId }));
   choose();
   await fork;
   expect(plugin.createConversation).toHaveBeenCalledWith(expect.objectContaining({
-    linkedContentPath: 'Projects', providerId: 'claude', projectId: 'project-1',
+    linkedContentPath: 'Projects', providerId: 'claude', profileId: 'writer', projectId: 'project-1',
     origin: { kind: 'fork', conversationId: source.conversationId },
   }));
   // No session holds the fork yet, so its history is retained until the child's first save.
@@ -81,7 +81,7 @@ it('creates a fork with the source choices even when new sessions use different 
     persistence: new ConversationPersistenceStore(plugin.storage.getAdapter(), plugin.storage.installationKey),
     onConversationDeleted: async () => undefined,
   });
-  const parent = await repository.create({ providerId: 'codex', selectedModel: model });
+  const parent = await repository.create({ providerId: 'codex', selectedModel: model, profileId: 'reviewer' });
   await repository.update(parent.id, {
     sessionId: 'native-parent', selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
   });
@@ -99,7 +99,7 @@ it('creates a fork with the source choices even when new sessions use different 
   const child = manager.getActiveTab()!;
   expect(child.conversationId).not.toBe(parent.id);
   expect(repository.getSummary(child.conversationId!)).toMatchObject({
-    selectedModel: model, selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
+    profileId: 'reviewer', selectedModel: model, selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
   });
 });
 

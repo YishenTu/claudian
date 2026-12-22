@@ -41,9 +41,8 @@ export class DraftLifecycle {
       }
       const { choice, text } = request.options;
       if (choice?.reasoning) {
-        const draft = tab.session.runtime.draftSelections;
-        draft?.set(choice.providerId, {
-          ...draft.get(choice.providerId), selectedModel: choice.model, selectedReasoning: choice.reasoning,
+        tab.session.runtime.draftSelections?.merge(choice.providerId, {
+          selectedModel: choice.model, selectedReasoning: choice.reasoning,
         });
         refreshTabProviderUI(tab);
       }

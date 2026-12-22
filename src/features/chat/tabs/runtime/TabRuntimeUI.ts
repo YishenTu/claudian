@@ -10,11 +10,13 @@ import {
   getEnabledProviderForModel,
   getProviderForModel,
 } from '@/core/providers/modelRouting';
+import { profileSetupFromChat, resolveProfile } from '@/core/providers/ProfileResolution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type {
   ProviderChatUIConfig,
   ProviderId,
 } from '@/core/providers/types';
+import type { ProfileSetup } from '@/core/types/Profile';
 import { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
 import { ComposerInfoRow } from '@/features/chat/composer/ComposerInfoRow';
 import { ComposerPromptSuggestion } from '@/features/chat/composer/ComposerPromptSuggestion';
@@ -40,6 +42,9 @@ import type {
   ProviderCatalogInfo,
   TabUIComponents,
 } from '@/features/chat/tabs/types';
+import { t } from '@/i18n/i18n';
+import { ProfileEditor } from '@/shared/profiles/ProfileEditor';
+import { describeProfile, profileModels } from '@/shared/profiles/profileOptions';
 import { getProviderPickerModelOptions } from '@/shared/toolbar/providerPickerModelOptions';
 
 function buildContextManagers(
@@ -125,30 +130,48 @@ function buildInputToolbar(
     };
   };
 
+  const { runtime } = core.session;
+  const conversation = runtime.model.conversationController;
   const modelSelection = new TabModelSelectionCoordinator({
     isOwnerLive: () => {
       const tab = runtimeRef.current();
       return tab !== null && options.isRuntimeLive(tab);
     },
-    readDraft: () => ({
-      providerId: core.providerId,
-      model: core.draftModel,
-    }),
-    applyModel: (model) => {
-      core.session.selectDraft(core.providerId, model);
+    canSelectDraft: () => conversation.context.changeable,
+    getProviderId: () => core.providerId,
+    applyTarget: target => {
+      const { providerId, model } = target;
+      const switching = providerId !== core.providerId;
+      if ('id' in target) {
+        runtime.draftSelections?.merge(providerId, {
+          selectedModel: model, selectedReasoning: target.reasoning ?? undefined,
+          ...(target.permissionMode !== null && { selectedPermissionMode: target.permissionMode }),
+        });
+        runtime.selectDraft(providerId, model, target.id);
+        runtimeRef.requirePublished().ui.permissionToggle.updateDisplay();
+      } else {
+        runtime.selectDraft(providerId, model);
+      }
+      if (switching) {
+        syncTabProviderServices(core, core.services);
+        runtimeRef.requirePublished().ui.composerDropdown.clearProviderCatalog();
+      }
     },
-    applyProviderTarget: ({ providerId, model }) => {
-      core.session.selectDraft(providerId, model);
-      syncTabProviderServices(core, core.services);
-      runtimeRef.requirePublished().ui.composerDropdown.clearProviderCatalog();
-    },
-    restoreDraft: ({ providerId, model }) => {
-      const tab = runtimeRef.requirePublished();
-      core.session.selectDraft(providerId, model);
-      syncTabProviderServices(core, core.services);
-      syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
-      refreshTabProviderUI(tab);
-      applyProviderUIGating(tab, plugin);
+    captureRollback: targetProvider => {
+      const { providerId, draftModel } = core;
+      const { profileId } = conversation.context;
+      // Only the destination's choices can be overwritten during this transition.
+      const choices = runtime.draftSelections?.get(targetProvider);
+      return () => {
+        const tab = runtimeRef.requirePublished();
+        if (choices) runtime.draftSelections?.set(targetProvider, choices);
+        else runtime.draftSelections?.delete(targetProvider);
+        runtime.selectDraft(providerId, draftModel, profileId ?? null);
+        syncTabProviderServices(core, core.services);
+        syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
+        refreshTabProviderUI(tab);
+        applyProviderUIGating(tab, plugin);
+      };
     },
     initializeProvider: async (providerId) => {
       await options.onProviderChanged?.(runtimeRef.requirePublished(), providerId);
@@ -175,7 +198,91 @@ function buildInputToolbar(
     return true;
   };
 
+  const selectBlank = async (choice: string | (ProfileSetup & { id: string })): Promise<void> => {
+    const tab = runtimeRef.requirePublished();
+    const target = typeof choice === 'string'
+      ? { model: choice, providerId: getEnabledProviderForModel(choice, plugin.settings), intent: plugin.chatModelSelection.beginIntent() }
+      : choice;
+    const { model, providerId: newProvider } = target;
+    const request = modelSelection.beginRequest();
+    if (!newProvider) {
+      new Notice(t('chat.modelPicker.unavailable'));
+      tab.ui.modelSelector.updateDisplay();
+      return;
+    }
+    const result = await modelSelection.selectBlank(
+      request, 'intent' in target ? { providerId: newProvider, model } : target,
+    );
+    if (result.status === 'superseded') return;
+
+    const isSelectionTargetCurrent = (): boolean => (
+      result.isCurrent()
+      && options.isRuntimeLive(tab)
+      && tab.conversationId === null
+      && tab.providerId === newProvider
+      && tab.draftModel === model
+    );
+    if (!isSelectionTargetCurrent()) return;
+
+    if ('intent' in target) {
+      const didCommit = await plugin.chatModelSelection.commitIntent(
+        target.intent, { providerId: newProvider, model }, isSelectionTargetCurrent,
+      );
+      if (!didCommit || !isSelectionTargetCurrent()) return;
+    }
+
+    const uiConfig = ProviderRegistry.getChatUIConfig(newProvider);
+    syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
+    onUserModified();
+    options.onDraftModelChanged?.(tab, tab.draftModel);
+    await uiConfig.prepareModelMetadata?.(
+      model,
+      getProviderSettingsSnapshotWithModel(plugin.settings, newProvider, model),
+      { plugin: plugin.providerHost },
+    );
+    if (!isSelectionTargetCurrent()) return;
+    refreshTabProviderUI(tab);
+    applyProviderUIGating(tab, plugin);
+  };
+
   const toolbarComponents = createInputToolbar(inputToolbar, {
+    getProfileRow: () => {
+      if (getSelectedSideChat()) return null;
+      const { profileId, changeable } = conversation.context;
+      const current = plugin.profiles.get(profileId);
+      if (!changeable) return current && { current };
+      const profiles = plugin.profiles.list();
+      if (!profiles.length) return null;
+      return {
+        current,
+        options: () => {
+          const models = profileModels(plugin.settings);
+          return profiles.map(profile => {
+            const { icon, detail, setup } = describeProfile(plugin.settings, profile, models);
+            return { id: profile.id, name: profile.name, providerId: profile.providerId, icon, detail, disabled: !setup };
+          });
+        },
+        select: async id => {
+          const tab = runtimeRef.requirePublished();
+          if (!options.isRuntimeLive(tab) || getSelectedSideChat() || !conversation.context.changeable) return;
+          if (!id) {
+            conversation.selectProfile(undefined);
+            onUserModified();
+            return;
+          }
+          const profile = plugin.profiles.get(id);
+          if (!profile) return;
+          const result = resolveProfile(plugin.settings, profile);
+          if (result.status === 'available') await selectBlank({ ...result.setup, id });
+        },
+        add: () => {
+          const snapshot = getSessionSettingsSnapshot(core.session.runtime, plugin);
+          const providerId = core.providerId;
+          new ProfileEditor(plugin, providerId && snapshot.model ? profileSetupFromChat(providerId, snapshot) : undefined).open();
+        },
+        manage: () => plugin.openProfilesSettings(),
+      };
+    },
     getUIConfig: () => {
       if (core.conversationId === null) {
         return blankTabUIConfigProxy();
@@ -207,51 +314,7 @@ function buildInputToolbar(
         return;
       }
       if (tab.conversationId === null) {
-        const selectionIntent = plugin.chatModelSelection.beginIntent();
-        const request = modelSelection.beginRequest();
-        const newProvider = getEnabledProviderForModel(
-          model,
-          plugin.settings,
-        );
-        if (!newProvider) {
-          new Notice('Select an available model in Claudian settings.');
-          tab.ui.modelSelector.updateDisplay();
-          return;
-        }
-        const result = await modelSelection.selectBlank(request, {
-          providerId: newProvider,
-          model,
-        });
-        if (result.status === 'superseded') return;
-
-        const isSelectionTargetCurrent = (): boolean => (
-          result.isCurrent()
-          && options.isRuntimeLive(tab)
-          && tab.conversationId === null
-          && tab.providerId === newProvider
-          && tab.draftModel === model
-        );
-        if (!isSelectionTargetCurrent()) return;
-
-        const uiConfig = ProviderRegistry.getChatUIConfig(newProvider);
-        const didCommit = await plugin.chatModelSelection.commitIntent(
-          selectionIntent,
-          { providerId: newProvider, model },
-          isSelectionTargetCurrent,
-        );
-        if (!didCommit || !isSelectionTargetCurrent()) return;
-
-        syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
-        onUserModified();
-        options.onDraftModelChanged?.(tab, tab.draftModel);
-        await uiConfig.prepareModelMetadata?.(
-          model,
-          getProviderSettingsSnapshotWithModel(plugin.settings, newProvider, model),
-          { plugin: plugin.providerHost },
-        );
-        if (!isSelectionTargetCurrent()) return;
-        tab.ui.modelSelector.updateDisplay();
-        applyProviderUIGating(tab, plugin);
+        await selectBlank(model);
         return;
       }
 

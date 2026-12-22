@@ -409,3 +409,101 @@
   border-radius: 2px;
   background: var(--claudian-provider-logo);
 }
+
+.claudian-model-popover--config.claudian-model-popover--profile {
+  height: min(60vh, calc((118px + 38 * var(--claudian-font-px)) * var(--claudian-config-scale)));
+}
+
+.claudian-model-popover--profile .claudian-config-header {
+  margin-top: 7px;
+}
+
+.claudian-model-config .claudian-profile-row,
+.claudian-model-config button.claudian-profile-row:is(:hover, :focus, :active, :disabled) {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  width: 100%;
+  height: 32px;
+  margin: 2px 0 0;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: calc(13 * var(--claudian-font-px));
+  font-weight: normal;
+}
+
+.claudian-model-config button.claudian-profile-row:hover {
+  background: var(--background-modifier-hover);
+  cursor: pointer;
+}
+
+.claudian-profile-value {
+  margin-inline-start: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claudian-profile-row--active .claudian-profile-value {
+  color: var(--text-normal);
+  font-weight: 500;
+}
+
+.claudian-profile-header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.claudian-profile-header span {
+  flex: 1;
+}
+
+.claudian-profile-header button,
+.claudian-profile-header button:is(:hover, :focus, :active, :disabled) {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.claudian-profile-header button:hover {
+  color: var(--text-normal);
+}
+
+.claudian-profile-header svg {
+  width: 13px;
+  height: 13px;
+}
+
+.claudian-profile-header button:focus-visible,
+.claudian-model-config button.claudian-profile-row:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.claudian-profile-provider {
+  display: flex;
+  flex: 0 0 14px;
+  justify-content: center;
+}
+
+.claudian-toolbar-popover button.claudian-model-option:disabled {
+  cursor: default;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}

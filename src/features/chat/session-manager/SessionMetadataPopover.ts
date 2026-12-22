@@ -32,6 +32,7 @@ interface SessionMetadataView {
   el: HTMLElement;
   linkedContent: HTMLElement;
   provider: HTMLElement;
+  profile: HTMLElement;
   created: HTMLElement;
   lastActive: HTMLElement;
   parent: LineageRow;
@@ -75,7 +76,10 @@ export class SessionMetadataPopover {
   private view: SessionMetadataView | null = null;
 
   /** `isSuppressed` keeps the popover closed, such as while a session is being dragged. */
-  constructor(private readonly isSuppressed: () => boolean = () => false) {}
+  constructor(
+    private readonly profileName: (id: string) => string | undefined,
+    private readonly isSuppressed: () => boolean,
+  ) {}
 
   dispose(): void {
     this.close();
@@ -156,6 +160,9 @@ export class SessionMetadataPopover {
     view.linkedContent.textContent = hasLinkedContent ? getLinkedContentTitle(linkedContentPath) : '';
     view.linkedContent.title = hasLinkedContent ? linkedContentPath : '';
     view.provider.textContent = options.getModelLabel?.(conversation) ?? conversation.selectedModel ?? '';
+    const profileName = conversation.profileId && this.profileName(conversation.profileId);
+    view.profile.parentElement!.toggleClass('claudian-hidden', !profileName);
+    view.profile.textContent = profileName ?? '';
     view.created.textContent = formatSessionCreatedDate(conversation.createdAt);
     view.lastActive.textContent = formatSessionLastActive(conversation.lastActivityAt);
     const lineage = options.getLineage?.(conversation);
@@ -270,7 +277,7 @@ export class SessionMetadataPopover {
 
   #renderRow(
     parent: HTMLElement,
-    icon: string,
+    icon: string | null,
     label: string | null,
     value: string,
     options: { className?: string; title?: string } = {},
@@ -282,7 +289,7 @@ export class SessionMetadataPopover {
       ].filter(Boolean).join(' '),
     });
     const iconEl = row.createSpan({ cls: 'claudian-session-metadata-icon' });
-    setIcon(iconEl, icon);
+    if (icon) setIcon(iconEl, icon);
     if (label) {
       row.createSpan({ cls: 'claudian-session-metadata-label', text: label });
     }
@@ -320,6 +327,7 @@ export class SessionMetadataPopover {
     const provider = providerRow.createSpan({ cls: 'claudian-session-metadata-value claudian-session-metadata-value--provider' });
     this.view = {
       el, linkedContent, provider,
+      profile: this.#renderRow(el, null, t('settings.profiles.label'), ''),
       created: this.#renderRow(el, 'calendar-days', t('chat.lineage.created'), ''),
       lastActive: this.#renderRow(el, 'clock-3', t('chat.lineage.lastActive'), ''),
       parent: this.#renderLineageRow(el),

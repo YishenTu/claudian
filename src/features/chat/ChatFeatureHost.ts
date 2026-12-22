@@ -7,6 +7,7 @@ import type {
   ProjectReader,
   StoredChatModelSelection,
 } from '@/core/types';
+import type { Profiles } from '@/core/types/Profile';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
 import type { ChatExecutionPersistence } from '@/features/chat/execution/ChatExecutionCoordinator';
@@ -107,6 +108,8 @@ export interface ChatFeatureHost extends FeatureHost, ChatSessionHost {
   loadConversationList(): Promise<ConversationMeta[]>;
 
   readonly executionPersistence: ChatExecutionPersistence;
+  readonly profiles: Profiles;
+  openProfilesSettings(): void;
   /** Resolve a conversation's raw `projectId` through `projects.get`; null means no project. */
   readonly projects: ChatProjects;
 

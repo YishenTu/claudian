@@ -10,7 +10,7 @@ import { t } from '@/i18n/i18n';
 export interface ProjectChipDeps {
   projects: Pick<ProjectReader, 'get' | 'list'>;
   /** The session's conversation or blank draft, which owns what the chip shows and what choosing does. */
-  conversation: Pick<ConversationController, 'project' | 'selectProject'>;
+  conversation: Pick<ConversationController, 'context' | 'selectProject'>;
 }
 
 /**
@@ -26,7 +26,7 @@ export class ProjectChip {
 
   /** Re-reads membership, the draft seed and its freeze, and the project record; callers refresh after any changes. */
   refresh(): void {
-    const { projectId, isDraft, changeable } = this.deps.conversation.project;
+    const { projectId, isDraft, changeable } = this.deps.conversation.context;
     const project = this.deps.projects.get(projectId);
     if (!project) {
       this.infoRow.setProject(null);

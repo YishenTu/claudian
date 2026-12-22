@@ -5,6 +5,7 @@ import { getInstallationKey, type InstallationKey } from '@/core/device/Installa
 import { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import type { ClaudianSettings } from '@/core/types';
 
+import { ProfileStore } from '../profiles/ProfileStore';
 import { ProjectStore } from '../projects/ProjectStore';
 import { ClaudianSettingsStorage, type StoredClaudianSettings } from '../settings/ClaudianSettingsStorage';
 import { ConversationPersistenceStore } from './ConversationPersistenceStore';
@@ -17,6 +18,7 @@ export class SharedStorageService implements SharedAppStorage {
   readonly claudianSettings: ClaudianSettingsStorage;
   readonly sessions: SessionStorage;
   readonly conversationPersistence: ConversationPersistenceStore;
+  readonly profiles: ProfileStore;
   readonly projects: ProjectStore;
   readonly widgetGuide: WidgetGuideStore;
 
@@ -29,6 +31,7 @@ export class SharedStorageService implements SharedAppStorage {
     this.claudianSettings = new ClaudianSettingsStorage(this.adapter, defaultSettings);
     this.sessions = new SessionStorage(this.adapter, deviceKey);
     this.conversationPersistence = new ConversationPersistenceStore(this.adapter, deviceKey);
+    this.profiles = new ProfileStore(this.adapter);
     this.projects = new ProjectStore(this.adapter);
     this.widgetGuide = new WidgetGuideStore(this.adapter);
   }

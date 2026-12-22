@@ -9,7 +9,7 @@ import type { ImageAttachment } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ForkSourceUnavailableReason } from '@/features/chat/conversation/forkSourceTypes';
-import { resolveSessionInstructions } from '@/features/chat/execution/projectInstructions';
+import { resolveSessionInstructions } from '@/features/chat/execution/SessionInstructions';
 import { SideChatCommandSubmission } from '@/features/chat/side-chat/SideChatCommandSubmission';
 import { SideChatPanel } from '@/features/chat/side-chat/SideChatPanel';
 import { SideChatRuntime } from '@/features/chat/side-chat/SideChatRuntime';
@@ -276,7 +276,7 @@ export class SideChatController {
         providerState: capture.context.sourceProviderState,
         resumeAt: capture.context.resumeAt,
         sessionId: capture.context.sourceSessionId,
-        sessionInstructions: resolveSessionInstructions(this.deps.plugin.projects, capture.context),
+        sessionInstructions: resolveSessionInstructions(this.deps.plugin, capture.context),
       };
 
       this.deps.drafts.changeDestination(() => this.#createRuntime(source));
