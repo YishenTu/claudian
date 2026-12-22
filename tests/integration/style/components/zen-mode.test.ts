@@ -346,12 +346,15 @@ describe('Zen mode styles', () => {
     expect(['', '0']).toContain(style(editor).order);
     expect([style(row).order, style(toolbar).order]).toEqual(['1', '2']);
 
-    // Attachments and controls center on their shared row, each with even vertical padding.
+    // Attachments and controls center on their shared row, each with even vertical space around its content.
     expect(style(composer.querySelector('.claudian-input-wrapper')!).alignItems).toBe('center');
-    for (const el of [row, toolbar]) {
-      expect({ align: style(el).alignItems, top: style(el).paddingTop, bottom: style(el).paddingBottom })
-        .toEqual({ align: 'center', top: '4px', bottom: '4px' });
-    }
+    expect({ align: style(toolbar).alignItems, top: style(toolbar).paddingTop, bottom: style(toolbar).paddingBottom })
+      .toEqual({ align: 'center', top: '4px', bottom: '4px' });
+    const chip = style(row.querySelector('.claudian-context-chip')!);
+    expect([
+      parseFloat(style(row).paddingTop) + parseFloat(chip.marginTop),
+      parseFloat(style(row).paddingBottom) + parseFloat(chip.marginBottom),
+    ]).toEqual([4, 4]);
     expect({ grow: style(row).flexGrow, basis: style(row).flexBasis }).toEqual({ grow: '1', basis: '0px' });
   });
 
@@ -367,9 +370,9 @@ describe('Zen mode styles', () => {
 
     row.classList.add('claudian-context-row--expanded');
     expect(style(toolbar).alignSelf).toBe('flex-start');
-    // Same top edge and padding, and a control line as tall as one 24px chip line.
+    // Same top edge and space above the content, and a control line as tall as one 24px chip line.
     const chip = style(row.querySelector('.claudian-context-chip')!);
-    expect(style(toolbar).paddingTop).toBe(style(row).paddingTop);
+    expect(parseFloat(style(toolbar).paddingTop)).toBe(parseFloat(style(row).paddingTop) + parseFloat(chip.marginTop));
     expect({ sizing: style(toolbar).boxSizing, minHeight: style(toolbar).minHeight, chip: chip.height })
       .toEqual({ sizing: 'border-box', minHeight: '32px', chip: '24px' });
   });

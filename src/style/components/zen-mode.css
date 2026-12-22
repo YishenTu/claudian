@@ -574,17 +574,37 @@
   flex: 1 1 0;
   order: 1;
   min-width: 0;
-  padding: 4px 6px;
+
+  /* 4px 6px around the chips, less the 3px margins that space them. */
+  padding: 1px 3px;
 }
 
-/* Selections and images share that one row, so thumbnails shrink to the chips' height. */
+/*
+ * Selections and images wrap as one inline run, so thumbnails shrink to the chips' height.
+ * ComposerContextTray reads the inline groups as sharing a row.
+ */
+.claudian-zen-composer .claudian-input-wrapper > .claudian-context-row.has-content {
+  display: block;
+  line-height: 0;
+}
+
 .claudian-zen-composer .claudian-context-group {
-  display: contents;
+  display: inline;
+}
+
+.claudian-zen-composer :is(.claudian-context-chip, .claudian-context-more) {
+  margin: 3px;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.claudian-zen-composer .claudian-context-chip {
+  max-width: min(260px, 100% - 6px);
 }
 
 /* A long source name leaves room for a thumbnail or the hidden count. */
 .claudian-zen-composer .claudian-context-row[data-context-slots~="images"] .claudian-context-chip:not(.claudian-context-chip--image) {
-  max-width: clamp(80px, 100% - 90px, 260px);
+  max-width: min(260px, max(80px, 100% - 96px), 100% - 6px);
 }
 
 /* In a narrow pill the name matters more than the amount, which the preview and accessible name keep. */

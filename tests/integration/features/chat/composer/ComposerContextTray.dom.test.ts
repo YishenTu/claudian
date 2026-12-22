@@ -253,10 +253,7 @@ it('keeps selections and the first row of images when later images overflow', ()
 it('gives images no row of their own where a presentation puts everything on one row', () => {
   tray.setItems('editor-selection', [{ id: 'selection', label: 'Draft', onRemove: vi.fn() }]);
   tray.setItems('images', [{ id: 'second', label: 'a.png', onRemove: vi.fn() }]);
-  // `display: contents` leaves a group without a box.
-  vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) {
-    return this.classList.contains('claudian-context-group') ? null : this.parentElement;
-  });
+  visibility.textContent += '.claudian-context-group { display: inline; }';
   tray.refreshLayout();
   expect(within(host).getAllByRole('button').map(button => button.getAttribute('aria-label')))
     .toEqual(['Remove Draft', 'Show 1 more context items']);
