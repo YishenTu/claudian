@@ -358,35 +358,3 @@ export function prepare(root: HTMLElement, settings = createSettings([], () => {
   root.querySelectorAll<HTMLElement>('div[data-bars]').forEach(bars);
   root.querySelectorAll<HTMLCanvasElement>('canvas[data-chart]').forEach(wrapPlot);
 }
-
-/** Materialize a plain-text snapshot only when the host asks. Omit inactive choices and executable markup. */
-export function readResult(root: HTMLElement): string {
-  function read(child: Node): string {
-    if (child.nodeType === Node.TEXT_NODE) return child.textContent ?? '';
-    if (child.nodeType !== Node.ELEMENT_NODE) return '';
-    const node = child as Element;
-    if (node.matches('script, style, template, [hidden], [aria-hidden=true], button:not([aria-pressed=true])')) return '';
-    const style = window.getComputedStyle(node);
-    if (style.display === 'none' || style.visibility === 'hidden') return '';
-    if (node.localName === 'input') {
-      const input = node as HTMLInputElement;
-      if (input.type === 'range') return input.previousElementSibling?.querySelector('.w-number') ? '' : input.value;
-      if (input.type === 'checkbox' || input.type === 'radio') return input.checked ? '[x]' : '[ ]';
-      if (input.type === 'number') return input.value;
-      return input.type === 'text' || input.type === 'search' ? input.value + ' ' : '';
-    }
-    if (node.localName === 'textarea') return (node as HTMLTextAreaElement).value + '\n';
-    if (node.matches('details:not([open])')) {
-      const summary = node.querySelector(':scope > summary');
-      return summary ? read(summary) + '\n' : '';
-    }
-    if (node.localName === 'select') return Array.from((node as HTMLSelectElement).selectedOptions, option => option.text).join(', ');
-    if (node.matches('svg, canvas, img')) {
-      return [node.getAttribute('aria-label') ?? node.getAttribute('alt'), node.getAttribute('aria-description')].filter(Boolean).join(' ') + '\n';
-    }
-    const text = Array.from(node.childNodes, read).join('');
-    if (node.matches('div, p, tr, li, section, h1, h2, h3, br, output')) return text.trim() + '\n';
-    return text + ' ';
-  }
-  return read(root).split('\n').map(line => line.trim()).filter(Boolean).join('\n');
-}

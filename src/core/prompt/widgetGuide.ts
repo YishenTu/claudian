@@ -129,7 +129,7 @@ In scripts, read them with \`getComputedStyle(document.documentElement).getPrope
 
 - Height follows content up to 2000 px. Aim for 200–500 px for most widgets. Keep content in normal flow so the frame measures it. Avoid page heights based on \`vh\`, \`100%\` or \`innerHeight\`. Floating details may clip at the edges.
 - Keep data and scripts inline. Use \`data:\` for small images. The sandbox has no access to the Vault, Obsidian or chat. Avoid network requests, external assets, storage, cookies, frames, links, navigation, dialogs, downloads, form submission, \`eval\` and \`new Function\`.
-- Check IDs, units, long labels and extreme inputs. Script errors appear below the widget. Built-in tabs and calculator inputs survive frame reloads while mounted. Custom scripts start over. Choose defaults for every load. The reader can reset a widget or review its text to copy it, quote it in chat or save a note with the reviewed text and the first visible canvas when available. Keep results in visible text. The widget cannot send messages or write notes.
+- Check IDs, units, long labels and extreme inputs. Script errors appear below the widget. Built-in tabs and calculator inputs survive frame reloads while mounted. Custom scripts start over. Choose defaults for every load. The reader can reset a widget to its defaults. Keep results in visible text. The widget cannot send messages or write notes.
 `;
 
 const CHARTS = `# Charts

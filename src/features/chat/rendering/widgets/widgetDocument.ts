@@ -55,9 +55,8 @@ const RELAY_SCRIPT = `(() => {
       parent.postMessage(data, '*');
       return;
     }
-    if (e.source !== parent || !data || data[TAG] !== 1) return;
-    if (finished ? data.type !== 'read' : data.type !== 'content') return;
-    if (finished || !data.final) {
+    if (finished || e.source !== parent || data?.[TAG] !== 1 || data.type !== 'content') return;
+    if (!data.final) {
       frame.contentWindow.postMessage(data, '*');
       return;
     }
@@ -131,34 +130,8 @@ function runtimeScript(): string {
   }, true);
   if (body) {
     document.addEventListener('DOMContentLoaded', () => post('rendered'), { once: true });
-    // Native controls and interactive charts can change without publishing helper state.
-    const changed = () => post('changed');
-    root.addEventListener('input', changed);
-    root.addEventListener('click', changed);
     addEventListener('error', e => post('error', { message: describe(e.error || e.message) }));
     addEventListener('unhandledrejection', e => post('error', { message: describe(e.reason) }));
-    addEventListener('message', e => {
-      if (e.source !== parent || e.data?.[TAG] !== 1 || e.data.type !== 'read') return;
-      const chart = Array.from(root.querySelectorAll('canvas')).find(canvas =>
-        canvas.getClientRects().length && getComputedStyle(canvas).visibility === 'visible');
-      let png;
-      try {
-        if (chart) {
-          // Keep the original theme's contrast when the note is read in another theme.
-          const copy = document.createElement('canvas');
-          copy.width = chart.width;
-          copy.height = chart.height;
-          const ctx = copy.getContext('2d', { alpha: false });
-          ctx.fillStyle = getComputedStyle(root).getPropertyValue('--surface').trim();
-          ctx.fillRect(0, 0, copy.width, copy.height);
-          ctx.drawImage(chart, 0, 0);
-          png = copy.toDataURL('image/png');
-        }
-      } catch {
-        // A custom canvas may not be readable. The text snapshot still works.
-      }
-      post('result', { text: components.readResult(root), png });
-    });
     root.replaceChildren(body.content);
     components.prepare(root, settings);
     observer.observe(document.body);

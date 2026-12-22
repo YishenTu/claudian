@@ -10,7 +10,7 @@
   top: 12px;
   transform: translateY(-50%);
   left: 4px;
-  right: 112px;
+  right: 86px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -53,8 +53,7 @@
   gap: 2px;
 }
 
-.claudian-container .claudian-widget-toolbar[hidden],
-.claudian-container .claudian-widget-review[hidden] {
+.claudian-container .claudian-widget-toolbar[hidden] {
   display: none;
 }
 
@@ -73,7 +72,7 @@
   color: var(--text-muted);
 }
 
-.claudian-container .claudian-widget-toolbar button:enabled:is(:hover, :active, :focus-visible, [aria-pressed=true], [aria-expanded=true]) {
+.claudian-container .claudian-widget-toolbar button:enabled:is(:hover, :active, :focus-visible, [aria-pressed=true]) {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
@@ -111,34 +110,6 @@
   top: 8px;
 }
 
-.claudian-container .claudian-widget-review {
-  margin-bottom: 8px;
-  padding: 10px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m);
-  overflow-wrap: anywhere;
-}
-
-.claudian-container .claudian-widget-review pre {
-  max-height: 12em;
-  overflow: auto;
-  white-space: pre-wrap;
-  user-select: text;
-}
-
-.claudian-container .claudian-widget-review > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.claudian-container .claudian-widget-review button {
-  max-width: 100%;
-  white-space: normal;
-  height: auto;
-  padding: 5px 8px;
-}
-
 .claudian-container .claudian-widget-error {
   display: flex;
   align-items: center;
@@ -147,10 +118,4 @@
   margin-top: 4px;
   color: var(--text-error);
   font-size: calc(12 * var(--claudian-font-px));
-}
-
-.claudian-container .claudian-widget-review img {
-  display: block;
-  max-width: 100%;
-  height: auto;
 }

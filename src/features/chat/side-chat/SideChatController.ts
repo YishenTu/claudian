@@ -36,7 +36,6 @@ export interface SideChatControllerDeps {
 
 export interface SideChatControllerPresentation {
   readonly component: Component;
-  readonly onQuote?: (text: string) => void;
   readonly composerEl: HTMLElement;
   readonly inputWrapperEl: HTMLElement;
   readonly getInputEl: () => ComposerInputElement;
@@ -316,7 +315,7 @@ export class SideChatController {
     presentation.composerEl.insertBefore(panel.rootEl, presentation.composerEl.firstChild);
     presentation.panel = panel;
     panel.setCollapsedHost(this.#collapsedHost);
-    runtime.attachPresentation({ component: presentation.component, messagesEl: panel.messagesEl, onQuote: presentation.onQuote, getPromptParentEl: () => panel.promptsEl });
+    runtime.attachPresentation({ component: presentation.component, messagesEl: panel.messagesEl, getPromptParentEl: () => panel.promptsEl });
     this.#applyDestinationPresentation('side');
     this.#refreshPanel();
   }

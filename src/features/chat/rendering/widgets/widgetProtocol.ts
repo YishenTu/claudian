@@ -7,9 +7,8 @@ const MAX_ERROR_LENGTH = 300;
 
 export type WidgetFrameMessage =
   | { type: 'ready' }
-  | { type: 'rendered' | 'changed' | 'collapse' }
+  | { type: 'rendered' | 'collapse' }
   | { type: 'state'; values: number[] }
-  | { type: 'result'; text: string; png?: string }
   | { type: 'height'; value: number }
   | { type: 'error'; message: string };
 
@@ -38,21 +37,12 @@ export function decodeWidgetFrameMessage(data: unknown): WidgetFrameMessage | nu
     case 'ready':
       return { type: 'ready' };
     case 'rendered':
-    case 'changed':
     case 'collapse':
       return { type: message.type };
     case 'state': {
       const values = message.values;
       return Array.isArray(values) && values.length <= 128 && values.every((item): item is number => Number.isFinite(item))
         ? { type: 'state', values } : null;
-    }
-    case 'result': {
-      if (typeof message.text !== 'string') return null;
-      // Only a bounded PNG data URL can become a Markdown image after the reader reviews it.
-      const image = message.png;
-      const png = typeof image === 'string' && image.length <= 1024 * 1024
-        && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(image) ? image : undefined;
-      return { type: 'result', text: message.text.trim().slice(0, 8192), png };
     }
     case 'height': {
       const value = message.value;

@@ -154,7 +154,6 @@ export class MessageRenderer {
     branchActions?: MessageActionCallbacks['branches'],
     /** Opens a session from a transcript link; omitted where the presentation cannot navigate. */
     openConversation?: (conversationId: string) => Promise<void>,
-    insertWidgetResult?: (text: string) => void,
   ) {
     this.app = plugin.app;
     this.#component = component;
@@ -172,7 +171,7 @@ export class MessageRenderer {
       supportsTurnSteer: false,
       reasoningControl: 'none' as const,
     }));
-    this.#markdown = new MarkdownContentRenderer(this.app, component, messagesEl, () => this.plugin.settings, insertWidgetResult);
+    this.#markdown = new MarkdownContentRenderer(this.app, component, messagesEl, () => this.plugin.settings);
     this.#actions = new MessageActions(messagesEl, this.getCapabilities, {
       rewind: rewindCallback,
       fork: forkCallback,

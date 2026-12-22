@@ -133,16 +133,9 @@
       "generating": "Création du visuel…",
       "frameTitle": "Widget interactif",
       "showSource": "Afficher la source du widget",
-      "review": "Examiner le résultat du widget",
       "reset": "Réinitialiser le widget",
       "expand": "Agrandir le widget",
       "collapse": "Réduire le widget",
-      "copy": "Copier le résultat",
-      "insert": "Insérer dans le message",
-      "save": "Enregistrer la capture dans une note",
-      "saved": "Enregistré dans {path}",
-      "empty": "Aucun résultat textuel disponible.",
-      "failed": "Impossible de terminer cette action.",
       "scriptError": "Erreur de script du widget : {message}"
     },
     "backgroundTasks": {

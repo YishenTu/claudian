@@ -9,7 +9,7 @@ import {
 import { WidgetActions } from '@/features/chat/rendering/widgets/WidgetActions';
 import { buildWidgetShell, WIDGET_FRAME_SANDBOX } from '@/features/chat/rendering/widgets/widgetDocument';
 import type { HostedWidget, WidgetFrameHost } from '@/features/chat/rendering/widgets/WidgetFrameHost';
-import { decodeWidgetFrameMessage, WIDGET_MESSAGE_TAG, widgetContentMessage } from '@/features/chat/rendering/widgets/widgetProtocol';
+import { decodeWidgetFrameMessage, widgetContentMessage } from '@/features/chat/rendering/widgets/widgetProtocol';
 import type { WidgetTheme } from '@/features/chat/rendering/widgets/WidgetTheme';
 import { t } from '@/i18n/i18n';
 
@@ -150,19 +150,13 @@ class WidgetFrame implements LiveWidget, HostedWidget {
       this.suspend();
       host.restart(this);
     };
-    this.#actions = new WidgetActions(this.container, host, this.#title, {
+    this.#actions = new WidgetActions(this.container, {
       reset,
       source: () => {
-        this.#actions.closeReview();
         const showSource = this.#source.hidden;
         this.#source.hidden = !showSource;
         this.#runtime.element.hidden = showSource;
         this.#actions.source.setAttribute('aria-pressed', String(showSource));
-      },
-      read: () => {
-        if (this.#runtime.phase === 'ready') {
-          this.#runtime.element.contentWindow?.postMessage({ [WIDGET_MESSAGE_TAG]: 1, type: 'read' }, '*');
-        }
       },
     });
     this.#actions.setReady(false);
@@ -257,19 +251,12 @@ class WidgetFrame implements LiveWidget, HostedWidget {
         break;
       case 'state':
         if (this.#runtime.phase === 'ready') this.#values = message.values;
-        this.#actions.closeReview();
-        break;
-      case 'changed':
-        this.#actions.closeReview();
         break;
       case 'collapse':
         if (this.container.hasAttribute('popover')) this.container.hidePopover();
         break;
       case 'rendered':
         if (this.#closed && this.#runtime.phase === 'ready') this.#actions.setReady(true);
-        break;
-      case 'result':
-        this.#actions.showResult(message.text, message.png);
         break;
       case 'height':
         this.#runtime.element.setCssProps({ '--claudian-widget-height': `${message.value}px` });

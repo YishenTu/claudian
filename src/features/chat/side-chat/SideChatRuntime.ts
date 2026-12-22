@@ -53,7 +53,6 @@ export interface SideChatRuntimeDeps {
 
 export interface SideChatPresentation {
   readonly component: Component;
-  readonly onQuote?: (text: string) => void;
   readonly messagesEl: HTMLElement;
   readonly getPromptParentEl: () => HTMLElement | null;
 }
@@ -199,7 +198,7 @@ export class SideChatRuntime {
         this.#presentation.visibilityObserver.observe(presentation.messagesEl);
       }
       const renderer = new MessageRenderer(this.deps.plugin, presentation.component,
-        presentation.messagesEl, undefined, undefined, () => this.capabilities, undefined, undefined, presentation.onQuote);
+        presentation.messagesEl, undefined, undefined, () => this.capabilities);
       const welcome = this.#transcript.attach(renderer, presentation.messagesEl, () => '');
       welcome.remove();
       this.#prompts.setActive(true);

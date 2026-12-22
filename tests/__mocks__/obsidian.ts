@@ -284,17 +284,7 @@ export const Platform = {
   resourcePathPrefix: 'app://local/',
 };
 
-export function base64ToArrayBuffer(base64: string): ArrayBuffer {
-  return Uint8Array.from(atob(base64), c => c.charCodeAt(0)).buffer;
-}
-
 export class Vault extends Events {
-  async createBinary(_path: string, _data: ArrayBuffer): Promise<TFile> {
-    throw new Error('Supply a vault.createBinary implementation for this test.');
-  }
-  async create(_path: string, _data: string): Promise<TFile> {
-    throw new Error('Supply a vault.create implementation for this test.');
-  }
   adapter = { basePath: '/mock/vault/path' };
   getAllLoadedFiles(): Array<TFile | TFolder> { return []; }
   getFiles(): TFile[] { return this.getAllLoadedFiles().filter((file): file is TFile => file instanceof TFile); }
@@ -326,18 +316,6 @@ export class App {
   keymap = createObsidianKeymap(new Scope(), () =>
     activeDocument?.defaultView ?? (typeof document === 'undefined' ? null : document.defaultView));
   vault = new Vault();
-  fileManager = {
-    getNewFileParent: (_sourcePath: string) => Object.assign(new TFolder(), { path: '/' }),
-    async getAvailablePathForAttachment(_filename: string, _sourcePath?: string): Promise<string> {
-      throw new Error('Supply an attachment path for this test.');
-    },
-    generateMarkdownLink(_file: TFile, _sourcePath: string): string {
-      throw new Error('Supply a Markdown link for this test.');
-    },
-    async trashFile(_file: TFile): Promise<void> {
-      throw new Error('Supply a trashFile implementation for this test.');
-    },
-  };
   // Keep the workspace instance that owns its readiness and callback queue.
   workspace = Object.assign(createObsidianWorkspace(
     typeof document === 'undefined' ? undefined : hostDocument().createElement('div'),

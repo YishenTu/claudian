@@ -3,7 +3,7 @@ import { axe } from '@test/helpers/accessibility';
 import { fireEvent, within } from '@testing-library/dom';
 
 import { WIDGET_GUIDE_FILES } from '@/core/prompt/widgetGuide';
-import { createPreview, createSlider, format, prepare, readResult } from '@/features/chat/rendering/widgets/widgetComponents';
+import { createPreview, createSlider, format, prepare } from '@/features/chat/rendering/widgets/widgetComponents';
 
 let root: HTMLElement;
 beforeEach(() => { root = document.body.createDiv(); });
@@ -157,19 +157,18 @@ it('previews signed changes, zeroes and part-to-whole labels without depending o
   expect(view.getByRole('img', { name: '1, 2, 4' })).toBeDefined();
 });
 
-it('reviews the selected panel and current inputs without leaking scripts or hidden content', async () => {
+it('restores the active tab and slider value in a new document', async () => {
   const { createSettings } = await import('@/features/chat/rendering/widgets/widgetComponents');
   const settings = createSettings([1, 7.5], () => {});
-  root.innerHTML = '<div class="w-tabs"><section data-tab="First">Private</section><section data-tab="Second">Shown</section></div>'
-    + '<script>secret()</script><p style="display:none">Hidden</p><input type="password" value="password">';
+  root.innerHTML = '<div class="w-tabs"><section data-tab="First">One</section><section data-tab="Second">Two</section></div>';
   prepare(root, settings);
   root.append(createSlider({ label: 'Rate', value: 3, step: 0.5, unit: '%' }, n => ({ label: 'Total', value: n * 2 }), settings));
-  const text = readResult(root);
-  expect(text).toContain('Second');
-  expect(text).toContain('Shown');
-  expect(text).toContain('Rate 7.5%');
-  expect(text).toContain('15');
-  expect(text).not.toMatch(/Private|First|secret|Hidden|password/);
+  const view = within(root);
+  expect(view.getByRole('button', { name: 'Second', pressed: true })).toBeDefined();
+  expect(view.getByText('Two').hidden).toBe(false);
+  expect(view.getByText('One').hidden).toBe(true);
+  expect(view.getByRole<HTMLInputElement>('slider', { name: 'Rate' }).value).toBe('7.5');
+  expect(view.getByRole('status', { name: 'Total' }).textContent).toBe('15');
 });
 
 it('keeps the active preview panel as later rows arrive', () => {
@@ -186,27 +185,13 @@ it('keeps the active preview panel as later rows arrive', () => {
 it.each(['1,200', '36h', '-4'])('preserves comparison values when a row cannot be ranked (%s)', bad => {
   root.innerHTML = '<div data-bars="rank"><div data-value="36">Editor</div><div data-value="' + bad + '">Docs</div></div>';
   prepare(root);
-  expect(readResult(root)).toContain('Editor 36');
-  expect(readResult(root)).toContain('Docs ' + bad);
+  const view = within(root);
+  expect(view.getByText('Editor').textContent).toBe('Editor 36');
+  expect(view.getByText('Docs').textContent).toBe('Docs ' + bad);
 });
 
-it('separates the number from its percentage, target or delta in text snapshots', () => {
-  root.innerHTML = '<div data-bars="share"><div data-value="25">A</div><div data-value="75">B</div></div>'
-    + '<div data-bars="rank" data-target-label="Budget"><div data-value="36" data-target="30">Test</div></div>'
-    + '<div data-kpi="Count" data-delta="+2">15</div>';
+it('displays a labeled target next to the measured value', () => {
+  root.innerHTML = '<div data-bars="rank" data-target-label="Budget"><div data-value="36" data-target="30">Test</div></div>';
   prepare(root);
-  const text = readResult(root);
-  expect(text).toContain('A 25 25%');
-  expect(text).toContain('Test 36 Budget 30');
-  expect(text).toContain('15 +2');
-});
-
-it('reads edited text and only the summary of a closed disclosure', () => {
-  root.innerHTML = '<textarea>Old</textarea><input value="Current"><details><summary>More</summary>Private</details>';
-  fireEvent.input(within(root).getAllByRole('textbox')[0], { target: { value: 'Updated' } });
-  const text = readResult(root);
-  expect(text).toContain('Updated');
-  expect(text).toContain('Current');
-  expect(text).toContain('More');
-  expect(text).not.toMatch(/Old|Private/);
+  expect(within(root).getByText('36').textContent).toBe('36 Budget 30');
 });
