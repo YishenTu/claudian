@@ -120,8 +120,10 @@ export class ComposerContextTray {
 
     const rows = this.#getRows(chips);
     // Collapsing keeps one row, or every selection row plus the first row of images below them.
-    // A presentation that dissolves the groups (`display: contents`) puts everything on one row.
-    const firstImage = chips.findIndex(chip => chip.dataset.contextSlot === 'images' && chip.parentElement!.offsetParent !== null);
+    // A presentation that makes the groups inline puts everything on one row.
+    const view = this.containerEl.ownerDocument.defaultView;
+    const firstImage = chips.findIndex(chip => chip.dataset.contextSlot === 'images'
+      && view?.getComputedStyle(chip.parentElement!).display !== 'inline');
     const lastVisibleRow = rows.find(row => row.lastIndex >= firstImage)!;
     const hasOverflow = rows[rows.length - 1] !== lastVisibleRow;
     if (!hasOverflow) {
