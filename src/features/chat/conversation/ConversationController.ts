@@ -4,6 +4,7 @@ import type {
   ChatMessage,
   Conversation,
   ConversationMutablePatch,
+  ConversationSelections,
   ProviderId,
 } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
@@ -24,7 +25,7 @@ import type { ChatState } from '@/features/chat/state/ChatState';
 /** Longest a progress-only change waits for its coalesced save. */
 const PROGRESS_SAVE_DELAY_MS = 1_000;
 
-export interface ConversationCreationOptions {
+export interface ConversationCreationOptions extends ConversationSelections {
   providerId: ProviderId;
   selectedModel?: string;
   /** The frozen draft seed; the repository drops it if it no longer names a live project at creation. */
@@ -264,10 +265,8 @@ export class ConversationController {
   ): Promise<void> {
     const { plugin, state } = this.deps;
     const conversation = await plugin.createConversation({
-      providerId: options.providerId,
-      ...(options.selectedModel ? { selectedModel: options.selectedModel } : {}),
+      ...options,
       ...(token.path ? { linkedContentPath: token.path } : {}),
-      ...(options.projectId ? { projectId: options.projectId } : {}),
     });
     state.currentConversationId = conversation.id;
     this.#setDraftProject({ projectId: null, frozen: false });

@@ -15,11 +15,11 @@ import type { Mock } from 'vitest';
 
 import { isSteerableExecutionSession, type ProviderExecutionEvent, type ProviderExecutionRequest, type ProviderExecutionSession, type ProviderInteractionPort, type ProviderSessionConfig, type ProviderSessionEvent } from '@/core/execution';
 import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPathMapper';
+import type { ChatSettings } from '@/core/providers/ChatSettings';
 import { getProviderConfig, setProviderConfig } from '@/core/providers/providerConfig';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { ImageAttachment } from '@/core/types';
-import type { ChatSettings } from '@/features/chat/ChatSettings';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { DeepSeekExecutionBackend } from '@/providers/deepseek/execution/DeepSeekExecutionBackend';
 import { deepseekProviderRegistration } from '@/providers/deepseek/registration';

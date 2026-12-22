@@ -46,6 +46,7 @@ async function createTab(linkedContentPath?: string, options: { steerable?: bool
   });
   const conversation = {
     id: 'conversation-1', providerId: 'claude', selectedModel: 'claude-sonnet-4-5',
+    selectedReasoning: 'high', selectedPermissionMode: 'manual', selectedServiceTier: 'default',
     sessionId: 'main-session', messages: harness.tab.state.messages,
     ...(linkedContentPath ? { linkedContentPath } : {}),
   } as Conversation;

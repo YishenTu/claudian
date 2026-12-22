@@ -13,6 +13,7 @@ export {
   type ConversationOrigin,
   type ConversationOriginKind,
   type ConversationPlacement,
+  type ConversationSelections,
   type ConversationSummary,
   type ForkSource,
   type ImageAttachment,

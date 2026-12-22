@@ -1,5 +1,6 @@
 import type { ProviderBackgroundTask } from '@/core/execution';
 import type { ProviderId } from '@/core/providers/types';
+import type { ConversationSelections } from '@/core/types';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { SessionMailbox } from '@/features/chat/sessions/SessionMailbox';
 import type { SessionChange, SessionModel } from '@/features/chat/sessions/SessionModel';
@@ -17,8 +18,10 @@ export interface SessionIdentity {
   draftSessionKey?: string;
 }
 
+type DraftSelections = Map<ProviderId, ConversationSelections & { selectedModel?: string }>;
+
 type SessionBinding = { providerId: ProviderId | null } & (
-  | { phase: 'draft'; draftModel: string | null; claimConversation?: (id: string) => void }
+  | { phase: 'draft'; selections: DraftSelections; draftModel: string | null; claimConversation?: (id: string) => void }
   | { phase: 'bound'; conversationId: string }
 );
 
@@ -155,8 +158,6 @@ export class ChatSessionRuntime {
 
   /** Selections survive presentation changes and idle provider release. */
   readonly effortReturnPoints = new Map<string, string>();
-  readonly reasoningSelections = new Map<string, string>();
-  readonly providerSelections = new Map<ProviderId, { permissionMode: string; serviceTier: string }>();
   /** The single owner of this session's foreground turn activity. */
   readonly turns = new TurnCoordinator(() => this.admitsConversationOperations);
   private backgroundWork: Promise<void> = Promise.resolve();
@@ -170,7 +171,7 @@ export class ChatSessionRuntime {
   ) {
     const { providerId, conversationId, draftModel } = identity;
     this.binding = conversationId === null
-      ? { phase: 'draft', draftModel, providerId, claimConversation }
+      ? { phase: 'draft', selections: new Map(), draftModel, providerId, claimConversation }
       : { phase: 'bound', conversationId, providerId };
     let wasActive = false;
     this.turns.subscribe(() => {
@@ -187,6 +188,9 @@ export class ChatSessionRuntime {
 
   get providerId(): ProviderId | null { return this.binding.providerId; }
   get conversationId(): string | null { return this.binding.phase === 'bound' ? this.binding.conversationId : null; }
+  get draftSelections(): DraftSelections | undefined {
+    return this.binding.phase === 'draft' ? this.binding.selections : undefined;
+  }
   get draftModel(): string | null { return this.binding.phase === 'draft' ? this.binding.draftModel : null; }
   get executionCoordinator(): ChatExecutionCoordinator { return this.coordinator; }
   get acceptsIntents(): boolean { return !this.disposal.started; }

@@ -2,12 +2,12 @@ import { Notice } from 'obsidian';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import type { ProviderExecutionEvent, ProviderTurnEventScope } from '@/core/execution';
+import { type ChatSettings, conversationSelections } from '@/core/providers/ChatSettings';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
-import type { ChatMessage, ImageAttachment } from '@/core/types';
+import type { ChatMessage, ConversationSelections, ImageAttachment } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
-import type { ChatSettings } from '@/features/chat/ChatSettings';
 import type { SessionComposerPort } from '@/features/chat/composer/SessionComposer';
 import type { ConversationController } from '@/features/chat/conversation/ConversationController';
 import type { FirstTurnAdmission } from '@/features/chat/conversation/FirstTurnAdmission';
@@ -240,10 +240,14 @@ export class MainTurnExecution {
     };
 
     try {
-      await admission.ensureConversation(() => ({
-        providerId: this.deps.getProviderId(),
-        model: this.deps.getSettings().model || undefined,
-      }));
+      await admission.ensureConversation(() => {
+        const settings = this.deps.getSettings();
+        return {
+          providerId: this.deps.getProviderId(),
+          selectedModel: settings.model || undefined,
+          ...conversationSelections(settings),
+        };
+      });
       if ((turn.origin === 'user' && this.#retainUnsentTurnOnClose(signal)) || restoreCancelledInput()) return;
       await admission.titleFirstTurn();
       if ((turn.origin === 'user' && this.#retainUnsentTurnOnClose(signal)) || restoreCancelledInput()) return;
@@ -418,10 +422,23 @@ export class MainTurnExecution {
     const workingDirectory = this.deps.getExecutionCoordinator()?.workingDirectory ?? getChatWorkingDirectory(plugin);
     // Membership and project edits apply from the next submission; a steer joins with the same prompt.
     const conversationId = state.currentConversationId;
-    const sessionInstructions = resolveSessionInstructions(
-      plugin.projects,
-      conversationId ? plugin.getConversationSummary(conversationId) : null,
-    );
+    const conversation = conversationId ? plugin.getConversationSummary(conversationId) : null;
+    const sessionInstructions = resolveSessionInstructions(plugin.projects, conversation);
+
+    // Pin only missing choices, using the same snapshot as this turn, including newly discovered effort.
+    if (conversation) {
+      const missing: ConversationSelections = {};
+      if (conversation.selectedPermissionMode === undefined) missing.selectedPermissionMode = settings.permissionMode;
+      if (conversation.selectedServiceTier === undefined) missing.selectedServiceTier = settings.serviceTier;
+      if (conversation.selectedReasoning === undefined && settings.reasoning !== null) missing.selectedReasoning = settings.reasoning;
+      if (Object.keys(missing).length) {
+        try {
+          await plugin.updateConversation(conversation.id, missing);
+        } catch (error) {
+          throw new ChatExecutionPreHandoffError(error);
+        }
+      }
+    }
 
     const submission = this.#captureSubmission(displayContent, request, user, assistant);
     const executionWorkingDirectory = await ProviderRegistry.resolveExecutionWorkingDirectory(plugin.providerHost, providerId, workingDirectory);

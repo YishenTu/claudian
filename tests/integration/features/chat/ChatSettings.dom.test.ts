@@ -5,29 +5,35 @@ import { deserialize, serialize } from 'node:v8';
 
 import { axe } from '@test/helpers/accessibility';
 import { deferred } from '@test/helpers/async';
+import { createClaudianView } from '@test/helpers/features/chat/ClaudianViewHarness';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { createHarness, releaseSideChatHarnesses } from '@test/helpers/features/chat/SideChatDOMHarness';
 import { FakeSideSession } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { modelCatalogCases } from '@test/helpers/providerModelCatalogs';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
+import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { App, Component, Notice } from 'obsidian';
 
+import { ConversationRepository } from '@/app/conversations/ConversationRepository';
 import { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@/app/settings/defaultSettings';
 import { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
+import { ConversationPersistenceStore } from '@/app/storage/ConversationPersistenceStore';
+import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import { formatReasoningValueLabel } from '@/core/providers/reasoning';
 import type { ProviderId } from '@/core/providers/types';
-import type { ClaudianSettings, Conversation } from '@/core/types';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
-import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
-import { updateSessionProviderSettings, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
+import type { ClaudianSettings, ConversationCreateInput, ConversationMutablePatch } from '@/core/types';
+import type { ChatFeatureHost, ChatViewHost } from '@/features/chat/ChatFeatureHost';
+import { getSessionSettingsSnapshot, updateSessionProviderSettings, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
 import { destroyTab } from '@/features/chat/tabs/TabLifecycle';
 import { refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
 import { createTabRuntime } from '@/features/chat/tabs/TabRuntimeFactory';
 import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
+import { ChatViewPublisher } from '@/features/chat/workspace/ChatViewPublisher';
 import { setLocale, t } from '@/i18n/i18n';
 import { getCodexProviderSettings, updateCodexProviderSettings } from '@/providers/codex/settings';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
@@ -79,10 +85,21 @@ async function createChatHarness(settings: ClaudianSettings, id: ProviderId, sel
   Object.assign(app.vault.adapter, { basePath: '/vault' });
   Object.assign(app.vault, { on: () => ({}), offref: () => undefined });
   Object.assign(app.workspace, { getActiveFile: () => null });
-  const conversations: Conversation[] = [];
+  const repository = new ConversationRepository({
+    providers: ProviderRegistry, providerSettings: ProviderSettingsCoordinator,
+    getSettings: () => settings, getVaultPath: () => '/vault',
+    persistence: new ConversationPersistenceStore(harness.plugin.storage.getAdapter(), harness.plugin.storage.installationKey),
+    onConversationDeleted: async () => undefined,
+  });
   const tabs: AssembledTabRuntime[] = [];
   const sessions: FakeSideSession[] = [];
   const persist = vi.fn(async () => undefined);
+  const views: ChatViewHost[] = [];
+  const publisher = new ChatViewPublisher({
+    views: { getAllViews: () => views },
+    zenMode: { reconcile() {} }, appearance: { reconcile() {} }, inactiveSessions: { request() {} },
+    hasLoadedAllSessionMetadata: () => true,
+  });
   const settingsCoordinator = new SettingsCoordinator(settings, persist);
   vi.spyOn(ProviderRegistry, 'createExecutionBackend').mockImplementation((_host, providerId = 'claude') => ({
     providerId,
@@ -97,6 +114,7 @@ async function createChatHarness(settings: ClaudianSettings, id: ProviderId, sel
   const plugin: ChatFeatureHost = Object.create(harness.plugin, Object.getOwnPropertyDescriptors({
     sessionRuntimes,
     app, settings,
+    refreshModelControls: (id: ProviderId) => publisher.refreshModelSelector(id),
     chatModelSelection: new ChatModelSelectionCoordinator(settingsCoordinator),
     executionPersistence: {
       registerExecutionBinding: () => undefined,
@@ -106,36 +124,47 @@ async function createChatHarness(settings: ClaudianSettings, id: ProviderId, sel
       recordConversationActivity: async () => undefined,
     },
     getActiveEnvironmentVariables: () => '',
-    getConversationSummary(id: string) { return this.getConversationMetadata!(id); },
-    getConversationMetadata: (conversationId: string) => conversations.find(entry => entry.id === conversationId),
-    getConversationById: async (conversationId: string) => conversations.find(entry => entry.id === conversationId),
-    getConversationList: () => conversations,
-    updateConversation: async (conversationId: string, patch: Partial<Conversation>) =>
-      Object.assign(conversations.find(entry => entry.id === conversationId)!, patch),
+    getConversationSummary: (id: string) => repository.getSummary(id),
+    getConversationMetadata: (id: string) => repository.getMetadataSync(id),
+    getConversationById: async (id: string) => {
+      const metadata = repository.getMetadataSync(id);
+      return metadata && { ...metadata, messages: [...harness.tab.state.messages] };
+    },
+    getConversationList: () => repository.list(),
+    createConversation: (options: ConversationCreateInput) => repository.create(options),
+    updateConversation: async (id: string, patch: ConversationMutablePatch) => { await repository.update(id, patch); },
     mutateSettings: settingsCoordinator.mutate.bind(settingsCoordinator),
   })) as ChatFeatureHost;
   const createTab = async (blank = false, existingId?: string) => {
-    const conversation = conversations.find(entry => entry.id === existingId) ?? {
-      id: `conversation-${conversations.length}`, providerId: id, selectedModel: selected,
-      messages: [...harness.tab.state.messages], sessionId: `session-${conversations.length}`,
-    } as unknown as Conversation;
-    if (!blank && !existingId) conversations.push(conversation);
+    const conversation = blank ? undefined : existingId
+      ? (await plugin.getConversationById(existingId))!
+      : await repository.create({ providerId: id, selectedModel: selected });
+    if (conversation && !existingId) {
+      conversation.messages = [...harness.tab.state.messages];
+      conversation.sessionId = `session-${conversation.id}`;
+      await repository.update(conversation.id, { sessionId: conversation.sessionId });
+    }
     const tab = await createTabRuntime({
       plugin,
       component: Object.assign(new Component(), { registerDomEvent: () => undefined, registerEvent: () => undefined }) as never,
       containerEl: document.body.appendChild(document.createElement('div')),
       mentionDataProvider: new VaultMentionDataProvider(plugin.app),
-      conversation: blank ? undefined : conversation, providerId: id, draftModel: selected, getProviderCatalogConfig: () => null, isRuntimeLive: () => true,
+      conversation, providerId: id, draftModel: selected, getProviderCatalogConfig: () => null, isRuntimeLive: () => true,
     openConversation: async () => {}, startNewConversation: async () => {},
     });
-    if (!blank) {
+    if (conversation) {
       tab.state.currentConversationId = conversation.id;
       tab.state.messages = conversation.messages;
     }
     tabs.push(tab);
     return tab;
   };
-  return { createTab, tabs, sessions, persist, plugin };
+  const mountView = async (...mounted: AssembledTabRuntime[]) => {
+    const view = await createClaudianView({ host: plugin, tabManager: { getAllTabs: () => mounted } });
+    views.push(view);
+    onTestFinished(() => view.unload());
+  };
+  return { createTab, tabs, sessions, persist, plugin, repository, mountView };
 }
 
 function expandModel(tab: AssembledTabRuntime) {
@@ -213,12 +242,13 @@ it.each(modelCatalogCases.flatMap(entry => [true, false].map(advertisesHigh => (
     const { createTab, sessions, tabs } = (await createChatHarness(settings, id, selected));
     try {
       const tab = await createTab();
-      expect(getChatSettingsSnapshot(settings, id, selected).reasoning).toBe('high');
+      const initial = advertisesHigh ? 'high' : 'medium';
+      expect(getChatSettingsSnapshot(settings, id, selected).reasoning).toBe(initial);
       expect(settings).not.toHaveProperty('reasoning');
       const permissionButton = within(tab.dom.inputComposerEl).queryByRole('button', { name: /^Permission mode:/ });
       expect(permissionButton !== null).toBe(id !== 'pi');
-      for (const reasoning of ['high', 'low']) {
-        if (reasoning !== 'high') await selectReasoning(tab, reasoning);
+      for (const reasoning of [initial, 'low']) {
+        if (reasoning !== initial) await selectReasoning(tab, reasoning);
         await expectSubmission(tab, sessions, getChatSettingsSnapshot(settings, id, selected).model, reasoning);
         expect(settings).not.toHaveProperty('reasoning');
       }
@@ -250,7 +280,8 @@ it.each(['en', 'zh-CN'] as const)('defaults Codex to automatic review and persis
     ]) {
       fireEvent.click(ui.getByRole('button', { name: buttonName(currentLabel) }));
       fireEvent.click(ui.getByRole('menuitemradio', { name: new RegExp(`^${label}`) }));
-      await waitFor(() => expect(settings.savedProviderPermissionMode.codex).toBe(mode));
+      await waitFor(() => expect(ui.getByRole('button', { name: buttonName(label) })).toBeDefined());
+      expect(settings.savedProviderPermissionMode.codex).toBe(mode);
       currentLabel = label;
       await expectSubmission(tab, sessions, getChatSettingsSnapshot(settings, entry.id, entry.selected).model, 'high');
       expect(sessions.at(-1)?.requests.at(-1)?.configuration.permissionMode).toBe(mode);
@@ -274,9 +305,7 @@ it.each(['claude', 'codex', 'grok'] as const)('shows and submits the %s fail-clo
     // The first option differs from the fallback, so showing it would not fail closed.
     expect(options[0].value).not.toBe(fallbackValue);
     const fallback = options.find(option => option.value === fallbackValue)!;
-    await updateSessionProviderSettings(tab.session.runtime, plugin, snapshot => {
-      snapshot.permissionMode = 'retired-mode';
-    });
+    await updateSessionProviderSettings(tab.session.runtime, plugin, { selectedPermissionMode: 'retired-mode' });
     refreshTabProviderUI(tab);
     expect(within(tab.dom.inputComposerEl).getByRole('button', {
       name: t('chat.permissionMode.current', { mode: fallback.label }),
@@ -294,10 +323,7 @@ it('keeps permission and service tier independent across sessions and parent mod
   try {
     const first = await createTab();
     const second = await createTab();
-    await updateSessionProviderSettings(first.session.runtime, plugin, snapshot => {
-      snapshot.permissionMode = 'yolo';
-      snapshot.serviceTier = 'fast';
-    });
+    await updateSessionProviderSettings(first.session.runtime, plugin, { selectedPermissionMode: 'yolo', selectedServiceTier: 'fast' });
     const model = getChatSettingsSnapshot(plugin.settings, entry.id, entry.selected).model;
     await expectSubmission(second, sessions, model, 'high');
     expect(sessions.at(-1)?.requests.at(-1)?.configuration).toMatchObject({ permissionMode: 'auto-review', serviceTier: 'default' });
@@ -438,7 +464,7 @@ it('keeps the latest model choice when the previous conversation write is pendin
   }
 });
 
-it('restores the tab effort when returning to a previously selected model', async () => {
+it('uses the saved effort on each model switch, including a return to an earlier model', async () => {
   const { createTab, sessions, tabs } = await createTwoModelHarness();
   try {
     const tab = await createTab();
@@ -449,10 +475,11 @@ it('restores the tab effort when returning to a previously selected model', asyn
     };
     await selectReasoning(tab, 'low');
     await selectModel('Alternate');
+    await expectSubmission(tab, sessions, 'openai-codex/gpt-alternate', 'low');
     await selectReasoning(tab, 'high');
     await expectSubmission(tab, sessions, 'openai-codex/gpt-alternate', 'high');
     await selectModel('GPT-5.5');
-    await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'low');
+    await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'high');
   } finally {
     for (const tab of tabs) await destroyTab(tab);
   }
@@ -679,8 +706,10 @@ test.each(['provider switch', 'switch back', 'closing'] as const)('queued toolba
     let release!: () => void;
     const blocker = plugin.mutateSettings(() => new Promise<void>(resolve => { release = resolve; }));
     await Promise.resolve();
+    const beforeMode = getSessionSettingsSnapshot(tab.session.runtime, plugin).permissionMode;
     const before = structuredClone(settings);
-    const pending = updateSessionProviderSettings(tab.session.runtime, plugin, snapshot => { snapshot.permissionMode = 'normal'; });
+    const nextMode = beforeMode === 'yolo' ? 'manual' : 'yolo';
+    const pending = updateSessionProviderSettings(tab.session.runtime, plugin, { selectedPermissionMode: nextMode });
     if (transition === 'closing') tab.session.beginClose();
     else {
       tab.session.selectDraft('codex', 'openai-codex/gpt-5.5');
@@ -688,7 +717,192 @@ test.each(['provider switch', 'switch back', 'closing'] as const)('queued toolba
     }
     release();
     await Promise.all([blocker, pending]);
-    expect(tab.session.runtime.providerSelections.get(entry.id)?.permissionMode).toBe(transition === 'closing' ? 'normal' : before.permissionMode);
+    if (transition === 'provider switch') tab.session.selectDraft(entry.id, entry.selected);
+    expect(getSessionSettingsSnapshot(tab.session.runtime, plugin).permissionMode).toBe(transition === 'closing' ? nextMode : beforeMode);
     expect(transition === 'closing' || JSON.stringify(settings) === JSON.stringify(before)).toBe(true);
   } finally { await destroyTab(tab); }
+});
+
+it('promotes the draft choices even when another tab has since changed the defaults', async () => {
+  const { createTab, sessions, tabs, plugin } = await createTwoModelHarness();
+  try {
+    const draft = await createTab(true);
+    const other = await createTab();
+    await updateSessionReasoning(draft.session.runtime, plugin, 'low');
+    await updateSessionProviderSettings(draft.session.runtime, plugin, { selectedPermissionMode: 'normal', selectedServiceTier: 'priority' });
+    await updateSessionReasoning(other.session.runtime, plugin, 'high');
+    await updateSessionProviderSettings(other.session.runtime, plugin, { selectedPermissionMode: 'yolo', selectedServiceTier: 'default' });
+    refreshTabProviderUI(draft);
+    await expectSubmission(draft, sessions, 'openai-codex/gpt-5.5', 'low');
+    expect(plugin.getConversationSummary(draft.conversationId!)).toMatchObject({
+      selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
+    });
+  } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it.each(['claude', 'codex'])('applies a pending %s mode only if the promoted draft still uses that provider', async provider => {
+  const entry = modelCatalogCases.find(candidate => candidate.id === provider)!;
+  const settings = createSettings(entry);
+  if (provider === 'claude') modelCatalogCases.find(candidate => candidate.id === 'codex')!.populate(settings);
+  settings.savedProviderPermissionMode = { claude: 'manual', codex: provider === 'claude' ? 'normal' : 'yolo' };
+  const { createTab, sessions, tabs, plugin, persist } = await createChatHarness(settings, entry.id, entry.selected);
+  if (provider === 'claude') ProviderWorkspaceRegistry.register('codex', { initialize: async () => ({}) });
+  const saving = deferred();
+  const release = deferred();
+  try {
+    const draft = await createTab(true);
+    const runtime = draft.session.runtime;
+    const mode = provider === 'claude' ? 'yolo' : 'normal';
+    persist.mockImplementationOnce(async () => {
+      saving.resolve();
+      await release.promise;
+    });
+    const changing = updateSessionProviderSettings(runtime, plugin, { selectedPermissionMode: mode });
+    await saving.promise;
+    if (provider === 'claude') {
+      draft.session.selectDraft('codex', 'openai-codex/gpt-5.5');
+      refreshTabProviderUI(draft);
+    }
+    await expectSubmission(draft, sessions, 'openai-codex/gpt-5.5', 'high');
+    expect(runtime.conversationId).not.toBeNull();
+    release.resolve();
+    await changing;
+    expect(settings.savedProviderPermissionMode[provider]).toBe(mode);
+    expect(plugin.getConversationSummary(runtime.conversationId!)?.selectedPermissionMode).toBe('normal');
+    await expectSubmission(draft, sessions, 'openai-codex/gpt-5.5', 'high');
+    expect(sessions.at(-1)?.requests.at(-1)?.configuration.permissionMode).toBe('normal');
+  } finally {
+    release.resolve();
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it.each(['draft', 'started'])('keeps the new model’s effort when a previous save finishes in a %s session', async kind => {
+  const { createTab, tabs, plugin, persist } = await createTwoModelHarness();
+  const saving = deferred();
+  const release = deferred();
+  try {
+    const tab = await createTab(kind === 'draft');
+    const runtime = tab.session.runtime;
+    await updateSessionProviderSettings(runtime, plugin, { selectedPermissionMode: 'yolo', selectedServiceTier: 'default' });
+    persist.mockImplementationOnce(async () => {
+      saving.resolve();
+      await release.promise;
+    });
+    const changing = updateSessionProviderSettings(runtime, plugin, {
+      selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
+    });
+    await saving.promise;
+    const model = 'openai-codex/gpt-alternate';
+    if (runtime.conversationId) await plugin.updateConversation(runtime.conversationId, { selectedModel: model });
+    else tab.session.selectDraft('codex', model);
+    expect(getSessionSettingsSnapshot(runtime, plugin)).toMatchObject({
+      model, reasoning: 'high', permissionMode: 'yolo', serviceTier: 'default',
+    });
+    release.resolve();
+    await changing;
+    expect(plugin.settings.savedProviderEffort.codex).toBe('low');
+    expect(getSessionSettingsSnapshot(runtime, plugin)).toMatchObject({
+      model, reasoning: 'high', permissionMode: 'normal', serviceTier: 'priority',
+    });
+  } finally {
+    release.resolve();
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+function scanLegacyConversation(repository: ConversationRepository, providerId: ProviderId, selectedModel: string) {
+  const time = testDate().getTime();
+  repository.beginMetadataScan().publishBatch([{
+    source: 'device', needsMigration: false,
+    metadata: { id: 'legacy', providerId, title: 'Legacy', createdAt: time, lastActivityAt: time, selectedModel },
+  }]);
+}
+
+it.each(['opencode', 'deepseek'])('refreshes a legacy %s tab when only the model-specific effort changes', async id => {
+  const entry = modelCatalogCases.find(candidate => candidate.id === id)!;
+  const settings = createSettings(entry);
+  settings.savedProviderEffort[id] = 'low';
+  if (id === 'deepseek') settings.providerConfigs[id]!.preferredReasoningByModel = { [entry.selected]: 'high' };
+  const { createTab, tabs, repository, plugin, mountView } = await createChatHarness(settings, entry.id, entry.selected);
+  scanLegacyConversation(repository, entry.id, entry.selected);
+  try {
+    const other = await createTab();
+    const tab = await createTab(false, 'legacy');
+    await mountView(other, tab);
+    const ui = within(tab.dom.inputComposerEl);
+    expect(ui.getByRole('button', { name: /Model: .*effort High/ })).toBeDefined();
+    await updateSessionReasoning(other.session.runtime, plugin, 'low');
+    expect(ui.getByRole('button', { name: /Model: .*effort Low/ })).toBeDefined();
+  } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('keeps a started chat on the dragged effort while its session is still being saved', async () => {
+  const entry = modelCatalogCases.find(candidate => candidate.id === 'claude')!;
+  const { createTab, tabs, plugin, mountView } = await createChatHarness(createSettings(entry), entry.id, entry.selected);
+  const save = plugin.updateConversation.bind(plugin);
+  const started = deferred();
+  const release = deferred();
+  try {
+    const tab = await createTab();
+    await mountView(tab);
+    const slider = expandModel(tab).getByRole<HTMLInputElement>('slider');
+    const shown = () => slider.getAttribute('aria-valuetext');
+    expect(shown()).not.toBe('Low');
+    plugin.updateConversation = async (...args) => { started.resolve(); await release.promise; return save(...args); };
+    // A drag previews through input events before change commits it.
+    fireEvent.input(slider, { target: { value: '0' } });
+    fireEvent.change(slider);
+    await started.promise;
+    expect(shown()).toBe('Low');
+    release.resolve();
+    await waitFor(() => expect(getSessionSettingsSnapshot(tab.session.runtime, plugin).reasoning).toBe('low'));
+    expect(shown()).toBe('Low');
+  } finally {
+    release.resolve();
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('shows live defaults across views until the first turn saves them for a legacy conversation', async () => {
+  const entry = modelCatalogCases.find(candidate => candidate.id === 'codex')!;
+  const settings = createSettings(entry);
+  settings.savedProviderPermissionMode.codex = 'yolo';
+  const { createTab, tabs, sessions, repository, plugin, mountView } = await createChatHarness(settings, entry.id, entry.selected);
+  const model = 'openai-codex/gpt-5.5';
+  scanLegacyConversation(repository, entry.id, model);
+  try {
+    await plugin.mutateSettings(draft => { draft.savedProviderPermissionMode.codex = 'normal'; });
+    const other = await createTab();
+    const tab = await createTab(false, 'legacy');
+    await mountView(other);
+    await mountView(tab);
+    const ui = within(tab.dom.inputComposerEl);
+    expect(ui.getByRole('button', { name: 'Permission mode: Ask for approval' })).toBeDefined();
+    const source = within(other.dom.inputComposerEl);
+    fireEvent.click(source.getByRole('button', { name: 'Permission mode: Ask for approval' }));
+    fireEvent.click(source.getByRole('menuitemradio', { name: /^Full access/ }));
+    await source.findByRole('button', { name: 'Permission mode: Full access' });
+    expect((await axe(ui.getByRole('button', { name: 'Permission mode: Full access' }))).violations).toEqual([]);
+    await updateSessionProviderSettings(other.session.runtime, plugin, { selectedReasoning: 'low' });
+    expect(ui.getByRole('button', { name: /Model: .*effort Low/ })).toBeDefined();
+    await updateSessionProviderSettings(other.session.runtime, plugin, { selectedServiceTier: 'priority' });
+    expect(ui.getByRole('button', { name: /Model: .*effort Low, fast mode on/ })).toBeDefined();
+    await expectSubmission(tab, sessions, model, 'low');
+    expect(sessions.at(-1)?.requests.at(-1)?.configuration).toMatchObject({ permissionMode: 'yolo', serviceTier: 'priority' });
+    await updateSessionProviderSettings(other.session.runtime, plugin, {
+      selectedPermissionMode: 'normal', selectedReasoning: 'high', selectedServiceTier: 'default',
+    });
+    expect(ui.getByRole('button', { name: 'Permission mode: Full access' })).toBeDefined();
+    expect(ui.getByRole('button', { name: /Model: .*effort Low, fast mode on/ })).toBeDefined();
+    expect(repository.getSummary('legacy')).toMatchObject({
+      selectedPermissionMode: 'yolo', selectedReasoning: 'low', selectedServiceTier: 'priority',
+    });
+  } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
 });

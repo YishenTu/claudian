@@ -178,7 +178,6 @@ describe('session ownership across presentations', () => {
 
     const draft = pool.acquire({ conversationId: null, providerId: 'claude', draftModel: 'model' }, owner).attachment;
     const runtime = draft.runtime;
-    runtime.providerSelections.set('claude', { permissionMode: 'normal', serviceTier: 'default' });
     const hold = pool.holdDraft(runtime);
     pool.release(draft);
     await nextTask();

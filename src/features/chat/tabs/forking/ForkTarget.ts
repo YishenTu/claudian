@@ -187,6 +187,7 @@ async function createForkConversation(
   const { plugin } = host;
   const conversation = await plugin.createConversation({
     providerId: context.providerId,
+    ...context.sourceSelections,
     ...(context.sourceSelectedModel ? { selectedModel: context.sourceSelectedModel } : {}),
     ...(context.linkedContentPath ? { linkedContentPath: context.linkedContentPath } : {}),
     // Creation keeps it only while the project is live.

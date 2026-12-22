@@ -29,7 +29,6 @@ import {
   type SessionChoice,
   type SessionOptions,
 } from '@/features/chat/session-messaging/sessionOptionResolution';
-import { setSessionReasoningSelection } from '@/features/chat/sessions/sessionSettings';
 import { throwIfAborted } from '@/utils/abort';
 
 export interface ClientSessionOptions {
@@ -126,7 +125,7 @@ export class SessionMessagingService {
     }
     return this.track(this.shutdown.signal, async signal => {
       const target = await this.resolveRecipient(sessionId, signal);
-      const { mailbox } = await this.ensureRecipient(target, signal);
+      const mailbox = await this.ensureRecipient(target, signal);
       return mailbox.deliver({ message: text === undefined ? null : { text }, ...(mode === 'queue' ? {} : { mode }), signal });
     });
   }
@@ -314,7 +313,7 @@ export class SessionMessagingService {
     const runtime = sessionRuntimes.ensure({ conversationId: target.id, providerId: target.providerId, draftModel: null });
     const mailbox = runtime.mailbox;
     if (!mailbox) throw new Error('The target session cannot receive messages');
-    return { runtime, mailbox };
+    return mailbox;
   }
 
   private startSession(start: SessionStart, signal: AbortSignal) {
@@ -341,6 +340,7 @@ export class SessionMessagingService {
       onIdAllocated,
       providerId: choice.providerId,
       selectedModel: choice.model,
+      selectedReasoning: choice.reasoning,
       ...(destination ? { projectId: destination } : {}),
       ...(linkedContentPath ? { linkedContentPath } : {}),
       ...(parent ? { origin: { kind: 'session-tool', conversationId: parent.id } } : {}),
@@ -353,10 +353,7 @@ export class SessionMessagingService {
       if (start.kind === 'plugin' && projectId !== undefined && target.projectId !== projectId) {
         throw new Error(`Project "${projectId}" became unavailable during session creation`);
       }
-      const { runtime, mailbox } = await this.ensureRecipient(target, signal);
-      if (choice.reasoning !== undefined) {
-        setSessionReasoningSelection(runtime, choice.providerId, choice.model, choice.reasoning);
-      }
+      const mailbox = await this.ensureRecipient(target, signal);
       const message = parent ? { from: parent.title, sessionId: parent.id, text } : { text };
       const status = await mailbox.deliver({ message, signal });
       return { sessionId: target.id, title: target.title, provider: target.providerId, status };
@@ -399,22 +396,17 @@ export class SessionMessagingService {
   ): Promise<SessionToolSendMessageResult> {
     const host = this.deps.getHost();
     throwIfAborted(signal, 'Session tool call was cancelled');
-    const { runtime, mailbox } = await this.ensureRecipient(target, signal);
+    const mailbox = await this.ensureRecipient(target, signal);
     const recipient = { sessionId: target.id, title: target.title, provider: target.providerId };
     const message = args.text === undefined ? null : { from: caller.title, sessionId: caller.id, text: args.text };
     if (choice) {
-      // Compare explicit intent to the durable choice. Recovery can replace an inferred default.
-      const switchModel = args.model !== undefined && choice.model !== target.selectedModel;
-      if (switchModel) {
-        await host.updateConversation(target.id, { selectedModel: choice.model });
-        throwIfAborted(signal, 'Session tool call was cancelled');
-      }
-      if (choice.reasoning !== undefined) {
-        setSessionReasoningSelection(runtime, choice.providerId, choice.model, choice.reasoning);
-      }
-      if (switchModel || choice.reasoning !== undefined) {
-        try { this.deps.refreshModelControls(target.providerId); } catch { /* The switch already committed. */ }
-      }
+      // A pending model write can change the recipient after the summary was read.
+      await host.updateConversation(target.id, {
+        ...(args.model !== undefined && { selectedModel: choice.model }),
+        ...(choice.reasoning !== undefined && { selectedReasoning: choice.reasoning }),
+      });
+      throwIfAborted(signal, 'Session tool call was cancelled');
+      try { this.deps.refreshModelControls(target.providerId); } catch { /* The switch already committed. */ }
     }
     // As with a user choice, a later switch wins and a failed delivery keeps a committed switch.
     const status = await mailbox.deliver({ message, mode: args.mode, signal });

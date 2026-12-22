@@ -1,7 +1,7 @@
-import type { ProviderId, TitleGenerationService } from '@/core/providers/types';
+import type { TitleGenerationService } from '@/core/providers/types';
 import { type ChatMessage, isCanonicalUserMessage } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
-import type { ConversationController } from '@/features/chat/conversation/ConversationController';
+import type { ConversationController, ConversationCreationOptions } from '@/features/chat/conversation/ConversationController';
 import { ConversationTitleGeneration } from '@/features/chat/conversation/ConversationTitleGeneration';
 import type { LinkedContentController, LinkedContentSubmissionToken } from '@/features/chat/linked-content';
 import type { ChatState } from '@/features/chat/state/ChatState';
@@ -23,7 +23,7 @@ export interface TurnAdmission {
    * Creates the Conversation this turn starts, freezing the Linked content and project seed captured at begin.
    * The target is resolved only when a Conversation must be created.
    */
-  ensureConversation(resolveTarget: () => { providerId: ProviderId; model: string | undefined }): Promise<void>;
+  ensureConversation(resolveTarget: () => ConversationCreationOptions): Promise<void>;
   /** Titles a Conversation after its first user message is admitted. */
   titleFirstTurn(): Promise<void>;
   /** Returns the captured Linked content draft and project seed when this turn never created its Conversation. */
@@ -59,10 +59,8 @@ export class FirstTurnAdmission {
         if (!creation) {
           throw new Error('Missing Linked content submission for new Conversation');
         }
-        const { providerId, model } = resolveTarget();
         await this.deps.conversationController.createConversation(creation, {
-          providerId,
-          selectedModel: model,
+          ...resolveTarget(),
           ...(projectId ? { projectId } : {}),
         });
       },

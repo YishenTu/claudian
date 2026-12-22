@@ -1,4 +1,4 @@
-import type { ChatSettings } from '@/features/chat/ChatSettings';
+import type { ChatSettings } from '@/core/providers/ChatSettings';
 import type { ModelPickerCallbacks } from '@/shared/toolbar/types';
 
 export type ToolbarSettings = ChatSettings & Record<string, unknown>;

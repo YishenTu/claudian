@@ -20,10 +20,10 @@ import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { App, Component, Menu, Notice, TFile, TFolder } from 'obsidian';
 import type { Mock } from 'vitest';
 
+import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { ClaudianSettings, Conversation, ConversationMetadataSnapshot, ConversationMutablePatch } from '@/core/types';
-import { getChatSettingsSnapshot } from '@/features/chat/ChatSettings';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { getSessionSettingsSnapshot, updateSessionProviderSettings, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
 import { activateTab, destroyTab } from '@/features/chat/tabs/TabLifecycle';
@@ -58,13 +58,17 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
   const plugin = await createChatFeatureHost({
     sessionRuntimes: pool, bindSessionTools: id => messaging.bindSessionTools(id),
     app, settings,
-    getConversationSummary: () => conversation,
+    getConversationSummary: id => mentionable.get(id) ?? conversation,
     getConversationMetadata: id => id === conversation.id ? conversation : mentionable.get(id) ?? null,
     ensureConversationMetadataLoaded: vi.fn(async () => undefined),
     getConversationById: vi.fn(async () => ({ ...conversation, messages: structuredClone(nativeHistory) })),
     getConversationList: () => [{ ...conversation, messageCount: conversation.messages.length, preview: '' }], renameConversation: async () => undefined,
     findConversationAcrossViews: () => null,
-    updateConversation: async (_id: string, patch: ConversationMutablePatch) => { saves.push(structuredClone(patch)); },
+    updateConversation: async (id: string, patch: ConversationMutablePatch) => {
+      saves.push(structuredClone(patch));
+      const { messages: _messages, ...metadata } = patch;
+      Object.assign(mentionable.get(id) ?? conversation, metadata);
+    },
     executionPersistence: {
       registerExecutionBinding() {}, releaseExecutionBinding() {},
       assertConversationExecutionAuthority: async () => undefined,
@@ -91,7 +95,8 @@ it('reattaches a held blank draft session, with its selections, to the next pres
   const h = (await setup());
   const first = await h.attach({ blank: true });
   const runtime = first.session.runtime;
-  runtime.providerSelections.set('claude', { permissionMode: 'yolo', serviceTier: 'default' });
+  await updateSessionProviderSettings(runtime, h.plugin, { selectedPermissionMode: 'yolo' });
+  await h.plugin.mutateSettings(settings => { settings.savedProviderPermissionMode.claude = 'manual'; });
   const hold = h.pool.holdDraft(runtime);
   await destroyTab(first);
   await new Promise<void>(resolve => setImmediate(resolve));
@@ -106,7 +111,7 @@ it('reattaches a held blank draft session, with its selections, to the next pres
   hold.release();
 
   expect(second.session.runtime).toBe(runtime);
-  expect(runtime.providerSelections.get('claude')?.permissionMode).toBe('yolo');
+  expect(getSessionSettingsSnapshot(second.session.runtime, h.plugin).permissionMode).toBe('yolo');
   await destroyTab(second);
 });
 
@@ -1902,14 +1907,11 @@ it('copies the parent session selections into a new side chat after another sess
     { id: 'parent-user', role: 'user', content: 'Parent task', timestamp: testDate().getTime() },
     { id: 'parent-answer', role: 'assistant', content: 'Parent answer', assistantMessageId: 'checkpoint', timestamp: testDate().getTime() },
   ];
-  await updateSessionProviderSettings(runtime, h.plugin, settings => {
-    settings.permissionMode = 'manual'; settings.serviceTier = 'fast';
-  });
+  await updateSessionProviderSettings(runtime, h.plugin, { selectedPermissionMode: 'manual', selectedServiceTier: 'fast' });
   await updateSessionReasoning(runtime, h.plugin, 'low');
+  h.mentionable.set('other-conversation', { ...h.plugin.getConversationMetadata('conversation')!, id: 'other-conversation' });
   const other = h.pool.ensure({ conversationId: 'other-conversation', providerId: 'claude', draftModel: null });
-  await updateSessionProviderSettings(other, h.plugin, settings => {
-    settings.permissionMode = 'yolo'; settings.serviceTier = 'default';
-  });
+  await updateSessionProviderSettings(other, h.plugin, { selectedPermissionMode: 'yolo', selectedServiceTier: 'default' });
   await updateSessionReasoning(other, h.plugin, 'high');
   expect(getSessionSettingsSnapshot(runtime, h.plugin)).toMatchObject({
     permissionMode: 'manual', reasoning: 'low', serviceTier: 'fast',
@@ -1924,9 +1926,7 @@ it('copies the parent session selections into a new side chat after another sess
   expect(getChatSettingsSnapshot(h.plugin.settings, 'claude', 'claude-sonnet-4-5')).toMatchObject({
     permissionMode: 'yolo', reasoning: 'high', serviceTier: 'default',
   });
-  await updateSessionProviderSettings(runtime, h.plugin, settings => {
-    settings.permissionMode = 'normal'; settings.serviceTier = 'default';
-  });
+  await updateSessionProviderSettings(runtime, h.plugin, { selectedPermissionMode: 'normal', selectedServiceTier: 'default' });
   await updateSessionReasoning(runtime, h.plugin, 'high');
   const followUp = tab.controllers.sideChatController.submitToSide('Continue the child', []);
   await waitFor(() => expect(h.backend.latest.requests).toHaveLength(2));

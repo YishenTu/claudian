@@ -387,6 +387,7 @@ export default class ClaudianPlugin extends Plugin {
       chatModelSelection: domains.chatModelSelection,
       zenMode: this.zenMode,
       projects: domains.projects,
+      refreshModelControls: providerId => this.chatViews.refreshModelSelector(providerId),
     });
     this.inactiveSessionArchiver = new InactiveSessionArchiver(this.chatHost);
   }

@@ -54,6 +54,7 @@ export interface ChatFeatureHostDomains extends FeatureHostDomains {
   readonly conversationLifecycle: ConversationLifecycle;
   readonly zenMode: Pick<ZenModeController, 'register'>;
   readonly projects: ProjectService;
+  refreshModelControls(providerId: ProviderId): void;
 }
 
 /** Feature-neutral application capabilities for settings, inline edit, and chat. */
@@ -126,6 +127,10 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
 
   bindSessionTools(conversationId: string): SessionToolBinding {
     return this.domains.sessionMessaging.bindSessionTools(conversationId);
+  }
+
+  refreshModelControls(providerId: ProviderId): void {
+    this.domains.refreshModelControls(providerId);
   }
 
   createConversation(options?: ConversationCreateInput): Promise<Conversation> {

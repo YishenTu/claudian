@@ -6,6 +6,7 @@ import {
   assertLinkedContentPath,
   normalizeLinkedContentPath,
 } from '../../core/path/LinkedContentPath';
+import { conversationSelections, getChatSettingsSnapshot } from '../../core/providers/ChatSettings';
 import { normalizeProviderModelSelection } from '../../core/providers/conversationModel';
 import { createProviderHistoryPathContext } from '../../core/providers/historyPathContext';
 import type {
@@ -225,6 +226,9 @@ export class ConversationRepository {
       lastActivityAt: meta.lastActivityAt,
       sessionId: meta.sessionId !== undefined ? meta.sessionId : meta.id,
       selectedModel: meta.selectedModel,
+      selectedReasoning: meta.selectedReasoning,
+      selectedPermissionMode: meta.selectedPermissionMode,
+      selectedServiceTier: meta.selectedServiceTier,
       providerState: meta.providerState,
       modelRecoverySource: meta.modelRecoverySource,
       messages: [],
@@ -447,6 +451,7 @@ export class ConversationRepository {
       lastActivityAt: Date.now(),
       sessionId: null,
       selectedModel,
+      ...conversationSelections(getChatSettingsSnapshot(settings, providerId, selectedModel, options)),
       messages: [],
       linkedContentPath: options?.linkedContentPath === undefined
         ? undefined
@@ -621,6 +626,12 @@ export class ConversationRepository {
     let listed: ConversationMeta | null = null;
     await this.#mutateMetadata(id, (current) => {
       listed = this.#toMeta(current);
+      if (safeUpdates.selectedModel && safeUpdates.selectedModel !== current.selectedModel
+        && safeUpdates.selectedReasoning === undefined) {
+        safeUpdates.selectedReasoning = getChatSettingsSnapshot(
+          this.deps.getSettings(), current.providerId, safeUpdates.selectedModel,
+        ).reasoning ?? undefined;
+      }
       return safeUpdates;
     }, transcript);
     return listed !== null && !equalPlainData(listed, this.#toMeta(conversation));
@@ -1053,7 +1064,11 @@ export class ConversationRepository {
     const record = this.#getRecord(id);
     return record ? {
       id: record.id, providerId: record.providerId, title: record.title,
-      selectedModel: record.selectedModel, isPinned: record.isPinned,
+      selectedModel: record.selectedModel,
+      selectedReasoning: record.selectedReasoning,
+      selectedPermissionMode: record.selectedPermissionMode,
+      selectedServiceTier: record.selectedServiceTier,
+      isPinned: record.isPinned,
       ...(record.isArchived ? { isArchived: true } : {}),
       ...(record.projectId ? { projectId: record.projectId } : {}),
       ...(record.usage ? { usage: { model: record.usage.model } } : {}),
@@ -1369,6 +1384,9 @@ export class ConversationRepository {
       lastActivityAt: conversation.lastActivityAt,
       sessionId: conversation.sessionId,
       selectedModel: conversation.selectedModel,
+      selectedReasoning: conversation.selectedReasoning,
+      selectedPermissionMode: conversation.selectedPermissionMode,
+      selectedServiceTier: conversation.selectedServiceTier,
       providerState:
         providerState && Object.keys(providerState).length > 0
           ? providerState
