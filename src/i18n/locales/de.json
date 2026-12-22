@@ -1069,8 +1069,8 @@
       "desc": "Beim Start von Obsidian oder beim erneuten Öffnen von Claudian im Einzelbereichsmodus alle Tabs und im Zwei-Spalten-Modus nur den zuletzt aktiven Tab wiederherstellen."
     },
     "allowPluginAPIActions": {
-      "name": "Anderen Plugins Aktionen über die Plugin-API erlauben",
-      "desc": "Erlaubt anderen aktivierten Plugins, über die Plugin-API von Claudian Prompts zu senden, die wie eigene Eingaben ankommen, laufende Runden zu beenden, Freigaben und Fragen zu beantworten sowie Entwürfe auszufüllen und Sitzungen zu erstellen oder zu öffnen. Sitzungen und Antworten lesen bleibt auch bei ausgeschalteter Option möglich."
+      "name": "Anderen Plugins die Nutzung der Plugin-API erlauben",
+      "desc": "Erlaubt anderen aktivierten Plugins, über die Plugin-API von Claudian deine Sitzungen und Profile zu lesen, Antworten live mitzuverfolgen, Prompts zu senden, die wie eigene Eingaben ankommen, laufende Runden zu beenden, Freigaben und Fragen zu beantworten sowie Entwürfe auszufüllen und Sitzungen zu erstellen oder zu öffnen. Bei ausgeschalteter Option können andere Plugins die API nicht nutzen."
     },
     "sessionAutoArchiveAfter": {
       "name": "Inaktive Sitzungen automatisch archivieren",

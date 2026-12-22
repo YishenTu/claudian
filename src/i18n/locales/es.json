@@ -1069,8 +1069,8 @@
       "desc": "Al iniciar Obsidian o volver a abrir Claudian, restaurar todas las pestañas en el modo de panel único o solo la última pestaña activa en el modo de panel doble."
     },
     "allowPluginAPIActions": {
-      "name": "Permitir que otros plugins actúen a través de la API de plugins",
-      "desc": "Permite que otros plugins activados envíen instrucciones que llegan como si fueran tuyas, detengan turnos en curso, respondan aprobaciones y preguntas, rellenen borradores y creen o abran sesiones a través de la API de plugins de Claudian. La lectura de sesiones y respuestas sigue disponible aunque esté desactivado."
+      "name": "Permitir que otros plugins usen la API de plugins",
+      "desc": "Permite que otros plugins activados lean tus sesiones y perfiles, sigan las respuestas a medida que llegan, envíen instrucciones que llegan como si fueran tuyas, detengan turnos en curso, respondan aprobaciones y preguntas, rellenen borradores y creen o abran sesiones a través de la API de plugins de Claudian. Si está desactivado, otros plugins no pueden usar la API."
     },
     "sessionAutoArchiveAfter": {
       "name": "Archivar automáticamente sesiones inactivas",

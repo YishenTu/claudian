@@ -1069,8 +1069,8 @@
       "desc": "Ao iniciar o Obsidian ou reabrir o Claudian, restaurar todas as abas no modo de painel único ou apenas a última aba ativa no modo de painel duplo."
     },
     "allowPluginAPIActions": {
-      "name": "Permitir que outros plugins ajam pela API de plugins",
-      "desc": "Permite que outros plugins ativados enviem prompts que chegam como se fossem seus, interrompam turnos em andamento, respondam a aprovações e perguntas, preencham rascunhos e criem ou abram sessões pela API de plugins do Claudian. A leitura de sessões e respostas continua disponível enquanto isto estiver desativado."
+      "name": "Permitir que outros plugins usem a API de plugins",
+      "desc": "Permite que outros plugins ativados leiam suas sessões e perfis, acompanhem as respostas à medida que chegam, enviem prompts que chegam como se fossem seus, interrompam turnos em andamento, respondam a aprovações e perguntas, preencham rascunhos e criem ou abram sessões pela API de plugins do Claudian. Enquanto isto estiver desativado, outros plugins não podem usar a API."
     },
     "sessionAutoArchiveAfter": {
       "name": "Arquivar sessões inativas automaticamente",

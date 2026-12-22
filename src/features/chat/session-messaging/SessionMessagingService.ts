@@ -1,19 +1,22 @@
 import type { ProviderId } from '@/core/providers/types';
-import type {
-  SessionToolCreateSessionArgs,
-  SessionToolDeliveryStatus,
-  SessionToolDestinations,
-  SessionToolListDestinationsArgs,
-  SessionToolProjectDestination,
-  SessionToolProviderDestination,
-  SessionToolReadSessionArgs,
-  SessionToolReadSessionResult,
-  SessionToolSendMessageArgs,
-  SessionToolSendMessageResult,
-  SessionToolSendMode,
-  SessionToolSendStatus,
-  SessionToolSessionStatus,
-  SessionToolSessionSummary,
+import {
+  decodeSessionListOptions,
+  type SessionListFilters,
+  type SessionToolCreateSessionArgs,
+  type SessionToolDeliveryStatus,
+  type SessionToolDestinations,
+  type SessionToolListDestinationsArgs,
+  type SessionToolProfile,
+  type SessionToolProjectDestination,
+  type SessionToolProviderDestination,
+  type SessionToolReadSessionArgs,
+  type SessionToolReadSessionResult,
+  type SessionToolSendMessageArgs,
+  type SessionToolSendMessageResult,
+  type SessionToolSendMode,
+  type SessionToolSendStatus,
+  type SessionToolSessionStatus,
+  type SessionToolSessionSummary,
 } from '@/core/session-tools/sessionToolSpecs';
 import type { AskUserAnswers, ChatMessage, Conversation, ConversationMeta, ConversationSummary } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
@@ -58,16 +61,13 @@ export interface ClientSendOptions {
   readonly mode?: 'queue' | SessionToolSendMode;
 }
 
-/** A listed session for outside clients: the original plugin API row. */
-export type ClientSessionSummary = Omit<SessionToolSessionSummary, 'self' | 'lastActivityAt' | 'archived'>;
+export type ClientSessionListOptions = Partial<SessionListFilters>;
+export type ClientSessionSummary = Omit<SessionToolSessionSummary, 'self'>;
 
 export interface ClientSessionList {
   readonly sessions: readonly ClientSessionSummary[];
   readonly truncated?: true;
 }
-
-const CLIENT_LIST_LIMIT_DEFAULT = 50;
-const CLIENT_LIST_LIMIT_MAX = 200;
 
 /** Owns caller-bound tool and outside-client operations; recipient execution belongs to its session runtime. */
 export class SessionMessagingService {
@@ -135,18 +135,14 @@ export class SessionMessagingService {
     });
   }
 
-  /** Sessions most recently active first, like the list tool; archived sessions are omitted. */
-  listSessions(options: { limit?: number } = {}): Promise<ClientSessionList> {
-    const limit = options.limit ?? CLIENT_LIST_LIMIT_DEFAULT;
-    if (!Number.isInteger(limit) || limit < 1 || limit > CLIENT_LIST_LIMIT_MAX) {
-      return Promise.reject(new Error(`"limit" must be an integer from 1 to ${CLIENT_LIST_LIMIT_MAX}.`));
-    }
-    return this.track(this.shutdown.signal, async signal => {
-      const candidates = await this.deps.getHost().loadConversationList();
-      throwIfAborted(signal, 'Session tool call was cancelled');
-      const { records, truncated } = this.recentSessions(candidates, limit);
-      return { sessions: records.map(record => this.summarize(record)), ...(truncated ? { truncated } : {}) };
-    });
+  listProfiles(): Promise<readonly SessionToolProfile[]> {
+    return this.track(this.shutdown.signal, async () => listSessionProfiles(this.deps.getHost()));
+  }
+
+  listSessions(options: ClientSessionListOptions = {}): Promise<ClientSessionList> {
+    const filters = decodeSessionListOptions(options);
+    if (typeof filters === 'string') return Promise.reject(new Error(filters));
+    return this.track(this.shutdown.signal, signal => this.list(null, { ...filters, includeProviders: false }, signal));
   }
 
   /** Rejects when the session does not exist or is archived. */
@@ -209,20 +205,22 @@ export class SessionMessagingService {
   }
 
   private async list(
-    callerId: string,
+    callerId: string | null,
     args: SessionToolListDestinationsArgs,
     signal: AbortSignal,
   ): Promise<SessionToolDestinations> {
     const host = this.deps.getHost();
-    await host.ensureConversationMetadataLoaded([callerId]);
-    throwIfAborted(signal, 'Session tool call was cancelled');
+    if (callerId !== null) {
+      await host.ensureConversationMetadataLoaded([callerId]);
+      throwIfAborted(signal, 'Session tool call was cancelled');
+    }
     let candidates = await host.loadConversationList();
     throwIfAborted(signal, 'Session tool call was cancelled');
-    const caller = this.requireActiveSession(candidates.find(record => record.id === callerId));
+    const caller = callerId === null ? null : this.requireActiveSession(candidates.find(record => record.id === callerId));
     let projectId = args.projectId;
     if (projectId !== undefined) {
       assertSessionProject(host, projectId, 'list');
-    } else if (args.project) {
+    } else if (args.project && caller) {
       const project = host.projects.get(caller.projectId);
       if (!project) throw new Error('This session is not in a project.');
       projectId = project.id;
@@ -232,7 +230,11 @@ export class SessionMessagingService {
     if (query) candidates = candidates.filter(record => record.title.toLowerCase().includes(query));
     const { records, truncated } = this.recentSessions(candidates, args.limit, args.includeArchived);
     const sessions = records.map((record): SessionToolSessionSummary => ({
-      ...this.summarize(record),
+      sessionId: record.id,
+      title: record.title,
+      provider: record.providerId,
+      status: this.status(record.id),
+      active: record.id === this.deps.getActiveConversationId(),
       lastActivityAt: new Date(record.lastActivityAt).toISOString(),
       ...(record.isArchived ? { archived: true as const } : {}),
       ...(record.id === callerId ? { self: true as const } : {}),
@@ -241,7 +243,7 @@ export class SessionMessagingService {
       sessions,
       ...(truncated ? { truncated } : {}),
       ...(args.includeProviders ? { providers: listProviderDestinations(host.settings) } : {}),
-      ...(args.includeProjects ? { projects: listProjectDestinations(host, caller.projectId) } : {}),
+      ...(args.includeProjects ? { projects: listProjectDestinations(host, caller?.projectId) } : {}),
     };
   }
 
@@ -284,16 +286,6 @@ export class SessionMessagingService {
   private recentSessions(candidates: readonly ConversationMeta[], limit: number, includeArchived = false): { records: ConversationMeta[]; truncated?: true } {
     const records = candidates.filter(record => includeArchived || !record.isArchived).sort((a, b) => b.lastActivityAt - a.lastActivityAt);
     return { records: records.slice(0, limit), ...(records.length > limit ? { truncated: true as const } : {}) };
-  }
-
-  private summarize(record: ConversationMeta): ClientSessionSummary {
-    return {
-      sessionId: record.id,
-      title: record.title,
-      provider: record.providerId,
-      status: this.status(record.id),
-      active: record.id === this.deps.getActiveConversationId(),
-    };
   }
 
   private status(id: string): SessionToolSessionStatus {
@@ -344,7 +336,7 @@ export class SessionMessagingService {
     const { text, projectId } = args;
     if (typeof text !== 'string' || !text.trim()) throw new Error('"text" must be a non-empty string.');
     const host = this.deps.getHost();
-    const choice = resolveNewSessionOptions(host, args, start.kind === 'session' ? start.options.profile : undefined);
+    const choice = resolveNewSessionOptions(host, args);
     const parent = start.kind === 'session' ? start.caller : undefined;
     const destination = projectId ?? parent?.projectId;
     throwIfAborted(signal, 'Session tool call was cancelled');

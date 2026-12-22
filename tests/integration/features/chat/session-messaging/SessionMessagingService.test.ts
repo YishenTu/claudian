@@ -9,6 +9,7 @@ import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
+import { createReadingClaudianAPI } from '@test/helpers/features/chat/ReadingClaudianAPI';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { modelCatalogCases } from '@test/helpers/providerModelCatalogs';
@@ -486,12 +487,29 @@ it('filters archived sessions by project and title before paging, with no upper 
     members: { archived: 'other', recipient: 'other' },
     projects: createProjectsFake([projectRecord({ id: 'other', isArchived: true })]),
   });
-  const result = await invokeSessionTool('claudian_list_destinations', {
-    projectId: 'other', includeArchived: true, query: 'CH', limit: 300,
-  }, { port: h.binding.port, signal: signal(), toolPolicy: { kind: 'provider-default' } });
+  const options = { projectId: 'other', includeArchived: true, query: ' CH ', limit: 300 };
+  const result = await invokeSessionTool('claudian_list_destinations', options, { port: h.binding.port, signal: signal(), toolPolicy: { kind: 'provider-default' } });
   expect(JSON.parse(result.text).sessions).toEqual([expect.objectContaining({
     sessionId: 'archived', archived: true, lastActivityAt: testTime({ minutes: 1 }),
   })]);
+  const api = createReadingClaudianAPI(h.service);
+  expect(await api.listSessions(options)).toEqual(JSON.parse(result.text));
+  await expect(api.listSessions({ projectId: 'missing' })).rejects.toThrow(/Unknown project/);
+  await expect(api.listSessions({ projectId: ' ' })).rejects.toThrow(/projectId/);
+  await expect(api.listSessions({ query: 1 as unknown as string })).rejects.toThrow(/query/);
+  await expect(api.listSessions({ includeArchived: 'no' as unknown as boolean })).rejects.toThrow(/includeArchived/);
+});
+
+it('returns 50 matches by default and can return more than 200 through the plugin API', async () => {
+  const members = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`note-${i}`, 'notes']));
+  const h = await setup({ members, projects: createProjectsFake([projectRecord({ id: 'notes' })]) });
+  const api = createReadingClaudianAPI(h.service);
+  const recent = await api.listSessions();
+  expect(recent.sessions).toHaveLength(50);
+  expect(recent.truncated).toBe(true);
+  const all = await api.listSessions({ projectId: 'notes', limit: 201 });
+  expect(all.sessions).toHaveLength(201);
+  expect(all.truncated).toBeUndefined();
 });
 
 it('marks every synced duplicate unavailable and excludes them from usable names', async () => {
@@ -509,25 +527,32 @@ it('marks every synced duplicate unavailable and excludes them from usable names
   for (const name of ['Writer', 'WRITER']) {
     expect(profiles.find(item => item.name === name)?.unavailable).toMatch(reason);
   }
-  await expect(h.binding.port.create({ profile: 'writer', text: 'Check' }, signal())).rejects.toThrow(
-    /several profiles share.*ask the user to rename one.*Available: Editor$/i,
-  );
+  const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+  const error = /several profiles share.*ask the user to rename one.*Available: Editor$/i;
+  const options = { profile: 'writer', text: 'Check' };
+  await expect(h.binding.port.create(options, signal())).rejects.toThrow(error);
+  await expect(api.createSession(options)).rejects.toThrow(error);
+  await expect(api.openDraft(options)).rejects.toThrow(error);
+  expect(h.views.openDraft).not.toHaveBeenCalled();
   expect(h.host.createConversation).not.toHaveBeenCalled();
 });
 
-it('lists public profile choices and starts a session with the resolved setup on its first turn', async () => {
+async function setupReviewer() {
   const h = await setup();
-  const pi = modelCatalogCases.find(entry => entry.id === 'pi')!;
-  await h.host.mutateSettings(settings => {
-    settings.lastSelectedChatModel = { providerId: 'claude', model: 'claude-haiku-4-5' };
-    pi.populate(settings);
-  });
+  await h.host.mutateSettings(settings => { settings.lastSelectedChatModel = { providerId: 'claude', model: 'claude-haiku-4-5' }; });
   setLocale('zh-CN');
   onTestFinished(() => { setLocale('en'); });
   const setupOptions = { model: 'claude-code/claude-sonnet-4-5', reasoning: 'low', permissionMode: 'yolo' };
   const profile = await h.host.profiles.save({
     name: 'Reviewer', description: 'Reviews notes', prompt: 'Private review rules', providerId: 'claude', ...setupOptions,
   });
+  return { h, profile, setupOptions };
+}
+
+it('lists public profile choices and rejects unusable names before opening a draft or starting a session', async () => {
+  const { h, profile, setupOptions } = await setupReviewer();
+  const pi = modelCatalogCases.find(entry => entry.id === 'pi')!;
+  await h.host.mutateSettings(settings => { pi.populate(settings); });
   await h.host.profiles.save({ ...profile, id: undefined, name: 'Retired', model: 'gone' });
   await h.host.profiles.save({ ...profile, id: undefined, name: 'Disabled', providerId: 'codex', model: 'gpt' });
   await h.host.profiles.save({ ...profile, id: undefined, name: 'Writer', providerId: 'pi', model: pi.selected, reasoning: 'high', permissionMode: null });
@@ -542,6 +567,8 @@ it('lists public profile choices and starts a session with the resolved setup on
     { name: 'Reviewer', description: 'Reviews notes', provider: 'claude', ...setupOptions },
     { name: 'Writer', description: 'Reviews notes', provider: 'pi', model: pi.selected, reasoning: 'high', permissionMode: null },
   ] });
+  expect(await createReadingClaudianAPI(h.service).listProfiles()).toEqual(JSON.parse(list.text).profiles);
+  const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
   for (const [name, error] of [
     ['unknown', /Unknown profile "unknown".*Available: Reviewer, Writer$/],
     ['Retired', /Model "gone" is unavailable.*Available: Reviewer, Writer$/],
@@ -550,25 +577,41 @@ it('lists public profile choices and starts a session with the resolved setup on
     expect(await invoke('claudian_create_session', { profile: name, text: 'Check' })).toMatchObject({
       isError: true, text: expect.stringMatching(error),
     });
+    await expect(api.createSession({ profile: name, text: 'Check' })).rejects.toThrow(error);
+    await expect(api.openDraft({ profile: name })).rejects.toThrow(error);
   }
+  expect(h.views.openDraft).not.toHaveBeenCalled();
   expect(h.host.createConversation).not.toHaveBeenCalled();
+});
+
+it.each(['tool', 'plugin'])('applies the profile in the first write and turn through the %s', async route => {
+  const { h, profile, setupOptions } = await setupReviewer();
   vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
   const defaults = structuredClone(h.host.settings);
-  const result = await invoke('claudian_create_session', { profile: 'REVIEWER', text: 'Check' });
-  expect(result.isError).toBe(false);
-  const { sessionId, status } = JSON.parse(result.text);
+  const first = h.backend.nextRequest(() => true);
+  const options = { profile: 'REVIEWER', text: 'Check' };
+  const createFromTool = async () => {
+    const result = await invokeSessionTool('claudian_create_session', options, {
+      port: h.binding.port, signal: signal(), toolPolicy: { kind: 'provider-default' },
+    });
+    expect(result.isError).toBe(false);
+    return JSON.parse(result.text);
+  };
+  const { sessionId, status } = route === 'tool'
+    ? await createFromTool()
+    : await createClaudianAPI(h.service, h.views, () => h.host.settings).createSession(options);
   expect(status).toBe('started');
-  // The initial durable record must already contain the profile and its choices.
-  expect(h.saveMetadata.mock.calls[0][0]).toMatchObject({
-    id: sessionId, selectedModel: setupOptions.model, selectedReasoning: 'low', selectedPermissionMode: 'yolo',
-    profileId: profile.id, origin: { kind: 'session-tool', conversationId: 'sender' },
+  const saved = h.saveMetadata.mock.calls[0][0];
+  expect(saved).toMatchObject({
+    id: sessionId, selectedModel: setupOptions.model, selectedReasoning: 'low', selectedPermissionMode: 'yolo', profileId: profile.id,
   });
-  await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
-  const request = h.backend.latest.requests[0];
-  expect(request.configuration).toMatchObject({ ...setupOptions, systemInstructions: { instructions: expect.stringContaining(profile.prompt) } });
-  expect(requestText(request)).toContain('Check');
+  expect(saved.origin).toEqual(route === 'tool' ? { kind: 'session-tool', conversationId: 'sender' } : undefined);
+  const request = await first;
   h.backend.latest.complete();
   await h.pool.get(sessionId)!.turns.drain();
+  expect(request.configuration).toMatchObject({ ...setupOptions, systemInstructions: { instructions: expect.stringContaining(profile.prompt) } });
+  expect(h.backend.sessions[0].requests).toHaveLength(1);
+  expect(requestText(request)).toMatch(route === 'plugin' ? /^Check$/ : /Check/);
   expect(h.host.settings).toEqual(defaults);
 });
 
@@ -789,11 +832,25 @@ it('applies no switch when the call is cancelled before admission', async () => 
 });
 
 describe('outside-client API', () => {
-  it('discovers current session options without actions or a caller-specific project marker', async () => {
+  it.each([
+    [{ profile: ' ' }, /profile.*non-empty/],
+    [{ profile: 42 as unknown as string }, /profile.*non-empty/],
+    [{ profile: 'Writer', provider: 'claude' }, /profile.*cannot be combined/],
+    [{ profile: 'Writer', model: 'claude-sonnet-4-5' }, /profile.*cannot be combined/],
+    [{ profile: 'Writer', reasoning: 'low' }, /profile.*cannot be combined/],
+  ] as const)('rejects invalid profile options %j before creating or focusing anything', async (options, error) => {
+    const h = await setup();
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    await expect(api.openDraft(options)).rejects.toThrow(error);
+    await expect(api.createSession({ ...options, text: 'Check' })).rejects.toThrow(error);
+    expect(h.views.openDraft).not.toHaveBeenCalled();
+    expect(h.host.createConversation).not.toHaveBeenCalled();
+  });
+
+  it('discovers current session options without a caller-specific project marker', async () => {
     const projects = createProjectsFake([projectRecord({ id: 'p', name: 'Notes' }), projectRecord({ id: 'old', isArchived: true })]);
     const h = await setup({ members: { sender: 'p' }, projects });
     const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
-    await h.host.mutateSettings(settings => { settings.allowPluginAPIActions = false; });
     expect(await api.listSessionOptions()).toEqual({
       providers: [{ provider: 'claude', default: true, models: [
         { id: 'claude-code/claude-sonnet-4-5', default: true, reasoning: { options: ['low', 'high'], default: 'high' } },
@@ -1224,13 +1281,13 @@ describe('outside-client API', () => {
     const h = await setup();
     const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
     expect(await api.listSessions()).toEqual({ sessions: [
-      { sessionId: 'recipient', title: 'recipient', provider: 'claude', status: 'idle', active: false },
-      { sessionId: 'sender', title: 'Research', provider: 'claude', status: 'idle', active: true },
+      { sessionId: 'recipient', lastActivityAt: testTime(), title: 'recipient', provider: 'claude', status: 'idle', active: false },
+      { sessionId: 'sender', lastActivityAt: testTime({ minutes: -1 }), title: 'Research', provider: 'claude', status: 'idle', active: true },
     ] });
     expect(await api.listSessions({ limit: 1 })).toEqual({ sessions: [
-      { sessionId: 'recipient', title: 'recipient', provider: 'claude', status: 'idle', active: false },
+      { sessionId: 'recipient', lastActivityAt: testTime(), title: 'recipient', provider: 'claude', status: 'idle', active: false },
     ], truncated: true });
-    await expect(api.listSessions({ limit: 0 })).rejects.toThrow('"limit" must be an integer from 1 to 200.');
+    await expect(api.listSessions({ limit: 0 })).rejects.toThrow('"limit" must be a positive integer.');
     const { native } = await startTurn(h);
     expect((await api.listSessions()).sessions[0]).toMatchObject({ sessionId: 'recipient', status: 'running' });
     const requested = h.nextSignal(isInteraction('q', true));
@@ -1302,7 +1359,7 @@ describe('outside-client API', () => {
     expect(h.views.openSession).not.toHaveBeenCalled();
   });
 
-  it('refuses acting members while plugin API actions are turned off, keeping reads available', async () => {
+  it('refuses every call while the plugin API is turned off, then follows the setting', async () => {
     const h = await setup();
     const { api, native, port } = await startTurn(h);
     const requested = h.nextSignal(isInteraction('approve', true));
@@ -1318,23 +1375,29 @@ describe('outside-client API', () => {
     const answer = { [pending.questions[0].id ?? pending.questions[0].question]: allow.value };
 
     await h.host.mutateSettings(settings => { settings.allowPluginAPIActions = false; });
-    const refusal = 'Other plugins are not allowed to act through the Claudian API';
+    const refusal = 'Other plugins are not allowed to use the Claudian API';
     await expect(api.send('recipient', { text: 'Also delete the notes', mode: 'steer' })).rejects.toThrow(refusal);
     await expect(api.send('sender', { text: 'Start something else' })).rejects.toThrow(refusal);
     await expect(api.send('recipient', { mode: 'interrupt' })).rejects.toThrow(refusal);
     await expect(api.answerInteraction('recipient', 'approve', answer)).rejects.toThrow(refusal);
     await expect(api.openSession('recipient')).rejects.toThrow(refusal);
     await expect(api.createSession({ text: 'Start another session' })).rejects.toThrow(refusal);
+    await expect(api.createSession({ text: 'Check', profile: 'Writer' })).rejects.toThrow(refusal);
+    await expect(api.openDraft({ profile: 'Writer' })).rejects.toThrow(refusal);
     expect(h.host.createConversation).not.toHaveBeenCalled();
     expect(native.cancelCalls).toBe(0);
     expect(h.pool.get('sender')).toBeNull();
     expect(h.views.openSession).not.toHaveBeenCalled();
-    expect(api.getPendingInteractions('recipient')).toEqual([pending]);
-    expect(api.getActiveSessionId()).toBe('sender');
-    expect((await api.listSessions()).sessions.find(session => session.sessionId === 'recipient')?.status).toBe('awaiting-user');
+    expect(() => api.getActiveSessionId()).toThrow(refusal);
+    expect(() => api.getPendingInteractions('recipient')).toThrow(refusal);
+    await expect(api.listSessions()).rejects.toThrow(refusal);
+    await expect(api.listProfiles()).rejects.toThrow(refusal);
+    await expect(api.listSessionOptions()).rejects.toThrow(refusal);
+    await expect(api.read('recipient')).rejects.toThrow(refusal);
 
     // The same API object follows the setting without a reload.
     await h.host.mutateSettings(settings => { settings.allowPluginAPIActions = true; });
+    expect(api.getPendingInteractions('recipient')).toEqual([pending]);
     await api.answerInteraction('recipient', 'approve', answer);
     expect(await approval).toEqual({ interactionId: 'approve', value: allow.value });
     native.complete();

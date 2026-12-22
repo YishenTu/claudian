@@ -325,6 +325,30 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
   },
 ];
 
+export type SessionListFilters = Pick<SessionToolListDestinationsArgs, 'limit' | 'projectId' | 'query' | 'includeArchived'>;
+
+/** Shared by the plugin API and tool decoder. A string is a validation error. */
+export function decodeSessionListOptions(options: { [K in keyof SessionListFilters]?: unknown }): SessionListFilters | string {
+  const { includeArchived = false, projectId, query } = options;
+  const limit = options.limit ?? LIST_LIMIT_DEFAULT;
+  if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) return '"limit" must be a positive integer.';
+  if (typeof includeArchived !== 'boolean') return '"includeArchived" must be a boolean.';
+  if (projectId !== undefined && (typeof projectId !== 'string' || !projectId.trim())) {
+    return '"projectId" must be a non-empty string.';
+  }
+  if (query !== undefined && typeof query !== 'string') return '"query" must be a string.';
+  return {
+    limit, ...(projectId ? { projectId } : {}), ...(query ? { query } : {}), ...(includeArchived ? { includeArchived } : {}),
+  };
+}
+
+export function sessionChoiceError({ profile, provider, model, reasoning }: Partial<SessionToolCreateSessionArgs>): string | undefined {
+  if (profile !== undefined && (provider !== undefined || model !== undefined || reasoning !== undefined)) {
+    return '"profile" cannot be combined with "provider", "model" or "reasoning".';
+  }
+  if (provider !== undefined && model === undefined) return '"provider" requires "model".';
+}
+
 export function decodeSessionToolCall(rawName: string, args: unknown): SessionToolCallDecodeResult {
   const spec = SESSION_TOOL_SPECS.find(item => item.name === rawName);
   if (!spec) {
@@ -351,18 +375,11 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
     if (typeof includeProviders !== 'boolean') {
       return { ok: false, error: '"includeProviders" must be a boolean.' };
     }
-    const limit = record.limit ?? LIST_LIMIT_DEFAULT;
-    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) {
-      return { ok: false, error: '"limit" must be a positive integer.' };
-    }
-    const includeArchived = record.includeArchived ?? false;
-    if (typeof includeArchived !== 'boolean') return { ok: false, error: '"includeArchived" must be a boolean.' };
-    const projectId = record.projectId ?? undefined;
-    const query = record.query ?? undefined;
-    if (projectId !== undefined && (typeof projectId !== 'string' || !projectId.trim())) {
-      return { ok: false, error: '"projectId" must be a non-empty string.' };
-    }
-    if (query !== undefined && typeof query !== 'string') return { ok: false, error: '"query" must be a string.' };
+    const filters = decodeSessionListOptions({
+      limit: record.limit, includeArchived: record.includeArchived ?? undefined,
+      projectId: record.projectId ?? undefined, query: record.query ?? undefined,
+    });
+    if (typeof filters === 'string') return { ok: false, error: filters };
     const project = record.project ?? false;
     if (typeof project !== 'boolean') {
       return { ok: false, error: '"project" must be a boolean.' };
@@ -372,8 +389,7 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
       return { ok: false, error: '"includeProjects" must be a boolean.' };
     }
     return { ok: true, call: { tool: name, args: {
-      ...(projectId ? { projectId } : {}), ...(query ? { query } : {}), ...(includeArchived ? { includeArchived } : {}),
-      includeProviders, limit, ...(project ? { project } : {}), ...(includeProjects ? { includeProjects } : {}),
+      ...filters, includeProviders, ...(project ? { project } : {}), ...(includeProjects ? { includeProjects } : {}),
     } } };
   }
   if (name === TOOL_CLAUDIAN_READ_SESSION) {
@@ -418,12 +434,8 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   if (fields.sessionId !== undefined && fields.projectId !== undefined) {
     return { ok: false, error: '"projectId" applies only when "sessionId" is omitted.' };
   }
-  if (fields.profile !== undefined && (fields.provider !== undefined || switches)) {
-    return { ok: false, error: '"profile" cannot be combined with "provider", "model" or "reasoning".' };
-  }
-  if (fields.provider !== undefined && fields.model === undefined) {
-    return { ok: false, error: '"provider" requires "model".' };
-  }
+  const conflict = sessionChoiceError(fields);
+  if (conflict) return { ok: false, error: conflict };
   // Older Codex threads start a session by sending without a recipient.
   if (fields.sessionId === undefined) {
     return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: { ...fields, text: fields.text! } } };

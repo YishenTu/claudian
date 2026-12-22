@@ -39,6 +39,7 @@ import {
   type ClaudianAPI,
   type ClaudianTurnEndedEvent,
   createClaudianAPI,
+  isPluginAPIAllowed,
   toClaudianWorkspaceEvent,
 } from './features/chat/session-messaging/ClaudianAPI';
 import { SessionMessagingService } from './features/chat/session-messaging/SessionMessagingService';
@@ -352,9 +353,11 @@ export default class ClaudianPlugin extends Plugin {
       onChanged: () => this.chatViews.notifyConversationListChanged(),
       onStatusChanged: () => this.chatViews.notifySessionStatusChanged(),
       onTurnEnded: sessionId => {
+        if (!isPluginAPIAllowed(this.settings)) return;
         this.app.workspace.trigger(CLAUDIAN_TURN_ENDED_EVENT, { sessionId } satisfies ClaudianTurnEndedEvent);
       },
       onSessionSignal: (sessionId, signal) => {
+        if (!isPluginAPIAllowed(this.settings)) return;
         const event = toClaudianWorkspaceEvent(sessionId, signal);
         this.app.workspace.trigger(event.name, event.payload);
       },

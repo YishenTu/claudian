@@ -16,7 +16,7 @@ import type {
   ProviderChatUIConfig,
   ProviderId,
 } from '@/core/providers/types';
-import type { ProfileSetup } from '@/core/types/Profile';
+import type { ProfileSelection } from '@/core/types/Profile';
 import { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
 import { ComposerInfoRow } from '@/features/chat/composer/ComposerInfoRow';
 import { ComposerPromptSuggestion } from '@/features/chat/composer/ComposerPromptSuggestion';
@@ -144,11 +144,7 @@ function buildInputToolbar(
       const { providerId, model } = target;
       const switching = providerId !== core.providerId;
       if ('id' in target) {
-        runtime.draftSelections?.merge(providerId, {
-          selectedModel: model, selectedReasoning: target.reasoning ?? undefined,
-          ...(target.permissionMode !== null && { selectedPermissionMode: target.permissionMode }),
-        });
-        runtime.selectDraft(providerId, model, target.id);
+        runtime.selectDraftProfile(target);
         runtimeRef.requirePublished().ui.permissionToggle.updateDisplay();
       } else {
         runtime.selectDraft(providerId, model);
@@ -199,7 +195,7 @@ function buildInputToolbar(
     return true;
   };
 
-  const selectBlank = async (choice: string | (ProfileSetup & { id: string })): Promise<void> => {
+  const selectBlank = async (choice: string | ProfileSelection): Promise<void> => {
     const tab = runtimeRef.requirePublished();
     const target = typeof choice === 'string'
       ? { model: choice, providerId: getEnabledProviderForModel(choice, plugin.settings), intent: plugin.chatModelSelection.beginIntent() }
