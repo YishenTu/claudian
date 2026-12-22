@@ -50,10 +50,11 @@ body {
   color: var(--text); font-weight: 600; background: var(--surface);
   box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 14%, transparent);
 }
-.w-number { display: inline-flex; align-items: baseline; gap: 3px; padding: 4px 8px; }
+.w-number { display: inline-flex; align-items: center; gap: 1px; padding: 4px 8px; }
+.w-number .w-caption { font: inherit; }
 .w-number:focus-within { outline: 2px solid var(--accent); }
 .w-number input {
-  field-sizing: content; min-width: min(7ch, 100%); max-width: 100%; text-align: end; font: inherit; font-variant-numeric: tabular-nums;
+  field-sizing: content; min-width: 3ch; max-width: 100%; text-align: end; font: inherit; font-variant-numeric: tabular-nums;
   color: inherit; background: transparent; padding: 0; border: 0; outline: none; appearance: textfield;
 }
 .w-number input::-webkit-inner-spin-button { appearance: none; }
