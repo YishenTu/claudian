@@ -35,56 +35,29 @@ it.each([
 });
 
 describe('paging', () => {
-  const turn = (n: number) => `## T${n} user\nq${n}\n\n## T${n} assistant\na${n}`;
-  const messages = [1, 2, 3].flatMap(n => [user(`q${n}`), assistant({ content: `a${n}` })]);
-  const budget = turn(2).length + turn(3).length + 2;
+  // Each Chinese character and escaped quote takes five bytes. Two 16,346-byte replies
+  // plus 76 bytes of headings, prompts, separators and JSON quotes fill exactly 32 KiB.
+  const replies = ['前', '中"'.repeat(3269) + '.', '文"'.repeat(3269) + '.'];
+  const turn = (n: number) => `## T${n} user\nq${n}\n\n## T${n} assistant\n${replies[n - 1]}`;
+  const messages = replies.flatMap((content, index) => [user(`q${index + 1}`), assistant({ content })]);
 
-  it('returns the latest turns that fit the budget, keeping their session numbers', () => {
-    expect(formatSessionSnapshot(metadata, messages, false, { maxChars: budget })).toEqual({
-      content: `${header}\n\n${turn(2)}\n\n${turn(3)}\n`, fromTurn: 2, toTurn: 3, totalTurns: 3,
-    });
+  it('fits the newest turns within 32 KiB of JSON-encoded UTF-8, keeping their session numbers', () => {
+    const page = formatSessionSnapshot(metadata, messages, false);
+    expect([page.fromTurn, page.toTurn, page.totalTurns]).toEqual([2, 3, 3]);
+    expect(page.content).toBe(`${header}\n\n${turn(2)}\n\n${turn(3)}\n`);
   });
 
   it('pages back before a turn', () => {
-    expect(formatSessionSnapshot(metadata, messages, false, { maxChars: budget, beforeTurn: 2 })).toEqual({
+    expect(formatSessionSnapshot(metadata, messages, false, { beforeTurn: 2 })).toEqual({
       content: `${header}\n\n${turn(1)}\n`, fromTurn: 1, toTurn: 1, totalTurns: 3,
     });
   });
 
-  it('truncates a single turn that alone exceeds the budget', () => {
-    const long = [user('q1'), assistant({ content: 'x'.repeat(100) })];
-    const result = formatSessionSnapshot(metadata, long, false, { maxChars: 40 });
-    expect(result).toMatchObject({ fromTurn: 1, toTurn: 1, totalTurns: 1 });
-    expect(result.content).toBe(`${header}\n\n## T1 user\nq1\n\n## T1 assistant\nxxxxxxxxx\n(truncated)\n`);
-  });
-
-  describe.each(['prompt', 'reply'] as const)('%s truncation', position => {
-    const prefix = position === 'prompt' ? '## T1 user\n' : '## T1 user\nq1\n\n## T1 assistant\n';
-    const source = (text: string) => position === 'prompt'
-      ? [user(text), assistant({ content: 'done' })]
-      : [user('q1'), assistant({ content: text })];
-
-    it.each([
-      ['split pair', 'xxx\uD83D\uDE00tail', 'xxx'],
-      ['complete pair', 'xx\uD83D\uDE00tail', 'xx\uD83D\uDE00'],
-      ['BMP boundary', 'xxx\u4E2Dtail', 'xxx\u4E2D'],
-      ['ASCII boundary', 'xxxxtail', 'xxxx'],
-      ['unpaired high surrogate', 'xxx\uD83D!tail', 'xxx\uD83D'],
-      ['unpaired low surrogate', 'xxx\uDE00tail', 'xxx\uDE00'],
-      ['adjacent high surrogates', 'xxx\uD83D\uD83Dtail', 'xxx\uD83D'],
-    ])('truncates an oversized turn with %s', (_label, text, expected) => {
-      expect(formatSessionSnapshot(metadata, source(text), false, { maxChars: prefix.length + 4 })).toEqual({
-        content: `${header}\n\n${prefix}${expected}\n(truncated)\n`, fromTurn: 1, toTurn: 1, totalTurns: 1,
-      });
-    });
-
-    it('preserves supplementary characters when the whole turn fits exactly', () => {
-      const text = 'before\uD83D\uDE00after';
-      const suffix = position === 'prompt' ? '\n\n## T1 assistant\ndone' : '';
-      const expected = `${prefix}${text}${suffix}`;
-      expect(formatSessionSnapshot(metadata, source(text), false, { maxChars: expected.length })).toEqual({
-        content: `${header}\n\n${expected}\n`, fromTurn: 1, toTurn: 1, totalTurns: 1,
-      });
+  it('returns a whole oversized turn and leaves earlier turns for the next read', () => {
+    const text = 'x'.repeat(40_000) + '😀tail';
+    const result = formatSessionSnapshot(metadata, [...messages, user(text), assistant({ content: text })], false);
+    expect(result).toEqual({
+      content: `${header}\n\n## T4 user\n${text}\n\n## T4 assistant\n${text}\n`, fromTurn: 4, toTurn: 4, totalTurns: 4,
     });
   });
 

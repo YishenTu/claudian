@@ -1,6 +1,6 @@
 import type { ProjectRecord } from '@/core/types/project';
 
-type ProjectPromptRecord = Pick<ProjectRecord, 'name' | 'instructions' | 'memoryPath'>;
+type ProjectPromptRecord = Pick<ProjectRecord, 'id' | 'name' | 'instructions' | 'memoryPath'>;
 
 function formatInstructions(instructions: string): string {
   return instructions.trim() || 'None.';
@@ -30,7 +30,7 @@ This file is your working memory. Do not mention, cite, or link it in replies to
 
 ### Working With Other Sessions
 
-- When asked to find or check on other sessions in this project, use \`claudian_list_destinations\` with \`project: true\`, and \`claudian_read_session\` to read one.
-- When asked to hand off, delegate, or coordinate work, use \`claudian_send_message\`. Messages must be self-contained; the recipient cannot see this conversation.
-- Sessions you start with \`claudian_send_message\` join this project unless you pass another project's \`projectId\`.`;
+- To find other sessions in this project, call \`claudian_list_destinations\` with \`projectId: "${record.id}"\`. Use \`claudian_read_session\` to read one.
+- When asked to hand off, delegate, or coordinate work, start a session with \`claudian_create_session\` or message an existing session with \`claudian_send_message\`. For both tools, messages must be self-contained because the recipient cannot see this conversation.
+- Sessions you start with \`claudian_create_session\` join this project unless you pass another project's \`projectId\`.`;
 }

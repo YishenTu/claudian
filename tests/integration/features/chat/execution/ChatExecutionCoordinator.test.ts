@@ -2,6 +2,7 @@ import { deferred } from '@test/helpers/async';
 import type { FakeRun } from '@test/helpers/ChatExecutionHarness';
 import { beginExecution, createHarness, createSubmission, FakeSession, requestedScope } from '@test/helpers/ChatExecutionHarness';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 import { testDate } from '@test/helpers/testClock';
 import type { Mock, MockedFunction } from 'vitest';
 
@@ -24,12 +25,12 @@ describe('ChatExecutionCoordinator', () => {
     const bindSessionTools = vi.fn((_conversationId: string) => {
       const controller = new AbortController();
       const port: ProviderSessionToolPort = {
+        ...unconfiguredSessionTools,
         list: async () => { controller.signal.throwIfAborted(); return { sessions: [] }; },
         send: async () => {
           controller.signal.throwIfAborted();
           return { sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'queued' };
         },
-        read: vi.fn(),
       };
       const binding = { port, dispose: vi.fn(() => controller.abort(new Error('Binding revoked'))) };
       bindings.push(binding);
@@ -63,7 +64,7 @@ describe('ChatExecutionCoordinator', () => {
         for (let attempt = 0; attempt < 20 && !dispose.mock.calls.length; attempt++) await Promise.resolve();
         expect(dispose).toHaveBeenCalledTimes(1);
         await expect(port.list(listArgs, new AbortController().signal)).rejects.toThrow('Binding revoked');
-        await expect(port.send({ text: 'late' }, new AbortController().signal)).rejects.toThrow('Binding revoked');
+        await expect(port.send({ sessionId: 'recipient', text: 'late' }, new AbortController().signal)).rejects.toThrow('Binding revoked');
       } finally {
         teardown.resolve();
         await release;

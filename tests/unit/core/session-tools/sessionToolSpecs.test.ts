@@ -9,9 +9,15 @@ describe('session tool specs', () => {
     }
     const send = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_send_message')!;
     // Text is optional only for an interrupt that just stops; decoding enforces that.
-    expect(send.inputSchema.required).toBeUndefined();
-    expect(Object.keys(send.inputSchema.properties)).toEqual(['sessionId', 'text', 'mode', 'provider', 'model', 'reasoning', 'projectId']);
-    expect(send.inputSchema.properties.projectId?.description).toContain('claudian_list_destinations with includeProjects: true');
+    expect(send.inputSchema.required).toEqual(['sessionId']);
+    const create = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_create_session')!;
+    expect(create.inputSchema.required).toEqual(['text']);
+    expect(Object.keys(create.inputSchema.properties).sort()).toEqual(['model', 'profile', 'projectId', 'provider', 'reasoning', 'text']);
+    const profiles = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_profiles')!;
+    expect(profiles.inputSchema.properties).toEqual({});
+    expect(profiles.description).toMatch(/permissionMode is null.*no permission modes/i);
+    expect(Object.keys(send.inputSchema.properties)).toEqual(['sessionId', 'text', 'mode', 'model', 'reasoning']);
+    expect(create.inputSchema.properties.projectId?.description).toContain('claudian_list_destinations with includeProjects: true');
     for (const mode of ['"queue"', '"steer"', '"interrupt"']) expect(send.inputSchema.properties.mode?.description).toContain(mode);
     expect(send.description).toContain('<session_message');
     expect(send.description).toMatch(/only if a response is needed/);
@@ -20,13 +26,15 @@ describe('session tool specs', () => {
       expect(send.inputSchema.properties[key]?.description).toMatch(/switches that session's selection, which persists/);
     }
     for (const key of ['provider', 'model', 'reasoning']) {
-      expect(send.inputSchema.properties[key]?.description).toContain('claudian_list_destinations with includeProviders: true');
+      expect(create.inputSchema.properties[key]?.description).toContain('claudian_list_destinations with includeProviders: true');
     }
     const list = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_destinations')!;
     expect(list.inputSchema.properties).toEqual({
       includeProviders: expect.objectContaining({ type: 'boolean' }),
       limit: expect.objectContaining({ type: 'integer' }),
-      project: expect.objectContaining({ type: 'boolean' }),
+      projectId: expect.objectContaining({ type: 'string' }),
+      query: expect.objectContaining({ type: 'string' }),
+      includeArchived: expect.objectContaining({ type: 'boolean' }),
       includeProjects: expect.objectContaining({ type: 'boolean' }),
     });
     expect(list.inputSchema.required).toBeUndefined();
@@ -48,8 +56,8 @@ describe('decodeSessionToolCall', () => {
       { tool: 'claudian_list_destinations', args: { includeProviders: false, limit: 50 } }],
     ['list with empty arguments', 'claudian_list_destinations', {},
       { tool: 'claudian_list_destinations', args: { includeProviders: false, limit: 50 } }],
-    ['list with providers and a limit', 'claudian_list_destinations', { includeProviders: true, limit: 200 },
-      { tool: 'claudian_list_destinations', args: { includeProviders: true, limit: 200 } }],
+    ['list with providers and a limit', 'claudian_list_destinations', { includeProviders: true, limit: 301 },
+      { tool: 'claudian_list_destinations', args: { includeProviders: true, limit: 301 } }],
     ['list with projects', 'claudian_list_destinations', { includeProjects: true },
       { tool: 'claudian_list_destinations', args: { includeProviders: false, limit: 50, includeProjects: true } }],
     ['list treating null optionals as omitted', 'claudian_list_destinations',
@@ -63,18 +71,18 @@ describe('decodeSessionToolCall', () => {
       { tool: 'claudian_send_message', args: { sessionId: 'conv-1', text: 'Hi' } }],
     ['send to a new session with provider and model', 'claudian_send_message',
       { text: 'Hi', provider: 'codex', model: 'gpt-5' },
-      { tool: 'claudian_send_message', args: { text: 'Hi', provider: 'codex', model: 'gpt-5' } }],
+      { tool: 'claudian_create_session', args: { text: 'Hi', provider: 'codex', model: 'gpt-5' } }],
     ['send switching an existing session\'s model and reasoning', 'claudian_send_message',
       { sessionId: 'conv-1', text: 'Hi', model: 'gpt-5', reasoning: 'low' },
       { tool: 'claudian_send_message', args: { sessionId: 'conv-1', text: 'Hi', model: 'gpt-5', reasoning: 'low' } }],
     ['send to a new session with model and reasoning', 'claudian_send_message',
       { text: 'Hi', model: 'gpt-5', reasoning: 'low' },
-      { tool: 'claudian_send_message', args: { text: 'Hi', model: 'gpt-5', reasoning: 'low' } }],
+      { tool: 'claudian_create_session', args: { text: 'Hi', model: 'gpt-5', reasoning: 'low' } }],
     ['send to a new session in another project', 'claudian_send_message', { text: 'Hi', projectId: 'project-2' },
-      { tool: 'claudian_send_message', args: { text: 'Hi', projectId: 'project-2' } }],
+      { tool: 'claudian_create_session', args: { text: 'Hi', projectId: 'project-2' } }],
     ['send treating null optionals as omitted', 'claudian_send_message',
       { sessionId: null, text: 'Hi', provider: null, model: null, reasoning: null, projectId: null },
-      { tool: 'claudian_send_message', args: { text: 'Hi' } }],
+      { tool: 'claudian_create_session', args: { text: 'Hi' } }],
     ['read the latest turns', 'claudian_read_session', { sessionId: 'conv-1', beforeTurn: null },
       { tool: 'claudian_read_session', args: { sessionId: 'conv-1' } }],
     ['read earlier turns', 'claudian_read_session', { sessionId: 'conv-1', beforeTurn: 4 },
@@ -98,10 +106,18 @@ describe('decodeSessionToolCall', () => {
     ['array arguments', 'claudian_list_destinations', [], /arguments must be an object/i],
     ['unexpected list arguments', 'claudian_list_destinations', { sessionId: 'x' }, /unexpected argument "sessionId"/i],
     ['a non-boolean includeProviders', 'claudian_list_destinations', { includeProviders: 'true' }, /"includeProviders" must be a boolean/],
-    ['a zero limit', 'claudian_list_destinations', { limit: 0 }, /"limit" must be an integer from 1 to 200/],
-    ['an oversized limit', 'claudian_list_destinations', { limit: 201 }, /"limit" must be an integer from 1 to 200/],
-    ['a fractional limit', 'claudian_list_destinations', { limit: 2.5 }, /"limit" must be an integer from 1 to 200/],
-    ['a string limit', 'claudian_list_destinations', { limit: '10' }, /"limit" must be an integer from 1 to 200/],
+    ['a non-boolean archive flag', 'claudian_list_destinations', { includeArchived: 1 }, /includeArchived/],
+    ['a blank project filter', 'claudian_list_destinations', { projectId: ' ' }, /projectId/],
+    ['a non-string title filter', 'claudian_list_destinations', { query: true }, /query/],
+    ['a zero limit', 'claudian_list_destinations', { limit: 0 }, /"limit" must be a positive integer/],
+    ['a profile filter', 'claudian_list_profiles', { name: 'x' }, /unexpected argument/i],
+    ['a missing task', 'claudian_create_session', { profile: 'x' }, /text/],
+    ['a profile with a provider', 'claudian_create_session', { text: 'x', profile: 'x', provider: 'claude' }, /profile/],
+    ['a profile with a model', 'claudian_create_session', { text: 'x', profile: 'x', model: 'm' }, /profile/],
+    ['a profile with reasoning', 'claudian_create_session', { text: 'x', profile: 'x', reasoning: 'high' }, /profile/],
+    ['a profile on a send', 'claudian_send_message', { sessionId: 's', text: 'x', profile: 'x' }, /unexpected argument/i],
+    ['a fractional limit', 'claudian_list_destinations', { limit: 2.5 }, /"limit" must be a positive integer/],
+    ['a string limit', 'claudian_list_destinations', { limit: '10' }, /"limit" must be a positive integer/],
     ['a non-boolean project', 'claudian_list_destinations', { project: 'true' }, /"project" must be a boolean/],
     ['a numeric project', 'claudian_list_destinations', { project: 1 }, /"project" must be a boolean/],
     ['a non-boolean includeProjects', 'claudian_list_destinations', { includeProjects: 'yes' }, /"includeProjects" must be a boolean/],

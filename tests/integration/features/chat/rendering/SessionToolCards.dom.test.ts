@@ -2,6 +2,7 @@
 import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
+import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Component, Notice } from 'obsidian';
@@ -17,7 +18,7 @@ const RECIPIENT = 'conv-1791946999103-cb11o0a4z';
 const listResult = (extra: Record<string, unknown> = {}) => JSON.stringify({
   sessions: [
     { sessionId: CALLER, title: 'list the recent sessions, send a test msg to the l...', provider: 'deepseek', status: 'running', active: true, self: true },
-    { sessionId: RECIPIENT, title: 'hi', provider: 'deepseek', status: 'idle', active: false },
+    { sessionId: RECIPIENT, title: 'hi', provider: 'deepseek', status: 'idle', active: false, archived: true },
     { sessionId: 'conv-1791775526480-y16u643yx', title: 'Fact-check four pipeline target clinical data c...', provider: 'claude', status: 'awaiting-user', active: false },
   ],
   truncated: true,
@@ -71,6 +72,7 @@ it('replays a destination listing with status badges, self marker and session li
     for (const row of rows.slice(1)) expect(row.textContent).not.toMatch(/Running|Awaiting input|This session|DeepSeek Harness|Claude Code/);
     expect(within(card).getByText('More sessions not shown')).toBeTruthy();
 
+    expect(within(rows[1]).getByText('Archived')).toBeTruthy();
     const link = within(rows[1]).getByRole('button', { name: 'hi' });
     expect(link.getAttribute('type')).toBe('button');
     // List rows carry no hover labels: no tooltip on the link, the row, or the list.
@@ -118,7 +120,10 @@ it.each([
   } finally { h.renderer.dispose(); }
 });
 
-it('streams a live send card whose recipient, requested model and message come from the result', async () => {
+it.each([
+  ['an existing session', { sessionId: RECIPIENT }, 'hi'],
+  ['a legacy creation', {}, 'New session'],
+] as const)('streams a send card for %s with the requested model and message', async (_kind, target, label) => {
   const h = setup();
   const state = new ChatState();
   const stream = new ToolCallStream({
@@ -130,7 +135,7 @@ it('streams a live send card whose recipient, requested model and message come f
   state.currentContentEl = contentEl;
   try {
     stream.use({ type: 'tool_use', id: 'send', name: 'claudian_send_message', input: {
-      sessionId: RECIPIENT, text: MESSAGE, model: 'deepseek-pro', reasoning: 'low',
+      ...target, text: MESSAGE, model: 'deepseek-pro', reasoning: 'low',
     } }, message);
     stream.flush();
     stream.complete({ type: 'tool_result', id: 'send', content: JSON.stringify({
@@ -144,7 +149,7 @@ it('streams a live send card whose recipient, requested model and message come f
     expect(within(card).getByText('low')).toBeTruthy();
     // The full message keeps its line break as plain text.
     expect(within(card).getByText((_, el) => el?.textContent === MESSAGE && el.children.length === 0)).toBeTruthy();
-    fireEvent.click(within(card).getByRole('button', { name: 'hi' }));
+    fireEvent.click(within(card).getByRole('button', { name: label }));
     await waitFor(() => expect(h.openConversation).toHaveBeenCalledWith(RECIPIENT));
     expect((await axe(h.messagesEl)).violations).toEqual([]);
   } finally { stream.cancelAll(); h.renderer.dispose(); }
@@ -259,4 +264,41 @@ it('shows how a send was delivered, and names an interrupt without a message as 
     // A plain send stays as before: no delivery line.
     expect(within(cards[3]).queryByText(/Steer|Interrupt|Mode/)).toBeNull();
   } finally { h.renderer.dispose(); }
+});
+
+it.each(['live', 'history'])('renders profile choices and the created session in %s cards', async surface => {
+  const h = setup();
+  const calls: ToolCallInfo[] = [
+    { id: 'profiles', name: 'claudian_list_profiles', input: {}, status: 'completed', result: JSON.stringify({
+      profiles: [{ name: 'Reviewer', description: 'Reviews notes' }, { name: 'Writer', unavailable: 'Disabled provider' }],
+    }) },
+    { id: 'create', name: 'claudian_create_session', input: { profile: 'Reviewer', text: 'Check the note' },
+      status: 'completed', result: JSON.stringify({ sessionId: RECIPIENT, title: 'Untitled', provider: 'claude', status: 'started' }) },
+  ];
+  const state = new ChatState();
+  const stream = new ToolCallStream({
+    state, plugin: await createChatFeatureHost(),
+    indicator: { show: () => undefined }, getMessagesEl: () => h.messagesEl,
+  });
+  try {
+    if (surface === 'history') h.renderer.renderMessages([assistant(calls)], () => '');
+    else {
+      const message = assistant([]);
+      state.currentContentEl = h.renderer.addMessage(message).createDiv();
+      for (const { id, name, input, result } of calls) {
+        stream.use({ type: 'tool_use', id, name, input }, message);
+        stream.flush();
+        stream.complete({ type: 'tool_result', id, content: result! }, message);
+      }
+    }
+    const profiles = within(expand(h.messagesEl, /List profiles/)).getAllByRole('listitem');
+    expect(profiles[0].textContent).toMatch(/Reviewer.*Reviews notes/);
+    expect(profiles[1].textContent).toMatch(/Writer.*Disabled provider/);
+    const card = within(expand(h.messagesEl, /Create session/));
+    expect(card.getByText('Reviewer')).toBeTruthy();
+    expect(card.getByText('Check the note')).toBeTruthy();
+    fireEvent.click(card.getByRole('button', { name: 'New session' }));
+    await waitFor(() => expect(h.openConversation).toHaveBeenCalledWith(RECIPIENT));
+    expect((await axe(h.messagesEl)).violations).toEqual([]);
+  } finally { stream.cancelAll(); h.renderer.dispose(); }
 });

@@ -15,6 +15,7 @@ import { createGrokVersionRunner, GROK_UNIFIED_VERSION, legacyGrokCLIBuild } fro
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { grokWSLToolUpdates } from '@test/helpers/providers/grokWSLTools';
 import { NativeRPCError } from '@test/helpers/providers/NativeRPCTestProcess';
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 import { testDate } from '@test/helpers/testClock';
 import { readWSLExec } from '@test/helpers/WSLLaunch';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
@@ -1338,9 +1339,9 @@ describe('WSL installations', () => {
       return { stopReason: 'end_turn' };
     };
     const sessionTools = {
+      ...unconfiguredSessionTools,
       list: vi.fn(async () => ({ sessions: [] })),
       send: vi.fn(async () => ({ sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'queued' as const })),
-      read: vi.fn(),
     };
     const backend = createWSLBackend(await createWSLHost(), [native]);
     const session = backend.createSession({

@@ -1,6 +1,7 @@
 // @test-ci {"native":true}
 import { collect as collectEvents, deferred } from '@test/helpers/async';
 import { buildSDKMessage } from '@test/helpers/sdkMessages';
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 const mockFS = await import('node:fs/promises');
 
 import * as fs from 'node:fs/promises';
@@ -264,7 +265,7 @@ describe('ClaudeExecutionBackend', () => {
     try {
       await collectEvents(session.execute(createRequest()).events);
       expect(sdkMock.getLastOptions()?.mcpServers).toBeUndefined();
-      sessionTools = { list: async () => ({ sessions: [] }), send: vi.fn(), read: vi.fn() };
+      sessionTools = { ...unconfiguredSessionTools, list: async () => ({ sessions: [] }) };
       await collectEvents(session.execute(createRequest()).events);
       expect(sdkMock.getQueryCallCount()).toBe(2);
       expect(sdkMock.getLastOptions()?.mcpServers).toHaveProperty('claudian_sessions');

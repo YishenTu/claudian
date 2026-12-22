@@ -1,6 +1,8 @@
 import type {
+  SessionToolCreateSessionArgs,
   SessionToolDestinations,
   SessionToolListDestinationsArgs,
+  SessionToolProfile,
   SessionToolReadSessionArgs,
   SessionToolReadSessionResult,
   SessionToolSendMessageArgs,
@@ -17,6 +19,8 @@ import type { ProviderToolPolicy } from './ProviderExecutionRequest';
  * model-facing messages.
  */
 export interface ProviderSessionToolPort {
+  listProfiles(signal: AbortSignal): Promise<{ profiles: SessionToolProfile[] }>;
+  create(args: SessionToolCreateSessionArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult>;
   list(args: SessionToolListDestinationsArgs, signal: AbortSignal): Promise<SessionToolDestinations>;
   send(args: SessionToolSendMessageArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult>;
   read(args: SessionToolReadSessionArgs, signal: AbortSignal): Promise<SessionToolReadSessionResult>;

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 
 import type { ProviderExecutionSession, ProviderSessionToolPort, ProviderToolPolicy } from '@/core/execution';
 import { PiExecutionBackend } from '@/providers/pi/execution/PiExecutionBackend';
@@ -128,7 +129,7 @@ describe('Pi session tools through the generated extension', () => {
     sessionFile = path.join(root, '.pi', 'agent', 'sessions', 'source.jsonl');
     await fs.mkdir(path.dirname(sessionFile), { recursive: true });
     await fs.writeFile(sessionFile, JSON.stringify({ type: 'session', version: 3, id: 'pi-source', cwd: root }) + '\n');
-    port = { list: vi.fn().mockResolvedValue({ sessions: [] }), send: vi.fn().mockResolvedValue({ sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'queued' }), read: vi.fn() };
+    port = { ...unconfiguredSessionTools, list: vi.fn().mockResolvedValue({ sessions: [] }), send: vi.fn().mockResolvedValue({ sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'queued' }) };
   });
 
   afterEach(async () => {
@@ -176,7 +177,7 @@ describe('Pi session tools through the generated extension', () => {
     expect(await kernel.request('fixture_tools')).toEqual({ tools: [] });
     const unbound = await openRun();
     await kernel.request('fixture_emit', { event: { type: 'tool_execution_start', toolCallId: 'unbound', toolName: 'claudian_send_message' } });
-    const denied = await kernel.request<{ value: string }>('fixture_private_input', { dialogId: 'unbound-dialog', payload: { name: 'claudian_send_message', toolCallId: 'unbound', args: { text: 'No' } } });
+    const denied = await kernel.request<{ value: string }>('fixture_private_input', { dialogId: 'unbound-dialog', payload: { name: 'claudian_send_message', toolCallId: 'unbound', args: { sessionId: 'recipient', text: 'No' } } });
     expect(JSON.parse(denied.value)).toMatchObject({ isError: true, text: expect.stringMatching(/main chat/) });
     expect(port.send).not.toHaveBeenCalled();
     unbound.run.cancel();
@@ -187,6 +188,8 @@ describe('Pi session tools through the generated extension', () => {
       { name: 'claudian_list_destinations', parameters: { type: 'object', properties: {} } },
       { name: 'claudian_send_message', parameters: { properties: expect.objectContaining({ text: expect.anything(), mode: expect.anything() }) } },
       { name: 'claudian_read_session', parameters: { required: ['sessionId'] } },
+      { name: 'claudian_list_profiles', parameters: { properties: {} } },
+      { name: 'claudian_create_session', parameters: { required: ['text'] } },
     ] });
     const { drained } = await openRun();
     expect(await kernel.request('fixture_tool', { name: 'claudian_list_destinations', toolCallId: 'list', args: {} }))
@@ -212,7 +215,7 @@ describe('Pi session tools through the generated extension', () => {
     await createSession();
     // The fixture can call registered tools despite native filtering, exercising the call-time guard.
     const { run, drained } = await openRun(toolPolicy);
-    const result = await kernel.request('fixture_tool', { name: 'claudian_send_message', toolCallId: 'denied', args: { text: 'No' } });
+    const result = await kernel.request('fixture_tool', { name: 'claudian_send_message', toolCallId: 'denied', args: { sessionId: 'recipient', text: 'No' } });
     expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/default tool policy/) }] });
     expect(port.send).not.toHaveBeenCalled();
     const index = kernel.launchSpec.args.indexOf('--tools');
@@ -234,7 +237,7 @@ describe('Pi session tools through the generated extension', () => {
     });
     await createSession();
     const { run, drained } = await openRun();
-    const result = kernel.request('fixture_tool', { name: 'claudian_send_message', toolCallId: 'pending', args: { text: 'Wait' } }).catch(() => undefined);
+    const result = kernel.request('fixture_tool', { name: 'claudian_send_message', toolCallId: 'pending', args: { sessionId: 'recipient', text: 'Wait' } }).catch(() => undefined);
     await called;
     expect(callSignal.aborted).toBe(false);
     if (action === 'tool end') await kernel.request('fixture_tool_end', { toolCallId: 'pending' });
@@ -255,7 +258,7 @@ describe('Pi session tools through the generated extension', () => {
     await kernel.request('fixture_emit', { event: { type: 'agent_settled' } });
     await first.drained;
     const next = await openRun();
-    const late = await kernel.request('fixture_private_input', { dialogId: 'late', payload: { name: 'claudian_send_message', toolCallId: 'old', args: { text: 'Late' } } });
+    const late = await kernel.request('fixture_private_input', { dialogId: 'late', payload: { name: 'claudian_send_message', toolCallId: 'old', args: { sessionId: 'recipient', text: 'Late' } } });
     expect(late).toMatchObject({ cancelled: true });
     expect(port.send).not.toHaveBeenCalled();
     next.run.cancel();

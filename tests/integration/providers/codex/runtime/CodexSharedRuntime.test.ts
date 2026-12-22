@@ -8,6 +8,7 @@ import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { type CodexNativeRequest, type CodexNativeTestProcess as FakeProcess,CodexRuntimeHarness } from '@test/helpers/providers/codex/CodexRuntimeHarness';
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 import { testClock } from '@test/helpers/testClock';
 import spawn from 'cross-spawn';
 
@@ -261,27 +262,27 @@ describe('Codex shared runtime', () => {
 
   it.each([true, false])('registers session specs and their version only with a port (%s)', async ported => {
     mockNative.autoReconcile = true;
-    const port = { list: vi.fn(async () => ({ sessions: [] })), send: vi.fn(), read: vi.fn() };
+    const port = { ...unconfiguredSessionTools, list: vi.fn(async () => ({ sessions: [] })) };
     const session = createBackend(plugin, createRuntime()).createSession({ ...config, ...(ported ? { sessionTools: port } : {}) });
     const output = collect(session.execute(request).events);
     const process = await waitForRequest('turn/start');
     const specs = process.requests.find(call => call.method === 'thread/start')!.params.dynamicTools ?? [];
     expect(specs.filter((spec) => spec.namespace === 'claudian_sessions').map((spec) => spec.name))
-      .toEqual(ported ? ['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session'] : []);
+      .toEqual(ported ? ['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session', 'claudian_list_profiles', 'claudian_create_session'] : []);
     expect(specs.every((spec) => !('type' in spec))).toBe(true);
     expect(await sessionToolCall(process, 'thread-1')).toMatchObject({ result: { success: ported } });
     expect(port.list.mock.calls).toHaveLength(ported ? 1 : 0);
     complete(process, 'thread-1');
     await output;
     // The version is published with the thread once Codex accepts its first turn.
-    expect(session.getSnapshot().providerState?.sessionToolVersion).toBe(ported ? 5 : undefined);
+    expect(session.getSnapshot().providerState?.sessionToolVersion).toBe(ported ? 6 : undefined);
     await session.dispose();
   });
 
   it.each([undefined, 1])('resumes a version %s thread without attempting to replace its fixed specs', async sessionToolVersion => {
     mockNative.autoReconcile = true;
     const session = createBackend(plugin, createRuntime()).createSession({ ...config,
-      sessionTools: { list: async () => ({ sessions: [] }), send: vi.fn(), read: vi.fn() },
+      sessionTools: { ...unconfiguredSessionTools, list: async () => ({ sessions: [] }) },
       resumeSeed: { providerSessionId: 'existing', providerState: { threadId: 'existing', sessionToolVersion } },
     });
     const output = collect(session.execute(request).events);
@@ -299,7 +300,7 @@ describe('Codex shared runtime', () => {
     { kind: 'read-only' }, { kind: 'passive' },
   ])('denies session calls under $kind on fresh and resumed tool-bearing threads', async toolPolicy => {
     mockNative.autoReconcile = true;
-    const port = { list: vi.fn(async () => ({ sessions: [] })), send: vi.fn(), read: vi.fn() };
+    const port = { ...unconfiguredSessionTools, list: vi.fn(async () => ({ sessions: [] })) };
     const backend = createBackend(plugin, createRuntime());
     for (const resume of [false, true]) {
       const session = backend.createSession({ ...config, sessionTools: port, ...(resume ? {
@@ -346,14 +347,14 @@ describe('Codex shared runtime', () => {
     let enter!: () => void;
     const entered = new Promise<void>(resolve => { enter = resolve; });
     const admitted: string[] = [];
-    const port: ProviderSessionToolPort = { list: async () => ({ sessions: [] }), send: async (args, runSignal) => {
+    const port: ProviderSessionToolPort = { ...unconfiguredSessionTools, list: async () => ({ sessions: [] }), create: async (args, runSignal) => {
       signal = runSignal;
       enter();
       await creation;
       runSignal.throwIfAborted();
-      admitted.push(args.text!);
+      admitted.push(args.text);
       return { sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'started' };
-    }, read: vi.fn() };
+    } };
     const session = createBackend(plugin, createRuntime()).createSession({ ...config, sessionTools: port });
     const run = session.execute(request);
     const output = collect(run.events);
@@ -376,11 +377,11 @@ describe('Codex shared runtime', () => {
     mockNative.autoReconcile = true;
     const admitted: string[] = [];
     let signal: AbortSignal | undefined;
-    const port: ProviderSessionToolPort = { list: vi.fn(async () => ({ sessions: [] })), send: async (args, runSignal) => {
+    const port: ProviderSessionToolPort = { ...unconfiguredSessionTools, list: vi.fn(async () => ({ sessions: [] })), create: async (args, runSignal) => {
       signal = runSignal;
-      admitted.push(args.text!);
+      admitted.push(args.text);
       return { sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'started' };
-    }, read: vi.fn() };
+    } };
     const session = createBackend(plugin, createRuntime()).createSession({ ...config, sessionTools: port });
     const run = session.execute(request);
     const output = collect(run.events);
@@ -404,7 +405,7 @@ describe('Codex shared runtime', () => {
   it.each(['recovered completion', 'terminal error', 'exhausted recovery'])('rejects old calls after %s while the next start is unacknowledged', async terminal => {
     vi.useFakeTimers();
     mockNative.autoReconcile = true;
-    const port = { list: vi.fn(async () => ({ sessions: [] })), send: vi.fn(), read: vi.fn() };
+    const port = { ...unconfiguredSessionTools, list: vi.fn(async () => ({ sessions: [] })) };
     const session = createBackend(plugin, createRuntime()).createSession({ ...config, sessionTools: port });
     try {
       const output = collect(session.execute(request).events);
@@ -445,7 +446,7 @@ describe('Codex shared runtime', () => {
 
   it('rejects an old native call after the thread is reattached to a new session', async () => {
     mockNative.autoReconcile = true;
-    const port = { list: vi.fn(async () => ({ sessions: [] })), send: vi.fn(), read: vi.fn() };
+    const port = { ...unconfiguredSessionTools, list: vi.fn(async () => ({ sessions: [] })) };
     const backend = createBackend(plugin, createRuntime());
     const first = backend.createSession({ ...config, sessionTools: port });
     const output = collect(first.execute(request).events);

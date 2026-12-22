@@ -1,3 +1,5 @@
+import { testTime } from '@test/helpers/testClock';
+
 import type { ProviderToolPolicy } from '@/core/execution';
 import type { ProviderSessionToolPort } from '@/core/execution/ProviderSessionToolPort';
 import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
@@ -12,8 +14,10 @@ import type {
 
 function createPort() {
   const port = {
+    create: vi.fn<ProviderSessionToolPort['create']>(),
+    listProfiles: vi.fn<ProviderSessionToolPort['listProfiles']>(),
     list: vi.fn<(...args: [SessionToolListDestinationsArgs, AbortSignal]) => Promise<SessionToolDestinations>>(async () => ({
-      sessions: [{ sessionId: 'conv-2', title: 'Review', provider: 'codex', status: 'idle', active: true }],
+      sessions: [{ sessionId: 'conv-2', title: 'Review', provider: 'codex', status: 'idle', active: true, lastActivityAt: testTime() }],
     })),
     send: vi.fn<(...args: [SessionToolSendMessageArgs, AbortSignal]) => Promise<SessionToolSendMessageResult>>(
       async () => ({ sessionId: 'conv-2', title: 'Review', provider: 'codex', status: 'queued' }),
@@ -39,7 +43,7 @@ describe('invokeSessionTool', () => {
 
     expect(result.isError).toBe(false);
     expect(JSON.parse(result.text)).toEqual({
-      sessions: [{ sessionId: 'conv-2', title: 'Review', provider: 'codex', status: 'idle', active: true }],
+      sessions: [{ sessionId: 'conv-2', title: 'Review', provider: 'codex', status: 'idle', active: true, lastActivityAt: testTime() }],
     });
     expect(port.list).toHaveBeenCalledWith({ includeProviders: true, limit: 50 }, signal);
   });
@@ -68,11 +72,15 @@ describe('invokeSessionTool', () => {
     const signal = new AbortController().signal;
 
     const results = await Promise.all([
+      invokeSessionTool('claudian_list_profiles', {}, { port: bound ? port : undefined, toolPolicy, signal }),
+      invokeSessionTool('claudian_create_session', { text: 'Hi' }, { port: bound ? port : undefined, toolPolicy, signal }),
       invokeSessionTool('claudian_list_destinations', {}, { port: bound ? port : undefined, toolPolicy, signal }),
-      invokeSessionTool('claudian_send_message', { text: 'Hi' }, { port: bound ? port : undefined, toolPolicy, signal }),
+      invokeSessionTool('claudian_send_message', { sessionId: 'conv-2', text: 'Hi' }, { port: bound ? port : undefined, toolPolicy, signal }),
       invokeSessionTool('claudian_read_session', { sessionId: 'conv-2' }, { port: bound ? port : undefined, toolPolicy, signal }),
     ]);
 
+    expect(port.create).not.toHaveBeenCalled();
+    expect(port.listProfiles).not.toHaveBeenCalled();
     for (const result of results) {
       expect(result.isError).toBe(true);
       expect(result.text).toMatch(/only available in Claudian main chat sessions/);
@@ -105,6 +113,7 @@ describe('invokeSessionTool', () => {
     });
 
     expect(invalid).toEqual({ isError: true, text: '"text" must be a non-empty string.' });
+    expect(port.create).not.toHaveBeenCalled();
     expect(cancelled).toEqual({ isError: true, text: 'The session tool call was cancelled.' });
     expect(port.list).not.toHaveBeenCalled();
     expect(port.send).not.toHaveBeenCalled();

@@ -1,4 +1,4 @@
-import type { ProviderSelectionSnapshot, ProviderSessionReference } from '@/core/execution/ProviderExecutionRequest';
+import type { ProviderProfileReference, ProviderSelectionSnapshot, ProviderSessionReference } from '@/core/execution/ProviderExecutionRequest';
 import type { BrowserSelectionContext } from '@/core/prompt/browserContext';
 import type { CanvasSelectionContext } from '@/core/prompt/canvasContext';
 import type { EditorSelectionContext } from '@/core/prompt/editorContext';
@@ -16,6 +16,7 @@ export interface ChatTurnRequest {
   selections?: readonly ProviderSelectionSnapshot[];
   /** Original composer text for recovery before provider acceptance. */
   draftContent?: string;
+  profileReferences?: readonly ProviderProfileReference[];
   sessionReferences?: readonly ProviderSessionReference[];
   text: string;
   images?: ImageAttachment[];

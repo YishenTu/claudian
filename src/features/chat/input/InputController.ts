@@ -17,8 +17,8 @@ import { encodeSessionMessage, type MailboxMessage } from '@/core/session-tools/
 import type { AskUserAnswers, ChatMessage, ToolCallInfo } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { type ComposerKeyIntent, composerSteerShortcut } from '@/features/chat/composer/ComposerKeyIntent';
-import { findComposerSessionMentions } from '@/features/chat/composer/composerSessionMentions';
-import { resolveSessionMentions } from '@/features/chat/composer/resolveSessionMentions';
+import { findComposerMentions } from '@/features/chat/composer/composerMentions';
+import { resolveComposerMentions } from '@/features/chat/composer/resolveComposerMentions';
 import type { SessionComposerPort } from '@/features/chat/composer/SessionComposer';
 import type { ConversationController } from '@/features/chat/conversation/ConversationController';
 import { FirstTurnAdmission } from '@/features/chat/conversation/FirstTurnAdmission';
@@ -443,10 +443,10 @@ export class InputController {
       return queued ? 'queued' : 'handled';
     }
 
-    const hasSessionMentions = !options?.turnRequestOverride && findComposerSessionMentions(content).length > 0;
-    if (destination === 'side' && (sideChat || hasSessionMentions)) {
+    const hasMentions = !options?.turnRequestOverride && findComposerMentions(content).length > 0;
+    if (destination === 'side' && (sideChat || hasMentions)) {
       // An immediate side submission settles deferred main review; reference preparation does not.
-      if (!hasSessionMentions) this.execution.reportDeferredReview();
+      if (!hasMentions) this.execution.reportDeferredReview();
       const mainOnly = detectMainOnlyBuiltInCommand(content, this.#getActiveProviderId());
       if (mainOnly) {
         new Notice(t('chat.sideChat.mainOnlyCommand', { command: mainOnly.name }));
@@ -454,7 +454,7 @@ export class InputController {
       }
     }
 
-    if (hasSessionMentions) {
+    if (hasMentions) {
       const conversationId = state.currentConversationId;
       const capturedSideRuntime = sideChat?.runtime;
       const images = [...(imageOverride ?? composerDraft.images)];
@@ -473,18 +473,18 @@ export class InputController {
         this.deps.getInputEl()?.setAttribute?.('aria-busy', 'true');
         try {
           const resolved = destination === 'side' && capturedSideRuntime
-            ? await capturedSideRuntime.prepareSubmission(sideSignal => resolveSessionMentions(this.deps.plugin, content, sideSignal))
-            : await resolveSessionMentions(this.deps.plugin, content, signal);
+            ? await capturedSideRuntime.prepareSubmission(sideSignal => resolveComposerMentions(this.deps.plugin, content, sideSignal))
+            : await resolveComposerMentions(this.deps.plugin, content, signal);
           signal.throwIfAborted();
           if (state.currentConversationId !== conversationId || !this.deps.canStartTurn()
             || (destination === 'side' && sideChat?.runtime !== capturedSideRuntime)) {
             throw new Error('The destination changed while preparing session references.');
           }
           const turnRequest = { ...captured.turnRequest, text: resolved.text, draftContent: original.content,
-            sessionReferences: resolved.references };
+            ...resolved.context };
           if (destination === 'side') {
             const accepted = await sideChat?.submitToSide(resolved.text, images,
-              { ...sideContext, sessionReferences: resolved.references }, resolved.text);
+              { ...sideContext, ...resolved.context }, resolved.text);
             if (!accepted) throw new Error('The side chat could not accept this message.');
             submission.phase = 'handled';
           } else if (ownsMainTurn) {

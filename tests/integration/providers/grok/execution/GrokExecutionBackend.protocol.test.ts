@@ -9,6 +9,7 @@ import { answerApproval } from '@test/helpers/features/chat/approvalDecisionOpti
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { createGrokVersionRunner, GROK_LEGACY_VERSION, GROK_UNIFIED_VERSION, legacyGrokCLIBuild } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { readGrokCatalog, writeGrokCatalog } from '@test/helpers/providers/grokSettings';
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 import { testDate } from '@test/helpers/testClock';
 
 import type {
@@ -426,7 +427,7 @@ describe('GrokExecutionBackend', () => {
     const route = { url: 'http://127.0.0.1:1234/mcp', routeId: 'private-route', headers: { 'X-Claudian-Route': 'private-route' }, dispose };
     const registerMCPRoute = vi.fn(async (_handler: SessionToolCallHandler) => route);
     const host = await (await createGrokHost('grok-4', { sessionToolEndpoint: { registerMCPRoute, registerCallRoute: vi.fn() } }));
-    const port = { list: vi.fn(async (_args: SessionToolListDestinationsArgs, _signal: AbortSignal) => ({ sessions: [] })), send: vi.fn(async () => ({ sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'queued' as const })), read: vi.fn() };
+    const port = { ...unconfiguredSessionTools, list: vi.fn(async (_args: SessionToolListDestinationsArgs, _signal: AbortSignal) => ({ sessions: [] })), send: vi.fn(async () => ({ sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'queued' as const })) };
     const servers = [{ type: 'http', name: 'claudian_sessions', url: route.url, headers: [{ name: 'X-Claudian-Route', value: route.routeId }] }];
     return { host, port, route, registerMCPRoute, servers };
   }
@@ -505,7 +506,7 @@ describe('GrokExecutionBackend', () => {
       await native.waitForCall('prompt', 2);
       expect(fixture.registerMCPRoute).toHaveBeenCalledTimes(1);
       const handler = fixture.registerMCPRoute.mock.calls[0][0];
-      const result = await handler({ name: 'claudian_send_message', args: { text: 'hello' }, signal: new AbortController().signal });
+      const result = await handler({ name: 'claudian_send_message', args: { sessionId: 'recipient', text: 'hello' }, signal: new AbortController().signal });
       const allowed = kind === 'provider-default';
       expect(result.isError).toBe(!allowed);
       expect(fixture.port.send).toHaveBeenCalledTimes(allowed ? 1 : 0);

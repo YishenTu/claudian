@@ -3,9 +3,8 @@ import { type ChatMessage, type Conversation, isCanonicalUserMessage } from '@/c
 import { getResponseSegments } from '@/features/chat/rendering/NotificationBoundaries';
 import { getFinalResponseText, isStandaloneTaskNotification } from '@/features/chat/rendering/ResponseLayout';
 
-/** Keeps one read within what native tool results accept. */
-const DEFAULT_MAX_CHARS = 40_000;
-const TRUNCATED = '\n(truncated)';
+/** Page budget, except that the newest eligible turn always fits. */
+const PAGE_BYTES = 32 * 1024;
 
 export interface SessionSnapshotPage {
   readonly content: string;
@@ -77,12 +76,12 @@ export function formatLastReply(messages: readonly ChatMessage[], running: boole
   return final.trim() ? final : formatEmptyReply(turn.responses);
 }
 
-/** Each turn's prompt and final reply, latest turns first to fit `maxChars`. */
+/** Each turn's prompt and final reply, fitting the newest turns first. */
 export function formatSessionSnapshot(
   metadata: Pick<Conversation, 'id' | 'title' | 'providerId' | 'createdAt' | 'lastActivityAt'>,
   messages: readonly ChatMessage[],
   running: boolean,
-  options: { beforeTurn?: number; maxChars?: number } = {},
+  options: { beforeTurn?: number } = {},
 ): SessionSnapshotPage {
   const turns = splitFinishedTurns(messages, running);
   const header = `# ${metadata.title}\n\nID: ${metadata.id}\nProvider: ${metadata.providerId}\nCreated: ${new Date(metadata.createdAt).toISOString()}\nUpdated: ${new Date(metadata.lastActivityAt).toISOString()}`;
@@ -91,22 +90,15 @@ export function formatSessionSnapshot(
     return `## T${index + 1} user\n${getUserDisplayText(user)}\n\n## T${index + 1} assistant\n${formatReply(responses)}`;
   };
 
-  const maxChars = options.maxChars ?? DEFAULT_MAX_CHARS;
   const end = Math.min(turns.length, (options.beforeTurn ?? Infinity) - 1);
   const body: string[] = [];
   let used = 0;
   for (let index = end - 1; index >= 0; index--) {
     const text = formatTurn(index);
-    const cost = text.length + (body.length ? 2 : 0);
-    if (body.length && used + cost > maxChars) break;
-    // The newest turn is always returned, cut to the budget if it alone exceeds it.
-    let limit = maxChars;
-    if (text.length > limit) {
-      const before = text.charCodeAt(limit - 1);
-      const after = text.charCodeAt(limit);
-      if (before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF) limit--;
-    }
-    body.unshift(text.length > maxChars ? text.slice(0, limit) + TRUNCATED : text);
+    // Joining two JSON strings replaces two quotes with two escaped newlines (four bytes).
+    const cost = Buffer.byteLength(JSON.stringify(text)) + (body.length ? 2 : 0);
+    if (body.length && used + cost > PAGE_BYTES) break;
+    body.unshift(text);
     used += cost;
   }
   return {

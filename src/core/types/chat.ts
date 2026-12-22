@@ -1,4 +1,4 @@
-import type { ProviderSelectionSnapshot, ProviderSessionReference } from '../execution/ProviderExecutionRequest';
+import type { ProviderProfileReference, ProviderSelectionSnapshot, ProviderSessionReference } from '../execution/ProviderExecutionRequest';
 import type { ImageAttachment } from './ImageAttachment';
 import type { ProviderId } from './provider';
 import type { SubagentMode, ToolCallInfo, ToolProviderPayload, ToolResultDetails } from './tools';
@@ -16,7 +16,7 @@ export type ConversationOriginKind = 'fork' | 'session-tool';
 
 /**
  * The conversation that started this one, written once at creation: a fork records its source, and a session
- * created by `claudian_send_message` records its caller. Absent for sessions the user starts.
+ * created by a session tool records its caller. Absent for sessions the user starts.
  */
 export interface ConversationOrigin {
   readonly kind: ConversationOriginKind;
@@ -32,6 +32,7 @@ export interface ExecutionInputLinkedContentSnapshot {
 
 export interface ExecutionInputContextSnapshot {
   selections?: readonly ProviderSelectionSnapshot[];
+  profileReferences?: readonly ProviderProfileReference[];
   sessionReferences?: readonly ProviderSessionReference[];
   linkedContent?: ExecutionInputLinkedContentSnapshot;
 }

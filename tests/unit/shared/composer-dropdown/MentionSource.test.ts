@@ -34,6 +34,8 @@ describe('MentionSource', () => {
     const { source: value } = source({
       getCachedVaultFiles: () => files,
       getCachedVaultFolders: () => [],
+    }, {
+      getProfileItems: () => [{ id: 'profile:notes', kind: 'value', label: 'Research Notes', replacement: 'token ' }],
     });
     const compare = vi.spyOn(String.prototype, 'localeCompare');
     let items;
@@ -44,8 +46,10 @@ describe('MentionSource', () => {
     } finally {
       compare.mockRestore();
     }
-    expect(items.map(item => item.id)).toEqual(Array.from({ length: 100 }, (_, index) =>
-      `vault-file:Note ${String(index).padStart(4, '0')}.md`));
+    expect(items.map(item => item.id)).toEqual([
+      ...Array.from({ length: 100 }, (_, index) => `vault-file:Note ${String(index).padStart(4, '0')}.md`),
+      'profile:notes',
+    ]);
     // Ranking the retained 100 suggestions should not sort all 4096 matches.
     expect(comparisons).toBeLessThan(count * 3);
   });
@@ -181,6 +185,29 @@ describe('MentionSource', () => {
     }));
     value.destroy();
   });
+});
+
+it('ranks exact and prefix profiles before vault items and substring profiles after them', () => {
+  const now = testDate().getTime();
+  const names = ['Code Reviewer'];
+  const { source: value } = source({
+    getCachedVaultFiles: () => [file('review-notes.md', now)],
+    getCachedVaultFolders: () => [{ name: 'Reviews', path: 'Reviews' }],
+  }, {
+    getProfileItems: () => names.map(label => ({ id: label, kind: 'value', label, replacement: label })),
+    getSessionItems: () => [{ id: 'session:1', kind: 'value', label: 'Team review', replacement: 'token ', mtime: now }],
+  });
+  const signal = new AbortController().signal;
+  const labels = (query: string) => value.load(value.match(query, query.length)!, signal).map(item => item.label);
+  expect(labels('@rev')).toEqual(['review-notes.md', '@Reviews/', 'Team review', 'Code Reviewer']);
+
+  names.push('Book Reviewer', 'Review Pro', 'Review', 'Review Lite', 'Writer');
+  expect(labels('@review')).toEqual([
+    'Review', 'Review Lite', 'Review Pro', 'review-notes.md', '@Reviews/', 'Team review', 'Book Reviewer', 'Code Reviewer',
+  ]);
+  expect(labels('@').slice(0, names.length)).toEqual([
+    'Book Reviewer', 'Code Reviewer', 'Review', 'Review Lite', 'Review Pro', 'Writer',
+  ]);
 });
 
 it('mixes opt-in sessions with files by prefix then recency, including the empty query', async () => {

@@ -107,8 +107,8 @@ for await (const line of lines) {
       if (process.env.CLAUDIAN_TEST_PI_STARTUP_TOOL === '1' && !startupToolAttempted) {
         startupToolAttempted = true;
         const tool = tools.get('claudian_send_message');
-        write({ type: 'tool_execution_start', toolCallId: 'startup', toolName: tool.name, args: { text: 'Too early' } });
-        void tool.execute('startup', { text: 'Too early' }, new AbortController().signal, undefined, extensionContext).then(result => {
+        write({ type: 'tool_execution_start', toolCallId: 'startup', toolName: tool.name, args: { sessionId: 'recipient', text: 'Too early' } });
+        void tool.execute('startup', { sessionId: 'recipient', text: 'Too early' }, new AbortController().signal, undefined, extensionContext).then(result => {
           fs.writeFileSync(path.join(root, 'startup-tool.json'), JSON.stringify(result));
           write({ type: 'tool_execution_end', toolCallId: 'startup', toolName: tool.name, result });
         });

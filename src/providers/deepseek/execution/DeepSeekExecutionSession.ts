@@ -340,7 +340,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     this.assertRequest(requested);
     const text = input.input.filter(block => block.type === 'text').map(block => block.text).join('\n');
     if (/^\/compact(?:\s|$)/.test(text)) {
-      if (input.input.some(block => block.type === 'image') || input.context?.linkedContent || input.context?.sessionReferences?.length || input.context?.selections?.length) throw new AdmissionError('DeepSeek /compact does not accept attachments or linked context.');
+      if (input.input.some(block => block.type === 'image') || input.context?.linkedContent || input.context?.sessionReferences?.length || input.context?.profileReferences?.length || input.context?.selections?.length) throw new AdmissionError('DeepSeek /compact does not accept attachments or linked context.');
       if (!observer.permissionBoundaryAvailable()) throw new AdmissionError('Use Stop before compacting an active DeepSeek conversation.');
       requested.delivery = 'command';
       requested.channel.emit({ type: 'turn_started', accepted: true });

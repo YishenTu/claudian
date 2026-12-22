@@ -5,9 +5,11 @@ import {
   resolveConversationModel,
   resolveNewConversationModel,
 } from '@/core/providers/conversationModel';
+import { resolveProfile } from '@/core/providers/ProfileResolution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import type {
+  SessionToolProfile,
   SessionToolProjectDestination,
   SessionToolProviderDestination,
   SessionToolReasoningDestination,
@@ -38,9 +40,49 @@ export interface ResolvedDraftOptions extends Pick<OpenDraftOptions, 'text' | 'p
   readonly choice?: SessionChoice;
 }
 
-export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOptions) {
+function resolveSessionProfile(host: ChatFeatureHost, name: string) {
+  const match = host.profiles.lookupByName(name);
+  if (match.status === 'missing') return { unavailable: `Unknown profile "${name}".` };
+  if (match.status === 'ambiguous') {
+    return { unavailable: `Several profiles share the name "${name}". Ask the user to rename one.` };
+  }
+  const { profile } = match;
+  const result = resolveProfile(host.settings, profile);
+  if (result.status === 'unavailable') {
+    return { unavailable: result.reason === 'provider-disabled'
+      ? `Provider "${profile.providerId}" is disabled.`
+      : `Model "${profile.model}" is unavailable.` };
+  }
+  return { profile, setup: result.setup };
+}
+
+export function listSessionProfiles(host: ChatFeatureHost): SessionToolProfile[] {
+  return host.profiles.list().map(profile => {
+    const { setup, unavailable } = resolveSessionProfile(host, profile.name);
+    const { providerId, model, reasoning, permissionMode } = setup ?? profile;
+    return {
+      name: profile.name, description: profile.description, provider: providerId, model, reasoning, permissionMode,
+      ...(unavailable ? { unavailable } : {}),
+    };
+  });
+}
+
+export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOptions, profileName?: string) {
   validateSessionOptions(args);
-  return { ...resolveSessionChoice(args, host.settings), ...resolveContext(host, args) };
+  if (profileName !== undefined) {
+    const match = resolveSessionProfile(host, profileName);
+    if (!match.setup) {
+      const usable = listSessionProfiles(host).filter(item => !item.unavailable).map(item => item.name);
+      throw new Error(`${match.unavailable} Available: ${formatOptions(usable)}`);
+    }
+    const { providerId, model, reasoning, permissionMode } = match.setup;
+    return {
+      providerId, selectedModel: model, selectedReasoning: reasoning ?? undefined, profileId: match.profile.id,
+      selectedPermissionMode: permissionMode ?? undefined, ...resolveContext(host, args),
+    };
+  }
+  const { providerId, model, reasoning } = resolveSessionChoice(args, host.settings);
+  return { providerId, selectedModel: model, selectedReasoning: reasoning, ...resolveContext(host, args) };
 }
 
 /** Without an explicit selection, use the same defaults as a new blank tab, even with an empty catalog. */
@@ -62,18 +104,22 @@ function validateSessionOptions(args: SessionOptions): void {
   if (args.provider !== undefined && args.model === undefined) throw new Error('"provider" requires "model".');
 }
 
+export function assertSessionProject(host: ChatFeatureHost, projectId: string, purpose: 'list' | 'create'): void {
+  const project = host.projects.get(projectId);
+  if (project && (purpose === 'list' || !project.isArchived)) return;
+  const available = purpose === 'list' ? host.projects.list() : liveProjects(host);
+  if (!available.length) throw new Error('No project is available');
+  throw new Error(`Unknown project "${projectId}". Available: ${formatOptions(available.map(item => item.id))}`);
+}
+
 function resolveContext(host: ChatFeatureHost, args: SessionOptions) {
-  const { projectId } = args;
   // Creation drops unavailable projects. Reject an explicit choice before publishing anything.
-  if (projectId !== undefined && host.projects.get(projectId)?.isArchived !== false) {
-    const live = liveProjects(host).map(project => project.id);
-    throw new Error(live.length ? `Unknown project "${projectId}". Available: ${formatOptions(live)}` : 'No project is available');
-  }
+  if (args.projectId !== undefined) assertSessionProject(host, args.projectId, 'create');
   const linkedContentPath = args.linkedContentPath === undefined ? undefined : assertLinkedContentPath(args.linkedContentPath);
   if (linkedContentPath && !host.app.vault.getAbstractFileByPath(linkedContentPath)) {
     throw new Error(`Linked content "${linkedContentPath}" does not exist`);
   }
-  return { linkedContentPath };
+  return linkedContentPath ? { linkedContentPath } : {};
 }
 
 /** The reasoning a new session with this model would carry; null when the model has no reasoning control. */

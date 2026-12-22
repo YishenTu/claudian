@@ -4,7 +4,7 @@ import { Decoration, type DecorationSet, EditorView, keymap, placeholder, Widget
 import { type App, type Component, MarkdownRenderer, setIcon } from 'obsidian';
 
 import type { ProviderCommandKind } from '@/core/providers/commands/ProviderCommandEntry';
-import { type ComposerSessionMention, findComposerSessionMentions } from '@/features/chat/composer/composerSessionMentions';
+import { type ComposerMention, findComposerMentions } from '@/features/chat/composer/composerMentions';
 import { findComposerWikilinks } from '@/features/chat/composer/composerWikilinks';
 import { t } from '@/i18n/i18n';
 import { MarkdownRenderScope } from '@/shared/components/MarkdownRenderScope';
@@ -68,14 +68,17 @@ function createChip(view: EditorView, cls: string, label: string, icon: string |
   return el;
 }
 
-class SessionMentionWidget extends WidgetType {
-  constructor(private readonly title: string) { super(); }
+class MentionWidget extends WidgetType {
+  constructor(private readonly title: string, private readonly target: ComposerMention['target']) { super(); }
 
-  eq(other: SessionMentionWidget): boolean {
-    return this.title === other.title;
+  eq(other: MentionWidget): boolean {
+    return this.title === other.title && this.target === other.target;
   }
 
   toDOM(view: EditorView): HTMLElement {
+    if (this.target === 'profile') {
+      return createChip(view, 'claudian-composer-profile', t('chat.sessionTools.profileMention', { name: this.title }), 'user-round', this.title);
+    }
     return createChip(view, 'claudian-composer-session', `Session: ${this.title}`, 'message-circle-more', this.title);
   }
 }
@@ -104,7 +107,7 @@ interface ComposerCommandToken {
   kind: ProviderCommandKind;
 }
 
-type ComposerToken = ComposerSessionMention | ReturnType<typeof findComposerWikilinks>[number] | ComposerCommandToken;
+type ComposerToken = ComposerMention | ReturnType<typeof findComposerWikilinks>[number] | ComposerCommandToken;
 
 /** Scans that depend only on the document text, so selection-only and refresh transactions reuse them. */
 interface DocumentTokens {
@@ -113,7 +116,7 @@ interface DocumentTokens {
   readonly text: string;
   /** Shares one Markdown parse among every token kind of this text. */
   readonly filter: MarkdownTextTokenFilter;
-  /** Session mentions, then wikilinks: the resolver-independent tokens, in precedence order. */
+  /** Mentions, then wikilinks: the resolver-independent tokens, in precedence order. */
   readonly textTokens: readonly ComposerToken[];
   readonly commandCandidates: ReadonlyArray<{ index: number; fullMatch: string }>;
 }
@@ -123,7 +126,7 @@ function scanDocument(doc: Text): DocumentTokens {
   const filter = createMarkdownTextTokenFilter(text);
   return {
     doc, text, filter,
-    textTokens: [...findComposerSessionMentions(text, filter), ...findComposerWikilinks(text, filter)],
+    textTokens: [...findComposerMentions(text, filter), ...findComposerWikilinks(text, filter)],
     commandCandidates: [...text.matchAll(/(?<=^|\s)[^\s\w]\S*(?=\s|$)/g)]
       .map(match => ({ index: match.index, fullMatch: match[0] })),
   };
@@ -394,8 +397,8 @@ export class ComposerEditor {
         (range.from > link.index && range.from < end) || (range.to > link.index && range.to < end));
     });
     return Decoration.set(links.map(link => Decoration.replace({
-      widget: 'conversationId' in link
-        ? new SessionMentionWidget(link.title)
+      widget: 'target' in link
+        ? new MentionWidget(link.title, link.target)
         : 'kind' in link
           ? new CommandWidget(link.fullMatch, link.kind)
           : new WikilinkWidget(link.fullMatch, this.app, this.component, this.linkRevision),

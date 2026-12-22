@@ -49,6 +49,7 @@ export function mergeQueuedMessages(existing: QueuedMessage | null, incoming: Qu
     editorSelection: undefined,
     browserSelection: undefined,
     canvasSelection: undefined,
+    profileReferences: [...(earlier.profileReferences ?? []), ...(later.profileReferences ?? [])],
     sessionReferences: [...(earlier.sessionReferences ?? []), ...(later.sessionReferences ?? [])],
     ...(earlier.draftContent !== undefined || later.draftContent !== undefined ? {
       draftContent: appendRawDraftSuffix(earlier.draftContent ?? existing.content, later.draftContent ?? incoming.content),

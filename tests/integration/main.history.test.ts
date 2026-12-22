@@ -13,7 +13,7 @@ import type { Mock } from 'vitest';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { TOOL_SUBAGENT } from '@/core/tools/toolNames';
 import { type Conversation } from '@/core/types';
-import { resolveSessionMentions } from '@/features/chat/composer/resolveSessionMentions';
+import { resolveComposerMentions } from '@/features/chat/composer/resolveComposerMentions';
 import { ConversationTitleGeneration } from '@/features/chat/conversation/ConversationTitleGeneration';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { SessionRuntimePool } from '@/features/chat/sessions/SessionRuntimePool';
@@ -75,7 +75,7 @@ describe('ClaudianPlugin', () => {
           } else if (kind === 'last reply') {
             result = await service.readLastReply(id);
           } else if (kind === 'mention') {
-            result = (await resolveSessionMentions(host, `@[session](claudian-session:${id})`, new AbortController().signal)).references[0].id;
+            result = (await resolveComposerMentions(host, `@[session](claudian-session:${id})`, new AbortController().signal)).context.sessionReferences![0].id;
           } else {
             await titles.regenerate(id);
             result = repository.getSummary(id)?.title ?? '';
@@ -99,11 +99,11 @@ describe('ClaudianPlugin', () => {
         expect(host.getConversationMetadata(pending.id)).toBeNull();
         const signal = new AbortController().signal;
 
-        await expect(resolveSessionMentions(host, `Use @[Old](claudian-session:${target.id})`, signal)).resolves.toEqual({
+        await expect(resolveComposerMentions(host, `Use @[Old](claudian-session:${target.id})`, signal)).resolves.toEqual({
           text: `Use @"${target.title}"`,
-          references: [{ id: target.id, title: target.title, providerId: 'codex', updatedAt: new Date(at).toISOString() }],
+          context: { sessionReferences: [{ id: target.id, title: target.title, providerId: 'codex', updatedAt: new Date(at).toISOString() }] },
         });
-        await expect(resolveSessionMentions(host, '@[Gone](claudian-session:history-missing)', signal))
+        await expect(resolveComposerMentions(host, '@[Gone](claudian-session:history-missing)', signal))
           .rejects.toThrow('Could not mention session "Gone": That session no longer exists.');
       },
     );

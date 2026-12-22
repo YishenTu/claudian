@@ -13,6 +13,7 @@ import { nativeDefaults } from '@test/helpers/deepseek/NativeDefaults';
 import { childFollow, jobsOf, NativePeer, type NativePeerLifecycle, rootFollow } from '@test/helpers/deepseek/NativePeer';
 import { nativeRequest, nativeSessionId, requiredNativeString } from '@test/helpers/deepseek/NativeRequest';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 import { testDate } from '@test/helpers/testClock';
 import type { Mock } from 'vitest';
 
@@ -528,7 +529,7 @@ it('routes session tools through one Host route to the claimed root, denying unk
   const endpoint = sessionToolEndpoint();
   const list = vi.fn(async () => ({ sessions: [] }));
   const send = vi.fn(async () => ({ sessionId: 'target', title: 'Review', provider: 'codex', status: 'queued' as const }));
-  const alpha = open(port(), undefined, 'persistent', { list, send, read: vi.fn() });
+  const alpha = open(port(), undefined, 'persistent', { ...unconfiguredSessionTools, list, send });
   const a = await startSessionToolTurn(alpha, 'alpha');
   const b = await startSessionToolTurn(open(), 'beta');
   expect(endpoint.registerCallRoute).toHaveBeenCalledTimes(1);
@@ -558,14 +559,14 @@ it('routes session tools through one Host route to the claimed root, denying unk
   await Promise.all([a.done, b.done]);
   expect(a.events).toContainEqual(expect.objectContaining({ type: 'tool_started', name: 'claudian_send_message', input: { sessionId: 'target', text: 'review' }, providerPayload: { rawName: 'claudian_send_message' } }));
   const next = await startSessionToolTurn(alpha, 'alpha');
-  expect(await endpoint.call('child', 'claudian_send_message', { text: 'late' })).toMatchObject({ isError: true });
+  expect(await endpoint.call('child', 'claudian_send_message', { sessionId: 'target', text: 'late' })).toMatchObject({ isError: true });
   expect(send).toHaveBeenCalledTimes(1);
   peer.send('session/follow', { type: 'event', event: { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } }, childFollow('child'));
   peer.send('session/follow', { type: 'event', event: { seq: 4, type: 'turn/start', data: { turn: 2 } } }, childFollow('child'));
   // A root event behind the child frames observes the real session's follow queue, not fixture timing.
   emit('alpha', 'tool/call', { callId: 'barrier', name: 'read', arguments: '{}' });
   await until(() => next.events.some(event => event.type === 'tool_started' && event.toolCallId === 'barrier'));
-  expect(await endpoint.call('child', 'claudian_send_message', { text: 'automatic second child turn' })).toMatchObject({ isError: true });
+  expect(await endpoint.call('child', 'claudian_send_message', { sessionId: 'target', text: 'automatic second child turn' })).toMatchObject({ isError: true });
   peer.send('session/follow', { type: 'snapshot', cursor: 4, records: [
     { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
     { event: { seq: 3, type: 'turn/end', data: { turn: 1 } } },
@@ -573,7 +574,7 @@ it('routes session tools through one Host route to the claimed root, denying unk
   ] }, childFollow('child'));
   emit('alpha', 'tool/call', { callId: 'replay-barrier', name: 'read', arguments: '{}' });
   await until(() => next.events.some(event => event.type === 'tool_started' && event.toolCallId === 'replay-barrier'));
-  expect(await endpoint.call('child', 'claudian_send_message', { text: 'replayed child turn' })).toMatchObject({ isError: true });
+  expect(await endpoint.call('child', 'claudian_send_message', { sessionId: 'target', text: 'replayed child turn' })).toMatchObject({ isError: true });
   peer.send('session/follow', { type: 'event', event: { seq: 5, type: 'turn/end', data: { turn: 2 } } }, childFollow('child'));
   emit('alpha', 'turn/end', { turn: seq, reason: { kind: 'completed' } });
   await next.done;
@@ -587,7 +588,7 @@ it.each(['passive', 'read-only'] as const)('denies %s at call time even when the
   const endpoint = sessionToolEndpoint();
   const list = vi.fn(async () => ({ sessions: [] }));
   const input = request('Prompt');
-  const turn = await startSessionToolTurn(open(port(), undefined, 'persistent', { list, send: vi.fn(), read: vi.fn() }), 'alpha', input);
+  const turn = await startSessionToolTurn(open(port(), undefined, 'persistent', { ...unconfiguredSessionTools, list }), 'alpha', input);
   // Native retains a chat preset; policy must be checked by the dispatcher, independently of native permissions.
   Object.assign(input.toolPolicy, { kind });
   expect(await endpoint.call('alpha')).toMatchObject({ isError: true });
@@ -603,7 +604,7 @@ it.each(['cancel', 'terminal', 'release'] as const)('revokes session tool calls 
     signals.push(signal);
     return new Promise<{ sessions: [] }>(resolve => signal.addEventListener('abort', () => resolve({ sessions: [] }), { once: true }));
   });
-  const session = open(port(), undefined, 'persistent', { list, send: vi.fn(), read: vi.fn() });
+  const session = open(port(), undefined, 'persistent', { ...unconfiguredSessionTools, list });
   const first = await startSessionToolTurn(session, 'alpha');
   const pending = endpoint.call('alpha');
   await until(() => signals.length === 1);
@@ -628,7 +629,7 @@ it.each(['cancel', 'terminal', 'release'] as const)('revokes session tool calls 
 it('resolves nested child session-tool ownership when the root creation catalog arrives last', async () => {
   const endpoint = sessionToolEndpoint();
   const list = vi.fn(async () => ({ sessions: [] }));
-  const session = open(port(), undefined, 'persistent', { list, send: vi.fn(), read: vi.fn() });
+  const session = open(port(), undefined, 'persistent', { ...unconfiguredSessionTools, list });
   const turn = await startSessionToolTurn(session, 'alpha');
   for (const [id, parent] of [['child', 'alpha'], ['grandchild', 'child']]) {
     peer.send('$events', { type: 'emit', event: 'api-session/added', args: [{ sessionId: id, parentSessionId: parent, origin: 'subagent', agentAvailable: true, running: true }] });
@@ -659,7 +660,7 @@ it('resolves nested child session-tool ownership when the root creation catalog 
 it('reconciles one root session-tool invocation that arrives before native claims its run', async () => {
   const endpoint = sessionToolEndpoint();
   const list = vi.fn(async () => ({ sessions: [] }));
-  const session = open(port(), undefined, 'persistent', { list, send: vi.fn(), read: vi.fn() });
+  const session = open(port(), undefined, 'persistent', { ...unconfiguredSessionTools, list });
   const execution = session.execute(request('Prompt'));
   const events: ProviderExecutionEvent[] = [];
   const done = (async () => { for await (const event of execution.events) events.push(event); })();
@@ -678,7 +679,7 @@ it('reconciles one root session-tool invocation that arrives before native claim
 it.each(['native', 'request', 'session'] as const)('cancels a pending session-tool invocation with its %s lifetime', async ending => {
   const endpoint = sessionToolEndpoint();
   const list = vi.fn(async () => ({ sessions: [] }));
-  const session = open(port(), undefined, 'persistent', { list, send: vi.fn(), read: vi.fn() });
+  const session = open(port(), undefined, 'persistent', { ...unconfiguredSessionTools, list });
   const execution = session.execute(request('Prompt'));
   const events: ProviderExecutionEvent[] = [];
   const done = (async () => { for await (const event of execution.events) events.push(event); })();
@@ -711,7 +712,7 @@ it.each(['native', 'request', 'session'] as const)('cancels a pending session-to
 it('bounds ownership reconciliation and denies a call whose run native never claims', async () => {
   const endpoint = sessionToolEndpoint();
   const list = vi.fn(async () => ({ sessions: [] }));
-  const session = open(port(), undefined, 'persistent', { list, send: vi.fn(), read: vi.fn() });
+  const session = open(port(), undefined, 'persistent', { ...unconfiguredSessionTools, list });
   const execution = session.execute(request('Prompt'));
   const events: ProviderExecutionEvent[] = [];
   const done = (async () => { for await (const event of execution.events) events.push(event); })();
@@ -737,11 +738,11 @@ it.each(['native', 'request', 'timeout'] as const)('denies a pre-announcement ch
   peer.onCall = (method, args) => method === 'session/cancel' ? {} : nativeCall(method, args);
   const endpoint = sessionToolEndpoint();
   const list = vi.fn(async () => ({ sessions: [] }));
-  const session = open(port(), undefined, 'persistent', { list, send: vi.fn(), read: vi.fn() });
+  const session = open(port(), undefined, 'persistent', { ...unconfiguredSessionTools, list });
   const first = await startSessionToolTurn(session, 'alpha');
   // Another live claim keeps an unresolved caller ambiguous when alpha ends.
   const otherList = vi.fn(async () => ({ sessions: [] }));
-  const other = await startSessionToolTurn(open(port(), undefined, 'persistent', { list: otherList, send: vi.fn(), read: vi.fn() }), 'beta');
+  const other = await startSessionToolTurn(open(port(), undefined, 'persistent', { ...unconfiguredSessionTools, list: otherList }), 'beta');
   const native = new AbortController();
   vi.useFakeTimers({ toNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
   const pending = endpoint.call('child', 'claudian_list_destinations', {}, native.signal);
