@@ -34,6 +34,8 @@ export interface ZenModeSource {
    * release restores them and is idempotent.
    */
   attachZenPresentation(slots: ZenModeSlots): () => void;
+  /** Replaces the shown conversation with a new one and focuses its composer; the old one stays in history. */
+  startZenConversation(): void;
 }
 
 /** Reading intent captured before the transcript is relocated. */

@@ -262,6 +262,7 @@ export class ZenModeController {
       onPositionChange: position => this.deps.savePosition(position),
       historyHeight: this.deps.getHistoryHeight(),
       onHistoryHeightChange: height => this.deps.saveHistoryHeight(height),
+      onNewConversation: () => source.startZenConversation(),
     });
     this.#attachment = { source, hostEl, panel, release: source.attachZenPresentation(panel.slots) };
     panel.bind(runtime, source.getZenProviderId());

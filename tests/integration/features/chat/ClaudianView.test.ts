@@ -465,6 +465,28 @@ describe('ClaudianView provider and presentation wiring', () => {
     expect(shown.dom.contentEl.contains(shown.dom.messagesWrapperEl)).toBe(true);
   });
 
+  it.each([400, 640])('replaces the chat zen shows with a new one in place at width %i', async width => {
+    const { manager, view } = await openView({ width });
+    await view.openSession('one');
+    const tabs = manager.getTabCount();
+    const slots = {
+      historyEl: document.body.createDiv(), composerEl: document.body.createDiv(),
+      sideChatChipEl: document.body.createDiv(), sessionsEl: document.body.createDiv(),
+    };
+    const release = view.attachZenPresentation(slots);
+    try {
+      view.startZenConversation();
+      await waitFor(() => expect(manager.getActiveTab()!.conversationId).toBeNull());
+
+      await waitFor(() => expect(slots.composerEl.contains(document.activeElement)).toBe(true));
+      // Zen has no tab bar, so an extra tab would be out of reach. The wide preview it replaces closes last.
+      await waitFor(() => expect(manager.getTabCount()).toBe(tabs));
+      expect(manager.getActiveTab()!.lifecycleState).toBe(width === 640 ? 'provisional' : 'open');
+    } finally {
+      release();
+    }
+  });
+
   it('notifies other open views when the real session publishes work or attention changes', async () => {
     const { view, manager, plugin } = await openView();
     const other = await createClaudianView({ host: plugin });
