@@ -31,3 +31,64 @@ it('hides history when the incoming composer already shows a prompt and restores
     host.remove();
   }
 });
+
+it('aligns the history button with the controls row and inner input wrapper across zen layouts', async () => {
+  const frameEl = document.body.createDiv({ cls: 'claudian-zen-composer-frame' });
+  const sessionsEl = frameEl.createDiv({ cls: 'claudian-zen-sessions-slot' });
+  const composerEl = frameEl.createDiv({ cls: 'claudian-zen-composer' });
+  const wrapperEl = composerEl.createDiv({ cls: 'claudian-input-wrapper' });
+  const contextRow = wrapperEl.createDiv({ cls: 'claudian-context-row' });
+  wrapperEl.createDiv({ cls: 'claudian-composer-editor' });
+  const toolbarEl = wrapperEl.createDiv({ cls: 'claudian-input-toolbar' });
+
+  let frameBottom = 40;
+  let wrapperInset = 0;
+  let toolbarTop = 4;
+  const toolbarHeight = 32;
+  vi.spyOn(frameEl, 'getBoundingClientRect').mockImplementation(() => ({
+    top: 0, bottom: frameBottom, height: frameBottom, width: 400, left: 0, right: 400, x: 0, y: 0, toJSON: () => ({}),
+  }));
+  vi.spyOn(wrapperEl, 'getBoundingClientRect').mockImplementation(() => ({
+    top: wrapperInset, bottom: frameBottom - wrapperInset, height: frameBottom - 2 * wrapperInset,
+    width: 400 - 2 * wrapperInset, left: wrapperInset, right: 400 - wrapperInset, x: wrapperInset, y: wrapperInset, toJSON: () => ({}),
+  }));
+  vi.spyOn(toolbarEl, 'getBoundingClientRect').mockImplementation(() => ({
+    top: toolbarTop, bottom: toolbarTop + toolbarHeight, height: toolbarHeight, width: 140, left: 250, right: 390, x: 250, y: toolbarTop, toJSON: () => ({}),
+  }));
+
+  const layout = new ZenComposerLayout({ composerEl, sessionsEl }, {
+    hasInputRow: () => true,
+    closeHistoryMenu() {},
+  });
+  try {
+    // Unstacked single-row pill (40px tall): toolbar centered at y=20 -> 20px from bottom, 0px start inset.
+    await nextAnimationFrame();
+    expect(sessionsEl.style.getPropertyValue('--claudian-zen-sessions-center')).toBe('20px');
+    expect(sessionsEl.style.getPropertyValue('--claudian-zen-sessions-start')).toBe('');
+
+    // Stacked with a 1-line selection chip (70px tall): toolbar at y=37..69 (center 53) -> 17px from bottom.
+    frameBottom = 70;
+    toolbarTop = 37;
+    contextRow.addClass('has-content');
+    await waitFor(() => expect(sessionsEl.style.getPropertyValue('--claudian-zen-sessions-center')).toBe('17px'));
+
+    // Expanded to 2 chip lines (100px tall): toolbar stays on line 1 (y=37..69, center 53) -> 47px from bottom.
+    frameBottom = 100;
+    toolbarTop = 37;
+    contextRow.addClass('claudian-context-row--expanded');
+    await waitFor(() => expect(sessionsEl.style.getPropertyValue('--claudian-zen-sessions-center')).toBe('47px'));
+
+    // Expanded side chat adds 1px border + 8px padding around the inner composer: leading offset tracks 9px.
+    wrapperInset = 9;
+    frameBottom = 160;
+    toolbarTop = 118;
+    wrapperEl.addClass('claudian-side-chat-expanded');
+    await waitFor(() => expect(sessionsEl.style.getPropertyValue('--claudian-zen-sessions-start')).toBe('9px'));
+    expect(sessionsEl.style.getPropertyValue('--claudian-zen-sessions-center')).toBe('26px');
+  } finally {
+    layout.destroy();
+    expect(sessionsEl.style.getPropertyValue('--claudian-zen-sessions-center')).toBe('');
+    expect(sessionsEl.style.getPropertyValue('--claudian-zen-sessions-start')).toBe('');
+    frameEl.remove();
+  }
+});
