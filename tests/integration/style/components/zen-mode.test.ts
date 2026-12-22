@@ -48,6 +48,7 @@ describe('Zen mode styles', () => {
   const css = [
     'src/style/base/container.css',
     'src/style/components/history.css',
+    'src/style/components/messages.css',
     'src/style/components/input.css',
     'src/style/components/toolcalls.css',
     'src/style/components/composer-editor.css',
@@ -147,7 +148,7 @@ describe('Zen mode styles', () => {
     expect(look()).toEqual({ color: 'var(--text-normal)', background: 'rgba(0, 0, 0, 0)' });
   });
 
-  it('centers the lent history button on the controls row, defaulting to the stacked chip centerline', () => {
+  it('centers the lent history button on the controls row and aligns its leading inset with the toolbar and editor', () => {
     const panel = renderPanel();
     const button = panel.querySelector<HTMLElement>('.claudian-history-btn')!;
     const wrapper = panel.querySelector<HTMLElement>('.claudian-input-wrapper')!;
@@ -156,9 +157,31 @@ describe('Zen mode styles', () => {
 
     const wrapperBorder = Number.parseFloat(style(wrapper).borderBottomWidth || style(wrapper).border);
     const expectedCenter = wrapperBorder + Number.parseFloat(style(toolbar).minHeight) / 2;
-    expect(expectedCenter).toBe(17);
-    expect({ bottom: style(button).bottom, transform: style(button).transform })
-      .toEqual({ bottom: `var(--claudian-zen-sessions-center, ${expectedCenter}px)`, transform: 'translateY(50%)' });
+    const expectedStart = wrapperBorder + 6 + Number.parseFloat(style(toolbar).paddingRight);
+    expect({ expectedCenter, expectedStart }).toEqual({ expectedCenter: 17, expectedStart: 13 });
+    expect({
+      insetStart: style(button).getPropertyValue('inset-inline-start'),
+      bottom: style(button).bottom,
+      transform: style(button).transform,
+    }).toEqual({
+      insetStart: `calc(${expectedStart}px + var(--claudian-zen-sessions-start, 0px))`,
+      bottom: `var(--claudian-zen-sessions-center, ${expectedCenter}px)`,
+      transform: 'translateY(50%)',
+    });
+  });
+
+  it('keeps symmetric inline insets on assistant messages and user bubbles in the zen transcript drawer', () => {
+    const panel = renderPanel();
+    const messages = panel.querySelector<HTMLElement>('.claudian-messages')!;
+    const assistant = messages.createDiv({ cls: 'claudian-message claudian-message-assistant' });
+    const messagesStyle = window.getComputedStyle(messages);
+    const assistantStyle = window.getComputedStyle(assistant);
+
+    expect({
+      start: messagesStyle.getPropertyValue('padding-inline-start') || messagesStyle.getPropertyValue('padding-inline'),
+      end: messagesStyle.getPropertyValue('padding-inline-end') || messagesStyle.getPropertyValue('padding-inline'),
+    }).toEqual({ start: '14px', end: '14px' });
+    expect(assistantStyle.getPropertyValue('padding-inline')).toBe('0');
   });
 
   it('opens the lent history menu toward the side with room, as the composer menus do', () => {

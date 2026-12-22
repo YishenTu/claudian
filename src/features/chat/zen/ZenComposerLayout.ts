@@ -10,6 +10,8 @@ const STACKED_CLASS = 'claudian-zen-composer--stacked';
 const LEAD_PROPERTY = '--claudian-zen-composer-lead';
 // Distance from the frame's bottom edge to the controls row's vertical center.
 const SESSIONS_CENTER_PROPERTY = '--claudian-zen-sessions-center';
+// Leading offset of the inner input wrapper inside the frame (e.g. expanded side chat border + padding).
+const SESSIONS_START_PROPERTY = '--claudian-zen-sessions-start';
 // Room kept between the typed text and the controls before they move to their own row.
 const CONTROL_CLEARANCE = 16;
 
@@ -74,6 +76,7 @@ export class ZenComposerLayout {
     this.slots.composerEl.removeClass(STACKED_CLASS);
     this.slots.sessionsEl.hidden = false;
     this.slots.sessionsEl.style.removeProperty(SESSIONS_CENTER_PROPERTY);
+    this.slots.sessionsEl.style.removeProperty(SESSIONS_START_PROPERTY);
   }
 
   #schedule(): void {
@@ -96,17 +99,28 @@ export class ZenComposerLayout {
     this.#alignSessions();
   }
 
-  /** Aligns the lent history button with the controls row's vertical center (and first line of context chips). */
+  /** Aligns the lent history button with the controls row's vertical center and the input wrapper's leading edge. */
   #alignSessions(): void {
     const { composerEl, sessionsEl } = this.slots;
     if (sessionsEl.hidden) return;
-    const frameRect = composerEl.parentElement?.getBoundingClientRect();
-    const toolbarRect = composerEl.querySelector<HTMLElement>('.claudian-input-wrapper > .claudian-input-toolbar')?.getBoundingClientRect();
+    const frameEl = composerEl.parentElement;
+    const wrapperEl = composerEl.querySelector<HTMLElement>('.claudian-input-wrapper');
+    const toolbarEl = wrapperEl?.querySelector<HTMLElement>(':scope > .claudian-input-toolbar');
+    const frameRect = frameEl?.getBoundingClientRect();
+    const toolbarRect = toolbarEl?.getBoundingClientRect();
     const center = frameRect && toolbarRect && frameRect.height > 0 && toolbarRect.height > 0
       ? frameRect.bottom - (toolbarRect.top + toolbarRect.height / 2)
       : Number.NaN;
     if (Number.isFinite(center)) sessionsEl.style.setProperty(SESSIONS_CENTER_PROPERTY, `${Math.max(0, center)}px`);
     else sessionsEl.style.removeProperty(SESSIONS_CENTER_PROPERTY);
+
+    const wrapperRect = wrapperEl?.getBoundingClientRect();
+    const isRtl = frameEl ? frameEl.ownerDocument.defaultView?.getComputedStyle(frameEl).direction === 'rtl' : false;
+    const start = frameRect && wrapperRect && frameRect.width > 0 && wrapperRect.width > 0
+      ? (isRtl ? frameRect.right - wrapperRect.right : wrapperRect.left - frameRect.left)
+      : Number.NaN;
+    if (Number.isFinite(start) && start > 0) sessionsEl.style.setProperty(SESSIONS_START_PROPERTY, `${start}px`);
+    else sessionsEl.style.removeProperty(SESSIONS_START_PROPERTY);
   }
 
   /** Null keeps the current layout when there is nothing laid out to measure. */
