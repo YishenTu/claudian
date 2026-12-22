@@ -850,6 +850,16 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     };
   }
 
+  /** Zen has no tab bar, so New takes the shown tab's place instead of opening one out of reach. */
+  startZenConversation(): void {
+    void (async () => {
+      if (this.layout.isWide) await this.startNewConversation();
+      else await this.tabManager?.createNewConversation();
+      this.sessions.invalidate();
+      this.focusActiveInput();
+    })().catch(() => new Notice(t('chat.tabNavigation.createConversationFailed')));
+  }
+
   private notifyZenPresentationChanged(): void {
     for (const listener of [...this.zenPresentationListeners]) listener();
   }

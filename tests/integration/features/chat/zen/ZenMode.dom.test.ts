@@ -2,6 +2,7 @@
 import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
+import { firePointer } from '@test/helpers/dom/pointer';
 import { ControlledResizeObserver, triggerResize } from '@test/helpers/dom/ResizeObserver';
 import { followsGrowth, useTranscriptGeometry } from '@test/helpers/dom/transcriptGeometry';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
@@ -1772,10 +1773,154 @@ it('resizes the expanded history height by its top handle, respects workspace bo
   expect(settingsCoordinator.getCommittedSettings().zenModeHistoryHeight).toBeNull();
 });
 
+describe('dragging the preview line into the composer', () => {
+  // jsdom has no layout: the composer sits right below the line.
+  const COMPOSER = { left: 208, right: 792, top: 680, bottom: 740, width: 584, height: 60 } as DOMRect;
+  const ON_COMPOSER = [500, 710] as const;
+  const LINE_START = [300, 660] as const;
+
+  async function openPanel() {
+    const fixture = await createChatWorkspaceFixture();
+    fixture.view['wireEventHandlers']();
+    seedHistory(fixture.tab);
+    let composer = COMPOSER;
+    const resizeComposer = (top: number) => { composer = { ...COMPOSER, top, height: COMPOSER.bottom - top }; };
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('claudian-zen-composer-frame') ? composer : new DOMRect();
+    });
+    const createNew = vi.spyOn(fixture.view['tabManager']!, 'createNewConversation').mockResolvedValue();
+    fixture.setCollapsed(fixture.rightSplit, true);
+    const panel = zenPanel()!;
+    const line = within(panel).getByRole('button', { name: 'Show conversation' });
+    // jsdom has no pointer capture. The browser needs it to deliver moves and the release over widget frames.
+    line.setPointerCapture = vi.fn();
+    const press = ([x, y]: readonly [number, number] = LINE_START) => firePointer('pointerDown', line, y, x);
+    const move = ([x, y]: readonly [number, number]) => firePointer('pointerMove', line, y, x);
+    /** The browser follows a captured release with a click on the pressed control. */
+    const release = ([x, y]: readonly [number, number]) => {
+      firePointer('pointerUp', line, y, x);
+      fireEvent.click(line, { detail: 1 });
+    };
+    const offer = () => within(panel).queryByText('New conversation');
+    const isExpanded = () => line.getAttribute('aria-expanded') === 'true';
+    return { ...fixture, panel, line, createNew, press, move, release, offer, isExpanded, resizeComposer };
+  }
+
+  it('starts a new conversation on a drop, and only offers it while dragging', async () => {
+    const { tab, line, createNew, press, move, release, offer, isExpanded } = await openPanel();
+    expect(offer()).toBeNull();
+
+    press();
+    move([303, 661]);
+    expect(offer()).toBeNull();
+    move([400, 650]);
+    expect(offer()).not.toBeNull();
+    expect(line.setPointerCapture).toHaveBeenCalled();
+    move(ON_COMPOSER);
+    expect(createNew).not.toHaveBeenCalled();
+    release(ON_COMPOSER);
+
+    expect(createNew).toHaveBeenCalledTimes(1);
+    expect(offer()).toBeNull();
+    expect(isExpanded()).toBe(false);
+    await waitFor(() => expect((tab.dom.inputEl as unknown as HTMLElement).contains(document.activeElement)).toBe(true));
+  });
+
+  it('returns the line on a release elsewhere, and keeps clicks opening the transcript', async () => {
+    const { line, createNew, press, move, release, offer, isExpanded } = await openPanel();
+
+    press();
+    move(ON_COMPOSER);
+    move([500, 400]);
+    release([500, 400]);
+    expect(offer()).toBeNull();
+    expect(createNew).not.toHaveBeenCalled();
+    expect(isExpanded()).toBe(false);
+
+    // A press that barely moves is still a click.
+    press();
+    move([302, 660]);
+    release([302, 660]);
+    expect(isExpanded()).toBe(true);
+    fireEvent.click(line);
+    expect(isExpanded()).toBe(false);
+
+    // The browser sends no click after some drags; the next keyboard activation must still work.
+    press();
+    move([500, 400]);
+    firePointer('pointerUp', line, 400, 500);
+    fireEvent.click(line, { detail: 0 });
+    expect(isExpanded()).toBe(true);
+  });
+
+  it('ignores a slip from the bottom edge of the line into the composer', async () => {
+    const { createNew, press, move, release, offer } = await openPanel();
+    press([300, 676]);
+    move([302, 684]);
+    expect(offer()).not.toBeNull();
+    release([302, 684]);
+    expect(createNew).not.toHaveBeenCalled();
+
+    press([300, 676]);
+    move(ON_COMPOSER);
+    release(ON_COMPOSER);
+    expect(createNew).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a release the composer shrank away from while the pointer was still', async () => {
+    const { createNew, press, move, release, resizeComposer } = await openPanel();
+    press();
+    move([500, 690]);
+    // A queued follow-up starting removes its strip from the top of the composer.
+    resizeComposer(700);
+    release([500, 690]);
+    expect(createNew).not.toHaveBeenCalled();
+  });
+
+  it('cancels with Escape without stopping the running turn', async () => {
+    const { tab, sessions, createNew, line, press, move, release, offer } = await openPanel();
+    const session = await sendFromZen(tab, sessions, 'Keep working');
+    line.focus();
+    press();
+    move(ON_COMPOSER);
+    expect(offer()).not.toBeNull();
+
+    fireEvent.keyDown(line, { key: 'Escape' });
+    expect(offer()).toBeNull();
+    release(ON_COMPOSER);
+    expect(createNew).not.toHaveBeenCalled();
+    expect(session.cancelCalls).toBe(0);
+
+    // Escape belongs to the chat again once the drag is over.
+    fireEvent.keyDown(line, { key: 'Escape' });
+    await waitFor(() => expect(session.cancelCalls).toBe(1));
+  });
+
+  it('abandons the drag when the panel or its transcript changes underneath', async () => {
+    const { tab, panel, scopes, createNew, press, move, release, offer, rightSplit, setCollapsed } = await openPanel();
+    press();
+    move(ON_COMPOSER);
+    expect(offer()).not.toBeNull();
+    tab.state.clearMessages();
+    await waitFor(() => expect(offer()).toBeNull());
+    release(ON_COMPOSER);
+
+    seedHistory(tab);
+    await waitFor(() => expect(panel.querySelector('.claudian-zen-drawer')!.classList.contains('claudian-hidden')).toBe(false));
+    press();
+    move(ON_COMPOSER);
+    expect(offer()).not.toBeNull();
+    setCollapsed(rightSplit, false);
+    firePointer('pointerUp', document, ON_COMPOSER[1], ON_COMPOSER[0]);
+    expect(createNew).not.toHaveBeenCalled();
+    expect(scopes).toHaveLength(0);
+  });
+});
+
 it('announces the current error when the same zen panel binds another failed session', async () => {
   const host = document.body.createDiv();
   const panel = new ZenModePanel(host, { keymap: null, parentScope: new Scope(),
-    historyExpanded: false, position: null, onPositionChange() {}, historyHeight: null, onHistoryHeightChange() {}, onHistoryExpandedChange() {} });
+    historyExpanded: false, position: null, onPositionChange() {}, historyHeight: null, onHistoryHeightChange() {}, onHistoryExpandedChange() {}, onNewConversation() {} });
   cleanups.push(() => panel.destroy());
   const source = (message: string): ZenPresentationPort => {
     const state = new ChatState();

@@ -354,6 +354,104 @@
   outline-offset: 1px;
 }
 
+/* Dragging the preview line lifts it as a card; ZenNewChatDrag places the card at the pointer. */
+.claudian-zen button.claudian-zen-disclosure {
+  touch-action: none;
+}
+
+.claudian-zen-drawer {
+  transition: opacity 120ms ease;
+}
+
+.claudian-zen--new-chat-drag {
+  user-select: none;
+}
+
+.claudian-zen--new-chat-drag .claudian-zen-drawer {
+  opacity: 0;
+}
+
+/* The line keeps the pointer captured, so its cursor shows wherever the drag goes. */
+.claudian-zen.claudian-zen--new-chat-drag button.claudian-zen-disclosure {
+  cursor: grabbing;
+}
+
+.claudian-zen-new-chat-card {
+  position: absolute;
+  top: var(--claudian-zen-card-y, 0);
+  left: var(--claudian-zen-card-x, 0);
+  z-index: 3;
+  max-width: min(270px, 60%);
+  padding: 6px 14px;
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: var(--radius-l);
+  background-color: var(--background-secondary);
+  background-image: linear-gradient(var(--background-primary), var(--background-primary));
+  box-shadow: var(--shadow-l);
+  color: var(--text-normal);
+  font-size: calc(13 * var(--claudian-font-px));
+  pointer-events: none;
+  transform: translate(-50%, -70%) rotate(-1.5deg);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.claudian-zen-new-chat-card-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Over the composer the card shrinks away and leaves the label readable. */
+.claudian-zen-new-chat-card--over {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.3);
+}
+
+/* Covers the composer with the action's name while the line is lifted; it lights up once a drop would count. */
+.claudian-zen-new-chat-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px dashed var(--claudian-brand);
+  border-radius: var(--claudian-zen-composer-radius);
+  background-color: var(--background-secondary);
+  background-image: linear-gradient(var(--background-primary), var(--background-primary));
+  color: var(--text-muted);
+  font-size: calc(14 * var(--claudian-font-px));
+  pointer-events: none;
+}
+
+.claudian-zen-new-chat-drop--active {
+  border-style: solid;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--claudian-brand) 15%, transparent);
+  color: var(--text-normal);
+}
+
+.claudian-zen-new-chat-drop-icon {
+  display: flex;
+}
+
+.claudian-zen-new-chat-drop-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.claudian-zen-new-chat-drop--active .claudian-zen-new-chat-drop-icon {
+  color: var(--claudian-brand);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .claudian-zen-drawer,
+  .claudian-zen-new-chat-card {
+    transition: none;
+  }
+}
+
 .claudian-zen-preview-icon {
   display: flex;
   flex-shrink: 0;

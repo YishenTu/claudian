@@ -10,6 +10,7 @@ import {
 } from '@/features/chat/utils/animationFrame';
 import { formatActivityPreview } from '@/features/chat/zen/activityPreview';
 import type { ZenModeSlots, ZenPresentationPort } from '@/features/chat/zen/types';
+import { ZenNewChatDrag } from '@/features/chat/zen/ZenNewChatDrag';
 import { ZenPanelDock } from '@/features/chat/zen/ZenPanelDock';
 import { t } from '@/i18n/i18n';
 
@@ -22,6 +23,8 @@ export interface ZenModePanelOptions {
   onPositionChange(position: ZenModePosition | null): void;
   readonly historyHeight: number | null;
   onHistoryHeightChange(height: number | null): void;
+  /** The user dropped the preview line into the composer. */
+  onNewConversation(): void;
 }
 
 const HOST_CLASS = 'claudian-zen-host';
@@ -62,6 +65,7 @@ export class ZenModePanel {
   #hasHistory = false;
   readonly #resizeHandleEl: HTMLButtonElement;
   readonly #dock: ZenPanelDock;
+  readonly #newChatDrag: ZenNewChatDrag;
 
   constructor(
     private readonly hostEl: HTMLElement,
@@ -100,7 +104,6 @@ export class ZenModePanel {
         'aria-label': t('chat.zen.showHistory'),
       },
     });
-    this.#disclosureEl.addEventListener('click', () => this.toggleHistoryExpanded());
 
     this.#previewIconEl = this.#disclosureEl.createSpan({
       cls: 'claudian-zen-preview-icon claudian-hidden',
@@ -135,6 +138,13 @@ export class ZenModePanel {
 
     hostEl.ownerDocument.addEventListener('pointerdown', this.#handleOutsidePointerDown, true);
     hostEl.ownerDocument.defaultView?.addEventListener('blur', this.#handleWindowBlur);
+
+    // Before the click listener, so a drag's release never opens the transcript.
+    this.#newChatDrag = new ZenNewChatDrag(
+      { rootEl: this.#rootEl, lineEl: this.#disclosureEl, previewEl: this.#previewEl, composerFrameEl },
+      { keymap: options.keymap, parentScope: options.parentScope, onDrop: () => options.onNewConversation() },
+    );
+    this.#disclosureEl.addEventListener('click', () => this.toggleHistoryExpanded());
 
     this.slots = { historyEl: this.#historyEl, composerEl, sideChatChipEl, sessionsEl };
     this.#applyHistoryExpanded();
@@ -199,6 +209,7 @@ export class ZenModePanel {
     if (this.#binding.phase === 'destroyed') return;
     this.#unbind('destroyed');
     this.#popKeyScope();
+    this.#newChatDrag.destroy();
     this.#dock.destroy();
     this.hostEl.ownerDocument.removeEventListener('pointerdown', this.#handleOutsidePointerDown, true);
     this.hostEl.ownerDocument.defaultView?.removeEventListener('blur', this.#handleWindowBlur);
@@ -207,6 +218,8 @@ export class ZenModePanel {
   }
 
   #applyHistoryExpanded(): void {
+    // The line is about to hide or return under a drag of it.
+    this.#newChatDrag.cancel();
     const expanded = this.#historyExpanded;
     const active = this.hostEl.ownerDocument.activeElement;
     // A new conversation shows only the composer; the remembered choice waits for messages.
@@ -245,6 +258,8 @@ export class ZenModePanel {
   #unbind(phase: 'unbound' | 'destroyed'): void {
     const binding = this.#binding;
     this.#binding = { phase };
+    // The lifted line describes the runtime that is leaving.
+    this.#newChatDrag.cancel();
     if (binding.phase !== 'bound') return;
     if (binding.frame) cancelScheduledAnimationFrame(binding.frame);
     binding.unsubscribe();
