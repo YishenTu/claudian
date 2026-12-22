@@ -133,6 +133,10 @@
       "generating": "正在生成可视化内容…",
       "frameTitle": "交互式组件",
       "showSource": "显示组件源代码",
+      "reset": "重置组件",
+      "expand": "展开组件",
+      "collapse": "收起组件",
+      "noVisibleData": "图表中没有可见数据",
       "scriptError": "组件脚本错误：{message}"
     },
     "backgroundTasks": {

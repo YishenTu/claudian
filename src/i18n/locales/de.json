@@ -133,6 +133,10 @@
       "generating": "Visualisierung wird erstellt…",
       "frameTitle": "Interaktives Widget",
       "showSource": "Widget-Quelltext anzeigen",
+      "reset": "Widget zurücksetzen",
+      "expand": "Widget vergrößern",
+      "collapse": "Widget verkleinern",
+      "noVisibleData": "Keine Diagrammdaten sichtbar",
       "scriptError": "Skriptfehler im Widget: {message}"
     },
     "backgroundTasks": {

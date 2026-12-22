@@ -133,6 +133,10 @@
       "generating": "Création du visuel…",
       "frameTitle": "Widget interactif",
       "showSource": "Afficher la source du widget",
+      "reset": "Réinitialiser le widget",
+      "expand": "Agrandir le widget",
+      "collapse": "Réduire le widget",
+      "noVisibleData": "Aucune donnée visible dans le graphique",
       "scriptError": "Erreur de script du widget : {message}"
     },
     "backgroundTasks": {

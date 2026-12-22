@@ -69,6 +69,10 @@ export class WidgetFrameHost extends Component {
     else widget.boot(this.#currentTheme(widget));
   }
 
+  restart(widget: HostedWidget): void {
+    if (this.enabled()) widget.boot(this.#currentTheme(widget));
+  }
+
   remove(widget: HostedWidget): void {
     this.#widgets.delete(widget.container);
     this.#offscreen.delete(widget);

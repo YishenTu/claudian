@@ -133,6 +133,10 @@
       "generating": "Generating visual…",
       "frameTitle": "Interactive widget",
       "showSource": "Show widget source",
+      "reset": "Reset widget",
+      "expand": "Expand widget",
+      "collapse": "Collapse widget",
+      "noVisibleData": "No chart data visible",
       "scriptError": "Widget script error: {message}"
     },
     "backgroundTasks": {

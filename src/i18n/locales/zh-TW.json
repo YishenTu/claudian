@@ -133,6 +133,10 @@
       "generating": "正在產生視覺化內容…",
       "frameTitle": "互動式元件",
       "showSource": "顯示元件原始碼",
+      "reset": "重設元件",
+      "expand": "展開元件",
+      "collapse": "收合元件",
+      "noVisibleData": "圖表中沒有可見資料",
       "scriptError": "元件指令碼錯誤：{message}"
     },
     "backgroundTasks": {

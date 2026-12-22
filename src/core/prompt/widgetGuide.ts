@@ -12,7 +12,22 @@ const README = `# Claudian widgets
 
 Use a widget when a visual comparison or changing an input helps answer the question. Give the takeaway in the reply. Use Markdown for a few exact values and Mermaid for a simple flow.
 
-Adapt one of these examples directly. Keep a blank line around each top-level fence and give it a short plain-text title without quotes or backticks. The title names the frame for assistive technology. Keep data inline. Network requests fail and interactions stay local.
+Keep a blank line around each top-level fence. A short plain-text title without quotes or backticks names the frame for assistive technology. Keep data inline. Network requests fail and interactions stay local.
+
+## Choose the view by question
+
+Follow the reader's requested format. Otherwise, choose the view that answers their question. For example, a single log of project hours supports all these views.
+
+| Question | View |
+|---|---|
+| Which projects took the most hours? | Rank projects by hours with horizontal bars. Use \`data-bars="rank"\` for long names. |
+| How did we split our time? | If the categories divide one total without overlap, use a stacked bar with \`data-bars="share"\` or \`data-share\` for two parts. |
+| How do this month and last month compare? | Show both values side by side per project, using grouped bars or a table. |
+| Which projects gained or lost hours? | Plot signed changes around zero with \`data-bars="change"\`. Name the baseline, e.g. +4 h since last month. |
+| Are we within budget? | Use \`data-bars="rank" data-target-label="Budget"\` on the group and \`data-target\` on each row for the marker. |
+| How did hours trend over time? | Use a line with dates in order. |
+
+At 320 px, keep names and key values readable without hover. Wrap long labels and show zero values explicitly. For comparison rows, multiple series or custom charts, read \`charts.md\`.
 
 ## Number and chart
 
@@ -21,8 +36,8 @@ ${FENCE}claudian-widget title="Monthly revenue in US dollars" libs="chartjs"
 <canvas data-chart="line" data-labels="Jan,Feb,Mar,Apr,May,Jun" data-values="12000,15000,14000,19000,23000,24000" data-format="USD" aria-label="Monthly revenue"></canvas>
 ${FENCE}
 
-- Put the answer first. A \`data-kpi\` div takes a label, plain text value and optional note. Use it alone or group several in \`<div class="w-grid">\`.
-- Use \`line\` for trends at even intervals or \`bar\` for categories. Include \`libs="chartjs"\` only for charts. Give one raw number per label. Omit \`data-format\` for plain numbers, give a currency code, or use \`data-unit=" ms"\` for a suffix. For labels with commas use \`data-labels='["1,000","2,000"]'\`.
+- Put the answer first. A \`data-kpi\` div takes a label, plain text value and optional note. Add a labeled \`data-delta="+12% vs May"\` or a small \`data-sparkline="12,15,14,19,23,24"\` when useful. Group several in \`<div class="w-grid">\`.
+- For one series with evenly spaced labels, use \`data-chart="line"\` or \`data-chart="bar"\` with \`libs="chartjs"\`. Give one raw number per label. Omit \`data-format\` for plain numbers, give a currency code, or use \`data-unit=" ms"\` for a suffix. For labels with commas use \`data-labels='["1,000","2,000"]'\`.
 - Markup previews as you write. Charts and scripts run once the fence closes. Label illustrative data and keep units visible.
 
 ## Switch views and show a share
@@ -37,7 +52,7 @@ ${FENCE}claudian-widget title="Plan pricing"
 </div>
 ${FENCE}
 
-Each direct section becomes a view. The first opens by default. A \`data-share\` div works anywhere. Supply a percentage from 0 to 100 and label both parts, highlighted share first.
+Each direct section becomes a view. Use short labels. Keep values that readers need to compare visible together. The first opens by default. A \`data-share\` div works anywhere. Supply a percentage from 0 to 100 and label both parts, highlighted share first.
 
 ## Live calculation
 
@@ -52,7 +67,7 @@ widget.slider({label:'Annual rate', value:5, max:15, step:0.5, unit:'%'}, r => {
 </script>
 ${FENCE}
 
-Call \`widget.slider\` directly in the inline script where the card should appear. Set \`label\` and \`value\`. Defaults are \`min:0, max:100, step:1\` and no unit. Return a label and value, optionally a note and the three share fields. Check both endpoints. Round only for display.
+Call \`widget.slider\` directly in the inline script where the card should appear. Set \`label\` and \`value\`. Defaults are \`min:0, max:100, step:1\` and no unit. Return a label and value, optionally a note and the three share fields. Check both endpoints. Round only for display. For several inputs or selectable presets, see \`widget.calculator\` in \`explainers.md\`.
 
 ## Custom HTML
 
@@ -75,10 +90,14 @@ Use these classes first. They work while the widget streams, follow the chat the
 
 - \`w-card\` groups controls in a panel. Separate sections with \`<hr>\`. \`w-row\` spaces items across a wrapping row. \`w-grid\` fits as many columns as the width allows.
 - Use \`w-hero\` for one main number, \`w-metric\` for inline values and \`w-caption\` for labels or context.
-- \`w-control\` makes a slider or select full width. Use \`w-button\` for the primary action. A plain button inside \`w-card\` has a quieter style.
+- \`w-control\` styles a native text input, textarea, slider or select. Use native checkboxes and radio buttons or a checkbox with \`w-switch\`. Always provide a label. Use \`w-button\` for one primary action. Plain buttons inside \`w-card\` are secondary.
+- \`w-tabs\` turns direct \`<section data-tab="Name">\` children into a segmented control (\`w-segments\`). Use short unique names and label the group with \`aria-label\`.
+- \`w-table\` aligns the first column left and other columns right. Use native \`<details><summary>…</summary>…</details>\` for optional detail.
+- \`w-badge\` marks a short status. \`w-callout\` highlights a note. Set \`data-tone\` to \`success\`, \`warning\` or \`danger\` only when the meaning is clear. A drop in cost can be good.
+- \`w-diagram\` gives inline SVG rectangles, paths, lines and labels theme colors.
+- Helpers generate \`w-number\` for an editable value and \`w-item\`, \`w-track\` and \`w-stack\` for comparison rows. Let the helpers create these elements.
 - \`w-bar\` highlights one share against a neutral track. Set its only child's width to that percentage and label both parts in text, highlighted share first.
-- \`w-tabs\` groups direct \`<section data-tab="Name">\` children into switchable views. Give each a short unique name.
-- \`w-plot\` reserves space for a chart. Put only the canvas inside.
+- \`w-plot\` reserves space for a chart. Put only the canvas inside. Doughnuts generate an interactive \`w-legend\` below it.
 
 ## Make the answer easy to see
 
@@ -95,6 +114,7 @@ Use the supplied light or dark theme by default. If the reader requests specific
 
 | Variable | Use |
 |---|---|
+| \`--radius\` | Obsidian corner radius. Fall back to 8px. |
 | \`--text\`, \`--text-muted\`, \`--text-faint\` | Main text, supporting labels, nonessential hints |
 | \`--surface\` | Opaque fill for panels and tooltips |
 | \`--surface-raised\` | Table stripes and grouped areas |
@@ -109,10 +129,29 @@ In scripts, read them with \`getComputedStyle(document.documentElement).getPrope
 
 - Height follows content up to 2000 px. Aim for 200–500 px for most widgets. Keep content in normal flow so the frame measures it. Avoid page heights based on \`vh\`, \`100%\` or \`innerHeight\`. Floating details may clip at the edges.
 - Keep data and scripts inline. Use \`data:\` for small images. The sandbox has no access to the Vault, Obsidian or chat. Avoid network requests, external assets, storage, cookies, frames, links, navigation, dialogs, downloads, form submission, \`eval\` and \`new Function\`.
-- Check IDs, units, long labels and extreme inputs. Script errors appear below the widget. Changing the theme or font size, moving to a pop-out or scrolling away in a long chat can reset the widget. Choose defaults that work on every load. Interactions stay local and cannot send results back to you.
+- Check IDs, units, long labels and extreme inputs. Script errors appear below the widget. Built-in tabs and calculator inputs survive frame reloads while mounted. Custom scripts start over. Choose defaults for every load. The reader can reset a widget to its defaults. Keep results in visible text. The widget cannot send messages or write notes.
 `;
 
 const CHARTS = `# Charts
+
+## Comparing categories
+
+Use HTML rows to keep long labels and exact values visible while streaming. Supply rows in the desired order. Use plain numbers without commas or units in \`data-value\` and \`data-target\`. Put the unit on the group. For share bars or doughnuts, use at most six colors. Combine smaller categories only when that preserves the answer. No library is needed for rows.
+
+${FENCE}claudian-widget title="Change in project hours since last month"
+<div class="w-caption">Hours compared with last month</div>
+<div data-bars="change" data-unit=" h">
+  <div data-value="11">Sync reliability</div>
+  <div data-value="-8">Mobile polish</div>
+  <div data-value="0">Documentation</div>
+</div>
+${FENCE}
+
+- \`rank\` uses a shared zero baseline for nonnegative values. For a reference, put \`data-target-label="Budget"\` on the group and \`data-target="40"\` on each relevant row.
+- \`change\` shows signed differences. Name the baseline in a visible caption and supply the differences as numbers.
+- \`share\` shows a stacked bar and labeled percentages for nonnegative parts of one total. Use the raw amounts. A zero total has no percentages.
+
+## Charts with axes or slices
 
 For a fixed line or bar use \`canvas[data-chart]\` from the quick start. Use \`widget.chart\` to update a series from code. Include \`libs="chartjs"\` in the fence. The helper handles sizing, colors, fonts, axes, hover values and accessible text. Show the takeaway while the chart loads.
 
@@ -137,9 +176,18 @@ ${FENCE}
 - Save the returned Chart instance to update it from controls as in \`explainers.md\`. The text alternative updates with the chart. Keep any visible summary in sync too.
 - Use the supplied data, label illustrative values and round only for display.
 
+## Multiple series and composition
+
+${FENCE}claudian-widget title="Project hours by month" libs="chartjs"
+<canvas data-chart="bar" data-labels="Editor,Search,Sync" data-unit=" h"
+  data-series='[{"label":"This month","values":[36,29,22]},{"label":"Last month","values":[28,34,11]}]'></canvas>
+${FENCE}
+
+For grouped bars, lines or filled areas use \`bar\`, \`line\` or \`area\` with \`data-series\` in place of \`data-values\`. Give each series a short label and a number per category. The same array works as \`series\` in \`widget.chart\`. Use \`stacked\` only when the series add up meaningfully. Use \`doughnut\` with one nonnegative \`data-values\` list for a few shares. Its legend shows amounts and percentages of the visible total. Readers can toggle each slice.
+
 ## Custom charts
 
-Use \`new Chart(canvas, config)\` directly for multiple series, horizontal bars, stacked bars, scatter plots or custom scales. Give the canvas a dedicated \`w-plot\` parent, set \`maintainAspectRatio: false\` and \`animation: false\`, and use the theme tokens for fonts, data, grid and tooltips. Label the canvas and include the key values in text.
+Use \`new Chart(canvas, config)\` directly for custom horizontal bars, scatter plots or custom scales. Give the canvas a dedicated \`w-plot\` parent, set \`maintainAspectRatio: false\` and \`animation: false\`, and use the theme tokens for fonts, data, grid and tooltips. Label the canvas and include the key values in text.
 
 - Use category labels for evenly spaced dates. For uneven dates, use numeric timestamps on a \`linear\` x-axis and format ticks and tooltips as dates. The bundle has no date adapter for \`time\` scales.
 - For long names use \`indexAxis: 'y'\`, allow about 28 px per row plus 40 px for the axis and wrap labels with arrays of lines. Start bars at zero.
@@ -188,7 +236,23 @@ ${FENCE}
 
 const EXPLAINERS = `# Interactive explainers
 
-For a single slider use \`widget.slider\` from the quick start. For custom controls, adapt this full example. Let the reader change one assumption and see both the result and what drives it. Start with a useful example. Here the deposit stays fixed. The bar shows how much of the final balance comes from interest.
+For a single slider use \`widget.slider\` from the quick start. For two or three related inputs use \`widget.calculator\` in an inline script. Each key names a value in the calculation. Give a range the usual slider options or provide an array of \`choices\` and a matching initial \`value\`. Choices can be numbers or strings. The result has the same fields as \`widget.slider\`.
+
+${FENCE}claudian-widget title="Growth of a 1000 dollar deposit"
+<script>
+widget.calculator({
+  years: {label:'Term', choices:[5,10,20], value:10, unit:' yr'},
+  rate: {label:'Annual rate', min:0, max:12, step:0.1, value:6.5, unit:'%'}
+}, ({years, rate}) => {
+  const balance = 1000 * (1 + rate / 100) ** years;
+  return {label:years + '-year balance', value:widget.format(Math.round(balance), 'USD')};
+});
+</script>
+${FENCE}
+
+## Custom controls
+
+For custom controls, adapt this full example. Let the reader change one assumption and see both the result and what drives it. Start with a useful example. Here the deposit stays fixed. The bar shows how much of the final balance comes from interest.
 
 ${FENCE}claudian-widget title="Ten years of compound interest"
 <div class="w-card">

@@ -4,7 +4,7 @@ import { axe } from '@test/helpers/accessibility';
 import { within } from '@testing-library/dom';
 import Chart, { type Plugin } from 'chart.js/auto';
 
-import { format, wrapPlot } from '@/features/chat/rendering/widgets/widgetComponents';
+import { element, format, shareLabel, wrapPlot } from '@/features/chat/rendering/widgets/widgetComponents';
 
 // jsdom has no layout or canvas renderer. Let Chart.js calculate the ticks and run updates, then skip painting.
 const headless: Plugin = {
@@ -16,7 +16,7 @@ const headless: Plugin = {
 let canvas: HTMLCanvasElement;
 beforeEach(() => {
   vi.resetModules();
-  vi.stubGlobal('widget', { format, wrapPlot });
+  vi.stubGlobal('widget', { element, format, shareLabel, wrapPlot, noVisibleData: 'No chart data visible' });
   vi.stubGlobal('Chart', Chart);
   Chart.register(headless);
   canvas = document.createElement('canvas');
@@ -85,4 +85,92 @@ it('keeps the title and expands compact ticks when updated values are too close'
     expectDescription(a, b);
   }
   expect(await axe(canvas)).toHaveNoViolations();
+});
+
+it.each(['line', 'area', 'bar', 'stacked'])('keeps both %s series readable after an update', async type => {
+  Object.assign(canvas.dataset, { chart: type, labels: 'A,B', unit: ' h', series: JSON.stringify([
+    { label: 'Now', values: [36, 0] }, { label: 'Before', values: [28, 8] },
+  ]) });
+  await loadChart();
+  const chart = Chart.getChart(canvas)!;
+  expect(chart.data.datasets).toHaveLength(2);
+  expect(chart.options.scales?.y).toMatchObject({ stacked: type === 'stacked' });
+  chart.data.datasets[1].data[1] = 15;
+  chart.update('none');
+  expect(within(document.body).getByRole('img', { name: /Now.*A 36 h.*B 0 h.*Before.*B 15 h/ })).toBe(canvas);
+  chart.hide(1);
+  expect(within(document.body).getByRole('img', { name: 'Now A 36 h, B 0 h' })).toBe(canvas);
+});
+
+it('shows doughnut categories and values with no Cartesian axes', async () => {
+  Object.assign(canvas.dataset, { chart: 'doughnut', labels: 'A,B', values: '45,55' });
+  await loadChart();
+  expect(Object.keys(Chart.getChart(canvas)!.scales)).toEqual([]);
+  expect(within(document.body).getByRole('img', { name: 'A 45, B 55' })).toBe(canvas);
+});
+
+it('shows doughnut amounts and shares in keyboard-accessible controls that follow the visible slices', async () => {
+  Object.assign(canvas.dataset, { chart: 'doughnut', labels: 'Open,Pending,Done', values: '12,5,33' });
+  await loadChart();
+  const view = within(document.body);
+  const done = view.getByRole('button', { name: 'Done 33 (66%)', pressed: true });
+  expect(view.getByRole('button', { name: 'Open 12 (24%)' })).toBeDefined();
+  done.focus();
+  done.click();
+  expect(document.activeElement).toBe(done);
+  expect(view.getByRole('button', { name: 'Done 33', pressed: false })).toBe(done);
+  expect(view.getByRole('img', { name: 'Open 12, Pending 5' })).toBe(canvas);
+  expect(view.getByRole('button', { name: 'Open 12 (' + (70.6).toLocaleString() + '%)' })).toBeDefined();
+  done.click();
+  expect(view.getByRole('button', { name: 'Done 33 (66%)', pressed: true })).toBe(done);
+  expect(await axe(done.parentElement!)).toHaveNoViolations();
+});
+
+it('updates legend labels, values and units when data changes and omits percentages for zero totals', async () => {
+  Object.assign(canvas.dataset, { chart: 'doughnut', labels: 'A,B', values: '4999,1', unit: ' h' });
+  await loadChart();
+  const view = within(document.body);
+  expect(view.getByRole('button', { name: 'B 1 h (<' + (0.1).toLocaleString() + '%)' })).toBeDefined();
+  const chart = Chart.getChart(canvas)!;
+  chart.data.labels = ['Other'];
+  chart.data.datasets[0].data = [0];
+  chart.update('none');
+  expect(view.getAllByRole('button')).toEqual([view.getByRole('button', { name: 'Other 0 h' })]);
+  chart.destroy();
+  expect(view.queryAllByRole('button')).toHaveLength(0);
+});
+
+it('names a doughnut with all slices hidden and restores only visible values', async () => {
+  Object.assign(canvas.dataset, { chart: 'doughnut', labels: 'A,B', values: '45,55' });
+  await loadChart();
+  const chart = Chart.getChart(canvas)!;
+  chart.toggleDataVisibility(0);
+  chart.toggleDataVisibility(1);
+  chart.update('none');
+  expect(within(document.body).getByRole('img', { name: 'No chart data visible' })).toBe(canvas);
+  expect(await axe(canvas)).toHaveNoViolations();
+  chart.toggleDataVisibility(1);
+  chart.update('none');
+  expect(within(document.body).getByRole('img', { name: 'B 55' })).toBe(canvas);
+});
+
+it('keeps the chart title while describing an empty legend selection', async () => {
+  canvas.setAttribute('aria-label', 'Hours');
+  Object.assign(canvas.dataset, { chart: 'bar', labels: 'A', series: JSON.stringify([
+    { label: 'Now', values: [10] }, { label: 'Before', values: [20] },
+  ]) });
+  await loadChart();
+  const chart = Chart.getChart(canvas)!;
+  chart.hide(0);
+  chart.hide(1);
+  const image = within(document.body).getByRole('img', { name: 'Hours' });
+  expect(image.getAttribute('aria-description')).toBe('No chart data visible');
+  chart.show(0);
+  expect(image.getAttribute('aria-description')).toBe('Now A 10');
+});
+
+it('fills an area from zero even when all observations are close together', async () => {
+  Object.assign(canvas.dataset, { chart: 'area', labels: 'A,B,C', values: '95,97,100' });
+  await loadChart();
+  expect(Chart.getChart(canvas)!.scales.y.min).toBe(0);
 });

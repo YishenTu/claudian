@@ -133,6 +133,10 @@
       "generating": "시각 자료 생성 중…",
       "frameTitle": "인터랙티브 위젯",
       "showSource": "위젯 소스 보기",
+      "reset": "위젯 초기화",
+      "expand": "위젯 확대",
+      "collapse": "위젯 축소",
+      "noVisibleData": "표시된 차트 데이터가 없습니다",
       "scriptError": "위젯 스크립트 오류: {message}"
     },
     "backgroundTasks": {
