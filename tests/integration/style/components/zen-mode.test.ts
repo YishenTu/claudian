@@ -147,6 +147,20 @@ describe('Zen mode styles', () => {
     expect(look()).toEqual({ color: 'var(--text-normal)', background: 'rgba(0, 0, 0, 0)' });
   });
 
+  it('centers the lent history button on the controls row, defaulting to the stacked chip centerline', () => {
+    const panel = renderPanel();
+    const button = panel.querySelector<HTMLElement>('.claudian-history-btn')!;
+    const wrapper = panel.querySelector<HTMLElement>('.claudian-input-wrapper')!;
+    const toolbar = panel.querySelector<HTMLElement>('.claudian-input-toolbar')!;
+    const style = (el: Element) => window.getComputedStyle(el);
+
+    const wrapperBorder = Number.parseFloat(style(wrapper).borderBottomWidth || style(wrapper).border);
+    const expectedCenter = wrapperBorder + Number.parseFloat(style(toolbar).minHeight) / 2;
+    expect(expectedCenter).toBe(17);
+    expect({ bottom: style(button).bottom, transform: style(button).transform })
+      .toEqual({ bottom: `var(--claudian-zen-sessions-center, ${expectedCenter}px)`, transform: 'translateY(50%)' });
+  });
+
   it('opens the lent history menu toward the side with room, as the composer menus do', () => {
     const panel = renderPanel();
     const menu = panel.querySelector<HTMLElement>('.claudian-history-menu')!;

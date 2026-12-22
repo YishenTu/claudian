@@ -385,9 +385,12 @@
 .claudian-zen-sessions-slot button.claudian-history-btn:is(:hover, :focus, :focus-visible, :active) {
   position: absolute;
   inset-inline-start: 9px;
-  bottom: 6px;
+
+  /* ZenComposerLayout aligns this with the controls row's vertical center; fallback matches stacked 1px border + half of 32px row. */
+  bottom: var(--claudian-zen-sessions-center, 17px);
   z-index: 1;
   pointer-events: auto;
+  transform: translateY(50%);
 }
 
 /* Only the glyph shows: muted at rest, normal while hovered or open. */
@@ -396,7 +399,7 @@
 }
 
 .claudian-zen-composer:not(.claudian-zen-composer--stacked) .claudian-input-wrapper > .claudian-composer-editor,
-.claudian-zen-composer.claudian-zen-composer--stacked .claudian-input-wrapper > .claudian-context-row {
+.claudian-zen-composer .claudian-input-wrapper > .claudian-context-row {
   margin-inline-start: var(--claudian-zen-composer-lead);
 }
 

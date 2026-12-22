@@ -8,6 +8,8 @@ import type { ZenModeSlots } from '@/features/chat/zen/types';
 const STACKED_CLASS = 'claudian-zen-composer--stacked';
 // Room the stylesheet keeps at the input row's leading edge for the session history control.
 const LEAD_PROPERTY = '--claudian-zen-composer-lead';
+// Distance from the frame's bottom edge to the controls row's vertical center.
+const SESSIONS_CENTER_PROPERTY = '--claudian-zen-sessions-center';
 // Room kept between the typed text and the controls before they move to their own row.
 const CONTROL_CLEARANCE = 16;
 
@@ -71,6 +73,7 @@ export class ZenComposerLayout {
     this.#mutationObserver = null;
     this.slots.composerEl.removeClass(STACKED_CLASS);
     this.slots.sessionsEl.hidden = false;
+    this.slots.sessionsEl.style.removeProperty(SESSIONS_CENTER_PROPERTY);
   }
 
   #schedule(): void {
@@ -90,6 +93,20 @@ export class ZenComposerLayout {
     }
     const stacked = this.#shouldStack();
     if (stacked !== null) this.slots.composerEl.toggleClass(STACKED_CLASS, stacked);
+    this.#alignSessions();
+  }
+
+  /** Aligns the lent history button with the controls row's vertical center (and first line of context chips). */
+  #alignSessions(): void {
+    const { composerEl, sessionsEl } = this.slots;
+    if (sessionsEl.hidden) return;
+    const frameRect = composerEl.parentElement?.getBoundingClientRect();
+    const toolbarRect = composerEl.querySelector<HTMLElement>('.claudian-input-wrapper > .claudian-input-toolbar')?.getBoundingClientRect();
+    const center = frameRect && toolbarRect && frameRect.height > 0 && toolbarRect.height > 0
+      ? frameRect.bottom - (toolbarRect.top + toolbarRect.height / 2)
+      : Number.NaN;
+    if (Number.isFinite(center)) sessionsEl.style.setProperty(SESSIONS_CENTER_PROPERTY, `${Math.max(0, center)}px`);
+    else sessionsEl.style.removeProperty(SESSIONS_CENTER_PROPERTY);
   }
 
   /** Null keeps the current layout when there is nothing laid out to measure. */
